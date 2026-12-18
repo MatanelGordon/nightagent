@@ -61,24 +61,35 @@ async function schedulesView(version) {
   if (message && version === routeVersion) notify(message);
 }
 
+// Replaces the view also when it is open already, so its inputs show the current values.
+function renderSchedules(html, fill) {
+  shownRoute = null;
+  render(html, fill);
+}
+
 // List
 
+const fetchSchedules = options => api('schedules?' + new URLSearchParams({...scheduleFilters, cursor:'', limit:schedulesPerPage, ...options}));
+const showSchedules = () => patch($('#schedule-list'), scheduleRows());
+
 async function scheduleListView(version) {
+  const result = await fetchSchedules();
+  if (version !== routeVersion) return;
+  scheduleList = result;
   const options = (values, selected) => Object.entries(values).map(([value, label]) => '<option value="' + value + '"' + (value === selected ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
   const states = {'':'All states',problem:'Problems',waiting:'Waiting',scheduled:'Scheduled',blocked:'Blocked',invalid:'Invalid',suspended:'Suspended',disabled:'Disabled'};
-  page.innerHTML = header('Schedules', 'Recurring prompts in scheduled/. Times are in each job’s own zone.', link('Inbox prompts','#prompts') + '<a class="btn primary" href="#schedules/new">' + icon('plus') + 'New schedule</a>') +
+  renderSchedules(header('Schedules', 'Recurring prompts in scheduled/. Times are in each job’s own zone.', link('Inbox prompts','#prompts') + '<a class="btn primary" href="#schedules/new">' + icon('plus') + 'New schedule</a>') +
     '<div class="filters"><input type="search" aria-label="Search by name or ID" placeholder="Search by name or ID" data-filter="q" value="' + esc(scheduleFilters.q) + '">' +
     '<select aria-label="State" data-filter="state">' + options(states, scheduleFilters.state) + '</select>' +
-    '<select aria-label="Rule type" data-filter="type">' + options({'':'All rule types',...ruleLabels}, scheduleFilters.type) + '</select></div><div id="schedule-list"><p class="subtle">Loading…</p></div>';
-  await loadSchedules(version);
+    '<select aria-label="Rule type" data-filter="type">' + options({'':'All rule types',...ruleLabels}, scheduleFilters.type) + '</select></div><div id="schedule-list"></div>', showSchedules);
 }
-async function loadSchedules(version, {cursor = '', limit = schedulesPerPage} = {}) {
+async function loadSchedules(version, options = {}) {
   const filters = scheduleFilters, previous = scheduleList;
-  const result = await api('schedules?' + new URLSearchParams({...filters, cursor, limit}));
+  const result = await fetchSchedules(options);
   if (version !== routeVersion || filters !== scheduleFilters || !$('#schedule-list')) return;
-  if (!cursor && scheduleList !== previous) return; // Another response arrived first.
-  scheduleList = cursor ? {...result, items:[...scheduleList.items, ...result.items]} : result;
-  replaceIfChanged($('#schedule-list'), scheduleRows());
+  if (!options.cursor && scheduleList !== previous) return; // Another response arrived first.
+  scheduleList = options.cursor ? {...result, items:[...scheduleList.items, ...result.items]} : result;
+  showSchedules();
 }
 function scheduleRows() {
   const {items, capabilities, next_cursor: next} = scheduleList;
@@ -95,34 +106,34 @@ function scheduleRows() {
 function scheduleRow(item) {
   const cell = (label, content) => '<td data-label="' + label + '">' + content + '</td>';
   const last = item.last_run;
-  return '<tr>' + cell('Prompt', '<strong><a href="' + esc(scheduleHref(item.id)) + '">' + esc(item.name) + '</a></strong><br><small class="mono">' + esc(item.id) + '</small>') +
+  return '<tr data-key="' + esc(item.id) + '">' + cell('Prompt', '<strong><a href="' + esc(scheduleHref(item.id)) + '">' + esc(item.name) + '</a></strong><br><small class="mono">' + esc(item.id) + '</small>') +
     cell('Rule', esc(item.summary || '—') + '<br><small>' + esc(item.timezone) + '</small>') + cell('Next due', nextDue(item)) +
     cell('Last run', last ? '<a href="' + esc(stepHref({id:last.id},{name:last.step})) + '">' + pill(last.status) + '</a><br><small>' + esc(time(last.started)) + '</small>' : '<small>No runs yet</small>') +
     cell('Actions', '<a class="btn" aria-label="' + (scheduleProblems.includes(item.state) ? 'Fix ' : 'Edit ') + esc(item.name) + '" href="' + esc(scheduleHref(item.id,'edit')) + '">' + (scheduleProblems.includes(item.state) ? 'Fix' : 'Edit') + '</a>') + '</tr>';
 }
 function nextDue(item) {
   const running = item.active_run ? '<a href="' + esc(stepHref({id:item.active_run.id},{name:item.active_run.step})) + '">' + pill(item.active_run.status) + '</a><br>' : '';
-  if (item.state === 'scheduled') return running + esc(inZone(item.next_at, item.timezone)) + '<br><small>in ' + esc(duration(+new Date(item.next_at) - Date.now())) + '</small>';
+  if (item.state === 'scheduled') return running + esc(inZone(item.next_at, item.timezone)) + '<br><small>in ' + esc(duration(+new Date(item.next_at) - now())) + '</small>';
   if (item.state === 'waiting') return running + pill('waiting') + ' since ' + esc(inZone(item.next_at, item.timezone)) + (item.blocking_run_id ? '<br><a href="#run/' + encode(item.blocking_run_id) + '">View blocking run</a>' : '');
   return running + pill(item.state) + (item.issue ? '<br><small>' + esc(item.issue.error) + '</small>' : '');
 }
 
 // Detail
 
+const orMissing = response => response.catch(error => { if (error.status === 404) return null; throw error; });
+const showHistory = () => patch($('#schedule-history'), historyTable());
+
 async function scheduleDetailView(version, id) {
-  const [definition, history] = await Promise.all([
-    request('schedules/' + encode(id)).catch(error => { if (error.status === 404) return null; throw error; }),
-    api('schedules/' + encode(id) + '/runs').catch(error => { if (error.status === 404) return null; throw error; })
-  ]);
+  const endpoint = 'schedules/' + encode(id);
+  const [definition, history, status] = await Promise.all([orMissing(request(endpoint)), orMissing(api(endpoint + '/runs')), orMissing(api(endpoint + '/status'))]);
   if (version !== routeVersion) return;
   if (!history && !definition) {
-    page.innerHTML = empty('Schedule unavailable', 'This schedule could not be found.', link('View schedules','#schedules'));
+    renderSchedules(empty('Schedule unavailable', 'This schedule could not be found.', link('View schedules','#schedules')));
     return;
   }
-  scheduleDetail = {id, definition: definition?.result, tag: definition?.tag, history: history?.items || [], cursor: history?.next_cursor};
-  page.innerHTML = '<div id="schedule-live"></div>' + (definition ? definitionPanels(definition.result) : '') + '<section class="panel"><h2>History</h2><div id="schedule-history"></div></section>';
-  replaceIfChanged($('#schedule-history'), historyTable());
-  await refreshScheduleStatus(version);
+  scheduleDetail = {id, definition: definition?.result, tag: definition?.tag, status, history: history?.items || [], cursor: history?.next_cursor};
+  renderSchedules('<div id="schedule-live"></div>' + (definition ? definitionPanels(definition.result) : '') + '<section class="panel"><h2>History</h2><div id="schedule-history"></div></section>',
+    () => { showScheduleStatus(); showHistory(); });
 }
 function definitionPanels({settings, raw_settings: raw, prompt, script}) {
   const code = (title, text) => '<section class="panel"><h2>' + title + '</h2><pre class="log">' + esc(text) + '</pre></section>';
@@ -130,22 +141,26 @@ function definitionPanels({settings, raw_settings: raw, prompt, script}) {
     code('settings.json', settings ? JSON.stringify(settings, null, 2) : raw ?? 'Missing or unreadable.') + '</div>';
 }
 async function refreshScheduleStatus(version) {
-  const {id, definition, tag} = scheduleDetail;
-  if (!definition) {
-    const name = scheduleDetail.history[0] ? findRun(scheduleDetail.history[0].id)?.origin?.name : '';
-    $('#schedule-live').innerHTML = header(name || id, 'This folder was removed. Its past runs remain below.', link('View schedules','#schedules'));
-    return;
-  }
-  const status = await api('schedules/' + encode(id) + '/status').catch(error => { if (error.status === 404) return null; throw error; });
+  if (!scheduleDetail.definition) return; // The folder was removed, so there is no status.
+  const status = await orMissing(api('schedules/' + encode(scheduleDetail.id) + '/status'));
   if (version !== routeVersion || !$('#schedule-live')) return;
   scheduleDetail.status = status;
+  showScheduleStatus();
+}
+function showScheduleStatus() {
+  const {id, definition, tag, status} = scheduleDetail;
+  if (!definition) {
+    const name = scheduleDetail.history[0] ? findRun(scheduleDetail.history[0].id)?.origin?.name : '';
+    patch($('#schedule-live'), header(name || id, 'This folder was removed. Its past runs remain below.', link('View schedules','#schedules')));
+    return;
+  }
   const changed = !status || '"' + status.revision + '"' !== tag;
   const last = status?.last_run;
   const actions = changed ? button('Reload','reload-schedule',{primary:true}) :
     link(scheduleProblems.includes(status.state) ? 'Fix' : 'Edit', scheduleHref(id,'edit')) +
     (status.state === 'blocked' && !hostProblems.includes(status.issue?.code) ? button('Recalculate','recalculate') : '') +
     (definition.settings && !definition.protected && status.state !== 'invalid' ? button(status.enabled ? 'Disable' : 'Enable','toggle-schedule') : '');
-  replaceIfChanged($('#schedule-live'), header(status?.name || id, [id, status?.summary, status?.timezone].filter(Boolean).join(' · '), actions) +
+  patch($('#schedule-live'), header(status?.name || id, [id, status?.summary, status?.timezone].filter(Boolean).join(' · '), actions) +
     (changed ? '<p class="notice">This schedule was edited or removed since this page opened. Reload to see the current version.</p>' : '') +
     (definition.protected ? '<p class="notice">' + esc(definition.protected) + '</p>' : '') +
     (status ? '<section class="panel"><dl class="meta"><dt>Next due</dt><dd>' + nextDue(status) + '</dd><dt>Last result</dt><dd>' +
@@ -161,10 +176,10 @@ function historyTable() {
   if (!history.length) return '<p class="subtle">No runs yet.</p>';
   return '<table class="schedules"><thead><tr><th scope="col">Due</th><th scope="col">Started</th><th scope="col">Outcome</th><th scope="col">Links</th></tr></thead><tbody>' + history.map(entry => {
     const run = {id:entry.id}, step = {name:entry.step};
-    return '<tr><td data-label="Due">' + esc(inZone(entry.scheduled_for, entry.timezone)) + '<br><small>' + esc(entry.summary) + ('"' + entry.revision + '"' === tag ? '' : ' · Earlier version') + '</small></td>' +
+    return '<tr data-key="' + esc(entry.id) + '"><td data-label="Due">' + esc(inZone(entry.scheduled_for, entry.timezone)) + '<br><small>' + esc(entry.summary) + ('"' + entry.revision + '"' === tag ? '' : ' · Earlier version') + '</small></td>' +
       '<td data-label="Started">' + esc(entry.started ? inZone(entry.started, entry.timezone) : '—') + '<br><small>' + esc(lateness(entry)) + '</small></td>' +
       '<td data-label="Outcome">' + pill(entry.status) + '</td><td data-label="Links"><a href="#run/' + encode(entry.id) + '">Run</a> · <a href="' + esc(stepHref(run,step)) + '">Log</a>' +
-      (entry.report === 'ready' ? ' · <a href="' + esc(reportHref(run,step)) + '">Report</a>' : '') + '</td></tr>';
+      (entry.report === 'ready' ? ' · <a href="' + esc(documentHref('report', run, step)) + '">Report</a>' : '') + '</td></tr>';
   }).join('') + '</tbody></table>' + (cursor ? button('Load older runs','more-history') : '');
 }
 async function refreshHistory(version) {
@@ -174,7 +189,7 @@ async function refreshHistory(version) {
   const older = scheduleDetail.history.filter(item => !recent.has(item.id));
   scheduleDetail.history = [...result.items, ...older];
   if (!older.length) scheduleDetail.cursor = result.next_cursor;
-  replaceIfChanged($('#schedule-history'), historyTable());
+  showHistory();
 }
 async function toggleSchedule() {
   const {id, definition, tag, status} = scheduleDetail;
@@ -206,7 +221,7 @@ async function scheduleEditorView(version, id) {
 }
 function newDraft(capabilities) {
   return {original:null, tag:null, dirty:false, id:'', idEdited:false, name:'', enabled:false, timezone:capabilities.service_timezone, type:'daily', prompt:'', script:exampleScript,
-    rule:{at:capabilities.default_time.padStart(5,'0'), days:['Monday'], expression:'0 9 * * MON-FRI', count:'90', unit:'m', anchor:new Date().toISOString().replace(/\.\d+Z$/,'Z')}};
+    rule:{at:capabilities.default_time.padStart(5,'0'), days:['Monday'], expression:'0 9 * * MON-FRI', count:'90', unit:'m', anchor:new Date(now()).toISOString().replace(/\.\d+Z$/,'Z')}};
 }
 // Values for the rule types that are not in use stay available while editing.
 function draftFrom({result, tag}) {
@@ -243,7 +258,7 @@ const textInput = (id, key, value, options = '') => '<input id="' + id + '" data
 function renderScheduleEditor() {
   const title = draft.original ? 'Edit ' + (draft.name || draft.original) : 'New schedule';
   const overdue = draft.status?.state === 'waiting' ? '<p class="notice">An occurrence is waiting since ' + esc(inZone(draft.status.next_at, draft.status.timezone)) + '. Saving a new prompt changes what it runs. Changing the timing removes it.</p>' : '';
-  page.innerHTML = '<form id="schedule-form" novalidate>' + header(title, '', link('Cancel', draft.original ? scheduleHref(draft.original) : '#schedules') +
+  renderSchedules('<form id="schedule-form" novalidate>' + header(title, '', link('Cancel', draft.original ? scheduleHref(draft.original) : '#schedules') +
     '<button class="btn primary" type="submit"' + (draft.protection ? ' disabled' : '') + '>' + (draft.original ? 'Save changes' : 'Create schedule') + '</button>') +
     '<div id="schedule-errors" role="alert"></div>' + (draft.protection ? '<p class="notice">' + esc(draft.protection) + '</p>' : '') + overdue + '<div id="schedule-conflict"></div>' + rawSettings() +
     '<div class="details-grid"><section class="panel">' +
@@ -259,7 +274,7 @@ function renderScheduleEditor() {
     '<label class="check"><input type="checkbox" data-draft="enabled"' + (draft.enabled ? ' checked' : '') + '> Run automatically after saving</label>' +
     (draft.capabilities.enabled ? '' : '<p class="subtle">Automatic scheduling is off in <a href="#settings">Settings</a>, so this will wait.</p>') +
     '<hr><h2>Next five occurrences</h2><div id="schedule-preview" aria-live="polite"></div>' +
-    '<details><summary>View settings.json</summary><pre class="log" id="schedule-json"></pre></details></section></div></form>';
+    '<details><summary>View settings.json</summary><pre class="log" id="schedule-json"></pre></details></section></div></form>');
   renderRuleFields();
   showConflict();
   updateDraftHints();
@@ -301,7 +316,7 @@ function scheduleInput(target) {
   if (target.dataset.filter) {
     scheduleFilters = {...scheduleFilters, [target.dataset.filter]:target.value};
     clearTimeout(previewTimer);
-    previewTimer = setTimeout(() => loadSchedules(routeVersion).catch(error => notify(error.message)), 250);
+    previewTimer = setTimeout(() => loadSchedules(routeVersion).catch(error => notify(error.message, true)), 250);
     return;
   }
   const {draft: key, day} = target.dataset;
@@ -461,7 +476,7 @@ const scheduleActions = {
     const result = await api('schedules/' + encode(scheduleDetail.id) + '/runs?cursor=' + scheduleDetail.cursor);
     if (version !== routeVersion) return;
     scheduleDetail = {...scheduleDetail, history:[...scheduleDetail.history, ...result.items], cursor:result.next_cursor};
-    replaceIfChanged($('#schedule-history'), historyTable());
+    showHistory();
   },
   'script-example': () => {
     draft = {...draft, script:exampleScript, dirty:true};
@@ -491,8 +506,12 @@ window.addEventListener('beforeunload', event => { if (draft?.dirty) event.preve
 let pollFailed = false;
 setInterval(async () => {
   const [view, id, action] = getRoute();
-  if (document.hidden || view !== 'schedules' || action || id === 'new') return;
+  if (document.hidden || view !== 'schedules' || page.inert || shownRoute && (action || id === 'new')) return;
   const version = routeVersion;
+  if (!shownRoute) { // After a failed load. The sidebar shows a lost connection.
+    await schedulesView(version).catch(() => {});
+    return;
+  }
   try {
     const shown = scheduleList?.items.length || 0;
     if (!id && $('#schedule-list') && shown <= maxRefreshedSchedules) await loadSchedules(version, {limit:Math.max(schedulesPerPage, shown)});
@@ -501,6 +520,6 @@ setInterval(async () => {
     pollFailed = false;
   } catch (error) {
     pollFailed = true;
-    if (version === routeVersion) notify(error.message);
+    if (version === routeVersion) notify(error.message, true);
   }
 }, 5000);

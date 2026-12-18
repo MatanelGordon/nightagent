@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-var commandsWithArguments = []string{"claude-setup", "schedule"}
+var commandsWithArguments = []string{"claude-setup", "claude-import", "schedule"}
 
 func main() {
 	if err := cli(); err != nil {
@@ -30,8 +30,9 @@ func main() {
 func cli() error {
 	flags := flag.NewFlagSet("nightagent", flag.ContinueOnError)
 	file := flags.String("config", "nightagent.yaml", "configuration file")
+	environment := flags.String("environment", "", "file with NAME=value lines to run with, such as the nightagent.env that systemd reads")
 	flags.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: nightagent [-config PATH] {serve|run-now|validate|doctor|diagnostics|claude-setup [-dry-run] [-settings PATH]|schedule {list|add|enable|disable}|version}")
+		fmt.Fprintln(os.Stderr, "Usage: nightagent [-config PATH] [-environment PATH] {serve|run-now|validate|doctor|diagnostics|claude-setup [-dry-run] [-settings PATH]|claude-import [-settings-from PATH] [-env-from PATH]|schedule {list|add|enable|disable}|version}")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(os.Args[1:]); err != nil {
@@ -55,6 +56,11 @@ func cli() error {
 	path, err := filepath.Abs(*file)
 	if err != nil {
 		return err
+	}
+	if *environment != "" {
+		if err = setEnvironment(*environment); err != nil {
+			return err
+		}
 	}
 	s, err := loadSettings(path)
 	if err != nil {
@@ -126,6 +132,8 @@ func cli() error {
 		return diagnostics(s)
 	case "claude-setup":
 		return runClaudeSetup(ctx, s, flags.Args()[1:])
+	case "claude-import":
+		return runClaudeImport(s, flags.Args()[1:])
 	default:
 		flags.Usage()
 		return fmt.Errorf("unknown command %q", command)
@@ -217,6 +225,15 @@ func doctor(ctx context.Context, s *settings) error {
 	}
 	if warning := harnessWarning(s); warning != "" {
 		fmt.Println("WARN " + warning)
+	}
+	if !otherHarness(s.list("harness", "command")) {
+		if target, err := settingsTarget(""); err != nil {
+			check("Claude settings", err)
+		} else if note, err := inspectClaudeSettings(target, os.Getenv); note != "" && err == nil {
+			fmt.Printf("NOTE %s.\n", note)
+		} else {
+			check("Claude settings "+target, err)
+		}
 	}
 	_, err := exec.LookPath(s.str("chains", "git_command"))
 	check("Git executable", err)
