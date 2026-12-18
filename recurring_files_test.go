@@ -94,15 +94,18 @@ func TestRecurringFilesPublish(t *testing.T) {
 	if string(created.Files.Prompt) != string(first.Prompt) || created.Revision != scheduleRevision("review", first) {
 		t.Fatalf("created: %+v", created)
 	}
-	must(t, os.Chmod(filepath.Join(root, "review"), 0770))
+	must(t, os.Chmod(filepath.Join(root, "review"), 0770|os.ModeSetgid))
+	must(t, os.Chmod(filepath.Join(root, "review", schedulePromptFile), 0660))
 	second := scheduleFiles{Settings: []byte(settingsJSON("Second", true, `{"type":"script"}`)), Prompt: []byte("Work"), Script: []byte("print('')")}
 	must(t, publishDefinition(root, "review", second, created.Revision))
 	replaced := readBack(t, root, "review")
 	if replaced.Settings.Name != "Second" || string(replaced.Files.Script) != "print('')" {
 		t.Fatalf("replaced: %+v", replaced)
 	}
-	if info, err := os.Stat(filepath.Join(root, "review")); err != nil || info.Mode().Perm() != 0770 {
-		t.Fatalf("folder permissions were lost: %v %v", info.Mode(), err)
+	for path, want := range map[string]os.FileMode{"review": os.ModeDir | os.ModeSetgid | 0770, "review/" + schedulePromptFile: 0660, "review/" + scheduleScriptFile: 0640} {
+		if info, err := os.Stat(filepath.Join(root, path)); err != nil || info.Mode() != want {
+			t.Fatalf("%s has mode %v, want %v (%v)", path, info.Mode(), want, err)
+		}
 	}
 	must(t, publishDefinition(root, "review", first, replaced.Revision))
 	if readBack(t, root, "review").Files.Script != nil {
@@ -202,5 +205,25 @@ func TestRecurringFilesKeepHiddenEntries(t *testing.T) {
 	must(t, recoverTransactions(root))
 	if b, err := os.ReadFile(notes); err != nil || string(b) != "mine" {
 		t.Fatalf("recovery removed a hidden file: %v", err)
+	}
+}
+
+func TestRecurringFilesRestoresAfterFailedSave(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores folder permissions")
+	}
+	root := t.TempDir()
+	files := filesFor(settingsJSON("Review", true, dailyRule), "Work")
+	writeSchedule(t, root, "review", files)
+	must(t, os.Mkdir(filepath.Join(root, transactionsFolder), 0750))
+	// Without read permission a rename works and the sync after it fails.
+	must(t, os.Chmod(root, 0300))
+	err := publishDefinition(root, "review", filesFor(settingsJSON("New", true, dailyRule), "New"), scheduleRevision("review", files))
+	must(t, os.Chmod(root, 0750))
+	if err == nil {
+		t.Fatal("the save should have failed")
+	}
+	if d := readBack(t, root, "review"); d.Settings.Name != "Review" {
+		t.Fatalf("the schedule was not restored: %+v", d)
 	}
 }

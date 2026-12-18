@@ -21,6 +21,8 @@ const (
 	scheduleVersion      = 1
 	maxScheduleFileBytes = 64 << 10
 	maxScheduleNameRunes = 120
+	minInstantYear       = 1970
+	maxInstantYear       = 2999
 
 	schedulePromptFile   = "prompt.md"
 	scheduleSettingsFile = "settings.json"
@@ -31,6 +33,7 @@ var (
 	scheduleIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 	// Route names and Windows device names cannot be folder IDs.
 	reservedScheduleID = regexp.MustCompile(`^(new|preview|con|prn|aux|nul|com[0-9]|lpt[0-9])$`)
+	quotedYAML         = regexp.MustCompile("`[^`]*`")
 	instantPattern     = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$`)
 )
 
@@ -174,7 +177,8 @@ func parseSchedulePrompt(raw []byte) (overrides, *scheduleError) {
 	}
 	_, options, issue := parseMarkdown(raw)
 	if issue != "" {
-		return options, fieldError("invalid_prompt", "prompt", issue)
+		// Issues appear in lists, and YAML errors quote the rejected value.
+		return options, fieldError("invalid_prompt", "prompt", quotedYAML.ReplaceAllString(issue, "this value"))
 	}
 	return options, nil
 }
@@ -215,6 +219,7 @@ func parseScheduleSettings(raw []byte) (scheduleSettings, *scheduleError) {
 	}
 	settings := input.scheduleSettings
 	settings.Name = strings.TrimSpace(settings.Name)
+	settings.Enabled = input.Enabled != nil && *input.Enabled
 	switch {
 	case settings.Version != scheduleVersion:
 		return settings, fieldError("invalid_schedule", "version", "version must be 1.")
@@ -223,7 +228,6 @@ func parseScheduleSettings(raw []byte) (scheduleSettings, *scheduleError) {
 	case input.Enabled == nil:
 		return settings, fieldError("invalid_schedule", "enabled", "enabled must be true or false.")
 	}
-	settings.Enabled = *input.Enabled
 	if _, err := newTimeRule(settings.Schedule, settings.Timezone); err != nil {
 		return settings, err
 	}
@@ -317,7 +321,11 @@ func parseInstant(value string) (time.Time, error) {
 		return time.Time{}, errors.New("use a date and time with an offset, such as 2026-12-18T08:00:00Z")
 	}
 	t, err := time.Parse(time.RFC3339, value)
-	return t.UTC(), err
+	t = t.UTC()
+	if err == nil && (t.Year() < minInstantYear || t.Year() > maxInstantYear) {
+		err = fmt.Errorf("use a year from %d to %d", minInstantYear, maxInstantYear)
+	}
+	return t, err
 }
 
 func sortedDays(days []string) []string {
@@ -357,11 +365,13 @@ type origin struct {
 	OccurrenceID   string    `json:"occurrence_id"`
 }
 
+// newOrigin keeps the precision of scheduleRecord, so that a restart can compare
+// the two.
 func newOrigin(d definition, due, now time.Time) *origin {
 	due = due.UTC()
 	return &origin{
 		Kind: "recurring", ScheduleID: d.ID, Name: d.Settings.Name, Revision: d.Revision,
-		ScheduledFor: due, AdmittedAt: now.UTC(), Timezone: d.Settings.Timezone,
+		ScheduledFor: due, AdmittedAt: now.UTC().Truncate(time.Millisecond), Timezone: d.Settings.Timezone,
 		ScheduledLocal: localInstant(due, d.Settings.Timezone), Summary: d.Settings.Schedule.summary(),
 		OccurrenceID: d.ID + "@" + due.Format(time.RFC3339Nano),
 	}

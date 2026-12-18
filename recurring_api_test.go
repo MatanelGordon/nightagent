@@ -350,6 +350,25 @@ func TestRecurringAPIListAndHistory(t *testing.T) {
 	}
 }
 
+func TestRecurringAPIListNeverSkips(t *testing.T) {
+	c := apiFor(t, nil)
+	for i, id := range []string{"a", "b", "c", "d"} {
+		rule := fmt.Sprintf(`{"type":"interval","every":"1d","anchor":"2090-01-0%dT00:00:00Z"}`, i+1)
+		c.want(c.send("POST", "/api/schedules", scheduleBody(id, settingsJSON(id, true, rule), "Work")), 201, "")
+	}
+	first := c.want(c.send("GET", "/api/schedules?limit=2", ""), 200, "")
+	next := "/api/schedules?limit=2&cursor=" + first.body["next_cursor"].(string)
+	if second := c.want(c.send("GET", next, ""), 200, ""); len(second.body["items"].([]any)) != 2 {
+		t.Fatalf("second page: %s", second.Body)
+	}
+	// b runs and moves behind the schedules that this client has not seen yet.
+	c.e.mu.Lock()
+	item := c.e.recurring.items["b"]
+	item.record.Next = item.record.Next.AddDate(1, 0, 0)
+	c.e.mu.Unlock()
+	c.want(c.send("GET", next, ""), 409, "list_changed")
+}
+
 func TestRecurringAPIPreview(t *testing.T) {
 	c := apiFor(t, func(c config) { c["schedule"]["stop_after"] = "09:00" })
 	preview := func(body string) apiResponse { return c.send("POST", "/api/schedules/preview", body) }

@@ -36,8 +36,8 @@ func defaults() config {
 
 var weekdays = []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
 
-// shareFolders are the directories NightAgent writes to.
-var shareFolders = []string{"inbox", "scheduled", "archive", "results", "responses", "worktrees"}
+// shareFolders are the directories every run needs.
+var shareFolders = []string{"inbox", "archive", "results", "responses", "worktrees"}
 
 type settings struct {
 	file   string
@@ -167,39 +167,32 @@ func (s *settings) folder(key string) string {
 	}
 	return filepath.Join(s.path(s.str("folders", "share")), p)
 }
-
-// requiredFolders leaves out the scheduled folder until recurring prompts are on,
-// so an upgrade never needs a new folder.
-func (s *settings) requiredFolders() []string {
-	if s.flag("recurring", "enabled") {
-		return shareFolders
-	}
-	return slices.DeleteFunc(slices.Clone(shareFolders), func(key string) bool { return key == "scheduled" })
-}
-
 func (s *settings) dirs() error {
-	for _, k := range s.requiredFolders() {
+	for _, k := range shareFolders {
 		if err := os.MkdirAll(s.folder(k), 0750); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// prepareScheduled creates the scheduled folder. Only recurring prompts need it,
+// so a problem here must not stop the inbox.
+func (s *settings) prepareScheduled() error {
+	if err := os.MkdirAll(s.folder("scheduled"), 0750); err != nil {
+		return err
 	}
 	return s.checkScheduledFolder(filepath.EvalSymlinks)
 }
 
 // checkScheduledFolder keeps scheduled definitions apart from the folders that
-// runs write to. It only matters once recurring prompts are switched on.
+// runs write to.
 func (s *settings) checkScheduledFolder(resolve func(string) (string, error)) error {
-	if !s.flag("recurring", "enabled") {
-		return nil
-	}
 	scheduled, err := resolve(s.folder("scheduled"))
 	if err != nil {
 		return err
 	}
 	for _, key := range shareFolders {
-		if key == "scheduled" {
-			continue
-		}
 		other, err := resolve(s.folder(key))
 		if err != nil {
 			return err
@@ -246,8 +239,10 @@ func (s *settings) validate() error {
 	if d := s.duration("recurring", "scan_interval"); d < time.Second || d > 5*time.Minute {
 		return errors.New("recurring.scan_interval must be between 1s and 5m")
 	}
-	if err = s.checkScheduledFolder(filepath.Abs); err != nil {
-		return err
+	if s.flag("recurring", "enabled") {
+		if err = s.checkScheduledFolder(filepath.Abs); err != nil {
+			return err
+		}
 	}
 	pattern, err := regexp.Compile(s.str("chains", "pattern"))
 	if err != nil {

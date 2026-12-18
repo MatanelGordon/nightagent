@@ -66,8 +66,8 @@ func cli() error {
 			return err
 		}
 		defer e.close()
-		if err = e.startRecurring(); err != nil {
-			return err
+		if err = e.startRecurring(); err != nil { // The inbox must keep working.
+			log.Printf("recurring prompts are unavailable: %v", err)
 		}
 		address := net.JoinHostPort(s.str("server", "bind"), strconv.Itoa(s.integer("server", "port")))
 		srv := &http.Server{Addr: address, Handler: e.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
@@ -212,7 +212,7 @@ func doctor(ctx context.Context, s *settings) error {
 	err = s.dirs()
 	check("share folders", err)
 	if err == nil {
-		for _, key := range s.requiredFolders() {
+		for _, key := range shareFolders {
 			f, err := os.CreateTemp(s.folder(key), ".doctor-*")
 			if err == nil {
 				f.Close()
@@ -222,7 +222,7 @@ func doctor(ctx context.Context, s *settings) error {
 		}
 	}
 	if s.flag("recurring", "enabled") {
-		check("scheduled folder locking", checkLocking(s.folder("scheduled")))
+		check("scheduled folder", errors.Join(s.prepareScheduled(), checkLocking(s.folder("scheduled"))))
 	}
 	if s.flag("recurring", "scripts_enabled") {
 		check("schedule scripts", checkScripts(ctx))

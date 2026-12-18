@@ -141,15 +141,21 @@ func (e *engine) recover() error {
 		if r.ID != entry.Name() {
 			return fmt.Errorf("invalid run ID in %s", entry.Name())
 		}
+		interrupted := false
 		for _, p := range r.Steps {
 			if p.Status == "running" {
 				transition(p, "queued", "Recovered after service restart", time.Now())
+				interrupted = true
 			}
 			if p.Report == "generating" {
 				p.Report = "queued"
+				interrupted = true
 			}
 		}
 		e.runs = append(e.runs, &r)
+		if !interrupted { // Writing every old run again would slow down each start.
+			continue
+		}
 		if err = e.persist(&r); err != nil {
 			return err
 		}
@@ -325,9 +331,15 @@ func (e *engine) createRun(now time.Time, items []prompt, source *origin, audit 
 		}
 		r.Steps = append(r.Steps, s)
 	}
-	if err = os.Rename(tmp, filepath.Join(e.s.folder("archive"), id)); err != nil {
+	archive := filepath.Join(e.s.folder("archive"), id)
+	if err = os.Rename(tmp, archive); err != nil {
 		return nil, err
 	}
+	defer func() {
+		if _, err := os.Stat(e.statePath(id)); errors.Is(err, os.ErrNotExist) {
+			os.RemoveAll(archive) // The run was not committed, so do not leave copies behind.
+		}
+	}()
 	state := filepath.Dir(e.statePath(id))
 	for _, dir := range []string{state, filepath.Join(e.s.folder("responses"), id)} {
 		if err = os.MkdirAll(dir, 0750); err != nil {

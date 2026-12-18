@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -147,7 +148,7 @@ func (r *recurring) handleList(_ http.ResponseWriter, req *http.Request, _ strin
 			views = append(views, view)
 		}
 	}
-	items, next, err := page(views, func(v scheduleView) string { return v.ID }, query)
+	items, next, err := page(views, func(v scheduleView) string { return fmt.Sprint(v.ID, v.NextAt) }, query)
 	if err != nil {
 		return nil, err
 	}
@@ -242,6 +243,9 @@ func (e *engine) recurringOverview(now time.Time) map[string]any {
 		overview["pending_inbox_at"] = inbox.Started
 	}
 	if e.recurring == nil {
+		if e.s.flag("recurring", "enabled") {
+			overview["issue"] = errNotRunning()
+		}
 		return overview
 	}
 	waiting, problems := 0, 0

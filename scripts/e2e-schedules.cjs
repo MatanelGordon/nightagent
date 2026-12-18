@@ -28,6 +28,9 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await page.getByText('No scheduled prompts yet').waitFor();
   await page.getByRole('link', {name:'New schedule'}).first().click();
   await heading('New schedule').waitFor();
+  // The skip link must leave the editor working.
+  await page.keyboard.press('Tab');
+  await page.getByRole('link', {name:'Skip to content'}).press('Enter');
   await save('Create schedule');
   await page.locator('[data-error-for="schedule-name"]').filter({hasText:/./}).waitFor();
   await page.getByLabel('Name', {exact:true}).fill('Monday review');
@@ -63,6 +66,7 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await heading('This schedule changed while you were editing').waitFor();
   assert.deepEqual(await page.locator('fieldset.conflict legend').allTextContents(), ['Name','Time zone']);
   await page.getByRole('group', {name:'Name'}).getByLabel('Your draft').check();
+  assert.equal(await page.locator('input[type=radio]').first().evaluate(radio => getComputedStyle(radio).appearance), 'auto');
   await shot('schedule-conflict-desktop');
   await page.getByRole('group', {name:'Time zone'}).getByLabel('Saved version').check();
   await page.getByRole('button', {name:'Apply selected changes'}).click();

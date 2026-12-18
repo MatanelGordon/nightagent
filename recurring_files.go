@@ -166,21 +166,28 @@ func publishDefinition(root, id string, files scheduleFiles, previous string) er
 	if previous == "" {
 		return renameDurably(staged, live)
 	}
+	if err := swapFolders(staged, live, replaced, previous); err != nil {
+		if _, missing := os.Lstat(live); errors.Is(missing, fs.ErrNotExist) {
+			err = errors.Join(err, renameDurably(replaced, live))
+		}
+		return err
+	}
+	return discardReplaced(replaced, live)
+}
+
+func swapFolders(staged, live, replaced, previous string) error {
 	if err := renameDurably(live, replaced); err != nil {
 		return err
 	}
 	// Someone may have edited the folder since its revision was checked.
-	displaced, err := readDisplaced(transactions, id)
-	if err == nil && (displaced.Revision != previous || displaced.Protected != "") {
-		err = errRevisionChanged()
-	}
-	if err == nil {
-		err = renameDurably(staged, live)
-	}
+	displaced, err := readDefinition(filepath.Dir(replaced), filepath.Base(replaced))
 	if err != nil {
-		return errors.Join(err, renameDurably(replaced, live))
+		return err
 	}
-	return discardReplaced(replaced, live)
+	if scheduleRevision(filepath.Base(live), displaced.Files) != previous || displaced.Protected != "" {
+		return errRevisionChanged()
+	}
+	return renameDurably(staged, live)
 }
 
 // discardReplaced removes the previous folder after its hidden entries, which are
@@ -200,13 +207,11 @@ func discardReplaced(replaced, live string) error {
 	return os.RemoveAll(replaced)
 }
 
+// stageDefinition writes the new folder with the permissions of the live one, so
+// a save never locks out the people who share it.
 func stageDefinition(staged, live string, files scheduleFiles) error {
 	if err := os.RemoveAll(staged); err != nil {
 		return err
-	}
-	mode := os.FileMode(0750)
-	if info, err := os.Stat(live); err == nil {
-		mode = info.Mode().Perm()
 	}
 	if err := os.Mkdir(staged, 0750); err != nil {
 		return err
@@ -215,22 +220,19 @@ func stageDefinition(staged, live string, files scheduleFiles) error {
 		if file.content == nil {
 			continue
 		}
-		if err := atomic(filepath.Join(staged, file.name), file.content, 0640); err != nil {
+		if err := atomic(filepath.Join(staged, file.name), file.content, modeOf(filepath.Join(live, file.name), 0640)); err != nil {
 			return err
 		}
 	}
-	return os.Chmod(staged, mode)
+	return os.Chmod(staged, modeOf(live, 0750))
 }
 
-// readDisplaced reads a replaced folder under its original ID, so its revision
-// can be compared with the one it had before the move.
-func readDisplaced(transactions, id string) (definition, error) {
-	d, err := readDefinition(transactions, id+replacedSuffix)
+func modeOf(path string, fallback os.FileMode) os.FileMode {
+	info, err := os.Stat(path)
 	if err != nil {
-		return definition{}, err
+		return fallback
 	}
-	d.Revision = scheduleRevision(id, d.Files)
-	return d, nil
+	return info.Mode() & (os.ModePerm | os.ModeSetgid)
 }
 
 func errRevisionChanged() *scheduleError {

@@ -14,5 +14,5 @@
 - An inbox snapshot taken during a recurring run is an ordinary unfinished run. The oldest unfinished run owns the only slot, so the inbox is next without a separate queue.
 - Daily, weekly and cron schedules share one calculator that walks the real minutes of a local date. The cron parser is our own because common libraries treat skipped and repeated local times differently from the rule above.
 - JavaScript schedules run in goja, an interpreter compiled into the binary, so the VM needs no Node. Each calculation is a separate process without environment, files or network. The child stops itself at its memory limit, which `doctor` tests on the host, and the parent stops it after 2 seconds. They are off by default, and only the host configuration can allow them.
-- Recurring prompts that are switched off cannot stop an upgraded service from starting, even if their folder is missing or unusable.
+- A missing or unusable scheduled folder never stops the service. NightAgent logs the problem, shows it in the browser, and keeps running the inbox.
 - Systemd is the service target. The package supports standalone installation for restricted accounts and on-VM checks. No package-manager install is part of the NightAgent installation.

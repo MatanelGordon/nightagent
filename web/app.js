@@ -71,7 +71,7 @@ async function request(endpoint, method = 'GET', body, headers = {}) {
   });
   const result = await response.json();
   if (!response.ok) throw Object.assign(new Error(result.error || 'Request failed'), {status: response.status, code: result.code, fields: result.fields});
-  return {result, tag: response.headers.get('ETag')};
+  return {result, tag: response.headers.get('ETag')?.replace(/^W\//, '')};
 }
 async function api(...options) { return (await request(...options)).result; }
 async function refresh(draw = true) {
@@ -98,10 +98,11 @@ async function loadRun(id) {
   catch (error) { if (error.status !== 404) throw error; }
 }
 async function loadOlderRuns() {
+  const version = routeVersion;
   const result = await api('runs?limit=50' + (olderCursor ? '&cursor=' + olderCursor : ''));
   for (const run of result.items) olderRuns.set(run.id, run);
   olderCursor = result.next_cursor;
-  renderLive();
+  if (version === routeVersion) renderLive();
 }
 const olderRunsButton = () => state.runs.length >= recentRuns && olderCursor !== null ? button('Load older runs', 'older-runs') : '';
 function groups(items) {
@@ -223,10 +224,11 @@ function renderLive() {
 }
 const lastRendered = new WeakMap();
 function replaceIfChanged(element, content) {
-  if (lastRendered.get(element) !== content) {
-    element.innerHTML = content;
-    lastRendered.set(element, content);
-  }
+  if (lastRendered.get(element) === content) return;
+  const focused = element.contains(document.activeElement) ? document.activeElement.outerHTML : '';
+  element.innerHTML = content;
+  lastRendered.set(element, content);
+  if (focused) [...element.querySelectorAll('a,button')].find(item => item.outerHTML === focused)?.focus({preventScroll:true});
 }
 function openLog(id, name) {
   if (connection) connection.close();
@@ -338,10 +340,10 @@ async function settingsView(version) {
       }).join('') + '</section>').join('') + '</div><button class="btn primary" type="submit">Save settings</button></form>';
 }
 async function route() {
-  if (!leaveScheduleEditor()) return;
+  const [view] = getRoute();
+  if (view !== 'content' && !leaveScheduleEditor()) return; // The skip link leaves nothing.
   const version = ++routeVersion;
   if (connection) { connection.close(); connection = null; }
-  const [view] = getRoute();
   if (view === 'content') return;
   activeRoute = view || 'tonight';
   page.dataset.view = activeRoute;
