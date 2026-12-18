@@ -515,11 +515,11 @@ async function settingsView(version) {
 }
 function settingField(section, name) {
   const key = section + '.' + name;
-  const value = settingsData.values[section][name];
+  const value = settingsData.values[section][name] ?? []; // only a list that is empty in the file comes as null
   const origin = settingsData.environment[key];
   const id = 'setting-' + section + '-' + name;
   const type = Array.isArray(value) ? 'list' : typeof value;
-  const shown = type !== 'list' ? value ?? '' : section === 'harness' ? formatWords(value) : JSON.stringify(value);
+  const shown = type !== 'list' ? value : section === 'harness' ? formatWords(value) : JSON.stringify(value);
   const kind = ['report.token','server.password'].includes(key) ? 'password' : type === 'number' ? 'number' : 'text';
   return '<div class="field' + (type === 'list' || name.endsWith('pattern') ? ' wide' : '') + '"><div class="field-label"><label for="' + id + '">' + esc(human(name)) + '</label>' +
     '<span class="help"><button type="button" class="info" aria-label="About ' + esc(human(name)) + '" aria-describedby="' + id + '-help">' + icon('info') + '</button>' +
@@ -623,7 +623,11 @@ document.addEventListener('click', event => {
   openTip(event.target.closest('.help'));
 });
 document.addEventListener('keydown', event => { if (event.key === 'Escape') closeTip(); });
-page.addEventListener('focusin', event => openTip(event.target.closest('.help')));
+page.addEventListener('focusin', event => {
+  const help = event.target.closest('.help');
+  if (help) closedTip = null;
+  openTip(help);
+});
 page.addEventListener('focusout', () => openTip(null));
 page.addEventListener('keydown', event => {
   if (event.altKey || event.ctrlKey || event.metaKey || !event.target.matches('[role=tab]')) return;

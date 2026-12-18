@@ -83,9 +83,18 @@ async function settingsTabs(page, values) {
   await page.keyboard.press('Escape');
   assert.equal(await page.locator(visibleTip).count(),0,'Escape does not close a text that the pointer opened');
   await page.getByRole('heading',{name:'Settings',exact:true}).hover();
-  await about('Max retries').click();
+  await about('Max retries').hover();
   await page.locator(visibleTip).click();
   assert.equal(await page.locator(visibleTip).count(),0,'a click does not close the text that covers the page');
+  // Closed with Escape, it opens again when the keyboard comes back, and then stays.
+  await about('Cutoff').focus();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await page.mouse.move(5,5);
+  await page.mouse.move(9,9);
+  await page.locator(visibleTip).getByText(/usage limit/).waitFor();
+  await page.keyboard.press('Tab');
   await page.getByRole('heading',{name:'Settings',exact:true}).hover();
   // The keyboard moves between the tabs.
   await tab('Server').focus();
@@ -185,7 +194,7 @@ async function main() {
     await mkdir(screenshots,{recursive:true});
     const config = path.join(temp,'nightagent.yaml');
     await writeFile(config,JSON.stringify({
-      schedule:{days:[],stop_after:''},budget:{retry_minutes:0.005,max_retries:0},
+      schedule:{days:[],stop_after:''},budget:{retry_minutes:0.005,max_retries:0,exit_codes:null}, // null: a list that the user left empty in the file
       harness:{command:[path.join(root,'build','fake-claude'),'-p','{prompt}'],timeout:'8s',
         night_note:path.join(root,'templates','night-note.txt'),continue_prompt:path.join(root,'templates','continue.txt')},
       report:{

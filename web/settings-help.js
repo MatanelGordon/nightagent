@@ -24,7 +24,7 @@ const settingHelp = {
     repo: 'Optional. Leave it empty if your prompts or CLAUDE.md say where to work: steps then start in the Workdir on the Harness tab. With the folder of a Git repository here, each chain gets its own worktree and branch of it.',
     base_branch: 'The branch or commit that new chain branches start from. HEAD is whatever the repository has checked out. Do not leave it empty.',
     git_command: 'The Git program to use. Give a full path if the service does not find git.',
-    never_push: 'Stops an ordinary git push from the worktrees with a Git hook, so the work waits here for you to check. The other Git hooks of the repository, such as pre-commit, do not run there.',
+    never_push: 'Stops an ordinary git push by the harness with a Git hook, so the work waits here for you to check. While the harness works, the other Git hooks of the repository, such as pre-commit, do not run.',
     pattern: 'A regular expression that reads the step number, the chain letter and the name from a prompt file name. It needs three capture groups. Files that do not match are ignored.',
     branch_pattern: 'The name of each chain branch. {date} and {run_id} both become the run ID, and {chain} becomes the chain. Keep {chain} and one of the other two, or names repeat and steps fail.'
   },
