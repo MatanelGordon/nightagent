@@ -6,6 +6,7 @@ const weekdayNames = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday
 const ruleLabels = {daily:'Daily',weekly:'Weekly',cron:'Cron',interval:'Interval',script:'JavaScript'};
 const intervalUnits = {s:'seconds',m:'minutes',h:'hours',d:'days',w:'weeks'};
 const scheduleProblems = ['invalid','blocked'];
+const hostProblems = ['scripts_disabled','state_unavailable']; // Calculating again does not help.
 const maxPromptBytes = 65536;
 const schedulesPerPage = 50;
 const maxRefreshedSchedules = 200; // The API's page limit. A longer list only changes on request.
@@ -142,7 +143,7 @@ async function refreshScheduleStatus(version) {
   const last = status?.last_run;
   const actions = changed ? button('Reload','reload-schedule',{primary:true}) :
     link(scheduleProblems.includes(status.state) ? 'Fix' : 'Edit', scheduleHref(id,'edit')) +
-    (status.state === 'blocked' && status.issue?.code !== 'scripts_disabled' ? button('Recalculate','recalculate') : '') +
+    (status.state === 'blocked' && !hostProblems.includes(status.issue?.code) ? button('Recalculate','recalculate') : '') +
     (definition.settings && !definition.protected && status.state !== 'invalid' ? button(status.enabled ? 'Disable' : 'Enable','toggle-schedule') : '');
   replaceIfChanged($('#schedule-live'), header(status?.name || id, [id, status?.summary, status?.timezone].filter(Boolean).join(' · '), actions) +
     (changed ? '<p class="notice">This schedule was edited or removed since this page opened. Reload to see the current version.</p>' : '') +
@@ -210,15 +211,19 @@ function newDraft(capabilities) {
 // Values for the rule types that are not in use stay available while editing.
 function draftFrom({result, tag}) {
   const base = newDraft({service_timezone:state.timezone, default_time:'09:00'});
-  const fields = draftFields(result.settings || {}, base);
+  const fields = draftFields(result.settings, base);
   return {...base, ...fields, original:result.id, id:result.id, idEdited:true, tag, prompt:result.prompt ?? '', script:result.script ?? base.script, hadScript:result.script !== undefined,
     saved:result, raw:result.settings ? null : result.raw_settings, protection:result.protected, issue:result.issues?.[0]};
 }
-function draftFields({name = '', enabled = false, timezone, schedule = {}}, base) {
-  const [, count = base.rule.count, unit = base.rule.unit] = /^(\d+)(\w)$/.exec(schedule.every || '') || [];
-  return {name, enabled, timezone:timezone || base.timezone, type:ruleLabels[schedule.type] ? schedule.type : base.type,
-    rule:{...base.rule, count, unit, ...Object.fromEntries(['at','days','expression','anchor'].filter(key => schedule[key]).map(key => [key, schedule[key]]))}};
+function draftFields(settings, base) {
+  const schedule = settings?.schedule;
+  const [, count, unit] = /^(\d+)(\w)$/.exec(schedule?.every) || ['', base.rule.count, base.rule.unit];
+  return {...usableValues({name:'',enabled:false,timezone:base.timezone}, settings), type:ruleLabels[schedule?.type] ? schedule.type : base.type,
+    rule:{...usableValues(base.rule, schedule), count, unit}};
 }
+// Hand-written JSON may miss a value or give it the wrong type. Those keep their default.
+const usableValues = (defaults, values) => Object.fromEntries(Object.entries(defaults).map(([key, value]) =>
+  [key, values?.[key]?.constructor === value.constructor ? values[key] : value]));
 const ruleBuilders = {
   daily: ({at}) => ({type:'daily',at}),
   weekly: ({at, days}) => ({type:'weekly',days:weekdayNames.filter(day => days.includes(day)),at}),
@@ -230,7 +235,8 @@ const draftSettings = ({name, enabled, timezone, type, rule}) => ({version:1,nam
 const draftBody = value => ({id:value.id,prompt:value.prompt,settings:draftSettings(value),...(value.type === 'script' ? {script:value.script} : {})});
 
 function field(label, id, control, hint = '') {
-  return '<div class="field"><label for="' + id + '">' + esc(label) + '</label>' + control + (hint ? '<small id="' + id + '-hint">' + hint + '</small>' : '') + '<small class="error-text" role="alert" data-error-for="' + id + '"></small></div>';
+  const described = hint ? control.replace('id="' + id + '"', '$& aria-describedby="' + id + '-hint"') : control;
+  return '<div class="field"><label for="' + id + '">' + esc(label) + '</label>' + described + (hint ? '<small id="' + id + '-hint">' + hint + '</small>' : '') + '<small class="error-text" role="alert" data-error-for="' + id + '"></small></div>';
 }
 const textInput = (id, key, value, options = '') => '<input id="' + id + '" data-draft="' + key + '" value="' + esc(value) + '" ' + options + '>';
 
@@ -469,7 +475,7 @@ const scheduleActions = {
   'read-raw': () => {
     let settings;
     try { settings = JSON.parse($('#schedule-raw').value); } catch (error) { throw new Error('This is not valid JSON yet. ' + error.message); }
-    draft = {...draft, ...draftFields(settings || {}, draft), raw:null, dirty:true};
+    draft = {...draft, ...draftFields(settings, draft), raw:null, dirty:true};
     renderScheduleEditor();
   },
   'apply-conflict': applyConflict,

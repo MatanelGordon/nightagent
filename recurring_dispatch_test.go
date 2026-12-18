@@ -247,6 +247,34 @@ func TestRecurringDispatchSkipsOverlap(t *testing.T) {
 		m.tick(started.Add(15 * time.Minute))
 		m.wantRuns("build@2026-12-21T08:45:00Z", "build@2026-12-21T09:00:00Z")
 	})
+	t.Run("finished long before an outage ended", func(t *testing.T) {
+		m := begin(t, recurringSettings(t, nil))
+		away := m.root + ".away"
+		must(t, os.Rename(m.root, away))
+		m.scan(started.Add(10 * time.Minute))
+		m.tick(started.Add(15 * time.Minute))
+		m.finishRun(m.e.runs[0], "done", started.Add(20*time.Minute)) // 09:05
+		must(t, os.Rename(away, m.root))
+		back := started.Add(50 * time.Minute)
+		m.scan(back)
+		m.tick(back) // Skips 09:00 only, because nothing was running at 09:15.
+		m.tick(back)
+		m.wantRuns("build@2026-12-21T08:45:00Z", "build@2026-12-21T09:15:00Z")
+		m.wantNext("build", "2026-12-21T09:45:00Z")
+	})
+	t.Run("end of the run recorded after a restart", func(t *testing.T) {
+		s := recurringSettings(t, nil)
+		m := begin(t, s)
+		transition(m.e.runs[0].Steps[0], "done", "", started.Add(time.Minute))
+		must(t, m.e.persist(m.e.runs[0]))
+		m.stop()
+		m = manual(t, s)
+		restart := instant(t, "2026-12-21T09:42:00Z")
+		m.scan(restart)
+		m.calculateAll()
+		m.tick(restart)
+		m.wantRuns("build@2026-12-21T08:45:00Z", "build@2026-12-21T09:00:00Z")
+	})
 	t.Run("unfinished across a restart", func(t *testing.T) {
 		s := recurringSettings(t, nil)
 		begin(t, s).stop()

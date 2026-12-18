@@ -161,6 +161,9 @@ func publishDefinition(root, id string, files scheduleFiles, previous string) er
 	if err := recoverTransactions(root); err != nil { // An earlier save may have failed halfway.
 		return err
 	}
+	if exists(replaced) {
+		return newScheduleError(http.StatusConflict, "unsafe_definition", "An earlier save of this schedule is unfinished. Keep what you need from its folders in "+transactionsFolder+", then remove them.")
+	}
 	defer os.RemoveAll(staged)
 	if err := stageDefinition(staged, live, files); err != nil {
 		return err
@@ -169,7 +172,7 @@ func publishDefinition(root, id string, files scheduleFiles, previous string) er
 		return renameDurably(staged, live)
 	}
 	if err := swapFolders(staged, live, replaced, previous); err != nil {
-		if _, missing := os.Lstat(live); errors.Is(missing, fs.ErrNotExist) {
+		if !exists(live) {
 			err = errors.Join(err, renameDurably(replaced, live))
 		}
 		return err
@@ -232,6 +235,11 @@ func stageDefinition(staged, live string, files scheduleFiles) error {
 	return os.Chmod(staged, modeOf(live, modeOf(staged, 0750)))
 }
 
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return !errors.Is(err, fs.ErrNotExist)
+}
+
 func modeOf(path string, fallback os.FileMode) os.FileMode {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -272,23 +280,29 @@ func recoverTransactions(root string) error {
 		return err
 	}
 	for _, entry := range entries {
-		if err := recoverTransaction(root, filepath.Join(transactions, entry.Name())); err != nil {
-			log.Printf("recover schedule transaction %s: %v", entry.Name(), err)
+		id := strings.TrimSuffix(strings.TrimSuffix(entry.Name(), stagedSuffix), replacedSuffix)
+		if err := recoverTransaction(filepath.Join(root, id), filepath.Join(transactions, id)); err != nil {
+			log.Printf("recover the interrupted save of schedule %s: %v", id, err)
 		}
 	}
 	return nil
 }
 
-// recoverTransaction discards the old folder if the new one was published, and
-// restores it otherwise.
-func recoverTransaction(root, path string) error {
-	id, replaced := strings.CutSuffix(filepath.Base(path), replacedSuffix)
-	if !replaced {
-		return os.RemoveAll(path)
+// recoverTransaction restores the old folder if the new one was never published,
+// and discards it otherwise.
+func recoverTransaction(live, transaction string) error {
+	staged, replaced := transaction+stagedSuffix, transaction+replacedSuffix
+	if exists(replaced) {
+		settle := discardReplaced
+		switch {
+		case !exists(live):
+			settle = renameDurably
+		case exists(staged): // Someone wrote the folder again, so the old one is the only copy.
+			return errors.New("the folder was written again since, so both versions stay in " + filepath.Dir(transaction))
+		}
+		if err := settle(replaced, live); err != nil {
+			return err
+		}
 	}
-	live := filepath.Join(root, id)
-	if _, err := os.Lstat(live); errors.Is(err, fs.ErrNotExist) {
-		return renameDurably(path, live)
-	}
-	return discardReplaced(path, live)
+	return os.RemoveAll(staged)
 }

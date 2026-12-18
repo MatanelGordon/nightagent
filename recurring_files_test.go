@@ -241,6 +241,29 @@ func TestRecurringFilesStuckTransactionIsIsolated(t *testing.T) {
 	}
 }
 
+// Someone saw that the folder was gone and wrote it again before the next start.
+// The interrupted save then holds the only copy of the previous text.
+func TestRecurringFilesRewrittenBeforeRecovery(t *testing.T) {
+	root := t.TempDir()
+	transactions := filepath.Join(root, transactionsFolder)
+	current := filesFor(settingsJSON("Current", true, dailyRule), "Written by hand")
+	writeSchedule(t, root, "review", current)
+	writeSchedule(t, transactions, "review"+replacedSuffix, filesFor(settingsJSON("Before", true, dailyRule), "Before"))
+	writeSchedule(t, transactions, "review"+stagedSuffix, filesFor(settingsJSON("After", true, dailyRule), "After"))
+	must(t, recoverTransactions(root))
+	wantCode(t, publishDefinition(root, "review", current, scheduleRevision("review", current)), "unsafe_definition")
+	must(t, recoverTransactions(root))
+	for path, want := range map[string]string{
+		filepath.Join(root, "review"):                        "Written by hand",
+		filepath.Join(transactions, "review"+replacedSuffix): "Before",
+		filepath.Join(transactions, "review"+stagedSuffix):   "After",
+	} {
+		if b, err := os.ReadFile(filepath.Join(path, schedulePromptFile)); err != nil || string(b) != want {
+			t.Errorf("%s holds %q (%v), want %q", path, b, err, want)
+		}
+	}
+}
+
 func TestRecurringFilesNewFolderKeepsInheritedGroup(t *testing.T) {
 	root := t.TempDir()
 	must(t, os.Chmod(root, 0770|os.ModeSetgid))

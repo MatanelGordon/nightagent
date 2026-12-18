@@ -34,7 +34,7 @@ These endpoints read and write the [recurring prompt](CONFIG.md#recurring-prompt
 | --- | --- |
 | GET /api/schedules | Returns `items`, `next_cursor`, `server_time` and `capabilities`. Waiting schedules come first, then the next due. Filter with `q`, `type` and `state`. `state=problem` finds invalid and blocked ones. |
 | POST /api/schedules | Creates a schedule and returns HTTP 201. |
-| GET /api/schedules/{id} | Returns the definition with its `ETag`. If `settings.json` cannot be read, `settings` is null and `raw_settings` holds the text. |
+| GET /api/schedules/{id} | Returns the definition with its `ETag`. If `settings.json` cannot be read, `settings` is null and `raw_settings` holds the text. `issues` lists problems, and `protected` says why NightAgent would refuse a save. Leave these three out when you send the definition back. |
 | PUT /api/schedules/{id} | Replaces the whole definition. Send the `ETag` you read as `If-Match`. |
 | GET /api/schedules/{id}/status | Returns `state`, `next_at`, `active_run`, `last_run`, `issue` and the current `revision`. |
 | GET /api/schedules/{id}/runs | Returns past and active runs, newest first, also after the folder was removed. |

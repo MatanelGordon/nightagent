@@ -48,9 +48,17 @@ func referTo(r *run) *runReference {
 // latestRuns finds the active and last finished run of every schedule in one pass.
 type scheduleRuns struct{ active, last *run }
 
-// workingAt reports whether a run that started before due was unfinished then.
-func (runs scheduleRuns) workingAt(due time.Time) bool {
-	return runs.active != nil || runs.last != nil && !runs.last.Finished.Before(due)
+// workingUntil returns when the latest run stopped working, or now if it has not.
+// A scheduled run has one step. Its end is exact, while the end of the run may
+// only be recorded after a restart.
+func (runs scheduleRuns) workingUntil(now time.Time) time.Time {
+	switch {
+	case runs.active != nil:
+		return now
+	case runs.last != nil:
+		return runs.last.Steps[0].Finished
+	}
+	return time.Time{}
 }
 
 func (r *recurring) latestRuns() map[string]scheduleRuns {
