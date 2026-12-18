@@ -51,6 +51,7 @@ func TestRecurringScriptFailures(t *testing.T) {
 	for name, test := range map[string]struct{ source, code, message string }{
 		"syntax error":      {"const a =\n)", "script_syntax", "Line 2:1"},
 		"duplicate const":   {"const a = 1\nconst a = 2", "script_syntax", "Line 2"},
+		"control character": {"/(?<=\x1b[31m/", "script_syntax", ""},
 		"thrown after":      {valid + "\nthrow new TypeError('private text')", "script_error", "TypeError on line 2"},
 		"reference error":   {"missing()", "script_error", "ReferenceError"},
 		"nothing printed":   {"1", "script_output", ""},
@@ -71,7 +72,7 @@ func TestRecurringScriptFailures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, err := runner.next(context.Background(), runner.live, []byte(test.source), "UTC", after)
 			issue := wantCode(t, err, test.code)
-			if !strings.Contains(issue.Message, test.message) || strings.Contains(issue.Message, "private text") {
+			if !strings.Contains(issue.Message, test.message) || strings.Contains(issue.Message, "private text") || strings.ContainsAny(issue.Message, "\x1b\n") {
 				t.Fatalf("message: %s", issue.Message)
 			}
 		})
