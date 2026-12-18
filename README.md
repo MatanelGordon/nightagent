@@ -1,0 +1,259 @@
+<div align="center">
+
+<img src=".github/assets/banner.svg" alt="NightAgent: queue Claude Code prompts before you leave, wake up to finished work and a morning report" width="100%">
+
+<br>
+<br>
+
+[![Version](https://img.shields.io/badge/version-0.1.1-f2b84b?style=flat-square&labelColor=161936)](CHANGELOG.md)
+[![Go](https://img.shields.io/badge/go-1.21%2B-00ADD8?style=flat-square&logo=go&logoColor=white&labelColor=161936)](go.mod)
+![Linux amd64 and arm64](https://img.shields.io/badge/linux-amd64%20%7C%20arm64-9b9fff?style=flat-square&logo=linux&logoColor=white&labelColor=161936)
+![Runs fully offline](https://img.shields.io/badge/runtime-fully%20offline-4fd18b?style=flat-square&labelColor=161936)
+![Runs Claude Code](https://img.shields.io/badge/runs-Claude%20Code-d97757?style=flat-square&logo=claude&logoColor=white&labelColor=161936)
+
+**A self-hosted overnight runner for Claude Code.**<br>
+Drop prompt files in a folder before you leave. NightAgent runs them while you sleep,<br>
+waits out usage limits, resumes the same session, and has a report ready by morning.
+
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Writing prompts](#writing-prompts) · [Configuration](#configuration) · [Development](#development) · [Docs](#documentation)
+
+</div>
+
+<br>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/tonight-desktop.png" alt="The Tonight page: two chains running, with per-step status and attempt counts"></td>
+    <td width="50%"><img src="docs/screenshots/report-desktop.png" alt="A morning report: execution timeline with a budget wait, decisions, follow-ups and run details"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Tonight</b> · live chains, steps, attempts and budget waits</sub></td>
+    <td align="center"><sub><b>Morning report</b> · timeline, decisions and what needs your attention</sub></td>
+  </tr>
+</table>
+
+## Highlights
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🌙 Queue it, then leave</h3>
+      Drop Markdown prompts into a shared inbox, or write them in the browser. At the scheduled time NightAgent snapshots the inbox and runs the snapshot, so you can keep editing tomorrow's prompts.
+    </td>
+    <td width="50%" valign="top">
+      <h3>⛓️ Chains, in order and in parallel</h3>
+      <code>1a</code>, <code>2a</code> and <code>3a</code> run one after another. <code>1b</code> runs at the same time in its own chain. You choose how many chains run at once.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>⏳ Survives usage limits</h3>
+      When Claude hits its usage limit, NightAgent waits, retries every few minutes and resumes the <i>same</i> Claude session, so no work is lost. It also picks up where it left off after its own restart.
+    </td>
+    <td valign="top">
+      <h3>🧾 Reports by morning</h3>
+      Your own vLLM model summarises each transcript, in chunks when it is long, into a self-contained HTML report with a timeline, decisions, follow-ups, token use, and links to any pull requests Claude mentions.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>📡 Headless, browser-first</h3>
+      Watch progress live, edit prompts and settings, pause a run and read reports from any machine on the network. The VM needs no desktop. Optional Basic Auth is built in.
+    </td>
+    <td valign="top">
+      <h3>🔌 Made for air-gapped networks</h3>
+      One static Go binary with the UI and fonts embedded: no CDNs, no telemetry. The release zip also carries the full vendored source and Go toolchains, so you can rebuild with no network.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>🌿 Git worktrees, no pushes</h3>
+      A chain that names a repository works in its own worktree, on a <code>night/{date}/chain-{chain}</code> branch. A pre-push hook blocks <code>git push</code> unless you turn that off.
+    </td>
+    <td valign="top">
+      <h3>🛡️ Leaves your Claude config alone</h3>
+      <code>claude-setup</code> asks Claude to merge NightAgent's settings into your <code>settings.json</code>. It refuses any merge that drops or changes one of your values, keeps a backup, and has a <code>-dry-run</code>.
+    </td>
+  </tr>
+</table>
+
+## How it works
+
+```mermaid
+flowchart LR
+    inbox["📥 inbox/*.md"] -- "17:00 snapshot" --> chains{{"chains in parallel<br/>steps in order"}}
+    chains --> claude["Claude Code"]
+    claude -- "usage limit" --> wait["⏳ wait and retry"]
+    wait -- "resume session" --> claude
+    claude -- "final answer" --> model["vLLM summary"]
+    model --> report["🧾 HTML report"]
+
+    classDef night fill:#161936,stroke:#2b3055,color:#ecedf6
+    classDef amber fill:#f2b84b,stroke:#f2b84b,color:#0e1022
+    class inbox,chains,wait,model night
+    class claude,report amber
+```
+
+Everything a run produces lands in the shared folder, so you can read it from Windows or any other machine:
+
+```text
+share/
+├── inbox/                 you drop prompts here
+├── archive/<run-id>/      the exact prompts that ran
+├── results/<run-id>/      Claude's final answers, plus .state/ with logs and run.json
+└── responses/<run-id>/    one HTML report per prompt and an index for the night
+```
+
+## Quick start
+
+NightAgent ships as a single offline zip for a Linux VM (x86-64 or ARM64, systemd). Build it on a connected machine with `make toolchains dist`, copy `dist/nightagent-0.1.1.zip` to the VM, then:
+
+```sh
+# 1. Install: a systemd service and a "nightagent" user, files under /opt/nightagent
+unzip nightagent-0.1.1.zip -d nightagent-0.1.1 && cd nightagent-0.1.1
+sudo ./install.sh
+
+# 2. Configure the Claude command, schedule and vLLM endpoint
+sudoedit /opt/nightagent/config/nightagent.yaml /opt/nightagent/config/nightagent.env
+
+# 3. Preview the merge of NightAgent's Claude settings into yours; drop -dry-run to apply it
+sudo -u nightagent -H sh -c 'set -a; . /opt/nightagent/config/nightagent.env; exec /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml claude-setup -dry-run'
+
+# 4. Check everything, then start
+sudo -u nightagent /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml doctor
+sudo systemctl start nightagent
+```
+
+Open `http://VM_HOST:8080/` from any machine on the network. With no root access, use `./install.sh --no-systemd --prefix /absolute/path` instead. Upgrades, firewall notes and troubleshooting are in [Operations](docs/OPERATIONS.md).
+
+> [!NOTE]
+> The installer never touches `~/.claude`. Claude Code and your vLLM server come from your own network. NightAgent only needs to know how to call them.
+
+## Writing prompts
+
+A prompt is a Markdown file named `<step><chain>-<slug>.md`. The number is the step and the letter is the chain:
+
+```text
+inbox/
+├── 1a-plan.md     ┐ chain a: runs in order
+├── 2a-tests.md    ┘
+└── 1b-docs.md       chain b: runs at the same time as chain a
+```
+
+Files that don't match, such as `notes.md`, are listed as ignored. A duplicate step in a chain blocks the run, so you notice before night falls. The pattern itself is configurable.
+
+A prompt can start with optional YAML front matter:
+
+```markdown
+---
+repo: /srv/git/my-service
+model: opus
+timeout: 1h15m
+max_retries: 1
+---
+Review the project and write a short implementation plan.
+```
+
+| Field | What it does |
+| --- | --- |
+| `repo` | Local Git repository. The chain works in its own managed worktree. |
+| `workdir` | Working directory. With `repo`, a subdirectory of the worktree. |
+| `model` | Passed to Claude as `--model`. |
+| `timeout` | Time limit per attempt, such as `25m` or `1h15m`. |
+| `max_retries` | Retries after an ordinary failure. `0` turns them off. |
+| `extra_args` | Extra arguments for this prompt's Claude command. |
+| `skip_report` | Skip the automatic report. You can still ask for one later. |
+
+## Configuration
+
+One YAML file holds every path, time, limit, pattern, command and template. Any key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`, for example `NIGHTAGENT_SERVER_PORT=9080`. The Settings page edits the same file and shows which values come from the environment.
+
+```yaml
+schedule:
+  timezone: UTC
+  days: [Sunday, Monday, Tuesday, Wednesday, Thursday]
+  start: '17:00'        # snapshot the inbox and start running
+  stop_after: '07:30'   # start no new attempts after this
+chains:
+  max_parallel_chains: 2
+  never_push: true      # pre-push hook in managed worktrees
+report:
+  url: http://vllm.internal:8000/v1
+  model: your-model
+server:
+  port: 8080
+  username: ''          # set both to require Basic Auth
+  password: ''
+```
+
+The commented [nightagent.example.yaml](nightagent.example.yaml) lists every option, and [Configuration](docs/CONFIG.md) explains them.
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `serve` | Runs the scheduler, web UI and HTTP API. |
+| `run-now` | Starts a run immediately, through the running service if there is one. |
+| `validate` | Checks the configuration and every prompt in the inbox. |
+| `doctor` | Tests executables, folder writes, templates, timezone and the report model. |
+| `diagnostics` | Prints listener, paths, disk space and run counts as JSON, without secrets or prompt text. |
+| `claude-setup` | Merges NightAgent's Claude Code settings into yours. Takes `-dry-run` and `-settings PATH`. |
+| `version` | Prints the version. |
+
+Run any of them as `nightagent -config PATH COMMAND`.
+
+## Development
+
+You need Go 1.21 or later; releases are built with Go 1.26.11. Builds never touch the network: dependencies are vendored and `GOPROXY` is off.
+
+```sh
+make build          # build/nightagent for this machine
+make test           # unit and integration tests against a fake Claude and a fake vLLM
+make e2e            # browser run with desktop and phone screenshots (Node 20+)
+make toolchains     # download the Go toolchain archives for the zip (needs network)
+make dist           # dist/nightagent-<version>.zip with Linux amd64 and arm64 binaries
+make offline-check  # verify the zip and run its packaged smoke test (Linux)
+```
+
+`make e2e` uses Playwright Core and a local Chromium. Point `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` at them if they are not found.
+
+<details>
+<summary><b>Project layout</b></summary>
+
+<br>
+
+| Path | What lives there |
+| --- | --- |
+| `main.go` | Command line and commands |
+| `engine.go` | Run state, recovery, scheduling and dispatch |
+| `runner.go` | Claude attempts, usage-limit waits, retries and Git worktrees |
+| `prompts.go` | Prompt names and front matter |
+| `report.go` | vLLM summaries and HTML reports |
+| `server.go` | HTTP API, live events and the embedded UI |
+| `config.go` | Defaults, YAML and environment overrides |
+| `claudesetup.go`, `settingsmerge.go` | `claude-setup` |
+| `web/` | The UI: HTML, CSS, JavaScript and fonts, embedded in the binary |
+| `templates/` | Night note, continue prompt, Claude settings, summary prompts and report template |
+| `scripts/` | Release, toolchain and browser-test scripts |
+| `testdata/` | Fake Claude, fake vLLM and the offline smoke test |
+| `vendor/` | Vendored Go dependencies |
+
+</details>
+
+## Documentation
+
+| | |
+| --- | --- |
+| [Configuration](docs/CONFIG.md) | Every option, prompt front matter, commands and templates |
+| [Operations](docs/OPERATIONS.md) | Install, upgrade, Claude settings and troubleshooting on an offline RHEL VM |
+| [HTTP API](docs/API.md) | The endpoints behind the web UI |
+| [Decisions](docs/DECISIONS.md) | Why NightAgent works the way it does |
+| [Changelog](CHANGELOG.md) | What changed in each release |
+
+<br>
+
+<div align="center">
+<sub>Space Grotesk, Inter and JetBrains Mono are bundled under the SIL Open Font License. Third-party licenses are in <a href="LICENSES">LICENSES</a>.</sub>
+<br>
+<sub>Made for long nights and short mornings. 🌙</sub>
+</div>

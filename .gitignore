@@ -1,0 +1,6 @@
+/build/
+/dist/
+/nightagent.yaml
+/share/
+/node_modules/
+.DS_Store

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Summary.Title}} · NightAgent</title>
+<style>
+{{.Font}}
+:root{color-scheme:light;font-family:Inter,system-ui,sans-serif;background:#f3f4f8;color:#171a33;--muted:#565c76;--line:#dadde9;--brand:#5544a9}
+*{box-sizing:border-box}body{margin:0}main{max-width:1130px;margin:auto;padding:32px 24px 48px}
+.masthead,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}.masthead{margin-bottom:18px;color:var(--muted);font-size:.83rem}.brand{font-weight:800;color:var(--brand)}
+.hero{background:#171833;color:#f9f9ff;border-radius:18px;padding:clamp(23px,5vw,48px);border-left:5px solid #e4b752;margin-bottom:20px}.kicker{text-transform:uppercase;letter-spacing:.13em;color:#f6cc79;font-size:.72rem;font-weight:750}
+h1{font-size:clamp(1.9rem,4vw,3.35rem);letter-spacing:-.05em;line-height:1.12;margin:10px 0 14px;overflow-wrap:anywhere}.hero p{max-width:68ch;color:#e3e3f3;margin:0}
+h2{font-size:1.05rem;margin:0 0 14px;letter-spacing:-.02em}h3{font-size:.9rem;margin:16px 0 6px}
+p,li,dd{font-size:.9rem;line-height:1.58;overflow-wrap:anywhere}p{white-space:pre-wrap;margin:8px 0}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 264px;gap:16px;align-items:start}.cards{display:grid;grid-template-columns:1fr 1fr;gap:14px}.panel{background:#fff;border:1px solid var(--line);border-radius:13px;padding:20px;margin-bottom:14px}.attention{background:#fff7e8;border-color:#eedbb3}
+.timeline{display:flex;height:14px;background:#dbe0ef;border-radius:8px;overflow:hidden;margin:9px 0}.work{background:#6252cd}.wait{background:repeating-linear-gradient(135deg,#a96012 0 4px,#ffd594 4px 9px)}.idle{background:#c8cde0}
+.legend,.small{font-size:.77rem;color:var(--muted)}.legend{display:flex;flex-wrap:wrap;gap:8px 16px}.legend span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--swatch);margin-right:5px}.working{--swatch:#6252cd}.budget{--swatch:#b86e17}.queued{--swatch:#8d94b1}
+.metrics{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.metric{background:#f0eff8;border-radius:8px;padding:7px 10px;font-size:.8rem}.metric strong{font-variant-numeric:tabular-nums}
+ul{margin:0;padding-left:18px}li+li{margin-top:7px}.decision+.decision{border-top:1px solid var(--line);padding-top:9px;margin-top:9px}.decision p{margin-bottom:0}
+dl{margin:0 0 15px}dt{font-size:.74rem;color:var(--muted);margin-top:10px}dd{margin:3px 0}.actions{display:grid;gap:7px}.actions a,.pr{border:1px solid #d7d4ee;border-radius:8px;padding:8px 10px;color:#46358d;text-decoration:none;font-weight:700;font-size:.8rem;overflow-wrap:anywhere}.pr{display:block;margin-top:7px;background:#f1efff}.actions a:hover,.pr:hover{text-decoration:underline}a:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
+footer{border-top:1px solid var(--line);padding-top:12px;color:var(--muted);font-size:.76rem;overflow-wrap:anywhere}
+@media(max-width:720px){main{padding:18px 13px 30px}.layout,.cards{grid-template-columns:1fr}.panel{padding:16px}}
+</style>
+</head>
+<body>
+<main>
+  <div class="masthead"><span class="brand">NightAgent</span><span>Morning report · {{.Run}}</span></div>
+  <header class="hero"><div class="kicker">Run summary</div><h1>{{.Summary.Title}}</h1><p>{{.Summary.TLDR}}</p></header>
+  <div class="layout">
+    <div>
+      <section class="panel">
+        <h2>Execution timeline</h2>
+        {{if .Timeline}}
+        <div class="timeline" aria-label="Execution timeline">{{range .Timeline}}<div class="{{.Class}}" style="width:{{printf "%.4f" .Width}}%" role="img" aria-label="{{.Label}}" title="{{.Label}}"></div>{{end}}</div>
+        <div class="legend"><span class="working">Working</span><span class="budget">Budget wait</span><span class="queued">Queued</span></div>
+        {{else}}<p class="small">No execution intervals recorded.</p>{{end}}
+        <div class="metrics"><span class="metric"><strong>{{.Step.Attempts}}</strong> {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}}</span><span class="metric"><strong>{{.Step.Waits}}</strong> {{if eq .Step.Waits 1}}budget wait{{else}}budget waits{{end}}</span></div>
+      </section>
+      {{if .PullRequests}}<section class="panel"><h2>Pull requests in the final output</h2>{{range .PullRequests}}<a class="pr" href="{{.}}">{{.}}</a>{{end}}</section>{{end}}
+      <div class="cards">
+        {{if .Summary.Decisions}}<section class="panel"><h2>Decisions</h2>{{range .Summary.Decisions}}<div class="decision"><strong>{{.What}}</strong><p>{{.Why}}</p></div>{{end}}</section>{{end}}
+        {{if or .Summary.NeedsAttention .Summary.LeftUndone}}<section class="panel attention"><h2>Follow-up</h2>
+          {{if .Summary.NeedsAttention}}<h3>Needs review</h3><ul>{{range .Summary.NeedsAttention}}<li>{{.}}</li>{{end}}</ul>{{end}}
+          {{if .Summary.LeftUndone}}<h3>Still open</h3><ul>{{range .Summary.LeftUndone}}<li>{{.}}</li>{{end}}</ul>{{end}}
+        </section>{{end}}
+      </div>
+      {{if .Summary.Notes}}<section class="panel"><h2>Notes</h2><p>{{.Summary.Notes}}</p></section>{{end}}
+    </div>
+    <aside class="panel">
+      <h2>Run details</h2>
+      <dl><dt>Prompt</dt><dd>{{.Step.Name}}</dd><dt>Status</dt><dd>{{.Step.Status}}</dd><dt>Started</dt><dd>{{.Step.Started.Format "02 Jan · 15:04 MST"}}</dd><dt>Finished</dt><dd>{{.Step.Finished.Format "02 Jan · 15:04 MST"}}</dd>{{if .Step.Branch}}<dt>Branch</dt><dd>{{.Step.Branch}}</dd>{{end}}{{if .Step.Session}}<dt>Session</dt><dd>{{.Step.Session}}</dd>{{end}}</dl>
+      <div class="actions"><a href="{{.Raw}}">Raw Claude output</a><a href="{{.Rerun}}">Rerun this step</a></div>
+    </aside>
+  </div>
+  <footer>NightAgent · {{.Model}} · {{.Calls}} {{if eq .Calls 1}}model call{{else}}model calls{{end}}{{if .Usage.PromptTokens}} · {{.Usage.PromptTokens}} input tokens / {{.Usage.CompletionTokens}} output tokens{{end}}{{with .Usage.CostLabel}} · USD {{.}}{{end}}</footer>
+</main>
+</body>
+</html>

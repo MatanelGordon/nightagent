@@ -1,0 +1,1 @@
+You are running unattended overnight. Do not ask questions. Commit your work to the current branch. End with a ## Summary section covering what you did, why, and anything left undone or uncertain.
