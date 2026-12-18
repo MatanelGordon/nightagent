@@ -73,7 +73,7 @@ When clocks go forward over a chosen local time, the prompt runs at the next val
 
 ### JavaScript schedules
 
-Set `recurring.scripts_enabled` in the configuration file or environment and restart. The Settings page shows the value but cannot change it. The script prints one date after `input.after`. That is the moment the previous run started, a date was skipped, or you enabled the schedule:
+Set `recurring.scripts_enabled` in the configuration file or environment and restart. The Settings page shows the value but cannot change it. The script prints one date after `input.after`. That is the moment the previous run started, or the moment you enabled the schedule. After a skipped date it is the moment of the skip, or the end of the long run if that was earlier:
 
 ```js
 // Wait 3 hours on Fridays and 90 minutes on other days.
