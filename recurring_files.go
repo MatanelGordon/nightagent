@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -99,11 +100,12 @@ func readDefinition(root, id string) (definition, error) {
 	extra := ""
 	for _, entry := range entries {
 		name := entry.Name()
-		if strings.HasPrefix(name, ".") {
+		// A save can always move a hidden file along, but not every hidden folder.
+		if strings.HasPrefix(name, ".") && !entry.IsDir() {
 			continue
 		}
 		if known := slices.Contains([]string{schedulePromptFile, scheduleSettingsFile, scheduleScriptFile}, name); !known {
-			extra = fmt.Sprintf("Remove the unexpected file %s before saving changes here.", safeEntryName(name))
+			extra = fmt.Sprintf("Remove the unexpected entry %s before saving changes here.", safeEntryName(name))
 			continue
 		}
 		content, err := readScheduleFile(filepath.Join(dir, name))
@@ -172,7 +174,10 @@ func publishDefinition(root, id string, files scheduleFiles, previous string) er
 		}
 		return err
 	}
-	return discardReplaced(replaced, live)
+	if err := discardReplaced(replaced, live); err != nil { // The save itself is complete.
+		log.Printf("clean up schedule %s: %v", id, err)
+	}
+	return nil
 }
 
 func swapFolders(staged, live, replaced, previous string) error {
@@ -224,7 +229,7 @@ func stageDefinition(staged, live string, files scheduleFiles) error {
 			return err
 		}
 	}
-	return os.Chmod(staged, modeOf(live, 0750))
+	return os.Chmod(staged, modeOf(live, modeOf(staged, 0750)))
 }
 
 func modeOf(path string, fallback os.FileMode) os.FileMode {
@@ -255,8 +260,8 @@ func syncDir(path string) error {
 	return dir.Sync()
 }
 
-// recoverTransactions finishes saves that a crash interrupted. If the new folder
-// was published, the old one is discarded. Otherwise the old one is restored.
+// recoverTransactions finishes saves that a crash interrupted. A save that cannot
+// be finished stays where it is and only affects its own schedule.
 func recoverTransactions(root string) error {
 	transactions := filepath.Join(root, transactionsFolder)
 	entries, err := os.ReadDir(transactions)
@@ -267,22 +272,23 @@ func recoverTransactions(root string) error {
 		return err
 	}
 	for _, entry := range entries {
-		path := filepath.Join(transactions, entry.Name())
-		if id, replaced := strings.CutSuffix(entry.Name(), replacedSuffix); replaced {
-			live := filepath.Join(root, id)
-			if _, err = os.Lstat(live); errors.Is(err, fs.ErrNotExist) {
-				err = renameDurably(path, live)
-			} else {
-				err = discardReplaced(path, live)
-			}
-			if err != nil {
-				return err
-			}
-			continue
-		}
-		if err = os.RemoveAll(path); err != nil {
-			return err
+		if err := recoverTransaction(root, filepath.Join(transactions, entry.Name())); err != nil {
+			log.Printf("recover schedule transaction %s: %v", entry.Name(), err)
 		}
 	}
 	return nil
+}
+
+// recoverTransaction discards the old folder if the new one was published, and
+// restores it otherwise.
+func recoverTransaction(root, path string) error {
+	id, replaced := strings.CutSuffix(filepath.Base(path), replacedSuffix)
+	if !replaced {
+		return os.RemoveAll(path)
+	}
+	live := filepath.Join(root, id)
+	if _, err := os.Lstat(live); errors.Is(err, fs.ErrNotExist) {
+		return renameDurably(path, live)
+	}
+	return discardReplaced(path, live)
 }

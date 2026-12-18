@@ -283,6 +283,9 @@ func (e *engine) snapshotInbox(now time.Time) (*run, error) {
 	return r, nil
 }
 
+// runFolders hold one folder for each run, named after its ID.
+var runFolders = []string{"archive", "results", "responses"}
+
 // newRunID formats the start time and adds a suffix when the ID is taken.
 func (e *engine) newRunID(now time.Time) (string, error) {
 	base := now.In(e.s.zone).Format(e.s.str("folders", "run_id_format"))
@@ -292,7 +295,7 @@ func (e *engine) newRunID(now time.Time) (string, error) {
 			id = fmt.Sprintf("%s-%d", base, n)
 		}
 		taken := false
-		for _, key := range []string{"results", "archive", "responses"} {
+		for _, key := range runFolders {
 			_, err := os.Stat(filepath.Join(e.s.folder(key), id))
 			if err != nil && !errors.Is(err, os.ErrNotExist) {
 				return "", err
@@ -331,15 +334,17 @@ func (e *engine) createRun(now time.Time, items []prompt, source *origin, audit 
 		}
 		r.Steps = append(r.Steps, s)
 	}
-	archive := filepath.Join(e.s.folder("archive"), id)
-	if err = os.Rename(tmp, archive); err != nil {
-		return nil, err
-	}
 	defer func() {
-		if _, err := os.Stat(e.statePath(id)); errors.Is(err, os.ErrNotExist) {
-			os.RemoveAll(archive) // The run was not committed, so do not leave copies behind.
+		if _, err := os.Stat(e.statePath(id)); !errors.Is(err, os.ErrNotExist) {
+			return
+		}
+		for _, key := range runFolders { // The run was not committed. Leave nothing behind.
+			os.RemoveAll(filepath.Join(e.s.folder(key), id))
 		}
 	}()
+	if err = os.Rename(tmp, filepath.Join(e.s.folder("archive"), id)); err != nil {
+		return nil, err
+	}
 	state := filepath.Dir(e.statePath(id))
 	for _, dir := range []string{state, filepath.Join(e.s.folder("responses"), id)} {
 		if err = os.MkdirAll(dir, 0750); err != nil {

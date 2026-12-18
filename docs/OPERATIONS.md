@@ -36,7 +36,7 @@ Sourcing `nightagent.env` with `sh` needs values without unquoted spaces. For a 
 3. Set `recurring.enabled: true` in Settings or the YAML file. Run `doctor` to test the folder lock, and the script limits if you allow scripts.
 4. Enable the schedule and watch its first run.
 
-`scheduled/` must be apart from the inbox, results, responses, archive and worktree folders, and only one NightAgent service may use it. Other people can edit it over the share. To change several files at once, disable the schedule, copy the files, then enable it. Keep unrelated files out of the schedule folders, because they block saves from the browser.
+`scheduled/` must be apart from the inbox, results, responses, archive and worktree folders, and only one NightAgent service may use it. Other people can edit it over the share. To change several files at once, disable the schedule, copy the files, then enable it. Keep unrelated files and folders out of the schedule folders, because they block saves from the browser. A schedule folder that disappears or cannot be read counts as removed, also when its drive is unmounted. A date that was waiting is then dropped.
 
 A one-minute schedule creates 1,440 runs a day, and NightAgent never deletes archives, results or reports. Watch the disk space in `diagnostics`.
 

@@ -72,9 +72,10 @@ async function scheduleListView(version) {
   await loadSchedules(version);
 }
 async function loadSchedules(version, {cursor = '', limit = schedulesPerPage} = {}) {
-  const filters = scheduleFilters;
+  const filters = scheduleFilters, previous = scheduleList;
   const result = await api('schedules?' + new URLSearchParams({...filters, cursor, limit}));
   if (version !== routeVersion || filters !== scheduleFilters || !$('#schedule-list')) return;
+  if (!cursor && scheduleList !== previous) return; // Another response arrived first.
   scheduleList = cursor ? {...result, items:[...scheduleList.items, ...result.items]} : result;
   replaceIfChanged($('#schedule-list'), scheduleRows());
 }
@@ -450,7 +451,9 @@ const scheduleActions = {
     await refreshScheduleStatus(routeVersion);
   },
   'more-history': async () => {
+    const version = routeVersion;
     const result = await api('schedules/' + encode(scheduleDetail.id) + '/runs?cursor=' + scheduleDetail.cursor);
+    if (version !== routeVersion) return;
     scheduleDetail = {...scheduleDetail, history:[...scheduleDetail.history, ...result.items], cursor:result.next_cursor};
     replaceIfChanged($('#schedule-history'), historyTable());
   },
