@@ -32,8 +32,9 @@ IDs in parentheses are rows of the plan's acceptance matrix.
 - [x] The HTTP API enforces tags, validation, paging and redaction (A1-A4)
       CHECK: sh .plan/recurring-prompts/gates/run-tests.sh '^TestRecurringAPI'
       EVIDENCE: 2026-12-18, exit 0
-- [ ] The schedule command adds, lists, enables and disables schedules, and refuses bad input
+- [x] The schedule command adds, lists, enables and disables schedules, and refuses bad input
       CHECK: sh .plan/recurring-prompts/gates/run-tests.sh '^TestRecurringCommand'
+      EVIDENCE: 2026-12-18, exit 0, 93.0% of the command file; root and the service account also tried by hand in a Linux container
 - [x] Switches, folder overlap, validate, doctor and diagnostics cover recurring prompts
       CHECK: sh .plan/recurring-prompts/gates/run-tests.sh '^TestRecurring(Config|Checks)'
       EVIDENCE: 2026-12-18, exit 0
