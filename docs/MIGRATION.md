@@ -273,9 +273,11 @@ mkdir "$K"
 [ ! -f "$C/CLAUDE.md.template" ] || cp -p "$C/CLAUDE.md.template" "$K/"
 S=$(cat "$B/settings.path")
 before=$(cksum "$S" 2>/dev/null || :)
+had=; [ ! -e "$B/settings.filled" ] || had=1
+touch "$B/settings.filled" # rollback restores settings.json only with this file. It stays if the block is cut off
 failed=
 sh "$W/release/install.sh" $OPTIONS || failed=1
-[ "$before" = "$(cksum "$S" 2>/dev/null || :)" ] || touch "$B/settings.filled" # rollback undoes only this
+[ -n "$had" ] || [ "$before" != "$(cksum "$S" 2>/dev/null || :)" ] || rm -f "$B/settings.filled"
 [ -z "$failed" ] || { echo 'STOP: the installer failed. The old process is still running'; exit 1; }
 rm -f /opt/nightagent/bin/nightagent.new
 [ ! -f "$B/config/CLAUDE.md.template" ] || cp -p "$B/config/CLAUDE.md.template" "$C/"
