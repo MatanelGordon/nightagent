@@ -233,6 +233,8 @@ make dist           # dist/nightagent-<version>.zip with Linux amd64 and arm64 b
 make offline-check  # verify the zip and run its packaged smoke test (Linux)
 ```
 
+Every pull request to `main` runs `make test` on GitHub. Run `make e2e` yourself, it is not part of that check.
+
 `make e2e` uses Playwright Core and a local Chromium. Point `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` at them if they are not found.
 
 <details>
