@@ -80,11 +80,11 @@ waits out usage limits, resumes the same session, and has a report ready by morn
 ## How it works
 
 ```mermaid
-flowchart LR
-    inbox["📥 inbox/*.md"] -- "17:00 snapshot" --> chains{{"chains in parallel<br/>steps in order"}}
+flowchart TD
+    inbox["📥 inbox/*.md"] -- "snapshot at 17:00" --> chains{{"chains run in parallel<br/>steps run in order"}}
     chains --> claude["Claude Code"]
     claude -- "usage limit" --> wait["⏳ wait and retry"]
-    wait -- "resume session" --> claude
+    wait -- "resume the same session" --> claude
     claude -- "final answer" --> model["vLLM summary"]
     model --> report["🧾 HTML report"]
 
@@ -135,9 +135,9 @@ A prompt is a Markdown file named `<step><chain>-<slug>.md`. The number is the s
 
 ```text
 inbox/
-├── 1a-plan.md     ┐ chain a: runs in order
-├── 2a-tests.md    ┘
-└── 1b-docs.md       chain b: runs at the same time as chain a
+├── 1a-plan.md     chain a, step 1
+├── 2a-tests.md    chain a, step 2: starts when 1a is done
+└── 1b-docs.md     chain b, step 1: runs alongside chain a
 ```
 
 Files that don't match, such as `notes.md`, are listed as ignored. A duplicate step in a chain blocks the run, so you notice before night falls. The pattern itself is configurable.
@@ -193,11 +193,11 @@ The commented [nightagent.example.yaml](nightagent.example.yaml) lists every opt
 | Command | What it does |
 | --- | --- |
 | `serve` | Runs the scheduler, web UI and HTTP API. |
-| `run-now` | Starts a run immediately, through the running service if there is one. |
+| `run-now` | Starts a run now, through the running service if there is one. |
 | `validate` | Checks the configuration and every prompt in the inbox. |
-| `doctor` | Tests executables, folder writes, templates, timezone and the report model. |
-| `diagnostics` | Prints listener, paths, disk space and run counts as JSON, without secrets or prompt text. |
-| `claude-setup` | Merges NightAgent's Claude Code settings into yours. Takes `-dry-run` and `-settings PATH`. |
+| `doctor` | Tests executables, folders, templates, timezone and the report model. |
+| `diagnostics` | Prints a JSON health summary with no secrets or prompt text. |
+| `claude-setup` | Merges NightAgent's Claude settings into yours. Try `-dry-run` first. |
 | `version` | Prints the version. |
 
 Run any of them as `nightagent -config PATH COMMAND`.
@@ -242,7 +242,7 @@ make offline-check  # verify the zip and run its packaged smoke test (Linux)
 
 ## Documentation
 
-| | |
+| Guide | What's inside |
 | --- | --- |
 | [Configuration](docs/CONFIG.md) | Every option, prompt front matter, commands and templates |
 | [Operations](docs/OPERATIONS.md) | Install, upgrade, Claude settings and troubleshooting on an offline RHEL VM |
