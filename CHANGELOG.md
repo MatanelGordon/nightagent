@@ -30,6 +30,7 @@
 - Settings refuses to test a harness while the form has unsaved changes, and the result names the harness it ran.
 - `claude.command` and the related `claude.*` settings, variables and `POST /api/test/claude` still work under their old names. Saving from Settings writes the new ones, which older releases cannot read. `GET /api/settings` now returns these values under `harness`.
 - In `diagnostics`, `executables.claude` is now `executables.harness`.
+- Add `docs/MIGRATION.md`, a step-by-step guide that an AI model can follow to move an installed 0.1.1 to this release, with rollback and troubleshooting.
 
 ## 0.1.1
 

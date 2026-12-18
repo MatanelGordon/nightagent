@@ -1,0 +1,675 @@
+# Migrate an installed NightAgent 0.1.1
+
+This guide is for an AI model with shell access to a Linux VM that already runs NightAgent 0.1.1. Read all of it first, in parts if your tool cuts it off, then follow it from top to bottom. It assumes you know nothing about NightAgent.
+
+NightAgent is a systemd service that runs Markdown prompts overnight through a coding agent (the "harness"). The old release always ran Claude Code and kept its command under `claude:` in a YAML file. The new release can run any harness and keeps the command under `harness:`.
+
+**The goal:** the new binary is running, every setting, prompt, run and report is still there, and the harness answers a test prompt.
+
+**The name trap:** the old and the new zip are both called `nightagent-0.1.1.zip`, and both binaries print `NightAgent 0.1.1`. Never tell them apart by name or version. Step 1 has a command that tells them apart by content.
+
+## Rules
+
+1. **Stop if you are running inside NightAgent.** Step 1 checks this. The migration restarts the service, which would kill you halfway.
+2. **Never print secrets.** `nightagent.env`, `server.password` and `report.token` hold them, and the backup holds copies. Do not `cat` those files. Some commands here print the harness command, so step 3 first checks that no secret is hiding in it.
+3. **Never run the `nightagent` binary as root.** It can create folders that the service then cannot write to. Use the `as-service` helper from step 2.
+4. **Ask the user before you** interrupt an unfinished run, add a flag that skips permission checks, switch to another harness, or delete the backup. Ask them to do any sign-in themselves.
+5. **Stop at the first result that differs** from what a step expects. Look the message up in [Troubleshooting](#troubleshooting). If it is not there, tell the user what you saw. If step 7 already ran, [roll back](#roll-back) first. For a problem in step 8 or 9, undo only that step. Before step 7, nothing is installed, so there is nothing to roll back.
+6. **Run each block as it is**, on the VM itself. Change only the marked values: the zip path, the new command in step 8 and the template path in step 9. Shell variables do not survive between your tool calls, so every block sets its own.
+
+## Where things are
+
+| Path | What it is | What the installer does |
+| --- | --- | --- |
+| `/opt/nightagent/bin/nightagent` | The program | Replaces it |
+| `/opt/nightagent/config/nightagent.yaml` | Settings | Keeps it |
+| `/opt/nightagent/config/nightagent.env` | Secrets and overrides for the service | Keeps it |
+| `/opt/nightagent/config/templates/` | Editable prompts and the report page | Keeps existing files, adds missing ones |
+| `/opt/nightagent/config/CLAUDE.md.template` | An example for the user to adapt | Overwrites it. Step 7 puts the user's copy back |
+| `/opt/nightagent/config/share/` | Inbox, results, reports, worktrees (unless `folders` says otherwise) | Keeps the contents, resets the folder's owner and mode. Step 7 restores both |
+| `/etc/systemd/system/nightagent.service` | The service | Overwrites it. Step 7 puts an edited one back. Files in `nightagent.service.d/` survive |
+| `/var/lib/nightagent` | Home of the `nightagent` user, with the harness's sign-in and sessions | Keeps the contents, resets the folder's mode. Step 7 restores it |
+| `/root/nightagent-migration/` | Your work folder, created in step 2 | Not touched |
+
+## Steps
+
+### 1. Check where you are
+
+```sh
+grep nightagent.service /proc/self/cgroup && echo 'STOP: you are running inside NightAgent'
+id -un
+uname -sm
+sudo -n true && echo 'sudo works'
+systemctl show nightagent -p LoadState -p ActiveState -p UnitFileState -p User -p FragmentPath -p DropInPaths
+```
+
+Expect no `STOP` line, a user other than `nightagent`, `Linux x86_64` or `Linux aarch64`, `sudo works`, `LoadState=loaded`, `ActiveState=active`, `UnitFileState=enabled` and `User=nightagent`.
+
+- `LoadState=not-found`: NightAgent is not installed as a service. Ask the user where it is and go to [Standalone installs](#standalone-installs).
+- `User` is another account: stop and tell the user. The installer gives the settings to `nightagent`, so this guide does not fit.
+- Not active or not enabled: ask the user whether that is on purpose. The installer turns on the start at boot, and step 7 starts the service.
+- `DropInPaths` is not empty: the user customised the service. The files survive, and the helper in step 2 picks up their variables. Do not print the files, because they may hold secrets. Look only at `sudo grep -hE '^(ExecStart|WorkingDirectory)=' FILE`, and put any change into the paths and the helper.
+
+You also need the new zip on the VM. This tells you which zip is which, because the name does not. Change the folder to where the user put them:
+
+```sh
+python3 - /path/to/*.zip <<'EOF'
+import sys, zipfile
+for path in sys.argv[1:]:
+    with zipfile.ZipFile(path) as bundle:
+        known = 'nightagent.example.yaml' in bundle.namelist()
+        text = bundle.read('nightagent.example.yaml') if known else b''
+    print('NEW' if b'\nharness:' in text else 'old' if known else 'not NightAgent', path)
+EOF
+```
+
+If there is no `NEW` zip, ask the user to copy it to the VM. On RHEL without `python3`, use `/usr/libexec/platform-python`.
+
+### 2. Create three helpers
+
+`as-service` runs a command as the service would: same user, folder, `PATH` and variables. It copies the variables from the running service, without printing them. `api` calls NightAgent's HTTP API and logs in without showing the password. `check-idle` stops a block while a run is unfinished.
+
+```sh
+sudo sh -eu <<'ROOT'
+W=/root/nightagent-migration
+mkdir -p "$W"
+chmod 700 "$W"
+cat > "$W/as-service" <<'EOF'
+#!/bin/sh
+# Copies the variables of the running service into a file that only root can read.
+umask 077
+vars=/run/nightagent-migration.env
+pid=$(systemctl show -p MainPID --value nightagent)
+[ "$pid" = 0 ] || tr '\0' '\n' < "/proc/$pid/environ" |
+  sed -e 's/[\\"`$]/\\&/g' -e 's/=\(.*\)$/="\1"/' > "$vars"
+[ -s "$vars" ] || printf 'HOME=/var/lib/nightagent\nPATH=/usr/local/bin:/usr/bin:/bin\n' > "$vars"
+exec systemd-run --quiet --pipe --wait --collect \
+  -p User=nightagent -p WorkingDirectory=/opt/nightagent/config -p UMask=0027 \
+  -p EnvironmentFile="$vars" -p EnvironmentFile=-/opt/nightagent/config/nightagent.env \
+  /usr/bin/env "$@" </dev/null
+EOF
+cat > "$W/check-idle" <<'EOF'
+#!/bin/sh
+set -eu
+W=/root/nightagent-migration
+state=$(sh "$W/as-service" /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml diagnostics)
+state=$state$(sh "$W/api" GET /api/status || :)
+case "$state" in
+  *'"finished": "0001-01-01'*|*'"finished":"0001-01-01T00:00:00Z","stop":'*) echo 'STOP: a run is not finished'; exit 1 ;;
+esac
+EOF
+cat > "$W/api" <<'EOF'
+#!/bin/sh
+# Usage: api METHOD PATH
+set -eu
+config=/opt/nightagent/config
+setting() { # nightagent.env wins over the server section of the YAML file
+  name=NIGHTAGENT_SERVER_$(printf %s "$1" | tr a-z A-Z)
+  if grep -qs "^$name=" "$config/nightagent.env"; then
+    sed -n "s/^$name=//p" "$config/nightagent.env" | tail -n 1
+  else
+    awk -v key="$1:" '/^[^ #]/ { on = ($1 == "server:") }
+      on && $1 == key { sub(/^[^:]*:[ \t]*/, ""); if ($0 !~ /^["\047]/) sub(/(^|[ \t]+)#.*$/, ""); print; exit }' "$config/nightagent.yaml"
+  fi | sed -e "s/^'\(.*\)'.*\$/\1/;t" -e 's/^"\(.*\)".*$/\1/'
+}
+host=$(setting bind); port=$(setting port); base=$(setting base_path); user=$(setting username)
+case "$host" in ''|0.0.0.0|::) host=127.0.0.1 ;; esac
+method=$1; path=$2
+[ "$path" != /healthz ] || base=
+set --
+[ "$method" = GET ] || set -- -d '{}'
+{ [ -z "$user" ] || printf 'user = "%s"\n' "$(printf %s "$user:$(setting password)" | sed 's/[\\"]/\\&/g')"; } |
+  curl -sS --noproxy '*' -K - -X "$method" -H 'Content-Type: application/json' -w '\nHTTP %{http_code}\n' "$@" "http://$host:${port:-8080}$base$path"
+EOF
+ls "$W"
+ROOT
+```
+
+### 3. Look at the installation
+
+```sh
+sudo sh -eu <<'ROOT'
+W=/root/nightagent-migration
+C=/opt/nightagent/config
+date
+echo '--- owner and mode of the settings'
+stat -c '%U %a %n' "$C/nightagent.yaml" "$C/nightagent.env"
+echo '--- diagnostics (contains no secrets)'
+sh "$W/as-service" /opt/nightagent/bin/nightagent -config "$C/nightagent.yaml" diagnostics
+echo '--- sections in the YAML file'
+grep -noE '^[a-z_]+:' "$C/nightagent.yaml" || echo 'none'
+echo '--- lines in the harness settings that may hold a secret'
+{ awk '/^[^ #]/ { on = /^(claude|harness):/ } on' "$C/nightagent.yaml"
+  sh "$W/as-service" env | grep -E '^NIGHTAGENT_(CLAUDE|HARNESS)_' || :; } | grep -ciE 'key|token|secret|passw|bearer|auth|sk-' || :
+echo '--- names set in nightagent.env'
+sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$C/nightagent.env"
+echo '--- free space'
+df -h /root /opt
+echo '--- health check by the installed binary'
+sh "$W/as-service" /opt/nightagent/bin/nightagent -config "$C/nightagent.yaml" doctor | grep -v ' session: ' || :
+echo '--- files outside the share that do not belong to nightagent'
+find "$C" -path "$C/share" -prune -o ! -user nightagent -print
+ROOT
+```
+
+Expect the owner `nightagent` and mode `600` for both settings files. If an earlier attempt left another owner, `diagnostics` fails with `permission denied`: run `sudo chown nightagent: FILE` for these two files, then run the block again.
+
+Decide from the output:
+
+| You see | Do this |
+| --- | --- |
+| `"executables"` has the key `"claude":` | The old release is installed. Continue. The path behind the key does not matter. |
+| `"executables"` has the key `"harness":` | The new binary is already on disk, perhaps from an earlier attempt. Continue anyway: the steps can be repeated. If step 5 makes its first backup now, read the note about this case in [Roll back](#roll-back). |
+| A run with `"finished": "0001-01-01T00:00:00Z"` | That run is not finished. Wait for it, or ask the user. See the note below. |
+| `next_run` is less than 30 minutes after `date` | Wait until that run has started and finished. A run whose start minute passes while the service is down is skipped, not started late. `next_run` is in the time zone of the schedule, `date` in the one of the VM. `0001-01-01` means that no run is scheduled. |
+| A number above 0 for lines that may hold a secret | Do not run steps 6 and 8 yet, because they print the harness command. Ask the user to look at those lines. A secret must not be part of the command. The harness has to read it from its own variable in `nightagent.env`, such as `ANTHROPIC_AUTH_TOKEN`, or a wrapper script has to add it. |
+| `NIGHTAGENT_CLAUDE_...` among the names | These still work and win over the YAML file. Remember them for step 8. |
+| Less than 500 MB free on either path | Ask the user to make room. |
+| `FAIL` lines in the health check | Note them. They are older than the migration, so do not blame it for them later. |
+
+**Interrupting an unfinished run can lose work.** Before the run's stop time (`schedule.stop_after`, 07:30 by default), NightAgent queues the interrupted step again and resumes its saved session. After the stop time, it marks the step as failed and skips the rest of the chain. A run that is still active during the day is usually past its stop time, so wait for it. `check-idle` enforces this in steps 7 and 8. Remove that line from the blocks only if the user agreed to interrupt the run.
+
+### 4. Test the harness before you change anything
+
+```sh
+sudo sh /root/nightagent-migration/api POST /api/test/claude
+```
+
+This sends one tiny prompt through the real service. `HTTP 200` with a `result` means the harness works today, so a failure after the migration comes from the migration. If it fails now, tell the user and ask whether to continue: the migration does not repair a harness that was already broken.
+
+### 5. Back up
+
+```sh
+sudo sh -eu <<'ROOT'
+B=/root/nightagent-migration/backup
+if [ -e "$B" ] && cmp -s /opt/nightagent/bin/nightagent "$B/nightagent"; then
+  mv "$B" "$B.$(date +%Y%m%d-%H%M%S)"
+  echo 'Nothing was installed since the last backup, so this makes a fresh one.'
+fi
+if [ -e "$B" ]; then echo 'A backup of the old release exists already. Keep it.'; exit 0; fi
+rm -rf "$B.part"
+mkdir -p "$B.part/config"
+cp -p /opt/nightagent/bin/nightagent "$B.part/nightagent"
+cp -p /etc/systemd/system/nightagent.service "$B.part/nightagent.service"
+cd /opt/nightagent/config
+cp -RLp nightagent.yaml nightagent.env templates "$B.part/config/"
+[ ! -f CLAUDE.md.template ] || cp -p CLAUDE.md.template "$B.part/config/"
+for folder in "$PWD" "$PWD/templates" "$PWD/share" /var/lib/nightagent; do
+  [ ! -d "$folder" ] || stat -L -c '%a %u:%g %n' "$folder"
+done > "$B.part/folders"
+cmp /opt/nightagent/bin/nightagent "$B.part/nightagent"
+cmp nightagent.yaml "$B.part/config/nightagent.yaml"
+mv "$B.part" "$B"
+find "$B" -type f
+ROOT
+```
+
+The migration does not change the share or the harness's sessions, so they are not copied. If the user wants copies of those too, make them now.
+
+### 6. Unpack the new release and try it next to the old one
+
+Set `ZIP` to the file that step 1 called `NEW`. The old service keeps running during this step.
+
+```sh
+sudo sh -eu <<'ROOT'
+ZIP='/path/to/nightagent-0.1.1.zip'
+W=/root/nightagent-migration
+rm -rf "$W/release"
+mkdir "$W/release"
+if command -v unzip >/dev/null; then unzip -q "$ZIP" -d "$W/release"
+else "$(command -v python3 || echo /usr/libexec/platform-python)" -m zipfile -e "$ZIP" "$W/release"; fi
+cd "$W/release"
+grep -q '^harness:' nightagent.example.yaml || { echo 'STOP: this is the old zip'; exit 1; }
+sha256sum -c --quiet SHA256SUMS
+case "$(uname -m)" in x86_64) arch=amd64 ;; *) arch=arm64 ;; esac
+diff "$W/backup/nightagent.service" systemd/nightagent.service |
+  sed -E '/^[<>] (User|Group|WorkingDirectory|ExecStart|EnvironmentFile)=/!s/^([<>] *[A-Za-z]*).*/\1 ***/' > "$W/unit.diff"
+if [ -s "$W/unit.diff" ]; then echo 'NOTE: the user edited the service file (< theirs, > standard):'; cat "$W/unit.diff"; fi
+install -m 0755 "bin/nightagent-linux-$arch" /opt/nightagent/bin/nightagent.new
+sh "$W/as-service" /opt/nightagent/bin/nightagent.new -config /opt/nightagent/config/nightagent.yaml doctor
+ROOT
+```
+
+Expect `OK harness executable (claude)`, then the two commands that NightAgent will run, then only `OK` lines. The name in brackets is the file name of the configured program, so a wrapper shows its own name.
+
+- A `WARN` about flags after `--` does not block you. Step 8 fixes it.
+- `vLLM URL is unset` is fine if the user does not use generated reports.
+- A `FAIL` that step 3 did not show blocks you. Nothing is installed yet, so fix the cause first.
+- `NOTE: the user edited the service file`: step 7 keeps that file. `as-service` already uses its variables. If the edit changes `WorkingDirectory` or `ExecStart`, put the same change into `as-service` and run this block again.
+
+### 7. Install and restart
+
+Look at the time and `next_run` from step 3 once more. The old process keeps working until the restart, so the service is away for about a second. The block also puts back what the installer overwrites: an edited service file, the user's `CLAUDE.md.template`, and the owner and mode of the folders. The files as they were just before go to a `replaced.DATE` folder next to the backup, so nothing is lost if somebody edited them after the backup.
+
+```sh
+sudo sh -eu <<'ROOT'
+W=/root/nightagent-migration
+B=$W/backup
+test -f "$B/nightagent" || { echo 'STOP: no backup. Do step 5 first'; exit 1; }
+sh "$W/check-idle"
+K=/root/nightagent-migration/replaced.$(date +%Y%m%d-%H%M%S)
+mkdir "$K"
+for file in /etc/systemd/system/nightagent.service /opt/nightagent/config/nightagent.yaml \
+  /opt/nightagent/config/CLAUDE.md.template "$(cat "$B/report.path" 2>/dev/null || :)"; do
+  [ ! -f "$file" ] || cp -p "$file" "$K/"
+done
+sh "$W/release/install.sh"
+rm -f /opt/nightagent/bin/nightagent.new
+if ! cmp -s "$B/nightagent.service" /etc/systemd/system/nightagent.service; then
+  install -m 0644 "$B/nightagent.service" /etc/systemd/system/nightagent.service
+  systemctl daemon-reload
+  echo 'kept the edited service file'
+fi
+cmp -s "$K/nightagent.service" /etc/systemd/system/nightagent.service || echo "NOTE: the service file was different before this step. That version is in $K"
+[ ! -f "$B/config/CLAUDE.md.template" ] || cp -p "$B/config/CLAUDE.md.template" /opt/nightagent/config/
+while read -r mode owner folder; do chown "$owner" "$folder"; chmod "$mode" "$folder"; done < "$B/folders"
+systemctl restart nightagent
+sleep 2
+systemctl is-active nightagent
+sh "$W/api" GET /healthz
+sh "$W/api" POST /api/test/harness
+if cmp -s /opt/nightagent/config/nightagent.yaml "$B/config/nightagent.yaml"; then echo 'settings untouched'; else echo 'settings differ from the backup'; fi
+ROOT
+```
+
+Expect `active`, `{"status":"ok"}`, then `HTTP 200` with `"harness"` and a `result`, then `settings untouched`. `settings differ from the backup` is right only if step 8 was already done in an earlier attempt, or you fixed the settings file after the backup. The installer also tells you to configure and start NightAgent, and mentions `claude-setup`. Ignore both: the first is done, and the second is not part of a migration.
+
+`/api/test/harness` exists only in the new release, so `HTTP 404` there means the old binary is still running.
+
+The program is now migrated and works with the old settings. Steps 8 and 9 are separate, so if one of them fails, undo only that one.
+
+### 8. Move the settings to the new names
+
+The old names keep working, so nothing is broken if you stop here. Moving them fixes one bug, though: Claude Code refuses a prompt that starts with a dash, such as a Markdown list (`error: unknown option '- fix the tests'`). The new command passes the prompt after `--`.
+
+Compare the sections from step 3 with the `new session:` line from step 6:
+
+| Sections in the YAML file | Do this |
+| --- | --- |
+| `claude:` and no `harness:` | Continue below. |
+| Neither | The new defaults apply, and `new session:` ends with `-- {prompt}`. Go to step 9. |
+| `harness:`, with or without `claude:` | Somebody already started, or saved from the new Settings page, which keeps the old command. The script below skips such a file, so edit a copy by hand as in step 10. Under `claude:`, only `settings_wanted` and `settings_prompt` may stay. Move the other keys to `harness:`, unless `harness:` has the same key, which wins. If `new session:` does not end with `-- {prompt}`, also change `command` by the rules below. |
+
+If step 3 showed `NIGHTAGENT_CLAUDE_COMMAND` in `nightagent.env`, that variable wins over the YAML file. Change its value by the rules below before you build the new file. The restart at the end of this step applies it. Do not print the value if step 3 found a possible secret.
+
+**First, look at the current command:**
+
+```sh
+sudo awk '/^[^ #]/ { on = /^claude:/ } on' /opt/nightagent/config/nightagent.yaml
+```
+
+**Then write the new command** into a file. Start from the line below and keep everything the user changed:
+
+- Keep the program's full path, for example `/usr/local/bin/claude`.
+- Keep any flag the user added to the command. Put it before `'{extra_args}'`.
+- Do not add `extra_args` or `model` to the command. The script below moves them.
+- Write it on one line. Put quotes around an item that contains a space, comma, bracket, brace or `#`.
+- `'{extra_args}', --, '{prompt}'` must be the last three items, in that order.
+- If the program is a wrapper script, check how it passes its arguments on. This shows only the part that matters: `sudo grep -noE '("?\$[@*0-9]|shift).*' FILE`. Use this order only if the script ends its command with `"$@"` and adds nothing after it. Otherwise write the user's old command here unchanged, and tell the user.
+
+```sh
+sudo tee /root/nightagent-migration/command <<'EOF'
+command: [claude, -p, --output-format, stream-json, --verbose, --append-system-prompt, '{night_note}', '{extra_args}', --, '{prompt}']
+EOF
+```
+
+**Build the new file next to the old one and check it.** This keeps comments, handles both YAML styles that NightAgent writes, and changes nothing that is live. It also adds `hit your .*limit` to `budget.patterns` if the user kept the default list, because Claude Code words a usage limit that way.
+
+```sh
+sudo sh -eu <<'ROOT'
+W=/root/nightagent-migration
+C=/opt/nightagent/config
+if grep -q '^harness:' "$C/nightagent.yaml"; then echo 'Already moved. Skip the rest of step 8, unless you edit a copy by hand.'; exit 0; fi
+grep -q '^command: \[.*\]$' "$W/command" || { echo 'STOP: write the command file first, on one line'; exit 1; }
+cat > "$W/move.awk" <<'EOF'
+# Splits the old claude: section into harness: and claude:, with a new command.
+function keep() {
+  if (key == "command") text = indent command "\n"
+  if (key ~ /^settings_/) claude = claude notes text; else harness = harness notes text
+  key = notes = text = ""
+}
+function finish(rest) {
+  if (key != "") keep()
+  rest = notes
+  if (harness != "") printf "harness:\n%s", harness
+  if (harness != "" && claude != "") print ""
+  if (claude != "") printf "claude:\n%s", claude
+  printf "%s", rest
+  inside = 0
+}
+BEGIN { getline command < commandFile; sub(/^[ \t]+/, "", command) }
+/^claude:[ \t]*(#.*)?$/ { inside = 1; next }
+inside && /^[^ \t#]/ { finish() }
+!inside { print; next }
+indent == "" && /^[ \t]+[a-z_]+:/ { match($0, /^[ \t]+/); indent = substr($0, 1, RLENGTH) }
+indent != "" && index($0, indent) == 1 && substr($0, length(indent) + 1) ~ /^[a-z_]+:/ {
+  if (key != "") keep()
+  key = $1; sub(/:.*/, "", key); text = $0 "\n"; next
+}
+key != "" && (index($0, indent "#") == 1 || /^[ \t]*$/) { keep(); notes = $0 "\n"; next }
+key != "" { text = text $0 "\n"; next }
+{ notes = notes $0 "\n" }
+END { if (inside) finish() }
+EOF
+awk -v commandFile="$W/command" -f "$W/move.awk" "$C/nightagent.yaml" |
+  sed 's/usage limit|rate\.?limit|quota/usage limit|hit your .*limit|rate.?limit|quota/' > "$W/nightagent.yaml.new"
+install -m 0600 -o nightagent -g "$(id -gn nightagent)" "$W/nightagent.yaml.new" "$C/nightagent.yaml.new"
+sed '$a\' "$C/nightagent.yaml" | diff - "$C/nightagent.yaml.new" || :
+sh "$W/as-service" /opt/nightagent/bin/nightagent -config "$C/nightagent.yaml.new" doctor
+ROOT
+```
+
+Read the result before you continue:
+
+- The diff may only touch the old `claude:` section and the `patterns:` line of `budget:`.
+- In `doctor`, `new session:` shows the same program and flags as in step 6. With the standard order, its last two items are `-- {prompt}`, all other flags come before them, and there is no `WARN`.
+- `saved session:` also contains `--resume {session_id}` before the `--`.
+- If `claude:` did not become `harness:` in the diff, the file has an unusual layout, such as Windows line endings or `claude: {...}` on one line. Edit the copy by hand: the keys move to `harness:`, only `settings_wanted` and `settings_prompt` stay under `claude:`.
+
+**Put it in place:**
+
+```sh
+sudo sh -eu <<'ROOT'
+W=/root/nightagent-migration
+C=/opt/nightagent/config
+sh "$W/check-idle"
+mv -f "$C/nightagent.yaml.new" "$C/nightagent.yaml"
+systemctl restart nightagent
+sleep 2
+systemctl is-active nightagent
+sh "$W/api" POST /api/test/harness
+ROOT
+```
+
+Expect `active` and `HTTP 200`. To undo only this step, run the `install` line for `nightagent.yaml` from [Roll back](#roll-back) and restart. The new binary reads both forms.
+
+Leave the `NIGHTAGENT_CLAUDE_...` names in `nightagent.env` as they are. They keep working, and the old release does not know the new names, so renaming them would break a rollback.
+
+### 9. Update the report page
+
+The installer never overwrites templates, so reports would lack the new Harness row. This makes the two changes in place and keeps the user's own edits. If `report.html_template` in the YAML file names another file, change `T`.
+
+```sh
+sudo sh -eu <<'ROOT'
+T=/opt/nightagent/config/templates/report.html
+W=/root/nightagent-migration
+if ! grep -q 'Step.Harness' "$T"; then
+  cp -p "$T" "$W/backup/report.before.html"
+  printf '%s\n' "$T" > "$W/backup/report.path"
+  sed -i \
+    -e 's|{{if .Step.Session}}<dt>Session</dt>|{{if .Step.Harness}}<dt>Harness</dt><dd>{{.Step.Harness}}</dd>{{end}}&|' \
+    -e 's|Raw Claude output|Raw output|' "$T"
+fi
+ls -l "$T"
+if ! grep -q 'Step.Harness' "$T"; then echo 'NOT ADDED: the user changed that part of the page'; fi
+if cmp -s "$T" "$W/release/templates/report.html"; then echo 'same as the new release'
+else echo 'remaining differences, which should all be edits by the user:'; diff "$T" "$W/release/templates/report.html" || :; fi
+ROOT
+```
+
+Expect the owner `nightagent`, no `NOT ADDED`, and either `same as the new release` or only edits by the user (lines with `<`). `NOT ADDED` is harmless: reports work without the row. New reports use the page at once. Old ones change only if somebody presses Regenerate report.
+
+### 10. Offer the new options
+
+These are choices for the user. Do not turn them on by yourself.
+
+- **Flags for every run.** Add them to `harness.extra_args`, for example `extra_args: [--dangerously-skip-permissions]`. That flag lets Claude Code do anything the `nightagent` user can do without asking. Without it, an overnight run cannot answer permission questions, so steps may end as done with nothing changed.
+- **Another harness.** Codex, Copilot, Pi or a script. `/opt/nightagent/docs/CONFIG.md`, section [Choose a harness](CONFIG.md#choose-a-harness), has the settings for each. Replace `command`, `resume_args` and `resume_command` together, and clear `extra_args` and `model`, because they belong to the old harness. Do it only when no run is unfinished. The program must be installed where the `nightagent` user can run it, and signed in as that user.
+
+To change the YAML file, make a copy that keeps the owner, edit the copy, and check it:
+
+```sh
+sudo cp -p /opt/nightagent/config/nightagent.yaml /opt/nightagent/config/nightagent.yaml.new
+# Edit nightagent.yaml.new here, for example with sudo sed -i. Then:
+sudo sh /root/nightagent-migration/as-service /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml.new doctor
+```
+
+Then put it in place with the last block of step 8. The Settings page works too, but it rewrites the file without comments.
+
+### 11. Finish
+
+```sh
+sudo sh -eu <<'ROOT'
+W=/root/nightagent-migration
+systemctl is-active nightagent
+systemctl is-enabled nightagent
+sh "$W/as-service" /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml doctor || :
+sh "$W/as-service" /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml diagnostics | grep -E '"(harness|next_run|port|id|finished)"'
+journalctl -u nightagent -n 20 --no-pager -o cat
+echo '--- files outside the share that do not belong to nightagent'
+find /opt/nightagent/config -path /opt/nightagent/config/share -prune -o ! -user nightagent -print
+rm -rf "$W/release" "$W/nightagent.yaml.new" /opt/nightagent/config/nightagent.yaml.new /run/nightagent-migration.env
+ROOT
+```
+
+Expect `active`, `enabled`, no new `FAIL`, the same runs as in step 3, no errors in the log since the last start, and no files in the last list that step 3 did not show. The block also deletes the unpacked release and the working copies of the settings.
+
+Then tell the user:
+
+- what you changed, and the final `new session:` command;
+- when the next run starts, and that the first overnight run is the real test;
+- that the backup is in `/root/nightagent-migration/`, contains secrets, and that this folder can go after a good night;
+- what you skipped, and any warning you saw.
+
+## Roll back
+
+This brings back the old binary, settings, service and report page. Runs, reports and prompts stay, including those made after the migration. The files that it replaces go to a `replaced.DATE` folder next to the backup, in case the user changed something since. `nightagent.env` is left alone: if you changed `NIGHTAGENT_CLAUDE_COMMAND` there in step 8, change it back. Interrupting an unfinished run has the same risk as in step 3.
+
+```sh
+sudo sh -eu <<'ROOT'
+B=/root/nightagent-migration/backup
+C=/opt/nightagent/config
+for file in nightagent nightagent.service config/nightagent.yaml; do
+  test -f "$B/$file" || { echo "STOP: $B/$file is missing. Nothing was changed."; exit 1; }
+done
+K=/root/nightagent-migration/replaced.$(date +%Y%m%d-%H%M%S)
+mkdir "$K"
+for file in /etc/systemd/system/nightagent.service /opt/nightagent/config/nightagent.yaml \
+  /opt/nightagent/config/CLAUDE.md.template "$(cat "$B/report.path" 2>/dev/null || :)"; do
+  [ ! -f "$file" ] || cp -p "$file" "$K/"
+done
+install -m 0755 "$B/nightagent" /opt/nightagent/bin/.nightagent.old
+mv -f /opt/nightagent/bin/.nightagent.old /opt/nightagent/bin/nightagent
+install -m 0600 -o nightagent -g "$(id -gn nightagent)" "$B/config/nightagent.yaml" "$C/nightagent.yaml"
+if [ -f "$B/report.path" ]; then cat "$B/report.before.html" > "$(cat "$B/report.path")"; fi
+install -m 0644 "$B/nightagent.service" /etc/systemd/system/nightagent.service
+rm -f /opt/nightagent/bin/nightagent.new "$C/nightagent.yaml.new" /run/nightagent-migration.env
+[ ! -f "$B/config/CLAUDE.md.template" ] || cp -p "$B/config/CLAUDE.md.template" "$C/"
+while read -r mode owner folder; do
+  chown "$owner" "$folder" && chmod "$mode" "$folder" || echo "could not reset $folder"
+done < "$B/folders"
+systemctl daemon-reload
+systemctl restart nightagent
+sleep 2
+systemctl is-active nightagent
+sh /root/nightagent-migration/api POST /api/test/claude
+ROOT
+```
+
+Expect `active` and `HTTP 200`. Always restore all of it together. The old binary stops at a YAML file with a `harness:` section, and cannot build reports with the new `report.html`.
+
+**If the backup was made after the new binary was already on disk**, it cannot bring back the old release by itself. Ask the user for the old zip, take `bin/nightagent-linux-amd64` or `-arm64` from it, and put it in the backup as `nightagent`. Then change the backup where it already has the new form, and run the block:
+
+- If `nightagent.yaml` has a `harness:` section, move its keys back under `claude:` and leave out `resume_command`.
+- If the command contains `{extra_args}`, write it in the old order, because the old binary does not know that item. Keep the user's program and flags: `[claude, -p, '{prompt}', --output-format, stream-json, --verbose, --append-system-prompt, '{night_note}']`.
+- If the live report page contains `Step.Harness`, remove the part from `{{if .Step.Harness}}` to its `{{end}}` there, or no report can be built.
+
+## Standalone installs
+
+Someone who installed with `./install.sh --no-systemd --prefix PREFIX` has no service and no `nightagent` user. Read steps 1 to 11 for the reasons, but run these blocks instead, as the user who owns `PREFIX` and without `sudo`. Use a shell with the same environment as the running copy, because `nightagent.env` counts only if the user's start script reads it.
+
+**Check, back up and install.** Set `P` and `ZIP`. The running copy keeps working until somebody restarts it.
+
+```sh
+sh -eu <<'EOF'
+P=/absolute/path/to/prefix
+ZIP='/path/to/nightagent-0.1.1.zip'
+W=$HOME/nightagent-migration
+umask 077
+[ ! -e "$W" ] || { echo "STOP: $W exists already. Look at it, then rename it"; exit 1; }
+state=$("$P/bin/nightagent" -config "$P/config/nightagent.yaml" diagnostics)
+case "$state" in *'"finished": "0001-01-01'*) echo 'STOP: a run is not finished'; exit 1 ;; esac
+if { awk '/^[^ #]/ { on = /^(claude|harness):/ } on' "$P/config/nightagent.yaml"
+  env | grep -E '^NIGHTAGENT_(CLAUDE|HARNESS)_' || :; } | grep -qiE 'key|token|secret|passw|bearer|auth|sk-'; then
+  echo 'STOP: the harness settings may hold a secret, and this block would print it. See step 3'; exit 1
+fi
+mkdir -p "$W/backup" "$W/release"
+cp -RLp "$P/bin/nightagent" "$P/config/nightagent.yaml" "$P/config/nightagent.env" "$P/config/templates" "$W/backup/"
+[ ! -f "$P/config/CLAUDE.md.template" ] || cp -p "$P/config/CLAUDE.md.template" "$W/backup/"
+for folder in "$P" "$P/bin" "$P/config" "$P/config/templates" "$P/config/share"; do
+  [ ! -d "$folder" ] || stat -L -c '%a %n' "$folder"
+done > "$W/backup/folders"
+python3 -m zipfile -e "$ZIP" "$W/release"
+cd "$W/release"
+grep -q '^harness:' nightagent.example.yaml || { echo 'STOP: this is the old zip'; exit 1; }
+sha256sum -c --quiet SHA256SUMS
+sh ./install.sh --no-systemd --prefix "$P"
+[ ! -f "$W/backup/CLAUDE.md.template" ] || cp -p "$W/backup/CLAUDE.md.template" "$P/config/"
+while read -r mode folder; do chmod "$mode" "$folder"; done < "$W/backup/folders"
+"$P/bin/nightagent" -config "$P/config/nightagent.yaml" doctor
+EOF
+```
+
+Then ask the user how they start NightAgent (a terminal, `tmux`, cron, a user service). Run `diagnostics` again right before the restart, and wait if a run is unfinished or `next_run` is close. Restart it the same way, and ask the user to press the harness test button in Settings.
+
+**Settings.** The old names keep working. To fix prompts that start with a dash, copy `nightagent.yaml`, replace only the `command` under `claude:` by the rules in step 8, run `doctor` on the copy, move it into place and restart. For the report page, run the block of step 9 without `sudo`, with your own `T` and `W`.
+
+**Roll back,** then restart NightAgent:
+
+```sh
+sh -eu <<'EOF'
+P=/absolute/path/to/prefix
+B=$HOME/nightagent-migration/backup
+test -f "$B/nightagent" && test -f "$B/nightagent.yaml"
+cp -p "$P/config/nightagent.yaml" "$B/../nightagent.yaml.$(date +%Y%m%d-%H%M%S)"
+cp -p "$B/nightagent" "$P/bin/.nightagent.old"
+mv -f "$P/bin/.nightagent.old" "$P/bin/nightagent"
+cp -p "$B/nightagent.yaml" "$P/config/nightagent.yaml"
+if [ -f "$B/report.path" ]; then cat "$B/report.before.html" > "$(cat "$B/report.path")"; fi
+EOF
+```
+
+## Troubleshooting
+
+Start with these two. The first shows why the service stopped, the second checks the settings with the service's own environment:
+
+```sh
+sudo journalctl -u nightagent -n 50 --no-pager -o cat
+sudo sh /root/nightagent-migration/as-service /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml doctor
+```
+
+### Before and during the install
+
+**`sudo: a password is required`** or **`a terminal is required to read the password`**. You cannot type the password. Ask the user to run the blocks in their own terminal and paste the output, or to start you with the rights you need.
+
+**`STOP: this is the old zip`**. The old and new zips have the same name. Use the check at the end of step 1 on the others, or ask the user for the new one.
+
+**`STOP: a run is not finished`**. Wait for it, or ask the user. See the note in step 3. A run that somebody paused also counts as unfinished.
+
+**`unzip: command not found`**. Step 6 falls back to Python. If Python is missing too, ask the user to unpack the zip elsewhere and copy the whole folder to `/root/nightagent-migration/release`. Then run step 6 without the lines from `rm -rf` to `fi`, because the first one would delete that folder.
+
+**`./install.sh: Permission denied`**. Python does not restore the executable bit. Use `sh install.sh`, as step 7 does.
+
+**`templates/final.txt: FAILED`** and **`computed checksum did NOT match`** (or any other file name). The copy is damaged or incomplete. Delete the `release` folder, copy the zip to the VM again and repeat step 6. Do not edit `SHA256SUMS`, and do not edit files inside `release`.
+
+**The installer stopped halfway.** The old process is still running, because step 7 restarts it only at the end. Read the installer's error, fix it, and run step 7 again. `Operation not permitted` from `chown` or `chmod` usually means that `config/share` is a network mount that refuses them. Ask the user how the share is mounted, and do not work around it by changing the installer.
+
+**`unrecognized option '--pipe'`** from `systemd-run`. Its version is older than 236. Replace the `as-service` file with this. It reads `nightagent.env` as a shell script, so values with spaces, `$`, `;`, `&`, backticks or brackets must be in single quotes there. If the service file sets other variables or another `PATH`, add them:
+
+```sh
+sudo tee /root/nightagent-migration/as-service >/dev/null <<'EOF'
+#!/bin/sh
+cd /opt/nightagent/config
+exec sudo -u nightagent env -i HOME=/var/lib/nightagent PATH=/usr/local/bin:/usr/bin:/bin \
+  sh -c 'set -a; . /opt/nightagent/config/nightagent.env; set +a; exec "$@"' sh "$@" </dev/null
+EOF
+```
+
+**`ls: cannot access '/opt/nightagent/config/share/results/*'`**, although the files exist. Your own shell expands the `*` before `sudo` runs, and it cannot read that folder. Use `sudo sh -c 'ls /opt/nightagent/config/share/results/*'`.
+
+### The service does not start, or the old one still runs
+
+**`activating` instead of `active`**. NightAgent stops right after it starts, and systemd tries again every five seconds. `systemctl start` reports success anyway. The reason is in the log, usually one of the messages below. Once you fix it, the service recovers by itself.
+
+**`Start request repeated too quickly`** or `start-limit-hit`. You restarted the service more than five times in ten seconds. Run `sudo systemctl reset-failed nightagent`, then start it once.
+
+**`HTTP 404` from `/api/test/harness`**, or no Harness section in Settings. The old process is still running, because the installer does not restart it. Run `sudo systemctl restart nightagent`. If that does not help, compare `/opt/nightagent/bin/nightagent` with the file in `release/bin` using `cmp`.
+
+**`unknown setting harness.command`** (or another `harness.` name that is spelled correctly). The old binary is reading the new settings. Either the install did not happen, or somebody rolled back only the binary. Finish step 7, or restore the old YAML file.
+
+**`unknown setting harness.comand`**. A spelling mistake in the YAML file.
+
+**`mapping key "harness" already defined`**. Two `harness:` sections. Merge them into one.
+
+**`cannot unmarshal !!str ... into []string`**. A list setting has a plain value. Write `extra_args: [--flag]`, not `extra_args: --flag`.
+
+**`mapping values are not allowed in this context`**. Wrong indentation near the line it names.
+
+**`harness.command requires an executable and {prompt}`**. The command lost its `'{prompt}'` item.
+
+**`cannot unmarshal !!map into string`**. A placeholder lost its quotes. Write `'{prompt}'`, because YAML reads a bare `{prompt}` as a map.
+
+**`open /opt/nightagent/config/nightagent.yaml: permission denied`**. The file belongs to root, usually after an edit with `sudo`. Run `sudo chown nightagent: /opt/nightagent/config/nightagent.yaml`. The last list in step 11 shows other cases. Look at them before you change them. In the share, files that belong to other people are normal.
+
+**`results directory is already owned by another NightAgent process`**. Two copies use the same share. Find them with `pgrep -af nightagent`. Often somebody ran `nightagent serve` by hand. Ask the user before you stop a process that you did not start.
+
+**`bind: address already in use`**. Another program has the port. `sudo ss -ltnp` shows which one. Ask the user which of the two should move. The port is `server.port`, or `NIGHTAGENT_SERVER_PORT` in `nightagent.env`.
+
+**The settings look like the defaults**, or `validate` says `valid` for a file that does not exist. A missing YAML file is not an error: NightAgent then uses its defaults. Check the path after `-config`.
+
+### The harness test fails
+
+**`exec: "claude": executable file not found in $PATH`**. The service only searches `/usr/local/bin`, `/usr/bin` and `/bin`, or the `PATH` in `nightagent.env` if there is one. It does not use yours. Put the full path in `harness.command`, or link the program into `/usr/local/bin`. A Node program that cannot find `node` fails the same way.
+
+**`stat /home/someone/.local/bin/claude: permission denied`**. The program is in a person's home folder, which the `nightagent` user cannot enter. Install it somewhere shared, such as `/usr/local` or `/opt`. Do not open up the home folder.
+
+**`Not logged in · Please run /login`**. The `nightagent` user is not signed in. Your own sign-in does not count. Either the provider variables are missing from `nightagent.env`, or the user has to sign in as that account in their own terminal: `sudo -u nightagent -H claude`, with the full path if needed. Test with `as-service` or the `api` helper, never from your own account.
+
+**`--dangerously-skip-permissions cannot be used with root/sudo privileges`**. You ran Claude Code as root. The service does not. Run it through `as-service`.
+
+**`error: unknown option '- ...'`**. The old command order with a prompt that starts with a dash. Do step 8.
+
+**The harness says that it needs a newer Node.js.** The service finds an older `node` than you do. Run `node --version` through `as-service`, then install the needed version where the service looks, or use a wrapper script that sets `PATH`.
+
+**It works in your shell but not in the service.** Compare the environment, not the program. Your shell has another user, home, `PATH` and proxy settings. Use `as-service` to see what the service sees.
+
+**`HTTP 401` from the `api` helper**. It could not read the login, for example because of unusual quoting. Do not print the password to debug it. Ask the user to open Settings in the browser and press the harness test button there.
+
+**`curl: (7) Failed to connect`**. Look at the log for the line `listening on`, which shows the real address and port. If a drop-in file sets them, change the `api` helper.
+
+### Settings changes do nothing
+
+**A value in the YAML file is ignored, or a field in Settings is locked.** An environment variable wins. `env_overrides` in `diagnostics` shows which one. Change it in `nightagent.env`, then restart the service.
+
+**`WARN harness.command: flags follow the prompt after "--"`**. The flags land after the `--` and the harness treats them as text. Put `'{extra_args}'` before `--` in the command, as in step 8.
+
+**Extra flags disappeared after a click in Settings.** The harness buttons fill in a whole command and clear `extra_args` and `model`. Set them again, and save.
+
+### Runs and reports
+
+**A step is done but changed nothing.** The harness was not allowed to edit or run commands, and nobody was there to say yes. Read the answer in `results/<run>/<step>.md`. Then offer the user the flag from step 10, or a narrower permission rule in the harness's own settings.
+
+**A step waits again and again.** Read the last event in the run's timeline and the end of its log, `results/<run>/.state/<prompt>.log`. If it is a real usage limit, waiting is correct. If the text only looks like one, narrow `budget.patterns`. To limit the waiting, set `budget.cutoff`.
+
+**A usage limit fails the step instead of waiting.** The message does not match `budget.patterns`. Add its wording to the list.
+
+**A step started over instead of continuing.** The harness no longer had the session, or the harness changed in between. NightAgent then starts a new session in the same worktree. The step's log says `Previous session is unavailable`, or the timeline names the new harness.
+
+**`fatal: detected dubious ownership in repository`**. The repository belongs to another user than `nightagent`. Give the service account access to it, or ask the user whether to add the folder to that account's Git `safe.directory`.
+
+**Last night's run never started.** Look for `scheduled start:` in the log, which gives the reason, for example that another run was still active or that the inbox was empty. If there is no such line, the service was down in the minute when the run should have started. The user can start it from the web page.
+
+**A step failed with `Execution window closed before the next attempt`**. It was interrupted or had to wait, and the run's stop time had passed. Retry in the web page starts it from the beginning.
+
+**`can't evaluate field Harness`** in a report error. The old binary is using the new `report.html`. Restore the template from the backup too.
+
+**The page looks old or buttons are missing.** The browser has the old page cached. Reload it without the cache.
+
+### Not tested
+
+The steps, the rollback and the standalone commands were run on Rocky Linux 9 on arm64, with SELinux enforcing and real Claude Code against a stand-in model server. Not covered by that:
+
+- **SELinux or `fapolicyd` blocks the new binary.** The log shows `Permission denied` or `status=203/EXEC` although the file mode is right. Check `sudo ausearch -m avc -ts recent`, and try `sudo restorecon -Rv /opt/nightagent`. With `fapolicyd`, the administrator has to trust the new file. Do not switch either of them off.
+- **RHEL 8 and x86_64.** The commands were checked with the RHEL 8 versions of the shell tools, but not with its systemd.
+- **A share on a network mount.** See "The installer stopped halfway" above.
+- **Coming from 0.1.0.** The steps should be the same, because the installer adds the templates that 0.1.1 introduced.
