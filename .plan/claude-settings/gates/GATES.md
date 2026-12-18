@@ -34,9 +34,10 @@ user's current ones instead of overwriting them.
 - [x] A missing settings file is created, and CLAUDE_CONFIG_DIR picks the target
       CHECK: make test GO="${GO:-go}" TESTARGS='-run TestClaudeSetupTarget' 2>&1 | grep -q '^--- PASS: TestClaudeSetupTarget'
       EVIDENCE: 2026-12-15, gate-check exit 0 against the final 0.1.1 build
-- [x] The installer and uninstaller never write Claude's settings
-      CHECK: ! grep -nE 'settings\.json|/\.claude' install.sh uninstall.sh
-      EVIDENCE: 2026-12-15, gate-check exit 0 against the final 0.1.1 build
+- [x] The installer and uninstaller never write the operator's Claude settings
+      CHECK: sh .plan/response-pages/gates/check-vm-install.sh
+      EVIDENCE: 2026-12-18, changed with .plan/response-pages: the installer now fills the service
+      account's settings, and the check compares the operator's file before and after each install
 - [x] The built binary runs claude-setup end to end with a stand-in Claude (dry run, apply, rerun is a no-op)
       CHECK: sh .plan/claude-settings/gates/cli-smoke.sh build/nightagent
       EVIDENCE: 2026-12-15, gate-check exit 0 against the final 0.1.1 build
@@ -45,7 +46,7 @@ user's current ones instead of overwriting them.
       EVIDENCE: 2026-12-15, gate-check exit 0 against the final 0.1.1 build
 - [x] Docs, example config, doctor and changelog describe claude-setup and its two template keys
       CHECK: for f in docs/OPERATIONS.md docs/README.md CHANGELOG.md main.go install.sh; do grep -q claude-setup "$f" || exit 1; done; for f in nightagent.example.yaml docs/CONFIG.md main.go; do grep -q settings_wanted "$f" && grep -q settings_prompt "$f" || exit 1; done
-      EVIDENCE: 2026-12-15, gate-check exit 0 against the final 0.1.1 build
+      EVIDENCE: 2026-12-18, exit 0 after the merge of main; install.sh has its hint again
 - [x] The release zip carries version 0.1.1 and both new templates
       CHECK: unzip -l dist/nightagent-0.1.1.zip | grep -q 'templates/claude-settings.json' && unzip -l dist/nightagent-0.1.1.zip | grep -q 'templates/claude-settings-merge.txt'
       EVIDENCE: 2026-12-15, gate-check exit 0 against the final 0.1.1 build

@@ -86,7 +86,8 @@ func claudeSetup(ctx context.Context, s *settings, o setupOptions) error {
 	if err != nil {
 		return err
 	}
-	before := gaps(wanted, current.tree, "")
+	wanted, allowed := withoutOverrides(wanted, current.tree)
+	before := append(gaps(wanted, current.tree, ""), allowed...)
 	if !hasMissing(before) {
 		fmt.Fprintf(o.out, "%s already has NightAgent's Claude settings. Nothing to merge.\n", current.path)
 		reportKept(o.out, before)
@@ -243,19 +244,24 @@ func replaceClaudeSettings(current claudeSettingsFile, content []byte, out io.Wr
 	if existsNow != current.exists || !bytes.Equal(latest, current.raw) {
 		return fmt.Errorf("%s changed while Claude was merging, so %s. Run claude-setup again", current.path, leftUnchanged)
 	}
+	// Root must not take the file over: Claude ignores settings its user cannot read.
+	owner, err := ownerFor(current.path)
+	if err != nil {
+		return err
+	}
 	if current.exists {
 		backup, err := backupPath(current.path)
 		if err != nil {
 			return err
 		}
-		if err = atomic(backup, current.raw, current.mode); err != nil {
+		if err = atomicAs(backup, current.raw, current.mode, owner); err != nil {
 			return fmt.Errorf("back up %s: %w", current.path, err)
 		}
 		fmt.Fprintf(out, "Backup: %s\n", backup)
-	} else if err = os.MkdirAll(filepath.Dir(current.path), settingsDirMode); err != nil {
+	} else if err = makeDirsAs(filepath.Dir(current.path), settingsDirMode, owner); err != nil {
 		return err
 	}
-	if err = atomic(current.path, content, current.mode); err != nil {
+	if err = atomicAs(current.path, content, current.mode, owner); err != nil {
 		return fmt.Errorf("write %s: %w", current.path, err)
 	}
 	fmt.Fprintf(out, "Updated %s\n", current.path)

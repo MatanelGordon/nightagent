@@ -3,7 +3,7 @@
 # claude-setup smoke test against the installed binary and templates.
 set -eu
 version=$(sed -n 's/^const version = "\([^"]*\)"$/\1/p' config.go)
-limactl shell nightagent-check bash -s -- "$PWD/dist/nightagent-$version.zip" "$PWD/.plan/claude-settings/gates/cli-smoke.sh" "$version" <<'GUEST'
+limactl shell "${NIGHTAGENT_VM:-nightagent-check}" bash -s -- "$PWD/dist/nightagent-$version.zip" "$PWD/.plan/claude-settings/gates/cli-smoke.sh" "$version" <<'GUEST'
 set -euo pipefail
 release=$(mktemp -d /tmp/nightagent-setup-check.XXXXXX)
 trap 'rm -rf "$release"' EXIT

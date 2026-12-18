@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 	_ "time/tzdata"
 
@@ -236,21 +237,23 @@ func contains(parent, path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
 }
 
+// validate checks the values. Every error starts with the setting it is about,
+// because the Settings page opens the tab of the setting that an error names.
 func (s *settings) validate() error {
 	var err error
 	s.zone, err = time.LoadLocation(s.str("schedule", "timezone"))
 	if err != nil {
-		return err
+		return fmt.Errorf("schedule.timezone: %w", err)
 	}
 	for _, d := range s.list("schedule", "days") {
 		if !slices.Contains(weekdays, d) {
-			return fmt.Errorf("invalid weekday %q", d)
+			return fmt.Errorf("schedule.days: %q is not a weekday such as Sunday", d)
 		}
 	}
-	for _, v := range []string{s.str("schedule", "start"), s.str("schedule", "stop_after"), s.str("budget", "cutoff")} {
-		if v != "" {
+	for _, key := range [][2]string{{"schedule", "start"}, {"schedule", "stop_after"}, {"budget", "cutoff"}} {
+		if v := s.str(key[0], key[1]); v != "" {
 			if _, err = time.Parse("15:04", v); err != nil {
-				return err
+				return fmt.Errorf("%s.%s must be a time such as 17:00, not %q", key[0], key[1], v)
 			}
 		}
 	}
@@ -272,15 +275,18 @@ func (s *settings) validate() error {
 	}
 	pattern, err := regexp.Compile(s.str("chains", "pattern"))
 	if err != nil {
-		return err
+		return fmt.Errorf("chains.pattern: %w", err)
 	}
 	if pattern.NumSubexp() != 3 {
 		return errors.New("chains.pattern needs three capture groups")
 	}
-	for _, p := range append(s.list("budget", "patterns"), s.str("budget", "lost_session_pattern")) {
+	for _, p := range s.list("budget", "patterns") {
 		if _, err = regexp.Compile(p); err != nil {
-			return err
+			return fmt.Errorf("budget.patterns: %w", err)
 		}
+	}
+	if _, err = regexp.Compile(s.str("budget", "lost_session_pattern")); err != nil {
+		return fmt.Errorf("budget.lost_session_pattern: %w", err)
 	}
 	if !slices.Contains([]string{"keep", "move", "copy"}, s.str("folders", "snapshot")) {
 		return errors.New("folders.snapshot must be keep, move or copy")
@@ -288,21 +294,38 @@ func (s *settings) validate() error {
 	if err = validateHarness(s); err != nil {
 		return err
 	}
-	if s.integer("chains", "max_parallel_chains") < 1 || s.integer("chains", "cleanup_days") < 0 || s.integer("budget", "max_retries") < 0 || s.decimal("budget", "retry_minutes") <= 0 || s.integer("report", "parallel") < 1 || s.decimal("report", "chars_per_token") <= 0 || s.integer("report", "reserved_output") < 1 || s.integer("report", "context_window") <= s.integer("report", "reserved_output") || s.decimal("report", "temperature") < 0 || s.decimal("report", "temperature") > 2 {
-		return errors.New("invalid concurrency, retry, retention or report limits")
+	for _, limit := range []struct {
+		wrong bool
+		text  string
+	}{
+		{s.integer("chains", "max_parallel_chains") < 1, "chains.max_parallel_chains must be at least 1"},
+		{s.integer("chains", "cleanup_days") < 0, "chains.cleanup_days must be 0 or more"},
+		{s.integer("budget", "max_retries") < 0, "budget.max_retries must be 0 or more"},
+		{s.decimal("budget", "retry_minutes") <= 0, "budget.retry_minutes must be more than 0"},
+		{s.integer("report", "parallel") < 1, "report.parallel must be at least 1"},
+		{s.decimal("report", "chars_per_token") <= 0, "report.chars_per_token must be more than 0"},
+		{s.integer("report", "reserved_output") < 1, "report.reserved_output must be at least 1"},
+		{s.integer("report", "context_window") <= s.integer("report", "reserved_output"), "report.context_window must be larger than report.reserved_output"},
+		{s.decimal("report", "temperature") < 0 || s.decimal("report", "temperature") > 2, "report.temperature must be from 0 to 2"},
+	} {
+		if limit.wrong {
+			return errors.New(limit.text)
+		}
 	}
 	if effort := s.str("report", "reasoning_effort"); !slices.Contains([]string{"", "none", "minimal", "low", "medium", "high", "xhigh"}, effort) {
-		return errors.New("invalid report.reasoning_effort")
+		return errors.New("report.reasoning_effort must be empty, none, minimal, low, medium, high or xhigh")
 	}
 
 	if p := s.str("server", "base_path"); p != "" && (!regexp.MustCompile(`^(/[A-Za-z0-9_-]+)+$`).MatchString(p)) {
 		return errors.New("server.base_path must be a path such as /nightagent")
 	}
 	if s.integer("server", "port") < 1 || s.integer("server", "port") > 65535 {
-		return errors.New("invalid server.port")
+		return errors.New("server.port must be from 1 to 65535")
 	}
-	if (s.str("server", "username") == "") != (s.str("server", "password") == "") {
-		return errors.New("basic auth requires both username and password")
+	for _, key := range [][2]string{{"username", "password"}, {"password", "username"}} {
+		if s.str("server", key[0]) == "" && s.str("server", key[1]) != "" {
+			return fmt.Errorf("server.%s is required together with server.%s", key[0], key[1])
+		}
 	}
 	if p := s.str("report", "url"); p != "" {
 		u, err := url.Parse(p)
@@ -316,13 +339,23 @@ func (s *settings) validate() error {
 	return nil
 }
 
-func atomic(path string, b []byte, mode os.FileMode) error {
+func atomic(path string, b []byte, mode os.FileMode) error { return atomicAs(path, b, mode, nil) }
+
+// atomicAs is atomic for a file that must belong to owner, also when root writes it.
+func atomicAs(path string, b []byte, mode os.FileMode, owner *syscall.Stat_t) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".nightagent-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	if err = f.Chmod(mode); err == nil {
+	// Only root can give a file away. Anyone else keeps the new file, which is their own settings back.
+	if owner != nil && os.Geteuid() == 0 {
+		err = f.Chown(int(owner.Uid), int(owner.Gid))
+	}
+	if err == nil {
+		err = f.Chmod(mode)
+	}
+	if err == nil {
 		_, err = f.Write(b)
 	}
 	if err == nil {

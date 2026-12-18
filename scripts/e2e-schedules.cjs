@@ -107,10 +107,24 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await page.locator('#schedule-history').getByText('Done', {exact:true}).waitFor({timeout:30000});
   await page.locator('#schedule-history').getByRole('link', {name:'Report'}).waitFor({timeout:30000});
   await shot('schedule-desktop');
+  // Its report opens in the app, also when newer runs have pushed the run out of the status.
+  const noRuns = async route => { const response = await route.fetch(); await route.fulfill({response, json:{...await response.json(), runs:[]}}); };
+  await page.route('**/api/status*', noRuns);
+  await page.reload();
+  await page.locator('#schedule-history').getByRole('link', {name:'Report'}).click();
+  await page.frameLocator('iframe.document').getByRole('heading', {name:'Overnight session summary'}).waitFor();
+  await page.unroute('**/api/status*', noRuns);
+  await page.goBack();
   await page.locator('#schedule-history').getByRole('link', {name:'Run', exact:true}).click();
   await page.locator('a.origin').filter({hasText:'Build check'}).waitFor();
   await goto('tonight');
   await page.getByText(/Next recurring prompt/).waitFor();
+
+  // One failed load does not leave the page stuck on its error.
+  await page.route('**/api/schedules?*', route => route.abort(), {times:1});
+  await page.getByRole('link', {name:'Schedules', exact:true}).click();
+  await heading('This page could not be loaded').waitFor();
+  await page.locator('.schedules tbody tr').first().waitFor();
 
   // Files written by hand: a broken one can be repaired here.
   await writeFile(settingsFile('release-watch'), '{"version":1,"name":"Release watch",}');

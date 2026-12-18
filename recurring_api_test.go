@@ -350,6 +350,27 @@ func TestRecurringAPIListAndHistory(t *testing.T) {
 	}
 }
 
+// A browser on a dead connection must not stop the runs.
+func TestRecurringAPIRunsDoNotHoldTheLock(t *testing.T) {
+	e, id, _ := pageFixture(t, "")
+	for _, path := range []string{"/api/runs", "/api/runs/" + id} {
+		w := stalledWriter{httptest.NewRecorder(), make(chan struct{}), make(chan struct{})}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			e.handler().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		}()
+		<-w.writing
+		if e.mu.TryLock() {
+			e.mu.Unlock()
+		} else {
+			t.Errorf("%s writes while it holds the engine lock", path)
+		}
+		close(w.release)
+		<-done
+	}
+}
+
 func TestRecurringAPIListNeverSkips(t *testing.T) {
 	c := apiFor(t, nil)
 	for i, id := range []string{"a", "b", "c", "d"} {

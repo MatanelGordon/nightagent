@@ -453,7 +453,7 @@ func TestHTTPWorkflow(t *testing.T) {
 	}{
 		{"/healthz", false, 200}, {"/night/", false, 401}, {"/night/", true, 200},
 		{"/night/style.css", true, 200}, {"/night/fonts/inter.woff2", true, 200},
-		{"/night/app.js", true, 200}, {"/outside", true, 404},
+		{"/night/app.js", true, 200}, {"/night/settings-help.js", true, 200}, {"/outside", true, 404},
 	} {
 		if response := request("GET", test.path, "", test.auth); response.Code != test.code {
 			t.Fatalf("%s returned %d", test.path, response.Code)
@@ -533,7 +533,7 @@ func TestLiveLogSSE(t *testing.T) {
 	}
 }
 func TestLocalAssetsAndRegex(t *testing.T) {
-	for _, path := range []string{"web/index.html", "web/style.css", "web/app.js", "templates/report.html"} {
+	for _, path := range []string{"web/index.html", "web/style.css", "web/app.js", "web/settings-help.js", "templates/report.html"} {
 		b, err := os.ReadFile(path)
 		must(t, err)
 		if regexp.MustCompile(`(?:src|href)\s*=\s*["']https?://|@import|url\(["']?https?://`).Match(b) {

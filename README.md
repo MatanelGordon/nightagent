@@ -62,7 +62,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     </td>
     <td valign="top">
       <h3>🧾 Reports by morning</h3>
-      Your own vLLM model summarises each transcript, in chunks when it is long, into a self-contained HTML report with a timeline, decisions, follow-ups, token use, and links to any pull requests it mentions.
+      Your own vLLM model summarises each transcript, in chunks when it is long, into a self-contained HTML report with a timeline, decisions, follow-ups, token use, and links to any pull requests it mentions. Reports open inside the app, and so does an answer that is an HTML page.
     </td>
   </tr>
   <tr>
@@ -82,7 +82,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     </td>
     <td valign="top">
       <h3>🛡️ Leaves your Claude config alone</h3>
-      <code>claude-setup</code> asks Claude to merge NightAgent's settings into your <code>settings.json</code>. It refuses any merge that drops or changes one of your values, keeps a backup, and has a <code>-dry-run</code>.
+      <code>claude-setup</code> asks Claude to merge NightAgent's settings into your <code>settings.json</code>. It refuses any merge that drops or changes one of your values or adds one nobody asked for, keeps a backup, and has a <code>-dry-run</code>. The installer brings the settings that already work for you to the service and never replaces a unit you edited.
     </td>
   </tr>
 </table>
@@ -117,10 +117,12 @@ share/
 
 ## Quick start
 
-NightAgent ships as a single offline zip for a Linux VM (x86-64 or ARM64, systemd). Build it on a connected machine with `make toolchains dist`, copy `dist/nightagent-0.1.1.zip` to the VM, then:
+NightAgent ships as a single offline zip for a Linux VM (x86-64 or ARM64, systemd). Download the built zip from [release/](release/) (stored with Git LFS), or build it on a connected machine with `make toolchains dist`. Copy `nightagent-0.1.1.zip` to the VM, then:
 
 ```sh
-# 1. Install: a systemd service and a "nightagent" user, files under /opt/nightagent
+# 1. Install: a systemd service and a "nightagent" user, files under /opt/nightagent.
+#    Copies the Claude connection settings that work for you to that user. To run as yourself, add
+#    --user "$USER" and start the commands below at /opt, with no sudo.
 unzip nightagent-0.1.1.zip -d nightagent-0.1.1 && cd nightagent-0.1.1
 sudo ./install.sh
 
@@ -128,17 +130,17 @@ sudo ./install.sh
 sudoedit /opt/nightagent/config/nightagent.yaml /opt/nightagent/config/nightagent.env
 
 # 3. Preview the merge of NightAgent's Claude settings into yours; drop -dry-run to apply it
-sudo -u nightagent -H sh -c 'set -a; . /opt/nightagent/config/nightagent.env; exec /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml claude-setup -dry-run'
+sudo -u nightagent -H env PATH=/usr/local/bin:/usr/bin:/bin /opt/nightagent/bin/nightagent -environment /opt/nightagent/config/nightagent.env -config /opt/nightagent/config/nightagent.yaml claude-setup -dry-run
 
 # 4. Check everything, then start
-sudo -u nightagent /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml doctor
+sudo -u nightagent -H env PATH=/usr/local/bin:/usr/bin:/bin /opt/nightagent/bin/nightagent -environment /opt/nightagent/config/nightagent.env -config /opt/nightagent/config/nightagent.yaml doctor
 sudo systemctl start nightagent
 ```
 
-Open `http://VM_HOST:8080/` from any machine on the network. With no root access, use `./install.sh --no-systemd --prefix /absolute/path` instead. Upgrades, firewall notes and troubleshooting are in [Operations](docs/OPERATIONS.md).
+Open `http://VM_HOST:8080/` from any machine on the network. With no root access, use `./install.sh --no-systemd --prefix /absolute/path` instead. Firewall notes and troubleshooting are in [Operations](docs/OPERATIONS.md). To upgrade an installed 0.1.1, give [Migration](docs/MIGRATION.md) to Claude on the VM.
 
 > [!NOTE]
-> The installer never touches `~/.claude`. The harness and your vLLM server come from your own network. NightAgent only needs to know how to call them.
+> The installer reads your Claude settings and never changes them. It copies what Claude needs to connect, and only when the service has no connection of its own. See [Operations](docs/OPERATIONS.md#keep-claude-working-in-a-closed-network). The harness and your vLLM server come from your own network. NightAgent only needs to know how to call them.
 
 ## Writing prompts
 
@@ -243,9 +245,10 @@ The commented [nightagent.example.yaml](nightagent.example.yaml) lists every opt
 | `diagnostics` | Prints a JSON health summary with no secrets or prompt text. |
 | `schedule` | Lists, adds, enables and disables [recurring prompts](docs/CONFIG.md#the-schedule-command). |
 | `claude-setup` | Merges NightAgent's Claude settings into yours. Try `-dry-run` first. |
+| `claude-import` | Copies missing Claude settings and variables from another account. The installer runs it. |
 | `version` | Prints the version. |
 
-Run any of them as `nightagent -config PATH COMMAND`.
+Run any of them as `nightagent -config PATH COMMAND`. Add `-environment PATH` before the command to use the variables in `nightagent.env`.
 
 ## Development
 
@@ -259,6 +262,8 @@ make toolchains     # download the Go toolchain archives for the zip (needs netw
 make dist           # dist/nightagent-<version>.zip with Linux amd64 and arm64 binaries
 make offline-check  # verify the zip and run its packaged smoke test (Linux)
 ```
+
+Every pull request to `main` runs `make test` on GitHub. Run `make e2e` yourself, it is not part of that check.
 
 `make e2e` uses Playwright Core and a local Chromium. Point `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` at them if they are not found.
 
@@ -278,7 +283,9 @@ make offline-check  # verify the zip and run its packaged smoke test (Linux)
 | `report.go` | vLLM summaries and HTML reports |
 | `server.go` | HTTP API, live events and the embedded UI |
 | `config.go` | Defaults, YAML and environment overrides |
+| `pages.go` | Reports, Claude's HTML pages, raw output and the status poll |
 | `claudesetup.go`, `settingsmerge.go` | `claude-setup` |
+| `claudeimport.go`, `claudesources.go` | `claude-import` and the Claude settings check in `doctor` |
 | `web/` | The UI: HTML, CSS, JavaScript and fonts, embedded in the binary |
 | `templates/` | Night note, continue prompt, Claude settings, summary prompts and report template |
 | `scripts/` | Release, toolchain and browser-test scripts |
@@ -293,6 +300,7 @@ make offline-check  # verify the zip and run its packaged smoke test (Linux)
 | --- | --- |
 | [Configuration](docs/CONFIG.md) | Every option, prompt front matter, commands and templates |
 | [Operations](docs/OPERATIONS.md) | Install, upgrade, Claude settings and troubleshooting on an offline RHEL VM |
+| [Migration](docs/MIGRATION.md) | A guide for an AI model that moves an installed 0.1.1 to this release |
 | [HTTP API](docs/API.md) | The endpoints behind the web UI |
 | [Decisions](docs/DECISIONS.md) | Why NightAgent works the way it does |
 | [Changelog](CHANGELOG.md) | What changed in each release |

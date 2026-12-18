@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -14,8 +15,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -89,7 +92,7 @@ func (e *engine) handler() http.Handler {
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", appPolicy)
 		if base != "" && r.URL.Path == base {
 			http.Redirect(w, r, base+"/", http.StatusTemporaryRedirect)
 			return
@@ -114,33 +117,18 @@ func (e *engine) handler() http.Handler {
 			e.stream(w, r, parts[2], parts[3])
 			return
 		}
+		if view := e.runView(parts); view != nil && r.Method == "GET" {
+			e.readRuns(w, r, view)
+			return
+		}
 		if strings.HasPrefix(path, "/api/") {
 			e.api(w, r, parts[1:])
 			return
 		}
-		if len(parts) == 3 && (parts[0] == "responses" || parts[0] == "results") {
-			if !safeName(parts[1]) || !safeName(parts[2]) {
-				http.NotFound(w, r)
-				return
-			}
-			ext := map[string]string{"responses": ".html", "results": ".md"}[parts[0]]
-			if filepath.Ext(parts[2]) != ext && !(parts[0] == "results" && filepath.Ext(parts[2]) == ".diff") {
-				http.NotFound(w, r)
-				return
-			}
-			location := filepath.Join(s.folder(parts[0]), parts[1], parts[2])
-			info, err := os.Lstat(location)
-			if err != nil || !info.Mode().IsRegular() {
-				http.NotFound(w, r)
-				return
-			}
-			if ext == ".md" {
-				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			}
-			http.ServeFile(w, r, location)
+		if servePage(w, r, s, base, parts) {
 			return
 		}
-		if path == "/" || path == "/app.js" || path == "/schedules.js" || path == "/style.css" || strings.HasPrefix(path, "/fonts/") {
+		if path == "/" || path == "/app.js" || path == "/schedules.js" || path == "/settings-help.js" || path == "/style.css" || strings.HasPrefix(path, "/fonts/") {
 			http.StripPrefix(base, files).ServeHTTP(w, r)
 			return
 		}
@@ -182,30 +170,6 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 	s := e.s
 	key := strings.Join(parts, "/")
 	switch {
-	case key == "status" && r.Method == "GET":
-		runs, err := e.recentRuns(r.URL.Query().Get("limit"))
-		if err != nil {
-			respondError(w, err)
-			return
-		}
-		respond(w, map[string]any{"runs": runs, "next": s.next(time.Now()), "timezone": s.str("schedule", "timezone"), "pattern": s.str("chains", "pattern"), "healthy": e.fault == nil, "schedule": s.values["schedule"], "recurring": e.recurringOverview(time.Now())})
-		return
-	case key == "runs" && r.Method == "GET":
-		items, next, err := page(e.runs, func(r *run) string { return r.ID }, r.URL.Query())
-		if err != nil {
-			respondError(w, err)
-			return
-		}
-		respond(w, map[string]any{"items": items, "next_cursor": next})
-		return
-	case len(parts) == 2 && parts[0] == "runs" && r.Method == "GET":
-		run := e.getRun(parts[1])
-		if run == nil {
-			apiError(w, 404, errors.New("run not found"))
-			return
-		}
-		respond(w, run)
-		return
 	case key == "runs" && r.Method == "POST":
 		run, err := e.start(time.Now())
 		if err != nil {
@@ -505,6 +469,9 @@ func (e *engine) stream(w http.ResponseWriter, r *http.Request, id, name string)
 	if offset < 0 {
 		offset = 0
 	}
+	if offset == 0 {
+		offset = tailOffset(path, r.URL.Query().Get("tail"))
+	}
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	heartbeat := time.NewTicker(12 * time.Second)
@@ -514,6 +481,7 @@ func (e *engine) stream(w http.ResponseWriter, r *http.Request, id, name string)
 			file.Seek(offset, io.SeekStart)
 			b, _ := io.ReadAll(io.LimitReader(file, 64<<10))
 			file.Close()
+			b = wholeRunes(b)
 			if len(b) > 0 {
 				offset += int64(len(b))
 				data, _ := json.Marshal(string(b))
@@ -534,6 +502,43 @@ func (e *engine) stream(w http.ResponseWriter, r *http.Request, id, name string)
 			flusher.Flush()
 		}
 	}
+}
+
+// tailOffset is where the last tail bytes of a log start, moved to the next
+// line. Without a tail the log is read from the top.
+func tailOffset(path, tail string) int64 {
+	size, err := strconv.ParseInt(tail, 10, 64)
+	if err != nil || size <= 0 {
+		return 0
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return 0
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || info.Size() <= size {
+		return 0
+	}
+	start := info.Size() - size
+	line, _ := bufio.NewReader(io.NewSectionReader(file, start, size)).ReadSlice('\n')
+	if len(line) == 0 || line[len(line)-1] != '\n' {
+		return start
+	}
+	return start + int64(len(line))
+}
+
+// wholeRunes leaves out a character that is cut off at the end of b. The next read starts with it.
+func wholeRunes(b []byte) []byte {
+	for i := len(b) - 1; i >= 0 && i >= len(b)-utf8.UTFMax; i-- {
+		if utf8.RuneStart(b[i]) {
+			if !utf8.FullRune(b[i:]) {
+				return b[:i]
+			}
+			break
+		}
+	}
+	return b
 }
 
 func testHarness(ctx context.Context, s *settings) (string, error) {

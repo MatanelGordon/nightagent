@@ -77,5 +77,9 @@ func main() {
 			write(map[string]any{"type": "assistant", "session_id": session, "message": map[string]any{"content": []map[string]string{{"type": "text", "text": strings.Repeat("A successful test decision was recorded. ", 100)}}}})
 		}
 	}
+	if strings.Contains(body, "[HTML]") {
+		write(map[string]any{"type": "result", "subtype": "success", "session_id": session, "result": "Here is the page.\n\n```html\n<!doctype html>\n<html lang=\"en\"><head><title>Status page</title><style>body{font:16px system-ui;margin:3rem}</style></head><body><h1>Claude made this page</h1><p id=\"script\">Waiting</p><script>document.querySelector('#script').textContent='Script ran';fetch('/api/status').then(()=>document.body.append('API reached'),()=>document.body.append('API blocked'))</script></body></html>\n```\n"})
+		return
+	}
 	write(map[string]any{"type": "result", "subtype": "success", "session_id": session, "result": "## Summary\n\nThe simulated task completed successfully."})
 }

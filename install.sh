@@ -1,14 +1,21 @@
 #!/bin/sh
 set -eu
+export LC_ALL=C # drop-ins are read in systemd's order
 
 archive=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 prefix=/opt/nightagent
 service=1
+account=
+import=once
+unit=/etc/systemd/system/nightagent.service
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --prefix) [ "$#" -ge 2 ] || exit 2; prefix=$2; shift ;;
     --no-systemd) service=0 ;;
-    *) printf 'Usage: %s [--prefix ABSOLUTE_PATH --no-systemd]\n' "$0" >&2; exit 2 ;;
+    --user) [ "$#" -ge 2 ] || exit 2; account=$2; shift ;;
+    --import-claude) import=always ;;
+    --no-import-claude) import=never ;;
+    *) printf 'Usage: %s [--user ACCOUNT] [--import-claude | --no-import-claude] [--prefix ABSOLUTE_PATH --no-systemd]\n' "$0" >&2; exit 2 ;;
   esac
   shift
 done
@@ -18,21 +25,105 @@ if [ "$service" = 1 ] && [ "$prefix" != /opt/nightagent ]; then
   exit 2
 fi
 if [ "$service" = 1 ] && [ "$(id -u)" != 0 ]; then echo 'Run the systemd installer with sudo.' >&2; exit 1; fi
+if [ "$service" = 0 ] && [ -n "$account" ]; then echo '--user needs the systemd installation.' >&2; exit 2; fi
+if [ -n "$account" ] && [ "$account" != nightagent ] && ! id "$account" >/dev/null 2>&1; then
+  printf 'There is no account named %s.\n' "$account" >&2
+  exit 2
+fi
 case "$(uname -s):$(uname -m)" in
   Linux:x86_64) arch=amd64 ;;
   Linux:aarch64|Linux:arm64) arch=arm64 ;;
   *) echo 'NightAgent packages support Linux x86_64 and aarch64.' >&2; exit 1 ;;
 esac
 
+# Every value of a directive in the installed unit and its drop-ins, in the order systemd reads them.
+# A line that ends in a backslash goes on in the next one, and an empty value clears the earlier ones.
+unit_lines() { # DIRECTIVE [FILE TO SKIP]
+  for part in "$unit" "$unit".d/*.conf; do
+    if [ -f "$part" ] && [ "$part" != "${2:-}" ]; then cat "$part"; echo; fi
+  done | sed -e ':a' -e '/\\$/{' -e 'N' -e 's/\\\n/ /' -e 'ba' -e '}' |
+    sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" |
+    awk 'NF { line[++n] = $0; next } { n = 0 } END { for (i = 1; i <= n; i++) print line[i] }'
+}
+# xargs splits and unquotes like systemd. It stops at a line it cannot read, so each one gets its own.
+unit_environment() {
+  unit_lines Environment "${1:-}" | while IFS= read -r line; do
+    printf '%s\n' "$line" | xargs -n 1 printf '%s\n' 2>/dev/null || :
+  done
+}
+# The NAME=value lines the service gives Claude, the last one wins.
+service_environment() {
+  unit_environment
+  unit_lines EnvironmentFile | sed 's/^-//' | while read -r file; do
+    if [ -f "$file" ]; then cat "$file"; echo; fi
+  done
+}
+service_value() { service_environment | sed -n "s/^$1=//p" | tr -d "\"'" | tail -n 1; }
+service_path() {
+  value=$(service_value PATH)
+  printf '%s' "${value:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}" # systemd's own default
+}
+# Joins lists of folders, without repeats and without names a unit would need to escape.
+join_path() { printf '%s\n' "$@" | tr ':' '\n' | awk '/^\// && !/["\\]/ && !seen[$0]++' | paste -s -d : -; }
+home_of() { getent passwd "$1" | cut -d: -f6; }
+shell_of() { getent passwd "$1" | cut -d: -f7; }
+
+# Writes the variables of an operator's terminal to a file, NUL-separated. A closed network often
+# exports its gateway, proxy and certificates from a shell profile, which systemd never reads.
+# The marker proves that the profile ran to its end. setsid keeps the shell away from this terminal.
+terminal_environment() {
+  shell=$(shell_of "$1")
+  shell=${shell:-/bin/sh}
+  case "$shell" in *csh) flags=-ic ;; *) flags=-lic ;; esac # csh cannot combine -l
+  probe='printf "\0NIGHTAGENT_CLAUDE=%s\0" "$(command -v claude || ls "$HOME/.claude/local/claude")"; exec env -0'
+  setsid timeout 20 runuser -u "$1" -- env -i HOME="$(home_of "$1")" USER="$1" LOGNAME="$1" \
+    SHELL="$shell" TERM=dumb PATH=/usr/local/bin:/usr/bin:/bin NIGHTAGENT_PROBE="$probe" \
+    "$shell" "$flags" 'exec /bin/sh -c "$NIGHTAGENT_PROBE"' </dev/null >"$2" 2>/dev/null || :
+  tr '\0' '\n' <"$2" | grep -q '^NIGHTAGENT_CLAUDE='
+}
+terminal_value() { tr '\n\0' ' \n' <"$2" | sed -n "s/^$1=//p" | tail -n 1; }
+
+# The service account owns config, so files in it are written as that account. Root would follow a link there.
+as_account() { if [ "$service" = 1 ]; then ( cd / && runuser -u "$account" -- "$@" ); else "$@"; fi; }
+put() { # MODE SOURCE DESTINATION
+  as_account sh -c 'umask 077; cat >"$2.new" && chmod "$1" "$2.new" && mv -fT "$2.new" "$2"' sh "$1" "$3" <"$2" 2>/dev/null || cannot_write "$3"
+}
+cannot_write() { printf '%s cannot write %s. Correct the owner and install again.\n' "${account:-This account}" "$1" >&2; }
+
 umask 027
 ( cd "$archive" && sha256sum -c --quiet SHA256SUMS )
 if [ "$service" = 1 ]; then
-  if ! id nightagent >/dev/null 2>&1; then
+  incoming=$(mktemp -d /tmp/nightagent-install.XXXXXX)
+  trap 'rm -rf "$incoming"' EXIT
+  trap 'exit 1' HUP INT TERM
+  previous=$(unit_lines User | tail -n 1)
+  [ -n "$previous" ] || [ ! -f "$unit" ] || previous=root # as systemd does without a User line
+  chosen=$account
+  account=${account:-${previous:-nightagent}}
+  if [ "$account" = nightagent ] && ! id nightagent >/dev/null 2>&1; then
     useradd -r -U -d /var/lib/nightagent -m -s /sbin/nologin nightagent
   fi
-  install -d -m 0750 -o nightagent -g "$(id -gn nightagent)" /var/lib/nightagent
+  id "$account" >/dev/null 2>&1 || { printf '%s runs as %s, which does not exist. Choose an account with --user.\n' "$unit" "$account" >&2; exit 1; }
+  group=$(id -gn "$account")
+  if [ "$account" = nightagent ]; then
+    install -d -m 0750 -o nightagent -g "$group" /var/lib/nightagent
+  fi
   install -d -m 0755 "$prefix" "$prefix/bin"
-  install -d -m 0750 -o nightagent -g "$(id -gn nightagent)" "$prefix/config"
+  owner=$(stat -c %U "$prefix/config" 2>/dev/null || :)
+  [ -n "$owner" ] || install -d -m 0750 -o "$account" -g "$group" "$prefix/config"
+  # A new account gets the files of the one before it. Anyone else's files and the groups stay, and root
+  # needs nothing. An upgrade leaves a config folder that somebody else looks after alone.
+  moved=0
+  if [ -n "$owner" ] && [ "$owner" != "$account" ] && [ "$account" != root ]; then
+    case "$chosen:$owner" in ?*:*|:nightagent|:root) moved=1 ;; esac
+    [ -e "$unit" ] || moved=1
+  fi
+  if [ "$moved" = 1 ]; then
+    chown -R --from="$owner" "$account" "$prefix/config" || printf 'Give %s access to the files in %s.\n' "$account" "$prefix/config" >&2
+  fi
+  # A file put here with sudo belongs to root, and the service cannot read it. Links are not followed.
+  # The group stays: a team can work in the share through it.
+  find "$prefix/config" "$prefix/config/templates" -maxdepth 1 -user root -exec chown -h "$account" {} + 2>/dev/null || :
 else
   install -d -m 0750 "$prefix" "$prefix/bin" "$prefix/config"
 fi
@@ -42,34 +133,132 @@ mv -f "$prefix/bin/.nightagent.new" "$prefix/bin/nightagent"
 for fake in fake-claude fake-vllm; do
   install -m 0755 "$archive/testdata/bin/$fake-linux-$arch" "$prefix/bin/$fake"
 done
-install -d -m 0750 "$prefix/config/templates" "$prefix/config/share"
-install -d -m 0755 "$prefix/docs" "$prefix/docs/screenshots"
-if [ ! -e "$prefix/config/nightagent.yaml" ]; then
-  install -m 0600 "$archive/nightagent.example.yaml" "$prefix/config/nightagent.yaml"
-fi
-if [ ! -e "$prefix/config/nightagent.env" ]; then
-  install -m 0600 "$archive/systemd/nightagent.env.example" "$prefix/config/nightagent.env"
-fi
+for folder in templates share; do
+  [ -e "$prefix/config/$folder" ] || as_account mkdir -m 0750 "$prefix/config/$folder" 2>/dev/null || cannot_write "$prefix/config/$folder"
+done
+[ -e "$prefix/config/nightagent.yaml" ] || put 0600 "$archive/nightagent.example.yaml" "$prefix/config/nightagent.yaml"
+[ -e "$prefix/config/nightagent.env" ] || put 0600 "$archive/systemd/nightagent.env.example" "$prefix/config/nightagent.env"
 for template in "$archive"/templates/*; do
   destination="$prefix/config/templates/${template##*/}"
-  [ -e "$destination" ] || install -m 0640 "$template" "$destination"
+  [ -e "$destination" ] || put 0640 "$template" "$destination"
 done
+put 0640 "$archive/claude/CLAUDE.md.template" "$prefix/config/CLAUDE.md.template"
+install -d -m 0755 "$prefix/docs" "$prefix/docs/screenshots"
 for doc in "$archive"/docs/*.md; do install -m 0644 "$doc" "$prefix/docs/"; done
 for image in "$archive"/docs/screenshots/*.png; do
   if [ -f "$image" ]; then install -m 0644 "$image" "$prefix/docs/screenshots/"; fi
 done
-install -m 0640 "$archive/claude/CLAUDE.md.template" "$prefix/config/CLAUDE.md.template"
-if [ "$service" = 1 ]; then
-  group=$(id -gn nightagent)
-  chown nightagent:"$group" "$prefix/config" "$prefix/config/nightagent.yaml" "$prefix/config/nightagent.env" "$prefix/config/CLAUDE.md.template" "$prefix/config/share" "$prefix/config/templates"
-  for template in "$prefix"/config/templates/*; do
-    [ -f "$template" ] && chown nightagent:"$group" "$template"
-  done
-  install -m 0644 "$archive/systemd/nightagent.service" /etc/systemd/system/nightagent.service
-  systemctl daemon-reload
-  systemctl enable nightagent.service
-  printf '%s\n' 'Configure /opt/nightagent/config/nightagent.yaml and nightagent.env, then run sudo systemctl start nightagent.'
-  printf '%s\n' 'To add NightAgent'"'"'s Claude settings without losing yours, run claude-setup -dry-run as the nightagent user (docs/OPERATIONS.md).'
-else
+if [ "$service" = 0 ]; then
   printf 'Installed NightAgent at %s\n' "$prefix"
+  exit 0
 fi
+
+# An edited unit can hold the account, home or variables Claude needs, so it is never replaced.
+if [ ! -e "$unit" ] || cmp -s "$archive/systemd/nightagent.service" "$unit"; then
+  install -m 0644 "$archive/systemd/nightagent.service" "$unit"
+else
+  install -m 0644 "$archive/systemd/nightagent.service" "$prefix/nightagent.service.new"
+  printf 'Kept your edited %s. The version from this release is %s.\n' "$unit" "$prefix/nightagent.service.new"
+fi
+
+# Claude already works for the operator: an account of a person that the service runs as, or else
+# whoever runs this installer.
+operator=$account
+case "$account:$(shell_of "$account")" in nightagent:*|*/nologin|*/false) operator=${SUDO_USER:-root} ;; esac
+profile=1
+terminal_environment "$operator" "$incoming/env" || profile=0
+claude=$(terminal_value NIGHTAGENT_CLAUDE "$incoming/env")
+claude_home=$(terminal_value CLAUDE_CONFIG_DIR "$incoming/env")
+
+dropin="$unit.d/zz-nightagent-user.conf" # read after the override.conf of systemctl edit
+if [ -n "$chosen" ] && [ "$profile" = 0 ] && [ "$operator" = "$account" ] && grep -qx "User=$account" "$dropin" 2>/dev/null; then
+  printf 'Kept %s, because the shell profile of %s could not be read.\n' "$dropin" "$account" >&2
+elif [ -n "$chosen" ]; then
+  # Claude can need more than its own folder, such as that of node. Folders added to the unit come first,
+  # then the PATH of the terminal where Claude works.
+  path=$(unit_environment "$dropin" | sed -n 's/^PATH=//p' | tail -n 1 | tr ':' '\n' | grep -vx -e /usr/local/bin -e /usr/bin -e /bin || :)
+  set -- "HOME=$(home_of "$account")"
+  if [ "$operator" = "$account" ]; then
+    path="$path:$(terminal_value PATH "$incoming/env"):${claude%/*}"
+    [ -z "$claude_home" ] || set -- "$@" "CLAUDE_CONFIG_DIR=$claude_home"
+  fi
+  path=$(join_path "$path" /usr/local/bin:/usr/bin:/bin)
+  install -d -m 0755 "$unit.d"
+  {
+    printf '# Written by install.sh --user %s.\n[Service]\nUser=%s\n' "$account" "$account"
+    for setting in "$@" "PATH=$path"; do
+      printf 'Environment="%s"\n' "$(printf '%s' "$setting" | sed 's/%/%%/g')"
+    done
+  } > "$incoming/user.conf"
+  install -m 0644 "$incoming/user.conf" "$dropin"
+fi
+systemctl daemon-reload
+systemctl enable nightagent.service
+
+service_home=$(service_value HOME)
+service_home=${service_home:-$(home_of "$account")}
+service_claude=$(service_value CLAUDE_CONFIG_DIR)
+if [ -z "$service_claude" ] && [ "$service_home" = "$(home_of "$operator")" ]; then service_claude=$claude_home; fi
+if [ -n "$service_claude" ] && ! as_account sh -c 'mkdir -p "$1" && [ -w "$1" ]' sh "$service_claude" 2>/dev/null; then
+  printf 'CLAUDE_CONFIG_DIR of the service is %s, which %s cannot use. Correct it in %s or in the unit, then install again.\n' "$service_claude" "$account" "$prefix/config/nightagent.env" >&2
+  import=never
+fi
+service_claude=${service_claude:-$service_home/.claude}
+usual=0 # whether the unit starts this NightAgent with this configuration
+case "$(unit_lines ExecStart | tail -n 1)" in
+  "$prefix/bin/nightagent "*-config[\ =]"$prefix/config/nightagent.yaml "*) usual=1 ;;
+esac
+if [ "$import" = once ] && [ "$usual" = 0 ]; then
+  import=never
+  printf 'Your unit starts NightAgent in its own way, which can include a gateway. No Claude settings were copied. Use --import-claude to copy them.\n'
+fi
+settings="${claude_home:-$(home_of "$operator")/.claude}/settings.json"
+# The operator reads their settings, because root cannot read every network home. After the chown, root
+# writes nothing here any more.
+if [ "$import" != never ] && [ "$settings" != "$service_claude/settings.json" ]; then
+  ( cd / && runuser -u "$operator" -- sh -c 'if [ -e "$1" ]; then cat "$1"; else echo "{}"; fi' sh "$settings" ) > "$incoming/settings.json" ||
+    printf '%s cannot read %s.\n' "$operator" "$settings" >&2
+fi
+# Their claude can be a script that sets the gateway. Claude's own script is long and says nothing.
+if [ "$import" != never ] && [ -n "$claude" ]; then
+  ( cd / && runuser -u "$operator" -- sh -c 'case "$(readlink -f "$1")" in */@anthropic-ai/claude-code/*) ;; *) head -c 65536 "$1" ;; esac' sh "$claude" ) > "$incoming/claude" 2>/dev/null || :
+fi
+service_environment > "$incoming/service"
+chown -R "$account:$group" "$incoming"
+# Runs a command of NightAgent as the service would, with its account, home and variables.
+as_service() { # SECONDS COMMAND...
+  seconds=$1; shift
+  as_account env USER="$account" LOGNAME="$account" HOME="$service_home" PATH="$(service_path)" timeout "$seconds" "$prefix/bin/nightagent" -environment "$incoming/service" -config "$prefix/config/nightagent.yaml" "$@"
+}
+if [ "$import" != never ]; then
+  set -- -settings "$service_claude/settings.json" -service-env "$incoming/service"
+  [ "$import" = always ] || set -- "$@" -only-new
+  [ ! -r /etc/environment ] || set -- "$@" -env-from /etc/environment
+  [ "$profile" = 0 ] || set -- "$@" -env-from "$incoming/env"
+  # Without -settings-from, the service shares the operator's file and it stays as it is.
+  [ "$settings" = "$service_claude/settings.json" ] || set -- "$@" -settings-from "$incoming/settings.json"
+  [ ! -s "$incoming/claude" ] || set -- "$@" -claude-from "$incoming/claude"
+  printf 'Copying the Claude settings that work for %s (%s and the shell profile) to the NightAgent service. Nothing that is already set changes.\n' "$operator" "$settings"
+  if ! as_service 60 claude-import "$@"; then
+    printf 'NightAgent may not reach Claude yet. Install again with sudo from the account where Claude works (this was %s), choose that account with --user, or add the gateway and token by hand (docs/OPERATIONS.md).\n' "$operator" >&2
+  fi
+  if [ "$profile" = 0 ]; then
+    printf 'The shell profile of %s could not be read, so variables it exports can be missing. Add them to %s, or fix the profile and install again with --import-claude.\n' "$operator" "$prefix/config/nightagent.env" >&2
+  fi
+  if ! unit_lines EnvironmentFile | grep -q "$prefix/config/nightagent.env"; then
+    printf 'Your unit does not read %s. Add EnvironmentFile=-%s to it.\n' "$prefix/config/nightagent.env" "$prefix/config/nightagent.env" >&2
+  fi
+fi
+
+if [ "$usual" = 1 ] && as_service 20 diagnostics 2>/dev/null | grep -q '"harness": "unavailable'; then
+  as_account env PATH="$(service_path)" sh -c 'command -v claude' >/dev/null 2>&1 && claude=
+  printf '%s cannot run the program in harness.command. Set it to a path that %s can run, or choose an account with --user.%s\n' "$account" "$account" "${claude:+ $operator runs Claude from $claude.}"
+fi
+# The account of --user may have no access to folders that are kept outside config.
+if [ -n "$chosen" ] && as_service 20 doctor 2>&1 |
+  grep -E '^FAIL (share folders|[a-z]+ writable):' >&2; then
+  printf '%s cannot use every folder named in nightagent.yaml. Give it access, or the service cannot start.\n' "$account" >&2
+fi
+printf '%s\n' 'Configure /opt/nightagent/config/nightagent.yaml and nightagent.env, then run sudo systemctl restart nightagent.'
+printf 'NightAgent runs as %s. Its Claude settings are in %s. Check them with doctor (docs/OPERATIONS.md).\n' "$account" "$service_claude"
+printf 'To add the settings NightAgent wants to them without losing any, run claude-setup -dry-run as %s.\n' "$account"

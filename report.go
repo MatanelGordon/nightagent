@@ -363,6 +363,7 @@ func (e *engine) launchReport(r *run, p *step) {
 			p.Events = append(p.Events, event{At: time.Now(), Status: "report_error", Note: err.Error()})
 		} else {
 			p.Report = "ready"
+			p.ReportAt = time.Now()
 			p.ReportNext = time.Time{}
 		}
 		e.persist(r)
@@ -443,12 +444,47 @@ func makeReport(ctx context.Context, s *settings, j job, p step, model *reportMo
 	return atomic(filepath.Join(s.folder("responses"), j.run, outputName(j.step, ".html")), b.Bytes(), 0640)
 }
 
-var indexTemplate = template.Must(template.New("index").Funcs(template.FuncMap{"reportName": func(name string) string { return outputName(name, ".html") }}).Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NightAgent · {{.ID}}</title><style>body{font:16px system-ui;background:#f1f2f8;color:#171b35;margin:0}main{max-width:920px;margin:auto;padding:3rem 1.25rem}article{background:white;border:1px solid #d9ddec;border-radius:12px;padding:1.2rem;margin:.75rem 0;display:flex;justify-content:space-between;gap:1rem}a{color:#3829a4}.state{text-transform:capitalize}</style><main><p>NightAgent / Run overview</p><h1>{{.ID}}</h1>{{range .Steps}}<article><div><strong>{{.Slug}}</strong><br><small>{{.Chain}} · {{.Attempts}} attempts · {{.Waits}} budget waits</small></div><div class="state">{{.Status}}{{if eq .Report "ready"}} · <a href="{{reportName .Name}}">Report</a>{{end}}</div></article>{{end}}</main></html>`))
+var indexTemplate = template.Must(template.New("index").Funcs(template.FuncMap{
+	"reportName": func(name string) string { return outputName(name, ".html") },
+	"rawName":    func(name string) string { return outputName(name, ".md") },
+	"label":      func(status string) string { return strings.ReplaceAll(status, "_", " ") },
+}).Parse(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Night overview · {{.ID}}</title>
+<style>
+:root{color-scheme:light;font-family:Inter,system-ui,sans-serif;background:#f3f4f8;color:#171a33}
+*{box-sizing:border-box}body{margin:0}main{max-width:920px;margin:auto;padding:32px 20px 48px}
+header{background:#171833;color:#f9f9ff;border-left:5px solid #e4b752;border-radius:16px;padding:26px 28px;margin-bottom:18px}
+header p{margin:0;color:#f6cc79;font-size:.78rem;font-weight:700}h1{margin:8px 0 0;font-size:clamp(1.5rem,4vw,2.2rem);letter-spacing:-.03em;overflow-wrap:anywhere}
+article{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;background:#fff;border:1px solid #dadde9;border-radius:12px;padding:16px 18px;margin:10px 0}
+strong{overflow-wrap:anywhere}small{display:block;margin-top:4px;color:#565c76}nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+a{border:1px solid #d7d4ee;border-radius:8px;padding:7px 11px;color:#46358d;font-size:.85rem;font-weight:700;text-decoration:none}a:hover{text-decoration:underline}a:focus-visible{outline:2px solid #5544a9;outline-offset:3px}
+.state{font-size:.85rem;text-transform:capitalize}.done{color:#19714a}.failed,.canceled{color:#a52a35}
+</style>
+</head>
+<body>
+<main>
+<header><p>NightAgent · Night overview</p><h1>{{.ID}}</h1></header>
+{{range .Steps}}<article><div><strong>{{.Slug}}</strong><small>Chain {{.Chain}} · {{.Attempts}} {{if eq .Attempts 1}}attempt{{else}}attempts{{end}} · {{.Waits}} {{if eq .Waits 1}}budget wait{{else}}budget waits{{end}}</small></div>
+<nav aria-label="{{.Slug}}"><span class="state {{.Status}}">{{label .Status}}</span>{{if eq .Report "ready"}}<a href="{{reportName .Name}}">Report</a>{{end}}{{if .Page}}<a href="../../pages/{{$.ID}}/{{reportName .Name}}">Page</a>{{end}}{{if eq .Status "done"}}<a href="../../results/{{$.ID}}/{{rawName .Name}}">Raw output</a>{{end}}</nav></article>
+{{end}}</main>
+</body>
+</html>
+`))
 
+func (e *engine) indexPath(r *run) string {
+	return filepath.Join(e.s.folder("responses"), r.ID, "index.html")
+}
 func (e *engine) updateIndex(r *run) {
 	var b bytes.Buffer
 	if err := indexTemplate.Execute(&b, r); err == nil {
-		if err = atomic(filepath.Join(e.s.folder("responses"), r.ID, "index.html"), b.Bytes(), 0640); err != nil {
+		if current, err := os.ReadFile(e.indexPath(r)); err == nil && bytes.Equal(current, b.Bytes()) {
+			return
+		}
+		if err = atomic(e.indexPath(r), b.Bytes(), 0640); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 		}
 	}

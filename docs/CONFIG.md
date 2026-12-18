@@ -9,7 +9,9 @@ Every YAML key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`. For example,
 3. YAML file.
 4. Built-in defaults.
 
-The Settings UI masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. Run now starts immediately and uses the next occurrence of each configured cutoff time. Running processes keep the configuration they started with.
+The Settings page has a tab for each section of the YAML file, and an "i" next to each setting that explains it. **Save settings** saves the changes in all tabs.
+
+The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. Run now starts immediately and uses the next occurrence of each configured cutoff time. Running processes keep the configuration they started with.
 
 ## Choose a harness
 
@@ -153,7 +155,7 @@ nightagent schedule disable monday-review
 
 Give `add` one way to run: `-at` for every day, `-days` with `-at`, `-cron '0 9 * * 1'`, `-every` with an optional `-anchor`, or `-script next.js`. The prompt comes from `-prompt`, or from `-file`, where `-` reads standard input. `-name` and `-timezone` default to the ID and `schedule.timezone`. `nightagent schedule add -h` lists every flag.
 
-The command edits the folders directly, so it needs no password and also works while the service is stopped. Run it as the service account, with the same `-config` and environment as the service, like `doctor` in [Operations](OPERATIONS.md#inspect-problems-from-inside-the-vm). The service notices the change at its next scan, and a date that passes before that is skipped. Disabling a schedule drops its waiting date only once the service has seen it, so wait a moment before you enable it again. To change a prompt or a timetable, edit its files. To remove a schedule, move its folder away.
+The command edits the folders directly, so it needs no password and also works while the service is stopped. Run it as the service account, with the service's configuration and environment. [Operations](OPERATIONS.md#keep-claude-working-in-a-closed-network) shows the whole command for `doctor`: put `schedule list` in its place. The service notices the change at its next scan, and a date that passes before that is skipped. Disabling a schedule drops its waiting date only once the service has seen it, so wait a moment before you enable it again. To change a prompt or a timetable, edit its files. To remove a schedule, move its folder away.
 
 ### When runs start
 
