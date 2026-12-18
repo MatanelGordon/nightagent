@@ -20,10 +20,17 @@ import (
 
 var snapshotPattern = regexp.MustCompile(`^(0)()(.*)$`)
 
+// A program says why it failed at the end of its error output.
+const (
+	diagnosticLines    = 10
+	diagnosticLineSize = 16384
+)
+
 type outcome struct {
-	answer, diagnostics, session string
-	code                         int
-	err                          error
+	answer, session string
+	diagnostics     string // why the attempt failed, as far as the harness said
+	code            int
+	err             error
 }
 
 func execute(ctx context.Context, args []string, dir string, env []string, write func(string), saveSession func(string)) outcome {
@@ -59,14 +66,8 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 	}
 	var mu sync.Mutex
 	var scans sync.WaitGroup
-	diagnostics := strings.Builder{}
+	var errorLines []string
 	output := harnessOutput{}
-	appendDiagnostic := func(line string) {
-		if line != "" && diagnostics.Len() < 131072 {
-			diagnostics.WriteString(line)
-			diagnostics.WriteByte('\n')
-		}
-	}
 	read := func(pipe io.Reader, isError bool) {
 		defer scans.Done()
 		scanner := bufio.NewScanner(pipe)
@@ -76,10 +77,10 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 			mu.Lock()
 			if isError {
 				write("[stderr] " + line)
-				appendDiagnostic(line)
+				errorLines = appendDiagnostic(errorLines, line)
 			} else {
 				write(line)
-				appendDiagnostic(output.add(line).note)
+				output.add(line)
 				if output.session != result.session {
 					result.session = output.session
 					saveSession(output.session)
@@ -111,7 +112,7 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 	close(reading)
 	exit := cmd.Wait()
 	result.code = cmd.ProcessState.ExitCode()
-	result.diagnostics = diagnostics.String()
+	result.diagnostics = strings.Join(appendDiagnostic(errorLines, output.explanation(ctx.Err() != nil)), "\n")
 	answer, problem := output.finish()
 	result.answer = answer
 	switch {
@@ -126,6 +127,16 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 	}
 	return result
 }
+
+// appendDiagnostic returns the last lines including this one.
+func appendDiagnostic(lines []string, line string) []string {
+	if strings.TrimSpace(line) == "" {
+		return lines
+	}
+	kept := slices.Clone(lines[max(0, len(lines)-diagnosticLines+1):])
+	return append(kept, strings.Clone(line[:min(len(line), diagnosticLineSize)]))
+}
+
 func isBudget(s *settings, o outcome) bool {
 	if o.err == nil {
 		return false
@@ -133,13 +144,21 @@ func isBudget(s *settings, o outcome) bool {
 	if slices.Contains(s.values["budget"]["exit_codes"].([]int), o.code) {
 		return true
 	}
-	text := o.answer + "\n" + o.diagnostics + "\n" + o.err.Error()
-	for _, pattern := range s.list("budget", "patterns") {
-		if regexp.MustCompile(pattern).MatchString(text) {
-			return true
-		}
-	}
-	return false
+	return matchesFailure(o, s.list("budget", "patterns"))
+}
+
+// isLostSession also applies the built-in pattern, because a configuration from
+// an earlier release holds one that knows only Claude Code's message.
+func isLostSession(s *settings, o outcome) bool {
+	builtIn := defaults()["budget"]["lost_session_pattern"].(string)
+	return o.err != nil && matchesFailure(o, []string{s.str("budget", "lost_session_pattern"), builtIn})
+}
+
+func matchesFailure(o outcome, patterns []string) bool {
+	text := o.diagnostics + "\n" + o.err.Error()
+	return slices.ContainsFunc(patterns, func(pattern string) bool {
+		return regexp.MustCompile(pattern).MatchString(text)
+	})
 }
 func retryDelay(base time.Duration, failures int) time.Duration {
 	return base * time.Duration(1<<min(max(failures-1, 0), 6))
@@ -152,6 +171,10 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 	name, note := harnessName(e.s), ""
 	if p.Session != "" && p.Harness != "" && p.Harness != name {
 		note = fmt.Sprintf("Harness changed from %s to %s, so a new session starts", p.Harness, name)
+		p.Session = ""
+	}
+	if p.Session != "" && !canResume(e.s) {
+		note = "This harness command cannot resume a session, so the prompt starts over"
 		p.Session = ""
 	}
 	p.Harness = name
@@ -246,7 +269,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		} else {
 			o = execute(attempt, args, workdir, env, write, save)
 		}
-		if session != "" && o.err != nil && regexp.MustCompile(s.str("budget", "lost_session_pattern")).MatchString(o.answer+"\n"+o.diagnostics+"\n"+o.err.Error()) {
+		if session != "" && isLostSession(s, o) {
 			write("[NightAgent] Previous session is unavailable. Starting fresh.")
 			save("")
 			args, err = commandArgs(s, input, "")

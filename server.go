@@ -158,7 +158,7 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 				apiError(w, 502, err)
 				return
 			}
-			respond(w, map[string]any{"result": out, "latency_ms": time.Since(start).Milliseconds()})
+			respond(w, map[string]any{"harness": harnessName(s), "result": out, "latency_ms": time.Since(start).Milliseconds()})
 			return
 		case "vllm":
 			out, err := testModel(r.Context(), s)
@@ -247,6 +247,12 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		if err := readJSON(w, r, &input); err != nil {
 			apiError(w, 400, err)
 			return
+		}
+		for key := range input["claude"] {
+			if _, both := input["harness"][key]; both {
+				apiError(w, 400, fmt.Errorf("claude.%s is the old name of harness.%s; send only harness.%s", key, key, key))
+				return
+			}
 		}
 		input = currentNames(input)
 		stored := cloneConfig(e.pending.stored)

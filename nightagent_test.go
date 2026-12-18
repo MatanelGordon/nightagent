@@ -368,7 +368,8 @@ func TestProcessTimeout(t *testing.T) {
 	s := testSettings(t, nil)
 	args, err := commandArgs(s, prompt{Body: "[HANG]"}, "")
 	must(t, err)
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	// macOS takes a moment to check a program that was just built.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	result := execute(ctx, args, s.path("."), os.Environ(), func(string) {}, func(string) {})
 	if !errors.Is(result.err, context.DeadlineExceeded) || result.session == "" {

@@ -17,13 +17,15 @@ type harnessRecord struct {
 	texts   []string // what the assistant wrote
 	answer  *string  // the final answer, when the record carries one
 	failure *string  // nil says nothing, empty means success, text explains a failure
-	note    string   // detail to keep for diagnostics
+	note    string   // explains a failure in full
 	done    bool     // the harness finished its turn
+	stream  bool     // only a harness writes this line, so the output is its stream
 }
 
 type harnessLine struct {
 	Type      string          `json:"type"`
 	ID        string          `json:"id"`         // Pi session
+	Version   json.RawMessage `json:"version"`    // Pi session
 	SessionID string          `json:"session_id"` // Claude Code
 	CopilotID string          `json:"sessionId"`
 	ThreadID  string          `json:"thread_id"` // Codex
@@ -38,30 +40,41 @@ type harnessLine struct {
 	Error     json.RawMessage `json:"error"`
 }
 
-// readHarnessLine recognises the JSON lines of Claude Code, Codex, Copilot and
-// Pi by their type. Harnesses that copy Claude's stream-json work too. It
-// returns false for anything else, which is then treated as plain text.
-func readHarnessLine(line string) (harnessRecord, bool) {
+// readHarnessLine reads the JSON lines of Claude Code, Codex, Copilot and Pi by
+// their type. Harnesses that copy Claude's stream-json work too. An answer in
+// plain text can quote such a line, so stream is set only on the lines that
+// open or close a real stream.
+func readHarnessLine(line string) harnessRecord {
 	var l harnessLine
 	if !strings.HasPrefix(line, "{") || json.Unmarshal([]byte(line), &l) != nil {
-		return harnessRecord{}, false
+		return harnessRecord{}
 	}
+	record := harnessRecord{}
 	switch l.Type {
+	case "":
 	case "result":
 		if l.ExitCode != nil {
-			return copilotRecord(l), true
+			record = copilotRecord(l)
+		} else {
+			record = claudeRecord(l)
 		}
-		return claudeRecord(l), true
+		record.stream = l.ExitCode != nil || l.Subtype != "" || l.SessionID != ""
 	case "system", "assistant":
-		return claudeRecord(l), true
+		record = claudeRecord(l)
+		record.stream = l.Subtype != ""
 	case "thread.started", "turn.started", "item.completed", "turn.completed", "turn.failed", "error":
-		return codexRecord(l), true
+		record = codexRecord(l)
+		record.stream = l.ThreadID != ""
 	case "session.start", "session.resume", "session.error", "assistant.message":
-		return copilotRecord(l), true
+		record = copilotRecord(l)
+		record.stream = l.Type != "assistant.message" && len(l.Data) > 0
 	case "session", "message_end", "agent_end":
-		return piRecord(l), true
+		record = piRecord(l)
+		record.stream = l.ID != "" && len(l.Version) > 0
+	default:
+		record.session = l.SessionID
 	}
-	return harnessRecord{session: l.SessionID}, l.SessionID != ""
+	return record
 }
 
 func claudeRecord(l harnessLine) harnessRecord {
@@ -79,7 +92,11 @@ func claudeRecord(l harnessLine) harnessRecord {
 	} else if l.IsError {
 		failure = firstLine(answer, "error")
 	}
-	return harnessRecord{session: l.SessionID, answer: &answer, failure: &failure, note: l.Subtype, done: true}
+	note := ""
+	if failure != "" {
+		note = l.Subtype + "\n" + answer
+	}
+	return harnessRecord{session: l.SessionID, answer: &answer, failure: &failure, note: note, done: true}
 }
 
 func codexRecord(l harnessLine) harnessRecord {
@@ -115,8 +132,6 @@ func copilotRecord(l harnessLine) harnessRecord {
 		record := harnessRecord{session: l.CopilotID, done: true}
 		if *l.ExitCode == 0 {
 			record.failure = new(string)
-		} else {
-			record.note = fmt.Sprintf("exit code %d", *l.ExitCode)
 		}
 		return record
 	}
@@ -197,22 +212,23 @@ type harnessOutput struct {
 	lastText   string
 	answer     *string
 	failure    string
+	note       string // explains the latest problem, until the harness gets past it
 	done       bool
 	recognised bool
 	plain      []byte
 }
 
-func (o *harnessOutput) add(line string) harnessRecord {
-	record, ok := readHarnessLine(line)
-	if !ok {
+func (o *harnessOutput) add(line string) {
+	record := readHarnessLine(line)
+	o.recognised = o.recognised || record.stream
+	if record.session != "" {
+		o.session = record.session
+	}
+	if !o.recognised {
 		if o.plain = append(append(o.plain, line...), '\n'); len(o.plain) > 2*plainAnswerLimit {
 			o.plain = append([]byte{}, o.plain[len(o.plain)-plainAnswerLimit:]...)
 		}
-		return record
-	}
-	o.recognised = true
-	if record.session != "" {
-		o.session = record.session
+		return
 	}
 	for _, text := range record.texts {
 		if strings.TrimSpace(text) != "" {
@@ -225,8 +241,24 @@ func (o *harnessOutput) add(line string) harnessRecord {
 	if record.failure != nil {
 		o.failure = *record.failure
 	}
+	if record.note != "" || record.failure != nil || len(record.texts) > 0 {
+		o.note = record.note
+	}
 	o.done = o.done || record.done
-	return record
+}
+
+// explanation is what standard output says about a failure. Plain text mixes
+// the answer with errors, so only its last line counts. A program that was cut
+// off did not get to say why, so its last line means nothing.
+func (o *harnessOutput) explanation(cutOff bool) string {
+	if o.recognised {
+		return o.note
+	}
+	if cutOff {
+		return ""
+	}
+	text := strings.TrimSpace(string(o.plain))
+	return text[strings.LastIndexByte(text, '\n')+1:]
 }
 
 // finish returns the final answer, and an error when there is none. A failed

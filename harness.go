@@ -17,8 +17,7 @@ import (
 // command, and harnessoutput.go recognises what it prints.
 
 // extraArgsSlot marks where extra flags, and the resume arguments after them, go
-// in a command. Without it they are added at the end. A command that ends with
-// "--" and the prompt needs it, and so accepts a prompt that starts with a dash.
+// in a command. flagPosition decides when a command does not have it.
 const extraArgsSlot = "{extra_args}"
 
 // harnessPreset is a ready-made command that the Settings page can fill in.
@@ -44,8 +43,8 @@ func harnessPresets() []harnessPreset {
 		},
 		{
 			Name:          "Codex",
-			Command:       []string{"codex", "exec", "--json", "--skip-git-repo-check", extraArgsSlot, "{night_note}\n\n{prompt}"},
-			ResumeCommand: []string{"codex", "exec", extraArgsSlot, "resume", "--json", "--skip-git-repo-check", "{session_id}", "{prompt}"},
+			Command:       []string{"codex", "exec", "--json", "--skip-git-repo-check", extraArgsSlot, "--", "{night_note}\n\n{prompt}"},
+			ResumeCommand: []string{"codex", "exec", extraArgsSlot, "resume", "--json", "--skip-git-repo-check", "--", "{session_id}", "{prompt}"},
 			ResumeArgs:    []string{},
 			Unattended:    "--dangerously-bypass-approvals-and-sandbox",
 		},
@@ -87,11 +86,31 @@ func harnessTemplate(s *settings, model string, extra []string, resuming bool) [
 			flags = append(flags, s.list("harness", "resume_args")...)
 		}
 	}
-	slot := slices.Index(command, extraArgsSlot)
-	if slot < 0 {
-		return append(slices.Clone(command), flags...)
+	start, end := flagPosition(command)
+	return slices.Replace(slices.Clone(command), start, end, flags...)
+}
+
+// flagPosition returns the part of a command that the flags replace. Without
+// {extra_args} that is nothing at the end, or nothing before a "--" that only
+// the prompt and session follow, because what comes after it is never a flag.
+func flagPosition(command []string) (int, int) {
+	if slot := slices.Index(command, extraArgsSlot); slot >= 0 {
+		return slot, slot + 1
 	}
-	return slices.Replace(slices.Clone(command), slot, slot+1, flags...)
+	end := len(command)
+	for end > 0 && (strings.Contains(command[end-1], "{prompt}") || strings.Contains(command[end-1], "{session_id}")) {
+		end--
+	}
+	if end > 0 && end < len(command) && command[end-1] == "--" {
+		return end - 1, end - 1
+	}
+	return len(command), len(command)
+}
+
+// canResume reports whether the settings say how to continue a session.
+func canResume(s *settings) bool {
+	return len(s.list("harness", "resume_command")) > 0 || len(s.list("harness", "resume_args")) > 0 ||
+		strings.Contains(strings.Join(s.list("harness", "command"), " "), "{session_id}")
 }
 
 func harnessArgs(template []string, body, note, session string) []string {
@@ -132,12 +151,15 @@ func commandArgs(s *settings, p prompt, session string) ([]string, error) {
 
 func validateHarness(s *settings) error {
 	command, resume := s.list("harness", "command"), s.list("harness", "resume_command")
-	if len(command) == 0 || command[0] == "" || !strings.Contains(strings.Join(command, " "), "{prompt}") {
+	hasExecutable := func(args []string) bool {
+		return len(args) > 0 && args[0] != "" && !strings.HasPrefix(args[0], "{")
+	}
+	if !hasExecutable(command) || !strings.Contains(strings.Join(command, " "), "{prompt}") {
 		return errors.New("harness.command requires an executable and {prompt}")
 	}
 	if len(resume) > 0 {
 		joined := strings.Join(resume, " ")
-		if resume[0] == "" || !strings.Contains(joined, "{prompt}") || !strings.Contains(joined, "{session_id}") {
+		if !hasExecutable(resume) || !strings.Contains(joined, "{prompt}") || !strings.Contains(joined, "{session_id}") {
 			return errors.New("harness.resume_command requires an executable, {session_id} and {prompt}")
 		}
 	}
