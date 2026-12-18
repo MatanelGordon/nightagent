@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src=".github/assets/banner.svg" alt="NightAgent: queue Claude Code prompts before you leave, wake up to finished work and a morning report" width="100%">
+<img src=".github/assets/banner.svg" alt="NightAgent: queue coding-agent prompts before you leave, wake up to finished work and a morning report" width="100%">
 
 <br>
 <br>
@@ -9,7 +9,7 @@
 [![Go](https://img.shields.io/badge/go-1.21%2B-00ADD8?style=flat-square&logo=go&logoColor=white&labelColor=161936)](go.mod)
 ![Linux amd64 and arm64](https://img.shields.io/badge/linux-amd64%20%7C%20arm64-9b9fff?style=flat-square&logo=linux&logoColor=white&labelColor=161936)
 ![Runs fully offline](https://img.shields.io/badge/runtime-fully%20offline-4fd18b?style=flat-square&labelColor=161936)
-![Runs Claude Code](https://img.shields.io/badge/runs-Claude%20Code-d97757?style=flat-square&logo=claude&logoColor=white&labelColor=161936)
+![Runs Claude Code, Codex, Copilot and Pi](https://img.shields.io/badge/runs-Claude%20Code%20%7C%20Codex%20%7C%20Copilot%20%7C%20Pi-d97757?style=flat-square&labelColor=161936)
 
 **A self-hosted overnight runner for Claude Code, Codex, Copilot, Pi or your own command.**<br>
 Drop prompt files in a folder before you leave. NightAgent runs them while you sleep,<br>
@@ -166,12 +166,12 @@ Review the project and write a short implementation plan.
 
 ## Choosing a harness
 
-NightAgent runs Claude Code unless you tell it otherwise. The `harness` section is the command it runs, so you control both the tool and its flags:
+NightAgent runs Claude Code unless you tell it otherwise. The `harness` section is the command it runs, so you control both the tool and its flags. `extra_args` is empty until you fill it in:
 
 ```yaml
 harness:
   command: [claude, -p, --output-format, stream-json, --verbose, --append-system-prompt, '{night_note}', '{extra_args}', --, '{prompt}']
-  extra_args: [--dangerously-skip-permissions]   # added to every run
+  extra_args: [--dangerously-skip-permissions]   # added to every run; lets it work without asking
 ```
 
 To switch to Codex, Copilot or Pi, open Settings and pick it under **Fill in a harness**, or copy its recipe from [Configuration](docs/CONFIG.md#choose-a-harness). Usage-limit waits, session resume and reports work with all four. Any other command that takes a prompt and prints an answer works too. `nightagent doctor` prints the exact command before you trust it with a night.

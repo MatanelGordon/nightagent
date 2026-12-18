@@ -21,7 +21,8 @@ budget:
   max_retries: 3
   # Initial ordinary retry interval as a Go duration. It doubles up to 64x.
   backoff: 15s
-  # Error pattern that triggers a fresh session after a failed resume.
+  # Error pattern that triggers a fresh session after a failed resume. The messages
+  # of Claude Code, Codex, Copilot and Pi are always recognised.
   lost_session_pattern: '(?i)(session.*(not found|does not exist)|no (conversation|rollout|session)\b.*\b(found|matched))'
 
 chains:
@@ -44,10 +45,11 @@ chains:
 
 harness:
   # The coding agent to run. These are Claude Code's commands. docs/CONFIG.md has
-  # copy-paste versions for Codex, Copilot and Pi, and Settings can fill them in.
+  # the same four keys for Codex, Copilot and Pi. Replace them here, do not add a
+  # second harness section. Settings can fill them in too.
   # Executable and argv. Supports {prompt}, {night_note} and {extra_args}.
   command: [claude, -p, --output-format, stream-json, --verbose, --append-system-prompt, '{night_note}', '{extra_args}', --, '{prompt}']
-  # Flags added to every run. They replace {extra_args}, or go at the end without it.
+  # Flags added to every run. They replace {extra_args}, or go at the command's end.
   # For Claude Code to work without asking: [--dangerously-skip-permissions]
   extra_args: []
   # Extra argv for saved sessions, added right after extra_args.
