@@ -124,6 +124,12 @@ func TestRecurringCommandRejects(t *testing.T) {
 	if len(entries) != 1 || string(readBack(t, s.folder("scheduled"), "taken").Files.Prompt) != "Keep me" {
 		t.Fatalf("a rejected command changed the folder: %v", entries)
 	}
+	if createDefinition(s.folder("scheduled"), "missing/folder", filesFor(settingsJSON("New", true, dailyRule), "Work")) == nil {
+		t.Fatal("a schedule was stored outside the folder")
+	}
+	if left, _ := filepath.Glob(filepath.Join(s.folder("scheduled"), ".new-*")); len(left) != 0 {
+		t.Fatalf("a failed save left files behind: %v", left)
+	}
 	if output, err := schedule(t, s, "add", "-h"); err != nil || output != "" {
 		t.Fatalf("help is not an error: %q %v", output, err)
 	}
@@ -196,7 +202,7 @@ func TestRecurringCommandKeepsOtherEdits(t *testing.T) {
 func TestRecurringCommandList(t *testing.T) {
 	s := recurringSettings(t, nil)
 	output, err := schedule(t, s, "list")
-	wantOutput(t, output, err, "No schedules yet")
+	wantOutput(t, output, err, "No schedules in "+s.folder("scheduled"))
 
 	m := manual(t, s)
 	const hourly = `{"type":"interval","every":"1h","anchor":"2020-01-01T00:00:00Z"}`
@@ -260,6 +266,9 @@ func TestRecurringCommandWhileOff(t *testing.T) {
 	wantOutput(t, output, err, "Added review", "recurring.enabled")
 	output, err = schedule(t, s, "list")
 	wantOutput(t, output, err, "review", "recurring.enabled")
+	if strings.Contains(output, "not seen by the service yet") {
+		t.Errorf("no service will see it while recurring prompts are off:\n%s", output)
+	}
 }
 
 func TestRecurringCommandAccount(t *testing.T) {
