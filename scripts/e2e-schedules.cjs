@@ -121,8 +121,13 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await page.waitForFunction(() => document.querySelectorAll('.schedules tbody tr').length === 1);
   await page.getByRole('link', {name:/^Fix/}).click();
   await page.locator('[data-error-for="schedule-raw"]').filter({hasText:/line 1/}).waitFor();
-  await page.getByLabel('settings.json as stored').fill(JSON.stringify({version:1,name:'Release watch',enabled:false,timezone:'UTC',schedule:{type:'script'}}));
+  // Values of the wrong type must not break the form.
+  await page.getByLabel('settings.json as stored').fill(JSON.stringify({version:1,name:5,enabled:false,timezone:'UTC',schedule:{type:'weekly',days:5,at:'07:30'}}));
   await page.getByRole('button', {name:'Read into form'}).click();
+  await page.locator('#schedule-prompt[aria-describedby="schedule-prompt-hint"]').waitFor();
+  await page.waitForFunction(() => document.querySelector('#schedule-json').textContent.includes('"at": "07:30"'));
+  await page.getByLabel('Name', {exact:true}).fill('Release watch');
+  await page.getByLabel('Repeat').selectOption('script');
   await save('Save changes');
   await saved();
 

@@ -328,11 +328,12 @@ func (r *recurring) skipOverlaps(now time.Time) {
 		if latest == nil {
 			latest = r.latestRuns()
 		}
-		if !latest[id].workingAt(item.record.Next) {
+		ended := latest[id].workingUntil(now)
+		if ended.Before(item.record.Next) {
 			continue
 		}
 		log.Printf("recurring %s: skipped %s, the previous run was still working", id, item.record.Next.Format(time.RFC3339))
-		r.update(item, item.record.recalculate(now))
+		r.update(item, item.record.recalculate(ended))
 		r.notify()
 	}
 }
