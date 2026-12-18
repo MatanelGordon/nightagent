@@ -13,9 +13,9 @@ NightAgent is a systemd service that runs Markdown prompts overnight through a c
 1. **Stop if you are running inside NightAgent.** Step 1 checks this. The migration restarts the service, which would kill you halfway.
 2. **Never print secrets.** `nightagent.env`, `server.password`, `report.token` and the service account's Claude `settings.json` hold them, and the backup holds copies. Do not `cat` those files. Some commands here print the harness command, so step 3 first checks that no secret is hiding in it.
 3. **Never run the `nightagent` binary as root.** It can create folders that the service then cannot write to. Use the `as-service` helper from step 2.
-4. **Ask the user before you** interrupt an unfinished run, add a flag that skips permission checks, switch to another harness, or delete the backup. Ask them to do any sign-in themselves.
+4. **Ask the user before you** interrupt an unfinished run, add a flag that skips permission checks, switch to another harness, let the installer copy their Claude connection to the service (step 7), or delete the backup. Ask them to do any sign-in themselves.
 5. **Stop at the first result that differs** from what a step expects. Look the message up in [Troubleshooting](#troubleshooting). If it is not there, tell the user what you saw. If step 7 already ran, [roll back](#roll-back) first. For a problem in step 8 or 9, undo only that step. Before step 7, nothing is installed, so there is nothing to roll back.
-6. **Run each block as it is**, on the VM itself. Change only the marked values: the zip path, the installer options in step 7 if the user asks for them, the new command in step 8 and the template path in step 9. Shell variables do not survive between your tool calls, so every block sets its own.
+6. **Run each block as it is**, on the VM itself. Change only the marked values: the zip path, `OPTIONS` in step 7, the new command in step 8 and the template path in step 9. Shell variables do not survive between your tool calls, so every block sets its own.
 
 ## Where things are
 
@@ -26,10 +26,10 @@ NightAgent is a systemd service that runs Markdown prompts overnight through a c
 | `/opt/nightagent/config/nightagent.env` | Secrets and overrides for the service | Keeps it. May add a block of Claude variables (step 7) |
 | `/opt/nightagent/config/templates/` | Editable prompts and the report page | Keeps existing files, adds missing ones |
 | `/opt/nightagent/config/CLAUDE.md.template` | An example for the user to adapt | Overwrites it. Step 7 puts the user's copy back |
-| `/opt/nightagent/config/share/` | Inbox, results, reports, worktrees (unless `folders` says otherwise) | Keeps the contents, the owner and the mode |
+| `/opt/nightagent/config/share/` | Inbox, results, reports, worktrees (unless `folders` says otherwise) | Keeps the contents, the group and the mode. If the folder belongs to root, the service account becomes its owner |
 | `/etc/systemd/system/nightagent.service` | The service | Keeps an edited one and writes the new one to `/opt/nightagent/nightagent.service.new`. Keeps the account it names. Files in `nightagent.service.d/` survive |
 | `/var/lib/nightagent` | Home of the `nightagent` user, with the harness's sign-in and sessions | Keeps the contents, sets the folder's mode to 750. Step 7 restores it |
-| `settings.json` in the service account's Claude folder (`~/.claude`) | What Claude Code reads for the service | May be created or filled with the connection settings of the account that ran `sudo` (step 7). Step 5 saves it, rollback restores it |
+| `settings.json` in the service account's Claude folder (`~/.claude`) | What Claude Code reads for the service | May be created or filled with the connection settings of the account that ran `sudo` (step 7). Step 5 saves it. If the installer wrote to it, rollback puts that copy back |
 | `/root/nightagent-migration/` | Your work folder, created in step 2 | Not touched |
 
 ## Steps
@@ -83,8 +83,8 @@ cat > "$W/as-service" <<'EOF'
 # Copies the variables of the running service into a file that only root can read.
 umask 077
 vars=/run/nightagent-migration.env
-account=$(systemctl show -p User --value nightagent)
-pid=$(systemctl show -p MainPID --value nightagent)
+account=$(systemctl show -p User nightagent | cut -d= -f2)
+pid=$(systemctl show -p MainPID nightagent | cut -d= -f2)
 [ "$pid" = 0 ] || tr '\0' '\n' < "/proc/$pid/environ" |
   sed -e 's/[\\"`$]/\\&/g' -e 's/=\(.*\)$/="\1"/' > "$vars"
 [ -s "$vars" ] || printf 'HOME=%s\nPATH=/usr/local/bin:/usr/bin:/bin\n' "$(getent passwd "$account" | cut -d: -f6)" > "$vars"
@@ -136,7 +136,7 @@ ROOT
 sudo sh -eu <<'ROOT'
 W=/root/nightagent-migration
 C=/opt/nightagent/config
-A=$(systemctl show -p User --value nightagent)
+A=$(systemctl show -p User nightagent | cut -d= -f2)
 date
 echo '--- owner and mode of the settings'
 stat -c '%U %a %n' "$C/nightagent.yaml" "$C/nightagent.env"
@@ -194,11 +194,13 @@ This sends one tiny prompt through the real service. `HTTP 200` with a `result` 
 ```sh
 sudo sh -eu <<'ROOT'
 B=/root/nightagent-migration/backup
-if [ -e "$B" ] && cmp -s /opt/nightagent/bin/nightagent "$B/nightagent"; then
+# An earlier migration can have left a backup here. Only one that this guide made just before it installed
+# the new release is still right. Any other is moved aside, not deleted.
+if [ -e "$B" ] && { [ ! -f "$B/settings.path" ] || ! grep -q claude-import /opt/nightagent/bin/nightagent; }; then
   mv "$B" "$B.$(date +%Y%m%d-%H%M%S)"
-  echo 'Nothing was installed since the last backup, so this makes a fresh one.'
+  echo 'The backup that was here is older than what is installed now, so this makes a fresh one.'
 fi
-if [ -e "$B" ]; then echo 'A backup of the old release exists already. Keep it.'; exit 0; fi
+if [ -e "$B" ]; then echo 'The new release is installed already, and its backup is complete. Keep it.'; exit 0; fi
 rm -rf "$B.part"
 mkdir -p "$B.part/config"
 cp -p /opt/nightagent/bin/nightagent "$B.part/nightagent"
@@ -254,9 +256,9 @@ Expect `OK harness executable (claude)`, then the two commands that NightAgent w
 
 ### 7. Install and restart
 
-Look at the time and `next_run` from step 3 once more. The old process keeps working until the restart, so the service is away for about a second. The installer keeps an edited service file, the account it names and the mode of the share. It overwrites the user's `CLAUDE.md.template` and sets the mode of the service's home to 750, so the block puts both back. It may also copy Claude's connection settings to the service account, see below. The block shows what changed. A copy of `CLAUDE.md.template` as it was just before goes to a `replaced.DATE` folder next to the backup, in case somebody edited it after the backup.
+Look at the time and `next_run` from step 3 once more. The old process keeps working until the restart, so the service is away for about a second. The installer keeps an edited service file, the account it names, and the group and mode of the share. It overwrites the user's `CLAUDE.md.template` and sets the mode of the service's home to 750, so the block puts both back. It may also copy Claude's connection settings to the service account, see below. The block shows what changed. A copy of `CLAUDE.md.template` as it was just before goes to a `replaced.DATE` folder next to the backup, in case somebody edited it after the backup.
 
-Set `OPTIONS` to `--no-import-claude` only if the user does not want any Claude settings copied.
+**Ask the user first:** "If NightAgent has no Claude connection of its own, may the installer copy the one of ACCOUNT to it?" ACCOUNT is the account you are logged in with, `id -un` prints it. The copy can include its gateway, token, proxy and model, and only the service account can read it. With a no, or if this is the wrong account, set `OPTIONS` to `--no-import-claude`. Skip the question if the service runs Codex, Copilot or Pi. Do not add `--user` here, because the rollback below does not undo it. Change the account after the migration, as [Operations](OPERATIONS.md#keep-claude-working-in-a-closed-network) describes.
 
 ```sh
 sudo sh -eu <<'ROOT'
@@ -264,12 +266,17 @@ OPTIONS=''
 W=/root/nightagent-migration
 B=$W/backup
 C=/opt/nightagent/config
-test -f "$B/nightagent" || { echo 'STOP: no backup. Do step 5 first'; exit 1; }
+test -f "$B/settings.path" || { echo 'STOP: no backup of this migration. Do step 5 first'; exit 1; }
 sh "$W/check-idle"
 K=$W/replaced.$(date +%Y%m%d-%H%M%S)
 mkdir "$K"
 [ ! -f "$C/CLAUDE.md.template" ] || cp -p "$C/CLAUDE.md.template" "$K/"
-sh "$W/release/install.sh" $OPTIONS
+S=$(cat "$B/settings.path")
+before=$(cksum "$S" 2>/dev/null || :)
+failed=
+sh "$W/release/install.sh" $OPTIONS || failed=1
+[ "$before" = "$(cksum "$S" 2>/dev/null || :)" ] || touch "$B/settings.filled" # rollback undoes only this
+[ -z "$failed" ] || { echo 'STOP: the installer failed. The old process is still running'; exit 1; }
 rm -f /opt/nightagent/bin/nightagent.new
 [ ! -f "$B/config/CLAUDE.md.template" ] || cp -p "$B/config/CLAUDE.md.template" "$C/"
 while read -r mode owner folder; do chown "$owner" "$folder"; chmod "$mode" "$folder"; done < "$B/folders"
@@ -279,12 +286,11 @@ systemctl is-active nightagent
 sh "$W/api" GET /healthz
 sh "$W/api" POST /api/test/harness
 if cmp -s "$C/nightagent.yaml" "$B/config/nightagent.yaml"; then echo 'settings untouched'; else echo 'settings differ from the backup'; fi
-S=$(cat "$B/settings.path")
 if cmp -s "$C/nightagent.env" "$B/config/nightagent.env"; then echo 'nightagent.env unchanged'
 else echo 'nightagent.env gained (names only):'; sed -n '/by nightagent claude-import\.$/,$ s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$C/nightagent.env"; fi
-if [ ! -f "$S" ]; then echo 'the service account has no Claude settings.json'
-elif [ -f "$B/settings.json" ] && cmp -s "$S" "$B/settings.json"; then echo 'Claude settings.json unchanged'
-else echo 'Claude settings.json is new or filled'; fi
+if [ -e "$B/settings.filled" ]; then echo 'Claude settings.json is new or filled'
+elif [ -f "$S" ]; then echo 'Claude settings.json unchanged'
+else echo 'the service account has no Claude settings.json'; fi
 ROOT
 ```
 
@@ -292,14 +298,14 @@ Expect `active`, `{"status":"ok"}`, then `HTTP 200` with `"harness"` and a `resu
 
 `/api/test/harness` exists only in the new release, so `HTTP 404` there means the old binary is still running.
 
-**What the installer copies for Claude.** Before it ends, the installer prints `Copying the Claude settings that work for ACCOUNT`, then lines that start with two spaces. ACCOUNT is the account that ran `sudo`, which is the account you logged in with (`root` after a root login). If that is not the account whose Claude the user wants for NightAgent, add `--no-import-claude` and tell the user. If the service runs as a person's account with a shell, it reads that account instead.
+**What the installer copies for Claude.** Before it ends, the installer prints `Copying the Claude settings that work for ACCOUNT`, then lines that start with two spaces. ACCOUNT is the account that ran `sudo` (`root` after a root login). If the service runs as a person's account with a shell, it reads that account instead.
 
 - Nothing is copied when the service already connects by itself, for example when it has its own gateway or token. The line says `Nothing was copied: the service already has its own ...`, naming a gateway, token, key helper, sign-in, a `claude` script, or a harness command that does not start `claude` (such as the stand-in of a test). It also names what the account has and the service lacks.
 - Otherwise it copies from the account's `settings.json` what Claude needs to connect (`env`, `model`, `apiKeyHelper` and the like), and from its shell profile and `/etc/environment` the gateway, token, proxy and certificate variables. Settings that change what Claude does, such as `hooks` and `permissions`, are left out and named. It prints names, never values.
 - The settings go to `settings.json` of the service account, with the previous file saved beside it as `settings.json.nightagent-backup-TIME`. The variables go to the end of `nightagent.env`, after the line `# Copied from the operator's shell by nightagent claude-import.`. The block above names them.
 - It never writes to the account's own files, and a service that runs Codex, Copilot or Pi gets nothing.
 
-Rolling back puts back `nightagent.env` and `settings.json` from the backup of step 5, and removes a `settings.json` that did not exist then. If you only want to undo the copy, restore those two files the same way. [Operations](OPERATIONS.md#keep-claude-working-in-a-closed-network) has the rest. If the installer says `NightAgent may not reach Claude yet` and the test above passed, ignore it.
+Rolling back puts back `nightagent.env` and `settings.json` from the backup of step 5, and removes a `settings.json` that the installer created. It leaves a `settings.json` alone that the installer did not write to. If you only want to undo the copy, restore those two files the same way. [Operations](OPERATIONS.md#keep-claude-working-in-a-closed-network) has the rest. If the installer says `NightAgent may not reach Claude yet` and the test above passed, ignore it.
 
 The program is now migrated and works with the old settings. Steps 8 and 9 are separate, so if one of them fails, undo only that one.
 
@@ -378,7 +384,7 @@ END { if (inside) finish() }
 EOF
 awk -v commandFile="$W/command" -f "$W/move.awk" "$C/nightagent.yaml" |
   sed 's/usage limit|rate\.?limit|quota/usage limit|hit your .*limit|rate.?limit|quota/' > "$W/nightagent.yaml.new"
-A=$(systemctl show -p User --value nightagent)
+A=$(systemctl show -p User nightagent | cut -d= -f2)
 install -m 0600 -o "$A" -g "$(id -gn "$A")" "$W/nightagent.yaml.new" "$C/nightagent.yaml.new"
 sed '$a\' "$C/nightagent.yaml" | diff - "$C/nightagent.yaml.new" || :
 sh "$W/as-service" /opt/nightagent/bin/nightagent -config "$C/nightagent.yaml.new" doctor
@@ -457,7 +463,7 @@ Then put it in place with the last block of step 8. The Settings page works too,
 ```sh
 sudo sh -eu <<'ROOT'
 W=/root/nightagent-migration
-A=$(systemctl show -p User --value nightagent)
+A=$(systemctl show -p User nightagent | cut -d= -f2)
 systemctl is-active nightagent
 systemctl is-enabled nightagent
 sh "$W/as-service" /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml doctor || :
@@ -489,7 +495,7 @@ C=/opt/nightagent/config
 for file in nightagent nightagent.service config/nightagent.yaml config/nightagent.env; do
   test -f "$B/$file" || { echo "STOP: $B/$file is missing. Nothing was changed."; exit 1; }
 done
-A=$(systemctl show -p User --value nightagent)
+A=$(systemctl show -p User nightagent | cut -d= -f2)
 S=$(cat "$B/settings.path")
 K=/root/nightagent-migration/replaced.$(date +%Y%m%d-%H%M%S)
 mkdir "$K"
@@ -501,7 +507,9 @@ install -m 0755 "$B/nightagent" /opt/nightagent/bin/.nightagent.old
 mv -f /opt/nightagent/bin/.nightagent.old /opt/nightagent/bin/nightagent
 install -m 0600 -o "$A" -g "$(id -gn "$A")" "$B/config/nightagent.yaml" "$C/nightagent.yaml"
 install -m 0600 -o "$A" -g "$(id -gn "$A")" "$B/config/nightagent.env" "$C/nightagent.env"
-if [ -f "$B/settings.json" ]; then install -m 0600 -o "$A" -g "$(id -gn "$A")" "$B/settings.json" "$S"; else rm -f "$S"; fi
+if [ -e "$B/settings.filled" ]; then # only what the installer wrote is undone
+  if [ -f "$B/settings.json" ]; then install -m 0600 -o "$A" -g "$(id -gn "$A")" "$B/settings.json" "$S"; else rm -f "$S"; fi
+fi
 if [ -f "$B/report.path" ]; then cat "$B/report.before.html" > "$(cat "$B/report.path")"; fi
 install -m 0644 "$B/nightagent.service" /etc/systemd/system/nightagent.service
 rm -f /opt/nightagent/bin/nightagent.new "$C/nightagent.yaml.new" /run/nightagent-migration.env
@@ -613,7 +621,7 @@ sudo sh /root/nightagent-migration/as-service /opt/nightagent/bin/nightagent -co
 sudo tee /root/nightagent-migration/as-service >/dev/null <<'EOF'
 #!/bin/sh
 cd /opt/nightagent/config
-A=$(systemctl show -p User --value nightagent)
+A=$(systemctl show -p User nightagent | cut -d= -f2)
 exec sudo -u "$A" env -i HOME="$(getent passwd "$A" | cut -d: -f6)" PATH=/usr/local/bin:/usr/bin:/bin \
   sh -c 'set -a; . /opt/nightagent/config/nightagent.env; set +a; exec "$@"' sh "$@" </dev/null
 EOF
