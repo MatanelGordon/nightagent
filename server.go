@@ -152,13 +152,13 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		e.mu.Unlock()
 		start := time.Now()
 		switch parts[1] {
-		case "claude":
-			out, err := testClaude(r.Context(), s)
+		case "harness", "claude": // claude is the name from earlier releases
+			out, err := testHarness(r.Context(), s)
 			if err != nil {
 				apiError(w, 502, err)
 				return
 			}
-			respond(w, map[string]any{"result": out, "latency_ms": time.Since(start).Milliseconds()})
+			respond(w, map[string]any{"harness": harnessName(s), "result": out, "latency_ms": time.Since(start).Milliseconds()})
 			return
 		case "vllm":
 			out, err := testModel(r.Context(), s)
@@ -248,6 +248,13 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 			apiError(w, 400, err)
 			return
 		}
+		for key := range input["claude"] {
+			if _, both := input["harness"][key]; both {
+				apiError(w, 400, fmt.Errorf("claude.%s is the old name of harness.%s; send only harness.%s", key, key, key))
+				return
+			}
+		}
+		input = currentNames(input)
 		stored := cloneConfig(e.pending.stored)
 		for section, keys := range input {
 			for key, v := range keys {
@@ -319,7 +326,7 @@ func settingsView(s *settings) map[string]any {
 			values[key[0]][key[1]] = "••••••••"
 		}
 	}
-	return map[string]any{"values": values, "environment": s.env}
+	return map[string]any{"values": values, "environment": s.env, "harness_presets": harnessPresets()}
 }
 func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) {
 	if !safeName(name) {
@@ -498,14 +505,14 @@ func (e *engine) stream(w http.ResponseWriter, r *http.Request, id, name string)
 	}
 }
 
-func testClaude(ctx context.Context, s *settings) (string, error) {
+func testHarness(ctx context.Context, s *settings) (string, error) {
 	args, err := commandArgs(s, prompt{Body: "Reply with exactly NIGHTAGENT_OK."}, "")
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, min(s.duration("claude", "timeout"), 45*time.Second))
+	ctx, cancel := context.WithTimeout(ctx, min(s.duration("harness", "timeout"), 45*time.Second))
 	defer cancel()
-	o := execute(ctx, args, s.path(s.str("claude", "workdir")), os.Environ(), func(string) {}, func(string) {})
+	o := execute(ctx, args, s.path(s.str("harness", "workdir")), os.Environ(), func(string) {}, func(string) {})
 	if o.err != nil {
 		return "", fmt.Errorf("%w: %s", o.err, o.diagnostics)
 	}

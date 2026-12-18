@@ -21,11 +21,13 @@ const version = "0.1.1"
 type config map[string]map[string]any
 
 func defaults() config {
+	claude := harnessPresets()[0]
 	return config{
 		"schedule": {"timezone": "Asia/Jerusalem", "days": []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"}, "start": "17:00", "stop_after": "07:30"},
-		"budget":   {"patterns": []string{`(?i)usage limit|rate.?limit|quota|budget|overloaded|\b429\b`}, "exit_codes": []int{}, "retry_minutes": 5.0, "cutoff": "", "max_retries": 3, "backoff": "15s", "lost_session_pattern": `(?i)(session.*(not found|does not exist)|no conversation found)`},
+		"budget":   {"patterns": []string{`(?i)usage limit|hit your .*limit|rate.?limit|quota|budget|overloaded|\b429\b`}, "exit_codes": []int{}, "retry_minutes": 5.0, "cutoff": "", "max_retries": 3, "backoff": "15s", "lost_session_pattern": `(?i)(session.*(not found|does not exist)|no (conversation|rollout|session)\b.*\b(found|matched))`},
 		"chains":   {"max_parallel_chains": 2, "pattern": `^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$`, "repo": "", "branch_pattern": "night/{date}/chain-{chain}", "base_branch": "HEAD", "git_command": "git", "never_push": true, "cleanup_days": 0},
-		"claude":   {"command": []string{"claude", "-p", "{prompt}", "--output-format", "stream-json", "--verbose", "--append-system-prompt", "{night_note}"}, "resume_args": []string{"--resume", "{session_id}"}, "extra_args": []string{}, "workdir": ".", "model": "", "timeout": "2h", "night_note": "templates/night-note.txt", "continue_prompt": "templates/continue.txt", "settings_wanted": "templates/claude-settings.json", "settings_prompt": "templates/claude-settings-merge.txt"},
+		"harness":  {"command": claude.Command, "resume_command": claude.ResumeCommand, "resume_args": claude.ResumeArgs, "extra_args": []string{}, "workdir": ".", "model": "", "timeout": "2h", "night_note": "templates/night-note.txt", "continue_prompt": "templates/continue.txt"},
+		"claude":   {"settings_wanted": "templates/claude-settings.json", "settings_prompt": "templates/claude-settings-merge.txt"},
 		"report":   {"url": "", "token": "", "model": "", "context_window": 64000, "reserved_output": 4096, "reasoning_effort": "", "temperature": 0.2, "request_timeout": "2m", "parallel": 1, "chars_per_token": 3.0, "retry_interval": "5m", "map_template": "templates/map.txt", "reduce_template": "templates/reduce.txt", "final_template": "templates/final.txt", "html_template": "templates/report.html"},
 		"folders":  {"share": "share", "inbox": "inbox", "results": "results", "responses": "responses", "archive": "archive", "worktrees": "worktrees", "snapshot": "move", "run_id_format": "2006-01-02_1504"},
 		"server":   {"bind": "0.0.0.0", "port": 8080, "base_path": "", "username": "", "password": ""},
@@ -57,8 +59,29 @@ func loadSettings(path string) (*settings, error) {
 	return effective(path, values)
 }
 
+// currentNames moves settings that earlier releases kept under claude to the
+// harness section. A value already under harness wins.
+func currentNames(input config) config {
+	result := cloneConfig(input)
+	known := defaults()
+	for key, value := range input["claude"] {
+		_, stays := known["claude"][key]
+		if _, moved := known["harness"][key]; stays || !moved {
+			continue
+		}
+		delete(result["claude"], key)
+		if result["harness"] == nil {
+			result["harness"] = map[string]any{}
+		}
+		if _, exists := result["harness"][key]; !exists {
+			result["harness"][key] = value
+		}
+	}
+	return result
+}
+
 func merge(values, input config) error {
-	for section, keys := range input {
+	for section, keys := range currentNames(input) {
 		for key, v := range keys {
 			old, ok := values[section][key]
 			if !ok {
@@ -115,6 +138,9 @@ func effective(path string, stored config) (*settings, error) {
 			names := []string{"NIGHTAGENT_" + strings.ToUpper(section+"_"+key)}
 			if section == "report" && slices.Contains([]string{"url", "token", "model"}, key) {
 				names = append([]string{"VLLM_" + strings.ToUpper(key)}, names...)
+			}
+			if section == "harness" {
+				names = append(names, "NIGHTAGENT_CLAUDE_"+strings.ToUpper(key))
 			}
 			for _, name := range names {
 				raw, ok := os.LookupEnv(name)
@@ -190,7 +216,7 @@ func (s *settings) validate() error {
 	if s.str("schedule", "start") == "" {
 		return errors.New("schedule.start is required")
 	}
-	for _, key := range [][2]string{{"claude", "timeout"}, {"budget", "backoff"}, {"report", "request_timeout"}, {"report", "retry_interval"}} {
+	for _, key := range [][2]string{{"harness", "timeout"}, {"budget", "backoff"}, {"report", "request_timeout"}, {"report", "retry_interval"}} {
 		if s.duration(key[0], key[1]) <= 0 {
 			return fmt.Errorf("%s.%s must be a positive duration", key[0], key[1])
 		}
@@ -210,9 +236,8 @@ func (s *settings) validate() error {
 	if !slices.Contains([]string{"keep", "move", "copy"}, s.str("folders", "snapshot")) {
 		return errors.New("folders.snapshot must be keep, move or copy")
 	}
-	command := s.list("claude", "command")
-	if len(command) == 0 || command[0] == "" || !strings.Contains(strings.Join(command, " "), "{prompt}") {
-		return errors.New("claude.command requires an executable and {prompt}")
+	if err = validateHarness(s); err != nil {
+		return err
 	}
 	if s.integer("chains", "max_parallel_chains") < 1 || s.integer("chains", "cleanup_days") < 0 || s.integer("budget", "max_retries") < 0 || s.decimal("budget", "retry_minutes") <= 0 || s.integer("report", "parallel") < 1 || s.decimal("report", "chars_per_token") <= 0 || s.integer("report", "reserved_output") < 1 || s.integer("report", "context_window") <= s.integer("report", "reserved_output") || s.decimal("report", "temperature") < 0 || s.decimal("report", "temperature") > 2 {
 		return errors.New("invalid concurrency, retry, retention or report limits")

@@ -20,72 +20,22 @@ import (
 
 var snapshotPattern = regexp.MustCompile(`^(0)()(.*)$`)
 
+// A program says why it failed at the end of its error output.
+const (
+	diagnosticLines    = 10
+	diagnosticLineSize = 16384
+)
+
+// Frames of a stack trace would push out the message above them.
+var stackFrame = regexp.MustCompile(`^\s+at `)
+
 type outcome struct {
-	answer, diagnostics, session string
-	code                         int
-	err                          error
-}
-type streamRecord struct {
-	Type    string `json:"type"`
-	Session string `json:"session_id"`
-	Result  string `json:"result"`
-	Subtype string `json:"subtype"`
-	Error   bool   `json:"is_error"`
-	Message struct {
-		Content []struct {
-			Type string
-			Text string
-		}
-	} `json:"message"`
-}
-
-func commandArgs(s *settings, p prompt, session string) ([]string, error) {
-	read := func(key string) (string, error) {
-		b, err := os.ReadFile(s.path(s.str("claude", key)))
-		return strings.TrimSpace(string(b)), err
-	}
-	args := s.list("claude", "command")
-	note := ""
-	if strings.Contains(strings.Join(args, " "), "{night_note}") {
-		var err error
-		note, err = read("night_note")
-		if err != nil {
-			return nil, err
-		}
-	}
-	body := p.Body
-	if session != "" {
-		var err error
-		body, err = read("continue_prompt")
-		if err != nil {
-			return nil, err
-		}
-	}
-	model := p.Options.Model
-	if model == "" {
-		model = s.str("claude", "model")
-	}
-	return fillCommand(s, body, note, model, p.Options.ExtraArgs, session), nil
-}
-
-// fillCommand expands claude.command with claude.extra_args, an optional
-// model, step arguments and, for a saved session, claude.resume_args, then
-// substitutes the {prompt}, {night_note} and {session_id} placeholders.
-func fillCommand(s *settings, body, note, model string, extra []string, session string) []string {
-	replace := strings.NewReplacer("{prompt}", body, "{night_note}", note, "{session_id}", session)
-	args := slices.Clone(s.list("claude", "command"))
-	args = append(args, s.list("claude", "extra_args")...)
-	if model != "" {
-		args = append(args, "--model", model)
-	}
-	args = append(args, extra...)
-	if session != "" {
-		args = append(args, s.list("claude", "resume_args")...)
-	}
-	for i, arg := range args {
-		args[i] = replace.Replace(arg)
-	}
-	return args
+	answer, session string
+	reason          string // the harness's own explanation of its failure
+	diagnostics     string // that explanation and the end of the error output
+	final           bool   // trying again cannot help
+	code            int
+	err             error
 }
 
 func execute(ctx context.Context, args []string, dir string, env []string, write func(string), saveSession func(string)) outcome {
@@ -121,13 +71,8 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 	}
 	var mu sync.Mutex
 	var scans sync.WaitGroup
-	diagnostics := strings.Builder{}
-	appendDiagnostic := func(line string) {
-		if diagnostics.Len() < 131072 {
-			diagnostics.WriteString(line)
-			diagnostics.WriteByte('\n')
-		}
-	}
+	var errorLines []string
+	output := harnessOutput{}
 	read := func(pipe io.Reader, isError bool) {
 		defer scans.Done()
 		scanner := bufio.NewScanner(pipe)
@@ -137,22 +82,13 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 			mu.Lock()
 			if isError {
 				write("[stderr] " + line)
-				appendDiagnostic(line)
+				errorLines = appendDiagnostic(errorLines, line)
 			} else {
 				write(line)
-				var msg streamRecord
-				if json.Unmarshal([]byte(line), &msg) == nil {
-					if msg.Session != "" && msg.Session != result.session {
-						result.session = msg.Session
-						saveSession(msg.Session)
-					}
-					if msg.Type == "result" {
-						result.answer = msg.Result
-						appendDiagnostic(msg.Subtype)
-						if msg.Error || strings.HasPrefix(msg.Subtype, "error") {
-							result.err = fmt.Errorf("Claude result: %s", msg.Subtype)
-						}
-					}
+				output.add(line)
+				if output.session != result.session {
+					result.session = output.session
+					saveSession(output.session)
 				}
 			}
 			mu.Unlock()
@@ -179,33 +115,62 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 	}()
 	scans.Wait()
 	close(reading)
-	if err = cmd.Wait(); err != nil {
-		result.err = err
-	}
-	if ctx.Err() != nil {
-		result.err = ctx.Err()
-	}
+	exit := cmd.Wait()
 	result.code = cmd.ProcessState.ExitCode()
-	result.diagnostics = diagnostics.String()
-	if result.err == nil && result.answer == "" {
-		result.err = errors.New("Claude did not emit a final result")
+	result.diagnostics = strings.Join(appendDiagnostic(errorLines, output.explanation(ctx.Err() != nil)), "\n")
+	answer, problem := output.finish()
+	result.answer = answer
+	result.reason = output.reason()
+	result.final = output.final
+	switch {
+	case ctx.Err() != nil:
+		result.err = ctx.Err()
+	case result.err != nil:
+		// The output could not be read, which also stopped the process.
+	case output.failure == "" && exit != nil:
+		result.err = exit
+	default:
+		result.err = problem
 	}
 	return result
 }
+
+// appendDiagnostic returns the last lines including this one.
+func appendDiagnostic(lines []string, line string) []string {
+	if strings.TrimSpace(line) == "" || stackFrame.MatchString(line) {
+		return lines
+	}
+	kept := slices.Clone(lines[max(0, len(lines)-diagnosticLines+1):])
+	return append(kept, strings.Clone(line[:min(len(line), diagnosticLineSize)]))
+}
+
 func isBudget(s *settings, o outcome) bool {
-	if o.err == nil {
+	if o.err == nil || o.final {
 		return false
 	}
 	if slices.Contains(s.values["budget"]["exit_codes"].([]int), o.code) {
 		return true
 	}
-	text := o.answer + "\n" + o.diagnostics + "\n" + o.err.Error()
-	for _, pattern := range s.list("budget", "patterns") {
-		if regexp.MustCompile(pattern).MatchString(text) {
-			return true
-		}
+	// What NightAgent itself reports, such as a Git error, is never a limit. A
+	// harness that gives its reason is believed over older lines of its log.
+	text := o.reason
+	if text == "" {
+		text = o.diagnostics
 	}
-	return false
+	return matchesAny(text, s.list("budget", "patterns"))
+}
+
+// isLostSession also applies the built-in pattern, because a configuration from
+// an earlier release holds one that knows only Claude Code's message.
+func isLostSession(s *settings, o outcome) bool {
+	builtIn := defaults()["budget"]["lost_session_pattern"].(string)
+	return o.err != nil && matchesAny(o.diagnostics, []string{s.str("budget", "lost_session_pattern"), builtIn})
+}
+
+func matchesAny(text string, patterns []string) bool {
+	return slices.ContainsFunc(patterns, func(pattern string) bool {
+		return regexp.MustCompile(pattern).MatchString(text)
+	})
 }
 func retryDelay(base time.Duration, failures int) time.Duration {
 	return base * time.Duration(1<<min(max(failures-1, 0), 6))
@@ -215,6 +180,16 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 	j := job{r.ID, p.Name}
 	ctx, cancel := context.WithCancel(context.Background())
 	e.workers[j] = cancel
+	name, note := harnessName(e.s), ""
+	if p.Session != "" && p.Harness != "" && p.Harness != name {
+		note = fmt.Sprintf("Harness changed from %s to %s, so a new session starts", p.Harness, name)
+		p.Session = ""
+	}
+	if p.Session != "" && !canResume(e.s) {
+		note = "This harness command cannot resume a session, so the prompt starts over"
+		p.Session = ""
+	}
+	p.Harness = name
 	session := p.Session
 	baseline := p.StartCommit
 	p.Attempts++
@@ -222,7 +197,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		p.Started = now
 	}
 	p.Next = time.Time{}
-	transition(p, "running", "", now)
+	transition(p, "running", note, now)
 	if e.persist(r) != nil {
 		delete(e.workers, j)
 		cancel()
@@ -261,7 +236,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		input := parsePrompt(snapshotPattern, "0"+j.step, raw)
 		input.Name = j.step
 		input.Options = options
-		timeout := s.duration("claude", "timeout")
+		timeout := s.duration("harness", "timeout")
 		if options.Timeout != "" {
 			timeout, _ = time.ParseDuration(options.Timeout)
 		}
@@ -306,7 +281,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		} else {
 			o = execute(attempt, args, workdir, env, write, save)
 		}
-		if session != "" && o.err != nil && regexp.MustCompile(s.str("budget", "lost_session_pattern")).MatchString(o.answer+"\n"+o.diagnostics+"\n"+o.err.Error()) {
+		if session != "" && isLostSession(s, o) {
 			write("[NightAgent] Previous session is unavailable. Starting fresh.")
 			save("")
 			args, err = commandArgs(s, input, "")
@@ -369,7 +344,7 @@ func (e *engine) complete(j job, s *settings, o outcome, branch, commits, diff s
 		if p.Options.MaxRetries != nil {
 			maxRetries = *p.Options.MaxRetries
 		}
-		if p.Failures <= maxRetries {
+		if p.Failures <= maxRetries && !o.final {
 			p.Next = now.Add(retryDelay(s.duration("budget", "backoff"), p.Failures))
 			transition(p, "retrying", o.err.Error(), now)
 		} else {
@@ -411,7 +386,7 @@ func prepareWorktree(ctx context.Context, s *settings, id, chain string, o overr
 	if repo == "" {
 		dir := o.Workdir
 		if dir == "" {
-			dir = s.str("claude", "workdir")
+			dir = s.str("harness", "workdir")
 		}
 		return s.path(dir), "", "", nil
 	}

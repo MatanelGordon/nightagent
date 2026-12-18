@@ -195,9 +195,14 @@ func doctor(ctx context.Context, s *settings) error {
 			fmt.Printf("OK %s\n", name)
 		}
 	}
-	_, err := exec.LookPath(s.list("claude", "command")[0])
-	check("Claude executable", err)
-	_, err = exec.LookPath(s.str("chains", "git_command"))
+	check("harness executable ("+harnessName(s)+")", checkHarness(s))
+	for _, line := range harnessSummary(s) {
+		fmt.Println("   " + line)
+	}
+	if warning := harnessWarning(s); warning != "" {
+		fmt.Println("WARN " + warning)
+	}
+	_, err := exec.LookPath(s.str("chains", "git_command"))
 	check("Git executable", err)
 	err = s.dirs()
 	check("share folders", err)
@@ -215,7 +220,7 @@ func doctor(ctx context.Context, s *settings) error {
 	for _, group := range []struct {
 		section string
 		keys    []string
-	}{{"claude", []string{"night_note", "continue_prompt", "settings_wanted", "settings_prompt"}}, {"report", []string{"map_template", "reduce_template", "final_template", "html_template"}}} {
+	}{{"harness", []string{"night_note", "continue_prompt"}}, {"claude", []string{"settings_wanted", "settings_prompt"}}, {"report", []string{"map_template", "reduce_template", "final_template", "html_template"}}} {
 		for _, key := range group.keys {
 			_, err := os.ReadFile(s.path(s.str(group.section, key)))
 			check(key, err)

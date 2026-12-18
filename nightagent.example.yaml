@@ -9,8 +9,9 @@ schedule:
   stop_after: '07:30'
 
 budget:
-  # Go regular expressions over failed attempts, stderr and result subtypes.
-  patterns: ['(?i)usage limit|rate.?limit|quota|budget|overloaded|\b429\b']
+  # Go regular expressions that recognise a usage limit in the reason the harness
+  # gives for a failure, or in the end of its output when it gives none.
+  patterns: ['(?i)usage limit|hit your .*limit|rate.?limit|quota|budget|overloaded|\b429\b']
   # Additional exit codes that signal a budget wait.
   exit_codes: []
   # Minutes between budget attempts. Fractions are accepted.
@@ -21,8 +22,9 @@ budget:
   max_retries: 3
   # Initial ordinary retry interval as a Go duration. It doubles up to 64x.
   backoff: 15s
-  # Error pattern that triggers a fresh session after a failed resume.
-  lost_session_pattern: '(?i)(session.*(not found|does not exist)|no conversation found)'
+  # Error pattern that triggers a fresh session after a failed resume. The messages
+  # of Claude Code, Codex, Copilot and Pi are always recognised.
+  lost_session_pattern: '(?i)(session.*(not found|does not exist)|no (conversation|rollout|session)\b.*\b(found|matched))'
 
 chains:
   # Chain slots, including chains waiting for budget or retry.
@@ -37,30 +39,39 @@ chains:
   base_branch: HEAD
   # Executable used for git operations.
   git_command: git
-  # Use a pre-push hook for Claude launched inside managed worktrees.
+  # Use a pre-push hook for the harness launched inside managed worktrees.
   never_push: true
   # Remove clean worktrees after N days. 0 keeps all worktrees.
   cleanup_days: 0
 
-claude:
-  # Executable and argv. Supports {prompt}, {night_note} and {session_id}.
-  command: [claude, -p, '{prompt}', --output-format, stream-json, --verbose, --append-system-prompt, '{night_note}']
-  # Extra argv to add for saved sessions.
-  resume_args: [--resume, '{session_id}']
-  # Extra argv (for example, permission mode).
+harness:
+  # The coding agent to run. These are Claude Code's commands. docs/CONFIG.md has
+  # the same four keys for Codex, Copilot and Pi. Replace them here, do not add a
+  # second harness section. Settings can fill them in too.
+  # Executable and argv. Supports {prompt}, {night_note} and {extra_args}.
+  command: [claude, -p, --output-format, stream-json, --verbose, --append-system-prompt, '{night_note}', '{extra_args}', --, '{prompt}']
+  # Flags added to every run. They replace {extra_args}, or go at the command's end.
+  # For Claude Code to work without asking: [--dangerously-skip-permissions]
   extra_args: []
+  # Extra argv for saved sessions, added right after extra_args.
+  resume_args: [--resume, '{session_id}']
+  # Whole argv for saved sessions, for a harness that resumes with a different
+  # command. Needs {session_id} and {prompt}. Replaces command and resume_args.
+  resume_command: []
   # Working directory when the step has no Git repository.
   workdir: .
-  # Optional Claude model passed via --model.
+  # Optional model passed via --model.
   model: ''
   # Maximum time for each attempt, including worktree setup.
   timeout: 2h
-  # Editable template file appended as a system prompt.
+  # Editable template file for {night_note}.
   night_note: templates/night-note.txt
-  # Editable continuation prompt used with --resume.
+  # Editable prompt that replaces yours when a saved session resumes.
   continue_prompt: templates/continue.txt
+
+claude:
   # JSON file with the Claude Code settings NightAgent wants. `nightagent claude-setup`
-  # merges it into ~/.claude/settings.json through a Claude session and never drops your values.
+  # merges it into ~/.claude/settings.json through a harness session and never drops your values.
   settings_wanted: templates/claude-settings.json
   # Instructions for that merge session. Receives {target}, {current} and {wanted}.
   settings_prompt: templates/claude-settings-merge.txt

@@ -52,7 +52,7 @@ func newSetupFixture(t *testing.T, current string) *setupFixture {
 	write(t, wanted, setupWanted)
 	t.Setenv("FAKE_SETUP_DIR", dir)
 	s := testSettings(t, func(c config) {
-		c["claude"]["command"] = []string{script, "-p", "{prompt}", "--append-system-prompt", "{night_note}"}
+		c["harness"]["command"] = []string{script, "-p", "{prompt}", "--append-system-prompt", "{night_note}"}
 		c["claude"]["settings_wanted"] = wanted
 	})
 	target := filepath.Join(dir, "home", ".claude", "settings.json")
