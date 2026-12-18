@@ -20,6 +20,7 @@ fixtures:
 test: fixtures
 	$(GO) test -mod=vendor -count=1 -v $(TESTARGS) ./...
 	$(NODE) --check web/app.js
+	$(NODE) --check web/schedules.js
 
 e2e: build fixtures
 	$(NODE) scripts/e2e.cjs

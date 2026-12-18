@@ -15,7 +15,7 @@ sudo systemctl start nightagent
 
 From Windows or another workstation, open `http://VM_HOST:8080/` or substitute the configured port and base path. The VM needs no desktop. If `unzip` is unavailable, extract the zip on Windows and transfer the complete directory.
 
-Configure the Claude executable and its internal provider and credentials for the `nightagent` account. Check the provider's limit messages against `budget.patterns`. Set `VLLM_URL`, `VLLM_MODEL`, and optionally `VLLM_TOKEN` in `nightagent.env`. Add prompts to `/opt/nightagent/config/share/inbox` or use the Prompts page.
+Configure the Claude executable and its internal provider and credentials for the `nightagent` account. Check the provider's limit messages against `budget.patterns`. Set `VLLM_URL`, `VLLM_MODEL`, and optionally `VLLM_TOKEN` in `nightagent.env`. Add prompts to `/opt/nightagent/config/share/inbox` or use the Prompts page. For prompts that repeat on their own timetable, see [Recurring prompts](CONFIG.md#recurring-prompts).
 
 The installer never touches Claude's `settings.json`. `claude-setup` asks Claude to merge NightAgent's wanted settings into yours and writes the result only if every existing value survived. Run it without `-dry-run` to apply. See [Operations](OPERATIONS.md#merge-nightagents-claude-settings).
 

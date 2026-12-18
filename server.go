@@ -32,8 +32,11 @@ func apiError(w http.ResponseWriter, status int, err error) {
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 }
+
+const maxRequestBytes = 8 << 20
+
 func readJSON(w http.ResponseWriter, r *http.Request, value any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBytes))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(value); err != nil {
 		return err
@@ -137,7 +140,7 @@ func (e *engine) handler() http.Handler {
 			http.ServeFile(w, r, location)
 			return
 		}
-		if path == "/" || path == "/app.js" || path == "/style.css" || strings.HasPrefix(path, "/fonts/") {
+		if path == "/" || path == "/app.js" || path == "/schedules.js" || path == "/style.css" || strings.HasPrefix(path, "/fonts/") {
 			http.StripPrefix(base, files).ServeHTTP(w, r)
 			return
 		}
@@ -170,17 +173,38 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 			return
 		}
 	}
+	if parts[0] == "schedules" { // These handlers take the engine lock only briefly.
+		e.scheduleAPI(w, r, parts[1:])
+		return
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	s := e.s
 	key := strings.Join(parts, "/")
 	switch {
 	case key == "status" && r.Method == "GET":
-		runs := e.runs
-		if runs == nil {
-			runs = []*run{}
+		runs, err := e.recentRuns(r.URL.Query().Get("limit"))
+		if err != nil {
+			respondError(w, err)
+			return
 		}
-		respond(w, map[string]any{"runs": runs, "next": s.next(time.Now()), "timezone": s.str("schedule", "timezone"), "pattern": s.str("chains", "pattern"), "healthy": e.fault == nil, "schedule": s.values["schedule"]})
+		respond(w, map[string]any{"runs": runs, "next": s.next(time.Now()), "timezone": s.str("schedule", "timezone"), "pattern": s.str("chains", "pattern"), "healthy": e.fault == nil, "schedule": s.values["schedule"], "recurring": e.recurringOverview(time.Now())})
+		return
+	case key == "runs" && r.Method == "GET":
+		items, next, err := page(e.runs, func(r *run) string { return r.ID }, r.URL.Query())
+		if err != nil {
+			respondError(w, err)
+			return
+		}
+		respond(w, map[string]any{"items": items, "next_cursor": next})
+		return
+	case len(parts) == 2 && parts[0] == "runs" && r.Method == "GET":
+		run := e.getRun(parts[1])
+		if run == nil {
+			apiError(w, 404, errors.New("run not found"))
+			return
+		}
+		respond(w, run)
 		return
 	case key == "runs" && r.Method == "POST":
 		run, err := e.start(time.Now())
@@ -256,6 +280,10 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 				}
 			}
 		}
+		if allowed, ok := input["recurring"]["scripts_enabled"]; ok && allowed != s.flag("recurring", "scripts_enabled") {
+			apiError(w, 400, errors.New("recurring.scripts_enabled can only be changed in the configuration file or environment"))
+			return
+		}
 		if err := merge(stored, input); err != nil {
 			apiError(w, 400, err)
 			return
@@ -291,6 +319,9 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		}
 		e.s = runtime
 		e.pending = next
+		if e.recurring != nil {
+			e.recurring.refresh(time.Now())
+		}
 		e.notify()
 		view := e.settingsView()
 		view["restart_required"] = restart

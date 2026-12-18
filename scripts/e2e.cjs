@@ -6,6 +6,7 @@ const {mkdir, mkdtemp, readFile, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {desktopSchedules, phoneSchedules} = require('./e2e-schedules.cjs');
 
 const root = path.resolve(__dirname, '..');
 const port = process.env.NIGHTAGENT_E2E_PORT || '18080';
@@ -46,7 +47,7 @@ async function main() {
     await mkdir(screenshots,{recursive:true});
     const config = path.join(temp,'nightagent.yaml');
     await writeFile(config,JSON.stringify({
-      schedule:{days:[],stop_after:''},budget:{retry_minutes:0.005,max_retries:0},
+      schedule:{days:[],stop_after:''},recurring:{enabled:true,scripts_enabled:true,scan_interval:'1s'},budget:{retry_minutes:0.005,max_retries:0},
       claude:{command:[path.join(root,'build','fake-claude'),'-p','{prompt}'],timeout:'8s',
         night_note:path.join(root,'templates','night-note.txt'),continue_prompt:path.join(root,'templates','continue.txt')},
       report:{
@@ -75,7 +76,9 @@ async function main() {
     });
     const page = await context.newPage();
     page.on('pageerror',error => errors.push(String(error)));
-    page.on('console',message => { if (message.type() === 'error') errors.push(message.text()); });
+    // The schedule scenarios provoke refusals, which the browser reports as errors.
+    const refusal = /status of (404|409|412|422) /;
+    page.on('console',message => { if (message.type() === 'error' && !refusal.test(message.text())) errors.push(message.text()); });
     page.setDefaultTimeout(timeout);
     const goto = hash => page.goto(url + '/night/' + (hash ? '#' + hash : ''));
     const heading = title => page.getByRole('heading',{name:title,exact:true}).first();
@@ -129,6 +132,8 @@ async function main() {
     await page.goto(report);
     await heading('Overnight session summary').waitFor();
     await shot('report-desktop');
+    const scheduled = path.join(temp,'share','scheduled');
+    await desktopSchedules({page,goto,heading,shot,scheduled});
     await page.setViewportSize({width:390,height:844});
     for (const [name, route] of [
       ['tonight','tonight'],['runs','runs'],['run',runRoute],['step',stepRoute],
@@ -139,13 +144,15 @@ async function main() {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),name + ' overflows');
       await shot(name+'-phone');
     }
+    await phoneSchedules({page,goto,heading,shot});
+    await page.setViewportSize({width:390,height:844});
     await page.goto(report);
     await heading('Overnight session summary').waitFor();
     await shot('report-phone');
     assert.deepEqual(external,[]);
     assert.deepEqual(errors,[]);
     assert.equal(model.exitCode,null,modelOutput());
-    console.log('Browser workflow and 16 desktop/phone screenshots passed. No external requests.');
+    console.log('Browser workflow, recurring prompts and 23 desktop/phone screenshots passed. No external requests.');
   } finally {
     if (browser) await browser.close();
     for (const child of children) {

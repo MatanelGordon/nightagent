@@ -47,6 +47,16 @@ waits out usage limits, resumes the same session, and has a report ready by morn
   </tr>
   <tr>
     <td valign="top">
+      <h3>🔁 Recurring prompts</h3>
+      Give a prompt its own timetable: daily, weekly, cron, a fixed interval or a few lines of JavaScript. Edit it in the browser or as plain files, and preview the next five dates before you turn it on.
+    </td>
+    <td valign="top">
+      <h3>📅 One run per date</h3>
+      Missed dates combine into a single run, a restart never repeats one, and the nightly inbox always goes first. Every run links back to the schedule that started it.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
       <h3>⏳ Survives usage limits</h3>
       When Claude hits its usage limit, NightAgent waits, retries every few minutes and resumes the <i>same</i> Claude session, so no work is lost. It also picks up where it left off after its own restart.
     </td>
@@ -99,6 +109,7 @@ Everything a run produces lands in the shared folder, so you can read it from Wi
 ```text
 share/
 ├── inbox/                 you drop prompts here
+├── scheduled/<name>/      recurring prompts, one folder each
 ├── archive/<run-id>/      the exact prompts that ran
 ├── results/<run-id>/      Claude's final answers, plus .state/ with logs and run.json
 └── responses/<run-id>/    one HTML report per prompt and an index for the night
@@ -164,6 +175,24 @@ Review the project and write a short implementation plan.
 | `extra_args` | Extra arguments for this prompt's Claude command. |
 | `skip_report` | Skip the automatic report. You can still ask for one later. |
 
+### Recurring prompts
+
+To run a prompt again and again, give it a folder in `share/scheduled/` with a `prompt.md` and a `settings.json`, or create it on the **Schedules** page:
+
+```json
+{
+  "version": 1,
+  "name": "Monday review",
+  "enabled": true,
+  "timezone": "Asia/Jerusalem",
+  "schedule": { "type": "weekly", "days": ["Monday"], "at": "09:00" }
+}
+```
+
+<img src="docs/screenshots/schedule-edit-desktop.png" alt="The schedule editor: a prompt on the left, weekday and time controls on the right, and the next five dates" width="100%">
+
+Recurring prompts are off until you set `recurring.enabled: true`. [Recurring prompts](docs/CONFIG.md#recurring-prompts) covers the five kinds of timetable, clock changes and missed dates.
+
 ## Configuration
 
 One YAML file holds every path, time, limit, pattern, command and template. Any key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`, for example `NIGHTAGENT_SERVER_PORT=9080`. The Settings page edits the same file and shows which values come from the environment.
@@ -194,8 +223,8 @@ The commented [nightagent.example.yaml](nightagent.example.yaml) lists every opt
 | --- | --- |
 | `serve` | Runs the scheduler, web UI and HTTP API. |
 | `run-now` | Starts a run now, through the running service if there is one. |
-| `validate` | Checks the configuration and every prompt in the inbox. |
-| `doctor` | Tests executables, folders, templates, timezone and the report model. |
+| `validate` | Checks the configuration, every prompt in the inbox and every schedule. |
+| `doctor` | Tests executables, folders, templates, timezone, recurring prompts and the report model. |
 | `diagnostics` | Prints a JSON health summary with no secrets or prompt text. |
 | `claude-setup` | Merges NightAgent's Claude settings into yours. Try `-dry-run` first. |
 | `version` | Prints the version. |
@@ -228,6 +257,7 @@ make offline-check  # verify the zip and run its packaged smoke test (Linux)
 | `engine.go` | Run state, recovery, scheduling and dispatch |
 | `runner.go` | Claude attempts, usage-limit waits, retries and Git worktrees |
 | `prompts.go` | Prompt names and front matter |
+| `recurring*.go` | Recurring prompts: definitions, dates, scripts, files, state, dispatch and API |
 | `report.go` | vLLM summaries and HTML reports |
 | `server.go` | HTTP API, live events and the embedded UI |
 | `config.go` | Defaults, YAML and environment overrides |

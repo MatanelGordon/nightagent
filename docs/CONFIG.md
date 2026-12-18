@@ -27,6 +27,62 @@ A prompt may start with YAML front matter between two `---` lines.
 | `max_retries` | Ordinary retry count after the first failure. Zero disables ordinary retries. |
 | `skip_report` | Skip automatic report generation for the step. The operator can still request a report. |
 
+## Recurring prompts
+
+A recurring prompt is a folder in `folders.scheduled`. The folder name is its permanent ID, so use lowercase letters, digits and dashes.
+
+```text
+share/scheduled/
+└── monday-review/
+    ├── prompt.md        the prompt, with the same optional front matter as above
+    ├── settings.json    its name, time zone and timetable
+    └── next.js          only for a JavaScript schedule
+```
+
+```json
+{
+  "version": 1,
+  "name": "Monday review",
+  "enabled": true,
+  "timezone": "Asia/Jerusalem",
+  "schedule": { "type": "weekly", "days": ["Monday"], "at": "09:00" }
+}
+```
+
+Create folders by hand, on the Schedules page or through the [HTTP API](API.md#schedules). All three edit the same files. NightAgent notices a changed folder at the next `recurring.scan_interval` and waits until it has stopped changing. To retire a schedule, disable it and move its folder out of `scheduled/`. Its past runs stay available. `examples/scheduled/` has disabled samples to copy.
+
+Nothing runs until `recurring.enabled` is true. You can write and preview schedules before that. Turning the switch off, or disabling a schedule, drops its pending date. Turning it on again starts from the next future date.
+
+| `type` | Other fields | Runs |
+| --- | --- | --- |
+| `daily` | `at` | Every day at a local time, such as `"09:00"`. |
+| `weekly` | `days`, `at` | On the named weekdays at a local time. |
+| `cron` | `expression` | At each local minute that matches five fields: minute, hour, day of month, month, day of week. Lists, ranges, steps and names such as `MON-FRI` work. If both day fields are restricted, either may match. Macros such as `@daily` are not supported. |
+| `interval` | `every`, `anchor` | At a fixed elapsed distance from `anchor`, which needs an offset: `"every": "90m", "anchor": "2026-12-18T08:00:00Z"`. Units are `s`, `m`, `h`, `d` and `w`, up to 3650 days. A day is always 24 hours. |
+| `script` | none | At the date that `next.js` prints. |
+
+When clocks go forward over a chosen local time, the prompt runs at the next valid minute. When they go back and the time happens twice, it runs the first time only.
+
+### When runs start
+
+- One run works at a time. If several schedules are due, the one that has waited longest goes first. The nightly inbox snapshot is still taken on time during a recurring run. It starts as soon as that run ends, before any other recurring prompt.
+- Missed dates are combined. After downtime or a long run, a schedule runs once and then continues from its next future date.
+- A run keeps a private copy of the prompt. Later edits apply to the next run. Editing only the prompt or the name keeps a waiting date. Editing the timetable replaces it.
+- `schedule.stop_after` and `budget.cutoff` apply to recurring runs too, from the moment they start. Retries, reports, worktrees and the controls on the run pages work as they do for inbox prompts. A schedule holds one prompt, not a chain.
+
+### JavaScript schedules
+
+Set `recurring.scripts_enabled` in the configuration file or environment and restart. The Settings page shows the value but cannot change it. The script prints one date after `input.after`. That is the moment the previous run started, or the moment you enabled the schedule:
+
+```js
+// Wait 3 hours on Fridays and 90 minutes on other days.
+const after = Date.parse(input.after)
+const hours = new Date(after).getUTCDay() === 5 ? 3 : 1.5
+print(new Date(after + hours * 3600000).toISOString())
+```
+
+Print a date with an offset, at least one second and at most 3650 days ahead. `input.timezone` holds the schedule's zone. Local `Date` methods use UTC, `Date.now()` returns `input.after`, and `Math.random()` returns 0, so the same input always gives the same date. Each script runs in its own process with a limit of 2 seconds, 64 MiB of memory and 1 KiB of output. It has no files, network, environment or modules. If it fails, only that schedule stops. Fix it, or select Recalculate.
+
 ## Command and template inputs
 
 `claude-setup` reuses `claude.command`, `claude.extra_args` and `claude.model` for its merge session, with a setup note in place of `{night_note}`. `claude.settings_wanted` names a JSON file holding the Claude Code settings NightAgent wants; the default asks for `env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (no autoupdater, telemetry or error reporting on an offline VM) and denies `Bash(git push:*)` to match `chains.never_push`. Remove the deny rule if you allow pushes. `claude.settings_prompt` is the merge instruction template; it receives `{target}`, `{current}` (your settings with secrets hidden) and `{wanted}`. See [Operations](OPERATIONS.md#merge-nightagents-claude-settings).

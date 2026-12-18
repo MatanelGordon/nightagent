@@ -27,10 +27,17 @@ func defaults() config {
 		"chains":   {"max_parallel_chains": 2, "pattern": `^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$`, "repo": "", "branch_pattern": "night/{date}/chain-{chain}", "base_branch": "HEAD", "git_command": "git", "never_push": true, "cleanup_days": 0},
 		"claude":   {"command": []string{"claude", "-p", "{prompt}", "--output-format", "stream-json", "--verbose", "--append-system-prompt", "{night_note}"}, "resume_args": []string{"--resume", "{session_id}"}, "extra_args": []string{}, "workdir": ".", "model": "", "timeout": "2h", "night_note": "templates/night-note.txt", "continue_prompt": "templates/continue.txt", "settings_wanted": "templates/claude-settings.json", "settings_prompt": "templates/claude-settings-merge.txt"},
 		"report":   {"url": "", "token": "", "model": "", "context_window": 64000, "reserved_output": 4096, "reasoning_effort": "", "temperature": 0.2, "request_timeout": "2m", "parallel": 1, "chars_per_token": 3.0, "retry_interval": "5m", "map_template": "templates/map.txt", "reduce_template": "templates/reduce.txt", "final_template": "templates/final.txt", "html_template": "templates/report.html"},
-		"folders":  {"share": "share", "inbox": "inbox", "results": "results", "responses": "responses", "archive": "archive", "worktrees": "worktrees", "snapshot": "move", "run_id_format": "2006-01-02_1504"},
+		"folders":  {"share": "share", "inbox": "inbox", "scheduled": "scheduled", "results": "results", "responses": "responses", "archive": "archive", "worktrees": "worktrees", "snapshot": "move", "run_id_format": "2006-01-02_1504"},
 		"server":   {"bind": "0.0.0.0", "port": 8080, "base_path": "", "username": "", "password": ""},
+
+		"recurring": {"enabled": false, "scripts_enabled": false, "scan_interval": "5s"},
 	}
 }
+
+var weekdays = []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
+
+// shareFolders are the directories NightAgent writes to.
+var shareFolders = []string{"inbox", "scheduled", "archive", "results", "responses", "worktrees"}
 
 type settings struct {
 	file   string
@@ -160,13 +167,54 @@ func (s *settings) folder(key string) string {
 	}
 	return filepath.Join(s.path(s.str("folders", "share")), p)
 }
+
+// requiredFolders leaves out the scheduled folder until recurring prompts are on,
+// so an upgrade never needs a new folder.
+func (s *settings) requiredFolders() []string {
+	if s.flag("recurring", "enabled") {
+		return shareFolders
+	}
+	return slices.DeleteFunc(slices.Clone(shareFolders), func(key string) bool { return key == "scheduled" })
+}
+
 func (s *settings) dirs() error {
-	for _, k := range []string{"inbox", "archive", "results", "responses", "worktrees"} {
+	for _, k := range s.requiredFolders() {
 		if err := os.MkdirAll(s.folder(k), 0750); err != nil {
 			return err
 		}
 	}
+	return s.checkScheduledFolder(filepath.EvalSymlinks)
+}
+
+// checkScheduledFolder keeps scheduled definitions apart from the folders that
+// runs write to. It only matters once recurring prompts are switched on.
+func (s *settings) checkScheduledFolder(resolve func(string) (string, error)) error {
+	if !s.flag("recurring", "enabled") {
+		return nil
+	}
+	scheduled, err := resolve(s.folder("scheduled"))
+	if err != nil {
+		return err
+	}
+	for _, key := range shareFolders {
+		if key == "scheduled" {
+			continue
+		}
+		other, err := resolve(s.folder(key))
+		if err != nil {
+			return err
+		}
+		if contains(scheduled, other) || contains(other, scheduled) {
+			return fmt.Errorf("folders.scheduled must be separate from folders.%s", key)
+		}
+	}
 	return nil
+}
+
+// contains reports whether path is parent itself or something below it.
+func contains(parent, path string) bool {
+	rel, err := filepath.Rel(parent, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
 }
 
 func (s *settings) validate() error {
@@ -176,7 +224,7 @@ func (s *settings) validate() error {
 		return err
 	}
 	for _, d := range s.list("schedule", "days") {
-		if !slices.Contains([]string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}, d) {
+		if !slices.Contains(weekdays, d) {
 			return fmt.Errorf("invalid weekday %q", d)
 		}
 	}
@@ -194,6 +242,12 @@ func (s *settings) validate() error {
 		if s.duration(key[0], key[1]) <= 0 {
 			return fmt.Errorf("%s.%s must be a positive duration", key[0], key[1])
 		}
+	}
+	if d := s.duration("recurring", "scan_interval"); d < time.Second || d > 5*time.Minute {
+		return errors.New("recurring.scan_interval must be between 1s and 5m")
+	}
+	if err = s.checkScheduledFolder(filepath.Abs); err != nil {
+		return err
 	}
 	pattern, err := regexp.Compile(s.str("chains", "pattern"))
 	if err != nil {
