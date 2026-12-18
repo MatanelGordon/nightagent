@@ -11,6 +11,7 @@ Design: one `harness` section holds the whole command as data (`command`, `resum
 Claude Code, Codex, Copilot and Pi by the shape of each line, and takes plain text from anything else.
 
 Run `make dist` first. The VM gates refuse a release zip that was built from other files.
+`check-real-copilot.sh` is optional and not a gate: it uses the Copilot account signed in on the machine.
 
 - [x] Extra flags reach the harness on new and resumed sessions, at `{extra_args}` or at the end
       CHECK: make test GO="${GO:-go}" TESTARGS='-run TestHarnessCommand' 2>&1 | grep -q '^--- PASS: TestHarnessCommand'
