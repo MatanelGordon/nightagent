@@ -14,7 +14,7 @@ import (
 
 func diagnostics(s *settings) error {
 	folders := map[string]any{}
-	for _, name := range []string{"inbox", "archive", "results", "responses", "worktrees"} {
+	for _, name := range shareFolders {
 		path := s.folder(name)
 		readable := false
 		if f, err := os.Open(path); err == nil {
@@ -34,7 +34,7 @@ func diagnostics(s *settings) error {
 	result := map[string]any{
 		"version": version, "platform": runtime.GOOS + "/" + runtime.GOARCH, "go": runtime.Version(),
 		"config_file": s.file, "env_overrides": s.env, "executables": executables, "folders": folders,
-		"timezone": s.zone.String(), "next_run": s.next(time.Now()),
+		"timezone": s.zone.String(), "next_run": s.next(time.Now()), "recurring": recurringDiagnostics(s, time.Now()),
 		"listener": map[string]any{"bind": s.str("server", "bind"), "port": s.integer("server", "port"), "base_path": s.str("server", "base_path"), "basic_auth": s.str("server", "username") != ""},
 	}
 	if parsed, err := url.Parse(s.str("report", "url")); err == nil && parsed.Host != "" {

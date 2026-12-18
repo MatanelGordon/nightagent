@@ -5,7 +5,9 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | Method and path | Request and response |
 | --- | --- |
 | GET /healthz | Returns `{"status":"ok"}` or HTTP 503 if state could not be persisted. |
-| GET /api/status | Returns `runs`, `next`, `timezone`, `pattern`, and `healthy`. Timestamps use RFC 3339. |
+| GET /api/status | Returns `runs`, `next`, `timezone`, `pattern`, `healthy`, and a `recurring` summary. Timestamps use RFC 3339. Add `?limit=N` for the newest N runs plus any unfinished one. |
+| GET /api/runs | Returns `items` and `next_cursor`, newest first. Accepts `limit` (1 to 200, default 50) and `cursor`. |
+| GET /api/runs/{run} | Returns one run. Runs started by a schedule have an `origin`. |
 | POST /api/runs | Send `{}`. Snapshots and starts the inbox; returns HTTP 201 and run state. |
 | POST /api/runs/{run}/{pause\|resume} | Send `{}`. Controls dispatch for the run. |
 | POST /api/runs/{run}/{prompt}/{cancel\|retry\|rerun\|report} | Send `{}`. Cancels or requeues a step, requeues a chain suffix, or generates a report. |
@@ -23,3 +25,52 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | GET /responses/{run}/{file}.html | Serves a report or `index.html`. |
 
 Encode each filename or run ID separately in URL paths. API errors return JSON with an `error` string.
+
+## Schedules
+
+These endpoints read and write the [recurring prompt](CONFIG.md#recurring-prompts) folders.
+
+| Method and path | Request and response |
+| --- | --- |
+| GET /api/schedules | Returns `items`, `next_cursor`, `server_time` and `capabilities`. Waiting schedules come first, then the next due. Filter with `q`, `type` and `state`. `state=problem` finds invalid and blocked ones. |
+| POST /api/schedules | Creates a schedule and returns HTTP 201. |
+| GET /api/schedules/{id} | Returns the definition with its `ETag`. If `settings.json` cannot be read, `settings` is null and `raw_settings` holds the text. |
+| PUT /api/schedules/{id} | Replaces the whole definition. Send the `ETag` you read as `If-Match`. |
+| GET /api/schedules/{id}/status | Returns `state`, `next_at`, `active_run`, `last_run`, `issue` and the current `revision`. |
+| GET /api/schedules/{id}/runs | Returns past and active runs, newest first, also after the folder was removed. |
+| POST /api/schedules/{id}/recalculate | Send `{}` with `If-Match`. Calculates the date again after a failure. |
+| POST /api/schedules/preview | Returns up to five `occurrences` and any `warnings` without saving. |
+
+Create and replace take the same body. Leave out `script` unless the type is `script`.
+
+```sh
+curl -i http://VM_HOST:8080/api/schedules -H 'Content-Type: application/json' -d '{
+  "id": "monday-review",
+  "prompt": "Review the open changes.",
+  "settings": {
+    "version": 1, "name": "Monday review", "enabled": true, "timezone": "Asia/Jerusalem",
+    "schedule": {"type": "weekly", "days": ["Monday"], "at": "09:00"}
+  }
+}'
+```
+
+Preview takes `timezone`, `schedule`, an optional `script`, an optional `after` date and an optional `count` from 1 to 5.
+
+A `state` is one of `invalid`, `disabled`, `suspended` (recurring prompts are off or their storage is unavailable), `blocked` (the date calculation failed), `calculating`, `waiting` (due, not started yet) or `scheduled`. `next_at` is the due time, not a promised start time.
+
+Errors add a stable `code`, a `retryable` flag, and `fields` with a message for each rejected property.
+
+| HTTP | `code` | Meaning |
+| --- | --- | --- |
+| 400 | `invalid_request` | Malformed body, ID, query or cursor. |
+| 403 | `scripts_disabled` | `recurring.scripts_enabled` is off. |
+| 404 | `not_found` | No such schedule. |
+| 409 | `id_exists`, `id_mismatch`, `not_blocked`, `list_changed`, `unsafe_definition`, `unsupported_version` | The request conflicts with what is stored. After `list_changed`, load the list from the start. |
+| 412 | `revision_changed` | The files changed since your `ETag`. Read them again and merge your edit. |
+| 413 | `too_large` | A file is over 64 KiB or the request is over 8 MiB. |
+| 422 | `invalid_schedule`, `invalid_prompt`, `no_occurrence`, `script_syntax`, `script_error`, `script_output`, `script_timeout`, `script_limit` | The definition cannot run. See `fields`. |
+| 428 | `precondition_required` | `If-Match` is missing. |
+| 429 | `preview_busy` | Too many script previews. Try again in a moment. |
+| 503 | `storage_unavailable`, `state_unavailable`, `runtime_unavailable` | The server could not read, save or calculate. |
+
+After a lost response, read the schedule again and compare it before you resend.

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "name": "Adaptive check",
+  "enabled": false,
+  "timezone": "UTC",
+  "schedule": {
+    "type": "script"
+  }
+}

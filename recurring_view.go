@@ -1,0 +1,267 @@
+package main
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+)
+
+var scheduleStates = []string{"invalid", "disabled", "suspended", "blocked", "calculating", "waiting", "scheduled"}
+
+// scheduleView is the live summary of one schedule. It never contains prompt or
+// script text.
+type scheduleView struct {
+	ID            string         `json:"id"`
+	Name          string         `json:"name"`
+	Revision      string         `json:"revision"`
+	Enabled       bool           `json:"enabled"`
+	Timezone      string         `json:"timezone"`
+	Type          string         `json:"type"`
+	Summary       string         `json:"summary"`
+	State         string         `json:"state"`
+	NextAt        *time.Time     `json:"next_at"`
+	ActiveRun     *runReference  `json:"active_run"`
+	LastRun       *runReference  `json:"last_run"`
+	BlockingRunID string         `json:"blocking_run_id,omitempty"`
+	Issue         *scheduleError `json:"issue"`
+}
+
+type runReference struct {
+	ID           string     `json:"id"`
+	Step         string     `json:"step"`
+	Revision     string     `json:"revision"`
+	Status       string     `json:"status"`
+	ScheduledFor time.Time  `json:"scheduled_for"`
+	Started      *time.Time `json:"started"`
+}
+
+func referTo(r *run) *runReference {
+	if r == nil {
+		return nil
+	}
+	p := r.Steps[0]
+	return &runReference{ID: r.ID, Step: p.Name, Revision: r.Origin.Revision, Status: p.Status, ScheduledFor: r.Origin.ScheduledFor, Started: optionalTime(p.Started)}
+}
+
+// latestRuns finds the active and last finished run of every schedule in one pass.
+type scheduleRuns struct{ active, last *run }
+
+func (r *recurring) latestRuns() map[string]scheduleRuns {
+	latest := map[string]scheduleRuns{}
+	for _, run := range r.e.runs {
+		if run.Origin == nil {
+			continue
+		}
+		runs := latest[run.Origin.ScheduleID]
+		if run.Finished.IsZero() {
+			runs.active = run
+		} else if runs.last == nil || run.Finished.After(runs.last.Finished) {
+			runs.last = run
+		}
+		latest[run.Origin.ScheduleID] = runs
+	}
+	return latest
+}
+
+// visible returns a schedule whose folder exists. Retired ones stay hidden.
+func (r *recurring) visible(id string) *scheduleItem {
+	if item := r.items[id]; item != nil && item.definition.Revision != "" {
+		return item
+	}
+	return nil
+}
+
+func (r *recurring) view(item *scheduleItem, latest map[string]scheduleRuns, now time.Time) scheduleView {
+	d := item.definition
+	runs := latest[d.ID]
+	state, issue := r.state(item, now)
+	view := scheduleView{
+		ID: d.ID, Name: d.Settings.Name, Revision: d.Revision, Enabled: d.Settings.Enabled, Timezone: d.Settings.Timezone,
+		Type: d.Settings.Schedule.Type, Summary: d.Settings.Schedule.summary(), State: state, Issue: issue,
+		NextAt: optionalTime(item.record.Next), ActiveRun: referTo(runs.active), LastRun: referTo(runs.last),
+	}
+	if view.Name == "" {
+		view.Name = d.ID
+	}
+	if owner := r.e.slotOwner(); state == "waiting" && owner != nil && owner != runs.active {
+		view.BlockingRunID = owner.ID
+	}
+	return view
+}
+
+// state picks the first state that applies, in the order of scheduleStates.
+func (r *recurring) state(item *scheduleItem, now time.Time) (string, *scheduleError) {
+	d, record := item.definition, item.record
+	switch {
+	case d.Issue != nil:
+		return "invalid", d.Issue
+	case d.Settings.Version == 0: // Known from an earlier run, but not read yet.
+		return "calculating", nil
+	case !d.Settings.Enabled:
+		return "disabled", nil
+	case !r.e.s.flag("recurring", "enabled"):
+		return "suspended", newScheduleError(http.StatusConflict, "scheduling_disabled", "Automatic scheduling is off.")
+	case r.outage != nil:
+		return "suspended", r.outage
+	case item.damaged != nil:
+		return "blocked", item.damaged
+	case !r.armed(d):
+		return "blocked", errScriptsDisabled()
+	case record.Issue != nil:
+		return "blocked", record.Issue
+	case record.Next.IsZero():
+		return "calculating", nil
+	case record.due(now):
+		return "waiting", nil
+	}
+	return "scheduled", nil
+}
+
+func (r *recurring) handleStatus(_ http.ResponseWriter, _ *http.Request, id string) (any, error) {
+	r.e.mu.Lock()
+	defer r.e.mu.Unlock()
+	item := r.visible(id)
+	if item == nil {
+		return nil, notFound()
+	}
+	return r.view(item, r.latestRuns(), time.Now()), nil
+}
+
+func (r *recurring) handleList(_ http.ResponseWriter, req *http.Request, _ string) (any, error) {
+	query := req.URL.Query()
+	search, state, ruleType := query.Get("q"), query.Get("state"), query.Get("type")
+	if state != "" && state != "problem" && !slices.Contains(scheduleStates, state) {
+		return nil, invalidRequest("Unknown state.")
+	}
+	if _, known := ruleFields[ruleType]; ruleType != "" && !known {
+		return nil, invalidRequest("Unknown type.")
+	}
+	now := time.Now()
+	r.e.mu.Lock()
+	defer r.e.mu.Unlock()
+	views := []scheduleView{}
+	for _, view := range r.views(now) {
+		if matchesText(search, view.ID, view.Name) && (ruleType == "" || view.Type == ruleType) &&
+			(state == "" || view.State == state || state == "problem" && view.hasProblem()) {
+			views = append(views, view)
+		}
+	}
+	items, next, err := page(views, func(v scheduleView) string { return v.ID }, query)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"server_time": now.UTC(), "capabilities": r.capabilities(), "items": items, "next_cursor": next}, nil
+}
+
+// views returns every schedule, the next due first and undated ones last.
+func (r *recurring) views(now time.Time) []scheduleView {
+	latest := r.latestRuns()
+	var views []scheduleView
+	for id := range r.items {
+		if item := r.visible(id); item != nil {
+			views = append(views, r.view(item, latest, now))
+		}
+	}
+	slices.SortFunc(views, func(a, b scheduleView) int {
+		switch {
+		case a.NextAt != nil && b.NextAt != nil && !a.NextAt.Equal(*b.NextAt):
+			return a.NextAt.Compare(*b.NextAt)
+		case a.NextAt != nil && b.NextAt == nil:
+			return -1
+		case a.NextAt == nil && b.NextAt != nil:
+			return 1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return views
+}
+
+func (v scheduleView) hasProblem() bool { return v.State == "invalid" || v.State == "blocked" }
+
+func (r *recurring) capabilities() map[string]any {
+	s := r.e.s
+	return map[string]any{
+		"enabled": s.flag("recurring", "enabled"), "scripts_enabled": s.flag("recurring", "scripts_enabled"),
+		"service_timezone": s.str("schedule", "timezone"), "default_time": s.str("schedule", "start"),
+		"scan_interval": s.str("recurring", "scan_interval"), "last_scan_at": optionalTime(r.lastScan),
+		"scan_issues": append([]scanIssue{}, r.scanIssues...), "issue": r.outage,
+	}
+}
+
+type historyEntry struct {
+	ID             string     `json:"id"`
+	Step           string     `json:"step"`
+	Revision       string     `json:"revision"`
+	ScheduledFor   time.Time  `json:"scheduled_for"`
+	Timezone       string     `json:"timezone"`
+	ScheduledLocal string     `json:"scheduled_local"`
+	Summary        string     `json:"summary"`
+	Started        *time.Time `json:"started"`
+	Finished       *time.Time `json:"finished"`
+	Status         string     `json:"status"`
+	Attempts       int        `json:"attempts"`
+	Report         string     `json:"report"`
+}
+
+// handleHistory also serves retired schedules, as long as their runs remain.
+func (r *recurring) handleHistory(_ http.ResponseWriter, req *http.Request, id string) (any, error) {
+	r.e.mu.Lock()
+	defer r.e.mu.Unlock()
+	entries := []historyEntry{}
+	for _, run := range r.e.runs {
+		if run.Origin == nil || run.Origin.ScheduleID != id {
+			continue
+		}
+		o, p := run.Origin, run.Steps[0]
+		entries = append(entries, historyEntry{
+			ID: run.ID, Step: p.Name, Revision: o.Revision, ScheduledFor: o.ScheduledFor, Timezone: o.Timezone, ScheduledLocal: o.ScheduledLocal,
+			Summary: o.Summary, Started: optionalTime(p.Started), Finished: optionalTime(p.Finished), Status: p.Status, Attempts: p.Attempts, Report: p.Report,
+		})
+	}
+	if len(entries) == 0 && r.visible(id) == nil {
+		return nil, notFound()
+	}
+	slices.SortFunc(entries, func(a, b historyEntry) int {
+		if order := b.ScheduledFor.Compare(a.ScheduledFor); order != 0 {
+			return order
+		}
+		return strings.Compare(b.ID, a.ID)
+	})
+	items, next, err := page(entries, func(entry historyEntry) string { return entry.ID }, req.URL.Query())
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"items": items, "next_cursor": next}, nil
+}
+
+// recurringOverview is the compact part of GET /api/status. The caller holds mu.
+func (e *engine) recurringOverview(now time.Time) map[string]any {
+	overview := map[string]any{"enabled": false, "next_at": nil, "waiting_count": 0, "problem_count": 0, "pending_inbox_at": nil, "issue": nil}
+	if inbox := e.unfinishedInbox(); inbox != nil && inbox != e.slotOwner() {
+		overview["pending_inbox_at"] = inbox.Started
+	}
+	if e.recurring == nil {
+		return overview
+	}
+	waiting, problems := 0, 0
+	var next *time.Time
+	for _, item := range e.recurring.items {
+		if item.definition.Revision == "" {
+			continue
+		}
+		state, _ := e.recurring.state(item, now)
+		switch state {
+		case "waiting":
+			waiting++
+		case "invalid", "blocked":
+			problems++
+		}
+		if due := optionalTime(item.record.Next); due != nil && (next == nil || due.Before(*next)) {
+			next = due
+		}
+	}
+	overview["enabled"], overview["waiting_count"], overview["problem_count"] = e.s.flag("recurring", "enabled"), waiting, problems
+	overview["next_at"], overview["issue"] = next, e.recurring.outage
+	return overview
+}

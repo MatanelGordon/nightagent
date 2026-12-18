@@ -42,6 +42,9 @@ func cli() error {
 		return errors.New("select a command")
 	}
 	command := flags.Arg(0)
+	if command == scriptCommand { // Internal: the isolated child that evaluates next.js.
+		return runScriptChild(os.Stdin, os.Stdout)
+	}
 	if command == "version" {
 		fmt.Println("NightAgent " + version)
 		return nil
@@ -63,6 +66,9 @@ func cli() error {
 			return err
 		}
 		defer e.close()
+		if err = e.startRecurring(); err != nil {
+			return err
+		}
 		address := net.JoinHostPort(s.str("server", "bind"), strconv.Itoa(s.integer("server", "port")))
 		srv := &http.Server{Addr: address, Handler: e.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 		go func() {
@@ -99,7 +105,11 @@ func cli() error {
 				}
 			}
 		}
-		if failures != 0 {
+		invalid, err := validateSchedules(ctx, s)
+		if err != nil {
+			return err
+		}
+		if failures += invalid; failures != 0 {
 			return fmt.Errorf("%d invalid prompts", failures)
 		}
 		fmt.Println("Configuration and inbox valid")
@@ -202,7 +212,7 @@ func doctor(ctx context.Context, s *settings) error {
 	err = s.dirs()
 	check("share folders", err)
 	if err == nil {
-		for _, key := range []string{"inbox", "results", "archive", "responses", "worktrees"} {
+		for _, key := range s.requiredFolders() {
 			f, err := os.CreateTemp(s.folder(key), ".doctor-*")
 			if err == nil {
 				f.Close()
@@ -210,6 +220,12 @@ func doctor(ctx context.Context, s *settings) error {
 			}
 			check(key+" writable", err)
 		}
+	}
+	if s.flag("recurring", "enabled") {
+		check("scheduled folder locking", checkLocking(s.folder("scheduled")))
+	}
+	if s.flag("recurring", "scripts_enabled") {
+		check("schedule scripts", checkScripts(ctx))
 	}
 	fmt.Printf("OK timezone: %s\n", s.zone)
 	for _, group := range []struct {

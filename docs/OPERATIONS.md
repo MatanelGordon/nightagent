@@ -29,6 +29,19 @@ sudo -u nightagent -H sh -c 'set -a; . /opt/nightagent/config/nightagent.env; ex
 
 Sourcing `nightagent.env` with `sh` needs values without unquoted spaces. For a standalone installation under your own account, run `PREFIX/bin/nightagent -config PREFIX/config/nightagent.yaml claude-setup`. The target is `$CLAUDE_CONFIG_DIR/settings.json` when that variable is set, otherwise `~/.claude/settings.json`; `-settings PATH` picks another file. To undo a merge, copy the backup back over `settings.json`. Edit `templates/claude-settings.json` to change what NightAgent asks for, and `templates/claude-settings-merge.txt` to change the instructions Claude receives.
 
+## Turn on recurring prompts
+
+1. Copy a sample from `examples/scheduled/` to `share/scheduled/`, or create a schedule on the Schedules page. Leave it disabled.
+2. Check its next five dates on the Schedules page, then run `validate`.
+3. Set `recurring.enabled: true` in Settings or the YAML file. Run `doctor` to test the folder lock, and the script limits if you allow scripts.
+4. Enable the schedule and watch its first run.
+
+`scheduled/` must be apart from the inbox, results, responses, archive and worktree folders, and only one NightAgent service may use it. Other people can edit it over the share. To change several files at once, disable the schedule, copy the files, then enable it. Keep unrelated files out of the schedule folders, because they block saves from the browser.
+
+A one-minute schedule creates 1,440 runs a day, and NightAgent never deletes archives, results or reports. Watch the disk space in `diagnostics`.
+
+Back up `scheduled/`, `results/` and `archive/` together while the service is stopped. `results/.schedules/` holds the next dates and what has already run. Before you return to a version without recurring prompts, set `recurring.enabled: false`, let the active run finish, then remove the `recurring` section and `folders.scheduled` from the YAML file, because older versions reject unknown keys.
+
 ## Inspect problems from inside the VM
 
 ```sh
@@ -44,6 +57,8 @@ Run `doctor` as the same user and with the same environment as the service to te
 | --- | --- |
 | Browser cannot connect | Check the service status, effective bind address and port, VM firewall, and reverse proxy path. `/healthz` works at the root. |
 | Inbox prompt did not run | Check Prompts or `validate` for the file naming pattern, front matter problems, and duplicates. Check schedule timezone and cutoff. |
+| Recurring prompt did not run | Open it on the Schedules page. The state says why: disabled, suspended, blocked or waiting for another run. Run `validate` for file problems, and search the journal for `recurring` and the schedule ID. |
+| Saved state of a schedule is damaged | NightAgent stops that schedule instead of guessing, so nothing runs twice. Restore `results/.schedules/<id>.json` from a backup, or remove it to start from the next future date. Then restart. |
 | Claude is waiting | Read `share/results/<run-id>/.state/<prompt>.log` for the exact provider message. Compare it with `budget.patterns` and check the next attempt and session ID in `run.json`. |
 | Session resume fails | Inspect the captured session ID, Claude data directory, provider environment, and Git worktree. Restore the same service home when moving a run. |
 | NightAgent restarted | Use the journal and `run.json` together. The scheduler recovers previously running steps and resumes the saved session if possible. |

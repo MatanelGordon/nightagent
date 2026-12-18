@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,6 +43,8 @@ type step struct {
 	Report      string    `json:"report,omitempty"`
 	ReportNext  time.Time `json:"report_next"`
 	Options     overrides `json:"options"`
+	// Digest pins the archived prompt of a recurring run.
+	Digest string `json:"digest,omitempty"`
 }
 type run struct {
 	ID       string    `json:"id"`
@@ -50,6 +54,8 @@ type run struct {
 	Cutoff   time.Time `json:"cutoff"`
 	Paused   bool      `json:"paused"`
 	Steps    []*step   `json:"steps"`
+	// Origin is set on runs started by a recurring prompt.
+	Origin *origin `json:"origin,omitempty"`
 }
 type job struct{ run, step string }
 type engine struct {
@@ -66,27 +72,50 @@ type engine struct {
 	stop    chan struct{}
 	tasks   sync.WaitGroup
 	fault   error
+	// recurring is nil unless this process schedules recurring prompts.
+	recurring *recurring
 }
 
 func openEngine(s *settings) (*engine, error) {
-	if err := s.dirs(); err != nil {
-		return nil, err
-	}
-	lock, err := os.OpenFile(filepath.Join(s.folder("results"), ".nightagent.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	e, err := newEngine(s)
 	if err != nil {
 		return nil, err
 	}
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		lock.Close()
+	go e.loop()
+	return e, nil
+}
+
+// newEngine locks the results folder and recovers its runs without dispatching.
+func newEngine(s *settings) (*engine, error) {
+	if err := s.dirs(); err != nil {
+		return nil, err
+	}
+	lock, err := lockFile(filepath.Join(s.folder("results"), ".nightagent.lock"))
+	if errors.Is(err, syscall.EWOULDBLOCK) {
 		return nil, fmt.Errorf("results directory is already owned by another NightAgent process: %w", err)
+	}
+	if err != nil {
+		return nil, err
 	}
 	e := &engine{s: s, pending: s, model: newReportModel, lock: lock, workers: map[job]context.CancelFunc{}, reports: map[job]bool{}, wake: make(chan struct{}, 1), done: make(chan struct{}), stop: make(chan struct{})}
 	if err = e.recover(); err != nil {
 		lock.Close()
 		return nil, err
 	}
-	go e.loop()
 	return e, nil
+}
+
+// lockFile takes an exclusive advisory lock, held until the file is closed.
+func lockFile(path string) (*os.File, error) {
+	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		lock.Close()
+		return nil, err
+	}
+	return lock, nil
 }
 
 func (e *engine) recover() error {
@@ -177,36 +206,48 @@ func (e *engine) loop() {
 	}
 }
 
-func (e *engine) start(now time.Time) (*run, error) {
-	if e.fault != nil {
-		return nil, e.fault
-	}
-	for _, r := range e.runs {
-		if r.Finished.IsZero() {
-			return nil, errors.New("a run is already active")
+// slotOwner returns the unfinished run that may launch steps. Only one run works
+// at a time. An inbox snapshot taken during a recurring run waits behind it.
+func (e *engine) slotOwner() *run {
+	for i := len(e.runs) - 1; i >= 0; i-- { // Oldest first.
+		if e.runs[i].Finished.IsZero() {
+			return e.runs[i]
 		}
 	}
+	return nil
+}
+
+// unfinishedInbox returns the inbox run that is active or waiting for the slot.
+func (e *engine) unfinishedInbox() *run {
+	for _, r := range e.runs {
+		if r.Finished.IsZero() && r.Origin == nil {
+			return r
+		}
+	}
+	return nil
+}
+
+func (e *engine) start(now time.Time) (*run, error) {
+	if e.slotOwner() != nil {
+		return nil, errors.New("a run is already active")
+	}
+	return e.snapshotInbox(now)
+}
+
+// startScheduled takes the nightly snapshot. A recurring run does not block it.
+func (e *engine) startScheduled(now time.Time) (*run, error) {
+	if e.unfinishedInbox() != nil {
+		return nil, errors.New("a run is already active")
+	}
+	return e.snapshotInbox(now)
+}
+
+func (e *engine) snapshotInbox(now time.Time) (*run, error) {
 	items, err := scanPrompts(e.s, e.s.folder("inbox"))
 	if err != nil {
 		return nil, err
 	}
-	id := now.In(e.s.zone).Format(e.s.str("folders", "run_id_format"))
-	base := id
-	for n := 2; ; n++ {
-		_, resultsErr := os.Stat(filepath.Join(e.s.folder("results"), id))
-		_, archiveErr := os.Stat(filepath.Join(e.s.folder("archive"), id))
-		if errors.Is(resultsErr, os.ErrNotExist) && errors.Is(archiveErr, os.ErrNotExist) {
-			break
-		}
-		if resultsErr != nil && !errors.Is(resultsErr, os.ErrNotExist) {
-			return nil, resultsErr
-		}
-		if archiveErr != nil && !errors.Is(archiveErr, os.ErrNotExist) {
-			return nil, archiveErr
-		}
-		id = fmt.Sprintf("%s-%d", base, n)
-	}
-	r := &run{ID: id, Started: now, Stop: e.s.deadline(now, e.s.str("schedule", "stop_after")), Cutoff: e.s.deadline(now, e.s.str("budget", "cutoff"))}
+	var runnable []prompt
 	for _, p := range items {
 		if p.Ignored {
 			continue
@@ -214,41 +255,17 @@ func (e *engine) start(now time.Time) (*run, error) {
 		if p.Issue != "" {
 			return nil, fmt.Errorf("%s: %s", p.Name, p.Issue)
 		}
-		r.Steps = append(r.Steps, &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Status: "queued", Events: []event{{At: now, Status: "queued"}}})
+		runnable = append(runnable, p)
 	}
-	if len(r.Steps) == 0 {
+	if len(runnable) == 0 {
 		return nil, errors.New("no runnable prompts in inbox")
 	}
-	archive := filepath.Join(e.s.folder("archive"), id)
-	tmp, err := os.MkdirTemp(e.s.folder("archive"), ".snapshot-*")
+	r, err := e.createRun(now, runnable, nil, nil)
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(tmp)
-	for _, p := range items {
-		if !p.Ignored {
-			if err = atomic(filepath.Join(tmp, p.Name), p.Raw, 0600); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if err = os.Rename(tmp, archive); err != nil {
-		return nil, err
-	}
-	if err = os.MkdirAll(filepath.Dir(e.statePath(id)), 0750); err != nil {
-		return nil, err
-	}
-	if err = os.MkdirAll(filepath.Join(e.s.folder("responses"), id), 0750); err != nil {
-		return nil, err
-	}
-	if err = e.persist(r); err != nil {
-		return nil, err
-	}
 	if e.s.str("folders", "snapshot") == "move" {
-		for _, p := range items {
-			if p.Ignored {
-				continue
-			}
+		for _, p := range runnable {
 			path := filepath.Join(e.s.folder("inbox"), p.Name)
 			if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, p.Raw) {
 				if err = os.Remove(path); err != nil {
@@ -257,10 +274,83 @@ func (e *engine) start(now time.Time) (*run, error) {
 			}
 		}
 	}
+	return r, nil
+}
+
+// newRunID formats the start time and adds a suffix when the ID is taken.
+func (e *engine) newRunID(now time.Time) (string, error) {
+	base := now.In(e.s.zone).Format(e.s.str("folders", "run_id_format"))
+	for n := 1; ; n++ {
+		id := base
+		if n > 1 {
+			id = fmt.Sprintf("%s-%d", base, n)
+		}
+		taken := false
+		for _, key := range []string{"results", "archive", "responses"} {
+			_, err := os.Stat(filepath.Join(e.s.folder(key), id))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return "", err
+			}
+			taken = taken || err == nil
+		}
+		if !taken {
+			return id, nil
+		}
+	}
+}
+
+// createRun archives the prompts and commits run.json, which is the moment the
+// run exists. audit holds extra private files to keep beside run.json.
+func (e *engine) createRun(now time.Time, items []prompt, source *origin, audit map[string][]byte) (*run, error) {
+	if e.fault != nil {
+		return nil, e.fault
+	}
+	id, err := e.newRunID(now)
+	if err != nil {
+		return nil, err
+	}
+	r := &run{ID: id, Origin: source, Started: now, Stop: e.s.deadline(now, e.s.str("schedule", "stop_after")), Cutoff: e.s.deadline(now, e.s.str("budget", "cutoff"))}
+	tmp, err := os.MkdirTemp(e.s.folder("archive"), ".snapshot-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	for _, p := range items {
+		if err = atomic(filepath.Join(tmp, p.Name), p.Raw, 0600); err != nil {
+			return nil, err
+		}
+		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Status: "queued", Events: []event{{At: now, Status: "queued"}}}
+		if source != nil {
+			s.Digest = digest(p.Raw)
+		}
+		r.Steps = append(r.Steps, s)
+	}
+	if err = os.Rename(tmp, filepath.Join(e.s.folder("archive"), id)); err != nil {
+		return nil, err
+	}
+	state := filepath.Dir(e.statePath(id))
+	for _, dir := range []string{state, filepath.Join(e.s.folder("responses"), id)} {
+		if err = os.MkdirAll(dir, 0750); err != nil {
+			return nil, err
+		}
+	}
+	for name, content := range audit {
+		if err = atomic(filepath.Join(state, name), content, 0600); err != nil {
+			return nil, err
+		}
+	}
+	if err = e.persist(r); err != nil {
+		return nil, err
+	}
 	e.runs = append([]*run{r}, e.runs...)
 	e.updateIndex(r)
 	e.notify()
 	return r, nil
+}
+
+func digest(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 func terminal(state string) bool {
@@ -280,6 +370,7 @@ func (e *engine) dispatch(now time.Time) {
 	if e.fault != nil {
 		return
 	}
+	owner := e.slotOwner()
 	for _, r := range e.runs {
 		changed := false
 		if r.Finished.IsZero() {
@@ -314,7 +405,7 @@ func (e *engine) dispatch(now time.Time) {
 						transition(p, "failed", "Budget retry cutoff reached", now)
 						e.queueReport(p)
 						changed = true
-					case previous == "" && !r.Paused && !p.Next.After(now) && (active[p.Chain] || len(active) < e.s.integer("chains", "max_parallel_chains")):
+					case previous == "" && r == owner && !r.Paused && !p.Next.After(now) && (active[p.Chain] || len(active) < e.s.integer("chains", "max_parallel_chains")):
 						active[p.Chain] = true
 						e.launch(r, p, now)
 						changed = true
@@ -350,22 +441,33 @@ func (e *engine) dispatch(now time.Time) {
 			}
 		}
 	}
-	scheduled := wall(now.In(e.s.zone), e.s.str("schedule", "start"))
-	if slices.Contains(e.s.list("schedule", "days"), scheduled.Weekday().String()) && !now.Before(scheduled) && now.Sub(scheduled) < time.Minute {
-		key := scheduled.Format(time.RFC3339)
-		path := filepath.Join(e.s.folder("results"), ".last-schedule")
-		b, _ := os.ReadFile(path)
-		if string(b) != key {
-			if err := atomic(path, []byte(key), 0600); err != nil {
-				log.Print(err)
-				return
-			}
-			if _, err := e.start(now); err != nil {
-				log.Printf("scheduled start: %v", err)
-			}
-			e.cleanup(now)
-		}
+	e.dispatchInbox(now)
+	if e.recurring != nil && e.slotOwner() == nil {
+		e.recurring.admit(now)
 	}
+}
+
+// dispatchInbox starts the nightly run once, in its configured minute.
+func (e *engine) dispatchInbox(now time.Time) {
+	scheduled := wall(now.In(e.s.zone), e.s.str("schedule", "start"))
+	if !slices.Contains(e.s.list("schedule", "days"), scheduled.Weekday().String()) || now.Before(scheduled) || now.Sub(scheduled) >= time.Minute {
+		return
+	}
+	key := scheduled.Format(time.RFC3339)
+	path := filepath.Join(e.s.folder("results"), ".last-schedule")
+	if b, _ := os.ReadFile(path); string(b) == key {
+		return
+	}
+	// Commit the snapshot before the marker, so a crash between them cannot lose
+	// the night.
+	if _, err := e.startScheduled(now); err != nil {
+		log.Printf("scheduled start: %v", err)
+	}
+	if err := atomic(path, []byte(key), 0600); err != nil {
+		log.Print(err)
+		return
+	}
+	e.cleanup(now)
 }
 
 func (e *engine) getRun(id string) *run {

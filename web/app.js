@@ -24,6 +24,9 @@ let settingsData = null;
 let scrollLog = true;
 let settingsSaved = '';
 const base = new URL('.', location.href);
+const recentRuns = 20;
+const olderRuns = new Map(); // Runs loaded on request, beyond the recent ones in state.
+let olderCursor = '';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const encode = encodeURIComponent;
@@ -62,17 +65,20 @@ function notify(message = '') {
   panel.hidden = !message;
   panel.textContent = message;
 }
-async function api(endpoint, method = 'GET', body) {
+async function request(endpoint, method = 'GET', body, headers = {}) {
   const response = await fetch(routeURL('api/' + endpoint), {
-    method, ...(method === 'GET' ? {} : {headers: {'Content-Type':'application/json'}, body: JSON.stringify(body ?? {})})
+    method, ...(method === 'GET' ? {} : {headers: {'Content-Type':'application/json', ...headers}, body: JSON.stringify(body ?? {})})
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || 'Request failed');
-  return result;
+  if (!response.ok) throw Object.assign(new Error(result.error || 'Request failed'), {status: response.status, code: result.code, fields: result.fields});
+  return {result, tag: response.headers.get('ETag')};
 }
+async function api(...options) { return (await request(...options)).result; }
 async function refresh(draw = true) {
   try {
-    state = await api('status');
+    state = await api('status?limit=' + recentRuns);
+    const [view, id] = getRoute();
+    if (['run','step'].includes(view) && !state.runs.some(run => run.id === id)) await loadRun(id);
     $('#zone').textContent = state.timezone;
     $('#service-status').textContent = state.healthy ? 'Service online' : 'State unavailable';
     $('.service').classList.toggle('offline', !state.healthy);
@@ -83,6 +89,21 @@ async function refresh(draw = true) {
     if (!page.hasChildNodes()) notify(error.message);
   }
 }
+const allRuns = () => [...state.runs, ...[...olderRuns.values()].filter(run => !state.runs.some(recent => recent.id === run.id))].sort((a, b) => new Date(b.started) - new Date(a.started));
+const findRun = id => allRuns().find(run => run.id === id);
+// A waiting inbox snapshot is newer than the run it waits for, so take the oldest.
+const activeRun = () => state.runs.filter(run => !valid(run.finished)).pop();
+async function loadRun(id) {
+  try { olderRuns.set(id, await api('runs/' + encode(id))); }
+  catch (error) { if (error.status !== 404) throw error; }
+}
+async function loadOlderRuns() {
+  const result = await api('runs?limit=50' + (olderCursor ? '&cursor=' + olderCursor : ''));
+  for (const run of result.items) olderRuns.set(run.id, run);
+  olderCursor = result.next_cursor;
+  renderLive();
+}
+const olderRunsButton = () => state.runs.length >= recentRuns && olderCursor !== null ? button('Load older runs', 'older-runs') : '';
 function groups(items) {
   const result = new Map();
   for (const item of items) {
@@ -116,14 +137,14 @@ function stepCard(run, step) {
     step.attempts + (step.attempts === 1 ? ' attempt' : ' attempts') + esc(next) + '</small></div></a>';
 }
 function tonight() {
-  const run = state.runs.find(r => !valid(r.finished)) || state.runs[0];
+  const run = activeRun() || state.runs[0];
   const live = run && !valid(run.finished);
   const actions = live ? button(run.paused ? 'Resume run' : 'Pause run', run.paused ? 'resume' : 'pause') :
     button('Run now', 'start', {primary:true,icon:'play'});
-  const next = valid(state.next) ? 'Next run in ' + duration(+new Date(state.next) - Date.now()) : 'No scheduled runs';
+  const next = valid(state.next) ? 'Next inbox run in ' + duration(+new Date(state.next) - Date.now()) : 'No scheduled inbox runs';
   const {start, stop_after: stop} = state.schedule || {};
   const hours = start && valid(state.next) ? ' · ' + start + (stop ? '–' + stop : '') + ' local' : '';
-  const schedule = '<div class="schedule">' + icon('clock') + '<strong>' + esc(next) + '</strong><span>' + esc((valid(state.next) ? time(state.next) : state.timezone) + hours) + '</span></div>';
+  const schedule = '<div class="schedule">' + icon('clock') + '<strong>' + esc(next) + '</strong><span>' + esc((valid(state.next) ? time(state.next) : state.timezone) + hours) + '</span></div>' + recurringStrip(state.recurring);
   if (!run) return header('Tonight', 'Monitor the overnight queue and active chains.', actions) + schedule +
     empty('Ready for the first run', 'Add prompts to the shared inbox. They’ll appear here as soon as the run starts.', link('Open prompts', '#prompts'));
   const stats = [
@@ -134,44 +155,44 @@ function tonight() {
   ];
   return header('Tonight', live ? (run.paused ? 'Run paused' : 'Run in progress') : 'Latest run complete', actions) + schedule +
     '<div class="stats">' + stats.map(([label,n]) => '<div class="stat"><small>' + label + '</small><strong>' + n + '</strong></div>').join('') +
-    '</div><div class="section-title"><h2>Chains</h2><a class="mono" href="#run/' + encode(run.id) + '">' + esc(run.id) + '</a></div>' +
+    '</div><div class="section-title"><h2>Chains</h2>' + originLink(run) + '<a class="mono" href="#run/' + encode(run.id) + '">' + esc(run.id) + '</a></div>' +
     lanes(run.steps, step => stepCard(run, step));
 }
 function runsList() {
   return header('Runs', 'Review previous nights and reopen a run for details.') +
-    (state.runs.length ? state.runs.map(run => {
+    (state.runs.length ? allRuns().map(run => {
       const done = run.steps.filter(s => s.status === 'done').length;
       const failed = run.steps.filter(s => s.status === 'failed').length;
       const skipped = run.steps.filter(s => ['skipped','not_started','canceled'].includes(s.status)).length;
       return '<article class="list-row"><div class="row"><div><h3><a href="#run/' + encode(run.id) + '">' + esc(run.id) +
         '</a></h3><small>' + done + ' complete · ' + failed + ' failed · ' + skipped + ' skipped or stopped · ' +
-        duration(run.steps.reduce((n, s) => n + waitTime(s), 0)) + ' budget wait</small></div>' +
+        duration(run.steps.reduce((n, s) => n + waitTime(s), 0)) + ' budget wait</small> ' + originLink(run) + '</div>' +
         link('Night overview', indexHref(run)) + '</div></article>';
-    }).join('') : empty('No runs yet', 'Scheduled and manual runs will appear here.', link('Back to Tonight', '#tonight')));
+    }).join('') + olderRunsButton() : empty('No runs yet', 'Scheduled and manual runs will appear here.', link('Back to Tonight', '#tonight')));
 }
 function runDetail(run) {
   if (!run) return empty('Run unavailable', 'This run could not be found.', link('View runs', '#runs'));
   const actions = link('Night overview', indexHref(run)) + (!valid(run.finished) ?
     button(run.paused ? 'Resume run' : 'Pause run', run.paused ? 'resume' : 'pause') : '');
-  return header(run.id, time(run.started) + (valid(run.finished) ? ' · Finished ' + time(run.finished) : ' · In progress'),actions) +
+  return header(run.id, time(run.started) + (valid(run.finished) ? ' · Finished ' + time(run.finished) : ' · In progress'),actions) + originLink(run) +
     lanes(run.steps, step => stepCard(run, step));
 }
 function responses() {
   return header('Responses', 'Open morning reports and raw Claude output.') +
-    (state.runs.length ? state.runs.map(run => '<section class="panel"><div class="section-title"><h2>' + esc(run.id) +
-      '</h2>' + link('Night overview', indexHref(run)) + '</div>' +
+    (state.runs.length ? allRuns().map(run => '<section class="panel"><div class="section-title"><h2>' + esc(run.id) +
+      '</h2>' + originLink(run) + link('Night overview', indexHref(run)) + '</div>' +
       run.steps.map(step => '<article class="list-row"><div class="row"><div><h3><a href="' + esc(stepHref(run,step)) + '">' +
       esc(step.slug) + '</a></h3><small class="mono">' + esc(step.name) + '</small></div><div class="actions">' +
       pill(step.report || step.status) + (step.report === 'ready' ? link('Open report', reportHref(run,step)) : '') +
       (step.status === 'done' || step.report === 'ready' ? link('Raw output', routeURL('results/' + path(run.id,fileStem(step.name) + '.md'))) : '') +
-      '</div></div></article>').join('') + '</section>').join('') : empty('No responses yet', 'A report is queued when a prompt finishes.'));
+      '</div></div></article>').join('') + '</section>').join('') + olderRunsButton() : empty('No responses yet', 'A report is queued when a prompt finishes.'));
 }
 function detailInfo(run, step, rerun = false) {
   const actions = terminal(step.status) ?
     button('Retry step', 'retry') + button('Rerun chain from here', 'rerun', {primary:rerun}) + (step.attempts ? button('Regenerate report', 'report') : '') :
     button('Cancel step', 'cancel', {danger:true});
   return header(step.slug, step.name, actions) +
-    '<div class="actions">' + link('Back to run', '#run/' + encode(run.id)) + pill(step.status) +
+    '<div class="actions">' + link('Back to run', '#run/' + encode(run.id)) + pill(step.status) + originLink(run) +
     (step.report === 'ready' ? link('Open report',reportHref(run,step)) : '') + '</div>';
 }
 function detailFacts(run, step) {
@@ -185,7 +206,7 @@ function detailFacts(run, step) {
 }
 function renderLive() {
   const [view, id, name, intent] = getRoute();
-  const run = state.runs.find(item => item.id === id);
+  const run = findRun(id);
   if (view === 'step') {
     const step = run?.steps.find(item => item.name === name);
     if (!step) { page.innerHTML = empty('Step unavailable', 'This step could not be found.', link('View runs', '#runs')); return; }
@@ -221,7 +242,7 @@ function openLog(id, name) {
 async function promptsView(version) {
   const prompts = await api('prompts');
   if (version !== routeVersion) return;
-  page.innerHTML = header('Prompts', 'Edit the shared inbox and preview chain order.', button('New prompt','new',{primary:true,icon:'plus'})) +
+  page.innerHTML = header('Prompts', 'Edit the shared inbox and preview chain order. Each prompt here runs once.', link('Recurring prompts','#schedules') + button('New prompt','new',{primary:true,icon:'plus'})) +
     '<div id="prompt-editor"></div>' +
     (prompts.length ? lanes(prompts, item => {
       const peers = prompts.filter(p => p.chain === item.chain && !p.ignored);
@@ -258,11 +279,13 @@ function updateFilenameHint() {
 }
 function preview() {
   const input = $('#prompt-content');
-  if (!input) return;
+  if (input) $('#preview').innerHTML = renderMarkdown(input.value);
+}
+function renderMarkdown(text) {
   const format = line => esc(line).replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/`([^`]+)`/g,'<code>$1</code>');
   let fenced = false;
-  const lines = input.value.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '').split(/\r?\n/);
-  $('#preview').innerHTML = lines.map(line => {
+  const lines = text.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '').split(/\r?\n/);
+  return lines.map(line => {
     if (line.startsWith('```')) { fenced = !fenced; return fenced ? '<pre>' : '</pre>'; }
     if (fenced) return esc(line) + '\n';
     const heading = /^(#{1,6})\s+(.*)/.exec(line);
@@ -271,8 +294,13 @@ function preview() {
     return format(line) + '<br>';
   }).join('');
 }
-const sections = {schedule:'Schedule',budget:'Budget & retries',chains:'Chains & Git',claude:'Claude Code',report:'Report model (vLLM)',folders:'Folders',server:'Server'};
+const sections = {schedule:'Schedule',budget:'Budget & retries',chains:'Chains & Git',claude:'Claude Code',report:'Report model (vLLM)',recurring:'Recurring prompts',folders:'Folders',server:'Server'};
+const hostOnly = ['recurring.scripts_enabled'];
 const descriptions = {
+  'recurring.enabled':'Run the prompts in the scheduled folder automatically. Turning this off drops their pending dates.',
+  'recurring.scripts_enabled':'Allow schedules that calculate their next date with JavaScript. Change it in the configuration file or environment, then restart.',
+  'recurring.scan_interval':'How often to look for changes in the scheduled folder, from 1s to 5m.',
+  'folders.scheduled':'One folder per recurring prompt. Restart the service to apply.',
   'schedule.days':'JSON array of weekday names. An empty array disables scheduled runs.',
   'schedule.start':'Local time to snapshot the inbox and start the scheduled run.',
   'schedule.stop_after':'Local time to stop launching attempts. Attempts already running can finish. Clear for no cutoff.',
@@ -297,23 +325,26 @@ async function settingsView(version) {
         const origin = settings.environment[key];
         const id = 'setting-' + section + '-' + name;
         const type = Array.isArray(value) ? 'list' : typeof value;
-        const disabled = origin ? ' disabled' : '';
+        const locked = origin || hostOnly.includes(key);
+        const disabled = locked ? ' disabled' : '';
         const input = type === 'boolean' ? '<input id="' + id + '" type="checkbox"' + (value ? ' checked' : '') + disabled :
           '<input id="' + id + '" type="' + (['report.token','server.password'].includes(key) ? 'password' : type === 'number' ? 'number' : 'text') +
           '"' + (type === 'number' ? ' step="any"' : '') + ' class="mono" value="' + esc(type === 'list' ? JSON.stringify(value || []) : value ?? '') + '"' +
-          (origin ? ' readonly' : '');
+          (locked ? ' readonly' : '');
         return '<div class="field"><label for="' + id + '">' + esc(human(name)) + '</label>' + input + ' data-key="' + esc(key) +
-          '" data-type="' + type + '"' + (origin ? ' data-environment="true"' : '') + '>' +
+          '" data-type="' + type + '"' + (locked ? ' data-environment="true"' : '') + '>' +
           (origin ? '<small class="mono">Environment · ' + esc(origin) + '</small>' : '') +
           (descriptions[key] ? '<small>' + esc(descriptions[key]) + '</small>' : '') + '</div>';
       }).join('') + '</section>').join('') + '</div><button class="btn primary" type="submit">Save settings</button></form>';
 }
 async function route() {
+  if (!leaveScheduleEditor()) return;
   const version = ++routeVersion;
   if (connection) { connection.close(); connection = null; }
   const [view] = getRoute();
   if (view === 'content') return;
   activeRoute = view || 'tonight';
+  page.dataset.view = activeRoute;
   const parent = ['run','step'].includes(activeRoute) ? 'runs' : activeRoute;
   for (const element of document.querySelectorAll('nav a')) {
     if (element.dataset.page === parent) element.setAttribute('aria-current','page');
@@ -326,12 +357,17 @@ async function route() {
   try {
     if (activeRoute === 'prompts') await promptsView(version);
     else if (activeRoute === 'settings') await settingsView(version);
-    else renderLive();
+    else if (activeRoute === 'schedules') await schedulesView(version);
+    else {
+      if (['run','step'].includes(activeRoute) && !findRun(getRoute()[1])) await loadRun(getRoute()[1]);
+      if (version === routeVersion) renderLive();
+    }
   } catch (error) { if (version === routeVersion) notify(error.message); }
 }
 page.addEventListener('input', event => {
   if (event.target.id === 'prompt-content') { editor.content = event.target.value; preview(); }
   if (event.target.id === 'prompt-name') { editor.name = event.target.value; updateFilenameHint(); }
+  scheduleInput(event.target);
 });
 page.addEventListener('click', async event => {
   const target = event.target.closest('button[data-action]');
@@ -340,7 +376,11 @@ page.addEventListener('click', async event => {
   notify();
   target.disabled = true;
   try {
-    if (action === 'scroll') {
+    if (scheduleActions[action]) {
+      await scheduleActions[action](value);
+    } else if (action === 'older-runs') {
+      await loadOlderRuns();
+    } else if (action === 'scroll') {
       scrollLog = !scrollLog;
       target.textContent = scrollLog ? 'Pause scrolling' : 'Resume scrolling';
       if (scrollLog) $('#log').scrollTop = $('#log').scrollHeight;
@@ -375,7 +415,7 @@ page.addEventListener('click', async event => {
       await refresh();
     } else {
       const [, id, name] = getRoute();
-      const runID = id || state.runs.find(run => !valid(run.finished))?.id;
+      const runID = id || activeRun()?.id;
       if (!runID) throw new Error('No active run.');
       if (['cancel','rerun'].includes(action) && !confirm(action === 'cancel' ? 'Cancel this step?' : 'Rerun this step and all following steps in its chain?')) return;
       const suffix = name ? path(runID,name,action) : path(runID,action);
@@ -392,7 +432,9 @@ page.addEventListener('submit', async event => {
   if (submit) submit.disabled = true;
   notify();
   try {
-    if (form.id === 'prompt-form') {
+    if (form.id === 'schedule-form') {
+      await saveSchedule();
+    } else if (form.id === 'prompt-form') {
       const name = $('#prompt-name').value.trim();
       await api('prompts/' + encode(name),'PUT',{content:$('#prompt-content').value,original:editor.original});
       editor = null;
