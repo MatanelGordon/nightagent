@@ -25,6 +25,7 @@ Static Linux x86-64 and ARM64 binaries, service and standalone installers, compl
 
 - [Configuration](CONFIG.md)
 - [Operations and troubleshooting](OPERATIONS.md)
+- [Migrate an installed 0.1.1](MIGRATION.md), written for an AI model
 - [HTTP API](API.md)
 - [Implementation decisions](DECISIONS.md)
 

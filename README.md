@@ -124,7 +124,7 @@ sudo -u nightagent /opt/nightagent/bin/nightagent -config /opt/nightagent/config
 sudo systemctl start nightagent
 ```
 
-Open `http://VM_HOST:8080/` from any machine on the network. With no root access, use `./install.sh --no-systemd --prefix /absolute/path` instead. Upgrades, firewall notes and troubleshooting are in [Operations](docs/OPERATIONS.md).
+Open `http://VM_HOST:8080/` from any machine on the network. With no root access, use `./install.sh --no-systemd --prefix /absolute/path` instead. Firewall notes and troubleshooting are in [Operations](docs/OPERATIONS.md). To upgrade an installed 0.1.1, give [Migration](docs/MIGRATION.md) to Claude on the VM.
 
 > [!NOTE]
 > The installer never touches `~/.claude`. The harness and your vLLM server come from your own network. NightAgent only needs to know how to call them.
@@ -262,6 +262,7 @@ make offline-check  # verify the zip and run its packaged smoke test (Linux)
 | --- | --- |
 | [Configuration](docs/CONFIG.md) | Every option, prompt front matter, commands and templates |
 | [Operations](docs/OPERATIONS.md) | Install, upgrade, Claude settings and troubleshooting on an offline RHEL VM |
+| [Migration](docs/MIGRATION.md) | A guide for an AI model that moves an installed 0.1.1 to this release |
 | [HTTP API](docs/API.md) | The endpoints behind the web UI |
 | [Decisions](docs/DECISIONS.md) | Why NightAgent works the way it does |
 | [Changelog](CHANGELOG.md) | What changed in each release |
