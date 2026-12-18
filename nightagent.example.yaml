@@ -9,8 +9,9 @@ schedule:
   stop_after: '07:30'
 
 budget:
-  # Go regular expressions over failed attempts, stderr and result subtypes.
-  patterns: ['(?i)usage limit|rate.?limit|quota|budget|overloaded|\b429\b']
+  # Go regular expressions that recognise a usage limit in the reason the harness
+  # gives for a failure, or in the end of its output when it gives none.
+  patterns: ['(?i)usage limit|hit your .*limit|rate.?limit|quota|budget|overloaded|\b429\b']
   # Additional exit codes that signal a budget wait.
   exit_codes: []
   # Minutes between budget attempts. Fractions are accepted.

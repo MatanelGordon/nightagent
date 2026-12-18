@@ -24,7 +24,7 @@ func defaults() config {
 	claude := harnessPresets()[0]
 	return config{
 		"schedule": {"timezone": "Asia/Jerusalem", "days": []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"}, "start": "17:00", "stop_after": "07:30"},
-		"budget":   {"patterns": []string{`(?i)usage limit|rate.?limit|quota|budget|overloaded|\b429\b`}, "exit_codes": []int{}, "retry_minutes": 5.0, "cutoff": "", "max_retries": 3, "backoff": "15s", "lost_session_pattern": `(?i)(session.*(not found|does not exist)|no (conversation|rollout|session)\b.*\b(found|matched))`},
+		"budget":   {"patterns": []string{`(?i)usage limit|hit your .*limit|rate.?limit|quota|budget|overloaded|\b429\b`}, "exit_codes": []int{}, "retry_minutes": 5.0, "cutoff": "", "max_retries": 3, "backoff": "15s", "lost_session_pattern": `(?i)(session.*(not found|does not exist)|no (conversation|rollout|session)\b.*\b(found|matched))`},
 		"chains":   {"max_parallel_chains": 2, "pattern": `^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$`, "repo": "", "branch_pattern": "night/{date}/chain-{chain}", "base_branch": "HEAD", "git_command": "git", "never_push": true, "cleanup_days": 0},
 		"harness":  {"command": claude.Command, "resume_command": claude.ResumeCommand, "resume_args": claude.ResumeArgs, "extra_args": []string{}, "workdir": ".", "model": "", "timeout": "2h", "night_note": "templates/night-note.txt", "continue_prompt": "templates/continue.txt"},
 		"claude":   {"settings_wanted": "templates/claude-settings.json", "settings_prompt": "templates/claude-settings-merge.txt"},

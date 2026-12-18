@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -18,6 +19,8 @@ type harnessRecord struct {
 	answer  *string  // the final answer, when the record carries one
 	failure *string  // nil says nothing, empty means success, text explains a failure
 	note    string   // explains a failure in full
+	vague   bool     // the note is only a label, so other output may say more
+	final   bool     // trying again cannot help
 	works   bool     // the model answered, so an earlier problem is over
 	done    bool     // the harness finished its turn
 	stream  bool     // only a harness writes this line, so the output is its stream
@@ -40,6 +43,8 @@ type harnessLine struct {
 	Item      json.RawMessage `json:"item"`
 	Error     json.RawMessage `json:"error"`
 	Errors    json.RawMessage `json:"errors"`
+	APIStatus json.RawMessage `json:"api_error_status"`
+	APIError  json.RawMessage `json:"api_error"`
 }
 
 // readHarnessLine reads the JSON lines of Claude Code, Codex, Copilot and Pi by
@@ -94,11 +99,24 @@ func claudeRecord(l harnessLine) harnessRecord {
 	} else if l.IsError {
 		failure = firstLine(answer, "error")
 	}
-	note := ""
-	if failure != "" {
-		note = strings.Join([]string{l.Subtype, answer, string(l.Errors)}, "\n")
+	record = harnessRecord{session: l.SessionID, answer: &answer, failure: &failure, done: true}
+	if failure == "" {
+		return record
 	}
-	return harnessRecord{session: l.SessionID, answer: &answer, failure: &failure, note: note, done: true}
+	// "You've hit your 5-hour limit" comes with status 429, which patterns know.
+	details := joinDetails(answer, string(l.Errors), string(l.APIStatus), string(l.APIError))
+	record.note = joinDetails(l.Subtype, details)
+	record.vague = details == ""
+	// --max-budget-usd is the user's own cap. Another attempt would spend it again.
+	record.final = l.Subtype == "error_max_budget_usd"
+	return record
+}
+
+// joinDetails puts the parts that say something on lines of their own.
+func joinDetails(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(part string) bool {
+		return part == "" || part == "null" || part == "[]"
+	}), "\n")
 }
 
 func codexRecord(l harnessLine) harnessRecord {
@@ -142,9 +160,12 @@ func copilotRecord(l harnessLine) harnessRecord {
 		return record
 	}
 	var data struct {
-		SessionID string `json:"sessionId"`
-		Content   string `json:"content"`
-		Message   string `json:"message"`
+		SessionID string          `json:"sessionId"`
+		Content   string          `json:"content"`
+		Message   string          `json:"message"`
+		ErrorType json.RawMessage `json:"errorType"`
+		ErrorCode json.RawMessage `json:"providerErrorCode"`
+		Status    json.RawMessage `json:"statusCode"`
 	}
 	json.Unmarshal(l.Data, &data)
 	switch l.Type {
@@ -152,7 +173,8 @@ func copilotRecord(l harnessLine) harnessRecord {
 		return harnessRecord{texts: []string{data.Content}, works: true}
 	case "session.error":
 		failure := firstLine(data.Message, "session error")
-		return harnessRecord{failure: &failure, note: data.Message}
+		details := joinDetails(data.Message, string(data.ErrorType), string(data.ErrorCode), string(data.Status))
+		return harnessRecord{failure: &failure, note: details}
 	}
 	return harnessRecord{session: data.SessionID}
 }
@@ -219,6 +241,8 @@ type harnessOutput struct {
 	answer     *string
 	failure    string
 	note       string // explains the latest problem, until the harness gets past it
+	vague      bool
+	final      bool
 	done       bool
 	recognised bool
 	plain      []byte
@@ -230,22 +254,23 @@ func (o *harnessOutput) add(line string) {
 	if record.session != "" {
 		o.session = record.session
 	}
+	// Older Copilot releases answer before the first line that marks a stream.
+	for _, text := range record.texts {
+		if strings.TrimSpace(text) != "" {
+			o.lastText = text
+		}
+	}
 	if !o.recognised {
 		if o.plain = append(append(o.plain, line...), '\n'); len(o.plain) > 2*plainAnswerLimit {
 			o.plain = append([]byte{}, o.plain[len(o.plain)-plainAnswerLimit:]...)
 		}
 		return
 	}
-	for _, text := range record.texts {
-		if strings.TrimSpace(text) != "" {
-			o.lastText = text
-		}
-	}
 	if record.answer != nil {
 		o.answer = record.answer
 	}
 	if record.failure != nil {
-		o.failure = *record.failure
+		o.failure, o.vague, o.final = *record.failure, record.vague, record.final
 	}
 	if record.note != "" || record.failure != nil || record.works {
 		o.note = record.note
@@ -253,9 +278,10 @@ func (o *harnessOutput) add(line string) {
 	o.done = o.done || record.done
 }
 
-// reason is the harness's own account of a failure that its stream reports.
+// reason is the harness's own account of a failure that its stream reports. It
+// is empty when there is none, or when it is too vague to rule out a limit.
 func (o *harnessOutput) reason() string {
-	if o.failure == "" {
+	if o.failure == "" || o.vague {
 		return ""
 	}
 	return o.note
