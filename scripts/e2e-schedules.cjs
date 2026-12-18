@@ -131,6 +131,16 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await save('Save changes');
   await saved();
 
+  // A forgotten interval unit must not change the number.
+  await writeFile(settingsFile('release-watch'), JSON.stringify({version:1,name:'Release watch',enabled:false,timezone:'UTC',schedule:{type:'interval',every:'90',anchor:'2026-12-18T08:00:00Z'}}));
+  await goto('schedules/release-watch/edit');
+  await page.locator('#schedule-every').waitFor();
+  assert.equal(await page.locator('#schedule-every').inputValue(), '90');
+  assert.equal(await page.locator('#schedule-unit').inputValue(), 'm');
+  await page.getByLabel('Repeat').selectOption('script');
+  await save('Save changes');
+  await saved();
+
   // A folder that disappears during editing can be created again.
   await page.getByRole('link', {name:'Edit', exact:true}).click();
   await page.getByLabel('Name', {exact:true}).fill('Release watch 2');

@@ -164,7 +164,11 @@ func publishDefinition(root, id string, files scheduleFiles, previous string) er
 	if exists(replaced) {
 		return newScheduleError(http.StatusConflict, "unsafe_definition", "An earlier save of this schedule is unfinished. Keep what you need from its folders in "+transactionsFolder+", then remove them.")
 	}
-	defer os.RemoveAll(staged)
+	defer func() {
+		if !exists(replaced) { // Otherwise recovery would take this save for a published one.
+			os.RemoveAll(staged)
+		}
+	}()
 	if err := stageDefinition(staged, live, files); err != nil {
 		return err
 	}

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sync"
 	"syscall"
@@ -26,7 +25,6 @@ type recurring struct {
 	root    string
 	store   scheduleStore
 	scripts *scriptRunner
-	lock    *os.File
 	ctx     context.Context
 	changed chan struct{}
 
@@ -74,7 +72,6 @@ func (e *engine) startRecurring() error {
 		lock.Close()
 		return err
 	}
-	r.lock = lock
 	ctx, cancel := context.WithCancel(context.Background())
 	r.ctx = ctx
 	r.scan(time.Now())

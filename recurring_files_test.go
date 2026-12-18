@@ -264,6 +264,46 @@ func TestRecurringFilesRewrittenBeforeRecovery(t *testing.T) {
 	}
 }
 
+// Another program, such as a sync tool, creates the folder again while a save is
+// swapping it. The save fails, and the version it was replacing must survive.
+func TestRecurringFilesRecreatedDuringSave(t *testing.T) {
+	const rounds = 500 // The other program has a window of about a millisecond.
+	before := filesFor(settingsJSON("Before", true, dailyRule), "Before")
+	after := filesFor(settingsJSON("After", true, dailyRule), "After")
+	for i := 0; i < rounds; i++ {
+		root, other := t.TempDir(), t.TempDir()
+		writeSchedule(t, root, "review", before)
+		writeSchedule(t, other, "review", filesFor(settingsJSON("Other", true, dailyRule), "Other"))
+		saved, stopped := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(stopped)
+			for os.Rename(filepath.Join(other, "review"), filepath.Join(root, "review")) != nil {
+				select {
+				case <-saved:
+					return
+				default:
+				}
+			}
+		}()
+		err := publishDefinition(root, "review", after, scheduleRevision("review", before))
+		close(saved)
+		<-stopped
+		if err == nil {
+			continue // The save was faster.
+		}
+		must(t, recoverTransactions(root))
+		b, err := os.ReadFile(filepath.Join(root, transactionsFolder, "review"+replacedSuffix, schedulePromptFile))
+		if err != nil || string(b) != "Before" {
+			t.Fatalf("the replaced version is gone: %q %v", b, err)
+		}
+		if d := readBack(t, root, "review"); d.Settings.Name != "Other" {
+			t.Fatalf("the other program's folder changed: %+v", d)
+		}
+		return
+	}
+	t.Fatalf("the folder was never recreated in time in %d rounds", rounds)
+}
+
 func TestRecurringFilesNewFolderKeepsInheritedGroup(t *testing.T) {
 	root := t.TempDir()
 	must(t, os.Chmod(root, 0770|os.ModeSetgid))

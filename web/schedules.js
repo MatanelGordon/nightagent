@@ -217,7 +217,7 @@ function draftFrom({result, tag}) {
 }
 function draftFields(settings, base) {
   const schedule = settings?.schedule;
-  const [, count, unit] = /^(\d+)(\w)$/.exec(schedule?.every) || ['', base.rule.count, base.rule.unit];
+  const [, count = base.rule.count, unit = base.rule.unit] = /^(\d+)([smhdw])?$/.exec(schedule?.every) || [];
   return {...usableValues({name:'',enabled:false,timezone:base.timezone}, settings), type:ruleLabels[schedule?.type] ? schedule.type : base.type,
     rule:{...usableValues(base.rule, schedule), count, unit}};
 }
