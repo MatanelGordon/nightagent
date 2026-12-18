@@ -40,6 +40,8 @@ type step struct {
 	Diff        string    `json:"diff,omitempty"`
 	Report      string    `json:"report,omitempty"`
 	ReportNext  time.Time `json:"report_next"`
+	ReportAt    time.Time `json:"report_at"`      // when the report was last written
+	Page        bool      `json:"page,omitempty"` // the answer holds an HTML page
 	Options     overrides `json:"options"`
 }
 type run struct {
@@ -119,10 +121,17 @@ func (e *engine) recover() error {
 			if p.Report == "generating" {
 				p.Report = "queued"
 			}
+			if terminal(p.Status) {
+				p.Page = resultHasPage(e.s, r.ID, p.Name)
+			}
 		}
 		e.runs = append(e.runs, &r)
 		if err = e.persist(&r); err != nil {
 			return err
+		}
+		// An overview from an earlier release lacks the links to Claude's pages and raw output.
+		if _, err = os.Stat(e.indexPath(&r)); err == nil {
+			e.updateIndex(&r)
 		}
 	}
 	slices.SortFunc(e.runs, func(a, b *run) int { return b.Started.Compare(a.Started) })
@@ -403,6 +412,7 @@ func resetStep(p *step, now time.Time) {
 	p.Diff = ""
 	p.Report = ""
 	p.ReportNext = time.Time{}
+	p.Page = false
 	transition(p, "queued", "Requeued by operator", now)
 }
 func (e *engine) control(r *run, p *step, action string) error {

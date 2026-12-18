@@ -385,6 +385,8 @@ func (e *engine) complete(j job, s *settings, o outcome, branch, commits, diff s
 		if err := atomic(path, []byte(o.answer), 0640); err != nil {
 			transition(p, "failed", "Write raw result: "+err.Error(), now)
 			e.queueReport(p)
+		} else {
+			p.Page = htmlPage(o.answer) != ""
 		}
 	}
 	e.persist(r)

@@ -248,12 +248,95 @@ func parseProposal(answer string) (mergeProposal, error) {
 	return mergeProposal{}, errors.New("Claude's answer did not contain the merge JSON")
 }
 
-// checkMerge accepts a merge only when every current value survived and every
-// wanted value is present, kept as the user's conflicting choice, or skipped
-// by Claude with a reason.
+// scalars lists every value in v as its path and JSON, leaving array positions out.
+func scalars(v any, path string) []string {
+	var found []string
+	switch x := v.(type) {
+	case map[string]any:
+		if len(x) == 0 {
+			found = []string{path + "\x00{}"}
+		}
+		for _, key := range sortedKeys(x) {
+			found = append(found, scalars(x[key], joinPath(path, key))...)
+		}
+	case []any:
+		if len(x) == 0 { // an empty list can forbid everything, as in availableModels
+			found = []string{path + "\x00[]"}
+		}
+		for _, item := range x {
+			found = append(found, scalars(item, path)...)
+		}
+	default:
+		found = []string{path + "\x00" + string(encodeJSON(x, false))}
+	}
+	return found
+}
+
+// extras names the settings in merged whose value neither side asked for.
+func extras(merged, current, wanted any) []string {
+	known := append(scalars(current, ""), scalars(wanted, "")...)
+	var names []string
+	for _, value := range scalars(merged, "") {
+		name, _, _ := strings.Cut(value, "\x00")
+		if !slices.Contains(known, value) && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// withoutOverrides returns wanted without the deny rules the user allows or
+// asks about, because a deny rule wins over both. kept names the user's rules.
+func withoutOverrides(wanted, current map[string]any) (result map[string]any, kept []gap) {
+	permissions, _ := wanted["permissions"].(map[string]any)
+	denied, _ := permissions["deny"].([]any)
+	theirs, _ := current["permissions"].(map[string]any)
+	same := func(a, b any) bool {
+		rule := func(v any) string { return strings.Replace(fmt.Sprint(v), ":*)", " *)", 1) }
+		return rule(a) == rule(b)
+	}
+	remaining := []any{}
+	for _, rule := range denied {
+		found := false
+		for _, name := range []string{"allow", "ask"} {
+			list, _ := theirs[name].([]any)
+			if slices.ContainsFunc(list, func(item any) bool { return same(item, rule) }) {
+				kept = append(kept, gap{path: elementPath("permissions."+name, rule), conflict: true})
+				found = true
+			}
+		}
+		if !found {
+			remaining = append(remaining, rule)
+		}
+	}
+	if len(kept) == 0 {
+		return wanted, nil
+	}
+	return withValue(wanted, "permissions", withValue(permissions, "deny", remaining)), kept
+}
+
+// withValue copies m with key set to value, or without key when value is empty.
+func withValue[V []any | map[string]any](m map[string]any, key string, value V) map[string]any {
+	copied := make(map[string]any, len(m)+1)
+	for k, v := range m {
+		copied[k] = v
+	}
+	delete(copied, key)
+	if len(value) > 0 {
+		copied[key] = value
+	}
+	return copied
+}
+
+// checkMerge accepts a merge only when every current value survived, nothing
+// appeared that neither side asked for, and every wanted value is present, kept
+// as the user's conflicting choice, or skipped by Claude with a reason.
 func checkMerge(current, wanted map[string]any, merged any, skipped []skipNote) error {
 	if lost := gaps(current, merged, ""); len(lost) > 0 {
 		return fmt.Errorf("Claude's merge would remove or change your settings at %s", pathsOf(lost))
+	}
+	if added := extras(merged, current, wanted); len(added) > 0 {
+		return fmt.Errorf("Claude's merge would add settings nobody asked for at %s", strings.Join(added, ", "))
 	}
 	conflicts := map[string]bool{}
 	for _, g := range gaps(wanted, current, "") {

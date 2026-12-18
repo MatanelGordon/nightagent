@@ -9,15 +9,15 @@ unzip nightagent-0.1.1.zip
 sudo ./install.sh
 sudoedit /opt/nightagent/config/nightagent.yaml /opt/nightagent/config/nightagent.env
 sudo -u nightagent -H sh -c 'set -a; . /opt/nightagent/config/nightagent.env; exec /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml claude-setup -dry-run'
-sudo -u nightagent /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml doctor
+sudo -u nightagent -H sh -c 'set -a; . /opt/nightagent/config/nightagent.env; exec /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml doctor'
 sudo systemctl start nightagent
 ```
 
 From Windows or another workstation, open `http://VM_HOST:8080/` or substitute the configured port and base path. The VM needs no desktop. If `unzip` is unavailable, extract the zip on Windows and transfer the complete directory.
 
-Configure the Claude executable and its internal provider and credentials for the `nightagent` account. Check the provider's limit messages against `budget.patterns`. Set `VLLM_URL`, `VLLM_MODEL`, and optionally `VLLM_TOKEN` in `nightagent.env`. Add prompts to `/opt/nightagent/config/share/inbox` or use the Prompts page.
+The installer copies the Claude settings and variables that already work for you to the `nightagent` account. Check them with `doctor`, or install with `--user ACCOUNT` to run the service as an account whose Claude works. Check the provider's limit messages against `budget.patterns`. Set `VLLM_URL`, `VLLM_MODEL`, and optionally `VLLM_TOKEN` in `nightagent.env`. Add prompts to `/opt/nightagent/config/share/inbox` or use the Prompts page.
 
-The installer never touches Claude's `settings.json`. `claude-setup` asks Claude to merge NightAgent's wanted settings into yours and writes the result only if every existing value survived. Run it without `-dry-run` to apply. See [Operations](OPERATIONS.md#merge-nightagents-claude-settings).
+The installer never changes your own `settings.json`, and never replaces a value the service account already has. See [Operations](OPERATIONS.md#keep-claude-working-in-a-closed-network). `claude-setup` asks Claude to merge NightAgent's wanted settings into yours and writes the result only if every existing value survived and nothing unexpected was added. Run it without `-dry-run` to apply. See [Operations](OPERATIONS.md#merge-nightagents-claude-settings).
 
 ## Inside the zip
 

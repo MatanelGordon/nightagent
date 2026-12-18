@@ -1,0 +1,179 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// connection names what decides where Claude connects and who it signs in as.
+var connection = []string{
+	"ANTHROPIC_BASE_URL", "ANTHROPIC_BEDROCK_BASE_URL", "ANTHROPIC_VERTEX_BASE_URL", "ANTHROPIC_FOUNDRY_BASE_URL",
+	"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+	"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", keyHelper,
+}
+
+const keyHelper = "apiKeyHelper"
+
+// managedSettings applies to every account on the host. A variable for tests.
+var managedSettings = "/etc/claude-code/managed-settings.json"
+
+func isGateway(name string) bool {
+	return strings.HasSuffix(name, "_BASE_URL") || strings.HasPrefix(name, "CLAUDE_CODE_USE_")
+}
+
+func isCredential(name string) bool { return slices.Contains(connection, name) && !isGateway(name) }
+
+// claudeSources is everything that configures Claude for one account.
+type claudeSources struct {
+	settings map[string]any    // settings.json
+	env      map[string]string // the process environment
+}
+
+// value looks name up as Claude does: the env block in settings.json wins over the environment.
+func (c claudeSources) value(name string) (string, bool) {
+	if name == keyHelper {
+		helper, ok := c.settings[name].(string)
+		return helper, ok
+	}
+	configured, _ := c.settings["env"].(map[string]any)
+	if value, ok := configured[name]; ok {
+		return fmt.Sprint(value), true
+	}
+	value, ok := c.env[name]
+	return value, ok
+}
+
+// has reports whether the account sets name, for a proxy in either spelling.
+// An empty gateway or token counts as missing, as it does for Claude.
+func (c claudeSources) has(name string) bool {
+	if value, ok := c.value(name); ok && slices.Contains(connection, name) {
+		return value != ""
+	} else if ok || !proxyVariable.MatchString(name) {
+		return ok
+	}
+	_, upper := c.value(strings.ToUpper(name))
+	_, lower := c.value(strings.ToLower(name))
+	return upper || lower
+}
+
+// connects reports whether c sets a part of the connection that kind accepts.
+func (c claudeSources) connects(kind func(string) bool) bool {
+	return slices.ContainsFunc(connection, func(name string) bool { return kind(name) && c.has(name) })
+}
+
+func anyPart(string) bool { return true }
+
+// ownConnection names what c sets to reach its provider that differs from other.
+func (c claudeSources) ownConnection(other claudeSources) []string {
+	var names []string
+	for _, name := range connection {
+		mine, _ := c.value(name)
+		theirs, _ := other.value(name)
+		if mine != "" && strings.TrimRight(mine, "/") != strings.TrimRight(theirs, "/") {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// only returns c without the settings and variables that keep refuses.
+func (c claudeSources) only(keepSetting, keepVariable func(string) bool) claudeSources {
+	kept := claudeSources{settings: map[string]any{}, env: map[string]string{}}
+	for name, value := range c.settings {
+		if name != "env" && keepSetting(name) {
+			kept.settings[name] = value
+		}
+	}
+	block := map[string]any{}
+	configured, _ := c.settings["env"].(map[string]any)
+	for name, value := range configured {
+		if keepVariable(name) {
+			block[name] = value
+		}
+	}
+	if len(block) > 0 {
+		kept.settings["env"] = block
+	}
+	for name, value := range c.env {
+		if keepVariable(name) {
+			kept.env[name] = value
+		}
+	}
+	return kept
+}
+
+// gaps names what other sets to connect and c does not.
+func (c claudeSources) gaps(other claudeSources) []string {
+	var names []string
+	for name := range other.settings {
+		if name != "env" && c.settings[name] == nil && !slices.Contains(behavior, name) {
+			names = append(names, name)
+		}
+	}
+	configured, _ := other.settings["env"].(map[string]any)
+	for name := range configured {
+		if !c.has(name) {
+			names = append(names, name)
+		}
+	}
+	for name := range other.env {
+		if !c.has(name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// ownText is what a script holds that decides itself where Claude connects: it names a variable for
+// that, or it reads another file that can.
+var ownText = regexp.MustCompile(`(?m)ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_OAUTH_|CLAUDE_CONFIG_DIR|--settings|\.env\b|(?:^|[;&|({])\s*(?:\.|source)\s`)
+
+const scriptLimit = 64 << 10
+
+// commandConnection names the part of command that can set a connection of its own, or returns "".
+// Claude itself is a compiled program or a Node script. Another program cannot be looked into.
+func commandConnection(command []string) string {
+	const setting = "claude.command"
+	if len(command) == 0 {
+		return ""
+	}
+	if slices.ContainsFunc(command, ownText.MatchString) {
+		return setting
+	}
+	program, err := exec.LookPath(command[0])
+	if err != nil {
+		program = command[0]
+	}
+	first, script := readScript(program)
+	switch {
+	case strings.Contains(first, "node"):
+		return ""
+	case script != "" && ownText.MatchString(script):
+		return "connection in " + program
+	case script != "" || slices.Contains([]string{"claude", "node"}, filepath.Base(program)):
+		return ""
+	}
+	return setting
+}
+
+// readScript returns the first line and the start of a script, or "" for any other file.
+func readScript(path string) (first, text string) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", ""
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, scriptLimit))
+	if err != nil || !strings.HasPrefix(string(raw), "#!") {
+		return "", ""
+	}
+	first, _, _ = strings.Cut(string(raw), "\n")
+	return first, string(raw)
+}

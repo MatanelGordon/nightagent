@@ -18,11 +18,22 @@ for (const marker of document.querySelectorAll('[data-icon]')) marker.innerHTML 
 let state = {runs: [], next: '', timezone: ''};
 let connection;
 let activeRoute = '';
+let shownRoute = null; // the hash whose view is in #page
 let routeVersion = 0;
 let editor = null;
 let settingsData = null;
 let scrollLog = true;
 let settingsSaved = '';
+let clockSkew = 0;
+let noticeTimer;
+let linkTarget = ''; // the view a clicked link leads to, which opens at the top
+const scrollPositions = new Map();
+const busy = new WeakSet(); // buttons whose request is still running
+const POLL_MS = 1500;
+const PROMPT_POLLS = 4; // the inbox is read from the share, so it is polled less often
+const LOG_LIMIT = 350000;
+const NOTICE_MS = 6000;
+const READ_TIMEOUT_MS = 10000; // an unanswered read must not stop the polling
 const base = new URL('.', location.href);
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -34,11 +45,19 @@ const human = status => String(status || '').replaceAll('_', ' ').replace(/^./, 
 const valid = date => date && !date.startsWith('0001-');
 const terminal = status => ['done','failed','skipped','not_started','canceled'].includes(status);
 const stepHref = (run, step) => '#step/' + path(run.id, step.name);
-const reportHref = (run, step) => routeURL('responses/' + path(run.id, fileStem(step.name) + '.html'));
-const indexHref = run => routeURL('responses/' + path(run.id, 'index.html'));
+const documents = {
+  report: {label: 'Report', open: 'Open report', url: (run, step) => routeURL('responses/' + path(run.id, fileStem(step.name) + '.html')), ready: step => step.report === 'ready'},
+  page: {label: 'Page', open: 'Open page', url: (run, step) => routeURL('pages/' + path(run.id, fileStem(step.name) + '.html')), ready: step => step.page},
+  raw: {label: 'Raw output', open: 'Raw output', url: (run, step) => routeURL('results/' + path(run.id, fileStem(step.name) + '.md')), ready: step => step.status === 'done' || step.report === 'ready'}
+};
+const documentHref = (kind, run, step) => '#' + kind + '/' + path(run.id, step.name);
+const documentLinks = (run, step, kinds = Object.keys(documents)) => kinds.filter(kind => documents[kind].ready(step))
+  .map(kind => link(documents[kind].open, documentHref(kind, run, step))).join('');
+const nightHref = run => '#night/' + encode(run.id);
+const now = () => Date.now() + clockSkew;
 const pill = status => '<span class="pill ' + esc(status) + '"><i></i>' + esc(human(status)) + '</span>';
-const button = (label, action, options = {}) => '<button type="button" class="btn ' + (options.primary ? 'primary' : options.danger ? 'danger' : '') + '" data-action="' + esc(action) + '"' + (options.value !== undefined ? ' data-value="' + esc(options.value) + '"' : '') + (options.title ? ' aria-label="' + esc(options.title) + '"' : '') + '>' + (options.icon ? icon(options.icon) : '') + esc(label) + '</button>';
-const link = (label, url) => '<a class="btn" href="' + esc(url) + '">' + esc(label) + '</a>';
+const button = (label, action, options = {}) => '<button type="button" class="btn ' + (options.primary ? 'primary' : options.danger ? 'danger' : '') + '" data-action="' + esc(action) + '"' + (options.key ? ' data-key="' + options.key + '"' : '') + (options.value !== undefined ? ' data-value="' + esc(options.value) + '"' : '') + (options.title ? ' aria-label="' + esc(options.title) + '"' : '') + '>' + (options.icon ? icon(options.icon) : '') + esc(label) + '</button>';
+const link = (label, url, attributes = '') => '<a class="btn" href="' + esc(url) + '"' + attributes + '>' + esc(label) + '</a>';
 const header = (title, description, actions = '') => '<header class="heading"><div><h1>' + esc(title) + '</h1>' + (description ? '<p>' + esc(description) + '</p>' : '') + '</div><div class="actions">' + actions + '</div></header>';
 const empty = (title, description, actions = '') => '<section class="panel empty"><span class="empty-icon">' + icon('tonight') + '</span><h2>' + esc(title) + '</h2><p class="subtle">' + esc(description) + '</p><div class="actions">' + actions + '</div></section>';
 
@@ -57,15 +76,21 @@ function getRoute() {
   try { return location.hash.slice(1).split('/').map(decodeURIComponent); }
   catch { return ['tonight']; }
 }
-function notify(message = '') {
+function decoded(url) { try { return decodeURIComponent(url); } catch { return url; } }
+function notify(message = '', failed = false) {
   const panel = $('#notice');
+  clearTimeout(noticeTimer);
   panel.hidden = !message;
-  panel.textContent = message;
+  panel.classList.toggle('failed', failed);
+  $('span', panel).textContent = message;
+  if (message && !failed) noticeTimer = setTimeout(notify, NOTICE_MS);
 }
 async function api(endpoint, method = 'GET', body) {
   const response = await fetch(routeURL('api/' + endpoint), {
-    method, ...(method === 'GET' ? {} : {headers: {'Content-Type':'application/json'}, body: JSON.stringify(body ?? {})})
+    method, ...(method === 'GET' ? {signal: AbortSignal.timeout?.(READ_TIMEOUT_MS)} : {headers: {'Content-Type':'application/json'}, body: JSON.stringify(body ?? {})})
   });
+  const skew = Date.parse(response.headers.get('Date')) - Date.now();
+  clockSkew = Math.abs(skew) > 2000 ? skew : 0;
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || 'Request failed');
   return result;
@@ -76,11 +101,11 @@ async function refresh(draw = true) {
     $('#zone').textContent = state.timezone;
     $('#service-status').textContent = state.healthy ? 'Service online' : 'State unavailable';
     $('.service').classList.toggle('offline', !state.healthy);
-    if (draw && ['tonight','runs','run','step','responses'].includes(getRoute()[0] || 'tonight')) renderLive();
+    if (draw) renderLive();
   } catch (error) {
     $('#service-status').textContent = 'Service disconnected';
     $('.service').classList.add('offline');
-    if (!page.hasChildNodes()) notify(error.message);
+    if (!page.hasChildNodes()) notify(error.message, true);
   }
 }
 function groups(items) {
@@ -94,7 +119,7 @@ function groups(items) {
 }
 function lanes(items, render) {
   return '<div class="lane-grid">' + [...groups(items)].map(([chain, steps]) =>
-    '<section class="lane"><div class="lane-title"><strong>' + (chain === 'ignored' ? 'Ignored files' : 'Chain ' + esc(chain)) +
+    '<section class="lane" data-key="lane-' + esc(chain) + '"><div class="lane-title"><strong>' + (chain === 'ignored' ? 'Ignored files' : 'Chain ' + esc(chain)) +
     '</strong><small>' + steps.length + (steps.length === 1 ? ' step' : ' steps') + '</small></div>' +
     steps.map(render).join('') + '</section>').join('') + '</div>';
 }
@@ -103,24 +128,25 @@ function waitTime(step) {
   for (let i = 0; i < step.events.length; i++) {
     if (step.events[i].status === 'waiting_for_budget') {
       const end = step.events[i + 1]?.at;
-      total += (end ? +new Date(end) : Date.now()) - +new Date(step.events[i].at);
+      total += (end ? +new Date(end) : now()) - +new Date(step.events[i].at);
     }
   }
   return total;
 }
 function stepCard(run, step) {
-  const next = valid(step.next) ? ' · next in ' + duration(+new Date(step.next) - Date.now()) : '';
-  const elapsed = valid(step.started) ? duration((valid(step.finished) ? +new Date(step.finished) : Date.now()) - +new Date(step.started)) : '';
+  const next = valid(step.next) ? ' · next in ' + duration(+new Date(step.next) - now()) : '';
+  const elapsed = valid(step.started) ? duration((valid(step.finished) ? +new Date(step.finished) : now()) - +new Date(step.started)) : '';
   return '<a class="card" href="' + esc(stepHref(run, step)) + '"><h3>' + esc(step.slug) + '</h3><div class="mono">' + esc(step.name) +
     '</div><div class="row">' + pill(step.status) + '<small>' + esc(elapsed) + '</small></div><div class="row"><small>' +
     step.attempts + (step.attempts === 1 ? ' attempt' : ' attempts') + esc(next) + '</small></div></a>';
 }
+const pauseButton = run => button(run.paused ? 'Resume run' : 'Pause run', run.paused ? 'resume' : 'pause', {key:'pause'});
 function tonight() {
   const run = state.runs.find(r => !valid(r.finished)) || state.runs[0];
   const live = run && !valid(run.finished);
-  const actions = live ? button(run.paused ? 'Resume run' : 'Pause run', run.paused ? 'resume' : 'pause') :
+  const actions = live ? pauseButton(run) :
     button('Run now', 'start', {primary:true,icon:'play'});
-  const next = valid(state.next) ? 'Next run in ' + duration(+new Date(state.next) - Date.now()) : 'No scheduled runs';
+  const next = valid(state.next) ? 'Next run in ' + duration(+new Date(state.next) - now()) : 'No scheduled runs';
   const {start, stop_after: stop} = state.schedule || {};
   const hours = start && valid(state.next) ? ' · ' + start + (stop ? '–' + stop : '') + ' local' : '';
   const schedule = '<div class="schedule">' + icon('clock') + '<strong>' + esc(next) + '</strong><span>' + esc((valid(state.next) ? time(state.next) : state.timezone) + hours) + '</span></div>';
@@ -143,28 +169,25 @@ function runsList() {
       const done = run.steps.filter(s => s.status === 'done').length;
       const failed = run.steps.filter(s => s.status === 'failed').length;
       const skipped = run.steps.filter(s => ['skipped','not_started','canceled'].includes(s.status)).length;
-      return '<article class="list-row"><div class="row"><div><h3><a href="#run/' + encode(run.id) + '">' + esc(run.id) +
+      return '<article class="list-row" data-key="' + esc(run.id) + '"><div class="row"><div><h3><a href="#run/' + encode(run.id) + '">' + esc(run.id) +
         '</a></h3><small>' + done + ' complete · ' + failed + ' failed · ' + skipped + ' skipped or stopped · ' +
         duration(run.steps.reduce((n, s) => n + waitTime(s), 0)) + ' budget wait</small></div>' +
-        link('Night overview', indexHref(run)) + '</div></article>';
+        link('Night overview', nightHref(run)) + '</div></article>';
     }).join('') : empty('No runs yet', 'Scheduled and manual runs will appear here.', link('Back to Tonight', '#tonight')));
 }
 function runDetail(run) {
   if (!run) return empty('Run unavailable', 'This run could not be found.', link('View runs', '#runs'));
-  const actions = link('Night overview', indexHref(run)) + (!valid(run.finished) ?
-    button(run.paused ? 'Resume run' : 'Pause run', run.paused ? 'resume' : 'pause') : '');
+  const actions = link('Night overview', nightHref(run)) + (!valid(run.finished) ? pauseButton(run) : '');
   return header(run.id, time(run.started) + (valid(run.finished) ? ' · Finished ' + time(run.finished) : ' · In progress'),actions) +
     lanes(run.steps, step => stepCard(run, step));
 }
 function responses() {
   return header('Responses', 'Open morning reports and raw Claude output.') +
-    (state.runs.length ? state.runs.map(run => '<section class="panel"><div class="section-title"><h2>' + esc(run.id) +
-      '</h2>' + link('Night overview', indexHref(run)) + '</div>' +
+    (state.runs.length ? state.runs.map(run => '<section class="panel" data-key="' + esc(run.id) + '"><div class="section-title"><h2>' + esc(run.id) +
+      '</h2>' + link('Night overview', nightHref(run)) + '</div>' +
       run.steps.map(step => '<article class="list-row"><div class="row"><div><h3><a href="' + esc(stepHref(run,step)) + '">' +
       esc(step.slug) + '</a></h3><small class="mono">' + esc(step.name) + '</small></div><div class="actions">' +
-      pill(step.report || step.status) + (step.report === 'ready' ? link('Open report', reportHref(run,step)) : '') +
-      (step.status === 'done' || step.report === 'ready' ? link('Raw output', routeURL('results/' + path(run.id,fileStem(step.name) + '.md'))) : '') +
-      '</div></div></article>').join('') + '</section>').join('') : empty('No responses yet', 'A report is queued when a prompt finishes.'));
+      pill(step.report || step.status) + documentLinks(run, step) + '</div></div></article>').join('') + '</section>').join('') : empty('No responses yet', 'A report is queued when a prompt finishes.'));
 }
 function detailInfo(run, step, rerun = false) {
   const actions = terminal(step.status) ?
@@ -172,7 +195,7 @@ function detailInfo(run, step, rerun = false) {
     button('Cancel step', 'cancel', {danger:true});
   return header(step.slug, step.name, actions) +
     '<div class="actions">' + link('Back to run', '#run/' + encode(run.id)) + pill(step.status) +
-    (step.report === 'ready' ? link('Open report',reportHref(run,step)) : '') + '</div>';
+    documentLinks(run, step) + '</div>';
 }
 function detailFacts(run, step) {
   return '<h2>Run details</h2><dl class="meta">' + [
@@ -183,58 +206,199 @@ function detailFacts(run, step) {
       '<li><strong>' + esc(human(event.status)) + '</strong> · ' + esc(time(event.at)) +
       (event.note ? '<span class="event-note">' + esc(event.note) + '</span>' : '') + '</li>').join('') + '</ol>';
 }
-function renderLive() {
-  const [view, id, name, intent] = getRoute();
+// Shows a report, an HTML page from Claude, raw output or a night overview without leaving the app.
+function viewer(kind, run, step) {
+  const steps = kind === 'night' ? [] : run.steps.filter(documents[kind].ready);
+  const index = steps.indexOf(step);
+  const url = kind === 'night' ? routeURL('responses/' + path(run.id) + '/') : documents[kind].url(run, step);
+  const title = kind === 'night' ? 'Night overview' : step.slug;
+  const neighbor = (label, other) => other ? link(label, documentHref(kind, run, other), ' title="' + esc(other.slug) + '"') : '';
+  const tabs = kind === 'night' ? '' : '<nav class="tabs" aria-label="Views of this step">' + Object.keys(documents).filter(name => documents[name].ready(step)).map(name =>
+    '<a href="' + esc(documentHref(name, run, step)) + '"' + (name === kind ? ' aria-current="page"' : '') + '>' + documents[name].label + '</a>').join('') + '</nav>';
+  return '<div class="viewer"><header class="viewer-bar"><div class="viewer-title"><h1>' + esc(title) + '</h1><small>' + esc(run.id) + '</small></div>' + tabs +
+    '<div class="actions">' + neighbor('Previous', steps[index - 1]) + neighbor('Next', steps[index + 1]) +
+    (step ? link('Step details', stepHref(run, step)) : '') + link('Night overview', nightHref(run), kind === 'night' ? ' hidden' : '') +
+    link('Open in new tab', url, ' target="_blank" rel="noopener"') + '</div></header>' +
+    '<iframe class="document" title="' + esc(title) + '" src="' + esc(url) + '" data-version="' + esc(documentVersion(kind, run, step)) + '"></iframe></div>';
+}
+// Changes when the document behind a viewer was written again.
+const documentVersion = (kind, run, step) => kind === 'night' ? run.steps.map(item => [item.status, item.report === 'ready', item.page, item.attempts, item.waits].join()).join(' ') :
+  kind === 'report' ? step.report_at : [step.finished, step.attempts].join(' ');
+// Links inside a report lead to other views of the app, or to a tab of their own.
+function adoptLinks(frame) {
+  let links;
+  try { links = frame.contentDocument?.links ?? []; } catch { return; } // Claude's own page is another origin
+  for (const anchor of links) {
+    const target = new URL(anchor.href);
+    const [, folder, id, file] = /^(responses|pages|results)\/([^/]+)\/([^/]+)\.(?:html|md)$/.exec(target.href.startsWith(base.href) ? decoded(target.href.slice(base.href.length)) : '') || [];
+    const run = folder && state.runs.find(item => item.id === id);
+    const step = run?.steps.find(item => fileStem(item.name) === file);
+    const kind = {responses:'report', pages:'page', results:'raw'}[folder];
+    if (step) anchor.href = routeURL(documentHref(kind, run, step));
+    const leaves = target.origin !== base.origin;
+    anchor.target = leaves ? '_blank' : '_top';
+    if (leaves) anchor.rel = 'noopener';
+  }
+}
+const liveViews = {
+  tonight, runs: runsList, responses,
+  run: id => runDetail(state.runs.find(run => run.id === id))
+};
+for (const kind of ['night', ...Object.keys(documents)]) liveViews[kind] = (id, name) => {
   const run = state.runs.find(item => item.id === id);
-  if (view === 'step') {
-    const step = run?.steps.find(item => item.name === name);
-    if (!step) { page.innerHTML = empty('Step unavailable', 'This step could not be found.', link('View runs', '#runs')); return; }
-    if (!$('#detail-header')) {
-      page.innerHTML = '<div id="detail-header"></div><div class="details-grid" style="margin-top:14px"><section class="panel"><div class="section-title"><h2>Live log</h2>' +
-        button('Pause scrolling','scroll') + '</div><pre class="log" id="log" tabindex="0" aria-label="Claude log"></pre></section><section class="panel" id="detail-facts"></section></div>';
-      openLog(id, name);
-    }
-    replaceIfChanged($('#detail-header'), detailInfo(run, step, intent === 'rerun'));
-    replaceIfChanged($('#detail-facts'), detailFacts(run,step));
-    return;
-  }
-  replaceIfChanged(page, ({runs:runsList,run:() => runDetail(run),responses,tonight}[view] || tonight)());
+  const step = run?.steps.find(item => item.name === name);
+  if (run && (kind === 'night' || step && documents[kind].ready(step))) return viewer(kind, run, step);
+  return empty(step?.report === 'queued' || step?.report === 'generating' ? 'The report is being written' : 'Nothing to show here',
+    'This view opens by itself as soon as it is ready.', link('Back to Responses', '#responses'));
+};
+function renderLive() {
+  const [name, ...rest] = getRoute();
+  const view = name || 'tonight';
+  if (view === 'step') renderStep(...rest);
+  else if (liveViews[view]) render(liveViews[view](...rest));
 }
-const lastRendered = new WeakMap();
-function replaceIfChanged(element, content) {
-  if (lastRendered.get(element) !== content) {
-    element.innerHTML = content;
-    lastRendered.set(element, content);
-  }
-}
-function openLog(id, name) {
-  if (connection) connection.close();
-  scrollLog = true;
-  const log = $('#log');
-  connection = new EventSource(routeURL('api/log/' + path(id,name) + '/stream'));
-  connection.onmessage = event => {
-    log.textContent = (log.textContent + JSON.parse(event.data)).slice(-350000);
-    if (scrollLog) log.scrollTop = log.scrollHeight;
+function renderStep(id, name, intent) {
+  const run = state.runs.find(item => item.id === id);
+  const step = run?.steps.find(item => item.name === name);
+  if (!step) { render(empty('Step unavailable', 'This step could not be found.', link('View runs', '#runs'))); return; }
+  const fill = () => {
+    patch($('#detail-header'), detailInfo(run, step, intent === 'rerun'));
+    patch($('#detail-facts'), detailFacts(run,step));
   };
+  if (shownRoute === location.hash && $('#detail-header')) fill();
+  else {
+    shownRoute = null;
+    render('<div id="detail-header"></div><div class="details-grid" style="margin-top:14px"><section class="panel"><div class="section-title"><h2>Live log</h2>' +
+      button('Pause scrolling','scroll') + '</div><pre class="log" id="log" tabindex="0" aria-label="Claude log"></pre></section><section class="panel" id="detail-facts"></section></div>', fill);
+    openLog(id, name);
+  }
 }
 
+// Puts a view in #page. The same view is updated in place; a new one replaces it, is completed by fill,
+// and gets its scroll position.
+function render(html, fill) {
+  if (shownRoute === location.hash) {
+    const version = $('iframe.document')?.dataset.version;
+    patch(page, html);
+    frameViewer();
+    const frame = $('iframe.document');
+    if (version && frame && frame.dataset.version !== version) reloadFrame(frame);
+    return;
+  }
+  if (connection) { connection.close(); connection = null; }
+  shownRoute = location.hash;
+  page.innerHTML = html;
+  lastRendered.set(page, html);
+  fill?.();
+  frameViewer();
+  page.classList.remove('enter');
+  void page.offsetWidth; // restarts the animation
+  page.classList.add('enter');
+  scrollTo(0, linkTarget === shownRoute ? 0 : scrollPositions.get(shownRoute) || 0);
+  linkTarget = '';
+}
+// A reload keeps the scroll position, but a page of another origin (one Claude wrote, or a browser error) refuses it.
+function reloadFrame(frame) {
+  try { frame.contentWindow.location.reload(); } catch { frame.replaceWith(frame.cloneNode()); }
+}
+function frameViewer() { document.body.classList.toggle('viewing', !!$('.viewer')); }
+// Updates element to match html and keeps every node that stays, so a live update does not
+// drop focus, hover, a text selection or a loaded document.
+const lastRendered = new WeakMap();
+function patch(element, html) {
+  if (lastRendered.get(element) === html) return;
+  lastRendered.set(element, html);
+  const next = document.createElement('template');
+  next.innerHTML = html;
+  const focused = document.activeElement;
+  patchChildren(element, next.content);
+  restoreFocus(focused);
+}
+// Moving or disabling an element drops its focus. A keyboard user should stay where they were.
+function restoreFocus(element) {
+  if (element?.isConnected && document.activeElement === document.body) element.focus({preventScroll: true});
+}
+function nodeKey(node) {
+  if (node?.nodeType !== Node.ELEMENT_NODE) return '';
+  return node.id || node.dataset.key || (node.dataset.action ? node.dataset.action + (node.dataset.value || '') : '') || node.getAttribute('src') || node.getAttribute('href') || '';
+}
+function patchChildren(from, to) {
+  const wanted = [...to.childNodes];
+  const keys = new Set(wanted.map(nodeKey));
+  for (const node of [...from.childNodes]) if (nodeKey(node) && !keys.has(nodeKey(node))) node.remove();
+  wanted.forEach((node, index) => {
+    const key = nodeKey(node);
+    let current = from.childNodes[index];
+    if (current && nodeKey(current) !== key) {
+      const moved = key && [...from.childNodes].slice(index + 1).find(item => nodeKey(item) === key);
+      current = from.insertBefore(moved || node, current);
+    }
+    if (!current) from.append(node);
+    else if (current === node) return;
+    else if (current.nodeName !== node.nodeName) current.replaceWith(node);
+    else if (node.nodeType === Node.ELEMENT_NODE) { patchAttributes(current, node); patchChildren(current, node); }
+    else if (current.nodeValue !== node.nodeValue) current.nodeValue = node.nodeValue;
+  });
+  while (from.childNodes.length > wanted.length) from.lastChild.remove();
+}
+function patchAttributes(current, next) {
+  const held = name => name === 'disabled' && busy.has(current);
+  for (const {name} of [...current.attributes]) if (!next.hasAttribute(name) && !held(name)) current.removeAttribute(name);
+  for (const {name, value} of next.attributes) if (current.getAttribute(name) !== value) current.setAttribute(name, value);
+}
+
+function setScrolling(on) {
+  scrollLog = on;
+  const toggle = $('[data-action=scroll]');
+  if (toggle) toggle.textContent = on ? 'Pause scrolling' : 'Resume scrolling';
+}
+function openLog(id, name) {
+  setScrolling(true);
+  const log = $('#log');
+  let size = 0;
+  connection = new EventSource(routeURL('api/log/' + path(id,name) + '/stream?tail=' + LOG_LIMIT));
+  connection.onmessage = event => {
+    const text = JSON.parse(event.data);
+    log.append(text);
+    size += text.length;
+    while (size > LOG_LIMIT && log.childNodes.length > 1) { size -= log.firstChild.length; log.firstChild.remove(); }
+    if (scrollLog) log.scrollTop = log.scrollHeight;
+  };
+  // Reading back pauses the log; returning to the end follows it again.
+  let lastLogTop = 0;
+  log.addEventListener('wheel', event => { if (event.deltaY < 0 && log.scrollHeight > log.clientHeight) setScrolling(false); }, {passive: true});
+  log.addEventListener('scroll', () => {
+    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+    if (!atEnd) setScrolling(false);
+    else if (!scrollLog && log.scrollTop > lastLogTop) setScrolling(true);
+    lastLogTop = log.scrollTop;
+  }, {passive: true});
+}
+
+function promptList(prompts) {
+  return prompts.length ? lanes(prompts, item => {
+    const peers = prompts.filter(p => p.chain === item.chain && !p.ignored);
+    const index = peers.indexOf(item);
+    return '<article class="card" data-key="' + esc(item.name) + '"><h3>' + esc(item.slug) + '</h3><div class="mono">' + esc(item.name) +
+      '</div>' + (item.issue ? '<p class="error-text">' + esc(item.issue) + '</p>' : '') +
+      '<div class="actions" style="margin-top:10px">' + button('Edit','edit',{value:item.name}) +
+      (index > 0 ? button('↑','swap',{key:'up',value:JSON.stringify([item.name,peers[index-1].name]),title:'Move ' + item.name + ' up'}) : '') +
+      (index >= 0 && index < peers.length - 1 ? button('↓','swap',{key:'down',value:JSON.stringify([item.name,peers[index+1].name]),title:'Move ' + item.name + ' down'}) : '') +
+      '</div></article>';
+  }) : empty('Inbox is empty', 'Create a prompt or drop a Markdown file into the shared inbox.');
+}
 async function promptsView(version) {
   const prompts = await api('prompts');
   if (version !== routeVersion) return;
-  page.innerHTML = header('Prompts', 'Edit the shared inbox and preview chain order.', button('New prompt','new',{primary:true,icon:'plus'})) +
-    '<div id="prompt-editor"></div>' +
-    (prompts.length ? lanes(prompts, item => {
-      const peers = prompts.filter(p => p.chain === item.chain && !p.ignored);
-      const index = peers.indexOf(item);
-      return '<article class="card"><h3>' + esc(item.slug) + '</h3><div class="mono">' + esc(item.name) +
-        '</div>' + (item.issue ? '<p class="error-text">' + esc(item.issue) + '</p>' : '') +
-        '<div class="actions" style="margin-top:10px">' + button('Edit','edit',{value:item.name}) +
-        (index > 0 ? button('↑','swap',{value:JSON.stringify([item.name,peers[index-1].name]),title:'Move ' + item.name + ' up'}) : '') +
-        (index >= 0 && index < peers.length - 1 ? button('↓','swap',{value:JSON.stringify([item.name,peers[index+1].name]),title:'Move ' + item.name + ' down'}) : '') +
-        '</div></article>';
-    }) : empty('Inbox is empty', 'Create a prompt or drop a Markdown file into the shared inbox.'));
-  if (editor) renderEditor();
+  const fill = () => patch($('#prompt-list'), promptList(prompts));
+  if (shownRoute !== location.hash) {
+    render(header('Prompts', 'Edit the shared inbox and preview chain order.', button('New prompt','new',{primary:true,icon:'plus'})) +
+      '<div id="prompt-editor"></div><div id="prompt-list"></div>', () => { if (editor) renderEditor(); fill(); });
+  } else fill();
 }
+const hasDraft = () => !!editor && (editor.name !== editor.saved.name || editor.content !== editor.saved.content);
+const mayDiscard = () => !hasDraft() || confirm('Discard your unsaved changes to ' + (editor.name || 'the new prompt') + '?');
+function closeEditor() { editor = null; renderEditor(); }
 function renderEditor() {
   const element = $('#prompt-editor');
   if (!element) return;
@@ -287,7 +451,8 @@ async function settingsView(version) {
   settingsData = await api('settings');
   if (version !== routeVersion) return;
   const settings = settingsData;
-  page.innerHTML = header('Settings', 'Configure this NightAgent service.') +
+  shownRoute = null; // saved values replace what is in the form
+  render(header('Settings', 'Configure this NightAgent service.') +
     '<section class="panel"><div class="actions">' + button('Test Claude','test',{value:'claude'}) + button('Test vLLM connection','test',{value:'vllm'}) +
     '</div><p id="settings-result" class="settings-result" role="status">' + esc(settingsSaved || (settings.restart_required ? 'Restart NightAgent to apply pending listener or path changes.' : '')) + '</p></section>' +
     '<form id="settings-form"><div class="settings-grid">' +
@@ -306,28 +471,34 @@ async function settingsView(version) {
           '" data-type="' + type + '"' + (origin ? ' data-environment="true"' : '') + '>' +
           (origin ? '<small class="mono">Environment · ' + esc(origin) + '</small>' : '') +
           (descriptions[key] ? '<small>' + esc(descriptions[key]) + '</small>' : '') + '</div>';
-      }).join('') + '</section>').join('') + '</div><button class="btn primary" type="submit">Save settings</button></form>';
+      }).join('') + '</section>').join('') + '</div><button class="btn primary" type="submit">Save settings</button></form>');
 }
 async function route() {
   const version = ++routeVersion;
-  if (connection) { connection.close(); connection = null; }
   const [view] = getRoute();
-  if (view === 'content') return;
   activeRoute = view || 'tonight';
-  const parent = ['run','step'].includes(activeRoute) ? 'runs' : activeRoute;
-  for (const element of document.querySelectorAll('nav a')) {
+  const parent = ['run','step'].includes(activeRoute) ? 'runs' : ['night',...Object.keys(documents)].includes(activeRoute) ? 'responses' : activeRoute;
+  for (const element of document.querySelectorAll('.sidebar nav a')) {
     if (element.dataset.page === parent) element.setAttribute('aria-current','page');
     else element.removeAttribute('aria-current');
   }
-  $('#crumb').textContent = ['run','step'].includes(activeRoute) ? 'Runs / ' + human(activeRoute) : human(activeRoute);
+  $('#crumb').textContent = parent === activeRoute ? human(activeRoute) : human(parent) + ' / ' + (documents[activeRoute]?.label || (activeRoute === 'night' ? 'Night overview' : human(activeRoute)));
   notify();
-  page.innerHTML = '';
-  lastRendered.delete(page);
+  // The old view stays until the new one is ready. CSS dims it if that takes a moment.
+  page.inert = true;
+  page.setAttribute('aria-busy', 'true');
   try {
     if (activeRoute === 'prompts') await promptsView(version);
     else if (activeRoute === 'settings') await settingsView(version);
-    else renderLive();
-  } catch (error) { if (version === routeVersion) notify(error.message); }
+    else if (liveViews[activeRoute] || activeRoute === 'step') renderLive();
+    else location.replace('#tonight');
+  } catch (error) {
+    if (version !== routeVersion) return;
+    render(empty('This page could not be loaded', error.message, link('Back to Tonight', '#tonight')));
+    shownRoute = null; // the next successful load replaces this message
+  } finally {
+    if (version === routeVersion) { page.inert = false; page.removeAttribute('aria-busy'); }
+  }
 }
 page.addEventListener('input', event => {
   if (event.target.id === 'prompt-content') { editor.content = event.target.value; preview(); }
@@ -337,39 +508,51 @@ page.addEventListener('click', async event => {
   const target = event.target.closest('button[data-action]');
   if (!target) return;
   const {action, value} = target.dataset;
+  const version = routeVersion; // a view opened while a request runs must stay
+  const focused = document.activeElement === target;
   notify();
+  busy.add(target);
   target.disabled = true;
   try {
     if (action === 'scroll') {
-      scrollLog = !scrollLog;
-      target.textContent = scrollLog ? 'Pause scrolling' : 'Resume scrolling';
+      setScrolling(!scrollLog);
       if (scrollLog) $('#log').scrollTop = $('#log').scrollHeight;
     } else if (action === 'new' || action === 'edit') {
+      if (!mayDiscard()) return;
       const result = action === 'edit' ? await api('prompts/' + encode(value)) : {name:'',content:''};
-      editor = {...result,original:result.name};
+      if (version !== routeVersion) return;
+      editor = {...result,original:result.name,saved:result};
       renderEditor();
       $('#prompt-name').focus();
     } else if (action === 'close-editor') {
-      editor = null;
-      renderEditor();
+      if (mayDiscard()) closeEditor();
     } else if (action === 'delete') {
       if (!confirm('Delete ' + value + ' from the inbox?')) return;
       await api('prompts/' + encode(value),'DELETE');
-      editor = null;
-      await promptsView(routeVersion);
+      closeEditor();
+      await promptsView(version);
       notify('Prompt deleted.');
     } else if (action === 'swap') {
       const [first,second] = JSON.parse(value);
+      const renamed = editor && [first,second].includes(editor.original);
+      if (renamed && !mayDiscard()) return;
+      const card = target.closest('article');
+      const lane = card.parentNode;
+      const place = [...lane.children].indexOf(card) + (target.dataset.key === 'up' ? -1 : 1);
       await api('prompts/reorder','POST',{first,second});
-      editor = null;
-      await promptsView(routeVersion);
+      if (renamed) closeEditor();
+      await promptsView(version);
+      // The prompt has a new name and card. Keep the focus on it, so it can move again.
+      const moved = focused && version === routeVersion && lane.children[place];
+      if (moved) ($('[data-key=' + target.dataset.key + ']', moved) || $('[data-action=swap]', moved))?.focus();
       notify('Chain order updated.');
     } else if (action === 'test') {
-      $('#settings-result').textContent = 'Testing…';
+      const output = $('#settings-result');
+      output.textContent = 'Testing…';
       try {
         const result = await api('test/' + value,'POST');
-        $('#settings-result').textContent = [result.model,result.result,result.latency_ms + ' ms'].filter(Boolean).join(' · ');
-      } catch (error) { $('#settings-result').textContent = error.message; }
+        output.textContent = [result.model,result.result,result.latency_ms + ' ms'].filter(Boolean).join(' · ');
+      } catch (error) { output.textContent = error.message; }
     } else if (action === 'start') {
       await api('runs','POST');
       await refresh();
@@ -382,21 +565,32 @@ page.addEventListener('click', async event => {
       await api('runs/' + suffix,'POST');
       await refresh();
     }
-  } catch (error) { notify(error.message); }
-  finally { target.disabled = false; }
+  } catch (error) { notify(error.message, true); }
+  finally {
+    busy.delete(target);
+    target.disabled = false;
+    if (focused) restoreFocus(target);
+  }
 });
 page.addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.target;
   const submit = $('button[type=submit]',form);
+  const version = routeVersion;
   if (submit) submit.disabled = true;
   notify();
   try {
     if (form.id === 'prompt-form') {
       const name = $('#prompt-name').value.trim();
-      await api('prompts/' + encode(name),'PUT',{content:$('#prompt-content').value,original:editor.original});
-      editor = null;
-      await promptsView(routeVersion);
+      const submitted = editor;
+      const sent = {name:editor.name,content:editor.content};
+      await api('prompts/' + encode(name),'PUT',{content:sent.content,original:editor.original});
+      if (editor === submitted) {
+        submitted.original = name;
+        submitted.saved = sent;
+        if (!hasDraft()) closeEditor(); // text typed during the save stays open
+      }
+      await promptsView(version);
       notify('Prompt saved.');
     } else if (form.id === 'settings-form') {
       const result = {};
@@ -416,12 +610,39 @@ page.addEventListener('submit', async event => {
       }
       const saved = await api('settings','PUT',result);
       settingsSaved = saved.restart_required ? 'Settings saved. Restart NightAgent to apply listener or path changes.' : 'Settings saved.';
-      await settingsView(routeVersion);
+      if (version === routeVersion) await settingsView(version);
       notify(settingsSaved);
     }
-  } catch (error) { notify(error.message); }
+  } catch (error) { notify(error.message, true); }
   finally { if (submit) submit.disabled = false; }
 });
+page.addEventListener('load', async event => {
+  const frame = event.target;
+  if (!frame.matches('iframe.document')) return;
+  if (frame.contentDocument) { adoptLinks(frame); return; }
+  // Another origin: a page Claude wrote, or the browser's error page. Only asking again tells them apart.
+  if (frame.src.includes('/pages/') && await answers(frame.src)) return;
+  setTimeout(() => { if (frame.isConnected) frame.replaceWith(frame.cloneNode()); }, POLL_MS);
+}, true);
+const answers = url => fetch(url, {method: 'HEAD', signal: AbortSignal.timeout?.(READ_TIMEOUT_MS)}).then(() => true, () => false);
+document.addEventListener('click', event => {
+  const anchor = event.target.closest('a[href^="#"]');
+  if (anchor && !(event.ctrlKey || event.metaKey || event.shiftKey)) linkTarget = anchor.hash;
+});
+$('.skip-link').addEventListener('click', event => { event.preventDefault(); $('#content').focus(); });
+$('#notice button').addEventListener('click', () => notify());
+history.scrollRestoration = 'manual';
+window.addEventListener('scroll', () => { if (shownRoute === location.hash) scrollPositions.set(shownRoute, scrollY); }, {passive: true});
+window.addEventListener('beforeunload', event => { if (hasDraft()) event.preventDefault(); });
 window.addEventListener('hashchange',route);
-refresh(false).then(route);
-setInterval(refresh,1500);
+
+async function poll(count = 1) {
+  if (!document.hidden) {
+    await refresh();
+    if (activeRoute === 'prompts' && count % PROMPT_POLLS === 0) await promptsView(routeVersion).catch(() => {}); // refresh() shows a lost connection
+  }
+  setTimeout(poll, POLL_MS, count + 1);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+setInterval(() => { if (!document.hidden && shownRoute === location.hash) renderLive(); }, 1000); // clocks
+refresh(false).then(route).then(() => setTimeout(poll, POLL_MS));

@@ -1,0 +1,140 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The installer's import leaves a service alone that can connect. It must then say what is missing,
+// and it must look at how the service really connects.
+func TestClaudeImportOnlyNew(t *testing.T) {
+	const (
+		terminal = "ANTHROPIC_BASE_URL=http://gateway\x00ANTHROPIC_AUTH_TOKEN=op-secret\x00HTTPS_PROXY=http://op-proxy\x00"
+		keyOnly  = "ANTHROPIC_API_KEY=op-secret\x00NODE_EXTRA_CA_CERTS=/etc/ca.pem\x00"
+		gateway  = "ANTHROPIC_BASE_URL='http://gateway'\n"
+		token    = "ANTHROPIC_AUTH_TOKEN='op-secret'\n"
+		proxy    = "HTTPS_PROXY='http://op-proxy'\n"
+	)
+	for name, test := range map[string]struct {
+		terminal, env, managed string
+		claude                 string   // the claude on the service's PATH
+		command                []string // default claude
+		signedIn, shared       bool
+		says                   []string
+		copied, left           []string // in nightagent.env
+		model                  bool     // the operator's model is copied
+	}{
+		"the same token without a gateway": {env: "ANTHROPIC_AUTH_TOKEN=op-secret\n", says: []string{"its own ANTHROPIC_AUTH_TOKEN", "lacks what the operator has: ANTHROPIC_BASE_URL, HTTPS_PROXY, model", "--import-claude"}, left: []string{gateway, proxy}},
+		"another gateway":                  {env: "ANTHROPIC_BASE_URL=http://night\n", says: []string{"its own ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN, HTTPS_PROXY, model", "by hand"}, left: []string{token, proxy}},
+		"only the model is missing":        {env: "ANTHROPIC_BASE_URL=http://gateway\nANTHROPIC_AUTH_TOKEN=op-secret\nhttps_proxy=http://night\n", says: []string{"lacks what the operator has: model"}, left: []string{proxy}},
+		"a plain Claude":                   {claude: "#!/usr/bin/env node\n// ANTHROPIC_BASE_URL\n", copied: []string{gateway, token, proxy}, model: true},
+		"a script that only starts Claude": {claude: "#!/bin/sh\nexec /opt/claude/claude \"$@\"\n", copied: []string{gateway, token, proxy}, model: true},
+		"a script with its own gateway":    {claude: "#!/bin/sh\nexport ANTHROPIC_BASE_URL=http://night\n", says: []string{"its own connection in ", "--import-claude"}, left: []string{gateway, token}},
+		"a script that reads a file":       {claude: "#!/bin/bash\nset -a; . /etc/site/claude\nexec claude.real\n", says: []string{"its own connection in "}, left: []string{gateway, token}},
+		"node with a script":               {command: []string{"node", "/opt/claude/cli.js"}, copied: []string{gateway, token, proxy}, model: true},
+		"a gateway in the command":         {command: []string{"env", "ANTHROPIC_BASE_URL=http://night", "claude"}, says: []string{"its own claude.command"}, left: []string{gateway, token}},
+		"managed settings that sign in":    {managed: `{"apiKeyHelper":"/opt/key","env":{"ANTHROPIC_BASE_URL":"http://site"}}`, says: []string{"managed settings connect Claude: ANTHROPIC_AUTH_TOKEN, model."}, copied: []string{proxy}, left: []string{gateway, token}},
+		"a managed gateway without a key":  {managed: `{"env":{"ANTHROPIC_BASE_URL":"http://site"}}`, copied: []string{token, proxy}, left: []string{gateway}, model: true},
+		"a shared account with a sign-in":  {terminal: keyOnly, shared: true, signedIn: true, says: []string{"is signed in: ANTHROPIC_API_KEY"}, copied: []string{"NODE_EXTRA_CA_CERTS='/etc/ca.pem'\n"}, left: []string{"ANTHROPIC_API_KEY="}},
+		"an old sign-in behind a gateway":  {shared: true, signedIn: true, copied: []string{gateway, token, proxy}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			at := func(name string) string { return filepath.Join(dir, name) }
+			if test.terminal == "" {
+				test.terminal = terminal
+			}
+			if test.claude == "" {
+				test.claude = "\x7fELF"
+			}
+			must(t, os.WriteFile(at("claude"), []byte(test.claude), 0755))
+			must(t, os.WriteFile(at("node"), []byte("\x7fELF"), 0755))
+			t.Setenv("PATH", dir)
+			managed := managedSettings
+			managedSettings = at("managed.json")
+			t.Cleanup(func() { managedSettings = managed })
+			if test.managed != "" {
+				write(t, managedSettings, test.managed)
+			}
+			o := importOptions{target: at("settings.json"), settingsFrom: at("op.json"), envFrom: []string{at("terminal")}, envFile: at("nightagent.env"), onlyNew: true, command: []string{"claude", "-p"}}
+			if test.command != nil {
+				o.command = test.command
+			}
+			write(t, o.envFrom[0], test.terminal)
+			write(t, o.envFile, test.env)
+			write(t, o.settingsFrom, `{"model":"internal-sonnet","hooks":{}}`)
+			if test.shared {
+				o.settingsFrom = ""
+			}
+			if test.signedIn {
+				write(t, at(".credentials.json"), "{}")
+			}
+			out, err := importOnce(t, o)
+			must(t, err)
+			raw, _ := os.ReadFile(o.envFile)
+			env := string(raw)
+			settings, _ := os.ReadFile(o.target)
+			for _, line := range test.copied {
+				if !strings.Contains(env, line) {
+					t.Errorf("missing %q in:\n%s", line, env)
+				}
+			}
+			for _, line := range test.left {
+				if strings.Contains(env, line) {
+					t.Errorf("%q was copied:\n%s", line, env)
+				}
+			}
+			for _, text := range test.says {
+				if !strings.Contains(out, text) {
+					t.Errorf("no %q in:\n%s", text, out)
+				}
+			}
+			if copied := strings.Contains(string(settings), "internal-sonnet"); copied != test.model {
+				t.Errorf("model copied = %v, want %v", copied, test.model)
+			}
+			if len(test.copied) == 0 && (env != test.env || len(settings) > 0) {
+				t.Errorf("the service was changed:\n%s\n%s", env, settings)
+			}
+			if strings.Contains(out, "op-secret") || strings.Contains(out, "http://night") {
+				t.Errorf("output shows a value:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestClaudeImportSources(t *testing.T) {
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	o := importOptions{target: at("settings.json"), settingsFrom: at("op.json"), envFrom: []string{at("terminal")}, envFile: at("nightagent.env"), onlyNew: true}
+	// Without a gateway of the operator, their model would only change what the service uses.
+	write(t, o.settingsFrom, `{"model":"internal-sonnet","env":{"ANTHROPIC_MODEL":"x","NO_PROXY":".internal"}}`)
+	write(t, o.envFrom[0], "HTTPS_PROXY=http://op-proxy\x00")
+	// The service reads its variables through a link, which must stay one.
+	write(t, at("site.env"), "VLLM_URL=x\n")
+	must(t, os.Symlink(at("site.env"), o.envFile))
+	if out, err := importOnce(t, o); err == nil || !strings.Contains(out, "Left out, because the operator has no gateway, token or key helper: ANTHROPIC_MODEL, model.") {
+		t.Errorf("a missing gateway must be reported: %v\n%s", err, out)
+	}
+	settings, _ := os.ReadFile(o.target)
+	if strings.Contains(string(settings), "internal-sonnet") || strings.Contains(string(settings), "ANTHROPIC_MODEL") || !strings.Contains(string(settings), ".internal") {
+		t.Errorf("settings = %s", settings)
+	}
+	if info, err := os.Lstat(o.envFile); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link was replaced: %v", err)
+	}
+	if env, _ := os.ReadFile(at("site.env")); !strings.Contains(string(env), "HTTPS_PROXY='http://op-proxy'\n") || !strings.HasPrefix(string(env), "VLLM_URL=x\n") {
+		t.Errorf("site.env = %s", env)
+	}
+	all := o
+	all.onlyNew = false
+	_, _ = importOnce(t, all)
+	if settings, _ := os.ReadFile(o.target); !strings.Contains(string(settings), "internal-sonnet") {
+		t.Errorf("--import-claude must add what was left out: %s", settings)
+	}
+	write(t, o.settingsFrom, "{broken")
+	if _, err := importOnce(t, o); err == nil || !strings.Contains(err.Error(), "the operator's settings") {
+		t.Errorf("broken settings must be traced to the operator: %v", err)
+	}
+}

@@ -11,7 +11,12 @@ fi
 if [ -f /etc/systemd/system/nightagent.service ]; then
   systemctl stop nightagent.service
   systemctl disable nightagent.service
-  rm -f /etc/systemd/system/nightagent.service
+  if ! cmp -s "$(dirname -- "$0")/systemd/nightagent.service" /etc/systemd/system/nightagent.service; then
+    install -m 0644 /etc/systemd/system/nightagent.service /opt/nightagent/nightagent.service.old
+    printf '%s\n' 'Saved your edited unit as /opt/nightagent/nightagent.service.old.'
+  fi
+  rm -f /etc/systemd/system/nightagent.service /etc/systemd/system/nightagent.service.d/zz-nightagent-user.conf
+  rmdir /etc/systemd/system/nightagent.service.d 2>/dev/null || :
   systemctl daemon-reload
 fi
 rm -f /opt/nightagent/bin/nightagent /opt/nightagent/bin/fake-claude /opt/nightagent/bin/fake-vllm

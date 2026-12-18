@@ -28,7 +28,7 @@ func cli() error {
 	flags := flag.NewFlagSet("nightagent", flag.ContinueOnError)
 	file := flags.String("config", "nightagent.yaml", "configuration file")
 	flags.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: nightagent [-config PATH] {serve|run-now|validate|doctor|diagnostics|claude-setup [-dry-run] [-settings PATH]|version}")
+		fmt.Fprintln(os.Stderr, "Usage: nightagent [-config PATH] {serve|run-now|validate|doctor|diagnostics|claude-setup [-dry-run] [-settings PATH]|claude-import [-settings-from PATH] [-env-from PATH]|version}")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(os.Args[1:]); err != nil {
@@ -37,7 +37,7 @@ func cli() error {
 		}
 		return err
 	}
-	if flags.NArg() < 1 || (flags.Arg(0) != "claude-setup" && flags.NArg() != 1) {
+	if takesArguments := flags.Arg(0) == "claude-setup" || flags.Arg(0) == "claude-import"; flags.NArg() < 1 || !takesArguments && flags.NArg() != 1 {
 		flags.Usage()
 		return errors.New("select a command")
 	}
@@ -110,6 +110,8 @@ func cli() error {
 		return diagnostics(s)
 	case "claude-setup":
 		return runClaudeSetup(ctx, s, flags.Args()[1:])
+	case "claude-import":
+		return runClaudeImport(s, flags.Args()[1:])
 	default:
 		flags.Usage()
 		return fmt.Errorf("unknown command %q", command)
@@ -197,6 +199,13 @@ func doctor(ctx context.Context, s *settings) error {
 	}
 	_, err := exec.LookPath(s.list("claude", "command")[0])
 	check("Claude executable", err)
+	if target, err := settingsTarget(""); err != nil {
+		check("Claude settings", err)
+	} else if note, err := inspectClaudeSettings(target, os.Getenv); note != "" && err == nil {
+		fmt.Printf("NOTE %s.\n", note)
+	} else {
+		check("Claude settings "+target, err)
+	}
 	_, err = exec.LookPath(s.str("chains", "git_command"))
 	check("Git executable", err)
 	err = s.dirs()

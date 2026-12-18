@@ -59,4 +59,9 @@ test -f "$root"/responses/*/1c-long.html
 agent=$!
 sleep 1
 curl --noproxy '*' -fsS "http://127.0.0.1:${NIGHTAGENT_SMOKE_PORT:-18080}/healthz" | grep -q '"ok"'
-printf '%s\n' 'Offline install, repeat installation, doctor, simulated night, report fonts, and HTTP health passed.'
+night=$(basename "$root"/responses/*)
+for page in "$night/" "$night/index.html" "$night/1a-budget.html"; do
+  curl --noproxy '*' -fsS -D "$temp/headers" -o /dev/null "http://127.0.0.1:${NIGHTAGENT_SMOKE_PORT:-18080}/responses/$page"
+  grep -qi '^content-type: text/html' "$temp/headers"
+done
+printf '%s\n' 'Offline install, repeat installation, doctor, simulated night, report fonts, HTTP health, and report pages passed.'

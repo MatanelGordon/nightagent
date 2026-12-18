@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 	_ "time/tzdata"
 
@@ -242,13 +243,23 @@ func (s *settings) validate() error {
 	return nil
 }
 
-func atomic(path string, b []byte, mode os.FileMode) error {
+func atomic(path string, b []byte, mode os.FileMode) error { return atomicAs(path, b, mode, nil) }
+
+// atomicAs is atomic for a file that must belong to owner, also when root writes it.
+func atomicAs(path string, b []byte, mode os.FileMode, owner *syscall.Stat_t) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".nightagent-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	if err = f.Chmod(mode); err == nil {
+	// Only root can give a file away. Anyone else keeps the new file, which is their own settings back.
+	if owner != nil && os.Geteuid() == 0 {
+		err = f.Chown(int(owner.Uid), int(owner.Gid))
+	}
+	if err == nil {
+		err = f.Chmod(mode)
+	}
+	if err == nil {
 		_, err = f.Write(b)
 	}
 	if err == nil {
