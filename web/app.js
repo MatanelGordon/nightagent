@@ -506,7 +506,8 @@ async function settingsView(version) {
   shownRoute = null; // saved values replace what is in the form
   render(header('Settings', 'Configure this NightAgent service.') +
     '<section class="panel"><div class="actions">' + button('Test harness','test',{value:'harness'}) + button('Test vLLM connection','test',{value:'vllm'}) +
-    '</div><p id="settings-result" class="settings-result" role="status">' + esc([settingsMessage, settings.restart_required && !settingsMessage.includes('Restart') && 'Restart NightAgent to apply pending listener or path changes.'].filter(Boolean).join('\n')) + '</p></section>' +
+    '</div><p id="settings-result" class="settings-result" role="status">' + esc(settingsMessage) + '</p>' +
+    (settings.restart_required ? '<p id="restart-note" class="settings-result">Restart NightAgent to apply listener or path changes.</p>' : '') + '</section>' +
     '<form id="settings-form" novalidate><div class="tabs settings-tabs" role="tablist" aria-label="Settings">' +
     Object.entries(settingTabs).map(([section,title]) => '<button type="button" role="tab" id="tab-' + section + '" data-tab="' + section + '" aria-controls="panel-' + section + '">' + esc(title) + '</button>').join('') + '</div>' +
     Object.keys(settingTabs).map(section => '<section class="panel" role="tabpanel" id="panel-' + section + '" aria-labelledby="tab-' + section + '">' + (section === 'harness' ? presetButtons(settings.harness_presets) : '') +
@@ -742,10 +743,9 @@ page.addEventListener('submit', async event => {
         catch (error) { showMistake(input); throw error; }
       }
       const saved = await api('settings','PUT',result).catch(error => { showMistake(namedSetting(error.message)); throw error; });
-      const message = saved.restart_required ? 'Settings saved. Restart NightAgent to apply listener or path changes.' : 'Settings saved.';
-      settingsMessage = message;
+      settingsMessage = 'Settings saved.';
       if (version === routeVersion) await settingsView(version);
-      notify(message);
+      notify(saved.restart_required ? 'Settings saved. Restart NightAgent to apply listener or path changes.' : 'Settings saved.');
     }
   } catch (error) { notify(error.message, true); }
   finally { if (submit) submit.disabled = false; }

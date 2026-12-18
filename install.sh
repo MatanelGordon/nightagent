@@ -97,6 +97,7 @@ if [ "$service" = 1 ]; then
   trap 'rm -rf "$incoming"' EXIT
   trap 'exit 1' HUP INT TERM
   previous=$(unit_lines User | tail -n 1)
+  [ -n "$previous" ] || [ ! -f "$unit" ] || previous=root # as systemd does without a User line
   chosen=$account
   account=${account:-${previous:-nightagent}}
   if [ "$account" = nightagent ] && ! id nightagent >/dev/null 2>&1; then

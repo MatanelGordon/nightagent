@@ -111,8 +111,10 @@ check 'settings folder out of reach'; run $new/install.sh --no-import-claude; ec
 check 'edited unit of the operator'; run $old/install.sh; sed -i 's/^User=.*/User=op/; s|^Environment=HOME=.*|Environment=HOME=/home/op|' $unit; cp $unit /before
 echo 'export CLAUDE_CONFIG_DIR=/home/op/.claude' >> /home/op/.profile
 run $new/install.sh; cmp /before $unit || die 'the unit was replaced'; says 'Kept your edited'; grep -q closed-net $env && grep -q CLAUDE_CONFIG_DIR $env || die 'variables are missing'
-check 'unit that runs as root'; run $new/install.sh; sed -i 's/^User=.*/User=root/' $unit; touch $config/share/team.md; chown team:team $config/share/team.md; run $new/install.sh
+for edit in 's/^User=.*/User=root/' '/^User=/d'; do # systemd runs a unit without a user as root
+check "unit that runs as root ($edit)"; run $new/install.sh; sed -i "$edit" $unit; touch $config/share/team.md; chown team:team $config/share/team.md; run $new/install.sh; says 'runs as root'
 [ "$(stat -c %U:%G $config/share $config/share/team.md | tr '\n' ' ')" = 'nightagent:nightagent team:team ' ] || die 'the share changed hands'
+done
 
 check 'unreadable profile'; echo 'exec true' >> /home/op/.profile; run $new/install.sh; says 'could not be read'; grep -q op-secret $settings || die 'the settings file was not copied'
 cp -p /profile /home/op/.profile; run $new/install.sh --import-claude; imported

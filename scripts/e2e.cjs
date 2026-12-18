@@ -366,17 +366,34 @@ async function main() {
     const savedPort = await field('Port').inputValue();
     await field('Port').fill('26399');
     await save();
-    await result.getByText(/Restart NightAgent/).waitFor();
+    const restart = page.locator('#restart-note');
+    await restart.waitFor();
     await page.getByRole('button',{name:'Test vLLM connection'}).click();
     await result.getByText(/e2e-model ·/).waitFor();
+    assert.match(await restart.innerText(),/Restart NightAgent/,'a test result hides the restart note');
     await page.getByRole('link',{name:'Runs',exact:true}).click();
     await heading('Runs').waitFor();
     await page.getByRole('link',{name:'Settings',exact:true}).click();
     await heading('Settings').waitFor();
-    assert.match(await result.innerText(),/e2e-model ·[\s\S]*Restart NightAgent/,'a test result hides the restart note');
-    await field('Port').fill(savedPort);
+    await restart.waitFor();
+    assert.match(await result.innerText(),/e2e-model ·/,'the restart note hides a test result');
+    // The note goes as soon as nothing waits for a restart, whatever the last message was.
     await save();
     await result.getByText('Settings saved.',{exact:true}).waitFor();
+    await restart.waitFor();
+    await page.route('**/api/settings',async request => {
+      const response = await request.fetch();
+      await request.fulfill({response,json:{...await response.json(),restart_required:false}});
+    },{times:1});
+    await page.getByRole('link',{name:'Runs',exact:true}).click();
+    await heading('Runs').waitFor();
+    await page.getByRole('link',{name:'Settings',exact:true}).click();
+    await heading('Settings').waitFor();
+    assert.doesNotMatch(await page.locator('#content').innerText(),/Restart NightAgent/,'the page asks for a restart that has happened');
+    await openTab('Server');
+    await field('Port').fill(savedPort);
+    await save();
+    await restart.waitFor({state:'detached'});
     // A click on the link of the open view changes nothing, also not for the next save.
     await openTab('Report model');
     await page.setViewportSize({width:1440,height:400});
@@ -613,9 +630,18 @@ async function main() {
       await shot(name+'-phone');
       if (name === 'settings') await settingsTips(page);
       if (name !== 'step') continue;
-      // A file name can be one long word.
-      await page.evaluate(() => { document.querySelector('h1').textContent = 'update_project_dependencies_and_fix_login'; });
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),'a long name overflows');
+      // A file name can be one long word, and stands below the heading as well. It stays clear of the buttons.
+      await page.evaluate(() => {
+        const name = 'update_project_dependencies_and_fix_login_in_all_services';
+        document.querySelector('.heading h1').textContent = name;
+        document.querySelector('.heading p').textContent = '01a-' + name + '.md';
+      });
+      for (const width of [390,640,700,800]) {
+        await page.setViewportSize({width,height:844});
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+          [...document.querySelectorAll('.heading h1, .heading p')].every(text => text.scrollWidth <= text.clientWidth)),'a long name overflows at ' + width);
+      }
+      await page.setViewportSize({width:390,height:844});
     }
     await page.goto(report);
     await heading('Overnight session summary').waitFor();
