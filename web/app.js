@@ -506,7 +506,7 @@ async function settingsView(version) {
   shownRoute = null; // saved values replace what is in the form
   render(header('Settings', 'Configure this NightAgent service.') +
     '<section class="panel"><div class="actions">' + button('Test harness','test',{value:'harness'}) + button('Test vLLM connection','test',{value:'vllm'}) +
-    '</div><p id="settings-result" class="settings-result" role="status">' + esc(settingsMessage || (settings.restart_required ? 'Restart NightAgent to apply pending listener or path changes.' : '')) + '</p></section>' +
+    '</div><p id="settings-result" class="settings-result" role="status">' + esc([settingsMessage, settings.restart_required && !settingsMessage.includes('Restart') && 'Restart NightAgent to apply pending listener or path changes.'].filter(Boolean).join('\n')) + '</p></section>' +
     '<form id="settings-form" novalidate><div class="tabs settings-tabs" role="tablist" aria-label="Settings">' +
     Object.entries(settingTabs).map(([section,title]) => '<button type="button" role="tab" id="tab-' + section + '" data-tab="' + section + '" aria-controls="panel-' + section + '">' + esc(title) + '</button>').join('') + '</div>' +
     Object.keys(settingTabs).map(section => '<section class="panel" role="tabpanel" id="panel-' + section + '" aria-labelledby="tab-' + section + '">' + (section === 'harness' ? presetButtons(settings.harness_presets) : '') +

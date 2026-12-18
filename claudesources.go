@@ -138,7 +138,11 @@ func (c claudeSources) gaps(other claudeSources) []string {
 
 // ownText is what a script holds that decides itself where Claude connects: it names a variable for
 // that, or it reads another file that can.
-var ownText = regexp.MustCompile(`(?m)ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_OAUTH_|CLAUDE_CONFIG_DIR|--settings|\.env\b|(?:^|[;&|({])\s*(?:\.|source)\s`)
+var ownText = regexp.MustCompile(`(?m)ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_OAUTH_|CLAUDE_CONFIG_DIR|--settings|\.env\b|(?:^|[;&|({])\s*(?:\.|source)\s|(?:export|env)\s+"?(?:\$\(|\x60)`)
+
+// ownFlag is an argument that names a file with a connection. Any other argument can be a permission
+// rule or a prompt, and its words mean nothing here.
+var ownFlag = regexp.MustCompile(`^--(?:settings|env-file|env-file-if-exists)(?:=|$)`)
 
 const (
 	scriptLimit  = 64 << 10
@@ -191,7 +195,7 @@ func commandConnection(commands [][]string) string {
 		if len(command) == 0 {
 			continue
 		}
-		if slices.ContainsFunc(command, ownText.MatchString) {
+		if slices.ContainsFunc(command, ownFlag.MatchString) {
 			return setting
 		}
 		program := scriptOf(command)

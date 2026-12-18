@@ -361,6 +361,22 @@ async function main() {
     await save();
     await result.getByText('Settings saved.',{exact:true}).waitFor();
     await result.getByText(/e2e-model ·/).waitFor({timeout:3000});
+    // A test result does not hide that a saved port waits for a restart.
+    await openTab('Server');
+    const savedPort = await field('Port').inputValue();
+    await field('Port').fill('26399');
+    await save();
+    await result.getByText(/Restart NightAgent/).waitFor();
+    await page.getByRole('button',{name:'Test vLLM connection'}).click();
+    await result.getByText(/e2e-model ·/).waitFor();
+    await page.getByRole('link',{name:'Runs',exact:true}).click();
+    await heading('Runs').waitFor();
+    await page.getByRole('link',{name:'Settings',exact:true}).click();
+    await heading('Settings').waitFor();
+    assert.match(await result.innerText(),/e2e-model ·[\s\S]*Restart NightAgent/,'a test result hides the restart note');
+    await field('Port').fill(savedPort);
+    await save();
+    await result.getByText('Settings saved.',{exact:true}).waitFor();
     // A click on the link of the open view changes nothing, also not for the next save.
     await openTab('Report model');
     await page.setViewportSize({width:1440,height:400});
@@ -596,6 +612,10 @@ async function main() {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),name + ' overflows');
       await shot(name+'-phone');
       if (name === 'settings') await settingsTips(page);
+      if (name !== 'step') continue;
+      // A file name can be one long word.
+      await page.evaluate(() => { document.querySelector('h1').textContent = 'update_project_dependencies_and_fix_login'; });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),'a long name overflows');
     }
     await page.goto(report);
     await heading('Overnight session summary').waitFor();
