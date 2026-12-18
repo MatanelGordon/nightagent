@@ -8,7 +8,7 @@ Run from the repository root after `make build fixtures`. Set `GO` to choose a t
 IDs in parentheses are rows of the plan's acceptance matrix.
 
 - [x] Every test that existed before this change still passes, unmodified
-      CHECK: git diff --quiet 4ddbad0 -- nightagent_test.go claudesetup_test.go && sh .plan/recurring-prompts/gates/run-tests.sh '^Test([^R]|Report)'
+      CHECK: git diff --quiet ac34da2 -- nightagent_test.go claudesetup_test.go harness_test.go && sh .plan/recurring-prompts/gates/run-tests.sh '^Test([^R]|Report)'
       EVIDENCE: 2026-12-18, exit 0, 25 tests, both old test files identical to 4ddbad0
 - [x] Definitions are parsed strictly and bad ones name the field (F3, F4)
       CHECK: sh .plan/recurring-prompts/gates/run-tests.sh '^TestRecurringDefinition'

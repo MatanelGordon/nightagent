@@ -404,23 +404,14 @@ func makeReport(ctx context.Context, s *settings, j job, p step, model *reportMo
 		scanner := bufio.NewScanner(f)
 		scanner.Buffer(make([]byte, 65536), 32<<20)
 		for scanner.Scan() {
-			var record streamRecord
-			if json.Unmarshal(scanner.Bytes(), &record) == nil {
-				if record.Type == "assistant" {
-					for _, part := range record.Message.Content {
-						if part.Type == "text" {
-							text := reportText(part.Text)
-							if !seen[text] {
-								seen[text] = true
-								input.WriteString(text + "\n\n")
-							}
-						}
-					}
-				}
-			} else {
-				line := scanner.Text()
-				if strings.HasPrefix(line, "[NightAgent]") || strings.HasPrefix(line, "[stderr]") {
-					input.WriteString(line + "\n")
+			line := scanner.Text()
+			if strings.HasPrefix(line, "[NightAgent]") || strings.HasPrefix(line, "[stderr]") {
+				input.WriteString(line + "\n")
+			}
+			for _, text := range readHarnessLine(line).texts {
+				if text = reportText(text); !seen[text] {
+					seen[text] = true
+					input.WriteString(text + "\n\n")
 				}
 			}
 		}

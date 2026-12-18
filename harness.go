@@ -1,0 +1,211 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// A harness is the coding agent NightAgent launches, such as Claude Code or
+// Codex. Nothing here is specific to one of them: the settings spell out the
+// command, and harnessoutput.go recognises what it prints.
+
+// extraArgsSlot marks where extra flags, and the resume arguments after them, go
+// in a command. Without it they are added at the end. A command that ends with
+// "--" and the prompt needs it, and so accepts a prompt that starts with a dash.
+const extraArgsSlot = "{extra_args}"
+
+// harnessPreset is a ready-made command that the Settings page can fill in.
+// docs/CONFIG.md shows the same recipes, and a test keeps the two equal.
+type harnessPreset struct {
+	Name          string   `json:"name"`
+	Command       []string `json:"command"`
+	ResumeCommand []string `json:"resume_command"`
+	ResumeArgs    []string `json:"resume_args"`
+	// Unattended is the flag that lets the harness act without asking. It is
+	// shown as a suggestion and never added on its own.
+	Unattended string `json:"unattended"`
+}
+
+func harnessPresets() []harnessPreset {
+	return []harnessPreset{
+		{
+			Name:          "Claude Code",
+			Command:       []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--append-system-prompt", "{night_note}", extraArgsSlot, "--", "{prompt}"},
+			ResumeCommand: []string{},
+			ResumeArgs:    []string{"--resume", "{session_id}"},
+			Unattended:    "--dangerously-skip-permissions",
+		},
+		{
+			Name:          "Codex",
+			Command:       []string{"codex", "exec", "--json", "--skip-git-repo-check", extraArgsSlot, "--", "{night_note}\n\n{prompt}"},
+			ResumeCommand: []string{"codex", "exec", extraArgsSlot, "resume", "--json", "--skip-git-repo-check", "--", "{session_id}", "{prompt}"},
+			ResumeArgs:    []string{},
+			Unattended:    "--dangerously-bypass-approvals-and-sandbox",
+		},
+		{
+			Name:          "Copilot",
+			Command:       []string{"copilot", "-p", "{night_note}\n\n{prompt}", "--output-format", "json", "--stream", "off", "--no-ask-user", "--no-auto-update"},
+			ResumeCommand: []string{},
+			ResumeArgs:    []string{"--resume={session_id}"},
+			Unattended:    "--allow-all",
+		},
+		{
+			Name:          "Pi",
+			Command:       []string{"pi", "--print", "--mode", "json", "--append-system-prompt", "{night_note}", extraArgsSlot, "--", "{prompt}"},
+			ResumeCommand: []string{},
+			ResumeArgs:    []string{"--session", "{session_id}"},
+		},
+	}
+}
+
+// harnessName identifies the configured harness by its executable.
+func harnessName(s *settings) string {
+	return filepath.Base(s.list("harness", "command")[0])
+}
+
+// harnessTemplate returns the arguments to run before placeholders are filled.
+// A saved session uses harness.resume_command, or harness.command followed by
+// harness.resume_args when there is none.
+func harnessTemplate(s *settings, model string, extra []string, resuming bool) []string {
+	command := s.list("harness", "command")
+	flags := slices.Clone(s.list("harness", "extra_args"))
+	if model != "" {
+		flags = append(flags, "--model", model)
+	}
+	flags = append(flags, extra...)
+	if resuming {
+		if resume := s.list("harness", "resume_command"); len(resume) > 0 {
+			command = resume
+		} else {
+			flags = append(flags, s.list("harness", "resume_args")...)
+		}
+	}
+	slot := slices.Index(command, extraArgsSlot)
+	if slot < 0 {
+		return append(slices.Clone(command), flags...)
+	}
+	return slices.Replace(slices.Clone(command), slot, slot+1, flags...)
+}
+
+// harnessWarning points out flags that would land behind a closing "--". Most
+// harnesses read them as text there. A wrapper script may want them, so it is
+// not an error.
+func harnessWarning(s *settings) string {
+	for _, key := range []string{"command", "resume_command"} {
+		args := s.list("harness", key)
+		if slices.Contains(args, "--") && !slices.Contains(args, extraArgsSlot) {
+			return fmt.Sprintf("harness.%s: flags follow the prompt after \"--\", where most harnesses ignore them; put %s before the \"--\"", key, extraArgsSlot)
+		}
+	}
+	return ""
+}
+
+// canResume reports whether the settings say how to continue a session.
+func canResume(s *settings) bool {
+	return len(s.list("harness", "resume_command")) > 0 || len(s.list("harness", "resume_args")) > 0 ||
+		strings.Contains(strings.Join(s.list("harness", "command"), " "), "{session_id}")
+}
+
+func harnessArgs(template []string, body, note, session string) []string {
+	replace := strings.NewReplacer("{prompt}", body, "{night_note}", note, "{session_id}", session)
+	args := make([]string, len(template))
+	for i, arg := range template {
+		args[i] = replace.Replace(arg)
+	}
+	return args
+}
+
+// commandArgs builds the command for a prompt. A saved session gets the
+// continue prompt in place of the original one.
+func commandArgs(s *settings, p prompt, session string) ([]string, error) {
+	read := func(key string) (string, error) {
+		b, err := os.ReadFile(s.path(s.str("harness", key)))
+		return strings.TrimSpace(string(b)), err
+	}
+	model := p.Options.Model
+	if model == "" {
+		model = s.str("harness", "model")
+	}
+	template := harnessTemplate(s, model, p.Options.ExtraArgs, session != "")
+	note, body := "", p.Body
+	var err error
+	if strings.Contains(strings.Join(template, " "), "{night_note}") {
+		if note, err = read("night_note"); err != nil {
+			return nil, err
+		}
+	}
+	if session != "" {
+		if body, err = read("continue_prompt"); err != nil {
+			return nil, err
+		}
+	}
+	return harnessArgs(template, body, note, session), nil
+}
+
+func validateHarness(s *settings) error {
+	command, resume := s.list("harness", "command"), s.list("harness", "resume_command")
+	hasExecutable := func(args []string) bool {
+		return len(args) > 0 && args[0] != "" && !strings.HasPrefix(args[0], "{")
+	}
+	if !hasExecutable(command) || !strings.Contains(strings.Join(command, " "), "{prompt}") {
+		return errors.New("harness.command requires an executable and {prompt}")
+	}
+	if len(resume) > 0 {
+		joined := strings.Join(resume, " ")
+		if !hasExecutable(resume) || !strings.Contains(joined, "{prompt}") || !strings.Contains(joined, "{session_id}") {
+			return errors.New("harness.resume_command requires an executable, {session_id} and {prompt}")
+		}
+	}
+	for _, key := range []string{"command", "resume_command", "resume_args", "extra_args"} {
+		slots := 0
+		for _, arg := range s.list("harness", key) {
+			if !strings.Contains(arg, extraArgsSlot) {
+				continue
+			}
+			slots++
+			if slots > 1 || arg != extraArgsSlot || !strings.HasSuffix(key, "command") {
+				return fmt.Errorf("harness.%s: %s must be one separate item of command or resume_command", key, extraArgsSlot)
+			}
+		}
+	}
+	return nil
+}
+
+// checkHarness confirms that the executables a run needs can be found.
+func checkHarness(s *settings) error {
+	for _, key := range []string{"command", "resume_command"} {
+		if args := s.list("harness", key); len(args) > 0 {
+			if _, err := exec.LookPath(args[0]); err != nil {
+				return fmt.Errorf("harness.%s: %w", key, err)
+			}
+		}
+	}
+	return nil
+}
+
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./{}-]+$`)
+
+// harnessSummary shows the commands a run uses, with placeholders left in.
+func harnessSummary(s *settings) []string {
+	var lines []string
+	for _, kind := range []struct {
+		label    string
+		resuming bool
+	}{{"new session", false}, {"saved session", true}} {
+		words := harnessTemplate(s, s.str("harness", "model"), nil, kind.resuming)
+		for i, word := range words {
+			if !plainWord.MatchString(word) {
+				words[i] = strconv.Quote(word)
+			}
+		}
+		lines = append(lines, kind.label+": "+strings.Join(words, " "))
+	}
+	return lines
+}

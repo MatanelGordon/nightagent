@@ -49,8 +49,8 @@ footer{border-top:1px solid var(--line);padding-top:12px;color:var(--muted);font
     </div>
     <aside class="panel">
       <h2>Run details</h2>
-      <dl><dt>Prompt</dt><dd>{{.Step.Name}}</dd><dt>Status</dt><dd>{{.Step.Status}}</dd><dt>Started</dt><dd>{{.Step.Started.Format "02 Jan · 15:04 MST"}}</dd><dt>Finished</dt><dd>{{.Step.Finished.Format "02 Jan · 15:04 MST"}}</dd>{{if .Step.Branch}}<dt>Branch</dt><dd>{{.Step.Branch}}</dd>{{end}}{{if .Step.Session}}<dt>Session</dt><dd>{{.Step.Session}}</dd>{{end}}</dl>
-      <div class="actions"><a href="{{.Raw}}">Raw Claude output</a><a href="{{.Rerun}}">Rerun this step</a></div>
+      <dl><dt>Prompt</dt><dd>{{.Step.Name}}</dd><dt>Status</dt><dd>{{.Step.Status}}</dd><dt>Started</dt><dd>{{.Step.Started.Format "02 Jan · 15:04 MST"}}</dd><dt>Finished</dt><dd>{{.Step.Finished.Format "02 Jan · 15:04 MST"}}</dd>{{if .Step.Branch}}<dt>Branch</dt><dd>{{.Step.Branch}}</dd>{{end}}{{if .Step.Harness}}<dt>Harness</dt><dd>{{.Step.Harness}}</dd>{{end}}{{if .Step.Session}}<dt>Session</dt><dd>{{.Step.Session}}</dd>{{end}}</dl>
+      <div class="actions"><a href="{{.Raw}}">Raw output</a><a href="{{.Rerun}}">Rerun this step</a></div>
     </aside>
   </div>
   <footer>NightAgent · {{.Model}} · {{.Calls}} {{if eq .Calls 1}}model call{{else}}model calls{{end}}{{if .Usage.PromptTokens}} · {{.Usage.PromptTokens}} input tokens / {{.Usage.CompletionTokens}} output tokens{{end}}{{with .Usage.CostLabel}} · USD {{.}}{{end}}</footer>
