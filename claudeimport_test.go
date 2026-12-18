@@ -161,12 +161,12 @@ func TestClaudeImportKeepsConnection(t *testing.T) {
 	write(t, filepath.Join(dir, "signed-in", ".credentials.json"), "{}")
 	for name, change := range map[string]func(*importOptions){
 		"same gateway": func(o *importOptions) { write(t, o.envFile, "ANTHROPIC_BASE_URL=http://gateway.internal:4000\n") },
-		"wrapper":      func(o *importOptions) { o.command = []string{script, "-p"} },
-		"other name":   func(o *importOptions) { o.command = []string{"run-claude"} },
+		"wrapper":      func(o *importOptions) { o.commands = [][]string{{script, "-p"}} },
+		"other name":   func(o *importOptions) { o.commands = [][]string{{"run-claude"}} },
 		"signed in":    func(o *importOptions) { o.target = filepath.Join(dir, "signed-in", "settings.json") },
 	} {
 		only := o
-		only.onlyNew, only.command, only.target, only.envFile = true, []string{"claude"}, filepath.Join(dir, "only.json"), filepath.Join(dir, "only.env")
+		only.onlyNew, only.commands, only.target, only.envFile = true, [][]string{{"claude"}}, filepath.Join(dir, "only.json"), filepath.Join(dir, "only.env")
 		write(t, only.envFile, "VLLM_URL=x\n")
 		change(&only)
 		before, _ := os.ReadFile(only.envFile)

@@ -59,26 +59,13 @@ Found on 0.1.1, before any change:
       CHECK: sh .plan/response-pages/gates/check-vm-app.sh
       EVIDENCE: 2026-12-18, gate-check exit 0 on the package of the fourth review pass, VM nightagent-pages (Ubuntu 24.04, systemd 255)
 
-## Open after the fourth review pass
+## After the fourth review pass
 
-Four passes is the cap, so these wait for a decision. No finding of the last pass was high.
+The fourth pass left four medium and seven low findings, none high. The user then asked to merge `main`
+(the configurable harness) into this branch. All eleven findings were fixed on top of that merge, each
+with a test or an install scenario, and a fifth pass was allowed for the result.
 
-Medium:
-- `NIGHTAGENT_*` overrides in `nightagent.env` are not seen by the installer's import and folder check. A
-  wrapper named in `NIGHTAGENT_CLAUDE_COMMAND` can get the operator's gateway copied over its own, and
-  `NIGHTAGENT_SERVER_PASSWORD` with `username` in the YAML stops the import.
-- `claude.extra_args` is not checked, so a `--settings` file with its own gateway goes unnoticed there.
-- A wrapper script that sets its gateway in a way `ownText` does not know counts as a plain one.
-- Back can land at an old scroll position after a view was opened by a link at the top.
-
-Low:
-- The installer no longer ends with the hint to run `claude-setup -dry-run`, as 0.1.1 did. The docs still
-  describe it. This fails one gate of .plan/claude-settings.
-- A root-owned copy of `settings.json` gives "permission denied" without doctor's `chown` advice.
-- A repeated installation does not check certificates and key helpers again. `doctor` does.
-- `CLAUDE_CODE_USE_BEDROCK` is copied, but the installer does not name the missing `AWS_*` variables.
-- For a wrapper with its own gateway, the installer lists the gateway as lacking.
-- `/etc/claude-code/managed-settings.d/` is not read.
-- Previous and Next in the viewer lose the keyboard focus when a step in between gets its report.
-
-Until then `install.sh --no-import-claude` keeps a service with a wrapper exactly as it is.
+Kept on purpose:
+- A service `settings.json` that is not valid JSON also stops the import of variables. The installer says so.
+- A run folder that is a symlink is followed, and Raw output is offered for a done step with an empty
+  answer. Both work this way on `main`.

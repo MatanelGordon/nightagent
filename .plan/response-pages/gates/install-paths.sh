@@ -36,7 +36,7 @@ untouched() {
 }
 trap '[ $? = 0 ] || echo "stopped in: $case"; [ "$operator" = "$(state)" ] || { echo "FAIL $case: the files of the operator changed"; exit 1; }' EXIT
 
-check 'fresh install'; run $new/install.sh; imported
+check 'fresh install'; run $new/install.sh; imported; says 'claude-setup -dry-run'
 ! grep -q 'hooks\|permissions' $settings || die 'hooks or permissions were copied'
 says 'Left out, because they change what Claude does: hooks, permissions'
 [ "$(stat -c %U:%a $settings $env | sort -u)" = nightagent:600 ] || die 'the copies are not private'
@@ -60,6 +60,13 @@ check 'own gateway in another file'; run $old/install.sh; echo 'ANTHROPIC_BASE_U
 check 'own sign-in'; run $old/install.sh; install -d -o nightagent $home/.claude; echo '{}' > $home/.claude/.credentials.json; untouched
 check 'own wrapper'; run $old/install.sh; printf '#!/bin/sh\nexport ANTHROPIC_BASE_URL=http://night\n' > /usr/local/bin/run-claude; chmod 755 /usr/local/bin/run-claude
 sed -i 's|command: \[claude,|command: [/usr/local/bin/run-claude,|' $config/nightagent.yaml; untouched
+check 'wrapper named in the environment'; run $old/install.sh; echo "NIGHTAGENT_CLAUDE_COMMAND='[/usr/local/bin/run-claude, -p, \"{prompt}\"]'" >> $env; untouched
+check 'password in the environment'; run $old/install.sh; sed -i "s|^  username: .*|  username: op|" $config/nightagent.yaml; grep -q '^  username: op' $config/nightagent.yaml || die 'no username'; echo NIGHTAGENT_SERVER_PASSWORD=secret >> $env; run $new/install.sh; imported
+check 'settings file in extra_args'; run $new/install.sh --no-import-claude; sed -i 's|^  extra_args: .*|  extra_args: [--settings, /etc/site-claude.json]|' $config/nightagent.yaml; untouched
+check 'wrapper that starts another program'; run $old/install.sh; printf '#!/bin/sh\nexec /opt/site/launch claude "$@"\n' > /usr/local/bin/run-claude; sed -i 's|command: \[claude,|command: [/usr/local/bin/run-claude,|' $config/nightagent.yaml; untouched
+check 'another harness'; run $new/install.sh --no-import-claude; echo "NIGHTAGENT_HARNESS_COMMAND=[codex, exec, '{prompt}']" >> $env; untouched 'runs codex, not Claude Code'
+grep -q 'may not reach\|cannot run claude' /log && die 'a warning about Claude'
+check 'settings copied by root'; run $new/install.sh --no-import-claude; install -d -o nightagent $home/.claude; install -m 600 /home/op/.claude/settings.json $settings; run $new/install.sh; says 'Fix: sudo chown nightagent'
 check 'own gateway in the claude script'; run $old/install.sh; mkdir -p /opt/site
 printf '#!/bin/sh\nexport ANTHROPIC_BASE_URL=http://night\n' > /opt/site/claude; chmod 755 /opt/site/claude; sed -i 's|^Environment=PATH=.*|Environment=PATH=/opt/site:/usr/bin:/bin|' $unit; untouched 'its own connection in /opt/site/claude'
 check 'own start script'; run $old/install.sh; sed -i 's|^ExecStart=|ExecStart=/opt/start.sh |' $unit; untouched 'starts NightAgent in its own way'
@@ -82,6 +89,7 @@ run $new/install.sh --user op; grep -q '^Environment="PATH=/opt/git/bin:/home/op
 cp $unit.d/zz-* /before; run $new/install.sh --user op; cmp /before $unit.d/zz-* || die 'PATH grows with every installation'
 rm -rf /home/op/npm
 check 'share out of reach'; run $new/install.sh; rm -rf /data; install -d -o nightagent -m 750 /data; sed -i 's|^  share: share|  share: /data|' $config/nightagent.yaml; run $new/install.sh --user op; says 'FAIL share folders'; says 'op cannot use every folder'
+check 'share out of reach, named in the environment'; run $new/install.sh; echo NIGHTAGENT_FOLDERS_SHARE=/data >> $env; run $new/install.sh --user op; says 'op cannot use every folder'
 check 'config of someone else'; run $new/install.sh; chown -R team $config; chown nightagent $env $config/nightagent.yaml; chmod -R g+rX $config; rm $config/templates/map.txt; touch $config/share/team.md; chown team:team $config/share/team.md
 run $new/install.sh; says 'cannot write'; [ "$(stat -c %U $config/share/team.md $config | sort -u)" = team ] || die 'an upgrade took the files over'
 check 'unit that is hard to read'; run $old/install.sh; install -d $unit.d; printf '[Service]\nEnvironment="BROKEN=1\nEnvironment=ANTHROPIC_BASE_URL=http://night' > $unit.d/a.conf; printf '[Service]\nUser=nightagent' > $unit.d/b.conf; untouched

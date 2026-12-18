@@ -18,13 +18,14 @@ func TestClaudeImportOnlyNew(t *testing.T) {
 		proxy    = "HTTPS_PROXY='http://op-proxy'\n"
 	)
 	for name, test := range map[string]struct {
-		terminal, env, managed string
-		claude                 string   // the claude on the service's PATH
-		command                []string // default claude
-		signedIn, shared       bool
-		says                   []string
-		copied, left           []string // in nightagent.env
-		model                  bool     // the operator's model is copied
+		terminal, env    string
+		managed, dropin  string
+		claude           string   // the claude on the service's PATH
+		command, resume  []string // default claude, and nothing
+		signedIn, shared bool
+		says             []string
+		copied, left     []string // in nightagent.env
+		model            bool     // the operator's model is copied
 	}{
 		"the same token without a gateway": {env: "ANTHROPIC_AUTH_TOKEN=op-secret\n", says: []string{"its own ANTHROPIC_AUTH_TOKEN", "lacks what the operator has: ANTHROPIC_BASE_URL, HTTPS_PROXY, model", "--import-claude"}, left: []string{gateway, proxy}},
 		"another gateway":                  {env: "ANTHROPIC_BASE_URL=http://night\n", says: []string{"its own ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN, HTTPS_PROXY, model", "by hand"}, left: []string{token, proxy}},
@@ -34,7 +35,13 @@ func TestClaudeImportOnlyNew(t *testing.T) {
 		"a script with its own gateway":    {claude: "#!/bin/sh\nexport ANTHROPIC_BASE_URL=http://night\n", says: []string{"its own connection in ", "--import-claude"}, left: []string{gateway, token}},
 		"a script that reads a file":       {claude: "#!/bin/bash\nset -a; . /etc/site/claude\nexec claude.real\n", says: []string{"its own connection in "}, left: []string{gateway, token}},
 		"node with a script":               {command: []string{"node", "/opt/claude/cli.js"}, copied: []string{gateway, token, proxy}, model: true},
-		"a gateway in the command":         {command: []string{"env", "ANTHROPIC_BASE_URL=http://night", "claude"}, says: []string{"its own claude.command"}, left: []string{gateway, token}},
+		"a gateway in the command":         {command: []string{"env", "ANTHROPIC_BASE_URL=http://night", "claude"}, says: []string{"its own harness.command"}, left: []string{gateway, token}},
+		"a settings file in the command":   {command: []string{"claude", "--settings", "/etc/site-claude.json", "-p"}, says: []string{"its own harness.command"}, left: []string{gateway, token}},
+		"a gateway in the resume command":  {resume: []string{"env", "ANTHROPIC_BASE_URL=http://night", "claude"}, says: []string{"its own harness.command"}, left: []string{gateway, token}},
+		"a launcher with another name":     {command: []string{"launch"}, says: []string{"its own harness.command", "Not set outside that command: ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL", "--import-claude, which wins over what the command sets"}, left: []string{gateway, token}},
+		"another harness":                  {command: []string{"/opt/tools/codex", "exec"}, says: []string{"NightAgent runs codex, not Claude Code"}, left: []string{gateway, token}},
+		"a managed drop-in that signs in":  {dropin: `{"env":{"ANTHROPIC_AUTH_TOKEN":"site"}}`, copied: []string{proxy}, left: []string{gateway, token}},
+		"a cloud provider":                 {terminal: "CLAUDE_CODE_USE_BEDROCK=1\x00AWS_REGION=eu-west-1\x00AWS_PROFILE=op-secret\x00", says: []string{"AWS_PROFILE, AWS_REGION"}, copied: []string{"CLAUDE_CODE_USE_BEDROCK='1'\n"}, left: []string{"AWS_"}, model: true},
 		"managed settings that sign in":    {managed: `{"apiKeyHelper":"/opt/key","env":{"ANTHROPIC_BASE_URL":"http://site"}}`, says: []string{"managed settings connect Claude: ANTHROPIC_AUTH_TOKEN, model."}, copied: []string{proxy}, left: []string{gateway, token}},
 		"a managed gateway without a key":  {managed: `{"env":{"ANTHROPIC_BASE_URL":"http://site"}}`, copied: []string{token, proxy}, left: []string{gateway}, model: true},
 		"a shared account with a sign-in":  {terminal: keyOnly, shared: true, signedIn: true, says: []string{"is signed in: ANTHROPIC_API_KEY"}, copied: []string{"NODE_EXTRA_CA_CERTS='/etc/ca.pem'\n"}, left: []string{"ANTHROPIC_API_KEY="}},
@@ -51,6 +58,7 @@ func TestClaudeImportOnlyNew(t *testing.T) {
 			}
 			must(t, os.WriteFile(at("claude"), []byte(test.claude), 0755))
 			must(t, os.WriteFile(at("node"), []byte("\x7fELF"), 0755))
+			must(t, os.WriteFile(at("launch"), []byte("#!/bin/sh\nexec /opt/site/start \"$@\"\n"), 0755))
 			t.Setenv("PATH", dir)
 			managed := managedSettings
 			managedSettings = at("managed.json")
@@ -58,9 +66,16 @@ func TestClaudeImportOnlyNew(t *testing.T) {
 			if test.managed != "" {
 				write(t, managedSettings, test.managed)
 			}
-			o := importOptions{target: at("settings.json"), settingsFrom: at("op.json"), envFrom: []string{at("terminal")}, envFile: at("nightagent.env"), onlyNew: true, command: []string{"claude", "-p"}}
+			if test.dropin != "" {
+				must(t, os.Mkdir(at("managed.d"), 0700))
+				write(t, at("managed.d/10-site.json"), test.dropin)
+			}
+			o := importOptions{target: at("settings.json"), settingsFrom: at("op.json"), envFrom: []string{at("terminal")}, envFile: at("nightagent.env"), onlyNew: true, commands: [][]string{{"claude", "-p"}}}
 			if test.command != nil {
-				o.command = test.command
+				o.commands = [][]string{test.command}
+			}
+			if test.resume != nil {
+				o.commands = append(o.commands, test.resume)
 			}
 			write(t, o.envFrom[0], test.terminal)
 			write(t, o.envFile, test.env)
@@ -132,6 +147,19 @@ func TestClaudeImportSources(t *testing.T) {
 	_, _ = importOnce(t, all)
 	if settings, _ := os.ReadFile(o.target); !strings.Contains(string(settings), "internal-sonnet") {
 		t.Errorf("--import-claude must add what was left out: %s", settings)
+	}
+	// A file that an installation could not read must come with the way out, also the next time.
+	write(t, o.envFrom[0], "ANTHROPIC_BASE_URL=http://gateway\x00NODE_EXTRA_CA_CERTS=/nope/ca.pem\x00")
+	for _, time := range []string{"first", "second"} {
+		if out, err := importOnce(t, o); err != nil || !strings.Contains(out, "Check: NODE_EXTRA_CA_CERTS") {
+			t.Errorf("%s installation: a certificate out of reach is not named: %v\n%s", time, err, out)
+		}
+	}
+	if os.Geteuid() != 0 {
+		must(t, os.Chmod(o.target, 0))
+		if _, err := importOnce(t, o); err == nil || !strings.Contains(err.Error(), "Fix: sudo chown") {
+			t.Errorf("unreadable settings: %v", err)
+		}
 	}
 	write(t, o.settingsFrom, "{broken")
 	if _, err := importOnce(t, o); err == nil || !strings.Contains(err.Error(), "the operator's settings") {

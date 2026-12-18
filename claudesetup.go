@@ -93,7 +93,7 @@ func claudeSetup(ctx context.Context, s *settings, o setupOptions) error {
 		reportKept(o.out, before)
 		return nil
 	}
-	fmt.Fprintf(o.out, "Starting a Claude session to merge NightAgent's settings into %s\n", current.path)
+	fmt.Fprintf(o.out, "Starting a %s session to merge NightAgent's settings into %s\n", harnessName(s), current.path)
 	proposal, merged, err := proposeMerge(ctx, s, current, wanted)
 	if err != nil {
 		return err
@@ -184,18 +184,18 @@ func proposeMerge(ctx context.Context, s *settings, current claudeSettingsFile, 
 		"{current}", string(encodeJSON(hidden, true)),
 		"{wanted}", string(encodeJSON(wanted, true)),
 	).Replace(string(template))
-	args := fillCommand(s, prompt, setupSystemNote, s.str("claude", "model"), nil, "")
+	args := harnessArgs(harnessTemplate(s, s.str("harness", "model"), nil, false), prompt, setupSystemNote, "")
 	// An empty folder keeps project instructions and files out of the session.
 	workdir, err := os.MkdirTemp("", "nightagent-claude-setup-*")
 	if err != nil {
 		return mergeProposal{}, nil, err
 	}
 	defer os.RemoveAll(workdir)
-	ctx, cancel := context.WithTimeout(ctx, min(s.duration("claude", "timeout"), setupSessionLimit))
+	ctx, cancel := context.WithTimeout(ctx, min(s.duration("harness", "timeout"), setupSessionLimit))
 	defer cancel()
 	result := execute(ctx, args, workdir, os.Environ(), func(string) {}, func(string) {})
 	if result.err != nil {
-		return mergeProposal{}, nil, fmt.Errorf("the Claude session failed, so %s: %w\n%s", leftUnchanged, result.err, strings.TrimSpace(result.diagnostics))
+		return mergeProposal{}, nil, fmt.Errorf("the %s session failed, so %s: %w\n%s", harnessName(s), leftUnchanged, result.err, strings.TrimSpace(result.diagnostics))
 	}
 	proposal, err := parseProposal(result.answer)
 	if err != nil {
@@ -203,7 +203,7 @@ func proposeMerge(ctx context.Context, s *settings, current claudeSettingsFile, 
 	}
 	var proposed any
 	if err = json.Unmarshal(proposal.Settings, &proposed); err != nil {
-		return mergeProposal{}, nil, fmt.Errorf("Claude's proposal is not valid JSON, so %s: %w", leftUnchanged, err)
+		return mergeProposal{}, nil, fmt.Errorf("the proposal is not valid JSON, so %s: %w", leftUnchanged, err)
 	}
 	restored, err := restoreSecrets(proposed, secrets)
 	if err != nil {
@@ -211,7 +211,7 @@ func proposeMerge(ctx context.Context, s *settings, current claudeSettingsFile, 
 	}
 	merged, ok := restored.(map[string]any)
 	if !ok {
-		return mergeProposal{}, nil, fmt.Errorf("Claude's proposal is not a JSON object, so %s", leftUnchanged)
+		return mergeProposal{}, nil, fmt.Errorf("the proposal is not a JSON object, so %s", leftUnchanged)
 	}
 	return proposal, merged, nil
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -33,6 +34,7 @@ func isCredential(name string) bool { return slices.Contains(connection, name) &
 type claudeSources struct {
 	settings map[string]any    // settings.json
 	env      map[string]string // the process environment
+	cloud    []string          // names of cloud variables, which are never copied
 }
 
 // value looks name up as Claude does: the env block in settings.json wins over the environment.
@@ -137,30 +139,65 @@ var ownText = regexp.MustCompile(`(?m)ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_OA
 
 const scriptLimit = 64 << 10
 
-// commandConnection names the part of command that can set a connection of its own, or returns "".
-// Claude itself is a compiled program or a Node script. Another program cannot be looked into.
-func commandConnection(command []string) string {
-	const setting = "claude.command"
-	if len(command) == 0 {
-		return ""
+// harnessCommands are the commands for a new and for a saved session, with the extra arguments in them.
+func harnessCommands(s *settings) [][]string {
+	return [][]string{harnessTemplate(s, "", nil, false), harnessTemplate(s, "", nil, true)}
+}
+
+// otherHarness reports whether command is a known harness that is not Claude Code.
+func otherHarness(command []string) bool {
+	return len(command) > 0 && slices.ContainsFunc(harnessPresets(), func(preset harnessPreset) bool {
+		return preset.Command[0] != "claude" && preset.Command[0] == filepath.Base(command[0])
+	})
+}
+
+// commandConnection names the part of the commands that can set a connection of its own, or returns "".
+// Claude itself is a compiled program or a Node script. Another program or script cannot be judged by
+// its text alone, because it can start one that sets a gateway.
+func commandConnection(commands [][]string) string {
+	const setting = "harness.command"
+	for _, command := range commands {
+		if len(command) == 0 {
+			continue
+		}
+		if slices.ContainsFunc(command, ownText.MatchString) {
+			return setting
+		}
+		program, err := exec.LookPath(command[0])
+		if err != nil {
+			program = command[0]
+		}
+		first, script := readScript(program)
+		if strings.Contains(first, "node") {
+			continue
+		}
+		if script != "" && ownText.MatchString(script) {
+			return "connection in " + program
+		}
+		if name := filepath.Base(program); name != "claude" && (script != "" || name != "node") {
+			return setting
+		}
 	}
-	if slices.ContainsFunc(command, ownText.MatchString) {
-		return setting
+	return ""
+}
+
+// loadManagedSettings reads the managed settings and their drop-ins. A later file wins, variable by variable.
+func loadManagedSettings() (map[string]any, error) {
+	dropins, err := filepath.Glob(strings.TrimSuffix(managedSettings, ".json") + ".d/*.json")
+	problems := []error{err}
+	merged, env := map[string]any{}, map[string]any{}
+	for _, path := range append([]string{managedSettings}, dropins...) {
+		file, err := loadClaudeSettings(path)
+		problems = append(problems, err)
+		for name, value := range file.tree {
+			merged[name] = value
+		}
+		variables, _ := file.tree["env"].(map[string]any)
+		for name, value := range variables {
+			env[name] = value
+		}
 	}
-	program, err := exec.LookPath(command[0])
-	if err != nil {
-		program = command[0]
-	}
-	first, script := readScript(program)
-	switch {
-	case strings.Contains(first, "node"):
-		return ""
-	case script != "" && ownText.MatchString(script):
-		return "connection in " + program
-	case script != "" || slices.Contains([]string{"claude", "node"}, filepath.Base(program)):
-		return ""
-	}
-	return setting
+	return withValue(merged, "env", env), errors.Join(problems...)
 }
 
 // readScript returns the first line and the start of a script, or "" for any other file.

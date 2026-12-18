@@ -221,7 +221,7 @@ func restoreSecrets(v any, secrets map[string]string) (any, error) {
 			return secret, nil
 		}
 		if strings.Contains(x, secretPrefix) {
-			return nil, errors.New("Claude's proposal holds a hidden-secret placeholder in the wrong place")
+			return nil, errors.New("the proposal holds a hidden-secret placeholder in the wrong place")
 		}
 		return x, nil
 	default:

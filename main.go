@@ -27,8 +27,9 @@ func main() {
 func cli() error {
 	flags := flag.NewFlagSet("nightagent", flag.ContinueOnError)
 	file := flags.String("config", "nightagent.yaml", "configuration file")
+	environment := flags.String("environment", "", "file with NAME=value lines to run with, such as the nightagent.env that systemd reads")
 	flags.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: nightagent [-config PATH] {serve|run-now|validate|doctor|diagnostics|claude-setup [-dry-run] [-settings PATH]|claude-import [-settings-from PATH] [-env-from PATH]|version}")
+		fmt.Fprintln(os.Stderr, "Usage: nightagent [-config PATH] [-environment PATH] {serve|run-now|validate|doctor|diagnostics|claude-setup [-dry-run] [-settings PATH]|claude-import [-settings-from PATH] [-env-from PATH]|version}")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(os.Args[1:]); err != nil {
@@ -49,6 +50,11 @@ func cli() error {
 	path, err := filepath.Abs(*file)
 	if err != nil {
 		return err
+	}
+	if *environment != "" {
+		if err = setEnvironment(*environment); err != nil {
+			return err
+		}
 	}
 	s, err := loadSettings(path)
 	if err != nil {
@@ -197,16 +203,23 @@ func doctor(ctx context.Context, s *settings) error {
 			fmt.Printf("OK %s\n", name)
 		}
 	}
-	_, err := exec.LookPath(s.list("claude", "command")[0])
-	check("Claude executable", err)
-	if target, err := settingsTarget(""); err != nil {
-		check("Claude settings", err)
-	} else if note, err := inspectClaudeSettings(target, os.Getenv); note != "" && err == nil {
-		fmt.Printf("NOTE %s.\n", note)
-	} else {
-		check("Claude settings "+target, err)
+	check("harness executable ("+harnessName(s)+")", checkHarness(s))
+	for _, line := range harnessSummary(s) {
+		fmt.Println("   " + line)
 	}
-	_, err = exec.LookPath(s.str("chains", "git_command"))
+	if warning := harnessWarning(s); warning != "" {
+		fmt.Println("WARN " + warning)
+	}
+	if !otherHarness(s.list("harness", "command")) {
+		if target, err := settingsTarget(""); err != nil {
+			check("Claude settings", err)
+		} else if note, err := inspectClaudeSettings(target, os.Getenv); note != "" && err == nil {
+			fmt.Printf("NOTE %s.\n", note)
+		} else {
+			check("Claude settings "+target, err)
+		}
+	}
+	_, err := exec.LookPath(s.str("chains", "git_command"))
 	check("Git executable", err)
 	err = s.dirs()
 	check("share folders", err)
@@ -224,7 +237,7 @@ func doctor(ctx context.Context, s *settings) error {
 	for _, group := range []struct {
 		section string
 		keys    []string
-	}{{"claude", []string{"night_note", "continue_prompt", "settings_wanted", "settings_prompt"}}, {"report", []string{"map_template", "reduce_template", "final_template", "html_template"}}} {
+	}{{"harness", []string{"night_note", "continue_prompt"}}, {"claude", []string{"settings_wanted", "settings_prompt"}}, {"report", []string{"map_template", "reduce_template", "final_template", "html_template"}}} {
 		for _, key := range group.keys {
 			_, err := os.ReadFile(s.path(s.str(group.section, key)))
 			check(key, err)

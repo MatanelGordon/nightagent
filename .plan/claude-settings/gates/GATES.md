@@ -44,9 +44,9 @@ user's current ones instead of overwriting them.
 - [x] The whole test suite passes
       CHECK: make test GO="${GO:-go}" 2>&1 | tail -3 | grep -q '^ok'
       EVIDENCE: 2026-12-15, gate-check exit 0 against the final 0.1.1 build
-- [ ] Docs, example config, doctor and changelog describe claude-setup and its two template keys
+- [x] Docs, example config, doctor and changelog describe claude-setup and its two template keys
       CHECK: for f in docs/OPERATIONS.md docs/README.md CHANGELOG.md main.go install.sh; do grep -q claude-setup "$f" || exit 1; done; for f in nightagent.example.yaml docs/CONFIG.md main.go; do grep -q settings_wanted "$f" && grep -q settings_prompt "$f" || exit 1; done
-      OPEN: 2026-12-18, install.sh lost its hint to run claude-setup, see .plan/response-pages/gates/GATES.md
+      EVIDENCE: 2026-12-18, exit 0 after the merge of main; install.sh has its hint again
 - [x] The release zip carries version 0.1.1 and both new templates
       CHECK: unzip -l dist/nightagent-0.1.1.zip | grep -q 'templates/claude-settings.json' && unzip -l dist/nightagent-0.1.1.zip | grep -q 'templates/claude-settings-merge.txt'
       EVIDENCE: 2026-12-15, gate-check exit 0 against the final 0.1.1 build

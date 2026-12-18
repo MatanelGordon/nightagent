@@ -6,22 +6,29 @@ The installer uses standard Linux tools and systemd. Use `./install.sh --no-syst
 
 The default listener is `0.0.0.0:8080`. Set `server.port`, change `NIGHTAGENT_SERVER_PORT` in the systemd environment file, or edit the field in Settings and restart NightAgent. Open the chosen port for the Windows client according to your VM's internal firewall policy. Use Basic Auth or an authenticated reverse proxy when a subnet includes people who should not control prompt execution. Put TLS at the proxy if credentials cross the network. Forward SSE without buffering.
 
-Claude runs as the service account, whose home is `/var/lib/nightagent`. [Keep Claude working in a closed network](#keep-claude-working-in-a-closed-network) explains which settings it sees. Point the command at the installed launcher or wrapper with an absolute path. Adapt `/opt/nightagent/config/CLAUDE.md.template` and add it to the service user's `~/.claude/CLAUDE.md`. If that file exists, append to it. Clone or provision a repository ahead of time and grant the service account access. Managed worktrees need a Git 2.31 or later for `git worktree` and the environment-based configuration used by the push hook. Run `git --version`; the system Git on an early RHEL 7 installation can be too old. Configure the already-provisioned newer Git path if available. Steps without a repository can use `claude.workdir`. Add NightAgent's Claude settings with `claude-setup`, described below.
+Configure the harness for the service account, whose home is `/var/lib/nightagent`. Point `harness.command`, and `harness.resume_command` if you use one, at the installed launcher or wrapper with an absolute path, and sign in or set its provider variables for that account. For Claude Code the installer does this, see [Keep Claude working in a closed network](#keep-claude-working-in-a-closed-network). [Configuration](CONFIG.md#choose-a-harness) has the commands for Claude Code, Codex, Copilot and Pi. For Claude Code, adapt `/opt/nightagent/config/CLAUDE.md.template` and add it to the service user's `~/.claude/CLAUDE.md`. If that file exists, append to it. Clone or provision a repository ahead of time and grant the service account access. Managed worktrees need a Git 2.31 or later for `git worktree` and the environment-based configuration used by the push hook. Run `git --version`; the system Git on an early RHEL 7 installation can be too old. Configure the already-provisioned newer Git path if available. Steps without a repository can use `harness.workdir`. If you run Claude Code, add NightAgent's settings with `claude-setup`, described below.
 
-Upgrade by extracting the new zip into another directory, running its installer, and restarting the service. The installer preserves existing YAML, environment, templates, share contents, and the account the service runs as. If you edited `nightagent.service`, it keeps your version and writes the new one to `/opt/nightagent/nightagent.service.new`. Back up both config files, edited templates, share folders, and the service user's `~/.claude` before upgrading. The zip checksum manifest is checked automatically. The uninstall script retains configuration and data, and saves a unit you edited as `/opt/nightagent/nightagent.service.old`. To adopt the revised morning report on a previous installation, back up the installed templates and merge the new `report.html`, `map.txt`, `reduce.txt`, and `final.txt` from the release into the configured template directory. Use Regenerate report to update an existing report.
+Upgrade by extracting the new zip into another directory, running its installer, and restarting the service. The installer preserves existing YAML, environment, templates, share contents, and the account the service runs as. If you edited `nightagent.service`, it keeps your version and writes the new one to `/opt/nightagent/nightagent.service.new`. Back up both config files, edited templates, share folders, and the folder where the harness keeps its sessions (`~/.claude`, `~/.codex`, `~/.copilot` or `~/.pi` of the service user) before upgrading. Release 0.1.1 cannot read a YAML file that has a `harness` section, which saving from Settings writes, so going back needs the backup. The zip checksum manifest is checked automatically. The uninstall script retains configuration and data, and saves a unit you edited as `/opt/nightagent/nightagent.service.old`. To adopt the revised morning report on a previous installation, back up the installed templates and merge the new `report.html`, `map.txt`, `reduce.txt`, and `final.txt` from the release into the configured template directory. Use Regenerate report to update an existing report.
 
 ## Keep Claude working in a closed network
 
 systemd starts Claude as the service account, with that account's home and only the variables in the unit and in `nightagent.env`. It does not read your `~/.claude/settings.json` or your shell profile. A gateway URL, token, proxy or certificate that you set there is missing, and Claude tries the public API.
 
-The installer closes that gap. When the service has no gateway, token or key helper, it takes the account that ran `sudo` and copies:
+The installer closes that gap when the harness is Claude Code. When the service has no gateway, token or key helper, it takes the account that ran `sudo` and copies:
 
 - from its `settings.json`, what Claude needs to connect: `env`, `model`, `apiKeyHelper` and the like. Settings that change what Claude does, such as `hooks` and `permissions`, are left out and named;
 - from its shell profile and `/etc/environment`, these variables when the service does not set them: `ANTHROPIC_*`, `CLAUDE_CODE_*`, `DISABLE_*`, `API_TIMEOUT_MS`, the `HTTP`, `HTTPS`, `NO` and `ALL` proxy variables, `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `NODE_USE_SYSTEM_CA`, `SSL_CERT_FILE` and `SSL_CERT_DIR`.
 
-A service that already has a connection stays as it is: a gateway, token, key helper or sign-in of its own, a `claude` script that sets a gateway or reads another file, or a unit that starts NightAgent in its own way. The installer then names what you have and the service lacks. If managed settings in `/etc/claude-code` already connect Claude, or you have no gateway yourself, it copies only proxy, certificate and similar settings and names the rest.
+A service that already has a connection stays as it is, and the installer names what you have and the service lacks. These count as a connection:
 
-The installer never writes to your own files. It prints names without values, except the path of a certificate or key helper that the service cannot read. The copies can hold your gateway token, so only the service account can read them. Cloud variables such as `AWS_*` are not copied; add them to `nightagent.env` if Claude uses them.
+- a gateway, token, key helper or sign-in of its own;
+- a `claude` script that sets a gateway or reads another file;
+- a harness command that starts something other than `claude`, such as a launcher of your own, because it can set a gateway that the installer cannot see. `harness.extra_args` and `NIGHTAGENT_*` variables are read too;
+- a unit that starts NightAgent in its own way.
+
+If managed settings in `/etc/claude-code` (`managed-settings.json` and `managed-settings.d`) already connect Claude, or you have no gateway yourself, the installer copies only proxy, certificate and similar settings and names the rest. If the service runs Codex, Copilot or Pi, it copies nothing.
+
+The installer never writes to your own files. It prints names without values, except the path of a certificate or key helper that the service cannot read. The copies can hold your gateway token, so only the service account can read them. Cloud variables such as `AWS_*` are not copied. When Claude uses that cloud, the installer names the ones to add to `nightagent.env`.
 
 | Installer option | Effect |
 | --- | --- |
@@ -31,19 +38,21 @@ The installer never writes to your own files. It prints names without values, ex
 
 If the installer finds no gateway it says so, and the next installation tries again. Run it with `sudo` from the account where Claude works: after a plain root login it sees only root's settings. If it cannot read your shell profile, add the missing variables to `nightagent.env`.
 
-Files named in the settings are not copied. `doctor` fails if the service account cannot read its `settings.json`, a certificate or an `apiKeyHelper`. Run it with the service's environment, as the service's account:
+Files named in the settings are not copied. Every installation that looks at the settings, and `doctor`, says when the service account cannot read its `settings.json`, a certificate or an `apiKeyHelper`. Run it with the service's environment, as the service's account:
 
 ```sh
-sudo -u nightagent -H sh -c 'set -a; . /opt/nightagent/config/nightagent.env; exec /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml doctor'
+sudo -u nightagent -H /opt/nightagent/bin/nightagent -environment /opt/nightagent/config/nightagent.env -config /opt/nightagent/config/nightagent.yaml doctor
 ```
 
-**Test Claude** in Settings then sends a small prompt from the running service.
+`-environment` loads the variables in a file such as `nightagent.env`, and works with every command.
+
+**Test harness** in Settings then sends a small prompt from the running service.
 
 If `claude-setup` from 0.1.1 ran under `sudo`, your `settings.json` can belong to root and Claude ignores it. `ls -l ~/.claude/settings.json` shows the owner; `sudo chown "$USER" ~/.claude/settings.json` fixes it. The previous version is in `settings.json.nightagent-backup-<time>`.
 
 ## Merge NightAgent's Claude settings
 
-NightAgent never overwrites Claude's `settings.json`. `nightagent claude-setup` starts a short Claude session that merges the settings NightAgent wants (`claude.settings_wanted`, by default `templates/claude-settings.json`) into the settings already in place. Claude proposes the merged file and NightAgent checks it before writing:
+NightAgent never overwrites Claude's `settings.json`. `nightagent claude-setup` starts a short session in the configured harness that merges the settings NightAgent wants (`claude.settings_wanted`, by default `templates/claude-settings.json`) into the settings already in place. Claude proposes the merged file and NightAgent checks it before writing:
 
 - Every key and value you already had must still be there. Arrays may gain entries but must keep yours. If anything is removed or changed, NightAgent refuses the merge and leaves the file untouched.
 - Every wanted value must be added unless you already have a different value, which is kept, or Claude names a reason to skip it, such as a broader permission rule you already have.
@@ -72,15 +81,16 @@ sudo -u nightagent /opt/nightagent/bin/nightagent -config /opt/nightagent/config
 sudo -u nightagent /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml validate
 ```
 
-Run `doctor` as the same user and with the same environment as the service to test executables, folder writes, templates, timezone, and the configured model. The Settings buttons run connection tests with the actual service environment. The `diagnostics` command prints JSON with effective listener addresses, override names, executable paths, folder accessibility, available disk space, and run state counts. It omits token values, passwords, and prompt or output text. Review local paths and hostnames before copying the output outside the VM.
+Run `doctor` as the same user and with the same environment as the service to test executables, folder writes, templates, timezone, and the configured model. The Settings buttons run connection tests with the actual service environment. The `diagnostics` command prints JSON with effective listener addresses, override names, executable paths, folder accessibility, available disk space, and run state counts. It omits token values, passwords, and prompt or output text. Review local paths and hostnames before copying the output outside the VM. `doctor` prints the whole harness command, so keep keys in `nightagent.env` and not in `harness` settings.
 
 | Symptom | Where to look |
 | --- | --- |
 | Browser cannot connect | Check the service status, effective bind address and port, VM firewall, and reverse proxy path. `/healthz` works at the root. |
 | Inbox prompt did not run | Check Prompts or `validate` for the file naming pattern, front matter problems, and duplicates. Check schedule timezone and cutoff. |
-| Claude works for you but not in NightAgent | Run `doctor` as the service account and use Test Claude. See [Keep Claude working in a closed network](#keep-claude-working-in-a-closed-network). |
-| Claude is waiting | Read `share/results/<run-id>/.state/<prompt>.log` for the exact provider message. Compare it with `budget.patterns` and check the next attempt and session ID in `run.json`. |
-| Session resume fails | Inspect the captured session ID, Claude data directory, provider environment, and Git worktree. Restore the same service home when moving a run. |
+| Claude works for you but not in NightAgent | Run `doctor` as the service account and use Test harness. See [Keep Claude working in a closed network](#keep-claude-working-in-a-closed-network). |
+| A step waits for budget | Read `share/results/<run-id>/.state/<prompt>.log` for the exact provider message. Compare it with `budget.patterns` and check the next attempt and session ID in `run.json`. |
+| The harness fails at once | Run `doctor` to see the exact commands, then run one by hand as the service account. Check that flags in `harness.extra_args` belong to this harness. |
+| Session resume fails | Inspect the captured session ID, the harness's data directory, provider environment, and Git worktree. Restore the same service home when moving a run. |
 | NightAgent restarted | Use the journal and `run.json` together. The scheduler recovers previously running steps and resumes the saved session if possible. |
 | Report stays queued | Review the step timeline for `report_error` events and test the vLLM connection from Settings. The run continues independently. |
 | Git blocks a chain | Read the step log for the Git error. Check repo permissions, base ref, worktree path, and whether the generated branch already exists. |

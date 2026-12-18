@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- Claude keeps its offline settings. When the service has no gateway, token or key helper, the installer copies the connection settings and exported variables that work for you to the service account. A service that already connects stays as it is, and the installer names what it lacks. `install.sh --user ACCOUNT` runs the service as an account whose Claude works.
+- Claude keeps its offline settings. When the service has no gateway, token or key helper, the installer copies the connection settings and exported variables that work for you to the service account. A service that already connects, or that starts Claude through a launcher of its own, stays as it is, and the installer names what it lacks. `install.sh --user ACCOUNT` runs the service as an account whose Claude works.
 - An upgrade keeps an edited `nightagent.service`, the account it names, and the mode of your share folder.
 - `claude-setup` keeps the owner of `settings.json` under `sudo`, refuses settings nobody asked for, and does not deny a rule you allow or ask about.
 - `doctor` checks that Claude's settings, certificates and key helper are readable.
+- `nightagent -environment PATH` runs a command with the variables of a file such as `nightagent.env`.
 - Reports, night overviews and raw output open inside the app. When Claude answers with an HTML page, the app shows it as a page, in a sandbox.
 - Fix: "Night overview" answered 404. An open overview now follows the run.
 - Fix: a browser could show the old report after Regenerate report.
@@ -15,6 +16,18 @@
 - A long log opens at its end. Characters are no longer cut in half between updates.
 - A slow browser can no longer hold up the runs, and one unanswered request no longer stops the updates.
 - Text typed while a prompt is being saved is no longer lost.
+- Choose the harness. The new `harness` section holds the whole command, so NightAgent can run Claude Code, Codex, Copilot, Pi or your own script. Settings has a button that fills in each one.
+- `harness.extra_args` adds flags such as `--dangerously-skip-permissions` to every run. In Settings you type them as words, with quotes around spaces. `{extra_args}` picks their place in the command.
+- `harness.resume_command` sets the whole command for a saved session. Codex needs this.
+- Fix: Claude Code refused a prompt that starts with a dash, such as a Markdown list. The default command now passes the prompt after `--`. An existing YAML file keeps its old command, so pick Claude Code in Settings, which keeps a full path to `claude`, or copy the new command to get the fix.
+- `doctor` prints the exact commands for new and saved sessions, and warns when flags would land after a `--`.
+- Switching harness while a step waits starts a new session instead of resuming one the new harness does not know.
+- A failure counts as a usage limit only when the harness gives that reason, or, if it gives none, when the last lines of its output do. An earlier mention, such as a file named `budget.go`, or a Git error no longer causes a wait.
+- Fix: a Claude subscription limit ("You've hit your 5-hour limit" or "weekly limit") failed the step instead of waiting. This also works with an existing YAML file.
+- A run that stops at Claude Code's `--max-budget-usd` fails at once. Before, NightAgent waited and spent the amount again every few minutes.
+- Settings refuses to test a harness while the form has unsaved changes, and the result names the harness it ran.
+- `claude.command` and the related `claude.*` settings, variables and `POST /api/test/claude` still work under their old names. Saving from Settings writes the new ones, which older releases cannot read. `GET /api/settings` now returns these values under `harness`.
+- In `diagnostics`, `executables.claude` is now `executables.harness`.
 
 ## 0.1.1
 

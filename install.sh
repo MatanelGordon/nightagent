@@ -208,23 +208,29 @@ if [ "$import" = once ]; then
     *) import=never; printf 'Your unit starts NightAgent in its own way, which can include a gateway. No Claude settings were copied. Use --import-claude to copy them.\n' ;;
   esac
 fi
+settings="${claude_home:-$(home_of "$operator")/.claude}/settings.json"
+# The operator reads their settings, because root cannot read every network home. After the chown, root
+# writes nothing here any more.
+if [ "$import" != never ] && [ "$settings" != "$service_claude/settings.json" ]; then
+  ( cd / && runuser -u "$operator" -- sh -c 'if [ -e "$1" ]; then cat "$1"; else echo "{}"; fi' sh "$settings" ) > "$incoming/settings.json" ||
+    printf '%s cannot read %s.\n' "$operator" "$settings" >&2
+fi
+service_environment > "$incoming/service"
+chown -R "$account:$group" "$incoming"
+# Runs a command of NightAgent as the service would, with its account, home and variables.
+as_service() { # SECONDS COMMAND...
+  seconds=$1; shift
+  as_account env HOME="$service_home" PATH="$(service_path)" timeout "$seconds" "$prefix/bin/nightagent" -environment "$incoming/service" -config "$prefix/config/nightagent.yaml" "$@"
+}
 if [ "$import" != never ]; then
-  service_environment > "$incoming/service"
   set -- -settings "$service_claude/settings.json" -service-env "$incoming/service"
   [ "$import" = always ] || set -- "$@" -only-new
   [ ! -r /etc/environment ] || set -- "$@" -env-from /etc/environment
   [ "$profile" = 0 ] || set -- "$@" -env-from "$incoming/env"
-  settings="${claude_home:-$(home_of "$operator")/.claude}/settings.json"
   # Without -settings-from, the service shares the operator's file and it stays as it is.
-  # The operator reads it, because root cannot read every network home.
-  if [ "$settings" != "$service_claude/settings.json" ]; then
-    ( cd / && runuser -u "$operator" -- sh -c 'if [ -e "$1" ]; then cat "$1"; else echo "{}"; fi' sh "$settings" ) > "$incoming/settings.json" ||
-      printf '%s cannot read %s.\n' "$operator" "$settings" >&2
-    set -- "$@" -settings-from "$incoming/settings.json"
-  fi
-  chown -R "$account:$group" "$incoming"
+  [ "$settings" = "$service_claude/settings.json" ] || set -- "$@" -settings-from "$incoming/settings.json"
   printf 'Copying the Claude settings that work for %s (%s and the shell profile) to the NightAgent service. Nothing that is already set changes.\n' "$operator" "$settings"
-  if ! as_account env HOME="$service_home" PATH="$(service_path)" "$prefix/bin/nightagent" -config "$prefix/config/nightagent.yaml" claude-import "$@"; then
+  if ! as_service 60 claude-import "$@"; then
     printf 'NightAgent may not reach Claude yet. Install again with sudo from the account where Claude works (this was %s), choose that account with --user, or add the gateway and token by hand (docs/OPERATIONS.md).\n' "$operator" >&2
   fi
   if [ "$profile" = 0 ]; then
@@ -237,12 +243,13 @@ fi
 
 if grep -q '^ *command: *\[claude,' "$prefix/config/nightagent.yaml" &&
   ! as_account env PATH="$(service_path)" sh -c 'command -v claude' >/dev/null 2>&1; then
-  printf '%s cannot run claude by name%s. Set claude.command in nightagent.yaml to a path it can run, or choose an account with --user.\n' "$account" "${claude:+ ($operator uses $claude)}"
+  printf '%s cannot run claude by name%s. Set harness.command in nightagent.yaml to a path it can run, or choose an account with --user.\n' "$account" "${claude:+ ($operator uses $claude)}"
 fi
 # The account of --user may have no access to folders that are kept outside config.
-if [ -n "$chosen" ] && as_account env HOME="$service_home" timeout 20 "$prefix/bin/nightagent" -config "$prefix/config/nightagent.yaml" doctor 2>&1 |
+if [ -n "$chosen" ] && as_service 20 doctor 2>&1 |
   grep -E '^FAIL (share folders|[a-z]+ writable):' >&2; then
   printf '%s cannot use every folder named in nightagent.yaml. Give it access, or the service cannot start.\n' "$account" >&2
 fi
 printf '%s\n' 'Configure /opt/nightagent/config/nightagent.yaml and nightagent.env, then run sudo systemctl restart nightagent.'
-printf 'NightAgent runs Claude as %s, with the settings in %s. Check them with doctor (docs/OPERATIONS.md).\n' "$account" "$service_claude"
+printf 'NightAgent runs as %s. Its Claude settings are in %s. Check them with doctor (docs/OPERATIONS.md).\n' "$account" "$service_claude"
+printf 'To add the settings NightAgent wants to them without losing any, run claude-setup -dry-run as %s.\n' "$account"
