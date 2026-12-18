@@ -106,7 +106,7 @@ share/
 
 ## Quick start
 
-NightAgent ships as a single offline zip for a Linux VM (x86-64 or ARM64, systemd). Build it on a connected machine with `make toolchains dist`, copy `dist/nightagent-0.1.1.zip` to the VM, then:
+NightAgent ships as a single offline zip for a Linux VM (x86-64 or ARM64, systemd). Download the built zip from [release/](release/) (stored with Git LFS), or build it on a connected machine with `make toolchains dist`. Copy `nightagent-0.1.1.zip` to the VM, then:
 
 ```sh
 # 1. Install: a systemd service and a "nightagent" user, files under /opt/nightagent
