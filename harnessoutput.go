@@ -18,6 +18,7 @@ type harnessRecord struct {
 	answer  *string  // the final answer, when the record carries one
 	failure *string  // nil says nothing, empty means success, text explains a failure
 	note    string   // explains a failure in full
+	works   bool     // the model answered, so an earlier problem is over
 	done    bool     // the harness finished its turn
 	stream  bool     // only a harness writes this line, so the output is its stream
 }
@@ -38,6 +39,7 @@ type harnessLine struct {
 	Data      json.RawMessage `json:"data"`
 	Item      json.RawMessage `json:"item"`
 	Error     json.RawMessage `json:"error"`
+	Errors    json.RawMessage `json:"errors"`
 }
 
 // readHarnessLine reads the JSON lines of Claude Code, Codex, Copilot and Pi by
@@ -94,7 +96,7 @@ func claudeRecord(l harnessLine) harnessRecord {
 	}
 	note := ""
 	if failure != "" {
-		note = l.Subtype + "\n" + answer
+		note = strings.Join([]string{l.Subtype, answer, string(l.Errors)}, "\n")
 	}
 	return harnessRecord{session: l.SessionID, answer: &answer, failure: &failure, note: note, done: true}
 }
@@ -105,9 +107,13 @@ func codexRecord(l harnessLine) harnessRecord {
 		return harnessRecord{session: l.ThreadID}
 	case "item.completed":
 		var item struct{ Type, Text string }
-		if json.Unmarshal(l.Item, &item) == nil && item.Type == "agent_message" {
-			return harnessRecord{texts: []string{item.Text}}
+		if json.Unmarshal(l.Item, &item) != nil || item.Type == "error" {
+			return harnessRecord{}
 		}
+		if item.Type == "agent_message" {
+			return harnessRecord{texts: []string{item.Text}, works: true}
+		}
+		return harnessRecord{works: true}
 	case "turn.completed":
 		return harnessRecord{failure: new(string), done: true}
 	case "turn.failed":
@@ -143,7 +149,7 @@ func copilotRecord(l harnessLine) harnessRecord {
 	json.Unmarshal(l.Data, &data)
 	switch l.Type {
 	case "assistant.message":
-		return harnessRecord{texts: []string{data.Content}}
+		return harnessRecord{texts: []string{data.Content}, works: true}
 	case "session.error":
 		failure := firstLine(data.Message, "session error")
 		return harnessRecord{failure: &failure, note: data.Message}
@@ -241,10 +247,18 @@ func (o *harnessOutput) add(line string) {
 	if record.failure != nil {
 		o.failure = *record.failure
 	}
-	if record.note != "" || record.failure != nil || len(record.texts) > 0 {
+	if record.note != "" || record.failure != nil || record.works {
 		o.note = record.note
 	}
 	o.done = o.done || record.done
+}
+
+// reason is the harness's own account of a failure that its stream reports.
+func (o *harnessOutput) reason() string {
+	if o.failure == "" {
+		return ""
+	}
+	return o.note
 }
 
 // explanation is what standard output says about a failure. Plain text mixes

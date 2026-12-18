@@ -82,22 +82,15 @@ func TestHarnessCommand(t *testing.T) {
 			t.Fatalf("got %q", got)
 		}
 	})
-	t.Run("flags stay in front of a closing double dash", func(t *testing.T) {
-		for _, test := range []struct{ command, want []string }{
-			{[]string{"claude", "-p", "--", "{prompt}"}, []string{"claude", "-p", flag, "--resume", session, "--", "CONTINUE"}},
-			{[]string{"npx", "--", "codex", "{prompt}"}, []string{"npx", "--", "codex", "CONTINUE", flag, "--resume", session}},
-		} {
-			s := testSettings(t, func(c config) {
-				c["harness"]["command"] = test.command
-				c["harness"]["extra_args"] = []string{flag}
-			})
-			write(t, s.path("continue.txt"), "CONTINUE\n")
-			s.values["harness"]["continue_prompt"] = "continue.txt"
-			got, err := commandArgs(s, prompt{}, session)
-			must(t, err)
-			if !slices.Equal(got, test.want) {
-				t.Errorf("got  %q\nwant %q", got, test.want)
-			}
+	t.Run("a wrapper from an earlier release still gets its flags after the double dash", func(t *testing.T) {
+		s := testSettings(t, func(c config) {
+			c["harness"]["command"] = []string{"bash", "-c", `exec claude -p "$@"`, "--", "{prompt}"}
+			c["harness"]["extra_args"] = []string{flag}
+		})
+		got, err := commandArgs(s, prompt{Body: "BODY"}, "")
+		must(t, err)
+		if !slices.Equal(got, []string{"bash", "-c", `exec claude -p "$@"`, "--", "BODY", flag}) {
+			t.Fatalf("got %q", got)
 		}
 	})
 	t.Run("a prompt that names a placeholder stays text", func(t *testing.T) {
@@ -135,7 +128,7 @@ func TestHarnessOutput(t *testing.T) {
 	for _, test := range []struct {
 		name, stdout, stderr, code string
 		session, answer            string // answer is a substring, empty means no answer
-		fails, budget              bool
+		fails, budget, lost        bool
 	}{
 		{name: "claude", stdout: recorded(t, "claude.jsonl"), code: "0", session: "2837cdbe-4b84-475d-a81d-14cd605e0a41", answer: "Mock answer from mock-model"},
 		{name: "codex", stdout: recorded(t, "codex.jsonl"), code: "0", session: "01a28a10-c31e-7a81-aef6-e7b9989b59e8", answer: "Mock answer from mock-model"},
@@ -157,6 +150,11 @@ func TestHarnessOutput(t *testing.T) {
 		{name: "a stream NightAgent does not know", stdout: `{"type":"init","session_id":"g"}` + "\n" + `{"type":"message","content":"Hi"}` + "\n" + `{"type":"result","status":"success"}`, code: "0", session: "g", answer: "Hi"},
 		{name: "pi recovers from a limit and then fails", stdout: recorded(t, "pi-limit.jsonl") + recorded(t, "pi.jsonl") + `{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"400: prompt is too long"}}`, code: "0", session: "01a28a10-c3c6-74df-b260-4f53df2f7d01", fails: true},
 		{name: "codex reconnects and then fails", stdout: `{"type":"thread.started","thread_id":"t"}` + "\n" + `{"type":"error","message":"Reconnecting after 429"}` + "\n" + `{"type":"turn.failed","error":{"message":"context window exceeded"}}`, code: "1", session: "t", fails: true},
+		{name: "codex works on after a limit and then crashes", stdout: `{"type":"thread.started","thread_id":"t"}` + "\n" + `{"type":"error","message":"Reconnecting after 429"}` + "\n" + `{"type":"item.completed","item":{"type":"command_execution"}}`, stderr: "panic: index out of range\n", code: "101", session: "t", fails: true},
+		{name: "copilot works on after a limit and then fails", stdout: `{"type":"session.start","data":{"sessionId":"c"}}` + "\n" + `{"type":"session.error","data":{"message":"429 rate limit"}}` + "\n" + `{"type":"assistant.message","data":{"content":"Back"}}` + "\n" + `{"type":"result","sessionId":"c","exitCode":1}`, code: "1", session: "c", fails: true},
+		{name: "codex fails for its own reason after an old limit on stderr", stdout: `{"type":"thread.started","thread_id":"t"}` + "\n" + `{"type":"turn.failed","error":{"message":"context window exceeded"}}`, stderr: "429, retrying\n", code: "1", session: "t", fails: true},
+		{name: "claude names a lost session on stderr only", stdout: `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s"}`, stderr: "No conversation found with session ID: s\n", code: "1", session: "s", fails: true, lost: true},
+		{name: "claude names a lost session in its result", stdout: `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s","errors":["No conversation found with session ID: s"]}`, code: "1", session: "s", fails: true, lost: true},
 		{name: "codex stops right after a limit", stdout: `{"type":"thread.started","thread_id":"t"}` + "\n" + `{"type":"error","message":"429 Too Many Requests"}`, code: "1", session: "t", fails: true, budget: true},
 		{name: "silence", stdout: "", code: "0", fails: true},
 		{name: "a stream that stops early", stdout: `{"type":"system","subtype":"init","session_id":"s"}`, code: "0", session: "s", fails: true},
@@ -164,8 +162,8 @@ func TestHarnessOutput(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			o := replay(t, test.stdout, test.stderr, test.code)
-			if o.session != test.session || (o.err != nil) != test.fails || isBudget(s, o) != test.budget {
-				t.Fatalf("session %q, budget %t, error %v", o.session, isBudget(s, o), o.err)
+			if o.session != test.session || (o.err != nil) != test.fails || isBudget(s, o) != test.budget || isLostSession(s, o) != test.lost {
+				t.Fatalf("session %q, budget %t, lost %t, error %v", o.session, isBudget(s, o), isLostSession(s, o), o.err)
 			}
 			if !strings.Contains(o.answer, test.answer) || test.answer == "" && o.answer != "" {
 				t.Fatalf("answer %q", o.answer)
@@ -488,6 +486,13 @@ func TestDoctorShowsHarnessCommand(t *testing.T) {
 	}
 	if err := checkHarness(s); err != nil {
 		t.Fatal(err)
+	}
+	if warning := harnessWarning(s); warning != "" {
+		t.Fatalf("a preset gets a warning: %s", warning)
+	}
+	s.values["harness"]["command"] = []string{filepath.Join(dir, "codex"), "exec", "--", "{prompt}"}
+	if warning := harnessWarning(s); !strings.Contains(warning, "harness.command") || !strings.Contains(warning, extraArgsSlot) {
+		t.Fatalf("flags after a double dash get no warning: %q", warning)
 	}
 	s.values["harness"]["resume_command"] = []string{filepath.Join(dir, "missing"), "{session_id}", "{prompt}"}
 	if err := checkHarness(s); err == nil || !strings.Contains(err.Error(), "missing") {

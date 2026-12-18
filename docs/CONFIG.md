@@ -22,7 +22,7 @@ The harness is the coding agent NightAgent runs. The `harness` section spells ou
 | `resume_args` | Arguments that continue a saved session, added after the extra flags. With neither these nor a `resume_command`, a waiting prompt starts over in a new session. |
 | `resume_command` | The whole command for a saved session, for a harness that resumes differently. When set, `command` and `resume_args` are not used for saved sessions. |
 
-Each YAML array entry is one argument, and no shell is involved. `{prompt}`, `{night_note}` and `{session_id}` are replaced inside an argument. `{extra_args}` must be an entry of its own. End a command with `--` and `'{prompt}'` when the harness allows it, so that a prompt starting with a dash, such as a Markdown list, is not read as a flag. Without `{extra_args}`, the flags then go before that `--`.
+Each YAML array entry is one argument, and no shell is involved. `{prompt}`, `{night_note}` and `{session_id}` are replaced inside an argument. `{extra_args}` must be an entry of its own. End a command with `--` and `'{prompt}'` when the harness allows it, so that a prompt starting with a dash, such as a Markdown list, is not read as a flag. Such a command needs `'{extra_args}'` before the `--`, because flags after it are read as text. `nightagent doctor` warns when it is missing.
 
 The flags in the recipes for Claude Code, Codex and Copilot skip permission checks, so the harness can run any command as the service account. Use them on a VM where that is acceptable. Without them, set `extra_args: []`, but nobody is there at night to approve anything, so the harness usually cannot edit, test or commit, and the step can still end as done.
 
@@ -79,7 +79,7 @@ harness:
   command: [/usr/local/bin/my-agent, --prompt, '{prompt}']
 ```
 
-NightAgent recognises the JSON lines of the four harnesses above, and of tools that copy Claude's `stream-json`. From them it reads the session, the final answer and failures. From any other harness it takes everything printed to standard output as the answer, and a nonzero exit code as a failure. That failure counts as a usage limit when `budget.patterns` matches the last line of standard output or the last ten lines of standard error. Without a recognised session, the wait then starts the prompt again from the beginning.
+NightAgent recognises the JSON lines of the four harnesses above, and of tools that copy Claude's `stream-json`. From them it reads the session, the final answer and failures. From any other harness it takes everything printed to standard output as the answer, and a nonzero exit code as a failure. That failure counts as a usage limit when `budget.patterns` matches the last line of standard output or the last ten lines of standard error. After a timeout, only standard error counts. Without a recognised session, the wait then starts the prompt again from the beginning.
 
 You can switch while a run is active. Attempts already running finish with the old command. A step that is waiting starts a new session in the new harness, in the same worktree, and its timeline says so. NightAgent tells harnesses apart by the name of the executable. If both commands start with the same launcher, such as `npx`, the new harness is first asked for the old session, and starts a new one when it reports that the session does not exist.
 

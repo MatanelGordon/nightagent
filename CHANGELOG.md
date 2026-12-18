@@ -6,9 +6,9 @@
 - `harness.extra_args` adds flags such as `--dangerously-skip-permissions` to every run. In Settings you type them as words, with quotes around spaces. `{extra_args}` picks their place in the command.
 - `harness.resume_command` sets the whole command for a saved session. Codex needs this.
 - Fix: Claude Code refused a prompt that starts with a dash, such as a Markdown list. The default command now passes the prompt after `--`. An existing YAML file keeps its old command, so pick Claude Code in Settings, which keeps a full path to `claude`, or copy the new command to get the fix.
-- `doctor` prints the exact commands for new and saved sessions.
+- `doctor` prints the exact commands for new and saved sessions, and warns when flags would land after a `--`.
 - Switching harness while a step waits starts a new session instead of resuming one the new harness does not know.
-- A failure counts as a usage limit only when the harness says so at the end: in its own failure message, the last lines of standard error, or the last line of plain text. An earlier mention, such as a file named `budget.go`, no longer causes a wait.
+- A failure counts as a usage limit only when the harness gives that reason, or, if it gives none, when the last lines of its output do. An earlier mention, such as a file named `budget.go`, or a Git error no longer causes a wait.
 - Settings refuses to test a harness while the form has unsaved changes, and the result names the harness it ran.
 - `claude.command` and the related `claude.*` settings, variables and `POST /api/test/claude` still work under their old names. Saving from Settings writes the new ones, which older releases cannot read. `GET /api/settings` now returns these values under `harness`.
 - In `diagnostics`, `executables.claude` is now `executables.harness`.

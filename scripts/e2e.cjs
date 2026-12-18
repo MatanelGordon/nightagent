@@ -134,6 +134,10 @@ async function main() {
     assert.match(await field('Command').inputValue(),/^\/opt\/tools\/claude -p --output-format/);
     await save();
     await page.getByText('Settings saved.',{exact:true}).first().waitFor();
+    await page.getByRole('button',{name:'Pi',exact:true}).click();
+    assert.match(await field('Command').inputValue(),/^pi /);
+    await page.getByRole('button',{name:'Claude Code',exact:true}).click();
+    assert.match(await field('Command').inputValue(),/^\/opt\/tools\/claude /);
     await field('Command').fill(original);
     await save();
     await page.getByText('Settings saved.',{exact:true}).first().waitFor();
