@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -12,10 +13,12 @@ import (
 // cross a real process boundary.
 func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && os.Args[1] == scriptCommand {
+		code := 0
 		if err := runScriptChild(os.Stdin, os.Stdout); err != nil {
-			os.Exit(1)
+			code = 1
 		}
-		return
+		// With the race detector, os.Exit sleeps for half of the script time limit.
+		syscall.Exit(code)
 	}
 	os.Exit(m.Run())
 }
