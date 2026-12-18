@@ -85,7 +85,7 @@ def environment():
     keep = {key: os.environ[key] for key in ("LANG", "TERM") if key in os.environ}
     return {**keep, "HOME": str(HOME), "PATH": f"{SHIM}:{TOOLS}/node/bin:/usr/local/bin:/usr/bin:/bin",
             "MOCK_KEY": "test-key-1", "CODEX_HOME": str(HOME / ".codex"),
-            "ANTHROPIC_BASE_URL": URL, "ANTHROPIC_API_KEY": "test-key-1", "CLAUDE_CODE_MAX_RETRIES": "0",
+            "ANTHROPIC_BASE_URL": URL, "CLAUDE_CODE_OAUTH_TOKEN": "test-key-1", "CLAUDE_CODE_MAX_RETRIES": "0",
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "PI_OFFLINE": "1", "COPILOT_OFFLINE": "true",
             "COPILOT_PROVIDER_BASE_URL": URL + "/v1", "COPILOT_PROVIDER_API_KEY": "test-key-1"}
 
@@ -165,6 +165,7 @@ def verify(session, doctor):
     assert models == {"mock-model"}, models
     effect = ""
     if NAME == "claude":
+        assert "You've hit your 5-hour limit" in log, "this was not a subscription limit"
         assert log.count('"permissionMode":"bypassPermissions"') >= 2, "the flag had no effect"
         effect = ", permissionMode=bypassPermissions"
     if NAME == "codex":

@@ -26,10 +26,14 @@ const (
 	diagnosticLineSize = 16384
 )
 
+// Frames of a stack trace would push out the message above them.
+var stackFrame = regexp.MustCompile(`^\s+at `)
+
 type outcome struct {
 	answer, session string
 	reason          string // the harness's own explanation of its failure
 	diagnostics     string // that explanation and the end of the error output
+	final           bool   // trying again cannot help
 	code            int
 	err             error
 }
@@ -117,6 +121,7 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 	answer, problem := output.finish()
 	result.answer = answer
 	result.reason = output.reason()
+	result.final = output.final
 	switch {
 	case ctx.Err() != nil:
 		result.err = ctx.Err()
@@ -132,7 +137,7 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 
 // appendDiagnostic returns the last lines including this one.
 func appendDiagnostic(lines []string, line string) []string {
-	if strings.TrimSpace(line) == "" {
+	if strings.TrimSpace(line) == "" || stackFrame.MatchString(line) {
 		return lines
 	}
 	kept := slices.Clone(lines[max(0, len(lines)-diagnosticLines+1):])
@@ -140,7 +145,7 @@ func appendDiagnostic(lines []string, line string) []string {
 }
 
 func isBudget(s *settings, o outcome) bool {
-	if o.err == nil {
+	if o.err == nil || o.final {
 		return false
 	}
 	if slices.Contains(s.values["budget"]["exit_codes"].([]int), o.code) {
@@ -339,7 +344,7 @@ func (e *engine) complete(j job, s *settings, o outcome, branch, commits, diff s
 		if p.Options.MaxRetries != nil {
 			maxRetries = *p.Options.MaxRetries
 		}
-		if p.Failures <= maxRetries {
+		if p.Failures <= maxRetries && !o.final {
 			p.Next = now.Add(retryDelay(s.duration("budget", "backoff"), p.Failures))
 			transition(p, "retrying", o.err.Error(), now)
 		} else {

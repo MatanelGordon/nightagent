@@ -79,7 +79,9 @@ harness:
   command: [/usr/local/bin/my-agent, --prompt, '{prompt}']
 ```
 
-NightAgent recognises the JSON lines of the four harnesses above, and of tools that copy Claude's `stream-json`. From them it reads the session, the final answer and failures. From any other harness it takes everything printed to standard output as the answer, and a nonzero exit code as a failure. That failure counts as a usage limit when `budget.patterns` matches the last line of standard output or the last ten lines of standard error. After a timeout, only standard error counts. Without a recognised session, the wait then starts the prompt again from the beginning.
+NightAgent recognises the JSON lines of the four harnesses above, and of tools that copy Claude's `stream-json`. From them it reads the session, the final answer and failures. From any other harness it takes everything printed to standard output as the answer, and a nonzero exit code as a failure.
+
+A failure counts as a usage limit when `budget.patterns` matches the reason the harness gives. If it gives none, the last ten lines of standard error count, without stack traces, and so does the last line of a plain-text answer, unless the attempt timed out. Without a recognised session, the wait starts the prompt again from the beginning. A run that Claude Code stops at your own `--max-budget-usd` fails at once, because another attempt would spend that amount again.
 
 You can switch while a run is active. Attempts already running finish with the old command. A step that is waiting starts a new session in the new harness, in the same worktree, and its timeline says so. NightAgent tells harnesses apart by the name of the executable. If both commands start with the same launcher, such as `npx`, the new harness is first asked for the old session, and starts a new one when it reports that the session does not exist.
 

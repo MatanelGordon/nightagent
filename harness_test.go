@@ -128,12 +128,20 @@ func TestHarnessOutput(t *testing.T) {
 	for _, test := range []struct {
 		name, stdout, stderr, code string
 		session, answer            string // answer is a substring, empty means no answer
-		fails, budget, lost        bool
+		fails, budget, lost, final bool
 	}{
 		{name: "claude", stdout: recorded(t, "claude.jsonl"), code: "0", session: "2837cdbe-4b84-475d-a81d-14cd605e0a41", answer: "Mock answer from mock-model"},
 		{name: "codex", stdout: recorded(t, "codex.jsonl"), code: "0", session: "01a28a10-c31e-7a81-aef6-e7b9989b59e8", answer: "Mock answer from mock-model"},
 		{name: "copilot", stdout: recorded(t, "copilot.jsonl"), code: "0", session: "c251c0f2-1505-4d39-ab5f-b97caf3fd847", answer: "Mock answer from mock-model"},
 		{name: "pi", stdout: recorded(t, "pi.jsonl"), code: "0", session: "01a28a10-c3c6-74df-b260-4f53df2f7d01", answer: "Mock answer from mock-model"},
+		{name: "claude limit", stdout: recorded(t, "claude-limit.jsonl"), code: "1", session: "04765aab-3936-467c-8903-e2eca927a30c", answer: "hit your 5-hour limit", fails: true, budget: true},
+		{name: "claude limit printed as plain text", stdout: "You've hit your weekly limit · resets 9:58pm (Asia/Jerusalem)\n", code: "1", answer: "weekly limit", fails: true, budget: true},
+		{name: "claude leaves the reason to stderr", stdout: `{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"s"}`, stderr: "Usage limit reached\n", code: "1", session: "s", fails: true, budget: true},
+		{name: "claude stops at the user's own spending cap", stdout: `{"type":"result","subtype":"error_max_budget_usd","is_error":true,"session_id":"s","errors":["Reached maximum budget ($0.5)"]}`, code: "1", session: "s", fails: true, final: true},
+		{name: "copilot names a quota only in its error code", stdout: `{"type":"session.error","data":{"errorType":"query","providerErrorCode":"quota_exceeded","message":"402 refused","statusCode":402}}` + "\n" + `{"type":"result","sessionId":"c","exitCode":1}`, code: "1", session: "c", fails: true, budget: true},
+		// Copilot before 1.0.128 has no session.start line.
+		{name: "older copilot", stdout: `{"type":"assistant.message","data":{"content":"The answer"}}` + "\n" + `{"type":"result","sessionId":"c","exitCode":0}`, code: "0", session: "c", answer: "The answer"},
+		{name: "a crash with a stack trace", stderr: "Error: 429 Too Many Requests\n" + strings.Repeat("    at call (file.js:1:1)\n", 12) + "\nNode.js v24.0.0\n", code: "1", fails: true, budget: true},
 		{name: "codex limit", stdout: recorded(t, "codex-limit.jsonl"), code: "1", session: "01a28a10-cea8-7183-bd92-02956cd48b8b", fails: true, budget: true},
 		// Pi reports a provider error in its stream and still exits 0.
 		{name: "pi limit with exit code 0", stdout: recorded(t, "pi-limit.jsonl"), code: "0", session: "01a28a10-cf69-77b9-a79e-a65609f44752", fails: true, budget: true},
@@ -165,11 +173,22 @@ func TestHarnessOutput(t *testing.T) {
 			if o.session != test.session || (o.err != nil) != test.fails || isBudget(s, o) != test.budget || isLostSession(s, o) != test.lost {
 				t.Fatalf("session %q, budget %t, lost %t, error %v", o.session, isBudget(s, o), isLostSession(s, o), o.err)
 			}
+			if o.final != test.final {
+				t.Fatalf("final %t", o.final)
+			}
 			if !strings.Contains(o.answer, test.answer) || test.answer == "" && o.answer != "" {
 				t.Fatalf("answer %q", o.answer)
 			}
 		})
 	}
+	t.Run("the patterns of an earlier release recognise Claude's limit", func(t *testing.T) {
+		old := testSettings(t, func(c config) {
+			c["budget"]["patterns"] = []string{`(?i)usage limit|rate.?limit|quota|budget|overloaded|\b429\b`}
+		})
+		if !isBudget(old, replay(t, recorded(t, "claude-limit.jsonl"), "", "1")) {
+			t.Fatal("an existing YAML file misses the limit")
+		}
+	})
 	t.Run("a sub-agent does not write the final answer", func(t *testing.T) {
 		stream := strings.Join([]string{
 			`{"type":"session.start","data":{"sessionId":"s"}}`,
@@ -282,6 +301,21 @@ func TestHarnessLimitAndResume(t *testing.T) {
 	must(t, err)
 	if !strings.HasPrefix(string(b), "## Summary") {
 		t.Fatalf("result: %s", b)
+	}
+}
+
+func TestHarnessSpendingCapIsFinal(t *testing.T) {
+	s := testSettings(t, func(c config) {
+		c["harness"]["command"] = []string{"sh", "-c", `echo '{"type":"result","subtype":"error_max_budget_usd","is_error":true}'; exit 1`, "{prompt}"}
+		c["budget"]["max_retries"] = 3
+	})
+	prompts(t, s, map[string]string{"1a-work.md": "---\nskip_report: true\n---\nDo the work"})
+	e := engineFor(t, s)
+	defer e.close()
+	id := startTest(t, e)
+	p := finish(t, e, id, func(r *run) bool { return !r.Finished.IsZero() }).Steps[0]
+	if p.Status != "failed" || p.Attempts != 1 || p.Waits != 0 {
+		t.Fatalf("spent past the user's cap: %+v", p)
 	}
 }
 

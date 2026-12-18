@@ -16,10 +16,20 @@ import json
 import os
 import re
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT, LOG = int(sys.argv[1]), sys.argv[2]
-LIMIT_MESSAGE = "Mock usage limit reached"
+# It names no limit on purpose, so a check passes only on what a CLI itself reports.
+REFUSAL = "Mock provider refused the request"
+
+
+def subscription_limit():
+    """The headers Anthropic sends when a Claude subscription runs out."""
+    reset = str(int(time.time()) + 3600)
+    return {"anthropic-ratelimit-unified-" + name: value for name, value in (
+        ("status", "rejected"), ("reset", reset), ("representative-claim", "five_hour"),
+        ("5h-status", "rejected"), ("5h-reset", reset))}
 
 
 def user_text(message):
@@ -59,11 +69,13 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def reply(self, status, payload, kind="application/json"):
+    def reply(self, status, payload, kind="application/json", headers=None):
         data = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(data)
 
@@ -97,10 +109,12 @@ class Handler(BaseHTTPRequestHandler):
         with open(LOG, "a") as log:
             log.write(json.dumps({"path": path, "model": body.get("model"), "limited": limited, "turns": turns}) + "\n")
         if limited:
-            error = {"type": "rate_limit_error", "code": "rate_limit_exceeded", "message": LIMIT_MESSAGE}
             with open(LOG + ".limit") as limit:
                 status = int(limit.read().strip() or 429)
-            return self.reply(status, {"type": "error", "error": error})
+            code = "quota_exceeded" if status == 402 else "rate_limit_exceeded"
+            error = {"type": "rate_limit_error", "code": code, "message": REFUSAL}
+            headers = subscription_limit() if path.endswith("/messages") else None
+            return self.reply(status, {"type": "error", "error": error}, headers=headers)
         # Claude Code joins a refused prompt and the next one into a single message.
         seen = "\n".join(turns)
         prompts = sum(seen.count(mark) for mark in ("[MOCK-TASK]", "Continue where you left off"))
