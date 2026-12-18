@@ -40,7 +40,7 @@ Sourcing `nightagent.env` with `sh` needs values without unquoted spaces. For a 
 
 A one-minute schedule creates 1,440 runs a day, and NightAgent never deletes archives, results or reports. Watch the disk space in `diagnostics`.
 
-Back up `scheduled/`, `results/` and `archive/` together while the service is stopped. `results/.schedules/` holds the next dates and what has already run. Before you return to a version without recurring prompts, set `recurring.enabled: false`, let the active run finish, then remove the `recurring` section and `folders.scheduled` from the YAML file, because older versions reject unknown keys.
+Back up `scheduled/`, `results/` and `archive/` together while the service is stopped. `results/.schedules/` holds the next dates and what has already run. Before you return to a version without recurring prompts, set `recurring.enabled: false`, let the active run finish, then remove the `recurring` section and `folders.scheduled` from the YAML file, because older versions reject unknown keys. Release 0.1.1 also rejects the `harness` section, as described under upgrades.
 
 ## Inspect problems from inside the VM
 
@@ -60,7 +60,7 @@ Run `doctor` as the same user and with the same environment as the service to te
 | Recurring prompt did not run | Open it on the Schedules page. The state says why: disabled, suspended, blocked or waiting for another run. A date is skipped if the previous run of the same prompt was still unfinished. Run `validate` for file problems, and search the journal for `recurring` and the schedule ID. |
 | Saved state of a schedule is damaged | NightAgent stops that schedule instead of guessing, so nothing runs twice. Restore `results/.schedules/<id>.json` from a backup, or remove it to start from the next future date. Then restart. |
 | Schedules stay silent after the clock was wrong | NightAgent never runs a date before the last recorded start. If the clock was far ahead at that start, copy the schedule to a new folder name. |
-| A save says an earlier one is unfinished | Someone else wrote the folder again while a save was replacing it, or after the service stopped during one. The versions from that save are in `scheduled/.transactions`. Copy what you need into the schedule folder, then remove `<id>.old` and `<id>.new`. |
+| A save says an earlier one is unfinished | Someone else wrote the folder again while a save was replacing it, or after the service stopped during one. The versions from that save are in `scheduled/.transactions`. Copy what you need into the schedule folder, then remove `<id>.old` and `<id>.new`. Do this before you remove the schedule itself, or the older version comes back. |
 | A step waits for budget | Read `share/results/<run-id>/.state/<prompt>.log` for the exact provider message. Compare it with `budget.patterns` and check the next attempt and session ID in `run.json`. |
 | The harness fails at once | Run `doctor` to see the exact commands, then run one by hand as the service account. Check that flags in `harness.extra_args` belong to this harness. |
 | Session resume fails | Inspect the captured session ID, the harness's data directory, provider environment, and Git worktree. Restore the same service home when moving a run. |
