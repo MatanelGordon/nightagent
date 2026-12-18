@@ -11,6 +11,82 @@ Every YAML key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`. For example,
 
 The Settings UI masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. Run now starts immediately and uses the next occurrence of each configured cutoff time. Running processes keep the configuration they started with.
 
+## Choose a harness
+
+The harness is the coding agent NightAgent runs. The `harness` section spells out its command, so switching means changing the command, not learning a new set of options. On the Settings page, **Fill in a harness** writes any of the recipes below into the form. Press **Test harness** after saving, or run `nightagent doctor`, which prints the exact commands for new and saved sessions.
+
+| Setting | What it controls |
+| --- | --- |
+| `command` | Executable and arguments for a new session. |
+| `extra_args` | Flags added to every run, such as `--dangerously-skip-permissions`. They go where `{extra_args}` stands, or at the end. `model` and the prompt's own `model` and `extra_args` follow them. |
+| `resume_args` | Arguments that continue a saved session, added after the extra flags. |
+| `resume_command` | The whole command for a saved session, for a harness that resumes differently. When set, `command` and `resume_args` are not used for saved sessions. |
+
+Each YAML array entry is one argument, and no shell is involved. `{prompt}`, `{night_note}` and `{session_id}` are replaced inside an argument. `{extra_args}` must be an entry of its own. End a command with `--` and `'{prompt}'` when the harness allows it, so that a prompt starting with a dash, such as a Markdown list, is not read as a flag.
+
+Flags that skip permission checks let the harness run any command as the service account. Use them on a VM where that is acceptable.
+
+### Claude Code
+
+```yaml
+harness:
+  command: [claude, -p, --output-format, stream-json, --verbose, --append-system-prompt, '{night_note}', '{extra_args}', --, '{prompt}']
+  resume_command: []
+  resume_args: [--resume, '{session_id}']
+  extra_args: [--dangerously-skip-permissions]
+```
+
+### Codex
+
+```yaml
+harness:
+  command: [codex, exec, --json, --skip-git-repo-check, '{extra_args}', "{night_note}\n\n{prompt}"]
+  resume_command: [codex, exec, '{extra_args}', resume, --json, --skip-git-repo-check, '{session_id}', '{prompt}']
+  resume_args: []
+  extra_args: [--dangerously-bypass-approvals-and-sandbox]
+```
+
+`extra_args: [--sandbox, workspace-write]` keeps the Codex sandbox on.
+
+### Copilot
+
+```yaml
+harness:
+  command: [copilot, -p, "{night_note}\n\n{prompt}", --output-format, json, --stream, 'off', --no-ask-user, --no-auto-update]
+  resume_command: []
+  resume_args: ['--resume={session_id}']
+  extra_args: [--allow-all]
+```
+
+### Pi
+
+```yaml
+harness:
+  command: [pi, --print, --mode, json, --append-system-prompt, '{night_note}', '{extra_args}', --, '{prompt}']
+  resume_command: []
+  resume_args: [--session, '{session_id}']
+  extra_args: []
+```
+
+Pi does not ask for permission, so it needs no extra flag.
+
+### Anything else
+
+Any command that takes a prompt and exits works, including your own wrapper script:
+
+```yaml
+harness:
+  command: [/usr/local/bin/my-agent, --prompt, '{prompt}']
+```
+
+NightAgent recognises the JSON lines of the four harnesses above, and of tools that copy Claude's `stream-json`. From them it reads the session, the final answer and failures. From any other harness it takes everything printed to standard output as the answer, and a nonzero exit code as a failure. Without a recognised session, a usage-limit wait starts the prompt again from the beginning.
+
+Switching is safe while a run is active. Attempts already running finish with the old command. A step that is waiting starts a new session in the new harness, in the same worktree, and its timeline says so.
+
+### Settings from earlier releases
+
+Earlier releases kept these settings under `claude`. `claude.command`, `NIGHTAGENT_CLAUDE_COMMAND` and the others still work, and saving from the Settings page moves them to `harness`. If both are set, `harness` wins. `budget.lost_session_pattern` in an existing YAML file keeps its old value, so copy the new one from `nightagent.example.yaml` to recognise lost Codex, Copilot and Pi sessions.
+
 ## Prompts
 
 The default name layout is `<step>[chain][-slug].md`. For example, `1a-review.md` and `2a-test.md` run sequentially, while `1b-docs.md` runs in its own chain. Files such as `notes.md` are listed as ignored. A duplicate numeric position in a chain blocks the run. Number exchanges preserve file content, slug, and chain suffix. Share folders should be on a filesystem that supports advisory locking, atomic rename, and file synchronization.
@@ -21,7 +97,7 @@ A prompt may start with YAML front matter between two `---` lines.
 | --- | --- |
 | `workdir` | With no repo, an absolute path or a path relative to the configuration directory. With a repo, a relative subdirectory of the worktree. |
 | `repo` | Local Git repository path. All steps in a chain must resolve to the same repository setting. |
-| `model` | Claude model to pass using `--model`. |
+| `model` | Model to pass using `--model`. |
 | `extra_args` | Additional literal argv entries after the global extras and model. |
 | `timeout` | Attempt time as a Go duration, for example `25m` or `1h15m`. |
 | `max_retries` | Ordinary retry count after the first failure. Zero disables ordinary retries. |
@@ -29,12 +105,12 @@ A prompt may start with YAML front matter between two `---` lines.
 
 ## Command and template inputs
 
-`claude-setup` reuses `claude.command`, `claude.extra_args` and `claude.model` for its merge session, with a setup note in place of `{night_note}`. `claude.settings_wanted` names a JSON file holding the Claude Code settings NightAgent wants; the default asks for `env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (no autoupdater, telemetry or error reporting on an offline VM) and denies `Bash(git push:*)` to match `chains.never_push`. Remove the deny rule if you allow pushes. `claude.settings_prompt` is the merge instruction template; it receives `{target}`, `{current}` (your settings with secrets hidden) and `{wanted}`. See [Operations](OPERATIONS.md#merge-nightagents-claude-settings).
+`claude-setup` reuses `harness.command`, `harness.extra_args` and `harness.model` for its merge session, with a setup note in place of `{night_note}`. `claude.settings_wanted` names a JSON file holding the Claude Code settings NightAgent wants; the default asks for `env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (no autoupdater, telemetry or error reporting on an offline VM) and denies `Bash(git push:*)` to match `chains.never_push`. Remove the deny rule if you allow pushes. `claude.settings_prompt` is the merge instruction template; it receives `{target}`, `{current}` (your settings with secrets hidden) and `{wanted}`. See [Operations](OPERATIONS.md#merge-nightagents-claude-settings).
 
-Each command YAML array entry is a distinct argument. `{prompt}`, `{night_note}`, and `{session_id}` are substituted inside argument strings. The resume command uses the continuation file as its prompt. A missing session triggers a fresh attempt if its diagnostic matches `budget.lost_session_pattern`.
+A saved session gets the text of `harness.continue_prompt` as its `{prompt}`. A missing session triggers a fresh attempt if its diagnostic matches `budget.lost_session_pattern`.
 
 The summarizer JSON schema uses `title`, `tldr`, `decisions` with `what` and `why`, `needs_attention`, `left_undone`, and `notes`. The Go HTML template receives run metadata, step state, a timeline, the validated summary, and report links. HTML is escaped by Go's template package. Template edits influence new or regenerated reports.
 
-Short reports go directly to the final JSON prompt. Longer transcripts use the map and reduce templates. The renderer supplies the report layout and timeline, removes fenced patches from the model input, and links GitHub PRs mentioned in Claude’s final result. The report shows provider token counts and cost when available.
+Short reports go directly to the final JSON prompt. Longer transcripts use the map and reduce templates. The renderer supplies the report layout and timeline, removes fenced patches from the model input, and links GitHub PRs mentioned in the final result. The report shows provider token counts and cost when available.
 
 For an authorized OpenRouter test, use `VLLM_URL=https://openrouter.ai/api/v1` and an OpenRouter model ID. Set `report.reasoning_effort: none` if the model supports it and you want to reserve the output budget for the summary. The example leaves this setting empty for internal vLLM deployments.

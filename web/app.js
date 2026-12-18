@@ -157,7 +157,7 @@ function runDetail(run) {
     lanes(run.steps, step => stepCard(run, step));
 }
 function responses() {
-  return header('Responses', 'Open morning reports and raw Claude output.') +
+  return header('Responses', 'Open morning reports and raw output.') +
     (state.runs.length ? state.runs.map(run => '<section class="panel"><div class="section-title"><h2>' + esc(run.id) +
       '</h2>' + link('Night overview', indexHref(run)) + '</div>' +
       run.steps.map(step => '<article class="list-row"><div class="row"><div><h3><a href="' + esc(stepHref(run,step)) + '">' +
@@ -176,7 +176,7 @@ function detailInfo(run, step, rerun = false) {
 }
 function detailFacts(run, step) {
   return '<h2>Run details</h2><dl class="meta">' + [
-    ['Chain', step.chain], ['Session', step.session || '—'], ['Attempts', step.attempts], ['Budget waits', step.waits],
+    ['Chain', step.chain], ['Harness', step.harness || '—'], ['Session', step.session || '—'], ['Attempts', step.attempts], ['Budget waits', step.waits],
     ['Started', time(step.started)], ['Finished', time(step.finished)], ['Branch', step.branch || '—']
   ].map(([label,value]) => '<dt>' + label + '</dt><dd>' + esc(value) + '</dd>').join('') +
     '</dl><hr><h2>Timeline</h2><ol class="events">' + step.events.map(event =>
@@ -191,7 +191,7 @@ function renderLive() {
     if (!step) { page.innerHTML = empty('Step unavailable', 'This step could not be found.', link('View runs', '#runs')); return; }
     if (!$('#detail-header')) {
       page.innerHTML = '<div id="detail-header"></div><div class="details-grid" style="margin-top:14px"><section class="panel"><div class="section-title"><h2>Live log</h2>' +
-        button('Pause scrolling','scroll') + '</div><pre class="log" id="log" tabindex="0" aria-label="Claude log"></pre></section><section class="panel" id="detail-facts"></section></div>';
+        button('Pause scrolling','scroll') + '</div><pre class="log" id="log" tabindex="0" aria-label="Harness log"></pre></section><section class="panel" id="detail-facts"></section></div>';
       openLog(id, name);
     }
     replaceIfChanged($('#detail-header'), detailInfo(run, step, intent === 'rerun'));
@@ -271,27 +271,52 @@ function preview() {
     return format(line) + '<br>';
   }).join('');
 }
-const sections = {schedule:'Schedule',budget:'Budget & retries',chains:'Chains & Git',claude:'Claude Code',report:'Report model (vLLM)',folders:'Folders',server:'Server'};
+const sections = {schedule:'Schedule',budget:'Budget & retries',chains:'Chains & Git',harness:'Harness',claude:'Claude Code settings merge',report:'Report model (vLLM)',folders:'Folders',server:'Server'};
 const descriptions = {
   'schedule.days':'JSON array of weekday names. An empty array disables scheduled runs.',
   'schedule.start':'Local time to snapshot the inbox and start the scheduled run.',
   'schedule.stop_after':'Local time to stop launching attempts. Attempts already running can finish. Clear for no cutoff.',
-  'claude.command':'JSON array of arguments. Each array item is passed directly to the executable.',
+  'harness.command':'The command that starts a session: a JSON array, or words as you would type them. Placeholders: {prompt}, {night_note}, {extra_args}.',
+  'harness.resume_command':'The whole command for a saved session, with {session_id} and {prompt}. Leave empty to reuse the command above and add the resume args.',
+  'harness.resume_args':'Added after the extra args for a saved session, when there is no resume command.',
+  'harness.extra_args':'Flags added to every run, such as --dangerously-skip-permissions. They replace {extra_args}, or go at the end without it.',
+  'harness.model':'Passed as --model. Leave empty for the harness default.',
   'report.token':'Leave the masked value alone to keep the saved token.',
   'server.password':'Leave the masked value alone to keep the saved password.',
   'server.port':'TCP port for the UI and API. Restart the service to apply.',
   'server.bind':'Use 0.0.0.0 for remote browsers. Restart the service to apply.',
   'server.base_path':'Optional reverse proxy path, such as /nightagent. Restart the service to apply.'
 };
+// Reads words typed as in a terminal, with quotes around spaces.
+function parseWords(text, name) {
+  const quoted = /"([^"]*)"|'([^']*)'/g;
+  if (/["']/.test(text.replace(quoted,''))) throw new Error(name + ' has an unclosed quote.');
+  return (text.match(/(?:[^\s"']|"[^"]*"|'[^']*')+/g) || []).map(word => word.replace(quoted,(_, double, single) => double ?? single));
+}
+function presetButtons(presets) {
+  return '<div class="field"><strong id="preset-label">Fill in a harness</strong><div class="actions" role="group" aria-labelledby="preset-label">' +
+    presets.map(preset => button(preset.name,'preset',{value:preset.name})).join('') +
+    '</div><small id="preset-note" role="status">Fills the command fields below. Nothing changes until you save.</small></div>';
+}
+function applyPreset(name) {
+  const preset = settingsData.harness_presets.find(item => item.name === name);
+  const values = {command:preset.command,resume_command:preset.resume_command,resume_args:preset.resume_args,extra_args:[],model:''};
+  const fields = Object.keys(values).map(key => [key,$('#setting-harness-' + key)]);
+  const locked = fields.filter(([,input]) => input.dataset.environment).map(([key]) => settingsData.environment['harness.' + key]);
+  if (locked.length) throw new Error('Set by the environment: ' + locked.join(', ') + '. Remove it there to switch harness here.');
+  for (const [key,input] of fields) input.value = Array.isArray(values[key]) ? JSON.stringify(values[key]) : values[key];
+  $('#preset-note').textContent = name + ' is filled in, and the extra args and model are cleared. ' +
+    (preset.unattended ? 'To let it work without asking, add ' + preset.unattended + ' to Extra args. ' : 'It does not ask for permission. ') + 'Save settings to use it.';
+}
 async function settingsView(version) {
   settingsData = await api('settings');
   if (version !== routeVersion) return;
   const settings = settingsData;
   page.innerHTML = header('Settings', 'Configure this NightAgent service.') +
-    '<section class="panel"><div class="actions">' + button('Test Claude','test',{value:'claude'}) + button('Test vLLM connection','test',{value:'vllm'}) +
+    '<section class="panel"><div class="actions">' + button('Test harness','test',{value:'harness'}) + button('Test vLLM connection','test',{value:'vllm'}) +
     '</div><p id="settings-result" class="settings-result" role="status">' + esc(settingsSaved || (settings.restart_required ? 'Restart NightAgent to apply pending listener or path changes.' : '')) + '</p></section>' +
     '<form id="settings-form"><div class="settings-grid">' +
-    Object.entries(sections).map(([section,title]) => '<section class="panel"><h2>' + esc(title) + '</h2>' +
+    Object.entries(sections).map(([section,title]) => '<section class="panel"><h2>' + esc(title) + '</h2>' + (section === 'harness' ? presetButtons(settings.harness_presets) : '') +
       Object.entries(settings.values[section]).map(([name,value]) => {
         const key = section + '.' + name;
         const origin = settings.environment[key];
@@ -364,6 +389,8 @@ page.addEventListener('click', async event => {
       editor = null;
       await promptsView(routeVersion);
       notify('Chain order updated.');
+    } else if (action === 'preset') {
+      applyPreset(value);
     } else if (action === 'test') {
       $('#settings-result').textContent = 'Testing…';
       try {
@@ -409,7 +436,8 @@ page.addEventListener('submit', async event => {
           value = Number(value);
         }
         if (input.dataset.type === 'list') {
-          try { value = JSON.parse(value); } catch { throw new Error(human(key) + ' requires a JSON array.'); }
+          if (section === 'harness' && !value.trim().startsWith('[')) value = parseWords(value,human(key));
+          else try { value = JSON.parse(value); } catch { throw new Error(human(key) + ' requires a JSON array.'); }
           if (!Array.isArray(value)) throw new Error(human(key) + ' requires a JSON array.');
         }
         (result[section] ||= {})[key] = value;

@@ -183,14 +183,14 @@ func proposeMerge(ctx context.Context, s *settings, current claudeSettingsFile, 
 		"{current}", string(encodeJSON(hidden, true)),
 		"{wanted}", string(encodeJSON(wanted, true)),
 	).Replace(string(template))
-	args := fillCommand(s, prompt, setupSystemNote, s.str("claude", "model"), nil, "")
+	args := harnessArgs(harnessTemplate(s, s.str("harness", "model"), nil, false), prompt, setupSystemNote, "")
 	// An empty folder keeps project instructions and files out of the session.
 	workdir, err := os.MkdirTemp("", "nightagent-claude-setup-*")
 	if err != nil {
 		return mergeProposal{}, nil, err
 	}
 	defer os.RemoveAll(workdir)
-	ctx, cancel := context.WithTimeout(ctx, min(s.duration("claude", "timeout"), setupSessionLimit))
+	ctx, cancel := context.WithTimeout(ctx, min(s.duration("harness", "timeout"), setupSessionLimit))
 	defer cancel()
 	result := execute(ctx, args, workdir, os.Environ(), func(string) {}, func(string) {})
 	if result.err != nil {

@@ -1,0 +1,5 @@
+{"type":"thread.started","thread_id":"01a28a10-c31e-7a81-aef6-e7b9989b59e8"}
+{"type":"item.completed","item":{"id":"item_0","type":"error","message":"Model metadata for `mock-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.","severity":"warning"}}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"## Summary\n\nMock answer from mock-model with 1 task turns."}}
+{"type":"turn.completed","usage":{}}

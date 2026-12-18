@@ -15,11 +15,11 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | PUT /api/prompts/{name} | Send `{"content":"...","original":"..."}`. Use an empty original for creation; set the old name for an edit or rename. |
 | DELETE /api/prompts/{name} | Send `{}` to remove a prompt. |
 | POST /api/prompts/reorder | Send `{"first":"1a-one.md","second":"2a-two.md"}` to swap order numbers. |
-| GET /api/settings | Effective saved values, environment override names, and restart state. Secrets are masked. |
+| GET /api/settings | Effective saved values, environment override names, restart state, and `harness_presets`. Secrets are masked. |
 | PUT /api/settings | Accepts a partial set of section and key values; returns saved values and `restart_required`. |
-| POST /api/test/claude | Send `{}`. Returns tiny-prompt result and latency. |
+| POST /api/test/harness | Send `{}`. Returns tiny-prompt result and latency. `/api/test/claude` still works. |
 | POST /api/test/vllm | Send `{}`. Returns model name, connection result, and latency. |
-| GET /results/{run}/{file}.md | Serves final Claude output as plain text. The same route also serves saved `.diff` files. |
+| GET /results/{run}/{file}.md | Serves the harness's final output as plain text. The same route also serves saved `.diff` files. |
 | GET /responses/{run}/{file}.html | Serves a report or `index.html`. |
 
 Encode each filename or run ID separately in URL paths. API errors return JSON with an `error` string.

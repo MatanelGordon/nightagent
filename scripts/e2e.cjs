@@ -47,7 +47,7 @@ async function main() {
     const config = path.join(temp,'nightagent.yaml');
     await writeFile(config,JSON.stringify({
       schedule:{days:[],stop_after:''},budget:{retry_minutes:0.005,max_retries:0},
-      claude:{command:[path.join(root,'build','fake-claude'),'-p','{prompt}'],timeout:'8s',
+      harness:{command:[path.join(root,'build','fake-claude'),'-p','{prompt}'],timeout:'8s',
         night_note:path.join(root,'templates','night-note.txt'),continue_prompt:path.join(root,'templates','continue.txt')},
       report:{
         url:'http://127.0.0.1:' + modelPort, model:'e2e-model', retry_interval:'250ms',
@@ -99,11 +99,26 @@ async function main() {
     await page.getByRole('button',{name:'Save settings'}).click();
     await page.getByText('Settings saved.',{exact:true}).first().waitFor();
     assert.match(await readFile(config,'utf8'),/max_retries: 1/);
-    await page.getByRole('button',{name:'Test Claude',exact:true}).click();
+    await page.getByLabel('Extra args',{exact:true}).fill('--dangerously-skip-permissions --note "two words"');
+    await page.getByRole('button',{name:'Save settings'}).click();
+    await page.waitForFunction(() => document.querySelector('#setting-harness-extra_args').value === '["--dangerously-skip-permissions","--note","two words"]');
+    assert.match(await readFile(config,'utf8'),/- --dangerously-skip-permissions\n\s+- --note\n\s+- two words/);
+    await page.getByLabel('Extra args',{exact:true}).fill('--note "open');
+    await page.getByRole('button',{name:'Save settings'}).click();
+    await page.getByText('Extra args has an unclosed quote.').waitFor();
+    await page.getByRole('button',{name:'Codex',exact:true}).click();
+    await page.getByText(/Codex is filled in.*--dangerously-bypass-approvals-and-sandbox/).waitFor();
+    assert.match(await page.getByLabel('Command',{exact:true}).inputValue(),/^\["codex","exec"/);
+    assert.match(await page.getByLabel('Resume command',{exact:true}).inputValue(),/"resume".*"\{session_id\}"/);
+    assert.equal(await page.getByLabel('Extra args',{exact:true}).inputValue(),'[]');
+    await shot('settings-desktop');
+    assert.doesNotMatch(await readFile(config,'utf8'),/codex/);
+    await goto('tonight');
+    await goto('settings');
+    await page.getByRole('button',{name:'Test harness',exact:true}).click();
     await page.getByText(/The simulated task completed successfully/).waitFor();
     await page.getByRole('button',{name:'Test vLLM connection'}).click();
     await page.getByText(/e2e-model ·/).waitFor();
-    await shot('settings-desktop');
     await goto('tonight');
     await page.getByRole('button',{name:'Run now'}).click();
     await page.getByRole('link',{name:/budget 1a-budget/}).waitFor();
