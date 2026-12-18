@@ -77,6 +77,7 @@ async function api(...options) { return (await request(...options)).result; }
 async function refresh(draw = true) {
   try {
     state = await api('status?limit=' + recentRuns);
+    await refreshOlderRuns();
     const [view, id] = getRoute();
     if (['run','step'].includes(view) && !state.runs.some(run => run.id === id)) await loadRun(id);
     $('#zone').textContent = state.timezone;
@@ -95,7 +96,17 @@ const findRun = id => allRuns().find(run => run.id === id);
 const activeRun = () => state.runs.filter(run => !valid(run.finished)).pop();
 async function loadRun(id) {
   try { olderRuns.set(id, await api('runs/' + encode(id))); }
-  catch (error) { if (error.status !== 404) throw error; }
+  catch (error) {
+    if (error.status !== 404) throw error;
+    olderRuns.delete(id);
+  }
+}
+// Keeps runs on the page when newer ones push them out of the status response.
+async function refreshOlderRuns() {
+  if (!olderRuns.size) return;
+  for (const run of state.runs) olderRuns.set(run.id, run);
+  const finishing = [...olderRuns.values()].filter(run => !valid(run.finished) && !state.runs.some(recent => recent.id === run.id));
+  await Promise.all(finishing.map(run => loadRun(run.id)));
 }
 async function loadOlderRuns() {
   const version = routeVersion;
@@ -340,11 +351,10 @@ async function settingsView(version) {
       }).join('') + '</section>').join('') + '</div><button class="btn primary" type="submit">Save settings</button></form>';
 }
 async function route() {
-  const [view] = getRoute();
-  if (view !== 'content' && !leaveScheduleEditor()) return; // The skip link leaves nothing.
+  if (!leaveScheduleEditor()) return;
   const version = ++routeVersion;
   if (connection) { connection.close(); connection = null; }
-  if (view === 'content') return;
+  const [view] = getRoute();
   activeRoute = view || 'tonight';
   page.dataset.view = activeRoute;
   const parent = ['run','step'].includes(activeRoute) ? 'runs' : activeRoute;
@@ -366,6 +376,8 @@ async function route() {
     }
   } catch (error) { if (version === routeVersion) notify(error.message); }
 }
+// Focus moves without changing the address, which holds the current page.
+$('.skip-link').addEventListener('click', event => { event.preventDefault(); page.focus(); });
 page.addEventListener('input', event => {
   if (event.target.id === 'prompt-content') { editor.content = event.target.value; preview(); }
   if (event.target.id === 'prompt-name') { editor.name = event.target.value; updateFilenameHint(); }

@@ -53,6 +53,7 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   assert.equal(stored.enabled, false);
 
   // Enabling names the first date before it changes anything.
+  await page.getByRole('link', {name:'Skip to content'}).press('Enter');
   await answer(page, true, /next run is due .*08:30/, () => page.getByRole('button', {name:'Enable'}).click());
   await page.getByRole('button', {name:'Disable'}).waitFor();
 

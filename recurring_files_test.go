@@ -184,15 +184,13 @@ func TestRecurringFilesRecovery(t *testing.T) {
 }
 
 // Hidden files are not part of a definition, but they belong to the user.
-func TestRecurringFilesKeepHiddenEntries(t *testing.T) {
+func TestRecurringFilesKeepHiddenFiles(t *testing.T) {
 	root := t.TempDir()
 	files := filesFor(settingsJSON("Review", true, dailyRule), "Work")
 	writeSchedule(t, root, "review", files)
-	notes := filepath.Join(root, "review", ".git", "notes")
-	must(t, os.MkdirAll(filepath.Dir(notes), 0750))
+	notes := filepath.Join(root, "review", ".notes")
 	write(t, notes, "mine")
-	before, err := readDefinition(root, "review")
-	must(t, err)
+	before := readBack(t, root, "review")
 	files.Prompt = []byte("New work")
 	must(t, publishDefinition(root, "review", files, before.Revision))
 	if b, err := os.ReadFile(notes); err != nil || string(b) != "mine" {
@@ -201,10 +199,59 @@ func TestRecurringFilesKeepHiddenEntries(t *testing.T) {
 	// The same save, interrupted after the new folder was published.
 	replaced := filepath.Join(root, transactionsFolder, "review"+replacedSuffix)
 	must(t, os.MkdirAll(replaced, 0750))
-	must(t, os.Rename(filepath.Dir(notes), filepath.Join(replaced, ".git")))
+	must(t, os.Rename(notes, filepath.Join(replaced, ".notes")))
 	must(t, recoverTransactions(root))
 	if b, err := os.ReadFile(notes); err != nil || string(b) != "mine" {
 		t.Fatalf("recovery removed a hidden file: %v", err)
+	}
+}
+
+// Moving a folder needs write access to the folder itself, which another person's
+// .git or .vscode may not give.
+func TestRecurringFilesHiddenFolderBlocksSave(t *testing.T) {
+	root := t.TempDir()
+	files := filesFor(settingsJSON("Review", true, dailyRule), "Work")
+	writeSchedule(t, root, "review", files)
+	must(t, os.Mkdir(filepath.Join(root, "review", ".vscode"), 0550))
+	d := readBack(t, root, "review")
+	if d.Issue != nil || !strings.Contains(d.Protected, ".vscode") {
+		t.Fatalf("the schedule must run and refuse saves: %+v", d)
+	}
+	wantCode(t, publishDefinition(root, "review", files, d.Revision), "revision_changed")
+	if _, err := os.Stat(filepath.Join(root, "review", ".vscode")); err != nil {
+		t.Fatal(err)
+	}
+	assertNoTransactions(t, root)
+}
+
+func TestRecurringFilesStuckTransactionIsIsolated(t *testing.T) {
+	root := t.TempDir()
+	files := filesFor(settingsJSON("Review", true, dailyRule), "Work")
+	writeSchedule(t, root, "stuck", files)
+	write(t, filepath.Join(root, "stuck", ".notes"), "new")
+	// A folder cannot replace the file of the same name.
+	must(t, os.MkdirAll(filepath.Join(root, transactionsFolder, "stuck"+replacedSuffix, ".notes", "old"), 0750))
+	must(t, recoverTransactions(root))
+	must(t, publishDefinition(root, "other", files, ""))
+	if publishDefinition(root, "stuck", files, scheduleRevision("stuck", files)) == nil {
+		t.Fatal("a save discarded an unfinished transaction")
+	}
+	if b, err := os.ReadFile(filepath.Join(root, "stuck", ".notes")); err != nil || string(b) != "new" {
+		t.Fatalf("the live folder changed: %v", err)
+	}
+}
+
+func TestRecurringFilesNewFolderKeepsInheritedGroup(t *testing.T) {
+	root := t.TempDir()
+	must(t, os.Chmod(root, 0770|os.ModeSetgid))
+	must(t, os.Mkdir(filepath.Join(root, "plain"), 0750)) // What this system does by itself.
+	must(t, publishDefinition(root, "review", filesFor(settingsJSON("Review", true, dailyRule), "Work"), ""))
+	plain, err := os.Stat(filepath.Join(root, "plain"))
+	must(t, err)
+	created, err := os.Stat(filepath.Join(root, "review"))
+	must(t, err)
+	if created.Mode() != plain.Mode() {
+		t.Fatalf("a new schedule has mode %v, want %v", created.Mode(), plain.Mode())
 	}
 }
 

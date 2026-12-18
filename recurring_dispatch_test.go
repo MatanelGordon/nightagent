@@ -378,6 +378,9 @@ func TestRecurringDispatchOutage(t *testing.T) {
 }
 
 func TestRecurringDispatchStateCannotBeSaved(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores folder permissions")
+	}
 	s := recurringSettings(t, nil)
 	m := manual(t, s)
 	m.add("review", quarterHourly, "Work")
@@ -640,20 +643,26 @@ func TestRecurringDispatchRestartOnlyWritesChangedRuns(t *testing.T) {
 	}
 }
 
-func TestRecurringDispatchFailedRunLeavesNoArchive(t *testing.T) {
+func TestRecurringDispatchFailedRunLeavesNothing(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores folder permissions")
 	}
-	s := recurringSettings(t, nil)
-	m := manual(t, s)
-	write(t, filepath.Join(s.folder("inbox"), "1a-work.md"), "Work")
-	results := s.folder("results")
-	must(t, os.Chmod(results, 0500))
-	defer os.Chmod(results, 0750)
-	if _, err := m.e.startScheduled(time.Now()); err == nil {
-		t.Fatal("a run started without its state")
-	}
-	if entries, err := os.ReadDir(s.folder("archive")); err != nil || len(entries) != 0 {
-		t.Fatalf("archives left behind: %v %v", entries, err)
+	for _, blocked := range []string{"results", "responses"} {
+		t.Run(blocked, func(t *testing.T) {
+			s := recurringSettings(t, nil)
+			m := manual(t, s)
+			write(t, filepath.Join(s.folder("inbox"), "1a-work.md"), "Work")
+			must(t, os.Chmod(s.folder(blocked), 0500))
+			defer os.Chmod(s.folder(blocked), 0750)
+			now := instant(t, "2026-12-21T17:00:00Z")
+			if _, err := m.e.startScheduled(now); err == nil {
+				t.Fatal("a run started without its folders")
+			}
+			for _, key := range []string{"archive", "results", "responses"} {
+				if _, err := os.Stat(filepath.Join(s.folder(key), "2026-12-21_1700")); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("%s was left behind: %v", key, err)
+				}
+			}
+		})
 	}
 }
