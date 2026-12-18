@@ -40,15 +40,15 @@ func testSettings(t *testing.T, extra func(config)) *settings {
 	c["budget"]["retry_minutes"] = 0.004
 	c["budget"]["backoff"] = "20ms"
 	c["budget"]["max_retries"] = 1
-	c["claude"]["command"] = []string{filepath.Join(cwd, "build", "fake-claude"), "-p", "{prompt}", "--append-system-prompt", "{night_note}"}
-	c["claude"]["workdir"] = dir
-	c["claude"]["timeout"] = "8s"
+	c["harness"]["command"] = []string{filepath.Join(cwd, "build", "fake-claude"), "-p", "{prompt}", "--append-system-prompt", "{night_note}"}
+	c["harness"]["workdir"] = dir
+	c["harness"]["timeout"] = "8s"
 	c["report"]["url"] = "http://fake.internal"
 	c["report"]["model"] = "test-model"
 	c["report"]["context_window"] = 3000
 	c["report"]["reserved_output"] = 350
 	c["report"]["retry_interval"] = "50ms"
-	for _, section := range []string{"claude", "report"} {
+	for _, section := range []string{"harness", "claude", "report"} {
 		for key, value := range c[section] {
 			if name, ok := value.(string); ok && strings.HasPrefix(name, "templates/") {
 				c[section][key] = filepath.Join(cwd, name)
@@ -271,7 +271,7 @@ func TestFullNight(t *testing.T) {
 		"1b-fail.md": "[FAIL] Simulate ordinary failure", "2b-skipped.md": "Do not launch",
 		"1c-long.md": "[LONG] Create a large stream",
 	})
-	if _, err := os.Stat(s.list("claude", "command")[0]); err != nil {
+	if _, err := os.Stat(s.list("harness", "command")[0]); err != nil {
 		t.Fatal("build the fake with make test")
 	}
 	e := engineFor(t, s)

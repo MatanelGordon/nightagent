@@ -24,7 +24,7 @@ func diagnostics(s *settings) error {
 		folders[name] = map[string]any{"path": path, "readable": readable}
 	}
 	executables := map[string]string{}
-	for name, file := range map[string]string{"claude": s.list("claude", "command")[0], "git": s.str("chains", "git_command")} {
+	for name, file := range map[string]string{"harness": s.list("harness", "command")[0], "git": s.str("chains", "git_command")} {
 		path, err := exec.LookPath(file)
 		if err != nil {
 			path = "unavailable on service PATH"

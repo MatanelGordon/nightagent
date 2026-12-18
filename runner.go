@@ -25,68 +25,6 @@ type outcome struct {
 	code                         int
 	err                          error
 }
-type streamRecord struct {
-	Type    string `json:"type"`
-	Session string `json:"session_id"`
-	Result  string `json:"result"`
-	Subtype string `json:"subtype"`
-	Error   bool   `json:"is_error"`
-	Message struct {
-		Content []struct {
-			Type string
-			Text string
-		}
-	} `json:"message"`
-}
-
-func commandArgs(s *settings, p prompt, session string) ([]string, error) {
-	read := func(key string) (string, error) {
-		b, err := os.ReadFile(s.path(s.str("claude", key)))
-		return strings.TrimSpace(string(b)), err
-	}
-	args := s.list("claude", "command")
-	note := ""
-	if strings.Contains(strings.Join(args, " "), "{night_note}") {
-		var err error
-		note, err = read("night_note")
-		if err != nil {
-			return nil, err
-		}
-	}
-	body := p.Body
-	if session != "" {
-		var err error
-		body, err = read("continue_prompt")
-		if err != nil {
-			return nil, err
-		}
-	}
-	model := p.Options.Model
-	if model == "" {
-		model = s.str("claude", "model")
-	}
-	return fillCommand(s, body, note, model, p.Options.ExtraArgs, session), nil
-}
-
-// fillCommand expands claude.command with claude.extra_args, an optional
-// model, step arguments and, for a saved session, claude.resume_args, then
-// substitutes the {prompt}, {night_note} and {session_id} placeholders.
-func fillCommand(s *settings, body, note, model string, extra []string, session string) []string {
-	replace := strings.NewReplacer("{prompt}", body, "{night_note}", note, "{session_id}", session)
-	args := slices.Clone(s.list("claude", "command"))
-	args = append(args, s.list("claude", "extra_args")...)
-	if model != "" {
-		args = append(args, "--model", model)
-	}
-	args = append(args, extra...)
-	if session != "" {
-		args = append(args, s.list("claude", "resume_args")...)
-	}
-	for i, arg := range args {
-		args[i] = replace.Replace(arg)
-	}
-	return args
-}
 
 func execute(ctx context.Context, args []string, dir string, env []string, write func(string), saveSession func(string)) outcome {
 	result := outcome{code: -1}
@@ -122,8 +60,9 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 	var mu sync.Mutex
 	var scans sync.WaitGroup
 	diagnostics := strings.Builder{}
+	output := harnessOutput{}
 	appendDiagnostic := func(line string) {
-		if diagnostics.Len() < 131072 {
+		if line != "" && diagnostics.Len() < 131072 {
 			diagnostics.WriteString(line)
 			diagnostics.WriteByte('\n')
 		}
@@ -140,19 +79,10 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 				appendDiagnostic(line)
 			} else {
 				write(line)
-				var msg streamRecord
-				if json.Unmarshal([]byte(line), &msg) == nil {
-					if msg.Session != "" && msg.Session != result.session {
-						result.session = msg.Session
-						saveSession(msg.Session)
-					}
-					if msg.Type == "result" {
-						result.answer = msg.Result
-						appendDiagnostic(msg.Subtype)
-						if msg.Error || strings.HasPrefix(msg.Subtype, "error") {
-							result.err = fmt.Errorf("Claude result: %s", msg.Subtype)
-						}
-					}
+				appendDiagnostic(output.add(line).note)
+				if output.session != result.session {
+					result.session = output.session
+					saveSession(output.session)
 				}
 			}
 			mu.Unlock()
@@ -179,16 +109,20 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 	}()
 	scans.Wait()
 	close(reading)
-	if err = cmd.Wait(); err != nil {
-		result.err = err
-	}
-	if ctx.Err() != nil {
-		result.err = ctx.Err()
-	}
+	exit := cmd.Wait()
 	result.code = cmd.ProcessState.ExitCode()
 	result.diagnostics = diagnostics.String()
-	if result.err == nil && result.answer == "" {
-		result.err = errors.New("Claude did not emit a final result")
+	answer, problem := output.finish()
+	result.answer = answer
+	switch {
+	case ctx.Err() != nil:
+		result.err = ctx.Err()
+	case result.err != nil:
+		// The output could not be read, which also stopped the process.
+	case output.failure == "" && exit != nil:
+		result.err = exit
+	default:
+		result.err = problem
 	}
 	return result
 }
@@ -215,6 +149,12 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 	j := job{r.ID, p.Name}
 	ctx, cancel := context.WithCancel(context.Background())
 	e.workers[j] = cancel
+	name, note := harnessName(e.s), ""
+	if p.Session != "" && p.Harness != "" && p.Harness != name {
+		note = fmt.Sprintf("Harness changed from %s to %s, so a new session starts", p.Harness, name)
+		p.Session = ""
+	}
+	p.Harness = name
 	session := p.Session
 	baseline := p.StartCommit
 	p.Attempts++
@@ -222,7 +162,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		p.Started = now
 	}
 	p.Next = time.Time{}
-	transition(p, "running", "", now)
+	transition(p, "running", note, now)
 	if e.persist(r) != nil {
 		delete(e.workers, j)
 		cancel()
@@ -261,7 +201,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		input := parsePrompt(snapshotPattern, "0"+j.step, raw)
 		input.Name = j.step
 		input.Options = options
-		timeout := s.duration("claude", "timeout")
+		timeout := s.duration("harness", "timeout")
 		if options.Timeout != "" {
 			timeout, _ = time.ParseDuration(options.Timeout)
 		}
@@ -411,7 +351,7 @@ func prepareWorktree(ctx context.Context, s *settings, id, chain string, o overr
 	if repo == "" {
 		dir := o.Workdir
 		if dir == "" {
-			dir = s.str("claude", "workdir")
+			dir = s.str("harness", "workdir")
 		}
 		return s.path(dir), "", "", nil
 	}

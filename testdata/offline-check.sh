@@ -29,7 +29,7 @@ budget:
   max_retries: 1
 chains:
   max_parallel_chains: 3
-claude:
+harness:
   command: [$bin/fake-claude, -p, '{prompt}']
   timeout: 10s
 server:
