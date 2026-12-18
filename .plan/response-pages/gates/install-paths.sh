@@ -116,6 +116,8 @@ check "unit that runs as root ($edit)"; run $new/install.sh; sed -i "$edit" $uni
 [ "$(stat -c %U:%G $config/share $config/share/team.md | tr '\n' ' ')" = 'nightagent:nightagent team:team ' ] || die 'the share changed hands'
 done
 
+check 'share of root and a team'; run $new/install.sh; chown root:team $config/share; chmod 2770 $config/share; run $new/install.sh
+[ "$(stat -c %U:%G:%a $config/share)" = nightagent:team:2770 ] || die "the team lost the share: $(stat -c %U:%G:%a $config/share)"
 check 'unreadable profile'; echo 'exec true' >> /home/op/.profile; run $new/install.sh; says 'could not be read'; grep -q op-secret $settings || die 'the settings file was not copied'
 cp -p /profile /home/op/.profile; run $new/install.sh --import-claude; imported
 check 'login variables of the host'; cp -p /etc/environment /before 2>/dev/null || : > /before; echo 'NO_PROXY=".site"' >> /etc/environment; run $new/install.sh; cp -p /before /etc/environment; grep -q "NO_PROXY='.site'" $env || die 'missing'

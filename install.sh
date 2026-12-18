@@ -122,7 +122,8 @@ if [ "$service" = 1 ]; then
     chown -R --from="$owner" "$account" "$prefix/config" || printf 'Give %s access to the files in %s.\n' "$account" "$prefix/config" >&2
   fi
   # A file put here with sudo belongs to root, and the service cannot read it. Links are not followed.
-  find "$prefix/config" "$prefix/config/templates" -maxdepth 1 -user root -exec chown -h "$account:$group" {} + 2>/dev/null || :
+  # The group stays: a team can work in the share through it.
+  find "$prefix/config" "$prefix/config/templates" -maxdepth 1 -user root -exec chown -h "$account" {} + 2>/dev/null || :
 else
   install -d -m 0750 "$prefix" "$prefix/bin" "$prefix/config"
 fi
