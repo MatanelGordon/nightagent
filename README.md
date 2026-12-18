@@ -111,7 +111,7 @@ NightAgent ships as a single offline zip for a Linux VM (x86-64 or ARM64, system
 ```sh
 # 1. Install: a systemd service and a "nightagent" user, files under /opt/nightagent.
 #    Copies the Claude connection settings that work for you to that user. To run as yourself, add
-#    --user "$USER" and leave out "-u nightagent -H" below, with no sudo.
+#    --user "$USER" and start the commands below at /opt, with no sudo.
 unzip nightagent-0.1.1.zip -d nightagent-0.1.1 && cd nightagent-0.1.1
 sudo ./install.sh
 
@@ -119,10 +119,10 @@ sudo ./install.sh
 sudoedit /opt/nightagent/config/nightagent.yaml /opt/nightagent/config/nightagent.env
 
 # 3. Preview the merge of NightAgent's Claude settings into yours; drop -dry-run to apply it
-sudo -u nightagent -H sh -c 'set -a; . /opt/nightagent/config/nightagent.env; exec /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml claude-setup -dry-run'
+sudo -u nightagent -H env PATH=/usr/local/bin:/usr/bin:/bin /opt/nightagent/bin/nightagent -environment /opt/nightagent/config/nightagent.env -config /opt/nightagent/config/nightagent.yaml claude-setup -dry-run
 
 # 4. Check everything, then start
-sudo -u nightagent -H sh -c 'set -a; . /opt/nightagent/config/nightagent.env; exec /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml doctor'
+sudo -u nightagent -H env PATH=/usr/local/bin:/usr/bin:/bin /opt/nightagent/bin/nightagent -environment /opt/nightagent/config/nightagent.env -config /opt/nightagent/config/nightagent.yaml doctor
 sudo systemctl start nightagent
 ```
 

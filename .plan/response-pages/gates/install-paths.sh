@@ -65,11 +65,24 @@ check 'password in the environment'; run $old/install.sh; sed -i "s|^  username:
 check 'settings file in extra_args'; run $new/install.sh --no-import-claude; sed -i 's|^  extra_args: .*|  extra_args: [--settings, /etc/site-claude.json]|' $config/nightagent.yaml; untouched
 check 'wrapper that starts another program'; run $old/install.sh; printf '#!/bin/sh\nexec /opt/site/launch claude "$@"\n' > /usr/local/bin/run-claude; sed -i 's|command: \[claude,|command: [/usr/local/bin/run-claude,|' $config/nightagent.yaml; untouched
 check 'another harness'; run $new/install.sh --no-import-claude; echo "NIGHTAGENT_HARNESS_COMMAND=[codex, exec, '{prompt}']" >> $env; untouched 'runs codex, not Claude Code'
-grep -q 'may not reach\|cannot run claude' /log && die 'a warning about Claude'
-check 'settings copied by root'; run $new/install.sh --no-import-claude; install -d -o nightagent $home/.claude; install -m 600 /home/op/.claude/settings.json $settings; run $new/install.sh; says 'Fix: sudo chown nightagent'
+says 'cannot run the program in harness.command'; grep -q 'may not reach\|runs Claude from' /log && die 'a warning about Claude'
+run $new/install.sh --import-claude; [ ! -e $settings ] || die 'Claude settings were copied for codex'
+check 'settings copied by root'; run $new/install.sh --no-import-claude; install -d -o nightagent $home/.claude; install -m 600 /home/op/.claude/settings.json $settings; run $new/install.sh; says "Fix: sudo chown -R nightagent $settings"
+check 'settings folder made by root'; run $new/install.sh --no-import-claude; install -d -m 755 $home/.claude; run $new/install.sh; says "nothing was copied. Fix: sudo chown -R nightagent $home/.claude"; grep -q 'Copied to' /log && die 'it looks copied'
+$(sed -n 's/.*Fix: sudo \(chown .*\)/\1/p' /log | tail -n 1); run $new/install.sh; imported
+check 'settings folder that only root opens'; run $new/install.sh --no-import-claude; install -d -m 700 $home/.claude; install -m 600 /home/op/.claude/settings.json $settings; run $new/install.sh; says "Fix: sudo chown -R nightagent $home/.claude"
+check 'settings that others can read'; run $new/install.sh --no-import-claude; install -d -o nightagent -m 755 $home/.claude; echo '{"theme":"dark"}' > $settings; chown nightagent: $settings; chmod 644 $settings; run $new/install.sh; imported; grep -q dark $settings && [ "$(stat -c %a $settings)" = 600 ] || die "the token is open: $(stat -c %a $settings)"
+check 'settings linked to the operator'; run $new/install.sh --no-import-claude; install -d -o nightagent $home/.claude; ln -s /home/op/.claude/settings.json $settings; run $new/install.sh; says 'with install.sh --user'; grep -q 'sudo ch' /log && die 'the advice takes the settings away from op'
+check 'launcher in Node'; run $old/install.sh; printf '#!/usr/bin/env node\nprocess.env.ANTHROPIC_BASE_URL = "http://night"\n' > /usr/local/bin/run-claude; sed -i 's|command: \[claude,|command: [/usr/local/bin/run-claude,|' $config/nightagent.yaml; untouched 'its own connection in /usr/local/bin/run-claude'
+check 'wrapper of the operator'; install -d -o team /home/team/.claude /home/team/bin; echo '{"env":{"ANTHROPIC_AUTH_TOKEN":"op-secret"}}' > /home/team/.claude/settings.json; chown team: /home/team/.claude/settings.json
+printf '#!/bin/sh\nexport ANTHROPIC_BASE_URL=http://op\n' > /home/team/bin/claude; chmod 755 /home/team/bin/claude; echo 'export PATH=/home/team/bin:$PATH' > /home/team/.profile
+SUDO_USER=team run $new/install.sh; says 'Check: /home/team/bin/claude is a script that can set a gateway'
+echo '{"env":{"ANTHROPIC_AUTH_TOKEN":"op-secret","ANTHROPIC_BASE_URL":"http://op"}}' > /home/team/.claude/settings.json; rm -rf $home/.claude; : > /log; SUDO_USER=team run $new/install.sh; grep -q 'Check: /home/team/bin' /log && die 'team has a gateway outside the script'; rm -rf /home/team/.claude /home/team/bin /home/team/.profile
+check 'command that is not there'; run $new/install.sh; grep -q 'cannot run the program' /log && die 'a warning although claude is there'; sed -i 's|^  command: .*|  command:\n    - no-such-claude\n    - "{prompt}"|' $config/nightagent.yaml; run $new/install.sh; says 'nightagent cannot run the program in harness.command'
 check 'own gateway in the claude script'; run $old/install.sh; mkdir -p /opt/site
 printf '#!/bin/sh\nexport ANTHROPIC_BASE_URL=http://night\n' > /opt/site/claude; chmod 755 /opt/site/claude; sed -i 's|^Environment=PATH=.*|Environment=PATH=/opt/site:/usr/bin:/bin|' $unit; untouched 'its own connection in /opt/site/claude'
 check 'own start script'; run $old/install.sh; sed -i 's|^ExecStart=|ExecStart=/opt/start.sh |' $unit; untouched 'starts NightAgent in its own way'
+check 'another configuration file'; run $old/install.sh; sed -i 's|-config [^ ]*|-config /etc/site.yaml|' $unit; untouched 'starts NightAgent in its own way'
 
 check 'run as the operator'; run $new/install.sh
 install -d $unit.d; printf '[Service]\nUser=nobody\n' > $unit.d/override.conf # as systemctl edit does

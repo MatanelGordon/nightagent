@@ -22,13 +22,13 @@ The installer closes that gap when the harness is Claude Code. When the service 
 A service that already has a connection stays as it is, and the installer names what you have and the service lacks. These count as a connection:
 
 - a gateway, token, key helper or sign-in of its own;
-- a `claude` script that sets a gateway or reads another file;
-- a harness command that starts something other than `claude`, such as a launcher of your own, because it can set a gateway that the installer cannot see. `harness.extra_args` and `NIGHTAGENT_*` variables are read too;
-- a unit that starts NightAgent in its own way.
+- a `claude` script of your own that sets a gateway or reads another file;
+- a harness command that starts something other than `claude`, such as a launcher in any language, because it can set a gateway that the installer cannot see. `harness.extra_args` and `NIGHTAGENT_*` variables are read too;
+- a unit that starts NightAgent in its own way or with another configuration file.
 
 If managed settings in `/etc/claude-code` (`managed-settings.json` and `managed-settings.d`) already connect Claude, or you have no gateway yourself, the installer copies only proxy, certificate and similar settings and names the rest. If the service runs Codex, Copilot or Pi, it copies nothing.
 
-The installer never writes to your own files. It prints names without values, except the path of a certificate or key helper that the service cannot read. The copies can hold your gateway token, so only the service account can read them. Cloud variables such as `AWS_*` are not copied. When Claude uses that cloud, the installer names the ones to add to `nightagent.env`.
+The installer never writes to your own files. It prints names without values, except the path of a certificate or key helper that the service cannot read. The copies can hold your gateway token, so only the service account can read them, also when its `settings.json` was open to others before. Cloud variables such as `AWS_*` are not copied. When Claude uses that cloud, the installer names the ones to add to `nightagent.env`.
 
 | Installer option | Effect |
 | --- | --- |
@@ -36,15 +36,15 @@ The installer never writes to your own files. It prints names without values, ex
 | `--import-claude` | Also fills gaps in a service that already uses your gateway and token, or a wrapper, and copies what the installer left out. It adds what is new and still changes nothing. A service with another gateway or token stays as it is. To replace a value, such as a rotated token, edit it in the service account's `settings.json` or in `nightagent.env`. |
 | `--no-import-claude` | Copies nothing. |
 
-If the installer finds no gateway it says so, and the next installation tries again. Run it with `sudo` from the account where Claude works: after a plain root login it sees only root's settings. If it cannot read your shell profile, add the missing variables to `nightagent.env`.
+If the installer finds no gateway it says so, and the next installation tries again. Run it with `sudo` from the account where Claude works: after a plain root login it sees only root's settings. If it cannot read your shell profile, add the missing variables to `nightagent.env`. Do the same with a gateway that only an alias or a wrapper script of yours sets: the installer names such a script, but it cannot see an alias.
 
-Files named in the settings are not copied. Every installation that looks at the settings, and `doctor`, says when the service account cannot read its `settings.json`, a certificate or an `apiKeyHelper`. Run it with the service's environment, as the service's account:
+Files named in the settings are not copied. Every installation that looks at the settings, and `doctor`, says when the service account cannot read its `settings.json`, a certificate or an `apiKeyHelper`. Do not change the owner of a file that your own Claude uses. Run `doctor` with the service's environment, as the service's account:
 
 ```sh
-sudo -u nightagent -H /opt/nightagent/bin/nightagent -environment /opt/nightagent/config/nightagent.env -config /opt/nightagent/config/nightagent.yaml doctor
+sudo -u nightagent -H env PATH=/usr/local/bin:/usr/bin:/bin /opt/nightagent/bin/nightagent -environment /opt/nightagent/config/nightagent.env -config /opt/nightagent/config/nightagent.yaml doctor
 ```
 
-`-environment` loads the variables in a file such as `nightagent.env`, and works with every command.
+`-environment` loads the variables in a file such as `nightagent.env`, and works with every command. `PATH` is the one in `nightagent.service`. If you changed it there, or installed with `--user`, use the service's own: `systemctl show nightagent -p Environment` prints it.
 
 **Test harness** in Settings then sends a small prompt from the running service.
 
@@ -66,11 +66,11 @@ NightAgent never overwrites Claude's `settings.json`. `nightagent claude-setup` 
 Preview first with `-dry-run`, then apply. For the systemd service account, load the same environment the service uses so Claude reaches your provider:
 
 ```sh
-sudo -u nightagent -H sh -c 'set -a; . /opt/nightagent/config/nightagent.env; exec /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml claude-setup -dry-run'
-sudo -u nightagent -H sh -c 'set -a; . /opt/nightagent/config/nightagent.env; exec /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml claude-setup'
+sudo -u nightagent -H env PATH=/usr/local/bin:/usr/bin:/bin /opt/nightagent/bin/nightagent -environment /opt/nightagent/config/nightagent.env -config /opt/nightagent/config/nightagent.yaml claude-setup -dry-run
+sudo -u nightagent -H env PATH=/usr/local/bin:/usr/bin:/bin /opt/nightagent/bin/nightagent -environment /opt/nightagent/config/nightagent.env -config /opt/nightagent/config/nightagent.yaml claude-setup
 ```
 
-Sourcing `nightagent.env` with `sh` needs values without unquoted spaces. For a standalone installation under your own account, run `PREFIX/bin/nightagent -config PREFIX/config/nightagent.yaml claude-setup`. The target is `$CLAUDE_CONFIG_DIR/settings.json` when that variable is set, otherwise `~/.claude/settings.json`; `-settings PATH` picks another file. To undo a merge, copy the backup back over `settings.json`. Edit `templates/claude-settings.json` to change what NightAgent asks for, and `templates/claude-settings-merge.txt` to change the instructions Claude receives.
+For a standalone installation under your own account, run `PREFIX/bin/nightagent -config PREFIX/config/nightagent.yaml claude-setup`. The target is `$CLAUDE_CONFIG_DIR/settings.json` when that variable is set, otherwise `~/.claude/settings.json`; `-settings PATH` picks another file. To undo a merge, copy the backup back over `settings.json`. Edit `templates/claude-settings.json` to change what NightAgent asks for, and `templates/claude-settings-merge.txt` to change the instructions Claude receives.
 
 ## Inspect problems from inside the VM
 

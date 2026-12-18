@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -25,15 +26,16 @@ import (
 // gaps, and it leaves a service with another gateway or sign-in alone.
 
 type importOptions struct {
-	target       string     // Claude settings file of the service account
-	settingsFrom string     // the operator's settings file, or "" when the service uses the same one
-	envFrom      []string   // files with variables to read: env -0 output or NAME=value lines. The last one wins
-	serviceEnv   string     // NAME=value lines the service sets outside envFile, or ""
-	envFile      string     // systemd EnvironmentFile to extend
-	onlyNew      bool       // copy nothing to a service that already has a connection
-	commands     [][]string // how the service starts Claude
-	dryRun       bool
-	out          io.Writer
+	target         string     // Claude settings file of the service account
+	settingsFrom   string     // the operator's settings file, or "" when the service uses the same one
+	envFrom        []string   // files with variables to read: env -0 output or NAME=value lines. The last one wins
+	operatorClaude string     // a copy of the operator's claude command, or ""
+	serviceEnv     string     // NAME=value lines the service sets outside envFile, or ""
+	envFile        string     // systemd EnvironmentFile to extend
+	onlyNew        bool       // copy nothing to a service that already has a connection
+	commands       [][]string // how the service starts Claude
+	dryRun         bool
+	out            io.Writer
 }
 
 var (
@@ -60,6 +62,7 @@ func runClaudeImport(s *settings, args []string) error {
 		o.envFrom = append(o.envFrom, path)
 		return nil
 	})
+	flags.StringVar(&o.operatorClaude, "claude-from", "", "copy of the operator's claude command, to find a gateway that only a script sets")
 	flags.StringVar(&o.serviceEnv, "service-env", "", "file with the NAME=value lines that the service sets outside the environment file")
 	flags.StringVar(&o.envFile, "env-file", filepath.Join(filepath.Dir(s.file), "nightagent.env"), "service environment file to extend")
 	flags.StringVar(&o.target, "settings", "", "Claude settings file to fill (default $CLAUDE_CONFIG_DIR/settings.json, else ~/.claude/settings.json)")
@@ -159,7 +162,7 @@ func useful(o importOptions, service, operator, managed claudeSources) claudeSou
 }
 
 func claudeImport(o importOptions) error {
-	if o.onlyNew && len(o.commands) > 0 && otherHarness(o.commands[0]) {
+	if len(o.commands) > 0 && otherHarness(o.commands[0]) {
 		fmt.Fprintf(o.out, "  Nothing was copied: NightAgent runs %s, not Claude Code.\n", filepath.Base(o.commands[0][0]))
 		return nil
 	}
@@ -187,12 +190,12 @@ func claudeImport(o importOptions) error {
 	}
 	managed := claudeSources{settings: site}
 	own := alreadyOwn(o, service, operator)
-	cloud := operator.cloud
+	everything := operator
 	// Managed settings win over every account, so a copy of what they set has no effect.
 	operator = operator.only(func(name string) bool { return managed.settings[name] == nil }, func(name string) bool { return !managed.has(name) })
 	if len(own) > 0 {
 		reportOwn(o, service, operator, own)
-		return reportFiles(o)
+		return reportLeft(o, service, everything, managed)
 	}
 	operator = useful(o, service, operator, managed)
 	fromSettings, err := importSettings(o, current, service, operator)
@@ -209,16 +212,27 @@ func claudeImport(o importOptions) error {
 	if o.dryRun {
 		return nil
 	}
-	if len(cloud) > 0 {
-		fmt.Fprintf(o.out, "  Not copied, add by hand to %s if Claude uses them: %s\n", o.envFile, strings.Join(cloud, ", "))
-	}
-	if err = reportFiles(o); err != nil {
+	if err = reportLeft(o, service, everything, managed); err != nil {
 		return err
 	}
 	if service.connects(anyPart) || operator.connects(anyPart) || managed.connects(anyPart) || signedIn(o.target) {
 		return nil
 	}
 	return errors.New("found no gateway, token or key helper for Claude")
+}
+
+// reportLeft names what only a person can give the service: variables of a cloud provider, a gateway
+// that hides in a script, and files out of reach.
+func reportLeft(o importOptions, service, operator, managed claudeSources) error {
+	cloud := slices.DeleteFunc(slices.Clone(operator.cloud), service.has)
+	if len(cloud) > 0 && (service.connects(isCloudProvider) || !service.connects(anyPart)) {
+		fmt.Fprintf(o.out, "  Not copied, add by hand to %s if Claude uses them: %s\n", o.envFile, strings.Join(cloud, ", "))
+	}
+	hasGateway := service.connects(isGateway) || operator.connects(isGateway) || managed.connects(isGateway)
+	if text := readScript(o.operatorClaude); !hasGateway && commandConnection(o.commands) == "" && ownText.MatchString(text) && !isClaudeCode(o.operatorClaude, text) {
+		fmt.Fprintf(o.out, "  Check: %s is a script that can set a gateway, and no gateway was found outside it. If it sets one, add that to %s.\n", operator.program, o.envFile)
+	}
+	return reportFiles(o)
 }
 
 // reportFiles names the certificates and key helper that the service cannot use.
@@ -254,6 +268,7 @@ func operatorClaude(o importOptions) (claudeSources, error) {
 	if err != nil {
 		return found, err
 	}
+	found.program = variables["NIGHTAGENT_CLAUDE"] // install.sh adds it
 	for name, value := range variables {
 		// Another account's settings folder is private. The same account needs the folder it uses.
 		wanted := claudeVariable.MatchString(name) && !sessionVariable.MatchString(name) || name == "CLAUDE_CONFIG_DIR" && o.settingsFrom == ""
@@ -265,7 +280,7 @@ func operatorClaude(o importOptions) (claudeSources, error) {
 		}
 	}
 	slices.Sort(found.cloud)
-	if !found.connects(func(name string) bool { return strings.HasPrefix(name, "CLAUDE_CODE_USE_") }) {
+	if !found.connects(isCloudProvider) {
 		found.cloud = nil // they belong to other tools
 	}
 	return found, nil
@@ -349,6 +364,16 @@ func importSettings(o importOptions, current claudeSettingsFile, service, operat
 	slices.Sort(copied)
 	slices.Sort(kept)
 	slices.Sort(left)
+	if len(copied) > 0 && !o.dryRun {
+		current.mode &= 0700 // a token may be in it now
+		err = replaceClaudeSettings(current, append(encodeJSON(withValue(filled, "env", env), true), '\n'), o.out)
+		if errors.Is(err, fs.ErrPermission) {
+			return false, fmt.Errorf("%s cannot write %s, so nothing was copied. %s", accountName(), current.path, accessAdvice(current.path, accountName()))
+		}
+		if err != nil {
+			return false, err
+		}
+	}
 	if len(copied) > 0 {
 		fmt.Fprintf(o.out, "  Copied to %s: %s\n", current.path, strings.Join(copied, ", "))
 	}
@@ -358,10 +383,7 @@ func importSettings(o importOptions, current claudeSettingsFile, service, operat
 	if len(left) > 0 {
 		fmt.Fprintf(o.out, "  Left out, because they change what Claude does: %s\n", strings.Join(left, ", "))
 	}
-	if len(copied) == 0 || o.dryRun {
-		return len(copied) > 0, nil
-	}
-	return true, replaceClaudeSettings(current, append(encodeJSON(withValue(filled, "env", env), true), '\n'), o.out)
+	return len(copied) > 0, nil
 }
 
 func importEnvironment(o importOptions, service, operator claudeSources) (found bool, err error) {
@@ -388,7 +410,12 @@ func importEnvironment(o importOptions, service, operator claudeSources) (found 
 	if len(lines) == 0 {
 		return len(unsafe) > 0, nil
 	}
-	fmt.Fprintf(o.out, "  Copied to %s: %s\n", o.envFile, strings.Join(names, ", "))
+	shown := o.envFile
+	defer func() {
+		if err == nil {
+			fmt.Fprintf(o.out, "  Copied to %s: %s\n", shown, strings.Join(names, ", "))
+		}
+	}()
 	if o.dryRun {
 		return true, nil
 	}
@@ -453,7 +480,35 @@ func accountName() string {
 }
 
 func unreadableSettings(target string) error {
-	return fmt.Errorf("%s cannot read %s, so Claude ignores it. Fix: sudo chown %s %s", accountName(), target, accountName(), target)
+	return fmt.Errorf("%s cannot read %s, so Claude ignores it. %s", accountName(), target, accessAdvice(target, accountName()))
+}
+
+// accessAdvice says how account gets to a file out of its reach. Only what root left in a folder of
+// the account may change its owner. Any other file can be the one the operator's own Claude reads.
+func accessAdvice(path, account string) string {
+	me := uint32(os.Geteuid())
+	for item := filepath.Clean(path); filepath.Dir(item) != item; item = filepath.Dir(item) {
+		info, err := os.Lstat(item)
+		folder, folderErr := os.Stat(filepath.Dir(item))
+		if err != nil || folderErr != nil || info.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		owner, mine := ownerOf(info), ownerOf(folder) == me
+		if owner == me && info.Mode()&0600 != 0600 {
+			return "Fix: sudo chmod u+rwX " + item
+		}
+		if owner == 0 && mine {
+			return fmt.Sprintf("Fix: sudo chown -R %s %s", account, item)
+		}
+	}
+	return fmt.Sprintf("Give %s access to it, or run the service as the account that uses it with install.sh --user.", account)
+}
+
+func ownerOf(info os.FileInfo) uint32 {
+	if owner, ok := info.Sys().(*syscall.Stat_t); ok {
+		return owner.Uid
+	}
+	return math.MaxUint32
 }
 
 // setEnvironment sets the variables in a systemd environment file for this process.

@@ -331,7 +331,7 @@ func TestDoctorClaudeSettings(t *testing.T) {
 	}
 	write(t, target, "{}")
 	must(t, os.Chmod(target, 0))
-	if _, err := inspectClaudeSettings(target, none); err == nil || !strings.Contains(err.Error(), "cannot read "+target) || !strings.Contains(err.Error(), "chown") {
+	if _, err := inspectClaudeSettings(target, none); err == nil || !strings.Contains(err.Error(), "cannot read "+target) || !strings.Contains(err.Error(), "chmod") {
 		t.Fatalf("unreadable settings: %v", err)
 	}
 }

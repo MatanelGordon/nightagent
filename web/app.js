@@ -23,7 +23,7 @@ let routeVersion = 0;
 let editor = null;
 let settingsData = null;
 let scrollLog = true;
-let settingsSaved = '';
+let settingsMessage = ''; // the result of the last save or connection test
 let clockSkew = 0;
 let noticeTimer;
 let linkTarget = ''; // the view a clicked link leads to, which opens at the top
@@ -215,7 +215,7 @@ function viewer(kind, run, step) {
   const title = kind === 'night' ? 'Night overview' : step.slug;
   const neighbor = (label, other) => other ? link(label, documentHref(kind, run, other), ' data-key="' + label + '" title="' + esc(other.slug) + '"') : '';
   const tabs = kind === 'night' ? '' : '<nav class="tabs" aria-label="Views of this step">' + Object.keys(documents).filter(name => documents[name].ready(step)).map(name =>
-    '<a href="' + esc(documentHref(name, run, step)) + '"' + (name === kind ? ' aria-current="page"' : '') + '>' + documents[name].label + '</a>').join('') + '</nav>';
+    '<a data-key="tab-' + name + '" href="' + esc(documentHref(name, run, step)) + '"' + (name === kind ? ' aria-current="page"' : '') + '>' + documents[name].label + '</a>').join('') + '</nav>';
   return '<div class="viewer"><header class="viewer-bar"><div class="viewer-title"><h1>' + esc(title) + '</h1><small>' + esc(run.id) + '</small></div>' + tabs +
     '<div class="actions">' + neighbor('Previous', steps[index - 1]) + neighbor('Next', steps[index + 1]) +
     (step ? link('Step details', stepHref(run, step)) : '') + link('Night overview', nightHref(run), kind === 'night' ? ' hidden' : '') +
@@ -239,6 +239,7 @@ function adoptLinks(frame) {
     const leaves = target.origin !== base.origin;
     anchor.target = leaves ? '_blank' : '_top';
     if (leaves) anchor.rel = 'noopener';
+    else anchor.addEventListener('click', event => openAtTop(event, anchor));
   }
 }
 const liveViews = {
@@ -505,6 +506,12 @@ function applyPreset(name) {
     (preset.unattended ? 'Without ' + preset.unattended + ' in Extra args it usually cannot change files, because nobody is there to approve. ' : 'It does not ask for permission. ') +
     'Save settings, then press Test harness.';
 }
+// A test can end after a save or after another view, so the message outlives the element that shows it.
+function showSettingsMessage(text) {
+  settingsMessage = text;
+  const output = $('#settings-result');
+  if (output) output.textContent = text;
+}
 async function settingsView(version) {
   settingsData = await api('settings');
   if (version !== routeVersion) return;
@@ -513,7 +520,7 @@ async function settingsView(version) {
   shownRoute = null; // saved values replace what is in the form
   render(header('Settings', 'Configure this NightAgent service.') +
     '<section class="panel"><div class="actions">' + button('Test harness','test',{value:'harness'}) + button('Test vLLM connection','test',{value:'vllm'}) +
-    '</div><p id="settings-result" class="settings-result" role="status">' + esc(settingsSaved || (settings.restart_required ? 'Restart NightAgent to apply pending listener or path changes.' : '')) + '</p></section>' +
+    '</div><p id="settings-result" class="settings-result" role="status">' + esc(settingsMessage || (settings.restart_required ? 'Restart NightAgent to apply pending listener or path changes.' : '')) + '</p></section>' +
     '<form id="settings-form"><div class="settings-grid">' +
     Object.entries(sections).map(([section,title]) => '<section class="panel"><h2>' + esc(title) + '</h2>' + (section === 'harness' ? presetButtons(settings.harness_presets) : '') +
       Object.entries(settings.values[section]).map(([name,value]) => {
@@ -543,6 +550,7 @@ async function route() {
   }
   $('#crumb').textContent = parent === activeRoute ? human(activeRoute) : human(parent) + ' / ' + (documents[activeRoute]?.label || (activeRoute === 'night' ? 'Night overview' : human(activeRoute)));
   notify();
+  const viewerLink = document.activeElement?.closest('.viewer-bar a[data-key]:focus-visible')?.dataset.key;
   // The old view stays until the new one is ready. CSS dims it if that takes a moment.
   page.inert = true;
   page.setAttribute('aria-busy', 'true');
@@ -556,7 +564,12 @@ async function route() {
     render(empty('This page could not be loaded', error.message, link('Back to Tonight', '#tonight')));
     shownRoute = null; // the next successful load replaces this message
   } finally {
-    if (version === routeVersion) { page.inert = false; page.removeAttribute('aria-busy'); }
+    if (version === routeVersion) {
+      page.inert = false;
+      page.removeAttribute('aria-busy');
+      // The keyboard goes on from the same link in the next document, or from its tab at the last one.
+      if (viewerLink) ($('.viewer-bar [data-key="' + viewerLink + '"]') || $('.viewer-bar [aria-current]'))?.focus({preventScroll: true});
+    }
   }
 }
 page.addEventListener('input', event => {
@@ -611,12 +624,11 @@ page.addEventListener('click', async event => {
     } else if (action === 'test' && settingsChanged) {
       $('#settings-result').textContent = 'Save your changes first. The test uses the saved settings.';
     } else if (action === 'test') {
-      const output = $('#settings-result');
-      output.textContent = 'Testing…';
+      showSettingsMessage('Testing…');
       try {
         const result = await api('test/' + value,'POST');
-        output.textContent = [result.harness,result.model,result.result,result.latency_ms + ' ms'].filter(Boolean).join(' · ');
-      } catch (error) { output.textContent = error.message; }
+        showSettingsMessage([result.harness,result.model,result.result,result.latency_ms + ' ms'].filter(Boolean).join(' · '));
+      } catch (error) { showSettingsMessage(error.message); }
     } else if (action === 'start') {
       await api('runs','POST');
       await refresh();
@@ -675,9 +687,10 @@ page.addEventListener('submit', async event => {
         (result[section] ||= {})[key] = value;
       }
       const saved = await api('settings','PUT',result);
-      settingsSaved = saved.restart_required ? 'Settings saved. Restart NightAgent to apply listener or path changes.' : 'Settings saved.';
+      const message = saved.restart_required ? 'Settings saved. Restart NightAgent to apply listener or path changes.' : 'Settings saved.';
+      settingsMessage = message;
       if (version === routeVersion) await settingsView(version);
-      notify(settingsSaved);
+      notify(message);
     }
   } catch (error) { notify(error.message, true); }
   finally { if (submit) submit.disabled = false; }
@@ -691,9 +704,13 @@ page.addEventListener('load', async event => {
   setTimeout(() => { if (frame.isConnected) frame.replaceWith(frame.cloneNode()); }, POLL_MS);
 }, true);
 const answers = url => fetch(url, {method: 'HEAD', signal: AbortSignal.timeout?.(READ_TIMEOUT_MS)}).then(() => true, () => false);
+// Remembers the view that a click leads to. A link to the open view leads nowhere.
+function openAtTop(event, anchor) {
+  if (anchor.hash !== location.hash && !(event.ctrlKey || event.metaKey || event.shiftKey)) linkTarget = anchor.hash;
+}
 document.addEventListener('click', event => {
   const anchor = event.target.closest('a[href^="#"]');
-  if (anchor && !(event.ctrlKey || event.metaKey || event.shiftKey)) linkTarget = anchor.hash;
+  if (anchor) openAtTop(event, anchor);
 });
 $('.skip-link').addEventListener('click', event => { event.preventDefault(); $('#content').focus(); });
 $('#notice button').addEventListener('click', () => notify());
@@ -706,6 +723,7 @@ async function poll(count = 1) {
   if (!document.hidden) {
     await refresh();
     if (activeRoute === 'prompts' && count % PROMPT_POLLS === 0) await promptsView(routeVersion).catch(() => {}); // refresh() shows a lost connection
+    else if (activeRoute === 'settings' && !shownRoute && !page.inert) await settingsView(routeVersion).catch(() => {}); // after a failed load
   }
   setTimeout(poll, POLL_MS, count + 1);
 }

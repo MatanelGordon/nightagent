@@ -187,6 +187,37 @@ async function main() {
     await page.getByText(/fake-claude · ## Summary[\s\S]*The simulated task completed successfully/).waitFor();
     await page.getByRole('button',{name:'Test vLLM connection'}).click();
     await page.getByText(/e2e-model ·/).waitFor();
+    // The result of a test is shown, also after a save or another view in the meantime.
+    const result = page.locator('#settings-result');
+    const slowTest = async () => {
+      await page.route('**/api/test/vllm',async request => { await sleep(1200); await request.continue(); },{times:1});
+      await page.getByRole('button',{name:'Test vLLM connection'}).click();
+      await result.getByText('Testing…').waitFor();
+    };
+    await slowTest();
+    await page.getByRole('link',{name:'Runs',exact:true}).click();
+    await heading('Runs').waitFor();
+    await page.getByRole('link',{name:'Settings',exact:true}).click();
+    await result.getByText('Testing…').waitFor({timeout:900});
+    await result.getByText(/e2e-model ·/).waitFor({timeout:3000});
+    await slowTest();
+    await save();
+    await result.getByText('Settings saved.',{exact:true}).waitFor();
+    await result.getByText(/e2e-model ·/).waitFor({timeout:3000});
+    // A click on the link of the open view changes nothing, also not for the next save.
+    await page.evaluate(() => window.scrollTo(0,600));
+    await page.evaluate(() => [...document.querySelectorAll('.sidebar nav a')].find(link => link.dataset.page === 'settings').click());
+    await sleep(100);
+    await page.evaluate(() => document.querySelector('#settings-form').requestSubmit());
+    await result.getByText('Settings saved.',{exact:true}).waitFor();
+    assert.ok(await page.evaluate(() => window.scrollY) > 500,'a save jumped to the top');
+    // One failed load does not leave Settings stuck on its error.
+    await goto('runs');
+    await page.route('**/api/settings',request => request.abort(),{times:1});
+    await page.getByRole('link',{name:'Settings',exact:true}).click();
+    await heading('This page could not be loaded').waitFor();
+    await heading('Settings').waitFor({timeout:5000});
+    errors.splice(0,errors.length,...errors.filter(text => !/ERR_FAILED/.test(text)));
     // Leaving while a save is on its way does not bring Settings back.
     await page.route('**/api/settings',async request => { await sleep(500); await request.continue(); },{times:1});
     await page.getByRole('button',{name:'Save settings'}).click();
@@ -243,15 +274,19 @@ async function main() {
     await overview.close();
     await waiting.close();
     // Back returns to the same place, also when the view is completed after it opens.
-    await page.setViewportSize({width:700,height:420});
+    await page.setViewportSize({width:390,height:700});
     await goto('step/' + runID + '/1a-budget.md');
     await page.getByText('budget wait',{exact:false}).first().waitFor();
-    await page.evaluate(() => window.scrollTo(0,500));
+    await page.getByText(/Written after Back/).waitFor();
+    const bottom = await page.evaluate(() => { window.scrollTo(0,document.body.scrollHeight); return window.scrollY; });
+    assert.ok(bottom > 450,'the step page is too short for this check');
     await sleep(100);
     await page.evaluate(() => { location.hash = '#runs'; });
     await heading('Runs').waitFor();
     await page.goBack();
-    await page.waitForFunction(() => window.scrollY > 450);
+    await page.getByText(/Written after Back/).waitFor();
+    await sleep(300);
+    assert.equal(await page.evaluate(() => window.scrollY),bottom,'Back missed the place');
     // Also after the skip link, which looks like a link to another view.
     await page.locator('.skip-link').evaluate(element => element.click());
     await page.evaluate(() => { location.hash = '#runs'; });
@@ -323,9 +358,32 @@ async function main() {
     assert.equal(await page.evaluate(() => document.activeElement.textContent),'Next','the link to the next step lost the focus');
     await page.unroute('**/api/status');
     await page.waitForFunction(href => [...document.querySelectorAll('.viewer a')].find(link => link.textContent === 'Next')?.getAttribute('href') === href,nextLink);
-    await page.getByRole('link',{name:'Next',exact:true}).click();
+    // The keyboard stays on the links of the viewer from one document to the next.
+    const focusedLink = () => page.evaluate(() => document.activeElement.textContent);
+    await page.getByRole('link',{name:'Next',exact:true}).focus();
+    await page.keyboard.press('Enter');
     await page.getByRole('heading',{name:'local-check',exact:true}).waitFor();
+    await page.waitForFunction(() => !document.querySelector('#page').inert);
+    assert.equal(await focusedLink(),'Next','Enter on Next lost the focus');
+    await page.locator('.tabs').getByRole('link',{name:'Raw output'}).focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => location.hash.startsWith('#raw/') && !document.querySelector('#page').inert);
+    assert.equal(await focusedLink(),'Raw output','Enter on a tab lost the focus');
     await page.goBack();
+    await page.goBack();
+    // A link in a document opens the next view at the top, as any other link does.
+    await page.setViewportSize({width:390,height:500});
+    await goto('raw/' + runID + '/1a-budget.md');
+    await frame.getByText('The simulated task completed successfully.').waitFor();
+    await page.evaluate(() => window.scrollTo(0,document.body.scrollHeight));
+    assert.ok(await page.evaluate(() => window.scrollY) > 0,'the view is too short for this check');
+    await sleep(100);
+    await goto('night/' + runID);
+    await frame.getByRole('navigation',{name:'budget'}).getByRole('link',{name:'Raw output'}).click();
+    await frame.getByText('The simulated task completed successfully.').waitFor();
+    assert.equal(await page.evaluate(() => window.scrollY),0,'a link in a document opened an old place');
+    await page.setViewportSize({width:1440,height:1000});
+    await goto(viewerRoute);
     await frame.getByRole('link',{name:'Raw output'}).click();
     await page.waitForFunction(() => location.hash.startsWith('#raw/'));
     await frame.getByText('The simulated task completed successfully.').waitFor();

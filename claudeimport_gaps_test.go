@@ -30,11 +30,16 @@ func TestClaudeImportOnlyNew(t *testing.T) {
 		"the same token without a gateway": {env: "ANTHROPIC_AUTH_TOKEN=op-secret\n", says: []string{"its own ANTHROPIC_AUTH_TOKEN", "lacks what the operator has: ANTHROPIC_BASE_URL, HTTPS_PROXY, model", "--import-claude"}, left: []string{gateway, proxy}},
 		"another gateway":                  {env: "ANTHROPIC_BASE_URL=http://night\n", says: []string{"its own ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN, HTTPS_PROXY, model", "by hand"}, left: []string{token, proxy}},
 		"only the model is missing":        {env: "ANTHROPIC_BASE_URL=http://gateway\nANTHROPIC_AUTH_TOKEN=op-secret\nhttps_proxy=http://night\n", says: []string{"lacks what the operator has: model"}, left: []string{proxy}},
-		"a plain Claude":                   {claude: "#!/usr/bin/env node\n// ANTHROPIC_BASE_URL\n", copied: []string{gateway, token, proxy}, model: true},
+		"a plain Claude":                   {claude: "#!/usr/bin/env node\n// (c) Anthropic PBC.\nprocess.env.ANTHROPIC_BASE_URL\n", copied: []string{gateway, token, proxy}, model: true},
 		"a script that only starts Claude": {claude: "#!/bin/sh\nexec /opt/claude/claude \"$@\"\n", copied: []string{gateway, token, proxy}, model: true},
 		"a script with its own gateway":    {claude: "#!/bin/sh\nexport ANTHROPIC_BASE_URL=http://night\n", says: []string{"its own connection in ", "--import-claude"}, left: []string{gateway, token}},
 		"a script that reads a file":       {claude: "#!/bin/bash\nset -a; . /etc/site/claude\nexec claude.real\n", says: []string{"its own connection in "}, left: []string{gateway, token}},
-		"node with a script":               {command: []string{"node", "/opt/claude/cli.js"}, copied: []string{gateway, token, proxy}, model: true},
+		"node with Claude":                 {command: []string{"node", "--no-warnings", "DIR/cli.js", "-p"}, copied: []string{gateway, token, proxy}, model: true},
+		"node with a launcher":             {command: []string{"node", "DIR/launch.js"}, says: []string{"its own harness.command"}, left: []string{gateway, token}},
+		"a Node launcher":                  {command: []string{"DIR/launch.js"}, says: []string{"its own harness.command"}, left: []string{gateway, token}},
+		"a Node launcher with a gateway":   {command: []string{"site.js"}, says: []string{"its own connection in "}, left: []string{gateway, token}},
+		"a Node script named claude":       {claude: "#!/usr/bin/env node\nprocess.env.ANTHROPIC_BASE_URL = 'http://night'\n", says: []string{"its own connection in "}, left: []string{gateway, token}},
+		"a shell in a folder of Node":      {claude: "#!/opt/nodetools/bash\nexport ANTHROPIC_BASE_URL=http://night\n", says: []string{"its own connection in "}, left: []string{gateway, token}},
 		"a gateway in the command":         {command: []string{"env", "ANTHROPIC_BASE_URL=http://night", "claude"}, says: []string{"its own harness.command"}, left: []string{gateway, token}},
 		"a settings file in the command":   {command: []string{"claude", "--settings", "/etc/site-claude.json", "-p"}, says: []string{"its own harness.command"}, left: []string{gateway, token}},
 		"a gateway in the resume command":  {resume: []string{"env", "ANTHROPIC_BASE_URL=http://night", "claude"}, says: []string{"its own harness.command"}, left: []string{gateway, token}},
@@ -59,6 +64,9 @@ func TestClaudeImportOnlyNew(t *testing.T) {
 			must(t, os.WriteFile(at("claude"), []byte(test.claude), 0755))
 			must(t, os.WriteFile(at("node"), []byte("\x7fELF"), 0755))
 			must(t, os.WriteFile(at("launch"), []byte("#!/bin/sh\nexec /opt/site/start \"$@\"\n"), 0755))
+			must(t, os.WriteFile(at("launch.js"), []byte("#!/usr/bin/env node\nrequire('./start')\n"), 0755))
+			must(t, os.WriteFile(at("site.js"), []byte("#!/usr/bin/env node\nprocess.env.ANTHROPIC_BASE_URL = 'http://night'\n"), 0755))
+			must(t, os.WriteFile(at("cli.js"), []byte("#!/usr/bin/env node\n// (c) Anthropic PBC.\nprocess.env.ANTHROPIC_BASE_URL\n"), 0755))
 			t.Setenv("PATH", dir)
 			managed := managedSettings
 			managedSettings = at("managed.json")
@@ -72,7 +80,11 @@ func TestClaudeImportOnlyNew(t *testing.T) {
 			}
 			o := importOptions{target: at("settings.json"), settingsFrom: at("op.json"), envFrom: []string{at("terminal")}, envFile: at("nightagent.env"), onlyNew: true, commands: [][]string{{"claude", "-p"}}}
 			if test.command != nil {
-				o.commands = [][]string{test.command}
+				command := make([]string, len(test.command))
+				for i, word := range test.command {
+					command[i] = strings.Replace(word, "DIR", dir, 1)
+				}
+				o.commands = [][]string{command}
 			}
 			if test.resume != nil {
 				o.commands = append(o.commands, test.resume)
@@ -157,12 +169,132 @@ func TestClaudeImportSources(t *testing.T) {
 	}
 	if os.Geteuid() != 0 {
 		must(t, os.Chmod(o.target, 0))
-		if _, err := importOnce(t, o); err == nil || !strings.Contains(err.Error(), "Fix: sudo chown") {
+		if _, err := importOnce(t, o); err == nil || !strings.Contains(err.Error(), "Fix: sudo chmod u+rwX "+o.target) {
 			t.Errorf("unreadable settings: %v", err)
 		}
 	}
 	write(t, o.settingsFrom, "{broken")
 	if _, err := importOnce(t, o); err == nil || !strings.Contains(err.Error(), "the operator's settings") {
 		t.Errorf("broken settings must be traced to the operator: %v", err)
+	}
+}
+
+// A copied token is as private in a file that was there before as in a new one.
+func TestClaudeImportStaysPrivate(t *testing.T) {
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	o := importOptions{target: at("settings.json"), settingsFrom: at("op.json"), envFile: at("nightagent.env"), onlyNew: true}
+	write(t, o.settingsFrom, operatorSettings)
+	write(t, o.target, `{"theme":"dark"}`)
+	must(t, os.Chmod(o.target, 0644))
+	out, err := importOnce(t, o)
+	must(t, err)
+	info, err := os.Stat(o.target)
+	must(t, err)
+	if raw, _ := os.ReadFile(o.target); info.Mode().Perm() != 0600 || !strings.Contains(string(raw), "op-secret") || !strings.Contains(string(raw), "dark") {
+		t.Errorf("mode %v, settings %s\n%s", info.Mode().Perm(), raw, out)
+	}
+}
+
+// A folder that nobody can write must not look like a finished copy.
+func TestClaudeImportUnwritable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write everywhere")
+	}
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	o := importOptions{target: at("claude/settings.json"), settingsFrom: at("op.json"), envFrom: []string{at("terminal")}, envFile: at("nightagent.env"), onlyNew: true}
+	write(t, o.settingsFrom, operatorSettings)
+	write(t, o.envFrom[0], "HTTPS_PROXY=http://op-proxy\x00")
+	must(t, os.Mkdir(at("claude"), 0500))
+	out, err := importOnce(t, o)
+	if err == nil || !strings.Contains(err.Error(), "cannot write "+o.target) || !strings.Contains(err.Error(), "Fix: sudo chmod u+rwX "+at("claude")) || strings.Contains(out, "Copied") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	// Half a connection would look like one of its own to the next installation.
+	if raw, _ := os.ReadFile(o.envFile); len(raw) > 0 {
+		t.Errorf("variables were copied without the settings: %s", raw)
+	}
+}
+
+// The gateway of the operator can hide in the script that starts their Claude.
+func TestClaudeImportOperatorWrapper(t *testing.T) {
+	const wrapper = "#!/bin/sh\nexport ANTHROPIC_BASE_URL=http://op\nexec claude.real\n"
+	for name, test := range map[string]struct {
+		script, settings, env string
+		warns                 bool
+	}{
+		"a wrapper and a token":     {wrapper, `{"env":{"ANTHROPIC_AUTH_TOKEN":"op-secret"}}`, "", true},
+		"the next installation":     {wrapper, `{"env":{"ANTHROPIC_AUTH_TOKEN":"op-secret"}}`, "ANTHROPIC_AUTH_TOKEN=op-secret\n", true},
+		"a gateway in the settings": {wrapper, `{"env":{"ANTHROPIC_AUTH_TOKEN":"op-secret","ANTHROPIC_BASE_URL":"http://op"}}`, "", false},
+		"a gateway of the service":  {wrapper, `{"env":{"ANTHROPIC_AUTH_TOKEN":"op-secret"}}`, "ANTHROPIC_BASE_URL=http://night\n", false},
+		"a plain script":            {"#!/bin/sh\nexec /opt/claude/claude\n", `{"env":{"ANTHROPIC_AUTH_TOKEN":"op-secret"}}`, "", false},
+		"Claude itself":             {"#!/usr/bin/env node\n// (c) Anthropic PBC.\nprocess.env.ANTHROPIC_BASE_URL\n", `{"env":{"ANTHROPIC_AUTH_TOKEN":"op-secret"}}`, "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			at := func(name string) string { return filepath.Join(dir, name) }
+			o := importOptions{target: at("settings.json"), settingsFrom: at("op.json"), envFrom: []string{at("terminal")}, envFile: at("nightagent.env"), operatorClaude: at("claude"), onlyNew: true}
+			write(t, o.settingsFrom, test.settings)
+			write(t, o.envFrom[0], "NIGHTAGENT_CLAUDE=/home/op/bin/claude\x00")
+			write(t, o.envFile, test.env)
+			write(t, o.operatorClaude, test.script)
+			out, err := importOnce(t, o)
+			must(t, err)
+			if warned := strings.Contains(out, "Check: /home/op/bin/claude is a script that can set a gateway"); warned != test.warns {
+				t.Errorf("warned = %v:\n%s", warned, out)
+			}
+		})
+	}
+}
+
+// Variables of a cloud provider are named until the service has them.
+func TestClaudeImportNamesCloudVariables(t *testing.T) {
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	o := importOptions{target: at("settings.json"), settingsFrom: at("op.json"), envFrom: []string{at("terminal")}, envFile: at("nightagent.env"), onlyNew: true}
+	write(t, o.settingsFrom, "{}")
+	write(t, o.envFrom[0], "CLAUDE_CODE_USE_BEDROCK=1\x00AWS_REGION=eu-west-1\x00AWS_PROFILE=op-secret\x00")
+	for _, test := range []struct{ env, names string }{
+		{"", ": AWS_PROFILE, AWS_REGION\n"},
+		{"CLAUDE_CODE_USE_BEDROCK=1\n", ": AWS_PROFILE, AWS_REGION\n"},
+		{"CLAUDE_CODE_USE_BEDROCK=1\nAWS_REGION=x\n", ": AWS_PROFILE\n"},
+		{"CLAUDE_CODE_USE_BEDROCK=1\nAWS_REGION=x\nAWS_PROFILE=x\n", ""},
+		{"ANTHROPIC_BASE_URL=http://night\n", ""},
+	} {
+		write(t, o.envFile, test.env)
+		out, err := importOnce(t, o)
+		must(t, err)
+		if test.names == "" && strings.Contains(out, "AWS_") || !strings.Contains(out, test.names) {
+			t.Errorf("with %q:\n%s", test.env, out)
+		}
+	}
+}
+
+// --import-claude has nothing to give to another harness either.
+func TestClaudeImportOtherHarness(t *testing.T) {
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	o := importOptions{target: at("settings.json"), settingsFrom: at("op.json"), envFile: at("nightagent.env"), commands: [][]string{{"codex", "exec"}}}
+	write(t, o.settingsFrom, operatorSettings)
+	out, err := importOnce(t, o)
+	must(t, err)
+	if _, err := os.Stat(o.target); err == nil || !strings.Contains(out, "NightAgent runs codex, not Claude Code") {
+		t.Errorf("settings were copied: %v\n%s", err, out)
+	}
+}
+
+// Advice to change an owner must never name a file that can belong to the operator.
+func TestAccessAdvice(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read every file")
+	}
+	home := t.TempDir()
+	target := filepath.Join(home, ".claude")
+	must(t, os.Symlink("/etc", target))
+	for _, path := range []string{filepath.Join(target, "master.passwd"), filepath.Join(target, "shadow"), "/etc/hosts", "/nope/settings.json"} {
+		if advice := accessAdvice(path, "night"); strings.Contains(advice, "chown") || !strings.Contains(advice, "--user") {
+			t.Errorf("%s: %s", path, advice)
+		}
 	}
 }

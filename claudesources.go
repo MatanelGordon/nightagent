@@ -25,8 +25,10 @@ const keyHelper = "apiKeyHelper"
 var managedSettings = "/etc/claude-code/managed-settings.json"
 
 func isGateway(name string) bool {
-	return strings.HasSuffix(name, "_BASE_URL") || strings.HasPrefix(name, "CLAUDE_CODE_USE_")
+	return strings.HasSuffix(name, "_BASE_URL") || isCloudProvider(name)
 }
+
+func isCloudProvider(name string) bool { return strings.HasPrefix(name, "CLAUDE_CODE_USE_") }
 
 func isCredential(name string) bool { return slices.Contains(connection, name) && !isGateway(name) }
 
@@ -35,6 +37,7 @@ type claudeSources struct {
 	settings map[string]any    // settings.json
 	env      map[string]string // the process environment
 	cloud    []string          // names of cloud variables, which are never copied
+	program  string            // where the claude command is, or ""
 }
 
 // value looks name up as Claude does: the env block in settings.json wins over the environment.
@@ -137,7 +140,10 @@ func (c claudeSources) gaps(other claudeSources) []string {
 // that, or it reads another file that can.
 var ownText = regexp.MustCompile(`(?m)ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_OAUTH_|CLAUDE_CONFIG_DIR|--settings|\.env\b|(?:^|[;&|({])\s*(?:\.|source)\s`)
 
-const scriptLimit = 64 << 10
+const (
+	scriptLimit  = 64 << 10
+	claudeHeader = 1 << 10 // the start of Claude's own script, which holds its copyright line
+)
 
 // harnessCommands are the commands for a new and for a saved session, with the extra arguments in them.
 func harnessCommands(s *settings) [][]string {
@@ -151,9 +157,34 @@ func otherHarness(command []string) bool {
 	})
 }
 
+// isClaudeCode reports whether a script is Claude Code as npm installs it. It names every variable
+// that Claude knows, so ownText says nothing about it.
+func isClaudeCode(path, text string) bool {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	return strings.Contains(path, "/@anthropic-ai/claude-code/") || strings.Contains(text[:min(len(text), claudeHeader)], "(c) Anthropic PBC")
+}
+
+// scriptOf returns the program a command starts, or the script when that program is Node.
+func scriptOf(command []string) string {
+	program, err := exec.LookPath(command[0])
+	if err != nil {
+		program = command[0]
+	}
+	if filepath.Base(program) != "node" {
+		return program
+	}
+	script := slices.IndexFunc(command[1:], func(word string) bool { return !strings.HasPrefix(word, "-") })
+	if script < 0 {
+		return program
+	}
+	return command[1+script]
+}
+
 // commandConnection names the part of the commands that can set a connection of its own, or returns "".
-// Claude itself is a compiled program or a Node script. Another program or script cannot be judged by
-// its text alone, because it can start one that sets a gateway.
+// Only Claude itself is sure to have none. Another program or script cannot be judged by its text
+// alone, because it can start one that sets a gateway.
 func commandConnection(commands [][]string) string {
 	const setting = "harness.command"
 	for _, command := range commands {
@@ -163,18 +194,13 @@ func commandConnection(commands [][]string) string {
 		if slices.ContainsFunc(command, ownText.MatchString) {
 			return setting
 		}
-		program, err := exec.LookPath(command[0])
-		if err != nil {
-			program = command[0]
-		}
-		first, script := readScript(program)
-		if strings.Contains(first, "node") {
-			continue
-		}
-		if script != "" && ownText.MatchString(script) {
+		program := scriptOf(command)
+		text := readScript(program)
+		switch {
+		case isClaudeCode(program, text):
+		case ownText.MatchString(text):
 			return "connection in " + program
-		}
-		if name := filepath.Base(program); name != "claude" && (script != "" || name != "node") {
+		case filepath.Base(program) != "claude":
 			return setting
 		}
 	}
@@ -200,17 +226,16 @@ func loadManagedSettings() (map[string]any, error) {
 	return withValue(merged, "env", env), errors.Join(problems...)
 }
 
-// readScript returns the first line and the start of a script, or "" for any other file.
-func readScript(path string) (first, text string) {
+// readScript returns the start of a script, or "" for any other file.
+func readScript(path string) string {
 	file, err := os.Open(path)
 	if err != nil {
-		return "", ""
+		return ""
 	}
 	defer file.Close()
 	raw, err := io.ReadAll(io.LimitReader(file, scriptLimit))
 	if err != nil || !strings.HasPrefix(string(raw), "#!") {
-		return "", ""
+		return ""
 	}
-	first, _, _ = strings.Cut(string(raw), "\n")
-	return first, string(raw)
+	return string(raw)
 }

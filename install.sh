@@ -202,11 +202,13 @@ if [ -n "$service_claude" ] && ! as_account sh -c 'mkdir -p "$1" && [ -w "$1" ]'
   import=never
 fi
 service_claude=${service_claude:-$service_home/.claude}
-if [ "$import" = once ]; then
-  case "$(unit_lines ExecStart | tail -n 1)" in
-    "$prefix/bin/nightagent "*) ;;
-    *) import=never; printf 'Your unit starts NightAgent in its own way, which can include a gateway. No Claude settings were copied. Use --import-claude to copy them.\n' ;;
-  esac
+usual=0 # whether the unit starts this NightAgent with this configuration
+case "$(unit_lines ExecStart | tail -n 1)" in
+  "$prefix/bin/nightagent "*-config[\ =]"$prefix/config/nightagent.yaml "*) usual=1 ;;
+esac
+if [ "$import" = once ] && [ "$usual" = 0 ]; then
+  import=never
+  printf 'Your unit starts NightAgent in its own way, which can include a gateway. No Claude settings were copied. Use --import-claude to copy them.\n'
 fi
 settings="${claude_home:-$(home_of "$operator")/.claude}/settings.json"
 # The operator reads their settings, because root cannot read every network home. After the chown, root
@@ -215,12 +217,16 @@ if [ "$import" != never ] && [ "$settings" != "$service_claude/settings.json" ];
   ( cd / && runuser -u "$operator" -- sh -c 'if [ -e "$1" ]; then cat "$1"; else echo "{}"; fi' sh "$settings" ) > "$incoming/settings.json" ||
     printf '%s cannot read %s.\n' "$operator" "$settings" >&2
 fi
+# Their claude can be a script that sets the gateway. Claude's own script is long and says nothing.
+if [ "$import" != never ] && [ -n "$claude" ]; then
+  ( cd / && runuser -u "$operator" -- sh -c 'case "$(readlink -f "$1")" in */@anthropic-ai/claude-code/*) ;; *) head -c 65536 "$1" ;; esac' sh "$claude" ) > "$incoming/claude" 2>/dev/null || :
+fi
 service_environment > "$incoming/service"
 chown -R "$account:$group" "$incoming"
 # Runs a command of NightAgent as the service would, with its account, home and variables.
 as_service() { # SECONDS COMMAND...
   seconds=$1; shift
-  as_account env HOME="$service_home" PATH="$(service_path)" timeout "$seconds" "$prefix/bin/nightagent" -environment "$incoming/service" -config "$prefix/config/nightagent.yaml" "$@"
+  as_account env USER="$account" LOGNAME="$account" HOME="$service_home" PATH="$(service_path)" timeout "$seconds" "$prefix/bin/nightagent" -environment "$incoming/service" -config "$prefix/config/nightagent.yaml" "$@"
 }
 if [ "$import" != never ]; then
   set -- -settings "$service_claude/settings.json" -service-env "$incoming/service"
@@ -229,6 +235,7 @@ if [ "$import" != never ]; then
   [ "$profile" = 0 ] || set -- "$@" -env-from "$incoming/env"
   # Without -settings-from, the service shares the operator's file and it stays as it is.
   [ "$settings" = "$service_claude/settings.json" ] || set -- "$@" -settings-from "$incoming/settings.json"
+  [ ! -s "$incoming/claude" ] || set -- "$@" -claude-from "$incoming/claude"
   printf 'Copying the Claude settings that work for %s (%s and the shell profile) to the NightAgent service. Nothing that is already set changes.\n' "$operator" "$settings"
   if ! as_service 60 claude-import "$@"; then
     printf 'NightAgent may not reach Claude yet. Install again with sudo from the account where Claude works (this was %s), choose that account with --user, or add the gateway and token by hand (docs/OPERATIONS.md).\n' "$operator" >&2
@@ -241,9 +248,9 @@ if [ "$import" != never ]; then
   fi
 fi
 
-if grep -q '^ *command: *\[claude,' "$prefix/config/nightagent.yaml" &&
-  ! as_account env PATH="$(service_path)" sh -c 'command -v claude' >/dev/null 2>&1; then
-  printf '%s cannot run claude by name%s. Set harness.command in nightagent.yaml to a path it can run, or choose an account with --user.\n' "$account" "${claude:+ ($operator uses $claude)}"
+if [ "$usual" = 1 ] && as_service 20 diagnostics 2>/dev/null | grep -q '"harness": "unavailable'; then
+  as_account env PATH="$(service_path)" sh -c 'command -v claude' >/dev/null 2>&1 && claude=
+  printf '%s cannot run the program in harness.command. Set it to a path that %s can run, or choose an account with --user.%s\n' "$account" "$account" "${claude:+ $operator runs Claude from $claude.}"
 fi
 # The account of --user may have no access to folders that are kept outside config.
 if [ -n "$chosen" ] && as_service 20 doctor 2>&1 |
