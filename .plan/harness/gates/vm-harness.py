@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Runs one real harness through an installed NightAgent. See check-vm.sh.
 
-Usage: vm-harness.py {claude|codex|copilot|pi} WORK_DIR TOOLS_DIR
+Usage: vm-harness.py {claude|codex|copilot|pi} WORK_DIR TOOLS_DIR [no-flags]
 The harness is refused by its provider, NightAgent waits, the limit is lifted,
-and the same session must finish the task with its history intact.
+and the same session must finish the task, a Git commit, with its history intact.
+With no-flags the recipe's extra_args are left out, and no commit may appear.
 """
 import json
 import os
@@ -15,6 +16,7 @@ import time
 from pathlib import Path
 
 NAME, WORK, TOOLS = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+HAS_FLAGS = "no-flags" not in sys.argv[4:]
 TITLES = {"claude": "Claude Code", "codex": "Codex", "copilot": "Copilot", "pi": "Pi"}
 
 
@@ -33,7 +35,7 @@ MOCK_PORT, MODEL_PORT, WEB_PORT = free_ports(3)
 # Copilot retries a 429 by itself for a minute, so it gets its quota status.
 LIMIT_STATUS = {"copilot": "402"}.get(NAME, "429")
 MODEL = {"pi": "mock/mock-model"}.get(NAME, "mock-model")
-APP, ROOT = WORK / "app", WORK / NAME
+APP, ROOT = WORK / "app", WORK / (NAME if HAS_FLAGS else NAME + "-no-flags")
 HOME, SHIM, CONFIG = ROOT / "home", ROOT / "bin", ROOT / "nightagent.yaml"
 LOG, ARGV = ROOT / "mock.log", ROOT / "argv.log"
 URL = f"http://127.0.0.1:{MOCK_PORT}"
@@ -41,7 +43,11 @@ URL = f"http://127.0.0.1:{MOCK_PORT}"
 
 def recipe():
     text = (APP / "docs" / "CONFIG.md").read_text()
-    return re.search(r"### %s\n.*?```yaml\n(.*?)```" % TITLES[NAME], text, re.S).group(1)
+    text = re.search(r"### %s\n.*?```yaml\n(.*?)```" % TITLES[NAME], text, re.S).group(1)
+    if not HAS_FLAGS:
+        return re.sub(r"extra_args: \[.*\].*", "extra_args: []", text)
+    # Pi needs no permission flag, so this one only shows that flags arrive.
+    return text.replace("extra_args: []", "extra_args: [--no-skills]")
 
 
 def prepare():
@@ -67,10 +73,12 @@ def prepare():
         + f"claude:\n  settings_wanted: {APP}/config/templates/claude-settings.json\n"
         f"  settings_prompt: {APP}/config/templates/claude-settings-merge.txt\n")
     repo = ROOT / "repo"
-    git = ["git", "-c", "user.name=Check", "-c", "user.email=check@example.invalid"]
-    subprocess.run([*git, "init", "-q", str(repo)], check=True)
-    subprocess.run([*git, "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "Initial"], check=True)
-    (ROOT / "share/inbox/1a-task.md").write_text(f"---\nrepo: {repo}\n---\n- [MOCK-TASK] Say what you did.\n")
+    (HOME / ".gitconfig").write_text("[user]\n\tname = Check\n\temail = check@example.invalid\n")
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "Initial"], check=True, env=environment())
+    (ROOT / "share/inbox/1a-task.md").write_text(
+        f"---\nrepo: {repo}\n---\n- [MOCK-TASK] Say what you did.\n"
+        "- [RUN: echo done > result.txt && git add result.txt && git commit -q -m 'Mock work']\n")
 
 
 def environment():
@@ -103,7 +111,8 @@ def state():
 def main():
     prepare()
     limit = Path(str(LOG) + ".limit")
-    limit.write_text(LIMIT_STATUS)
+    if HAS_FLAGS:
+        limit.write_text(LIMIT_STATUS)
     env, agent = environment(), [str(APP / "bin/nightagent"), "-config", str(CONFIG)]
     children = [subprocess.Popen([sys.executable, str(WORK / "mock-provider.py"), str(MOCK_PORT), str(LOG)]),
                 subprocess.Popen([str(APP / "bin/fake-vllm"), "-address", f"127.0.0.1:{MODEL_PORT}"], stdout=subprocess.DEVNULL)]
@@ -114,6 +123,13 @@ def main():
         assert f"OK harness executable ({NAME})" in doctor.stdout, doctor.stdout
         run = subprocess.Popen([*agent, "run-now"], env=env, stdout=subprocess.DEVNULL)
         children.append(run)
+        if not HAS_FLAGS:
+            run.wait(75)
+            step = state()
+            assert step["status"] in ("done", "failed") and "commits" not in step, step
+            assert "Mock answer" in next(ROOT.glob("share/results/*/.state/*.log")).read_text()
+            print(f"PASS {TITLES[NAME]} without its flag: {step['status']}, and nothing was committed")
+            return
         limited = wait_for("a budget wait", lambda: state() if state().get("waits") else None)
         assert limited.get("session"), limited
         limit.unlink()
@@ -135,6 +151,7 @@ def verify(session, doctor):
     assert step["session"] == session, f"the session changed from {session} to {step['session']}"
     log = next(ROOT.glob("share/results/*/.state/*.log")).read_text()
     assert "resuming: true" in log
+    assert "Mock work" in step.get("commits", "") and "result.txt" in step.get("diff", ""), step
     answer = next(ROOT.glob("share/results/*/1a-task.md")).read_text()
     assert answer.startswith("## Summary") and "with 2 task turns" in answer, answer
     report = next(ROOT.glob("share/responses/*/1a-task.html")).read_text()
@@ -154,8 +171,8 @@ def verify(session, doctor):
         saved = "".join(file.read_text() for file in (HOME / ".codex/sessions").rglob("*.jsonl"))
         assert "danger-full-access" in saved, "the flag had no effect"
         effect = ", sandbox=danger-full-access"
-    print(f"PASS {TITLES[NAME]}: limit, {step['waits']} wait(s), resumed {session}, history kept, report written; "
-          f"flags {flags or 'none needed'}{effect}")
+    print(f"PASS {TITLES[NAME]}: limit, {step['waits']} wait(s), resumed {session}, history kept, work committed, report written; "
+          f"flags {flags}{effect}")
     print("".join("  " + line + "\n" for line in doctor.splitlines() if "session: " in line), end="")
 
 

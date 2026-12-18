@@ -5,8 +5,8 @@
 # replaces /opt/nightagent on the VM, so it refuses a VM that already has one.
 set -eu
 vm=${NIGHTAGENT_VM:-nightagent-harness}
-version=$(sed -n 's/^const version = "\([^"]*\)"$/\1/p' config.go)
-limactl shell --workdir /tmp "$vm" bash -s -- "$PWD/dist/nightagent-$version.zip" "$PWD/.plan/harness/gates" <<'GUEST'
+release=$(python3 .plan/harness/gates/release-zip.py)
+limactl shell --workdir /tmp "$vm" bash -s -- "$release" "$PWD/.plan/harness/gates" <<'GUEST'
 set -euo pipefail
 tools=$HOME/harness-check
 test -x "$tools/codex/node_modules/.bin/codex"
