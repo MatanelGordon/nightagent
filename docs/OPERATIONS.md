@@ -31,7 +31,7 @@ Sourcing `nightagent.env` with `sh` needs values without unquoted spaces. For a 
 
 ## Turn on recurring prompts
 
-1. Copy a sample from `examples/scheduled/` to `share/scheduled/`, or create a schedule on the Schedules page. Leave it disabled.
+1. Copy a sample from `examples/scheduled/` to `share/scheduled/`, or create a schedule on the Schedules page or with [`nightagent schedule add`](CONFIG.md#the-schedule-command). Leave it disabled.
 2. Check its next five dates on the Schedules page, then run `validate`.
 3. Set `recurring.enabled: true` in Settings or the YAML file. Run `doctor` to test the folder lock, and the script limits if you allow scripts.
 4. Enable the schedule and watch its first run.

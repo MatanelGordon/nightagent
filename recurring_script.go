@@ -76,6 +76,38 @@ func (r *scriptRunner) next(ctx context.Context, slot chan struct{}, source []by
 	return next, nil
 }
 
+// nextFor returns the first occurrence of d after an instant. Only a script waits
+// for slot.
+func (r *scriptRunner) nextFor(ctx context.Context, slot chan struct{}, d definition, after time.Time) (time.Time, error) {
+	if d.Settings.Schedule.Type == "script" {
+		return r.next(ctx, slot, d.Files.Script, d.Settings.Timezone, after)
+	}
+	rule, issue := newTimeRule(d.Settings.Schedule, d.Settings.Timezone)
+	if issue != nil {
+		return time.Time{}, issue
+	}
+	return rule.next(after)
+}
+
+// firstDate proves that an enabled schedule can produce a date before it is
+// saved. It returns zero when the save keeps the timing of current.
+func (r *scriptRunner) firstDate(ctx context.Context, d, current definition, scriptsEnabled bool, now time.Time) (time.Time, error) {
+	isScript := d.Settings.Schedule.Type == "script"
+	if !d.Settings.Enabled {
+		if isScript {
+			return time.Time{}, r.check(ctx, d.Files.Script)
+		}
+		return time.Time{}, nil
+	}
+	if isScript && !scriptsEnabled {
+		return time.Time{}, errScriptsDisabled()
+	}
+	if current.Issue == nil && current.Settings.Enabled && current.timing() == d.timing() {
+		return time.Time{}, nil
+	}
+	return r.nextFor(ctx, r.live, d, now)
+}
+
 // check reports syntax errors without running the script.
 func (r *scriptRunner) check(ctx context.Context, source []byte) error {
 	_, err := r.run(ctx, r.preview, scriptRequest{Source: string(source), CheckOnly: true})

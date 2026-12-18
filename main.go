@@ -12,11 +12,14 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 )
+
+var commandsWithArguments = []string{"claude-setup", "schedule"}
 
 func main() {
 	if err := cli(); err != nil {
@@ -28,7 +31,7 @@ func cli() error {
 	flags := flag.NewFlagSet("nightagent", flag.ContinueOnError)
 	file := flags.String("config", "nightagent.yaml", "configuration file")
 	flags.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: nightagent [-config PATH] {serve|run-now|validate|doctor|diagnostics|claude-setup [-dry-run] [-settings PATH]|version}")
+		fmt.Fprintln(os.Stderr, "Usage: nightagent [-config PATH] {serve|run-now|validate|doctor|diagnostics|claude-setup [-dry-run] [-settings PATH]|schedule {list|add|enable|disable}|version}")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(os.Args[1:]); err != nil {
@@ -37,7 +40,7 @@ func cli() error {
 		}
 		return err
 	}
-	if flags.NArg() < 1 || (flags.Arg(0) != "claude-setup" && flags.NArg() != 1) {
+	if flags.NArg() < 1 || flags.NArg() != 1 && !slices.Contains(commandsWithArguments, flags.Arg(0)) {
 		flags.Usage()
 		return errors.New("select a command")
 	}
@@ -56,6 +59,9 @@ func cli() error {
 	s, err := loadSettings(path)
 	if err != nil {
 		return err
+	}
+	if command == "schedule" { // Before signals are caught, so Ctrl-C ends a half-typed prompt.
+		return runSchedule(context.Background(), s, flags.Args()[1:])
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()

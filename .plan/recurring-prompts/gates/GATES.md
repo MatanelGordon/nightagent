@@ -3,13 +3,14 @@
 Request: implement recurring prompts from the plan on a separate branch and worktree, keep
 existing behavior intact, keep the code simple, cover it with unit tests, and open a PR.
 Added later: a schedule whose own run is still working skips the dates that arrive meanwhile.
+Added later: a command to add, list, enable and disable schedules from a terminal.
 
 Run from the repository root after `make build fixtures`. Set `GO` to choose a toolchain.
 IDs in parentheses are rows of the plan's acceptance matrix.
 
 - [x] Every test that existed before this change still passes, unmodified
-      CHECK: git diff --quiet ac34da2 -- nightagent_test.go claudesetup_test.go harness_test.go && sh .plan/recurring-prompts/gates/run-tests.sh '^Test([^R]|Report)'
-      EVIDENCE: 2026-12-18, exit 0, 37 tests, the test files identical to main at ac34da2
+      CHECK: git diff --quiet origin/main -- nightagent_test.go claudesetup_test.go harness_test.go && sh .plan/recurring-prompts/gates/run-tests.sh '^Test([^R]|Report)'
+      EVIDENCE: 2026-12-18, exit 0, 37 tests, the test files identical to main
 - [x] Definitions are parsed strictly and bad ones name the field (F3, F4)
       CHECK: sh .plan/recurring-prompts/gates/run-tests.sh '^TestRecurringDefinition'
       EVIDENCE: 2026-12-18, exit 0
@@ -31,6 +32,8 @@ IDs in parentheses are rows of the plan's acceptance matrix.
 - [x] The HTTP API enforces tags, validation, paging and redaction (A1-A4)
       CHECK: sh .plan/recurring-prompts/gates/run-tests.sh '^TestRecurringAPI'
       EVIDENCE: 2026-12-18, exit 0
+- [ ] The schedule command adds, lists, enables and disables schedules, and refuses bad input
+      CHECK: sh .plan/recurring-prompts/gates/run-tests.sh '^TestRecurringCommand'
 - [x] Switches, folder overlap, validate, doctor and diagnostics cover recurring prompts
       CHECK: sh .plan/recurring-prompts/gates/run-tests.sh '^TestRecurring(Config|Checks)'
       EVIDENCE: 2026-12-18, exit 0

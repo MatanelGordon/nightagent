@@ -51,12 +51,9 @@ sleep 1
 share="$temp/install/config/share"
 mkdir -p "$share/inbox" "$share/scheduled"
 cp -R "$archive"/examples/scheduled/* "$share/scheduled/"
-mkdir "$share/scheduled/minutely"
-echo 'A recurring prompt.' > "$share/scheduled/minutely/prompt.md"
 # The first occurrence is at most a minute after the service starts below.
-cat > "$share/scheduled/minutely/settings.json" <<JSON
-{"version": 1, "name": "Minutely", "enabled": true, "timezone": "UTC", "schedule": {"type": "cron", "expression": "* * * * *"}}
-JSON
+"$bin/nightagent" -config "$config" schedule add minutely -cron '* * * * *' -timezone UTC -prompt 'A recurring prompt.'
+"$bin/nightagent" -config "$config" schedule list | grep -q '^minutely  *enabled'
 "$bin/nightagent" -config "$config" validate
 cp "$archive"/testdata/sample-night/*.md "$temp/install/config/share/inbox/"
 "$bin/nightagent" -config "$config" run-now

@@ -268,22 +268,10 @@ func (r *recurring) startCalculations() {
 		r.e.tasks.Add(1)
 		go func(d definition, after time.Time) {
 			defer r.e.tasks.Done()
-			next, err := r.next(r.ctx, r.scripts.live, d, after)
+			next, err := r.scripts.nextFor(r.ctx, r.scripts.live, d, after)
 			r.finishCalculation(d, after, next, err)
 		}(item.definition, item.record.Pending)
 	}
-}
-
-// next returns the first occurrence of d after an instant. Scripts wait for slot.
-func (r *recurring) next(ctx context.Context, slot chan struct{}, d definition, after time.Time) (time.Time, error) {
-	if d.Settings.Schedule.Type == "script" {
-		return r.scripts.next(ctx, slot, d.Files.Script, d.Settings.Timezone, after)
-	}
-	rule, issue := newTimeRule(d.Settings.Schedule, d.Settings.Timezone)
-	if issue != nil {
-		return time.Time{}, issue
-	}
-	return rule.next(after)
 }
 
 // finishCalculation drops a result that an edit has made obsolete.
