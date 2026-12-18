@@ -178,9 +178,19 @@ func parseSchedulePrompt(raw []byte) (overrides, *scheduleError) {
 	_, options, issue := parseMarkdown(raw)
 	if issue != "" {
 		// Issues appear in lists, and YAML errors quote the rejected value.
-		return options, fieldError("invalid_prompt", "prompt", quotedYAML.ReplaceAllString(issue, "this value"))
+		return options, fieldError("invalid_prompt", "prompt", oneLine(quotedYAML.ReplaceAllString(issue, "this value")))
 	}
 	return options, nil
+}
+
+// oneLine replaces control characters, which could break a list or a terminal.
+func oneLine(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, text)
 }
 
 func checkScriptPresence(ruleType string, script []byte) *scheduleError {

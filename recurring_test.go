@@ -153,6 +153,9 @@ func TestRecurringDefinitionRevisionAndTiming(t *testing.T) {
 	if d := parseDefinition("review", filesFor(settingsJSON("Review", true, dailyRule), "---\nmax_retries: PRIVATE_VALUE\n---\nWork")); d.Issue == nil || strings.Contains(d.Issue.Message, "PRIVATE") {
 		t.Fatalf("an issue repeats prompt text: %+v", d.Issue)
 	}
+	if d := parseDefinition("review", filesFor(settingsJSON("Review", true, dailyRule), "---\n\"\\e[31mbad\": 1\n---\nWork")); d.Issue == nil || strings.ContainsAny(d.Issue.Message, "\x1b\n") {
+		t.Fatalf("a key must not reach a terminal or a log with its control characters: %+v", d.Issue)
+	}
 	interval := settingsJSON("Review", true, `{"type":"interval","every":"90m","anchor":"2026-12-18T08:00:00Z"}`)
 	moved := strings.Replace(interval, "UTC", "Asia/Jerusalem", 1)
 	if parseDefinition("review", filesFor(interval, "Work")).timing() != parseDefinition("review", filesFor(moved, "Work")).timing() {

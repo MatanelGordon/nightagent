@@ -153,7 +153,7 @@ nightagent schedule disable monday-review
 
 Give `add` one way to run: `-at` for every day, `-days` with `-at`, `-cron '0 9 * * 1'`, `-every` with an optional `-anchor`, or `-script next.js`. The prompt comes from `-prompt`, or from `-file`, where `-` reads standard input. `-name` and `-timezone` default to the ID and `schedule.timezone`. `nightagent schedule add -h` lists every flag.
 
-The command edits the folders directly, so it needs no password and also works while the service is stopped. Run it as the service account, with the same `-config` and environment as the service, like `doctor` in [Operations](OPERATIONS.md#inspect-problems-from-inside-the-vm). The service notices the change at its next scan. Disabling a schedule drops its waiting date only once the service has seen it, so wait a moment before you enable it again. To change a prompt or a timetable, edit its files. To remove a schedule, move its folder away.
+The command edits the folders directly, so it needs no password and also works while the service is stopped. Run it as the service account, with the same `-config` and environment as the service, like `doctor` in [Operations](OPERATIONS.md#inspect-problems-from-inside-the-vm). The service notices the change at its next scan, and a date that passes before that is skipped. Disabling a schedule drops its waiting date only once the service has seen it, so wait a moment before you enable it again. To change a prompt or a timetable, edit its files. To remove a schedule, move its folder away.
 
 ### When runs start
 

@@ -14,7 +14,6 @@ import (
 	"syscall"
 	"text/tabwriter"
 	"time"
-	"unicode"
 )
 
 const (
@@ -281,7 +280,7 @@ func listSchedules(s *settings) error {
 		return err
 	}
 	if len(found)+len(issues) == 0 {
-		fmt.Println("No schedules yet. Add one with: nightagent schedule add ID")
+		fmt.Printf("No schedules in %s yet. Add one with: nightagent schedule add ID\n", s.folder("scheduled"))
 		return nil
 	}
 	records, damaged, err := loadScheduleRecords(s)
@@ -323,16 +322,6 @@ func listSchedules(s *settings) error {
 		fmt.Println(recurringOffNote)
 	}
 	return nil
-}
-
-// oneLine keeps text from a file inside its table cell.
-func oneLine(text string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, text)
 }
 
 // nextDate describes the date that the service has stored for an enabled schedule.
