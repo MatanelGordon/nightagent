@@ -229,7 +229,7 @@ func TestRecurringCommandList(t *testing.T) {
 	s.values["recurring"]["scripts_enabled"] = false
 
 	output, err = schedule(t, s, "list")
-	wantOutput(t, output, err, "24-hour", "Bad Name: ")
+	wantOutput(t, output, err, "24-hour", "Bad Name: ", "Cron 0 9 * * *")
 	if strings.ContainsAny(output, "\x1b\t") {
 		t.Errorf("control characters reach the terminal: %q", output)
 	}
