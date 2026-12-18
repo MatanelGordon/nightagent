@@ -297,7 +297,7 @@ func listSchedules(s *settings) error {
 	for _, id := range ids {
 		d := found[id]
 		if d.Issue != nil {
-			fmt.Fprintf(table, "%s\tinvalid\t-\t%s\n", id, oneLine(d.Issue.Message))
+			fmt.Fprintf(table, "%s\tinvalid\t-\t%s\n", id, d.Issue.Message)
 			continue
 		}
 		next := "-"
@@ -310,7 +310,7 @@ func listSchedules(s *settings) error {
 		default:
 			next = nextDate(d, records[id], time.Now())
 		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", id, switchedName(d.Settings.Enabled), oneLine(d.Settings.Schedule.summary()), oneLine(next))
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", id, switchedName(d.Settings.Enabled), oneLine(d.Settings.Schedule.summary()), next)
 	}
 	if err = table.Flush(); err != nil {
 		return err

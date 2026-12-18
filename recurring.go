@@ -49,14 +49,25 @@ type scheduleError struct {
 
 func (e *scheduleError) Error() string { return e.Message }
 
+// newScheduleError cleans the message, because parts of it can come from a file.
 func newScheduleError(status int, code, message string) *scheduleError {
-	return &scheduleError{Status: status, Code: code, Message: message}
+	return &scheduleError{Status: status, Code: code, Message: oneLine(message)}
+}
+
+// oneLine replaces control characters, which could break a list or a terminal.
+func oneLine(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, text)
 }
 
 // fieldError reports a problem with one property of a definition.
 func fieldError(code, field, message string) *scheduleError {
 	err := newScheduleError(http.StatusUnprocessableEntity, code, message)
-	err.Fields = map[string]string{field: message}
+	err.Fields = map[string]string{field: err.Message}
 	return err
 }
 
@@ -178,19 +189,9 @@ func parseSchedulePrompt(raw []byte) (overrides, *scheduleError) {
 	_, options, issue := parseMarkdown(raw)
 	if issue != "" {
 		// Issues appear in lists, and YAML errors quote the rejected value.
-		return options, fieldError("invalid_prompt", "prompt", oneLine(quotedYAML.ReplaceAllString(issue, "this value")))
+		return options, fieldError("invalid_prompt", "prompt", quotedYAML.ReplaceAllString(issue, "this value"))
 	}
 	return options, nil
-}
-
-// oneLine replaces control characters, which could break a list or a terminal.
-func oneLine(text string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, text)
 }
 
 func checkScriptPresence(ruleType string, script []byte) *scheduleError {
