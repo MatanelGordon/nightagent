@@ -1,0 +1,3 @@
+Merge these notes into brief, deduplicated bullets. Keep outcomes, decisions with reasons, checks and remaining work.
+
+{input}

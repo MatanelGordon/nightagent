@@ -1,0 +1,122 @@
+schedule:
+  # IANA timezone. The binary embeds a timezone database.
+  timezone: Asia/Jerusalem
+  # Local names of days to run. [] disables automatic runs.
+  days: [Sunday, Monday, Tuesday, Wednesday, Thursday]
+  # Local start time (24-hour HH:MM).
+  start: '17:00'
+  # Stop starting attempts at this local time. In-flight attempts can finish. Empty disables the limit.
+  stop_after: '07:30'
+
+budget:
+  # Go regular expressions over failed attempts, stderr and result subtypes.
+  patterns: ['(?i)usage limit|rate.?limit|quota|budget|overloaded|\b429\b']
+  # Additional exit codes that signal a budget wait.
+  exit_codes: []
+  # Minutes between budget attempts. Fractions are accepted.
+  retry_minutes: 5
+  # Local HH:MM to stop trying limited sessions. Empty allows unlimited waits.
+  cutoff: ''
+  # Additional attempts after ordinary failures.
+  max_retries: 3
+  # Initial ordinary retry interval as a Go duration. It doubles up to 64x.
+  backoff: 15s
+  # Error pattern that triggers a fresh session after a failed resume.
+  lost_session_pattern: '(?i)(session.*(not found|does not exist)|no conversation found)'
+
+chains:
+  # Chain slots, including chains waiting for budget or retry.
+  max_parallel_chains: 2
+  # Three groups capture number, chain letter and slug.
+  pattern: '^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$'
+  # Default repository path. Empty uses the step workdir.
+  repo: ''
+  # Worktree branch template. Fields: {date}, {run_id}, {chain}.
+  branch_pattern: 'night/{date}/chain-{chain}'
+  # Refspec from which to create a chain branch.
+  base_branch: HEAD
+  # Executable used for git operations.
+  git_command: git
+  # Use a pre-push hook for Claude launched inside managed worktrees.
+  never_push: true
+  # Remove clean worktrees after N days. 0 keeps all worktrees.
+  cleanup_days: 0
+
+claude:
+  # Executable and argv. Supports {prompt}, {night_note} and {session_id}.
+  command: [claude, -p, '{prompt}', --output-format, stream-json, --verbose, --append-system-prompt, '{night_note}']
+  # Extra argv to add for saved sessions.
+  resume_args: [--resume, '{session_id}']
+  # Extra argv (for example, permission mode).
+  extra_args: []
+  # Working directory when the step has no Git repository.
+  workdir: .
+  # Optional Claude model passed via --model.
+  model: ''
+  # Maximum time for each attempt, including worktree setup.
+  timeout: 2h
+  # Editable template file appended as a system prompt.
+  night_note: templates/night-note.txt
+  # Editable continuation prompt used with --resume.
+  continue_prompt: templates/continue.txt
+  # JSON file with the Claude Code settings NightAgent wants. `nightagent claude-setup`
+  # merges it into ~/.claude/settings.json through a Claude session and never drops your values.
+  settings_wanted: templates/claude-settings.json
+  # Instructions for that merge session. Receives {target}, {current} and {wanted}.
+  settings_prompt: templates/claude-settings-merge.txt
+
+report:
+  # vLLM server URL (root or /v1). VLLM_URL overrides.
+  url: ''
+  # Optional bearer token. VLLM_TOKEN overrides.
+  token: ''
+  # vLLM model ID. VLLM_MODEL overrides.
+  model: ''
+  # Total context window from model deployment.
+  context_window: 64000
+  # Maximum tokens for a response.
+  reserved_output: 4096
+  # Optional OpenRouter reasoning effort. Use none when the model supports it.
+  # Leave empty for vLLM or providers that do not support this parameter.
+  reasoning_effort: ''
+  # Model sampling temperature, from 0 through 2.
+  temperature: 0.2
+  # Maximum time for one HTTP request.
+  request_timeout: 2m
+  # Number of concurrent report jobs.
+  parallel: 1
+  # Estimate used when /tokenize is unavailable. Lower values are more conservative.
+  chars_per_token: 3
+  # Delay before attempting a failed report job again.
+  retry_interval: 5m
+  # Prompt templates substitute {input}.
+  map_template: templates/map.txt
+  reduce_template: templates/reduce.txt
+  final_template: templates/final.txt
+  # Go html/template file with the validated report data.
+  html_template: templates/report.html
+
+folders:
+  # Root of the share. Relative paths start at the config directory.
+  share: share
+  # Children of share, or absolute paths.
+  inbox: inbox
+  results: results
+  responses: responses
+  archive: archive
+  worktrees: worktrees
+  # move removes matching prompt originals. keep and copy retain them.
+  snapshot: move
+  # Go time layout used for run directories.
+  run_id_format: '2006-01-02_1504'
+
+server:
+  # Bind all IPv4 interfaces so a browser on another machine can connect.
+  bind: 0.0.0.0
+  # HTTP listener port.
+  port: 8080
+  # Optional subpath, for example /nightagent.
+  base_path: ''
+  # Set both values for HTTP basic authentication.
+  username: ''
+  password: ''

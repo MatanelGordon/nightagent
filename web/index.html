@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0e1022">
+<title>NightAgent</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="#tonight"><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/></svg></span>NightAgent</a>
+    <nav aria-label="Main navigation">
+      <a href="#tonight" data-page="tonight"><span data-icon="tonight"></span>Tonight</a>
+      <a href="#runs" data-page="runs"><span data-icon="runs"></span>Runs</a>
+      <a href="#prompts" data-page="prompts"><span data-icon="prompts"></span>Prompts</a>
+      <a href="#responses" data-page="responses"><span data-icon="responses"></span>Responses</a>
+      <a href="#settings" data-page="settings"><span data-icon="settings"></span>Settings</a>
+    </nav>
+    <div class="service"><i></i><span id="service-status">Connecting</span></div>
+  </aside>
+  <main id="content" tabindex="-1">
+    <div class="topbar"><div id="crumb">Tonight</div><div id="zone"></div></div>
+    <div class="workspace">
+      <div id="notice" role="status" hidden></div>
+      <div id="page"></div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

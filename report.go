@@ -1,0 +1,464 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"io"
+	"math"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+type decision struct {
+	What string `json:"what"`
+	Why  string `json:"why"`
+}
+type summary struct {
+	Title          string     `json:"title"`
+	TLDR           string     `json:"tldr"`
+	Decisions      []decision `json:"decisions"`
+	NeedsAttention []string   `json:"needs_attention"`
+	LeftUndone     []string   `json:"left_undone"`
+	Notes          string     `json:"notes"`
+}
+type reportModel struct {
+	s                    *settings
+	client               *http.Client
+	calls                int
+	usage                modelUsage
+	tokenizerUnavailable bool
+}
+
+func newReportModel(s *settings) *reportModel {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	return &reportModel{s: s, client: &http.Client{Transport: transport, Timeout: s.duration("report", "request_timeout"), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+}
+func (m *reportModel) request(ctx context.Context, endpoint string, input, output any) error {
+	base := strings.TrimRight(m.s.str("report", "url"), "/")
+	if base == "" {
+		return errors.New("report.url is not configured")
+	}
+	base = strings.TrimSuffix(base, "/v1")
+	b, err := json.Marshal(input)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", base+endpoint, bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if token := m.s.str("report", "token"); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	response, err := m.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("model endpoint %s returned HTTP %d", endpoint, response.StatusCode)
+	}
+	return json.NewDecoder(io.LimitReader(response.Body, 16<<20)).Decode(output)
+}
+
+type modelUsage struct {
+	PromptTokens     int      `json:"prompt_tokens"`
+	CompletionTokens int      `json:"completion_tokens"`
+	Cost             *float64 `json:"cost"`
+}
+
+func (u modelUsage) CostLabel() string {
+	if u.Cost == nil {
+		return ""
+	}
+	return fmt.Sprintf("%.8f", *u.Cost)
+}
+
+func (m *reportModel) complete(ctx context.Context, text string) (string, error) {
+	data := map[string]any{"model": m.s.str("report", "model"), "messages": []map[string]string{{"role": "user", "content": text}}, "max_tokens": m.s.integer("report", "reserved_output"), "temperature": m.s.decimal("report", "temperature")}
+	if effort := m.s.str("report", "reasoning_effort"); effort != "" {
+		data["reasoning"] = map[string]string{"effort": effort}
+	}
+	var response struct {
+		Choices []struct {
+			Message      struct{ Content string }
+			FinishReason string `json:"finish_reason"`
+		}
+		Usage modelUsage
+	}
+	m.calls++
+	if err := m.request(ctx, "/v1/chat/completions", data, &response); err != nil {
+		return "", err
+	}
+	m.usage.PromptTokens += response.Usage.PromptTokens
+	m.usage.CompletionTokens += response.Usage.CompletionTokens
+	if response.Usage.Cost != nil {
+		if m.usage.Cost == nil {
+			m.usage.Cost = new(float64)
+		}
+		*m.usage.Cost += *response.Usage.Cost
+	}
+	if len(response.Choices) > 0 && response.Choices[0].FinishReason == "length" && strings.TrimSpace(response.Choices[0].Message.Content) == "" {
+		return "", errors.New("model exhausted its output budget before returning text")
+	}
+	if len(response.Choices) == 0 || strings.TrimSpace(response.Choices[0].Message.Content) == "" {
+		return "", errors.New("model returned no text")
+	}
+	return response.Choices[0].Message.Content, nil
+}
+func (m *reportModel) tokens(ctx context.Context, text string) int {
+	if !m.tokenizerUnavailable {
+		var reply struct {
+			Count  int
+			Tokens []int
+		}
+		if m.request(ctx, "/tokenize", map[string]string{"model": m.s.str("report", "model"), "prompt": text}, &reply) == nil {
+			if n := max(reply.Count, len(reply.Tokens)); n > 0 {
+				return n
+			}
+		} else {
+			m.tokenizerUnavailable = true
+		}
+	}
+	return int(math.Ceil(float64(len(text)) / m.s.decimal("report", "chars_per_token")))
+}
+func chunk(text string, limit int, count func(string) int) ([]string, error) {
+	if limit < 1 {
+		return nil, errors.New("prompt template exceeds available context")
+	}
+	var chunks []string
+	for len(text) > 0 {
+		if count(text) <= limit {
+			chunks = append(chunks, text)
+			break
+		}
+		low, high := 1, len(text)
+		for low <= high {
+			middle := low + (high-low)/2
+			if count(text[:middle]) <= limit {
+				low = middle + 1
+			} else {
+				high = middle - 1
+			}
+		}
+		cut := high
+		for cut > 0 && cut < len(text) && !utf8.RuneStart(text[cut]) {
+			cut--
+		}
+		if cut == 0 {
+			return nil, errors.New("a character exceeds the context budget")
+		}
+		for _, boundary := range []string{"\n\n", "\n", " "} {
+			if i := strings.LastIndex(text[:cut], boundary); i >= cut/2 {
+				cut = i + len(boundary)
+				break
+			}
+		}
+		chunks = append(chunks, text[:cut])
+		text = text[cut:]
+	}
+	return chunks, nil
+}
+func parseSummary(raw string) (summary, error) {
+	var data summary
+	var schema struct {
+		Title     *string `json:"title"`
+		TLDR      *string `json:"tldr"`
+		Decisions *[]struct {
+			What *string
+			Why  *string
+		} `json:"decisions"`
+		NeedsAttention *[]string `json:"needs_attention"`
+		LeftUndone     *[]string `json:"left_undone"`
+		Notes          *string   `json:"notes"`
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&schema); err != nil {
+		return data, err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return data, errors.New("unexpected text after summary JSON")
+	}
+	if schema.Title == nil || schema.TLDR == nil || schema.Decisions == nil || schema.NeedsAttention == nil || schema.LeftUndone == nil || schema.Notes == nil || strings.TrimSpace(*schema.Title) == "" || strings.TrimSpace(*schema.TLDR) == "" {
+		return data, errors.New("summary requires title, tldr, decisions, needs_attention, left_undone and notes")
+	}
+	for _, d := range *schema.Decisions {
+		if d.What == nil || d.Why == nil {
+			return data, errors.New("each decision requires what and why")
+		}
+	}
+	return data, json.Unmarshal([]byte(raw), &data)
+}
+func (m *reportModel) summarize(ctx context.Context, source string) (summary, error) {
+	templates := map[string]string{}
+	for _, key := range []string{"map", "reduce", "final"} {
+		b, err := os.ReadFile(m.s.path(m.s.str("report", key+"_template")))
+		if err != nil {
+			return summary{}, err
+		}
+		templates[key] = string(b)
+		if !strings.Contains(string(b), "{input}") {
+			return summary{}, fmt.Errorf("%s template needs {input}", key)
+		}
+	}
+	limit := m.s.integer("report", "context_window") - m.s.integer("report", "reserved_output") - 64
+	count := func(text string) int { return m.tokens(ctx, text) }
+	pass := func(key, input string) (string, error) {
+		pattern := templates[key]
+		chunks, err := chunk(input, limit, func(part string) int { return count(strings.ReplaceAll(pattern, "{input}", part)) })
+		if err != nil {
+			return "", err
+		}
+		var results []string
+		for _, part := range chunks {
+			text, err := m.complete(ctx, strings.ReplaceAll(pattern, "{input}", part))
+			if err != nil {
+				return "", err
+			}
+			results = append(results, text)
+		}
+		return strings.Join(results, "\n\n"), nil
+	}
+	final := templates["final"]
+	render := func(input string) string { return strings.ReplaceAll(final, "{input}", input) }
+	mapped := source
+	if count(render(source)) > limit-200 {
+		var err error
+		mapped, err = pass("map", source)
+		if err != nil {
+			return summary{}, err
+		}
+	}
+	for rounds := 0; count(render(mapped)) > limit-200; rounds++ {
+		if rounds == 12 {
+			return summary{}, errors.New("summary did not converge within 12 reduction rounds")
+		}
+		reduced, err := pass("reduce", mapped)
+		if err != nil {
+			return summary{}, err
+		}
+		if len(reduced) >= len(mapped) {
+			pieces, err := chunk(mapped, limit-200, func(part string) int { return count(render(part)) })
+			if err != nil {
+				return summary{}, err
+			}
+			return summary{Title: "Step summary", TLDR: pieces[0], Notes: "The report model did not compress the complete source. See raw output for full details."}, nil
+		}
+		mapped = reduced
+	}
+	question := render(mapped)
+	for attempt := 0; attempt < 2; attempt++ {
+		raw, err := m.complete(ctx, question)
+		if err != nil {
+			return summary{}, err
+		}
+		data, err := parseSummary(raw)
+		if err == nil {
+			return data, nil
+		}
+		detail := err.Error()
+		if len(detail) > 220 {
+			detail = detail[:220]
+		}
+		question = render(mapped) + "\nReturn only valid JSON. Correct this validation error: " + detail
+		if count(question) > limit {
+			break
+		}
+	}
+	return summary{Title: "Step summary", TLDR: mapped}, nil
+}
+
+type span struct {
+	Label, Class string
+	Width        float64
+}
+type reportData struct {
+	Run                       string
+	Step                      step
+	Summary                   summary
+	Timeline                  []span
+	Model                     string
+	Calls                     int
+	Raw, Detail, Rerun, Patch string
+	Font                      template.CSS
+	PullRequests              []string
+	Usage                     modelUsage
+}
+
+func timeline(p step) []span {
+	var result []span
+	total := p.Finished.Sub(p.Started)
+	if total <= 0 {
+		return result
+	}
+	for i := 0; i+1 < len(p.Events); i++ {
+		a, b := p.Events[i], p.Events[i+1]
+		duration := b.At.Sub(a.At)
+		if a.At.Before(p.Started) || !a.At.Before(p.Finished) || duration <= 0 {
+			continue
+		}
+		class, label := "idle", "Queued"
+		if a.Status == "running" {
+			class, label = "work", "Working"
+		}
+		if a.Status == "waiting_for_budget" {
+			class, label = "wait", "Waiting for budget"
+		}
+		result = append(result, span{fmt.Sprintf("%s · %s", label, duration.Round(time.Second)), class, 100 * float64(duration) / float64(total)})
+	}
+	return result
+}
+func reportFont() template.CSS {
+	b, err := assets.ReadFile("web/fonts/inter.woff2")
+	if err != nil {
+		return ""
+	}
+	return template.CSS("@font-face{font-family:Inter;src:url(data:font/woff2;base64," + base64.StdEncoding.EncodeToString(b) + ") format('woff2');font-weight:100 900;font-display:swap}")
+}
+func (e *engine) launchReport(r *run, p *step) {
+	j := job{r.ID, p.Name}
+	e.reports[j] = true
+	p.Report = "generating"
+	e.persist(r)
+	s := e.s
+	model := e.model(s)
+	copyStep := *p
+	copyStep.Events = append([]event(nil), p.Events...)
+	e.tasks.Add(1)
+	go func() {
+		defer e.tasks.Done()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		finished := make(chan struct{})
+		defer close(finished)
+		go func() {
+			select {
+			case <-e.stop:
+				cancel()
+			case <-finished:
+			}
+		}()
+		err := makeReport(ctx, s, j, copyStep, model)
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		delete(e.reports, j)
+		if err != nil {
+			p.Report = "queued"
+			p.ReportNext = time.Now().Add(s.duration("report", "retry_interval"))
+			p.Events = append(p.Events, event{At: time.Now(), Status: "report_error", Note: err.Error()})
+		} else {
+			p.Report = "ready"
+			p.ReportNext = time.Time{}
+		}
+		e.persist(r)
+		e.updateIndex(r)
+		e.notify()
+	}()
+}
+
+var githubPullRequest = regexp.MustCompile(`https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*\b`)
+var fencedPatch = regexp.MustCompile("(?ms)^\x60\x60\x60(?:diff|patch)[ \t]*\r?\n.*?^\x60\x60\x60[ \t]*(?:\r?\n|$)")
+
+func reportText(text string) string {
+	return strings.TrimSpace(fencedPatch.ReplaceAllString(text, ""))
+}
+
+func pullRequests(text string) []string {
+	var links []string
+	seen := map[string]bool{}
+	// Parse the entire matched URL so a link cannot carry credentials or a different host.
+	for _, link := range githubPullRequest.FindAllString(text, -1) {
+		parsed, err := url.Parse(link)
+		if err == nil && parsed.Host == "github.com" && !seen[link] {
+			seen[link] = true
+			links = append(links, link)
+		}
+	}
+	return links
+}
+
+func makeReport(ctx context.Context, s *settings, j job, p step, model *reportModel) error {
+	base := s.str("server", "base_path")
+	root := filepath.Join(s.folder("results"), j.run)
+	var input strings.Builder
+	raw, _ := os.ReadFile(filepath.Join(root, outputName(j.step, ".md")))
+	final := reportText(string(raw))
+	seen := map[string]bool{final: true, "": true}
+	f, err := os.Open(filepath.Join(root, ".state", j.step+".log"))
+	if err == nil {
+		scanner := bufio.NewScanner(f)
+		scanner.Buffer(make([]byte, 65536), 32<<20)
+		for scanner.Scan() {
+			var record streamRecord
+			if json.Unmarshal(scanner.Bytes(), &record) == nil {
+				if record.Type == "assistant" {
+					for _, part := range record.Message.Content {
+						if part.Type == "text" {
+							text := reportText(part.Text)
+							if !seen[text] {
+								seen[text] = true
+								input.WriteString(text + "\n\n")
+							}
+						}
+					}
+				}
+			} else {
+				line := scanner.Text()
+				if strings.HasPrefix(line, "[NightAgent]") || strings.HasPrefix(line, "[stderr]") {
+					input.WriteString(line + "\n")
+				}
+			}
+		}
+		f.Close()
+	}
+	input.WriteString("\nFinal result:\n")
+	input.WriteString(final)
+	defer model.client.CloseIdleConnections()
+	data, err := model.summarize(ctx, input.String())
+	if err != nil {
+		return err
+	}
+	report := reportData{Run: j.run, Step: p, Summary: data, Model: s.str("report", "model"), Calls: model.calls, Usage: model.usage, Timeline: timeline(p), Font: reportFont(), PullRequests: pullRequests(final),
+
+		Raw:    "../../results/" + url.PathEscape(j.run) + "/" + url.PathEscape(outputName(j.step, ".md")),
+		Detail: base + "/#step/" + url.PathEscape(j.run) + "/" + url.PathEscape(j.step),
+		Rerun:  base + "/#step/" + url.PathEscape(j.run) + "/" + url.PathEscape(j.step) + "/rerun"}
+	if _, statErr := os.Stat(filepath.Join(root, outputName(j.step, ".diff"))); statErr == nil {
+		report.Patch = "../../results/" + url.PathEscape(j.run) + "/" + url.PathEscape(outputName(j.step, ".diff"))
+	}
+	t, err := template.ParseFiles(s.path(s.str("report", "html_template")))
+	if err != nil {
+		return err
+	}
+	var b bytes.Buffer
+	if err = t.Execute(&b, report); err != nil {
+		return err
+	}
+	return atomic(filepath.Join(s.folder("responses"), j.run, outputName(j.step, ".html")), b.Bytes(), 0640)
+}
+
+var indexTemplate = template.Must(template.New("index").Funcs(template.FuncMap{"reportName": func(name string) string { return outputName(name, ".html") }}).Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NightAgent · {{.ID}}</title><style>body{font:16px system-ui;background:#f1f2f8;color:#171b35;margin:0}main{max-width:920px;margin:auto;padding:3rem 1.25rem}article{background:white;border:1px solid #d9ddec;border-radius:12px;padding:1.2rem;margin:.75rem 0;display:flex;justify-content:space-between;gap:1rem}a{color:#3829a4}.state{text-transform:capitalize}</style><main><p>NightAgent / Run overview</p><h1>{{.ID}}</h1>{{range .Steps}}<article><div><strong>{{.Slug}}</strong><br><small>{{.Chain}} · {{.Attempts}} attempts · {{.Waits}} budget waits</small></div><div class="state">{{.Status}}{{if eq .Report "ready"}} · <a href="{{reportName .Name}}">Report</a>{{end}}</div></article>{{end}}</main></html>`))
+
+func (e *engine) updateIndex(r *run) {
+	var b bytes.Buffer
+	if err := indexTemplate.Execute(&b, r); err == nil {
+		if err = atomic(filepath.Join(e.s.folder("responses"), r.ID, "index.html"), b.Bytes(), 0640); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}
+}

@@ -1,0 +1,20 @@
+Merge the settings NightAgent wants into the user's Claude Code settings file at {target}.
+
+Rules:
+- Keep every key and value the user already has. Never remove, rename or change any of them.
+- Add each wanted key that is missing. For arrays, keep every existing entry and add the wanted entries that are not there yet.
+- If the user already has a different value for a wanted key, keep the user's value and list the key in "skipped".
+- If an existing setting already covers a wanted entry, for example a broader permission rule, you may leave the wanted entry out. List it in "skipped" with the reason.
+- Values shaped like <<nightagent-secret-1>> stand for hidden secrets. Copy them exactly as they are.
+- Do not edit files or run tools. NightAgent checks your answer and writes the file itself.
+
+Paths in "skipped" use dots for nested keys, for example env.DISABLE_TELEMETRY or permissions.deny.
+
+Answer with one JSON object in a ```json code block and nothing else:
+{"settings": <the complete merged settings object>, "skipped": [{"path": "<path>", "reason": "<why>"}]}
+
+The user's current settings:
+{current}
+
+The settings NightAgent wants:
+{wanted}

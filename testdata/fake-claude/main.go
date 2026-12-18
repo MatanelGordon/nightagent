@@ -1,0 +1,81 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func main() {
+	body, session := "", ""
+	for i, arg := range os.Args {
+		if i+1 == len(os.Args) {
+			break
+		}
+		if arg == "-p" {
+			body = os.Args[i+1]
+		}
+		if arg == "--resume" {
+			session = os.Args[i+1]
+		}
+	}
+	write := func(record any) { json.NewEncoder(os.Stdout).Encode(record) }
+	state := os.Getenv("FAKE_CLAUDE_STATE")
+	if state == "" {
+		state = os.TempDir()
+	}
+	if session == "" {
+		f, err := os.CreateTemp(state, "nightagent-fake-*")
+		if err != nil {
+			panic(err)
+		}
+		session = filepath.Base(f.Name())
+		f.WriteString(body)
+		f.Close()
+	} else {
+		saved, err := os.ReadFile(filepath.Join(state, filepath.Base(session)))
+		if err != nil {
+			write(map[string]any{"type": "result", "subtype": "error", "is_error": true, "result": "Session not found"})
+			os.Exit(1)
+		}
+		body = string(saved)
+	}
+	write(map[string]any{"type": "system", "subtype": "init", "session_id": session})
+	write(map[string]any{"type": "assistant", "session_id": session, "message": map[string]any{"content": []map[string]string{{"type": "text", "text": "Fake Claude started " + session}}}})
+	if pause := regexp.MustCompile(`\[SLEEP:([^\]]+)\]`).FindStringSubmatch(body); pause != nil {
+		d, _ := time.ParseDuration(pause[1])
+		time.Sleep(d)
+	}
+	if strings.Contains(body, "[HANG]") {
+		for {
+			time.Sleep(time.Minute)
+		}
+	}
+	if budget := regexp.MustCompile(`\[BUDGET:(\d+)\]`).FindStringSubmatch(body); budget != nil {
+		target, _ := strconv.Atoi(budget[1])
+		counter := filepath.Join(state, session+".count")
+		raw, _ := os.ReadFile(counter)
+		n, _ := strconv.Atoi(string(raw))
+		if n < target {
+			os.WriteFile(counter, []byte(strconv.Itoa(n+1)), 0600)
+			fmt.Fprintln(os.Stderr, "Usage limit reached")
+			write(map[string]any{"type": "result", "subtype": "error", "is_error": true, "session_id": session, "result": "Rate limit reached"})
+			os.Exit(1)
+		}
+	}
+	if strings.Contains(body, "[FAIL]") {
+		write(map[string]any{"type": "result", "subtype": "error", "is_error": true, "session_id": session, "result": "Simulated failure"})
+		os.Exit(2)
+	}
+	if strings.Contains(body, "[LONG]") {
+		for i := 0; i < 70; i++ {
+			write(map[string]any{"type": "assistant", "session_id": session, "message": map[string]any{"content": []map[string]string{{"type": "text", "text": strings.Repeat("A successful test decision was recorded. ", 100)}}}})
+		}
+	}
+	write(map[string]any{"type": "result", "subtype": "success", "session_id": session, "result": "## Summary\n\nThe simulated task completed successfully."})
+}

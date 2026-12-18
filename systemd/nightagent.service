@@ -1,0 +1,20 @@
+[Unit]
+Description=NightAgent overnight prompt runner
+After=network.target
+
+[Service]
+Type=simple
+User=nightagent
+WorkingDirectory=/opt/nightagent/config
+Environment=HOME=/var/lib/nightagent
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-/opt/nightagent/config/nightagent.env
+ExecStart=/opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml serve
+Restart=on-failure
+RestartSec=5s
+KillMode=mixed
+TimeoutStopSec=20s
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

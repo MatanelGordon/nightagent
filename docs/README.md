@@ -1,0 +1,41 @@
+# NightAgent
+
+NightAgent is a headless service for running Claude Code prompt files overnight. Put Markdown files in a shared inbox, then check progress and read reports from a browser on another machine. The web UI, scripts, and fonts ship in the release and load from the VM.
+
+## Install on the Linux VM
+
+```sh
+unzip nightagent-0.1.1.zip
+sudo ./install.sh
+sudoedit /opt/nightagent/config/nightagent.yaml /opt/nightagent/config/nightagent.env
+sudo -u nightagent -H sh -c 'set -a; . /opt/nightagent/config/nightagent.env; exec /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml claude-setup -dry-run'
+sudo -u nightagent /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml doctor
+sudo systemctl start nightagent
+```
+
+From Windows or another workstation, open `http://VM_HOST:8080/` or substitute the configured port and base path. The VM needs no desktop. If `unzip` is unavailable, extract the zip on Windows and transfer the complete directory.
+
+Configure the Claude executable and its internal provider and credentials for the `nightagent` account. Check the provider's limit messages against `budget.patterns`. Set `VLLM_URL`, `VLLM_MODEL`, and optionally `VLLM_TOKEN` in `nightagent.env`. Add prompts to `/opt/nightagent/config/share/inbox` or use the Prompts page.
+
+The installer never touches Claude's `settings.json`. `claude-setup` asks Claude to merge NightAgent's wanted settings into yours and writes the result only if every existing value survived. Run it without `-dry-run` to apply. See [Operations](OPERATIONS.md#merge-nightagents-claude-settings).
+
+## Inside the zip
+
+Static Linux x86-64 and ARM64 binaries, service and standalone installers, complete vendored Go source and embedded UI, templates, example prompts, Linux test doubles, Go 1.26.11 toolchain archives for both architectures, and checksums. The prebuilt NightAgent runs independently of Go, RPMs, Node, and Python packages. Git is required for managed worktrees. Production Claude Code and vLLM are supplied by your network.
+
+- [Configuration](CONFIG.md)
+- [Operations and troubleshooting](OPERATIONS.md)
+- [HTTP API](API.md)
+- [Implementation decisions](DECISIONS.md)
+
+## Rebuild and verify
+
+From the extracted release on Linux, run `sh ./rebuild.sh`. It checks the included Go archive, installs Go under `toolchain/installed/`, and compiles the bundled source to `src/build/nightagent` with vendored dependencies and CGO disabled. The rebuild uses standard Linux shell utilities, including `tar`, `gzip`, and `sha256sum`. It requires no package repositories, network access, root account, Make, C compiler, or system Go installation.
+
+Run `sh ./install-go.sh` to install only the toolchain. The installer prints the path to the Go executable. You can also supply a different installation directory as its first argument. Official archives and their upstream checksums are listed on the [Go releases page](https://go.dev/dl/).
+
+The prebuilt Linux binaries were compiled with Go 1.26.11, whose documented Linux kernel floor is 3.2. Verify the actual kernel and CLI dependencies with the target VM before enabling production prompts. [Go minimum requirements](https://go.dev/wiki/MinimumRequirements)
+
+`make test` runs unit and simulated integration tests. `make e2e` uses Playwright Core and a local Chromium binary. Set `NIGHTAGENT_PLAYWRIGHT` to a local Playwright Core module path and `NIGHTAGENT_CHROMIUM` to a compatible browser if needed. The suite writes desktop and phone screenshots to `docs/screenshots` or `NIGHTAGENT_SCREENSHOTS`. `make offline-check` verifies the distributable and runs the packaged smoke test on Linux.
+
+The release was cross-built on macOS. Its unit and in-process HTTP integration tests cover run recovery, worktrees, reports, and SSE. Playwright covers the browser workflow at desktop and phone widths and checks for external requests. The bundle includes Space Grotesk for headings, Inter for body text, and JetBrains Mono for paths and logs.

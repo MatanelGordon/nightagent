@@ -1,0 +1,319 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	_ "time/tzdata"
+
+	"go.yaml.in/yaml/v4"
+)
+
+const version = "0.1.1"
+
+type config map[string]map[string]any
+
+func defaults() config {
+	return config{
+		"schedule": {"timezone": "Asia/Jerusalem", "days": []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"}, "start": "17:00", "stop_after": "07:30"},
+		"budget":   {"patterns": []string{`(?i)usage limit|rate.?limit|quota|budget|overloaded|\b429\b`}, "exit_codes": []int{}, "retry_minutes": 5.0, "cutoff": "", "max_retries": 3, "backoff": "15s", "lost_session_pattern": `(?i)(session.*(not found|does not exist)|no conversation found)`},
+		"chains":   {"max_parallel_chains": 2, "pattern": `^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$`, "repo": "", "branch_pattern": "night/{date}/chain-{chain}", "base_branch": "HEAD", "git_command": "git", "never_push": true, "cleanup_days": 0},
+		"claude":   {"command": []string{"claude", "-p", "{prompt}", "--output-format", "stream-json", "--verbose", "--append-system-prompt", "{night_note}"}, "resume_args": []string{"--resume", "{session_id}"}, "extra_args": []string{}, "workdir": ".", "model": "", "timeout": "2h", "night_note": "templates/night-note.txt", "continue_prompt": "templates/continue.txt", "settings_wanted": "templates/claude-settings.json", "settings_prompt": "templates/claude-settings-merge.txt"},
+		"report":   {"url": "", "token": "", "model": "", "context_window": 64000, "reserved_output": 4096, "reasoning_effort": "", "temperature": 0.2, "request_timeout": "2m", "parallel": 1, "chars_per_token": 3.0, "retry_interval": "5m", "map_template": "templates/map.txt", "reduce_template": "templates/reduce.txt", "final_template": "templates/final.txt", "html_template": "templates/report.html"},
+		"folders":  {"share": "share", "inbox": "inbox", "results": "results", "responses": "responses", "archive": "archive", "worktrees": "worktrees", "snapshot": "move", "run_id_format": "2006-01-02_1504"},
+		"server":   {"bind": "0.0.0.0", "port": 8080, "base_path": "", "username": "", "password": ""},
+	}
+}
+
+type settings struct {
+	file   string
+	values config
+	stored config
+	env    map[string]string
+	zone   *time.Location
+}
+
+func loadSettings(path string) (*settings, error) {
+	values := defaults()
+	content, err := os.ReadFile(path)
+	if err == nil {
+		var input config
+		if err = yaml.Unmarshal(content, &input); err != nil {
+			return nil, err
+		}
+		if err = merge(values, input); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return effective(path, values)
+}
+
+func merge(values, input config) error {
+	for section, keys := range input {
+		for key, v := range keys {
+			old, ok := values[section][key]
+			if !ok {
+				return fmt.Errorf("unknown setting %s.%s", section, key)
+			}
+			b, err := yaml.Marshal(v)
+			if err != nil {
+				return err
+			}
+			converted, err := valueAs(old, b)
+			if err != nil {
+				return fmt.Errorf("%s.%s: %w", section, key, err)
+			}
+			values[section][key] = converted
+		}
+	}
+	return nil
+}
+
+func valueAs(old any, b []byte) (any, error) {
+	switch old.(type) {
+	case string:
+		var x string
+		err := yaml.Unmarshal(b, &x)
+		return x, err
+	case int:
+		var x int
+		err := yaml.Unmarshal(b, &x)
+		return x, err
+	case float64:
+		var x float64
+		err := yaml.Unmarshal(b, &x)
+		return x, err
+	case bool:
+		var x bool
+		err := yaml.Unmarshal(b, &x)
+		return x, err
+	case []string:
+		var x []string
+		err := yaml.Unmarshal(b, &x)
+		return x, err
+	case []int:
+		var x []int
+		err := yaml.Unmarshal(b, &x)
+		return x, err
+	}
+	return nil, fmt.Errorf("unsupported type")
+}
+
+func effective(path string, stored config) (*settings, error) {
+	s := &settings{file: path, stored: stored, values: defaults(), env: map[string]string{}}
+	for section, keys := range stored {
+		for key, value := range keys {
+			names := []string{"NIGHTAGENT_" + strings.ToUpper(section+"_"+key)}
+			if section == "report" && slices.Contains([]string{"url", "token", "model"}, key) {
+				names = append([]string{"VLLM_" + strings.ToUpper(key)}, names...)
+			}
+			for _, name := range names {
+				raw, ok := os.LookupEnv(name)
+				if !ok {
+					continue
+				}
+				if _, ok := value.(string); ok {
+					value = raw
+				} else {
+					var err error
+					value, err = valueAs(value, []byte(raw))
+					if err != nil {
+						return nil, fmt.Errorf("%s: %w", name, err)
+					}
+				}
+				s.env[section+"."+key] = name
+				break
+			}
+			s.values[section][key] = value
+		}
+	}
+	return s, s.validate()
+}
+func (s *settings) str(section, key string) string      { return s.values[section][key].(string) }
+func (s *settings) integer(section, key string) int     { return s.values[section][key].(int) }
+func (s *settings) decimal(section, key string) float64 { return s.values[section][key].(float64) }
+func (s *settings) flag(section, key string) bool       { return s.values[section][key].(bool) }
+func (s *settings) list(section, key string) []string   { return s.values[section][key].([]string) }
+func (s *settings) duration(section, key string) time.Duration {
+	d, _ := time.ParseDuration(s.str(section, key))
+	return d
+}
+func (s *settings) path(p string) string {
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(filepath.Dir(s.file), p)
+}
+func (s *settings) folder(key string) string {
+	p := s.str("folders", key)
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(s.path(s.str("folders", "share")), p)
+}
+func (s *settings) dirs() error {
+	for _, k := range []string{"inbox", "archive", "results", "responses", "worktrees"} {
+		if err := os.MkdirAll(s.folder(k), 0750); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *settings) validate() error {
+	var err error
+	s.zone, err = time.LoadLocation(s.str("schedule", "timezone"))
+	if err != nil {
+		return err
+	}
+	for _, d := range s.list("schedule", "days") {
+		if !slices.Contains([]string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}, d) {
+			return fmt.Errorf("invalid weekday %q", d)
+		}
+	}
+	for _, v := range []string{s.str("schedule", "start"), s.str("schedule", "stop_after"), s.str("budget", "cutoff")} {
+		if v != "" {
+			if _, err = time.Parse("15:04", v); err != nil {
+				return err
+			}
+		}
+	}
+	if s.str("schedule", "start") == "" {
+		return errors.New("schedule.start is required")
+	}
+	for _, key := range [][2]string{{"claude", "timeout"}, {"budget", "backoff"}, {"report", "request_timeout"}, {"report", "retry_interval"}} {
+		if s.duration(key[0], key[1]) <= 0 {
+			return fmt.Errorf("%s.%s must be a positive duration", key[0], key[1])
+		}
+	}
+	pattern, err := regexp.Compile(s.str("chains", "pattern"))
+	if err != nil {
+		return err
+	}
+	if pattern.NumSubexp() != 3 {
+		return errors.New("chains.pattern needs three capture groups")
+	}
+	for _, p := range append(s.list("budget", "patterns"), s.str("budget", "lost_session_pattern")) {
+		if _, err = regexp.Compile(p); err != nil {
+			return err
+		}
+	}
+	if !slices.Contains([]string{"keep", "move", "copy"}, s.str("folders", "snapshot")) {
+		return errors.New("folders.snapshot must be keep, move or copy")
+	}
+	command := s.list("claude", "command")
+	if len(command) == 0 || command[0] == "" || !strings.Contains(strings.Join(command, " "), "{prompt}") {
+		return errors.New("claude.command requires an executable and {prompt}")
+	}
+	if s.integer("chains", "max_parallel_chains") < 1 || s.integer("chains", "cleanup_days") < 0 || s.integer("budget", "max_retries") < 0 || s.decimal("budget", "retry_minutes") <= 0 || s.integer("report", "parallel") < 1 || s.decimal("report", "chars_per_token") <= 0 || s.integer("report", "reserved_output") < 1 || s.integer("report", "context_window") <= s.integer("report", "reserved_output") || s.decimal("report", "temperature") < 0 || s.decimal("report", "temperature") > 2 {
+		return errors.New("invalid concurrency, retry, retention or report limits")
+	}
+	if effort := s.str("report", "reasoning_effort"); !slices.Contains([]string{"", "none", "minimal", "low", "medium", "high", "xhigh"}, effort) {
+		return errors.New("invalid report.reasoning_effort")
+	}
+
+	if p := s.str("server", "base_path"); p != "" && (!regexp.MustCompile(`^(/[A-Za-z0-9_-]+)+$`).MatchString(p)) {
+		return errors.New("server.base_path must be a path such as /nightagent")
+	}
+	if s.integer("server", "port") < 1 || s.integer("server", "port") > 65535 {
+		return errors.New("invalid server.port")
+	}
+	if (s.str("server", "username") == "") != (s.str("server", "password") == "") {
+		return errors.New("basic auth requires both username and password")
+	}
+	if p := s.str("report", "url"); p != "" {
+		u, err := url.Parse(p)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.RawQuery != "" || u.Fragment != "" {
+			return errors.New("report.url must be an HTTP(S) URL without query or fragment")
+		}
+	}
+	if !safeName(time.Now().Format(s.str("folders", "run_id_format"))) {
+		return errors.New("folders.run_id_format must produce a single filename")
+	}
+	return nil
+}
+
+func atomic(path string, b []byte, mode os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".nightagent-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if err = f.Chmod(mode); err == nil {
+		_, err = f.Write(b)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if err = os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
+}
+
+func safeName(name string) bool {
+	return name != "" && !strings.HasPrefix(name, ".") && filepath.Base(name) == name && !strings.ContainsAny(name, "/\\\x00")
+}
+func decodeYAML(b []byte, value any) error {
+	d := yaml.NewDecoder(bytes.NewReader(b))
+	d.KnownFields(true)
+	return d.Decode(value)
+}
+
+func wall(day time.Time, clock string) time.Time {
+	t, _ := time.Parse("15:04", clock)
+	y, m, d := day.Date()
+	// Choose the first occurrence of a repeated time, and the first valid minute after a DST gap.
+	start := time.Date(y, m, d, 0, 0, 0, 0, day.Location())
+	for candidate := start; candidate.Day() == d; candidate = candidate.Add(time.Minute) {
+		if candidate.Hour()*60+candidate.Minute() >= t.Hour()*60+t.Minute() {
+			return candidate
+		}
+	}
+	return start.AddDate(0, 0, 1)
+}
+func (s *settings) next(now time.Time) time.Time {
+	now = now.In(s.zone)
+	for i := 0; i < 8; i++ {
+		day := now.AddDate(0, 0, i)
+		if slices.Contains(s.list("schedule", "days"), day.Weekday().String()) {
+			candidate := wall(day, s.str("schedule", "start"))
+			if candidate.After(now) {
+				return candidate
+			}
+		}
+	}
+	return time.Time{}
+}
+func (s *settings) deadline(start time.Time, clock string) time.Time {
+	if clock == "" {
+		return time.Time{}
+	}
+	local := start.In(s.zone)
+	candidate := wall(local, clock)
+	if candidate.Before(local.Truncate(time.Minute)) {
+		return wall(local.AddDate(0, 0, 1), clock)
+	}
+	return candidate
+}
