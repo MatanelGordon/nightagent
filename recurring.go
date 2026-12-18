@@ -377,11 +377,15 @@ func newOrigin(d definition, due, now time.Time) *origin {
 	}
 }
 
-// localInstant formats t in the named zone. Zones are validated beforehand.
 func localInstant(t time.Time, zone string) string {
+	return inZone(t, zone).Format(time.RFC3339Nano)
+}
+
+// inZone moves t to the named zone. Zones are validated beforehand.
+func inZone(t time.Time, zone string) time.Time {
 	location, err := time.LoadLocation(zone)
 	if err != nil {
 		location = time.UTC
 	}
-	return t.In(location).Format(time.RFC3339Nano)
+	return t.In(location)
 }

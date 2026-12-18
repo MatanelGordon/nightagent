@@ -187,6 +187,24 @@ func publishDefinition(root, id string, files scheduleFiles, previous string) er
 	return nil
 }
 
+// createDefinition adds a schedule folder from outside the service. The staged copy
+// stays out of the transactions folder, which the service cleans up.
+func createDefinition(root, id string, files scheduleFiles) error {
+	live := filepath.Join(root, id)
+	if exists(live) {
+		return errIDExists()
+	}
+	staged, err := os.MkdirTemp(root, ".new-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(staged)
+	if err = stageDefinition(staged, live, files); err != nil {
+		return err
+	}
+	return renameDurably(staged, live)
+}
+
 func swapFolders(staged, live, replaced, previous string) error {
 	if err := renameDurably(live, replaced); err != nil {
 		return err
@@ -250,6 +268,10 @@ func modeOf(path string, fallback os.FileMode) os.FileMode {
 		return fallback
 	}
 	return info.Mode() & (os.ModePerm | os.ModeSetgid)
+}
+
+func errIDExists() *scheduleError {
+	return newScheduleError(http.StatusConflict, "id_exists", "A schedule with this ID already exists.").at("id")
 }
 
 func errRevisionChanged() *scheduleError {

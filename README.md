@@ -177,7 +177,7 @@ Review the project and write a short implementation plan.
 
 ### Recurring prompts
 
-To run a prompt again and again, give it a folder in `share/scheduled/` with a `prompt.md` and a `settings.json`, or create it on the **Schedules** page:
+To run a prompt again and again, give it a folder in `share/scheduled/` with a `prompt.md` and a `settings.json`, or create it on the **Schedules** page or with `nightagent schedule add`:
 
 ```json
 {
@@ -241,6 +241,7 @@ The commented [nightagent.example.yaml](nightagent.example.yaml) lists every opt
 | `validate` | Checks the configuration, every prompt in the inbox and every schedule. |
 | `doctor` | Tests executables, folders, templates, timezone, recurring prompts and the report model. |
 | `diagnostics` | Prints a JSON health summary with no secrets or prompt text. |
+| `schedule` | Lists, adds, enables and disables [recurring prompts](docs/CONFIG.md#the-schedule-command). |
 | `claude-setup` | Merges NightAgent's Claude settings into yours. Try `-dry-run` first. |
 | `version` | Prints the version. |
 

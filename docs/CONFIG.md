@@ -127,7 +127,7 @@ share/scheduled/
 }
 ```
 
-Create folders by hand, on the Schedules page or through the [HTTP API](API.md#schedules). All three edit the same files. NightAgent notices a changed folder at the next `recurring.scan_interval` and waits until it has stopped changing. To retire a schedule, disable it and move its folder out of `scheduled/`. Its past runs stay available. `examples/scheduled/` has disabled samples to copy.
+Create folders by hand, with [`nightagent schedule`](#the-schedule-command), on the Schedules page or through the [HTTP API](API.md#schedules). All of them edit the same files. NightAgent notices a changed folder at the next `recurring.scan_interval` and waits until it has stopped changing. To retire a schedule, disable it and move its folder out of `scheduled/`. Its past runs stay available. `examples/scheduled/` has disabled samples to copy.
 
 Nothing runs until `recurring.enabled` is true. You can write and preview schedules before that. Turning the switch off, or disabling a schedule, drops its pending date. Turning it on again starts from the next future date.
 
@@ -140,6 +140,20 @@ Nothing runs until `recurring.enabled` is true. You can write and preview schedu
 | `script` | none | At the date that `next.js` prints. |
 
 When clocks go forward over a chosen local time, the prompt runs at the next valid minute. When they go back and the time happens twice, it runs the first time only.
+
+### The schedule command
+
+```sh
+nightagent schedule add monday-review -days Monday -at 09:00 -prompt 'Review the open changes.'
+nightagent schedule add build-check -every 6h -file build.md -disabled
+nightagent schedule list
+nightagent schedule enable build-check
+nightagent schedule disable monday-review
+```
+
+Give `add` one way to run: `-at` for every day, `-days` with `-at`, `-cron '0 9 * * 1'`, `-every` with an optional `-anchor`, or `-script next.js`. The prompt comes from `-prompt`, or from `-file`, where `-` reads standard input. `-name` and `-timezone` default to the ID and `schedule.timezone`. `nightagent schedule add -h` lists every flag.
+
+The command edits the folders directly, so it needs no password and also works while the service is stopped. Run it as the service account, with the same `-config` and environment as the service, like `doctor` in [Operations](OPERATIONS.md#inspect-problems-from-inside-the-vm). The service notices the change at its next scan. Disabling a schedule drops its waiting date only once the service has seen it, so wait a moment before you enable it again. To change a prompt or a timetable, edit its files. To remove a schedule, move its folder away.
 
 ### When runs start
 

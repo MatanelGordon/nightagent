@@ -150,11 +150,17 @@ func (i scheduleInput) definition() (definition, error) {
 		err := invalidRequest("Use 1 to 63 lowercase letters, digits and dashes for the ID. Some names are reserved.")
 		return d, err.at("id")
 	}
-	b, err := json.MarshalIndent(d.Settings, "", "  ")
+	raw, err := d.Settings.encode()
 	if err != nil {
 		return d, err
 	}
-	return d.withSettings(append(b, '\n')), nil
+	return d.withSettings(raw), nil
+}
+
+// encode writes settings.json in the format that every save uses.
+func (s scheduleSettings) encode() ([]byte, error) {
+	b, err := json.MarshalIndent(s, "", "  ")
+	return append(b, '\n'), err
 }
 
 // withSettings returns a copy that stores its settings as the given bytes.
@@ -236,7 +242,7 @@ func (r *recurring) save(ctx context.Context, input scheduleInput, previous stri
 	if d.Revision == current.Revision {
 		return current, nil
 	}
-	first, err := r.firstDate(ctx, d, current, now)
+	first, err := r.scripts.firstDate(ctx, d, current, r.scriptsEnabled(), now)
 	if err != nil {
 		return d, err
 	}
@@ -292,7 +298,7 @@ func (r *recurring) checkReplaceable(id, previous string) (definition, error) {
 		if err != nil {
 			return definition{}, err
 		}
-		return definition{}, newScheduleError(http.StatusConflict, "id_exists", "A schedule with this ID already exists.").at("id")
+		return definition{}, errIDExists()
 	}
 	current, err := readDefinition(r.root, id)
 	switch {
@@ -310,25 +316,6 @@ func (r *recurring) checkReplaceable(id, previous string) (definition, error) {
 		return current, newScheduleError(http.StatusConflict, code, current.Protected)
 	}
 	return current, nil
-}
-
-// firstDate proves that an enabled schedule can produce a date before it is
-// saved. It returns zero when the save keeps the current timing.
-func (r *recurring) firstDate(ctx context.Context, d, current definition, now time.Time) (time.Time, error) {
-	isScript := d.Settings.Schedule.Type == "script"
-	if !d.Settings.Enabled {
-		if isScript {
-			return time.Time{}, r.scripts.check(ctx, d.Files.Script)
-		}
-		return time.Time{}, nil
-	}
-	if isScript && !r.scriptsEnabled() {
-		return time.Time{}, errScriptsDisabled()
-	}
-	if current.Issue == nil && current.Settings.Enabled && current.timing() == d.timing() {
-		return time.Time{}, nil
-	}
-	return r.next(ctx, r.scripts.live, d, now)
 }
 
 func (r *recurring) scriptsEnabled() bool {
@@ -460,7 +447,7 @@ func (r *recurring) handlePreview(w http.ResponseWriter, req *http.Request, _ st
 	d := definition{Settings: scheduleSettings{Timezone: input.Timezone, Schedule: input.Schedule}, Files: scheduleFiles{Script: optionalBytes(input.Script)}}
 	dates, at := []previewDate{}, after
 	for i := 1; i <= count; i++ {
-		next, err := r.next(req.Context(), r.scripts.preview, d, at)
+		next, err := r.scripts.nextFor(req.Context(), r.scripts.preview, d, at)
 		if errors.As(err, &issue) {
 			failed := *issue
 			failed.Message = fmt.Sprintf("Occurrence %d: %s", i, issue.Message)
