@@ -199,6 +199,9 @@ func doctor(ctx context.Context, s *settings) error {
 	for _, line := range harnessSummary(s) {
 		fmt.Println("   " + line)
 	}
+	if warning := harnessWarning(s); warning != "" {
+		fmt.Println("WARN " + warning)
+	}
 	_, err := exec.LookPath(s.str("chains", "git_command"))
 	check("Git executable", err)
 	err = s.dirs()

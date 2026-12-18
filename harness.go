@@ -17,7 +17,8 @@ import (
 // command, and harnessoutput.go recognises what it prints.
 
 // extraArgsSlot marks where extra flags, and the resume arguments after them, go
-// in a command. flagPosition decides when a command does not have it.
+// in a command. Without it they are added at the end. A command that ends with
+// "--" and the prompt needs it, and so accepts a prompt that starts with a dash.
 const extraArgsSlot = "{extra_args}"
 
 // harnessPreset is a ready-made command that the Settings page can fill in.
@@ -86,25 +87,24 @@ func harnessTemplate(s *settings, model string, extra []string, resuming bool) [
 			flags = append(flags, s.list("harness", "resume_args")...)
 		}
 	}
-	start, end := flagPosition(command)
-	return slices.Replace(slices.Clone(command), start, end, flags...)
+	slot := slices.Index(command, extraArgsSlot)
+	if slot < 0 {
+		return append(slices.Clone(command), flags...)
+	}
+	return slices.Replace(slices.Clone(command), slot, slot+1, flags...)
 }
 
-// flagPosition returns the part of a command that the flags replace. Without
-// {extra_args} that is nothing at the end, or nothing before a "--" that only
-// the prompt and session follow, because what comes after it is never a flag.
-func flagPosition(command []string) (int, int) {
-	if slot := slices.Index(command, extraArgsSlot); slot >= 0 {
-		return slot, slot + 1
+// harnessWarning points out flags that would land behind a closing "--". Most
+// harnesses read them as text there. A wrapper script may want them, so it is
+// not an error.
+func harnessWarning(s *settings) string {
+	for _, key := range []string{"command", "resume_command"} {
+		args := s.list("harness", key)
+		if slices.Contains(args, "--") && !slices.Contains(args, extraArgsSlot) {
+			return fmt.Sprintf("harness.%s: flags follow the prompt after \"--\", where most harnesses ignore them; put %s before the \"--\"", key, extraArgsSlot)
+		}
 	}
-	end := len(command)
-	for end > 0 && (strings.Contains(command[end-1], "{prompt}") || strings.Contains(command[end-1], "{session_id}")) {
-		end--
-	}
-	if end > 0 && end < len(command) && command[end-1] == "--" {
-		return end - 1, end - 1
-	}
-	return len(command), len(command)
+	return ""
 }
 
 // canResume reports whether the settings say how to continue a session.

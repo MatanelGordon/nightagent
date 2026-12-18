@@ -326,9 +326,11 @@ function applyPreset(name) {
     return;
   }
   // Keep a full path to the same program: the service may not find it by name.
-  let installed = '';
-  try { installed = parseWords($('#setting-harness-command').value,'')[0] || ''; } catch { /* the field is being replaced */ }
-  if (String(installed).split('/').pop() === preset.command[0]) {
+  const saved = settingsData.values.harness;
+  const programs = [saved.command[0],(saved.resume_command || [])[0]];
+  try { programs.unshift(parseWords($('#setting-harness-command').value,'')[0]); } catch { /* the field is being replaced */ }
+  const installed = programs.find(program => String(program).split('/').pop() === preset.command[0]);
+  if (installed) {
     for (const key of ['command','resume_command']) if (values[key].length) values[key] = [installed,...values[key].slice(1)];
   }
   for (const [key,input] of fields) input.value = Array.isArray(values[key]) ? formatWords(values[key]) : values[key];

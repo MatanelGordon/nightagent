@@ -28,7 +28,8 @@ const (
 
 type outcome struct {
 	answer, session string
-	diagnostics     string // why the attempt failed, as far as the harness said
+	reason          string // the harness's own explanation of its failure
+	diagnostics     string // that explanation and the end of the error output
 	code            int
 	err             error
 }
@@ -115,6 +116,7 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 	result.diagnostics = strings.Join(appendDiagnostic(errorLines, output.explanation(ctx.Err() != nil)), "\n")
 	answer, problem := output.finish()
 	result.answer = answer
+	result.reason = output.reason()
 	switch {
 	case ctx.Err() != nil:
 		result.err = ctx.Err()
@@ -144,18 +146,23 @@ func isBudget(s *settings, o outcome) bool {
 	if slices.Contains(s.values["budget"]["exit_codes"].([]int), o.code) {
 		return true
 	}
-	return matchesFailure(o, s.list("budget", "patterns"))
+	// What NightAgent itself reports, such as a Git error, is never a limit. A
+	// harness that gives its reason is believed over older lines of its log.
+	text := o.reason
+	if text == "" {
+		text = o.diagnostics
+	}
+	return matchesAny(text, s.list("budget", "patterns"))
 }
 
 // isLostSession also applies the built-in pattern, because a configuration from
 // an earlier release holds one that knows only Claude Code's message.
 func isLostSession(s *settings, o outcome) bool {
 	builtIn := defaults()["budget"]["lost_session_pattern"].(string)
-	return o.err != nil && matchesFailure(o, []string{s.str("budget", "lost_session_pattern"), builtIn})
+	return o.err != nil && matchesAny(o.diagnostics, []string{s.str("budget", "lost_session_pattern"), builtIn})
 }
 
-func matchesFailure(o outcome, patterns []string) bool {
-	text := o.diagnostics + "\n" + o.err.Error()
+func matchesAny(text string, patterns []string) bool {
 	return slices.ContainsFunc(patterns, func(pattern string) bool {
 		return regexp.MustCompile(pattern).MatchString(text)
 	})

@@ -221,7 +221,9 @@ func TestBudgetClassificationAndBackoff(t *testing.T) {
 		expected bool
 	}{
 		{"stderr", outcome{err: errors.New("exit status 1"), diagnostics: "Usage limit reached"}, true},
-		{"subtype", outcome{err: errors.New("error_rate_limit")}, true},
+		{"subtype", outcome{err: errors.New("the harness reported: error_rate_limit"), reason: "error_rate_limit"}, true},
+		{"the harness gives another reason", outcome{err: errors.New("exit status 1"), reason: "context window exceeded", diagnostics: "429, retrying\ncontext window exceeded"}, false},
+		{"NightAgent's own error", outcome{err: errors.New("git worktree: dubious ownership in repository at '/srv/budget-api'")}, false},
 		{"code", outcome{err: errors.New("exit status 77"), code: 77}, true},
 		{"successful", outcome{answer: "The budget is 50 dollars"}, false},
 		{"ordinary", outcome{err: errors.New("invalid flag")}, false},
