@@ -459,8 +459,8 @@ func (e *engine) dispatch(now time.Time) {
 		}
 	}
 	e.dispatchInbox(now)
-	if e.recurring != nil && e.slotOwner() == nil {
-		e.recurring.admit(now)
+	if e.recurring != nil {
+		e.recurring.dispatch(now)
 	}
 }
 

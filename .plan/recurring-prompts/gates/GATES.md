@@ -2,6 +2,7 @@
 
 Request: implement recurring prompts from the plan on a separate branch and worktree, keep
 existing behavior intact, keep the code simple, cover it with unit tests, and open a PR.
+Added later: a schedule whose own run is still working skips the dates that arrive meanwhile.
 
 Run from the repository root after `make build fixtures`. Set `GO` to choose a toolchain.
 IDs in parentheses are rows of the plan's acceptance matrix.
@@ -18,7 +19,7 @@ IDs in parentheses are rows of the plan's acceptance matrix.
       CHECK: sh .plan/recurring-prompts/gates/run-tests.sh '^TestRecurringFiles'
 - [ ] Cursor transitions follow the plan's lifecycle table (D4, D7, J3)
       CHECK: sh .plan/recurring-prompts/gates/run-tests.sh '^TestRecurringState'
-- [ ] One run per occurrence, inbox first, missed times coalesce, crashes do not repeat (D1-D6)
+- [ ] One run per occurrence, inbox first, downtime coalesces, own overlaps are skipped, crashes do not repeat (D1-D6)
       CHECK: sh .plan/recurring-prompts/gates/run-tests.sh '^TestRecurringDispatch'
 - [ ] The HTTP API enforces tags, validation, paging and redaction (A1-A4)
       CHECK: sh .plan/recurring-prompts/gates/run-tests.sh '^TestRecurringAPI'

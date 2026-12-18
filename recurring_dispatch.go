@@ -305,12 +305,40 @@ func (r *recurring) finishCalculation(d definition, after, next time.Time, err e
 	r.e.notify()
 }
 
-// admit starts the longest-waiting due schedule. The caller holds engine.mu and
-// has checked that no other run is unfinished.
-func (r *recurring) admit(now time.Time) {
+// dispatch starts the next due schedule if no run is unfinished. The caller holds
+// engine.mu.
+func (r *recurring) dispatch(now time.Time) {
 	if r.outage != nil || !r.e.s.flag("recurring", "enabled") {
 		return
 	}
+	r.skipOverlaps(now)
+	if r.outage == nil && r.e.slotOwner() == nil {
+		r.admit(now)
+	}
+}
+
+// skipOverlaps drops dates that arrived while a run of the same schedule was still
+// working. Without it a long run would be followed at once by another.
+func (r *recurring) skipOverlaps(now time.Time) {
+	var latest map[string]scheduleRuns
+	for id, item := range r.items {
+		if !item.due(now) {
+			continue
+		}
+		if latest == nil {
+			latest = r.latestRuns()
+		}
+		if !latest[id].workingAt(item.record.Next) {
+			continue
+		}
+		log.Printf("recurring %s: skipped %s, the previous run was still working", id, item.record.Next.Format(time.RFC3339))
+		r.update(item, item.record.recalculate(now))
+		r.notify()
+	}
+}
+
+// admit starts the longest-waiting due schedule.
+func (r *recurring) admit(now time.Time) {
 	for item := r.oldestDue(now); item != nil; item = r.oldestDue(now) {
 		// The folder may have changed since the last scan. Never run stale text.
 		d, err := readDefinition(r.root, item.definition.ID)
@@ -323,10 +351,14 @@ func (r *recurring) admit(now time.Time) {
 	}
 }
 
+func (item *scheduleItem) due(now time.Time) bool {
+	return !item.held && item.damaged == nil && item.record.due(now)
+}
+
 func (r *recurring) oldestDue(now time.Time) *scheduleItem {
 	var oldest *scheduleItem
 	for _, item := range r.items {
-		if item.held || item.damaged != nil || !item.record.due(now) {
+		if !item.due(now) {
 			continue
 		}
 		if oldest == nil || item.record.Next.Before(oldest.record.Next) ||
