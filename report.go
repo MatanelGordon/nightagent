@@ -405,11 +405,10 @@ func makeReport(ctx context.Context, s *settings, j job, p step, model *reportMo
 		scanner.Buffer(make([]byte, 65536), 32<<20)
 		for scanner.Scan() {
 			line := scanner.Text()
-			record, ok := readHarnessLine(line)
-			if !ok && (strings.HasPrefix(line, "[NightAgent]") || strings.HasPrefix(line, "[stderr]")) {
+			if strings.HasPrefix(line, "[NightAgent]") || strings.HasPrefix(line, "[stderr]") {
 				input.WriteString(line + "\n")
 			}
-			for _, text := range record.texts {
+			for _, text := range readHarnessLine(line).texts {
 				if text = reportText(text); !seen[text] {
 					seen[text] = true
 					input.WriteString(text + "\n\n")

@@ -43,8 +43,8 @@ func TestHarnessCommand(t *testing.T) {
 	}{
 		{"claude starts", "Claude Code", "", []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--append-system-prompt", note, flag, "--model", "m", "--step", "--", "BODY"}},
 		{"claude resumes", "Claude Code", session, []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--append-system-prompt", note, flag, "--model", "m", "--step", "--resume", session, "--", "CONTINUE"}},
-		{"codex starts", "Codex", "", []string{"codex", "exec", "--json", "--skip-git-repo-check", flag, "--model", "m", "--step", note + "\n\nBODY"}},
-		{"codex resumes", "Codex", session, []string{"codex", "exec", flag, "--model", "m", "--step", "resume", "--json", "--skip-git-repo-check", session, "CONTINUE"}},
+		{"codex starts", "Codex", "", []string{"codex", "exec", "--json", "--skip-git-repo-check", flag, "--model", "m", "--step", "--", note + "\n\nBODY"}},
+		{"codex resumes", "Codex", session, []string{"codex", "exec", flag, "--model", "m", "--step", "resume", "--json", "--skip-git-repo-check", "--", session, "CONTINUE"}},
 		{"copilot resumes", "Copilot", session, []string{"copilot", "-p", note + "\n\nCONTINUE", "--output-format", "json", "--stream", "off", "--no-ask-user", "--no-auto-update", flag, "--model", "m", "--step", "--resume=" + session}},
 		{"pi resumes", "Pi", session, []string{"pi", "--print", "--mode", "json", "--append-system-prompt", note, flag, "--model", "m", "--step", "--session", session, "--", "CONTINUE"}},
 	} {
@@ -80,6 +80,24 @@ func TestHarnessCommand(t *testing.T) {
 		must(t, err)
 		if !slices.Equal(got, []string{"claude", "-p", "CONTINUE", flag, "--model", "m", "--step", "--resume", session}) {
 			t.Fatalf("got %q", got)
+		}
+	})
+	t.Run("flags stay in front of a closing double dash", func(t *testing.T) {
+		for _, test := range []struct{ command, want []string }{
+			{[]string{"claude", "-p", "--", "{prompt}"}, []string{"claude", "-p", flag, "--resume", session, "--", "CONTINUE"}},
+			{[]string{"npx", "--", "codex", "{prompt}"}, []string{"npx", "--", "codex", "CONTINUE", flag, "--resume", session}},
+		} {
+			s := testSettings(t, func(c config) {
+				c["harness"]["command"] = test.command
+				c["harness"]["extra_args"] = []string{flag}
+			})
+			write(t, s.path("continue.txt"), "CONTINUE\n")
+			s.values["harness"]["continue_prompt"] = "continue.txt"
+			got, err := commandArgs(s, prompt{}, session)
+			must(t, err)
+			if !slices.Equal(got, test.want) {
+				t.Errorf("got  %q\nwant %q", got, test.want)
+			}
 		}
 	})
 	t.Run("a prompt that names a placeholder stays text", func(t *testing.T) {
@@ -131,6 +149,15 @@ func TestHarnessOutput(t *testing.T) {
 		{name: "plain text", stdout: "Working\n\n## Summary\n\nAll done.\n", code: "0", answer: "Working\n\n## Summary\n\nAll done."},
 		{name: "plain text limit", stdout: "Usage limit reached\n", code: "1", answer: "Usage limit reached", fails: true, budget: true},
 		{name: "unknown JSON is text", stdout: `{"answer":42}`, code: "0", answer: `{"answer":42}`},
+		{name: "plain text failure that mentions a budget earlier", stdout: "Reviewed budget.go and the quota table.\nError: compile failed\n", code: "1", answer: "compile failed", fails: true},
+		{name: "plain text limit after long progress", stderr: strings.Repeat("reading another file\n", 20000) + "ERROR: You have hit your usage limit\n", code: "1", fails: true, budget: true},
+		{name: "plain text with a JSON event in it", stdout: "Found this line:\n" + `{"type":"error","message":"boom"}` + "\n## Summary", code: "0", answer: "## Summary"},
+		{name: "plain text with a sample result in it", stdout: "The API returns\n" + `{"type":"result","result":"sample"}` + "\n## Summary", code: "0", answer: "## Summary"},
+		{name: "plain text with a session in it", stdout: `{"session_id":"abc","ok":true}` + "\n## Summary", code: "0", answer: "## Summary"},
+		{name: "a stream NightAgent does not know", stdout: `{"type":"init","session_id":"g"}` + "\n" + `{"type":"message","content":"Hi"}` + "\n" + `{"type":"result","status":"success"}`, code: "0", session: "g", answer: "Hi"},
+		{name: "pi recovers from a limit and then fails", stdout: recorded(t, "pi-limit.jsonl") + recorded(t, "pi.jsonl") + `{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"400: prompt is too long"}}`, code: "0", session: "01a28a10-c3c6-74df-b260-4f53df2f7d01", fails: true},
+		{name: "codex reconnects and then fails", stdout: `{"type":"thread.started","thread_id":"t"}` + "\n" + `{"type":"error","message":"Reconnecting after 429"}` + "\n" + `{"type":"turn.failed","error":{"message":"context window exceeded"}}`, code: "1", session: "t", fails: true},
+		{name: "codex stops right after a limit", stdout: `{"type":"thread.started","thread_id":"t"}` + "\n" + `{"type":"error","message":"429 Too Many Requests"}`, code: "1", session: "t", fails: true, budget: true},
 		{name: "silence", stdout: "", code: "0", fails: true},
 		{name: "a stream that stops early", stdout: `{"type":"system","subtype":"init","session_id":"s"}`, code: "0", session: "s", fails: true},
 		{name: "a codex stream that stops early", stdout: `{"type":"thread.started","thread_id":"t"}` + "\n" + `{"type":"item.completed","item":{"type":"agent_message","text":"Halfway"}}`, code: "0", session: "t", fails: true},
@@ -147,12 +174,21 @@ func TestHarnessOutput(t *testing.T) {
 	}
 	t.Run("a sub-agent does not write the final answer", func(t *testing.T) {
 		stream := strings.Join([]string{
+			`{"type":"session.start","data":{"sessionId":"s"}}`,
 			`{"type":"assistant.message","data":{"content":"The real answer"}}`,
 			`{"type":"assistant.message","agentId":"sub","data":{"content":"A helper's note"}}`,
 			`{"type":"result","sessionId":"s","exitCode":0}`,
 		}, "\n")
 		if o := replay(t, stream, "", "0"); o.answer != "The real answer" {
 			t.Fatalf("answer %q", o.answer)
+		}
+	})
+	t.Run("a timeout is not a limit because the text mentions one", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		o := execute(ctx, []string{"sh", "-c", "echo Reading budget.go; sleep 5"}, t.TempDir(), os.Environ(), func(string) {}, func(string) {})
+		if !errors.Is(o.err, context.DeadlineExceeded) || isBudget(s, o) {
+			t.Fatalf("budget %t, error %v", isBudget(s, o), o.err)
 		}
 	})
 	t.Run("plain text keeps its end when it is huge", func(t *testing.T) {
@@ -238,16 +274,39 @@ func TestHarnessLimitAndResume(t *testing.T) {
 	}
 	seen := calls(t, dir)
 	first, last := seen[0], seen[len(seen)-1]
-	if !strings.HasPrefix(first, "<exec><--json><--skip-git-repo-check><--yolo><You are running unattended") || !strings.HasSuffix(first, "Do the work>") {
+	if !strings.HasPrefix(first, "<exec><--json><--skip-git-repo-check><--yolo><--><You are running unattended") || !strings.HasSuffix(first, "Do the work>") {
 		t.Fatalf("first call: %s", first)
 	}
-	if !strings.HasPrefix(last, "<exec><--yolo><resume><--json><--skip-git-repo-check><01a28a10-cea8-7183-bd92-02956cd48b8b><Continue") {
+	if !strings.HasPrefix(last, "<exec><--yolo><resume><--json><--skip-git-repo-check><--><01a28a10-cea8-7183-bd92-02956cd48b8b><Continue") {
 		t.Fatalf("resumed call: %s", last)
 	}
 	b, err := os.ReadFile(filepath.Join(s.folder("results"), id, "1a-work.md"))
 	must(t, err)
 	if !strings.HasPrefix(string(b), "## Summary") {
 		t.Fatalf("result: %s", b)
+	}
+}
+
+func TestHarnessWithoutResumeStartsOver(t *testing.T) {
+	dir := standIn(t, "codex")
+	write(t, filepath.Join(dir, "limit"), "")
+	s := testSettings(t, func(c config) {
+		c["harness"]["command"] = []string{filepath.Join(dir, "codex"), "{prompt}"}
+		c["harness"]["resume_args"] = []string{}
+	})
+	prompts(t, s, map[string]string{"1a-work.md": "---\nskip_report: true\n---\nDo the work"})
+	e := engineFor(t, s)
+	defer e.close()
+	id := startTest(t, e)
+	finish(t, e, id, func(r *run) bool { return r.Steps[0].Waits > 0 })
+	must(t, os.Remove(filepath.Join(dir, "limit")))
+	p := finish(t, e, id, func(r *run) bool { return !r.Finished.IsZero() }).Steps[0]
+	seen := calls(t, dir)
+	if last := seen[len(seen)-1]; p.Status != "done" || last != "<Do the work>" {
+		t.Fatalf("a new session was told to continue: %s", last)
+	}
+	if !slices.ContainsFunc(p.Events, func(e event) bool { return strings.Contains(e.Note, "cannot resume") }) {
+		t.Fatalf("the timeline does not say why it started over: %+v", p.Events)
 	}
 }
 
@@ -325,6 +384,10 @@ func TestLegacyClaudeSettings(t *testing.T) {
 	if _, stale := saved["claude"]["resume_args"]; stale || !strings.Contains(string(b), "--old-resume") {
 		t.Fatalf("saved under the wrong section:\n%s", b)
 	}
+	// A script that reads every setting, edits an old name and sends all of it back.
+	if response := put(`{"claude":{"model":"edited"},"harness":{"model":""}}`); response.Code != 400 || !strings.Contains(response.Body.String(), "harness.model") {
+		t.Fatalf("a lost edit was reported as saved: %d %s", response.Code, response.Body.String())
+	}
 }
 
 func TestHarnessValidation(t *testing.T) {
@@ -338,6 +401,8 @@ func TestHarnessValidation(t *testing.T) {
 		{"resume without session", "resume_command", []string{"codex", "{prompt}"}, "harness.resume_command"},
 		{"resume without prompt", "resume_command", []string{"codex", "{session_id}"}, "harness.resume_command"},
 		{"embedded flags", "command", []string{"sh", "-c", "codex {extra_args} {prompt}"}, "{extra_args}"},
+		{"flags as the executable", "command", []string{"{extra_args}", "{prompt}"}, "harness.command"},
+		{"prompt as the executable", "resume_command", []string{"{prompt}", "{session_id}"}, "harness.resume_command"},
 		{"flags inside flags", "extra_args", []string{"{extra_args}"}, "{extra_args}"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -401,9 +466,16 @@ func TestHarnessAPI(t *testing.T) {
 		t.Fatalf("presets: %+v", view.Presets)
 	}
 	for _, path := range []string{"/api/test/harness", "/api/test/claude"} {
-		if response := call("POST", path); response.Code != 200 || !strings.Contains(response.Body.String(), "simulated task completed") {
-			t.Fatalf("%s: %d %s", path, response.Code, response.Body.String())
+		response := call("POST", path)
+		if body := response.Body.String(); response.Code != 200 || !strings.Contains(body, "simulated task completed") || !strings.Contains(body, `"harness":"fake-claude"`) {
+			t.Fatalf("%s: %d %s", path, response.Code, body)
 		}
+	}
+	e.mu.Lock()
+	e.s.values["harness"]["command"] = []string{"sh", "-c", "echo Please sign in; exit 3", "{prompt}"}
+	e.mu.Unlock()
+	if body := call("POST", "/api/test/harness").Body.String(); !strings.Contains(body, "Please sign in") {
+		t.Fatalf("the test hides what the harness said: %s", body)
 	}
 }
 
@@ -411,7 +483,7 @@ func TestDoctorShowsHarnessCommand(t *testing.T) {
 	dir := standIn(t, "codex")
 	s := codexSettings(t, dir)
 	lines := harnessSummary(s)
-	if len(lines) != 2 || !strings.Contains(lines[0], `--skip-git-repo-check --yolo "{night_note}\n\n{prompt}"`) || !strings.Contains(lines[1], "--yolo resume --json") {
+	if len(lines) != 2 || !strings.Contains(lines[0], `--skip-git-repo-check --yolo -- "{night_note}\n\n{prompt}"`) || !strings.Contains(lines[1], "--yolo resume --json") {
 		t.Fatalf("summary: %q", lines)
 	}
 	if err := checkHarness(s); err != nil {
@@ -434,6 +506,8 @@ cat "$HARNESS_DIR/codex.jsonl"
 	write(t, filepath.Join(dir, "codex.jsonl"), recorded(t, "codex.jsonl"))
 	must(t, os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0700))
 	s := codexSettings(t, dir)
+	// An older YAML file keeps a pattern that only knows Claude Code's message.
+	s.values["budget"]["lost_session_pattern"] = "(?i)no conversation found"
 	prompts(t, s, map[string]string{"1a-work.md": "---\nskip_report: true\n---\nDo the work"})
 	e := engineFor(t, s)
 	defer e.close()
