@@ -30,7 +30,9 @@ Claude Code, Codex, Copilot and Pi by the shape of each line, and takes plain te
       CHECK: sh .plan/harness/gates/e2e.sh
 - [ ] On the Lima VM, the packaged binary runs the real Claude Code, Codex, Copilot and Pi: flags, limit, resume, report
       CHECK: sh .plan/harness/gates/check-vm.sh
-- [ ] On the Lima VM, the packaged offline smoke test and the legacy claude-setup smoke test still pass
+- [ ] On the Lima VM, the installed systemd service switches from Claude Code to Codex through Settings and runs a prompt
+      CHECK: sh .plan/harness/gates/check-vm-service.sh
+- [ ] On the Lima VM, the offline smoke test, an unchanged 0.1.1 configuration and the whole Go suite pass without a network
       CHECK: sh .plan/harness/gates/check-vm-offline.sh
 - [ ] Shipped docs and examples use the new section name
       CHECK: ! grep -rnE 'claude\.(command|resume_args|extra_args|workdir|model|timeout|night_note|continue_prompt)' README.md docs nightagent.example.yaml web systemd install.sh | grep -v 'Earlier releases'
