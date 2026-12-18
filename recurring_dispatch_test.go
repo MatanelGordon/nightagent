@@ -587,3 +587,73 @@ func TestRecurringDispatchSurvivesKill(t *testing.T) {
 		t.Fatalf("only %d runs were created, so the test proves nothing", len(seen))
 	}
 }
+
+// A restart must not be mistaken for a crash. Real clocks have a finer precision
+// than the saved cursor.
+func TestRecurringDispatchRestartKeepsCursor(t *testing.T) {
+	s := recurringSettings(t, nil)
+	m := manual(t, s)
+	m.add("review", `{"type":"daily","at":"12:00"}`, "Work")
+	m.settle(instant(t, "2026-12-21T11:00:00Z"))
+	admitted := instant(t, "2026-12-21T12:00:00Z").Add(123456789)
+	m.tick(admitted)
+	m.finishRun(m.e.runs[0], "done", admitted)
+	m.add("review", `{"type":"daily","at":"14:00"}`, "Work")
+	m.settle(instant(t, "2026-12-21T15:00:00Z"))
+	m.wantNext("review", "2026-12-22T14:00:00Z")
+	m.stop()
+	m = manual(t, s)
+	later := instant(t, "2026-12-21T16:00:00Z")
+	m.settle(later)
+	m.tick(later)
+	m.wantNext("review", "2026-12-22T14:00:00Z")
+	m.wantRuns("review@2026-12-21T12:00:00Z")
+}
+
+func TestRecurringDispatchRestartOnlyWritesChangedRuns(t *testing.T) {
+	s := recurringSettings(t, nil)
+	m := manual(t, s)
+	m.add("review", quarterHourly, "Work")
+	m.settle(instant(t, "2026-12-21T08:50:00Z"))
+	due := instant(t, "2026-12-21T09:00:00Z")
+	m.tick(due)
+	r := m.e.runs[0]
+	m.finishRun(r, "done", due)
+	path := m.e.statePath(r.ID)
+	before, err := os.Stat(path)
+	must(t, err)
+	m.stop()
+	m = manual(t, s)
+	if after, err := os.Stat(path); err != nil || !os.SameFile(before, after) {
+		t.Fatalf("a finished run was written again: %v", err)
+	}
+	m.e.runs[0].Steps[0].Status = "running"
+	must(t, m.e.persist(m.e.runs[0]))
+	m.stop()
+	if m = manual(t, s); m.e.runs[0].Steps[0].Status != "queued" {
+		t.Fatal("an interrupted step was not recovered")
+	}
+	b, err := os.ReadFile(path)
+	must(t, err)
+	if !strings.Contains(string(b), "Recovered after service restart") {
+		t.Fatal("the recovery was not saved")
+	}
+}
+
+func TestRecurringDispatchFailedRunLeavesNoArchive(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores folder permissions")
+	}
+	s := recurringSettings(t, nil)
+	m := manual(t, s)
+	write(t, filepath.Join(s.folder("inbox"), "1a-work.md"), "Work")
+	results := s.folder("results")
+	must(t, os.Chmod(results, 0500))
+	defer os.Chmod(results, 0750)
+	if _, err := m.e.startScheduled(time.Now()); err == nil {
+		t.Fatal("a run started without its state")
+	}
+	if entries, err := os.ReadDir(s.folder("archive")); err != nil || len(entries) != 0 {
+		t.Fatalf("archives left behind: %v %v", entries, err)
+	}
+}

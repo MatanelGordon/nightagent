@@ -62,7 +62,9 @@ func TestRecurringConfig(t *testing.T) {
 	// A link can hide an overlap from the configuration check.
 	share := filepath.Join(filepath.Dir(file), "share")
 	must(t, os.Symlink(filepath.Join(share, "inbox"), filepath.Join(share, "linked")))
-	if _, err = load("folders:\n  scheduled: linked\nrecurring:\n  enabled: true\n"); err == nil {
+	s, err = load("folders:\n  scheduled: linked\nrecurring:\n  enabled: true\n")
+	must(t, err)
+	if s.prepareScheduled() == nil {
 		t.Error("accepted a link to the inbox")
 	}
 	t.Setenv("NIGHTAGENT_RECURRING_ENABLED", "true")
@@ -74,22 +76,47 @@ func TestRecurringConfig(t *testing.T) {
 	}
 }
 
-// An upgrade must not need anything new while recurring prompts are off.
-func TestRecurringConfigUnused(t *testing.T) {
-	s := recurringSettings(t, func(c config) { c["recurring"]["enabled"] = false })
+// A problem with the scheduled folder must not stop the inbox.
+func TestRecurringConfigUnusableFolder(t *testing.T) {
+	s := recurringSettings(t, nil)
 	must(t, os.RemoveAll(s.folder("scheduled")))
 	write(t, s.folder("scheduled"), "This file blocks the folder.")
-	must(t, s.dirs())
 	e := engineFor(t, s)
 	defer e.close()
-	must(t, e.startRecurring())
-	if e.recurring != nil {
+	if e.startRecurring() == nil {
 		t.Fatal("recurring prompts started without their folder")
+	}
+	e.mu.Lock()
+	overview := e.recurringOverview(time.Now())
+	e.mu.Unlock()
+	if issue, _ := overview["issue"].(*scheduleError); issue == nil || issue.Code != "runtime_unavailable" {
+		t.Fatalf("the problem is not reported: %v", overview)
 	}
 	must(t, os.Remove(s.folder("scheduled")))
 	failures, err := validateSchedules(context.Background(), s)
 	if err != nil || failures != 0 {
 		t.Fatalf("a missing folder failed validation: %d, %v", failures, err)
+	}
+}
+
+// An existing inbox may already have the name of the new folder.
+func TestRecurringConfigInboxNamedScheduled(t *testing.T) {
+	s := recurringSettings(t, func(c config) {
+		c["recurring"]["enabled"] = false
+		c["folders"]["inbox"] = "scheduled"
+	})
+	write(t, filepath.Join(s.folder("inbox"), "1a-work.md"), "Work")
+	failures, err := validateSchedules(context.Background(), s)
+	if err != nil || failures != 0 {
+		t.Fatalf("inbox prompts were checked as schedules: %d, %v", failures, err)
+	}
+	e := engineFor(t, s)
+	defer e.close()
+	if e.startRecurring() == nil {
+		t.Fatal("recurring prompts use the inbox folder")
+	}
+	if _, err := os.Stat(filepath.Join(s.folder("inbox"), ".nightagent.lock")); err == nil {
+		t.Fatal("the inbox was touched")
 	}
 }
 

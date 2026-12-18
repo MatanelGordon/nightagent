@@ -144,6 +144,12 @@ func TestRecurringDefinitionRevisionAndTiming(t *testing.T) {
 	if scheduleRevision("a", base.Files) == scheduleRevision("b", base.Files) {
 		t.Fatal("the revision ignores the ID")
 	}
+	if d := parseDefinition("review", filesFor(settingsJSON(" ", true, dailyRule), "Work")); !d.Settings.Enabled {
+		t.Fatal("an unrelated problem hides that the schedule is enabled, so a repair would disable it")
+	}
+	if d := parseDefinition("review", filesFor(settingsJSON("Review", true, dailyRule), "---\nmax_retries: PRIVATE_VALUE\n---\nWork")); d.Issue == nil || strings.Contains(d.Issue.Message, "PRIVATE") {
+		t.Fatalf("an issue repeats prompt text: %+v", d.Issue)
+	}
 	interval := settingsJSON("Review", true, `{"type":"interval","every":"90m","anchor":"2026-12-18T08:00:00Z"}`)
 	moved := strings.Replace(interval, "UTC", "Asia/Jerusalem", 1)
 	if parseDefinition("review", filesFor(interval, "Work")).timing() != parseDefinition("review", filesFor(moved, "Work")).timing() {
@@ -159,7 +165,7 @@ func TestRecurringDefinitionInstants(t *testing.T) {
 	if got := instant(t, "2026-12-18T10:00:00.250+02:00"); !got.Equal(time.Date(2026, 12, 18, 8, 0, 0, 250e6, time.UTC)) {
 		t.Fatalf("parsed %s", got)
 	}
-	for _, bad := range []string{"", "2026-12-18", "2026-12-18T08:00:00", "2026-12-18T08:00:00.1234Z", "2026-12-18 08:00:00Z", "2026-13-18T08:00:00Z", "2026-12-18T08:00:00Z\n"} {
+	for _, bad := range []string{"", "2026-12-18", "2026-12-18T08:00:00", "2026-12-18T08:00:00.1234Z", "2026-12-18 08:00:00Z", "2026-13-18T08:00:00Z", "2026-12-18T08:00:00Z\n", "9999-12-31T23:30:00-02:00", "0000-01-01T00:00:00+02:00"} {
 		if _, err := parseInstant(bad); err == nil {
 			t.Fatalf("accepted %q", bad)
 		}

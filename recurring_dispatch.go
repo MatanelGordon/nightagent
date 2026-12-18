@@ -55,22 +55,11 @@ type scheduleItem struct {
 	changedAt time.Time
 }
 
-// startRecurring starts the scheduler. Only the service calls it, so a standalone
-// run-now never starts extra prompts. While recurring prompts are off, a problem
-// with their folder must not stop the rest of the service.
+// startRecurring loads the schedules and begins scanning. Only the service calls
+// it, so a standalone run-now never starts extra prompts.
 func (e *engine) startRecurring() error {
-	err := e.openRecurring()
-	if err != nil && !e.s.flag("recurring", "enabled") {
-		log.Printf("recurring prompts are unavailable: %v", err)
-		return nil
-	}
-	return err
-}
-
-// openRecurring loads the schedules and begins scanning.
-func (e *engine) openRecurring() error {
 	root := e.s.folder("scheduled")
-	if err := os.MkdirAll(root, 0750); err != nil {
+	if err := e.s.prepareScheduled(); err != nil {
 		return err
 	}
 	lock, err := lockFile(filepath.Join(root, ".nightagent.lock"))

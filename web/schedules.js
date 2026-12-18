@@ -7,6 +7,8 @@ const ruleLabels = {daily:'Daily',weekly:'Weekly',cron:'Cron',interval:'Interval
 const intervalUnits = {s:'seconds',m:'minutes',h:'hours',d:'days',w:'weeks'};
 const scheduleProblems = ['invalid','blocked'];
 const maxPromptBytes = 65536;
+const schedulesPerPage = 50;
+const maxRefreshedSchedules = 200; // The API's page limit. A longer list only changes on request.
 const exampleScript = `const after = Date.parse(input.after)
 const hours = new Date(after).getUTCDay() === 5 ? 3 : 1.5
 print(new Date(after + hours * 3600000).toISOString())
@@ -26,6 +28,10 @@ const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const timezones = () => ['UTC', ...(Intl.supportedValuesOf?.('timeZone') || [])];
 
 function inZone(date, zone) {
+  try { return formatDate(date, zone); }
+  catch { return formatDate(date, 'UTC'); } // The browser may not know a recent zone.
+}
+function formatDate(date, zone) {
   return new Intl.DateTimeFormat(undefined, {timeZone:zone,weekday:'short',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'shortOffset'}).format(new Date(date));
 }
 function originLink(run) {
@@ -35,6 +41,7 @@ function originLink(run) {
 function recurringStrip(recurring) {
   if (!recurring) return '';
   const parts = [];
+  if (recurring.issue) parts.push('Recurring prompts are paused: ' + recurring.issue.error);
   if (recurring.pending_inbox_at) parts.push('The inbox snapshot from ' + time(recurring.pending_inbox_at) + ' starts after the current run');
   if (recurring.waiting_count) parts.push(plural(recurring.waiting_count, 'recurring prompt') + ' waiting');
   else if (recurring.next_at) parts.push('Next recurring prompt ' + time(recurring.next_at));
@@ -64,10 +71,10 @@ async function scheduleListView(version) {
     '<select aria-label="Rule type" data-filter="type">' + options({'':'All rule types',...ruleLabels}, scheduleFilters.type) + '</select></div><div id="schedule-list"><p class="subtle">Loading…</p></div>';
   await loadSchedules(version);
 }
-async function loadSchedules(version, cursor = '') {
-  const query = new URLSearchParams({...scheduleFilters, cursor});
-  const result = await api('schedules?' + query);
-  if (version !== routeVersion || !$('#schedule-list')) return;
+async function loadSchedules(version, {cursor = '', limit = schedulesPerPage} = {}) {
+  const filters = scheduleFilters;
+  const result = await api('schedules?' + new URLSearchParams({...filters, cursor, limit}));
+  if (version !== routeVersion || filters !== scheduleFilters || !$('#schedule-list')) return;
   scheduleList = cursor ? {...result, items:[...scheduleList.items, ...result.items]} : result;
   replaceIfChanged($('#schedule-list'), scheduleRows());
 }
@@ -197,7 +204,7 @@ async function scheduleEditorView(version, id) {
 }
 function newDraft(capabilities) {
   return {original:null, tag:null, dirty:false, id:'', idEdited:false, name:'', enabled:false, timezone:capabilities.service_timezone, type:'daily', prompt:'', script:exampleScript,
-    rule:{at:capabilities.default_time, days:['Monday'], expression:'0 9 * * MON-FRI', count:'90', unit:'m', anchor:new Date().toISOString().replace(/\.\d+Z$/,'Z')}};
+    rule:{at:capabilities.default_time.padStart(5,'0'), days:['Monday'], expression:'0 9 * * MON-FRI', count:'90', unit:'m', anchor:new Date().toISOString().replace(/\.\d+Z$/,'Z')}};
 }
 // Values for the rule types that are not in use stay available while editing.
 function draftFrom({result, tag}) {
@@ -331,8 +338,8 @@ const fieldInputs = {
 };
 function showScheduleErrors(error) {
   for (const element of document.querySelectorAll('[data-error-for]')) element.textContent = '';
-  const inputs = Object.entries(error?.fields || {}).map(([name, message]) => [fieldInputs[name], message]).filter(([id]) => id);
-  for (const [id, message] of inputs) $('[data-error-for="' + id + '"]')?.append(message);
+  const inputs = Object.entries(error?.fields || {}).map(([name, message]) => [fieldInputs[name], message]).filter(([id]) => $('[data-error-for="' + id + '"]'));
+  for (const [id, message] of inputs) $('[data-error-for="' + id + '"]').append(message);
   $('#schedule-errors').innerHTML = error && !inputs.length ? '<p class="notice">' + esc(error.message) + '</p>' : '';
   const first = inputs[0]?.[0] === 'schedule-days' ? $('[data-day]') : inputs[0] && $('#' + inputs[0][0]);
   first?.focus();
@@ -340,15 +347,17 @@ function showScheduleErrors(error) {
 async function saveSchedule() {
   if (draft.hadScript && draft.type !== 'script' && !confirm('Saving removes next.js, because only a JavaScript schedule uses it. Continue?')) return;
   showScheduleErrors(null);
-  const body = draftBody(draft);
+  const submitted = draft, body = draftBody(draft), form = $('#schedule-form');
+  let failure;
+  form.inert = true; // Text typed during the request would be lost.
   try {
     if (draft.original) await request('schedules/' + encode(draft.original),'PUT',body,{'If-Match':draft.tag});
     else await request('schedules','POST',body);
-  } catch (error) {
-    await handleSaveError(error, body);
-    return;
-  }
-  scheduleSaved(body.id);
+  } catch (error) { failure = error; }
+  form.inert = false;
+  if (draft !== submitted) return; // The editor was closed meanwhile.
+  if (failure) await handleSaveError(failure, body);
+  else scheduleSaved(body.id);
 }
 function scheduleSaved(id) {
   draft = null;
@@ -368,7 +377,9 @@ async function handleSaveError(error, body) {
     return;
   }
   // An earlier attempt may have been stored even though its response was lost.
+  const submitted = draft;
   const current = await request('schedules/' + encode(body.id));
+  if (draft !== submitted) return;
   const conflicts = conflictingFields(current.result, body);
   if (!conflicts.length) return scheduleSaved(body.id);
   if (error.code === 'id_exists') return showScheduleErrors(error);
@@ -389,15 +400,16 @@ function showConflict() {
   const {result, fields} = draft.conflict;
   const mine = draftBody(draft);
   // Lines that the other version does not have are marked.
-  const lines = (text, other) => String(text ?? '(none)').split('\n').map(line => String(other ?? '').split('\n').includes(line) ? esc(line) : '<mark>' + esc(line) + '</mark>').join('\n');
-  element.innerHTML = '<section class="panel"><h2>This schedule changed while you were editing</h2><p class="subtle">Choose what to keep for each difference. Nothing is saved until you select Save changes.</p>' +
+  const split = text => String(text ?? '').split(/\r?\n/);
+  const lines = (text, other) => split(text ?? '(none)').map(line => split(other).includes(line) ? esc(line) : '<mark>' + esc(line) + '</mark>').join('\n');
+  element.innerHTML = '<section class="panel"><h2 tabindex="-1">This schedule changed while you were editing</h2><p class="subtle">Choose what to keep for each difference. Nothing is saved until you select Save changes.</p>' +
     fields.map(name => {
       const read = comparedFields[name];
       const untouched = draft.saved && read(draft.saved) === read(mine);
       return '<fieldset class="conflict"><legend>' + name + '</legend>' + [['saved','Saved version',read(result),read(mine)],['mine','Your draft',read(mine),read(result)]].map(([value, label, text, other]) =>
         '<label><span><input type="radio" name="conflict-' + esc(name) + '" value="' + value + '"' + ((value === 'saved') === !!untouched ? ' checked' : '') + '> ' + label + '</span><pre class="log">' + lines(text, other) + '</pre></label>').join('') + '</fieldset>';
     }).join('') + '<div class="actions">' + button('Apply selected changes','apply-conflict',{primary:true}) + button('Reload saved version','reload-draft') + '</div></section>';
-  element.scrollIntoView({block:'start'});
+  $('h2', element).focus();
 }
 function applyConflict() {
   const {result, tag, fields} = draft.conflict;
@@ -423,7 +435,13 @@ function leaveScheduleEditor() {
 }
 
 const scheduleActions = {
-  'more-schedules': cursor => loadSchedules(routeVersion, cursor),
+  'more-schedules': async cursor => {
+    try { await loadSchedules(routeVersion, {cursor}); }
+    catch (error) {
+      if (error.code !== 'list_changed') throw error;
+      await loadSchedules(routeVersion);
+    }
+  },
   'clear-filters': () => { scheduleFilters = {q:'',state:'',type:''}; return route(); },
   'reload-schedule': () => route(),
   'toggle-schedule': toggleSchedule,
@@ -467,7 +485,8 @@ setInterval(async () => {
   if (document.hidden || view !== 'schedules' || action || id === 'new') return;
   const version = routeVersion;
   try {
-    if (!id && $('#schedule-list') && !(scheduleList?.items.length > 50)) await loadSchedules(version);
+    const shown = scheduleList?.items.length || 0;
+    if (!id && $('#schedule-list') && shown <= maxRefreshedSchedules) await loadSchedules(version, {limit:Math.max(schedulesPerPage, shown)});
     if (id && scheduleDetail?.id === id && $('#schedule-live')) await Promise.all([refreshScheduleStatus(version), refreshHistory(version)]);
     if (pollFailed && version === routeVersion) notify();
     pollFailed = false;

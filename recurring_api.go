@@ -37,7 +37,7 @@ func (e *engine) scheduleAPI(w http.ResponseWriter, req *http.Request, parts []s
 	r := e.recurring
 	e.mu.Unlock()
 	if r == nil {
-		respondError(w, newScheduleError(http.StatusServiceUnavailable, "runtime_unavailable", "Recurring prompts could not start. Check the service log, then restart NightAgent."))
+		respondError(w, errNotRunning())
 		return
 	}
 	methods, id := r.routes(parts)
@@ -100,6 +100,10 @@ func respondError(w http.ResponseWriter, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(issue.Status)
 	json.NewEncoder(w).Encode(issue)
+}
+
+func errNotRunning() *scheduleError {
+	return newScheduleError(http.StatusServiceUnavailable, "runtime_unavailable", "Recurring prompts could not start. Check the service log, then restart NightAgent.")
 }
 
 func notFound() *scheduleError {
@@ -505,8 +509,8 @@ func previewWarnings(s *settings, ruleType string, rule timeRule, dates []previe
 	return warnings
 }
 
-// page returns the items after the cursor, which names the last item already
-// sent. It asks the client to start over if that item has left the list.
+// page returns the items after the cursor, which holds the key of the last item
+// already sent. It asks the client to start over if that item moved or is gone.
 func page[T any](items []T, key func(T) string, query url.Values) ([]T, *string, error) {
 	limit, err := pageSize(query.Get("limit"), defaultPageSize)
 	if err != nil {

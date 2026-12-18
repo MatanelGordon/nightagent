@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"syscall"
 	"time"
@@ -14,6 +15,9 @@ import (
 // validateSchedules prints every problem in the scheduled folder and returns how
 // many there are. Scripts are parsed but never run.
 func validateSchedules(ctx context.Context, s *settings) (int, error) {
+	if s.checkScheduledFolder(filepath.Abs) != nil {
+		return 0, nil // It is another folder. The settings refuse this once the feature is on.
+	}
 	found, issues, err := scanSchedules(s.folder("scheduled"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
