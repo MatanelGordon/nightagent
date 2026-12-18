@@ -10,6 +10,8 @@ Design: one `harness` section holds the whole command as data (`command`, `resum
 `resume_args`, `extra_args`). No per-harness setting exists. NightAgent recognises the output of
 Claude Code, Codex, Copilot and Pi by the shape of each line, and takes plain text from anything else.
 
+Run `make dist` first. The VM gates refuse a release zip that was built from other files.
+
 - [ ] Extra flags reach the harness on new and resumed sessions, at `{extra_args}` or at the end
       CHECK: make test GO="${GO:-go}" TESTARGS='-run TestHarnessCommand' 2>&1 | grep -q '^--- PASS: TestHarnessCommand'
 - [ ] Recorded Claude, Codex, Copilot and Pi output gives the right session, answer and failure; plain text works too
@@ -19,7 +21,7 @@ Claude Code, Codex, Copilot and Pi by the shape of each line, and takes plain te
 - [ ] Switching harness while a step waits starts a new session instead of resuming a foreign one
       CHECK: make test GO="${GO:-go}" TESTARGS='-run TestHarnessSwitchStartsFresh' 2>&1 | grep -q '^--- PASS: TestHarnessSwitchStartsFresh'
 - [ ] Existing `claude.command` style YAML, environment variables and API calls keep working
-      CHECK: make test GO="${GO:-go}" TESTARGS='-run TestLegacyClaudeSettings' 2>&1 | grep -q '^--- PASS: TestLegacyClaudeSettings' && sh .plan/claude-settings/gates/cli-smoke.sh build/nightagent
+      CHECK: make test GO="${GO:-go}" TESTARGS='-run TestLegacyClaudeSettings' 2>&1 | grep -q '^--- PASS: TestLegacyClaudeSettings' && make build GO="${GO:-go}" >/dev/null && sh .plan/claude-settings/gates/cli-smoke.sh build/nightagent
 - [ ] A malformed harness command is refused with the setting's name
       CHECK: make test GO="${GO:-go}" TESTARGS='-run TestHarnessValidation' 2>&1 | grep -q '^--- PASS: TestHarnessValidation'
 - [ ] The recipes in docs/CONFIG.md are the presets the Settings page fills in
@@ -28,11 +30,11 @@ Claude Code, Codex, Copilot and Pi by the shape of each line, and takes plain te
       CHECK: make test GO="${GO:-go}" 2>&1 | grep -q '^ok'
 - [ ] In the browser, a preset fills the form, typed flags are saved, and phone layouts do not overflow
       CHECK: sh .plan/harness/gates/e2e.sh
-- [ ] On the Lima VM, the packaged binary runs the real Claude Code, Codex, Copilot and Pi: flags, limit, resume, report
+- [ ] On the Lima VM, the packaged binary runs the real Claude Code, Codex, Copilot and Pi: flags, limit, resume, commit, report; without its flag no commit appears
       CHECK: sh .plan/harness/gates/check-vm.sh
 - [ ] On the Lima VM, the installed systemd service switches from Claude Code to Codex through Settings and runs a prompt
       CHECK: sh .plan/harness/gates/check-vm-service.sh
 - [ ] On the Lima VM, the offline smoke test, an unchanged 0.1.1 configuration and the whole Go suite pass without a network
       CHECK: sh .plan/harness/gates/check-vm-offline.sh
 - [ ] Shipped docs and examples use the new section name
-      CHECK: ! grep -rnE 'claude\.(command|resume_args|extra_args|workdir|model|timeout|night_note|continue_prompt)' README.md docs nightagent.example.yaml web systemd install.sh | grep -v 'Earlier releases'
+      CHECK: ls README.md docs/CONFIG.md nightagent.example.yaml web/app.js systemd install.sh >/dev/null && ! grep -rnE 'claude\.(command|resume_args|extra_args|workdir|model|timeout|night_note|continue_prompt)' README.md docs nightagent.example.yaml web systemd install.sh | grep -v 'Earlier releases'

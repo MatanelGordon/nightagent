@@ -4,12 +4,12 @@
 # configuration from 0.1.1, and the Go suite built with the packaged toolchain.
 set -eu
 vm=${NIGHTAGENT_VM:-nightagent-harness}
-version=$(sed -n 's/^const version = "\([^"]*\)"$/\1/p' config.go)
+release=$(python3 .plan/harness/gates/release-zip.py)
 shared=$(mktemp -d "$PWD/build/vm-offline.XXXXXX")
 trap 'rm -rf "$shared"' EXIT
 git show 75a9412:nightagent.example.yaml > "$shared/old.yaml"
 cp .plan/claude-settings/gates/cli-smoke.sh "$shared/"
-limactl shell --workdir /tmp "$vm" bash -s -- "$PWD/dist/nightagent-$version.zip" "$shared" <<'GUEST'
+limactl shell --workdir /tmp "$vm" bash -s -- "$release" "$shared" <<'GUEST'
 set -euo pipefail
 work=$(mktemp -d /tmp/nightagent-offline-check.XXXXXX)
 trap 'rm -rf "$work"' EXIT
@@ -42,7 +42,8 @@ upgrade() {
   mkdir -p app/config/share/inbox state
   printf '[BUDGET:2] Old configuration' > app/config/share/inbox/1a-old.md
   export FAKE_CLAUDE_STATE="$1/state" NIGHTAGENT_CLAUDE_EXTRA_ARGS='[--dangerously-skip-permissions]'
-  app/bin/nightagent -config app/config/nightagent.yaml doctor | tee doctor.txt
+  app/bin/nightagent -config app/config/nightagent.yaml doctor > doctor.txt
+  cat doctor.txt
   grep -q 'saved session: .*--dangerously-skip-permissions --resume {session_id}' doctor.txt
   app/bin/nightagent -config app/config/nightagent.yaml run-now
   grep -q '"waits": 2' app/config/share/results/*/.state/run.json

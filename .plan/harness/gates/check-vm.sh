@@ -5,8 +5,8 @@
 # account or key is involved. The CLIs are downloaded once to ~/harness-check.
 set -eu
 vm=${NIGHTAGENT_VM:-nightagent-harness}
-version=$(sed -n 's/^const version = "\([^"]*\)"$/\1/p' config.go)
-limactl shell --workdir /tmp "$vm" bash -s -- "$PWD/dist/nightagent-$version.zip" "$PWD/.plan/harness/gates" <<'GUEST'
+release=$(python3 .plan/harness/gates/release-zip.py)
+limactl shell --workdir /tmp "$vm" bash -s -- "$release" "$PWD/.plan/harness/gates" <<'GUEST'
 set -euo pipefail
 tools=$HOME/harness-check
 mkdir -p "$tools"
@@ -45,8 +45,12 @@ pids=()
 for name in claude codex copilot pi; do
   python3 "$work/vm-harness.py" "$name" "$work" "$tools" > "$work/$name.txt" 2>&1 & pids+=($!)
 done
+# Without its permission flag a harness must refuse the same work.
+for name in claude codex copilot; do
+  python3 "$work/vm-harness.py" "$name" "$work" "$tools" no-flags > "$work/$name-no-flags.txt" 2>&1 & pids+=($!)
+done
 failed=0
 for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-cat "$work"/{claude,codex,copilot,pi}.txt
+cat "$work"/{claude,codex,copilot,pi,claude-no-flags,codex-no-flags,copilot-no-flags}.txt
 exit "$failed"
 GUEST

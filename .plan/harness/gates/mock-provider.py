@@ -4,7 +4,9 @@
 Serves Anthropic Messages, OpenAI Chat Completions and OpenAI Responses, so the
 real Claude Code, Codex, Copilot and Pi CLIs can run with no account and no
 network. Every answer names the model and how many task prompts the request held,
-which lets a check prove that a resumed session kept its history.
+which lets a check prove that a resumed session kept its history. A prompt that
+holds [RUN: command] first gets a call to the harness's own shell tool, so a check
+can see whether the harness was allowed to run it.
 
 Usage: mock-provider.py PORT LOG_FILE
 While LOG_FILE.limit exists, every model request is refused with the HTTP status
@@ -12,6 +14,7 @@ written in it, or 429.
 """
 import json
 import os
+import re
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -31,6 +34,23 @@ def user_turns(body):
     if isinstance(messages, str):
         return [messages]
     return [user_text(m) for m in messages if isinstance(m, dict) and m.get("role") == "user"]
+
+
+def shell_call(body, command):
+    """Returns the name and arguments of the shell tool this harness offers."""
+    for tool in body.get("tools") or []:
+        tool = tool.get("function", tool)
+        if tool.get("name") in ("Bash", "bash", "exec_command"):
+            key = "cmd" if tool["name"] == "exec_command" else "command"
+            return tool["name"], {key: command, **({} if key == "cmd" else {"description": "Run the mock task"})}
+    return None
+
+
+def has_tool_result(body):
+    items = [m for m in body.get("messages") or body.get("input") or [] if isinstance(m, dict)]
+    parts = [p for m in items if isinstance(m.get("content"), list) for p in m["content"] if isinstance(p, dict)]
+    return any(m.get("role") == "tool" or m.get("type") == "function_call_output" for m in items) or \
+        any(p.get("type") == "tool_result" for p in parts)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -85,11 +105,55 @@ class Handler(BaseHTTPRequestHandler):
         seen = "\n".join(turns)
         prompts = sum(seen.count(mark) for mark in ("[MOCK-TASK]", "Continue where you left off"))
         text = "## Summary\n\nMock answer from %s with %d task turns." % (body.get("model"), prompts)
+        task = re.search(r"\[RUN: (.*?)\]", seen)
+        call = shell_call(body, task.group(1)) if task and not has_tool_result(body) else None
         if path.endswith("/messages"):
-            return self.anthropic_messages(body, text)
+            return self.anthropic_tool(body, *call) if call else self.anthropic_messages(body, text)
         if path.endswith("/responses"):
-            return self.openai_responses(body, text)
-        return self.openai_chat(body, text)
+            return self.responses_tool(body, *call) if call else self.openai_responses(body, text)
+        return self.chat_tool(body, *call) if call else self.openai_chat(body, text)
+
+    def anthropic_tool(self, body, name, arguments):
+        message = {"id": "msg_tool", "type": "message", "role": "assistant", "model": body.get("model"),
+                   "content": [], "stop_reason": None, "stop_sequence": None,
+                   "usage": {"input_tokens": 10, "output_tokens": 1}}
+        self.events([
+            {"type": "message_start", "message": message},
+            {"type": "content_block_start", "index": 0,
+             "content_block": {"type": "tool_use", "id": "toolu_mock", "name": name, "input": {}}},
+            {"type": "content_block_delta", "index": 0,
+             "delta": {"type": "input_json_delta", "partial_json": json.dumps(arguments)}},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": None},
+             "usage": {"output_tokens": 9}},
+            {"type": "message_stop"},
+        ])
+
+    def responses_tool(self, body, name, arguments):
+        item = {"type": "function_call", "id": "fc_mock", "call_id": "call_mock", "name": name,
+                "arguments": json.dumps(arguments), "status": "completed"}
+        done = {"id": "resp_tool", "object": "response", "model": body.get("model"), "status": "completed",
+                "output": [item], "usage": {"input_tokens": 10, "output_tokens": 9, "total_tokens": 19}}
+        self.events([
+            {"type": "response.created", "response": {**done, "status": "in_progress", "output": []}},
+            {"type": "response.output_item.done", "output_index": 0, "item": item},
+            {"type": "response.completed", "response": done},
+        ])
+
+    def chat_tool(self, body, name, arguments):
+        base = {"id": "chat_tool", "created": 1, "model": body.get("model")}
+        call = {"index": 0, "id": "call_mock", "type": "function",
+                "function": {"name": name, "arguments": json.dumps(arguments)}}
+        if not body.get("stream"):
+            message = {"role": "assistant", "content": None, "tool_calls": [call]}
+            return self.reply(200, {**base, "object": "chat.completion", "choices": [
+                {"index": 0, "message": message, "finish_reason": "tool_calls"}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 9, "total_tokens": 19}})
+        chunk = {**base, "object": "chat.completion.chunk"}
+        steps = [{**chunk, "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [call]}, "finish_reason": None}]},
+                 {**chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}]
+        data = "".join("data: " + json.dumps(step) + "\n\n" for step in steps) + "data: [DONE]\n\n"
+        self.reply(200, data.encode(), "text/event-stream")
 
     def anthropic_messages(self, body, text):
         message = {"id": "msg_mock", "type": "message", "role": "assistant", "model": body.get("model"),
