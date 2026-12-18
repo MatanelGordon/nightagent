@@ -71,6 +71,22 @@ async function settingsTabs(page, values) {
   await page.locator(visibleTip).getByText(/usage limit/).waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await page.locator(visibleTip).count(),0,'Escape does not close the text');
+  // The pointer may rest on an "i" while the keyboard moves on. The last one used wins.
+  await about('Max retries').hover();
+  await page.locator(visibleTip).getByText(/ordinary failure/).waitFor();
+  await about('Backoff').focus();
+  assert.match((await page.locator(visibleTip).allInnerTexts()).join('|'),/^[^|]*doubles with each[^|]*$/,'a resting pointer hides the text of the focused "i"');
+  await field('Cutoff').focus();
+  await page.getByRole('heading',{name:'Settings',exact:true}).hover();
+  await about('Max retries').hover();
+  await page.locator(visibleTip).getByText(/ordinary failure/).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator(visibleTip).count(),0,'Escape does not close a text that the pointer opened');
+  await page.getByRole('heading',{name:'Settings',exact:true}).hover();
+  await about('Max retries').click();
+  await page.locator(visibleTip).click();
+  assert.equal(await page.locator(visibleTip).count(),0,'a click does not close the text that covers the page');
+  await page.getByRole('heading',{name:'Settings',exact:true}).hover();
   // The keyboard moves between the tabs.
   await tab('Server').focus();
   for (const [key,name] of [['ArrowRight','Schedule'],['ArrowLeft','Server'],['Home','Schedule'],['End','Server'],['ArrowLeft','Folders']]) {
@@ -102,7 +118,9 @@ async function settingsTabs(page, values) {
   for (const [name,label,typed,message] of [
     ['Budget & retries','Retry minutes','',/Retry minutes requires a number/],
     ['Schedule','Days','Sunday',/Days requires a JSON array/],
-    ['Chains & Git','Pattern','one',/chains\.pattern needs three capture groups/]
+    ['Chains & Git','Pattern','one',/chains\.pattern needs three capture groups/],
+    ['Chains & Git','Max parallel chains','0',/chains\.max_parallel_chains must be at least 1/],
+    ['Report model','Temperature','3',/report\.temperature must be from 0 to 2/]
   ]) {
     await tab(name).click();
     const before = await field(label).inputValue();
@@ -121,19 +139,29 @@ async function settingsTabs(page, values) {
   await save();
   await saved();
 }
-// On a phone every tab and every explanation stays inside the screen.
+// On a phone every tab and every explanation stays inside the screen, and a save stays where it was.
 async function settingsTips(page) {
   await page.mouse.move(0,0);
   for (const name of await page.getByRole('tab').allInnerTexts()) {
     await page.getByRole('tab',{name,exact:true}).click();
     for (const info of await page.getByRole('button',{name:/^About /}).all()) {
-      await info.focus();
-      const box = await page.locator(visibleTip).boundingBox();
-      const label = await info.getAttribute('aria-label');
-      assert.ok(box.x >= 0 && box.x + box.width <= 390 && box.y >= 0 && box.y + box.height <= 844,label + ' is cut off: ' + JSON.stringify(box));
+      for (const atTop of [false,true]) {
+        await info.evaluate((element,top) => { element.blur(); if (top) element.scrollIntoView({block:'start'}); element.focus({preventScroll:top}); },atTop);
+        const box = await page.locator(visibleTip).boundingBox();
+        const label = await info.getAttribute('aria-label') + (atTop ? ' at the top of the screen' : '');
+        assert.ok(box.x >= 0 && box.x + box.width <= 390 && box.y >= 0 && box.y + box.height <= 844,label + ' is cut off: ' + JSON.stringify(box));
+      }
     }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),name + ' overflows');
   }
+  await page.getByRole('tab',{name:'Budget & retries',exact:true}).click();
+  const saveButton = page.getByRole('button',{name:'Save settings'});
+  await saveButton.scrollIntoViewIfNeeded();
+  const top = async () => (await saveButton.boundingBox()).y;
+  const before = await top();
+  await saveButton.click();
+  await page.locator('#settings-result').getByText('Settings saved.',{exact:true}).waitFor();
+  assert.ok(Math.abs(await top() - before) < 60,'saving moves the page from ' + before + ' to ' + await top());
 }
 
 async function main() {
@@ -276,9 +304,9 @@ async function main() {
       assert.deepEqual(await savedFlags(),flags);
     }
     await settingsTabs(page,async () => (await (await context.request.get(url + '/night/api/settings')).json()).values);
-    const refused = errors.findIndex(text => /status of 400/.test(text)); // the pattern that only the service can refuse
-    assert.notEqual(refused,-1,'the service did not refuse the wrong pattern');
-    errors.splice(refused,1);
+    const refused = errors.filter(text => /status of 400/.test(text)); // the three values that only the service can refuse
+    assert.equal(refused.length,3,'the service accepted a wrong setting');
+    errors.splice(0,errors.length,...errors.filter(text => !refused.includes(text)));
     await openTab('Harness');
     const original = await field('Command').inputValue();
     await page.getByRole('button',{name:'Codex',exact:true}).click();

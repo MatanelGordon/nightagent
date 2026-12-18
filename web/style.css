@@ -45,5 +45,4 @@
 .info:focus-visible{outline-offset:0}
 .tip{display:none;position:absolute;z-index:1;left:0;bottom:100%;width:max-content;max-width:min(100%,60ch);padding:10px 13px;border:1px solid #41608a;border-radius:8px;background:#1b2848;color:#dbe7ff;font-size:12px;line-height:1.55;overflow-wrap:anywhere;box-shadow:0 -6px 24px #0008}
 .tip.below{top:100%;bottom:auto;box-shadow:0 8px 24px #0008}
-.help:hover .tip,.help:focus-within .tip{display:block}
-.settings-grid:has(.help:hover) .help:not(:hover) .tip{display:none}
+.help.open .tip{display:block}

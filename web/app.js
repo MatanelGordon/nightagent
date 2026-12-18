@@ -511,8 +511,7 @@ async function settingsView(version) {
     Object.entries(settingTabs).map(([section,title]) => '<button type="button" role="tab" id="tab-' + section + '" data-tab="' + section + '" aria-controls="panel-' + section + '">' + esc(title) + '</button>').join('') + '</div>' +
     Object.keys(settingTabs).map(section => '<section class="panel" role="tabpanel" id="panel-' + section + '" aria-labelledby="tab-' + section + '">' + (section === 'harness' ? presetButtons(settings.harness_presets) : '') +
       '<div class="settings-grid">' + Object.keys(settingHelp[section]).map(name => settingField(section, name)).join('') + '</div></section>').join('') +
-    '<div class="actions"><button class="btn primary" type="submit">Save settings</button><small>Saves the changes in all tabs.</small></div></form>');
-  showTab(settingsTab);
+    '<div class="actions"><button class="btn primary" type="submit">Save settings</button><small>Saves the changes in all tabs.</small></div></form>', () => showTab(settingsTab));
 }
 function settingField(section, name) {
   const key = section + '.' + name;
@@ -556,7 +555,7 @@ function showMistake(input) {
   showTab(input.dataset.key.split('.')[0]);
   input.focus();
 }
-// The service writes the setting into most of its errors, such as "server.port".
+// Every error of the service about a setting names it, such as "server.port".
 const namedSetting = message => (message.match(/[a-z]+\.[a-z_]+/g) || []).map(key => $('[data-key="' + key + '"]',page)).find(Boolean);
 async function route() {
   const version = ++routeVersion;
@@ -596,18 +595,37 @@ page.addEventListener('input', event => {
   if (event.target.id === 'prompt-content') { editor.content = event.target.value; preview(); }
   if (event.target.id === 'prompt-name') { editor.name = event.target.value; updateFilenameHint(); }
 });
-// The text of an "i" opens above its setting, or below when it would leave the screen.
-function placeTip(event) {
-  const help = event.target.closest('.help');
+// One text of an "i" is open at a time, for the one that the pointer or the keyboard used last.
+// It opens above its setting, or below when it would leave the screen.
+function openTip(help) {
+  const open = $('.help.open',page);
+  if (open === help) return;
+  open?.classList.remove('open');
   if (!help) return;
+  help.classList.add('open');
   const tip = $('.tip',help);
   tip.classList.remove('below');
   tip.classList.toggle('below',tip.getBoundingClientRect().top < 0);
 }
-page.addEventListener('pointerover',placeTip);
-page.addEventListener('focusin',placeTip);
+let closedTip = null; // closed by the user, so it stays closed until another one or none is in use
+function closeTip() {
+  closedTip = $('.help.open',page);
+  openTip(null);
+}
+document.addEventListener('pointermove', event => { // not pointerover, which also comes when the page moves under a resting pointer
+  const used = event.target.closest?.('.help') || document.activeElement.closest('.help');
+  if (used !== closedTip) closedTip = null;
+  openTip(closedTip ? null : used);
+});
+document.addEventListener('click', event => {
+  if (event.target.closest('.tip')) return closeTip(); // it covers what is under it
+  closedTip = null;
+  openTip(event.target.closest('.help'));
+});
+document.addEventListener('keydown', event => { if (event.key === 'Escape') closeTip(); });
+page.addEventListener('focusin', event => openTip(event.target.closest('.help')));
+page.addEventListener('focusout', () => openTip(null));
 page.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && event.target.matches('.info')) event.target.blur();
   if (event.altKey || event.ctrlKey || event.metaKey || !event.target.matches('[role=tab]')) return;
   const tabs = [...event.target.parentNode.children];
   const index = tabs.indexOf(event.target);
