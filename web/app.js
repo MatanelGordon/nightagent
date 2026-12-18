@@ -7,6 +7,7 @@ const icons = {
   runs: '<path d="M4 7h16M6 7v13h12V7M4 4h16v3H4zM10 11h4"/>',
   prompts: '<path d="M5 4h10l4 4v12H5zM14 4v5h5M8 13h8M8 16h6"/>',
   responses: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 10h8M8 14h5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.1"/>',
   settings: '<path d="M4 7h16M4 12h16M4 17h16M8 5v4M15 10v4M10 15v4"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   play: '<path d="m8 5 11 7-11 7z"/>',
@@ -35,6 +36,7 @@ const LOG_LIMIT = 350000;
 const NOTICE_MS = 6000;
 const READ_TIMEOUT_MS = 10000; // an unanswered read must not stop the polling
 let settingsChanged = false;
+let settingsTab = 'schedule'; // the open section stays open across saves and other views
 const base = new URL('.', location.href);
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -438,22 +440,6 @@ function preview() {
     return format(line) + '<br>';
   }).join('');
 }
-const sections = {schedule:'Schedule',budget:'Budget & retries',chains:'Chains & Git',harness:'Harness',claude:'Claude Code settings merge',report:'Report model (vLLM)',folders:'Folders',server:'Server'};
-const descriptions = {
-  'schedule.days':'JSON array of weekday names. An empty array disables scheduled runs.',
-  'schedule.start':'Local time to snapshot the inbox and start the scheduled run.',
-  'schedule.stop_after':'Local time to stop launching attempts. Attempts already running can finish. Clear for no cutoff.',
-  'harness.command':'The command that starts a session. Type words, with quotes around spaces, or a JSON array. No shell runs, so $VARIABLES stay text. Placeholders: {prompt}, {night_note}, {extra_args}.',
-  'harness.resume_command':'The whole command for a saved session, with {session_id} and {prompt}. Leave empty to reuse the command above and add the resume args.',
-  'harness.resume_args':'Added after the extra args for a saved session, when there is no resume command.',
-  'harness.extra_args':'Flags added to every run, such as --dangerously-skip-permissions. They replace {extra_args} in the command, or go at its end.',
-  'harness.model':'Passed as --model. Leave empty for the harness default.',
-  'report.token':'Leave the masked value alone to keep the saved token.',
-  'server.password':'Leave the masked value alone to keep the saved password.',
-  'server.port':'TCP port for the UI and API. Restart the service to apply.',
-  'server.bind':'Use 0.0.0.0 for remote browsers. Restart the service to apply.',
-  'server.base_path':'Optional reverse proxy path, such as /nightagent. Restart the service to apply.'
-};
 // Reads a JSON array, words with quotes around spaces, or a list as YAML writes it.
 function parseWords(text, name) {
   text = text.trim();
@@ -521,24 +507,57 @@ async function settingsView(version) {
   render(header('Settings', 'Configure this NightAgent service.') +
     '<section class="panel"><div class="actions">' + button('Test harness','test',{value:'harness'}) + button('Test vLLM connection','test',{value:'vllm'}) +
     '</div><p id="settings-result" class="settings-result" role="status">' + esc(settingsMessage || (settings.restart_required ? 'Restart NightAgent to apply pending listener or path changes.' : '')) + '</p></section>' +
-    '<form id="settings-form"><div class="settings-grid">' +
-    Object.entries(sections).map(([section,title]) => '<section class="panel"><h2>' + esc(title) + '</h2>' + (section === 'harness' ? presetButtons(settings.harness_presets) : '') +
-      Object.entries(settings.values[section]).map(([name,value]) => {
-        const key = section + '.' + name;
-        const origin = settings.environment[key];
-        const id = 'setting-' + section + '-' + name;
-        const type = Array.isArray(value) ? 'list' : typeof value;
-        const disabled = origin ? ' disabled' : '';
-        const input = type === 'boolean' ? '<input id="' + id + '" type="checkbox"' + (value ? ' checked' : '') + disabled :
-          '<input id="' + id + '" type="' + (['report.token','server.password'].includes(key) ? 'password' : type === 'number' ? 'number' : 'text') +
-          '"' + (type === 'number' ? ' step="any"' : '') + ' class="mono" value="' + esc(type !== 'list' ? value ?? '' : section === 'harness' ? formatWords(value || []) : JSON.stringify(value || [])) + '"' +
-          (origin ? ' readonly' : '');
-        return '<div class="field"><label for="' + id + '">' + esc(human(name)) + '</label>' + input + ' data-key="' + esc(key) +
-          '" data-type="' + type + '"' + (origin ? ' data-environment="true"' : '') + '>' +
-          (origin ? '<small class="mono">Environment · ' + esc(origin) + '</small>' : '') +
-          (descriptions[key] ? '<small>' + esc(descriptions[key]) + '</small>' : '') + '</div>';
-      }).join('') + '</section>').join('') + '</div><button class="btn primary" type="submit">Save settings</button></form>');
+    '<form id="settings-form" novalidate><div class="tabs settings-tabs" role="tablist" aria-label="Settings">' +
+    Object.entries(settingTabs).map(([section,title]) => '<button type="button" role="tab" id="tab-' + section + '" data-tab="' + section + '" aria-controls="panel-' + section + '">' + esc(title) + '</button>').join('') + '</div>' +
+    Object.keys(settingTabs).map(section => '<section class="panel" role="tabpanel" id="panel-' + section + '" aria-labelledby="tab-' + section + '">' + (section === 'harness' ? presetButtons(settings.harness_presets) : '') +
+      '<div class="settings-grid">' + Object.keys(settingHelp[section]).map(name => settingField(section, name)).join('') + '</div></section>').join('') +
+    '<div class="actions"><button class="btn primary" type="submit">Save settings</button><small>Saves the changes in all tabs.</small></div></form>');
+  showTab(settingsTab);
 }
+function settingField(section, name) {
+  const key = section + '.' + name;
+  const value = settingsData.values[section][name];
+  const origin = settingsData.environment[key];
+  const id = 'setting-' + section + '-' + name;
+  const type = Array.isArray(value) ? 'list' : typeof value;
+  const shown = type !== 'list' ? value ?? '' : section === 'harness' ? formatWords(value) : JSON.stringify(value);
+  const kind = ['report.token','server.password'].includes(key) ? 'password' : type === 'number' ? 'number' : 'text';
+  return '<div class="field' + (type === 'list' || name.endsWith('pattern') ? ' wide' : '') + '"><div class="field-label"><label for="' + id + '">' + esc(human(name)) + '</label>' +
+    '<span class="help"><button type="button" class="info" aria-label="About ' + esc(human(name)) + '" aria-describedby="' + id + '-help">' + icon('info') + '</button>' +
+    '<span class="tip" role="tooltip" id="' + id + '-help">' + esc(settingHelp[section][name]) + '</span></span></div>' +
+    '<input id="' + id + '" aria-describedby="' + id + '-help" data-key="' + esc(key) + '" data-type="' + type + '"' + (origin ? ' data-environment="true"' : '') +
+    (type === 'boolean' ? ' type="checkbox"' + (value ? ' checked' : '') + (origin ? ' disabled' : '') :
+      ' type="' + kind + '"' + (type === 'number' ? ' step="any"' : '') + ' class="mono" value="' + esc(shown) + '"' + (origin ? ' readonly' : '')) + '>' +
+    (origin ? '<small class="mono">Environment · ' + esc(origin) + '</small>' : '') + '</div>';
+}
+function showTab(section) {
+  settingsTab = section;
+  for (const tab of page.querySelectorAll('[role=tab]')) {
+    const open = tab.dataset.tab === section;
+    tab.setAttribute('aria-selected', open);
+    tab.tabIndex = open ? 0 : -1;
+    $('#' + tab.getAttribute('aria-controls')).hidden = !open;
+  }
+}
+function readSetting(input, name, isCommand) {
+  if (input.dataset.type === 'boolean') return input.checked;
+  if (input.dataset.type === 'number' && input.value === '') throw new Error(name + ' requires a number.');
+  if (input.dataset.type === 'number') return Number(input.value);
+  if (input.dataset.type !== 'list') return input.value;
+  let items;
+  try { items = isCommand ? parseWords(input.value,name) : JSON.parse(input.value); }
+  catch (error) { throw isCommand ? error : new Error(name + ' requires a JSON array.'); }
+  if (!Array.isArray(items)) throw new Error(name + ' requires a JSON array.');
+  return items;
+}
+// A mistake can be in a tab that is not open.
+function showMistake(input) {
+  if (!input) return;
+  showTab(input.dataset.key.split('.')[0]);
+  input.focus();
+}
+// The service writes the setting into most of its errors, such as "server.port".
+const namedSetting = message => (message.match(/[a-z]+\.[a-z_]+/g) || []).map(key => $('[data-key="' + key + '"]',page)).find(Boolean);
 async function route() {
   const version = ++routeVersion;
   const [view] = getRoute();
@@ -577,7 +596,31 @@ page.addEventListener('input', event => {
   if (event.target.id === 'prompt-content') { editor.content = event.target.value; preview(); }
   if (event.target.id === 'prompt-name') { editor.name = event.target.value; updateFilenameHint(); }
 });
+// The text of an "i" opens above its setting, or below when it would leave the screen.
+function placeTip(event) {
+  const help = event.target.closest('.help');
+  if (!help) return;
+  const tip = $('.tip',help);
+  tip.classList.remove('below');
+  tip.classList.toggle('below',tip.getBoundingClientRect().top < 0);
+}
+page.addEventListener('pointerover',placeTip);
+page.addEventListener('focusin',placeTip);
+page.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && event.target.matches('.info')) event.target.blur();
+  if (event.altKey || event.ctrlKey || event.metaKey || !event.target.matches('[role=tab]')) return;
+  const tabs = [...event.target.parentNode.children];
+  const index = tabs.indexOf(event.target);
+  const last = tabs.length - 1;
+  const next = tabs[{ArrowRight: index === last ? 0 : index + 1, ArrowLeft: index === 0 ? last : index - 1, Home: 0, End: last}[event.key]];
+  if (!next) return;
+  event.preventDefault();
+  showTab(next.dataset.tab);
+  next.focus();
+});
 page.addEventListener('click', async event => {
+  const tab = event.target.closest('[role=tab]');
+  if (tab) showTab(tab.dataset.tab);
   const target = event.target.closest('button[data-action]');
   if (!target) return;
   const {action, value} = target.dataset;
@@ -673,20 +716,10 @@ page.addEventListener('submit', async event => {
       const result = {};
       for (const input of form.querySelectorAll('[data-key]:not([data-environment])')) {
         const [section,key] = input.dataset.key.split('.');
-        let value = input.value;
-        if (input.dataset.type === 'boolean') value = input.checked;
-        if (input.dataset.type === 'number') {
-          if (value === '') throw new Error(human(key) + ' requires a number.');
-          value = Number(value);
-        }
-        if (input.dataset.type === 'list') {
-          if (section === 'harness') value = parseWords(value,human(key));
-          else try { value = JSON.parse(value); } catch { throw new Error(human(key) + ' requires a JSON array.'); }
-          if (!Array.isArray(value)) throw new Error(human(key) + ' requires a JSON array.');
-        }
-        (result[section] ||= {})[key] = value;
+        try { (result[section] ||= {})[key] = readSetting(input,human(key),section === 'harness'); }
+        catch (error) { showMistake(input); throw error; }
       }
-      const saved = await api('settings','PUT',result);
+      const saved = await api('settings','PUT',result).catch(error => { showMistake(namedSetting(error.message)); throw error; });
       const message = saved.restart_required ? 'Settings saved. Restart NightAgent to apply listener or path changes.' : 'Settings saved.';
       settingsMessage = message;
       if (version === routeVersion) await settingsView(version);

@@ -13,6 +13,7 @@
 - Live updates no longer rebuild the page, so focus, hover and text selection stay. Views no longer go blank while loading, Back returns to your place, and messages show wherever you are on the page. Moving a prompt or pausing a run keeps the keyboard focus.
 - The Prompts page picks up files dropped in the share and asks before it discards a draft.
 - Enter on Previous, Next or a tab of the viewer keeps the keyboard focus. Settings loads by itself after a failed try, and shows the result of a connection test also when you saved or left in the meantime.
+- Settings has a tab for each section, and an "i" next to every setting that explains it. A mistake in another tab opens that tab.
 - Missing raw output shows a message in the viewer.
 - A long log opens at its end. Characters are no longer cut in half between updates.
 - A slow browser can no longer hold up the runs, and one unanswered request no longer stops the updates.

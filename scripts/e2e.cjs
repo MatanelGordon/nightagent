@@ -25,6 +25,117 @@ async function healthy(child, endpoint, lastOutput) {
   throw new Error('Service unavailable at ' + endpoint + '\n' + lastOutput());
 }
 
+const visibleTip = '.tip:visible';
+// One tab per section. All of them are one form, so a change, a save or an error can be in a tab that is not open.
+async function settingsTabs(page, values) {
+  const tab = name => page.getByRole('tab',{name,exact:true});
+  const field = name => page.getByRole('tabpanel').getByLabel(name,{exact:true}); // in the open tab
+  const about = name => page.getByRole('button',{name:'About ' + name,exact:true});
+  const save = () => page.getByRole('button',{name:'Save settings'}).click();
+  const saved = () => page.locator('#settings-result').getByText('Settings saved.',{exact:true}).waitFor();
+  const opened = async name => {
+    assert.deepEqual(await page.locator('[role=tab][aria-selected=true]').allInnerTexts(),[name]);
+    assert.equal(await page.getByRole('tabpanel').count(),1,'more than one section shows');
+    assert.equal(await page.getByRole('tabpanel',{name,exact:true}).count(),1,'the tab shows another section');
+  };
+  const focused = locator => locator.evaluate(element => element === document.activeElement);
+  const names = ['Schedule','Budget & retries','Chains & Git','Harness','Claude setup','Report model','Folders','Server'];
+  assert.deepEqual(await page.getByRole('tab').allInnerTexts(),names);
+  const shown = [];
+  for (const name of names) {
+    await tab(name).click();
+    await opened(name);
+    const fields = page.locator('[data-key]:visible');
+    shown.push(...await fields.evaluateAll(inputs => inputs.map(input => input.dataset.key)));
+    assert.equal(await page.getByRole('button',{name:/^About /}).count(),await fields.count(),name + ' has a setting without an "i"');
+  }
+  const settings = await values();
+  assert.deepEqual(shown.sort(),Object.entries(settings).flatMap(([section,items]) => Object.keys(items).map(key => section + '.' + key)).sort());
+  const unexplained = await page.locator('[data-key]').evaluateAll(inputs => inputs.filter(input =>
+    (document.getElementById(input.getAttribute('aria-describedby'))?.textContent || '').length < 20).map(input => input.dataset.key));
+  assert.deepEqual(unexplained,[]);
+  // The "i" explains on hover and on focus.
+  await tab('Budget & retries').click();
+  assert.equal(await page.locator(visibleTip).count(),0);
+  await about('Max retries').hover();
+  await page.locator(visibleTip).getByText(/ordinary failure/).waitFor();
+  await page.locator(visibleTip).hover();
+  assert.equal(await page.locator(visibleTip).count(),1,'the text closes when the pointer moves onto it');
+  await page.getByRole('heading',{name:'Settings',exact:true}).hover();
+  assert.equal(await page.locator(visibleTip).count(),0,'the text stays after the pointer left');
+  await about('Cutoff').focus();
+  await page.locator(visibleTip).getByText(/usage limit/).waitFor();
+  await about('Max retries').hover();
+  assert.match((await page.locator(visibleTip).allInnerTexts()).join('|'),/^[^|]*ordinary failure[^|]*$/,'two texts show at once');
+  await page.getByRole('heading',{name:'Settings',exact:true}).hover();
+  await page.locator(visibleTip).getByText(/usage limit/).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator(visibleTip).count(),0,'Escape does not close the text');
+  // The keyboard moves between the tabs.
+  await tab('Server').focus();
+  for (const [key,name] of [['ArrowRight','Schedule'],['ArrowLeft','Server'],['Home','Schedule'],['End','Server'],['ArrowLeft','Folders']]) {
+    await page.keyboard.press(key);
+    await opened(name);
+    assert.ok(await focused(tab(name)),key + ' leaves the focus on another tab');
+  }
+  assert.equal(await page.locator('[role=tab][tabindex="0"]').count(),1,'the Tab key stops at every tab');
+  // Alt+Left is Back in most browsers, so it is not for the tabs.
+  await tab('Folders').dispatchEvent('keydown',{key:'ArrowLeft',altKey:true});
+  await opened('Folders');
+  // Changes in two tabs are saved together, and the open tab stays.
+  await tab('Budget & retries').click();
+  await field('Max retries').fill('2');
+  await tab('Harness').click();
+  await field('Model').fill('two-tabs');
+  await tab('Budget & retries').click();
+  assert.equal(await field('Max retries').inputValue(),'2','another tab dropped a change');
+  await save();
+  await saved();
+  await opened('Budget & retries');
+  assert.deepEqual([(await values()).budget.max_retries,(await values()).harness.model],[2,'two-tabs']);
+  await page.getByRole('link',{name:'Runs',exact:true}).click();
+  await page.getByRole('heading',{name:'Runs',exact:true}).first().waitFor();
+  await page.getByRole('link',{name:'Settings',exact:true}).click();
+  await page.getByRole('heading',{name:'Settings',exact:true}).waitFor();
+  await opened('Budget & retries');
+  // A mistake in a tab that is not open opens it, whether the page or the service finds it.
+  for (const [name,label,typed,message] of [
+    ['Budget & retries','Retry minutes','',/Retry minutes requires a number/],
+    ['Schedule','Days','Sunday',/Days requires a JSON array/],
+    ['Chains & Git','Pattern','one',/chains\.pattern needs three capture groups/]
+  ]) {
+    await tab(name).click();
+    const before = await field(label).inputValue();
+    await field(label).fill(typed);
+    await tab('Server').click();
+    await save();
+    await page.locator('#notice').getByText(message).waitFor();
+    await opened(name);
+    assert.ok(await focused(field(label)),'the mistake in ' + label + ' is not in focus');
+    await field(label).fill(before);
+  }
+  await tab('Budget & retries').click();
+  await field('Max retries').fill('1');
+  await tab('Harness').click();
+  await field('Model').fill('');
+  await save();
+  await saved();
+}
+// On a phone every tab and every explanation stays inside the screen.
+async function settingsTips(page) {
+  await page.mouse.move(0,0);
+  for (const name of await page.getByRole('tab').allInnerTexts()) {
+    await page.getByRole('tab',{name,exact:true}).click();
+    for (const info of await page.getByRole('button',{name:/^About /}).all()) {
+      await info.focus();
+      const box = await page.locator(visibleTip).boundingBox();
+      const label = await info.getAttribute('aria-label');
+      assert.ok(box.x >= 0 && box.x + box.width <= 390 && box.y >= 0 && box.y + box.height <= 844,label + ' is cut off: ' + JSON.stringify(box));
+    }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),name + ' overflows');
+  }
+}
+
 async function main() {
   const temp = await mkdtemp(path.join(tmpdir(), 'nightagent-e2e-'));
   const children = [];
@@ -79,6 +190,7 @@ async function main() {
     page.setDefaultTimeout(timeout);
     const goto = hash => page.goto(url + '/night/' + (hash ? '#' + hash : ''));
     const heading = title => page.getByRole('heading',{name:title,exact:true}).first();
+    const openTab = name => page.getByRole('tab',{name,exact:true}).click();
     const shot = async name => {
       await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0, 0); });
       await page.screenshot({path:path.join(screenshots,name+'.png'),fullPage:true,animations:'disabled'});
@@ -133,6 +245,7 @@ async function main() {
     await sleep(200);
     assert.equal(await heading('Prompts').isVisible(),true,'the page went blank while Settings loaded');
     await heading('Settings').waitFor();
+    await openTab('Budget & retries');
     await page.getByLabel('Max retries',{exact:true}).fill('1');
     await page.getByRole('button',{name:'Save settings'}).click();
     await page.getByText('Settings saved.',{exact:true}).first().waitFor();
@@ -141,6 +254,7 @@ async function main() {
     await page.getByRole('button',{name:'Dismiss message'}).click();
     await page.locator('#notice').waitFor({state:'hidden'});
     assert.match(await readFile(config,'utf8'),/max_retries: 1/);
+    await openTab('Harness');
     await page.getByLabel('Extra args',{exact:true}).fill('--dangerously-skip-permissions --note "two words"');
     await page.getByRole('button',{name:'Save settings'}).click();
     await page.getByText('Settings saved.',{exact:true}).first().waitFor();
@@ -161,12 +275,18 @@ async function main() {
       await page.getByText('Settings saved.',{exact:true}).first().waitFor();
       assert.deepEqual(await savedFlags(),flags);
     }
+    await settingsTabs(page,async () => (await (await context.request.get(url + '/night/api/settings')).json()).values);
+    const refused = errors.findIndex(text => /status of 400/.test(text)); // the pattern that only the service can refuse
+    assert.notEqual(refused,-1,'the service did not refuse the wrong pattern');
+    errors.splice(refused,1);
+    await openTab('Harness');
     const original = await field('Command').inputValue();
     await page.getByRole('button',{name:'Codex',exact:true}).click();
     await page.getByText(/Codex is filled in.*Without --dangerously-bypass-approvals-and-sandbox/).waitFor();
     assert.match(await field('Command').inputValue(),/^\["codex","exec"/);
     assert.match(await field('Resume command').inputValue(),/^codex exec .*resume .*\{session_id\}/);
     assert.equal(await field('Extra args').inputValue(),'');
+    await page.getByRole('button',{name:'About Extra args',exact:true}).focus();
     await shot('settings-desktop');
     assert.doesNotMatch(await readFile(config,'utf8'),/codex/);
     await page.getByRole('button',{name:'Test harness',exact:true}).click();
@@ -205,12 +325,16 @@ async function main() {
     await result.getByText('Settings saved.',{exact:true}).waitFor();
     await result.getByText(/e2e-model ·/).waitFor({timeout:3000});
     // A click on the link of the open view changes nothing, also not for the next save.
-    await page.evaluate(() => window.scrollTo(0,600));
+    await openTab('Report model');
+    await page.setViewportSize({width:1440,height:400});
+    await page.evaluate(() => window.scrollTo(0,300));
     await page.evaluate(() => [...document.querySelectorAll('.sidebar nav a')].find(link => link.dataset.page === 'settings').click());
     await sleep(100);
     await page.evaluate(() => document.querySelector('#settings-form').requestSubmit());
     await result.getByText('Settings saved.',{exact:true}).waitFor();
-    assert.ok(await page.evaluate(() => window.scrollY) > 500,'a save jumped to the top');
+    assert.equal(await page.evaluate(() => window.scrollY),300,'a save moved the page');
+    await page.setViewportSize({width:1440,height:1000});
+    await openTab('Harness');
     // One failed load does not leave Settings stuck on its error.
     await goto('runs');
     await page.route('**/api/settings',request => request.abort(),{times:1});
@@ -434,6 +558,7 @@ async function main() {
       await page.locator('h1').first().waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),name + ' overflows');
       await shot(name+'-phone');
+      if (name === 'settings') await settingsTips(page);
     }
     await page.goto(report);
     await heading('Overnight session summary').waitFor();

@@ -125,7 +125,7 @@ func (e *engine) handler() http.Handler {
 		if servePage(w, r, s, base, parts) {
 			return
 		}
-		if path == "/" || path == "/app.js" || path == "/style.css" || strings.HasPrefix(path, "/fonts/") {
+		if path == "/" || path == "/app.js" || path == "/settings-help.js" || path == "/style.css" || strings.HasPrefix(path, "/fonts/") {
 			http.StripPrefix(base, files).ServeHTTP(w, r)
 			return
 		}
