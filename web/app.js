@@ -23,6 +23,7 @@ let editor = null;
 let settingsData = null;
 let scrollLog = true;
 let settingsSaved = '';
+let settingsChanged = false;
 const base = new URL('.', location.href);
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -276,10 +277,10 @@ const descriptions = {
   'schedule.days':'JSON array of weekday names. An empty array disables scheduled runs.',
   'schedule.start':'Local time to snapshot the inbox and start the scheduled run.',
   'schedule.stop_after':'Local time to stop launching attempts. Attempts already running can finish. Clear for no cutoff.',
-  'harness.command':'The command that starts a session: a JSON array, or words as you would type them. Placeholders: {prompt}, {night_note}, {extra_args}.',
+  'harness.command':'The command that starts a session. Type words, with quotes around spaces, or a JSON array. No shell runs, so $VARIABLES stay text. Placeholders: {prompt}, {night_note}, {extra_args}.',
   'harness.resume_command':'The whole command for a saved session, with {session_id} and {prompt}. Leave empty to reuse the command above and add the resume args.',
   'harness.resume_args':'Added after the extra args for a saved session, when there is no resume command.',
-  'harness.extra_args':'Flags added to every run, such as --dangerously-skip-permissions. They replace {extra_args}, or go at the end without it.',
+  'harness.extra_args':'Flags added to every run, such as --dangerously-skip-permissions. They replace {extra_args} in the command, or go at its end.',
   'harness.model':'Passed as --model. Leave empty for the harness default.',
   'report.token':'Leave the masked value alone to keep the saved token.',
   'server.password':'Leave the masked value alone to keep the saved password.',
@@ -287,11 +288,28 @@ const descriptions = {
   'server.bind':'Use 0.0.0.0 for remote browsers. Restart the service to apply.',
   'server.base_path':'Optional reverse proxy path, such as /nightagent. Restart the service to apply.'
 };
-// Reads words typed as in a terminal, with quotes around spaces.
+// Reads a JSON array, words with quotes around spaces, or a list as YAML writes it.
 function parseWords(text, name) {
+  text = text.trim();
+  let word = /(?:[^\s"']|"[^"]*"|'[^']*')+/g;
+  if (text.startsWith('[')) {
+    try { return JSON.parse(text); } catch { /* not JSON */ }
+    if (!text.endsWith(']')) throw new Error(name + ': type the words without brackets.');
+    text = text.slice(1,-1);
+    word = /(?:[^\s,"']|"[^"]*"|'[^']*')+/g;
+  }
+  if (/\\["'\s]/.test(text)) throw new Error(name + ': a backslash does not escape here. Use the other kind of quote, or a JSON array.');
   const quoted = /"([^"]*)"|'([^']*)'/g;
   if (/["']/.test(text.replace(quoted,''))) throw new Error(name + ' has an unclosed quote.');
-  return (text.match(/(?:[^\s"']|"[^"]*"|'[^']*')+/g) || []).map(word => word.replace(quoted,(_, double, single) => double ?? single));
+  return (text.match(word) || []).map(item => item.replace(quoted,(_, double, single) => double ?? single));
+}
+// Shows words the way parseWords reads them, or as JSON when that would lose something.
+function formatWords(words) {
+  const text = words.map(word => /^[^\s"'\\]+$/.test(word) ? word : '"' + word + '"').join(' ');
+  try {
+    if (!/[\r\n]/.test(text) && JSON.stringify(parseWords(text,'')) === JSON.stringify(words)) return text;
+  } catch { /* needs JSON */ }
+  return JSON.stringify(words);
 }
 function presetButtons(presets) {
   return '<div class="field"><strong id="preset-label">Fill in a harness</strong><div class="actions" role="group" aria-labelledby="preset-label">' +
@@ -303,14 +321,27 @@ function applyPreset(name) {
   const values = {command:preset.command,resume_command:preset.resume_command,resume_args:preset.resume_args,extra_args:[],model:''};
   const fields = Object.keys(values).map(key => [key,$('#setting-harness-' + key)]);
   const locked = fields.filter(([,input]) => input.dataset.environment).map(([key]) => settingsData.environment['harness.' + key]);
-  if (locked.length) throw new Error('Set by the environment: ' + locked.join(', ') + '. Remove it there to switch harness here.');
-  for (const [key,input] of fields) input.value = Array.isArray(values[key]) ? JSON.stringify(values[key]) : values[key];
+  if (locked.length) {
+    $('#preset-note').textContent = 'Set by the environment: ' + locked.join(', ') + '. Remove it there to switch harness here.';
+    return;
+  }
+  // Keep a full path to the same program: the service may not find it by name.
+  let installed = '';
+  try { installed = parseWords($('#setting-harness-command').value,'')[0] || ''; } catch { /* the field is being replaced */ }
+  if (String(installed).split('/').pop() === preset.command[0]) {
+    for (const key of ['command','resume_command']) if (values[key].length) values[key] = [installed,...values[key].slice(1)];
+  }
+  for (const [key,input] of fields) input.value = Array.isArray(values[key]) ? formatWords(values[key]) : values[key];
+  settingsChanged = true;
+  $('#settings-result').textContent = '';
   $('#preset-note').textContent = name + ' is filled in, and the extra args and model are cleared. ' +
-    (preset.unattended ? 'To let it work without asking, add ' + preset.unattended + ' to Extra args. ' : 'It does not ask for permission. ') + 'Save settings to use it.';
+    (preset.unattended ? 'Without ' + preset.unattended + ' in Extra args it usually cannot change files, because nobody is there to approve. ' : 'It does not ask for permission. ') +
+    'Save settings, then press Test harness.';
 }
 async function settingsView(version) {
   settingsData = await api('settings');
   if (version !== routeVersion) return;
+  settingsChanged = false;
   const settings = settingsData;
   page.innerHTML = header('Settings', 'Configure this NightAgent service.') +
     '<section class="panel"><div class="actions">' + button('Test harness','test',{value:'harness'}) + button('Test vLLM connection','test',{value:'vllm'}) +
@@ -325,7 +356,7 @@ async function settingsView(version) {
         const disabled = origin ? ' disabled' : '';
         const input = type === 'boolean' ? '<input id="' + id + '" type="checkbox"' + (value ? ' checked' : '') + disabled :
           '<input id="' + id + '" type="' + (['report.token','server.password'].includes(key) ? 'password' : type === 'number' ? 'number' : 'text') +
-          '"' + (type === 'number' ? ' step="any"' : '') + ' class="mono" value="' + esc(type === 'list' ? JSON.stringify(value || []) : value ?? '') + '"' +
+          '"' + (type === 'number' ? ' step="any"' : '') + ' class="mono" value="' + esc(type !== 'list' ? value ?? '' : section === 'harness' ? formatWords(value || []) : JSON.stringify(value || [])) + '"' +
           (origin ? ' readonly' : '');
         return '<div class="field"><label for="' + id + '">' + esc(human(name)) + '</label>' + input + ' data-key="' + esc(key) +
           '" data-type="' + type + '"' + (origin ? ' data-environment="true"' : '') + '>' +
@@ -355,6 +386,7 @@ async function route() {
   } catch (error) { if (version === routeVersion) notify(error.message); }
 }
 page.addEventListener('input', event => {
+  if (event.target.form?.id === 'settings-form') settingsChanged = true;
   if (event.target.id === 'prompt-content') { editor.content = event.target.value; preview(); }
   if (event.target.id === 'prompt-name') { editor.name = event.target.value; updateFilenameHint(); }
 });
@@ -391,11 +423,13 @@ page.addEventListener('click', async event => {
       notify('Chain order updated.');
     } else if (action === 'preset') {
       applyPreset(value);
+    } else if (action === 'test' && settingsChanged) {
+      $('#settings-result').textContent = 'Save your changes first. The test uses the saved settings.';
     } else if (action === 'test') {
       $('#settings-result').textContent = 'Testing…';
       try {
         const result = await api('test/' + value,'POST');
-        $('#settings-result').textContent = [result.model,result.result,result.latency_ms + ' ms'].filter(Boolean).join(' · ');
+        $('#settings-result').textContent = [result.harness,result.model,result.result,result.latency_ms + ' ms'].filter(Boolean).join(' · ');
       } catch (error) { $('#settings-result').textContent = error.message; }
     } else if (action === 'start') {
       await api('runs','POST');
@@ -426,6 +460,7 @@ page.addEventListener('submit', async event => {
       await promptsView(routeVersion);
       notify('Prompt saved.');
     } else if (form.id === 'settings-form') {
+      $('#settings-result').textContent = '';
       const result = {};
       for (const input of form.querySelectorAll('[data-key]:not([data-environment])')) {
         const [section,key] = input.dataset.key.split('.');
@@ -436,7 +471,7 @@ page.addEventListener('submit', async event => {
           value = Number(value);
         }
         if (input.dataset.type === 'list') {
-          if (section === 'harness' && !value.trim().startsWith('[')) value = parseWords(value,human(key));
+          if (section === 'harness') value = parseWords(value,human(key));
           else try { value = JSON.parse(value); } catch { throw new Error(human(key) + ' requires a JSON array.'); }
           if (!Array.isArray(value)) throw new Error(human(key) + ' requires a JSON array.');
         }
@@ -447,7 +482,10 @@ page.addEventListener('submit', async event => {
       await settingsView(routeVersion);
       notify(settingsSaved);
     }
-  } catch (error) { notify(error.message); }
+  } catch (error) {
+    notify(error.message);
+    $('#notice').scrollIntoView({block:'center'});
+  }
   finally { if (submit) submit.disabled = false; }
 });
 window.addEventListener('hashchange',route);
