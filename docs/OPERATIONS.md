@@ -57,7 +57,7 @@ Run `doctor` as the same user and with the same environment as the service to te
 | --- | --- |
 | Browser cannot connect | Check the service status, effective bind address and port, VM firewall, and reverse proxy path. `/healthz` works at the root. |
 | Inbox prompt did not run | Check Prompts or `validate` for the file naming pattern, front matter problems, and duplicates. Check schedule timezone and cutoff. |
-| Recurring prompt did not run | Open it on the Schedules page. The state says why: disabled, suspended, blocked or waiting for another run. Run `validate` for file problems, and search the journal for `recurring` and the schedule ID. |
+| Recurring prompt did not run | Open it on the Schedules page. The state says why: disabled, suspended, blocked or waiting for another run. A date is skipped if the previous run of the same prompt was still unfinished. Run `validate` for file problems, and search the journal for `recurring` and the schedule ID. |
 | Saved state of a schedule is damaged | NightAgent stops that schedule instead of guessing, so nothing runs twice. Restore `results/.schedules/<id>.json` from a backup, or remove it to start from the next future date. Then restart. |
 | Schedules stay silent after the clock was wrong | NightAgent never runs a date before the last recorded start. If the clock was far ahead at that start, copy the schedule to a new folder name. |
 | Claude is waiting | Read `share/results/<run-id>/.state/<prompt>.log` for the exact provider message. Compare it with `budget.patterns` and check the next attempt and session ID in `run.json`. |

@@ -48,6 +48,11 @@ func referTo(r *run) *runReference {
 // latestRuns finds the active and last finished run of every schedule in one pass.
 type scheduleRuns struct{ active, last *run }
 
+// workingAt reports whether a run that started before due was unfinished then.
+func (runs scheduleRuns) workingAt(due time.Time) bool {
+	return runs.active != nil || runs.last != nil && !runs.last.Finished.Before(due)
+}
+
 func (r *recurring) latestRuns() map[string]scheduleRuns {
 	latest := map[string]scheduleRuns{}
 	for _, run := range r.e.runs {

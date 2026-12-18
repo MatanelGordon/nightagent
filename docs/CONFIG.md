@@ -65,14 +65,15 @@ When clocks go forward over a chosen local time, the prompt runs at the next val
 
 ### When runs start
 
-- One run works at a time. If several schedules are due, the one that has waited longest goes first. The nightly inbox snapshot is still taken on time during a recurring run. It starts as soon as that run ends, before any other recurring prompt.
-- Missed dates are combined. After downtime or a long run, a schedule runs once and then continues from its next future date.
+- One run works at a time. A schedule that is due during another run waits. If several are waiting, the one that has waited longest goes first. The nightly inbox snapshot is still taken on time during a recurring run. It starts as soon as that run ends, before any other recurring prompt.
+- A schedule never overlaps or queues behind itself. If its own run is still unfinished when its next date arrives, that date is skipped. A run that is paused, retrying or waiting for budget is unfinished too.
+- Other missed dates are combined. After downtime, or after waiting for other runs, a schedule runs once and then continues from its next future date.
 - A run keeps a private copy of the prompt. Later edits apply to the next run. Editing only the prompt or the name keeps a waiting date. Editing the timetable replaces it.
 - `schedule.stop_after` and `budget.cutoff` apply to recurring runs too, from the moment they start. Retries, reports, worktrees and the controls on the run pages work as they do for inbox prompts. A schedule holds one prompt, not a chain.
 
 ### JavaScript schedules
 
-Set `recurring.scripts_enabled` in the configuration file or environment and restart. The Settings page shows the value but cannot change it. The script prints one date after `input.after`. That is the moment the previous run started, or the moment you enabled the schedule:
+Set `recurring.scripts_enabled` in the configuration file or environment and restart. The Settings page shows the value but cannot change it. The script prints one date after `input.after`. That is the moment the previous run started, a date was skipped, or you enabled the schedule:
 
 ```js
 // Wait 3 hours on Fridays and 90 minutes on other days.

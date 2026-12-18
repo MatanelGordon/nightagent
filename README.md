@@ -51,8 +51,8 @@ waits out usage limits, resumes the same session, and has a report ready by morn
       Give a prompt its own timetable: daily, weekly, cron, a fixed interval or a few lines of JavaScript. Edit it in the browser or as plain files, and preview the next five dates before you turn it on.
     </td>
     <td valign="top">
-      <h3>📅 One run per date</h3>
-      Missed dates combine into a single run, a restart never repeats one, and the nightly inbox always goes first. Every run links back to the schedule that started it.
+      <h3>📅 One run at a time</h3>
+      If a prompt is still running when its next date arrives, that date is skipped. Dates missed during downtime combine into one run, and a restart never repeats a date. The nightly inbox always goes first. Every run links back to the schedule that started it.
     </td>
   </tr>
   <tr>
