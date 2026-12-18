@@ -29,6 +29,7 @@ type step struct {
 	Slug        string    `json:"slug"`
 	Status      string    `json:"status"`
 	Session     string    `json:"session,omitempty"`
+	Harness     string    `json:"harness,omitempty"`
 	Attempts    int       `json:"attempts"`
 	Failures    int       `json:"failures"`
 	Waits       int       `json:"waits"`
@@ -511,6 +512,7 @@ func (e *engine) queueReport(p *step) {
 }
 func resetStep(p *step, now time.Time) {
 	p.Session = ""
+	p.Harness = ""
 	p.Attempts = 0
 	p.Waits = 0
 	p.Failures = 0

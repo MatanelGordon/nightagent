@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src=".github/assets/banner.svg" alt="NightAgent: queue Claude Code prompts before you leave, wake up to finished work and a morning report" width="100%">
+<img src=".github/assets/banner.svg" alt="NightAgent: queue coding-agent prompts before you leave, wake up to finished work and a morning report" width="100%">
 
 <br>
 <br>
@@ -9,13 +9,13 @@
 [![Go](https://img.shields.io/badge/go-1.21%2B-00ADD8?style=flat-square&logo=go&logoColor=white&labelColor=161936)](go.mod)
 ![Linux amd64 and arm64](https://img.shields.io/badge/linux-amd64%20%7C%20arm64-9b9fff?style=flat-square&logo=linux&logoColor=white&labelColor=161936)
 ![Runs fully offline](https://img.shields.io/badge/runtime-fully%20offline-4fd18b?style=flat-square&labelColor=161936)
-![Runs Claude Code](https://img.shields.io/badge/runs-Claude%20Code-d97757?style=flat-square&logo=claude&logoColor=white&labelColor=161936)
+![Runs Claude Code, Codex, Copilot and Pi](https://img.shields.io/badge/runs-Claude%20Code%20%7C%20Codex%20%7C%20Copilot%20%7C%20Pi-d97757?style=flat-square&labelColor=161936)
 
-**A self-hosted overnight runner for Claude Code.**<br>
+**A self-hosted overnight runner for Claude Code, Codex, Copilot, Pi or your own command.**<br>
 Drop prompt files in a folder before you leave. NightAgent runs them while you sleep,<br>
 waits out usage limits, resumes the same session, and has a report ready by morning.
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Writing prompts](#writing-prompts) · [Configuration](#configuration) · [Development](#development) · [Docs](#documentation)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Writing prompts](#writing-prompts) · [Choosing a harness](#choosing-a-harness) · [Configuration](#configuration) · [Development](#development) · [Docs](#documentation)
 
 </div>
 
@@ -58,11 +58,11 @@ waits out usage limits, resumes the same session, and has a report ready by morn
   <tr>
     <td valign="top">
       <h3>⏳ Survives usage limits</h3>
-      When Claude hits its usage limit, NightAgent waits, retries every few minutes and resumes the <i>same</i> Claude session, so no work is lost. It also picks up where it left off after its own restart.
+      When the harness hits its usage limit, NightAgent waits, retries every few minutes and resumes the <i>same</i> session, so no work is lost. It also picks up where it left off after its own restart.
     </td>
     <td valign="top">
       <h3>🧾 Reports by morning</h3>
-      Your own vLLM model summarises each transcript, in chunks when it is long, into a self-contained HTML report with a timeline, decisions, follow-ups, token use, and links to any pull requests Claude mentions.
+      Your own vLLM model summarises each transcript, in chunks when it is long, into a self-contained HTML report with a timeline, decisions, follow-ups, token use, and links to any pull requests it mentions.
     </td>
   </tr>
   <tr>
@@ -92,7 +92,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
 ```mermaid
 flowchart TD
     inbox["📥 inbox/*.md"] -- "snapshot at 17:00" --> chains{{"chains run in parallel<br/>steps run in order"}}
-    chains --> claude["Claude Code"]
+    chains --> claude["Claude Code<br/>or another harness"]
     claude -- "usage limit" --> wait["⏳ wait and retry"]
     wait -- "resume the same session" --> claude
     claude -- "final answer" --> model["vLLM summary"]
@@ -111,7 +111,7 @@ share/
 ├── inbox/                 you drop prompts here
 ├── scheduled/<name>/      recurring prompts, one folder each
 ├── archive/<run-id>/      the exact prompts that ran
-├── results/<run-id>/      Claude's final answers, plus .state/ with logs and run.json
+├── results/<run-id>/      the final answers, plus .state/ with logs and run.json
 └── responses/<run-id>/    one HTML report per prompt and an index for the night
 ```
 
@@ -124,7 +124,7 @@ NightAgent ships as a single offline zip for a Linux VM (x86-64 or ARM64, system
 unzip nightagent-0.1.1.zip -d nightagent-0.1.1 && cd nightagent-0.1.1
 sudo ./install.sh
 
-# 2. Configure the Claude command, schedule and vLLM endpoint
+# 2. Configure the harness command, schedule and vLLM endpoint
 sudoedit /opt/nightagent/config/nightagent.yaml /opt/nightagent/config/nightagent.env
 
 # 3. Preview the merge of NightAgent's Claude settings into yours; drop -dry-run to apply it
@@ -138,7 +138,7 @@ sudo systemctl start nightagent
 Open `http://VM_HOST:8080/` from any machine on the network. With no root access, use `./install.sh --no-systemd --prefix /absolute/path` instead. Upgrades, firewall notes and troubleshooting are in [Operations](docs/OPERATIONS.md).
 
 > [!NOTE]
-> The installer never touches `~/.claude`. Claude Code and your vLLM server come from your own network. NightAgent only needs to know how to call them.
+> The installer never touches `~/.claude`. The harness and your vLLM server come from your own network. NightAgent only needs to know how to call them.
 
 ## Writing prompts
 
@@ -169,10 +169,10 @@ Review the project and write a short implementation plan.
 | --- | --- |
 | `repo` | Local Git repository. The chain works in its own managed worktree. |
 | `workdir` | Working directory. With `repo`, a subdirectory of the worktree. |
-| `model` | Passed to Claude as `--model`. |
+| `model` | Passed to the harness as `--model`. |
 | `timeout` | Time limit per attempt, such as `25m` or `1h15m`. |
 | `max_retries` | Retries after an ordinary failure. `0` turns them off. |
-| `extra_args` | Extra arguments for this prompt's Claude command. |
+| `extra_args` | Extra arguments for this prompt's command. |
 | `skip_report` | Skip the automatic report. You can still ask for one later. |
 
 ### Recurring prompts
@@ -192,6 +192,21 @@ To run a prompt again and again, give it a folder in `share/scheduled/` with a `
 <img src="docs/screenshots/schedule-edit-desktop.png" alt="The schedule editor: a prompt on the left, weekday and time controls on the right, and the next five dates" width="100%">
 
 Recurring prompts are off until you set `recurring.enabled: true`. [Recurring prompts](docs/CONFIG.md#recurring-prompts) covers the five kinds of timetable, clock changes and missed dates.
+
+## Choosing a harness
+
+NightAgent runs Claude Code unless you tell it otherwise. The `harness` section is the command it runs, so you control both the tool and its flags. `extra_args` is empty until you fill it in:
+
+```yaml
+harness:
+  command: [claude, -p, --output-format, stream-json, --verbose, --append-system-prompt, '{night_note}', '{extra_args}', --, '{prompt}']
+  extra_args: [--dangerously-skip-permissions]   # added to every run; lets it work without asking
+```
+
+To switch to Codex, Copilot or Pi, open Settings and pick it under **Fill in a harness**, or copy its recipe from [Configuration](docs/CONFIG.md#choose-a-harness). Usage-limit waits, session resume and reports work with all four. Any other command that takes a prompt and prints an answer works too. `nightagent doctor` prints the exact command before you trust it with a night.
+
+> [!WARNING]
+> Flags that skip permission checks let the harness run anything the service account can. Use them on a VM where that is acceptable.
 
 ## Configuration
 
@@ -255,7 +270,8 @@ make offline-check  # verify the zip and run its packaged smoke test (Linux)
 | --- | --- |
 | `main.go` | Command line and commands |
 | `engine.go` | Run state, recovery, scheduling and dispatch |
-| `runner.go` | Claude attempts, usage-limit waits, retries and Git worktrees |
+| `runner.go` | Attempts, usage-limit waits, retries and Git worktrees |
+| `harness.go`, `harnessoutput.go` | The harness command, presets and reading its output |
 | `prompts.go` | Prompt names and front matter |
 | `recurring*.go` | Recurring prompts: definitions, dates, scripts, files, state, dispatch and API |
 | `report.go` | vLLM summaries and HTML reports |
@@ -265,7 +281,7 @@ make offline-check  # verify the zip and run its packaged smoke test (Linux)
 | `web/` | The UI: HTML, CSS, JavaScript and fonts, embedded in the binary |
 | `templates/` | Night note, continue prompt, Claude settings, summary prompts and report template |
 | `scripts/` | Release, toolchain and browser-test scripts |
-| `testdata/` | Fake Claude, fake vLLM and the offline smoke test |
+| `testdata/` | Fake Claude, fake vLLM, recorded harness output and the offline smoke test |
 | `vendor/` | Vendored Go dependencies |
 
 </details>

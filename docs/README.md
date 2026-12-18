@@ -1,6 +1,6 @@
 # NightAgent
 
-NightAgent is a headless service for running Claude Code prompt files overnight. Put Markdown files in a shared inbox, then check progress and read reports from a browser on another machine. The web UI, scripts, and fonts ship in the release and load from the VM.
+NightAgent is a headless service for running coding-agent prompt files overnight. It runs Claude Code by default, and [Codex, Copilot, Pi or your own command](CONFIG.md#choose-a-harness) if you prefer. Put Markdown files in a shared inbox, then check progress and read reports from a browser on another machine. The web UI, scripts, and fonts ship in the release and load from the VM.
 
 ## Install on the Linux VM
 
@@ -15,13 +15,13 @@ sudo systemctl start nightagent
 
 From Windows or another workstation, open `http://VM_HOST:8080/` or substitute the configured port and base path. The VM needs no desktop. If `unzip` is unavailable, extract the zip on Windows and transfer the complete directory.
 
-Configure the Claude executable and its internal provider and credentials for the `nightagent` account. Check the provider's limit messages against `budget.patterns`. Set `VLLM_URL`, `VLLM_MODEL`, and optionally `VLLM_TOKEN` in `nightagent.env`. Add prompts to `/opt/nightagent/config/share/inbox` or use the Prompts page. For prompts that repeat on their own timetable, see [Recurring prompts](CONFIG.md#recurring-prompts).
+Configure the harness executable and its internal provider and credentials for the `nightagent` account. Check the provider's limit messages against `budget.patterns`. Set `VLLM_URL`, `VLLM_MODEL`, and optionally `VLLM_TOKEN` in `nightagent.env`. Add prompts to `/opt/nightagent/config/share/inbox` or use the Prompts page. For prompts that repeat on their own timetable, see [Recurring prompts](CONFIG.md#recurring-prompts).
 
 The installer never touches Claude's `settings.json`. `claude-setup` asks Claude to merge NightAgent's wanted settings into yours and writes the result only if every existing value survived. Run it without `-dry-run` to apply. See [Operations](OPERATIONS.md#merge-nightagents-claude-settings).
 
 ## Inside the zip
 
-Static Linux x86-64 and ARM64 binaries, service and standalone installers, complete vendored Go source and embedded UI, templates, example prompts, Linux test doubles, Go 1.26.11 toolchain archives for both architectures, and checksums. The prebuilt NightAgent runs independently of Go, RPMs, Node, and Python packages. Git is required for managed worktrees. Production Claude Code and vLLM are supplied by your network.
+Static Linux x86-64 and ARM64 binaries, service and standalone installers, complete vendored Go source and embedded UI, templates, example prompts, Linux test doubles, Go 1.26.11 toolchain archives for both architectures, and checksums. The prebuilt NightAgent runs independently of Go, RPMs, Node, and Python packages. Git is required for managed worktrees. The harness and vLLM are supplied by your network.
 
 - [Configuration](CONFIG.md)
 - [Operations and troubleshooting](OPERATIONS.md)

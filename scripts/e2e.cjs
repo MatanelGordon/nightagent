@@ -48,7 +48,7 @@ async function main() {
     const config = path.join(temp,'nightagent.yaml');
     await writeFile(config,JSON.stringify({
       schedule:{days:[],stop_after:''},recurring:{enabled:true,scripts_enabled:true,scan_interval:'1s'},budget:{retry_minutes:0.005,max_retries:0},
-      claude:{command:[path.join(root,'build','fake-claude'),'-p','{prompt}'],timeout:'8s',
+      harness:{command:[path.join(root,'build','fake-claude'),'-p','{prompt}'],timeout:'8s',
         night_note:path.join(root,'templates','night-note.txt'),continue_prompt:path.join(root,'templates','continue.txt')},
       report:{
         url:'http://127.0.0.1:' + modelPort, model:'e2e-model', retry_interval:'250ms',
@@ -102,11 +102,52 @@ async function main() {
     await page.getByRole('button',{name:'Save settings'}).click();
     await page.getByText('Settings saved.',{exact:true}).first().waitFor();
     assert.match(await readFile(config,'utf8'),/max_retries: 1/);
-    await page.getByRole('button',{name:'Test Claude',exact:true}).click();
-    await page.getByText(/The simulated task completed successfully/).waitFor();
+    await page.getByLabel('Extra args',{exact:true}).fill('--dangerously-skip-permissions --note "two words"');
+    await page.getByRole('button',{name:'Save settings'}).click();
+    await page.getByText('Settings saved.',{exact:true}).first().waitFor();
+    assert.match(await readFile(config,'utf8'),/- --dangerously-skip-permissions\n\s+- --note\n\s+- two words/);
+    const field = name => page.getByLabel(name,{exact:true});
+    const save = () => page.getByRole('button',{name:'Save settings'}).click();
+    const savedFlags = async () => (await (await context.request.get(url + '/night/api/settings')).json()).values.harness.extra_args;
+    assert.equal(await field('Extra args').inputValue(),'--dangerously-skip-permissions --note "two words"');
+    for (const [typed,message] of [['--note "open',/unclosed quote/],['--note "say \\"hi\\""',/escape/],['[] --flag',/without brackets/]]) {
+      await field('Extra args').fill(typed);
+      await save();
+      await page.locator('#notice').getByText(message).waitFor();
+      assert.ok(await page.evaluate(() => document.querySelector('#notice').getBoundingClientRect().top >= 0),'the error is off screen');
+    }
+    for (const [typed,flags] of [["[--resume, 'a b', --x]",['--resume','a b','--x']],['["--json","a, b"]',['--json','a, b']],['',[]]]) {
+      await field('Extra args').fill(typed);
+      await save();
+      await page.getByText('Settings saved.',{exact:true}).first().waitFor();
+      assert.deepEqual(await savedFlags(),flags);
+    }
+    const original = await field('Command').inputValue();
+    await page.getByRole('button',{name:'Codex',exact:true}).click();
+    await page.getByText(/Codex is filled in.*Without --dangerously-bypass-approvals-and-sandbox/).waitFor();
+    assert.match(await field('Command').inputValue(),/^\["codex","exec"/);
+    assert.match(await field('Resume command').inputValue(),/^codex exec .*resume .*\{session_id\}/);
+    assert.equal(await field('Extra args').inputValue(),'');
+    await shot('settings-desktop');
+    assert.doesNotMatch(await readFile(config,'utf8'),/codex/);
+    await page.getByRole('button',{name:'Test harness',exact:true}).click();
+    await page.getByText(/Save your changes first/).waitFor();
+    await field('Command').fill('/opt/tools/claude -p {prompt}');
+    await page.getByRole('button',{name:'Claude Code',exact:true}).click();
+    assert.match(await field('Command').inputValue(),/^\/opt\/tools\/claude -p --output-format/);
+    await save();
+    await page.getByText('Settings saved.',{exact:true}).first().waitFor();
+    await page.getByRole('button',{name:'Pi',exact:true}).click();
+    assert.match(await field('Command').inputValue(),/^pi /);
+    await page.getByRole('button',{name:'Claude Code',exact:true}).click();
+    assert.match(await field('Command').inputValue(),/^\/opt\/tools\/claude /);
+    await field('Command').fill(original);
+    await save();
+    await page.getByText('Settings saved.',{exact:true}).first().waitFor();
+    await page.getByRole('button',{name:'Test harness',exact:true}).click();
+    await page.getByText(/fake-claude · ## Summary[\s\S]*The simulated task completed successfully/).waitFor();
     await page.getByRole('button',{name:'Test vLLM connection'}).click();
     await page.getByText(/e2e-model ·/).waitFor();
-    await shot('settings-desktop');
     await goto('tonight');
     await page.getByRole('button',{name:'Run now'}).click();
     await page.getByRole('link',{name:/budget 1a-budget/}).waitFor();
