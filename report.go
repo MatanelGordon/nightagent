@@ -33,6 +33,7 @@ type summary struct {
 	NeedsAttention []string   `json:"needs_attention"`
 	LeftUndone     []string   `json:"left_undone"`
 	Notes          string     `json:"notes"`
+	plain          bool       // the model did not give this form, so it holds plain text
 }
 type reportModel struct {
 	s                    *settings
@@ -40,6 +41,7 @@ type reportModel struct {
 	calls                int
 	usage                modelUsage
 	tokenizerUnavailable bool
+	at                   where // the step of a report, for the records of its calls
 }
 
 func newReportModel(s *settings) *reportModel {
@@ -47,19 +49,25 @@ func newReportModel(s *settings) *reportModel {
 	transport.Proxy = nil
 	return &reportModel{s: s, client: &http.Client{Transport: transport, Timeout: s.duration("report", "request_timeout"), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
-func (m *reportModel) request(ctx context.Context, endpoint string, input, output any) error {
+
+// completions is the endpoint of an answer.
+const completions = "/v1/chat/completions"
+
+// post sends one request to the model server. It returns the response of a
+// 200, or an error with the status and the message of the server.
+func (m *reportModel) post(ctx context.Context, endpoint string, input any) (*http.Response, error) {
 	base := strings.TrimRight(m.s.str("report", "url"), "/")
 	if base == "" {
-		return errors.New("report.url is not configured")
+		return nil, errors.New("report.url is not configured")
 	}
 	base = strings.TrimSuffix(base, "/v1")
 	b, err := json.Marshal(input)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, "POST", base+endpoint, bytes.NewReader(b))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if token := m.s.str("report", "token"); token != "" {
@@ -67,14 +75,53 @@ func (m *reportModel) request(ctx context.Context, endpoint string, input, outpu
 	}
 	response, err := m.client.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
+		defer response.Body.Close()
 		body, _ := io.ReadAll(io.LimitReader(response.Body, maxErrorBody))
-		return newModelError(endpoint, response.StatusCode, body)
+		return nil, newModelError(endpoint, response.StatusCode, body)
 	}
-	return json.NewDecoder(io.LimitReader(response.Body, 16<<20)).Decode(output)
+	return response, nil
+}
+
+// request sends one request and decodes its JSON answer.
+func (m *reportModel) request(ctx context.Context, purpose, endpoint string, input, output any) error {
+	start := time.Now()
+	response, err := m.post(ctx, endpoint, input)
+	if err == nil {
+		err = json.NewDecoder(io.LimitReader(response.Body, 16<<20)).Decode(output)
+		response.Body.Close()
+	}
+	m.called(purpose, endpoint, start, statusOf(response, err), modelUsage{})
+	return err
+}
+
+// statusOf is the HTTP status of a call, or 0 when the server did not answer.
+func statusOf(response *http.Response, err error) int {
+	var failure *modelError
+	if errors.As(err, &failure) {
+		return failure.Status
+	}
+	if response != nil {
+		return response.StatusCode
+	}
+	return 0
+}
+
+// called writes model.called for one call to the model server.
+func (m *reportModel) called(purpose, endpoint string, start time.Time, status int, usage modelUsage) {
+	f := fields{"endpoint": endpoint, "duration_ms": time.Since(start).Milliseconds(), "purpose": purpose}
+	if status != 0 {
+		f["status"] = status
+	}
+	if usage.PromptTokens > 0 {
+		f["prompt_tokens"] = usage.PromptTokens
+	}
+	if usage.CompletionTokens > 0 {
+		f["completion_tokens"] = usage.CompletionTokens
+	}
+	events.emit(modelCalled, m.at, fmt.Sprintf("The model server was called at %s for a %s", endpoint, purpose), f)
 }
 
 // The most of an answer that is not 200 that is read, and of the error it gives.
@@ -155,26 +202,96 @@ type modelReply struct {
 }
 
 // send is the one way to call the model server for an answer. Its error has the
-// status and the message of the server.
+// status and the message of the server. With onText the answer is streamed and
+// each part goes to onText as it arrives. It gives up when ctx ends.
 func (m *reportModel) send(ctx context.Context, c modelCall) (modelReply, error) {
-	var response struct {
+	start := time.Now()
+	input := c.input
+	if c.onText != nil && input["stream"] == nil {
+		input = map[string]any{"stream": true}
+		for key, value := range c.input {
+			input[key] = value
+		}
+	}
+	response, err := m.post(ctx, completions, input)
+	var reply modelReply
+	if err == nil {
+		reply, err = readReply(response, c.onText)
+		response.Body.Close()
+	}
+	m.called(c.purpose, completions, start, statusOf(response, err), reply.usage)
+	return reply, err
+}
+
+// readReply reads an answer as one JSON object, or as a stream of server-sent
+// events when the server streams.
+func readReply(response *http.Response, onText func(string)) (modelReply, error) {
+	if onText != nil && strings.HasPrefix(response.Header.Get("Content-Type"), "text/event-stream") {
+		return readStream(response.Body, onText)
+	}
+	var body struct {
 		Choices []struct {
 			Message      struct{ Content string }
 			FinishReason string `json:"finish_reason"`
 		}
 		Usage modelUsage
 	}
-	if err := m.request(ctx, "/v1/chat/completions", c.input, &response); err != nil {
+	if err := json.NewDecoder(io.LimitReader(response.Body, 16<<20)).Decode(&body); err != nil {
 		return modelReply{}, err
 	}
-	reply := modelReply{usage: response.Usage}
-	if len(response.Choices) > 0 {
-		reply.text, reply.finish = response.Choices[0].Message.Content, response.Choices[0].FinishReason
+	reply := modelReply{usage: body.Usage}
+	if len(body.Choices) > 0 {
+		reply.text, reply.finish = body.Choices[0].Message.Content, body.Choices[0].FinishReason
 	}
-	if c.onText != nil {
-		c.onText(reply.text)
+	if onText != nil {
+		onText(reply.text)
 	}
 	return reply, nil
+}
+
+// readStream reads the parts of a streamed answer until [DONE].
+func readStream(body io.Reader, onText func(string)) (modelReply, error) {
+	var reply modelReply
+	var text strings.Builder
+	scanner := bufio.NewScanner(body)
+	scanner.Buffer(make([]byte, 64<<10), 16<<20)
+	for scanner.Scan() {
+		data, ok := strings.CutPrefix(scanner.Text(), "data:")
+		if data = strings.TrimSpace(data); !ok || data == "" {
+			continue
+		}
+		if data == "[DONE]" {
+			break
+		}
+		var part struct {
+			Choices []struct {
+				Delta        struct{ Content string }
+				FinishReason string `json:"finish_reason"`
+			}
+			Usage *modelUsage
+			Error json.RawMessage
+		}
+		if err := json.Unmarshal([]byte(data), &part); err != nil {
+			return reply, fmt.Errorf("the model server sent a broken part: %w", err)
+		}
+		if len(part.Error) > 0 && string(part.Error) != "null" {
+			return reply, fmt.Errorf("the model server stopped: %s", cutText(string(part.Error), maxErrorChars))
+		}
+		if part.Usage != nil {
+			reply.usage = *part.Usage
+		}
+		for _, choice := range part.Choices {
+			if choice.Delta.Content != "" {
+				text.WriteString(choice.Delta.Content)
+				onText(choice.Delta.Content)
+			}
+			if choice.FinishReason != "" {
+				reply.finish = choice.FinishReason
+			}
+		}
+	}
+	reply.text = text.String()
+	return reply, scanner.Err()
 }
 
 type modelUsage struct {
@@ -198,7 +315,9 @@ func (m *reportModel) complete(ctx context.Context, text string) (string, error)
 func (m *reportModel) ask(ctx context.Context, purpose, text string) (string, error) {
 	data := map[string]any{"model": m.s.str("report", "model"), "messages": []map[string]string{{"role": "user", "content": text}}, "max_tokens": m.s.integer("report", "reserved_output"), "temperature": m.s.decimal("report", "temperature")}
 	if effort := m.s.str("report", "reasoning_effort"); effort != "" {
+		// vLLM reads reasoning_effort, the Responses style of OpenAI reads reasoning.
 		data["reasoning"] = map[string]string{"effort": effort}
+		data["reasoning_effort"] = effort
 	}
 	m.calls++
 	reply, err := m.send(ctx, modelCall{purpose: purpose, input: data})
@@ -227,7 +346,7 @@ func (m *reportModel) tokens(ctx context.Context, text string) int {
 			Count  int
 			Tokens []int
 		}
-		if m.request(ctx, "/tokenize", map[string]string{"model": m.s.str("report", "model"), "prompt": text}, &reply) == nil {
+		if m.request(ctx, "report", "/tokenize", map[string]string{"model": m.s.str("report", "model"), "prompt": text}, &reply) == nil {
 			if n := max(reply.Count, len(reply.Tokens)); n > 0 {
 				return n
 			}
@@ -358,7 +477,7 @@ func (m *reportModel) summarize(ctx context.Context, source string) (summary, er
 			if err != nil {
 				return summary{}, err
 			}
-			return summary{Title: "Step summary", TLDR: pieces[0], Notes: "The report model did not compress the complete source. See raw output for full details."}, nil
+			return summary{Title: "Step summary", TLDR: pieces[0], Notes: "The report model did not compress the complete source. See raw output for full details.", plain: true}, nil
 		}
 		mapped = reduced
 	}
@@ -381,7 +500,7 @@ func (m *reportModel) summarize(ctx context.Context, source string) (summary, er
 			break
 		}
 	}
-	return summary{Title: "Step summary", TLDR: mapped}, nil
+	return summary{Title: "Step summary", TLDR: mapped, plain: true}, nil
 }
 
 type span struct {
@@ -438,11 +557,13 @@ func (e *engine) launchReport(r *run, p *step) {
 	e.persist(r)
 	s := e.s
 	model := e.model(s)
+	model.at = where{Run: r.ID, Step: p.Name}
 	copyStep := *p
 	copyStep.Events = append([]event(nil), p.Events...)
 	e.tasks.Add(1)
 	go func() {
 		defer e.tasks.Done()
+		start := time.Now()
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		finished := make(chan struct{})
@@ -454,7 +575,7 @@ func (e *engine) launchReport(r *run, p *step) {
 			case <-finished:
 			}
 		}()
-		err := makeReport(ctx, s, j, copyStep, model)
+		gaps, err := makeReport(ctx, s, j, copyStep, model)
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		delete(e.reports, j)
@@ -462,15 +583,51 @@ func (e *engine) launchReport(r *run, p *step) {
 			p.Report = "queued"
 			p.ReportNext = time.Now().Add(s.duration("report", "retry_interval"))
 			p.Events = append(p.Events, event{At: time.Now(), Status: "report_error", Note: err.Error()})
+			if ctx.Err() == nil { // a stop is no failure: the report is made after the start
+				noteReportFailed(p, model, err)
+			}
 		} else {
 			p.Report = "ready"
 			p.ReportAt = time.Now()
 			p.ReportNext = time.Time{}
+			noteReportReady(p, s, model, gaps, start)
 		}
 		e.persist(r)
 		e.updateIndex(r)
 		e.notify()
 	}()
+}
+
+// noteReportFailed writes that a report failed and when it is tried again.
+func noteReportFailed(p *step, model *reportModel, err error) {
+	failed := fields{"retry_at": p.ReportNext.UTC(), "calls": model.calls, "err": err}
+	if status := statusOf(nil, err); status != 0 {
+		failed["status"] = status
+	}
+	events.emit(reportFailed, model.at, fmt.Sprintf("The report of %s failed and is tried again at %s: %v", stepTitle(p), clock(model.s, p.ReportNext), err), failed)
+}
+
+// noteReportReady writes that a report is ready, and what it lacks if anything.
+func noteReportReady(p *step, s *settings, model *reportModel, gaps reportGaps, start time.Time) {
+	ready := fields{"duration_s": secondsSince(start, time.Now()), "calls": model.calls, "model": s.str("report", "model"), "estimated_tokens": model.tokenizerUnavailable}
+	if model.usage.PromptTokens > 0 {
+		ready["prompt_tokens"] = model.usage.PromptTokens
+	}
+	if model.usage.CompletionTokens > 0 {
+		ready["completion_tokens"] = model.usage.CompletionTokens
+	}
+	events.emit(reportReady, model.at, fmt.Sprintf("The report of %s is ready after %d calls to the model", stepTitle(p), model.calls), ready)
+	if len(gaps.missing) > 0 {
+		events.emit(reportIncomplete, model.at, fmt.Sprintf("The report of %s was made without its %s", stepTitle(p), strings.Join(gaps.missing, ", ")), fields{"missing": gaps.missing, "err": strings.Join(gaps.why, "; ")})
+	}
+}
+
+// reportGaps is what a report could not be made from, and why.
+type reportGaps struct{ missing, why []string }
+
+func (g *reportGaps) add(missing, why string) {
+	g.missing = append(g.missing, missing)
+	g.why = append(g.why, why)
 }
 
 var githubPullRequest = regexp.MustCompile(`https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*\b`)
@@ -494,37 +651,27 @@ func pullRequests(text string) []string {
 	return links
 }
 
-func makeReport(ctx context.Context, s *settings, j job, p step, model *reportModel) error {
+// makeReport writes the report of a step, and says what it could not be made from.
+func makeReport(ctx context.Context, s *settings, j job, p step, model *reportModel) (reportGaps, error) {
 	base := s.str("server", "base_path")
 	root := filepath.Join(s.folder("results"), j.run)
 	var input strings.Builder
-	raw, _ := os.ReadFile(filepath.Join(root, outputName(j.step, ".md")))
-	final := reportText(string(raw))
-	seen := map[string]bool{final: true, "": true}
-	f, err := os.Open(filepath.Join(root, ".state", j.step+".log"))
-	if err == nil {
-		scanner := bufio.NewScanner(f)
-		scanner.Buffer(make([]byte, 65536), 32<<20)
-		for scanner.Scan() {
-			line := scanner.Text()
-			if strings.HasPrefix(line, "[NightAgent]") || strings.HasPrefix(line, "[stderr]") {
-				input.WriteString(line + "\n")
-			}
-			for _, text := range readHarnessLine(line).texts {
-				if text = reportText(text); !seen[text] {
-					seen[text] = true
-					input.WriteString(text + "\n\n")
-				}
-			}
-		}
-		f.Close()
+	var gaps reportGaps
+	raw, err := os.ReadFile(filepath.Join(root, outputName(j.step, ".md")))
+	if err != nil && (p.Status == "done" || !errors.Is(err, os.ErrNotExist)) { // a step that failed may have no answer
+		gaps.add("answer", "the answer could not be read: "+err.Error())
 	}
+	final := reportText(string(raw))
+	readSession(&input, filepath.Join(root, ".state", j.step+".log"), p, final, &gaps)
 	input.WriteString("\nFinal result:\n")
 	input.WriteString(final)
 	defer model.client.CloseIdleConnections()
 	data, err := model.summarize(ctx, input.String())
 	if err != nil {
-		return err
+		return gaps, err
+	}
+	if data.plain {
+		gaps.add("summary", "the model did not give the summary in its form, so the report shows the plain text")
 	}
 	report := reportData{Run: j.run, Step: p, Summary: data, Model: s.str("report", "model"), Calls: model.calls, Usage: model.usage, Timeline: timeline(p), Font: reportFont(), PullRequests: pullRequests(final),
 
@@ -536,13 +683,49 @@ func makeReport(ctx context.Context, s *settings, j job, p step, model *reportMo
 	}
 	t, err := template.ParseFiles(s.path(s.str("report", "html_template")))
 	if err != nil {
-		return err
+		return gaps, err
 	}
 	var b bytes.Buffer
 	if err = t.Execute(&b, report); err != nil {
-		return err
+		return gaps, err
 	}
-	return atomic(filepath.Join(s.folder("responses"), j.run, outputName(j.step, ".html")), b.Bytes(), 0640)
+	return gaps, atomic(filepath.Join(s.folder("responses"), j.run, outputName(j.step, ".html")), b.Bytes(), 0640)
+}
+
+// readSession adds what the session of a step says to the input of its
+// report: NightAgent's lines, errors and the texts of the agent.
+func readSession(input *strings.Builder, path string, p step, final string, gaps *reportGaps) {
+	if p.Output != nil && p.Output.State == "removed" {
+		gaps.add("session_removed", fmt.Sprintf("the session was removed %d days after the run", p.Output.KeepDays))
+		return
+	}
+	if p.Output != nil && p.Output.State == "cut" {
+		gaps.add("session_cut", fmt.Sprintf("the session was cut at its limit of %d MB per attempt", p.Output.LimitMB))
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		gaps.add("session", "the session could not be read: "+err.Error())
+		return
+	}
+	defer f.Close()
+	seen := map[string]bool{final: true, "": true}
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 65536), 32<<20)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.HasPrefix(line, "[NightAgent]") || strings.HasPrefix(line, "[stderr]") {
+			input.WriteString(line + "\n")
+		}
+		for _, text := range readHarnessLine(line).texts {
+			if text = reportText(text); !seen[text] {
+				seen[text] = true
+				input.WriteString(text + "\n\n")
+			}
+		}
+	}
+	if err = scanner.Err(); err != nil {
+		gaps.add("session", "the session could be read only in part: "+err.Error())
+	}
 }
 
 var indexTemplate = template.Must(template.New("index").Funcs(template.FuncMap{
@@ -581,12 +764,14 @@ func (e *engine) indexPath(r *run) string {
 }
 func (e *engine) updateIndex(r *run) {
 	var b bytes.Buffer
-	if err := indexTemplate.Execute(&b, r); err == nil {
-		if current, err := os.ReadFile(e.indexPath(r)); err == nil && bytes.Equal(current, b.Bytes()) {
+	err := indexTemplate.Execute(&b, r)
+	if err == nil {
+		if current, readErr := os.ReadFile(e.indexPath(r)); readErr == nil && bytes.Equal(current, b.Bytes()) {
 			return
 		}
-		if err = atomic(e.indexPath(r), b.Bytes(), 0640); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-		}
+		err = atomic(e.indexPath(r), b.Bytes(), 0640)
+	}
+	if err != nil {
+		events.emit(runOverviewFailed, where{Run: r.ID}, fmt.Sprintf("The overview page of run %s could not be written", r.ID), fields{"file": e.indexPath(r), "err": savedError(e.indexPath(r), err)})
 	}
 }

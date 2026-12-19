@@ -784,3 +784,80 @@ func TestEngineRecoveryFails(t *testing.T) {
 	must(t, err)
 	lock.Close()
 }
+
+// TestModelCall: send passes the reasoning effort in both forms, streams an
+// answer part by part, and closes the connection when its caller gives up.
+func TestModelCall(t *testing.T) {
+	t.Run("reasoning_effort", func(t *testing.T) {
+		var body map[string]any
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			json.NewDecoder(r.Body).Decode(&body)
+			respond(w, map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": "NIGHTAGENT_OK"}}}})
+		}))
+		defer server.Close()
+		s := testSettings(t, func(c config) {
+			c["report"]["url"] = server.URL
+			c["report"]["reasoning_effort"] = "high"
+		})
+		_, err := newReportModel(s).ask(context.Background(), "test", "Reply")
+		must(t, err)
+		if fmt.Sprint(body["reasoning"]) != "map[effort:high]" || body["reasoning_effort"] != "high" {
+			t.Fatalf("body: %v", body)
+		}
+	})
+	t.Run("streamed", func(t *testing.T) {
+		received := make(chan string, 4)
+		var body map[string]any
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			json.NewDecoder(r.Body).Decode(&body)
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n")
+			w.(http.Flusher).Flush()
+			if part := <-received; part != "Hel" { // the first part arrived before the second was sent
+				t.Errorf("first part: %q", part)
+			}
+			io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"},\"finish_reason\":\"stop\"}]}\n\n")
+			io.WriteString(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2}}\n\ndata: [DONE]\n\n")
+		}))
+		defer server.Close()
+		s := testSettings(t, func(c config) { c["report"]["url"] = server.URL })
+		var parts []string
+		reply, err := newReportModel(s).send(context.Background(), modelCall{purpose: "chat", input: map[string]any{"model": "test-model"}, onText: func(part string) {
+			parts = append(parts, part)
+			received <- part
+		}})
+		must(t, err)
+		if strings.Join(parts, "|") != "Hel|lo" || reply.text != "Hello" || reply.finish != "stop" || reply.usage.PromptTokens != 5 || reply.usage.CompletionTokens != 2 || body["stream"] != true {
+			t.Fatalf("parts %q, reply %+v, body %v", parts, reply, body)
+		}
+	})
+	t.Run("the caller gives up", func(t *testing.T) {
+		closed := make(chan time.Time, 1)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n")
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			closed <- time.Now()
+		}))
+		defer server.Close()
+		s := testSettings(t, func(c config) { c["report"]["url"] = server.URL })
+		ctx, cancel := context.WithCancel(context.Background())
+		var gaveUp time.Time
+		_, err := newReportModel(s).send(ctx, modelCall{purpose: "chat", input: map[string]any{"model": "test-model"}, onText: func(string) {
+			gaveUp = time.Now()
+			cancel()
+		}})
+		if err == nil || time.Since(gaveUp) > time.Second {
+			t.Fatalf("send went on: %v", err)
+		}
+		select {
+		case at := <-closed:
+			if at.Sub(gaveUp) > time.Second {
+				t.Fatalf("the connection was closed after %s", at.Sub(gaveUp))
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("the connection stayed open")
+		}
+	})
+}
