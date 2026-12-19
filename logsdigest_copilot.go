@@ -136,7 +136,7 @@ func (d *logDigest) logDigestPiMessage(l *logDigestLine) []logDigestPart {
 	case "assistant":
 		return d.piReply(message)
 	case "toolResult":
-		if d.results[message.ToolCallID] {
+		if _, given := d.results[message.ToolCallID]; given {
 			return nil // tool_execution_end gave it
 		}
 		var content json.RawMessage

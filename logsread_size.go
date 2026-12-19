@@ -148,7 +148,7 @@ func logReadSessionSize(results string, at where, q logQuery) (logSourceSize, er
 	if f.info.ModTime().Before(q.From.Add(-logReadSlack)) {
 		return source, nil
 	}
-	times, err := logReadTimesOf(timesPath(path), f, 0)
+	times, err := logReadTimesOf(timesPath(path), f, 0, 0)
 	if err != nil {
 		return source, err
 	}

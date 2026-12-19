@@ -34,12 +34,42 @@ type logReadTimes struct {
 	prev    *logReadMark
 	next    *logReadMark // where the estimate of the lines up to it ends
 	last    int64        // the time of the line before
+	before  *logReadMark // the last entry before start
+	floor   int64        // the time of the last entry passed, below which a later entry is raised
+}
+
+// logReadTimesState is where the times of a step log stand after a line, so
+// that a later request goes on behind it with the same times.
+type logReadTimesState struct {
+	prev  *logReadMark
+	last  int64
+	floor int64
+}
+
+func (t *logReadTimes) state() logReadTimesState {
+	st := logReadTimesState{last: t.last, floor: t.floor}
+	if t.prev != nil {
+		prev := *t.prev
+		st.prev = &prev
+	}
+	return st
+}
+
+// goOn sets the times as they stood after the line before.
+func (t *logReadTimes) goOn(st logReadTimesState) {
+	t.last = st.last
+	if st.prev != nil {
+		prev := *st.prev
+		t.prev = &prev
+	}
 }
 
 // logReadTimesOf reads the entries of a .times file from the first one at or
-// behind start. A file that is missing or damaged has fewer.
-func logReadTimesOf(path string, log *logReadFile, start int64) (*logReadTimes, error) {
-	t := &logReadTimes{log: log, end: logReadMark{off: log.size(), ms: log.info.ModTime().UnixMilli()}}
+// behind start. A file that is missing or damaged has fewer. floor is the time
+// of the last entry before start, when it is known: an entry below it is
+// raised to it, as a clock that went back is.
+func logReadTimesOf(path string, log *logReadFile, start, floor int64) (*logReadTimes, error) {
+	t := &logReadTimes{log: log, end: logReadMark{off: log.size(), ms: log.info.ModTime().UnixMilli()}, floor: floor}
 	f, err := logReadOpen(path)
 	if logReadMissing(err) || logReadLocked(err) {
 		return t, nil // estimated times
@@ -56,6 +86,7 @@ func logReadTimesOf(path string, log *logReadFile, start int64) (*logReadTimes, 
 		return nil, err
 	}
 	lines := logReadLinesOf(f, from, f.size(), logReadHead)
+	lastOff := int64(-1)
 	for {
 		line, _, long, err := lines.next()
 		if errors.Is(err, io.EOF) {
@@ -65,16 +96,31 @@ func logReadTimesOf(path string, log *logReadFile, start int64) (*logReadTimes, 
 			return nil, err
 		}
 		mark, ok := logReadTimesLine(line)
-		if long || !ok || mark.off < start || mark.off >= t.end.off {
+		if long || !ok || mark.off >= t.end.off || mark.off <= lastOff {
 			continue
 		}
-		if n := len(t.entries); n > 0 {
-			if mark.off <= t.entries[n-1].off {
-				continue
-			}
-			mark.ms = max(mark.ms, t.entries[n-1].ms) // a clock that went back
+		mark.ms = max(mark.ms, floor) // a clock that went back
+		floor, lastOff = mark.ms, mark.off
+		if mark.off < start {
+			before := mark
+			t.before, t.floor = &before, mark.ms
+			continue
 		}
 		t.entries = append(t.entries, mark)
+	}
+}
+
+// seed starts the times of a part that begins inside the log at the last line
+// before it whose time is known: an entry, or an attempt line. One read of the
+// log spreads the lines after it from there, so this part does too.
+func (t *logReadTimes) seed(attempt *logReadMark) {
+	known := t.before
+	if attempt != nil && attempt.ms > 0 && (known == nil || attempt.off > known.off) {
+		known = attempt
+	}
+	if known != nil {
+		prev := *known
+		t.prev, t.last = &prev, max(prev.ms, t.floor)
 	}
 }
 
@@ -100,9 +146,13 @@ func logReadAttemptMs(line []byte) (int64, bool) {
 // following is where the next line begins.
 func (t *logReadTimes) at(off, following int64, line []byte) (int64, bool, error) {
 	for t.i < len(t.entries) && t.entries[t.i].off < off {
+		t.floor = t.entries[t.i].ms
 		t.i++
 	}
 	exact := t.i < len(t.entries) && t.entries[t.i].off == off
+	if exact {
+		t.floor = t.entries[t.i].ms
+	}
 	var ms int64
 	switch stated, attempt := logReadAttemptMs(line); {
 	case exact:
