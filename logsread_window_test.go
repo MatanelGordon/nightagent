@@ -106,6 +106,22 @@ func TestLogRangeCallsWindow(t *testing.T) {
 	if len(parts) != len(whole) || !strings.HasPrefix(parts[len(parts)-1].Message, "tool failed (exit 1)") && parts[len(parts)-1].Message != whole[len(whole)-1].Message {
 		t.Errorf("after a restart %d rows, the last %q; one read %d rows", len(parts), parts[len(parts)-1].Message, len(whole))
 	}
+	// A restart before the third of four parts: the fourth goes on behind the
+	// third, which began inside the log, and makes no row for the call either.
+	q.MaxRows = 30000
+	_, parts, end := logReadTestRange(t, e, q)
+	for i := 0; end.MoreFrom != ""; i++ {
+		if i == 1 {
+			logReadTestForget()
+		}
+		q.After = logReadTestAfter(t, end)
+		var rows []logRow
+		_, rows, end = logReadTestRange(t, e, q)
+		parts = append(parts, rows...)
+	}
+	if len(parts) != len(whole) {
+		t.Errorf("a restart before the third part: %d rows, the last %q; one read %d rows", len(parts), parts[len(parts)-1].Message, len(whole))
+	}
 }
 
 // TestLogRangeFollowBefore: Follow over all sessions keeps a session that ended

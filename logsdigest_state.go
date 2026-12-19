@@ -26,6 +26,7 @@ type logDigestState struct {
 	results []logDigestKept // calls whose result came last, at the line of the result
 	output  harnessOutput
 	inKey   bool
+	window  bool
 }
 
 // openCalls are the calls without a result, at most logDigestKeptCalls of the
@@ -53,7 +54,7 @@ func (d *logDigest) state() (logDigestState, bool) {
 		size += len(*o.answer)
 	}
 	o.plain = append([]byte(nil), o.plain...)
-	st := logDigestState{attempt: d.attempt, model: d.model, calls: d.openCalls(), results: logDigestLatest(results), output: o, inKey: d.scrub.inKey}
+	st := logDigestState{attempt: d.attempt, model: d.model, calls: d.openCalls(), results: logDigestLatest(results), output: o, inKey: d.scrub.inKey, window: d.window}
 	return st, size <= logDigestKeptText
 }
 
@@ -69,7 +70,7 @@ func logDigestLatest(calls []logDigestKept) []logDigestKept {
 // logDigestResume is a digest that goes on from a state.
 func logDigestResume(st logDigestState, scrub *scrubber) *logDigest {
 	d := logDigestOpen(st.attempt, scrub)
-	d.model, d.output, d.scrub.inKey = st.model, st.output, st.inKey
+	d.model, d.output, d.scrub.inKey, d.window = st.model, st.output, st.inKey, st.window
 	d.output.plain = append([]byte(nil), st.output.plain...)
 	d.seed(st.calls, -1)
 	for _, kept := range st.results {
