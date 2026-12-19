@@ -177,6 +177,31 @@ func TestStepLog(t *testing.T) {
 			t.Fatalf("times: %v", pairs)
 		}
 	})
+	// An error of Git or of the harness can hold several lines: each gets its
+	// own time, and the log has the same bytes as before.
+	t.Run("several lines in one write", func(t *testing.T) {
+		path := filepath.Join(dir, "several.log")
+		l, err := openStepLog(path, 0, at)
+		must(t, err)
+		texts := []string{
+			"git worktree: exit status 128: Preparing worktree (new branch 'nightagent/r-a')\nfatal: 'nightagent/r-a' is already checked out at '/srv/w'",
+			"[NightAgent] attempt at 2026-12-18T17:00:00Z (resuming: false)",
+			"ends in a newline\n",
+			"\n\nthree empty lines before this one",
+		}
+		var want strings.Builder
+		for _, text := range texts {
+			l.write(text)
+			want.WriteString(text + "\n")
+		}
+		must(t, l.close())
+		if b, err := os.ReadFile(path); err != nil || string(b) != want.String() {
+			t.Fatalf("the step log changed: %q, %v", b, err)
+		}
+		if pairs := wantTimesFit(t, path); len(pairs) != 8 {
+			t.Fatalf("times: %v", pairs)
+		}
+	})
 }
 
 // TestStepLogUnchanged: the step log is the same, byte for byte, as the one

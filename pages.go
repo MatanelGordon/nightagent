@@ -51,9 +51,14 @@ func htmlPage(answer string) string {
 	return ""
 }
 
-func resultHasPage(s *settings, id, name string) bool {
+// resultHasPage says whether the answer of a step holds an HTML page. An answer
+// that does not exist holds none; any other error is returned.
+func resultHasPage(s *settings, id, name string) (bool, error) {
 	answer, err := os.ReadFile(filepath.Join(s.folder("results"), id, outputName(name, ".md")))
-	return err == nil && htmlPage(string(answer)) != ""
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil && htmlPage(string(answer)) != "", err
 }
 
 // servePage answers the /responses, /results and /pages routes. It reports

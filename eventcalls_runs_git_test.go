@@ -43,15 +43,27 @@ if [ "$3" = "$FAIL_GIT" ]; then echo "fatal: $3 failed on purpose" >&2; exit 128
 exec git "$@"
 `
 
+// patchShim is Git that prints a line of the patch and then fails.
+const patchShim = `#!/bin/sh
+if [ "$3" = diff ] && [ "$4" = --no-ext-diff ]; then printf '+password = "PATCH-CONTENT-LINE"\n'; echo "fatal: cannot read one file" >&2; exit 128; fi
+exec git "$@"
+`
+
 // repoSettings run steps in worktrees of a new repository, with a harness that
 // commits a file and Git that fails for the subcommand failing names.
 func repoSettings(t *testing.T, failing string) *settings {
 	t.Helper()
+	t.Setenv("FAIL_GIT", failing)
+	return shimmedRepo(t, gitShim)
+}
+
+// shimmedRepo is repoSettings with this script in place of Git.
+func shimmedRepo(t *testing.T, script string) *settings {
+	t.Helper()
 	dir := t.TempDir()
 	harness, shim := filepath.Join(dir, "commit"), filepath.Join(dir, "git")
 	must(t, os.WriteFile(harness, []byte(committing), 0700))
-	must(t, os.WriteFile(shim, []byte(gitShim), 0700))
-	t.Setenv("FAIL_GIT", failing)
+	must(t, os.WriteFile(shim, []byte(script), 0700))
 	s := quietSettings(t, func(c config) {
 		c["harness"]["command"] = []string{harness, "{prompt}"}
 		c["chains"]["git_command"] = shim
@@ -92,6 +104,16 @@ var _ = addEventCases(
 	eventCase{event: "step.diff_failed", variant: "log", cause: diffFailed("log", "log")},
 	eventCase{event: "step.diff_failed", variant: "diff", cause: diffFailed("diff", "diff")},
 	eventCase{event: "step.diff_failed", variant: "save", cause: diffFailed("", "save")},
+	eventCase{event: "step.diff_failed", variant: "patch printed before the failure", cause: func(t *testing.T, got *capturedEvents) {
+		// Only the reason that Git gave on standard error may be kept, never the patch (6.3, rule 4).
+		s := shimmedRepo(t, patchShim)
+		e, id := startNight(t, s, map[string]string{"1a-work.md": "Work"})
+		finish(t, e, id, ended)
+		failed := oneAbout(t, got, "step.diff_failed", "1a-work.md")
+		if text := fieldText(failed.Data["err"]); strings.Contains(text, "PATCH-CONTENT-LINE") || !strings.Contains(text, "cannot read one file") || !is(failed, "command", "diff") {
+			t.Fatalf("diff failed: %+v", failed)
+		}
+	}},
 	eventCase{event: "worktree.created", cause: func(t *testing.T, got *capturedEvents) {
 		s := quietSettings(t, nil)
 		repo := testRepo(t, s)

@@ -30,13 +30,17 @@ func failedGit(err error) string {
 	return ""
 }
 
+// git runs one Git command and returns its output. Its error keeps only what
+// Git wrote to standard error, never the output, which can hold a patch.
 func git(ctx context.Context, s *settings, dir string, args ...string) (string, error) {
 	command := exec.CommandContext(ctx, s.str("chains", "git_command"), append([]string{"-C", dir}, args...)...)
+	var reason strings.Builder
+	command.Stderr = &reason
 	start := time.Now()
-	b, err := command.CombinedOutput()
+	b, err := command.Output()
 	events.emit(gitCommand, where{}, fmt.Sprintf("git %s ran", args[0]), fields{"command": args[0], "duration_ms": time.Since(start).Milliseconds(), "ok": err == nil})
 	if err != nil {
-		return "", &gitError{args[0], fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(b)))}
+		return "", &gitError{args[0], fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(reason.String()))}
 	}
 	return strings.TrimSpace(string(b)), nil
 }

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -28,11 +27,13 @@ type scrubber struct {
 
 // secretForm is a text that looks like a known kind of key. One of probes must
 // be in a text before the slower pattern is tried. replace may keep the words
-// in front of the secret with ${1}.
+// in front of the secret with ${1}. keep, when set, leaves a match that is an
+// ordinary word after all.
 type secretForm struct {
 	probes  []string
 	pattern *regexp.Regexp
 	replace string
+	keep    func(match string) bool
 }
 
 func form(pattern, replace string, probes ...string) secretForm {
@@ -42,10 +43,33 @@ func form(pattern, replace string, probes ...string) secretForm {
 	return secretForm{probes: probes, pattern: regexp.MustCompile(pattern), replace: replace}
 }
 
+// unless is a form that leaves the matches for which keep is true.
+func (f secretForm) unless(keep func(match string) bool) secretForm {
+	f.keep = keep
+	return f
+}
+
+// minPlainBearer is the length from which a bearer value of letters alone is
+// taken for a token: "authentication" is shorter.
+const minPlainBearer = 16
+
+// noDigit keeps a match without a digit: a slug such as sk-add-the-new-page,
+// where an OpenAI key always has digits.
+func noDigit(match string) bool { return !strings.ContainsAny(match, "0123456789") }
+
+// plainBearer keeps a word after bearer that has no digit, no dot inside it and
+// fewer than minPlainBearer characters, such as "Bearer authentication".
+func plainBearer(match string) bool {
+	words := strings.Fields(match)
+	value := strings.TrimRight(words[len(words)-1], ".")
+	return len(value) < minPlainBearer && !strings.ContainsAny(value, "0123456789.")
+}
+
 var secretForms = []secretForm{
-	// Anthropic, then OpenAI with sk-proj- and sk-svcacct-
+	// Anthropic, then OpenAI with sk-proj- and sk-svcacct-: 32 characters or
+	// more with a digit, so that a branch such as translations-sk-SK-update is none
 	form(`\bsk-ant-[A-Za-z0-9_-]{16,}`, "", "sk-ant-"),
-	form(`\bsk-[A-Za-z0-9_-]{20,}`, "", "sk-"),
+	form(`\bsk-[A-Za-z0-9_-]{32,}`, "", "sk-").unless(noDigit),
 	// GitHub and GitLab
 	form(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`, "", "gh", "github_pat_"),
 	form(`\bgl(?:pat|dt|rt|ptt|cbt|imt|soat|ft|oas|agent)-[A-Za-z0-9_-]{20,}`, "", "gl"),
@@ -56,7 +80,7 @@ var secretForms = []secretForm{
 	form(`\bx(?:ox[abposre]|app)-[A-Za-z0-9-]{10,}`, "", "xox", "xapp-"),
 	form(`(hooks\.slack\.com/services/)[A-Za-z0-9_/-]+`, "${1}"+hidden, "hooks.slack.com"),
 	// Authorization: Bearer …, and user:password@ in an address
-	form(`(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}`, "${1}"+hidden, "earer", "EARER"),
+	form(`(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}`, "${1}"+hidden, "earer", "EARER").unless(plainBearer),
 	form(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#@:"'<>]+:[^\s/?#@"'<>]+@`, "${1}"+hidden+"@", "://"),
 }
 
@@ -173,8 +197,17 @@ func isKeyBody(line string) bool {
 // hideForms hides texts that look like a known kind of key.
 func hideForms(text string) string {
 	for _, f := range secretForms {
-		if containsAny(text, f.probes) {
+		switch {
+		case !containsAny(text, f.probes):
+		case f.keep == nil:
 			text = f.pattern.ReplaceAllString(text, f.replace)
+		default:
+			text = f.pattern.ReplaceAllStringFunc(text, func(match string) string {
+				if f.keep(match) {
+					return match
+				}
+				return f.pattern.ReplaceAllString(match, f.replace)
+			})
 		}
 	}
 	return text
@@ -187,53 +220,6 @@ func containsAny(text string, words []string) bool {
 		}
 	}
 	return false
-}
-
-// settingSecrets are the secret values of the settings that are long enough.
-func settingSecrets(s *settings) []string {
-	var values []string
-	for _, key := range [][2]string{{"report", "token"}, {"server", "password"}} {
-		if secret := s.str(key[0], key[1]); len(secret) >= minSettingSecret {
-			values = append(values, secret)
-		}
-	}
-	return values
-}
-
-// environmentSecrets are the values of variables whose names look secret.
-func environmentSecrets() []string {
-	var values []string
-	for _, entry := range os.Environ() {
-		name, value, _ := strings.Cut(entry, "=")
-		if secretKey.MatchString(name) && len(value) >= minEnvironmentSecret {
-			values = append(values, value)
-		}
-	}
-	return values
-}
-
-// claudeSecrets are the values in env of the service account's Claude settings,
-// and of the managed settings, whose names look secret. A file that cannot be
-// read has none.
-func claudeSecrets() []string {
-	paths := []string{managedSettings}
-	if target, err := settingsTarget(""); err == nil {
-		paths = append(paths, target)
-	}
-	var values []string
-	for _, path := range paths {
-		file, err := loadClaudeSettings(path)
-		if err != nil {
-			continue
-		}
-		variables, _ := file.tree["env"].(map[string]any)
-		for name, value := range variables {
-			if text, ok := value.(string); ok && secretKey.MatchString(name) && len(text) >= minEnvironmentSecret {
-				values = append(values, text)
-			}
-		}
-	}
-	return values
 }
 
 // cutText shortens a text to at most limit characters. What is cut ends with ….

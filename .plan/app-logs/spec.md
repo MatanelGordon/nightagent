@@ -262,7 +262,7 @@ The same records go to standard error as one readable line, `ERROR step.failed r
 Before a record is written, and before anything leaves the server for the Logs page, a download or the model, these are replaced by `[hidden]`:
 
 - the values of `report.token` and `server.password`, from 4 characters on;
-- the values of environment variables, and of `env` in the service account's Claude settings, whose names look secret (the existing `secretKey` pattern), from 8 characters on;
+- the values of environment variables, and of `env` in the service account's Claude settings, whose names look secret, from 8 characters on. A name looks secret when one of its words (split at `_`, `.` or `-`) is TOKEN(S), SECRET(S), PASSWORD(S), PASSWD, PASSPHRASE, CREDENTIAL(S), COOKIE(S) or APIKEY, or two words are API, PRIVATE, ACCESS, SECRET or SESSION followed by KEY, or its last word is SESSION, or it ends in PASSWORD, PASSWD, TOKEN or SECRET (`secretName` in `scrub_sources.go`); so `GIT_AUTHOR_NAME` or `SSH_AUTH_SOCK` are not secret. Inside the names of runs, steps and schedules only such values of 8 characters or more and known key forms are hidden;
 - text that looks like a known key: Anthropic, OpenAI, GitHub, GitLab, AWS and Slack tokens, `Bearer …`, `user:password@` in addresses, and private key blocks.
 
 They are hidden in the whole line before it is cut or split. That includes the last output lines of a failed attempt, which are cut today while they are read. A private key in plain text covers several lines, so from its first to its last line everything is hidden. When a secret is changed in the settings, old and new value are both hidden until the next start.

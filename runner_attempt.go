@@ -7,16 +7,23 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
 
 var snapshotPattern = regexp.MustCompile(`^(0)()(.*)$`)
 
+// errStateNotSaved stops an attempt whose session could not be saved in run.json.
+var errStateNotSaved = errors.New("the state of the run could not be saved")
+
 func (e *engine) launch(r *run, p *step, now time.Time) {
 	j := job{r.ID, p.Name}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, stop := context.WithCancelCause(context.Background())
+	cancel := func() { stop(nil) }
 	e.workers[j] = cancel
+	before := *p
+	before.Events = slices.Clone(p.Events)
 	name, note := harnessName(e.s), ""
 	if p.Session != "" && p.Harness != "" && p.Harness != name {
 		note = fmt.Sprintf("Harness changed from %s to %s, so a new session starts", p.Harness, name)
@@ -37,19 +44,21 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		p.Started = now
 	}
 	p.Next = time.Time{}
-	transition(r, p, change{event: stepStarted, state: "running", note: note, message: startedMessage(p, name, session, note), fields: startedFields(e.s, p, name, session, note)}, now)
-	if e.persist(r) != nil {
+	save := func() error { return e.persist(r) }
+	if !transition(r, p, change{event: stepStarted, state: "running", note: note, message: startedMessage(p, name, session, note), fields: startedFields(e.s, p, name, session, note), save: save}, now) {
+		*p = before // as on disk: no attempt began
 		delete(e.workers, j)
 		cancel()
 		return
 	}
-	in := attemptInput{session: session, baseline: baseline, chain: p.Chain, digest: p.Digest, options: p.Options, at: now, cancel: cancel}
+	in := attemptInput{session: session, baseline: baseline, chain: p.Chain, digest: p.Digest, options: p.Options, at: now, cancel: stop}
 	s := e.s
 	e.tasks.Add(1)
 	go func() {
 		defer e.tasks.Done()
 		defer cancel()
 		o, end := e.attempt(ctx, j, s, in)
+		end.unsaved = errors.Is(context.Cause(ctx), errStateNotSaved)
 		e.complete(j, s, o, end)
 	}()
 }
@@ -59,7 +68,7 @@ type attemptInput struct {
 	session, baseline, chain, digest string
 	options                          overrides
 	at                               time.Time
-	cancel                           context.CancelFunc
+	cancel                           context.CancelCauseFunc
 }
 
 // attempt runs the harness once for a step, outside the lock, with the output
@@ -162,7 +171,7 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 		r := e.getRun(j.run)
 		r.getStep(j.step).Session = id
 		if e.persist(r) != nil {
-			in.cancel()
+			in.cancel(errStateNotSaved)
 		}
 	}
 	run := func(session string) outcome {

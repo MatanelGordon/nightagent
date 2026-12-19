@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"math"
 	"os"
 	"sync"
 	"time"
@@ -70,11 +71,16 @@ type eventLog struct {
 	openFile func(path string, flag int, perm os.FileMode) (logFile, error)
 	every    time.Duration // how often its goroutine ticks; 0 starts none
 
-	state   logState
-	level   string
-	limits  logLimits
-	secrets map[string]bool // every secret of the settings since the start
-	hide    *scrubber       // the secrets for records
+	state    logState
+	level    string
+	limits   logLimits
+	secrets  map[string]bool // every secret of the settings and of Claude's settings since the start
+	hide     *scrubber       // the secrets for records
+	names    *scrubber       // the same for run, step and schedule, without short values
+	environ  func() []string // where the environment is read for secrets
+	reread   bool            // every scrubber reads environ again
+	env      []string        // the secret values of the environment as read last
+	claudeAt string          // the size and time of Claude's settings when their secrets were read
 
 	file    logFile
 	path    string
@@ -95,7 +101,10 @@ type eventLog struct {
 }
 
 func newEventLog(journal io.Writer) *eventLog {
-	return &eventLog{journal: journal, now: time.Now, openFile: openLogFile, every: logTickEvery, level: "info", limits: logLimits{zone: time.UTC}, secrets: map[string]bool{}, hide: newScrubber(environmentSecrets()), folds: map[string]fold{}}
+	l := &eventLog{journal: journal, now: time.Now, openFile: openLogFile, every: logTickEvery, level: "info", limits: logLimits{zone: time.UTC}, secrets: map[string]bool{}, environ: secretEnviron, reread: rereadEnviron, folds: map[string]fold{}}
+	l.env = environmentSecrets(l.environ())
+	l.rebuild()
+	return l
 }
 
 // emit writes one record. It never fails and never waits for the engine.
@@ -120,12 +129,12 @@ func (l *eventLog) emitDepth(depth int, d *eventDef, at where, message string, f
 // open starts writing files. The caller holds the lock of the results folder.
 // It continues the newest file if it can and says how the last stop went.
 func (l *eventLog) open(s *settings) lastRecord {
-	claude := claudeSecrets()
+	found := l.readOutside()
 	l.stopTicking()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.drop()
-	l.apply(s, s.folder("logs"), claude)
+	l.apply(s, s.folder("logs"), found)
 	now := l.now()
 	l.state, l.failed, l.missed, l.since = logOpen, nil, 0, now
 	l.removeDue, l.nextRemoval = true, now.Add(logRemoveEvery)
@@ -149,41 +158,42 @@ func (l *eventLog) open(s *settings) lastRecord {
 // the next record, keep_days and total_mb from the removal that it starts. A
 // changed folder needs a restart.
 func (l *eventLog) configure(s *settings) {
-	claude := claudeSecrets()
+	found := l.readOutside()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	folder := l.limits.folder
 	if l.state == logNew {
 		folder = s.folder("logs")
 	}
-	l.apply(s, folder, claude)
+	l.apply(s, folder, found)
 	l.removeDue = true
 	l.wake()
 }
 
-func (l *eventLog) apply(s *settings, folder string, claude []string) {
+func (l *eventLog) apply(s *settings, folder string, found outsideSecrets) {
 	zone := s.zone
 	if zone == nil {
 		zone = time.UTC
 	}
 	l.level = s.str("logs", "level")
-	l.limits = logLimits{folder: folder, zone: zone, fileMax: int64(s.integer("logs", "file_mb")) * megabyte, keepDays: s.integer("logs", "keep_days"), totalMax: int64(s.integer("logs", "total_mb")) * megabyte}
-	for _, secret := range append(settingSecrets(s), claude...) {
-		l.secrets[secret] = true
-	}
-	l.hide = newScrubber(append(l.secretValues(), environmentSecrets()...))
+	l.limits = logLimits{folder: folder, zone: zone, fileMax: megabytes(s.integer("logs", "file_mb")), keepDays: s.integer("logs", "keep_days"), totalMax: megabytes(s.integer("logs", "total_mb"))}
+	l.env, l.claudeAt = found.env, found.claudeAt
+	l.addSecrets(append(settingSecrets(s), found.claude...))
 }
 
-func (l *eventLog) secretValues() []string {
-	values := make([]string, 0, len(l.secrets))
-	for secret := range l.secrets {
-		values = append(values, secret)
+// megabytes is a size in MB as bytes. A size too large for that is the
+// largest number of bytes, never a negative one.
+func megabytes(mb int) int64 {
+	if int64(mb) > math.MaxInt64/megabyte {
+		return math.MaxInt64
 	}
-	return values
+	return int64(mb) * megabyte
 }
 
 // close writes what was folded, then this last record, and closes the file. A
 // second call does nothing. Without open the record goes to the journal only.
+// A file removed since the last tick is replaced first, or the next start
+// would not find the last record.
 func (l *eventLog) close(d *eventDef, message string, f fields) {
 	l.stopTicking()
 	l.mu.Lock()
@@ -192,17 +202,12 @@ func (l *eventLog) close(d *eventDef, message string, f fields) {
 		return
 	}
 	if l.state == logOpen {
+		if l.failed == nil {
+			l.check()
+		}
 		l.flushFolds(l.now(), true)
 	}
 	l.record(l.make(d, where{}, message, f, 2))
 	l.drop()
 	l.state = logClosed
-}
-
-// scrubber returns a new scrubber with the current and all earlier secrets.
-func (l *eventLog) scrubber() *scrubber {
-	l.mu.Lock()
-	values := l.secretValues()
-	l.mu.Unlock()
-	return newScrubber(append(values, environmentSecrets()...))
 }
