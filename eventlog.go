@@ -71,9 +71,9 @@ type eventLog struct {
 	openFile func(path string, flag int, perm os.FileMode) (logFile, error)
 	every    time.Duration // how often its goroutine ticks; 0 starts none
 
-	state   logState
-	level   string
-	limits  logLimits
+	state    logState
+	level    string
+	limits   logLimits
 	secrets  map[string]bool // every secret of the settings and of Claude's settings since the start
 	hide     *scrubber       // the secrets for records
 	environ  func() []string // where the environment is read for secrets
@@ -210,4 +210,3 @@ func (l *eventLog) close(d *eventDef, message string, f fields) {
 	l.drop()
 	l.state = logClosed
 }
-
