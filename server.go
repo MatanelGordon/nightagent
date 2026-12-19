@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -166,80 +165,18 @@ func authorized(w http.ResponseWriter, r *http.Request, s *settings) bool {
 	return false
 }
 
-// remoteHost is the address of the browser without its port, which changes
-// with every connection.
-func remoteHost(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
-
-// failedRequest writes request.failed: the answer failed because of NightAgent
-// or the share, not because of the request. A browser that went away is none.
-func failedRequest(r *http.Request, status int, err error) {
-	if r.Context().Err() != nil && errors.Is(err, r.Context().Err()) {
-		return
-	}
-	events.emit(requestFailed, where{}, fmt.Sprintf("%s %s failed: %v", r.Method, r.URL.Path, err),
-		fields{"method": r.Method, "path": r.URL.Path, "status": status, "err": err})
-}
-
-// answerWriter remembers the status of an answer for its record.
-type answerWriter struct {
-	http.ResponseWriter
-	status int
-	wrote  bool
-}
-
-func (w *answerWriter) WriteHeader(status int) {
-	if !w.wrote {
-		w.status, w.wrote = status, true
-	}
-	w.ResponseWriter.WriteHeader(status)
-}
-
-func (w *answerWriter) Write(b []byte) (int, error) {
-	w.wrote = true
-	return w.ResponseWriter.Write(b)
-}
-
-// ReadFrom keeps the fast way of sending a file.
-func (w *answerWriter) ReadFrom(source io.Reader) (int64, error) {
-	w.wrote = true
-	return io.Copy(w.ResponseWriter, source)
-}
-
-func (w *answerWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
 func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 	w.Header().Set("Cache-Control", "no-store")
 	if len(parts) == 2 && parts[0] == "test" && r.Method == "POST" {
 		e.mu.Lock()
 		s := e.s
 		e.mu.Unlock()
-		start := time.Now()
 		switch parts[1] {
 		case "harness", "claude": // claude is the name from earlier releases
-			o := testHarness(r.Context(), s)
-			if o.err != nil {
-				err := o.err
-				if o.started {
-					err = fmt.Errorf("%w: %s", o.err, o.diagnostics)
-				}
-				apiError(w, 502, err)
-				return
-			}
-			respond(w, map[string]any{"harness": harnessName(s), "result": o.answer, "latency_ms": time.Since(start).Milliseconds()})
+			testHarnessAPI(w, r, s)
 			return
 		case "vllm":
-			out, err := testModel(r.Context(), s)
-			if err != nil {
-				apiError(w, 502, err)
-				return
-			}
-			respond(w, map[string]any{"result": out, "model": s.str("report", "model"), "latency_ms": time.Since(start).Milliseconds()})
+			testModelAPI(w, r, s)
 			return
 		}
 	}
@@ -302,9 +239,14 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 			return
 		}
 		if err := swapPrompts(s, input.First, input.Second); err != nil {
+			var wrong wrongInput
+			if !errors.As(err, &wrong) {
+				promptFailed(input.First, "reorder", err)
+			}
 			apiError(w, 409, err)
 			return
 		}
+		events.emit(promptReordered, where{}, fmt.Sprintf("The prompts %s and %s changed places", input.First, input.Second), fields{"first": input.First, "second": input.Second})
 		respond(w, map[string]bool{"ok": true})
 		return
 	case len(parts) == 2 && parts[0] == "prompts":
@@ -488,88 +430,142 @@ func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) 
 		apiError(w, 400, errors.New("prompt must be a regular file"))
 		return
 	}
-	var err error
 	switch r.Method {
 	case "GET":
-		var b []byte
-		b, err = os.ReadFile(path)
-		if err == nil {
-			respond(w, map[string]string{"name": name, "content": string(b)})
+		b, err := os.ReadFile(path)
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				failedRequest(r, 400, err)
+			}
+			apiError(w, 400, err)
 			return
 		}
+		respond(w, map[string]string{"name": name, "content": string(b)})
 	case "PUT":
-		var input struct{ Content, Original string }
-		if err = readJSON(w, r, &input); err == nil {
-			if input.Original != "" && input.Original != name {
-				if !safeName(input.Original) || exists {
-					apiError(w, 409, errors.New("invalid rename or target already exists"))
-					return
-				}
-				oldPath := filepath.Join(dir, input.Original)
-				if info, oldErr := os.Lstat(oldPath); oldErr != nil || !info.Mode().IsRegular() {
-					apiError(w, 404, errors.New("original prompt not found"))
-					return
-				}
-				if err = atomic(path, []byte(input.Content), 0640); err == nil {
-					if err = os.Remove(oldPath); err != nil {
-						os.Remove(path)
-					}
-				}
-			} else if input.Original == "" && exists {
-				apiError(w, 409, errors.New("prompt already exists"))
-				return
-			} else if input.Original != "" && !exists {
-				apiError(w, 404, errors.New("original prompt no longer exists"))
-				return
-			} else {
-				err = atomic(path, []byte(input.Content), 0640)
-			}
-		}
+		putPrompt(w, r, dir, name, exists)
 	case "DELETE":
-		err = os.Remove(path)
+		if err := os.Remove(path); err != nil {
+			if !errors.Is(err, fs.ErrNotExist) { // Otherwise the name was wrong.
+				promptFailed(name, "delete", err)
+			}
+			apiError(w, 400, err)
+			return
+		}
+		events.emit(promptDeleted, where{}, "The prompt "+name+" was deleted", fields{"file": name})
+		respond(w, map[string]bool{"ok": true})
 	default:
 		apiError(w, 405, errors.New("method not allowed"))
-		return
 	}
-	if err != nil {
+}
+
+// putPrompt creates, changes or renames a prompt. original in the body is the
+// name before a rename.
+func putPrompt(w http.ResponseWriter, r *http.Request, dir, name string, exists bool) {
+	var input struct{ Content, Original string }
+	if err := readJSON(w, r, &input); err != nil {
 		apiError(w, 400, err)
 		return
 	}
+	saved := fields{"file": name, "created": !exists, "bytes": len(input.Content)}
+	switch {
+	case input.Original != "" && input.Original != name:
+		if !safeName(input.Original) || exists {
+			apiError(w, 409, errors.New("invalid rename or target already exists"))
+			return
+		}
+		oldPath := filepath.Join(dir, input.Original)
+		if info, oldErr := os.Lstat(oldPath); oldErr != nil || !info.Mode().IsRegular() {
+			apiError(w, 404, errors.New("original prompt not found"))
+			return
+		}
+		if err := renamePrompt(oldPath, filepath.Join(dir, name), input.Content); err != nil {
+			promptFailed(input.Original, "rename", err)
+			apiError(w, 400, err)
+			return
+		}
+		saved["was"], saved["created"] = input.Original, false
+	case input.Original == "" && exists:
+		apiError(w, 409, errors.New("prompt already exists"))
+		return
+	case input.Original != "" && !exists:
+		apiError(w, 404, errors.New("original prompt no longer exists"))
+		return
+	default:
+		if err := atomic(filepath.Join(dir, name), []byte(input.Content), 0640); err != nil {
+			promptFailed(name, "save", err)
+			apiError(w, 400, err)
+			return
+		}
+	}
+	events.emit(promptSaved, where{}, "The prompt "+name+" was saved", saved)
 	respond(w, map[string]bool{"ok": true})
 }
+
+// renamePrompt writes the prompt under its new name and removes the old one.
+// If that fails, the new file goes again; if even that fails, the error says so.
+func renamePrompt(oldPath, path, content string) error {
+	if err := atomic(path, []byte(content), 0640); err != nil {
+		return err
+	}
+	if err := os.Remove(oldPath); err != nil {
+		return errors.Join(err, os.Remove(path))
+	}
+	return nil
+}
+
+// promptFailed writes prompt.save_failed. action is save, rename, delete or reorder.
+func promptFailed(file, action string, err error) {
+	events.emit(promptSaveFailed, where{}, fmt.Sprintf("The prompt %s could not be changed (%s): %v", file, action, err), fields{"file": file, "action": action, "err": err})
+}
+
+// wrongInput is a mistake of the request, not a problem of the inbox.
+type wrongInput struct{ error }
+
+func (w wrongInput) Unwrap() error { return w.error }
+
 func swapPrompts(s *settings, first, second string) error {
 	if !safeName(first) || !safeName(second) || first == second {
-		return errors.New("select two distinct prompt files")
+		return wrongInput{errors.New("select two distinct prompt files")}
 	}
 	pattern := regexp.MustCompile(s.str("chains", "pattern"))
 	a, b := pattern.FindStringSubmatchIndex(first), pattern.FindStringSubmatchIndex(second)
 	if a == nil || b == nil || a[2] < 0 || b[2] < 0 {
-		return errors.New("filenames must match the chain pattern")
+		return wrongInput{errors.New("filenames must match the chain pattern")}
 	}
 	dir := s.folder("inbox")
 	firstPath, secondPath := filepath.Join(dir, first), filepath.Join(dir, second)
 	for _, path := range []string{firstPath, secondPath} {
 		info, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return wrongInput{err}
+		}
 		if err != nil {
 			return err
 		}
 		if !info.Mode().IsRegular() {
-			return errors.New("prompt must be a regular file")
+			return wrongInput{errors.New("prompt must be a regular file")}
 		}
 	}
 	newFirst := first[:a[2]] + second[b[2]:b[3]] + first[a[3]:]
 	newSecond := second[:b[2]] + first[a[2]:a[3]] + second[b[3]:]
 	if !safeName(newFirst) || !safeName(newSecond) || newFirst == newSecond {
-		return errors.New("cannot reorder these names")
+		return wrongInput{errors.New("cannot reorder these names")}
 	}
 	for _, name := range []string{newFirst, newSecond} {
 		if name == first || name == second {
 			continue
 		}
 		if _, err := os.Lstat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("reorder target %s already exists or is inaccessible", name)
+			return wrongInput{fmt.Errorf("reorder target %s already exists or is inaccessible", name)}
 		}
 	}
+	return swapFiles(dir, firstPath, secondPath, filepath.Join(dir, newFirst), filepath.Join(dir, newSecond))
+}
+
+// swapFiles moves two prompts to their new names through a folder of its own.
+// A failed step undoes the earlier ones, and a way back that fails is part of
+// the error.
+func swapFiles(dir, firstPath, secondPath, newFirst, newSecond string) error {
 	tmp, err := os.MkdirTemp(dir, ".reorder-*")
 	if err != nil {
 		return err
@@ -580,21 +576,17 @@ func swapPrompts(s *settings, first, second string) error {
 		return err
 	}
 	if err = os.Rename(secondPath, tmpB); err != nil {
-		os.Rename(tmpA, firstPath)
-		return err
+		return errors.Join(err, os.Rename(tmpA, firstPath))
 	}
-	if err = os.Rename(tmpA, filepath.Join(dir, newFirst)); err != nil {
-		os.Rename(tmpA, firstPath)
-		os.Rename(tmpB, secondPath)
-		return err
+	if err = os.Rename(tmpA, newFirst); err != nil {
+		return errors.Join(err, os.Rename(tmpA, firstPath), os.Rename(tmpB, secondPath))
 	}
-	if err = os.Rename(tmpB, filepath.Join(dir, newSecond)); err != nil {
-		os.Rename(filepath.Join(dir, newFirst), firstPath)
-		os.Rename(tmpB, secondPath)
-		return err
+	if err = os.Rename(tmpB, newSecond); err != nil {
+		return errors.Join(err, os.Rename(newFirst, firstPath), os.Rename(tmpB, secondPath))
 	}
 	return nil
 }
+
 func (e *engine) stream(w http.ResponseWriter, r *http.Request, id, name string) {
 	e.mu.Lock()
 	run := e.getRun(id)
@@ -705,6 +697,54 @@ func wholeRunes(b []byte) []byte {
 		}
 	}
 	return b
+}
+
+// testHarnessAPI runs the harness once, for the Test button.
+func testHarnessAPI(w http.ResponseWriter, r *http.Request, s *settings) {
+	start := time.Now()
+	o := testHarness(r.Context(), s)
+	name := harnessName(s)
+	if o.err != nil {
+		if r.Context().Err() == nil { // Not when the browser went away.
+			failed := fields{"harness": name, "duration_ms": time.Since(start).Milliseconds(), "err": o.err}
+			if o.started && o.code >= 0 {
+				failed["exit_code"] = o.code
+			}
+			if lines := lastLines(o.diagnostics, events.scrubber()); len(lines) > 0 {
+				failed["last_lines"] = lines
+			}
+			events.emit(harnessTestFailed, where{}, "The test of the harness "+name+" failed: "+o.err.Error(), failed)
+		}
+		err := o.err
+		if o.started {
+			err = fmt.Errorf("%w: %s", o.err, o.diagnostics)
+		}
+		apiError(w, 502, err)
+		return
+	}
+	events.emit(harnessTestPassed, where{}, "The test of the harness "+name+" worked", fields{"harness": name, "duration_ms": time.Since(start).Milliseconds()})
+	respond(w, map[string]any{"harness": name, "result": o.answer, "latency_ms": time.Since(start).Milliseconds()})
+}
+
+// testModelAPI asks the report model for a short answer, for the Test button.
+func testModelAPI(w http.ResponseWriter, r *http.Request, s *settings) {
+	start := time.Now()
+	out, err := testModel(r.Context(), s)
+	model := s.str("report", "model")
+	if err != nil {
+		if r.Context().Err() == nil { // Not when the browser went away.
+			failed := fields{"model": model, "duration_ms": time.Since(start).Milliseconds(), "err": err}
+			var answer *modelError
+			if errors.As(err, &answer) {
+				failed["status"] = answer.Status
+			}
+			events.emit(modelTestFailed, where{}, "The test of the model "+model+" failed: "+err.Error(), failed)
+		}
+		apiError(w, 502, err)
+		return
+	}
+	events.emit(modelTestPassed, where{}, "The test of the model "+model+" worked", fields{"model": model, "duration_ms": time.Since(start).Milliseconds()})
+	respond(w, map[string]any{"result": out, "model": model, "latency_ms": time.Since(start).Milliseconds()})
 }
 
 // testHarness runs the harness once with a short prompt and returns all it did.

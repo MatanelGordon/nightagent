@@ -447,3 +447,183 @@ func changeSettings(t *testing.T, got *capturedEvents) {
 		t.Error("a token reached the log")
 	}
 }
+
+// Prompts in the app, and the tests of the model and the harness.
+
+var _ = addEventCases(
+	eventCase{event: "prompt.saved", cause: savePrompts},
+	eventCase{event: "prompt.deleted", cause: deletePromptCase},
+	eventCase{event: "prompt.reordered", cause: reorderPrompts},
+	eventCase{event: "prompt.save_failed", variant: "locked_inbox", cause: failPromptSaves},
+	eventCase{event: "model.test_passed", cause: func(t *testing.T, got *capturedEvents) { testModelAt(t, got, 200) }},
+	eventCase{event: "model.test_failed", cause: func(t *testing.T, got *capturedEvents) { testModelAt(t, got, 401) }},
+	eventCase{event: "harness.test_passed", cause: func(t *testing.T, got *capturedEvents) { testHarnessWith(t, got, false) }},
+	eventCase{event: "harness.test_failed", cause: func(t *testing.T, got *capturedEvents) { testHarnessWith(t, got, true) }},
+)
+
+// promptEngine is an engine with an empty inbox, for the prompt API.
+func promptEngine(t *testing.T) *engine {
+	s := testSettings(t, func(c config) { c["report"]["url"] = "" })
+	e := engineFor(t, s)
+	t.Cleanup(e.close)
+	return e
+}
+
+// wantStatus fails unless the answer has this status.
+func wantStatus(t *testing.T, response *httptest.ResponseRecorder, status int) {
+	t.Helper()
+	if response.Code != status {
+		t.Fatalf("status %d, want %d: %s", response.Code, status, response.Body)
+	}
+}
+
+// wantNowhere fails if a text reached any record.
+func wantNowhere(t *testing.T, got *capturedEvents, texts ...string) {
+	t.Helper()
+	b, err := json.Marshal(got.all())
+	must(t, err)
+	for _, text := range texts {
+		if strings.Contains(string(b), text) {
+			t.Errorf("%q reached the log", text)
+		}
+	}
+}
+
+// savePrompts: create, change and rename. The text of a prompt is never logged.
+func savePrompts(t *testing.T, got *capturedEvents) {
+	e := promptEngine(t)
+	wantStatus(t, send(e, "PUT", "/api/prompts/1a-new.md", `{"content":"private words"}`, nil), 200)
+	wantStatus(t, send(e, "PUT", "/api/prompts/1a-new.md", `{"content":"more private words","original":"1a-new.md"}`, nil), 200)
+	wantStatus(t, send(e, "PUT", "/api/prompts/1b-renamed.md", `{"content":"other private words","original":"1a-new.md"}`, nil), 200)
+	saved := got.named("prompt.saved")
+	if len(saved) != 3 {
+		t.Fatalf("%d records for three saves", len(saved))
+	}
+	for i, want := range []fields{
+		{"file": "1a-new.md", "created": true, "bytes": 13},
+		{"file": "1a-new.md", "created": false, "bytes": 18},
+		{"file": "1b-renamed.md", "created": false, "bytes": 19, "was": "1a-new.md"},
+	} {
+		if fmt.Sprint(saved[i].Data) != fmt.Sprint(want) {
+			t.Errorf("save %d: %v, want %v", i+1, saved[i].Data, want)
+		}
+	}
+	wantNowhere(t, got, "private words")
+}
+
+func deletePromptCase(t *testing.T, got *capturedEvents) {
+	e := promptEngine(t)
+	wantStatus(t, send(e, "PUT", "/api/prompts/1a-gone.md", `{"content":"Work"}`, nil), 200)
+	wantStatus(t, send(e, "DELETE", "/api/prompts/1a-gone.md", "", nil), 200)
+	if deleted := got.named("prompt.deleted"); len(deleted) != 1 || deleted[0].Data["file"] != "1a-gone.md" {
+		t.Fatalf("deleted: %+v", deleted)
+	}
+}
+
+func reorderPrompts(t *testing.T, got *capturedEvents) {
+	e := promptEngine(t)
+	for _, name := range []string{"1a-first.md", "2a-second.md"} {
+		wantStatus(t, send(e, "PUT", "/api/prompts/"+name, `{"content":"Work"}`, nil), 200)
+	}
+	wantStatus(t, send(e, "POST", "/api/prompts/reorder", `{"first":"1a-first.md","second":"2a-second.md"}`, nil), 200)
+	if reordered := got.named("prompt.reordered"); len(reordered) != 1 || reordered[0].Data["first"] != "1a-first.md" || reordered[0].Data["second"] != "2a-second.md" {
+		t.Fatalf("reordered: %+v", reordered)
+	}
+}
+
+// failPromptSaves: an inbox that cannot be written fails each of the four
+// actions. Mistakes of the request are not failures of the inbox.
+func failPromptSaves(t *testing.T, got *capturedEvents) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores folder permissions")
+	}
+	e := promptEngine(t)
+	inbox := e.s.folder("inbox")
+	for _, name := range []string{"1a-first.md", "2a-second.md"} {
+		wantStatus(t, send(e, "PUT", "/api/prompts/"+name, `{"content":"Work"}`, nil), 200)
+	}
+	must(t, os.Mkdir(filepath.Join(inbox, "3a-folder.md"), 0750))
+	send(e, "PUT", "/api/prompts/..hidden.md", `{"content":"Work"}`, nil)
+	send(e, "PUT", "/api/prompts/3a-folder.md", `{"content":"Work"}`, nil)
+	send(e, "DELETE", "/api/prompts/9a-missing.md", "", nil)
+	send(e, "POST", "/api/prompts/reorder", `{"first":"1a-first.md","second":"9a-missing.md"}`, nil)
+	wantStatus(t, send(e, "PUT", "/api/prompts/4a-broken.md", `{"content":"---\nmodel: [\nWork"}`, nil), 200)
+	if failed := got.named("prompt.save_failed"); len(failed) != 0 {
+		t.Fatalf("mistakes of the request gave %+v", failed)
+	}
+	must(t, os.Chmod(inbox, 0500))
+	defer os.Chmod(inbox, 0750)
+	send(e, "PUT", "/api/prompts/5a-new.md", `{"content":"Work"}`, nil)
+	send(e, "PUT", "/api/prompts/1b-renamed.md", `{"content":"Work","original":"1a-first.md"}`, nil)
+	send(e, "DELETE", "/api/prompts/2a-second.md", "", nil)
+	send(e, "POST", "/api/prompts/reorder", `{"first":"1a-first.md","second":"2a-second.md"}`, nil)
+	failed := got.named("prompt.save_failed")
+	var actions []string
+	for _, r := range failed {
+		actions = append(actions, fmt.Sprint(r.Data["action"], " ", r.Data["file"]))
+	}
+	if want := "save 5a-new.md,rename 1a-first.md,delete 2a-second.md,reorder 1a-first.md"; strings.Join(actions, ",") != want {
+		t.Errorf("failed: %v, want %s", actions, want)
+	}
+}
+
+// testModelAt tests the connection to a model server that answers with status.
+func testModelAt(t *testing.T, got *capturedEvents, status int) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if status != 200 {
+			w.WriteHeader(status)
+			w.Write([]byte(`{"error":{"message":"the token is not valid"}}`))
+			return
+		}
+		respond(w, map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": "NIGHTAGENT_OK"}}}})
+	}))
+	defer server.Close()
+	s := testSettings(t, func(c config) { c["report"]["url"] = server.URL })
+	e := engineFor(t, s)
+	defer e.close()
+	response := send(e, "POST", "/api/test/vllm", "{}", nil)
+	if status == 200 {
+		wantStatus(t, response, 200)
+		passed := got.named("model.test_passed")
+		if len(passed) != 1 || passed[0].Data["model"] != "test-model" {
+			t.Fatalf("passed: %+v", passed)
+		}
+		return
+	}
+	wantStatus(t, response, 502)
+	failed := got.named("model.test_failed")
+	if len(failed) != 1 || failed[0].Data["status"] != 401 || !strings.Contains(fieldText(failed[0].Data["err"]), "the token is not valid") {
+		t.Fatalf("failed: %+v", failed)
+	}
+}
+
+// testHarnessWith tests the harness: fake-claude, or a script that writes a
+// line to standard error and ends with 3.
+func testHarnessWith(t *testing.T, got *capturedEvents, fails bool) {
+	s := testSettings(t, func(c config) {
+		c["report"]["url"] = ""
+		if fails {
+			script := filepath.Join(t.TempDir(), "broken-harness")
+			must(t, os.WriteFile(script, []byte("#!/bin/sh\necho 'harness cannot reach its model' >&2\nexit 3\n"), 0700))
+			c["harness"]["command"] = []string{script, "{prompt}"}
+		}
+	})
+	e := engineFor(t, s)
+	defer e.close()
+	response := send(e, "POST", "/api/test/harness", "{}", nil)
+	if !fails {
+		wantStatus(t, response, 200)
+		if passed := got.named("harness.test_passed"); len(passed) != 1 || passed[0].Data["harness"] != "fake-claude" {
+			t.Fatalf("passed: %+v", passed)
+		}
+		return
+	}
+	wantStatus(t, response, 502)
+	failed := got.named("harness.test_failed")
+	if len(failed) != 1 || failed[0].Data["harness"] != "broken-harness" || failed[0].Data["exit_code"] != 3 {
+		t.Fatalf("failed: %+v", failed)
+	}
+	if lines, _ := failed[0].Data["last_lines"].([]string); len(lines) == 0 || !strings.Contains(strings.Join(lines, "\n"), "harness cannot reach its model") {
+		t.Errorf("last_lines: %#v", failed[0].Data["last_lines"])
+	}
+}

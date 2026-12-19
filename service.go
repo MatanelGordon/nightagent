@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -95,6 +96,53 @@ func (serverProblems) Write(b []byte) (int, error) {
 	events.emit(serverProblem, where{}, "The web server had an internal error: "+first, fields{"err": text})
 	return len(b), nil
 }
+
+// remoteHost is the address of the browser without its port, which changes
+// with every connection.
+func remoteHost(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// failedRequest writes request.failed: the answer failed because of NightAgent
+// or the share, not because of the request. A browser that went away is none.
+func failedRequest(r *http.Request, status int, err error) {
+	if r.Context().Err() != nil && errors.Is(err, r.Context().Err()) {
+		return
+	}
+	events.emit(requestFailed, where{}, fmt.Sprintf("%s %s failed: %v", r.Method, r.URL.Path, err),
+		fields{"method": r.Method, "path": r.URL.Path, "status": status, "err": err})
+}
+
+// answerWriter remembers the status of an answer for its record.
+type answerWriter struct {
+	http.ResponseWriter
+	status int
+	wrote  bool
+}
+
+func (w *answerWriter) WriteHeader(status int) {
+	if !w.wrote {
+		w.status, w.wrote = status, true
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *answerWriter) Write(b []byte) (int, error) {
+	w.wrote = true
+	return w.ResponseWriter.Write(b)
+}
+
+// ReadFrom keeps the fast way of sending a file.
+func (w *answerWriter) ReadFrom(source io.Reader) (int64, error) {
+	w.wrote = true
+	return io.Copy(w.ResponseWriter, source)
+}
+
+func (w *answerWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // runNow starts the inbox and waits for its run. If the service owns the share,
 // it hands the start over to the service instead.
