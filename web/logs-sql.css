@@ -1,1 +1,31 @@
-/* The SQL tab of the Logs page. page-sql fills it. */
+/* The SQL tab of the Logs page: the editor, its buttons and menus, messages and the result. */
+.logs-sql{display:grid;gap:10px;min-width:0}
+.logs-sql-bar,.logs-sql-result-bar{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.logs-sql-result-bar{justify-content:space-between}
+.logs-sql-keys{margin-left:auto;font-size:12px}
+.logs-sql-pop{position:absolute;z-index:20;top:calc(100% + 6px);left:0;width:min(520px,100%);max-height:min(60vh,440px);overflow:auto;display:grid;gap:2px;padding:6px;background:var(--raised);border:1px solid var(--line);border-radius:9px;box-shadow:0 12px 32px #0009}
+.logs-sql-end .logs-sql-pop{left:auto;right:0;width:min(280px,100%)}
+.logs-sql-pop button{display:grid;gap:3px;min-height:40px;padding:8px 10px;border:0;border-radius:6px;background:none;color:var(--text);text-align:left;font-size:13px;cursor:pointer;min-width:0}
+.logs-sql-pop button:hover,.logs-sql-pop button:focus-visible{background:#30365c}
+.logs-sql-pop button span{font-weight:650}
+.logs-sql-pop code{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.logs-sql-pop p{margin:0;padding:8px 10px}
+.logs-sql-plain{min-height:170px;font-family:var(--mono);font-variant-ligatures:none;font-size:13px;line-height:1.55;white-space:pre;overflow:auto;resize:vertical}
+.logs-sql-monaco{height:250px;border:1px solid #3a416c;border-radius:7px;background:#0f1229}
+.logs-sql-monaco:focus-within{border-color:var(--accent)}
+.logs-sql-note,.logs-sql-message,.logs-sql-status,.logs-sql-more{margin:0;overflow-wrap:anywhere}
+.logs-sql-status:empty{display:none}
+.logs-sql-status{font-variant-numeric:tabular-nums}
+.logs-sql-result{display:grid;gap:8px;min-width:0}
+.logs-sql-table{max-height:60vh;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#0f1229}
+.logs-sql-table:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.logs-sql-rows{min-width:100%;border-collapse:collapse;font-family:var(--mono);font-variant-ligatures:none;font-size:12px;line-height:1.5}
+.logs-sql-rows th{position:sticky;top:0;padding:7px 10px;background:var(--raised);color:var(--muted);text-align:left;font-weight:650;white-space:nowrap;border-bottom:1px solid var(--line)}
+.logs-sql-rows td{padding:6px 10px;border-top:1px solid #20254a;vertical-align:top;white-space:pre}
+.logs-sql-rows td.logs-sql-long{min-width:32ch;max-width:60ch;white-space:pre-wrap;overflow-wrap:anywhere}
+.logs-sql-rows tr[data-id]{cursor:pointer}
+.logs-sql-rows tr[data-id]:hover{background:#1d2143}
+.logs-sql-rows tr[data-id]:focus{outline:2px solid var(--accent);outline-offset:-2px}
+.logs-sql-null{color:var(--muted);font-style:italic}
+.logs-sql-number{text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:620px){.logs-sql-keys{display:none}.logs-sql .btn{min-height:44px}.logs-sql-table{max-height:70vh}.logs-sql-rows td.logs-sql-long{min-width:24ch;max-width:40ch}}
