@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const {readFile} = require('node:fs/promises');
 
 const TABS = ['Schedule', 'Budget & retries', 'Chains & Git', 'Harness', 'Claude setup', 'Report model', 'Logs', 'Recurring prompts', 'Folders', 'Server'];
-const LOG_KEYS = ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days'];
+const LOG_KEYS = ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'];
 const SAVED = 'Settings saved.';
 const RESTART = 'Settings saved. Restart NightAgent to apply listener or path changes.';
 const MAX_TAB_PRESSES = 40;
@@ -56,7 +56,7 @@ async function tabs(t, width) {
   assert.equal(texts.length, LOG_KEYS.length + 1);
   for (const [key, text] of texts) assert.ok(text.length >= 20, key + ' has no "i" text');
   const shown = await values(t);
-  assert.deepEqual(LOG_KEYS.map(key => shown.logs[key.split('.')[1]]), ['info', 10, 30, 200, 200, 7]);
+  assert.deepEqual(LOG_KEYS.map(key => shown.logs[key.split('.')[1]]), ['info', 10, 30, 200, 200, 7, 16000, 8, 'templates/logs-chat.txt']);
   assert.equal(shown.folders.logs, 'logs');
   await page.context().close(); // an open page would poll the service while the part restarts it
 }

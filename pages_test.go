@@ -256,13 +256,13 @@ func TestLogTail(t *testing.T) {
 }
 
 // api/logs belongs to the Logs page and is routed before api(), which holds the
-// engine lock for a whole request. Until that page exists, it finds nothing.
+// engine lock for a whole request. logsapi_test.go tests what it answers.
 func TestLogsAPIRoute(t *testing.T) {
 	for _, base := range []string{"", "/night"} {
 		e, _, get := pageFixture(t, base)
-		for _, path := range []string{"/api/logs", "/api/logs/", "/api/logs/range", "/api/logs/events/x"} {
+		for path, status := range map[string]int{"/api/logs": 200, "/api/logs/": 200, "/api/logs/range": 400, "/api/logs/events/x": 404} {
 			response := get(path)
-			if response.Code != 404 || response.Header().Get("Cache-Control") != "no-store" || !strings.Contains(response.Body.String(), `"log endpoint not found"`) {
+			if response.Code != status || response.Header().Get("Cache-Control") != "no-store" {
 				t.Errorf("%s%s: %d %q %s", base, path, response.Code, response.Header().Get("Cache-Control"), response.Body.String())
 			}
 		}
@@ -270,7 +270,7 @@ func TestLogsAPIRoute(t *testing.T) {
 		post.Header.Set("Content-Type", "application/json")
 		response := httptest.NewRecorder()
 		e.handler().ServeHTTP(response, post)
-		if response.Code != 404 || !strings.Contains(response.Body.String(), "log endpoint") {
+		if response.Code != 400 || !strings.Contains(response.Body.String(), "kind must be") {
 			t.Errorf("POST %s/api/logs/chat: %d %s", base, response.Code, response.Body.String())
 		}
 		if response := get("/api/logsx"); response.Code != 404 || strings.Contains(response.Body.String(), "log endpoint") {
