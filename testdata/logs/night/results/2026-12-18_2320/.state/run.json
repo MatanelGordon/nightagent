@@ -1,0 +1,64 @@
+{
+  "id": "2026-12-18_2320",
+  "started": "2026-12-18T23:20:10.611371647+02:00",
+  "finished": "2026-12-19T00:38:44.611333686+02:00",
+  "stop": "2026-12-19T07:30:00+02:00",
+  "cutoff": "0001-01-01T00:00:00Z",
+  "paused": false,
+  "steps": [
+    {
+      "name": "prompt.md",
+      "chain": "a",
+      "slug": "deps-update",
+      "status": "done",
+      "session": "0337df93-ab55-420b-a955-a7d3e1ff58df",
+      "harness": "codex",
+      "attempts": 1,
+      "failures": 0,
+      "waits": 0,
+      "started": "2026-12-18T23:20:10.904604855+02:00",
+      "finished": "2026-12-19T00:38:44.312950039+02:00",
+      "next": "0001-01-01T00:00:00Z",
+      "events": [
+        {
+          "at": "2026-12-18T23:20:10.611443477+02:00",
+          "status": "queued"
+        },
+        {
+          "at": "2026-12-18T23:20:10.904167597+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-19T00:38:44.31293284+02:00",
+          "status": "done"
+        }
+      ],
+      "branch": "night/2026-12-18_2320/chain-a",
+      "commits": "8d13c70 chore: update eslint and express",
+      "start_commit": "958a4a2115c5267f65f466091592ba87b10e36fe",
+      "diff": "2\t2\tpackage.json\n20\t17\tpackage-lock.json",
+      "report": "ready",
+      "report_next": "0001-01-01T00:00:00Z",
+      "report_at": "2026-12-19T07:13:31.6046007+02:00",
+      "options": {},
+      "digest": "94412522e2552440414c747ae1aa37cd5f88ae4b",
+      "output": {
+        "state": "cut",
+        "at": "2026-12-18T22:38:44.312065455Z",
+        "limit_mb": 5
+      }
+    }
+  ],
+  "origin": {
+    "kind": "recurring",
+    "schedule_id": "deps-update",
+    "name": "Dependency update",
+    "revision": "b2414641b97248c5b9e4e37de0d197e9",
+    "scheduled_for": "2026-12-18T20:00:00Z",
+    "admitted_at": "2026-12-18T21:20:10.611Z",
+    "timezone": "Asia/Jerusalem",
+    "scheduled_local": "2026-12-18T22:00:00+02:00",
+    "summary": "Cron 0 0,22 * * *",
+    "occurrence_id": "deps-update@2026-12-18T20:00:00Z"
+  }
+}
