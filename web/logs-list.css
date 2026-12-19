@@ -1,1 +1,122 @@
-/* The list of the Logs page. page-list fills it. */
+/* The range, the list and its details on the Logs page (logs-range.js, logs-list.js). */
+
+/* The range: presets, start, end, sources and what the server says about the size */
+.logs-range-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px}
+.logs-range-form label{display:grid;gap:5px;font-size:12px;font-weight:650;color:var(--muted);min-width:0}
+.logs-range-form select{width:auto;min-width:150px;padding:8px 10px}
+.logs-range-form input[type=datetime-local]{width:auto;min-width:200px;padding:8px 10px;color-scheme:dark}
+.logs-range-form [aria-invalid=true]{border-color:var(--rose)}
+.logs-zone{align-self:center;color:var(--muted);font-size:12px}
+.logs-range-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:8px;font-size:13px}
+.logs-range-line:empty{display:none}
+.logs-range-line.error{color:var(--rose)}
+.logs-range-line .btn,.logs-yellow .btn{min-height:32px;padding:6px 11px}
+
+/* Sources, events: a details element whose list floats */
+.logs-pop{position:relative}
+.logs-pop>summary{list-style:none;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;background:var(--raised);color:var(--text);font-weight:650;font-size:13px;padding:8px 12px;min-height:37px;cursor:pointer}
+.logs-pop>summary::-webkit-details-marker{display:none}
+.logs-pop>summary::after{content:"▾";color:var(--muted);font-size:11px}
+.logs-pop>summary:hover{background:#30365c}
+.logs-pop-body{position:absolute;z-index:2;left:0;top:calc(100% + 6px);display:grid;gap:4px;width:max-content;min-width:240px;max-width:min(420px,calc(100vw - 32px));max-height:min(420px,70vh);overflow:auto;padding:10px;border:1px solid #3a416c;border-radius:10px;background:var(--raised);box-shadow:0 12px 34px #0009}
+.logs-pop-body fieldset{border:0;margin:0;padding:0;display:grid;gap:2px;min-width:0}
+.logs-pop-body legend{padding:0 0 6px;font-size:12px;color:var(--muted)}
+.logs-check{display:flex;align-items:flex-start;gap:9px;padding:6px 4px;border-radius:6px;font-size:13px;font-weight:500;overflow-wrap:anywhere;cursor:pointer}
+.logs-check:hover{background:#ffffff0d}
+.logs-check input{flex:none;margin-top:1px}
+.logs-check span{min-width:0}
+.logs-check small{display:block;font-size:11px;line-height:1.45}
+.logs-check .logs-count{margin-left:auto;padding-left:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+
+/* The yellow lines */
+.logs-yellow-lines{display:grid;gap:8px}
+.logs-yellow-lines:empty{display:none}
+.logs-yellow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;border:1px solid #5c4b39;background:#302838;border-radius:8px;padding:9px 12px;color:#ffda99;overflow-wrap:anywhere}
+
+/* Follow and the download menu beside the title */
+.logs-follow[aria-pressed=true]{border-color:#4a4050;background:#292638;color:var(--accent)}
+.logs-follow i{display:inline-block;width:9px;height:9px;border:2px solid currentColor;border-radius:50%}
+.logs-follow[aria-pressed=true] i{background:currentColor}
+.logs-menu{position:relative}
+.logs-menu-list{position:absolute;z-index:3;right:0;top:calc(100% + 6px);display:grid;min-width:250px;max-width:calc(100vw - 32px);padding:6px;border:1px solid #3a416c;border-radius:10px;background:var(--raised);box-shadow:0 12px 34px #0009}
+.logs-menu-list [role=menuitem]{display:block;text-align:left;border:0;border-radius:6px;background:none;color:var(--text);font:inherit;font-size:13px;padding:9px 11px;cursor:pointer;overflow-wrap:anywhere}
+.logs-menu-list [role=menuitem]:hover,.logs-menu-list [role=menuitem]:focus{background:#30365c;text-decoration:none;outline:none}
+.logs-menu-list [role=menuitem][aria-disabled=true]{color:var(--muted);cursor:default}
+.logs-menu-list [role=separator]{border-top:1px solid var(--line);margin:5px 4px}
+.logs-menu-said{margin:4px 11px;color:var(--muted);font-size:12px}
+
+/* Filters above the list */
+.logs-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+.logs-filters input[type=search]{flex:1 1 220px;width:auto;padding:8px 11px}
+.logs-filters select{width:auto;max-width:240px;padding:8px 10px}
+.logs-chips{display:flex;flex-wrap:wrap;gap:6px}
+.logs-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;background:#262b4e;color:var(--muted);font:inherit;font-size:12px;font-weight:650;padding:6px 11px;min-height:32px;cursor:pointer}
+.logs-chip:hover{color:var(--text)}
+.logs-chip[aria-pressed=true]{color:#1a1722;background:var(--accent);border-color:var(--accent)}
+.logs-chip b{font-weight:650;font-variant-numeric:tabular-nums}
+.logs-filters .btn{min-height:34px;padding:7px 12px}
+.logs-note{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 8px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.logs-note:empty{display:none}
+.logs-note .btn{min-height:30px;padding:5px 10px}
+
+/* The list: a grid of fixed rows, drawn only where it is seen */
+.logs-grid{--logs-row:30px;position:relative;border:1px solid var(--line);border-radius:9px;background:#0f1229;min-width:0}
+.logs-head,.logs-row{display:grid;grid-template-columns:112px 44px minmax(90px,170px) minmax(60px,120px) minmax(0,1fr);gap:0 10px;align-items:center;padding:0 10px}
+.logs-head{height:32px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.04em}
+.logs-viewport{position:relative;max-height:min(62vh,620px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
+.logs-grid:has(~.logs-details:not([hidden])) .logs-viewport{max-height:min(36vh,360px)}
+.logs-space{position:relative;overflow:hidden}
+.logs-rows{position:absolute;left:0;right:0;top:0}
+.logs-row{height:var(--logs-row);font-size:12px;cursor:pointer;border-bottom:1px solid #1b1f3d}
+.logs-row:hover{background:#1a1e3d}
+.logs-row[aria-selected=true]{background:#292638}
+.logs-row:focus{outline:2px solid var(--accent);outline-offset:-2px}
+.logs-row>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.logs-time{font-family:var(--mono);font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.logs-level{font-size:11px;font-weight:700;letter-spacing:.03em}
+.logs-row.level-error .logs-level{color:var(--rose)}
+.logs-row.level-warn .logs-level{color:#ffd37d}
+.logs-row.level-info .logs-level{color:#9fd8c0}
+.logs-row.level-debug .logs-level{color:var(--muted)}
+.logs-event{font-family:var(--mono);font-size:11px}
+.logs-step{color:var(--muted)}
+.logs-fields{color:var(--muted);margin-left:8px;font-family:var(--mono);font-size:11px}
+.logs-empty{display:grid;gap:12px;justify-items:start;padding:28px 16px;color:var(--muted)}
+.logs-empty h3{color:var(--text)}
+.logs-empty p{margin:0}
+.logs-newest{position:absolute;z-index:1;right:14px;top:40px;border:1px solid #4a4050;border-radius:99px;background:#292638;color:var(--accent);font:inherit;font-size:12px;font-weight:650;padding:5px 11px;cursor:pointer}
+
+/* The details of a row */
+.logs-details{margin-top:12px;border:1px solid var(--line);border-radius:9px;background:#12152d;padding:14px;min-width:0}
+.logs-details:focus{outline:none}
+.logs-details-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.logs-details-bar h2{margin:0;font-size:16px;overflow-wrap:anywhere}
+.logs-details-bar .logs-back{display:none}
+.logs-details p{margin:0 0 10px;line-height:1.55;overflow-wrap:anywhere}
+.logs-details .meta{grid-template-columns:minmax(90px,max-content) minmax(0,1fr);gap:6px 14px;margin:12px 0;font-size:13px}
+.logs-details .meta dt{font-family:var(--mono);font-size:12px}
+.logs-details pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.55}
+.logs-hint{border-left:3px solid var(--accent);padding-left:10px}
+.logs-said{border:1px solid #5c4b39;background:#302838;border-radius:8px;padding:9px 12px;color:#ffda99}
+.logs-text{margin-top:10px;max-height:340px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#0b0d1e;padding:11px;color:#c8ccef}
+.logs-details .actions{margin-top:6px}
+.logs-details .actions .btn{min-height:34px;padding:7px 12px}
+
+@media(max-width:620px){
+  .logs-range-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .logs-range-form>*{min-width:0}
+  .logs-range-form select,.logs-range-form input[type=datetime-local]{width:100%;min-width:0}
+  .logs-range-form .logs-preset,.logs-range-form .logs-pop,.logs-zone{grid-column:1/-1}
+  .logs-pop[open]{flex-basis:100%}
+  .logs-pop-body{position:static;width:auto;max-width:none;margin-top:6px;box-shadow:none}
+  .logs-filters select{flex:1 1 40%;max-width:none}
+  .logs-grid{--logs-row:52px}
+  .logs-head{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .logs-row{grid-template-columns:auto auto minmax(0,1fr);grid-template-rows:24px 22px;gap:0 8px;align-content:center}
+  .logs-row .logs-step{display:none}
+  .logs-row .logs-message{grid-column:1/-1}
+  .logs-viewport,.logs-grid:has(~.logs-details:not([hidden])) .logs-viewport{max-height:60vh}
+  .logs-details{position:fixed;inset:0;z-index:5;margin:0;border:0;border-radius:0;overflow:auto;padding:16px}
+  .logs-details-bar .logs-back{display:inline-flex}
+  .logs-details-bar .logs-close{display:none}
+}

@@ -1,0 +1,209 @@
+'use strict';
+
+// Flows 1 and 2 of the part list: the range and its sources (F3), and the list
+// with its scrolling through 200,000 rows (F4, A11).
+
+const assert = require('node:assert/strict');
+const {ZONE, STEP, BIG, JUMPS, JUMP_MS, CAP_PX, MINUTE, HOUR, sleep, partsOf, wall, short, many, stateLine, body, logsPage, state, loads, settled, lastRange, viewport, drawn, listed} = require('./logs-list-flows-common.cjs');
+
+// ---- 1. Range and sources (F3) --------------------------------------------------------
+
+async function rangeFlow(t, width, run) {
+  const page = await logsPage(t, width);
+  const times = {started: Date.parse(run.started), finished: Date.parse(run.finished)};
+  const state0 = stateLine(run.id, times);
+  page.serve('range', () => body(state0, many(run.id, 30, Date.now() - 20 * MINUTE)));
+  await page.goto(t.url + '#logs');
+  await settled(page);
+  const preset = page.getByLabel('Range', {exact: true});
+  const from = page.getByLabel('From', {exact: true});
+  const to = page.getByLabel('To', {exact: true});
+  assert.equal(await preset.inputValue(), 'day');
+  let asked = lastRange(page);
+  assert.equal(await from.inputValue(), wall(Date.parse(asked.get('from'))), 'the start is not shown in ' + ZONE);
+  assert.equal(await to.inputValue(), wall(Date.parse(asked.get('to'))));
+  await page.locator('[data-area=range]').getByText('Times in ' + ZONE).waitFor();
+  // Last hour: the size first, then the rows, because they are few.
+  let before = await loads(page);
+  const sizes = page.seen.sizes.length;
+  await preset.selectOption('hour');
+  await settled(page, before);
+  asked = lastRange(page);
+  assert.equal(Date.parse(asked.get('to')) - Date.parse(asked.get('from')), HOUR);
+  assert.equal(page.seen.sizes.length, sizes + 1, 'the size was not asked for first');
+  assert.equal(page.seen.sizes.at(-1).searchParams.get('from'), asked.get('from'));
+  before = await loads(page);
+  await preset.selectOption('week');
+  await settled(page, before);
+  asked = lastRange(page);
+  assert.equal(Date.parse(asked.get('to')) - Date.parse(asked.get('from')), 7 * 24 * HOUR);
+  // Start after end, and a range in the future: said at the field, nothing asked.
+  const requests = () => page.seen.ranges.length + page.seen.sizes.length;
+  const count = requests();
+  await preset.selectOption('custom');
+  await from.fill('2026-12-18T10:00');
+  await to.fill('2026-12-18T09:00');
+  await page.getByText('The start must be before the end.').waitFor();
+  assert.equal(await from.getAttribute('aria-invalid'), 'true');
+  await from.fill(wall(Date.now() + 2 * HOUR));
+  await to.fill(wall(Date.now() + 3 * HOUR));
+  await page.getByText('This range is in the future.').waitFor();
+  await sleep(1200);
+  assert.equal(requests(), count, 'a wrong range was asked for');
+  // A large range: the page asks before it loads.
+  page.serve('size', () => ({bytes: 325058560, rows: 180400, sources: [{source: 'app', bytes: 91000, rows: 412}]}));
+  const start = Date.now() - 5 * HOUR;
+  await from.fill(wall(start));
+  await to.fill(wall(start + 3 * HOUR));
+  await page.getByText('About 180,000 rows, 310 MB to read on the server.').waitFor();
+  assert.equal(await from.getAttribute('aria-invalid'), null);
+  const ranges = page.seen.ranges.length;
+  await sleep(300);
+  assert.equal(page.seen.ranges.length, ranges, 'a large range was loaded without asking');
+  before = await loads(page);
+  await page.locator('[data-area=range]').getByRole('button', {name: 'Load', exact: true}).click();
+  await settled(page, before);
+  asked = lastRange(page);
+  assert.equal(asked.get('from'), new Date(Date.parse(wall(start) + ':00Z') - offsetOf(start)).toISOString());
+  page.serve('size', () => ({bytes: 91000, rows: 412, sources: []}));
+  // Sources: all sessions, then one step.
+  const sources = page.locator('[data-area=range] summary');
+  assert.equal(await sources.innerText(), 'Sources: NightAgent');
+  await sources.click();
+  await page.getByLabel('All sessions in the range').check();
+  before = await loads(page);
+  await sources.click();
+  await settled(page, before);
+  assert.deepEqual([lastRange(page).get('app'), lastRange(page).get('steps')], ['1', 'all']);
+  assert.equal(await sources.innerText(), 'Sources: NightAgent, all sessions');
+  await preset.selectOption('day');
+  await settled(page, before + 1);
+  await sources.click();
+  await page.getByLabel('All sessions in the range').uncheck();
+  await page.getByLabel('NightAgent', {exact: true}).uncheck();
+  await page.getByLabel(new RegExp('^' + STEP.replace('.md', '') + '\\b')).check();
+  before = await loads(page);
+  await sources.click();
+  await settled(page, before);
+  assert.deepEqual([lastRange(page).get('app'), lastRange(page).getAll('step')], [null, [run.id + '/' + STEP]]);
+  assert.equal(await sources.innerText(), 'Sources: 1 step');
+  await sources.click();
+  await page.getByLabel(new RegExp('^' + STEP.replace('.md', '') + '\\b')).uncheck();
+  await sources.click();
+  await page.getByText('Choose at least one source.').waitFor();
+  await sources.click();
+  await page.getByLabel('NightAgent', {exact: true}).check();
+  before = await loads(page);
+  await sources.click();
+  await settled(page, before);
+  // Last run: a minute before it began to a minute after it ended.
+  before = await loads(page);
+  await preset.selectOption('run');
+  await settled(page, before);
+  asked = lastRange(page);
+  assert.deepEqual([Date.parse(asked.get('from')), Date.parse(asked.get('to'))], [times.started - MINUTE, times.finished + MINUTE]);
+  // Stop keeps what arrived; Continue brings the rest.
+  const rest = many(run.id, 20, Date.now() - 10 * MINUTE);
+  page.serve('range', async url => url.searchParams.getAll('after').length ? body(state0, rest) : (await sleep(2500), body(state0, rest)));
+  before = await loads(page);
+  await preset.selectOption('hour');
+  await page.locator('[data-area=range]').getByRole('button', {name: 'Stop'}).click();
+  await settled(page, before);
+  const line = page.locator('[data-area=banner]').getByText(/^Stopped\. Loaded up to \d\d:\d\d\.$/);
+  await line.waitFor();
+  page.serve('range', () => body(state0, rest));
+  await page.locator('[data-area=banner]').getByRole('button', {name: 'Continue'}).click();
+  await page.waitForFunction(() => logsDB.state.rows === 20 && logsDB.state.complete);
+  await line.waitFor({state: 'detached'});
+  // A broken connection: the rows stay, Continue goes on behind the last of each source.
+  const all = many(run.id, 50, Date.now() - 30 * MINUTE);
+  page.serve('range', url => url.searchParams.getAll('after').length ?
+    body(state0, all.filter(item => Number(JSON.parse(item).ref.split(':')[2]) > Number(url.searchParams.get('after').split(':')[2]))) :
+    [state0, ...all.slice(0, 30), all[30].slice(0, 40)].join('\n'));
+  before = await loads(page);
+  await preset.selectOption('day');
+  await settled(page, before);
+  await page.locator('[data-area=banner]').getByText('Loaded up to ' + short(JSON.parse(all[29]).ts) + '.').waitFor();
+  await page.locator('[data-area=banner]').getByRole('button', {name: 'Continue'}).click();
+  await page.waitForFunction(() => logsDB.state.rows === 50 && logsDB.state.complete);
+  await t.sideways(page);
+  await page.close();
+}
+
+// The offset of NightAgent's timezone from UTC at a time, in ms.
+function offsetOf(ms) {
+  const p = partsOf(ms);
+  return Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000;
+}
+
+// ---- 2. The list and its scrolling (F4, A11) -----------------------------------------------
+
+async function scrolling(t, width, big) {
+  const page = await logsPage(t, width);
+  page.serve('range', () => big.text);
+  await page.goto(t.url + '#logs');
+  await settled(page);
+  await listed(page, BIG);
+  const grid = page.getByRole('grid', {name: 'Rows of the log'});
+  assert.equal(await grid.getAttribute('aria-rowcount'), String(BIG + 1));
+  assert.equal((await drawn(page))[0], BIG, 'the newest row is not on top');
+  const port = viewport(page);
+  const geometry = await port.evaluate(element => ({height: element.scrollHeight, row: element.querySelector('[role=row][data-id]').offsetHeight}));
+  assert.ok(geometry.height <= CAP_PX, 'the list is ' + geometry.height + ' pixels high');
+  assert.ok(geometry.row * BIG > CAP_PX, 'the rows fit below the cap, so the cap is not tested');
+  // 20 jumps to random places: from the scroll to the drawn rows, measured in the page.
+  const jumps = await page.evaluate(async ([count, jumps]) => {
+    const port = document.querySelector('[data-area=list] .logs-viewport');
+    const times = [];
+    const wrong = [];
+    for (let i = 0; i < jumps; i++) {
+      const started = performance.now();
+      port.scrollTop = Math.random() * (port.scrollHeight - port.clientHeight);
+      const top = String(Math.round(port.scrollTop));
+      while (port.dataset.drawn !== top) await new Promise(resolve => requestAnimationFrame(resolve));
+      times.push(performance.now() - started);
+      // The drawn rows are the rows of the view at their places, newest first.
+      const rows = [...port.querySelectorAll('[role=row][data-id]')];
+      const index = Number(rows[0].getAttribute('aria-rowindex')) - 2;
+      const want = (await logsDB.page(count - index - rows.length, rows.length)).map(row => row.id).reverse();
+      if (JSON.stringify(want) !== JSON.stringify(rows.map(row => Number(row.dataset.id)))) wrong.push(index);
+      const box = port.getBoundingClientRect();
+      if (!rows.some(row => { const r = row.getBoundingClientRect(); return r.top <= box.top + 1 && r.bottom > box.top; })) wrong.push('no row at the top after ' + index);
+    }
+    times.sort((a, b) => a - b);
+    return {median: times[Math.floor(times.length / 2)], wrong};
+  }, [BIG, JUMPS]);
+  assert.deepEqual(jumps.wrong, [], 'rows drawn at the wrong place');
+  assert.ok(jumps.median < JUMP_MS, 'the median jump took ' + Math.round(jumps.median) + ' ms');
+  console.log('list: ' + JUMPS + ' jumps in ' + BIG + ' rows at ' + width + ' pixels, median ' + jumps.median.toFixed(1) + ' ms');
+  // The bottom of the list: the oldest row, whole, also beyond the height of an element.
+  await port.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  await listed(page, BIG);
+  const bottom = await port.evaluate(element => {
+    const rows = [...element.querySelectorAll('[role=row][data-id]')];
+    const last = rows.at(-1);
+    return {id: Number(last.dataset.id), index: Number(last.getAttribute('aria-rowindex')), inside: last.getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom + 1};
+  });
+  assert.deepEqual(bottom, {id: 1, index: BIG + 1, inside: true});
+  // Home and End by keyboard.
+  await port.evaluate(element => { element.scrollTop = 0; });
+  await listed(page, BIG);
+  await page.locator('[data-area=list] [role=row][data-id]').first().focus();
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => document.activeElement?.dataset.id === '1');
+  await page.keyboard.press('Home');
+  await page.waitForFunction(id => document.activeElement?.dataset.id === String(id), BIG);
+  await page.keyboard.press('ArrowDown');
+  await page.waitForFunction(id => document.activeElement?.dataset.id === String(id - 1), BIG);
+  await t.sideways(page);
+  await page.close();
+}
+
+
+function bigData(run) {
+  const start = Date.now() - 8 * HOUR;
+  const lines = many(run.id, BIG, start);
+  return {text: body(stateLine(run.id, {started: start, finished: start + 8 * HOUR}), lines)};
+}
+
+module.exports = {rangeFlow, scrolling, bigData};
