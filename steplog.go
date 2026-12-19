@@ -93,8 +93,9 @@ func lastTime(path string) int64 {
 	return ms
 }
 
-// write adds one line. When the limit of the attempt is reached, one line says
-// so and the rest of the attempt is not stored.
+// write adds a line, or several when the text holds newlines, as an error of
+// Git can: each gets its own time. When the limit of the attempt is reached,
+// one line says so and the rest of the attempt is not stored.
 func (l *stepLog) write(line string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -108,7 +109,11 @@ func (l *stepLog) write(line string) {
 		events.emit(stepLogFull, l.at, fmt.Sprintf("%s reached the limit of %s for the output of one attempt, so the rest of it is not stored", outputName(l.at.Step, ""), sizeText(l.limit)), fields{"limit_mb": int(l.limit >> 20), "err": fmt.Sprintf("limit of %s reached", sizeText(l.limit))})
 		return
 	}
-	l.put(text)
+	for text != "" {
+		end := strings.IndexByte(text, '\n') + 1
+		l.put(text[:end])
+		text = text[end:]
+	}
 }
 
 // put writes a line and its time.
