@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Add the **Logs** page. Choose a range and its sources, NightAgent's records and the sessions of the agents, and read them in one time line: filter by text, level, event, run and step, open the details of a row with what to do next, and go from **Problems** to the command that failed in three clicks. **Follow** adds new rows every two seconds. **Download** saves the rows of a filter, the whole range, or a run as ZIP with its sessions and answers. Run and step pages have a **Logs** button. See [Logs](docs/LOGS.md#the-logs-page).
 - The **SQL** tab of the Logs page runs SQLite on the loaded rows in the browser, with an editor that completes and explains tables, columns and events, eight example queries and the last 20 of yours. Only `select`, `with` and `explain` work.

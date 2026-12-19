@@ -5,7 +5,7 @@ NightAgent is a headless service for running coding-agent prompt files overnight
 ## Install on the Linux VM
 
 ```sh
-unzip nightagent-0.1.1.zip
+unzip nightagent-0.2.0.zip
 sudo ./install.sh
 sudoedit /opt/nightagent/config/nightagent.yaml /opt/nightagent/config/nightagent.env
 sudo -u nightagent -H env PATH=/usr/local/bin:/usr/bin:/bin /opt/nightagent/bin/nightagent -environment /opt/nightagent/config/nightagent.env -config /opt/nightagent/config/nightagent.yaml claude-setup -dry-run

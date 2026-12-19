@@ -5,7 +5,7 @@
 <br>
 <br>
 
-[![Version](https://img.shields.io/badge/version-0.1.1-f2b84b?style=flat-square&labelColor=161936)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.2.0-f2b84b?style=flat-square&labelColor=161936)](CHANGELOG.md)
 [![Go](https://img.shields.io/badge/go-1.21%2B-00ADD8?style=flat-square&logo=go&logoColor=white&labelColor=161936)](go.mod)
 ![Linux amd64 and arm64](https://img.shields.io/badge/linux-amd64%20%7C%20arm64-9b9fff?style=flat-square&logo=linux&logoColor=white&labelColor=161936)
 ![Runs fully offline](https://img.shields.io/badge/runtime-fully%20offline-4fd18b?style=flat-square&labelColor=161936)
@@ -136,13 +136,13 @@ share/
 
 ## Quick start
 
-NightAgent ships as a single offline zip for a Linux VM (x86-64 or ARM64, systemd). Download the built zip from [release/](release/) (stored with Git LFS), or build it on a connected machine with `make toolchains dist`. Copy `nightagent-0.1.1.zip` to the VM, then:
+NightAgent ships as a single offline zip for a Linux VM (x86-64 or ARM64, systemd). Download the built zip from [release/](release/) (stored with Git LFS), or build it on a connected machine with `make toolchains dist`. Copy `nightagent-0.2.0.zip` to the VM, then:
 
 ```sh
 # 1. Install: a systemd service and a "nightagent" user, files under /opt/nightagent.
 #    Copies the Claude connection settings that work for you to that user. To run as yourself, add
 #    --user "$USER" and start the commands below at /opt, with no sudo.
-unzip nightagent-0.1.1.zip -d nightagent-0.1.1 && cd nightagent-0.1.1
+unzip nightagent-0.2.0.zip -d nightagent-0.2.0 && cd nightagent-0.2.0
 sudo ./install.sh
 
 # 2. Configure the harness command, schedule and vLLM endpoint
