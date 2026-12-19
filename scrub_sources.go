@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 )
 
@@ -19,6 +20,15 @@ func settingSecrets(s *settings) []string {
 	}
 	return values
 }
+
+// secretName is the name of a variable that holds a secret: one of these
+// words of its name between _, - or ., or a name that ends in PASSWORD,
+// PASSWD, TOKEN or SECRET, as PGPASSWORD does. It is narrower than secretKey,
+// which the Claude settings merge keeps, so that GIT_AUTHOR_NAME,
+// SSH_AUTH_SOCK or XAUTHORITY, whose values are everywhere in the log, are not
+// taken for secrets. SESSION counts only as the last word, so that
+// DBUS_SESSION_BUS_ADDRESS does not.
+var secretName = regexp.MustCompile(`(?i)(?:^|[_.-])(?:TOKENS?|SECRETS?|PASSWORDS?|PASSWD|PASSPHRASE|CREDENTIALS?|COOKIES?|APIKEY|(?:API|PRIVATE|ACCESS|SECRET|SESSION)[_.-]KEY)(?:[_.-]|$)|(?:^|[_.-])SESSION$|(?:PASSWORD|PASSWD|TOKEN|SECRET)$`)
 
 // secretEnviron is the environment that is searched for secrets: the
 // process's own. The log reads it when it is made and at each open and
@@ -37,7 +47,7 @@ func environmentSecrets(environ []string) []string {
 	var values []string
 	for _, entry := range environ {
 		name, value, _ := strings.Cut(entry, "=")
-		if secretKey.MatchString(name) && len(value) >= minEnvironmentSecret {
+		if secretName.MatchString(name) && len(value) >= minEnvironmentSecret {
 			values = append(values, value)
 		}
 	}
@@ -67,7 +77,7 @@ func readClaude() (values []string, stamp string) {
 		}
 		variables, _ := file.tree["env"].(map[string]any)
 		for name, value := range variables {
-			if text, ok := value.(string); ok && secretKey.MatchString(name) && len(text) >= minEnvironmentSecret {
+			if text, ok := value.(string); ok && secretName.MatchString(name) && len(text) >= minEnvironmentSecret {
 				values = append(values, text)
 			}
 		}

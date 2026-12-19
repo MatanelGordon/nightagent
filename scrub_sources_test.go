@@ -99,3 +99,66 @@ func TestScrubEnvironmentRead(t *testing.T) {
 		t.Errorf("after configure, read %d times: %q", reads, got)
 	}
 }
+
+// TestScrubNames: a variable of the environment or of env in Claude's
+// settings is secret when a word of its name says so, not when its name only
+// contains such letters, as GIT_AUTHOR_NAME and SSH_AUTH_SOCK do.
+func TestScrubNames(t *testing.T) {
+	secret := []string{
+		"TOKEN", "GITHUB_TOKEN", "GH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "AWS_SESSION_TOKEN", "AUTH_TOKEN",
+		"ANTHROPIC_API_KEY", "OPENAI_APIKEY", "AWS_SECRET_ACCESS_KEY", "AWS_ACCESS_KEY_ID", "SSH_PRIVATE_KEY", "SECRET_KEY_BASE",
+		"CLIENT_SECRET", "client_secret", "DB_PASSWORD", "PGPASSWORD", "SMTP_PASSWD", "GOOGLE_APPLICATION_CREDENTIALS", "GIT_CREDENTIAL",
+		"SESSION_COOKIE", "CLAUDE_SESSION", "my-api-key", "NIGHTAGENT_REPORT_TOKEN",
+	}
+	plain := []string{
+		"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "SSH_AUTH_SOCK", "XAUTHORITY",
+		"TOKENIZERS_PARALLELISM", "KEYBOARD_LAYOUT", "SSH_KEY_PATH", "PWD", "OLDPWD", "DBUS_SESSION_BUS_ADDRESS", "AUTHOR", "MONKEY_PATCH", "PATH",
+	}
+	value := "long-enough-value"
+	var claude []string
+	for _, c := range []struct {
+		names []string
+		want  int
+	}{{secret, 1}, {plain, 0}} {
+		for _, name := range c.names {
+			if got := environmentSecrets([]string{name + "=" + value}); len(got) != c.want {
+				t.Errorf("%s: %d values", name, len(got))
+			}
+			claude = append(claude, `"`+name+`":"`+name+"-"+value+`"`)
+		}
+	}
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	must(t, os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"env":{`+strings.Join(claude, ",")+`}}`), 0600))
+	values, _ := readClaude()
+	if len(values) != len(secret) {
+		t.Errorf("Claude's settings: %d secrets, want %d", len(values), len(secret))
+	}
+	for _, found := range values {
+		for _, name := range plain {
+			if found == name+"-"+value {
+				t.Errorf("Claude's %s was taken for a secret", name)
+			}
+		}
+	}
+	// The pattern of the Claude settings merge stays as it was.
+	if !secretKey.MatchString("authorization") {
+		t.Error("the merge no longer hides authorization")
+	}
+
+	// A neutral author of commits is in no record hidden.
+	t.Setenv("GIT_AUTHOR_NAME", "NightAgent")
+	t.Setenv("GIT_COMMITTER_EMAIL", "noreply@nightagent.invalid")
+	t.Setenv("SSH_AUTH_SOCK", "/run/user/1000/ssh-agent.socket")
+	t.Setenv("NIGHTLY_API_TOKEN", "envsec88")
+	l := openTestLog(t, time.Date(2026, 12, 18, 17, 0, 0, 0, time.UTC), nil)
+	l.emit(serviceStarted, where{}, "NightAgent 0.2.0 listening on 127.0.0.1:8080", fields{"version": "0.2.0", "mode": "serve", "address": "127.0.0.1:8080", "previous_stop": "none", "runs": 0})
+	l.emit(worktreeCreated, where{Run: "r"}, "Worktree made by NightAgent for envsec88", fields{"chain": "a", "repo": "/srv/repo", "branch": "nightagent/r-a", "path": "/run/user/1000/ssh-agent.socket"})
+	text := strings.Join(l.lines(t), "\n")
+	if strings.Count(text, hidden) != 1 || !strings.Contains(text, `"NightAgent 0.2.0 listening on 127.0.0.1:8080"`) || !strings.Contains(text, "ssh-agent.socket") {
+		t.Errorf("records:\n%s", text)
+	}
+	if got := l.scrubber().line("NightAgent noreply@nightagent.invalid envsec88"); got != "NightAgent noreply@nightagent.invalid "+hidden {
+		t.Errorf("scrubbed: %q", got)
+	}
+}
