@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,6 +40,23 @@ func workersGone(t *testing.T, e *engine) {
 }
 
 var _ = addEventCases(
+	eventCase{event: "service.failed", variant: "unsafe step name", cause: func(t *testing.T, got *capturedEvents) {
+		// A step name in run.json becomes a path, so it must be a safe name, as the API demands.
+		s := quietSettings(t, nil)
+		night := run{ID: "2026-12-18_1700", Steps: []*step{{Name: "../../outside.md", Status: "done", Attempts: 1}}}
+		b, err := json.Marshal(night)
+		must(t, err)
+		state := filepath.Join(s.folder("results"), night.ID, ".state")
+		must(t, os.MkdirAll(state, 0750))
+		write(t, filepath.Join(state, "run.json"), string(b))
+		if e, err := newEngine(s); err == nil {
+			e.close()
+			t.Fatal("a run with an unsafe step name was taken")
+		} else if !strings.Contains(err.Error(), "../../outside.md") || !strings.Contains(err.Error(), night.ID) {
+			t.Fatalf("the error does not name the step and the run: %v", err)
+		}
+		wantFailed(t, got, "start")
+	}},
 	eventCase{event: "run.state_failed", variant: "session not saved", cause: func(t *testing.T, got *capturedEvents) {
 		// NightAgent does not stop when the session of a step cannot be saved, so
 		// step.interrupted would be false. The step keeps its state until a restart.

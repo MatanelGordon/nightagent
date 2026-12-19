@@ -170,6 +170,9 @@ func (e *engine) recover() error {
 		}
 		var steps, reports []string
 		for _, p := range r.Steps {
+			if !safeName(p.Name) { // A step name becomes a path, as in the API.
+				return fmt.Errorf("invalid step name %q in %s", p.Name, entry.Name())
+			}
 			if p.Status == "running" {
 				transition(&r, p, change{state: "queued", note: "Recovered after service restart"}, time.Now())
 				steps = append(steps, p.Name)
