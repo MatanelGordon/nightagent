@@ -4,14 +4,17 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -146,22 +149,6 @@ func TestLogDownload(t *testing.T) {
 			}
 		}
 	})
-	t.Run("the client goes away", func(t *testing.T) {
-		for _, q := range []logQuery{{Run: night.ID}, {From: q.From, App: true, AllSteps: true, Format: "jsonl"}} {
-			ctx, cancel := context.WithCancel(context.Background())
-			w := &logDownloadTestGone{header: http.Header{}, cancel: cancel}
-			done := make(chan struct{})
-			go func() {
-				e.logDownload(w, httptest.NewRequest("GET", "/api/logs/download", nil).WithContext(ctx), q)
-				close(done)
-			}()
-			select {
-			case <-done:
-			case <-time.After(5 * time.Second):
-				t.Fatalf("%+v goes on without its client", q)
-			}
-		}
-	})
 	if after := shareFiles(t, s); !reflect.DeepEqual(before, after) {
 		t.Errorf("the downloads changed the share:\n%v\n%v", before, after)
 	}
@@ -179,19 +166,52 @@ func logDownloadTestSorted(names []string) []string {
 	return sorted
 }
 
-// logDownloadTestGone is a client that goes away after the first bytes.
+// logDownloadTestGone is a client that goes away at the first bytes.
 type logDownloadTestGone struct {
 	header http.Header
 	cancel context.CancelFunc
-	wrote  int
+	writes int
 }
 
 func (g *logDownloadTestGone) Header() http.Header { return g.header }
 func (g *logDownloadTestGone) WriteHeader(int)     {}
 func (g *logDownloadTestGone) Write(p []byte) (int, error) {
-	g.wrote += len(p)
+	g.writes++
 	g.cancel()
 	return 0, errors.New("the client went away")
+}
+
+// TestLogDownloadGone: a client that goes away at the first bytes ends the
+// download of a range and of a ZIP, long before they have read their session.
+func TestLogDownloadGone(t *testing.T) {
+	e, s, night := logDownloadTestNight(t)
+	path := logReadStepLog(s.folder("results"), where{Run: night.ID, Step: "01a-tests.md"})
+	var lines []string
+	for i := 0; len(lines) < 60000; i++ {
+		sum := sha256.Sum256([]byte(strconv.Itoa(i)))
+		lines = append(lines, fmt.Sprintf("[stderr] %x %x", sum, sha256.Sum256(sum[:]))) // as little to compress as a log has
+	}
+	logReadTestAppend(t, path, logReadTestDay.Add(3*time.Second).UnixMilli(), lines...)
+	info, err := os.Stat(path)
+	must(t, err)
+	for _, q := range []logQuery{{Run: night.ID}, {From: logReadTestDay.Add(-time.Hour), App: true, AllSteps: true, Format: "jsonl"}} {
+		ctx, cancel := context.WithCancel(context.Background())
+		w := &logDownloadTestGone{header: http.Header{}, cancel: cancel}
+		before := logReadBytes.Load()
+		done := make(chan struct{})
+		go func() {
+			e.logDownload(w, httptest.NewRequest("GET", "/api/logs/download", nil).WithContext(ctx), q)
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%+v goes on without its client", q)
+		}
+		if read := logReadBytes.Load() - before; read > info.Size()/4 || w.writes == 0 || w.writes > 2 {
+			t.Errorf("%+v: read %d of a session of %d bytes, wrote %d times after the client went away", q, read, info.Size(), w.writes)
+		}
+	}
 }
 
 // logDownloadTestZip reads the files of a ZIP that a download gave.

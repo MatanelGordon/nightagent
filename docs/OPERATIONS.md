@@ -87,7 +87,7 @@ Back up `scheduled/`, `results/` and `archive/` together while the service is st
 
 ## Inspect problems from inside the VM
 
-Start with NightAgent's own log. Every error and warning is one record there, with the run and step it belongs to, the error and the last lines a failed program printed. [Logs](LOGS.md#find-last-nights-problems) has more ways to read it:
+From a browser, open **Logs**, press **Problems**, open the failed step and press **Failed commands of this step**. [Logs](LOGS.md#the-logs-page) explains the page. Inside the VM, start with NightAgent's own log. Every error and warning is one record there, with the run and step it belongs to, the error and the last lines a failed program printed. [Logs](LOGS.md#find-last-nights-problems) has more ways to read it:
 
 ```sh
 sudo sh -c 'cat /opt/nightagent/config/share/logs/nightagent-*.jsonl' | grep -E '"level":"(error|warn)"' | tail -n 20
@@ -119,7 +119,9 @@ Run `doctor` as the same user and with the same environment as the service to te
 | NightAgent restarted | `service.started` in the log says how the stop before it went: `clean`, `failed` or `unclean`. The record before it says why. The scheduler recovers previously running steps, writes `run.recovered`, and resumes the saved session if possible. |
 | Last night's run never started | Look for `schedule.triggered`, `run.nothing_to_start`, `run.not_started` or `schedule.missed` in the log around the start time. `schedule.missed` means NightAgent was not running then. |
 | Report stays queued | Look for `report.failed` in the log: it has the status and message of the model server and when the report is tried again. Test the vLLM connection from Settings. The run continues independently. |
-| The log folder has no new files | The share is full, read-only or gone. The journal has `log.write_failed` with the reason. The runs go on, and `log.write_resumed` says how many records are only in the journal once the folder can be written again. |
+| The log folder has no new files | The share is full, read-only or gone. The Logs page shows a yellow line with the reason, and the journal has `log.write_failed`. The runs go on, and `log.write_resumed` says how many records are only in the journal once the folder can be written again. |
+| The Logs page says "This browser cannot show the log" | The browser has no WebAssembly or no web workers. Use a current Chrome, Edge, Firefox or Safari. Until then the page offers the last 24 hours and the last run as files. |
+| **Ask** on the Logs page is off | The panel says why: no report model, a `report.context_window` below 8,000, or a `logs.chat_template` that is missing or lacks a word in braces. Test the vLLM connection from Settings. The rest of the page works without it. |
 | Git blocks a chain | Read the step log for the Git error. Check repo permissions, base ref, worktree path, and whether the generated branch already exists. |
 
 ## Run artifacts and offline smoke test
@@ -131,4 +133,4 @@ Run `doctor` as the same user and with the same environment as the service to te
 - `results/<run-id>/<step>.md` contains the emitted final result when available.
 - `responses/<run-id>/index.html` links to the self-contained reports.
 
-On the VM, run `sh testdata/offline-check.sh` from the extracted release. It installs a temporary standalone copy, runs fake Claude and a loopback fake model, and checks report generation, the log records of the night and the HTTP endpoint. To test with only loopback available, run the script in a network namespace that has loopback enabled, or use the already-isolated VM. It never changes the system service or production share.
+On the VM, run `sh testdata/offline-check.sh` from the extracted release. It installs a temporary standalone copy, runs fake Claude and a loopback fake model, and checks report generation, the log records of the night, a range of them through `/api/logs` and the HTTP endpoint. `make offline-check` on the release machine also checks the licences of SQLite and Monaco and that the program serves the files of the Logs page. To test with only loopback available, run the script in a network namespace that has loopback enabled, or use the already-isolated VM. It never changes the system service or production share.

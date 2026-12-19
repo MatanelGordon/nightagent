@@ -36,6 +36,9 @@ type outcome struct {
 	err             error
 }
 
+// stderrMark begins a line of the step log that the harness wrote on standard error.
+const stderrMark = "[stderr] "
+
 func execute(ctx context.Context, args []string, dir string, env []string, write func(string), saveSession func(string)) outcome {
 	result := outcome{code: -1}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
@@ -81,7 +84,7 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 			line := scanner.Text()
 			mu.Lock()
 			if isError {
-				write("[stderr] " + line)
+				write(stderrMark + line)
 				errorLines = appendDiagnostic(errorLines, line)
 				hiddenLines = appendDiagnostic(hiddenLines, hide.line(line))
 			} else {

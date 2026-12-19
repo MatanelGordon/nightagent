@@ -153,4 +153,22 @@ var _ = addEventCases(
 			}
 		}
 	}},
+	eventCase{event: "schedule.missed", variant: "start", cause: func(t *testing.T, got *capturedEvents) {
+		// A real start reads the last record of the log: service.stopped three hours
+		// ago, with the nightly run due two hours ago.
+		now := time.Now()
+		last, due := now.Add(-3*time.Hour).UTC().Truncate(time.Millisecond), now.Add(-2*time.Hour).Truncate(time.Minute)
+		s := quietSettings(t, nil)
+		s.values["schedule"]["start"] = due.In(s.zone).Format("15:04")
+		s.values["schedule"]["days"] = []string{due.In(s.zone).Weekday().String()}
+		folder := s.folder("logs")
+		must(t, os.MkdirAll(folder, 0750))
+		line := encodeRecord(record{Time: last, Level: "info", Event: "service.stopped", Message: "NightAgent stopped", Src: "service.go:1", def: serviceStopped}, fields{"mode": "serve", "reason": "signal", "uptime_s": 60})
+		must(t, os.WriteFile(filepath.Join(folder, logFileName(last, 1)), append(line, '\n'), 0640))
+		idleEngine(t, s)
+		found := got.named("schedule.missed")
+		if len(found) != 1 || !isTime(found[0], "due_at", due) || !isTime(found[0], "last_record_at", last) {
+			t.Fatalf("missed: %+v", found)
+		}
+	}},
 )

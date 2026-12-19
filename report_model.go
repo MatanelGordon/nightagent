@@ -131,8 +131,9 @@ func (e *modelError) Error() string {
 var markup = regexp.MustCompile(`<[^>]*>`)
 
 // newModelError reads the message of the server from JSON as vLLM, OpenAI and
-// FastAPI write it, or from text or HTML, and cuts it so that the whole error
-// has at most 300 characters.
+// FastAPI write it, or from text or HTML. It hides known secrets, because the
+// message goes to the browser, and then cuts it so that the whole error has at
+// most 300 characters.
 func newModelError(endpoint string, status int, body []byte) *modelError {
 	var reply struct {
 		Message string `json:"message"`
@@ -156,6 +157,7 @@ func newModelError(endpoint string, status int, body []byte) *modelError {
 		text = html.UnescapeString(markup.ReplaceAllString(string(body), " "))
 	}
 	failure := &modelError{Endpoint: endpoint, Status: status}
+	text = events.scrubber().text(text)
 	failure.Message = cutText(strings.Join(strings.Fields(text), " "), maxErrorChars-utf8.RuneCountInString(failure.Error())-2)
 	return failure
 }
@@ -231,7 +233,13 @@ func readReply(response *http.Response, onText func(string)) (modelReply, error)
 	return reply, nil
 }
 
-// readStream reads the parts of a streamed answer until [DONE].
+// streamStopped is an error of a stream that the model server had begun.
+type streamStopped struct{ error }
+
+func (s streamStopped) Unwrap() error { return s.error }
+
+// readStream reads the parts of a streamed answer until [DONE]. The server's
+// own words in an error line have known secrets hidden before they are cut.
 func readStream(body io.Reader, onText func(string)) (modelReply, error) {
 	var reply modelReply
 	var text strings.Builder
@@ -254,10 +262,10 @@ func readStream(body io.Reader, onText func(string)) (modelReply, error) {
 			Error json.RawMessage
 		}
 		if err := json.Unmarshal([]byte(data), &part); err != nil {
-			return reply, fmt.Errorf("the model server sent a broken part: %w", err)
+			return reply, streamStopped{fmt.Errorf("the model server sent a broken part: %w", err)}
 		}
 		if len(part.Error) > 0 && string(part.Error) != "null" {
-			return reply, fmt.Errorf("the model server stopped: %s", cutText(string(part.Error), maxErrorChars))
+			return reply, streamStopped{fmt.Errorf("the model server stopped: %s", cutText(events.scrubber().text(string(part.Error)), maxErrorChars))}
 		}
 		if part.Usage != nil {
 			reply.usage = *part.Usage
@@ -273,7 +281,10 @@ func readStream(body io.Reader, onText func(string)) (modelReply, error) {
 		}
 	}
 	reply.text = text.String()
-	return reply, scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return reply, streamStopped{err}
+	}
+	return reply, nil
 }
 
 type modelUsage struct {

@@ -28,22 +28,35 @@ func (e *engine) logDownload(w http.ResponseWriter, r *http.Request, q logQuery)
 	e.mu.Lock()
 	zone := e.s.zone
 	e.mu.Unlock()
+	logDownloadFile(w, r, q, zone, e.logRange)
+}
+
+// logDownloadFile writes the range that read gives as a file.
+func logDownloadFile(w http.ResponseWriter, r *http.Request, q logQuery, zone *time.Location, read logsReader) {
 	extension, kind := "jsonl", "application/x-ndjson; charset=utf-8"
 	if q.Format == "text" {
 		extension, kind = "txt", "text/plain; charset=utf-8"
 	}
 	out := logDownloadOpen(w, kind, "nightagent-"+q.From.UTC().Format("20060102T150405Z")+"."+extension)
 	file := &logDownloadRange{out: out, format: q.Format, zone: zone, q: q}
-	end, err := e.logRange(r.Context(), q, file.row)
+	end, err := read(r.Context(), q, file.row)
 	if err == nil {
 		err = file.end(end)
 	}
-	if err == nil {
-		err = out.buf.Flush()
+	out.finish(r, err)
+}
+
+// finish sends what is left, or answers an error: with its status before the
+// first byte, and after it with request.failed, unless the client went away.
+func (o *logDownloadWriter) finish(r *http.Request, err error) {
+	if err != nil && !o.started {
+		logsFailed(o.w, r, err)
+		return
 	}
-	if err != nil && !out.started {
-		logsFailed(w, r, err)
+	if sent := o.buf.Flush(); err == nil {
+		err = sent
 	}
+	logsBroken(r, err, o.failed)
 }
 
 // logDownloadWriter sends a file, with its headers before its first byte.
@@ -53,12 +66,10 @@ type logDownloadWriter struct {
 	kind, name string
 	started    bool
 	failed     error // the client went away
-	flusher    http.Flusher
 }
 
 func logDownloadOpen(w http.ResponseWriter, kind, name string) *logDownloadWriter {
 	out := &logDownloadWriter{w: w, kind: kind, name: name}
-	out.flusher, _ = w.(http.Flusher)
 	out.buf = bufio.NewWriterSize(out, logDownloadFlush)
 	return out
 }
@@ -77,9 +88,7 @@ func (o *logDownloadWriter) Write(p []byte) (int, error) {
 		o.failed = err
 		return n, err
 	}
-	if o.flusher != nil {
-		o.flusher.Flush()
-	}
+	logsFlush(o.w)
 	return n, nil
 }
 

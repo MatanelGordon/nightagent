@@ -54,6 +54,13 @@ func reportedNight(t *testing.T, model func(*settings) *reportModel) (*engine, *
 // reportAgain changes the step, asks for a new report and waits for it.
 func reportAgain(t *testing.T, got *capturedEvents, e *engine, id string, change func(p *step)) {
 	t.Helper()
+	// The record of the night's own report can follow its state by a moment, and
+	// would then be taken for the new one: count from after it.
+	for deadline := time.Now().Add(10 * time.Second); len(got.named("report.ready")) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the night's report was never recorded")
+		}
+	}
 	before := len(got.named("report.ready"))
 	locked(e, id, func(r *run) {
 		change(r.Steps[0])
@@ -76,6 +83,7 @@ func incomplete(missing string, change func(t *testing.T, s *settings, id string
 			e.mu.Unlock()
 		}
 		reportAgain(t, got, e, id, func(p *step) { change(t, s, id, p) })
+		got.waitFor("report.incomplete", 5*time.Second) // written just after report.ready
 		found := got.named("report.incomplete")
 		if len(found) != 1 || !is(found[0], "missing", []string{missing}) || found[0].Step != "1a-work.md" {
 			t.Fatalf("incomplete: %+v", found)

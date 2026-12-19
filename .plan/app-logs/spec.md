@@ -262,7 +262,7 @@ The same records go to standard error as one readable line, `ERROR step.failed r
 Before a record is written, and before anything leaves the server for the Logs page, a download or the model, these are replaced by `[hidden]`:
 
 - the values of `report.token` and `server.password`, from 4 characters on;
-- the values of environment variables, and of `env` in the service account's Claude settings, whose names look secret (the existing `secretKey` pattern), from 8 characters on;
+- the values of environment variables, and of `env` in the service account's Claude settings, whose names look secret, from 8 characters on. A name looks secret when one of its words (split at `_`, `.` or `-`) is TOKEN(S), SECRET(S), PASSWORD(S), PASSWD, PASSPHRASE, CREDENTIAL(S), COOKIE(S) or APIKEY, or two words are API, PRIVATE, ACCESS, SECRET or SESSION followed by KEY, or its last word is SESSION, or it ends in PASSWORD, PASSWD, TOKEN or SECRET (`secretName` in `scrub_sources.go`); so `GIT_AUTHOR_NAME` or `SSH_AUTH_SOCK` are not secret. Inside the names of runs, steps and schedules only such values of 8 characters or more and known key forms are hidden;
 - text that looks like a known key: Anthropic, OpenAI, GitHub, GitLab, AWS and Slack tokens, `Bearer …`, `user:password@` in addresses, and private key blocks.
 
 They are hidden in the whole line before it is cut or split. That includes the last output lines of a failed attempt, which are cut today while they are read. A private key in plain text covers several lines, so from its first to its last line everything is hidden. When a secret is changed in the settings, old and new value are both hidden until the next start.
@@ -281,7 +281,7 @@ For lines without an entry in `.times` (from before this feature, or because the
 
 A session line can be 4 MB long, so the browser and the model get a short form made by the server: an event, one line of text (at most 300 characters) and a few fields (at most 600 characters). One row per message part, so two tool calls in one line are two rows. [events.md](events.md) lists the `session.*` events and the text of each. They are never written to the application log.
 
-The reader goes through a session in order and remembers the open tool calls, so a failed result names the command it belongs to. If a range starts in the middle of a session, the part before it is read for this but not sent. With `after` (Follow), only the 4 MB before that row are read, and nothing if the session has no new line, so following stays cheap; a command that began earlier is then missing from a failed result.
+The reader goes through a session in order and remembers the open tool calls, so a failed result names the command it belongs to. If a range starts in the middle of a session, the part before it is read for this but not sent. With `after` (Continue, Load from, Follow), the reader goes on behind the last row it sent, with the open calls and times it already had, and reads nothing if the session has no new line, so following stays cheap. Only when it has no such state (after a restart of the service) does it read the 4 MB before that row, seeded with the times and calls it knows; a command that began earlier can then be missing from a failed result, but no row comes twice.
 
 The full text of a row, or its original line, is loaded only when someone opens it.
 

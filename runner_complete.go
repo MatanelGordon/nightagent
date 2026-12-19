@@ -15,6 +15,7 @@ type attemptEnd struct {
 	repo                  bool // the step works on a chain branch, so its commits count
 	cut                   bool // the step log reached its limit
 	limitMB               int
+	unsaved               bool // the attempt was stopped because its session could not be saved
 }
 
 // complete ends an attempt. A step that ends saves its answer before its state
@@ -44,6 +45,9 @@ func (e *engine) complete(j job, s *settings, o outcome, end attemptEnd) {
 			transition(r, p, change{event: stepFailed, state: "failed", note: "Write raw result: " + err.Error(), message: notSavedMessage(p, err), fields: notSavedFields(p, err, now)}, now)
 		}
 		e.queueReport(p)
+	case end.unsaved:
+		// NightAgent runs on, so this is no step.interrupted. persist wrote
+		// run.state_failed, and the step stays running until a restart queues it.
 	case errors.Is(o.err, context.Canceled):
 		transition(r, p, change{event: stepInterrupted, state: "queued", note: "Interrupted by service shutdown", message: stepTitle(p) + " was interrupted by the stop of NightAgent and runs again after the start", fields: fields{"attempt": p.Attempts, "err": "NightAgent stopped during the attempt"}}, now)
 	case isBudget(s, o):

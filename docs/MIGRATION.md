@@ -489,6 +489,7 @@ systemctl is-active nightagent
 systemctl is-enabled nightagent
 sh "$W/as-service" /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml doctor || :
 sh "$W/as-service" /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml diagnostics | grep -E '"(harness|next_run|port|id|finished)"'
+sh "$W/api" GET /api/logs | grep -o '"writable":[a-z]*' || :
 journalctl -u nightagent -n 20 --no-pager -o cat
 echo '--- files outside the share that do not belong to nightagent'
 find /opt/nightagent/config -path /opt/nightagent/config/share -prune -o ! -user "$A" -print
@@ -496,14 +497,15 @@ rm -rf "$W/release" "$W/nightagent.yaml.new" /opt/nightagent/config/nightagent.y
 ROOT
 ```
 
-Expect `active`, `enabled`, no new `FAIL`, the same runs as in step 3, no line that begins with `ERROR` in the log since the last start, and no files in the last list that step 3 did not show. The block also deletes the unpacked release and the working copies of the settings.
+Expect `active`, `enabled`, no new `FAIL`, the same runs as in step 3, `"writable":true` (the Logs page can read the log; `false` means the service cannot write `share/logs`, see Troubleshooting), no line that begins with `ERROR` in the log since the last start, and no files in the last list that step 3 did not show. The block also deletes the unpacked release and the working copies of the settings.
 
 The new release writes the lines of the journal as `LEVEL event …`, and the same records as JSON to `share/logs/`. `INFO log.removed` says how much old step output went, unless you kept it in step 5. `WARN` lines are problems that NightAgent dealt with; read them. [Logs](LOGS.md) explains the files.
 
 Then tell the user:
 
 - what you changed, and the final `new session:` command;
-- whether old step output is kept, and that NightAgent now keeps its own log in `share/logs/`;
+- whether old step output is kept, and that NightAgent now keeps its own log in `share/logs/`, which the new **Logs** page of the app shows;
+- that **Ask** on the Logs page sends the question, an overview and excerpts of the log to the report model at `report.url`, with known secrets hidden, that hiding cannot catch every secret, and that the chat has not been tried with a real model yet;
 - when the next run starts, and that the first overnight run is the real test;
 - that the backup is in `/root/nightagent-migration/`, contains secrets, and that this folder can go after a good night;
 - what you skipped, and any warning you saw.

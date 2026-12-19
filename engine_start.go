@@ -235,13 +235,16 @@ func noteStarted(r *run, by string) {
 	events.emit(runStarted, at, fmt.Sprintf("Run %s started (%s) with %d steps in %d chains", r.ID, by, len(r.Steps), len(chains)), started)
 }
 
+// removeFolder removes a folder of a failed start. Tests replace it.
+var removeFolder = os.RemoveAll
+
 // discardRun removes the folders of a start that failed before its run.json was
 // written, and returns those that stayed.
 func (e *engine) discardRun(id string) []string {
 	var leftover []string
 	for _, key := range runFolders {
 		folder := filepath.Join(e.s.folder(key), id)
-		if err := os.RemoveAll(folder); err != nil {
+		if err := removeFolder(folder); err != nil {
 			leftover = append(leftover, folder)
 		}
 	}

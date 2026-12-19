@@ -69,6 +69,10 @@ func (e *engine) logDownloadRun(w http.ResponseWriter, r *http.Request, id strin
 		err = job.state()
 	}
 	for _, step := range steps {
+		if !safeName(step.name) {
+			job.missing = append(job.missing, fmt.Sprintf("%q: its name is not a safe file name, so its files were left out", step.name))
+			continue
+		}
 		if err == nil {
 			err = job.session(step)
 		}
@@ -82,12 +86,7 @@ func (e *engine) logDownloadRun(w http.ResponseWriter, r *http.Request, id strin
 	if err == nil {
 		err = job.z.Close()
 	}
-	if err == nil {
-		err = out.buf.Flush()
-	}
-	if err != nil && !out.started {
-		logsFailed(w, r, err)
-	}
+	out.finish(r, err)
 }
 
 // create starts a file of the ZIP, once the client is still there.
@@ -118,23 +117,26 @@ func (j *logDownloadZip) records(folder string, started time.Time) error {
 	if stats.damaged > 0 {
 		j.missing = append(j.missing, fmt.Sprintf("records.jsonl: %d damaged lines of the log were left out", stats.damaged))
 	}
-	if stats.note != "" {
-		j.missing = append(j.missing, "records.jsonl: "+stats.note)
+	if note := stats.text(); note != "" {
+		j.missing = append(j.missing, "records.jsonl: "+note)
 	}
 	return nil
 }
 
 func (j *logDownloadZip) recordsOf(entry logEntry, marker []byte, out io.Writer, stats *logReadStats) error {
 	f, err := logReadOpen(entry.path)
-	if logReadMissing(err) {
+	switch {
+	case logReadMissing(err):
 		stats.note = logReadNoteRemoved
 		return nil
-	}
-	if err != nil {
+	case logReadLocked(err):
+		stats.logs++
+		return nil
+	case err != nil:
 		return err
 	}
 	defer f.Close()
-	hide := events.scrubber()
+	hide, names := events.scrubber(), logReadNames()
 	lines := logReadLinesOf(f, 0, f.size(), logReadMaxRecord)
 	for {
 		line, _, long, err := lines.next()
@@ -153,7 +155,7 @@ func (j *logDownloadZip) recordsOf(entry logEntry, marker []byte, out io.Writer,
 		} else if r.Run != j.id {
 			continue
 		}
-		if _, err := io.WriteString(out, logRawHideLine(line, hide)+"\n"); err != nil {
+		if _, err := io.WriteString(out, logRawHideRecord(line, hide, names)+"\n"); err != nil {
 			return err
 		}
 	}
@@ -190,6 +192,8 @@ func logDownloadRead(path string) ([]byte, string, error) {
 		return nil, "not a regular file, so it was not read", nil
 	case logReadMissing(err):
 		return nil, "missing", nil
+	case logReadLocked(err):
+		return nil, "not readable: permission denied", nil
 	case err != nil:
 		return nil, "", err
 	}
@@ -220,6 +224,9 @@ func (j *logDownloadZip) session(step logDownloadStep) error {
 		j.missing = append(j.missing, step.name+": its session is missing")
 		return nil
 	case logReadMissing(err):
+		return nil
+	case logReadLocked(err):
+		j.missing = append(j.missing, step.name+": its session could not be read: permission denied")
 		return nil
 	case err != nil:
 		return err

@@ -54,8 +54,8 @@ func logReadAppSize(folder string, q logQuery) (logSourceSize, error) {
 	}
 	for _, entry := range app.files {
 		f, err := logReadOpen(entry.path)
-		if logReadMissing(err) {
-			continue
+		if logReadMissing(err) || logReadLocked(err) {
+			continue // the range leaves it out, and says so
 		}
 		if err != nil {
 			return source, err
@@ -137,7 +137,7 @@ func logReadSessionSize(results string, at where, q logQuery) (logSourceSize, er
 	source := logSourceSize{Source: at.Run + "/" + at.Step, Session: "none"}
 	path := logReadStepLog(results, at)
 	f, err := logReadOpen(path)
-	if logReadMissing(err) {
+	if logReadMissing(err) || logReadLocked(err) {
 		return source, nil
 	}
 	if err != nil {
@@ -148,7 +148,7 @@ func logReadSessionSize(results string, at where, q logQuery) (logSourceSize, er
 	if f.info.ModTime().Before(q.From.Add(-logReadSlack)) {
 		return source, nil
 	}
-	times, err := logReadTimesOf(timesPath(path), f, 0)
+	times, err := logReadTimesOf(timesPath(path), f, 0, 0)
 	if err != nil {
 		return source, err
 	}

@@ -30,6 +30,14 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     <td align="center"><sub><b>Tonight</b> · live chains, steps, attempts and budget waits</sub></td>
     <td align="center"><sub><b>Morning report</b> · timeline, decisions and what needs your attention</sub></td>
   </tr>
+  <tr>
+    <td><img src="docs/screenshots/logs-list-desktop.png" alt="The Logs page: the Problems filter, a failed step and its details, with the chat beside them"></td>
+    <td><img src="docs/screenshots/logs-chat-desktop.png" alt="The chat of the Logs page: why a step failed, with its lookups and a link to the failed command"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Logs</b> · from Problems to the failed command in three clicks</sub></td>
+    <td align="center"><sub><b>Ask</b> · the report model looks through the log and links what it found</sub></td>
+  </tr>
 </table>
 
 ## Highlights
@@ -83,6 +91,16 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     <td valign="top">
       <h3>🛡️ Leaves your Claude config alone</h3>
       <code>claude-setup</code> asks Claude to merge NightAgent's settings into your <code>settings.json</code>. It refuses any merge that drops or changes one of your values or adds one nobody asked for, keeps a backup, and has a <code>-dry-run</code>. The installer brings the settings that already work for you to the service and never replaces a unit you edited.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>🧯 Every error on record</h3>
+      Each important moment and each error is one JSON record in <code>share/logs</code>, with the run, the step, the cause and what to do next. The files rotate by size and day, known secrets are hidden, and the journal gets the same lines.
+    </td>
+    <td valign="top">
+      <h3>🔎 A log you can query and ask</h3>
+      The <b>Logs</b> page puts NightAgent's records and the agents' sessions in one time line, with filters, Follow and downloads. Query it with SQL in the browser, or ask your report model, which looks things up itself and links the rows it found.
     </td>
   </tr>
 </table>
@@ -268,7 +286,7 @@ Every pull request to `main` runs `make test`, and the tests of the log with the
 
 `make test-only TESTS="TestNight TestEventLog"` runs the Go tests whose names begin with those words, and `make test-race` does the same with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
 
-`make e2e` uses Playwright Core and a local Chromium. Point `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` at them if they are not found.
+`make e2e` uses Playwright Core and a local Chromium. Point `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` at them if they are not found. It also runs every browser part of the Logs page, `scripts/e2e-logs-*.cjs`, at the same time; `make e2e-logs PART=night` runs one, here the whole night against the real service.
 
 <details>
 <summary><b>Project layout</b></summary>
@@ -288,13 +306,15 @@ Every pull request to `main` runs `make test`, and the tests of the log with the
 | `eventlog_*.go`, `scrub.go` | The log: records, files, rotation, removal, repeats, the journal, and hiding secrets |
 | `steplog.go` | Step output with the time of each line, its limit and its removal |
 | `service.go` | `serve` and `run-now`: start and stop in order, with their records |
+| `logsapi.go`, `logsread*.go`, `logsdigest*.go`, `logsdownload*.go`, `logschat*.go` | The server side of the Logs page: `/api/logs`, reading a range of records and sessions, the short form of a session line, downloads and the ZIP, and one call of the chat |
 | `server.go`, `webassets.go` | HTTP API, live events and the embedded UI |
 | `config.go` | Defaults, YAML and environment overrides |
 | `pages.go` | Reports, Claude's HTML pages, raw output and the status poll |
 | `claudesetup.go`, `settingsmerge.go` | `claude-setup` |
 | `claudeimport.go`, `claudesources.go` | `claude-import` and the Claude settings check in `doctor` |
-| `web/` | The UI: HTML, CSS, JavaScript and fonts, embedded in the binary |
-| `templates/` | Night note, continue prompt, Claude settings, summary prompts and report template |
+| `web/` | The UI: HTML, CSS, JavaScript and fonts, embedded in the binary. `web/logs*.js` is the Logs page |
+| `web/vendor/` | SQLite (`sql.js` 1.17.0) and the Monaco editor 0.58.0, unchanged, with their checksums. Their licences are in `LICENSES/` |
+| `templates/` | Night note, continue prompt, Claude settings, summary prompts, report template and the instructions of the chat (`logs-chat.txt`) |
 | `scripts/` | Release, toolchain and browser-test scripts |
 | `testdata/` | Fake Claude, fake vLLM, recorded harness output and the offline smoke test |
 | `vendor/` | Vendored Go dependencies |
@@ -307,7 +327,7 @@ Every pull request to `main` runs `make test`, and the tests of the log with the
 | --- | --- |
 | [Configuration](docs/CONFIG.md) | Every option, prompt front matter, commands and templates |
 | [Operations](docs/OPERATIONS.md) | Install, upgrade, Claude settings and troubleshooting on an offline RHEL VM |
-| [Logs](docs/LOGS.md) | Where NightAgent's log is, how to find last night's errors in it, and what it hides |
+| [Logs](docs/LOGS.md) | The Logs page, SQL and the chat, where the log files are, how to find last night's errors, and what is hidden |
 | [Events](docs/EVENTS.md) | Every event of the log, with its fields and what to do |
 | [Migration](docs/MIGRATION.md) | A guide for an AI model that moves an installed 0.1.1 to this release |
 | [HTTP API](docs/API.md) | The endpoints behind the web UI |

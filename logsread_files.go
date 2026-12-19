@@ -19,6 +19,7 @@ const (
 	logReadHead      = 256      // bytes of a line that a bisection looks at
 	logReadMaxRecord = 1 << 20  // a line of NightAgent's own log above this is damaged
 	logReadMaxLine   = 32 << 20 // a session line above this is damaged: execute's scanner stops there
+	logReadKeepLine  = 1 << 20  // a buffer above this is let go once its line was used
 )
 
 // logReadBytes counts every byte the reader reads from the disk. The tests of
@@ -95,6 +96,7 @@ func logReadLinesOf(f io.ReaderAt, start, end int64, max int) *logReadLines {
 // the line is then only its first max bytes. io.EOF comes at the end, also
 // after half a line.
 func (l *logReadLines) next() (line []byte, at int64, long bool, err error) {
+	l.release()
 	l.buf = l.buf[:0]
 	at = l.offset
 	size := 0
@@ -119,6 +121,15 @@ func (l *logReadLines) next() (line []byte, at int64, long bool, err error) {
 		default:
 			return nil, at, false, err
 		}
+	}
+}
+
+// release lets the buffer of a long line go, so that a reader keeps only the
+// line it reads: a range holds a reader for each of its sessions at once. The
+// line that next gave is then no longer valid.
+func (l *logReadLines) release() {
+	if cap(l.buf) > logReadKeepLine {
+		l.buf = nil
 	}
 }
 

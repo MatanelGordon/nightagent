@@ -147,6 +147,27 @@ func TestEventLogRemoval(t *testing.T) {
 			t.Errorf("log.remove_failed: %v", failed)
 		}
 	})
+	// The settings refuse such sizes, but no size in MB may turn negative as
+	// bytes and so remove every file but the one in use.
+	t.Run("sizes too large for bytes", func(t *testing.T) {
+		s := testSettings(t, nil)
+		s.values["logs"]["total_mb"] = 9000000000000
+		s.values["logs"]["file_mb"] = 9000000000000
+		folder := s.folder("logs")
+		for i := 3; i >= 1; i-- {
+			putLogFile(t, folder, now.Add(-time.Duration(i)*time.Hour), []string{recordLine(now.Add(-time.Duration(i)*time.Hour), "run.paused")}, 0)
+		}
+		l := newTestLog(t, s, now)
+		l.open(s)
+		l.emit(runPaused, where{Run: "r"}, "Paused", nil)
+		l.tick(now)
+		if names := l.names(t); len(names) != 3 {
+			t.Errorf("left: %v", names)
+		}
+		if lines := l.lines(t); len(lines) != 4 {
+			t.Errorf("the newest file was not continued: %d records", len(lines))
+		}
+	})
 }
 
 // The cases of removal, run by TestEveryEvent with the log of the program.
