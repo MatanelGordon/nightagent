@@ -1,0 +1,80 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
+
+// checkNightRecords holds every record to the registry and section 6 of the
+// specification: levels, fields, order, files by day, folding.
+func checkNightRecords(t *testing.T, records []nightRecord, runs []nightRun) {
+	zone, err := time.LoadLocation(nightZone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := map[string]bool{}
+	for _, r := range runs {
+		steps[r.ID] = true
+		for _, p := range r.Steps {
+			steps[r.ID+"/"+p.Name] = true
+		}
+	}
+	problems := 0
+	for i, r := range records {
+		where := fmt.Sprintf("%s:%d %s", r.file, r.offset, r.Event)
+		for _, problem := range recordProblems(r.record) {
+			t.Errorf("%s: %s", where, problem)
+		}
+		if r.Level != r.def.Level || r.def.Retired {
+			t.Errorf("%s: level %s, registry %s", where, r.Level, r.def.Level)
+		}
+		if r.Level == "warn" || r.Level == "error" {
+			problems++
+		}
+		if r.Message == "" || r.Message != strings.Join(strings.Fields(r.Message), " ") || len([]rune(r.Message)) > maxMessageChars {
+			t.Errorf("%s: message %q", where, r.Message)
+		}
+		if !nightSource.MatchString(r.Src) || len(r.line)+1 > maxRecordBytes {
+			t.Errorf("%s: src %q, %d bytes", where, r.Src, len(r.line)+1)
+		}
+		if r.Run != "" && !steps[r.Run] || r.Step != "" && !steps[r.Run+"/"+r.Step] {
+			t.Errorf("%s: no run.json has %s %s", where, r.Run, r.Step)
+		}
+		if r.Repeats > 0 && (!r.def.Folds || r.Since.After(r.Until) || r.Until.After(r.Time)) {
+			t.Errorf("%s: repeats %d from %v to %v", where, r.Repeats, r.Since, r.Until)
+		}
+		if i == 0 || records[i-1].file != r.file {
+			if name := logFileName(r.Time, 1); name != "nightagent-"+r.file+".jsonl" {
+				t.Errorf("%s: the first record of a file names it %s", where, name)
+			}
+			continue
+		}
+		previous := records[i-1]
+		if r.Time.Before(previous.Time) {
+			t.Errorf("%s: time goes back from %v to %v", where, previous.Time, r.Time)
+		}
+		if previous.Time.In(zone).Format("2006-01-02") != r.Time.In(zone).Format("2006-01-02") {
+			t.Errorf("%s: one file holds two days", where)
+		}
+	}
+	if len(records) < 350 || len(records) > 450 || problems*100 > len(records)*15 {
+		t.Errorf("%d records of which %d are problems; want about 400 and few problems", len(records), problems)
+	}
+}
+
+// checkNightEvents wants every event that can be in a file, apart from
+// login.refused, which question 10 needs to be missing.
+func checkNightEvents(t *testing.T, records []nightRecord) {
+	count := map[string]int{}
+	for _, r := range records {
+		count[r.Event]++
+	}
+	for _, d := range eventList {
+		absent := d.Retired || d.Name == "login.refused" || d.Name == "log.write_failed" || strings.HasPrefix(d.Name, "chat.") || strings.HasPrefix(d.Name, "session.")
+		if absent != (count[d.Name] == 0) {
+			t.Errorf("%s is in the night %d times", d.Name, count[d.Name])
+		}
+	}
+}

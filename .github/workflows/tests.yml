@@ -27,3 +27,5 @@ jobs:
           go-version: '1.26.11' # the version that builds the releases
           cache: false # dependencies are vendored
       - run: make test
+      # The log is written by many goroutines at once.
+      - run: make test-race TESTS="TestEventLog TestStepLog"

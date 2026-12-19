@@ -15,7 +15,7 @@ sudo systemctl start nightagent
 
 From Windows or another workstation, open `http://VM_HOST:8080/` or substitute the configured port and base path. The VM needs no desktop. If `unzip` is unavailable, extract the zip on Windows and transfer the complete directory.
 
-If you run Claude Code, the installer copies the settings and variables that already work for you to the `nightagent` account. Check them with `doctor`, or install with `--user ACCOUNT` to run the service as an account whose Claude works. For another harness, set up its provider and credentials for that account. Check the provider's limit messages against `budget.patterns`. Set `VLLM_URL`, `VLLM_MODEL`, and optionally `VLLM_TOKEN` in `nightagent.env`. Add prompts to `/opt/nightagent/config/share/inbox` or use the Prompts page. For prompts that repeat on their own timetable, see [Recurring prompts](CONFIG.md#recurring-prompts).
+If you run Claude Code, the installer copies the settings and variables that already work for you to the `nightagent` account. Check them with `doctor`, or install with `--user ACCOUNT` to run the service as an account whose Claude works. For another harness, set up its provider and credentials for that account. Check the provider's limit messages against `budget.patterns`. Set `VLLM_URL`, `VLLM_MODEL`, and optionally `VLLM_TOKEN` in `nightagent.env`. Add prompts to `/opt/nightagent/config/share/inbox` or use the Prompts page. NightAgent records its work and every error in `/opt/nightagent/config/share/logs`, see [Logs](LOGS.md). For prompts that repeat on their own timetable, see [Recurring prompts](CONFIG.md#recurring-prompts).
 
 The installer never changes your own `settings.json`, and never replaces a value the service account already has. See [Operations](OPERATIONS.md#keep-claude-working-in-a-closed-network). `claude-setup` asks Claude to merge NightAgent's wanted settings into yours and writes the result only if every existing value survived and nothing unexpected was added. Run it without `-dry-run` to apply. See [Operations](OPERATIONS.md#merge-nightagents-claude-settings).
 
@@ -25,6 +25,7 @@ Static Linux x86-64 and ARM64 binaries, service and standalone installers, compl
 
 - [Configuration](CONFIG.md)
 - [Operations and troubleshooting](OPERATIONS.md)
+- [Logs](LOGS.md): where NightAgent's own log is and how to read it, and [every event](EVENTS.md) in it
 - [Migrate an installed 0.1.1](MIGRATION.md), written for an AI model
 - [HTTP API](API.md)
 - [Implementation decisions](DECISIONS.md)

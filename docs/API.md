@@ -5,7 +5,7 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | Method and path | Request and response |
 | --- | --- |
 | GET /healthz | Returns `{"status":"ok"}` or HTTP 503 if state could not be persisted. |
-| GET /api/status | Returns `runs`, `next`, `timezone`, `pattern`, `healthy`, and a `recurring` summary. Timestamps use RFC 3339. Add `?limit=N` for the newest N runs plus any unfinished one. A step has `page: true` when Claude's answer holds an HTML page, and `report_at` is when its report was last written. Send the `ETag` back in `If-None-Match` to get HTTP 304 while nothing changed. |
+| GET /api/status | Returns `runs`, `next`, `timezone`, `pattern`, `healthy`, and a `recurring` summary. Timestamps use RFC 3339. Add `?limit=N` for the newest N runs plus any unfinished one. A step has `page: true` when Claude's answer holds an HTML page, and `report_at` is when its report was last written. A step has `output` when its log was cut at `logs.step_max_mb` (`state` `cut`, with `limit_mb`) or removed after `logs.step_keep_days` (`state` `removed`, with `keep_days`), and `at` says when. Send the `ETag` back in `If-None-Match` to get HTTP 304 while nothing changed. |
 | GET /api/runs | Returns `items` and `next_cursor`, newest first. Accepts `limit` (1 to 200, default 50) and `cursor`. |
 | GET /api/runs/{run} | Returns one run. Runs started by a schedule have an `origin`. |
 | POST /api/runs | Send `{}`. Snapshots and starts the inbox; returns HTTP 201 and run state. |
@@ -17,7 +17,7 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | PUT /api/prompts/{name} | Send `{"content":"...","original":"..."}`. Use an empty original for creation; set the old name for an edit or rename. |
 | DELETE /api/prompts/{name} | Send `{}` to remove a prompt. |
 | POST /api/prompts/reorder | Send `{"first":"1a-one.md","second":"2a-two.md"}` to swap order numbers. |
-| GET /api/settings | Effective saved values, environment override names, restart state, and `harness_presets`. Secrets are masked. |
+| GET /api/settings | Effective saved values, environment override names, restart state, and `harness_presets`. Secrets are masked. The `logs` section and `folders.logs` are the settings of the [log](LOGS.md#settings). |
 | PUT /api/settings | Accepts a partial set of section and key values; returns saved values and `restart_required`. Older `claude.*` names are stored under `harness`; sending both names of one setting is an error. |
 | POST /api/test/harness | Send `{}`. Runs a tiny prompt with the saved settings. Returns the harness name, its answer and latency. `/api/test/claude` still works. |
 | POST /api/test/vllm | Send `{}`. Returns model name, connection result, and latency. |
@@ -28,7 +28,7 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 
 A page from `/pages` runs in a sandbox with its own origin. Its inline scripts and styles work. It cannot call this API, read the app, or load anything from the network. NightAgent adds a short script that opens links to other sites in a new tab.
 
-Encode each filename or run ID separately in URL paths. API errors return JSON with an `error` string.
+Encode each filename or run ID separately in URL paths. API errors return JSON with an `error` string. A failure of NightAgent or the share, such as a status 500, also writes a `request.failed` record to the [log](LOGS.md); a wrong name or password writes `login.refused`, without the name that was typed.
 
 ## Schedules
 
@@ -76,7 +76,7 @@ Errors add a stable `code`, a `retryable` flag, and `fields` with a message for 
 | 422 | `invalid_schedule`, `invalid_prompt`, `no_occurrence`, `script_syntax`, `script_error`, `script_output`, `script_timeout`, `script_limit` | The definition cannot run. See `fields`. |
 | 428 | `precondition_required` | `If-Match` is missing. |
 | 429 | `preview_busy` | Too many script previews. Try again in a moment. |
-| 500 | `internal_error` | See the service log. |
+| 500 | `internal_error` | The [log](LOGS.md) has the error. |
 | 503 | `storage_unavailable`, `state_unavailable`, `runtime_unavailable` | The server could not read, save or calculate. |
 
 After a lost response, read the schedule again and compare it before you resend.

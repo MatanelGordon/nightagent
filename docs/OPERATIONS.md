@@ -8,7 +8,7 @@ The default listener is `0.0.0.0:8080`. Set `server.port`, change `NIGHTAGENT_SE
 
 Configure the harness for the service account, whose home is `/var/lib/nightagent`. Point `harness.command`, and `harness.resume_command` if you use one, at the installed launcher or wrapper with an absolute path, and sign in or set its provider variables for that account. For Claude Code the installer does this, see [Keep Claude working in a closed network](#keep-claude-working-in-a-closed-network). [Configuration](CONFIG.md#choose-a-harness) has the commands for Claude Code, Codex, Copilot and Pi. For Claude Code, adapt `/opt/nightagent/config/CLAUDE.md.template` and add it to the service user's `~/.claude/CLAUDE.md`. If that file exists, append to it. Clone or provision a repository ahead of time and grant the service account access. Managed worktrees need a Git 2.31 or later for `git worktree` and the environment-based configuration used by the push hook. Run `git --version`; the system Git on an early RHEL 7 installation can be too old. Configure the already-provisioned newer Git path if available. Steps without a repository can use `harness.workdir`. If you run Claude Code, add NightAgent's settings with `claude-setup`, described below.
 
-To move an installed 0.1.1 to this release, follow [Migration](MIGRATION.md), or give it to an AI model on the VM. It has every command, the checks and the way back. In short: upgrade by extracting the new zip into another directory, running its installer, and restarting the service. The installer preserves existing YAML, environment, templates, share contents, and the account the service runs as. If you edited `nightagent.service`, it keeps your version and writes the new one to `/opt/nightagent/nightagent.service.new`. Back up both config files, edited templates, share folders, and the folder where the harness keeps its sessions (`~/.claude`, `~/.codex`, `~/.copilot` or `~/.pi` of the service user) before upgrading. Release 0.1.1 cannot read a YAML file that has a `harness` section, which saving from Settings writes, so going back needs the backup. The zip checksum manifest is checked automatically. The uninstall script retains configuration and data, and saves a unit you edited as `/opt/nightagent/nightagent.service.old`. The installer keeps your templates, so the new Harness row reaches reports only after you back up the installed templates and merge the new `report.html` into the configured template directory. Coming from 0.1.0, merge `map.txt`, `reduce.txt` and `final.txt` too. Use Regenerate report to update an existing report.
+To move an installed 0.1.1 to this release, follow [Migration](MIGRATION.md), or give it to an AI model on the VM. It has every command, the checks and the way back. In short: upgrade by extracting the new zip into another directory, running its installer, and restarting the service. The installer preserves existing YAML, environment, templates, share contents, and the account the service runs as. If you edited `nightagent.service`, it keeps your version and writes the new one to `/opt/nightagent/nightagent.service.new`. Back up both config files, edited templates, share folders, and the folder where the harness keeps its sessions (`~/.claude`, `~/.codex`, `~/.copilot` or `~/.pi` of the service user) before upgrading. Release 0.1.1 cannot read a YAML file that has a `harness` section, a `logs` section or `folders.logs`, which saving from Settings writes, so going back needs the backup. The first start of this release removes the output of steps whose run ended more than 7 days ago, see [Logs](LOGS.md#rotation-and-removal); to keep it, add `NIGHTAGENT_LOGS_STEP_KEEP_DAYS=0` to `nightagent.env` before the upgrade. The zip checksum manifest is checked automatically. The uninstall script retains configuration and data, and saves a unit you edited as `/opt/nightagent/nightagent.service.old`. The installer keeps your templates, so the new Harness row reaches reports only after you back up the installed templates and merge the new `report.html` into the configured template directory. Coming from 0.1.0, merge `map.txt`, `reduce.txt` and `final.txt` too. Use Regenerate report to update an existing report.
 
 ## Keep Claude working in a closed network
 
@@ -83,9 +83,17 @@ For a standalone installation under your own account, run `PREFIX/bin/nightagent
 
 A one-minute schedule creates 1,440 runs a day, and NightAgent never deletes archives, results or reports. Watch the disk space in `diagnostics`.
 
-Back up `scheduled/`, `results/` and `archive/` together while the service is stopped. `results/.schedules/` holds the next dates and what has already run. Before you return to a version without recurring prompts, set `recurring.enabled: false`, let the active run finish, then remove the `recurring` section and `folders.scheduled` from the YAML file, because older versions reject unknown keys. Release 0.1.1 also rejects the `harness` section, as described under upgrades.
+Back up `scheduled/`, `results/` and `archive/` together while the service is stopped. `results/.schedules/` holds the next dates and what has already run. Before you return to a version without recurring prompts, set `recurring.enabled: false`, let the active run finish, then remove the `recurring` section and `folders.scheduled` from the YAML file, because older versions reject unknown keys. Release 0.1.1 also rejects the `harness` and `logs` sections and `folders.logs`, as described under upgrades.
 
 ## Inspect problems from inside the VM
+
+Start with NightAgent's own log. Every error and warning is one record there, with the run and step it belongs to, the error and the last lines a failed program printed. [Logs](LOGS.md#find-last-nights-problems) has more ways to read it:
+
+```sh
+sudo sh -c 'cat /opt/nightagent/config/share/logs/nightagent-*.jsonl' | grep -E '"level":"(error|warn)"' | tail -n 20
+```
+
+The same records are in the journal. Look there when the share is gone, when the service does not start, and for what happened before it held the lock of the results folder:
 
 ```sh
 sudo systemctl status nightagent
@@ -100,7 +108,7 @@ Run `doctor` as the same user and with the same environment as the service to te
 | --- | --- |
 | Browser cannot connect | Check the service status, effective bind address and port, VM firewall, and reverse proxy path. `/healthz` works at the root. |
 | Inbox prompt did not run | Check Prompts or `validate` for the file naming pattern, front matter problems, and duplicates. Check schedule timezone and cutoff. |
-| Recurring prompt did not run | Open it on the Schedules page. The state says why: disabled, suspended, blocked or waiting for another run. A date is skipped if the previous run of the same prompt was still unfinished. Run `validate` for file problems, and search the journal for `recurring` and the schedule ID. |
+| Recurring prompt did not run | Open it on the Schedules page. The state says why: disabled, suspended, blocked or waiting for another run. A date is skipped if the previous run of the same prompt was still unfinished. Run `validate` for file problems, and search the log for `"schedule":"ID"`: `schedule.skipped`, `schedule.eval_failed` and `schedule.suspended` say why. |
 | Saved state of a schedule is damaged | NightAgent stops that schedule instead of guessing, so nothing runs twice. Restore `results/.schedules/<id>.json` from a backup, or remove it to start from the next future date. Then restart. |
 | Schedules stay silent after the clock was wrong | NightAgent never runs a date before the last recorded start. If the clock was far ahead at that start, copy the schedule to a new folder name. |
 | A save says an earlier one is unfinished | Someone else wrote the folder again while a save was replacing it, or after the service stopped during one. The versions from that save are in `scheduled/.transactions`. Copy what you need into the schedule folder, then remove `<id>.old` and `<id>.new`. Do this before you remove the schedule itself, or the older version comes back. |
@@ -108,16 +116,19 @@ Run `doctor` as the same user and with the same environment as the service to te
 | A step waits for budget | Read `share/results/<run-id>/.state/<prompt>.log` for the exact provider message. Compare it with `budget.patterns` and check the next attempt and session ID in `run.json`. |
 | The harness fails at once | Run `doctor` to see the exact commands, then run one by hand as the service account. Check that flags in `harness.extra_args` belong to this harness. |
 | Session resume fails | Inspect the captured session ID, the harness's data directory, provider environment, and Git worktree. Restore the same service home when moving a run. |
-| NightAgent restarted | Use the journal and `run.json` together. The scheduler recovers previously running steps and resumes the saved session if possible. |
-| Report stays queued | Review the step timeline for `report_error` events and test the vLLM connection from Settings. The run continues independently. |
+| NightAgent restarted | `service.started` in the log says how the stop before it went: `clean`, `failed` or `unclean`. The record before it says why. The scheduler recovers previously running steps, writes `run.recovered`, and resumes the saved session if possible. |
+| Last night's run never started | Look for `schedule.triggered`, `run.nothing_to_start`, `run.not_started` or `schedule.missed` in the log around the start time. `schedule.missed` means NightAgent was not running then. |
+| Report stays queued | Look for `report.failed` in the log: it has the status and message of the model server and when the report is tried again. Test the vLLM connection from Settings. The run continues independently. |
+| The log folder has no new files | The share is full, read-only or gone. The journal has `log.write_failed` with the reason. The runs go on, and `log.write_resumed` says how many records are only in the journal once the folder can be written again. |
 | Git blocks a chain | Read the step log for the Git error. Check repo permissions, base ref, worktree path, and whether the generated branch already exists. |
 
 ## Run artifacts and offline smoke test
 
 - `archive/<run-id>/` contains the exact prompts executed.
 - `results/<run-id>/.state/run.json` contains the timestamps, attempts, waits, status changes, sessions, and report queue state.
-- `results/<run-id>/.state/<prompt>.log` contains the stream and diagnostics.
+- `results/<run-id>/.state/<prompt>.log` contains the stream and diagnostics, and `<prompt>.times` beside it the time of each of its lines. One attempt keeps at most `logs.step_max_mb`, and both files are removed `logs.step_keep_days` after the run, 7 days by default. Answers and reports stay.
+- `logs/nightagent-<time>.jsonl` contains NightAgent's own records, one JSON object per line. See [Logs](LOGS.md).
 - `results/<run-id>/<step>.md` contains the emitted final result when available.
 - `responses/<run-id>/index.html` links to the self-contained reports.
 
-On the VM, run `sh testdata/offline-check.sh` from the extracted release. It installs a temporary standalone copy, runs fake Claude and a loopback fake model, and checks report generation and the HTTP endpoint. To test with only loopback available, run the script in a network namespace that has loopback enabled, or use the already-isolated VM. It never changes the system service or production share.
+On the VM, run `sh testdata/offline-check.sh` from the extracted release. It installs a temporary standalone copy, runs fake Claude and a loopback fake model, and checks report generation, the log records of the night and the HTTP endpoint. To test with only loopback available, run the script in a network namespace that has loopback enabled, or use the already-isolated VM. It never changes the system service or production share.
