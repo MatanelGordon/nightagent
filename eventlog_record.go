@@ -23,7 +23,7 @@ import (
 func (l *eventLog) make(d *eventDef, at where, message string, f fields, depth int) record {
 	r := record{
 		Time: l.stamp(l.now()), Level: d.Level, Event: d.Name,
-		Run: l.text(at.Run, maxMessageChars), Step: l.text(at.Step, maxMessageChars), Schedule: l.text(at.Schedule, maxMessageChars),
+		Run: l.name(at.Run), Step: l.name(at.Step), Schedule: l.name(at.Schedule),
 		Message: cutText(strings.Join(strings.Fields(oneLine(l.hide.fresh().text(message))), " "), maxMessageChars),
 		Data:    l.data(f), def: d,
 	}
@@ -49,6 +49,15 @@ func (l *eventLog) text(value string, limit int) string {
 		return ""
 	}
 	return cutText(l.hide.fresh().text(value), limit)
+}
+
+// name hides the secrets of a run, step or schedule, then cuts it. Short
+// values of the settings stay (see minNameSecret).
+func (l *eventLog) name(value string) string {
+	if value == "" {
+		return ""
+	}
+	return cutText(l.names.fresh().text(value), maxMessageChars)
 }
 
 // data are the fields with their texts hidden and cut. Values of other kinds

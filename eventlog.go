@@ -76,6 +76,7 @@ type eventLog struct {
 	limits   logLimits
 	secrets  map[string]bool // every secret of the settings and of Claude's settings since the start
 	hide     *scrubber       // the secrets for records
+	names    *scrubber       // the same for run, step and schedule, without short values
 	environ  func() []string // where the environment is read for secrets
 	reread   bool            // every scrubber reads environ again
 	env      []string        // the secret values of the environment as read last

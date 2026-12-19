@@ -29,9 +29,31 @@ func (l *eventLog) addSecrets(values []string) {
 	l.rebuild()
 }
 
-// rebuild makes the scrubber of the records from the secrets. The caller holds mu.
+// rebuild makes the scrubbers of the records from the secrets. The caller
+// holds mu.
 func (l *eventLog) rebuild() {
-	l.hide = newScrubber(append(l.secretValues(), l.env...))
+	values := append(l.secretValues(), l.env...)
+	l.hide = newScrubber(values)
+	l.names = newScrubber(longValues(values))
+}
+
+// minNameSecret is the length from which a secret value is hidden in the
+// names of a record: run, step and schedule. NightAgent makes or checks these
+// names itself, so a shorter value of the settings is found there only by
+// chance, as a password 1700 in the run 2026-12-18_1700, and hiding it would
+// part these records from the run they belong to. Known forms of keys are
+// hidden in names all the same.
+const minNameSecret = minEnvironmentSecret
+
+// longValues are the values from minNameSecret characters on.
+func longValues(values []string) []string {
+	var long []string
+	for _, value := range values {
+		if len(value) >= minNameSecret {
+			long = append(long, value)
+		}
+	}
+	return long
 }
 
 func (l *eventLog) secretValues() []string {
