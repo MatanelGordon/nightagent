@@ -196,7 +196,7 @@ The section `logs` sets how much NightAgent records about its own work and how l
 
 The chat settings are compared with `report.context_window` only when the chat is used, so a settings file that was valid before stays valid.
 
-Releases before the log do not know the section `logs` and refuse a settings file that has it. Remove the section before you go back to such a release.
+Releases before the log do not know the section `logs` or the setting `folders.logs`, and refuse a settings file that has either. Saving from Settings writes both, so remove the section and `folders.logs` before you go back to such a release.
 
 ## Command and template inputs
 

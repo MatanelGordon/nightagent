@@ -1,0 +1,11 @@
+RANGE 2026-12-18 08:00 to 2026-12-19 08:00 Asia/Jerusalem, now 2026-12-19 08:12
+COMPLETE yes
+SESSIONS LOADED none; steps in the range: 2026-12-17_1610/prompt.md, 2026-12-18_1231/01a-readme.md, 2026-12-18_1700/01a-tests.md, 2026-12-18_1700/01b-deps.md, 2026-12-18_1700/01c-lint.md, 2026-12-18_1700/02a-refactor.md, 2026-12-18_1700/02b-types.md, 2026-12-18_1700/02c-api.md, 2026-12-18_1700/03b-docs.md, 2026-12-18_1700/03c-changelog.md, 2026-12-18_1700/04c-release-notes.md, 2026-12-18_2320/prompt.md, 2026-12-19_0724/01a-hotfix.md, 2026-12-19_0724/01b-notes.md
+LEVELS error 12, warn 34, info 124, debug 246
+EVENTS request.handled 197, git.command 25, model.called 24, step.started 20, prompt.saved 16, report.ready 16, step.done 12, settings.changed 11, worktree.created 8, report.failed 7, run.finished 6, run.started 4, service.started 4, harness.test_passed 3, report.incomplete 3, service.stopped 3, step.retrying 3, log.removed 2, schedule.changed 2, schedule.triggered 2, step.waiting 2, harness.test_failed 1, log.remove_failed 1, log.write_resumed 1, model.test_failed 1, model.test_passed 1, prompt.deleted 1, prompt.kept 1, prompt.reordered 1, prompt.save_failed 1, report.requeued 1, request.failed 1, run.not_started 1, run.nothing_to_start 1, run.overview_failed 1, run.paused 1, run.recovered 1, run.resumed 1, run.state_failed 1, schedule.eval_failed 1, schedule.evaluated 1, schedule.invalid 1, schedule.missed 1, schedule.resumed 1, schedule.save_failed 1, schedule.save_unfinished 1, schedule.skipped 1, schedule.state_damaged 1, schedule.state_failed 1, schedule.state_repaired 1, schedule.suspended 1, schedule.unavailable 1, schedule.waiting 1, server.problem 1, service.failed 1, step.canceled 1, step.diff_failed 1, step.failed 1, step.interrupted 1, step.log_failed 1, step.log_full 1, step.not_started 1, step.requeued 1, step.session_lost 1, step.skipped 1, worktree.cleaned 1, worktree.kept 1
+RUNS 2026-12-17_1610: 1 step, 1 done, 0 failed, 2026-12-17 16:10 to 09:31
+RUNS 2026-12-18_1231: 1 step, 1 done, 0 failed, 12:31 to 12:52
+RUNS 2026-12-18_1700: 10 steps, 8 done, 1 failed, 1 skipped, 17:00 to 23:20
+RUNS 2026-12-18_2320: 1 step, 1 done, 0 failed, 23:20 to 00:38
+RUNS 2026-12-19_0724: 2 steps, 1 done, 0 failed, 1 canceled, 07:24 to 07:33
+FAILED [#252] 02a-refactor.md 19:22 after 4 attempts: the harness reported: error_max_turns

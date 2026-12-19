@@ -1,0 +1,55 @@
+{
+  "id": "2026-12-18_1231",
+  "started": "2026-12-18T12:31:10.214164652+02:00",
+  "finished": "2026-12-18T12:52:40.36946498+02:00",
+  "stop": "2026-12-19T07:30:00+02:00",
+  "cutoff": "0001-01-01T00:00:00Z",
+  "paused": false,
+  "steps": [
+    {
+      "name": "01a-readme.md",
+      "chain": "a",
+      "slug": "readme",
+      "status": "done",
+      "session": "01c526b0-d81d-4518-a824-9ba4ffa9d89e",
+      "harness": "copilot",
+      "attempts": 2,
+      "failures": 0,
+      "waits": 0,
+      "started": "2026-12-18T12:31:10.601151844+02:00",
+      "finished": "2026-12-18T12:52:40.118712675+02:00",
+      "next": "0001-01-01T00:00:00Z",
+      "events": [
+        {
+          "at": "2026-12-18T12:31:10.214205517+02:00",
+          "status": "queued"
+        },
+        {
+          "at": "2026-12-18T12:31:10.601772302+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T12:40:05.211544661+02:00",
+          "status": "queued",
+          "note": "Interrupted by service shutdown"
+        },
+        {
+          "at": "2026-12-18T12:40:11.622412262+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T12:52:40.118534573+02:00",
+          "status": "done"
+        }
+      ],
+      "branch": "night/2026-12-18_1231/chain-a",
+      "commits": "c03f9a2 docs: describe the cart API in the README",
+      "start_commit": "66c426bf72ddc2e1c2a146078dbca0e865cd52ce",
+      "diff": "24\t6\tREADME.md",
+      "report": "ready",
+      "report_next": "0001-01-01T00:00:00Z",
+      "report_at": "2026-12-18T12:53:58.442030144+02:00",
+      "options": {}
+    }
+  ]
+}

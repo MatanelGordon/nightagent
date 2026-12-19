@@ -57,6 +57,10 @@ cp -R "$archive"/examples/scheduled/* "$share/scheduled/"
 "$bin/nightagent" -config "$config" validate
 cp "$archive"/testdata/sample-night/*.md "$temp/install/config/share/inbox/"
 "$bin/nightagent" -config "$config" run-now
+# run-now writes the log as the service does: its start, the run and its stop.
+for event in service.started run.finished service.stopped; do
+  grep -qs "\"event\":\"$event\"" "$share"/logs/nightagent-*.jsonl || { echo "logs/ has no $event record." >&2; exit 1; }
+done
 "$bin/nightagent" -config "$config" diagnostics > "$temp/diagnostics.json"
 root="$temp/install/config/share"
 find "$root/responses" -name 'index.html' | grep -q .
@@ -83,4 +87,4 @@ until grep -qs '"schedule_id": "minutely"' "$root"/results/*/.state/run.json; do
   [ "$tries" -lt 90 ] || { echo 'The recurring prompt did not run.' >&2; cat "$temp/nightagent.log" >&2; exit 1; }
   sleep 1
 done
-printf '%s\n' 'Offline install, repeat installation, doctor, simulated night, report fonts, HTTP health, report pages, and a recurring prompt passed.'
+printf '%s\n' 'Offline install, repeat installation, doctor, simulated night, its log, report fonts, HTTP health, report pages, and a recurring prompt passed.'
