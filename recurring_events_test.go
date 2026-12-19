@@ -404,3 +404,97 @@ func suspendForState(t *testing.T, got *capturedEvents) {
 	m.scan(due.Add(21 * time.Minute))
 	one(t, got, "schedule.resumed")
 }
+
+// The Schedules API.
+
+var _ = addEventCases(
+	eventCase{event: "schedule.evaluated", variant: "save", cause: evaluateSave},
+	eventCase{event: "schedule.eval_failed", variant: "save_refused", cause: refuseSaves},
+	eventCase{event: "schedule.changed", variant: "recalculated", cause: recalculateSchedule},
+	eventCase{event: "schedule.save_failed", cause: failScheduleSave},
+)
+
+// scriptBody is the body of a request that saves an enabled script schedule.
+func scriptBody(id, source string) string {
+	return fmt.Sprintf(`{"id":%q,"prompt":"Work","settings":%s,"script":%q}`, id, settingsJSON(id, true, `{"type":"script"}`), source)
+}
+
+const tomorrowScript = `print(new Date(Date.parse(input.after) + 86400000).toISOString())`
+
+// evaluateSave: saving a script schedule runs its script once. A preview is
+// not logged.
+func evaluateSave(t *testing.T, got *capturedEvents) {
+	c := apiFor(t, nil)
+	preview := fmt.Sprintf(`{"timezone":"UTC","schedule":{"type":"script"},"script":%q,"count":2}`, tomorrowScript)
+	c.want(c.send("POST", "/api/schedules/preview", preview), 200, "")
+	if evaluated := got.named("schedule.evaluated"); len(evaluated) != 0 {
+		t.Fatalf("a preview was logged: %+v", evaluated)
+	}
+	saved := c.want(c.send("POST", "/api/schedules", scriptBody("adaptive", tomorrowScript)), 201, "")
+	evaluated := one(t, got, "schedule.evaluated")
+	if evaluated.Schedule != "adaptive" || evaluated.Data["for"] != "save" || evaluated.Data["used"] != true || `"`+fieldText(evaluated.Data["revision"])+`"` != saved.Header().Get("ETag") {
+		t.Errorf("evaluated: %+v %+v", evaluated, evaluated.Data)
+	}
+	if changed := got.named("schedule.changed"); len(changed) != 1 || changed[0].Data["change"] != "added" {
+		t.Errorf("changed: %+v", changed)
+	}
+}
+
+// refuseSaves: a script that throws and a cron rule without a date refuse the
+// save; the old version stays.
+func refuseSaves(t *testing.T, got *capturedEvents) {
+	c := apiFor(t, nil)
+	c.want(c.send("POST", "/api/schedules", scriptBody("adaptive", "throw new Error('no date today')")), 422, "script_error")
+	c.want(c.send("POST", "/api/schedules", scheduleBody("never", settingsJSON("Never", true, `{"type":"cron","expression":"0 9 30 2 *"}`), "Work")), 422, "no_occurrence")
+	failed := got.named("schedule.eval_failed")
+	var codes []string
+	for _, r := range failed {
+		codes = append(codes, fmt.Sprint(r.Schedule, " ", r.Data["code"], " ", r.Data["type"]))
+		if r.Data["for"] != "save" || r.Data["effect"] != "save_refused" {
+			t.Errorf("%s: %+v", r.Schedule, r.Data)
+		}
+	}
+	if strings.Join(codes, ",") != "adaptive script_error script,never no_occurrence cron" {
+		t.Errorf("failed: %v", codes)
+	}
+	if changed := got.named("schedule.changed"); len(changed) != 0 {
+		t.Errorf("a refused save changed a schedule: %+v", changed)
+	}
+}
+
+// recalculateSchedule: a blocked schedule is calculated again from the page.
+func recalculateSchedule(t *testing.T, got *capturedEvents) {
+	c := apiFor(t, nil)
+	tag := c.want(c.send("POST", "/api/schedules", scriptBody("adaptive", tomorrowScript)), 201, "").Header().Get("ETag")
+	c.e.mu.Lock()
+	item := c.e.recurring.items["adaptive"]
+	c.e.recurring.update(item, item.record.recalculate(time.Now()).calculated(time.Time{}, scriptError("script_timeout", "Too slow.")))
+	c.e.mu.Unlock()
+	c.want(c.send("POST", "/api/schedules/adaptive/recalculate", "{}", "If-Match", tag), 200, "")
+	var recalculated []record
+	for _, r := range got.named("schedule.changed") {
+		if r.Data["change"] == "recalculated" {
+			recalculated = append(recalculated, r)
+		}
+	}
+	if len(recalculated) != 1 || recalculated[0].Schedule != "adaptive" || `"`+fieldText(recalculated[0].Data["revision"])+`"` != tag || recalculated[0].Data["type"] != "script" {
+		t.Errorf("recalculated: %+v", recalculated)
+	}
+}
+
+// failScheduleSave: as TestRecurringAPIStorageFailure.
+func failScheduleSave(t *testing.T, got *capturedEvents) {
+	c := apiFor(t, nil)
+	tag := c.want(c.send("POST", "/api/schedules", scheduleBody("review", settingsJSON("Review", true, farInterval), "Before")), 201, "").Header().Get("ETag")
+	blocker := filepath.Join(c.root, transactionsFolder)
+	must(t, os.RemoveAll(blocker))
+	write(t, blocker, "")
+	c.want(c.send("PUT", "/api/schedules/review", scheduleBody("review", settingsJSON("Review", true, farInterval), "After"), "If-Match", tag), 503, "storage_unavailable")
+	failed := one(t, got, "schedule.save_failed")
+	if failed.Schedule != "review" || !strings.Contains(fieldText(failed.Data["err"]), transactionsFolder) {
+		t.Errorf("failed: %+v %+v", failed, failed.Data)
+	}
+	if requests := got.named("request.failed"); len(requests) != 0 {
+		t.Errorf("a failed save is also a failed request: %+v", requests)
+	}
+}
