@@ -478,6 +478,7 @@ async function noModel(t, width, night) {
 }
 
 module.exports = {
+  fixture: {fixtureNight, rangeAnswer}, // for scripts/logs-chat-check.cjs
   flows: {why, keyboard, words, rendered, scanning, stopping, newRange, waitsForSql, twoTabs, budget, noModel},
   settings: t => ({schedule: {timezone: 'Asia/Jerusalem'}, logs: {chat_template: path.join(t.root, 'templates', 'logs-chat.txt')}}),
   async run(t) {
