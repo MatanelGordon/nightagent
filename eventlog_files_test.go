@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -312,4 +313,53 @@ func TestEventLogFileGoneBeforeWrite(t *testing.T) {
 			t.Errorf("previous: %+v", got)
 		}
 	})
+}
+
+// uncuttable is a log file whose half line cannot be cut off.
+type uncuttable struct{ logFile }
+
+func (uncuttable) Truncate(int64) error {
+	return &os.PathError{Op: "truncate", Path: "log", Err: syscall.EPERM}
+}
+
+// TestEventLogRestartUncut: a newest file whose half line cannot be cut off is
+// left as it is, the journal says why, and the records go to a new file.
+func TestEventLogRestartUncut(t *testing.T) {
+	now := time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC)
+	s := testSettings(t, nil)
+	old := putLogFile(t, s.folder("logs"), now.Add(-time.Hour), []string{recordLine(now.Add(-time.Hour), "run.paused")}, 0)
+	appendTo(t, old, `{"time":"2026-12-18T14:00:02.000Z","level":"in`)
+	before, err := os.ReadFile(old)
+	must(t, err)
+	l := newTestLog(t, s, now)
+	l.openFile = func(path string, flag int, perm os.FileMode) (logFile, error) {
+		f, err := openLogFile(path, flag, perm)
+		if err != nil {
+			return nil, err
+		}
+		return uncuttable{f}, nil
+	}
+	var seen []record
+	l.seen = func(r record) { seen = append(seen, r) }
+	l.open(s)
+	l.emit(runResumed, where{Run: "r"}, "Resumed", nil)
+	if after, err := os.ReadFile(old); err != nil || string(after) != string(before) {
+		t.Errorf("the old file was changed: %v", err)
+	}
+	if names := l.names(t); len(names) != 2 || names[1] != logFileName(now, 1) {
+		t.Errorf("files: %v", names)
+	}
+	journal := l.journal.String()
+	if !strings.Contains(journal, "ERROR log.write_failed") || !strings.Contains(journal, "file="+old) || !strings.Contains(journal, "operation not permitted") {
+		t.Errorf("journal:\n%s", journal)
+	}
+	if len(seen) != 2 || seen[0].Event != "log.write_failed" || fieldText(seen[0].Data["file"]) != old {
+		t.Errorf("seen: %v", seen)
+	}
+	if lines := fileLines(t, filepath.Join(l.folder, logFileName(now, 1))); len(lines) != 1 || strings.Contains(lines[0], "log.write_failed") {
+		t.Errorf("the new file: %v", lines)
+	}
+	if h := l.health(); !h.Writable {
+		t.Errorf("health: %+v", h)
+	}
 }
