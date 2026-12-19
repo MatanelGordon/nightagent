@@ -6,7 +6,9 @@
 // and at the end the answer, word by word. It keeps to the limits of lookups and
 // calls, and ends at once on Stop or when a new range replaces the rows (A25).
 // Part of logsChatParts; see logs-chat-budget.js. The panel gives each question
-// a view: {shown, step(summary, sql), text(part), streaming(on), say(text)}.
+// a view: {shown, step(summary, sql), text(part), streaming(on), say(text, {settings})};
+// shown holds the rows the model was shown in this load, settings asks for a link
+// to the Report model settings.
 (() => {
   const {TOKENS, QUESTION_CHARS, number, cut, oneLine, tokensOf, asData, overviewText, tableResult, textResult, build, room} = logsChatParts.budget;
   const {SHOWN_ROWS, el, tableOf} = logsChatParts.render;

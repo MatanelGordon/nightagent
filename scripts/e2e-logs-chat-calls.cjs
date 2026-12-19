@@ -6,14 +6,16 @@
 // tried again each second, ten times; row links are checked against the rows of
 // this load; read parts keep one size; log text cannot close <results>; the
 // Report model settings are one click away when the model cannot be used; and a
-// new range clears the old suggestions. The model's actions come from Playwright
-// routes; the rest from the service and build/fake-vllm, as in e2e-logs-chat.cjs.
-// CHAT_CALLS_ONLY=halved,busy runs only those flows. See scripts/e2e-logs.cjs.
+// new range clears the old suggestions. Also two tabs that ask at once, and the
+// limits of one question at chat_context 8,000 (A16), at both widths. The model's
+// actions come from Playwright routes; the rest from the service and
+// build/fake-vllm, as in e2e-logs-chat.cjs. CHAT_CALLS_ONLY=halved,busy runs only
+// those flows. See scripts/e2e-logs.cjs.
 
 const assert = require('node:assert/strict');
 const {helpers, settings} = require('./e2e-logs-chat.cjs');
 
-const {madeNight, chatPage, ask, lastEntry, one, WHY, FAILED, CALLS, sleep} = helpers;
+const {madeNight, chatPage, ask, lastEntry, one, modelCalls, withinLimit, WHY, FAILED, CALLS, sleep} = helpers;
 const BUSY = 'Another question is being answered. Try again in a moment.';
 const CHAT = url => url.pathname.endsWith('/api/logs/chat');
 const only = new Set((process.env.CHAT_CALLS_ONLY || '').split(',').filter(Boolean));
@@ -243,7 +245,53 @@ async function suggestions(t, night) {
   await page.close();
 }
 
+// A second tab waits its turn, and says so after ten seconds.
+async function twoTabs(t, width, night) {
+  const first = await chatPage(t, width, night);
+  const second = await chatPage(t, width, night);
+  await ask(first, 'SLOW, take your time', {wait: false});
+  await first.waitForFunction(() => document.querySelector('.chat-step summary')?.textContent.startsWith('Looked over'));
+  await sleep(300);
+  const {entry} = await ask(second, WHY);
+  assert.equal(entry.problem, 'Another question is being answered. Try again in a moment.');
+  assert.ok(second.chat.statuses.filter(status => status === 409).length >= 10);
+  const waiting = ask(second, WHY);
+  await sleep(2500);
+  await first.locator('[data-chat="stop"]').click();
+  const {entry: after} = await waiting;
+  assert.match(after.answer, /The step failed because/);
+  await first.close();
+  await second.close();
+}
+
+// A16 at chat_context 8,000 and with 12 lookups: no call above the limit, never more than 16.
+async function budget(t, width, night) {
+  await t.restart({logs: {chat_context: 8000, chat_rounds: 12}});
+  const page = await chatPage(t, width, night);
+  await modelCalls(t, true);
+  const {entry} = await ask(page, WHY);
+  assert.match(entry.answer, /The step failed because/);
+  await withinLimit(t, page, 8000);
+  const loop = await ask(page, 'What happened? LOOP');
+  assert.equal(loop.calls.length, 13, 'twelve lookups and the answer');
+  assert.match(loop.entry.usage, /^12 lookups, 13 calls/);
+  await withinLimit(t, page, 8000);
+  // A model that scans each time: the notes count as calls, and the sixteenth is the answer.
+  const chat = url => url.pathname.endsWith('/api/logs/chat');
+  await page.route(chat, route => JSON.parse(route.request().postData()).kind === 'action' ?
+    route.fulfill({json: {note: '', action: 'scan', sql: 'select id from logs', target: '', question: 'anything odd', usage: {prompt: 100, completion: 10}}}) : route.continue());
+  const scans = await ask(page, 'What is odd?');
+  await page.unroute(chat);
+  assert.equal(scans.calls.length, CALLS, 'a question made ' + scans.calls.length + ' calls');
+  assert.equal(scans.calls[CALLS - 1].body.kind, 'answer');
+  assert.match(scans.entry.usage, new RegExp('^8 lookups, ' + CALLS + ' calls'));
+  await withinLimit(t, page, 8000);
+  await page.close();
+  await t.restart({logs: {chat_context: 16000, chat_rounds: 8}});
+}
+
 const FLOWS = {halved, lastCall, busy, links, readParts, escaped, settingsLink, suggestions};
+const AT_BOTH_WIDTHS = {twoTabs, budget};
 
 module.exports = {
   settings,
@@ -251,12 +299,14 @@ module.exports = {
     t.allow(/status of 409/);
     t.allow(/status of 413/);
     const night = madeNight();
-    for (const [name, flow] of Object.entries(FLOWS)) {
+    const flows = [...Object.entries(FLOWS).map(([name, flow]) => [name, () => flow(t, night)]),
+      ...[1440, 390].flatMap(width => Object.entries(AT_BOTH_WIDTHS).map(([name, flow]) => [name, () => flow(t, width, night), width]))];
+    for (const [name, flow, width] of flows) {
       if (only.size && !only.has(name)) continue;
       try {
-        await flow(t, night);
+        await flow();
       } catch (error) {
-        error.message = name + ': ' + error.message;
+        error.message = name + (width ? ' at ' + width + ' pixels' : '') + ': ' + error.message;
         throw error;
       }
     }
