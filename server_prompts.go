@@ -21,6 +21,11 @@ func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) 
 	dir := e.s.folder("inbox")
 	path := filepath.Join(dir, name)
 	info, existsErr := os.Lstat(path)
+	if existsErr != nil && !errors.Is(existsErr, fs.ErrNotExist) { // Not a wrong name: the inbox cannot be searched.
+		failedRequest(r, 500, existsErr)
+		apiError(w, 500, existsErr)
+		return
+	}
 	exists := existsErr == nil && info.Mode().IsRegular()
 	if existsErr == nil && !exists {
 		apiError(w, 400, errors.New("prompt must be a regular file"))
@@ -70,7 +75,13 @@ func putPrompt(w http.ResponseWriter, r *http.Request, dir, name string, exists 
 			return
 		}
 		oldPath := filepath.Join(dir, input.Original)
-		if info, oldErr := os.Lstat(oldPath); oldErr != nil || !info.Mode().IsRegular() {
+		info, oldErr := os.Lstat(oldPath)
+		if oldErr != nil && !errors.Is(oldErr, fs.ErrNotExist) {
+			failedRequest(r, 500, oldErr)
+			apiError(w, 500, oldErr)
+			return
+		}
+		if oldErr != nil || !info.Mode().IsRegular() {
 			apiError(w, 404, errors.New("original prompt not found"))
 			return
 		}

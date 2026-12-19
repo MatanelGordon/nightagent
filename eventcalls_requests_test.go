@@ -19,6 +19,7 @@ var _ = addEventCases(
 	eventCase{event: "request.failed", variant: "report", cause: failReport},
 	eventCase{event: "request.failed", variant: "prompts", cause: failPromptList},
 	eventCase{event: "request.failed", variant: "live_view", cause: failLiveView},
+	eventCase{event: "request.failed", variant: "prompt not examined", cause: failPromptLookup},
 	eventCase{event: "request.handled", cause: handleRequests},
 	eventCase{event: "login.refused", cause: refuseLogins},
 	eventCase{event: "settings.changed", cause: changeSettings},
@@ -250,5 +251,35 @@ func hideOnlySecrets(t *testing.T, got *capturedEvents) {
 	}
 	if all, _ := json.Marshal(got.all()); strings.Contains(string(all), "password-1") || strings.Contains(string(all), "password-2") {
 		t.Error("a password reached the log")
+	}
+}
+
+// failPromptLookup: an inbox that cannot be searched is no prompt that does not
+// exist. Only "does not exist" is a 404 without a record.
+func failPromptLookup(t *testing.T, got *capturedEvents) {
+	if os.Geteuid() == 0 {
+		t.Skip("root searches every folder")
+	}
+	e := promptEngine(t)
+	wantStatus(t, send(e, "PUT", "/api/prompts/1a-first.md", `{"content":"Work"}`, nil), 200)
+	wantStatus(t, send(e, "PUT", "/api/prompts/1a-new.md", `{"content":"Work","original":"1a-gone.md"}`, nil), 404)
+	tooLong := strings.Repeat("a", 300) + ".md"
+	wantStatus(t, send(e, "PUT", "/api/prompts/1a-new.md", `{"content":"Work","original":"`+tooLong+`"}`, nil), 500)
+	inbox := e.s.folder("inbox")
+	must(t, os.Chmod(inbox, 0600))
+	defer os.Chmod(inbox, 0750)
+	wantStatus(t, send(e, "PUT", "/api/prompts/1a-first.md", `{"content":"Edited","original":"1a-first.md"}`, nil), 500)
+	wantStatus(t, send(e, "PUT", "/api/prompts/1a-second.md", `{"content":"Moved","original":"1a-first.md"}`, nil), 500)
+	wantStatus(t, send(e, "GET", "/api/prompts/1a-first.md", "", nil), 500)
+	failed := got.named("request.failed")
+	if len(failed) != 4 {
+		t.Fatalf("%d records: %+v", len(failed), failed)
+	}
+	wantRequestFailed(t, failed[:1], "PUT", "/api/prompts/1a-new.md", 500)
+	wantRequestFailed(t, failed[1:2], "PUT", "/api/prompts/1a-first.md", 500)
+	wantRequestFailed(t, failed[2:3], "PUT", "/api/prompts/1a-second.md", 500)
+	wantRequestFailed(t, failed[3:], "GET", "/api/prompts/1a-first.md", 500)
+	if !strings.Contains(fieldText(failed[1].Data["err"]), "permission denied") {
+		t.Errorf("err: %+v", failed[1].Data)
 	}
 }
