@@ -140,6 +140,14 @@ func TestScrub(t *testing.T) {
 		if got := newScrubber(nil).text(strings.Join(lines, "\n")); got != strings.Join(want, "\n") {
 			t.Errorf("as one text: %q", got)
 		}
+		// A harness that prints a key on standard error: every line of the step
+		// log carries "[stderr] ", which must not pass for a JSON line.
+		onError := newScrubber(nil)
+		for i, line := range lines {
+			if got := onError.line(stderrMark + line); strings.Contains(got, body) || strings.Contains(got, "Ab3=") {
+				t.Errorf("line %d on standard error: %q", i, got)
+			}
+		}
 		// A key that is cut before its end hides the rest of its line, but the
 		// next session line is not part of it.
 		cut := newScrubber(nil)

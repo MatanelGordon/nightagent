@@ -213,7 +213,7 @@ func logRawWithBefore(f *logReadFile, ref logRef, line, next []byte, view string
 	if _, isJSON := logDigestRead(line); !isJSON {
 		text := d.scrub.line(string(line)) // the whole line, with the private key that may be open
 		if view == "text" {
-			for _, prefix := range []string{"[NightAgent] ", "[stderr] "} {
+			for _, prefix := range []string{"[NightAgent] ", stderrMark} {
 				text = strings.TrimPrefix(text, prefix)
 			}
 		}

@@ -185,8 +185,10 @@ func (s *scrubber) hideKeys(text string) string {
 }
 
 // isKeyBody reports whether a line after the start of a private key belongs to
-// it. A session line, which is JSON, never does.
+// it. A session line, which is JSON, never does. A line that a harness wrote on
+// standard error carries the step log's "[stderr] " in front, which is no JSON.
 func isKeyBody(line string) bool {
+	line = strings.TrimPrefix(line, stderrMark)
 	trimmed := strings.TrimSpace(line)
 	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
 		return false

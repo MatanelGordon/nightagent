@@ -138,7 +138,7 @@ func (d *logDigest) line(text, next []byte) []logDigestPart {
 	if rest, ok := bytes.CutPrefix(text, []byte("[NightAgent] ")); ok {
 		return d.nightAgent(string(rest))
 	}
-	if rest, ok := bytes.CutPrefix(text, []byte("[stderr] ")); ok {
+	if rest, ok := bytes.CutPrefix(text, []byte(stderrMark)); ok {
 		message, full := d.plain(string(rest))
 		return []logDigestPart{d.part(0, sessionStderr, message, nil, full)}
 	}
