@@ -180,10 +180,12 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
 async function olderRuns({page, goto, heading}) {
   const schedule = new URL(page.url()).hash.slice(1);
   const fetched = route => route.fetch({headers:{accept:'application/json'}});
+  // Playwright answers a request itself when its route is removed meanwhile.
+  const answered = (route, options) => route.fulfill(options).catch(() => {});
   // As when newer runs have pushed the others out of the status.
   const newerRun = async route => {
     const response = await fetched(route), status = await response.json();
-    await route.fulfill({response, json:{...status, runs:[{...status.runs[0], id:'newer', steps:[]}]}, headers:{...response.headers(),etag:'"newer"'}});
+    await answered(route, {response, json:{...status, runs:[{...status.runs[0], id:'newer', steps:[]}]}, headers:{...response.headers(),etag:'"newer"'}});
   };
   const delayed = ms => async route => { await sleep(ms); await route.continue(); };
   const openReport = () => page.frameLocator('iframe.document').getByRole('heading', {name:'Overnight session summary'}).waitFor();
@@ -206,7 +208,7 @@ async function olderRuns({page, goto, heading}) {
   // Responses notices when the report of an older run is ready.
   const writing = async route => {
     const response = await fetched(route), run = await response.json();
-    await route.fulfill({response, json:{...run, steps:run.steps.map(step => ({...step, report:'generating'}))}});
+    await answered(route, {response, json:{...run, steps:run.steps.map(step => ({...step, report:'generating'}))}});
   };
   await page.route('**/api/runs/*', writing);
   await page.reload();
