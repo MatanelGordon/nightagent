@@ -421,7 +421,7 @@ async function based(t, width, run) {
   await page.goto(t.url + '#logs/run/' + run.id);
   await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
   await settled(page);
-  await page.getByText(/^0 rows · loaded 0\.0 MB · times in /).waitFor();
+  await page.getByText(/^[\d,]+ rows? · loaded [\d.]+ MB · times in /).waitFor(); // the service's own records of this run
   assert.ok(await one(page, 'select count(*) from events') > 80, 'the registry did not arrive');
   await page.waitForFunction(() => logsPage.info?.timezone && logsPage.info.chat);
   for (const file of ['logs-worker.js', 'vendor/sqljs-1.17.0/sql-wasm.js', 'vendor/sqljs-1.17.0/sql-wasm.wasm', 'api/logs/range?', 'api/logs/events', 'api/logs']) {
