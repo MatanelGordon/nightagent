@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Records around a state of a run that cannot be saved (review round 1).
+// Records of runs whose state or files cannot be read or saved (review round 1).
 
 // lateSession is a harness that names its session after 0.8 s and answers a second later.
 const lateSession = "#!/bin/sh\nsleep 0.8\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"late-session\"}'\nsleep 1\necho '{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"late-session\",\"result\":\"Done\"}'\n"
@@ -39,16 +39,40 @@ func workersGone(t *testing.T, e *engine) {
 	t.Fatal("an attempt is still running")
 }
 
+// savedRun writes the run.json of a finished run, as an earlier process left it.
+func savedRun(t *testing.T, s *settings, night run) {
+	t.Helper()
+	b, err := json.Marshal(night)
+	must(t, err)
+	state := filepath.Join(s.folder("results"), night.ID, ".state")
+	must(t, os.MkdirAll(state, 0750))
+	write(t, filepath.Join(state, "run.json"), string(b))
+}
+
 var _ = addEventCases(
+	eventCase{event: "run.overview_failed", variant: "answer unreadable at start", cause: func(t *testing.T, got *capturedEvents) {
+		if os.Geteuid() == 0 {
+			t.Skip("root reads every file")
+		}
+		// Without its answer the start cannot know whether the step wrote a page,
+		// so the overview lacks that link. An answer that does not exist is normal.
+		s := quietSettings(t, nil)
+		night := run{ID: "2026-12-18_1700", Steps: []*step{{Name: "1a-page.md", Status: "done", Attempts: 1}, {Name: "1b-none.md", Status: "failed", Attempts: 1}}}
+		savedRun(t, s, night)
+		answer := filepath.Join(s.folder("results"), night.ID, "1a-page.md")
+		write(t, answer, "<!doctype html><html><body>A page</body></html>")
+		must(t, os.Chmod(answer, 0))
+		e := idleEngine(t, s)
+		failed := got.named("run.overview_failed")
+		if len(failed) != 1 || failed[0].Run != night.ID || failed[0].Step != "1a-page.md" || !is(failed[0], "file", e.indexPath(&night)) || !strings.Contains(fieldText(failed[0].Data["err"]), "permission denied") {
+			t.Fatalf("overview failed: %+v", failed)
+		}
+	}},
 	eventCase{event: "service.failed", variant: "unsafe step name", cause: func(t *testing.T, got *capturedEvents) {
 		// A step name in run.json becomes a path, so it must be a safe name, as the API demands.
 		s := quietSettings(t, nil)
 		night := run{ID: "2026-12-18_1700", Steps: []*step{{Name: "../../outside.md", Status: "done", Attempts: 1}}}
-		b, err := json.Marshal(night)
-		must(t, err)
-		state := filepath.Join(s.folder("results"), night.ID, ".state")
-		must(t, os.MkdirAll(state, 0750))
-		write(t, filepath.Join(state, "run.json"), string(b))
+		savedRun(t, s, night)
 		if e, err := newEngine(s); err == nil {
 			e.close()
 			t.Fatal("a run with an unsafe step name was taken")

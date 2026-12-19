@@ -182,7 +182,7 @@ func (e *engine) recover() error {
 				reports = append(reports, p.Name)
 			}
 			if terminal(p.Status) {
-				p.Page = resultHasPage(e.s, r.ID, p.Name)
+				p.Page = e.answerHasPage(&r, p)
 			}
 		}
 		e.runs = append(e.runs, &r)
@@ -199,6 +199,16 @@ func (e *engine) recover() error {
 	}
 	slices.SortFunc(e.runs, func(a, b *run) int { return b.Started.Compare(a.Started) })
 	return nil
+}
+
+// answerHasPage says whether the answer of a finished step holds a page. An
+// answer that cannot be read leaves that link out of the overview, and says so.
+func (e *engine) answerHasPage(r *run, p *step) bool {
+	page, err := resultHasPage(e.s, r.ID, p.Name)
+	if err != nil {
+		events.emit(runOverviewFailed, where{Run: r.ID, Step: p.Name}, fmt.Sprintf("The answer of %s could not be read, so run %s shows no link to its page", stepTitle(p), r.ID), fields{"file": e.indexPath(r), "err": err})
+	}
+	return page
 }
 
 // noteRecovered writes one run.recovered for the work of a run that a stop
