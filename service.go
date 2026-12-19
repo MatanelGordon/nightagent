@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -89,6 +90,11 @@ func (e loggedError) Unwrap() error { return e.error }
 var serverLog = log.New(serverProblems{}, "", 0)
 
 type serverProblems struct{}
+
+// serverNoise is what net/http writes differently for each repeat of the same
+// crash in a request: the port of the client, the numbers of the goroutines
+// and the values in the stack. The fold key of server.problem leaves it out.
+var serverNoise = regexp.MustCompile(`(serving \S+):\d+|goroutine \d+|0x[0-9a-f]+`)
 
 func (serverProblems) Write(b []byte) (int, error) {
 	text := strings.TrimRight(string(b), "\n")

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"regexp"
 	"sort"
 	"time"
 )
@@ -18,7 +19,7 @@ type fold struct {
 // folded counts a record of a folding event that repeats one written within
 // ten minutes, instead of writing it.
 func (l *eventLog) folded(r record) bool {
-	key := r.def.foldKey(where{r.Run, r.Step, r.Schedule}, r.Data)
+	key := r.def.foldKey(where{r.Run, r.Step, r.Schedule}, foldData(r))
 	f, ok := l.folds[key]
 	if ok && r.Time.Sub(f.first) < foldWindow {
 		since := f.since
@@ -33,6 +34,26 @@ func (l *eventLog) folded(r record) bool {
 	}
 	l.folds[key] = fold{first: r.Time}
 	return false
+}
+
+// foldNoise is what changes in err from one repeat of the same situation to
+// the next, for the events whose err holds such parts. Only the fold key
+// leaves it out; the record keeps the whole text.
+var foldNoise = map[*eventDef]*regexp.Regexp{serverProblem: serverNoise}
+
+// foldData are the fields of a record as its fold key sees them.
+func foldData(r record) fields {
+	noise := foldNoise[r.def]
+	text, ok := r.Data["err"].(string)
+	if noise == nil || !ok {
+		return r.Data
+	}
+	data := make(fields, len(r.Data))
+	for key, value := range r.Data {
+		data[key] = value
+	}
+	data["err"] = noise.ReplaceAllString(text, "$1")
+	return data
 }
 
 // flushFolds writes the repeats of the folds whose ten minutes are over, or of
