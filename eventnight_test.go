@@ -129,13 +129,13 @@ func serveNight(t *testing.T, s *settings) {
 	must(t, service.wait(t))
 }
 
-// nightRecord is what the order of a night needs of a record.
-type nightRecord struct{ event, step string }
+// nightEntry is what the order of a night needs of a record.
+type nightEntry struct{ event, step string }
 
 // wantNight fails unless the records are exactly theNight: the same per step
 // and for the run, the service first and last, and every step between the
 // start and the end of the run. Between chains and reports the order is free.
-func wantNight(t *testing.T, records []nightRecord) {
+func wantNight(t *testing.T, records []nightEntry) {
 	t.Helper()
 	byStep := map[string][]string{}
 	for _, r := range records {
@@ -159,8 +159,8 @@ func wantNight(t *testing.T, records []nightRecord) {
 	if len(records) == 0 || records[0].event != "service.started" || records[len(records)-1].event != "service.stopped" {
 		t.Fatalf("the service is not first and last: %v", records)
 	}
-	started := slices.Index(records, nightRecord{event: "run.started"})
-	finished := slices.Index(records, nightRecord{event: "run.finished"})
+	started := slices.Index(records, nightEntry{event: "run.started"})
+	finished := slices.Index(records, nightEntry{event: "run.finished"})
 	for i, r := range records {
 		if strings.HasPrefix(r.event, "step.") && (i < started || i > finished) {
 			t.Errorf("%s of %s is outside the run, at %d of %d to %d", r.event, r.step, i, started, finished)
@@ -187,11 +187,11 @@ func shareRecords(t *testing.T, s *settings) []map[string]any {
 	return records
 }
 
-func fileNight(records []map[string]any) []nightRecord {
-	var night []nightRecord
+func fileNight(records []map[string]any) []nightEntry {
+	var night []nightEntry
 	for _, r := range records {
 		step, _ := r["step"].(string)
-		night = append(night, nightRecord{event: fmt.Sprint(r["event"]), step: step})
+		night = append(night, nightEntry{event: fmt.Sprint(r["event"]), step: step})
 	}
 	return night
 }
@@ -275,15 +275,15 @@ func captureJournal(t *testing.T) *lockedBuffer {
 var journalRecord = regexp.MustCompile(`^(?:ERROR|WARN|INFO|DEBUG) (\S+)(?: run=\S+)?(?: step=(\S+))?`)
 
 // journalNight are the records of the journal, as the order of a night needs them.
-func journalNight(t *testing.T, journal string) []nightRecord {
+func journalNight(t *testing.T, journal string) []nightEntry {
 	t.Helper()
-	var night []nightRecord
+	var night []nightEntry
 	for _, line := range strings.Split(strings.TrimSuffix(journal, "\n"), "\n") {
 		parts := journalRecord.FindStringSubmatch(line)
 		if parts == nil {
 			t.Fatalf("not a line of the journal: %q", line)
 		}
-		night = append(night, nightRecord{event: parts[1], step: parts[2]})
+		night = append(night, nightEntry{event: parts[1], step: parts[2]})
 	}
 	return night
 }
