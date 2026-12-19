@@ -256,8 +256,8 @@ if [ "$usual" = 1 ] && as_service 20 diagnostics 2>/dev/null | grep -q '"harness
 fi
 # The account of --user may have no access to folders that are kept outside config.
 if [ -n "$chosen" ] && as_service 20 doctor 2>&1 |
-  grep -E '^FAIL (share folders|[a-z]+ writable):' >&2; then
-  printf '%s cannot use every folder named in nightagent.yaml. Give it access, or the service cannot start.\n' "$account" >&2
+  grep -E '^FAIL (share folders|scheduled folder|[a-z]+ writable):' >&2; then
+  printf '%s cannot use every folder named in nightagent.yaml. Give it access, or the service cannot start or run recurring prompts.\n' "$account" >&2
 fi
 printf '%s\n' 'Configure /opt/nightagent/config/nightagent.yaml and nightagent.env, then run sudo systemctl restart nightagent.'
 printf 'NightAgent runs as %s. Its Claude settings are in %s. Check them with doctor (docs/OPERATIONS.md).\n' "$account" "$service_claude"
