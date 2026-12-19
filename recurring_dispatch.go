@@ -39,11 +39,10 @@ type recurring struct {
 	outage     *scheduleError // Set while storage problems suspend admissions.
 	cleaned    time.Time
 	// For the records of an outage. scan clears outage before it knows whether
-	// everything works again, so the suspension is remembered here: since
-	// when, why, and the date whose run could not be made.
-	suspendedAt  time.Time
-	suspendedFor string
-	failedStart  occurrence
+	// everything works again, so the suspension is remembered here: since when,
+	// and the date whose run could not be made.
+	suspendedAt time.Time
+	failedStart occurrence
 }
 
 // occurrence is one date of one schedule.
@@ -239,7 +238,7 @@ func (r *recurring) noteResumed(now time.Time) {
 		return
 	}
 	events.emit(scheduleResumed, where{}, "Recurring prompts start again", fields{"suspended_s": int(time.Since(r.suspendedAt).Seconds())})
-	r.suspendedAt, r.suspendedFor = time.Time{}, ""
+	r.suspendedAt = time.Time{}
 }
 
 // observe accepts a definition once two scans agree on it. A missing folder has
@@ -350,7 +349,7 @@ func (r *recurring) suspend(reason, message string, err error) {
 	if !r.suspendedAt.IsZero() {
 		return
 	}
-	r.suspendedAt, r.suspendedFor = time.Now(), reason
+	r.suspendedAt = time.Now()
 	events.emit(scheduleSuspended, where{}, "Recurring prompts are suspended. "+message+" "+err.Error(), fields{"reason": reason, "err": err})
 }
 
@@ -521,7 +520,7 @@ func (r *recurring) startRun(item *scheduleItem, d definition, now time.Time) {
 	// A date whose run could not be made is tried again after each scan. Only
 	// the first try is a record.
 	date := occurrence{d.ID, source.ScheduledFor}
-	again := r.failedStart == date
+	again := r.failedStart.id == d.ID && r.failedStart.due.Equal(date.due)
 	at := where{Schedule: d.ID}
 	if !again {
 		events.emit(scheduleTriggered, at, fmt.Sprintf("The recurring prompt %s starts its run of %s", d.ID, source.ScheduledFor.Format(time.RFC3339)),
