@@ -30,16 +30,21 @@ func defaults() config {
 		"harness":  {"command": claude.Command, "resume_command": claude.ResumeCommand, "resume_args": claude.ResumeArgs, "extra_args": []string{}, "workdir": ".", "model": "", "timeout": "2h", "night_note": "templates/night-note.txt", "continue_prompt": "templates/continue.txt"},
 		"claude":   {"settings_wanted": "templates/claude-settings.json", "settings_prompt": "templates/claude-settings-merge.txt"},
 		"report":   {"url": "", "token": "", "model": "", "context_window": 64000, "reserved_output": 4096, "reasoning_effort": "", "temperature": 0.2, "request_timeout": "2m", "parallel": 1, "chars_per_token": 3.0, "retry_interval": "5m", "map_template": "templates/map.txt", "reduce_template": "templates/reduce.txt", "final_template": "templates/final.txt", "html_template": "templates/report.html"},
-		"folders":  {"share": "share", "inbox": "inbox", "scheduled": "scheduled", "results": "results", "responses": "responses", "archive": "archive", "worktrees": "worktrees", "snapshot": "move", "run_id_format": "2006-01-02_1504"},
+		"folders":  {"share": "share", "inbox": "inbox", "scheduled": "scheduled", "results": "results", "responses": "responses", "archive": "archive", "worktrees": "worktrees", "logs": "logs", "snapshot": "move", "run_id_format": "2006-01-02_1504"},
 		"server":   {"bind": "0.0.0.0", "port": 8080, "base_path": "", "username": "", "password": ""},
 
 		"recurring": {"enabled": false, "scripts_enabled": false, "scan_interval": "5s"},
+		"logs":      {"level": "info", "file_mb": 10, "keep_days": 30, "total_mb": 200, "step_max_mb": 200, "step_keep_days": 7},
 	}
 }
 
+// logLevels go from the most to the least important.
+var logLevels = []string{"error", "warn", "info", "debug"}
+
 var weekdays = []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
 
-// shareFolders are the directories every run needs.
+// shareFolders are the directories every run needs. The log folder is not one of
+// them: the logger makes it, and its absence never stops the service.
 var shareFolders = []string{"inbox", "archive", "results", "responses", "worktrees"}
 
 type settings struct {
@@ -307,6 +312,12 @@ func (s *settings) validate() error {
 		{s.integer("report", "reserved_output") < 1, "report.reserved_output must be at least 1"},
 		{s.integer("report", "context_window") <= s.integer("report", "reserved_output"), "report.context_window must be larger than report.reserved_output"},
 		{s.decimal("report", "temperature") < 0 || s.decimal("report", "temperature") > 2, "report.temperature must be from 0 to 2"},
+		{!slices.Contains(logLevels, s.str("logs", "level")), "logs.level must be error, warn, info or debug"},
+		{outside(s.integer("logs", "file_mb"), 1, 100), "logs.file_mb must be from 1 to 100"},
+		{outside(s.integer("logs", "keep_days"), 0, 3650), "logs.keep_days must be from 0 to 3650"},
+		{s.integer("logs", "total_mb") < 2*s.integer("logs", "file_mb"), fmt.Sprintf("logs.total_mb must be at least twice logs.file_mb, so at least %d", 2*s.integer("logs", "file_mb"))},
+		{outside(s.integer("logs", "step_max_mb"), 0, 10000), "logs.step_max_mb must be from 0 to 10000"},
+		{outside(s.integer("logs", "step_keep_days"), 0, 3650), "logs.step_keep_days must be from 0 to 3650"},
 	} {
 		if limit.wrong {
 			return errors.New(limit.text)
@@ -338,6 +349,8 @@ func (s *settings) validate() error {
 	}
 	return nil
 }
+
+func outside(n, low, high int) bool { return n < low || n > high }
 
 func atomic(path string, b []byte, mode os.FileMode) error { return atomicAs(path, b, mode, nil) }
 

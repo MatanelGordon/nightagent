@@ -1,0 +1,619 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// The registry of everything NightAgent logs. An event is a value here, and
+// events.emit takes nothing else, so the code, the tests and docs/EVENTS.md
+// cannot drift apart. A new event follows the rules for later features in the
+// specification: an area below, a name in the past tense, one level and one
+// meaning, a hint for every warn and error, and never a rename.
+
+// eventAreas are the words before the dot.
+var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "worktree", "git", "prompt", "report", "model", "harness", "schedule", "log", "session", "chat"}
+
+// causeFields name the cause of a repeat. Records of a folding event are only
+// summed up when these, and run, step, schedule and err, are the same.
+var causeFields = []string{"address", "method", "path", "status", "file"}
+
+type fieldDef struct {
+	Name, Meaning string
+	Optional      bool // left out when it does not apply
+	Cause         bool // part of the key for folding
+}
+
+type eventDef struct {
+	Name, Level, Meaning string
+	Hint                 string            // what to do, for every warn and error
+	Hints                map[string]string // or by the value of one field: "cause=cutoff" → text
+	Fields               []fieldDef
+	Folds, Retired       bool
+}
+
+// eventList holds every event in the order of definition.
+var eventList []*eventDef
+
+// define adds an event to the registry. A warn or error always has err.
+func define(d eventDef) *eventDef {
+	if (d.Level == "warn" || d.Level == "error") && !d.has("err") {
+		d.Fields = append(d.Fields, field("err", "The full error text, at most 2,000 characters"))
+	}
+	for i, f := range d.Fields {
+		for _, cause := range causeFields {
+			d.Fields[i].Cause = d.Fields[i].Cause || f.Name == cause
+		}
+	}
+	eventList = append(eventList, &d)
+	return &d
+}
+
+// field makes a field of an event. A name that ends in ? is optional.
+func field(name, meaning string) fieldDef {
+	return fieldDef{Name: strings.TrimSuffix(name, "?"), Meaning: meaning, Optional: strings.HasSuffix(name, "?")}
+}
+
+func eventNamed(name string) *eventDef {
+	for _, d := range eventList {
+		if d.Name == name {
+			return d
+		}
+	}
+	return nil
+}
+
+func (d *eventDef) has(name string) bool {
+	for _, f := range d.Fields {
+		if f.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// where says which run, step or schedule a record is about. Empty parts do not apply.
+type where struct{ Run, Step, Schedule string }
+
+// fields are the data of a record, by the names of the registry.
+type fields map[string]any
+
+// record is one line of the log, as section 6.1 of the specification gives it.
+// Repeats, Since and Until are only set on a folded record.
+type record struct {
+	Time     time.Time `json:"time"`
+	Level    string    `json:"level"`
+	Event    string    `json:"event"`
+	Run      string    `json:"run,omitempty"`
+	Step     string    `json:"step,omitempty"`
+	Schedule string    `json:"schedule,omitempty"`
+	Message  string    `json:"message"`
+	Src      string    `json:"src"`
+	Data     fields    `json:"data,omitempty"`
+	Repeats  int       `json:"repeats,omitempty"`
+	Since    time.Time `json:"since"`
+	Until    time.Time `json:"until"`
+	def      *eventDef
+}
+
+// foldKey is the same for records that fold into one: the event, run, step,
+// schedule, err and the fields that name the cause.
+func (d *eventDef) foldKey(at where, f fields) string {
+	key := []string{d.Name, at.Run, at.Step, at.Schedule, fieldText(f["err"])}
+	for _, item := range d.Fields {
+		if item.Cause {
+			key = append(key, item.Name+"="+fieldText(f[item.Name]))
+		}
+	}
+	b, _ := json.Marshal(key)
+	return string(b)
+}
+
+// fieldText is a value of a field as text. An error is its message.
+func fieldText(value any) string {
+	switch v := value.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	case error:
+		return v.Error()
+	}
+	return fmt.Sprint(value)
+}
+
+// 1. Service
+
+var (
+	serviceStarted = define(eventDef{Name: "service.started", Level: "info",
+		Meaning: `NightAgent is ready. The message keeps today's words "NightAgent … listening on …"`,
+		Fields: []fieldDef{
+			field("version", "The release of NightAgent"),
+			field("mode", "serve for the service, run-now for a run started in a terminal without the service"),
+			field("address", "Where the page and the API listen, with the real port. Empty for run-now"),
+			field("previous_stop", "How the last stop went: clean, failed, unclean, or none on the first start"),
+			field("runs", "The runs found on the share"),
+		}})
+	serviceStopped = define(eventDef{Name: "service.stopped", Level: "info",
+		Meaning: "NightAgent ended in an orderly way. Last record of a clean stop",
+		Fields: []fieldDef{
+			field("mode", "serve or run-now"),
+			field("reason", "signal: it was asked to stop; finished: run-now ended with its run"),
+			field("uptime_s", "Seconds since the start"),
+		}})
+	serviceFailed = define(eventDef{Name: "service.failed", Level: "error",
+		Meaning: "NightAgent could not start, or ended because of an error. Then it is the last record instead of service.stopped. Before the lock is held it goes to the journal only",
+		Hint:    "Read the error. Under systemd, NightAgent tries to start again every 5 seconds.",
+		Fields:  []fieldDef{field("phase", "start: before the service was ready; running: after")}})
+	serverProblem = define(eventDef{Name: "server.problem", Level: "error", Folds: true,
+		Meaning: "The web server had an internal error, for example a crash in a request",
+		Hint:    "This is a bug in NightAgent. Download this range and report it.",
+		Fields:  []fieldDef{field("err", "What the web server wrote, cut")}})
+	requestFailed = define(eventDef{Name: "request.failed", Level: "error", Folds: true,
+		Meaning: "A request of the browser failed because of NightAgent or the share, not because of its input",
+		Hint:    "Check the free space and the permissions of the share.",
+		Fields: []fieldDef{
+			field("method", "The HTTP method"),
+			field("path", "The path of the request, without its query"),
+			field("status", "The HTTP status of the answer"),
+		}})
+	requestHandled = define(eventDef{Name: "request.handled", Level: "debug",
+		Meaning: "A request was answered. Not for status polling, log reads, live views and static files",
+		Fields: []fieldDef{
+			field("method", "The HTTP method"),
+			field("path", "The path of the request, without its query"),
+			field("status", "The HTTP status of the answer"),
+			field("duration_ms", "How long the answer took"),
+		}})
+	loginRefused = define(eventDef{Name: "login.refused", Level: "warn", Folds: true,
+		Meaning: `Someone sent a wrong name or password. err is "wrong name or password"`,
+		Hint:    "If this was not you, check who can reach NightAgent.",
+		Fields:  []fieldDef{field("address", "The address of the browser, without the port")}})
+	settingsChanged = define(eventDef{Name: "settings.changed", Level: "info",
+		Meaning: "Settings were saved",
+		Fields: []fieldDef{
+			field("changes", "Each changed setting as key, from and to. Secret values are [hidden]"),
+			field("restart_required", "Whether a changed setting needs a restart"),
+		}})
+)
+
+// 2. Runs
+
+var (
+	runStarted = define(eventDef{Name: "run.started", Level: "info",
+		Meaning: "A run was triggered and its prompts are archived",
+		Fields: []fieldDef{
+			field("trigger", "What started it: schedule, manual or recurring"),
+			field("steps", "How many prompts it has"),
+			field("chains", "How many chains it has"),
+			field("stop_at?", "When no new attempt starts any more, if a stop time is set"),
+			field("cutoff_at?", "When steps that wait for a usage limit give up, if a cutoff is set"),
+		}})
+	runNothingToStart = define(eventDef{Name: "run.nothing_to_start", Level: "info",
+		Meaning: "A start came due or was asked for, and the inbox had no prompt to run",
+		Fields:  []fieldDef{field("trigger", "schedule or manual")}})
+	runNotStarted = define(eventDef{Name: "run.not_started", Level: "warn",
+		Meaning: "A run was triggered and could not start",
+		Hints: map[string]string{
+			"reason=run_active":     "Wait for the active run or cancel it, then start again.",
+			"reason=invalid_prompt": "Fix the prompt that the error names.",
+			"reason=error":          "Read the error. Check the free space and the permissions of the share.",
+		},
+		Fields: []fieldDef{
+			field("trigger", "What started it: schedule, manual or recurring"),
+			field("reason", "run_active: another run is working; invalid_prompt: a prompt has a mistake; error: the inbox or the share failed"),
+			field("file?", "The prompt with the mistake, for invalid_prompt"),
+			field("leftover?", "Folders of the failed start that could not be removed"),
+		}})
+	runFinished = define(eventDef{Name: "run.finished", Level: "info",
+		Meaning: "Every step has ended",
+		Fields: []fieldDef{
+			field("done", "Steps that finished"),
+			field("failed", "Steps that failed"),
+			field("skipped", "Steps skipped because an earlier one of the chain did not finish"),
+			field("canceled", "Steps that the operator canceled"),
+			field("not_started", "Steps that the stop time kept from starting"),
+			field("duration_s", "Seconds from the start of the run"),
+		}})
+	runPaused = define(eventDef{Name: "run.paused", Level: "info",
+		Meaning: "The operator paused the run"})
+	runResumed = define(eventDef{Name: "run.resumed", Level: "info",
+		Meaning: "The operator resumed the run"})
+	runRecovered = define(eventDef{Name: "run.recovered", Level: "warn",
+		Meaning: "After a restart, work that was going on is queued again",
+		Hint:    "Nothing to do. The steps continue their sessions.",
+		Fields: []fieldDef{
+			field("steps?", "The steps that were running and are queued again"),
+			field("reports?", "The steps whose report was being made"),
+			field("err", "the service stopped during the run"),
+		}})
+	runStateFailed = define(eventDef{Name: "run.state_failed", Level: "error", Folds: true,
+		Meaning: "The state of a run could not be saved. NightAgent starts no more work until it is restarted",
+		Hint:    "Free space on the share, then restart NightAgent.",
+		Fields:  []fieldDef{field("file", "The run.json that could not be written")}})
+	runOverviewFailed = define(eventDef{Name: "run.overview_failed", Level: "warn", Folds: true,
+		Meaning: "The overview page of a run could not be made or written",
+		Hint:    "Reports and answers are not affected. Check the share.",
+		Fields:  []fieldDef{field("file", "The overview page")}})
+)
+
+// 3. Steps
+
+var (
+	stepStarted = define(eventDef{Name: "step.started", Level: "info",
+		Meaning: "An attempt at a prompt began",
+		Fields: []fieldDef{
+			field("chain", "The chain of the step"),
+			field("attempt", "The number of this attempt, from 1"),
+			field("harness", "The harness that runs it"),
+			field("model?", "The model asked for, if one is set"),
+			field("resuming", "Whether the attempt continues the saved session"),
+			field("note?", "Why a new session was needed"),
+		}})
+	stepDone = define(eventDef{Name: "step.done", Level: "info",
+		Meaning: "The step finished and its answer is saved",
+		Fields: []fieldDef{
+			field("duration_s", "Seconds from the start of the first attempt"),
+			field("attempts", "How many attempts it took"),
+			field("waits", "How often it waited for a usage limit"),
+			field("commits?", "Commits on the chain branch, with a repository"),
+			field("files_changed?", "Files changed on the chain branch, with a repository"),
+			field("answer_bytes", "The size of the saved answer"),
+		}})
+	stepWaiting = define(eventDef{Name: "step.waiting", Level: "warn",
+		Meaning: "A usage limit was hit. The step waits and tries again",
+		Hint:    "Nothing to do. It tries again at the time shown.",
+		Fields: []fieldDef{
+			field("exit_code?", "The exit code of the harness, if it ended"),
+			field("waits", "How often it has waited, this time included"),
+			field("retry_at", "When it tries again"),
+		}})
+	stepRetrying = define(eventDef{Name: "step.retrying", Level: "warn",
+		Meaning: "An attempt failed and another one follows",
+		Hint:    "Nothing to do. It tries again at the time shown.",
+		Fields: []fieldDef{
+			field("phase", "prepare: before the harness ran; run: the harness itself"),
+			field("git?", "The Git command that failed"),
+			field("exit_code?", "The exit code of the harness, if it ended"),
+			field("failures", "Failed attempts so far"),
+			field("max_retries", "How many retries are allowed"),
+			field("retry_at", "When it tries again"),
+			field("last_lines?", "The last lines of the attempt's output, secrets hidden: at most 8 of 300 characters"),
+		}})
+	stepFailed = define(eventDef{Name: "step.failed", Level: "error",
+		Meaning: "The step ended with an error and is not tried again",
+		Hints: map[string]string{
+			"cause=attempt":          "Read the last lines, then look at the failed commands of this step.",
+			"cause=stop_time":        "Give the run more time on the Schedule tab, then rerun the step.",
+			"cause=cutoff":           "The usage limit did not end before the cutoff. Rerun the step later.",
+			"cause=result_not_saved": "Free space on the share, then rerun the step.",
+		},
+		Fields: []fieldDef{
+			field("cause", "attempt: the last attempt failed; stop_time: the stop time came; cutoff: the cutoff came during a usage limit; result_not_saved: the answer could not be saved"),
+			field("phase?", "prepare, run or save. Left out when the time ended it"),
+			field("git?", "The Git command that failed"),
+			field("exit_code?", "The exit code of the harness, if it ended"),
+			field("attempts", "How many attempts it had"),
+			field("waits", "How often it waited for a usage limit"),
+			field("duration_s", "Seconds from the start of the first attempt"),
+			field("answer_saved", "Whether an answer was saved"),
+			field("last_lines?", "The last lines of the attempt's output, secrets hidden: at most 8 of 300 characters"),
+		}})
+	stepSkipped = define(eventDef{Name: "step.skipped", Level: "info",
+		Meaning: "An earlier step of the chain failed or was canceled",
+		Fields: []fieldDef{
+			field("chain", "The chain of the step"),
+			field("because", "The step of the chain that failed or was canceled"),
+		}})
+	stepNotStarted = define(eventDef{Name: "step.not_started", Level: "warn",
+		Meaning: `The stop time came before the first attempt. err is "stop time reached"`,
+		Hint:    "Start earlier, or allow more chains at once.",
+		Fields: []fieldDef{
+			field("chain", "The chain of the step"),
+			field("stop_at", "The stop time of the run"),
+		}})
+	stepCanceled = define(eventDef{Name: "step.canceled", Level: "info",
+		Meaning: "The operator canceled the step",
+		Fields:  []fieldDef{field("was", "Its state before")}})
+	stepRequeued = define(eventDef{Name: "step.requeued", Level: "info",
+		Meaning: "The operator asked for a retry or a rerun. One record per step that runs again",
+		Fields: []fieldDef{
+			field("action", "retry or rerun"),
+			field("leftover?", "Old files of the step that could not be removed"),
+		}})
+	stepInterrupted = define(eventDef{Name: "step.interrupted", Level: "warn",
+		Meaning: "NightAgent was stopped while the step ran. It runs again after the start",
+		Hint:    "Nothing to do. The step continues after the start.",
+		Fields:  []fieldDef{field("attempt", "The attempt that was stopped")}})
+	stepSessionLost = define(eventDef{Name: "step.session_lost", Level: "warn",
+		Meaning: "The saved session is gone, so the step starts over",
+		Hint:    "Nothing to do. What the earlier session had in mind is gone, its files are still there.",
+		Fields:  []fieldDef{field("harness", "The harness that lost it")}})
+	stepDiffFailed = define(eventDef{Name: "step.diff_failed", Level: "warn",
+		Meaning: "The commits or the diff could not be read or saved. The answer is not affected",
+		Hint:    "Look at the branch with Git.",
+		Fields:  []fieldDef{field("command", "The Git command that failed, or save for the patch file")}})
+	stepLogFailed = define(eventDef{Name: "step.log_failed", Level: "warn",
+		Meaning: "Output lines could not be written. Once per attempt, at its end",
+		Hint:    "Check the share. The session on the step page is incomplete.",
+		Fields: []fieldDef{
+			field("file", "The step log"),
+			field("lost_lines", "Lines that could not be written"),
+		}})
+	stepLogFull = define(eventDef{Name: "step.log_full", Level: "warn",
+		Meaning: `The step's log reached its limit for this attempt. err is "limit of 200 MB reached"`,
+		Hint:    "Raise the limit on the Logs tab if you need the rest.",
+		Fields:  []fieldDef{field("limit_mb", "The limit for one attempt, in MB")}})
+)
+
+// 4. Worktrees and Git
+
+var (
+	worktreeCreated = define(eventDef{Name: "worktree.created", Level: "info",
+		Meaning: "A chain got its own worktree and branch",
+		Fields: []fieldDef{
+			field("chain", "The chain"),
+			field("repo", "The repository"),
+			field("branch", "The new branch"),
+			field("path", "The new worktree"),
+		}})
+	worktreeCleaned = define(eventDef{Name: "worktree.cleaned", Level: "info",
+		Meaning: "Old worktrees were removed, one record per clean-up",
+		Fields:  []fieldDef{field("removed", "How many worktrees were removed")}})
+	worktreeKept = define(eventDef{Name: "worktree.kept", Level: "warn",
+		Meaning: "Old worktrees could not be removed, one record per clean-up. err is the first error",
+		Hint:    "They usually hold uncommitted changes. Look at them, then remove them with Git.",
+		Fields: []fieldDef{
+			field("count", "How many worktrees could not be removed"),
+			field("kept", "Each of them as path, git and err, at most 20"),
+		}})
+	gitCommand = define(eventDef{Name: "git.command", Level: "debug",
+		Meaning: "A Git command ran",
+		Fields: []fieldDef{
+			field("command", "The first word of the command, such as worktree"),
+			field("duration_ms", "How long it took"),
+			field("ok", "Whether it succeeded"),
+		}})
+)
+
+// 5. Prompts
+
+var (
+	promptSaved = define(eventDef{Name: "prompt.saved", Level: "info",
+		Meaning: "A prompt was created, changed or renamed in the app",
+		Fields: []fieldDef{
+			field("file", "The name of the prompt"),
+			field("was?", "Its old name, after a rename"),
+			field("created", "Whether the prompt is new"),
+			field("bytes", "Its size"),
+		}})
+	promptDeleted = define(eventDef{Name: "prompt.deleted", Level: "info",
+		Meaning: "A prompt was deleted in the app",
+		Fields:  []fieldDef{field("file", "The name of the prompt")}})
+	promptReordered = define(eventDef{Name: "prompt.reordered", Level: "info",
+		Meaning: "Two prompts changed places",
+		Fields: []fieldDef{
+			field("first", "The first prompt, by its name before"),
+			field("second", "The second prompt, by its name before"),
+		}})
+	promptSaveFailed = define(eventDef{Name: "prompt.save_failed", Level: "error",
+		Meaning: "A prompt could not be written, renamed or removed",
+		Hint:    "Check the permissions and free space of the inbox folder.",
+		Fields: []fieldDef{
+			field("file", "The name of the prompt"),
+			field("action", "save, rename, delete or reorder"),
+		}})
+	promptKept = define(eventDef{Name: "prompt.kept", Level: "warn",
+		Meaning: "A started prompt stayed in the inbox, so it will run again next time",
+		Hint:    "If it should not run again, remove it from the inbox.",
+		Fields: []fieldDef{
+			field("file", "The name of the prompt"),
+			field("why", "changed: it changed after the run took it; unreadable: it could not be read again; not_removed: it could not be removed"),
+		}})
+)
+
+// 6. Reports and the model. chat.answered and chat.failed come with the Logs page.
+
+var (
+	reportReady = define(eventDef{Name: "report.ready", Level: "info",
+		Meaning: "A report was written",
+		Fields: []fieldDef{
+			field("duration_s", "Seconds the report took"),
+			field("calls", "Calls to the model server"),
+			field("prompt_tokens?", "Tokens sent, as the server counted them"),
+			field("completion_tokens?", "Tokens of the answers, as the server counted them"),
+			field("model", "The report model"),
+			field("estimated_tokens", "Whether lengths were estimated, because the server has no /tokenize"),
+		}})
+	reportFailed = define(eventDef{Name: "report.failed", Level: "warn", Folds: true,
+		Meaning: "A report failed and is tried again later",
+		Hint:    "Check address, token and model on the Report model tab with Test.",
+		Fields: []fieldDef{
+			field("retry_at", "When it is tried again"),
+			field("calls", "Calls to the model server"),
+			field("status?", "The HTTP status of the model server, if it answered"),
+		}})
+	reportIncomplete = define(eventDef{Name: "report.incomplete", Level: "warn",
+		Meaning: "A report was written, but not from everything. err says what is missing. Comes together with report.ready",
+		Hint:    "Open the answer on the step page. Regenerate the report if the cause is gone.",
+		Fields:  []fieldDef{field("missing", "What the report lacks: answer, session, session_cut, session_removed or summary")}})
+	reportRequeued = define(eventDef{Name: "report.requeued", Level: "info",
+		Meaning: "The operator asked for a new report"})
+	modelCalled = define(eventDef{Name: "model.called", Level: "debug",
+		Meaning: "One call to the model server",
+		Fields: []fieldDef{
+			field("endpoint", "The path that was called, such as /v1/chat/completions"),
+			field("status?", "The HTTP status, if the server answered"),
+			field("duration_ms", "How long the call took"),
+			field("prompt_tokens?", "Tokens sent, as the server counted them"),
+			field("completion_tokens?", "Tokens of the answer, as the server counted them"),
+			field("purpose", "report, chat or test"),
+		}})
+	modelTestPassed = define(eventDef{Name: "model.test_passed", Level: "info",
+		Meaning: "The connection test of the model worked",
+		Fields: []fieldDef{
+			field("model", "The report model"),
+			field("duration_ms", "How long the test took"),
+		}})
+	modelTestFailed = define(eventDef{Name: "model.test_failed", Level: "warn",
+		Meaning: "The connection test of the model failed",
+		Hint:    "Check address, token and model on the Report model tab with Test.",
+		Fields: []fieldDef{
+			field("model", "The report model"),
+			field("status?", "The HTTP status, if the server answered"),
+			field("duration_ms", "How long the test took"),
+		}})
+	harnessTestPassed = define(eventDef{Name: "harness.test_passed", Level: "info",
+		Meaning: "The test of the harness worked",
+		Fields: []fieldDef{
+			field("harness", "The harness"),
+			field("duration_ms", "How long the test took"),
+		}})
+	harnessTestFailed = define(eventDef{Name: "harness.test_failed", Level: "warn",
+		Meaning: "The test of the harness failed",
+		Hint:    "Run the command as the service account on the VM.",
+		Fields: []fieldDef{
+			field("harness", "The harness"),
+			field("exit_code?", "Its exit code, if it ended"),
+			field("last_lines?", "The last lines of its output, secrets hidden: at most 8 of 300 characters"),
+			field("duration_ms", "How long the test took"),
+		}})
+)
+
+// 7. Schedules
+
+var (
+	scheduleTriggered = define(eventDef{Name: "schedule.triggered", Level: "info",
+		Meaning: "A schedule starts its run: the nightly one or a recurring prompt. Written before the run is made, so it has no run. One of run.started, run.nothing_to_start or run.not_started follows",
+		Fields: []fieldDef{
+			field("kind", "nightly or recurring"),
+			field("due_at", "When it was due"),
+			field("late_s", "Seconds between the due time and the start"),
+			field("revision?", "The version of the recurring prompt"),
+		}})
+	scheduleWaiting = define(eventDef{Name: "schedule.waiting", Level: "info",
+		Meaning: "A recurring prompt came due, but another run is working. It starts after that. One record per date",
+		Fields: []fieldDef{
+			field("due_at", "When it was due"),
+			field("active_run", "The run it waits for"),
+		}})
+	scheduleMissed = define(eventDef{Name: "schedule.missed", Level: "warn",
+		Meaning: `NightAgent was not running when the nightly run was due, so that night was left out. err is "NightAgent was not running at 17:00"`,
+		Hint:    "Start the run by hand if you still need it. Then look why NightAgent was off: the records before this one say how it stopped.",
+		Fields: []fieldDef{
+			field("due_at", "The nightly start that was missed, the newest one if several were"),
+			field("last_record_at", "The time of the last record before this start"),
+		}})
+	scheduleSkipped = define(eventDef{Name: "schedule.skipped", Level: "info",
+		Meaning: "A date passed while the previous run of the same schedule was still working",
+		Fields: []fieldDef{
+			field("due_at", "The date that was left out"),
+			field("previous_run", "The run that was still working"),
+		}})
+	scheduleEvaluated = define(eventDef{Name: "schedule.evaluated", Level: "info",
+		Meaning: "An eval happened: the script of a schedule ran and gave its next date",
+		Fields: []fieldDef{
+			field("for", "next_run: its next date; save: a change that is being saved"),
+			field("next_at", "The date that the script gave"),
+			field("duration_ms", "How long the script ran"),
+			field("revision", "The version of the schedule"),
+			field("used", "false: the schedule was changed meanwhile, so the date is not used"),
+		}})
+	scheduleEvalFailed = define(eventDef{Name: "schedule.eval_failed", Level: "error",
+		Meaning: "The next date could not be worked out",
+		Hints: map[string]string{
+			"code=script_timeout":      "The script did not finish in time. Make it simpler, then save it again.",
+			"code=script_limit":        "The script used more memory than it may. Make it simpler, then save it again.",
+			"code=script_error":        "The script threw an error. Fix it on the Schedules page, then save it again.",
+			"code=script_syntax":       "The script has a syntax error. Fix the line that the error names.",
+			"code=script_output":       "Print exactly one date and time with an offset, such as 2026-12-18T08:00:00Z, after input.after.",
+			"code=no_occurrence":       "The rule never matches a date. Change it on the Schedules page.",
+			"code=runtime_unavailable": "The script runtime could not start. Check the service log, then restart NightAgent.",
+			"code=calculation_failed":  "Calculate the schedule again on the Schedules page.",
+		},
+		Fields: []fieldDef{
+			field("for", "next_run: its next date; save: a change that is being saved"),
+			field("effect", "blocked: the schedule does not run until it is changed or calculated again; save_refused: the old version stays in use"),
+			field("code", "script_timeout, script_limit, script_error, script_syntax, script_output, no_occurrence, runtime_unavailable or calculation_failed"),
+			field("type", "The type of the schedule, such as script or cron"),
+			field("revision", "The version of the schedule"),
+			field("duration_ms?", "How long the script ran, if it ran"),
+		}})
+	scheduleChanged = define(eventDef{Name: "schedule.changed", Level: "info",
+		Meaning: "A new version of a schedule is in use, from the app or the folder, or it is calculated again",
+		Fields: []fieldDef{
+			field("change", "added, edited, enabled, disabled, removed or recalculated"),
+			field("revision", "The version now in use"),
+			field("type", "The type of the schedule"),
+		}})
+	scheduleInvalid = define(eventDef{Name: "schedule.invalid", Level: "warn",
+		Meaning: "A schedule in the folder cannot be used",
+		Hint:    "Open the schedule and fix what the message names.",
+		Fields: []fieldDef{
+			field("code", "What is wrong, as the Schedules page names it"),
+			field("file?", "The file with the problem"),
+		}})
+	scheduleSaveFailed = define(eventDef{Name: "schedule.save_failed", Level: "error",
+		Meaning: "A schedule could not be saved",
+		Hint:    "Check the free space and permissions of the scheduled folder, then load the schedule again."})
+	scheduleSaveUnfinished = define(eventDef{Name: "schedule.save_unfinished", Level: "warn",
+		Meaning: "An interrupted save could not be finished or cleaned up",
+		Hint:    "Keep what you need from the folder it names, then remove that folder.",
+		Fields:  []fieldDef{field("folder", "The folder of the interrupted save")}})
+	scheduleStateRepaired = define(eventDef{Name: "schedule.state_repaired", Level: "warn",
+		Meaning: `After a crash, the saved state of a schedule did not know its last run and was corrected. err is "the state was older than the last run"`,
+		Hint:    "Nothing to do. The run is not repeated.",
+		Fields:  []fieldDef{field("last_run", "The run that the state did not know")}})
+	scheduleStateDamaged = define(eventDef{Name: "schedule.state_damaged", Level: "error",
+		Meaning: "The saved state of a schedule cannot be read, so it does not run",
+		Hint:    "Restore or remove the file, then restart NightAgent.",
+		Fields:  []fieldDef{field("file", "The state file")}})
+	scheduleStateFailed = define(eventDef{Name: "schedule.state_failed", Level: "error", Folds: true,
+		Meaning: "NightAgent could not read or write when the nightly run was last started",
+		Hint:    "Check the free space and permissions of the results folder. The nightly run itself is not affected.",
+		Fields:  []fieldDef{field("file", "The file that remembers the last nightly start")}})
+	scheduleSuspended = define(eventDef{Name: "schedule.suspended", Level: "error",
+		Meaning: "No recurring prompt starts until the folder or its state works again",
+		Hint:    "Check that the scheduled folder can be read and written. It goes on by itself.",
+		Fields:  []fieldDef{field("reason", "folder: it cannot be read; state: a state cannot be saved; run: a run could not be made")}})
+	scheduleResumed = define(eventDef{Name: "schedule.resumed", Level: "info",
+		Meaning: "Recurring prompts start again",
+		Fields:  []fieldDef{field("suspended_s", "Seconds they were suspended")}})
+	scheduleUnavailable = define(eventDef{Name: "schedule.unavailable", Level: "error",
+		Meaning: "Recurring prompts are off for this start of the service. The inbox works",
+		Hint:    "Read the error, then restart NightAgent."})
+)
+
+// 8. The log itself
+
+var (
+	logRemoved = define(eventDef{Name: "log.removed", Level: "info",
+		Meaning: "Old log files or step logs were removed, one record per round and kind",
+		Fields: []fieldDef{
+			field("kind", "records: NightAgent's own files; sessions: the output of steps"),
+			field("files", "How many files were removed"),
+			field("bytes", "Their size together"),
+			field("because", "age or size"),
+		}})
+	logRemoveFailed = define(eventDef{Name: "log.remove_failed", Level: "warn",
+		Meaning: "Old files could not be removed, one record per round and kind. err is the first error",
+		Hint:    "Check the free space and permissions of the log folder.",
+		Fields: []fieldDef{
+			field("kind", "records or sessions"),
+			field("files", "How many files could not be removed"),
+			field("paths", "At most 5 of them"),
+		}})
+	logWriteFailed = define(eventDef{Name: "log.write_failed", Level: "error",
+		Meaning: "The log cannot be written. Only in the journal and on the Logs page",
+		Hint:    "Check the free space and permissions of the log folder.",
+		Fields:  []fieldDef{field("file", "The log file")}})
+	logWriteResumed = define(eventDef{Name: "log.write_resumed", Level: "warn",
+		Meaning: "The log can be written again. err is the earlier error",
+		Hint:    "The missing records are in the system journal.",
+		Fields: []fieldDef{
+			field("missed", "Records that went to the journal only"),
+			field("since_at", "When writing began to fail"),
+		}})
+)

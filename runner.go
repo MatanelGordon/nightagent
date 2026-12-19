@@ -34,6 +34,8 @@ type outcome struct {
 	reason          string // the harness's own explanation of its failure
 	diagnostics     string // that explanation and the end of the error output
 	final           bool   // trying again cannot help
+	started         bool   // the program ran
+	git             string // the Git command that failed, such as worktree
 	code            int
 	err             error
 }
@@ -69,6 +71,7 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 		result.err = err
 		return result
 	}
+	result.started = true
 	var mu sync.Mutex
 	var scans sync.WaitGroup
 	var errorLines []string
@@ -135,6 +138,26 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 	return result
 }
 
+// The last lines of a failed attempt that a record keeps.
+const (
+	lastLineCount = 8
+	lastLineSize  = 300
+)
+
+// lastLines are the end of the diagnostics of an attempt for a record: secrets
+// hidden in each whole line first, then cut to 8 lines of 300 characters,
+// without the frames of a stack trace.
+func lastLines(diagnostics string, s *scrubber) []string {
+	var kept []string
+	for _, line := range strings.Split(diagnostics, "\n") {
+		line = s.line(line)
+		if strings.TrimSpace(line) != "" && !stackFrame.MatchString(line) {
+			kept = append(kept, cutText(line, lastLineSize))
+		}
+	}
+	return kept[max(0, len(kept)-lastLineCount):]
+}
+
 // appendDiagnostic returns the last lines including this one.
 func appendDiagnostic(lines []string, line string) []string {
 	if strings.TrimSpace(line) == "" || stackFrame.MatchString(line) {
@@ -197,7 +220,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		p.Started = now
 	}
 	p.Next = time.Time{}
-	transition(p, "running", note, now)
+	transition(r, p, change{state: "running", note: note}, now)
 	if e.persist(r) != nil {
 		delete(e.workers, j)
 		cancel()
@@ -249,7 +272,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		workdir, branch, repo, err := prepareWorktree(attempt, s, j.run, chain, options)
 		if err != nil {
 			write(err.Error())
-			e.complete(j, s, outcome{err: err}, branch, "", "")
+			e.complete(j, s, outcome{err: err, git: failedGit(err)}, branch, "", "")
 			return
 		}
 		env := os.Environ()
@@ -337,11 +360,11 @@ func (e *engine) complete(j job, s *settings, o outcome, branch, commits, diff s
 	if p.Status == "canceled" {
 		e.queueReport(p)
 	} else if errors.Is(o.err, context.Canceled) {
-		transition(p, "queued", "Interrupted by service shutdown", now)
+		transition(r, p, change{state: "queued", note: "Interrupted by service shutdown"}, now)
 	} else if isBudget(s, o) {
 		p.Waits++
 		p.Next = now.Add(time.Duration(s.decimal("budget", "retry_minutes") * float64(time.Minute)))
-		transition(p, "waiting_for_budget", "Provider limit reached", now)
+		transition(r, p, change{state: "waiting_for_budget", note: "Provider limit reached"}, now)
 	} else if o.err != nil {
 		p.Failures++
 		maxRetries := s.integer("budget", "max_retries")
@@ -350,19 +373,19 @@ func (e *engine) complete(j job, s *settings, o outcome, branch, commits, diff s
 		}
 		if p.Failures <= maxRetries && !o.final {
 			p.Next = now.Add(retryDelay(s.duration("budget", "backoff"), p.Failures))
-			transition(p, "retrying", o.err.Error(), now)
+			transition(r, p, change{state: "retrying", note: o.err.Error()}, now)
 		} else {
-			transition(p, "failed", o.err.Error(), now)
+			transition(r, p, change{state: "failed", note: o.err.Error()}, now)
 			e.queueReport(p)
 		}
 	} else {
-		transition(p, "done", "", now)
+		transition(r, p, change{state: "done"}, now)
 		e.queueReport(p)
 	}
 	if terminal(p.Status) && o.answer != "" {
 		path := filepath.Join(s.folder("results"), j.run, outputName(j.step, ".md"))
 		if err := atomic(path, []byte(o.answer), 0640); err != nil {
-			transition(p, "failed", "Write raw result: "+err.Error(), now)
+			transition(r, p, change{state: "failed", note: "Write raw result: " + err.Error()}, now)
 			e.queueReport(p)
 		} else {
 			p.Page = htmlPage(o.answer) != ""
@@ -373,11 +396,29 @@ func (e *engine) complete(j job, s *settings, o outcome, branch, commits, diff s
 	e.notify()
 }
 
+// gitError is a Git command that failed, named by its first word.
+type gitError struct {
+	command string
+	err     error
+}
+
+func (e *gitError) Error() string { return e.err.Error() }
+func (e *gitError) Unwrap() error { return e.err }
+
+// failedGit names the Git command behind an error, or is empty.
+func failedGit(err error) string {
+	var failure *gitError
+	if errors.As(err, &failure) {
+		return failure.command
+	}
+	return ""
+}
+
 func git(ctx context.Context, s *settings, dir string, args ...string) (string, error) {
 	command := exec.CommandContext(ctx, s.str("chains", "git_command"), append([]string{"-C", dir}, args...)...)
 	b, err := command.CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(b)))
+		return "", &gitError{args[0], fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(b)))}
 	}
 	return strings.TrimSpace(string(b)), nil
 }

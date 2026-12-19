@@ -6,15 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -139,7 +142,7 @@ func startTest(t *testing.T, e *engine) string {
 	t.Helper()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	r, err := e.start(time.Now())
+	r, err := e.trigger("manual", time.Now())
 	must(t, err)
 	return r.ID
 }
@@ -596,4 +599,188 @@ func TestStopAfterClosesRetryWindow(t *testing.T) {
 			t.Fatalf("retry escaped the execution window: %+v", p)
 		}
 	}
+}
+
+// TestModelError keeps the status and the words of the model server in the
+// error, for reports, the connection test and the chat alike.
+func TestModelError(t *testing.T) {
+	long := strings.Repeat("too long ", 100)
+	prefix := "model endpoint /v1/chat/completions returned HTTP 400"
+	for _, c := range []struct{ name, kind, body, want string }{
+		{"message", "application/json", `{"object":"error","message":"KV cache full","type":"BadRequestError","code":400}`, prefix + ": KV cache full"},
+		{"error", "application/json", `{"error":{"message":"Invalid API key","code":400}}`, prefix + ": Invalid API key"},
+		{"detail", "application/json", `{"detail":"Not Found"}`, prefix + ": Not Found"},
+		{"html", "text/html", "<html><head><title>400 Bad Request</title></head>\n<body><h1>400 Bad Request</h1><hr>nginx &amp; more</body></html>", prefix + ": 400 Bad Request 400 Bad Request nginx & more"},
+		{"nothing", "", "", prefix},
+		{"long", "application/json", `{"message":"` + long + `"}`, prefix + ": too long too long"},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if c.kind != "" {
+				w.Header().Set("Content-Type", c.kind)
+			}
+			w.WriteHeader(400)
+			io.WriteString(w, c.body)
+		}))
+		s := testSettings(t, func(settings config) { settings["report"]["url"] = server.URL })
+		_, err := newReportModel(s).send(context.Background(), modelCall{purpose: "test", input: map[string]any{"model": "test-model"}})
+		_, tested := testModel(context.Background(), s)
+		server.Close()
+		var failure *modelError
+		if !errors.As(err, &failure) || failure.Status != 400 {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if text := err.Error(); !strings.HasPrefix(text, c.want) || c.name != "long" && text != c.want || utf8.RuneCountInString(text) > 300 {
+			t.Errorf("%s: %q", c.name, text)
+		}
+		if tested == nil || tested.Error() != err.Error() {
+			t.Errorf("%s: the connection test said %v", c.name, tested)
+		}
+	}
+}
+
+// serve takes the lock and opens the log before it listens. When its context
+// ends it stops the web server, then the engine, and gives the lock back.
+func TestServeStops(t *testing.T) {
+	got := captureEvents(t)
+	s := testSettings(t, func(c config) { c["report"]["url"] = "" })
+	lockPath := filepath.Join(s.folder("results"), ".nightagent.lock")
+	free := func() bool {
+		lock, err := lockFile(lockPath)
+		if err == nil {
+			lock.Close()
+		}
+		return err == nil
+	}
+	addresses := make(chan string, 1)
+	listen := func(network, address string) (net.Listener, error) {
+		if free() {
+			t.Error("serve listens before it holds the lock")
+		}
+		listener, err := net.Listen(network, "127.0.0.1:0")
+		if err == nil {
+			addresses <- listener.Addr().String()
+		}
+		return listener, err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, s, listen) }()
+	address := <-addresses
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if response, err := http.Get("http://" + address + "/healthz"); err == nil {
+			response.Body.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the service did not answer")
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		must(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("serve did not end")
+	}
+	if !free() {
+		t.Error("the lock was not given back")
+	}
+	if stopped := got.named("service.stopped"); len(stopped) != 1 || stopped[0].Data["mode"] != "serve" || stopped[0].Data["reason"] != "signal" {
+		t.Errorf("stopped: %+v", stopped)
+	}
+	// A port that cannot be had ends the start, and the lock is free again.
+	refused := errors.New("address already in use")
+	if err := serve(context.Background(), s, func(string, string) (net.Listener, error) { return nil, refused }); !errors.Is(err, refused) {
+		t.Fatalf("serve gave %v", err)
+	}
+	if failed := got.named("service.failed"); len(failed) != 1 || failed[0].Data["phase"] != "start" || !free() || len(got.named("service.stopped")) != 1 {
+		t.Errorf("failed: %+v", failed)
+	}
+	// So does a share that cannot be used, before any port is asked for.
+	must(t, os.RemoveAll(s.folder("archive")))
+	write(t, s.folder("archive"), "a file in place of the archive")
+	if err := serve(context.Background(), s, func(string, string) (net.Listener, error) { t.Error("listened without a share"); return nil, refused }); err == nil {
+		t.Fatal("serve started without a share")
+	}
+}
+
+// run-now starts the inbox, waits for its run and stops.
+func TestRunNowFinishes(t *testing.T) {
+	got := captureEvents(t)
+	s := testSettings(t, func(c config) { c["report"]["url"] = "" })
+	prompts(t, s, map[string]string{"1a-work.md": "Work"})
+	output := captureOutput(t, func() { must(t, runNow(context.Background(), s)) })
+	if !strings.Contains(output, "Started ") || !strings.Contains(output, "Finished ") {
+		t.Fatalf("output: %q", output)
+	}
+	if stopped := got.named("service.stopped"); len(stopped) != 1 || stopped[0].Data["mode"] != "run-now" || stopped[0].Data["reason"] != "finished" {
+		t.Errorf("stopped: %+v", stopped)
+	}
+	if err := runNow(context.Background(), s); err == nil || !strings.Contains(err.Error(), "no runnable prompts") {
+		t.Fatalf("an empty inbox gave %v", err)
+	}
+	lock, err := lockFile(filepath.Join(s.folder("results"), ".nightagent.lock"))
+	must(t, err)
+	lock.Close()
+	// A signal stops the run and the process, and the step runs again at the next start.
+	prompts(t, s, map[string]string{"1a-sleep.md": "[SLEEP:5s] Work slowly"})
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(500*time.Millisecond, cancel)
+	output = captureOutput(t, func() {
+		if err := runNow(ctx, s); !errors.Is(err, context.Canceled) {
+			t.Errorf("a signal gave %v", err)
+		}
+	})
+	if stopped := got.named("service.stopped"); len(stopped) != 3 || stopped[2].Data["reason"] != "signal" || strings.Contains(output, "Finished") {
+		t.Errorf("stopped: %+v, output %q", stopped, output)
+	}
+	// A share that cannot be used ends it before the lock.
+	broken := testSettings(t, nil)
+	must(t, os.RemoveAll(broken.folder("inbox")))
+	write(t, broken.folder("inbox"), "a file in place of the inbox")
+	if err := runNow(context.Background(), broken); err == nil {
+		t.Fatal("a broken share was accepted")
+	}
+}
+
+// run-now hands its start to the service that owns the share.
+func TestRunNowAsksService(t *testing.T) {
+	s := testSettings(t, func(c config) { c["report"]["url"] = "" })
+	e := engineFor(t, s)
+	defer e.close()
+	server := httptest.NewServer(e.handler())
+	defer server.Close()
+	_, text, err := net.SplitHostPort(strings.TrimPrefix(server.URL, "http://"))
+	must(t, err)
+	port, err := strconv.Atoi(text)
+	must(t, err)
+	e.mu.Lock()
+	s.values["server"]["bind"], s.values["server"]["port"] = "0.0.0.0", port
+	e.mu.Unlock()
+	if err := runNow(context.Background(), s); err == nil || !strings.Contains(err.Error(), "server rejected run request: 409") {
+		t.Fatalf("an empty inbox gave %v", err)
+	}
+	prompts(t, s, map[string]string{"1a-work.md": "Work"})
+	if output := captureOutput(t, func() { must(t, runNow(context.Background(), s)) }); !strings.Contains(output, "Run queued in the NightAgent service") {
+		t.Fatalf("output: %q", output)
+	}
+}
+
+// newEngine takes the lock, opens the log and recovers the runs, in this order.
+// A run.json that cannot be read ends it in service.failed, and the lock is free.
+func TestEngineRecoveryFails(t *testing.T) {
+	got := captureEvents(t)
+	s := testSettings(t, nil)
+	state := filepath.Join(s.folder("results"), "2026-12-18_1700", ".state")
+	must(t, os.MkdirAll(state, 0750))
+	write(t, filepath.Join(state, "run.json"), "{")
+	if _, err := newEngine(s); err == nil {
+		t.Fatal("a damaged run.json was accepted")
+	}
+	if failed := got.named("service.failed"); len(failed) != 1 || failed[0].Data["phase"] != "start" {
+		t.Errorf("failed: %+v", failed)
+	}
+	lock, err := lockFile(filepath.Join(s.folder("results"), ".nightagent.lock"))
+	must(t, err)
+	lock.Close()
 }

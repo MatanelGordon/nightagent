@@ -7,14 +7,11 @@ import (
 	"fmt"
 	"log"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -73,31 +70,7 @@ func cli() error {
 	defer cancel()
 	switch command {
 	case "serve":
-		e, err := openEngine(s)
-		if err != nil {
-			return err
-		}
-		defer e.close()
-		if err = e.startRecurring(); err != nil { // The inbox must keep working.
-			log.Printf("recurring prompts are unavailable: %v", err)
-		}
-		address := net.JoinHostPort(s.str("server", "bind"), strconv.Itoa(s.integer("server", "port")))
-		srv := &http.Server{Addr: address, Handler: e.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
-		go func() {
-			<-ctx.Done()
-			shutdown, done := context.WithTimeout(context.Background(), 4*time.Second)
-			defer done()
-			srv.Shutdown(shutdown)
-		}()
-		listener, err := net.Listen("tcp", address)
-		if err != nil {
-			return err
-		}
-		log.Printf("NightAgent %s listening on %s%s", version, listener.Addr(), s.str("server", "base_path"))
-		if err = srv.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
-		return nil
+		return serve(ctx, s, net.Listen)
 	case "run-now":
 		return runNow(ctx, s)
 	case "validate":
@@ -139,76 +112,6 @@ func cli() error {
 		return fmt.Errorf("unknown command %q", command)
 	}
 }
-func runNow(ctx context.Context, s *settings) error {
-	e, err := openEngine(s)
-	if err != nil {
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			return err
-		}
-		client := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		host := s.str("server", "bind")
-		if host == "" || host == "0.0.0.0" {
-			host = "127.0.0.1"
-		}
-		if host == "::" {
-			host = "::1"
-		}
-		url := "http://" + net.JoinHostPort(host, strconv.Itoa(s.integer("server", "port"))) + s.str("server", "base_path") + "/api/runs"
-		req, err := http.NewRequestWithContext(ctx, "POST", url, strings.NewReader("{}"))
-		if err != nil {
-			return err
-		}
-		req.Header.Set("Content-Type", "application/json")
-		if username := s.str("server", "username"); username != "" {
-			req.SetBasicAuth(username, s.str("server", "password"))
-		}
-		response, err := client.Do(req)
-		if err != nil {
-			return err
-		}
-		defer response.Body.Close()
-		if response.StatusCode != 201 {
-			return fmt.Errorf("server rejected run request: %s", response.Status)
-		}
-		fmt.Println("Run queued in the NightAgent service")
-		return nil
-	}
-	defer e.close()
-	e.mu.Lock()
-	r, err := e.start(time.Now())
-	e.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	fmt.Println("Started", r.ID)
-	tick := time.NewTicker(250 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-tick.C:
-			e.mu.Lock()
-			finished := !r.Finished.IsZero()
-			if s.str("report", "url") != "" {
-				for _, p := range r.Steps {
-					if p.Report == "generating" || p.Report == "queued" && p.ReportNext.IsZero() {
-						finished = false
-					}
-				}
-			}
-			fault := e.fault
-			e.mu.Unlock()
-			if fault != nil {
-				return fault
-			}
-			if finished {
-				fmt.Println("Finished", r.ID)
-				return nil
-			}
-		}
-	}
-}
 func doctor(ctx context.Context, s *settings) error {
 	var failures []error
 	check := func(name string, err error) {
@@ -241,14 +144,14 @@ func doctor(ctx context.Context, s *settings) error {
 	check("share folders", err)
 	if err == nil {
 		for _, key := range shareFolders {
-			f, err := os.CreateTemp(s.folder(key), ".doctor-*")
-			if err == nil {
-				f.Close()
-				err = os.Remove(f.Name())
-			}
-			check(key+" writable", err)
+			check(key+" writable", writable(s.folder(key)))
 		}
 	}
+	err = os.MkdirAll(s.folder("logs"), 0750) // The log makes its folder too, and runs without it.
+	if err == nil {
+		err = writable(s.folder("logs"))
+	}
+	check("logs writable", err)
 	if s.flag("recurring", "enabled") {
 		check("scheduled folder", errors.Join(s.prepareScheduled(), checkLocking(s.folder("scheduled"))))
 	}
@@ -273,4 +176,14 @@ func doctor(ctx context.Context, s *settings) error {
 		fmt.Println("vLLM URL is unset. Reports will remain queued.")
 	}
 	return errors.Join(failures...)
+}
+
+// writable creates and removes a file in dir.
+func writable(dir string) error {
+	f, err := os.CreateTemp(dir, ".doctor-*")
+	if err != nil {
+		return err
+	}
+	f.Close()
+	return os.Remove(f.Name())
 }

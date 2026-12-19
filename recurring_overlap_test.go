@@ -95,7 +95,7 @@ func TestRecurringDispatchSkipsOverlap(t *testing.T) {
 	t.Run("end of the run recorded after a restart", func(t *testing.T) {
 		s := recurringSettings(t, nil)
 		m := begin(t, s)
-		transition(m.e.runs[0].Steps[0], "done", "", started.Add(time.Minute))
+		transition(m.e.runs[0], m.e.runs[0].Steps[0], change{state: "done"}, started.Add(time.Minute))
 		must(t, m.e.persist(m.e.runs[0]))
 		m.stop()
 		m = manual(t, s)

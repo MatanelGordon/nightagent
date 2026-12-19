@@ -254,3 +254,27 @@ func TestLogTail(t *testing.T) {
 		t.Errorf("invalid bytes are held back forever: %v", got)
 	}
 }
+
+// api/logs belongs to the Logs page and is routed before api(), which holds the
+// engine lock for a whole request. Until that page exists, it finds nothing.
+func TestLogsAPIRoute(t *testing.T) {
+	for _, base := range []string{"", "/night"} {
+		e, _, get := pageFixture(t, base)
+		for _, path := range []string{"/api/logs", "/api/logs/", "/api/logs/range", "/api/logs/events/x"} {
+			response := get(path)
+			if response.Code != 404 || response.Header().Get("Cache-Control") != "no-store" || !strings.Contains(response.Body.String(), `"log endpoint not found"`) {
+				t.Errorf("%s%s: %d %q %s", base, path, response.Code, response.Header().Get("Cache-Control"), response.Body.String())
+			}
+		}
+		post := httptest.NewRequest("POST", base+"/api/logs/chat", strings.NewReader("{}"))
+		post.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		e.handler().ServeHTTP(response, post)
+		if response.Code != 404 || !strings.Contains(response.Body.String(), "log endpoint") {
+			t.Errorf("POST %s/api/logs/chat: %d %s", base, response.Code, response.Body.String())
+		}
+		if response := get("/api/logsx"); response.Code != 404 || strings.Contains(response.Body.String(), "log endpoint") {
+			t.Errorf("%s/api/logsx went to the log: %s", base, response.Body.String())
+		}
+	}
+}

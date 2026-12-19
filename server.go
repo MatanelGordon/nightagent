@@ -5,12 +5,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
-	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,9 +20,6 @@ import (
 
 	"go.yaml.in/yaml/v4"
 )
-
-//go:embed web
-var assets embed.FS
 
 func respond(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -65,8 +60,6 @@ func equalSecret(a, b string) bool {
 }
 func (e *engine) handler() http.Handler {
 	base := e.s.str("server", "base_path")
-	static, _ := fs.Sub(assets, "web")
-	files := http.FileServer(http.FS(static))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" && r.Method == "GET" {
 			e.mu.Lock()
@@ -121,6 +114,10 @@ func (e *engine) handler() http.Handler {
 			e.readRuns(w, r, view)
 			return
 		}
+		if len(parts) >= 2 && parts[0] == "api" && parts[1] == "logs" { // Reads files, so not under the lock of api().
+			e.logsAPI(w, r, parts[2:])
+			return
+		}
 		if strings.HasPrefix(path, "/api/") {
 			e.api(w, r, parts[1:])
 			return
@@ -128,8 +125,7 @@ func (e *engine) handler() http.Handler {
 		if servePage(w, r, s, base, parts) {
 			return
 		}
-		if path == "/" || path == "/app.js" || path == "/schedules.js" || path == "/settings-help.js" || path == "/style.css" || strings.HasPrefix(path, "/fonts/") {
-			http.StripPrefix(base, files).ServeHTTP(w, r)
+		if serveAsset(w, r, path) {
 			return
 		}
 		http.NotFound(w, r)
@@ -144,12 +140,16 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		start := time.Now()
 		switch parts[1] {
 		case "harness", "claude": // claude is the name from earlier releases
-			out, err := testHarness(r.Context(), s)
-			if err != nil {
+			o := testHarness(r.Context(), s)
+			if o.err != nil {
+				err := o.err
+				if o.started {
+					err = fmt.Errorf("%w: %s", o.err, o.diagnostics)
+				}
 				apiError(w, 502, err)
 				return
 			}
-			respond(w, map[string]any{"harness": harnessName(s), "result": out, "latency_ms": time.Since(start).Milliseconds()})
+			respond(w, map[string]any{"harness": harnessName(s), "result": o.answer, "latency_ms": time.Since(start).Milliseconds()})
 			return
 		case "vllm":
 			out, err := testModel(r.Context(), s)
@@ -171,7 +171,7 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 	key := strings.Join(parts, "/")
 	switch {
 	case key == "runs" && r.Method == "POST":
-		run, err := e.start(time.Now())
+		run, err := e.trigger("manual", time.Now())
 		if err != nil {
 			apiError(w, 409, err)
 			return
@@ -541,21 +541,18 @@ func wholeRunes(b []byte) []byte {
 	return b
 }
 
-func testHarness(ctx context.Context, s *settings) (string, error) {
+// testHarness runs the harness once with a short prompt and returns all it did.
+func testHarness(ctx context.Context, s *settings) outcome {
 	args, err := commandArgs(s, prompt{Body: "Reply with exactly NIGHTAGENT_OK."}, "")
 	if err != nil {
-		return "", err
+		return outcome{err: err, code: -1}
 	}
 	ctx, cancel := context.WithTimeout(ctx, min(s.duration("harness", "timeout"), 45*time.Second))
 	defer cancel()
-	o := execute(ctx, args, s.path(s.str("harness", "workdir")), os.Environ(), func(string) {}, func(string) {})
-	if o.err != nil {
-		return "", fmt.Errorf("%w: %s", o.err, o.diagnostics)
-	}
-	return o.answer, nil
+	return execute(ctx, args, s.path(s.str("harness", "workdir")), os.Environ(), func(string) {}, func(string) {})
 }
 func testModel(ctx context.Context, s *settings) (string, error) {
 	model := newReportModel(s)
 	defer model.client.CloseIdleConnections()
-	return model.complete(ctx, "Reply with exactly NIGHTAGENT_OK.")
+	return model.ask(ctx, "test", "Reply with exactly NIGHTAGENT_OK.")
 }

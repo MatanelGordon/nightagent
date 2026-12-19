@@ -1,7 +1,7 @@
 'use strict';
 
 // The Settings page: one tab per section, and the text behind the "i" of every setting, in the order shown.
-const settingTabs = {schedule:'Schedule',budget:'Budget & retries',chains:'Chains & Git',harness:'Harness',claude:'Claude setup',report:'Report model',recurring:'Recurring prompts',folders:'Folders',server:'Server'};
+const settingTabs = {schedule:'Schedule',budget:'Budget & retries',chains:'Chains & Git',harness:'Harness',claude:'Claude setup',report:'Report model',logs:'Logs',recurring:'Recurring prompts',folders:'Folders',server:'Server'};
 const settingHelp = {
   schedule: {
     days: 'The days a run starts on its own, as a JSON array of English weekday names. With [] runs start only when you press Run now.',
@@ -60,6 +60,14 @@ const settingHelp = {
     final_template: 'A file with the prompt that writes the final summary. It must contain {input} and ask for the same JSON fields as the file that comes with NightAgent.',
     html_template: 'A file with the page layout of a report, as a Go HTML template.'
   },
+  logs: {
+    level: 'How much is logged. info is right for normal use. debug adds every model call, Git command and request.',
+    file_mb: 'A new log file starts at this size, and every midnight.',
+    keep_days: 'Log files older than this many days are removed. 0 removes them only by total size.',
+    total_mb: 'When all log files together are larger, the oldest are removed.',
+    step_max_mb: 'The most that is kept of the output of one attempt. The step goes on after that. 0 means no limit.',
+    step_keep_days: 'Removes the output of steps this many days after their run. Answers and reports stay. 0 keeps it.'
+  },
   recurring: {
     enabled: 'Runs the prompts in the scheduled folder on their own timetables. Turning it off drops the dates that are waiting.',
     scripts_enabled: 'Allows schedules that calculate their next date with JavaScript. This page only shows it. Change it in nightagent.yaml or with NIGHTAGENT_RECURRING_SCRIPTS_ENABLED, then restart NightAgent.',
@@ -73,6 +81,7 @@ const settingHelp = {
     responses: 'Where the finished reports go. A name inside the share, or a full path. Restart NightAgent to apply.',
     archive: 'Where each run keeps a copy of its prompts. A name inside the share, or a full path. Restart NightAgent to apply.',
     worktrees: 'Where NightAgent puts the Git worktrees it makes itself. You can ignore this when Repo on the Chains & Git tab is empty and no prompt names a repository. A name inside the share, or a full path. Restart NightAgent to apply.',
+    logs: 'Where NightAgent keeps its own log files. A relative path is inside the share. Restart NightAgent to apply.',
     snapshot: 'What happens to prompts in the inbox when a run starts: move takes them out, keep and copy leave them there for the next run.',
     run_id_format: 'How runs are named, built from 2006 (year), 01 (month), 02 (day), 15 (hour) and 04 (minute), such as 2006-01-02_1504. Folders and branches use it too, so no spaces, colons or slashes.'
   },

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"html/template"
 	"io"
 	"math"
@@ -70,9 +71,110 @@ func (m *reportModel) request(ctx context.Context, endpoint string, input, outpu
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("model endpoint %s returned HTTP %d", endpoint, response.StatusCode)
+		body, _ := io.ReadAll(io.LimitReader(response.Body, maxErrorBody))
+		return newModelError(endpoint, response.StatusCode, body)
 	}
 	return json.NewDecoder(io.LimitReader(response.Body, 16<<20)).Decode(output)
+}
+
+// The most of an answer that is not 200 that is read, and of the error it gives.
+const (
+	maxErrorBody  = 64 << 10
+	maxErrorChars = 300
+)
+
+// modelError is an answer of the model server that is not 200: its status and
+// its own words.
+type modelError struct {
+	Endpoint string
+	Status   int
+	Message  string
+}
+
+func (e *modelError) Error() string {
+	text := fmt.Sprintf("model endpoint %s returned HTTP %d", e.Endpoint, e.Status)
+	if e.Message != "" {
+		text += ": " + e.Message
+	}
+	return text
+}
+
+var markup = regexp.MustCompile(`<[^>]*>`)
+
+// newModelError reads the message of the server from JSON as vLLM, OpenAI and
+// FastAPI write it, or from text or HTML, and cuts it so that the whole error
+// has at most 300 characters.
+func newModelError(endpoint string, status int, body []byte) *modelError {
+	var reply struct {
+		Message string `json:"message"`
+		Error   any    `json:"error"`
+		Detail  any    `json:"detail"`
+	}
+	text := ""
+	if json.Unmarshal(body, &reply) == nil {
+		inner, _ := reply.Error.(map[string]any)
+		switch {
+		case reply.Message != "":
+			text = reply.Message
+		case inner["message"] != nil:
+			text = jsonText(inner["message"])
+		case reply.Error != nil:
+			text = jsonText(reply.Error)
+		case reply.Detail != nil:
+			text = jsonText(reply.Detail)
+		}
+	} else {
+		text = html.UnescapeString(markup.ReplaceAllString(string(body), " "))
+	}
+	failure := &modelError{Endpoint: endpoint, Status: status}
+	failure.Message = cutText(strings.Join(strings.Fields(text), " "), maxErrorChars-utf8.RuneCountInString(failure.Error())-2)
+	return failure
+}
+
+// jsonText is a JSON value as text: a string as it is, anything else as JSON.
+func jsonText(value any) string {
+	if text, ok := value.(string); ok {
+		return text
+	}
+	b, _ := json.Marshal(value)
+	return string(b)
+}
+
+// modelCall is one call to the model server: for a report, the chat or the
+// connection test.
+type modelCall struct {
+	purpose string         // report, chat, test
+	input   map[string]any // the body; the chat adds response_format, stream, stream_options
+	onText  func(string)   // set: the answer is streamed
+}
+
+// modelReply is the answer of one call.
+type modelReply struct {
+	text, finish string
+	usage        modelUsage
+}
+
+// send is the one way to call the model server for an answer. Its error has the
+// status and the message of the server.
+func (m *reportModel) send(ctx context.Context, c modelCall) (modelReply, error) {
+	var response struct {
+		Choices []struct {
+			Message      struct{ Content string }
+			FinishReason string `json:"finish_reason"`
+		}
+		Usage modelUsage
+	}
+	if err := m.request(ctx, "/v1/chat/completions", c.input, &response); err != nil {
+		return modelReply{}, err
+	}
+	reply := modelReply{usage: response.Usage}
+	if len(response.Choices) > 0 {
+		reply.text, reply.finish = response.Choices[0].Message.Content, response.Choices[0].FinishReason
+	}
+	if c.onText != nil {
+		c.onText(reply.text)
+	}
+	return reply, nil
 }
 
 type modelUsage struct {
@@ -89,36 +191,35 @@ func (u modelUsage) CostLabel() string {
 }
 
 func (m *reportModel) complete(ctx context.Context, text string) (string, error) {
+	return m.ask(ctx, "report", text)
+}
+
+// ask sends one question with the settings of the report model.
+func (m *reportModel) ask(ctx context.Context, purpose, text string) (string, error) {
 	data := map[string]any{"model": m.s.str("report", "model"), "messages": []map[string]string{{"role": "user", "content": text}}, "max_tokens": m.s.integer("report", "reserved_output"), "temperature": m.s.decimal("report", "temperature")}
 	if effort := m.s.str("report", "reasoning_effort"); effort != "" {
 		data["reasoning"] = map[string]string{"effort": effort}
 	}
-	var response struct {
-		Choices []struct {
-			Message      struct{ Content string }
-			FinishReason string `json:"finish_reason"`
-		}
-		Usage modelUsage
-	}
 	m.calls++
-	if err := m.request(ctx, "/v1/chat/completions", data, &response); err != nil {
+	reply, err := m.send(ctx, modelCall{purpose: purpose, input: data})
+	if err != nil {
 		return "", err
 	}
-	m.usage.PromptTokens += response.Usage.PromptTokens
-	m.usage.CompletionTokens += response.Usage.CompletionTokens
-	if response.Usage.Cost != nil {
+	m.usage.PromptTokens += reply.usage.PromptTokens
+	m.usage.CompletionTokens += reply.usage.CompletionTokens
+	if reply.usage.Cost != nil {
 		if m.usage.Cost == nil {
 			m.usage.Cost = new(float64)
 		}
-		*m.usage.Cost += *response.Usage.Cost
+		*m.usage.Cost += *reply.usage.Cost
 	}
-	if len(response.Choices) > 0 && response.Choices[0].FinishReason == "length" && strings.TrimSpace(response.Choices[0].Message.Content) == "" {
+	if reply.finish == "length" && strings.TrimSpace(reply.text) == "" {
 		return "", errors.New("model exhausted its output budget before returning text")
 	}
-	if len(response.Choices) == 0 || strings.TrimSpace(response.Choices[0].Message.Content) == "" {
+	if strings.TrimSpace(reply.text) == "" {
 		return "", errors.New("model returned no text")
 	}
-	return response.Choices[0].Message.Content, nil
+	return reply.text, nil
 }
 func (m *reportModel) tokens(ctx context.Context, text string) int {
 	if !m.tokenizerUnavailable {

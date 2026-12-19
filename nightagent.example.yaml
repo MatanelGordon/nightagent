@@ -115,6 +115,21 @@ report:
   # Go html/template file with the validated report data.
   html_template: templates/report.html
 
+logs:
+  # NightAgent's own records, as JSON lines in folders.logs. None of these needs a restart.
+  # error, warn, info or debug. debug adds every model call, Git command and request.
+  level: info
+  # A new log file starts at this size in MB, and every midnight. From 1 to 100.
+  file_mb: 10
+  # Log files older than this many days are removed. 0 removes them only by total size.
+  keep_days: 30
+  # When all log files together are larger, in MB, the oldest are removed. At least twice file_mb.
+  total_mb: 200
+  # The most output of one attempt that is kept, in MB. The step goes on. 0 means no limit.
+  step_max_mb: 200
+  # The output of steps is removed this many days after their run. Answers and reports stay. 0 keeps it.
+  step_keep_days: 7
+
 folders:
   # Root of the share. Relative paths start at the config directory.
   share: share
@@ -126,6 +141,8 @@ folders:
   responses: responses
   archive: archive
   worktrees: worktrees
+  # NightAgent's own log files. It makes the folder, and runs without it.
+  logs: logs
   # move removes matching prompt originals. keep and copy retain them.
   snapshot: move
   # Go time layout used for run directories.
