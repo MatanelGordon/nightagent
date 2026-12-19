@@ -8,6 +8,8 @@
 //
 // A message is {call, action, input}; the answer is {call, value} or
 // {call, error, kind}. kind is 'refused' (the guard), 'sql' (SQLite) or 'memory'.
+// When SQLite cannot be loaded, every call of this worker fails with that reason,
+// and the page tries a new worker for the next call.
 
 importScripts('vendor/sqljs-1.17.0/sql-wasm.js');
 
@@ -40,16 +42,20 @@ let sqlite = null;
 let db = null;
 let wasmMemory = null; // WebAssembly's memory, which sql.js does not show
 let clock = null; // the time of a second as text in NightAgent's timezone
-const ready = initSqlJs({
-  useOldExtensionFunctions: false, // SQLite's own functions instead of an outdated set
-  instantiateWasm(imports, done) {
-    WebAssembly.instantiateStreaming(fetch('vendor/sqljs-1.17.0/sql-wasm.wasm'), imports).then(({instance, module}) => {
-      wasmMemory = Object.values(instance.exports).find(value => value instanceof WebAssembly.Memory);
-      done(instance, module);
-    });
-    return {};
-  }
+const ready = new Promise((resolve, reject) => {
+  const failed = error => reject(new Error('SQLite could not be loaded: ' + (error?.message || error)));
+  initSqlJs({
+    useOldExtensionFunctions: false, // SQLite's own functions instead of an outdated set
+    instantiateWasm(imports, done) {
+      WebAssembly.instantiateStreaming(fetch('vendor/sqljs-1.17.0/sql-wasm.wasm'), imports).then(({instance, module}) => {
+        wasmMemory = Object.values(instance.exports).find(value => value instanceof WebAssembly.Memory);
+        done(instance, module);
+      }).catch(failed);
+      return {};
+    }
+  }).then(resolve, failed);
 });
+ready.catch(() => {}); // each call says it
 
 class Refusal extends Error {}
 
@@ -62,20 +68,23 @@ function writing(work) {
 
 // The only way to run SQL of a person or the model. The text is checked before
 // SQLite sees it, because 'explain pragma query_only = off' takes effect while
-// it is prepared. Then only the first statement is prepared.
+// it is prepared. Then only the first statement is prepared. The iterator keeps
+// a copy of the text in WebAssembly's memory until it is finished, so it is
+// finished here, and the statement that is given back is prepared on its own.
 function guarded(sql) {
   let text = String(sql ?? '').trim();
   for (let cut; (cut = text.replace(/^(--[^\n]*(\n|$)|\/\*[\s\S]*?(\*\/|$))\s*/, '')) !== text;) text = cut;
   if (!/^(explain\s+(query\s+plan\s+)?)?(select|with)\b/i.test(text)) throw new Refusal(REFUSED);
   const statements = db.iterateStatements(text);
-  const first = statements.next();
-  if (first.done) throw new Refusal(REFUSED);
-  const rest = statements.getRemainingSQL().replace(/--[^\n]*(\n|$)|\/\*[\s\S]*?(\*\/|$)/g, '').replace(/[\s;]+/g, '');
-  if (rest) {
-    first.value.free();
-    throw new Refusal('Only one statement works here.');
+  let rest;
+  try {
+    if (statements.next().done) throw new Refusal(REFUSED);
+    rest = statements.getRemainingSQL().replace(/--[^\n]*(\n|$)|\/\*[\s\S]*?(\*\/|$)/g, '').replace(/[\s;]+/g, '');
+  } finally {
+    statements.return();
   }
-  return first.value;
+  if (rest) throw new Refusal('Only one statement works here.');
+  return db.prepare(text);
 }
 
 const shorten = value => typeof value === 'string' && value.length > CELL_CHARACTERS ? value.slice(0, CELL_CHARACTERS) + '…' : value;
@@ -144,6 +153,7 @@ function addLine(line, insert, answer) {
     item.message ?? '', item.src ?? null, item.repeats ?? 0, JSON.stringify(item.data ?? {}), item.exact === false ? 0 : 1, item.bytes ?? null, item.ref]);
   if (!db.getRowsModified()) { answer.twice++; return; }
   answer.rows++;
+  answer.bytes += Number.isFinite(item.bytes) ? item.bytes : 0; // the server's unit of max_bytes: the original line, for each of its parts
   answer.last[sourceOf(item.ref)] = item.ref;
   answer.events[item.event] = (answer.events[item.event] || 0) + 1;
   answer.latest = item.ts;
@@ -179,9 +189,10 @@ const actions = {
 
   // One block of a range: lines of JSON. The state replaces runs and steps, the
   // end is given back, every other line is a row. A line that cannot be read is
-  // damaged, and a row that is there already is not added again.
+  // damaged, and a row that is there already is not added again. bytes adds up
+  // the bytes of the rows, as the server counts them for its limits.
   async insert({blob}) {
-    const answer = {rows: 0, damaged: 0, twice: 0, end: null, last: {}, events: {}, latest: null};
+    const answer = {rows: 0, bytes: 0, damaged: 0, twice: 0, end: null, last: {}, events: {}, latest: null};
     const lines = (await blob.text()).split('\n');
     writing(() => {
       db.run('begin');

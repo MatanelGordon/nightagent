@@ -4,7 +4,7 @@
 // with its scrolling through 200,000 rows (F4, A11).
 
 const assert = require('node:assert/strict');
-const {ZONE, STEP, BIG, JUMPS, JUMP_MS, CAP_PX, MINUTE, HOUR, sleep, partsOf, wall, short, many, stateLine, body, logsPage, state, loads, settled, lastRange, viewport, drawn, listed} = require('./logs-list-flows-common.cjs');
+const {ZONE, STEP, BIG, JUMPS, JUMP_MS, CAP_PX, MINUTE, HOUR, sleep, partsOf, wall, short, many, stateLine, body, logsPage, streamed, state, loads, settled, lastRange, viewport, drawn, listed} = require('./logs-list-flows-common.cjs');
 
 // ---- 1. Range and sources (F3) --------------------------------------------------------
 
@@ -102,19 +102,30 @@ async function rangeFlow(t, width, run) {
   await settled(page, before);
   asked = lastRange(page);
   assert.deepEqual([Date.parse(asked.get('from')), Date.parse(asked.get('to'))], [times.started - MINUTE, times.finished + MINUTE]);
-  // Stop keeps what arrived; Continue brings the rest.
+  // Stop keeps what arrived; Continue brings the rest behind it. The range streams:
+  // eight rows, then nothing until Stop.
   const rest = many(run.id, 20, Date.now() - 10 * MINUTE);
-  page.serve('range', async url => url.searchParams.getAll('after').length ? body(state0, rest) : (await sleep(2500), body(state0, rest)));
-  before = await loads(page);
-  await preset.selectOption('hour');
-  await page.locator('[data-area=range]').getByRole('button', {name: 'Stop'}).click();
-  await settled(page, before);
-  const line = page.locator('[data-area=banner]').getByText(/^Stopped\. Loaded up to \d\d:\d\d\.$/);
-  await line.waitFor();
-  page.serve('range', () => body(state0, rest));
-  await page.locator('[data-area=banner]').getByRole('button', {name: 'Continue'}).click();
-  await page.waitForFunction(() => logsDB.state.rows === 20 && logsDB.state.complete);
-  await line.waitFor({state: 'detached'});
+  const stream = await streamed(page, (url, response) => {
+    if (!url.searchParams.getAll('after').length) response.write(state0 + '\n' + rest.slice(0, 8).join('\n') + '\n');
+    else response.end(body(state0, rest.slice(8)));
+  });
+  try {
+    before = await loads(page);
+    await preset.selectOption('hour');
+    for (const deadline = Date.now() + 10000; !stream.urls.length; await sleep(20)) assert.ok(Date.now() < deadline, 'the range was not asked for');
+    await sleep(700); // the eight rows reach the page
+    await page.locator('[data-area=range]').getByRole('button', {name: 'Stop'}).click();
+    await settled(page, before);
+    assert.equal((await state(page)).rows, 8, 'Stop did not keep the rows that arrived');
+    const line = page.locator('[data-area=banner]').getByText('Stopped. Loaded up to ' + short(JSON.parse(rest[7]).ts) + '.');
+    await line.waitFor();
+    await page.locator('[data-area=banner]').getByRole('button', {name: 'Continue'}).click();
+    await page.waitForFunction(() => logsDB.state.rows === 20 && logsDB.state.complete);
+    assert.deepEqual(stream.urls[1].searchParams.getAll('after'), [JSON.parse(rest[7]).ref], 'Continue did not go on behind the last row that arrived');
+    await line.waitFor({state: 'detached'});
+  } finally {
+    await stream.close();
+  }
   // A broken connection: the rows stay, Continue goes on behind the last of each source.
   const all = many(run.id, 50, Date.now() - 30 * MINUTE);
   page.serve('range', url => url.searchParams.getAll('after').length ?

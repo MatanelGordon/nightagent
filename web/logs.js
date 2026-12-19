@@ -75,7 +75,8 @@
   }
 
   // continue: the rest of the range behind the last rows; from: replaces the rows
-  // and goes on behind them; follow: like continue, with the end of the range open.
+  // and goes on behind them, so the range then starts there, as in logsDB;
+  // follow: like continue, with the end of the range open.
   async function more(kind) {
     const range = logsDB.state.range;
     if (!range) return {rows: 0, reason: 'empty'};
@@ -83,7 +84,8 @@
     let result;
     if (kind === 'from') {
       await stopParts();
-      emit('load', range);
+      const from = Date.parse(logsDB.state.moreFrom);
+      emit('load', Number.isFinite(from) ? {...range, from, preset: 'custom'} : range);
       result = await logsDB.loadFrom(progress);
     } else {
       result = await logsDB.add({app: range.app, steps: range.steps, allSteps: range.allSteps, ...(kind === 'follow' ? {to: null} : {})}, progress);

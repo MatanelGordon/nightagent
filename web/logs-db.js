@@ -75,12 +75,17 @@
     });
   }
 
-  // A new worker, filled from the blocks, with the view of the list again.
-  async function restart() {
+  // A new worker, filled from the blocks, with the view of the list again. It is
+  // done for the job that waits for it, so Stop and a new range end it as they end
+  // that job. It is not the job's query, so it has a clock of its own.
+  const refill = job => clocked(job, fill, TIMEOUTS.load, 'The database of this page could not be filled again within ' + TIMEOUTS.load / 1000 + ' seconds.');
+
+  async function fill() {
     startWorker();
+    const mine = worker;
     for (const message of journal) await post(message.action, message.input);
     if (journal.length) state.shown = (await post('view', viewOf(filter))).count;
-    broken = false;
+    if (worker === mine) broken = false;
   }
 
   function enqueue(action, input, {owner = 'list', timeout = TIMEOUTS[owner], record = false, timed = false} = {}) {
@@ -97,7 +102,7 @@
       const job = queue.shift();
       current = job;
       try {
-        if (broken) await restart();
+        if (broken) await refill(job);
         const started = performance.now();
         const value = await run(job);
         if (job.record) journal.push({action: job.action, input: job.input});
@@ -111,14 +116,18 @@
   }
 
   // Runs one call with its clock, which starts now that it runs.
-  async function run(job) {
+  const run = job => clocked(job, () => post(job.action, job.input), job.timeout, 'It ran longer than ' + job.timeout / 1000 + ' seconds and was stopped.');
+
+  // Work for a job, ended by its clock, Stop or a new range. SQLite cannot be
+  // interrupted, so then the worker ends, and the next call fills a new one.
+  async function clocked(job, work, ms, late) {
     let timer;
     const ended = new Promise((_, reject) => {
       job.abort = (kind, message) => reject(problem(kind, message));
-      timer = setTimeout(() => job.abort('time', 'It ran longer than ' + job.timeout / 1000 + ' seconds and was stopped.'), job.timeout);
+      timer = setTimeout(() => job.abort('time', late), ms);
     });
     try {
-      return await Promise.race([post(job.action, job.input), ended]);
+      return await Promise.race([work(), ended]);
     } catch (error) {
       if (['time', 'stopped', 'replaced', 'memory'].includes(error.kind)) {
         worker.terminate();
@@ -201,6 +210,7 @@
     const insert = blob => inserts.push(enqueue('insert', {blob}, {timeout: TIMEOUTS.load, record: true}).catch(full).then(answer => {
       if (load !== state.load) return;
       result.rows += answer.rows;
+      state.bytes += answer.bytes;
       result.damaged += answer.damaged;
       state.rows += answer.rows;
       state.damaged += answer.damaged;
@@ -216,7 +226,7 @@
         const answer = await response.json().catch(() => ({}));
         throw Object.assign(new Error(answer.error || 'The server answered ' + response.status + '.'), {status: response.status});
       }
-      await readBlocks(response.body.getReader(), load, insert);
+      await readBlocks(response.body.getReader(), load, insert, controller.signal);
     } catch (error) {
       result.reason = controller.signal.aborted ? String(controller.signal.reason || 'stopped') : error.status ? 'error' : 'cut';
       result.message = error.status ? error.message : '';
@@ -238,31 +248,33 @@
       result.moreFrom = latest === null ? state.moreFrom : new Date(latest).toISOString();
     }
     finished();
-    network = null;
+    if (network?.controller === controller) network = null; // a newer read may be on already
     return result;
   }
 
-  // Cuts what arrives into blocks of about 1 MB at a line end.
-  async function readBlocks(reader, load, insert) {
+  // Cuts what arrives into blocks of about 1 MB at a line end. What is held when
+  // the reading ends, breaks off or is stopped goes in too, up to its last whole
+  // line: a line without its end was cut off and is left out.
+  async function readBlocks(reader, load, insert, signal) {
     let held = [];
     let size = 0;
-    for (;;) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      if (load !== state.load) throw problem('replaced', STOPPED.replaced);
-      state.bytes += value.length;
-      held.push(value);
-      size += value.length;
-      const cut = value.lastIndexOf(10);
-      if (size < BLOCK_BYTES || cut < 0) continue;
-      insert(new Blob([...held.slice(0, -1), value.subarray(0, cut + 1)]));
-      held = [value.subarray(cut + 1)];
-      size = held[0].length;
+    try {
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        if (load !== state.load) throw problem('replaced', STOPPED.replaced);
+        held.push(value);
+        size += value.length;
+        const cut = value.lastIndexOf(10);
+        if (size < BLOCK_BYTES || cut < 0) continue;
+        insert(new Blob([...held.slice(0, -1), value.subarray(0, cut + 1)]));
+        held = [value.subarray(cut + 1)];
+        size = held[0].length;
+      }
+    } finally {
+      const at = held.findLastIndex(chunk => chunk.includes(10));
+      if (at >= 0 && load === state.load && signal.reason !== 'memory') insert(new Blob([...held.slice(0, at), held[at].subarray(0, held[at].lastIndexOf(10) + 1)]));
     }
-    const tail = held.length ? held[held.length - 1] : new Uint8Array(0);
-    const cut = tail.lastIndexOf(10); // a line without its end was cut off and is left out
-    if (cut >= 0) insert(new Blob([...held.slice(0, -1), tail.subarray(0, cut + 1)]));
-    else if (held.length > 1) insert(new Blob(held.slice(0, -1)));
   }
 
   // SQLite ran out of memory: the reading stops, the blocks that wait are dropped,
@@ -276,7 +288,7 @@
     journal = journal.filter(message => message.action === 'open');
     indexed = false;
     last = {};
-    Object.assign(state, {rows: 0, shown: 0});
+    Object.assign(state, {rows: 0, bytes: 0, shown: 0});
     broken = true;
   }
 
@@ -300,12 +312,16 @@
   }
 
   // A new database for a new load. The old rows go, and every call that waits
-  // ends. keep holds the last rows of each source, to go on behind them.
+  // ends. keep holds the last rows of each source, to go on behind them. The
+  // number grows first, so a read or a Follow that waits sees at once that its
+  // rows are replaced; then every read stops before the new one starts. A query
+  // or a moment of Show in list belongs to the old rows and is not the new view.
   async function begin(range, sources, keep) {
-    await stopNetwork('replaced');
+    const load = ++state.load;
+    filter = {...filter, sql: '', from: '', to: ''};
+    while (network) await stopNetwork('replaced');
+    if (load !== state.load) return load;
     replaceAll();
-    state.load++;
-    const load = state.load;
     last = keep ? last : {};
     Object.assign(state, {range: {...range, ...sources, zone: range.zone || state.range?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone},
       rows: 0, bytes: 0, sources: keep ? state.sources : [], complete: false, moreFrom: null, damaged: 0, note: '', shown: 0, loading: true});
@@ -324,23 +340,35 @@
     return settle(result, loadNumber);
   }
 
-  // Load from 02:14: replaces all rows and goes on behind the last ones.
+  // Load from 02:14: replaces all rows and goes on behind the last ones. The range
+  // then starts at 02:14, so its start, complete and the yellow line say which
+  // part is loaded.
   async function loadFrom(onProgress) {
     if (!state.range) return {rows: 0, reason: 'empty'};
     const sources = chosen(state.range);
     const after = Object.values(last);
-    const loadNumber = await begin(state.range, sources, true);
+    const loadNumber = await begin(rangeFrom(state.range, state.moreFrom), sources, true);
     if (loadNumber !== state.load) return {rows: 0, reason: 'replaced'};
     const result = await stream(rangeQuery(sources, after, null), loadNumber, onProgress);
     return settle(result, loadNumber);
   }
 
+  // The range of Load from: from where the rows go on, a range of its own.
+  function rangeFrom(range, moreFrom) {
+    const from = timeOf(moreFrom);
+    return Number.isFinite(from) ? {...range, from, preset: 'custom'} : range;
+  }
+
   // Continue, Follow and a session: more rows in the same load, behind the last
   // row of each source. With to, the end of the range changes (null: open, Follow).
+  // One reading at a time; one that waited for a range that was replaced ends.
   async function add(sources, onProgress) {
     if (!state.range) return {rows: 0, reason: 'empty', events: {}};
-    while (network) await network.done; // one reading at a time
     const loadNumber = state.load;
+    while (network) {
+      await network.done;
+      if (loadNumber !== state.load) return {rows: 0, damaged: 0, complete: false, moreFrom: null, note: '', reason: 'replaced', message: '', events: {}};
+    }
     const wanted = chosen(sources);
     if ('to' in sources) state.range.to = sources.to;
     const left = {rows: MAX_ROWS - state.rows, bytes: MAX_BYTES - state.bytes};
@@ -382,9 +410,29 @@
 
   const viewOf = wanted => ({where: conditions(wanted).join(' and ') || '1', sql: wanted.sql ? String(wanted.sql) : ''});
 
+  // The statement without what may follow it: semicolons, spaces and comments,
+  // which the worker's guard allows. Strings, quoted names and comments are read
+  // as SQLite reads them, so a -- or ; inside them stays.
+  function statementOf(sql) {
+    const text = String(sql);
+    let end = 0;
+    for (let i = 0; i < text.length;) {
+      const two = text.slice(i, i + 2);
+      if (two === '--') i = text.includes('\n', i) ? text.indexOf('\n', i) + 1 : text.length;
+      else if (two === '/*') i = text.includes('*/', i + 2) ? text.indexOf('*/', i + 2) + 2 : text.length;
+      else if (/\s|;/.test(text[i])) i++;
+      else {
+        const close = {"'": "'", '"': '"', '`': '`', '[': ']'}[text[i]];
+        i = close ? (text.indexOf(close, i + 1) + 1 || text.length) : i + 1;
+        end = i;
+      }
+    }
+    return text.slice(0, end).trim();
+  }
+
   function sqlOf(wanted = {}) {
     const parts = conditions(wanted);
-    if (wanted.sql) parts.push('id in (select id from (\n' + String(wanted.sql).trim().replace(/;[\s;]*$/, '') + '\n))');
+    if (wanted.sql) parts.push('id in (select id from (\n' + statementOf(wanted.sql) + '\n))');
     return 'select * from logs' + (parts.length ? '\nwhere ' + parts.join('\n  and ') : '') + '\norder by ts, id';
   }
 

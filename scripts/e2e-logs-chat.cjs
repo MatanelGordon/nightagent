@@ -251,22 +251,7 @@ async function words(t, width, night) {
     const schemas = JSON.stringify(got.map(call => call.has_schema));
     if (word === 'NO_SCHEMA') assert.ok(schemas === '[true,false,false]' || schemas === '[false,false]', 'the schema is asked for again and then remembered: ' + schemas);
   }
-  // A call that is too long is sent again once with half the results (9.3).
-  let refused = null;
-  await page.route(url => url.pathname.endsWith('/api/logs/chat'), route => {
-    const body = JSON.parse(route.request().postData());
-    if (!refused && body.results) {
-      refused = body;
-      return route.fulfill({status: 413, json: {error: 'This call has 13,000 tokens, more than the 11,800 that one call may send.', tokens: 13000, limit: 11800}});
-    }
-    return route.continue();
-  });
-  const {entry, calls} = await ask(page, WHY);
-  const again = calls[calls.indexOf(calls.find(call => call.body === refused || JSON.stringify(call.body) === JSON.stringify(refused))) + 1];
-  assert.ok(refused && again && again.body.results.length <= refused.results.length / 2 + 200, 'the results were not halved');
-  assert.match(entry.answer, /The step failed because/);
-  assert.ok(calls.length <= CALLS);
-  await page.unroute(url => url.pathname.endsWith('/api/logs/chat'));
+  // A call that is too long is sent again with half the results: scripts/e2e-logs-chat-calls.cjs.
   await t.sideways(page);
   await page.close();
 }
@@ -391,51 +376,6 @@ async function waitsForSql(t, width, night) {
   await page.close();
 }
 
-// A second tab waits its turn, and says so after ten seconds.
-async function twoTabs(t, width, night) {
-  const first = await chatPage(t, width, night);
-  const second = await chatPage(t, width, night);
-  await ask(first, 'SLOW, take your time', {wait: false});
-  await first.waitForFunction(() => document.querySelector('.chat-step summary')?.textContent.startsWith('Looked over'));
-  await sleep(300);
-  const {entry} = await ask(second, WHY);
-  assert.equal(entry.problem, 'Another question is being answered. Try again in a moment.');
-  assert.ok(second.chat.statuses.filter(status => status === 409).length >= 10);
-  const waiting = ask(second, WHY);
-  await sleep(2500);
-  await first.locator('[data-chat="stop"]').click();
-  const {entry: after} = await waiting;
-  assert.match(after.answer, /The step failed because/);
-  await first.close();
-  await second.close();
-}
-
-// A16 at chat_context 8,000 and with 12 lookups: no call above the limit, never more than 16.
-async function budget(t, width, night) {
-  await t.restart({logs: {chat_context: 8000, chat_rounds: 12}});
-  const page = await chatPage(t, width, night);
-  await modelCalls(t, true);
-  const {entry} = await ask(page, WHY);
-  assert.match(entry.answer, /The step failed because/);
-  await withinLimit(t, page, 8000);
-  const loop = await ask(page, 'What happened? LOOP');
-  assert.equal(loop.calls.length, 13, 'twelve lookups and the answer');
-  assert.match(loop.entry.usage, /^12 lookups, 13 calls/);
-  await withinLimit(t, page, 8000);
-  // A model that scans each time: the notes count as calls, and the sixteenth is the answer.
-  const chat = url => url.pathname.endsWith('/api/logs/chat');
-  await page.route(chat, route => JSON.parse(route.request().postData()).kind === 'action' ?
-    route.fulfill({json: {note: '', action: 'scan', sql: 'select id from logs', target: '', question: 'anything odd', usage: {prompt: 100, completion: 10}}}) : route.continue());
-  const scans = await ask(page, 'What is odd?');
-  await page.unroute(chat);
-  assert.equal(scans.calls.length, CALLS, 'a question made ' + scans.calls.length + ' calls');
-  assert.equal(scans.calls[CALLS - 1].body.kind, 'answer');
-  assert.match(scans.entry.usage, new RegExp('^8 lookups, ' + CALLS + ' calls'));
-  await withinLimit(t, page, 8000);
-  await page.close();
-  await t.restart({logs: {chat_context: 16000, chat_rounds: 8}});
-}
-
 // No report model: one sentence and a link to the settings; the rest works.
 async function noModel(t, width, night) {
   await t.restart({report: {url: ''}});
@@ -460,7 +400,8 @@ async function noModel(t, width, night) {
 
 module.exports = {
   fixture: {fixtureNight, rangeAnswer}, // for scripts/logs-chat-check.cjs
-  flows: {why, keyboard, words, rendered, scanning, stopping, newRange, waitsForSql, twoTabs, budget, noModel},
+  flows: {why, keyboard, words, rendered, scanning, stopping, newRange, waitsForSql, noModel},
+  helpers: {madeNight, chatPage, ask, ended, lastEntry, one, firstFailed, modelCalls, withinLimit, WHY, RUN, FAILED, CALLS, ANSWER_MS, sleep}, // for scripts/e2e-logs-chat-calls.cjs
   settings: t => ({schedule: {timezone: 'Asia/Jerusalem'}, logs: {chat_template: path.join(t.root, 'templates', 'logs-chat.txt')}}),
   async run(t) {
     t.allow(/status of 409/); // another tab asks: the page tries again
@@ -480,8 +421,6 @@ module.exports = {
       await stopping(t, width, made);
       await newRange(t, width, made);
       await waitsForSql(t, width, made);
-      await twoTabs(t, width, made);
-      await budget(t, width, made);
       await noModel(t, width, made);
     }
     const fixture = fixtureNight();

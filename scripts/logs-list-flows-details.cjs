@@ -34,6 +34,12 @@ function detailData(real, start) {
 
 
 
+// A part of the details that a row does not have is left out, not shown as "null".
+async function noNull(details, label) {
+  const text = await details.innerText();
+  assert.ok(!/\bnull\b/.test(text), 'the details of ' + label + ' show "null":\n' + text);
+}
+
 async function detailsFlow(t, width, real) {
   const phone = width < 621;
   const page = await logsPage(t, width, {permissions: ['clipboard-read', 'clipboard-write']});
@@ -69,6 +75,7 @@ async function detailsFlow(t, width, real) {
   await details.getByText('What to do: ' + registry.hints['cause=attempt']).waitFor();
   for (const text of ['exit_code', 'attempts', 'the harness reported: tests failed', 'Error: Cannot find module ./legacy-cart']) await details.getByText(text, {exact: false}).first().waitFor();
   assert.equal(await details.getByRole('link', {name: 'Open step'}).getAttribute('href'), '#step/' + RUN + '/' + A);
+  await noNull(details, 'step.failed');
   if (!phone) {
     // The list is lower while details are open; the row stays in view with the focus.
     await page.waitForFunction(() => document.querySelector('[data-area=list] .logs-viewport').clientHeight <= 360);
@@ -99,6 +106,7 @@ async function detailsFlow(t, width, real) {
   await page.waitForFunction(() => document.activeElement?.closest?.('[role=row]'));
   await (await reveal(page, 'Bash failed (exit 1): npm test')).click();
   await details.getByText('The command: npm test').waitFor();
+  await noNull(details, 'session.tool_failed');
   if (phone) await details.getByRole('button', {name: '← Back'}).click();
   else await page.keyboard.press('Escape');
   await list.getByRole('button', {name: 'Clear filters'}).first().click();

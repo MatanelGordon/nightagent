@@ -180,7 +180,7 @@ async function many(t, width, run, big) {
   const loaded = await state(page);
   assert.equal(loaded.rows, BIG);
   assert.equal(loaded.complete, true);
-  assert.equal(loaded.bytes, Buffer.byteLength(big.text));
+  assert.equal(loaded.bytes, big.text.trim().split('\n').reduce((sum, line) => sum + (JSON.parse(line).bytes || 0), 0), 'the bytes of the rows are not counted as the server counts them');
   assert.deepEqual(await page.evaluate(() => logsDB.query('select count(*), min(id), max(id), count(distinct ref) from logs').then(answer => answer.rows[0])), [BIG, 1, BIG, BIG]);
   assert.equal(await one(page, 'select count(*) from logs a join logs b on b.id = a.id + 1 where b.ts < a.ts'), 0, 'ids are not in time order');
   assert.equal(await sample(page), big.sample);

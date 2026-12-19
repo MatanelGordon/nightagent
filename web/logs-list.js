@@ -343,7 +343,11 @@
       active = 0;
       ui.viewport.scrollTop = 0;
       const stale = tidy({...filter, from: '', to: '', sql: ''});
-      if (Object.keys(tidy(filter)).length !== Object.keys(stale).length) setFilter(stale);
+      if (Object.keys(tidy(filter)).length !== Object.keys(stale).length) {
+        filter = stale; // logsDB dropped them for the new rows; the counts below must not run the old query
+        filters.show(filter);
+        setFilter(stale);
+      }
       viewChanged(null);
     } else {
       viewChanged(anchor ? {id: anchor.id, place: Math.floor(at), fraction: at - Math.floor(at), top} : null);

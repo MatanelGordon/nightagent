@@ -18,6 +18,7 @@
   let current = null; // the question that runs
   let entries = []; // the conversation, oldest first
   let history = []; // {question, answer} of this load, for follow-ups
+  let shown = new Set(); // the rows the model was shown in this load: they may be links (9.4)
   let suggestedFor = -1;
 
   function panel() {
@@ -60,12 +61,18 @@
     parts.off.hidden = !off;
     parts.form.hidden = off;
     parts.suggest.hidden = off;
-    if (off) {
-      parts.off.replaceChildren(document.createTextNode(chat.reason + ' '));
-      const link = el('a', '', 'Open Settings');
-      link.href = '#settings';
-      parts.off.append(link);
-    }
+    if (off) parts.off.replaceChildren(document.createTextNode(chat.reason + ' '), settingsLink());
+  }
+
+  // A link to the Report model tab of Settings (F6). Settings opens the tab that
+  // it showed last, so that is set first.
+  function settingsLink() {
+    const link = el('a', '', 'Open the Report model settings');
+    link.href = '#settings';
+    link.addEventListener('click', () => {
+      if (typeof settingsTab === 'string') settingsTab = 'report'; // the global of settings.js
+    });
+    return link;
   }
 
   function busy(running) {
@@ -94,6 +101,7 @@
     await loop.stop(current, 'Stopped.');
     entries = [];
     history = [];
+    shown = new Set();
     parts.log.replaceChildren();
     parts.said.textContent = '';
     parts.field.focus();
@@ -104,7 +112,9 @@
   function newRange() {
     loop.stop(current, loop.NEW_RANGE);
     history = [];
+    shown = new Set();
     suggestedFor = -1;
+    parts.suggest.replaceChildren(); // they were made from the old rows
     if (!entries.some(entry => !entry.earlier)) return;
     for (const entry of entries) {
       if (entry.earlier) continue;
@@ -156,8 +166,8 @@
         entry.running = on;
         draw(entry, true);
       },
-      say: problem => {
-        entry.problem.textContent = problem;
+      say: (problem, {settings = false} = {}) => {
+        entry.problem.replaceChildren(document.createTextNode(problem), ...(settings ? [' ', settingsLink()] : []));
         entry.problem.hidden = false;
       }
     }, history);
@@ -183,7 +193,7 @@
     item.firstChild.textContent = question;
     parts.log.append(item);
     const [steps, answer, queries, problem, foot] = [...item.children].slice(1);
-    const entry = {item, steps, answer, queries, problem, foot, text: '', shown: new Set(), recommended: new Set(), earlier: false, running: false, frame: 0};
+    const entry = {item, steps, answer, queries, problem, foot, text: '', shown, recommended: new Set(), earlier: false, running: false, frame: 0};
     entries.push(entry);
     return entry;
   }
