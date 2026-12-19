@@ -64,4 +64,28 @@ var _ = addEventCases(
 			t.Fatalf("state failed: %+v", failed)
 		}
 	}},
+	eventCase{event: "run.state_failed", variant: "before an attempt", cause: func(t *testing.T, got *capturedEvents) {
+		// step.started says that an attempt began, so it follows only a saved state.
+		s := quietSettings(t, nil)
+		prompts(t, s, map[string]string{"1a-work.md": "Work"})
+		e := idleEngine(t, s)
+		r, err := triggered(e, "manual")
+		must(t, err)
+		folderInPlace(t, e, r.ID)
+		e.mu.Lock()
+		e.dispatch(time.Now())
+		workers := len(e.workers)
+		e.mu.Unlock()
+		if len(got.named("run.state_failed")) == 0 {
+			t.Fatal("no run.state_failed")
+		}
+		if names := stepRecords(got, "1a-work.md"); len(names) > 0 || workers > 0 {
+			t.Fatalf("step records %v and %d attempts for a state that was not saved", names, workers)
+		}
+		locked(e, r.ID, func(r *run) {
+			if p := r.getStep("1a-work.md"); p.Status != "queued" || p.Attempts != 0 || len(p.Events) != 1 || !p.Started.IsZero() || p.Harness != "" {
+				t.Errorf("the step is not as it was: %+v", p)
+			}
+		})
+	}},
 )

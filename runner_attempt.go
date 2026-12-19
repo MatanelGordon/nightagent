@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -21,6 +22,8 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 	ctx, stop := context.WithCancelCause(context.Background())
 	cancel := func() { stop(nil) }
 	e.workers[j] = cancel
+	before := *p
+	before.Events = slices.Clone(p.Events)
 	name, note := harnessName(e.s), ""
 	if p.Session != "" && p.Harness != "" && p.Harness != name {
 		note = fmt.Sprintf("Harness changed from %s to %s, so a new session starts", p.Harness, name)
@@ -41,8 +44,9 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		p.Started = now
 	}
 	p.Next = time.Time{}
-	transition(r, p, change{event: stepStarted, state: "running", note: note, message: startedMessage(p, name, session, note), fields: startedFields(e.s, p, name, session, note)}, now)
-	if e.persist(r) != nil {
+	save := func() error { return e.persist(r) }
+	if !transition(r, p, change{event: stepStarted, state: "running", note: note, message: startedMessage(p, name, session, note), fields: startedFields(e.s, p, name, session, note), save: save}, now) {
+		*p = before // as on disk: no attempt began
 		delete(e.workers, j)
 		cancel()
 		return
