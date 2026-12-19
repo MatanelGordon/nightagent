@@ -105,10 +105,11 @@ async function request(endpoint, method = 'GET', body, headers = {}) {
 async function api(...options) { return (await request(...options)).result; }
 async function refresh(draw = true) {
   try {
-    state = await api('status?limit=' + recentRuns);
-    await refreshOlderRuns();
+    const latest = await api('status?limit=' + recentRuns);
+    await refreshOlderRuns(latest.runs);
     const [view, id] = getRoute();
-    if (runViews.includes(view) && !state.runs.some(run => run.id === id)) await loadRun(id);
+    if (runViews.includes(view) && !latest.runs.some(run => run.id === id)) await loadRun(id);
+    state = latest; // Last, so an open run that is not in it any more never disappears.
     $('#zone').textContent = state.timezone;
     $('#service-status').textContent = state.healthy ? 'Service online' : 'State unavailable';
     $('.service').classList.toggle('offline', !state.healthy);
@@ -131,10 +132,10 @@ async function loadRun(id) {
   }
 }
 // Keeps runs on the page when newer ones push them out of the status response.
-async function refreshOlderRuns() {
+async function refreshOlderRuns(recent) {
   if (!olderRuns.size) return;
-  for (const run of state.runs) olderRuns.set(run.id, run);
-  const finishing = [...olderRuns.values()].filter(run => !valid(run.finished) && !state.runs.some(recent => recent.id === run.id));
+  for (const run of recent) olderRuns.set(run.id, run);
+  const finishing = [...olderRuns.values()].filter(({id, finished}) => !valid(finished) && !recent.some(run => run.id === id));
   await Promise.all(finishing.map(run => loadRun(run.id)));
 }
 async function loadOlderRuns() {
