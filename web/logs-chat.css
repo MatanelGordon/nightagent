@@ -1,1 +1,52 @@
-/* Ask, the chat of the Logs page. page-chat fills it. */
+/* Ask, the chat of the Logs page: the host line, suggestions, the questions with what the model looked up, the answer, and the field. */
+.chat{display:grid;gap:12px;min-width:0}
+.chat-bar{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.chat-host{margin:0;font-size:12px;line-height:1.5;min-width:0;overflow-wrap:anywhere}
+.chat-new{flex:none;min-height:32px;padding:6px 11px;font-size:12px}
+.chat-off{margin:0;padding:12px;border:1px solid #5c4b39;border-radius:8px;background:#302838;color:#ffda99;line-height:1.5}
+.chat-off a{font-weight:650}
+.chat-suggest{display:flex;flex-wrap:wrap;gap:6px}
+.chat-suggest:empty{display:none}
+.chat-suggestion{min-height:32px;padding:6px 11px;font-size:12px;font-weight:600;text-align:left}
+.chat-log{list-style:none;margin:0;padding:0;display:grid;gap:14px;min-width:0}
+.chat-log:empty{display:none}
+.chat-entry{display:grid;gap:8px;min-width:0}
+.chat-question{justify-self:end;max-width:92%;margin:0;padding:9px 12px;border-radius:10px 10px 2px 10px;background:#292638;border:1px solid #4a4050;white-space:pre-wrap;overflow-wrap:anywhere}
+.chat-steps{list-style:none;margin:0;padding:0;display:grid;gap:4px;min-width:0}
+.chat-step details{min-width:0}
+.chat-step summary{padding:3px 0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.chat-step details[open]>summary{color:var(--text)}
+.chat-step details>*:not(summary){margin:6px 0 4px 14px}
+.chat-code{margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:#0b0d1e;color:#c8ccef;font-size:11px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
+.chat-answer{min-width:0;line-height:1.6;overflow-wrap:anywhere}
+.chat-answer:empty{display:none}
+.chat-answer p{margin:0 0 8px}
+.chat-answer ul,.chat-answer ol{margin:0 0 8px;padding-left:20px}
+.chat-answer code{font-size:12px;background:#ffffff12;border-radius:4px;padding:1px 4px}
+.chat-answer pre code{background:none;padding:0}
+.chat-answer pre{margin:0 0 8px}
+.chat-table{max-width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:7px;margin:0 0 8px}
+.chat-table table{border-collapse:collapse;font-size:12px;min-width:100%}
+.chat-table caption{caption-side:bottom;text-align:left;padding:5px 8px;color:var(--muted);font-size:11px}
+.chat-table th,.chat-table td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;max-width:28ch;overflow-wrap:anywhere}
+.chat-table th{color:var(--muted);font-weight:650}
+.chat-table tr:last-child td{border-bottom:0}
+.chat-row{border:0;background:none;padding:0;color:var(--indigo);font:inherit;font-weight:650;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.chat-row:hover{color:#c3c5ff}
+.chat-unchecked{color:var(--muted)}
+.chat-unchecked small{font-size:11px}
+.chat-queries{display:grid;gap:8px;min-width:0}
+.chat-queries:empty{display:none}
+.chat-query{display:grid;gap:6px;min-width:0}
+.chat-query .chat-table,.chat-query p{margin:0}
+.chat-buttons{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chat-buttons .btn{min-height:32px;padding:6px 11px;font-size:12px}
+.chat-problem{margin:0;color:var(--rose);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.chat-usage{margin:0;font-size:11px}
+.chat-usage:empty{display:none}
+.chat-earlier{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.06em}
+.chat-earlier::before,.chat-earlier::after{content:"";flex:1;border-top:1px solid var(--line)}
+.chat-form{display:grid;gap:8px}
+.chat-form textarea{min-height:64px;resize:vertical}
+.chat-running .chat-form textarea{opacity:.8}
+@media(max-width:620px){.chat-buttons .btn,.chat-suggestion,.chat-new{min-height:40px}.chat-question{max-width:100%}}
