@@ -484,7 +484,15 @@ async function noModel(t, width, night) {
   assert.ok(await one(page, 'select count(*) from logs') > 0, 'the rows are not there without a model');
   await t.sideways(page);
   await page.close();
-  await t.restart({report: {url: 'http://127.0.0.1:' + t.modelPort}});
+  // A template that cannot be read: its long path wraps instead of widening the page.
+  const template = path.join(t.dir, 'a-folder-whose-name-goes-on-for-quite-a-while-without-a-single-space', 'logs-chat-template-that-is-not-there.txt');
+  await t.restart({report: {url: 'http://127.0.0.1:' + t.modelPort}, logs: {chat_template: template}});
+  const missing = await chatPage(t, width, night, {keys: true});
+  if (width < 1100) await missing.locator('[data-log-tab="ask"]').click();
+  await missing.getByText(/^The chat template .* cannot be read/).waitFor();
+  await t.sideways(missing);
+  await missing.close();
+  await t.restart({logs: {chat_template: path.join(t.root, 'templates', 'logs-chat.txt')}});
 }
 
 module.exports = {

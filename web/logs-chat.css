@@ -1,9 +1,9 @@
 /* Ask, the chat of the Logs page: the host line, suggestions, the questions with what the model looked up, the answer, and the field. */
 .chat{display:grid;gap:12px;min-width:0}
-.chat-bar{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.chat-bar{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;min-width:0}
 .chat-host{margin:0;font-size:12px;line-height:1.5;min-width:0;overflow-wrap:anywhere}
 .chat-new{flex:none;min-height:32px;padding:6px 11px;font-size:12px}
-.chat-off{margin:0;padding:12px;border:1px solid #5c4b39;border-radius:8px;background:#302838;color:#ffda99;line-height:1.5}
+.chat-off{margin:0;padding:12px;border:1px solid #5c4b39;border-radius:8px;background:#302838;color:#ffda99;line-height:1.5;overflow-wrap:anywhere;min-width:0}
 .chat-off a{font-weight:650}
 .chat-suggest{display:flex;flex-wrap:wrap;gap:6px}
 .chat-suggest:empty{display:none}
