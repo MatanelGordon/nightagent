@@ -24,7 +24,6 @@ func main() {
 			session = os.Args[i+1]
 		}
 	}
-	write := func(record any) { json.NewEncoder(os.Stdout).Encode(record) }
 	state := os.Getenv("FAKE_CLAUDE_STATE")
 	if state == "" {
 		state = os.TempDir()
@@ -47,6 +46,7 @@ func main() {
 	}
 	write(map[string]any{"type": "system", "subtype": "init", "session_id": session})
 	write(map[string]any{"type": "assistant", "session_id": session, "message": map[string]any{"content": []map[string]string{{"type": "text", "text": "Fake Claude started " + session}}}})
+	writeTools(session, body)
 	if pause := regexp.MustCompile(`\[SLEEP:([^\]]+)\]`).FindStringSubmatch(body); pause != nil {
 		d, _ := time.ParseDuration(pause[1])
 		time.Sleep(d)
@@ -82,4 +82,25 @@ func main() {
 		return
 	}
 	write(map[string]any{"type": "result", "subtype": "success", "session_id": session, "result": "## Summary\n\nThe simulated task completed successfully."})
+}
+
+// toolWord asks for a tool call: [TOOL:command] succeeds, [TOOLFAIL:command] fails.
+var toolWord = regexp.MustCompile(`\[(TOOL|TOOLFAIL):([^\]]+)\]`)
+
+func write(record any) { json.NewEncoder(os.Stdout).Encode(record) }
+
+// writeTools prints a Bash call and its result for each tool word of the
+// prompt, in order, as Claude Code's stream-json does. Nothing runs.
+func writeTools(session, body string) {
+	for i, match := range toolWord.FindAllStringSubmatch(body, -1) {
+		id, command, failed := fmt.Sprintf("toolu_fake_%d", i+1), match[2], match[1] == "TOOLFAIL"
+		output := "fake output of " + command
+		if failed {
+			output = "Exit code 1\nfake error of " + command
+		}
+		use := map[string]any{"type": "tool_use", "id": id, "name": "Bash", "input": map[string]string{"command": command, "description": "Run " + command}}
+		result := map[string]any{"type": "tool_result", "tool_use_id": id, "content": output, "is_error": failed}
+		write(map[string]any{"type": "assistant", "session_id": session, "message": map[string]any{"content": []any{use}}})
+		write(map[string]any{"type": "user", "session_id": session, "message": map[string]any{"content": []any{result}}})
+	}
 }
