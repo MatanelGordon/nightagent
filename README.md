@@ -112,7 +112,8 @@ share/
 ├── scheduled/<name>/      recurring prompts, one folder each
 ├── archive/<run-id>/      the exact prompts that ran
 ├── results/<run-id>/      the final answers, plus .state/ with logs and run.json
-└── responses/<run-id>/    one HTML report per prompt and an index for the night
+├── responses/<run-id>/    one HTML report per prompt and an index for the night
+└── logs/                  NightAgent's own log: one JSON record per moment and error
 ```
 
 ## Quick start
@@ -263,7 +264,9 @@ make dist           # dist/nightagent-<version>.zip with Linux amd64 and arm64 b
 make offline-check  # verify the zip and run its packaged smoke test (Linux)
 ```
 
-Every pull request to `main` runs `make test` on GitHub. Run `make e2e` yourself, it is not part of that check.
+Every pull request to `main` runs `make test`, and the tests of the log with the race detector, on GitHub. Run `make e2e` yourself, it is not part of that check.
+
+`make test-only TESTS="TestNight TestEventLog"` runs the Go tests whose names begin with those words, and `make test-race` does the same with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
 
 `make e2e` uses Playwright Core and a local Chromium. Point `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` at them if they are not found.
 
@@ -275,13 +278,17 @@ Every pull request to `main` runs `make test` on GitHub. Run `make e2e` yourself
 | Path | What lives there |
 | --- | --- |
 | `main.go` | Command line and commands |
-| `engine.go` | Run state, recovery, scheduling and dispatch |
-| `runner.go` | Attempts, usage-limit waits, retries and Git worktrees |
+| `engine.go`, `engine_*.go` | Run state and recovery; starting runs (`engine_start.go`), dispatch and step changes (`engine_dispatch.go`), pause, retry and cancel (`engine_control.go`) |
+| `runner.go`, `runner_*.go` | The harness process and usage limits; attempts (`runner_attempt.go`), their end and retries (`runner_complete.go`), Git worktrees (`runner_git.go`) |
 | `harness.go`, `harnessoutput.go` | The harness command, presets and reading its output |
 | `prompts.go` | Prompt names and front matter |
 | `recurring*.go` | Recurring prompts: definitions, dates, scripts, files, state, dispatch and API |
-| `report.go` | vLLM summaries and HTML reports |
-| `server.go` | HTTP API, live events and the embedded UI |
+| `report.go`, `report_*.go` | Summaries and HTML reports; making a report (`report_make.go`), calls to the vLLM server (`report_model.go`) |
+| `events.go` | Every log event: name, level, meaning, fields and hints |
+| `eventlog_*.go`, `scrub.go` | The log: records, files, rotation, removal, repeats, the journal, and hiding secrets |
+| `steplog.go` | Step output with the time of each line, its limit and its removal |
+| `service.go` | `serve` and `run-now`: start and stop in order, with their records |
+| `server.go`, `webassets.go` | HTTP API, live events and the embedded UI |
 | `config.go` | Defaults, YAML and environment overrides |
 | `pages.go` | Reports, Claude's HTML pages, raw output and the status poll |
 | `claudesetup.go`, `settingsmerge.go` | `claude-setup` |
@@ -300,6 +307,8 @@ Every pull request to `main` runs `make test` on GitHub. Run `make e2e` yourself
 | --- | --- |
 | [Configuration](docs/CONFIG.md) | Every option, prompt front matter, commands and templates |
 | [Operations](docs/OPERATIONS.md) | Install, upgrade, Claude settings and troubleshooting on an offline RHEL VM |
+| [Logs](docs/LOGS.md) | Where NightAgent's log is, how to find last night's errors in it, and what it hides |
+| [Events](docs/EVENTS.md) | Every event of the log, with its fields and what to do |
 | [Migration](docs/MIGRATION.md) | A guide for an AI model that moves an installed 0.1.1 to this release |
 | [HTTP API](docs/API.md) | The endpoints behind the web UI |
 | [Decisions](docs/DECISIONS.md) | Why NightAgent works the way it does |

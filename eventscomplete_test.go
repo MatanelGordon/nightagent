@@ -387,7 +387,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 `)
 	titles, sections := eventsBySection()
 	var contents []string
-	for _, title := range append(titles, sessionSection) {
+	for _, title := range append(titles, sessionSection, "Adding an event") {
 		contents = append(contents, fmt.Sprintf("[%s](#%s)", title, docsAnchor(title)))
 	}
 	fmt.Fprintf(&b, "%d events: %s\n", len(eventList), strings.Join(contents, " · "))
@@ -401,8 +401,25 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 	for _, d := range sessionEvents {
 		writeEventDoc(&b, d)
 	}
+	b.WriteString(eventRules)
 	return b.String()
 }
+
+// eventRules are the rules for a later feature that adds events, section 11 of
+// the plan's events.md.
+const eventRules = `
+## Adding an event
+
+A feature that logs adds its events to ` + "`events.go`" + ` and follows these rules. The tests check what they can.
+
+1. The word before the dot is an area of the product, from ` + "`eventAreas`" + `. The word after it says what happened, in the past: ` + "`started`, `done`, `failed`, `skipped`, `changed`" + `.
+2. One event has one level and one meaning. Something that can pass or fail is two events.
+3. Every ` + "`warn` and `error`" + ` has ` + "`err`" + ` and a hint that a person can act on, or that says there is nothing to do.
+4. A feature that runs by itself has at least: triggered, finished with counts and duration, each way to fail, and skipped with the reason. Then "why did nothing happen?" has an answer.
+5. Something that is normal for some operators is ` + "`info`" + `. At most a few ` + "`info`" + ` records per run, step or schedule date; more is ` + "`debug`" + `.
+6. Never rename an event or change its meaning, because queries use the names. Add a new one and mark the old one ` + "`Retired`" + `.
+7. A test causes it with ` + "`addEventCases`" + `, the code writes it with ` + "`events.emit`" + `, and ` + "`make event-docs`" + ` writes this page again. ` + "`make test`" + ` fails until all three are there.
+`
 
 // eventsBySection puts every event of the registry under the heading of its
 // area, and gives the headings that have events, in order.
