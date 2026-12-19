@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +167,27 @@ func TestTransition(t *testing.T) {
 	}
 	if calls < 10 {
 		t.Fatalf("found only %d calls of transition", calls)
+	}
+}
+
+// TestTransitionSource: a record that transition writes names the line that
+// called transition, not a line of transition itself.
+func TestTransitionSource(t *testing.T) {
+	got := captureEvents(t)
+	s := quietSettings(t, nil)
+	e, id := startNight(t, s, map[string]string{"1a-work.md": "Work"})
+	finish(t, e, id, ended)
+	done := oneAbout(t, got, "step.done", "1a-work.md")
+	file, number, _ := strings.Cut(done.Src, ":")
+	line, err := strconv.Atoi(number)
+	if err != nil {
+		t.Fatalf("src: %q", done.Src)
+	}
+	b, err := os.ReadFile(file)
+	must(t, err)
+	lines := strings.Split(string(b), "\n")
+	if line < 1 || line > len(lines) || !strings.Contains(lines[line-1], "transition(") || !strings.Contains(lines[line-1], "stepDone") {
+		t.Fatalf("src %s is the line %q", done.Src, lines[min(max(line, 1), len(lines))-1])
 	}
 }
 

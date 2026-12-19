@@ -574,7 +574,7 @@ func transition(r *run, p *step, c change, at time.Time) {
 	p.Status = c.state
 	p.Events = append(p.Events, event{At: at, Status: c.state, Note: c.note})
 	if c.event != nil {
-		events.emit(c.event, where{Run: r.ID, Step: p.Name}, c.message, c.fields)
+		events.emitFrom(1, c.event, where{Run: r.ID, Step: p.Name}, c.message, c.fields)
 	}
 	if terminal(c.state) {
 		p.Finished = at
