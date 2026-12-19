@@ -221,6 +221,9 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		p.Session = ""
 	}
 	p.Harness = name
+	if p.Output != nil && p.Output.State == "removed" { // a rerun stores its output again
+		p.Output = nil
+	}
 	session := p.Session
 	baseline := p.StartCommit
 	p.Attempts++
@@ -234,126 +237,169 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		cancel()
 		return
 	}
+	in := attemptInput{session: session, baseline: baseline, chain: p.Chain, digest: p.Digest, options: p.Options, at: now, cancel: cancel}
 	s := e.s
-	options := p.Options
-	chain := p.Chain
-	expected := p.Digest
 	e.tasks.Add(1)
 	go func() {
 		defer e.tasks.Done()
 		defer cancel()
-		state := filepath.Join(s.folder("results"), j.run, ".state")
-		f, err := os.OpenFile(filepath.Join(state, j.step+".log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-		if err != nil {
-			e.complete(j, s, outcome{err: err}, attemptEnd{})
-			return
-		}
-		defer f.Close()
-		write := func(line string) { fmt.Fprintln(f, line) }
-		save := func(id string) {
-			e.mu.Lock()
-			defer e.mu.Unlock()
-			r := e.getRun(j.run)
-			p := r.getStep(j.step)
-			p.Session = id
-			if e.persist(r) != nil {
-				cancel()
-			}
-		}
-		raw, err := os.ReadFile(filepath.Join(s.folder("archive"), j.run, j.step))
-		if err == nil && expected != "" && digest(raw) != expected {
-			err = errors.New("the archived prompt changed after this run was created")
-		}
-		if err != nil {
-			e.complete(j, s, outcome{err: err}, attemptEnd{})
-			return
-		}
-		input := parsePrompt(snapshotPattern, "0"+j.step, raw)
-		input.Name = j.step
-		input.Options = options
-		timeout := s.duration("harness", "timeout")
-		if options.Timeout != "" {
-			timeout, _ = time.ParseDuration(options.Timeout)
-		}
-		attempt, stop := context.WithTimeout(ctx, timeout)
-		defer stop()
-		workdir, branch, repo, err := prepareWorktree(attempt, s, j.run, chain, options)
-		if err != nil {
-			write(err.Error())
-			e.complete(j, s, outcome{err: err, git: failedGit(err)}, attemptEnd{branch: branch})
-			return
-		}
-		env := os.Environ()
-		if repo != "" && s.flag("chains", "never_push") {
-			num := 0
-			for _, entry := range env {
-				if strings.HasPrefix(entry, "GIT_CONFIG_COUNT=") {
-					fmt.Sscanf(entry, "GIT_CONFIG_COUNT=%d", &num)
-				}
-			}
-			env = append(env, fmt.Sprintf("GIT_CONFIG_COUNT=%d", num+1), fmt.Sprintf("GIT_CONFIG_KEY_%d=core.hooksPath", num), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", num, filepath.Join(s.folder("worktrees"), ".no-push")))
-		}
-		before := baseline
-		if repo != "" && before == "" {
-			before, _ = git(attempt, s, workdir, "rev-parse", "HEAD")
-			if before != "" {
-				e.mu.Lock()
-				current := e.getRun(j.run)
-				current.getStep(j.step).StartCommit = before
-				err = e.persist(current)
-				e.mu.Unlock()
-				if err != nil {
-					e.complete(j, s, outcome{err: err}, attemptEnd{branch: branch})
-					return
-				}
-			}
-		}
-		write(fmt.Sprintf("[NightAgent] attempt at %s (resuming: %t)", now.Format(time.RFC3339), session != ""))
-		args, err := commandArgs(s, input, session)
-		var o outcome
-		if err != nil {
-			o.err = err
-		} else {
-			o = execute(attempt, args, workdir, env, write, save)
-		}
-		if session != "" && isLostSession(s, o) {
-			write("[NightAgent] Previous session is unavailable. Starting fresh.")
-			events.emit(stepSessionLost, where{Run: j.run, Step: j.step}, outputName(j.step, "")+" lost its saved session and starts over", fields{"harness": harnessName(s), "err": attemptError(o)})
-			save("")
-			args, err = commandArgs(s, input, "")
-			if err != nil {
-				o = outcome{err: err}
-			} else {
-				o = execute(attempt, args, workdir, env, write, save)
-			}
-		}
-		if o.err != nil {
-			write("[NightAgent] " + o.err.Error())
-		}
-		end := attemptEnd{branch: branch, repo: repo != "" && before != ""}
-		if end.repo {
-			bounded, done := context.WithTimeout(context.Background(), 5*time.Second)
-			defer done()
-			end.commits, _ = git(bounded, s, workdir, "log", "--format=%h %s", before+"..HEAD")
-			end.diff, _ = git(bounded, s, workdir, "diff", "--numstat", before)
-			if end.diff != "" {
-				patch, patchErr := git(bounded, s, workdir, "diff", "--no-ext-diff", "--no-color", before)
-				if patchErr == nil && patch != "" {
-					path := filepath.Join(s.folder("results"), j.run, outputName(j.step, ".diff"))
-					if patchErr = atomic(path, []byte(patch+"\n"), 0640); patchErr != nil {
-						write("[NightAgent] Could not save Git diff: " + patchErr.Error())
-					}
-				}
-			}
-		}
+		o, end := e.attempt(ctx, j, s, in)
 		e.complete(j, s, o, end)
 	}()
+}
+
+// attemptInput is what an attempt takes from its step under the lock.
+type attemptInput struct {
+	session, baseline, chain, digest string
+	options                          overrides
+	at                               time.Time
+	cancel                           context.CancelFunc
+}
+
+// attempt runs the harness once for a step, outside the lock, with the output
+// in the step log, and closes that log before the attempt ends.
+func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInput) (o outcome, end attemptEnd) {
+	steps, err := openStepLog(filepath.Join(s.folder("results"), j.run, ".state", j.step+".log"), int64(s.integer("logs", "step_max_mb"))<<20, where{Run: j.run, Step: j.step})
+	if err != nil {
+		return outcome{err: err}, end
+	}
+	defer func() {
+		steps.close()
+		end.cut, end.limitMB = steps.cut, s.integer("logs", "step_max_mb")
+	}()
+	input, err := archivedPrompt(s, j, in)
+	if err != nil {
+		return outcome{err: err}, end
+	}
+	timeout := s.duration("harness", "timeout")
+	if in.options.Timeout != "" {
+		timeout, _ = time.ParseDuration(in.options.Timeout)
+	}
+	ctx, stop := context.WithTimeout(ctx, timeout)
+	defer stop()
+	workdir, branch, repo, err := prepareWorktree(ctx, s, j.run, in.chain, in.options)
+	end.branch = branch
+	if err != nil {
+		steps.write(err.Error())
+		return outcome{err: err, git: failedGit(err)}, end
+	}
+	before, err := e.startCommit(ctx, s, j, workdir, repo, in.baseline)
+	if err != nil {
+		return outcome{err: err}, end
+	}
+	steps.write(fmt.Sprintf("[NightAgent] attempt at %s (resuming: %t)", in.at.Format(time.RFC3339), in.session != ""))
+	o = e.runHarness(ctx, s, j, input, in, harnessEnv(s, repo), workdir, steps.write)
+	if o.err != nil {
+		steps.write("[NightAgent] " + o.err.Error())
+	}
+	if end.repo = repo != "" && before != ""; end.repo {
+		end.commits, end.diff = changes(s, j, workdir, before, steps.write)
+	}
+	return o, end
+}
+
+// archivedPrompt reads the prompt of the step from the archive of its run.
+func archivedPrompt(s *settings, j job, in attemptInput) (prompt, error) {
+	raw, err := os.ReadFile(filepath.Join(s.folder("archive"), j.run, j.step))
+	if err == nil && in.digest != "" && digest(raw) != in.digest {
+		err = errors.New("the archived prompt changed after this run was created")
+	}
+	if err != nil {
+		return prompt{}, err
+	}
+	input := parsePrompt(snapshotPattern, "0"+j.step, raw)
+	input.Name = j.step
+	input.Options = in.options
+	return input, nil
+}
+
+// harnessEnv is the environment of the harness. In a repository whose pushes
+// are off, Git gets a hook that refuses them.
+func harnessEnv(s *settings, repo string) []string {
+	env := os.Environ()
+	if repo == "" || !s.flag("chains", "never_push") {
+		return env
+	}
+	num := 0
+	for _, entry := range env {
+		if strings.HasPrefix(entry, "GIT_CONFIG_COUNT=") {
+			fmt.Sscanf(entry, "GIT_CONFIG_COUNT=%d", &num)
+		}
+	}
+	return append(env, fmt.Sprintf("GIT_CONFIG_COUNT=%d", num+1), fmt.Sprintf("GIT_CONFIG_KEY_%d=core.hooksPath", num), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", num, filepath.Join(s.folder("worktrees"), ".no-push")))
+}
+
+// startCommit is the commit a step began from. The first attempt in a
+// repository reads it and saves it with the step.
+func (e *engine) startCommit(ctx context.Context, s *settings, j job, workdir, repo, baseline string) (string, error) {
+	if repo == "" || baseline != "" {
+		return baseline, nil
+	}
+	before, _ := git(ctx, s, workdir, "rev-parse", "HEAD")
+	if before == "" {
+		return "", nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	current := e.getRun(j.run)
+	current.getStep(j.step).StartCommit = before
+	return before, e.persist(current)
+}
+
+// runHarness runs the harness, and once more with a new session when the saved
+// one is gone.
+func (e *engine) runHarness(ctx context.Context, s *settings, j job, input prompt, in attemptInput, env []string, workdir string, write func(string)) outcome {
+	save := func(id string) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		r := e.getRun(j.run)
+		r.getStep(j.step).Session = id
+		if e.persist(r) != nil {
+			in.cancel()
+		}
+	}
+	run := func(session string) outcome {
+		args, err := commandArgs(s, input, session)
+		if err != nil {
+			return outcome{err: err}
+		}
+		return execute(ctx, args, workdir, env, write, save)
+	}
+	o := run(in.session)
+	if in.session != "" && isLostSession(s, o) {
+		write("[NightAgent] Previous session is unavailable. Starting fresh.")
+		events.emit(stepSessionLost, where{Run: j.run, Step: j.step}, outputName(j.step, "")+" lost its saved session and starts over", fields{"harness": harnessName(s), "err": attemptError(o)})
+		save("")
+		o = run("")
+	}
+	return o
+}
+
+// changes reads the commits and the changed files of a step, and saves its patch.
+func changes(s *settings, j job, workdir, before string, write func(string)) (commits, diff string) {
+	bounded, done := context.WithTimeout(context.Background(), 5*time.Second)
+	defer done()
+	commits, _ = git(bounded, s, workdir, "log", "--format=%h %s", before+"..HEAD")
+	diff, _ = git(bounded, s, workdir, "diff", "--numstat", before)
+	if diff == "" {
+		return commits, diff
+	}
+	patch, err := git(bounded, s, workdir, "diff", "--no-ext-diff", "--no-color", before)
+	if err == nil && patch != "" {
+		path := filepath.Join(s.folder("results"), j.run, outputName(j.step, ".diff"))
+		if err = atomic(path, []byte(patch+"\n"), 0640); err != nil {
+			write("[NightAgent] Could not save Git diff: " + err.Error())
+		}
+	}
+	return commits, diff
 }
 
 // attemptEnd is what an attempt leaves besides the outcome of the harness.
 type attemptEnd struct {
 	branch, commits, diff string
 	repo                  bool // the step works on a chain branch, so its commits count
+	cut                   bool // the step log reached its limit
+	limitMB               int
 }
 
 // complete ends an attempt. A step that ends saves its answer before its state
@@ -373,6 +419,9 @@ func (e *engine) complete(j job, s *settings, o outcome, end attemptEnd) {
 	}
 	if end.diff != "" {
 		p.Diff = end.diff
+	}
+	if end.cut {
+		p.Output = &outputState{State: "cut", At: now.UTC(), LimitMB: end.limitMB}
 	}
 	switch {
 	case p.Status == "canceled":

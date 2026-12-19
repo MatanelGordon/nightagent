@@ -48,6 +48,8 @@ type step struct {
 	Options     overrides `json:"options"`
 	// Digest pins the archived prompt of a recurring run.
 	Digest string `json:"digest,omitempty"`
+	// Output says that the step log was cut at its limit or removed by age.
+	Output *outputState `json:"output,omitempty"`
 }
 type run struct {
 	ID       string    `json:"id"`
@@ -84,6 +86,9 @@ type engine struct {
 	previous lastRecord
 	looping  bool // the loop runs, guarded by mu
 	ending   sync.Once
+	// The last removal of old step logs, and the settings it used.
+	removedAt  time.Time
+	removedFor *settings
 }
 
 // openEngine is newEngine with its loop started at once, as the tests use it.
@@ -255,9 +260,18 @@ func (e *engine) loop() {
 		case <-ticks.C:
 		case <-e.wake:
 		}
+		now := time.Now()
 		e.mu.Lock()
-		e.dispatch(time.Now())
+		e.dispatch(now)
+		// Old step logs go at the start, once an hour and after a save of the settings.
+		removing := e.s != e.removedFor || now.Sub(e.removedAt) >= time.Hour
+		if removing {
+			e.removedFor, e.removedAt = e.s, now
+		}
 		e.mu.Unlock()
+		if removing {
+			e.removeStepLogs(now)
+		}
 	}
 }
 
