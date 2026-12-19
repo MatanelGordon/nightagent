@@ -86,14 +86,33 @@ func logsStreamRange(w http.ResponseWriter, r *http.Request, q logQuery, read lo
 		logsFailed(w, r, err)
 		return
 	}
-	out.flush()
+	if sent := out.flush(); err == nil {
+		err = sent
+	}
+	logsBroken(r, err, out.gone)
+}
+
+// logsBroken writes request.failed for an error after the answer began, which
+// can then only end short: the browser sees no end line, and the log says why.
+// A client that went away, so that writing to it failed, is none.
+func logsBroken(r *http.Request, err, gone error) {
+	if err == nil || gone != nil || r.Context().Err() != nil {
+		return
+	}
+	failedRequest(r, http.StatusOK, err)
+}
+
+// logsFlush sends on what was written so far.
+func logsFlush(w http.ResponseWriter) {
+	_ = http.NewResponseController(w).Flush() // a writer that cannot flush sends it at its end
 }
 
 // logsStream collects the lines of a range and sends them on in parts.
 type logsStream struct {
 	w    http.ResponseWriter
 	buf  bytes.Buffer
-	sent bool // the answer has begun, so an error can only end it
+	sent bool  // the answer has begun, so an error can only end it
+	gone error // writing failed: the client went away
 }
 
 func (o *logsStream) row(row logRow) error { return o.line(row) }
@@ -118,10 +137,12 @@ func (o *logsStream) flush() error {
 	}
 	_, err := o.w.Write(o.buf.Bytes())
 	o.buf.Reset()
-	if flusher, ok := o.w.(http.Flusher); ok && err == nil {
-		flusher.Flush()
+	if err != nil {
+		o.gone = err
+		return err
 	}
-	return err
+	logsFlush(o.w)
+	return nil
 }
 
 // logsRawAsk is what api/logs/raw was asked for.

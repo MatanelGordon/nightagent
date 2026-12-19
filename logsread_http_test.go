@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -138,7 +139,8 @@ func TestLogsAPIAnswers(t *testing.T) {
 			t.Errorf("%v gave %d %s", c.err, response.Code, response.Body)
 		}
 	}
-	if failed := got.named("request.failed"); len(failed) != 1 || failed[0].Data["status"] != 500 || failed[0].Data["path"] != "/api/logs/range" || failed[0].Data["method"] != "GET" {
+	// The failure in the middle, with the status that was sent, and the one before the answer.
+	if failed := got.named("request.failed"); len(failed) != 2 || failed[0].Data["status"] != 200 || failed[1].Data["status"] != 500 || failed[1].Data["path"] != "/api/logs/range" || failed[1].Data["method"] != "GET" {
 		t.Errorf("request.failed came as %+v", failed)
 	}
 	// The full text of a row, by characters, in parts or as a file.
@@ -184,5 +186,64 @@ func TestLogsAPIAnswers(t *testing.T) {
 	logsRawAnswer(response, raw, logsRawAsk{ref: "a:20261218T170000.000Z:5", view: "text", length: 6000}, read(1))
 	if response.Code != 404 {
 		t.Errorf("a row whose file is gone: %d", response.Code)
+	}
+}
+
+// TestLogsAPIFlush sends each part of a range, a download and a ZIP on at once,
+// also through the writer of the service, which remembers the status.
+func TestLogsAPIFlush(t *testing.T) {
+	_, s, ask := logsFixture(t, "", nil)
+	at := time.Now().Add(-30 * time.Minute)
+	logReadTestFile(t, s, at, logReadTestRecord(at, "run.started", where{Run: logsTestRun}, "the night began", nil))
+	from := url.QueryEscape(at.Add(-time.Minute).Format(time.RFC3339))
+	for _, path := range []string{"/api/logs/range?app=1&from=" + from, "/api/logs/download?format=jsonl&app=1&from=" + from, "/api/logs/download?run=" + logsTestRun} {
+		response := ask("GET", path)
+		if response.Code != 200 || !response.Flushed {
+			t.Errorf("%s: %d, flushed %t", path, response.Code, response.Flushed)
+		}
+	}
+}
+
+// logsTestFailing reads 1,000 rows of 300 characters and then fails.
+func logsTestFailing(fail error) logsReader {
+	return func(ctx context.Context, q logQuery, each func(logRow) error) (logEnd, error) {
+		for i := 0; i < 1000; i++ {
+			if err := each(logRow{Ref: fmt.Sprintf("a:20261218T170000.000Z:%d", i), TS: int64(i) + 1, Event: "step.done", Message: strings.Repeat("x", 300)}); err != nil {
+				return logEnd{}, err
+			}
+		}
+		return logEnd{}, fail
+	}
+}
+
+// TestLogsAPIBroken writes request.failed when reading fails after the answer
+// began, which then only ends short, and not when the client went away.
+func TestLogsAPIBroken(t *testing.T) {
+	read := errors.New("read nightagent-20261218T150000.000Z.jsonl: input/output error")
+	request := httptest.NewRequest("GET", "/api/logs/range?from=2026-12-18T17:00&app=1", nil)
+	download := httptest.NewRequest("GET", "/api/logs/download?from=2026-12-18T17:00&app=1&format=text", nil)
+	cases := []struct {
+		name string
+		send func(w http.ResponseWriter)
+	}{
+		{"range", func(w http.ResponseWriter) { logsStreamRange(w, request, logQuery{}, logsTestFailing(read)) }},
+		{"download", func(w http.ResponseWriter) {
+			logDownloadFile(w, download, logQuery{From: logReadTestDay, Format: "text"}, time.UTC, logsTestFailing(read))
+		}},
+	}
+	for _, c := range cases {
+		got := captureEvents(t)
+		response := httptest.NewRecorder()
+		c.send(response)
+		failed := got.named("request.failed")
+		if response.Code != 200 || response.Body.Len() < 64<<10 || len(failed) != 1 || failed[0].Data["status"] != 200 || !strings.Contains(failed[0].Message, "input/output error") {
+			t.Errorf("%s: %d with %d bytes, request.failed %+v", c.name, response.Code, response.Body.Len(), failed)
+		}
+		gone := captureEvents(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		c.send(&logDownloadTestGone{header: http.Header{}, cancel: cancel})
+		if ctx.Err() == nil || len(gone.named("request.failed")) != 0 {
+			t.Errorf("%s: a client that went away gave %+v", c.name, gone.named("request.failed"))
+		}
 	}
 }

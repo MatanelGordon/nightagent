@@ -86,12 +86,7 @@ func (e *engine) logDownloadRun(w http.ResponseWriter, r *http.Request, id strin
 	if err == nil {
 		err = job.z.Close()
 	}
-	if err == nil {
-		err = out.buf.Flush()
-	}
-	if err != nil && !out.started {
-		logsFailed(w, r, err)
-	}
+	out.finish(r, err)
 }
 
 // create starts a file of the ZIP, once the client is still there.
