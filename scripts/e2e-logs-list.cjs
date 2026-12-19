@@ -176,6 +176,11 @@ async function rangeFlow(t, width, run) {
   assert.equal(Date.parse(asked.get('to')) - Date.parse(asked.get('from')), HOUR);
   assert.equal(page.seen.sizes.length, sizes + 1, 'the size was not asked for first');
   assert.equal(page.seen.sizes.at(-1).searchParams.get('from'), asked.get('from'));
+  before = await loads(page);
+  await preset.selectOption('week');
+  await settled(page, before);
+  asked = lastRange(page);
+  assert.equal(Date.parse(asked.get('to')) - Date.parse(asked.get('from')), 7 * 24 * HOUR);
   // Start after end, and a range in the future: said at the field, nothing asked.
   const requests = () => page.seen.ranges.length + page.seen.sizes.length;
   const count = requests();
@@ -432,6 +437,16 @@ async function filters(t, width) {
   await list.getByLabel('Step', {exact: true}).selectOption(runs[1] + '/' + STEPS[2]);
   await listed(page, where(item => ['step.failed', 'model.called'].includes(item.event) && item.run === runs[1] && item.step === STEPS[2]));
   await sameAsSql(page, 'two events of one step');
+  // Leaving the page and coming back in the same tab keeps the rows and the filter.
+  const kept = await page.evaluate(() => logsDB.state.shown);
+  const requests = page.seen.ranges.length;
+  await page.locator('.sidebar a[data-page=runs]').click();
+  await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
+  await page.locator('.sidebar a[data-page=logs]').click();
+  await listed(page, kept);
+  assert.equal(await list.getByLabel('Step', {exact: true}).inputValue(), runs[1] + '/' + STEPS[2]);
+  assert.equal(await list.locator('summary', {hasText: 'Events'}).innerText(), 'Events: 2');
+  assert.equal(page.seen.ranges.length, requests, 'coming back loaded the range again');
   await list.getByRole('button', {name: 'Clear filters'}).click();
   await listed(page, 300);
   // A message with HTML or instructions is plain text.
@@ -749,6 +764,8 @@ async function followFlow(t, width, run) {
   const banner = page.locator('[data-area=banner]');
   const range = await state(page);
   await banner.getByText('Loaded ' + short(range.range.from) + ' to ' + short(next) + '. The rest of the range is not loaded.').waitFor();
+  await banner.getByRole('button', {name: 'Choose a shorter range'}).click();
+  assert.deepEqual([await page.getByLabel('Range', {exact: true}).inputValue(), await page.evaluate(() => document.activeElement.dataset.log)], ['custom', 'from']);
   limit = null;
   source.add(4);
   const loaded = await loads(page);
