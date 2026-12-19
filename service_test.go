@@ -85,24 +85,6 @@ func watchEvents(t *testing.T, see func(record)) {
 	})
 }
 
-// lockedBuffer is a journal that the test reads while the log writes it.
-type lockedBuffer struct {
-	mu   sync.Mutex
-	text bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.text.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.text.String()
-}
-
 // asNewProcess gives the rest of the test a log that was never opened, as a
 // second process has. What it writes still reaches the capture of the test.
 // It returns the journal of that log.
