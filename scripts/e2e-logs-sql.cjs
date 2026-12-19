@@ -290,6 +290,16 @@ async function examples(t, width, night) {
   assert.ok(answers.some(answer => answer.columns.includes('id') && answer.list), 'no example offers Show in list');
   await t.sideways(page);
   await t.shot(page, 'logs-sql-' + width);
+  // Another page and back in the same tab: the same query and result, and Monaco is not loaded again.
+  const query = await getQuery(page);
+  const requests = monacoRequests(page).length;
+  await page.locator('.sidebar a[href="#runs"]').click();
+  await page.waitForFunction(() => location.hash === '#runs');
+  await page.locator('.sidebar a[data-page=logs]').click();
+  await part(page).waitFor();
+  assert.equal(await getQuery(page), query);
+  assert.deepEqual((await shown(page)).rows, answers[answers.length - 1].rows);
+  assert.equal(monacoRequests(page).length, requests);
   await page.close();
 }
 
