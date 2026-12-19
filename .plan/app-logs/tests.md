@@ -67,7 +67,7 @@ One row per event, at least one subtest per variant. `captureEvents` checks the 
 | `service.failed` | 1. The test holds the port. 2. The test closes the listener under a running service. 3. `serve` while a second engine holds the share. 4. A `run.json` that cannot be read | `phase` `start`, `running`, `start`, `start`; one record, the last, and no `service.stopped`; the third is in the journal only and touches no file | S |
 | `server.problem` | Write a panic text with a stack to `http.Server.ErrorLog` | One record for all lines, text cut | S |
 | `request.failed` | 1. A file in place of `responses/<run>`, then open a report of it. 2. A file in place of the inbox, then `GET api/prompts` | `status` 404 and 500; the second same request folds; a report that just does not exist gives no record | S |
-| `request.handled` | Level `debug`, `GET api/prompts` | None for `api/status`, `api/logs…`, a live view and `/app.js` | S |
+| `request.handled` | Level `debug`, `GET api/settings` | None for `api/status`, the polls `api/prompts` and `api/schedules…`, `api/logs…`, a live view and `/app.js` | S |
 | `login.refused` | A login is set, five requests with a wrong password | Folds: `address` has no port; none for a request without credentials; the typed name is nowhere | S |
 | `settings.changed` | `PUT api/settings` with a new `budget.backoff`, `report.token` and `folders.inbox` | Three `changes`, the token as `[hidden]` twice, `restart_required` true; a save that changes nothing gives no record | S |
 | `run.started` | `trigger("manual")`, `trigger("schedule")`, `createRun` with `recurring` | `trigger`; `stop_at` only when one is set | R |
