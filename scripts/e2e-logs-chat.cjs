@@ -459,6 +459,16 @@ async function budget(t, width, night) {
   assert.equal(loop.calls.length, 13, 'twelve lookups and the answer');
   assert.match(loop.entry.usage, /^12 lookups, 13 calls/);
   await withinLimit(t, page, 8000);
+  // A model that scans each time: the notes count as calls, and the sixteenth is the answer.
+  const chat = url => url.pathname.endsWith('/api/logs/chat');
+  await page.route(chat, route => JSON.parse(route.request().postData()).kind === 'action' ?
+    route.fulfill({json: {note: '', action: 'scan', sql: 'select id from logs', target: '', question: 'anything odd', usage: {prompt: 100, completion: 10}}}) : route.continue());
+  const scans = await ask(page, 'What is odd?');
+  await page.unroute(chat);
+  assert.equal(scans.calls.length, CALLS, 'a question made ' + scans.calls.length + ' calls');
+  assert.equal(scans.calls[CALLS - 1].body.kind, 'answer');
+  assert.match(scans.entry.usage, new RegExp('^8 lookups, ' + CALLS + ' calls'));
+  await withinLimit(t, page, 8000);
   await page.close();
   await t.restart({logs: {chat_context: 16000, chat_rounds: 8}});
 }
@@ -499,10 +509,10 @@ module.exports = {
       await stopping(t, width, made);
       await newRange(t, width, made);
       await waitsForSql(t, width, made);
+      await twoTabs(t, width, made);
+      await budget(t, width, made);
+      await noModel(t, width, made);
     }
-    await twoTabs(t, 1440, made);
-    await budget(t, 390, made);
-    await noModel(t, 390, made);
     const fixture = fixtureNight();
     assert.ok(fixture, 'testdata/logs/range.jsonl is not on this branch yet: merge feat/app-logs once page-samples is in, then the chat runs on the night of the fixtures');
     const failed = fixture.rows.find(row => row.event === 'step.failed' && row.step === FAILED);
