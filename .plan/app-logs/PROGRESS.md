@@ -5,6 +5,8 @@
 **Workers:** worktrees under `_worktrees/.wt-nightagent-logs/<slug>`, branches `sa/<slug>`, made with `wt.sh` from this worktree
 
 ## Environment
+- Linux Go toolchains for `make dist`: `build/toolchains` of this worktree (downloaded and checked 11:40).
+- Version is 0.2.0 in config.go, README and CHANGELOG since 11:42.
 - Go: the system `go` (1.27.5 since 2026-12-19). Go 1.21.1 builds test binaries that this macOS refuses (`missing LC_UUID`). CI uses 1.26.11; `go.mod` stays at language 1.21.
 - Browser tests: `NIGHTAGENT_PLAYWRIGHT=~/.hermes/hermes-agent/node_modules/playwright-core`. Port 18991 is held by an ssh forward of a Lima VM of another session, so every run sets `NIGHTAGENT_E2E_PORT` and `NIGHTAGENT_E2E_VLLM_PORT` from its own block (this worktree: 25210-25219).
 - Nemotron: `CODEX_HOME=$HOME/.ori-codex ori codex --model nvidia/nemotron-3-ultra-550b-a55b:free`. Free models: 20 requests a minute, 1000 a day for this key.
@@ -30,7 +32,8 @@
 | 3b | list-fix | Claude | | **merged** 09:20: two page bugs found under load: a 24 h range could become Custom and lose Follow; Show as SQL could use the filter before a pending search. Fixed with tests that fail without them; all five parts 3× in a row |
 | F1 | fix-calls, fix-log, fix-reader | Claude | | **merged** 10:00–10:40: every finding of their briefs fixed with a test (see their reports in `agents/`); coordinator fixed a flaky report test (it raced `report.incomplete`, 60 runs green now) |
 | F1 | fix-page | Claude | | **merged** 11:05: all its findings but part of page-6 (see round1.md); found Stop dropping rows before 1 MB. Coordinator: the chat's Stop test now times from the page's click; all eight parts 3× in a row |
-| R2 | review round 2 | 5 Claude + Nemotron | snapshot `.wt-nightagent-logs/review2` | starting 11:15 |
+| R2 | review round 2 | 5 Claude (log, server, browser, security, docs) + Nemotron (are round 1's highs fixed?) | snapshot `.wt-nightagent-logs/review2` at f32f4ab | running since 11:15 |
+| V | vm-check | Claude | `.wt-nightagent-logs/vm-check`, VM `nightagent-logs` | running since 11:45: `make dist` 0.2.0, offline check in the VM, checks 1–6 of tests.md section 6 as scripts under `gates/vm/` |
 | 4 | page-join | Claude | | **merged** 10:45: night part (fails only on defect A until fix-page), TestLogSecrets (found defect B: a private key on stderr leaked into raw lines and the ZIP — fixed by the coordinator with a unit test), packaged check lines, docs, screenshots (Settings pictures retaken without a home folder). Merged branch: 260 Go tests |
 | 3 | page-sql | Claude | | **merged** 07:20: sql part 5 runs in a row; CONTRACTs: e2e.cjs empty-area check (relaxed by the coordinator, also the frame part's "0 rows" under a base path), no `logsPage` call to bring a part to the front without input (Show in list clicks the List tab) |
 | 1 | log-service | Claude | | **merged** 04:05: 328 tests and subtests pass; `log` kept only for `http.Server.ErrorLog` and terminal commands (TestNoOtherLogging must allow `main.go` usage and command errors, `service.go` serverLog). CONTRACT: `resultHasPage` is called only from `recover`, so no `request.failed` there |
