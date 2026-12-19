@@ -194,6 +194,8 @@ func (l *eventLog) secretValues() []string {
 
 // close writes what was folded, then this last record, and closes the file. A
 // second call does nothing. Without open the record goes to the journal only.
+// A file removed since the last tick is replaced first, or the next start
+// would not find the last record.
 func (l *eventLog) close(d *eventDef, message string, f fields) {
 	l.stopTicking()
 	l.mu.Lock()
@@ -202,6 +204,9 @@ func (l *eventLog) close(d *eventDef, message string, f fields) {
 		return
 	}
 	if l.state == logOpen {
+		if l.failed == nil {
+			l.check()
+		}
 		l.flushFolds(l.now(), true)
 	}
 	l.record(l.make(d, where{}, message, f, 2))

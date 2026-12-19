@@ -259,4 +259,57 @@ func TestEventLogFileGone(t *testing.T) {
 			t.Errorf("after removing %s: %v", c.name, records)
 		}
 	}
+	// A file that comes back under the same name, such as a copy restored or
+	// synced into its place, is not the one in use. It stays as it is.
+	write()
+	current := filepath.Join(l.folder, l.names(t)[0])
+	content, err := os.ReadFile(current)
+	must(t, err)
+	must(t, os.WriteFile(current+".copy", content, 0640))
+	must(t, os.Rename(current+".copy", current))
+	l.tick(l.clock.now())
+	write()
+	if after, err := os.ReadFile(current); err != nil || string(after) != string(content) {
+		t.Errorf("the copy was changed: %v", err)
+	}
+	if names := l.names(t); len(names) != 2 || len(fileLines(t, filepath.Join(l.folder, names[1]))) != 1 {
+		t.Errorf("after a copy in its place: %v", names)
+	}
+}
+
+// TestEventLogFileGoneBeforeWrite: a file in use that was removed since the
+// last tick gets neither the folded records that are due nor the last record.
+func TestEventLogFileGoneBeforeWrite(t *testing.T) {
+	noon := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	t.Run("folded records at tick", func(t *testing.T) {
+		l := openTestLog(t, noon, nil)
+		for i := 0; i < 3; i++ {
+			l.clock.set(noon.Add(time.Duration(i) * time.Minute))
+			l.emit(reportFailed, where{Run: "r", Step: "s"}, "The report failed", fields{"retry_at": noon, "calls": 1, "status": 500, "err": "KV cache full"})
+		}
+		must(t, os.Remove(filepath.Join(l.folder, l.names(t)[0])))
+		l.clock.set(noon.Add(10 * time.Minute))
+		l.tick(l.clock.now())
+		if records := l.records(t); len(records) != 1 || records[0]["repeats"] != 2.0 {
+			t.Errorf("records after the tick: %v", records)
+		}
+	})
+	t.Run("the last record at close", func(t *testing.T) {
+		s := testSettings(t, nil)
+		first := newTestLog(t, s, noon)
+		first.open(s)
+		first.emit(runPaused, where{Run: "r"}, "Paused", nil)
+		first.emit(loginRefused, where{}, "A wrong password", fields{"address": "192.0.2.7", "err": "wrong name or password"})
+		first.emit(loginRefused, where{}, "A wrong password", fields{"address": "192.0.2.7", "err": "wrong name or password"})
+		must(t, os.Remove(filepath.Join(first.folder, first.names(t)[0])))
+		first.clock.add(time.Second)
+		first.close(serviceStopped, "NightAgent stopped", fields{"mode": "serve", "reason": "signal", "uptime_s": 1})
+		if got := recordEvents(first.records(t)); got != "login.refused service.stopped" {
+			t.Errorf("records after the stop: %s", got)
+		}
+		later := newTestLog(t, s, noon.Add(time.Hour))
+		if got := later.open(s); got.Stop != "clean" || !got.At.Equal(noon.Add(time.Second)) {
+			t.Errorf("previous: %+v", got)
+		}
+	})
 }
