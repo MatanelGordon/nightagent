@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"regexp"
 	"slices"
 	"sort"
@@ -335,6 +336,45 @@ func TestEventJournal(t *testing.T) {
 	}
 	if h := l.health(); !h.Writable {
 		t.Errorf("health: %+v", h)
+	}
+	// Values of other kinds stay readable on one line.
+	journal.Reset()
+	l.emit(worktreeKept, where{Schedule: "weekly review"}, "Kept", fields{"count": 2, "kept": []map[string]string{{"path": "/w/a"}}, "err": "dirty", "since": at, "extra": nil})
+	if got := journal.String(); got != `WARN worktree.kept schedule="weekly review" Kept · count=2 kept="[{\"path\":\"/w/a\"}]" err=dirty extra="" since=2026-12-18T17:04:05.123Z`+"\n" {
+		t.Fatalf("journal:\n%s", got)
+	}
+}
+
+// The scrubber of the log hides the secrets of the settings, also earlier ones,
+// and the values of variables whose names look secret.
+func TestEventLogScrubber(t *testing.T) {
+	t.Setenv("SERVICE_API_TOKEN", "env-secret-value")
+	t.Setenv("SHORT_TOKEN", "seven77")
+	t.Setenv("PLAIN_NAME", "not-a-secret-at-all")
+	l := newEventLog(io.Discard)
+	s := testSettings(t, func(c config) {
+		c["report"]["token"] = "old-token"
+		c["server"]["username"] = "night"
+		c["server"]["password"] = "abc"
+	})
+	l.open(s)
+	s.values["report"]["token"] = "new-token"
+	l.configure(s)
+	got := l.scrubber().line("old-token new-token abc env-secret-value seven77 not-a-secret-at-all")
+	if got != "[hidden] [hidden] abc [hidden] seven77 not-a-secret-at-all" {
+		t.Fatalf("scrubbed: %q", got)
+	}
+	if got := newScrubber([]string{"secret", "secret-and-more", ""}).line("a secret-and-more secret"); got != "a [hidden] [hidden]" {
+		t.Fatalf("a longer secret: %q", got)
+	}
+	for _, c := range []struct {
+		text  string
+		limit int
+		want  string
+	}{{"abcdef", 3, "ab…"}, {"abc", 3, "abc"}, {"äöüß", 2, "ä…"}, {"abc", 0, ""}} {
+		if got := cutText(c.text, c.limit); got != c.want {
+			t.Errorf("cutText(%q, %d) = %q", c.text, c.limit, got)
+		}
 	}
 }
 

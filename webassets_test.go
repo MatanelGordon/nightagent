@@ -51,6 +51,15 @@ func TestStaticFiles(t *testing.T) {
 		if files < 8 {
 			t.Fatalf("only %d files in web/", files)
 		}
+		head := httptest.NewRecorder()
+		handler.ServeHTTP(head, httptest.NewRequest("HEAD", base+"/app.js", nil))
+		post := httptest.NewRequest("POST", base+"/app.js", strings.NewReader("{}"))
+		post.Header.Set("Content-Type", "application/json")
+		posted := httptest.NewRecorder()
+		handler.ServeHTTP(posted, post)
+		if head.Code != 200 || head.Body.Len() != 0 || head.Header().Get("Content-Type") != types[".js"] || posted.Code != 404 {
+			t.Errorf("HEAD gave %d with %d bytes, POST %d", head.Code, head.Body.Len(), posted.Code)
+		}
 		for _, address := range []string{"/fonts", "/fonts/", "/index.html", "/../config.go", "/config.go", "/web/app.js", "/app.js/", "/fonts/../app.js", "/missing.js"} {
 			if response := get(base + address); response.Code != 404 || strings.Contains(response.Body.String(), "woff2") {
 				t.Errorf("%s: %d %.80q", base+address, response.Code, response.Body.String())

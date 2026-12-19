@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -695,6 +696,12 @@ func TestServeStops(t *testing.T) {
 	if failed := got.named("service.failed"); len(failed) != 1 || failed[0].Data["phase"] != "start" || !free() || len(got.named("service.stopped")) != 1 {
 		t.Errorf("failed: %+v", failed)
 	}
+	// So does a share that cannot be used, before any port is asked for.
+	must(t, os.RemoveAll(s.folder("archive")))
+	write(t, s.folder("archive"), "a file in place of the archive")
+	if err := serve(context.Background(), s, func(string, string) (net.Listener, error) { t.Error("listened without a share"); return nil, refused }); err == nil {
+		t.Fatal("serve started without a share")
+	}
 }
 
 // run-now starts the inbox, waits for its run and stops.
@@ -715,6 +722,48 @@ func TestRunNowFinishes(t *testing.T) {
 	lock, err := lockFile(filepath.Join(s.folder("results"), ".nightagent.lock"))
 	must(t, err)
 	lock.Close()
+	// A signal stops the run and the process, and the step runs again at the next start.
+	prompts(t, s, map[string]string{"1a-sleep.md": "[SLEEP:5s] Work slowly"})
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(500*time.Millisecond, cancel)
+	output = captureOutput(t, func() {
+		if err := runNow(ctx, s); !errors.Is(err, context.Canceled) {
+			t.Errorf("a signal gave %v", err)
+		}
+	})
+	if stopped := got.named("service.stopped"); len(stopped) != 3 || stopped[2].Data["reason"] != "signal" || strings.Contains(output, "Finished") {
+		t.Errorf("stopped: %+v, output %q", stopped, output)
+	}
+	// A share that cannot be used ends it before the lock.
+	broken := testSettings(t, nil)
+	must(t, os.RemoveAll(broken.folder("inbox")))
+	write(t, broken.folder("inbox"), "a file in place of the inbox")
+	if err := runNow(context.Background(), broken); err == nil {
+		t.Fatal("a broken share was accepted")
+	}
+}
+
+// run-now hands its start to the service that owns the share.
+func TestRunNowAsksService(t *testing.T) {
+	s := testSettings(t, func(c config) { c["report"]["url"] = "" })
+	e := engineFor(t, s)
+	defer e.close()
+	server := httptest.NewServer(e.handler())
+	defer server.Close()
+	_, text, err := net.SplitHostPort(strings.TrimPrefix(server.URL, "http://"))
+	must(t, err)
+	port, err := strconv.Atoi(text)
+	must(t, err)
+	e.mu.Lock()
+	s.values["server"]["bind"], s.values["server"]["port"] = "0.0.0.0", port
+	e.mu.Unlock()
+	if err := runNow(context.Background(), s); err == nil || !strings.Contains(err.Error(), "server rejected run request: 409") {
+		t.Fatalf("an empty inbox gave %v", err)
+	}
+	prompts(t, s, map[string]string{"1a-work.md": "Work"})
+	if output := captureOutput(t, func() { must(t, runNow(context.Background(), s)) }); !strings.Contains(output, "Run queued in the NightAgent service") {
+		t.Fatalf("output: %q", output)
+	}
 }
 
 // newEngine takes the lock, opens the log and recovers the runs, in this order.
