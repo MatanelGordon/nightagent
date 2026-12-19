@@ -45,7 +45,7 @@ One JSON object per line:
 | `error` | Something failed for good, or needs a person. | `step.failed` |
 | `warn` | Something went wrong and NightAgent deals with it, or left something out. | `step.retrying` |
 | `info` | An important moment of normal work. | `run.started` |
-| `debug` | Detail for an investigation: every model call, Git command and request. Off by default. | `model.called` |
+| `debug` | Detail for an investigation: every model call, Git command and request, apart from the polls of the pages, reads of the log, live views and static files. Off by default. | `model.called` |
 
 A night of ten steps writes about 45 records at `info`. `service.started`, `service.stopped` and `service.failed` are written at every level, because the next start reads how the last one ended from them.
 
@@ -351,10 +351,10 @@ Seven events can repeat many times for one cause: `report.failed`, `login.refuse
 Before a record is written, and before anything leaves the server for the Logs page, a download or the model, NightAgent replaces these with `[hidden]`:
 
 - the values of `report.token` and `server.password`, from 4 characters;
-- the values of environment variables whose names contain `token`, `secret`, `passw`, `credential`, `key`, `auth` or `cookie`, and of `env` in the service account's Claude settings, from 8 characters;
+- the values of environment variables, and of `env` in the service account's Claude settings, whose names look secret, from 8 characters. A name looks secret when one of its words, split at `_`, `.` or `-`, is `TOKEN`, `TOKENS`, `SECRET`, `SECRETS`, `PASSWORD`, `PASSWORDS`, `PASSWD`, `PASSPHRASE`, `CREDENTIAL`, `CREDENTIALS`, `COOKIE`, `COOKIES` or `APIKEY`; or two of its words are `API`, `PRIVATE`, `ACCESS`, `SECRET` or `SESSION` followed by `KEY`; or its last word is `SESSION`; or it ends in `PASSWORD`, `PASSWD`, `TOKEN` or `SECRET`, as `PGPASSWORD` does. Case does not matter. So `ANTHROPIC_AUTH_TOKEN`, `GITHUB_TOKEN` and `AWS_SECRET_ACCESS_KEY` are secret, and `GIT_AUTHOR_NAME`, `SSH_AUTH_SOCK` or `DBUS_SESSION_BUS_ADDRESS` are not;
 - text that looks like a key of Anthropic, OpenAI, GitHub, GitLab, AWS or Slack, `Bearer` tokens, `user:password@` in addresses, and private key blocks over all their lines.
 
-A whole line is hidden before it is cut, so a secret across the cut is hidden too. After a secret is changed in Settings, the old and the new value are hidden until the next start.
+A whole line is hidden before it is cut, so a secret across the cut is hidden too. Inside the names of runs, steps and schedules, only values of 8 characters or more and the known kinds of key are hidden, so that a short password does not hide part of a step's name. After a secret is changed in Settings, the old and the new value are hidden until the next start.
 
 Records never hold a prompt, an answer, a request body or a secret on purpose: they hold names, sizes, counts and times. The exception is what a program says about its own failure: the reason the harness, Git or the model server gave, and the last 8 lines of a failed attempt, 300 characters each. Without them an error explains nothing.
 
