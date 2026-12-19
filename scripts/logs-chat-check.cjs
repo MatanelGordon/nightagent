@@ -41,11 +41,13 @@ const QUESTIONS = [
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-function freePort() {
+// A port that nothing listens on: the one asked for, or any. Another service on
+// it would answer in place of this one.
+function freePort(wanted = 0) {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
+    server.on('error', error => reject(new Error('Port ' + wanted + ' is taken: ' + error.message)));
+    server.listen(wanted, '127.0.0.1', () => {
       const {port} = server.address();
       server.close(() => resolve(port));
     });
@@ -117,7 +119,7 @@ async function main() {
     return;
   }
   const dir = await mkdtemp(path.join(tmpdir(), 'nightagent-chat-check-'));
-  const port = Number(process.env.NIGHTAGENT_CHECK_PORT) || await freePort();
+  const port = await freePort(Number(process.env.NIGHTAGENT_CHECK_PORT) || 0);
   let child = null;
   let browser = null;
   try {
