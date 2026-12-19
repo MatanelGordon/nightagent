@@ -395,14 +395,17 @@ func TestFakeModel(t *testing.T) {
 		}
 	})
 
-	t.Run("no window", func(t *testing.T) {
-		open := startStandinModel(t)
+	t.Run("no window, invalid", func(t *testing.T) {
+		open := startStandinModel(t, "-invalid")
 		_, raw := standinPost(t, open+"/tokenize", map[string]string{"prompt": "ab"})
 		var reply map[string]int
 		if json.Unmarshal(raw, &reply); reply["count"] != 1 || reply["max_model_len"] != 32768 {
 			t.Fatalf("tokenize %s", raw)
 		}
 		standinComplete(t, open, standinChat(strings.Repeat("x", 12000)))
+		if _, content := standinComplete(t, open, standinChat("Return only a JSON object.")); content != "This intentionally does not match the requested JSON." {
+			t.Fatalf("summary with -invalid %q", content)
+		}
 	})
 
 	t.Run("window", func(t *testing.T) {
