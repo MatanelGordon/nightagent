@@ -139,6 +139,24 @@ func TestStepLog(t *testing.T) {
 		}
 		wantTimesFit(t, path)
 	})
+	t.Run("times cannot be written", func(t *testing.T) {
+		got := captureEvents(t)
+		path := filepath.Join(dir, "notimes.log")
+		must(t, os.MkdirAll(timesPath(path), 0750))
+		write(t, filepath.Join(timesPath(path), "keep"), "a folder in place of the times")
+		l, err := openStepLog(path, 0, at)
+		must(t, err)
+		l.write("one")
+		l.write("two")
+		must(t, l.close())
+		if b, err := os.ReadFile(path); err != nil || string(b) != "one\ntwo\n" {
+			t.Fatalf("the step log lost lines: %q, %v", b, err)
+		}
+		failed := got.named("step.log_failed")
+		if len(failed) != 1 || !is(failed[0], "file", timesPath(path)) || !is(failed[0], "lost_lines", 2) {
+			t.Fatalf("failed: %+v", failed)
+		}
+	})
 	t.Run("clock goes back", func(t *testing.T) {
 		path := filepath.Join(dir, "clock.log")
 		clock := []int64{2000, 3000, 1000, 4000}
