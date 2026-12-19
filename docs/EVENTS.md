@@ -1,0 +1,972 @@
+# Events
+
+<!-- Written by make event-docs from events.go and eventslogs.go. Do not edit by hand. -->
+
+Every record in NightAgent's log files names one of the events below. [LOGS.md](LOGS.md) says where the files are and how to read them.
+
+- A record has `time`, `level`, `event`, `message` and `src`, and `run`, `step` and `schedule` when they apply. The fields below are under `data`.
+- Every `warn` and `error` has `err`, the full error text, and a hint: what to do.
+- An *optional* field is left out when it does not apply.
+- An event that *folds* is written once. The same record again within ten minutes is counted, and after ten minutes, or when NightAgent stops, one more record follows with `repeats`, `since` and `until`.
+- Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
+- `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
+
+69 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [Rows of a step's session](#rows-of-a-steps-session)
+
+## Service and web server
+
+### `service.started`
+
+**info**. NightAgent is ready. The message keeps today's words "NightAgent … listening on …"
+
+| Field | Meaning |
+|---|---|
+| `version` | The release of NightAgent. |
+| `mode` | serve for the service, run-now for a run started in a terminal without the service. |
+| `address` | Where the page and the API listen, with the real port. Empty for run-now. |
+| `previous_stop` | How the last stop went: clean, failed, unclean, or none on the first start. |
+| `runs` | The runs found on the share. |
+
+### `service.stopped`
+
+**info**. NightAgent ended in an orderly way. Last record of a clean stop.
+
+| Field | Meaning |
+|---|---|
+| `mode` | serve or run-now. |
+| `reason` | signal: it was asked to stop; finished: run-now ended with its run. |
+| `uptime_s` | Seconds since the start. |
+
+### `service.failed`
+
+**error**. NightAgent could not start, or ended because of an error. Then it is the last record instead of service.stopped. Before the lock is held it goes to the journal only.
+
+What to do: Read the error. Under systemd, NightAgent tries to start again every 5 seconds.
+
+| Field | Meaning |
+|---|---|
+| `phase` | start: before the service was ready; running: after. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `server.problem`
+
+**error**, folds. The web server had an internal error, for example a crash in a request.
+
+Repeats fold when `run`, `step`, `schedule` and `err` are the same.
+
+What to do: This is a bug in NightAgent. Download this range and report it.
+
+| Field | Meaning |
+|---|---|
+| `err` | What the web server wrote, cut. |
+
+### `request.failed`
+
+**error**, folds. A request of the browser failed because of NightAgent or the share, not because of its input.
+
+Repeats fold when `run`, `step`, `schedule`, `err`, `method`, `path` and `status` are the same.
+
+What to do: Check the free space and the permissions of the share.
+
+| Field | Meaning |
+|---|---|
+| `method` | The HTTP method. |
+| `path` | The path of the request, without its query. |
+| `status` | The HTTP status of the answer. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `request.handled`
+
+**debug**. A request was answered. Not for status polling, log reads, live views and static files.
+
+| Field | Meaning |
+|---|---|
+| `method` | The HTTP method. |
+| `path` | The path of the request, without its query. |
+| `status` | The HTTP status of the answer. |
+| `duration_ms` | How long the answer took. |
+
+### `login.refused`
+
+**warn**, folds. Someone sent a wrong name or password. err is "wrong name or password"
+
+Repeats fold when `run`, `step`, `schedule`, `err` and `address` are the same.
+
+What to do: If this was not you, check who can reach NightAgent.
+
+| Field | Meaning |
+|---|---|
+| `address` | The address of the browser, without the port. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `settings.changed`
+
+**info**. Settings were saved.
+
+| Field | Meaning |
+|---|---|
+| `changes` | Each changed setting as key, from and to. Secret values are [hidden]. |
+| `restart_required` | Whether a changed setting needs a restart. |
+
+## Runs
+
+### `run.started`
+
+**info**. A run was triggered and its prompts are archived.
+
+| Field | Meaning |
+|---|---|
+| `trigger` | What started it: schedule, manual or recurring. |
+| `steps` | How many prompts it has. |
+| `chains` | How many chains it has. |
+| `stop_at` (optional) | When no new attempt starts any more, if a stop time is set. |
+| `cutoff_at` (optional) | When steps that wait for a usage limit give up, if a cutoff is set. |
+
+### `run.nothing_to_start`
+
+**info**. A start came due or was asked for, and the inbox had no prompt to run.
+
+| Field | Meaning |
+|---|---|
+| `trigger` | schedule or manual. |
+
+### `run.not_started`
+
+**warn**. A run was triggered and could not start.
+
+What to do:
+
+- when `reason` is `error`: Read the error. Check the free space and the permissions of the share.
+- when `reason` is `invalid_prompt`: Fix the prompt that the error names.
+- when `reason` is `run_active`: Wait for the active run or cancel it, then start again.
+
+| Field | Meaning |
+|---|---|
+| `trigger` | What started it: schedule, manual or recurring. |
+| `reason` | run_active: another run is working; invalid_prompt: a prompt has a mistake; error: the inbox or the share failed. |
+| `file` (optional) | The prompt with the mistake, for invalid_prompt. |
+| `leftover` (optional) | Folders of the failed start that could not be removed. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `run.finished`
+
+**info**. Every step has ended.
+
+| Field | Meaning |
+|---|---|
+| `done` | Steps that finished. |
+| `failed` | Steps that failed. |
+| `skipped` | Steps skipped because an earlier one of the chain did not finish. |
+| `canceled` | Steps that the operator canceled. |
+| `not_started` | Steps that the stop time kept from starting. |
+| `duration_s` | Seconds from the start of the run. |
+
+### `run.paused`
+
+**info**. The operator paused the run.
+
+### `run.resumed`
+
+**info**. The operator resumed the run.
+
+### `run.recovered`
+
+**warn**. After a restart, work that was going on is queued again.
+
+What to do: Nothing to do. The steps continue their sessions.
+
+| Field | Meaning |
+|---|---|
+| `steps` (optional) | The steps that were running and are queued again. |
+| `reports` (optional) | The steps whose report was being made. |
+| `err` | the service stopped during the run. |
+
+### `run.state_failed`
+
+**error**, folds. The state of a run could not be saved. NightAgent starts no more work until it is restarted.
+
+Repeats fold when `run`, `step`, `schedule`, `err` and `file` are the same.
+
+What to do: Free space on the share, then restart NightAgent.
+
+| Field | Meaning |
+|---|---|
+| `file` | The run.json that could not be written. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `run.overview_failed`
+
+**warn**, folds. The overview page of a run could not be made or written.
+
+Repeats fold when `run`, `step`, `schedule`, `err` and `file` are the same.
+
+What to do: Reports and answers are not affected. Check the share.
+
+| Field | Meaning |
+|---|---|
+| `file` | The overview page. |
+| `err` | The full error text, at most 2,000 characters. |
+
+## Steps
+
+### `step.started`
+
+**info**. An attempt at a prompt began.
+
+| Field | Meaning |
+|---|---|
+| `chain` | The chain of the step. |
+| `attempt` | The number of this attempt, from 1. |
+| `harness` | The harness that runs it. |
+| `model` (optional) | The model asked for, if one is set. |
+| `resuming` | Whether the attempt continues the saved session. |
+| `note` (optional) | Why a new session was needed. |
+
+### `step.done`
+
+**info**. The step finished and its answer is saved.
+
+| Field | Meaning |
+|---|---|
+| `duration_s` | Seconds from the start of the first attempt. |
+| `attempts` | How many attempts it took. |
+| `waits` | How often it waited for a usage limit. |
+| `commits` (optional) | Commits on the chain branch, with a repository. |
+| `files_changed` (optional) | Files changed on the chain branch, with a repository. |
+| `answer_bytes` | The size of the saved answer. |
+
+### `step.waiting`
+
+**warn**. A usage limit was hit. The step waits and tries again.
+
+What to do: Nothing to do. It tries again at the time shown.
+
+| Field | Meaning |
+|---|---|
+| `exit_code` (optional) | The exit code of the harness, if it ended. |
+| `waits` | How often it has waited, this time included. |
+| `retry_at` | When it tries again. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `step.retrying`
+
+**warn**. An attempt failed and another one follows.
+
+What to do: Nothing to do. It tries again at the time shown.
+
+| Field | Meaning |
+|---|---|
+| `phase` | prepare: before the harness ran; run: the harness itself. |
+| `git` (optional) | The Git command that failed. |
+| `exit_code` (optional) | The exit code of the harness, if it ended. |
+| `failures` | Failed attempts so far. |
+| `max_retries` | How many retries are allowed. |
+| `retry_at` | When it tries again. |
+| `last_lines` (optional) | The last lines of the attempt's output, secrets hidden: at most 8 of 300 characters. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `step.failed`
+
+**error**. The step ended with an error and is not tried again.
+
+What to do:
+
+- when `cause` is `attempt`: Read the last lines, then look at the failed commands of this step.
+- when `cause` is `cutoff`: The usage limit did not end before the cutoff. Rerun the step later.
+- when `cause` is `result_not_saved`: Free space on the share, then rerun the step.
+- when `cause` is `stop_time`: Give the run more time on the Schedule tab, then rerun the step.
+
+| Field | Meaning |
+|---|---|
+| `cause` | attempt: the last attempt failed; stop_time: the stop time came; cutoff: the cutoff came during a usage limit; result_not_saved: the answer could not be saved. |
+| `phase` (optional) | prepare, run or save. Left out when the time ended it. |
+| `git` (optional) | The Git command that failed. |
+| `exit_code` (optional) | The exit code of the harness, if it ended. |
+| `attempts` | How many attempts it had. |
+| `waits` | How often it waited for a usage limit. |
+| `duration_s` | Seconds from the start of the first attempt. |
+| `answer_saved` | Whether an answer was saved. |
+| `last_lines` (optional) | The last lines of the attempt's output, secrets hidden: at most 8 of 300 characters. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `step.skipped`
+
+**info**. An earlier step of the chain failed or was canceled.
+
+| Field | Meaning |
+|---|---|
+| `chain` | The chain of the step. |
+| `because` | The step of the chain that failed or was canceled. |
+
+### `step.not_started`
+
+**warn**. The stop time came before the first attempt. err is "stop time reached"
+
+What to do: Start earlier, or allow more chains at once.
+
+| Field | Meaning |
+|---|---|
+| `chain` | The chain of the step. |
+| `stop_at` | The stop time of the run. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `step.canceled`
+
+**info**. The operator canceled the step.
+
+| Field | Meaning |
+|---|---|
+| `was` | Its state before. |
+
+### `step.requeued`
+
+**info**. The operator asked for a retry or a rerun. One record per step that runs again.
+
+| Field | Meaning |
+|---|---|
+| `action` | retry or rerun. |
+| `leftover` (optional) | Old files of the step that could not be removed. |
+
+### `step.interrupted`
+
+**warn**. NightAgent was stopped while the step ran. It runs again after the start.
+
+What to do: Nothing to do. The step continues after the start.
+
+| Field | Meaning |
+|---|---|
+| `attempt` | The attempt that was stopped. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `step.session_lost`
+
+**warn**. The saved session is gone, so the step starts over.
+
+What to do: Nothing to do. What the earlier session had in mind is gone, its files are still there.
+
+| Field | Meaning |
+|---|---|
+| `harness` | The harness that lost it. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `step.diff_failed`
+
+**warn**. The commits or the diff could not be read or saved. The answer is not affected.
+
+What to do: Look at the branch with Git.
+
+| Field | Meaning |
+|---|---|
+| `command` | The Git command that failed, or save for the patch file. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `step.log_failed`
+
+**warn**. Output lines could not be written. Once per attempt, at its end.
+
+What to do: Check the share. The session on the step page is incomplete.
+
+| Field | Meaning |
+|---|---|
+| `file` | The step log. |
+| `lost_lines` | Lines that could not be written. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `step.log_full`
+
+**warn**. The step's log reached its limit for this attempt. err is "limit of 200 MB reached"
+
+What to do: Raise the limit on the Logs tab if you need the rest.
+
+| Field | Meaning |
+|---|---|
+| `limit_mb` | The limit for one attempt, in MB. |
+| `err` | The full error text, at most 2,000 characters. |
+
+## Worktrees and Git
+
+### `worktree.created`
+
+**info**. A chain got its own worktree and branch.
+
+| Field | Meaning |
+|---|---|
+| `chain` | The chain. |
+| `repo` | The repository. |
+| `branch` | The new branch. |
+| `path` | The new worktree. |
+
+### `worktree.cleaned`
+
+**info**. Old worktrees were removed, one record per clean-up.
+
+| Field | Meaning |
+|---|---|
+| `removed` | How many worktrees were removed. |
+
+### `worktree.kept`
+
+**warn**. Old worktrees could not be removed, one record per clean-up. err is the first error.
+
+What to do: They usually hold uncommitted changes. Look at them, then remove them with Git.
+
+| Field | Meaning |
+|---|---|
+| `count` | How many worktrees could not be removed. |
+| `kept` | Each of them as path, git and err, at most 20. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `git.command`
+
+**debug**. A Git command ran.
+
+| Field | Meaning |
+|---|---|
+| `command` | The first word of the command, such as worktree. |
+| `duration_ms` | How long it took. |
+| `ok` | Whether it succeeded. |
+
+## Prompts
+
+### `prompt.saved`
+
+**info**. A prompt was created, changed or renamed in the app.
+
+| Field | Meaning |
+|---|---|
+| `file` | The name of the prompt. |
+| `was` (optional) | Its old name, after a rename. |
+| `created` | Whether the prompt is new. |
+| `bytes` | Its size. |
+
+### `prompt.deleted`
+
+**info**. A prompt was deleted in the app.
+
+| Field | Meaning |
+|---|---|
+| `file` | The name of the prompt. |
+
+### `prompt.reordered`
+
+**info**. Two prompts changed places.
+
+| Field | Meaning |
+|---|---|
+| `first` | The first prompt, by its name before. |
+| `second` | The second prompt, by its name before. |
+
+### `prompt.save_failed`
+
+**error**. A prompt could not be written, renamed or removed.
+
+What to do: Check the permissions and free space of the inbox folder.
+
+| Field | Meaning |
+|---|---|
+| `file` | The name of the prompt. |
+| `action` | save, rename, delete or reorder. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `prompt.kept`
+
+**warn**. A started prompt stayed in the inbox, so it will run again next time.
+
+What to do: If it should not run again, remove it from the inbox.
+
+| Field | Meaning |
+|---|---|
+| `file` | The name of the prompt. |
+| `why` | changed: it changed after the run took it; unreadable: it could not be read again; not_removed: it could not be removed. |
+| `err` | The full error text, at most 2,000 characters. |
+
+## Reports, the model and the tests
+
+### `report.ready`
+
+**info**. A report was written.
+
+| Field | Meaning |
+|---|---|
+| `duration_s` | Seconds the report took. |
+| `calls` | Calls to the model server. |
+| `prompt_tokens` (optional) | Tokens sent, as the server counted them. |
+| `completion_tokens` (optional) | Tokens of the answers, as the server counted them. |
+| `model` | The report model. |
+| `estimated_tokens` | Whether lengths were estimated, because the server has no /tokenize. |
+
+### `report.failed`
+
+**warn**, folds. A report failed and is tried again later.
+
+Repeats fold when `run`, `step`, `schedule`, `err` and `status` are the same.
+
+What to do: Check address, token and model on the Report model tab with Test.
+
+| Field | Meaning |
+|---|---|
+| `retry_at` | When it is tried again. |
+| `calls` | Calls to the model server. |
+| `status` (optional) | The HTTP status of the model server, if it answered. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `report.incomplete`
+
+**warn**. A report was written, but not from everything. err says what is missing. Comes together with report.ready.
+
+What to do: Open the answer on the step page. Regenerate the report if the cause is gone.
+
+| Field | Meaning |
+|---|---|
+| `missing` | What the report lacks: answer, session, session_cut, session_removed or summary. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `report.requeued`
+
+**info**. The operator asked for a new report.
+
+### `model.called`
+
+**debug**. One call to the model server.
+
+| Field | Meaning |
+|---|---|
+| `endpoint` | The path that was called, such as /v1/chat/completions. |
+| `status` (optional) | The HTTP status, if the server answered. |
+| `duration_ms` | How long the call took. |
+| `prompt_tokens` (optional) | Tokens sent, as the server counted them. |
+| `completion_tokens` (optional) | Tokens of the answer, as the server counted them. |
+| `purpose` | report, chat or test. |
+
+### `model.test_passed`
+
+**info**. The connection test of the model worked.
+
+| Field | Meaning |
+|---|---|
+| `model` | The report model. |
+| `duration_ms` | How long the test took. |
+
+### `model.test_failed`
+
+**warn**. The connection test of the model failed.
+
+What to do: Check address, token and model on the Report model tab with Test.
+
+| Field | Meaning |
+|---|---|
+| `model` | The report model. |
+| `status` (optional) | The HTTP status, if the server answered. |
+| `duration_ms` | How long the test took. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `harness.test_passed`
+
+**info**. The test of the harness worked.
+
+| Field | Meaning |
+|---|---|
+| `harness` | The harness. |
+| `duration_ms` | How long the test took. |
+
+### `harness.test_failed`
+
+**warn**. The test of the harness failed.
+
+What to do: Run the command as the service account on the VM.
+
+| Field | Meaning |
+|---|---|
+| `harness` | The harness. |
+| `exit_code` (optional) | Its exit code, if it ended. |
+| `last_lines` (optional) | The last lines of its output, secrets hidden: at most 8 of 300 characters. |
+| `duration_ms` | How long the test took. |
+| `err` | The full error text, at most 2,000 characters. |
+
+## Schedules
+
+### `schedule.triggered`
+
+**info**. A schedule starts its run: the nightly one or a recurring prompt. Written before the run is made, so it has no run. One of run.started, run.nothing_to_start or run.not_started follows.
+
+| Field | Meaning |
+|---|---|
+| `kind` | nightly or recurring. |
+| `due_at` | When it was due. |
+| `late_s` | Seconds between the due time and the start. |
+| `revision` (optional) | The version of the recurring prompt. |
+
+### `schedule.waiting`
+
+**info**. A recurring prompt came due, but another run is working. It starts after that. One record per date.
+
+| Field | Meaning |
+|---|---|
+| `due_at` | When it was due. |
+| `active_run` | The run it waits for. |
+
+### `schedule.missed`
+
+**warn**. NightAgent was not running when the nightly run was due, so that night was left out. err is "NightAgent was not running at 17:00"
+
+What to do: Start the run by hand if you still need it. Then look why NightAgent was off: the records before this one say how it stopped.
+
+| Field | Meaning |
+|---|---|
+| `due_at` | The nightly start that was missed, the newest one if several were. |
+| `last_record_at` | The time of the last record before this start. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `schedule.skipped`
+
+**info**. A date passed while the previous run of the same schedule was still working.
+
+| Field | Meaning |
+|---|---|
+| `due_at` | The date that was left out. |
+| `previous_run` | The run that was still working. |
+
+### `schedule.evaluated`
+
+**info**. An eval happened: the script of a schedule ran and gave its next date.
+
+| Field | Meaning |
+|---|---|
+| `for` | next_run: its next date; save: a change that is being saved. |
+| `next_at` | The date that the script gave. |
+| `duration_ms` | How long the script ran. |
+| `revision` | The version of the schedule. |
+| `used` | false: the schedule was changed meanwhile, so the date is not used. |
+
+### `schedule.eval_failed`
+
+**error**. The next date could not be worked out.
+
+What to do:
+
+- when `code` is `calculation_failed`: Calculate the schedule again on the Schedules page.
+- when `code` is `no_occurrence`: The rule never matches a date. Change it on the Schedules page.
+- when `code` is `runtime_unavailable`: The script runtime could not start. Check the service log, then restart NightAgent.
+- when `code` is `script_error`: The script threw an error. Fix it on the Schedules page, then save it again.
+- when `code` is `script_limit`: The script used more memory than it may. Make it simpler, then save it again.
+- when `code` is `script_output`: Print exactly one date and time with an offset, such as 2026-12-18T08:00:00Z, after input.after.
+- when `code` is `script_syntax`: The script has a syntax error. Fix the line that the error names.
+- when `code` is `script_timeout`: The script did not finish in time. Make it simpler, then save it again.
+
+| Field | Meaning |
+|---|---|
+| `for` | next_run: its next date; save: a change that is being saved. |
+| `effect` | blocked: the schedule does not run until it is changed or calculated again; save_refused: the old version stays in use. |
+| `code` | script_timeout, script_limit, script_error, script_syntax, script_output, no_occurrence, runtime_unavailable or calculation_failed. |
+| `type` | The type of the schedule, such as script or cron. |
+| `revision` | The version of the schedule. |
+| `duration_ms` (optional) | How long the script ran, if it ran. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `schedule.changed`
+
+**info**. A new version of a schedule is in use, from the app or the folder, or it is calculated again.
+
+| Field | Meaning |
+|---|---|
+| `change` | added, edited, enabled, disabled, removed or recalculated. |
+| `revision` | The version now in use. |
+| `type` | The type of the schedule. |
+
+### `schedule.invalid`
+
+**warn**. A schedule in the folder cannot be used.
+
+What to do: Open the schedule and fix what the message names.
+
+| Field | Meaning |
+|---|---|
+| `code` | What is wrong, as the Schedules page names it. |
+| `file` (optional) | The file with the problem. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `schedule.save_failed`
+
+**error**. A schedule could not be saved.
+
+What to do: Check the free space and permissions of the scheduled folder, then load the schedule again.
+
+| Field | Meaning |
+|---|---|
+| `err` | The full error text, at most 2,000 characters. |
+
+### `schedule.save_unfinished`
+
+**warn**. An interrupted save could not be finished or cleaned up.
+
+What to do: Keep what you need from the folder it names, then remove that folder.
+
+| Field | Meaning |
+|---|---|
+| `folder` | The folder of the interrupted save. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `schedule.state_repaired`
+
+**warn**. After a crash, the saved state of a schedule did not know its last run and was corrected. err is "the state was older than the last run"
+
+What to do: Nothing to do. The run is not repeated.
+
+| Field | Meaning |
+|---|---|
+| `last_run` | The run that the state did not know. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `schedule.state_damaged`
+
+**error**. The saved state of a schedule cannot be read, so it does not run.
+
+What to do: Restore or remove the file, then restart NightAgent.
+
+| Field | Meaning |
+|---|---|
+| `file` | The state file. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `schedule.state_failed`
+
+**error**, folds. NightAgent could not read or write when the nightly run was last started.
+
+Repeats fold when `run`, `step`, `schedule`, `err` and `file` are the same.
+
+What to do: Check the free space and permissions of the results folder. The nightly run itself is not affected.
+
+| Field | Meaning |
+|---|---|
+| `file` | The file that remembers the last nightly start. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `schedule.suspended`
+
+**error**. No recurring prompt starts until the folder or its state works again.
+
+What to do: Check that the scheduled folder can be read and written. It goes on by itself.
+
+| Field | Meaning |
+|---|---|
+| `reason` | folder: it cannot be read; state: a state cannot be saved; run: a run could not be made. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `schedule.resumed`
+
+**info**. Recurring prompts start again.
+
+| Field | Meaning |
+|---|---|
+| `suspended_s` | Seconds they were suspended. |
+
+### `schedule.unavailable`
+
+**error**. Recurring prompts are off for this start of the service. The inbox works.
+
+What to do: Read the error, then restart NightAgent.
+
+| Field | Meaning |
+|---|---|
+| `err` | The full error text, at most 2,000 characters. |
+
+## The log itself
+
+### `log.removed`
+
+**info**. Old log files or step logs were removed, one record per round and kind.
+
+| Field | Meaning |
+|---|---|
+| `kind` | records: NightAgent's own files; sessions: the output of steps. |
+| `files` | How many files were removed. |
+| `bytes` | Their size together. |
+| `because` | age or size, or "age, size" when a round removed files for both. |
+
+### `log.remove_failed`
+
+**warn**. Old files could not be removed, one record per round and kind. err is the first error.
+
+What to do: Check the free space and permissions of the log folder.
+
+| Field | Meaning |
+|---|---|
+| `kind` | records or sessions. |
+| `files` | How many files could not be removed. |
+| `paths` | At most 5 of them. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `log.write_failed`
+
+**error**. The log cannot be written. Only in the journal and on the Logs page.
+
+What to do: Check the free space and permissions of the log folder.
+
+| Field | Meaning |
+|---|---|
+| `file` | The log file. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `log.write_resumed`
+
+**warn**. The log can be written again. err is the earlier error. Written at every level, like service.*, because it marks a gap in the files.
+
+What to do: The missing records are in the system journal.
+
+| Field | Meaning |
+|---|---|
+| `missed` | Records that went to the journal only. |
+| `since_at` | When writing began to fail. |
+| `err` | The full error text, at most 2,000 characters. |
+
+## Rows of a step's session
+
+The Logs page makes these rows from the lines of a step's session. They are never written to the log files, so they have no `err` and no hint.
+
+### `session.attempt`
+
+**info**. NightAgent began an attempt.
+
+| Field | Meaning |
+|---|---|
+| `attempt` | The attempt of the step, counted by the lines [NightAgent] attempt at. |
+
+### `session.note`
+
+**info**. Another line of NightAgent in the step log.
+
+| Field | Meaning |
+|---|---|
+| `attempt` | The attempt of the step, counted by the lines [NightAgent] attempt at. |
+
+### `session.started`
+
+**info**. The harness opened or continued a session.
+
+| Field | Meaning |
+|---|---|
+| `attempt` | The attempt of the step, counted by the lines [NightAgent] attempt at. |
+| `model` (optional) | The model of the session. |
+
+### `session.said`
+
+**info**. Text of the agent.
+
+| Field | Meaning |
+|---|---|
+| `attempt` | The attempt of the step, counted by the lines [NightAgent] attempt at. |
+
+### `session.tool_called`
+
+**info**. The agent used a tool.
+
+| Field | Meaning |
+|---|---|
+| `attempt` | The attempt of the step, counted by the lines [NightAgent] attempt at. |
+| `call` (optional) | The call id of the tool, which joins a call to its result. |
+| `tool` (optional) | The name of the tool, such as Bash. |
+| `input` (optional) | The command, file or first argument of the call, cut. |
+
+### `session.tool_failed`
+
+**warn**. A tool gave an error. The message names the command it belongs to.
+
+| Field | Meaning |
+|---|---|
+| `attempt` | The attempt of the step, counted by the lines [NightAgent] attempt at. |
+| `call` (optional) | The call id of the tool, which joins a call to its result. |
+| `tool` (optional) | The name of the tool, such as Bash. |
+| `input` (optional) | The command, file or first argument of the call, cut. |
+| `output` (optional) | The end of the result of the tool, cut. |
+| `exit_code` (optional) | The exit code of a command. |
+| `duration_ms` (optional) | How long it took. |
+
+### `session.tool_result`
+
+**debug**. A tool gave a result.
+
+| Field | Meaning |
+|---|---|
+| `attempt` | The attempt of the step, counted by the lines [NightAgent] attempt at. |
+| `call` (optional) | The call id of the tool, which joins a call to its result. |
+| `tool` (optional) | The name of the tool, such as Bash. |
+| `output` (optional) | The end of the result of the tool, cut. |
+| `exit_code` (optional) | The exit code of a command. |
+| `duration_ms` (optional) | How long it took. |
+
+### `session.thought`
+
+**debug**. Reasoning text of the model.
+
+| Field | Meaning |
+|---|---|
+| `attempt` | The attempt of the step, counted by the lines [NightAgent] attempt at. |
+
+### `session.compacted`
+
+**info**. The harness shortened its context.
+
+| Field | Meaning |
+|---|---|
+| `attempt` | The attempt of the step, counted by the lines [NightAgent] attempt at. |
+
+### `session.problem`
+
+**warn**. The harness reported a problem and went on.
+
+| Field | Meaning |
+|---|---|
+| `attempt` | The attempt of the step, counted by the lines [NightAgent] attempt at. |
+
+### `session.finished`
+
+**info**. The harness ended its turn.
+
+| Field | Meaning |
+|---|---|
+| `attempt` | The attempt of the step, counted by the lines [NightAgent] attempt at. |
+| `turns` (optional) | The turns of the session. |
+| `duration_ms` (optional) | How long it took. |
+| `prompt_tokens` (optional) | Tokens that the harness sent. |
+| `completion_tokens` (optional) | Tokens that the model wrote. |
+| `cost_usd` (optional) | What the harness says the session cost, in US dollars. |
+| `model` (optional) | The model of the session. |
+
+### `session.failed`
+
+**error**. The harness ended its turn with an error. The reason is the one NightAgent itself gave the attempt.
+
+| Field | Meaning |
+|---|---|
+| `attempt` | The attempt of the step, counted by the lines [NightAgent] attempt at. |
+| `exit_code` (optional) | The exit code of a command. |
+| `turns` (optional) | The turns of the session. |
+| `duration_ms` (optional) | How long it took. |
+| `prompt_tokens` (optional) | Tokens that the harness sent. |
+| `completion_tokens` (optional) | Tokens that the model wrote. |
+| `cost_usd` (optional) | What the harness says the session cost, in US dollars. |
+| `model` (optional) | The model of the session. |
+
+### `session.stderr`
+
+**warn**. A line on standard error.
+
+| Field | Meaning |
+|---|---|
+| `attempt` | The attempt of the step, counted by the lines [NightAgent] attempt at. |
+
+### `session.output`
+
+**info**. Plain text of a harness that writes no JSON.
+
+| Field | Meaning |
+|---|---|
+| `attempt` | The attempt of the step, counted by the lines [NightAgent] attempt at. |
+
+### `session.other`
+
+**debug**. Any other line. The message gives its type and subtype.
+
+| Field | Meaning |
+|---|---|
+| `attempt` | The attempt of the step, counted by the lines [NightAgent] attempt at. |

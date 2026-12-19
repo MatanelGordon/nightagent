@@ -6,7 +6,7 @@ export GOPROXY = off
 export GOSUMDB = off
 export GOTOOLCHAIN = local
 
-.PHONY: build fixtures test test-only test-race e2e e2e-logs dist toolchains offline-check
+.PHONY: build fixtures test test-only test-race event-docs e2e e2e-logs dist toolchains offline-check
 
 build:
 	mkdir -p build
@@ -28,6 +28,10 @@ test-only: fixtures
 # The same with the race detector, which needs a C compiler.
 test-race: fixtures
 	CGO_ENABLED=1 GO="$(GO)" sh scripts/run-tests.sh -race $(TESTS)
+
+# Writes docs/EVENTS.md again from the registry in events.go and eventslogs.go.
+event-docs:
+	$(GO) test -mod=vendor -count=1 -run '^TestEventDocs$$' . -args -update
 
 e2e: build fixtures
 	$(NODE) scripts/e2e.cjs
