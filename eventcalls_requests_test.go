@@ -22,6 +22,7 @@ var _ = addEventCases(
 	eventCase{event: "request.handled", cause: handleRequests},
 	eventCase{event: "login.refused", cause: refuseLogins},
 	eventCase{event: "settings.changed", cause: changeSettings},
+	eventCase{event: "settings.changed", variant: "only secrets hidden", cause: hideOnlySecrets},
 )
 
 // send answers one request of the browser with the handler of e.
@@ -210,5 +211,44 @@ func changeSettings(t *testing.T, got *capturedEvents) {
 	must(t, err)
 	if strings.Contains(string(all), "token-1234") || strings.Contains(string(all), "token-5678") {
 		t.Error("a token reached the log")
+	}
+}
+
+// hideOnlySecrets: report.chars_per_token is a number, not a secret, although
+// its name holds "token". server.password is hidden.
+func hideOnlySecrets(t *testing.T, got *capturedEvents) {
+	s := testSettings(t, func(c config) {
+		c["server"]["username"] = "operator"
+		c["server"]["password"] = "old-password-1"
+	})
+	e := engineFor(t, s)
+	defer e.close()
+	login := func(r *http.Request) { r.SetBasicAuth("operator", "old-password-1") }
+	if response := send(e, "PUT", "/api/settings", `{"report":{"chars_per_token":3.5},"server":{"password":"new-password-2"}}`, login); response.Code != 200 {
+		t.Fatalf("status %d: %s", response.Code, response.Body)
+	}
+	changed := got.named("settings.changed")
+	if len(changed) != 1 {
+		t.Fatalf("%d records for one save", len(changed))
+	}
+	b, err := json.Marshal(changed[0].Data["changes"])
+	must(t, err)
+	var changes []struct{ Key, From, To any }
+	must(t, json.Unmarshal(b, &changes))
+	seen := map[string]bool{}
+	for _, c := range changes {
+		seen[fmt.Sprint(c.Key)] = true
+		if c.Key == "report.chars_per_token" && (c.From == "[hidden]" || fmt.Sprint(c.To) != "3.5") {
+			t.Errorf("a plain number is hidden: %+v", c)
+		}
+		if c.Key == "server.password" && (c.From != "[hidden]" || c.To != "[hidden]") {
+			t.Errorf("the password is not hidden: %+v", c)
+		}
+	}
+	if len(changes) != 2 || !seen["report.chars_per_token"] || !seen["server.password"] {
+		t.Errorf("changes: %s", b)
+	}
+	if all, _ := json.Marshal(got.all()); strings.Contains(string(all), "password-1") || strings.Contains(string(all), "password-2") {
+		t.Error("a password reached the log")
 	}
 }

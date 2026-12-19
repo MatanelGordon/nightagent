@@ -33,7 +33,7 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 	stored := cloneConfig(e.pending.stored)
 	for section, keys := range input {
 		for key, v := range keys {
-			if s.env[section+"."+key] != "" || ((section == "report" && key == "token" || section == "server" && key == "password") && v == "••••••••") {
+			if s.env[section+"."+key] != "" || isSecretSetting(section, key) && v == "••••••••" {
 				delete(keys, key)
 			}
 		}
@@ -114,7 +114,7 @@ func settingChanges(before, after *settings) []map[string]any {
 		if sameValue(from, to) {
 			continue
 		}
-		if secretKey.MatchString(key) {
+		if isSecretSetting(section, key) {
 			from, to = hiddenValue(from), hiddenValue(to)
 		}
 		changes = append(changes, map[string]any{"key": name, "from": from, "to": to})
@@ -126,6 +126,14 @@ func sameValue(a, b any) bool {
 	ab, aErr := json.Marshal(a)
 	bb, bErr := json.Marshal(b)
 	return aErr == nil && bErr == nil && string(ab) == string(bb)
+}
+
+// secretSettings are the settings whose values are secrets: masked in the
+// browser, hidden in settings.changed.
+var secretSettings = [][2]string{{"report", "token"}, {"server", "password"}}
+
+func isSecretSetting(section, key string) bool {
+	return slices.Contains(secretSettings, [2]string{section, key})
 }
 
 // hiddenValue keeps only whether a secret is set.
@@ -163,7 +171,7 @@ func (e *engine) settingsView() map[string]any {
 }
 func settingsView(s *settings) map[string]any {
 	values := cloneConfig(s.values)
-	for _, key := range [][2]string{{"report", "token"}, {"server", "password"}} {
+	for _, key := range secretSettings {
 		if values[key[0]][key[1]] != "" {
 			values[key[0]][key[1]] = "••••••••"
 		}
