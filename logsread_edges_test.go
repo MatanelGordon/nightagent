@@ -129,3 +129,45 @@ func TestLogRangeStepNames(t *testing.T) {
 		t.Errorf("README.txt:\n%s", readme)
 	}
 }
+
+// TestLogRangeNames hides a secret in the names of a record and of the state
+// as the log does (minNameSecret): a short value of the settings, such as a
+// password 1700, is no part of a run, step or schedule that NightAgent made or
+// checked, but it is hidden in texts.
+func TestLogRangeNames(t *testing.T) {
+	events.mu.Lock()
+	saved := events.secrets
+	events.secrets = map[string]bool{"1700": true}
+	for secret := range saved {
+		events.secrets[secret] = true
+	}
+	events.rebuild()
+	events.mu.Unlock()
+	t.Cleanup(func() {
+		events.mu.Lock()
+		events.secrets = saved
+		events.rebuild()
+		events.mu.Unlock()
+	})
+	place := where{Run: "2026-12-18_1700", Step: "1700-review.md", Schedule: "daily 1700"}
+	night := logReadTestRun(place.Run, place.Step)
+	night.Origin = &origin{ScheduleID: place.Schedule}
+	night.Steps[0].Events = []event{{At: logReadTestDay, Status: "failed", Note: "the password is 1700"}}
+	e, s := logReadTestEngine(t, night)
+	logReadTestFile(t, s, logReadTestDay, logReadTestRecord(logReadTestDay, "run.paused", place, "Run 2026-12-18_1700 paused", nil))
+	state, rows, _ := logReadTestRange(t, e, logQuery{From: logReadTestDay.Add(-time.Hour), App: true})
+	if len(rows) != 1 || rows[0].Run != place.Run || rows[0].Step != place.Step || rows[0].Schedule != place.Schedule || rows[0].Message != "Run 2026-12-18_[hidden] paused" {
+		t.Errorf("the row %+v", rows)
+	}
+	if state.Runs[0].Schedule != place.Schedule || state.Steps[0].Note != "the password is [hidden]" {
+		t.Errorf("the state %+v %+v", state.Runs, state.Steps)
+	}
+	names := `"run":"2026-12-18_1700","step":"1700-review.md","schedule":"daily 1700","message":"Run 2026-12-18_[hidden] paused"`
+	if line, err := e.logRaw(rows[0].Ref, "line", 0, logsRawMax); err != nil || !strings.Contains(line.Text, names) {
+		t.Errorf("the original line %q, %v", line.Text, err)
+	}
+	files := logDownloadTestZip(t, logDownloadTestGet(t, e, logQuery{Run: night.ID}))
+	if records := files[night.ID+"/records.jsonl"]; !strings.Contains(records, names) {
+		t.Errorf("records.jsonl %q", records)
+	}
+}

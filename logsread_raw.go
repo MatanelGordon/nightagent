@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -122,12 +121,12 @@ func logRawRecord(f *logReadFile, ref logRef, view string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	hide := events.scrubber()
+	hide, names := events.scrubber(), logReadNames()
 	r, ok := logReadRecordOf(line)
 	if view == "line" || !ok {
-		return logRawHideLine(line, hide), nil
+		return logRawHideRecord(line, hide, names), nil
 	}
-	app := &logReadApp{part: ref.File, scrub: hide}
+	app := &logReadApp{part: ref.File, scrub: hide, names: names}
 	return logRawRecordText(app.makeRow(r, line, ref.Offset)), nil
 }
 
@@ -243,70 +242,4 @@ func logRawPartText(part logDigestPart) string {
 		return logRawHideLine([]byte(part.full), events.scrubber())
 	}
 	return events.scrubber().text(part.full)
-}
-
-// logRawHideLine is a line with its secrets hidden. A line of JSON keeps its
-// keys and their order, and every text in it is hidden after it was read, so
-// that a secret with a quote or a backslash is found too.
-func logRawHideLine(line []byte, s *scrubber) string {
-	if hidden, ok := logRawHideJSON(line, s); ok {
-		return hidden
-	}
-	return s.line(string(line))
-}
-
-// logRawHideJSON writes a value of JSON again with each text hidden.
-func logRawHideJSON(line []byte, s *scrubber) (string, bool) {
-	decoder := json.NewDecoder(bytes.NewReader(line))
-	decoder.UseNumber()
-	var b strings.Builder
-	type level struct {
-		object bool
-		count  int
-	}
-	var stack []level
-	for {
-		token, err := decoder.Token()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return "", false
-		}
-		key := false
-		if n := len(stack); n > 0 {
-			top := &stack[n-1]
-			_, closing := token.(json.Delim)
-			closing = closing && (token == json.Delim('}') || token == json.Delim(']'))
-			if !closing {
-				key = top.object && top.count%2 == 0
-				switch {
-				case key && top.count > 0, !top.object && top.count > 0:
-					b.WriteByte(',')
-				case top.object && !key:
-					b.WriteByte(':')
-				}
-				top.count++
-			}
-		}
-		switch v := token.(type) {
-		case json.Delim:
-			b.WriteString(v.String())
-			if v == '{' || v == '[' {
-				stack = append(stack, level{object: v == '{'})
-			} else {
-				stack = stack[:len(stack)-1]
-			}
-		case string:
-			if !key {
-				v = s.fresh().text(v)
-			}
-			b.WriteString(recordJSON(v))
-		case nil:
-			b.WriteString("null")
-		default:
-			b.WriteString(recordJSON(v))
-		}
-	}
-	return b.String(), len(stack) == 0 && b.Len() > 0
 }

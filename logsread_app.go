@@ -75,7 +75,8 @@ type logReadApp struct {
 	ended  bool
 	stats  *logReadStats
 	scrub  *scrubber
-	newest string // the name of the newest file, whose last line may still be written
+	names  *scrubber // of runs, steps and schedules, as the log has them
+	newest string    // the name of the newest file, whose last line may still be written
 }
 
 // logReadStats are what all sources of a range count together.
@@ -255,7 +256,7 @@ func (s *logReadApp) openNext() error {
 	s.file, s.part, s.start = f, logReadFilePart(s.files[0].name), -1
 	s.lines = logReadLinesOf(f, start, f.size(), logReadMaxRecord)
 	if s.scrub == nil {
-		s.scrub = events.scrubber()
+		s.scrub, s.names = events.scrubber(), logReadNames()
 	}
 	return nil
 }
@@ -295,6 +296,20 @@ func (s *logReadApp) take(line []byte, at int64, long bool) {
 // none of its own.
 func (s *logReadApp) counts() bool { return s.behind || s.inside }
 
+// logReadNames is the scrubber of names, as the log hides the run, step and
+// schedule of a record: only the secret values from minNameSecret characters
+// on, and the forms of keys. It is events.scrubber with longValues.
+func logReadNames() *scrubber {
+	events.mu.Lock()
+	values := append(events.secretValues(), events.env...)
+	environ, reread := events.environ, events.reread
+	events.mu.Unlock()
+	if reread {
+		values = append(values, environmentSecrets(environ())...)
+	}
+	return newScrubber(longValues(values))
+}
+
 // logReadRecordOf reads a record. One without a time or an event is damaged.
 func logReadRecordOf(line []byte) (logReadRecord, bool) {
 	var r logReadRecord
@@ -308,6 +323,7 @@ func logReadRecordOf(line []byte) (logReadRecord, bool) {
 // file. A record of an older release keeps what it has.
 func (s *logReadApp) makeRow(r logReadRecord, line []byte, at int64) *logRow {
 	hide := func(text string) string { return s.scrub.fresh().text(text) }
+	name := func(text string) string { return s.names.fresh().text(text) }
 	level := r.Level
 	if level == "" {
 		level = "info"
@@ -317,7 +333,7 @@ func (s *logReadApp) makeRow(r logReadRecord, line []byte, at int64) *logRow {
 	}
 	row := &logRow{
 		Ref: "a:" + s.part + ":" + strconv.FormatInt(at, 10), TS: r.Time.UnixMilli(), Level: level, Event: r.Event,
-		Run: hide(r.Run), Step: hide(r.Step), Schedule: hide(r.Schedule), Message: hide(r.Message), Src: r.Src,
+		Run: name(r.Run), Step: name(r.Step), Schedule: name(r.Schedule), Message: hide(r.Message), Src: r.Src,
 		Repeats: r.Repeats, Bytes: int64(len(line)),
 	}
 	if data, order := logReadFields(r.Data, hide); len(data) > 0 {

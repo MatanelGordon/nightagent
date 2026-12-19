@@ -174,22 +174,24 @@ func (e *engine) logReadPlan(q logQuery) logReadWork {
 	for i, step := range plan.state.Steps {
 		plan.state.Steps[i].Session = logReadSessionState(plan.results, step)
 	}
-	plan.state = logReadHideState(plan.state, events.scrubber())
+	plan.state = logReadHideState(plan.state, events.scrubber(), logReadNames())
 	return plan
 }
 
 // logReadHideState is the state with the secrets of its texts hidden: the
 // note of a step is the error of its last state, with what a harness or Git
-// said. Runs and steps are names that NightAgent checked.
-func logReadHideState(state logRangeState, s *scrubber) logRangeState {
-	hide := func(text string) string { return s.fresh().text(text) }
+// said. The other texts are names that NightAgent made or checked, hidden as
+// the log hides names; runs and steps are safe names already.
+func logReadHideState(state logRangeState, texts, names *scrubber) logRangeState {
+	name := func(text string) string { return names.fresh().text(text) }
 	hidden := logRangeState{Runs: make([]logRunState, len(state.Runs)), Steps: make([]logStepState, len(state.Steps))}
 	for i, r := range state.Runs {
-		r.Schedule = hide(r.Schedule)
+		r.Schedule = name(r.Schedule)
 		hidden.Runs[i] = r
 	}
 	for i, p := range state.Steps {
-		p.Chain, p.Harness, p.Branch, p.Report, p.Note = hide(p.Chain), hide(p.Harness), hide(p.Branch), hide(p.Report), hide(p.Note)
+		p.Chain, p.Harness, p.Branch, p.Report = name(p.Chain), name(p.Harness), name(p.Branch), name(p.Report)
+		p.Note = texts.fresh().text(p.Note)
 		hidden.Steps[i] = p
 	}
 	return hidden

@@ -136,7 +136,7 @@ func (j *logDownloadZip) recordsOf(entry logEntry, marker []byte, out io.Writer,
 		return err
 	}
 	defer f.Close()
-	hide := events.scrubber()
+	hide, names := events.scrubber(), logReadNames()
 	lines := logReadLinesOf(f, 0, f.size(), logReadMaxRecord)
 	for {
 		line, _, long, err := lines.next()
@@ -155,7 +155,7 @@ func (j *logDownloadZip) recordsOf(entry logEntry, marker []byte, out io.Writer,
 		} else if r.Run != j.id {
 			continue
 		}
-		if _, err := io.WriteString(out, logRawHideLine(line, hide)+"\n"); err != nil {
+		if _, err := io.WriteString(out, logRawHideRecord(line, hide, names)+"\n"); err != nil {
 			return err
 		}
 	}
