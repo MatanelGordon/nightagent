@@ -70,6 +70,9 @@ async function detailsFlow(t, width, real) {
   for (const text of ['exit_code', 'attempts', 'the harness reported: tests failed', 'Error: Cannot find module ./legacy-cart']) await details.getByText(text, {exact: false}).first().waitFor();
   assert.equal(await details.getByRole('link', {name: 'Open step'}).getAttribute('href'), '#step/' + RUN + '/' + A);
   if (!phone) {
+    // The list is lower while details are open; the row stays in view with the focus.
+    await page.waitForFunction(() => document.querySelector('[data-area=list] .logs-viewport').clientHeight <= 360);
+    await page.waitForFunction(id => document.activeElement?.dataset?.id === id, idA, {timeout: 5000});
     // Up and Down move through the rows, and the details go along.
     assert.equal(await focusedId(page), idA);
     await page.keyboard.press('ArrowDown');

@@ -55,6 +55,15 @@
 
   // ---- The grid -------------------------------------------------------------------
 
+  // The list is lower while details are open. The row the keyboard is on stays in
+  // view and keeps the focus.
+  function resized() {
+    const focusedRow = !!document.activeElement?.closest?.('[role=row][data-id]') && ui.rows.contains(document.activeElement);
+    measure();
+    layout();
+    if (focusedRow || details.selected()) goTo(active, focusedRow);
+  }
+
   function build(area) {
     ui.viewport = el('div', {class: 'logs-viewport', role: 'rowgroup', onscroll: scrolled, onkeydown: keyed, onclick: clicked, onfocusin: focused});
     ui.rows = el('div', {class: 'logs-rows'});
@@ -66,7 +75,7 @@
       ui.viewport, ui.newest);
     ui.empty = el('div', {class: 'logs-empty', role: 'status', hidden: true});
     area.replaceChildren(...filters.build(), ui.grid, ui.empty, details.element);
-    new ResizeObserver(() => { measure(); layout(); }).observe(ui.viewport);
+    new ResizeObserver(resized).observe(ui.viewport);
     PHONE.addEventListener('change', () => { measure(); layout(); });
   }
 
