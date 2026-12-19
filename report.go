@@ -581,12 +581,14 @@ func (e *engine) indexPath(r *run) string {
 }
 func (e *engine) updateIndex(r *run) {
 	var b bytes.Buffer
-	if err := indexTemplate.Execute(&b, r); err == nil {
-		if current, err := os.ReadFile(e.indexPath(r)); err == nil && bytes.Equal(current, b.Bytes()) {
+	err := indexTemplate.Execute(&b, r)
+	if err == nil {
+		if current, readErr := os.ReadFile(e.indexPath(r)); readErr == nil && bytes.Equal(current, b.Bytes()) {
 			return
 		}
-		if err = atomic(e.indexPath(r), b.Bytes(), 0640); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-		}
+		err = atomic(e.indexPath(r), b.Bytes(), 0640)
+	}
+	if err != nil {
+		events.emit(runOverviewFailed, where{Run: r.ID}, fmt.Sprintf("The overview page of run %s could not be written", r.ID), fields{"file": e.indexPath(r), "err": savedError(e.indexPath(r), err)})
 	}
 }

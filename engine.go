@@ -165,22 +165,23 @@ func (e *engine) recover() error {
 		if r.ID != entry.Name() {
 			return fmt.Errorf("invalid run ID in %s", entry.Name())
 		}
-		interrupted := false
+		var steps, reports []string
 		for _, p := range r.Steps {
 			if p.Status == "running" {
 				transition(&r, p, change{state: "queued", note: "Recovered after service restart"}, time.Now())
-				interrupted = true
+				steps = append(steps, p.Name)
 			}
 			if p.Report == "generating" {
 				p.Report = "queued"
-				interrupted = true
+				reports = append(reports, p.Name)
 			}
 			if terminal(p.Status) {
 				p.Page = resultHasPage(e.s, r.ID, p.Name)
 			}
 		}
 		e.runs = append(e.runs, &r)
-		if interrupted { // Writing every old run again would slow down each start.
+		if len(steps)+len(reports) > 0 { // Writing every old run again would slow down each start.
+			noteRecovered(&r, steps, reports)
 			if err = e.persist(&r); err != nil {
 				return err
 			}
@@ -194,6 +195,19 @@ func (e *engine) recover() error {
 	return nil
 }
 
+// noteRecovered writes one run.recovered for the work of a run that a stop
+// interrupted: the steps that ran and the reports that were being made.
+func noteRecovered(r *run, steps, reports []string) {
+	recovered := fields{"err": "the service stopped during the run"}
+	if len(steps) > 0 {
+		recovered["steps"] = steps
+	}
+	if len(reports) > 0 {
+		recovered["reports"] = reports
+	}
+	events.emit(runRecovered, where{Run: r.ID}, fmt.Sprintf("Run %s was interrupted by a stop, and %d steps and %d reports are queued again", r.ID, len(steps), len(reports)), recovered)
+}
+
 func (e *engine) close() { e.shutdown("finished", nil) }
 func (e *engine) statePath(id string) string {
 	return filepath.Join(e.s.folder("results"), id, ".state", "run.json")
@@ -205,10 +219,25 @@ func (e *engine) persist(r *run) error {
 	}
 	if err != nil {
 		e.fault = err
-		log.Printf("persist %s: %v", r.ID, err)
+		events.emit(runStateFailed, where{Run: r.ID}, fmt.Sprintf("The state of run %s could not be saved, so NightAgent starts no more work until it is restarted", r.ID), fields{"file": e.statePath(r.ID), "err": savedError(e.statePath(r.ID), err)})
 	}
 	return err
 }
+
+// savedError names the file that atomic could not write instead of its
+// temporary file, so that the same failure has the same text and its records fold.
+func savedError(path string, err error) error {
+	var link *os.LinkError
+	var file *os.PathError
+	switch {
+	case errors.As(err, &link):
+		return fmt.Errorf("save %s: %w", path, link.Err)
+	case errors.As(err, &file) && strings.HasPrefix(filepath.Base(file.Path), ".nightagent-"):
+		return fmt.Errorf("save %s: %s: %w", path, file.Op, file.Err)
+	}
+	return err
+}
+
 func (e *engine) notify() {
 	select {
 	case e.wake <- struct{}{}:
@@ -273,9 +302,37 @@ func (e *engine) trigger(by string, now time.Time) (*run, error) {
 		active = e.unfinishedInbox()
 	}
 	if active != nil {
-		return nil, &startError{Reason: "run_active", Err: errors.New("a run is already active")}
+		err := &startError{Reason: "run_active", Err: errors.New("a run is already active")}
+		e.noteStartError(by, err)
+		return nil, err
 	}
-	return e.snapshotInbox(now, by)
+	r, err := e.snapshotInbox(now, by)
+	if err != nil {
+		e.noteStartError(by, err)
+	}
+	return r, err
+}
+
+// noteStartError writes why a start of the inbox did not happen.
+func (e *engine) noteStartError(by string, err error) {
+	failed := &startError{Reason: "error", Err: err}
+	errors.As(err, &failed)
+	if failed.Reason == "nothing" {
+		events.emit(runNothingToStart, where{}, "Nothing was started, because the inbox has no prompt to run", fields{"trigger": by})
+		return
+	}
+	refused := fields{"trigger": by, "reason": failed.Reason, "err": err}
+	if failed.File != "" {
+		refused["file"] = failed.File
+	}
+	if len(failed.Leftover) > 0 {
+		refused["leftover"] = failed.Leftover
+	}
+	message := "The run could not start: " + err.Error()
+	if failed.Reason == "run_active" {
+		message = "The run was not started, because another run is active"
+	}
+	events.emit(runNotStarted, where{}, message, refused)
 }
 
 // noteMissedNight looks once at the start whether a nightly start lies between
@@ -362,9 +419,30 @@ func (e *engine) createRun(now time.Time, items []prompt, source *origin, audit 
 		return nil, failed
 	}
 	e.runs = append([]*run{r}, e.runs...)
+	noteStarted(r, by)
 	e.updateIndex(r)
 	e.notify()
 	return r, nil
+}
+
+// noteStarted writes run.started for a run that now exists.
+func noteStarted(r *run, by string) {
+	chains := map[string]bool{}
+	for _, p := range r.Steps {
+		chains[p.Chain] = true
+	}
+	started := fields{"trigger": by, "steps": len(r.Steps), "chains": len(chains)}
+	if !r.Stop.IsZero() {
+		started["stop_at"] = r.Stop.UTC()
+	}
+	if !r.Cutoff.IsZero() {
+		started["cutoff_at"] = r.Cutoff.UTC()
+	}
+	at := where{Run: r.ID}
+	if r.Origin != nil {
+		at.Schedule = r.Origin.ScheduleID
+	}
+	events.emit(runStarted, at, fmt.Sprintf("Run %s started (%s) with %d steps in %d chains", r.ID, by, len(r.Steps), len(chains)), started)
 }
 
 // discardRun removes the folders of a start that failed before its run.json was
@@ -538,8 +616,22 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 	if allDone {
 		r.Finished = now
 		changed = true
+		noteFinished(r, now)
 	}
 	return changed
+}
+
+// noteFinished writes run.finished with how each step ended.
+func noteFinished(r *run, now time.Time) {
+	finished := fields{"done": 0, "failed": 0, "skipped": 0, "canceled": 0, "not_started": 0, "duration_s": secondsSince(r.Started, now)}
+	counts := map[string]int{}
+	for _, p := range r.Steps {
+		counts[p.Status]++
+	}
+	for state, count := range counts {
+		finished[state] = count
+	}
+	events.emit(runFinished, where{Run: r.ID}, fmt.Sprintf("Run %s finished: %d done, %d failed", r.ID, counts["done"], counts["failed"]), finished)
 }
 
 // stepTitle names a step in a message: its file without .md.
@@ -626,7 +718,10 @@ func (e *engine) control(r *run, p *step, action string) error {
 		if !r.Finished.IsZero() {
 			return errors.New("run has finished")
 		}
-		r.Paused = action == "pause"
+		if paused := action == "pause"; paused != r.Paused {
+			r.Paused = paused
+			noteSwitch(r, paused)
+		}
 	case "cancel":
 		if p == nil || terminal(p.Status) {
 			return errors.New("step is already finished")
@@ -713,6 +808,15 @@ func (e *engine) removeResults(id, name string) []string {
 		}
 	}
 	return leftover
+}
+
+// noteSwitch writes that the operator paused or resumed a run.
+func noteSwitch(r *run, paused bool) {
+	if paused {
+		events.emit(runPaused, where{Run: r.ID}, "The operator paused run "+r.ID, nil)
+		return
+	}
+	events.emit(runResumed, where{Run: r.ID}, "The operator resumed run "+r.ID, nil)
 }
 
 func outputName(name, extension string) string {
