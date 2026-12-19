@@ -65,7 +65,7 @@ func (d *logDigest) copilotMessage(l *logDigestLine) []logDigestPart {
 		rows = append(rows, d.part(1, sessionSaid, d.text(data.Content), nil, data.Content))
 	}
 	for i, request := range data.ToolRequests {
-		rows = append(rows, d.called(2+i, request.ID, request.Name, logDigestArgument(request.Arguments)))
+		rows = append(rows, d.called(2+i, request.ID, request.Name, d.argument(request.Arguments)))
 	}
 	if len(rows) == 0 {
 		return []logDigestPart{d.other(l)}
@@ -79,7 +79,7 @@ func (d *logDigest) copilotToolStart(l *logDigestLine) []logDigestPart {
 	if _, seen := d.calls[data.ToolCallID]; seen {
 		return nil
 	}
-	return []logDigestPart{d.called(0, data.ToolCallID, data.ToolName, logDigestArgument(data.Arguments))}
+	return []logDigestPart{d.called(0, data.ToolCallID, data.ToolName, d.argument(data.Arguments))}
 }
 
 // copilotToolDone is a result. Copilot keeps success true when a command fails;
@@ -148,7 +148,7 @@ func (d *logDigest) logDigestPiMessage(l *logDigestLine) []logDigestPart {
 		}
 		return d.piResult(message.ToolCallID, message.ToolName, logDigestContent(content), message.IsError, nil, message.Duration)
 	}
-	return []logDigestPart{d.part(0, sessionOther, d.text("message_end "+message.Role), nil, string(l.raw))}
+	return []logDigestPart{d.linePart(0, sessionOther, d.text("message_end "+message.Role), l)}
 }
 
 func (d *logDigest) piReply(message logDigestPiMessage) []logDigestPart {
@@ -163,7 +163,7 @@ func (d *logDigest) piReply(message logDigestPiMessage) []logDigestPart {
 		case "thinking":
 			rows = append(rows, d.part(i, sessionThought, d.text(part.Thinking), nil, part.Thinking))
 		case "toolCall":
-			rows = append(rows, d.called(i, part.ID, part.Name, logDigestArgument(part.Arguments)))
+			rows = append(rows, d.called(i, part.ID, part.Name, d.argument(part.Arguments)))
 		}
 	}
 	if message.StopReason == "error" || message.StopReason == "aborted" {

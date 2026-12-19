@@ -60,9 +60,9 @@ func (d *logDigest) claudeAssistant(l *logDigestLine) []logDigestPart {
 		case "thinking":
 			rows = append(rows, d.part(i, sessionThought, d.text(part.Thinking), nil, part.Thinking))
 		case "tool_use":
-			rows = append(rows, d.called(i, part.ID, part.Name, logDigestArgument(part.Input)))
+			rows = append(rows, d.called(i, part.ID, part.Name, d.argument(part.Input)))
 		default:
-			rows = append(rows, d.part(i, sessionOther, d.text("assistant "+part.Type), nil, string(l.raw)))
+			rows = append(rows, d.linePart(i, sessionOther, d.text("assistant "+part.Type), l))
 		}
 	}
 	return rows
@@ -140,7 +140,7 @@ func (d *logDigest) claudeRateLimit(l *logDigestLine) []logDigestPart {
 	if l.RateLimit == nil || l.RateLimit.Status == "allowed" {
 		return []logDigestPart{d.other(l)}
 	}
-	return []logDigestPart{d.part(0, sessionProblem, d.text("Rate limit: "+l.RateLimit.Status), nil, string(l.raw))}
+	return []logDigestPart{d.linePart(0, sessionProblem, d.text("Rate limit: "+l.RateLimit.Status), l)}
 }
 
 // logDigestCodexItem is an item of Codex.
@@ -170,7 +170,7 @@ var logDigestCodexShell = regexp.MustCompile(`^(?:\S*/)?(?:ba|z)?sh -lc '((?:[^'
 
 // tool is the name and the command, file or first argument of a tool item, or
 // "" for an item that is no tool.
-func (item logDigestCodexItem) tool() (string, string) {
+func (item logDigestCodexItem) tool(d *logDigest) (string, string) {
 	switch item.Type {
 	case "command_execution":
 		if match := logDigestCodexShell.FindStringSubmatch(item.Command); match != nil {
@@ -184,7 +184,7 @@ func (item logDigestCodexItem) tool() (string, string) {
 		}
 		return "file_change", strings.Join(paths, ", ")
 	case "mcp_tool_call":
-		return item.Server + "." + item.Tool, logDigestArgument(item.Arguments)
+		return item.Server + "." + item.Tool, d.argument(item.Arguments)
 	case "web_search":
 		return "web_search", item.Query
 	}
@@ -199,7 +199,7 @@ func (d *logDigest) codexThread(l *logDigestLine) []logDigestPart {
 func (d *logDigest) codexStarted(l *logDigestLine) []logDigestPart {
 	var item logDigestCodexItem
 	json.Unmarshal(l.Item, &item)
-	tool, input := item.tool()
+	tool, input := item.tool(d)
 	if tool == "" {
 		return []logDigestPart{d.other(l)}
 	}
@@ -217,14 +217,14 @@ func (d *logDigest) codexCompleted(l *logDigestLine) []logDigestPart {
 	case "error":
 		return []logDigestPart{d.part(0, sessionProblem, d.text(item.Message), nil, item.Message)}
 	}
-	tool, input := item.tool()
+	tool, input := item.tool(d)
 	if tool == "" {
 		return []logDigestPart{d.other(l)}
 	}
 	output := item.Output
 	switch item.Type {
 	case "mcp_tool_call":
-		output = strings.TrimSpace(string(item.Result) + "\n" + logDigestError(item.Error))
+		output = strings.TrimSpace(d.json(item.Result) + "\n" + logDigestError(item.Error))
 	case "file_change":
 		var changes []string
 		for _, change := range item.Changes {
@@ -267,17 +267,39 @@ func logDigestError(raw json.RawMessage) string {
 
 // logDigestArgument is the command, file or first argument of a tool's input.
 func logDigestArgument(raw json.RawMessage) string {
+	text, _ := logDigestArgumentOf(raw)
+	return text
+}
+
+// argument is logDigestArgument, with the secrets of an input that has no text
+// hidden in its JSON after they were decoded.
+func (d *logDigest) argument(raw json.RawMessage) string {
+	if text, found := logDigestArgumentOf(raw); found {
+		return text
+	}
+	return d.json(raw)
+}
+
+// json is raw JSON as text, with each of its texts hidden after it was decoded:
+// JSON writes a quote in a secret as \", which a hidden text would not match.
+func (d *logDigest) json(raw []byte) string {
+	return logRawHideLine(raw, d.scrub.fresh())
+}
+
+// logDigestArgumentOf is the text of logDigestArgument, and false when the
+// input has none, so that the text is the JSON itself.
+func logDigestArgumentOf(raw json.RawMessage) (string, bool) {
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
-		return text
+		return text, true
 	}
 	var object map[string]json.RawMessage
 	if json.Unmarshal(raw, &object) != nil {
-		return string(raw)
+		return string(raw), false
 	}
 	for _, key := range []string{"command", "cmd", "file_path", "pattern", "query", "url", "path", "prompt"} {
 		if json.Unmarshal(object[key], &text) == nil {
-			return text
+			return text, true
 		}
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -289,10 +311,10 @@ func logDigestArgument(raw json.RawMessage) string {
 			break
 		}
 		if text, ok := value.(string); ok {
-			return text
+			return text, true
 		}
 	}
-	return string(raw)
+	return string(raw), false
 }
 
 func logDigestInt(value *int64) any {

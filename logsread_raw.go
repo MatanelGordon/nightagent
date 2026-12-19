@@ -154,7 +154,7 @@ func (e *engine) logRawSession(ref logRef, view string) (string, error) {
 		}
 		parts := logDigestOpen(0, events.scrubber()).line(line, next)
 		if part, found := logRawFind(parts, ref.Part); found && part.event != sessionFailed {
-			return logRawHide(part.full), nil
+			return logRawPartText(part), nil
 		}
 	}
 	return logRawWithBefore(f, ref, line, next, view)
@@ -193,7 +193,7 @@ func logRawWithBefore(f *logReadFile, ref logRef, line, next []byte, view string
 	if !found {
 		return "", logReadGone("this row is not in its line any more")
 	}
-	return logRawHide(part.full), nil
+	return logRawPartText(part), nil
 }
 
 func logRawFind(parts []logDigestPart, number int) (logDigestPart, bool) {
@@ -205,9 +205,13 @@ func logRawFind(parts []logDigestPart, number int) (logDigestPart, bool) {
 	return logDigestPart{}, false
 }
 
-// logRawHide hides the secrets of a whole text.
-func logRawHide(text string) string {
-	return events.scrubber().text(text)
+// logRawPartText is the full text of a row with its secrets hidden. A row
+// whose text is its line of JSON is hidden as that line is.
+func logRawPartText(part logDigestPart) string {
+	if part.line {
+		return logRawHideLine([]byte(part.full), events.scrubber())
+	}
+	return events.scrubber().text(part.full)
 }
 
 // logRawHideLine is a line with its secrets hidden. A line of JSON keeps its
