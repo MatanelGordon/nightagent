@@ -281,7 +281,7 @@ For lines without an entry in `.times` (from before this feature, or because the
 
 A session line can be 4 MB long, so the browser and the model get a short form made by the server: an event, one line of text (at most 300 characters) and a few fields (at most 600 characters). One row per message part, so two tool calls in one line are two rows. [events.md](events.md) lists the `session.*` events and the text of each. They are never written to the application log.
 
-The reader goes through a session in order and remembers the open tool calls, so a failed result names the command it belongs to. If a range starts in the middle of a session, the part before it is read for this but not sent. With `after` (Follow), only the 4 MB before that row are read, and nothing if the session has no new line, so following stays cheap; a command that began earlier is then missing from a failed result.
+The reader goes through a session in order and remembers the open tool calls, so a failed result names the command it belongs to. If a range starts in the middle of a session, the part before it is read for this but not sent. With `after` (Continue, Load from, Follow), the reader goes on behind the last row it sent, with the open calls and times it already had, and reads nothing if the session has no new line, so following stays cheap. Only when it has no such state (after a restart of the service) does it read the 4 MB before that row, seeded with the times and calls it knows; a command that began earlier can then be missing from a failed result, but no row comes twice.
 
 The full text of a row, or its original line, is loaded only when someone opens it.
 
