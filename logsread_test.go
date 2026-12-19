@@ -536,6 +536,26 @@ func TestLogRangeLimit(t *testing.T) {
 			t.Fatalf("%d rows in all", len(refs))
 		}
 	})
+	t.Run("100 MB of text", func(t *testing.T) {
+		e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step))
+		line := strings.Repeat("v", 1<<20-1)
+		var lines []string
+		var times []int64
+		for i := 0; i < 101; i++ {
+			lines = append(lines, line)
+			times = append(times, moment.Add(time.Duration(i)*time.Second).UnixMilli())
+		}
+		logReadTestSession(t, s, at, lines, times, time.Time{})
+		q := logQuery{From: logReadTestDay, Steps: []where{at}, MaxRows: logsMaxRows, MaxBytes: logsMaxBytes}
+		_, rows, end := logReadTestRange(t, e, q)
+		if len(rows) != 100 || end.MoreFrom != logsStamp(moment.Add(100*time.Second)) {
+			t.Fatalf("%d rows of 1 MB, more from %s", len(rows), end.MoreFrom)
+		}
+		q.After = logReadTestAfter(t, end)
+		if _, rows, end = logReadTestRange(t, e, q); len(rows) != 1 || end.MoreFrom != "" {
+			t.Fatalf("the rest: %d rows, %+v", len(rows), end)
+		}
+	})
 	t.Run("200,000 rows", func(t *testing.T) {
 		e, s := logReadTestEngine(t)
 		var b strings.Builder
