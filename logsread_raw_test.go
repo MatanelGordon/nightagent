@@ -106,7 +106,7 @@ func TestLogRaw(t *testing.T) {
 	})
 	t.Run("download", func(t *testing.T) {
 		response := httptest.NewRecorder()
-		logsRawAnswer(response, httptest.NewRequest("GET", "/api/logs/raw", nil), logsRawAsk{ref: appRef, view: "line", download: true}, e.logRaw)
+		logsRawAnswer(response, httptest.NewRequest("GET", "/api/logs/raw", nil), logsRawAsk{ref: appRef, view: "line", download: true}, e.logRawText)
 		if response.Code != 200 || response.Body.String() != strings.TrimSuffix(record, "\n") {
 			t.Errorf("%d %q", response.Code, response.Body)
 		}

@@ -147,17 +147,12 @@ func TestLogsAPIAnswers(t *testing.T) {
 	text := []rune(strings.Repeat("שורה ארוכה 🌙 ", 30000))
 	parts := 0
 	read := func(fail int) logsTexts {
-		return func(ref, view string, offset, length int) (logText, error) {
+		return func(ref, view string) (string, error) {
 			parts++
 			if parts == fail {
-				return logText{}, errLogGone
+				return "", errLogGone
 			}
-			end := min(offset+length, len(text))
-			next := end
-			if end == len(text) {
-				next = 0
-			}
-			return logText{Text: string(text[offset:end]), Next: next, Total: len(text)}, nil
+			return string(text), nil
 		}
 	}
 	raw := httptest.NewRequest("GET", "/api/logs/raw?ref=a:20261218T170000.000Z:5", nil)
@@ -167,19 +162,18 @@ func TestLogsAPIAnswers(t *testing.T) {
 	if json.Unmarshal(response.Body.Bytes(), &part); response.Code != 200 || part.Text != string(text[6000:12000]) || part.Next != 12000 || part.Total != len(text) {
 		t.Errorf("a part: %d, next %d of %d", response.Code, part.Next, part.Total)
 	}
+	// A download reads the text once, and a row that is gone is a 404 before its first byte.
 	parts = 0
 	response = httptest.NewRecorder()
 	logsRawAnswer(response, raw, logsRawAsk{ref: "a:20261218T170000.000Z:5", view: "line", length: 6000, download: true}, read(0))
-	if response.Code != 200 || response.Body.String() != string(text) || parts != 2 || response.Header().Get("Content-Disposition") != `attachment; filename="nightagent-line.txt"` {
-		t.Errorf("the download: %d, %d of %d characters in %d parts, %q", response.Code, utf8.RuneCount(response.Body.Bytes()), len(text), parts, response.Header().Get("Content-Disposition"))
+	if response.Code != 200 || response.Body.String() != string(text) || parts != 1 || response.Header().Get("Content-Disposition") != `attachment; filename="nightagent-line.txt"` {
+		t.Errorf("the download: %d, %d of %d characters in %d reads, %q", response.Code, utf8.RuneCount(response.Body.Bytes()), len(text), parts, response.Header().Get("Content-Disposition"))
 	}
-	for fail, want := range map[int]int{1: 404, 2: 200} {
-		parts = 0
-		response = httptest.NewRecorder()
-		logsRawAnswer(response, raw, logsRawAsk{ref: "a:20261218T170000.000Z:5", view: "text", length: 6000, download: true}, read(fail))
-		if response.Code != want || fail == 2 && utf8.RuneCount(response.Body.Bytes()) != logsRawMax {
-			t.Errorf("a download whose part %d is gone: %d with %d characters", fail, response.Code, utf8.RuneCount(response.Body.Bytes()))
-		}
+	parts = 0
+	response = httptest.NewRecorder()
+	logsRawAnswer(response, raw, logsRawAsk{ref: "a:20261218T170000.000Z:5", view: "text", length: 6000, download: true}, read(1))
+	if response.Code != 404 || response.Header().Get("Content-Disposition") != "" {
+		t.Errorf("a download whose row is gone: %d, %q", response.Code, response.Header().Get("Content-Disposition"))
 	}
 	parts = 0
 	response = httptest.NewRecorder()

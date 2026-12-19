@@ -115,7 +115,7 @@ func TestLogRangeStepNames(t *testing.T) {
 			t.Errorf("the state looked at the step log of an unsafe name: %+v", step)
 		}
 	}
-	if _, err := e.logRawSession(logRef{Run: night.ID, Step: "../../outside.md"}, "line"); err == nil {
+	if _, err := e.logRawSessionFile(logRef{Run: night.ID, Step: "../../outside.md"}); err == nil {
 		t.Error("the full text of a step with an unsafe name was read")
 	}
 

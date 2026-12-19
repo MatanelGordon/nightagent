@@ -152,45 +152,53 @@ type logsRawAsk struct {
 	download       bool
 }
 
-// logsTexts is the reader of a row's full text, e.logRaw.
-type logsTexts func(ref, view string, offset, length int) (logText, error)
+// logsTexts is the reader of all of a row's full text, e.logRawText.
+type logsTexts func(ref, view string) (string, error)
 
+// logsRawPlaces bounds the raw requests that make a full text at once: each
+// may read, decode and hide a line of 32 MB. A part waits for a place; the
+// page reads one part after the other.
+var logsRawPlaces = make(chan struct{}, logsSlots)
+
+// logsRaw answers api/logs/raw. A download is one of the four long requests.
 func (e *engine) logsRaw(w http.ResponseWriter, r *http.Request, values url.Values) {
 	ask, err := e.logsRawQuery(values)
 	if err != nil {
 		apiError(w, http.StatusBadRequest, err)
 		return
 	}
-	logsRawAnswer(w, r, ask, e.logRaw)
+	if ask.download {
+		if !logsTake(w) {
+			return
+		}
+		defer func() { <-logsBusy }()
+	}
+	select {
+	case logsRawPlaces <- struct{}{}:
+		defer func() { <-logsRawPlaces }()
+	case <-r.Context().Done():
+		return // the client went away while it waited
+	}
+	logsRawAnswer(w, r, ask, e.logRawText)
 }
 
 // logsRawAnswer answers a part of the full text of a row or of its original
 // line, or with download=1 all of it as a file.
+// The text is read once, before the answer begins, so a file that fails or
+// changes gives the status of its error and never a download that ends short.
 func logsRawAnswer(w http.ResponseWriter, r *http.Request, ask logsRawAsk, read logsTexts) {
-	if !ask.download {
-		text, err := read(ask.ref, ask.view, ask.offset, ask.length)
-		if err != nil {
-			logsFailed(w, r, err)
-			return
-		}
-		respond(w, text)
-		return
-	}
-	text, err := read(ask.ref, ask.view, 0, logsRawMax)
+	text, err := read(ask.ref, ask.view)
 	if err != nil {
 		logsFailed(w, r, err)
 		return
 	}
+	if !ask.download {
+		respond(w, logRawPart(text, ask.offset, ask.length))
+		return
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="nightagent-`+ask.view+`.txt"`)
-	for {
-		if _, err := io.WriteString(w, text.Text); err != nil || text.Next == 0 {
-			return
-		}
-		if text, err = read(ask.ref, ask.view, text.Next, logsRawMax); err != nil {
-			return // the answer has begun, so it ends short
-		}
-	}
+	_, _ = io.WriteString(w, text) // a client that went away ends it
 }
 
 func (e *engine) logsRawQuery(values url.Values) (logsRawAsk, error) {
