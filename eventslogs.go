@@ -64,3 +64,24 @@ var (
 	sessionOther = defineSession(eventDef{Name: "session.other", Level: "debug",
 		Meaning: "Any other line. The message gives its type and subtype"})
 )
+
+// The chat of the Logs page writes these two (events.md, section 6). They are
+// in the registry with the events of events.go, so the tests, the filter menu
+// and the model know them. A record never holds the question itself.
+var (
+	chatAnswered = define(eventDef{Name: "chat.answered", Level: "info",
+		Meaning: "A question about the logs was answered. Never the question itself",
+		Fields: []fieldDef{
+			field("calls", "Calls to the model server for the question, the answer included"),
+			field("prompt_tokens", "Tokens sent for the question, as the server counted them or as estimated"),
+			field("completion_tokens", "Tokens of the replies, as the server counted them or as estimated"),
+			field("duration_ms", "How long the calls of the question took together"),
+		}})
+	chatFailed = define(eventDef{Name: "chat.failed", Level: "warn",
+		Meaning: "A model call of the chat failed",
+		Hint:    "Check address, token and model on the Report model tab with Test.",
+		Fields: []fieldDef{
+			field("status?", "The HTTP status of the model server, if it answered"),
+			field("kind", "The kind of the call: action, notes or answer"),
+		}})
+)

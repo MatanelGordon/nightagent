@@ -1,20 +1,26 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
 )
 
-// The chat of the Logs page (specification, section 9): the browser runs the
-// loop, and the server passes single model calls on. These are the signature of
-// the plan with a stub, and what GET api/logs says about the chat: whether it is
-// ready, why not, and its limits. page-chat fills the rest.
+// The chat of the Logs page (specification, section 9). The browser runs the
+// loop of a question; the server passes single model calls on. It holds the
+// token and the instructions, fills the template, hides secrets, counts the
+// tokens, lets one call through at a time and keeps no conversation. This file
+// reads a call and fills the template; logschat_call.go makes the call.
 
 // logChatWords are the words in braces that the template must keep.
 var logChatWords = []string{"{events}", "{overview}", "{history}", "{question}", "{work}", "{results}", "{task}"}
@@ -23,7 +29,82 @@ const (
 	logChatSmallest = 8000 // below this limit of one call the chat is off
 	logChatSpare    = 200  // tokens of each call that stay free
 	logChatCalls    = 16   // calls of one question at most, the answer included
+	logChatRounds   = 12   // lookups of one question at most, the highest logs.chat_rounds
+	logChatParts    = 6    // parts of one scan at most
+	logChatBusy     = "Another question is being answered. Try again in a moment."
 )
+
+// logChatFields are the texts of a call and their longest length in
+// characters. The limit of tokens is checked after they are put together.
+var logChatFields = []struct {
+	name string
+	most int
+}{{"overview", 6000}, {"history", 6000}, {"question", 1500}, {"work", 12000}, {"results", 100000}, {"look_for", 300}}
+
+// logChatTasks are the texts of {task}, one for each kind (section 9.5).
+var logChatTasks = map[string]string{
+	"action": "Choose the next action. Reply with one JSON object with the keys note, action, sql, target and question. Put what the last result showed into note, at most 300 characters. Leave keys that the action does not use empty. Lookups left: {n}.",
+	"notes":  `Read the rows in <results>, part {i} of {n}. Write at most 120 words about: {question}. Name the rows as [#id]. Write "nothing" if there is nothing.`,
+	"answer": "Write the answer for the operator in the language of the question. Begin with the answer itself. At most 250 words. Name the rows that show it as [#id]. Say what you could not find. If a query would help the operator to look further, add it in an sql code block, at most three.",
+}
+
+// logChatAsk is one call of the browser (specification, section 11).
+type logChatAsk struct {
+	Kind        string       `json:"kind"`
+	Overview    string       `json:"overview"`
+	History     string       `json:"history"`
+	Question    string       `json:"question"`
+	Work        string       `json:"work"`
+	Results     string       `json:"results"`
+	LookupsLeft int          `json:"lookups_left"`
+	Part        int          `json:"part"`
+	Parts       int          `json:"parts"`
+	LookFor     string       `json:"look_for"`
+	Spent       logChatSpent `json:"spent"`
+}
+
+// logChatSpent is what the question used before this call.
+type logChatSpent struct {
+	Calls      int   `json:"calls"`
+	Prompt     int   `json:"prompt"`
+	Completion int   `json:"completion"`
+	Ms         int64 `json:"ms"`
+}
+
+// logChatTurn lets one call of the chat through at a time, of every tab.
+var logChatTurn = make(chan struct{}, 1)
+
+// logChatMemory is what the chat learned about the model server. It is kept
+// until the settings change, which gives the engine new settings.
+var logChatMemory struct {
+	sync.Mutex
+	settings *settings
+	noSchema bool   // the server refused response_format
+	tokenize string // "messages" (the default), "text" (refuses messages) or "none"
+}
+
+// logChatRemembered is what is known about the model server of these settings.
+func logChatRemembered(s *settings) (noSchema bool, tokenize string) {
+	logChatMemory.Lock()
+	defer logChatMemory.Unlock()
+	if logChatMemory.settings != s {
+		return false, "messages"
+	}
+	return logChatMemory.noSchema, logChatMemory.tokenize
+}
+
+// logChatLearn notes something about the model server of these settings.
+func logChatLearn(s *settings, noSchema bool, tokenize string) {
+	logChatMemory.Lock()
+	defer logChatMemory.Unlock()
+	if logChatMemory.settings != s {
+		logChatMemory.settings, logChatMemory.noSchema, logChatMemory.tokenize = s, false, "messages"
+	}
+	logChatMemory.noSchema = logChatMemory.noSchema || noSchema
+	if tokenize != "" {
+		logChatMemory.tokenize = tokenize
+	}
+}
 
 // logChatInfo is what GET api/logs says about the chat. Context is L of section
 // 9.3, Reply is R, and Limit is what one call may send.
@@ -92,11 +173,115 @@ func logChatNumber(n int) string {
 // logChat passes one model call of the chat on. logsapi.go has checked its kind.
 func (e *engine) logChat(w http.ResponseWriter, r *http.Request) {
 	e.mu.Lock()
-	s := e.s
+	s, model := e.s, e.model
 	e.mu.Unlock()
-	if reason := logChatStatus(s).Reason; reason != "" {
-		apiError(w, http.StatusServiceUnavailable, errors.New(reason))
+	info := logChatStatus(s)
+	if info.Reason != "" {
+		apiError(w, http.StatusServiceUnavailable, errors.New(info.Reason))
 		return
 	}
-	apiError(w, http.StatusNotImplemented, errors.New("the chat is not built yet"))
+	ask, err := logChatRead(r.Body)
+	if err != nil {
+		apiError(w, http.StatusBadRequest, err)
+		return
+	}
+	select {
+	case logChatTurn <- struct{}{}:
+		defer func() { <-logChatTurn }()
+	default:
+		apiError(w, http.StatusConflict, errors.New(logChatBusy))
+		return
+	}
+	prompt, err := logChatPrompt(s, ask)
+	if err != nil {
+		apiError(w, http.StatusServiceUnavailable, err)
+		return
+	}
+	call := &logChatCall{s: s, info: info, ask: ask, prompt: prompt, model: model(s), start: time.Now()}
+	call.run(w, r)
+}
+
+// logChatRead reads a call and refuses one that is wrong, by the name of its field.
+func logChatRead(body io.Reader) (logChatAsk, error) {
+	var ask logChatAsk
+	decoder := json.NewDecoder(body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&ask); err != nil {
+		var wrongType *json.UnmarshalTypeError
+		switch {
+		case errors.As(err, &wrongType) && wrongType.Field != "":
+			return ask, logsMistake("%s has the wrong type", wrongType.Field)
+		case strings.HasPrefix(err.Error(), "json: unknown field "):
+			return ask, logsMistake("%s is not a field of a chat call", strings.Trim(strings.TrimPrefix(err.Error(), "json: unknown field "), `"`))
+		}
+		return ask, logsMistake("kind must be action, notes or answer, in a JSON object: %v", err)
+	}
+	return ask, ask.check()
+}
+
+// check refuses texts that are too long and numbers that cannot be.
+func (a logChatAsk) check() error {
+	texts := map[string]string{"overview": a.Overview, "history": a.History, "question": a.Question, "work": a.Work, "results": a.Results, "look_for": a.LookFor}
+	for _, f := range logChatFields {
+		if utf8.RuneCountInString(texts[f.name]) > f.most {
+			return logsMistake("%s is longer than %s characters", f.name, logChatNumber(f.most))
+		}
+	}
+	switch spent := a.Spent; {
+	case strings.TrimSpace(a.Question) == "":
+		return logsMistake("question is empty")
+	case a.LookupsLeft < 0 || a.LookupsLeft > logChatRounds:
+		return logsMistake("lookups_left must be from 0 to %d", logChatRounds)
+	case spent.Calls < 0 || spent.Calls >= logChatCalls || spent.Prompt < 0 || spent.Completion < 0 || spent.Ms < 0:
+		return logsMistake("spent must count from 0, and fewer than %d calls", logChatCalls)
+	case a.Kind != "notes":
+		return nil
+	case a.Parts < 1 || a.Parts > logChatParts || a.Part < 1 || a.Part > a.Parts:
+		return logsMistake("part must be from 1 to parts, and parts from 1 to %d", logChatParts)
+	case strings.TrimSpace(a.LookFor) == "":
+		return logsMistake("look_for is empty, and a notes call needs it")
+	}
+	return nil
+}
+
+// logChatPrompt fills the template with the parts of the call, with known
+// secrets hidden. A notes call leaves out overview, history and work so far.
+func logChatPrompt(s *settings, ask logChatAsk) (string, error) {
+	name := s.path(s.str("logs", "chat_template"))
+	template, err := os.ReadFile(name)
+	if err != nil {
+		return "", fmt.Errorf("The chat template %s cannot be read: %v", name, err)
+	}
+	hide := events.scrubber()
+	clean := func(text string) string { return hide.fresh().text(text) }
+	overview, history, work := clean(ask.Overview), clean(ask.History), clean(ask.Work)
+	task := strings.Replace(logChatTasks[ask.Kind], "{n}", strconv.Itoa(ask.LookupsLeft), 1)
+	if ask.Kind == "notes" {
+		overview, history, work = "", "", ""
+		task = strings.NewReplacer("{i}", strconv.Itoa(ask.Part), "{n}", strconv.Itoa(ask.Parts), "{question}", clean(ask.LookFor)).Replace(logChatTasks["notes"])
+	}
+	return strings.NewReplacer("{events}", logChatEvents(), "{overview}", overview, "{history}", history, "{question}", clean(ask.Question),
+		"{work}", work, "{results}", clean(ask.Results), "{task}", task).Replace(string(template)), nil
+}
+
+// logChatEvents names every event for {events}, one line per area, in the
+// order of the registry and then the session rows.
+func logChatEvents() string {
+	var areas []string
+	names := map[string][]string{}
+	for _, d := range append(append([]*eventDef{}, eventList...), sessionEvents...) {
+		area, _, _ := strings.Cut(d.Name, ".")
+		if d.Retired {
+			continue
+		}
+		if names[area] == nil {
+			areas = append(areas, area)
+		}
+		names[area] = append(names[area], d.Name)
+	}
+	lines := make([]string, len(areas))
+	for i, area := range areas {
+		lines[i] = strings.Join(names[area], ", ")
+	}
+	return strings.Join(lines, "\n")
 }
