@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -187,53 +186,6 @@ func containsAny(text string, words []string) bool {
 		}
 	}
 	return false
-}
-
-// settingSecrets are the secret values of the settings that are long enough.
-func settingSecrets(s *settings) []string {
-	var values []string
-	for _, key := range [][2]string{{"report", "token"}, {"server", "password"}} {
-		if secret := s.str(key[0], key[1]); len(secret) >= minSettingSecret {
-			values = append(values, secret)
-		}
-	}
-	return values
-}
-
-// environmentSecrets are the values of variables whose names look secret.
-func environmentSecrets() []string {
-	var values []string
-	for _, entry := range os.Environ() {
-		name, value, _ := strings.Cut(entry, "=")
-		if secretKey.MatchString(name) && len(value) >= minEnvironmentSecret {
-			values = append(values, value)
-		}
-	}
-	return values
-}
-
-// claudeSecrets are the values in env of the service account's Claude settings,
-// and of the managed settings, whose names look secret. A file that cannot be
-// read has none.
-func claudeSecrets() []string {
-	paths := []string{managedSettings}
-	if target, err := settingsTarget(""); err == nil {
-		paths = append(paths, target)
-	}
-	var values []string
-	for _, path := range paths {
-		file, err := loadClaudeSettings(path)
-		if err != nil {
-			continue
-		}
-		variables, _ := file.tree["env"].(map[string]any)
-		for name, value := range variables {
-			if text, ok := value.(string); ok && secretKey.MatchString(name) && len(text) >= minEnvironmentSecret {
-				values = append(values, text)
-			}
-		}
-	}
-	return values
 }
 
 // cutText shortens a text to at most limit characters. What is cut ends with ….

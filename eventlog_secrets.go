@@ -1,0 +1,56 @@
+package main
+
+// The secrets that the log hides: those of the settings, kept from the start
+// on, those of the environment, and those of Claude's settings, read again
+// when that file changes.
+
+// outsideSecrets are the secrets of the environment and of Claude's
+// settings, read outside mu.
+type outsideSecrets struct {
+	env, claude []string
+	claudeAt    string // the size and time of Claude's settings before they were read
+}
+
+// readOutside reads the environment and Claude's settings for secrets.
+func (l *eventLog) readOutside() outsideSecrets {
+	l.mu.Lock()
+	environ := l.environ
+	l.mu.Unlock()
+	claude, at := readClaude()
+	return outsideSecrets{env: environmentSecrets(environ()), claude: claude, claudeAt: at}
+}
+
+// addSecrets keeps new secrets until the end of the process, and makes the
+// scrubber of the records again. The caller holds mu.
+func (l *eventLog) addSecrets(values []string) {
+	for _, secret := range values {
+		l.secrets[secret] = true
+	}
+	l.rebuild()
+}
+
+// rebuild makes the scrubber of the records from the secrets. The caller holds mu.
+func (l *eventLog) rebuild() {
+	l.hide = newScrubber(append(l.secretValues(), l.env...))
+}
+
+func (l *eventLog) secretValues() []string {
+	values := make([]string, 0, len(l.secrets))
+	for secret := range l.secrets {
+		values = append(values, secret)
+	}
+	return values
+}
+
+// scrubber returns a new scrubber with the current and all earlier secrets.
+// The environment is the one read at open or configure.
+func (l *eventLog) scrubber() *scrubber {
+	l.mu.Lock()
+	values := append(l.secretValues(), l.env...)
+	environ, reread := l.environ, l.reread
+	l.mu.Unlock()
+	if reread {
+		values = append(values, environmentSecrets(environ())...)
+	}
+	return newScrubber(values)
+}
