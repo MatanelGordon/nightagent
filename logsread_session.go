@@ -178,6 +178,7 @@ func (s *logReadSession) read() error {
 	}
 	parts := s.digest.line(line, s.lines.peek(logReadPeek))
 	s.marks.saw(at, s.lines.offset, line, parts)
+	s.lines.release() // the rows wait for their turn, the line does not
 	if s.after == nil && ms < s.q.From.UnixMilli() || s.after != nil && at < s.after.Offset {
 		return nil
 	}

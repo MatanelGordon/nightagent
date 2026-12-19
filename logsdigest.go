@@ -256,7 +256,7 @@ func (d *logDigest) started(how, model string) []logDigestPart {
 // called is the row of a tool call, which the digest remembers for its result.
 func (d *logDigest) called(number int, id, tool, input string) logDigestPart {
 	if id != "" {
-		d.calls[id] = logDigestCall{tool: tool, input: input}
+		d.calls[id] = logDigestCall{tool: tool, input: logDigestShownHead(input, logDigestInput+logDigestSlack)} // all that its result row shows of it
 	}
 	shown := d.text(input)
 	return d.part(number, sessionToolCalled, d.text(tool)+": "+shown, fields{"call": d.text(id), "tool": d.text(tool), "input": logDigestHead(shown, logDigestInput)}, input)
