@@ -18,10 +18,10 @@
 |---|---|---|---|---|
 | 0 | base | Claude subagent | | **merged** 03:20 (d89788f): 154 Go tests, `make e2e`, `e2e-logs PART=settings` pass in its worktree; no contract changed |
 | 0' | recorder (page-samples step 2: the four `*-tools.jsonl` recorded in the VM) | Claude subagent | Lima VM `nightagent-logs` (made for this plan) | **merged** 02:45: all four recorded (claude-code 2.1.353, codex 0.179.0, copilot 1.0.129, pi 1.10.0); shapes in `gates/record-tools.md` |
-| 0' | standins | Nemotron, 2 iterations | dropped | both iterations failed review (malformed SSE, placeholder script, duplicated loops, corrupted text); branch dropped. Goes to a Claude worker `standins2` when a slot is free |
-| 1 | log-writer | Claude | `.wt-nightagent-logs/log-writer`, ports 29210-29219 | running since 03:22 |
+| 0' | standins | Nemotron, 2 iterations | dropped | failed review twice; redone by `standins2` (Claude, `.wt-nightagent-logs/standins2`, running since 03:50) |
+| 1 | log-writer | Claude | | **merged** 04:05: 74 tests incl. race clean; BenchmarkEmit 21-35 µs; coverage eventlog 94 %, scrub 98.9 %; split into 7 files ≤ 285 lines on request. `log.write_resumed` is written at every level; run/step/schedule names are scrubbed too (A7) |
 | 1 | log-runs | Claude | `.wt-nightagent-logs/log-runs`, ports 29890-29899 | running since 03:22 |
-| 1 | log-service | Claude | `.wt-nightagent-logs/log-service`, ports 27370-27379 | running since 03:22 |
+| 1 | log-service | Claude | | **merged** 04:05: 328 tests and subtests pass; `log` kept only for `http.Server.ErrorLog` and terminal commands (TestNoOtherLogging must allow `main.go` usage and command errors, `service.go` serverLog). CONTRACT: `resultHasPage` is called only from `recover`, so no `request.failed` there |
 | 1 | page-frame | Claude | `.wt-nightagent-logs/page-frame`, ports 27700-27709 | running since 03:22 |
 | 1 | page-samples | Nemotron | | waits for standins2 (both own `logsfixtures_test.go`) |
 
