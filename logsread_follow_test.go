@@ -178,13 +178,20 @@ func TestLogRangeDamaged(t *testing.T) {
 
 // TestLogRangeSecrets hides what the settings, the environment and the form of
 // a key call secret, also in a private key over several lines of a session
-// whose range begins inside it.
+// whose range begins inside it, in a secret that blanks pull into the text of
+// a row, and in the state line.
 func TestLogRangeSecrets(t *testing.T) {
-	t.Setenv("NIGHTAGENT_TEST_API_TOKEN", `tok"en-12345678`)
+	const token = `tok"en-12345678`
+	t.Setenv("NIGHTAGENT_TEST_API_TOKEN", token)
 	at := func(seconds int) time.Time { return logReadTestDay.Add(time.Duration(seconds) * time.Second) }
 	place := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
-	e, s := logReadTestEngine(t, logReadTestRun(place.Run, place.Step))
+	night := logReadTestRun(place.Run, place.Step)
+	night.Origin = &origin{ScheduleID: "nightly-" + token}
+	night.Steps[0].Status, night.Steps[0].Branch, night.Steps[0].Report = "failed", "nightagent/"+token, "report "+token
+	night.Steps[0].Events = []event{{At: at(6), Status: "failed", Note: "the harness reported: fatal: unable to access 'https://x:" + token + "@github.com/a/b' with ghp_abcdefghijklmnopqrstuvwxyz0123"}}
+	e, s := logReadTestEngine(t, night)
 	logReadTestFile(t, s, at(0), logReadTestRecord(at(0), "step.failed", place, `the harness said tok"en-12345678`, fields{"err": `tok"en-12345678 and sk-ant-api03-abcdefghijklmnopqrstuvwxyz`, "last_lines": []string{"Bearer abcdefghijklmnop"}}))
+	behind := "[stderr] x" + strings.Repeat(" ", logDigestMessage+logDigestSlack-1-(len(token)-1)) + token
 	logReadTestSession(t, s, place, []string{
 		"[stderr] -----BEGIN RSA PRIVATE KEY-----",
 		"[stderr] MIIEpAIBAAKCAQEA1234567890abcdefghijklmnopqrstuvwxyzABCDEF",
@@ -192,13 +199,14 @@ func TestLogRangeSecrets(t *testing.T) {
 		"[stderr] -----END RSA PRIVATE KEY----- and on",
 		"plain after the key",
 		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"x","content":"cat .env\nTOKEN=tok\"en-12345678\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ\n-----END OPENSSH PRIVATE KEY-----","is_error":true}]}}`,
-	}, []int64{at(1).UnixMilli(), at(2).UnixMilli(), at(3).UnixMilli(), at(4).UnixMilli(), at(5).UnixMilli(), at(6).UnixMilli()}, time.Time{})
+		behind,
+	}, []int64{at(1).UnixMilli(), at(2).UnixMilli(), at(3).UnixMilli(), at(4).UnixMilli(), at(5).UnixMilli(), at(6).UnixMilli(), at(7).UnixMilli()}, time.Time{})
 	for _, from := range []time.Time{at(0), at(2), at(3)} {
-		_, rows, _ := logReadTestRange(t, e, logQuery{From: from, App: true, Steps: []where{place}})
-		encoded, err := json.Marshal(rows)
+		state, rows, _ := logReadTestRange(t, e, logQuery{From: from, App: true, Steps: []where{place}})
+		encoded, err := json.Marshal(append([]logRow{{State: state}}, rows...))
 		must(t, err)
 		text := string(encoded)
-		for _, secret := range []string{"12345678", "MIIEpA", "bm90IGEg", "b3BlbnNz", "abcdefghijklmnop", "sk-ant-api03"} {
+		for _, secret := range []string{"12345678", "en-1234567", "MIIEpA", "bm90IGEg", "b3BlbnNz", "abcdefghijklmnop", "sk-ant-api03", "ghp_"} {
 			if strings.Contains(text, secret) {
 				t.Errorf("from %s the range shows %s: %s", from.Format(time.TimeOnly), secret, text)
 			}

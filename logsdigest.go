@@ -190,7 +190,7 @@ func (d *logDigest) plain(text string) (string, string) {
 	if d.scrub.inKey || strings.Contains(text, "PRIVATE KEY") {
 		return logDigestOneLine(d.scrub.line(text), logDigestMessage), text
 	}
-	return logDigestOneLine(d.scrub.fresh().line(logDigestHead(text, logDigestMessage+logDigestSlack)), logDigestMessage), text
+	return logDigestOneLine(d.scrub.fresh().line(logDigestShownHead(text, logDigestMessage+logDigestSlack)), logDigestMessage), text
 }
 
 // keepKeyState lets the scrubber of the step log see a line of JSON that could
@@ -230,7 +230,7 @@ func (d *logDigest) firstLine(text string) string {
 
 // other is a line that the digest does not know: its type and subtype.
 func (d *logDigest) other(l *logDigestLine) logDigestPart {
-	return d.part(0, sessionOther, strings.TrimSpace(l.Type+" "+l.Subtype), nil, string(l.raw))
+	return d.part(0, sessionOther, d.text(l.Type+" "+l.Subtype), nil, string(l.raw))
 }
 
 func (d *logDigest) compacted(l *logDigestLine) []logDigestPart {
@@ -311,7 +311,7 @@ func (d *logDigest) toolDone(number int, r logDigestResult) []logDigestPart {
 // code when the line has one.
 func (d *logDigest) ended(failed bool, exit *int, f fields) []logDigestPart {
 	if model, _ := f["model"].(string); model == "" && d.model != "" {
-		f["model"] = d.model
+		f["model"] = d.text(d.model)
 	}
 	if !failed {
 		return []logDigestPart{d.part(0, sessionFinished, logDigestFinished(f), f, "")}

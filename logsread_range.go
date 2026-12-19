@@ -174,7 +174,25 @@ func (e *engine) logReadPlan(q logQuery) logReadWork {
 	for i, step := range plan.state.Steps {
 		plan.state.Steps[i].Session = logReadSessionState(plan.results, step)
 	}
+	plan.state = logReadHideState(plan.state, events.scrubber())
 	return plan
+}
+
+// logReadHideState is the state with the secrets of its texts hidden: the
+// note of a step is the error of its last state, with what a harness or Git
+// said. Runs and steps are names that NightAgent checked.
+func logReadHideState(state logRangeState, s *scrubber) logRangeState {
+	hide := func(text string) string { return s.fresh().text(text) }
+	hidden := logRangeState{Runs: make([]logRunState, len(state.Runs)), Steps: make([]logStepState, len(state.Steps))}
+	for i, r := range state.Runs {
+		r.Schedule = hide(r.Schedule)
+		hidden.Runs[i] = r
+	}
+	for i, p := range state.Steps {
+		p.Chain, p.Harness, p.Branch, p.Report, p.Note = hide(p.Chain), hide(p.Harness), hide(p.Branch), hide(p.Report), hide(p.Note)
+		hidden.Steps[i] = p
+	}
+	return hidden
 }
 
 func logReadRunState(r *run) logRunState {

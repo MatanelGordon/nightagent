@@ -62,7 +62,7 @@ func (d *logDigest) claudeAssistant(l *logDigestLine) []logDigestPart {
 		case "tool_use":
 			rows = append(rows, d.called(i, part.ID, part.Name, logDigestArgument(part.Input)))
 		default:
-			rows = append(rows, d.part(i, sessionOther, strings.TrimSpace("assistant "+part.Type), nil, string(l.raw)))
+			rows = append(rows, d.part(i, sessionOther, d.text("assistant "+part.Type), nil, string(l.raw)))
 		}
 	}
 	return rows
