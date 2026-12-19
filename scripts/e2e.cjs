@@ -473,7 +473,7 @@ async function main() {
       await page.waitForFunction(address => location.hash === address,hash);
       await heading('Logs').waitFor();
       await page.waitForFunction(() => logsDB.state.load > 0 && !logsDB.state.loading);
-      await page.getByText(/^[\d,]+ rows · loaded [\d.]+ MB · times in /).waitFor();
+      await page.getByText(/^[\d,]+ rows? · loaded [\d.]+ MB · times in /).waitFor();
       for (const area of ['range','list','sql','ask']) assert.equal(await page.locator('[data-area=' + area + ']').count(),1,'the area ' + area + ' is missing');
       assert.deepEqual(await page.getByRole('tab').allInnerTexts(),['List','SQL']);
       assert.equal(await page.locator('.sidebar a[data-page=logs]').getAttribute('aria-current'),'page');
