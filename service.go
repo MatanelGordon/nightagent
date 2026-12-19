@@ -24,31 +24,32 @@ const shutdownTimeout = 4 * time.Second
 func serve(ctx context.Context, s *settings, listen func(network, address string) (net.Listener, error)) error {
 	e, err := newEngine(s)
 	if err != nil {
-		events.close(serviceFailed, "NightAgent could not start: "+err.Error(), fields{"phase": "start", "err": err})
-		return err
+		return startFailed(err)
 	}
 	e.mode = "serve"
 	address := net.JoinHostPort(s.str("server", "bind"), strconv.Itoa(s.integer("server", "port")))
 	listener, err := listen("tcp", address)
 	if err != nil {
 		e.shutdown("", err)
-		return err
+		return loggedError{err}
 	}
-	log.Printf("NightAgent %s listening on %s%s", version, listener.Addr(), s.str("server", "base_path"))
 	// Only now, with the port open, does work begin.
+	e.started(listener.Addr().String(), fmt.Sprintf("NightAgent %s listening on %s%s", version, listener.Addr(), s.str("server", "base_path")))
 	e.startLoop()
 	if err = e.startRecurring(); err != nil { // The inbox must keep working.
-		log.Printf("recurring prompts are unavailable: %v", err)
+		events.emit(scheduleUnavailable, where{}, "Recurring prompts are off until NightAgent is restarted: "+err.Error(), fields{"err": err})
 	}
 	serving, stopServing := context.WithCancel(ctx)
-	srv := &http.Server{Handler: e.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, BaseContext: func(net.Listener) context.Context { return serving }}
+	srv := &http.Server{ErrorLog: serverLog, Handler: e.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, BaseContext: func(net.Listener) context.Context { return serving }}
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
 		<-serving.Done()
 		shutdown, done := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer done()
-		srv.Shutdown(shutdown)
+		if err := srv.Shutdown(shutdown); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+			events.emit(serverProblem, where{}, "The web server did not stop cleanly: "+err.Error(), fields{"err": err})
+		}
 	}()
 	err = srv.Serve(listener)
 	stopServing()
@@ -57,7 +58,42 @@ func serve(ctx context.Context, s *settings, listen func(network, address string
 		err = nil
 	}
 	e.shutdown("signal", err)
-	return err
+	if err != nil {
+		return loggedError{err}
+	}
+	return nil
+}
+
+// started writes service.started. It comes after the lock, the log and the
+// recovery, and before any work.
+func (e *engine) started(address, message string) {
+	events.emit(serviceStarted, where{}, message, fields{"version": version, "mode": e.mode, "address": address, "previous_stop": e.previous.Stop, "runs": len(e.runs)})
+}
+
+// startFailed records an error that came before there was an engine. Without
+// the lock the log has no files, so it goes to the journal only.
+func startFailed(err error) error {
+	events.close(serviceFailed, "NightAgent could not start: "+err.Error(), fields{"phase": "start", "err": err})
+	return loggedError{err}
+}
+
+// loggedError is an error that the log already holds, so main does not print
+// it a second time.
+type loggedError struct{ error }
+
+func (e loggedError) Unwrap() error { return e.error }
+
+// serverLog takes what net/http writes about itself, such as a crash in a
+// request with its stack, and makes one server.problem of each message.
+var serverLog = log.New(serverProblems{}, "", 0)
+
+type serverProblems struct{}
+
+func (serverProblems) Write(b []byte) (int, error) {
+	text := strings.TrimRight(string(b), "\n")
+	first, _, _ := strings.Cut(text, "\n")
+	events.emit(serverProblem, where{}, "The web server had an internal error: "+first, fields{"err": text})
+	return len(b), nil
 }
 
 // runNow starts the inbox and waits for its run. If the service owns the share,
@@ -68,9 +104,9 @@ func runNow(ctx context.Context, s *settings) error {
 		return askService(ctx, s)
 	}
 	if err != nil {
-		events.close(serviceFailed, "NightAgent could not start: "+err.Error(), fields{"phase": "start", "err": err})
-		return err
+		return startFailed(err)
 	}
+	e.started("", "NightAgent "+version+" started for run-now, without the service")
 	e.startLoop()
 	e.mu.Lock()
 	r, err := e.trigger("manual", time.Now())
@@ -86,6 +122,7 @@ func runNow(ctx context.Context, s *settings) error {
 		e.shutdown("signal", nil)
 	case err != nil:
 		e.shutdown("finished", err)
+		return loggedError{err}
 	default:
 		e.shutdown("finished", nil)
 		fmt.Println("Finished", r.ID)

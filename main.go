@@ -20,7 +20,10 @@ var commandsWithArguments = []string{"claude-setup", "claude-import", "schedule"
 
 func main() {
 	if err := cli(); err != nil {
-		log.Print(err)
+		var logged loggedError
+		if !errors.As(err, &logged) { // The service wrote it to the journal already.
+			log.Print(err)
+		}
 		os.Exit(1)
 	}
 }
@@ -56,17 +59,17 @@ func cli() error {
 	}
 	if *environment != "" {
 		if err = setEnvironment(*environment); err != nil {
-			return err
+			return beforeStart(command, err)
 		}
 	}
 	s, err := loadSettings(path)
 	if err != nil {
-		return err
+		return beforeStart(command, err)
 	}
 	if command == "schedule" { // Before signals are caught, so Ctrl-C ends a half-typed prompt.
 		return runSchedule(context.Background(), s, flags.Args()[1:])
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := stopContext()
 	defer cancel()
 	switch command {
 	case "serve":
@@ -112,6 +115,22 @@ func cli() error {
 		return fmt.Errorf("unknown command %q", command)
 	}
 }
+
+// beforeStart is an error before the settings are known. For the service and
+// run-now it is their service.failed, in the journal.
+func beforeStart(command string, err error) error {
+	if command == "serve" || command == "run-now" {
+		return startFailed(err)
+	}
+	return err
+}
+
+// stopContext ends when systemd or the terminal asks NightAgent to stop. A
+// second signal during the stop is caught too, so the stop stays orderly.
+func stopContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+}
+
 func doctor(ctx context.Context, s *settings) error {
 	var failures []error
 	check := func(name string, err error) {
