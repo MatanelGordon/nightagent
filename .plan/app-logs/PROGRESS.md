@@ -38,6 +38,7 @@
 - Pi: a failure has `isError:true` and `structuredContent.exit_code`; each message repeats in `message_start`, `turn_end`, `agent_end`.
 
 ## Open items for later workers
+- Review finding to raise: `secretKey` (`settingsmerge.go`) matches `auth` inside `GIT_AUTHOR_NAME`, so the scrubber hides an author name such as "NightAgent" in every record when the service's environment has it. The tests also read the real environment (they failed with `GIT_AUTHOR_NAME=NightAgent` exported). Never export the commit identity in a shell that runs tests.
 - **Before the push:** two commits carry the account's name instead of the neutral author: `1c39267 docs: name the recorder's worktree` (coordinator) and `b433a1c style: format the reader's tests` (page-reader). Rewrite their author and committer once, after the last merge, over `d9df07d..feat/app-logs` (e.g. `git filter-branch --env-filter` that changes only those), then check with the gate. Not earlier: running workers' branches contain them.
 - `testdata/logs/make-night.py` writes the records-only `range.jsonl`; after running it, run `go test -run TestLogRangeFixture -update`.
 - `range.jsonl`: page-samples writes it for app=1 only; page-reader regenerates it with `app=1&steps=all` (`-update` on `TestLogRangeFixture`), so list and chat test against records and sessions together.
