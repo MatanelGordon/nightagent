@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"time"
 )
@@ -9,8 +8,8 @@ import (
 // Reading the log for the Logs page: NightAgent's own records and the rows of
 // step sessions for one range, in time order (specification, sections 7 and 11).
 // logsapi.go has checked every parameter before these are called, and none of
-// them holds the engine lock while it reads files. These are the signatures of
-// the plan with the simplest bodies: an empty range. page-reader fills them.
+// them holds the engine lock while it reads files: logsread_range.go reads a range,
+// logsread_app.go the log files and logsread_session.go the step logs.
 
 // logQuery is a range and its sources.
 type logQuery struct {
@@ -117,15 +116,6 @@ var errLogGone = errors.New("the file of this row has been removed")
 // logSize says how many bytes and rows the range has, per source.
 func (e *engine) logSize(q logQuery) (logSize, error) {
 	return logSize{Sources: []logSourceSize{}}, nil
-}
-
-// logRange gives the state line, then every row of the range in time order, and
-// returns the end line. It stops when each returns an error or ctx ends.
-func (e *engine) logRange(ctx context.Context, q logQuery, each func(logRow) error) (logEnd, error) {
-	if err := each(logRow{State: &logRangeState{Runs: []logRunState{}, Steps: []logStepState{}}}); err != nil {
-		return logEnd{}, err
-	}
-	return logEnd{End: true, Last: []string{}}, nil
 }
 
 // logRaw gives length characters from offset of the readable text of a row
