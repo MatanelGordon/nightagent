@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"slices"
+	"sort"
 	"time"
 )
 
@@ -42,6 +46,78 @@ type logRow struct {
 	Data     fields         `json:"data,omitempty"`
 	Exact    *bool          `json:"exact,omitempty"` // false: the time is estimated
 	Bytes    int64          `json:"bytes,omitempty"` // the size of the original line
+	order    []string       // the fields of Data in the order of their record or event
+}
+
+// MarshalJSON writes the keys in the order of section 11, with data before
+// repeats as in a record, and the fields of data in the order of their record,
+// or of the registry for a session row.
+func (r logRow) MarshalJSON() ([]byte, error) {
+	if r.State != nil {
+		return json.Marshal(struct {
+			State *logRangeState `json:"state"`
+		}{r.State})
+	}
+	var b bytes.Buffer
+	put := func(key string, value any) {
+		if b.Len() == 0 {
+			b.WriteByte('{')
+		} else {
+			b.WriteByte(',')
+		}
+		b.WriteString(`"` + key + `":` + recordJSON(value))
+	}
+	texts := [][2]string{{"ref", r.Ref}, {"ts", ""}, {"level", r.Level}, {"event", r.Event}, {"run", r.Run}, {"step", r.Step}, {"schedule", r.Schedule}, {"message", r.Message}, {"src", r.Src}}
+	for _, text := range texts {
+		switch {
+		case text[0] == "ts" && r.TS != 0:
+			put("ts", r.TS)
+		case text[1] != "":
+			put(text[0], text[1])
+		}
+	}
+	if len(r.Data) > 0 {
+		var data bytes.Buffer
+		for i, key := range logReadOrder(r.order, r.Data) {
+			if i > 0 {
+				data.WriteByte(',')
+			}
+			data.WriteString(recordJSON(key) + ":" + recordJSON(r.Data[key]))
+		}
+		put("data", json.RawMessage("{"+data.String()+"}"))
+	}
+	if r.Repeats != 0 {
+		put("repeats", r.Repeats)
+	}
+	if r.Exact != nil {
+		put("exact", *r.Exact)
+	}
+	if r.Bytes != 0 {
+		put("bytes", r.Bytes)
+	}
+	if b.Len() == 0 {
+		return []byte("{}"), nil
+	}
+	b.WriteByte('}')
+	return b.Bytes(), nil
+}
+
+// logReadOrder are the keys of data: those of order first, the others by name.
+func logReadOrder(order []string, data fields) []string {
+	keys := make([]string, 0, len(data))
+	for _, key := range order {
+		if _, ok := data[key]; ok && !slices.Contains(keys, key) {
+			keys = append(keys, key)
+		}
+	}
+	var others []string
+	for key := range data {
+		if !slices.Contains(keys, key) {
+			others = append(others, key)
+		}
+	}
+	sort.Strings(others)
+	return append(keys, others...)
 }
 
 // logRangeState holds the runs that overlap the range and their steps, as they are

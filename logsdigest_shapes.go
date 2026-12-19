@@ -217,16 +217,23 @@ func (d *logDigest) codexCompleted(l *logDigestLine) []logDigestPart {
 	case "error":
 		return []logDigestPart{d.part(0, sessionProblem, d.text(item.Message), nil, item.Message)}
 	}
-	tool, _ := item.tool()
+	tool, input := item.tool()
 	if tool == "" {
 		return []logDigestPart{d.other(l)}
 	}
 	output := item.Output
-	if item.Type == "mcp_tool_call" {
+	switch item.Type {
+	case "mcp_tool_call":
 		output = strings.TrimSpace(string(item.Result) + "\n" + logDigestError(item.Error))
+	case "file_change":
+		var changes []string
+		for _, change := range item.Changes {
+			changes = append(changes, strings.TrimSpace(change.Kind+" "+change.Path))
+		}
+		output = strings.Join(changes, "\n")
 	}
 	failed := item.Status == "failed" || item.ExitCode != nil && *item.ExitCode != 0
-	return d.toolDone(0, logDigestResult{id: item.ID, tool: tool, output: output, failed: failed, exit: item.ExitCode})
+	return d.toolDone(0, logDigestResult{id: item.ID, tool: tool, input: input, output: output, failed: failed, exit: item.ExitCode})
 }
 
 func (d *logDigest) codexTurn(l *logDigestLine) []logDigestPart {

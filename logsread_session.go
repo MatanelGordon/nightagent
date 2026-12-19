@@ -185,6 +185,9 @@ func (s *logReadSession) read() error {
 	for _, part := range parts {
 		row := logRow{Ref: logRef{Run: s.at.Run, Step: s.at.Step, Offset: at, Part: part.part}.String(), TS: ms, Level: part.event.Level, Event: part.event.Name,
 			Run: s.at.Run, Step: s.at.Step, Message: part.message, Data: part.data, Bytes: int64(len(line))}
+		for _, f := range part.event.Fields {
+			row.order = append(row.order, f.Name)
+		}
 		if !exact {
 			row.Exact = &logReadNotExact
 		}

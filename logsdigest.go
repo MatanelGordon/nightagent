@@ -257,6 +257,7 @@ func (d *logDigest) called(number int, id, tool, input string) logDigestPart {
 // logDigestResult is a result of a tool as a harness gives it.
 type logDigestResult struct {
 	id, tool, output string
+	input            string // the command, when the result names it too
 	failed           bool
 	exit             *int
 	duration         *int64
@@ -271,7 +272,12 @@ func (d *logDigest) toolDone(number int, r logDigestResult) []logDigestPart {
 		if call.tool = r.tool; call.tool == "" {
 			call.tool = "tool"
 		}
-		parts = append(parts, d.part(logDigestLonePart+number, sessionToolCalled, d.text(call.tool)+": (the call is not in the part of the log that was read)", fields{"call": d.text(r.id), "tool": d.text(call.tool)}, ""))
+		call.input = r.input
+		shown := "(the call is not in the part of the log that was read)"
+		if r.input != "" {
+			shown = d.text(r.input)
+		}
+		parts = append(parts, d.part(logDigestLonePart+number, sessionToolCalled, d.text(call.tool)+": "+shown, fields{"call": d.text(r.id), "tool": d.text(call.tool), "input": logDigestHead(d.text(r.input), logDigestInput)}, r.input))
 	}
 	if r.tool == "" {
 		r.tool = call.tool
@@ -282,7 +288,11 @@ func (d *logDigest) toolDone(number int, r logDigestResult) []logDigestPart {
 		f["exit_code"] = *r.exit
 	}
 	if !r.failed {
-		return append(parts, d.part(number, sessionToolResult, d.text(r.tool)+": "+d.firstLine(r.output), f, r.output))
+		first := d.firstLine(r.output)
+		if first == "" {
+			first = "(no output)"
+		}
+		return append(parts, d.part(number, sessionToolResult, d.text(r.tool)+": "+first, f, r.output))
 	}
 	f["input"] = logDigestHead(d.text(call.input), logDigestInput)
 	message := d.text(r.tool) + " failed"

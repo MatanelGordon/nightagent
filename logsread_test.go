@@ -3,7 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
+	"io/fs"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -93,7 +97,7 @@ func TestLogRangeRecords(t *testing.T) {
 		_, rows, end := logReadTestRange(t, e, logQuery{From: at(0), To: at(10), App: true})
 		ref := "a:" + logReadFilePart(logFileName(at(5), 1)) + ":0"
 		want := logRow{Ref: ref, TS: at(5).UnixMilli(), Level: "error", Event: "step.failed", Run: "r", Step: "s.md", Message: "s failed", Src: "test.go:1",
-			Data: fields{"cause": "attempt", "exit_code": json.Number("1"), "last_lines": []any{"a", "b"}}, Bytes: int64(len(line) - 1)}
+			Data: fields{"cause": "attempt", "exit_code": json.Number("1"), "last_lines": []any{"a", "b"}}, Bytes: int64(len(line) - 1), order: []string{"cause", "exit_code", "last_lines"}}
 		if len(rows) != 1 || !reflect.DeepEqual(rows[0], want) {
 			t.Fatalf("rows %+v", rows)
 		}
@@ -557,4 +561,77 @@ func TestLogRangeLimit(t *testing.T) {
 			t.Fatalf("the rest: %d rows, %+v", len(rows), end)
 		}
 	})
+}
+
+// logReadTestNight is an engine on a copy of testdata/logs/night, with the runs
+// as run.json has them and without the log of the process.
+func logReadTestNight(t *testing.T) (*engine, *settings) {
+	t.Helper()
+	if _, err := os.Stat("testdata/logs/night"); err != nil {
+		t.Fatalf("the night of page-samples is missing: %v", err)
+	}
+	s := testSettings(t, func(c config) { c["logs"]["keep_days"] = 0 })
+	share := s.path(s.str("folders", "share"))
+	must(t, filepath.WalkDir("testdata/logs/night", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(share, strings.TrimPrefix(name, "testdata/logs/night"))
+		if entry.IsDir() {
+			return os.MkdirAll(target, 0750)
+		}
+		b, err := os.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, b, 0640)
+	}))
+	e := &engine{s: s}
+	entries, err := os.ReadDir(s.folder("results"))
+	must(t, err)
+	for _, entry := range entries {
+		b, err := os.ReadFile(filepath.Join(s.folder("results"), entry.Name(), ".state", "run.json"))
+		if err != nil {
+			continue
+		}
+		var r run
+		must(t, json.Unmarshal(b, &r))
+		e.runs = append(e.runs, &r)
+	}
+	return e, s
+}
+
+// logReadTestNightQuery is the range of range.jsonl: the night, with
+// NightAgent's records and every session in it.
+const logReadTestNightQuery = "from=2026-12-18T08:00&to=2026-12-19T08:00&app=1&steps=all"
+
+// TestLogRangeFixture gives exactly testdata/logs/range.jsonl for the night,
+// which the browser tests load. go test -run TestLogRangeFixture -update
+// writes it again from the reader.
+func TestLogRangeFixture(t *testing.T) {
+	e, s := logReadTestNight(t)
+	values, err := url.ParseQuery(logReadTestNightQuery)
+	must(t, err)
+	q, err := e.logsQuery(values, s, "range")
+	must(t, err)
+	response := httptest.NewRecorder()
+	logsStreamRange(response, httptest.NewRequest("GET", "/api/logs/range?"+logReadTestNightQuery, nil), q, e.logRange)
+	if response.Code != 200 {
+		t.Fatalf("%d %s", response.Code, response.Body)
+	}
+	got := response.Body.String()
+	if update := flag.Lookup("update"); update != nil && update.Value.String() == "true" {
+		must(t, os.WriteFile("testdata/logs/range.jsonl", []byte(got), 0644))
+	}
+	want, err := os.ReadFile("testdata/logs/range.jsonl")
+	must(t, err)
+	if got != string(want) {
+		gotLines, wantLines := strings.Split(got, "\n"), strings.Split(string(want), "\n")
+		for i := 0; i < min(len(gotLines), len(wantLines)); i++ {
+			if gotLines[i] != wantLines[i] {
+				t.Fatalf("line %d is\n%s\nnot\n%s", i+1, gotLines[i], wantLines[i])
+			}
+		}
+		t.Fatalf("%d lines, range.jsonl has %d", len(gotLines), len(wantLines))
+	}
 }

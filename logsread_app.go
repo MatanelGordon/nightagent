@@ -275,28 +275,32 @@ func (s *logReadApp) makeRow(r logReadRecord, line []byte, at int64) *logRow {
 		Run: hide(r.Run), Step: hide(r.Step), Schedule: hide(r.Schedule), Message: hide(r.Message), Src: r.Src,
 		Repeats: r.Repeats, Bytes: int64(len(line)),
 	}
-	if data := logReadFields(r.Data, hide); len(data) > 0 {
-		row.Data = data
+	if data, order := logReadFields(r.Data, hide); len(data) > 0 {
+		row.Data, row.order = data, order
 	}
 	return row
 }
 
-// logReadFields are the fields of a record with every text in them hidden.
-func logReadFields(raw json.RawMessage, hide func(string) string) fields {
-	if len(raw) == 0 {
-		return nil
-	}
+// logReadFields are the fields of a record with every text in them hidden,
+// and their names in the order of the record.
+func logReadFields(raw json.RawMessage, hide func(string) string) (fields, []string) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
-	var data map[string]any
-	if decoder.Decode(&data) != nil {
-		return nil
+	if open, err := decoder.Token(); err != nil || open != json.Delim('{') {
+		return nil, nil
 	}
-	clean := fields{}
-	for key, value := range data {
-		clean[key] = logReadHide(value, hide)
+	clean, order := fields{}, []string{}
+	for decoder.More() {
+		key, err := decoder.Token()
+		name, ok := key.(string)
+		var value any
+		if err != nil || !ok || decoder.Decode(&value) != nil {
+			return nil, nil
+		}
+		clean[name] = logReadHide(value, hide)
+		order = append(order, name)
 	}
-	return clean
+	return clean, order
 }
 
 // logReadHide hides the texts in a value of JSON.

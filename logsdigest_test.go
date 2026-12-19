@@ -238,7 +238,7 @@ func TestLogDigest(t *testing.T) {
 	t.Run("a lone result gets its call row", func(t *testing.T) {
 		for line, want := range map[string][]string{
 			`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"x","content":"Exit code 1\nboom","is_error":true}]}}`:                                               {"session.tool_called tool: (the call is not in the part of the log that was read)", "session.tool_failed tool failed (exit 1)"},
-			`{"type":"item.completed","item":{"id":"item_7","type":"command_execution","command":"/bin/bash -lc 'go vet'","aggregated_output":"ok\n","exit_code":0,"status":"completed"}}`: {"session.tool_called shell: (the call is not in the part of the log that was read)", "session.tool_result shell: ok"},
+			`{"type":"item.completed","item":{"id":"item_7","type":"command_execution","command":"/bin/bash -lc 'go vet'","aggregated_output":"ok\n","exit_code":0,"status":"completed"}}`: {"session.tool_called shell: go vet", "session.tool_result shell: ok"},
 			`{"type":"tool_execution_end","toolCallId":"y","toolName":"bash","result":{"content":[{"type":"text","text":"done"}]},"isError":false}`:                                        {"session.tool_called bash: (the call is not in the part of the log that was read)", "session.tool_result bash: done"},
 		} {
 			parts := logDigestTestParts(line)
