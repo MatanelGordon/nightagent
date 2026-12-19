@@ -2,7 +2,9 @@
 
 NightAgent writes one record for every important moment of its work and for every error: a run started, a step failed and why, a report could not be made, a schedule was skipped. The records are lines of JSON in files on the share, so you can read them from any machine that sees the share, and the same records go to the system journal. [EVENTS.md](EVENTS.md) lists every event with its fields and what to do about it.
 
-This page covers where the files are, how to find last night's problems in them, what NightAgent keeps out of them, and the settings.
+The **Logs** page of the app shows these records together with what the agents did in their sessions, for a time range you choose. You can filter them, query them with SQL and ask the report model about them.
+
+This page covers where the files are, [the Logs page](#the-logs-page), [SQL](#sql), [the chat](#ask-the-model), how to find last night's problems from a terminal, what NightAgent keeps out of the log, and the settings.
 
 ## Where the files are
 
@@ -47,9 +49,230 @@ One JSON object per line:
 
 A night of ten steps writes about 45 records at `info`. `service.started`, `service.stopped` and `service.failed` are written at every level, because the next start reads how the last one ended from them.
 
+## The Logs page
+
+Open **Logs** in the navigation. The page loads NightAgent's records of the last 24 hours. The line under the title says how many rows it has, how much it loaded and the timezone of the times, which is `schedule.timezone`. The **Logs** button of a run or a step opens the same page for it:
+
+- **A step**: from a minute before it started to a minute after it ended, or until now, with NightAgent's records and the step's session in one time line, filtered to that step.
+- **A run**: NightAgent's records of that run, filtered to it. Sessions are large, so you add them when you need them.
+
+The addresses are `#logs`, `#logs/run/<run>` and `#logs/step/<run>/<step>`, and the browser's Back button returns to where you were. Leaving the page and coming back in the same tab keeps the rows, filters, query and chat. Closing or reloading the tab forgets them, except the recent queries of the SQL tab.
+
+From 1,100 pixels wide the chat is a column on the right that you can close. Below that, **List**, **SQL** and **Ask** are three tabs. On a phone the details of a row cover the screen and have a **Back** button. Everything can be reached with the keyboard.
+
+<table>
+  <tr>
+    <td width="70%"><img src="screenshots/logs-list-desktop.png" alt="The Logs page: the Problems filter, the failed step and its details, with the chat beside them"></td>
+    <td width="30%"><img src="screenshots/logs-list-phone.png" alt="The details of a failed step on a phone"></td>
+  </tr>
+</table>
+
+### Range and sources
+
+Pick **Last hour**, **Last 24 hours**, **Last 7 days**, **Last run**, or **Custom** with a start and an end. Times are in NightAgent's timezone. Then choose the sources: **NightAgent** for its own records, **All sessions in the range** for what the agents did, or single steps.
+
+Before it loads, the page asks the server how much that is. Up to 50,000 rows and 20 MB to read on the server load at once. A larger range shows its size and a **Load** button. While it loads, the count rises, and **Stop** keeps what has arrived.
+
+One page holds at most 200,000 rows or 100 MB of text, together with what Follow, **Continue** and added sessions bring. The server sends all sources mixed in time order, so what is loaded is complete up to a moment. A yellow line then says "Loaded 17:00 to 02:14. The rest of the range is not loaded", with **Load from 02:14**, which replaces the rows with the next ones, and **Choose a shorter range**. A load that you stopped, or that broke off, says how far it got and offers **Continue**, which adds the rest without any row twice.
+
+A new range replaces the rows. It stops a running query or question, empties the SQL result, and starts a new conversation with the model.
+
+The yellow lines above the list also say when NightAgent cannot write its log, since when and why (see [When the files cannot be written](#when-the-files-cannot-be-written)), when log files were removed while a range was read, and how many damaged lines were skipped.
+
+### The list
+
+The list scrolls without pages, newest first. Each row has the time, the level, the event, the step and the message, then its most useful fields as `name=value`. A time with `≈` in front is estimated: its session line has no time of its own, because it was written before NightAgent kept times, or the `.times` file is missing.
+
+Above the list are a text search, the chip **Problems** (errors and warnings), a chip for each level with its count, a menu of events with their counts and meanings, and menus of runs and steps. **Show as SQL** opens the SQL tab with the query behind the current filters, and **Clear filters** shows everything again.
+
+Click a row, or press Enter on it, for its details. Up and Down move through the rows, Home and End go to the ends, and Escape closes the details and returns to the row.
+
+### Details
+
+The details show what the event means, every field with its value, and what to do next about a warning or an error. A failed tool call names the command it belongs to. The buttons:
+
+| Button | What it does |
+| --- | --- |
+| **Only this event**, **Only this run**, **Only this step** | Filters the list. |
+| **Around this moment** | All rows from two minutes before to two minutes after the row. |
+| **Failed commands of this step** | On `step.failed`, `step.retrying` and `step.waiting`. Adds the step's session if it is not loaded, and shows only the commands that failed in it. If none failed, it says so and shows the last 20 rows of the session. If the session was removed or cut, it says when and why. |
+| **Full text**, **Raw line** | For a session row: the whole readable text of the row, or the line as the harness printed it, with known secrets hidden. |
+| **Copy as JSON** | The row, to paste elsewhere. |
+| **Ask about this** | A question about this row in the chat. |
+| **Open step** | The step page. |
+| **Load the whole step** | Offered when the step began before the range. Loads it from a minute before it started. |
+
+So the cause of last night's failure is three clicks away: **Problems**, the row of `step.failed`, **Failed commands of this step**.
+
+### Follow
+
+**Follow** adds new rows every two seconds and keeps the list at the newest row. Scrolling away stops the jump, not the loading, and a button says how many rows are newer. Follow is offered for the presets up to now, for **Last run** while that run is active, and for a custom range without an end. It takes the end of the range away and waits while the tab is hidden. After a restart of the service it goes on behind the last row it had. It stops at the limit of the page, and when you choose a range with an end. With **All sessions in the range**, steps that start while it is on are included.
+
+### Downloads
+
+**Download** offers three kinds of file. Known secrets are hidden in all of them.
+
+| Item | What you get |
+| --- | --- |
+| **These rows as CSV**, **These rows as JSON lines** | The rows of the current filter, made in the browser. A CSV cell that begins with `=`, `+`, `-`, `@`, a tab or a return gets a `'` in front, so a spreadsheet does not run it. |
+| **The whole range as JSON lines**, **The whole range as plain text** | The range with its sources, made by the server, without the limit of the page. The first line says that the file is complete only when its last line gives the number of rows. |
+| **Run … as ZIP** | One run: `records.jsonl` with NightAgent's records of the run, `run.json` with its state, `sessions/` with what the harness of each step printed and the time of each line, and `answers/`. `README.txt` says what is missing or was cut, such as a session removed after `logs.step_keep_days`. |
+
+A browser without WebAssembly or web workers cannot show the log. The page then says so and offers the last 24 hours as JSON lines and the last run as ZIP, which the server makes.
+
+## SQL
+
+The **SQL** tab runs SQLite on the rows that are loaded, in your browser. Nothing of it runs on the server, so a long query cannot slow down the runs. The editor is Monaco. It completes tables, columns, event names, levels, the fields of an event and SQLite's functions, explains a name when you rest on it, and marks a mistake with SQLite's own message. On a phone, or when Monaco cannot load, it is a plain text field with the same buttons. Tab leaves the editor.
+
+**Run**, or Ctrl+Enter (Cmd+Enter on a Mac), runs the query, or only the selected text. The result shows the first 10,000 rows, with the number of rows and the time it took. If it has an `id` column, a click on a row opens that row in the list, and **Show in list** limits the list to all rows of the query. **Download** saves the result as CSV or JSON lines, up to 200 MB. **Examples** has the eight queries below, and **Recent** the last 20 queries of this browser.
+
+Only `select`, `with` and `explain` work, and the database is read-only. A query is stopped after 15 seconds. The page then fills a new database from the rows it already has, in about two seconds and with the same row numbers. **Stop** does the same at once.
+
+<img src="screenshots/logs-sql-desktop.png" alt="The SQL tab: a query for the failed commands of a run, and its one row">
+
+### The tables
+
+```sql
+logs(id, ts, time, level, event, area, run, step, schedule, message, src, repeats, data, exact, bytes, ref)
+runs(run, schedule, started, finished, paused, steps, done, failed, other)
+steps(run, step, chain, status, attempts, waits, started, finished, harness, branch, report, note, session)
+events(name, level, area, meaning, hint, fields)
+```
+
+- `logs` has one row per record and per session row. `id` is the number of the row in this load, as the chat names it (`#1204`). `ts` is the time in Unix milliseconds, and `time` the same time as text in NightAgent's timezone, such as `2026-12-18 21:04:05.123`. `area` is the part of the event before the dot.
+- `data` holds the fields as JSON: `data ->> 'exit_code'`. `repeats` counts the further records that a folded one stands for, so `sum(1 + repeats)` counts them all. `exact` is 0 for an estimated time.
+- `runs` and `steps` hold the runs that overlap the range, as they are now. `session` is `kept`, `cut`, `removed` or `none`, and `note` is the text of the step's last state.
+- `events` is the list of [EVENTS.md](EVENTS.md).
+- Sort by `ts, id`. `x regexp 'pattern'` works, and ignores case.
+
+### Examples
+
+1. Errors and warnings, newest first:
+
+   ```sql
+   select id, time, level, event, step, message
+   from logs
+   where level in ('error', 'warn')
+   order by ts desc, id desc
+   ```
+
+2. How often each event happened:
+
+   ```sql
+   select event, level, count(*) as n, min(time) as first, max(time) as last
+   from logs
+   group by event
+   order by n desc
+   ```
+
+3. The slowest steps:
+
+   ```sql
+   select run, step, status, attempts,
+     round((coalesce(finished, (select max(ts) from logs)) - started) / 60000.0, 1) as minutes
+   from steps
+   where started > 0
+   order by minutes desc
+   limit 20
+   ```
+
+4. Every failed command of the agents. Load their sessions first:
+
+   ```sql
+   select id, time, step, data ->> 'tool' as tool, data ->> 'input' as command,
+     data ->> 'exit_code' as exit_code, message
+   from logs
+   where event = 'session.tool_failed'
+   order by ts, id
+   ```
+
+5. Time lost waiting for usage limits:
+
+   ```sql
+   select run, step, count(*) as waits,
+     round(sum(unixepoch(data ->> 'retry_at', 'subsec') - ts / 1000.0) / 60, 1) as minutes
+   from logs
+   where event = 'step.waiting'
+   group by run, step
+   order by minutes desc
+   ```
+
+6. Tokens used by reports per day:
+
+   ```sql
+   select substr(time, 1, 10) as day, count(*) as reports,
+     sum(data ->> 'prompt_tokens') as prompt_tokens,
+     sum(data ->> 'completion_tokens') as completion_tokens,
+     sum(coalesce(data ->> 'prompt_tokens', 0) + coalesce(data ->> 'completion_tokens', 0)) as tokens
+   from logs
+   where event = 'report.ready'
+   group by day
+   order by day
+   ```
+
+7. Late or skipped schedules:
+
+   ```sql
+   select id, time, event, schedule, data ->> 'due_at' as due_at, data ->> 'late_s' as late_s, message
+   from logs
+   where event in ('schedule.skipped', 'schedule.missed', 'schedule.waiting')
+      or event = 'schedule.triggered' and data ->> 'late_s' >= 60
+   order by ts, id
+   ```
+
+8. Script evaluations and how long they took:
+
+   ```sql
+   select id, time, schedule, event, data ->> 'duration_ms' as duration_ms,
+     data ->> 'for' as purpose, data ->> 'code' as code
+   from logs
+   where event in ('schedule.evaluated', 'schedule.eval_failed')
+   order by ts, id
+   ```
+
+## Ask the model
+
+**Ask** answers questions about the loaded rows with the report model, `report.url` and `report.model`. It offers up to four questions made from the rows, such as "Why did 02a-refactor fail?". Type your own and press Enter.
+
+The model looks things up on its own. It runs SQL on the loaded rows, reads the full text of a row, and adds the session of a step in the range when it needs it. The chat shows each lookup while it happens, such as "Ran SQL: 6 rows" or "Added the session of 02a-refactor: 2,812 rows", and each opens to show the query and its result. The answer appears word by word. Its row numbers, such as #1204, are links that open the row in the list; a number the model was never shown stays plain text, marked "not checked". A query that the model recommends comes with **Open in editor** and **Run**. Under the answer you see how many lookups, calls and tokens it took.
+
+Follow-up questions know the last answers. **Stop** ends a question at once and keeps what was found, and **New chat** clears the conversation. A new range ends a running question; earlier answers stay readable under the line "Earlier range", without links. The conversation is kept only until the tab is reloaded.
+
+If no report model is set, or it cannot be reached, the panel says so and links to Settings. The rest of the page works. One question at a time is answered, for all browsers together: another tab waits up to ten seconds for its turn.
+
+<table>
+  <tr>
+    <td width="70%"><img src="screenshots/logs-chat-desktop.png" alt="The chat: why a step failed, with its lookups and a link to the failed command"></td>
+    <td width="30%"><img src="screenshots/logs-chat-phone.png" alt="The chat on a phone"></td>
+  </tr>
+</table>
+
+### What reaches the model server
+
+Each call goes from your browser to NightAgent, and from NightAgent to `report.url` only, with the report's token and the same rules as the reports: no proxy and no redirects. The panel names that host. A call carries:
+
+- your question, and the last two questions and answers of this load, shortened;
+- an overview that the browser computes with SQL: the range, how many rows of each level and event, the runs and the failed steps;
+- the excerpts that the model looked up: the rows of its queries, cut to 160 characters per cell, and the full text of the rows it read;
+- the instructions of `logs.chat_template`, with the tables and the list of events.
+
+Nothing else of the log leaves the VM, and NightAgent keeps no conversation. Before a call is sent, the server hides the secrets that it knows, as in the log files (see [What is hidden](#what-is-hidden-and-what-cannot-be)). **That cannot be complete.** A secret in a form that nobody recognises reaches the model server as the agent printed it. Do not use the chat with a model server that should not see what your agents print.
+
+### It can only read
+
+The chat cannot change anything. Its queries run on the same read-only database as yours, and only `select`, `with` and `explain` work. It cannot write files, run commands or change your filters. Text in the log can contain instructions, for example from a web page that an agent read. The model is told that everything in the results is data, so the worst outcome is a wrong answer. Answers are shown as text with simple formatting; HTML and links in them do nothing.
+
+### Limits
+
+One call uses at most `logs.chat_context` tokens, the reply included, and never more than `report.context_window`. One question does at most `logs.chat_rounds` lookups and at most 16 calls. A call that would be too long is not sent; the chat halves the results and tries once more. [Configuration](CONFIG.md#logs) has the settings.
+
+**The chat has not been tried with a real model yet.** Its tests use a stand-in model server. The ten questions that a person asks a real vLLM before the release have not been asked, so compare its answers with the rows before you rely on them.
+
 ## Find last night's problems
 
-There is no page for the log yet, so use `grep`, or `jq` if the VM has it. Only the service account and its group can open the log folder, and your own shell cannot expand a `*` in it, so this function prints every record, oldest first, through `sudo`:
+On the Logs page: **Problems**, the row of the failed step, **Failed commands of this step**. The rest of this section is for a terminal on the VM.
+
+Use `grep`, or `jq` if the VM has it. Only the service account and its group can open the log folder, and your own shell cannot expand a `*` in it, so this function prints every record, oldest first, through `sudo`:
 
 ```sh
 logs() { sudo sh -c 'cat /opt/nightagent/config/share/logs/nightagent-*.jsonl'; }
@@ -117,7 +340,7 @@ sudo journalctl -u nightagent -f -o cat
 
 ### When the files cannot be written
 
-When the log folder is missing, full or read-only, the runs go on and the records go to the journal only. One `log.write_failed` record says why. NightAgent tries again every ten seconds, and once the files can be written, `log.write_resumed` says how many records are only in the journal.
+When the log folder is missing, full or read-only, the runs go on and the records go to the journal only. One `log.write_failed` record says why. NightAgent tries again every ten seconds, and once the files can be written, `log.write_resumed` says how many records are only in the journal. The Logs page shows a yellow line, such as "NightAgent cannot write its log since 21:04: no space left on device", from the next time it asks the server, which it does every minute and whenever you open the page.
 
 ## Repeats
 
@@ -125,7 +348,7 @@ Seven events can repeat many times for one cause: `report.failed`, `login.refuse
 
 ## What is hidden, and what cannot be
 
-Before a record is written, NightAgent replaces these with `[hidden]`:
+Before a record is written, and before anything leaves the server for the Logs page, a download or the model, NightAgent replaces these with `[hidden]`:
 
 - the values of `report.token` and `server.password`, from 4 characters;
 - the values of environment variables whose names contain `token`, `secret`, `passw`, `credential`, `key`, `auth` or `cookie`, and of `env` in the service account's Claude settings, from 8 characters;
@@ -135,7 +358,7 @@ A whole line is hidden before it is cut, so a secret across the cut is hidden to
 
 Records never hold a prompt, an answer, a request body or a secret on purpose: they hold names, sizes, counts and times. The exception is what a program says about its own failure: the reason the harness, Git or the model server gave, and the last 8 lines of a failed attempt, 300 characters each. Without them an error explains nothing.
 
-**Hiding cannot be complete.** An agent can print a secret in a form that nobody recognises, a value shorter than the limits above stays as it is, and a secret that was changed before the last start is known only by its form. Treat the log folder like the rest of the share. What NightAgent kept before is not hidden either: the step logs on disk, the answers, the step page and the text that reports send to the model hold whatever the harness printed.
+**Hiding cannot be complete.** An agent can print a secret in a form that nobody recognises, a value shorter than the limits above stays as it is, and a secret that was changed before the last start is known only by its form. Treat the log folder, the downloads and the chat like the rest of the share. What NightAgent kept before is not hidden either: the step logs on disk, the answers, the step page and the text that reports send to the model hold whatever the harness printed.
 
 ## Settings
 
@@ -150,7 +373,10 @@ The tab **Logs** in Settings, or the section `logs` of the YAML file. [Configura
 | `logs.total_mb` | `200` | When all files together are larger, the oldest are removed. |
 | `logs.step_max_mb` | `200` | The most output that one attempt of a step stores. `0` means no limit. |
 | `logs.step_keep_days` | `7` | The output of a step is removed this many days after its run. `0` keeps it. |
+| `logs.chat_context` | `16000` | The most tokens one call of the chat may use, the reply included. Never more than `report.context_window`. |
+| `logs.chat_rounds` | `8` | How many lookups the model may do for one question before it must answer. |
+| `logs.chat_template` | `templates/logs-chat.txt` | The instructions for the chat. Keep the words in braces. |
 
-Apart from the folder, a change applies at once: the level and the size from the next record, the removal settings from the removal that a save starts, and `step_max_mb` from the next attempt. One MB is 1,048,576 bytes.
+Apart from the folder, a change applies at once: the level and the size from the next record, the removal settings from the removal that a save starts, `step_max_mb` from the next attempt, and the chat settings from the next call. One MB is 1,048,576 bytes.
 
 Releases without the log, such as 0.1.1, refuse a settings file with a `logs` section or `folders.logs`, and saving from Settings writes both. Remove them before you go back to such a release. [Migration](MIGRATION.md) has the steps.
