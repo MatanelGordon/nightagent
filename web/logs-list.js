@@ -281,10 +281,12 @@
     else if (!count && isProblems(filter)) empty = [el('h3', {}, 'No problems in this range'), button('Show everything', () => setFilter({}))];
     else if (!count) empty = [el('h3', {}, 'No rows match'), button('Clear filters', () => setFilter({}))];
     ui.grid.hidden = !!empty;
+    if (empty) ui.rows.replaceChildren();
     ui.empty.hidden = !empty;
     ui.empty.replaceChildren(...(empty || []));
     ui.grid.setAttribute('aria-rowcount', String(count + 1));
     ui.space.style.height = heights().height + 'px';
+    delete ui.viewport.dataset.drawn; // until the next draw
     queueDraw();
   }
 
@@ -320,6 +322,7 @@
     const offset = (place - first) * rowHeight;
     const last = Math.min(count, first + Math.ceil((ui.viewport.clientHeight + offset) / rowHeight) + 1);
     if (block.generation !== generation || first < block.first || last > block.first + block.rows.length) {
+      delete ui.viewport.dataset.drawn; // the rows on the screen are not those of this place yet
       fetchRows(first, last);
       return;
     }

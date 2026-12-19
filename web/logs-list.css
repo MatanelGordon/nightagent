@@ -106,7 +106,8 @@
   .logs-range-form>*{min-width:0}
   .logs-range-form select,.logs-range-form input[type=datetime-local]{width:100%;min-width:0}
   .logs-range-form .logs-preset,.logs-range-form .logs-pop,.logs-zone{grid-column:1/-1}
-  .logs-pop-body{position:fixed;left:16px;right:16px;top:auto;width:auto;max-width:none}
+  .logs-pop[open]{flex-basis:100%}
+  .logs-pop-body{position:static;width:auto;max-width:none;margin-top:6px;box-shadow:none}
   .logs-filters select{flex:1 1 40%;max-width:none}
   .logs-grid{--logs-row:52px}
   .logs-head{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
