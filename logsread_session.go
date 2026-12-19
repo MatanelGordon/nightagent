@@ -44,15 +44,17 @@ func logReadSessionOpen(path string, at where, q logQuery, after *logRef, stats 
 		s.sent = after.String()
 	}
 	f, err := logReadOpen(path)
-	if logReadMissing(err) {
-		if after != nil {
-			stats.note = logReadNoteRemoved
-		}
-		s.ended = true
-		return s, nil
+	switch {
+	case logReadMissing(err) && after != nil:
+		stats.note = logReadNoteRemoved
+	case logReadLocked(err):
+		stats.sessions++
+	case err != nil && !logReadMissing(err):
+		return nil, err
 	}
 	if err != nil {
-		return nil, err
+		s.ended = true
+		return s, nil
 	}
 	s.file = f
 	if err := s.start(); err != nil {

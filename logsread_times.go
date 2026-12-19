@@ -41,8 +41,8 @@ type logReadTimes struct {
 func logReadTimesOf(path string, log *logReadFile, start int64) (*logReadTimes, error) {
 	t := &logReadTimes{log: log, end: logReadMark{off: log.size(), ms: log.info.ModTime().UnixMilli()}}
 	f, err := logReadOpen(path)
-	if logReadMissing(err) {
-		return t, nil
+	if logReadMissing(err) || logReadLocked(err) {
+		return t, nil // estimated times
 	}
 	if err != nil {
 		return nil, err

@@ -96,7 +96,7 @@ func logReadMerge(ctx context.Context, q logQuery, sources []logReadSource, stat
 			end.Last = append(end.Last, ref)
 		}
 	}
-	end.Damaged, end.Note = stats.damaged, stats.note
+	end.Damaged, end.Note = stats.damaged, stats.text()
 	return end, nil
 }
 
@@ -165,7 +165,7 @@ func (e *engine) logReadPlan(q logQuery) logReadWork {
 			if overlaps {
 				plan.state.Steps = append(plan.state.Steps, logReadStepState(r, p))
 			}
-			if overlaps && q.AllSteps || wanted[at] {
+			if (overlaps && q.AllSteps || wanted[at]) && safeName(at.Step) {
 				plan.sessions = append(plan.sessions, at)
 			}
 		}
@@ -238,6 +238,9 @@ func logReadStepLog(results string, at where) string {
 func logReadSessionState(results string, step logStepState) string {
 	if step.Session == "removed" {
 		return "removed"
+	}
+	if !safeName(step.Run) || !safeName(step.Step) {
+		return "none" // a name from run.json that becomes no path
 	}
 	info, err := os.Lstat(logReadStepLog(results, where{Run: step.Run, Step: step.Step}))
 	if err != nil || !info.Mode().IsRegular() {

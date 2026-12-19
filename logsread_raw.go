@@ -133,7 +133,7 @@ func (e *engine) logRawSession(ref logRef, view string) (string, error) {
 		at = where{Run: r.ID, Step: r.getStep(ref.Step).Name}
 	}
 	e.mu.Unlock()
-	if at.Run == "" {
+	if at.Run == "" || !safeName(at.Run) || !safeName(at.Step) {
 		return "", logsMistake("ref %q is not a row of a known run", ref.String())
 	}
 	f, err := logReadOpen(logReadStepLog(results, at))
