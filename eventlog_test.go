@@ -690,6 +690,16 @@ func TestEventLogPrevious(t *testing.T) {
 		if got := l.open(l.s); got.Stop != "none" || !got.At.IsZero() {
 			t.Errorf("previous: %+v", got)
 		}
+		folder := newTestLog(t, testSettings(t, nil), at)
+		must(t, os.MkdirAll(filepath.Join(folder.folder, logFileName(at, 1)), 0750))
+		if got := folder.open(folder.s); got.Stop != "none" {
+			t.Errorf("only a folder with the name of a file: %+v", got)
+		}
+		empty := newTestLog(t, testSettings(t, nil), at)
+		putLogFile(t, empty.folder, at, nil, 0)
+		if got := empty.open(empty.s); got.Stop != "unclean" {
+			t.Errorf("a file without a record: %+v", got)
+		}
 	})
 }
 

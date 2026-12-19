@@ -825,12 +825,10 @@ func listLogFiles(folder string) ([]logEntry, error) {
 
 // previousStop reads how the last stop went from the newest record of the
 // newest files: service.stopped is clean, service.failed is failed, and
-// anything else, or files without a record, is unclean.
+// anything else, or files without a record, is unclean. No file is none.
 func previousStop(entries []logEntry) lastRecord {
-	if len(entries) == 0 {
-		return lastRecord{Stop: "none"}
-	}
-	for i, tried := len(entries)-1, 0; i >= 0 && tried < previousFiles; i-- {
+	tried := 0
+	for i := len(entries) - 1; i >= 0 && tried < previousFiles; i-- {
 		if !entries[i].regular {
 			continue
 		}
@@ -844,6 +842,9 @@ func previousStop(entries []logEntry) lastRecord {
 			}
 			return lastRecord{Stop: "unclean", At: at}
 		}
+	}
+	if tried == 0 {
+		return lastRecord{Stop: "none"}
 	}
 	return lastRecord{Stop: "unclean"}
 }
