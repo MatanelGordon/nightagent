@@ -10,6 +10,7 @@ const hostProblems = ['scripts_disabled','state_unavailable']; // Calculating ag
 const maxPromptBytes = 65536;
 const schedulesPerPage = 50;
 const maxRefreshedSchedules = 200; // The API's page limit. A longer list only changes on request.
+const schedulePollMs = 5000;
 const exampleScript = `const after = Date.parse(input.after)
 const hours = new Date(after).getUTCDay() === 5 ? 3 : 1.5
 print(new Date(after + hours * 3600000).toISOString())
@@ -64,6 +65,7 @@ async function schedulesView(version) {
 // Replaces the view also when it is open already, so its inputs show the current values.
 function renderSchedules(html, fill) {
   shownRoute = null;
+  page.inert = false; // The view is complete, and an inert page cannot focus the field with an error.
   render(html, fill);
 }
 
@@ -504,7 +506,7 @@ const scheduleActions = {
 window.addEventListener('beforeunload', event => { if (draft?.dirty) event.preventDefault(); });
 // Live data only. Definitions and the editor are never replaced by polling.
 let pollFailed = false;
-setInterval(async () => {
+async function refreshSchedules() {
   const [view, id, action] = getRoute();
   if (document.hidden || view !== 'schedules' || page.inert || shownRoute && (action || id === 'new')) return;
   const version = routeVersion;
@@ -522,4 +524,9 @@ setInterval(async () => {
     pollFailed = true;
     if (version === routeVersion) notify(error.message, true);
   }
-}, 5000);
+}
+async function pollSchedules() {
+  await refreshSchedules();
+  setTimeout(pollSchedules, schedulePollMs); // One at a time, so a slow answer cannot replace newer input.
+}
+setTimeout(pollSchedules, schedulePollMs);
