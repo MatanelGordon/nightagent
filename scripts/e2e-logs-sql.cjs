@@ -75,7 +75,9 @@ function bigData(count) {
 async function sqlPage(t, width, body, {blockMonaco = false} = {}) {
   const page = await t.page({width});
   page.requested = [];
+  page.warnings = [];
   page.on('request', request => page.requested.push(request.url()));
+  page.on('console', message => { if (message.type() === 'warning') page.warnings.push(message.text()); });
   await page.route(url => url.pathname.endsWith('/api/logs/range'), async route => {
     try {
       await route.fulfill({status: 200, contentType: 'application/x-ndjson; charset=utf-8', body});
@@ -529,6 +531,9 @@ async function editing(t, night) {
   await markedAs(page, []);
   await setQuery(page, 'delete from logs');
   await markedAs(page, [{message: REFUSED, startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 17}]);
+  // Monaco's helper runs from its own file under the policy, not from a blob: address.
+  assert.ok(page.requested.some(url => url.endsWith('/vendor/monaco-0.58.0/vs/assets/editor.worker-Dpo8bqBT.js')), 'Monaco did not start its helper');
+  assert.deepEqual(page.warnings.filter(text => /worker|Content Security Policy|blob:/i.test(text)), []);
   await t.sideways(page);
   await page.close();
 }
