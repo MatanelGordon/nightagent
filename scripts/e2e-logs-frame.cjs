@@ -180,7 +180,7 @@ async function many(t, width, run, big) {
   const loaded = await state(page);
   assert.equal(loaded.rows, BIG);
   assert.equal(loaded.complete, true);
-  assert.equal(loaded.bytes, Buffer.byteLength(big.text));
+  assert.equal(loaded.bytes, big.bytes, 'the bytes of the rows are not counted as the server counts them');
   assert.deepEqual(await page.evaluate(() => logsDB.query('select count(*), min(id), max(id), count(distinct ref) from logs').then(answer => answer.rows[0])), [BIG, 1, BIG, BIG]);
   assert.equal(await one(page, 'select count(*) from logs a join logs b on b.id = a.id + 1 where b.ts < a.ts'), 0, 'ids are not in time order');
   assert.equal(await sample(page), big.sample);
@@ -458,6 +458,7 @@ function bigData(run) {
   const first = JSON.parse(big[0]).ts;
   return {
     times, text: body(run.id, times, big), part: body(run.id, times, part), partRows: part.length,
+    bytes: big.reduce((sum, line) => sum + JSON.parse(line).bytes, 0), // the original lines, the unit of max_bytes
     session: body(run.id, times, session), sessionRows: session.length,
     small: body(run.id, times, big.slice(0, 25)), smallRows: 25,
     sample: big.map((line, i) => [i + 1, JSON.parse(line).ref]).filter(([id]) => id % 5000 === 0).map(([id, ref]) => id + ref).join(','),

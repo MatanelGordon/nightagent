@@ -343,8 +343,15 @@
     status('', [button('Stop', () => logsDB.stopLoad())]);
   });
 
+  // A session that another part added (the chat, Failed commands) is a source of
+  // the rows from now on, so the Sources control names it and keeps it chosen.
   logsPage.on('rows', result => {
     if (!ui.form) return;
+    const loaded = logsDB.state.range;
+    if (range && loaded && !sameSources(sourcesOf(loaded), sourcesOf(range))) {
+      range = {...range, ...sourcesOf(loaded)};
+      showSources(range);
+    }
     if (!ui.said.classList.contains('error')) status('');
     loadLine = lineOf(result);
     banner();
