@@ -251,22 +251,7 @@ async function words(t, width, night) {
     const schemas = JSON.stringify(got.map(call => call.has_schema));
     if (word === 'NO_SCHEMA') assert.ok(schemas === '[true,false,false]' || schemas === '[false,false]', 'the schema is asked for again and then remembered: ' + schemas);
   }
-  // A call that is too long is sent again once with half the results (9.3).
-  let refused = null;
-  await page.route(url => url.pathname.endsWith('/api/logs/chat'), route => {
-    const body = JSON.parse(route.request().postData());
-    if (!refused && body.results) {
-      refused = body;
-      return route.fulfill({status: 413, json: {error: 'This call has 13,000 tokens, more than the 11,800 that one call may send.', tokens: 13000, limit: 11800}});
-    }
-    return route.continue();
-  });
-  const {entry, calls} = await ask(page, WHY);
-  const again = calls[calls.indexOf(calls.find(call => call.body === refused || JSON.stringify(call.body) === JSON.stringify(refused))) + 1];
-  assert.ok(refused && again && again.body.results.length <= refused.results.length / 2 + 200, 'the results were not halved');
-  assert.match(entry.answer, /The step failed because/);
-  assert.ok(calls.length <= CALLS);
-  await page.unroute(url => url.pathname.endsWith('/api/logs/chat'));
+  // A call that is too long is sent again with half the results: scripts/e2e-logs-chat-calls.cjs.
   await t.sideways(page);
   await page.close();
 }
@@ -461,6 +446,7 @@ async function noModel(t, width, night) {
 module.exports = {
   fixture: {fixtureNight, rangeAnswer}, // for scripts/logs-chat-check.cjs
   flows: {why, keyboard, words, rendered, scanning, stopping, newRange, waitsForSql, twoTabs, budget, noModel},
+  helpers: {madeNight, chatPage, ask, ended, lastEntry, one, firstFailed, modelCalls, WHY, RUN, FAILED, CALLS, ANSWER_MS, sleep}, // for scripts/e2e-logs-chat-calls.cjs
   settings: t => ({schedule: {timezone: 'Asia/Jerusalem'}, logs: {chat_template: path.join(t.root, 'templates', 'logs-chat.txt')}}),
   async run(t) {
     t.allow(/status of 409/); // another tab asks: the page tries again

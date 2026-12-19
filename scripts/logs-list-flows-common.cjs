@@ -6,6 +6,7 @@
 // load and for drawn rows. See scripts/e2e-logs.cjs for t.
 
 const {writeFile} = require('node:fs/promises');
+const http = require('node:http');
 const path = require('node:path');
 
 const ZONE = 'Asia/Jerusalem';
@@ -131,6 +132,28 @@ async function logsPage(t, width, options = {}) {
   return page;
 }
 
+// The page's ranges from a server of the test, which can send a part and hold the
+// rest (route.fulfill cannot stream): respond(url, response) writes, and ends or
+// not. → {urls, close()}; urls are the requests in order.
+async function streamed(page, respond) {
+  const urls = [];
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url, 'http://test');
+    urls.push(url);
+    response.writeHead(200, {'Content-Type': 'application/x-ndjson; charset=utf-8'});
+    respond(url, response);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const handler = route => route.continue({url: 'http://127.0.0.1:' + server.address().port + '/range' + new URL(route.request().url()).search});
+  const matches = url => url.pathname.endsWith('/api/logs/range');
+  await page.route(matches, handler);
+  return {urls, async close() {
+    await page.unroute(matches, handler);
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }};
+}
+
 const state = page => page.evaluate(() => JSON.parse(JSON.stringify(logsDB.state)));
 const loads = page => page.evaluate(() => logsDB.state.load);
 // Waits until a load after the given one has ended.
@@ -196,7 +219,7 @@ function whenText(ms, seconds = false) {
 module.exports = {
   ZONE, STEP, BIG, JUMPS, JUMP_MS, CAP_PX, MINUTE, HOUR, TIMEOUT_MS, sleep,
   MONTHS, partsOf, wall, short, record, sessionRow, many, stateLine, endLine, body,
-  json, api, finishedRun, logsPage, state, loads, settled, lastRange, viewport, drawn,
+  json, api, finishedRun, logsPage, streamed, state, loads, settled, lastRange, viewport, drawn,
   listed, ODD, STEPS, mixed, RUN, A, B, D, stepOf, rowByText,
   detailsOf, reveal, focusedId, followButton, number, whenText
 };

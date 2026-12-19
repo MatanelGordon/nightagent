@@ -78,23 +78,7 @@
   // A new worker, filled from the blocks, with the view of the list again. It is
   // done for the job that waits for it, so Stop and a new range end it as they end
   // that job. It is not the job's query, so it has a clock of its own.
-  async function refill(job) {
-    let timer;
-    const ended = new Promise((_, reject) => {
-      job.abort = (kind, message) => reject(problem(kind, message));
-      timer = setTimeout(() => job.abort('time', 'The database of this page could not be filled again within ' + TIMEOUTS.load / 1000 + ' seconds.'), TIMEOUTS.load);
-    });
-    try {
-      await Promise.race([fill(), ended]);
-    } catch (error) {
-      worker.terminate();
-      broken = true;
-      throw error;
-    } finally {
-      clearTimeout(timer);
-      job.abort = null;
-    }
-  }
+  const refill = job => clocked(job, fill, TIMEOUTS.load, 'The database of this page could not be filled again within ' + TIMEOUTS.load / 1000 + ' seconds.');
 
   async function fill() {
     startWorker();
@@ -132,14 +116,18 @@
   }
 
   // Runs one call with its clock, which starts now that it runs.
-  async function run(job) {
+  const run = job => clocked(job, () => post(job.action, job.input), job.timeout, 'It ran longer than ' + job.timeout / 1000 + ' seconds and was stopped.');
+
+  // Work for a job, ended by its clock, Stop or a new range. SQLite cannot be
+  // interrupted, so then the worker ends, and the next call fills a new one.
+  async function clocked(job, work, ms, late) {
     let timer;
     const ended = new Promise((_, reject) => {
       job.abort = (kind, message) => reject(problem(kind, message));
-      timer = setTimeout(() => job.abort('time', 'It ran longer than ' + job.timeout / 1000 + ' seconds and was stopped.'), job.timeout);
+      timer = setTimeout(() => job.abort('time', late), ms);
     });
     try {
-      return await Promise.race([post(job.action, job.input), ended]);
+      return await Promise.race([work(), ended]);
     } catch (error) {
       if (['time', 'stopped', 'replaced', 'memory'].includes(error.kind)) {
         worker.terminate();
@@ -238,7 +226,7 @@
         const answer = await response.json().catch(() => ({}));
         throw Object.assign(new Error(answer.error || 'The server answered ' + response.status + '.'), {status: response.status});
       }
-      await readBlocks(response.body.getReader(), load, insert);
+      await readBlocks(response.body.getReader(), load, insert, controller.signal);
     } catch (error) {
       result.reason = controller.signal.aborted ? String(controller.signal.reason || 'stopped') : error.status ? 'error' : 'cut';
       result.message = error.status ? error.message : '';
@@ -264,26 +252,29 @@
     return result;
   }
 
-  // Cuts what arrives into blocks of about 1 MB at a line end.
-  async function readBlocks(reader, load, insert) {
+  // Cuts what arrives into blocks of about 1 MB at a line end. What is held when
+  // the reading ends, breaks off or is stopped goes in too, up to its last whole
+  // line: a line without its end was cut off and is left out.
+  async function readBlocks(reader, load, insert, signal) {
     let held = [];
     let size = 0;
-    for (;;) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      if (load !== state.load) throw problem('replaced', STOPPED.replaced);
-      held.push(value);
-      size += value.length;
-      const cut = value.lastIndexOf(10);
-      if (size < BLOCK_BYTES || cut < 0) continue;
-      insert(new Blob([...held.slice(0, -1), value.subarray(0, cut + 1)]));
-      held = [value.subarray(cut + 1)];
-      size = held[0].length;
+    try {
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        if (load !== state.load) throw problem('replaced', STOPPED.replaced);
+        held.push(value);
+        size += value.length;
+        const cut = value.lastIndexOf(10);
+        if (size < BLOCK_BYTES || cut < 0) continue;
+        insert(new Blob([...held.slice(0, -1), value.subarray(0, cut + 1)]));
+        held = [value.subarray(cut + 1)];
+        size = held[0].length;
+      }
+    } finally {
+      const at = held.findLastIndex(chunk => chunk.includes(10));
+      if (at >= 0 && load === state.load && signal.reason !== 'memory') insert(new Blob([...held.slice(0, at), held[at].subarray(0, held[at].lastIndexOf(10) + 1)]));
     }
-    const tail = held.length ? held[held.length - 1] : new Uint8Array(0);
-    const cut = tail.lastIndexOf(10); // a line without its end was cut off and is left out
-    if (cut >= 0) insert(new Blob([...held.slice(0, -1), tail.subarray(0, cut + 1)]));
-    else if (held.length > 1) insert(new Blob(held.slice(0, -1)));
   }
 
   // SQLite ran out of memory: the reading stops, the blocks that wait are dropped,
@@ -297,7 +288,7 @@
     journal = journal.filter(message => message.action === 'open');
     indexed = false;
     last = {};
-    Object.assign(state, {rows: 0, shown: 0});
+    Object.assign(state, {rows: 0, bytes: 0, shown: 0});
     broken = true;
   }
 

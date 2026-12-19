@@ -8,7 +8,7 @@
 // Part of logsChatParts; see logs-chat-budget.js. The panel gives each question
 // a view: {shown, step(summary, sql), text(part), streaming(on), say(text)}.
 (() => {
-  const {TOKENS, QUESTION_CHARS, number, cut, oneLine, tokensOf, overviewText, tableResult, textResult, build, room} = logsChatParts.budget;
+  const {TOKENS, QUESTION_CHARS, number, cut, oneLine, tokensOf, asData, overviewText, tableResult, textResult, build, room} = logsChatParts.budget;
   const {SHOWN_ROWS, el, tableOf} = logsChatParts.render;
   const DEFAULTS = {ready: true, limit: 11800, reply: 4000, rounds: 8, calls: 16, chars_per_token: 3};
   const READ_CHARS = 6000; // one part of read
@@ -26,19 +26,28 @@
     'events(name, level, area, meaning, hint, fields)';
   const BUSY = 'Another question is being answered. Try again in a moment.';
   const NEW_RANGE = 'A new range was chosen, so this question ended.';
+  const NO_CALLS = 'No calls are left. Answer from what you have, and say so.';
 
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const literal = value => "'" + String(value).replace(/'/g, "''") + "'";
 
-  // An end of a question with a message for the operator.
-  class Ended extends Error {}
+  // An end of a question with a message for the operator. settings: the Report
+  // model settings may help, because the model server failed or cannot be used.
+  class Ended extends Error {
+    constructor(message, {settings = false} = {}) {
+      super(message);
+      this.settings = settings;
+    }
+  }
+  // A call refused as too long when no call is left to try it again: the search ends and the answer follows.
+  class NoRoom extends Error {}
 
   // Starts a question. history holds the questions and answers of this load.
   // q.finished resolves when it has ended; q.answered says that the answer came whole.
   function start(text, view, history) {
     const q = {question: String(text).trim().slice(0, QUESTION_CHARS), view, history, load: logsDB.state.load, controller: new AbortController(),
       limits: {...DEFAULTS, ...(logsPage.info?.chat || {})}, calls: 0, lookups: 0, wrong: 0, spent: {calls: 0, prompt: 0, completion: 0, ms: 0},
-      estimated: false, work: [], results: [], ran: new Map(), shown: view.shown, overview: '', why: '', answered: false};
+      estimated: false, work: [], results: [], ran: new Map(), shown: view.shown, overview: '', why: '', answered: false, readSize: 0};
     q.halted = new Promise((_, reject) => { q.halt = reject; });
     q.halted.catch(() => {});
     q.finished = run(q);
@@ -50,7 +59,7 @@
       if (!logsDB.state.rows) throw new Ended('No rows are loaded. Choose a range first.');
       await search(q);
     } catch (error) {
-      if (!q.stopped) q.view.say(error instanceof Ended ? error.message : 'The question ended: ' + (error.message || error));
+      if (!q.stopped) q.view.say(error instanceof Ended ? error.message : 'The question ended: ' + (error.message || error), {settings: !!error.settings});
     } finally {
       if (q.stopped) q.view.say(q.stopped);
     }
@@ -85,7 +94,7 @@
     for (;;) {
       if (q.wrong >= WRONG_LIMIT) q.why = 'Three queries in a row were wrong. Answer now from what you have, and say what is missing.';
       else if (q.lookups >= q.limits.rounds) q.why = 'No lookups are left. Answer from what you have, and say so.';
-      else if (q.calls >= q.limits.calls - 1) q.why = 'No calls are left. Answer from what you have, and say so.';
+      else if (q.calls >= q.limits.calls - 1) q.why = NO_CALLS;
       if (q.why) break;
       const choice = await nextAction(q);
       learned(q, choice.note);
@@ -101,7 +110,14 @@
     let problem = '';
     for (let attempt = 0; attempt < 2; attempt++) {
       if (q.calls >= q.limits.calls - 1) return {action: 'answer', note: ''};
-      const reply = await json(q, 'action', {lookups_left: Math.max(0, q.limits.rounds - q.lookups)});
+      let reply;
+      try {
+        ({reply} = await json(q, 'action', {lookups_left: Math.max(0, q.limits.rounds - q.lookups)}));
+      } catch (error) {
+        if (!(error instanceof NoRoom)) throw error;
+        q.why ||= NO_CALLS;
+        return {action: 'answer', note: ''};
+      }
       if (!reply.problem) return reply;
       problem = reply.problem;
       q.view.step('The model gave no usable action', problem);
@@ -130,12 +146,16 @@
 
   // ---- Calls to the server ---------------------------------------------------
 
-  // One request to api/logs/chat. It waits its turn when another tab asks, and
-  // halves the results once when the call is too long.
+  // Whether one more call of this kind fits: the last call is kept for the answer.
+  const spare = (q, kind) => q.calls < q.limits.calls - (kind === 'answer' ? 0 : 1);
+
+  // One request to api/logs/chat; every request counts as a call (9.3). It waits
+  // its turn when another tab asks, a second apart, ten times; and sends half the
+  // results once when the call is too long. A retry never takes the answer's call.
   async function call(q, kind, extra = {}) {
-    let share = 1;
+    let cap = Infinity;
     for (let waited = 0; ;) {
-      const built = build(q, kind, extra, share);
+      const built = build(q, kind, extra, cap);
       q.calls++;
       const started = performance.now();
       let response;
@@ -146,29 +166,32 @@
         throw new Ended('NightAgent cannot be reached: ' + error.message);
       }
       if (response.status === 409) {
-        q.calls--;
-        if (++waited >= BUSY_TRIES) throw new Ended(BUSY);
+        if (++waited > BUSY_TRIES || !spare(q, kind)) throw new Ended(BUSY);
         await until(q, sleep(BUSY_MS));
         continue;
       }
-      if (response.status === 413 && share === 1 && q.calls < q.limits.calls) {
-        share = 0.5;
+      const halving = response.status === 413 && cap === Infinity && built.body.results.length > 0;
+      if (halving && !spare(q, kind) && kind !== 'answer') throw new NoRoom();
+      if (halving && spare(q, kind)) {
+        cap = Math.floor(built.body.results.length / 2);
         continue;
       }
       if (!response.ok) {
         const error = (await until(q, response.json().catch(() => ({})))).error || 'The server answered ' + response.status + '.';
-        throw new Ended(response.status === 413 ? 'The question does not fit into one call, even with half the results. ' + error + ' Ask about less, or choose a shorter range.' : error);
+        if (response.status !== 413) throw new Ended(error, {settings: response.status === 502 || response.status === 503});
+        throw new Ended('The question does not fit into one call' + (cap < Infinity ? ', even with half the results. ' : '. ') + error + ' Ask about less, or choose a shorter range.');
       }
       for (const id of built.ids) q.shown.add(id);
-      return {response, started};
+      return {response, started, ids: built.ids};
     }
   }
 
+  // A call whose reply is JSON → {reply, ids}: ids are the rows that it showed.
   async function json(q, kind, extra) {
-    const {response, started} = await call(q, kind, extra);
+    const {response, started, ids} = await call(q, kind, extra);
     const reply = await until(q, response.json());
     spend(q, reply, started);
-    return reply;
+    return {reply, ids};
   }
 
   function spend(q, reply, started) {
@@ -280,7 +303,8 @@
       step.set('Row ' + id + ' is not loaded');
       return noted(q, '- read ' + id + ': no such row', textResult('RESULT read ' + id + ': there is no row ' + id + ' in the loaded range.'));
     }
-    const size = Math.max(200, Math.min(READ_CHARS, Math.floor(room(q, build(q, 'action', {}, 1).body) * q.limits.chars_per_token) - 200));
+    q.readSize ||= readSize(q);
+    const size = q.readSize;
     let text = '';
     let total = 0;
     try {
@@ -301,6 +325,14 @@
     step.add(el('pre', 'chat-code', cut(text, 2000)));
     noted(q, '- read ' + id + (part > 1 ? '/' + part : '') + ': part ' + part + ' of ' + count,
       textResult('RESULT read ' + id + ': part ' + part + ' of ' + count + ', ' + row.time + ' ' + row.event + (row.step ? ' ' + row.step : '') + '\n' + text, [id]));
+  }
+
+  // The size of read parts in this question. It leaves room for the work so far at
+  // its largest, so it fits each call and stays the same while the work grows.
+  function readSize(q) {
+    const body = build(q, 'action', {}).body;
+    const full = room(q, {...body, work: 'w'.repeat(Math.floor(TOKENS.work * q.limits.chars_per_token))});
+    return Math.max(200, Math.min(READ_CHARS, Math.floor(full * q.limits.chars_per_token) - 200));
   }
 
   async function loadStep(q, target) {
@@ -356,7 +388,7 @@
     const chunks = [];
     let chunk = {lines: ['id | time | event | step | message | data'], ids: [], size: 0};
     for (const [id, time, event, name, message, data] of texts) {
-      const line = [id, time, event, name || '', cut(oneLine(message), SCAN_ROW_CHARS), cut(oneLine(data), SCAN_ROW_CHARS / 2)].join(' | ');
+      const line = asData([id, time, event, name || '', cut(oneLine(message), SCAN_ROW_CHARS), cut(oneLine(data), SCAN_ROW_CHARS / 2)].join(' | '));
       if (chunk.ids.length && chunk.size + line.length > size) {
         chunks.push(chunk);
         chunk = {lines: [chunk.lines[0]], ids: [], size: 0};
@@ -370,16 +402,23 @@
     const notes = [];
     let done = 0;
     for (const [i, part] of parts.entries()) {
+      if (!spare(q, 'notes')) break; // a retry took a call, and the last one is the answer's
       step.set('Scanning rows, part ' + (i + 1) + ' of ' + parts.length + '…');
-      const reply = await json(q, 'notes', {results: part.lines.join('\n'), ids: part.ids, part: i + 1, parts: parts.length, look_for: lookFor});
-      notes.push('part ' + (i + 1) + ': ' + oneLine(reply.text || 'nothing'));
-      done += part.ids.length;
+      let sent;
+      try {
+        sent = await json(q, 'notes', {results: part.lines.join('\n'), ids: part.ids, part: i + 1, parts: parts.length, look_for: lookFor});
+      } catch (error) {
+        if (error instanceof NoRoom) break;
+        throw error;
+      }
+      notes.push('part ' + (i + 1) + ': ' + oneLine(sent.reply.text || 'nothing'));
+      done += sent.ids.length;
     }
     const unread = ids.length - done;
     step.set('Scanned ' + number(done) + ' rows' + (unread ? ', ' + number(unread) + ' not read' : ''));
     if (notes.length) step.add(el('pre', 'chat-code', notes.join('\n')));
     noted(q, '- scan ' + oneLine(text) + ': ' + number(done) + ' of ' + number(ids.length) + ' rows read',
-      textResult('RESULT scan for "' + lookFor + '": ' + number(done) + ' rows read in ' + parts.length + ' parts, ' + number(unread) + ' not read\n' + notes.join('\n')), '- scan (query left out): ' + number(done) + ' rows read');
+      textResult('RESULT scan for "' + lookFor + '": ' + number(done) + ' rows read in ' + notes.length + ' parts, ' + number(unread) + ' not read\n' + notes.join('\n')), '- scan (query left out): ' + number(done) + ' rows read');
   }
 
   window.logsChatParts = Object.freeze({...window.logsChatParts, loop: Object.freeze({NEW_RANGE, start, stop})});

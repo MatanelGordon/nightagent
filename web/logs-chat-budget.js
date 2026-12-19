@@ -20,6 +20,8 @@
   const cut = (text, chars) => text.length <= chars ? text : text.slice(0, Math.max(0, chars - 1)) + '…';
   const oneLine = text => String(text ?? '').replace(/\s*\n\s*/g, ' ↵ ').trim();
   const tokensOf = (text, perToken) => Math.ceil(encoder.encode(text).length / perToken);
+  // Log text in {results} cannot open or close the block of data of the template (9.4).
+  const asData = text => String(text).replace(/<(\/?)results>/gi, '<$1 results>');
 
   // The overview of section 9.5 from what the loop found with SQL. Runs with a
   // failed step come first.
@@ -83,7 +85,7 @@
   // that fits and the ids of the rows in it, which the model is then shown.
   function tableResult(title, columns, rows, more) {
     const cell = value => value === null || value === undefined ? '' : value instanceof Uint8Array ? '[' + value.length + ' bytes]' :
-      cut(oneLine(value), CELL_CHARS).replace(/\|/g, '\\|');
+      asData(cut(oneLine(value), CELL_CHARS)).replace(/\|/g, '\\|');
     const texts = rows.map(row => row.map(cell));
     const keep = columns.map((_, i) => texts.some(row => row[i] !== ''));
     const empty = columns.filter((_, i) => !keep[i]);
@@ -119,10 +121,23 @@
     };
   }
 
-  const textResult = (text, ids = []) => ({render: chars => ({text: cut(text, chars), ids: chars >= text.length ? ids : []})});
+  function textResult(text, ids = []) {
+    const data = asData(text);
+    return {render: chars => ({text: cut(data, chars), ids: chars >= data.length ? ids : []})};
+  }
 
-  // The parts of a call. share halves the results after a 413.
-  function build(q, kind, extra, share) {
+  // The header and whole rows of a notes part that fit into chars, and their ids.
+  function wholeLines(text, ids, chars) {
+    const lines = text.split('\n');
+    let size = lines[0].length;
+    let kept = 1;
+    while (kept < lines.length && size + 1 + lines[kept].length <= chars) size += 1 + lines[kept++].length;
+    return {text: lines.slice(0, kept).join('\n'), ids: ids.slice(0, kept - 1)};
+  }
+
+  // The parts of a call. cap is the most characters of results: after a 413 it is
+  // half of what was sent, for every kind.
+  function build(q, kind, extra, cap = Infinity) {
     const perToken = q.limits.chars_per_token;
     const chars = tokens => Math.max(0, Math.floor(tokens * perToken));
     const notes = kind === 'notes';
@@ -130,10 +145,11 @@
       question: q.question, work: notes ? '' : workText(q, chars(TOKENS.work)), results: '', lookups_left: extra.lookups_left ?? 0,
       part: extra.part ?? 0, parts: extra.parts ?? 0, look_for: extra.look_for ?? '', spent: {...q.spent, calls: q.calls}};
     if (notes) {
-      body.results = extra.results;
-      return {body, ids: extra.ids || []};
+      const part = wholeLines(extra.results, extra.ids || [], cap);
+      body.results = part.text;
+      return {body, ids: part.ids};
     }
-    const results = resultsText(q, chars(room(q, body) * share));
+    const results = resultsText(q, Math.min(chars(room(q, body)), cap));
     body.results = results.text;
     return {body, ids: results.ids};
   }
@@ -146,6 +162,6 @@
   }
 
   window.logsChatParts = Object.freeze({...window.logsChatParts, budget: Object.freeze({
-    TOKENS, QUESTION_CHARS, number, cut, oneLine, tokensOf, overviewText, tableResult, textResult, build, room
+    TOKENS, QUESTION_CHARS, number, cut, oneLine, tokensOf, asData, overviewText, tableResult, textResult, build, room
   })});
 })();
