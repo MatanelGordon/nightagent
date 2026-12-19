@@ -710,7 +710,7 @@ func testHarnessAPI(w http.ResponseWriter, r *http.Request, s *settings) {
 			if o.started && o.code >= 0 {
 				failed["exit_code"] = o.code
 			}
-			if lines := lastLines(o.diagnostics, events.scrubber()); len(lines) > 0 {
+			if lines := lastLines(o.hidden, events.scrubber()); len(lines) > 0 {
 				failed["last_lines"] = lines
 			}
 			events.emit(harnessTestFailed, where{}, "The test of the harness "+name+" failed: "+o.err.Error(), failed)

@@ -617,3 +617,40 @@ func TestBudgetText(t *testing.T) {
 		t.Fatalf("a secret in the last lines: %.80q", lines)
 	}
 }
+
+// TestHarnessTestHidesSecrets: the last lines of a failed harness test show
+// [hidden] where its output had a secret: a report token near character 299 of
+// a line, and a private key whose first line is no longer among the last lines.
+func TestHarnessTestHidesSecrets(t *testing.T) {
+	token := "night-report-token-0123456789"
+	for name, output := range map[string]string{
+		"a token near character 299": strings.Repeat("x", 290) + " " + token + " was refused\n",
+		"a key that began earlier":   "-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC\n", 12),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := captureEvents(t)
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, "output"), output)
+			script := filepath.Join(dir, "broken-harness")
+			must(t, os.WriteFile(script, []byte("#!/bin/sh\ncat \"$(dirname \"$0\")/output\" >&2\nexit 3\n"), 0700))
+			s := testSettings(t, func(c config) {
+				c["report"]["url"] = ""
+				c["report"]["token"] = token
+				c["harness"]["command"] = []string{script, "{prompt}"}
+			})
+			e := engineFor(t, s)
+			defer e.close()
+			request := httptest.NewRequest("POST", "/api/test/harness", strings.NewReader("{}"))
+			request.Header.Set("Content-Type", "application/json")
+			e.handler().ServeHTTP(httptest.NewRecorder(), request)
+			failed := got.named("harness.test_failed")
+			if len(failed) != 1 {
+				t.Fatalf("failed: %+v", failed)
+			}
+			lines := strings.Join(textList(failed[0].Data["last_lines"]), "\n")
+			if !strings.Contains(lines, hidden) || strings.Contains(lines, token[:8]) || strings.Contains(lines, "MIIEvQIB") {
+				t.Fatalf("last_lines: %q", lines)
+			}
+		})
+	}
+}
