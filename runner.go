@@ -335,8 +335,9 @@ func (e *engine) startCommit(ctx context.Context, s *settings, j job, workdir, r
 	if repo == "" || baseline != "" {
 		return baseline, nil
 	}
-	before, _ := git(ctx, s, workdir, "rev-parse", "HEAD")
-	if before == "" {
+	before, err := git(ctx, s, workdir, "rev-parse", "HEAD")
+	if err != nil {
+		noteDiffFailed(j, err)
 		return "", nil
 	}
 	e.mu.Lock()
@@ -379,19 +380,37 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 func changes(s *settings, j job, workdir, before string, write func(string)) (commits, diff string) {
 	bounded, done := context.WithTimeout(context.Background(), 5*time.Second)
 	defer done()
-	commits, _ = git(bounded, s, workdir, "log", "--format=%h %s", before+"..HEAD")
-	diff, _ = git(bounded, s, workdir, "diff", "--numstat", before)
-	if diff == "" {
+	commits, err := git(bounded, s, workdir, "log", "--format=%h %s", before+"..HEAD")
+	if err != nil {
+		noteDiffFailed(j, err)
+	}
+	if diff, err = git(bounded, s, workdir, "diff", "--numstat", before); err != nil || diff == "" {
+		if err != nil {
+			noteDiffFailed(j, err)
+		}
 		return commits, diff
 	}
 	patch, err := git(bounded, s, workdir, "diff", "--no-ext-diff", "--no-color", before)
-	if err == nil && patch != "" {
-		path := filepath.Join(s.folder("results"), j.run, outputName(j.step, ".diff"))
-		if err = atomic(path, []byte(patch+"\n"), 0640); err != nil {
-			write("[NightAgent] Could not save Git diff: " + err.Error())
-		}
+	if err != nil {
+		noteDiffFailed(j, err)
+		return commits, diff
+	}
+	path := filepath.Join(s.folder("results"), j.run, outputName(j.step, ".diff"))
+	if err = atomic(path, []byte(patch+"\n"), 0640); err != nil {
+		write("[NightAgent] Could not save Git diff: " + err.Error())
+		noteDiffFailed(j, savedError(path, err))
 	}
 	return commits, diff
+}
+
+// noteDiffFailed writes that the commits or the diff of a step could not be
+// read, by the Git command, or saved.
+func noteDiffFailed(j job, err error) {
+	command := failedGit(err)
+	if command == "" {
+		command = "save"
+	}
+	events.emit(stepDiffFailed, where{Run: j.run, Step: j.step}, fmt.Sprintf("The commits or the diff of %s could not be read or saved; its answer is not affected", outputName(j.step, "")), fields{"command": command, "err": err})
 }
 
 // attemptEnd is what an attempt leaves besides the outcome of the harness.
@@ -614,7 +633,9 @@ func failedGit(err error) string {
 
 func git(ctx context.Context, s *settings, dir string, args ...string) (string, error) {
 	command := exec.CommandContext(ctx, s.str("chains", "git_command"), append([]string{"-C", dir}, args...)...)
+	start := time.Now()
 	b, err := command.CombinedOutput()
+	events.emit(gitCommand, where{}, fmt.Sprintf("git %s ran", args[0]), fields{"command": args[0], "duration_ms": time.Since(start).Milliseconds(), "ok": err == nil})
 	if err != nil {
 		return "", &gitError{args[0], fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(b)))}
 	}
@@ -656,7 +677,11 @@ func prepareWorktree(ctx context.Context, s *settings, id, chain string, o overr
 	}
 	metadata := filepath.Join(root, "."+chain+".json")
 	b, _ := json.Marshal(worktreeInfo{repo, dir, branch})
-	if existing, err := os.ReadFile(metadata); err == nil && string(existing) != string(b) {
+	existing, err := os.ReadFile(metadata)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", "", "", fmt.Errorf("read the worktree of chain %s: %w", chain, err)
+	}
+	if err == nil && string(existing) != string(b) {
 		return "", "", "", errors.New("worktree configuration changed for this chain")
 	}
 	if err := atomic(metadata, b, 0600); err != nil {
@@ -666,6 +691,7 @@ func prepareWorktree(ctx context.Context, s *settings, id, chain string, o overr
 		if _, err = git(ctx, s, repo, "worktree", "add", "-b", branch, dir, s.str("chains", "base_branch")); err != nil {
 			return "", branch, repo, err
 		}
+		events.emit(worktreeCreated, where{Run: id}, fmt.Sprintf("Chain %s got the worktree %s on the branch %s", chain, dir, branch), fields{"chain": chain, "repo": repo, "branch": branch, "path": dir})
 	} else if err != nil {
 		return "", branch, repo, err
 	}
@@ -683,33 +709,63 @@ func prepareWorktree(ctx context.Context, s *settings, id, chain string, o overr
 	return workdir, branch, repo, nil
 }
 
+// The most worktrees that worktree.kept lists.
+const maxKeptWorktrees = 20
+
+// cleanup removes the worktrees of runs that finished more than
+// chains.cleanup_days ago. One record says how many went, one which stayed.
 func (e *engine) cleanup(now time.Time) {
 	days := e.s.integer("chains", "cleanup_days")
 	if days == 0 {
 		return
 	}
+	removed := 0
+	var kept []map[string]string
+	var first error
 	for _, r := range e.runs {
 		if r.Finished.IsZero() || r.Finished.After(now.AddDate(0, 0, -days)) {
 			continue
 		}
 		root := filepath.Join(e.s.folder("worktrees"), r.ID)
-		files, _ := filepath.Glob(filepath.Join(root, ".*.json"))
+		files, _ := filepath.Glob(filepath.Join(root, ".*.json")) // the pattern is valid
+		stayed := len(kept)
 		for _, file := range files {
-			b, err := os.ReadFile(file)
+			path, command, err := removeWorktree(e.s, file)
 			if err != nil {
+				kept = append(kept, map[string]string{"path": path, "git": command, "err": err.Error()})
+				first = firstError(first, err)
 				continue
 			}
-			var info worktreeInfo
-			if json.Unmarshal(b, &info) != nil {
-				continue
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			_, err = git(ctx, e.s, info.Repo, "worktree", "remove", info.Path)
-			cancel()
-			if err == nil {
-				os.Remove(file)
-			}
+			removed++
 		}
-		os.Remove(root)
+		if err := os.Remove(root); err != nil && !errors.Is(err, os.ErrNotExist) && len(kept) == stayed {
+			kept = append(kept, map[string]string{"path": root, "git": "", "err": err.Error()})
+			first = firstError(first, err)
+		}
 	}
+	if removed > 0 {
+		events.emit(worktreeCleaned, where{}, fmt.Sprintf("%d old worktrees were removed", removed), fields{"removed": removed})
+	}
+	if len(kept) > 0 {
+		events.emit(worktreeKept, where{}, fmt.Sprintf("%d old worktrees could not be removed", len(kept)), fields{"count": len(kept), "kept": kept[:min(len(kept), maxKeptWorktrees)], "err": first})
+	}
+}
+
+// removeWorktree removes the worktree that a metadata file names, then the
+// file. It returns the path and the Git command that failed.
+func removeWorktree(s *settings, metadata string) (path, command string, err error) {
+	b, err := os.ReadFile(metadata)
+	if err != nil {
+		return metadata, "", err
+	}
+	var info worktreeInfo
+	if err = json.Unmarshal(b, &info); err != nil {
+		return metadata, "", fmt.Errorf("read %s: %w", metadata, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if _, err = git(ctx, s, info.Repo, "worktree", "remove", info.Path); err != nil {
+		return info.Path, "worktree", err
+	}
+	return info.Path, "", os.Remove(metadata)
 }
