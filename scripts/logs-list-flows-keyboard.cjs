@@ -20,17 +20,21 @@ async function keyboard(t, width, run) {
     const element = document.activeElement;
     return {log: element.dataset.log || '', id: element.dataset.id || '', text: element.textContent.trim(), tag: element.tagName, label: element.getAttribute('aria-label') || ''};
   });
-  const tabTo = async (test, key = 'Tab') => {
+  // Presses key until test holds. On failure it names the step and the last elements reached.
+  const tabTo = async (test, key = 'Tab', goal = '') => {
+    const trail = [];
     for (let i = 0; i < 80; i++) {
-      if (await test(await at())) return;
+      const focus = await at();
+      trail.push([focus.tag, focus.log || focus.id || focus.label || focus.text.slice(0, 24)].filter(Boolean).join(' '));
+      if (await test(focus)) return;
       await page.keyboard.press(key);
     }
-    assert.fail('the keyboard did not get there at ' + width + ' pixels');
+    assert.fail('the keyboard did not get there at ' + width + ' pixels: ' + goal + ' by ' + key + '; last reached: ' + trail.slice(-10).join(' → '));
   };
   // Sources: open, choose all sessions, close with Escape, and the range loads again.
-  await tabTo(focus => focus.tag === 'SUMMARY' && focus.text.startsWith('Sources'));
+  await tabTo(focus => focus.tag === 'SUMMARY' && focus.text.startsWith('Sources'), 'Tab', 'Sources');
   await page.keyboard.press('Enter');
-  await tabTo(async () => (await page.evaluate(() => document.activeElement.dataset.source)) === 'all');
+  await tabTo(async () => (await page.evaluate(() => document.activeElement.dataset.source)) === 'all', 'Tab', 'All sessions');
   let before = await loads(page);
   await page.keyboard.press('Space');
   await page.keyboard.press('Escape');
@@ -38,17 +42,17 @@ async function keyboard(t, width, run) {
   assert.equal(lastRange(page).get('steps'), 'all');
   assert.equal((await at()).tag, 'SUMMARY');
   // The search, Problems, and the rows.
-  await tabTo(focus => focus.log === 'search');
+  await tabTo(focus => focus.log === 'search', 'Tab', 'the search');
   await page.keyboard.type('number 1');
   await listed(page, lines.filter(line => JSON.parse(line).message.includes('number 1')).length);
-  await tabTo(focus => focus.text === 'Problems');
+  await tabTo(focus => focus.text === 'Problems', 'Tab', 'Problems');
   await page.keyboard.press('Enter');
   const problems = lines.map(line => JSON.parse(line)).filter(item => item.message.includes('number 1') && ['error', 'warn'].includes(item.level));
   assert.ok(problems.length > 0);
   await listed(page, problems.length);
   await page.keyboard.press('Enter');
   await listed(page, lines.filter(line => JSON.parse(line).message.includes('number 1')).length);
-  await tabTo(focus => !!focus.id);
+  await tabTo(focus => !!focus.id, 'Tab', 'a row');
   const first = (await at()).id;
   await page.keyboard.press('ArrowDown');
   await page.waitForFunction(id => document.activeElement.dataset.id && document.activeElement.dataset.id !== id, first);
@@ -66,7 +70,7 @@ async function keyboard(t, width, run) {
   await page.keyboard.press('Home');
   await page.waitForFunction(id => document.activeElement.dataset.id === id, first);
   // Follow and Download are reached and work from the keyboard too.
-  await tabTo(focus => focus.log === 'follow', 'Shift+Tab');
+  await tabTo(focus => focus.log === 'follow', 'Shift+Tab', 'Follow');
   await page.keyboard.press('Enter');
   assert.equal(await followButton(page).getAttribute('aria-pressed'), 'true');
   await page.keyboard.press('Enter');

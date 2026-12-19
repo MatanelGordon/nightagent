@@ -41,6 +41,30 @@ async function followFlow(t, width, run) {
   await settled(page);
   await listed(page, 40);
   assert.equal(await followButton(page).isEnabled(), true, 'Follow is not offered for the last 24 hours');
+  // The frame takes its 24 hours from two clocks, which differ by a few milliseconds
+  // under load: it is still the last 24 hours.
+  const preset = page.getByLabel('Range', {exact: true});
+  let reloaded = await loads(page);
+  await page.evaluate(day => logsPage.load({from: Date.now() - day - 37, to: Date.now(), app: true, steps: [], allSteps: false}), 24 * HOUR);
+  await settled(page, reloaded);
+  assert.equal(await preset.inputValue(), 'day', 'the last 24 hours, a few milliseconds long, are shown as Custom');
+  // A range of its own up to now, such as a running step's: choosing other sources
+  // keeps its start and end to the millisecond, so Follow stays offered.
+  const own = {from: Date.now() - 2 * HOUR - 12345, to: Date.now() - 1234};
+  reloaded = await loads(page);
+  await page.evaluate(range => logsPage.load({...range, app: true, steps: [], allSteps: false}), own);
+  await settled(page, reloaded);
+  assert.deepEqual([await preset.inputValue(), await followButton(page).isEnabled()], ['custom', true]);
+  const sources = page.locator('[data-area=range] summary');
+  for (const all of [true, false]) {
+    await sources.click();
+    await page.getByLabel('All sessions in the range').setChecked(all);
+    reloaded = await loads(page);
+    await sources.click();
+    await settled(page, reloaded);
+    assert.deepEqual([Date.parse(lastRange(page).get('from')), Date.parse(lastRange(page).get('to'))], [own.from, own.to], 'other sources changed the range');
+    assert.equal(await followButton(page).isEnabled(), true, 'Follow is not offered after other sources were chosen');
+  }
   // On: the end goes away, new rows come every two seconds, and the list stays at the newest.
   await followButton(page).click();
   assert.equal(await followButton(page).getAttribute('aria-pressed'), 'true');

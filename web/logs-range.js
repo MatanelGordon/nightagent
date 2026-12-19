@@ -50,8 +50,14 @@
     return {preset, run: run.id, from: timeOf(run.started) - MINUTE, to: Number.isFinite(finished) ? finished + MINUTE : now, chosen: now, ...sources};
   }
 
+  // The range of the fields. A field shows only minutes, so one that still shows
+  // the range of the rows keeps its exact time, and an end that was now stays now
+  // for Follow.
   function customRange(sources) {
-    return {preset: 'custom', from: timeOfWall(ui.from.value), to: ui.to.value ? timeOfWall(ui.to.value) : null, chosen: Date.now(), ...sources};
+    const keptFrom = range && Number.isFinite(range.from) && ui.from.value === wallOf(range.from);
+    const keptTo = range && (range.to === null ? ui.to.value === '' : ui.to.value === wallOf(range.to));
+    return {preset: 'custom', from: keptFrom ? range.from : timeOfWall(ui.from.value), to: keptTo ? range.to : ui.to.value ? timeOfWall(ui.to.value) : null,
+      chosen: keptTo ? range.chosen : Date.now(), ...sources};
   }
 
   function mistake(r) {
@@ -133,10 +139,12 @@
   }
 
   // A range that another part loaded: the last 24 hours, or a range of its own.
+  // Its start and end come from two readings of the clock, so they may be some
+  // milliseconds more or less than a preset apart.
   function guess(r) {
     const span = r.to === null || r.to === undefined ? NaN : r.to - r.from;
     const recent = Math.abs((r.to ?? Date.now()) - Date.now()) <= NOW_MS;
-    return recent && Object.entries(SPANS).find(([, value]) => value === span)?.[0] || 'custom';
+    return recent && Object.entries(SPANS).find(([, value]) => Math.abs(value - span) <= NOW_MS)?.[0] || 'custom';
   }
 
   // ---- The form --------------------------------------------------------------------
