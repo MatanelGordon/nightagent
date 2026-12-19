@@ -35,27 +35,31 @@ const (
 
 var logSecrets = []string{logSecretSetting, logSecretEnv, logSecretClaude, logSecretSession, logSecretKeyBody}
 
-// logSecretsHarness prints every secret the way an agent would: in Claude's
-// stream-json, in a command and its failed result, on standard error with a
-// private key, and in the answer. FAIL-ALWAYS in the prompt makes it fail with
-// the secrets in its reason, which becomes the step's note, and in its last line.
+// logSecretsHarness prints every secret the way an agent would. The done step
+// writes Claude's stream-json: a text, a command and its failed result, and
+// the answer. The failed step writes only to standard error, so that its lines
+// keep their order in the step log: the secrets, a private key over three
+// lines, and the secrets again in its last line, which the record of the
+// failed step keeps.
 const logSecretsHarness = `#!/bin/sh
+case "$1" in
+*FAIL-ALWAYS*)
+	{
+		echo 'The settings hold @RAW_SETTING@, the environment @RAW_ENV@, the Claude settings @RAW_CLAUDE@, and git uses @RAW_SESSION@.'
+		echo "-----BEGIN OPENSSH PRIVATE KEY-----"
+		echo "@KEYBODY@"
+		echo "-----END OPENSSH PRIVATE KEY-----"
+		echo 'the model server refused @RAW_SETTING@ @RAW_ENV@ @RAW_CLAUDE@ @RAW_SESSION@'
+	} >&2
+	exit 1 ;;
+esac
 cat <<'EOF'
 {"type":"system","subtype":"init","session_id":"secrets-1"}
 {"type":"assistant","message":{"content":[{"type":"text","text":"The settings hold @SETTING@, the environment @ENV@, Claude's settings @CLAUDE@, and git uses @SESSION@."}]}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_s1","name":"Bash","input":{"command":"curl -H 'X-Key: @SETTING@' -u @ENV@ https://model.invalid"}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_s1","content":"refused @CLAUDE@ @SESSION@","is_error":true}]}}
+{"type":"result","subtype":"success","result":"Done. It used @SETTING@, @ENV@, @CLAUDE@ and @SESSION@."}
 EOF
-case "$1" in
-*FAIL-ALWAYS*)
-	echo '{"type":"result","subtype":"error","is_error":true,"result":"the model server refused @SETTING@ @ENV@ @CLAUDE@ @SESSION@"}'
-	echo "-----BEGIN OPENSSH PRIVATE KEY-----" >&2
-	echo "@KEYBODY@" >&2
-	echo "-----END OPENSSH PRIVATE KEY-----" >&2
-	echo 'the model server refused @RAW_SETTING@ @RAW_ENV@ @RAW_CLAUDE@ @RAW_SESSION@' >&2
-	exit 1 ;;
-esac
-echo '{"type":"result","subtype":"success","result":"Done. It used @SETTING@, @ENV@, @CLAUDE@ and @SESSION@."}'
 `
 
 // inJSON is a text as it stands inside a JSON string.
