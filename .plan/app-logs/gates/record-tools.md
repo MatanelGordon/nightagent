@@ -62,3 +62,22 @@ Only values; no line was added, removed or reordered.
 Kept as they came: timestamps, other UUIDs (message, event and parent ids), usage and cost, the
 mock's message ids (`msg_tool`, `chat_tool`, ...), and Claude Code's `messaging_socket_path`
 (`/tmp/cc-socks/<pid>.sock`, it names nothing). The fake key `test-key-1` appears in no line.
+
+A new run gives the same kinds of lines in the same order. Besides times and ids, only Copilot's
+prompt-cache hashes in `session.usage_checkpoint` and how much text Pi's `message_start` of the
+answer already holds change from run to run.
+
+## The tool lines of each program
+
+| Program | Call | Result | How the failure shows |
+|---|---|---|---|
+| Claude Code | `assistant`, part `tool_use` (`id`, `name: Bash`, `input.command`) | `user`, part `tool_result` (`tool_use_id`) | `is_error: true`, content `Exit code 2\n...`; `tool_use_result` is then a string, not an object |
+| Codex | `item.started` of `command_execution`, `command` is `/bin/bash -lc '<command>'` | `item.completed` of the same `item.id` | `exit_code: 2`, `status: failed` |
+| Copilot | `assistant.message` `toolRequests[]` (`toolCallId`, `name: bash`, `arguments.command`), then `tool.execution_start` | `tool.execution_complete` (`tool.shell_output` streams it first) | **`success` stays `true`**; only `toolTelemetry.metrics.exit_code: 2`, `toolTelemetry.properties.shell_error_category: command_nonzero_exit` and the content's end `<shellId: 0 completed with exit code 2>` say so |
+| Pi | `message_end` of the assistant, part `toolCall` (`id`, `name: bash`, `arguments.command`), then `tool_execution_start` | `tool_execution_end`, and `message_end` with `role: toolResult` | `isError: true`, `result.structuredContent.exit_code: 2`, text ends `Command exited with code 2` |
+
+Other lines worth knowing: Claude Code writes a `rate_limit_event` with status `allowed` after the
+call. Codex starts every session with an `item.completed` of type `error`, severity `warning`, about
+the unknown model, and numbers its items from `item_0` in each session. Copilot writes many
+`ephemeral` lines (`session.background_tasks_changed`, `model.call_*`). Pi repeats each message in
+`message_start`, `turn_end` (with `toolResults`) and `agent_end`, and ends with `agent_settled`.
