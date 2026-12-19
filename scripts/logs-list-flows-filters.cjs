@@ -5,9 +5,15 @@
 const assert = require('node:assert/strict');
 const {MINUTE, HOUR, stateLine, body, logsPage, state, loads, settled, lastRange, drawn, listed, ODD, STEPS, mixed, whenText} = require('./logs-list-flows-common.cjs');
 
-async function sameAsSql(page, label) {
+// The view of the list is the result of its Show as SQL, and the drawn rows are its newest.
+// With part, the SQL must hold that part of the filter, also when it was chosen a
+// moment ago and the list does not show it yet.
+async function sameAsSql(page, label, part = null) {
+  await page.evaluate(() => { window.shownSql = null; });
   await page.locator('[data-area=list]').getByRole('button', {name: 'Show as SQL'}).click();
+  await page.waitForFunction(() => window.shownSql?.sql);
   const sql = await page.evaluate(() => window.shownSql.sql);
+  if (part !== null) assert.ok(sql.includes(part), label + ': Show as SQL has not ' + part + ':\n' + sql);
   await page.locator('[data-log-tab=list]').click();
   const ids = await page.evaluate(async sql => {
     const view = (await logsDB.page(0, logsDB.state.shown)).map(row => row.id);
@@ -55,10 +61,12 @@ async function filters(t, width) {
   await listed(page, 300);
   // The search takes %, _, quotes and a NUL as they are.
   const search = list.getByLabel('Search the rows');
+  // Some of these find as many rows as the one before, so the count alone does not
+  // say that the new search is in use; Show as SQL at once must take it as typed.
   for (const text of ['100%', 'snake_case', 'it\'s "quoted"', 'e_c', '%_']) {
     await search.fill(text);
-    await listed(page, where(item => (item.message + '\n' + item.event + '\n' + item.step + '\n' + JSON.stringify(item.data)).toLowerCase().includes(text.toLowerCase())));
-    await sameAsSql(page, 'search ' + text);
+    const ids = await sameAsSql(page, 'search ' + text, "lower('" + text.replace(/'/g, "''") + "')");
+    assert.equal(ids.length, where(item => (item.message + '\n' + item.event + '\n' + item.step + '\n' + JSON.stringify(item.data)).toLowerCase().includes(text.toLowerCase())));
   }
   await search.evaluate(input => { input.value = 'before\u0000after'; input.dispatchEvent(new Event('input', {bubbles: true})); });
   await listed(page, where(item => item.message === 'before\u0000after'));
@@ -75,9 +83,12 @@ async function filters(t, width) {
   await list.locator('summary', {hasText: 'Events'}).click();
   assert.equal(await list.locator('summary', {hasText: 'Events'}).innerText(), 'Events: 2');
   await sameAsSql(page, 'two events');
+  // A query of about a second holds the database, so the run's view waits while Show as SQL is pressed.
+  await page.evaluate(() => { window.slow = logsDB.query('with recursive r(n) as (select 1 union all select n + 1 from r where n < 2000000) select count(*) from r', {owner: 'chat'}); });
   await list.getByLabel('Run', {exact: true}).selectOption(runs[1]);
-  await listed(page, where(item => ['step.failed', 'model.called'].includes(item.event) && item.run === runs[1]));
-  await sameAsSql(page, 'two events of one run');
+  const ofRun = await sameAsSql(page, 'two events of one run', "run = '" + runs[1] + "'");
+  await page.evaluate(() => window.slow);
+  assert.equal(ofRun.length, where(item => ['step.failed', 'model.called'].includes(item.event) && item.run === runs[1]));
   await list.getByLabel('Step', {exact: true}).selectOption(runs[1] + '/' + STEPS[2]);
   await listed(page, where(item => ['step.failed', 'model.called'].includes(item.event) && item.run === runs[1] && item.step === STEPS[2]));
   await sameAsSql(page, 'two events of one step');

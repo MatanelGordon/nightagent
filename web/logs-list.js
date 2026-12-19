@@ -46,11 +46,14 @@
     return p.year + '-' + p.month + '-' + p.day;
   }
 
+  // Asks for a filter. applying holds the last one asked for until it is in the list.
+  let applying = Promise.resolve();
   function setFilter(next) {
-    return logsPage.setFilter(tidy(next)).catch(error => {
+    applying = logsPage.setFilter(tidy(next)).catch(error => {
       filters.said('The filter could not be used: ' + error.message);
       return {count};
     });
+    return applying;
   }
 
   // ---- The grid -------------------------------------------------------------------
@@ -364,7 +367,7 @@
     if (ui.grid && logsDB.state.load && !logsDB.state.rows) layout();
   });
 
-  const filters = logsListParts.filters.create({setFilter});
+  const filters = logsListParts.filters.create({setFilter, applied: () => applying});
   const details = logsListParts.details.create({
     filter: () => filter, setFilter, said: (...input) => filters.said(...input), goTo,
     active: () => active, count: () => count,
