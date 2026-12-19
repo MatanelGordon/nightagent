@@ -190,6 +190,11 @@ The section `logs` sets how much NightAgent records about its own work and how l
 | `total_mb` | `200` | at least twice `file_mb` | When all log files together are larger, the oldest are removed. |
 | `step_max_mb` | `200` | 0 to 10000 | The most that is kept of the output of one attempt. The step goes on after that. `0` means no limit. |
 | `step_keep_days` | `7` | 0 to 3650 | Removes the output of steps this many days after their run. Answers and reports stay. `0` keeps it. |
+| `chat_context` | `16000` | 8000 to 32000 | The most tokens one call to the model may use in the chat of the Logs page, including the reply. Never more than `report.context_window`: the smaller of the two counts, and below 8,000 the chat is off and says why. |
+| `chat_rounds` | `8` | 1 to 12 | How many lookups the model may do for one question before it must answer. One question never makes more than 16 calls. |
+| `chat_template` | `templates/logs-chat.txt` | path | The instructions for the chat. A relative path starts at the folder of the configuration file. Keep the words in braces; without one of them the chat is off and says which. |
+
+The chat settings are compared with `report.context_window` only when the chat is used, so a settings file that was valid before stays valid.
 
 Releases before the log do not know the section `logs` and refuse a settings file that has it. Remove the section before you go back to such a release.
 
