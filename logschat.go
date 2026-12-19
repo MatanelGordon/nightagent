@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -71,7 +72,8 @@ type logChatSpent struct {
 	Ms         int64 `json:"ms"`
 }
 
-// logChatTurn lets one call of the chat through at a time, of every tab.
+// logChatTurn lets one call of the chat through at a time, from all tabs and
+// browsers together.
 var logChatTurn = make(chan struct{}, 1)
 
 // logChatMemory is what the chat learned about the model server. It is kept
@@ -253,7 +255,7 @@ func logChatPrompt(s *settings, ask logChatAsk) (string, error) {
 		return "", fmt.Errorf("The chat template %s cannot be read: %v", name, err)
 	}
 	hide := events.scrubber()
-	clean := func(text string) string { return hide.fresh().text(text) }
+	clean := func(text string) string { return logChatData(hide.fresh().text(text)) }
 	overview, history, work := clean(ask.Overview), clean(ask.History), clean(ask.Work)
 	task := strings.Replace(logChatTasks[ask.Kind], "{n}", strconv.Itoa(ask.LookupsLeft), 1)
 	if ask.Kind == "notes" {
@@ -262,6 +264,15 @@ func logChatPrompt(s *settings, ask logChatAsk) (string, error) {
 	}
 	return strings.NewReplacer("{events}", logChatEvents(), "{overview}", overview, "{history}", history, "{question}", clean(ask.Question),
 		"{work}", work, "{results}", clean(ask.Results), "{task}", task).Replace(string(template)), nil
+}
+
+// logChatTags are <results> and </results> in any case and spacing.
+var logChatTags = regexp.MustCompile(`(?i)<\s*(/?)\s*results`)
+
+// logChatData keeps text from the browser from opening or closing the data
+// block of the template: <results> becomes < results> and </results> </ results>.
+func logChatData(text string) string {
+	return logChatTags.ReplaceAllString(text, "<$1 results")
 }
 
 // logChatEvents names every event for {events}, one line per area, in the
