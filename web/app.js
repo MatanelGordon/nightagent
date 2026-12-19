@@ -231,10 +231,16 @@ function detailInfo(run, step, rerun = false) {
     '<div class="actions">' + link('Back to run', '#run/' + encode(run.id)) + link('Logs', '#logs/step/' + path(run.id, step.name)) + pill(step.status) + originLink(run) +
     documentLinks(run, step) + '</div>';
 }
+// When and why the output of a step was cut at its limit or removed (step.output in run.json).
+function outputNote(output) {
+  if (output?.state === 'cut') return 'Stored up to ' + output.limit_mb + ' MB of an attempt, cut on ' + time(output.at);
+  if (output?.state === 'removed') return 'Removed after ' + output.keep_days + (output.keep_days === 1 ? ' day' : ' days') + ', on ' + time(output.at);
+  return '';
+}
 function detailFacts(run, step) {
   return '<h2>Run details</h2><dl class="meta">' + [
     ['Chain', step.chain], ['Harness', step.harness || '—'], ['Session', step.session || '—'], ['Attempts', step.attempts], ['Budget waits', step.waits],
-    ['Started', time(step.started)], ['Finished', time(step.finished)], ['Branch', step.branch || '—']
+    ['Started', time(step.started)], ['Finished', time(step.finished)], ['Branch', step.branch || '—'], ...(outputNote(step.output) ? [['Output', outputNote(step.output)]] : [])
   ].map(([label,value]) => '<dt>' + label + '</dt><dd>' + esc(value) + '</dd>').join('') +
     '</dl><hr><h2>Timeline</h2><ol class="events">' + step.events.map(event =>
       '<li><strong>' + esc(human(event.status)) + '</strong> · ' + esc(time(event.at)) +

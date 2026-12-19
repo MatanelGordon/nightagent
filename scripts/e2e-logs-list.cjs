@@ -497,7 +497,7 @@ function detailData(real, start) {
   }
   const sessionB = [];
   for (let i = 0; i < 30; i++) sessionB.push(JSON.stringify(sessionRow(RUN, B, 100 + i, at(i + 0.5))));
-  const steps = [{step: A, status: 'failed', session: 'kept', started: at(-5), finished: at(300)}, {step: B, status: 'failed', session: 'kept', started: at(-5), finished: at(310)},
+  const steps = [{step: A, status: 'failed', session: 'cut', started: at(-5), finished: at(300)}, {step: B, status: 'failed', session: 'kept', started: at(-5), finished: at(310)},
     {step: D, status: 'done', session: 'kept', started: Date.now() - 25 * HOUR, finished: at(295)}];
   const stateOf = {state: {runs: [{run: RUN, started: at(-10), finished: at(60), steps: 3, done: 1, failed: 2, other: 0}, {run: real.id, started: at(-10), finished: at(60), steps: 1, done: 1, failed: 0, other: 0}],
     steps: [...steps.map(item => ({run: RUN, chain: 'a', attempts: 4, waits: 0, harness: 'claude', ...item})), {run: real.id, step: STEP, chain: 'a', status: 'done', attempts: 2, session: 'removed', started: at(-5), finished: at(60)}]}};
@@ -576,7 +576,7 @@ async function detailsFlow(t, width, real) {
   await failedA.click();
   const ranges = page.seen.ranges.length;
   await details.getByRole('button', {name: 'Failed commands of this step'}).click();
-  await list.getByText('The command that failed in the session of ' + stepOf(A) + '.').waitFor();
+  await list.getByText('The command that failed in the session of ' + stepOf(A) + '. The session of this step was cut: it reached its limit.').waitFor();
   await listed(page, 1);
   assert.deepEqual(page.seen.ranges.slice(ranges).map(url => url.searchParams.getAll('step')), [[RUN + '/' + A]]);
   await rowByText(page, 'Bash failed (exit 1): npm test').waitFor();
@@ -841,6 +841,136 @@ async function downloads(t, width, run) {
   await page.close();
 }
 
+// ---- 6. By keyboard alone, the step page, and F1 on the night fixture ------------------------------
+
+async function keyboard(t, width, run) {
+  const phone = width < 621;
+  const page = await logsPage(t, width);
+  const lines = mixed([RUN, run.id], Date.now() - 50 * MINUTE);
+  page.serve('range', () => body(stateLine(RUN, {started: 0, finished: 0}), lines));
+  await page.goto(t.url + '#logs');
+  await settled(page);
+  await listed(page, 300);
+  const at = () => page.evaluate(() => {
+    const element = document.activeElement;
+    return {log: element.dataset.log || '', id: element.dataset.id || '', text: element.textContent.trim(), tag: element.tagName, label: element.getAttribute('aria-label') || ''};
+  });
+  const tabTo = async (test, key = 'Tab') => {
+    for (let i = 0; i < 80; i++) {
+      if (await test(await at())) return;
+      await page.keyboard.press(key);
+    }
+    assert.fail('the keyboard did not get there at ' + width + ' pixels');
+  };
+  // Sources: open, choose all sessions, close with Escape, and the range loads again.
+  await tabTo(focus => focus.tag === 'SUMMARY' && focus.text.startsWith('Sources'));
+  await page.keyboard.press('Enter');
+  await tabTo(async () => (await page.evaluate(() => document.activeElement.dataset.source)) === 'all');
+  let before = await loads(page);
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Escape');
+  await settled(page, before);
+  assert.equal(lastRange(page).get('steps'), 'all');
+  assert.equal((await at()).tag, 'SUMMARY');
+  // The search, Problems, and the rows.
+  await tabTo(focus => focus.log === 'search');
+  await page.keyboard.type('number 1');
+  await listed(page, lines.filter(line => JSON.parse(line).message.includes('number 1')).length);
+  await tabTo(focus => focus.text === 'Problems');
+  await page.keyboard.press('Enter');
+  const problems = lines.map(line => JSON.parse(line)).filter(item => item.message.includes('number 1') && ['error', 'warn'].includes(item.level));
+  assert.ok(problems.length > 0);
+  await listed(page, problems.length);
+  await page.keyboard.press('Enter');
+  await listed(page, lines.filter(line => JSON.parse(line).message.includes('number 1')).length);
+  await tabTo(focus => !!focus.id);
+  const first = (await at()).id;
+  await page.keyboard.press('ArrowDown');
+  await page.waitForFunction(id => document.activeElement.dataset.id && document.activeElement.dataset.id !== id, first);
+  const second = (await at()).id;
+  await page.keyboard.press('Enter');
+  await detailsOf(page).waitFor();
+  if (phone) {
+    assert.equal((await at()).text, '← Back');
+    await page.keyboard.press('Enter');
+  } else {
+    await page.keyboard.press('Escape');
+  }
+  await detailsOf(page).waitFor({state: 'hidden'});
+  await page.waitForFunction(id => document.activeElement.dataset.id === id, second);
+  await page.keyboard.press('Home');
+  await page.waitForFunction(id => document.activeElement.dataset.id === id, first);
+  // Follow and Download are reached and work from the keyboard too.
+  await tabTo(focus => focus.log === 'follow', 'Shift+Tab');
+  await page.keyboard.press('Enter');
+  assert.equal(await followButton(page).getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('Enter');
+  assert.equal(await followButton(page).getAttribute('aria-pressed'), 'false');
+  await t.sideways(page);
+  await page.close();
+}
+
+// The step page says when and why the output of a step was cut or removed (spec 7.3).
+async function stepPage(t, width, run) {
+  const page = await logsPage(t, width);
+  let output = {state: 'cut', at: new Date(Date.now() - HOUR).toISOString(), limit_mb: 200};
+  page.serve('status', status => ({...status, runs: status.runs.map(item => item.id !== run.id ? item : {...item, steps: item.steps.map(step => ({...step, output}))})}));
+  await page.route(url => url.pathname.endsWith('/api/runs/' + run.id), async route => {
+    const real = await (await route.fetch()).json();
+    await route.fulfill({status: 200, contentType: 'application/json', body: json({...real, steps: real.steps.map(step => ({...step, output}))})});
+  });
+  await page.goto(t.url + '#step/' + run.id + '/' + STEP);
+  const facts = page.locator('#detail-facts');
+  await facts.getByText(/^Stored up to 200 MB of an attempt, cut on .+$/).waitFor();
+  output = {state: 'removed', at: new Date(Date.now() - HOUR).toISOString(), keep_days: 7};
+  await facts.getByText(/^Removed after 7 days, on .+$/).waitFor();
+  await t.sideways(page);
+  await page.close();
+}
+
+// F1 on the night of the fixture: Problems, the failed step, its failed command.
+async function night(t, width) {
+  const page = await logsPage(t, width);
+  const fixture = await readFile(path.join(t.root, 'testdata', 'logs', 'range.jsonl'), 'utf8');
+  const records = fixture.trim().split('\n').map(line => JSON.parse(line)).filter(item => item.ref);
+  const failed = records.find(item => item.event === 'step.failed' && item.step === A);
+  const session = [];
+  for (let i = 0; i < 8; i++) {
+    session.push(JSON.stringify(sessionRow(failed.run, A, 5000 + i, failed.ts - (10 - i) * 1000, i === 5 ?
+      {level: 'warn', event: 'session.tool_failed', message: 'Bash failed (exit 1): npm test', data: {attempt: 4, tool: 'Bash', input: 'npm test', exit_code: 1}} : {})));
+  }
+  page.serve('range', url => url.searchParams.getAll('step').includes(failed.run + '/' + A) ? body(fixture.split('\n')[0], session) : fixture);
+  await page.goto(t.url + '#logs');
+  await settled(page);
+  let before = await loads(page);
+  await page.getByLabel('Range', {exact: true}).selectOption('custom');
+  await page.getByLabel('From', {exact: true}).fill('2026-12-17T08:00');
+  await page.getByLabel('To', {exact: true}).fill('2026-12-19T12:00');
+  await settled(page, before);
+  assert.equal(lastRange(page).get('from'), '2026-12-17T06:00:00.000Z');
+  await page.getByText(new RegExp('^' + number(records.length) + ' rows · loaded')).waitFor();
+  const list = page.locator('[data-area=list]');
+  await list.getByRole('button', {name: 'Problems'}).click();
+  const problems = records.filter(item => ['error', 'warn'].includes(item.level)).sort((a, b) => b.ts - a.ts);
+  await listed(page, problems.length);
+  const newest = await list.locator('[role=row][data-id]').first().locator('.logs-event').innerText();
+  assert.equal(newest, problems[0].event, 'the newest problem is not on top');
+  await (await reveal(page, failed.message)).click();
+  const details = detailsOf(page);
+  await details.getByText(failed.data.err).first().waitFor();
+  await details.getByText('What to do: ').waitFor();
+  await details.getByRole('button', {name: 'Failed commands of this step'}).click();
+  await list.getByText(/^The command that failed in the session of 02a-refactor\./).waitFor();
+  const row = list.locator('[role=row][data-id]', {hasText: 'npm test'}).first();
+  assert.equal(await row.locator('.logs-event').innerText(), 'session.tool_failed');
+  await page.waitForFunction(() => document.activeElement?.closest?.('[role=row]'));
+  await t.sideways(page);
+  await t.shot(page, 'logs-list-night-' + width);
+  await page.close();
+}
+
+const number = n => n.toLocaleString('en-US');
+
 // 17 Dec 08:00, as the list names a time in a sentence.
 function whenText(ms, seconds = false) {
   const p = partsOf(ms);
@@ -865,7 +995,10 @@ module.exports = {
       ['details', width => detailsFlow(t, width, run)],
       ['follow', width => followFlow(t, width, run)],
       ['yellow', width => yellowFlow(t, width, run)],
-      ['downloads', width => downloads(t, width, run)]
+      ['downloads', width => downloads(t, width, run)],
+      ['keyboard', width => keyboard(t, width, run)],
+      ['step', width => stepPage(t, width, run)],
+      ['night', width => night(t, width)]
     ];
     for (const width of [1440, 390]) {
       for (const [name, flow] of flows) {

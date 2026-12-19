@@ -31,7 +31,6 @@
   let asking = 0; // the answer of the size that still counts
   let loadLine = null; // the yellow line of the last load
   let healthLine = null; // the yellow line of a log that cannot be written
-  let sourcesBefore = '';
 
   // ---- Small tools ------------------------------------------------------------
 
@@ -318,16 +317,20 @@
       el('span', {}, step.name.replace(/\.md$/, ''), ' ', el('small', {class: 'subtle'}, step.run)))));
   }
 
+  // A toggle that comes after an open and a close counts once, so the sources are
+  // compared with those of the rows, not with those when the list opened.
   function sourcesToggled() {
     if (ui.sources.open) {
       fillSteps({...(range || {from: Date.now() - DAY, to: null}), ...sourcesChosen()});
-      sourcesBefore = JSON.stringify(sourcesChosen());
       return;
     }
     const sources = sourcesChosen();
     label(sources);
-    if (JSON.stringify(sources) !== sourcesBefore) apply(chosenRange());
+    if (sameSources(sources, sourcesOf(range))) return;
+    apply(chosenRange());
   }
+
+  const sameSources = (a, b) => a.app === b.app && a.allSteps === b.allSteps && a.steps.length === b.steps.length && a.steps.every(step => b.steps.includes(step));
 
   // ---- Follow ---------------------------------------------------------------------
 
