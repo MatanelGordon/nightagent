@@ -36,7 +36,7 @@ func TestLogSettings(t *testing.T) {
 		{"level", "error", true}, {"level", "warn", true}, {"level", "info", true}, {"level", "debug", true}, {"level", "verbose", false}, {"level", "", false}, {"level", "INFO", false},
 		{"file_mb", 1, true}, {"file_mb", 100, true}, {"file_mb", 0, false}, {"file_mb", 101, false},
 		{"keep_days", 0, true}, {"keep_days", 3650, true}, {"keep_days", -1, false}, {"keep_days", 3651, false},
-		{"total_mb", 20, true}, {"total_mb", 1 << 20, true}, {"total_mb", 19, false}, {"total_mb", 0, false},
+		{"total_mb", 20, true}, {"total_mb", 1 << 20, true}, {"total_mb", 19, false}, {"total_mb", 0, false}, {"total_mb", 1<<20 + 1, false}, {"total_mb", 9000000000000, false}, {"total_mb", 99999999999999, false},
 		{"step_max_mb", 0, true}, {"step_max_mb", 10000, true}, {"step_max_mb", -1, false}, {"step_max_mb", 10001, false},
 		{"step_keep_days", 0, true}, {"step_keep_days", 3650, true}, {"step_keep_days", -1, false}, {"step_keep_days", 3651, false},
 	} {

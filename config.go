@@ -315,7 +315,7 @@ func (s *settings) validate() error {
 		{!slices.Contains(logLevels, s.str("logs", "level")), "logs.level must be error, warn, info or debug"},
 		{outside(s.integer("logs", "file_mb"), 1, 100), "logs.file_mb must be from 1 to 100"},
 		{outside(s.integer("logs", "keep_days"), 0, 3650), "logs.keep_days must be from 0 to 3650"},
-		{s.integer("logs", "total_mb") < 2*s.integer("logs", "file_mb"), fmt.Sprintf("logs.total_mb must be at least twice logs.file_mb, so at least %d", 2*s.integer("logs", "file_mb"))},
+		{outside(s.integer("logs", "total_mb"), 2*s.integer("logs", "file_mb"), maxTotalMB), fmt.Sprintf("logs.total_mb must be at least twice logs.file_mb, so at least %d, and at most %d", 2*s.integer("logs", "file_mb"), maxTotalMB)},
 		{outside(s.integer("logs", "step_max_mb"), 0, 10000), "logs.step_max_mb must be from 0 to 10000"},
 		{outside(s.integer("logs", "step_keep_days"), 0, 3650), "logs.step_keep_days must be from 0 to 3650"},
 		// The context window is compared when the chat is used, so that no window that was valid before becomes invalid.
@@ -355,6 +355,10 @@ func (s *settings) validate() error {
 }
 
 func outside(n, low, high int) bool { return n < low || n > high }
+
+// maxTotalMB is the most logs.total_mb may be, 1 TB, far from where its bytes
+// would overflow.
+const maxTotalMB = 1 << 20
 
 func atomic(path string, b []byte, mode os.FileMode) error { return atomicAs(path, b, mode, nil) }
 

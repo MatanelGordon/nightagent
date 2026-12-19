@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"math"
 	"os"
 	"sync"
 	"time"
@@ -167,11 +168,20 @@ func (l *eventLog) apply(s *settings, folder string, claude []string) {
 		zone = time.UTC
 	}
 	l.level = s.str("logs", "level")
-	l.limits = logLimits{folder: folder, zone: zone, fileMax: int64(s.integer("logs", "file_mb")) * megabyte, keepDays: s.integer("logs", "keep_days"), totalMax: int64(s.integer("logs", "total_mb")) * megabyte}
+	l.limits = logLimits{folder: folder, zone: zone, fileMax: megabytes(s.integer("logs", "file_mb")), keepDays: s.integer("logs", "keep_days"), totalMax: megabytes(s.integer("logs", "total_mb"))}
 	for _, secret := range append(settingSecrets(s), claude...) {
 		l.secrets[secret] = true
 	}
 	l.hide = newScrubber(append(l.secretValues(), environmentSecrets()...))
+}
+
+// megabytes is a size in MB as bytes. A size too large for that is the
+// largest number of bytes, never a negative one.
+func megabytes(mb int) int64 {
+	if int64(mb) > math.MaxInt64/megabyte {
+		return math.MaxInt64
+	}
+	return int64(mb) * megabyte
 }
 
 func (l *eventLog) secretValues() []string {
