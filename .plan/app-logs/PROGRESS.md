@@ -17,6 +17,7 @@
 | Wave | Worker | Tool | Worktree | State |
 |---|---|---|---|---|
 | 0 | base | Claude subagent (background) | `.wt-nightagent-logs/base`, ports 23840-23849 | running since 02:20 |
+| 0' | recorder (page-samples step 2: the four `*-tools.jsonl` recorded in the VM) | Claude subagent | `.wt-nightagent-logs/recorder`, Lima VM `nightagent-logs` (made for this plan) | running since 02:35 |
 | 0' | standins (page-samples steps 1 and 5: fake-claude, fake-vllm) | Nemotron via `ori codex`, log `logs/standins-1.log` | `.wt-nightagent-logs/standins`, ports 22490-22499 | running since 02:22 |
 
 ## Problems
@@ -25,6 +26,9 @@
 
 ## Tool per worker
 Weight *highest* (base, log-writer, page-frame, page-chat) and the subtle *high* ones (log-runs, log-service, page-reader) go to Claude subagents; the others (standins, page-samples, page-list, page-sql, parts of the joins) to Nemotron, with Claude or the coordinator taking over a brief whose tests do not pass after one return. At most four at once, at most two with browser tests.
+
+## VM
+`nightagent-logs` (Lima, Ubuntu 24.04 arm64, 2 CPUs, 2 GiB), made 2026-12-19 for the recordings and the VM checks. The VMs `nightagent-check` and `nightagent-pages` belong to other sessions and are not touched. Delete with `limactl delete -f nightagent-logs` when the plan is complete.
 
 ## Resume here
 Wait for `base` and `standins`. Verify each in its worktree (`Done when`, `git diff --name-only` against Owns), merge with `wt.sh merge`, run `make test` and `make e2e` (own ports, `NIGHTAGENT_SCREENSHOTS=build/screenshots`). Then write the wave 1 prompts from the base report.
