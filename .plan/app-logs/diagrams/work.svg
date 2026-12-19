@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 562" role="img" aria-labelledby="t d">
+  <title id="t">How the work is split</title>
+  <desc id="d">One worker prepares the signatures. Then three workers build the log and two prepare the Logs page at the same time. The log is joined and goes into the pull request for part 1. Four workers build the parts of the page at the same time. They are joined and go into the pull request for part 2.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .zone { fill: none; stroke: #d1d9e0; stroke-dasharray: 4 4; }
+    .card { fill: #f6f8fa; stroke: #d1d9e0; }
+    .new { fill: #ddf4ff; stroke: #0969da; }
+    .gone { fill: none; stroke: #818b98; stroke-dasharray: 6 4; }
+    .ask { fill: #fff8c5; stroke: #9a6700; }
+    .ink { fill: #1f2328; }
+    .muted { fill: #59636e; }
+    .wire { fill: none; stroke: #818b98; stroke-width: 1.5; }
+    .tip { fill: #818b98; }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; font-size: 14px; }
+    .small { font-size: 12px; }
+    .caps { font-size: 11px; font-weight: 600; letter-spacing: .08em; }
+    .strong { font-weight: 600; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .zone { stroke: #3d444d; }
+      .card { fill: #151b23; stroke: #3d444d; }
+      .new { fill: #121d2f; stroke: #4493f8; }
+      .gone { stroke: #656c76; }
+      .ask { fill: #272115; stroke: #d29922; }
+      .ink { fill: #f0f6fc; }
+      .muted { fill: #9198a1; }
+      .wire { stroke: #656c76; }
+      .tip { fill: #656c76; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="tip" d="M0 0 L8 4 L0 8 Z"/>
+    </marker>
+  </defs>
+  <rect class="bg" width="720" height="562" rx="8"/>
+  <text class="muted caps" x="24" y="30">WAVE 0</text>
+  <text class="muted small" x="24" y="47">first, alone</text>
+  <text class="muted caps" x="160" y="30">WAVE 1</text>
+  <text class="muted small" x="160" y="47">at most four at once</text>
+  <text class="muted caps" x="312" y="30">WAVE 2</text>
+  <text class="muted small" x="312" y="47">part 1 done</text>
+  <text class="muted caps" x="440" y="30">WAVE 3</text>
+  <text class="muted small" x="440" y="47">four at once</text>
+  <text class="muted caps" x="592" y="30">WAVE 4</text>
+  <text class="muted small" x="592" y="47">part 2 done</text>
+  <rect class="zone" x="148" y="60" width="276" height="212" rx="10"/>
+  <rect class="zone" x="148" y="284" width="556" height="262" rx="10"/>
+  <rect class="card" x="16" y="250" width="104" height="56" rx="8"/>
+  <text class="ink strong" x="68" y="275" text-anchor="middle">base</text>
+  <text class="muted small" x="68" y="292" text-anchor="middle">signatures</text>
+  <rect class="new" x="160" y="72" width="116" height="48" rx="8"/>
+  <text class="ink strong" x="218" y="93" text-anchor="middle">log-writer</text>
+  <text class="muted small" x="218" y="110" text-anchor="middle">files, rotation</text>
+  <rect class="new" x="160" y="134" width="116" height="48" rx="8"/>
+  <text class="ink strong" x="218" y="155" text-anchor="middle">log-runs</text>
+  <text class="muted small" x="218" y="172" text-anchor="middle">runs, steps</text>
+  <rect class="new" x="160" y="196" width="116" height="48" rx="8"/>
+  <text class="ink strong" x="218" y="217" text-anchor="middle">log-service</text>
+  <text class="muted small" x="218" y="234" text-anchor="middle">service, schedules</text>
+  <rect class="new" x="160" y="346" width="116" height="48" rx="8"/>
+  <text class="ink strong" x="218" y="367" text-anchor="middle">page-frame</text>
+  <text class="muted small" x="218" y="384" text-anchor="middle">page, database</text>
+  <rect class="new" x="160" y="442" width="116" height="48" rx="8"/>
+  <text class="ink strong" x="218" y="463" text-anchor="middle">page-samples</text>
+  <text class="muted small" x="218" y="480" text-anchor="middle">test data</text>
+  <rect class="new" x="308" y="134" width="104" height="48" rx="8"/>
+  <text class="ink strong" x="360" y="155" text-anchor="middle">log-join</text>
+  <text class="muted small" x="360" y="172" text-anchor="middle">night, docs</text>
+  <rect class="new" x="448" y="298" width="116" height="48" rx="8"/>
+  <text class="ink strong" x="506" y="319" text-anchor="middle">page-reader</text>
+  <text class="muted small" x="506" y="336" text-anchor="middle">range, download</text>
+  <rect class="new" x="448" y="360" width="116" height="48" rx="8"/>
+  <text class="ink strong" x="506" y="381" text-anchor="middle">page-list</text>
+  <text class="muted small" x="506" y="398" text-anchor="middle">list, filters</text>
+  <rect class="new" x="448" y="422" width="116" height="48" rx="8"/>
+  <text class="ink strong" x="506" y="443" text-anchor="middle">page-sql</text>
+  <text class="muted small" x="506" y="460" text-anchor="middle">SQL editor</text>
+  <rect class="new" x="448" y="484" width="116" height="48" rx="8"/>
+  <text class="ink strong" x="506" y="505" text-anchor="middle">page-chat</text>
+  <text class="muted small" x="506" y="522" text-anchor="middle">chat</text>
+  <rect class="new" x="592" y="388" width="104" height="48" rx="8"/>
+  <text class="ink strong" x="644" y="409" text-anchor="middle">page-join</text>
+  <text class="muted small" x="644" y="426" text-anchor="middle">night, docs</text>
+  <rect class="ask" x="448" y="134" width="116" height="48" rx="8"/>
+  <text class="ink strong" x="506" y="155" text-anchor="middle">Pull request</text>
+  <text class="muted small" x="506" y="172" text-anchor="middle">for part 1</text>
+  <rect class="ask" x="592" y="134" width="104" height="48" rx="8"/>
+  <text class="ink strong" x="644" y="155" text-anchor="middle">Pull request</text>
+  <text class="muted small" x="644" y="172" text-anchor="middle">for part 2</text>
+  <path class="wire" d="M120 270 C140 270 136 96 158 96" marker-end="url(#arrow)"/>
+  <path class="wire" d="M120 274 C142 274 136 158 158 158" marker-end="url(#arrow)"/>
+  <path class="wire" d="M120 278 C140 278 138 220 158 220" marker-end="url(#arrow)"/>
+  <path class="wire" d="M120 282 C140 282 138 370 158 370" marker-end="url(#arrow)"/>
+  <path class="wire" d="M120 286 C140 286 136 466 158 466" marker-end="url(#arrow)"/>
+  <path class="wire" d="M276 96 C296 96 290 150 306 150" marker-end="url(#arrow)"/>
+  <path class="wire" d="M276 158 L306 158" marker-end="url(#arrow)"/>
+  <path class="wire" d="M276 220 C296 220 290 166 306 166" marker-end="url(#arrow)"/>
+  <path class="wire" d="M412 158 L446 158" marker-end="url(#arrow)"/>
+  <path class="wire" d="M276 370 C330 370 340 412 400 412"/>
+  <path class="wire" d="M276 466 C330 466 340 412 400 412"/>
+  <path class="wire" d="M360 182 C360 310 370 412 400 412"/>
+  <path class="wire" d="M400 412 C424 412 424 322 446 322" marker-end="url(#arrow)"/>
+  <path class="wire" d="M400 412 C424 412 424 384 446 384" marker-end="url(#arrow)"/>
+  <path class="wire" d="M400 412 C424 412 424 446 446 446" marker-end="url(#arrow)"/>
+  <path class="wire" d="M400 412 C424 412 424 508 446 508" marker-end="url(#arrow)"/>
+  <path class="wire" d="M564 322 C580 322 576 412 584 412"/>
+  <path class="wire" d="M564 384 C580 384 576 412 584 412"/>
+  <path class="wire" d="M564 446 C580 446 576 412 584 412"/>
+  <path class="wire" d="M564 508 C580 508 576 412 584 412"/>
+  <path class="wire" d="M580 412 L590 412" marker-end="url(#arrow)"/>
+  <path class="wire" d="M644 388 L644 184" marker-end="url(#arrow)"/>
+  <text class="muted small" x="160" y="263">Part 1: the log with its rotation</text>
+  <text class="muted small" x="160" y="536">Part 2: the Logs page with SQL and chat</text>
+</svg>

@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" role="img" aria-labelledby="t d">
+  <title id="t">The Logs page on a desktop screen</title>
+  <desc id="d">The range and sources are at the top. Below them are the list of log rows with filters, or the SQL editor, and the details of the selected row. The chat is a column on the right; its answer links to rows and offers a query.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .zone { fill: none; stroke: #d1d9e0; stroke-dasharray: 4 4; }
+    .card { fill: #f6f8fa; stroke: #d1d9e0; }
+    .new { fill: #ddf4ff; stroke: #0969da; }
+    .gone { fill: none; stroke: #818b98; stroke-dasharray: 6 4; }
+    .ask { fill: #fff8c5; stroke: #9a6700; }
+    .ink { fill: #1f2328; }
+    .muted { fill: #59636e; }
+    .wire { fill: none; stroke: #818b98; stroke-width: 1.5; }
+    .tip { fill: #818b98; }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; font-size: 14px; }
+    .small { font-size: 12px; }
+    .caps { font-size: 11px; font-weight: 600; letter-spacing: .08em; }
+    .strong { font-weight: 600; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .zone { stroke: #3d444d; }
+      .card { fill: #151b23; stroke: #3d444d; }
+      .new { fill: #121d2f; stroke: #4493f8; }
+      .gone { stroke: #656c76; }
+      .ask { fill: #272115; stroke: #d29922; }
+      .ink { fill: #f0f6fc; }
+      .muted { fill: #9198a1; }
+      .wire { stroke: #656c76; }
+      .tip { fill: #656c76; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="tip" d="M0 0 L8 4 L0 8 Z"/>
+    </marker>
+  </defs>
+  <rect class="bg" width="720" height="400" rx="8"/>
+  <rect class="zone" x="16" y="16" width="688" height="368" rx="8"/>
+  <text class="ink strong" x="32" y="44">Logs</text>
+  <rect class="card" x="32" y="56" width="656" height="32" rx="8"/>
+  <text class="ink small" x="48" y="76">Last 24 hours</text>
+  <text class="muted small" x="176" y="76">17 Dec 08:00 to 18 Dec 08:00</text>
+  <text class="muted small" x="392" y="76">NightAgent + sessions</text>
+  <text class="ink small" x="560" y="76">Follow</text>
+  <text class="ink small" x="616" y="76">Download</text>
+  <rect class="card" x="32" y="104" width="432" height="152" rx="8"/>
+  <text class="ink strong small" x="48" y="126">List</text>
+  <text class="muted small" x="88" y="126">SQL</text>
+  <text class="muted small" x="152" y="126">Problems · error 2 · warn 5 · info 405</text>
+  <text class="muted small" x="48" y="156">21:04:05</text>
+  <text class="ink strong small" x="112" y="156">error</text>
+  <text class="ink small" x="160" y="156">step.failed</text>
+  <text class="ink small" x="256" y="156">02a-refactor</text>
+  <text class="muted small" x="360" y="156">exit_code=1</text>
+  <text class="muted small" x="48" y="182">21:04:05</text>
+  <text class="ink strong small" x="112" y="182">warn</text>
+  <text class="ink small" x="160" y="182">step.retrying</text>
+  <text class="ink small" x="256" y="182">02a-refactor</text>
+  <text class="muted small" x="360" y="182">attempt=3</text>
+  <text class="muted small" x="48" y="208">21:03:58</text>
+  <text class="ink strong small" x="112" y="208">info</text>
+  <text class="ink small" x="160" y="208">step.done</text>
+  <text class="ink small" x="256" y="208">01a-tests</text>
+  <text class="muted small" x="360" y="208">14 min</text>
+  <text class="muted small" x="48" y="234">20:49:40</text>
+  <text class="ink strong small" x="112" y="234">info</text>
+  <text class="ink small" x="160" y="234">step.started</text>
+  <text class="ink small" x="256" y="234">01a-tests</text>
+  <text class="muted small" x="360" y="234">attempt=1</text>
+  <rect class="card" x="32" y="272" width="432" height="96" rx="8"/>
+  <text class="ink strong small" x="48" y="294">step.failed</text>
+  <text class="muted small" x="128" y="294">A step ended without a result</text>
+  <text class="ink small" x="48" y="318">err</text>
+  <text class="muted small" x="128" y="318">the harness reported: tests failed</text>
+  <text class="ink small" x="48" y="338">attempts</text>
+  <text class="muted small" x="128" y="338">4</text>
+  <text class="muted small" x="48" y="358">Open step · Around this moment · Raw line · Ask about this</text>
+  <rect class="card" x="480" y="104" width="208" height="264" rx="8"/>
+  <text class="ink strong small" x="496" y="126">Ask</text>
+  <text class="ink small" x="496" y="152">Why did 02a fail?</text>
+  <text class="muted small" x="496" y="180">Ran SQL: 6 rows</text>
+  <text class="muted small" x="496" y="198">Read row 1204</text>
+  <text class="ink small" x="496" y="226">The tests could not find</text>
+  <text class="ink small" x="496" y="244">the new module, see #1204.</text>
+  <rect class="zone" x="496" y="260" width="176" height="48" rx="8"/>
+  <text class="muted small" x="508" y="280">select time, message …</text>
+  <text class="ink small" x="508" y="298">Open in editor · Run</text>
+  <text class="muted small" x="496" y="348">Ask about these rows…</text>
+</svg>
