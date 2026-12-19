@@ -272,7 +272,9 @@ func logReadTestTimes(rows []logRow) ([]int64, []bool) {
 
 func TestLogRangeTimes(t *testing.T) {
 	at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
-	ms := func(seconds float64) int64 { return logReadTestDay.Add(time.Duration(seconds * float64(time.Second))).UnixMilli() }
+	ms := func(seconds float64) int64 {
+		return logReadTestDay.Add(time.Duration(seconds * float64(time.Second))).UnixMilli()
+	}
 	attempt := func(seconds int) string {
 		return "[NightAgent] attempt at " + logReadTestDay.Add(time.Duration(seconds)*time.Second).In(time.FixedZone("", 7200)).Format(time.RFC3339) + " (resuming: false)"
 	}
