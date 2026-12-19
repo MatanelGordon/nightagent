@@ -34,7 +34,7 @@ func defaults() config {
 		"server":   {"bind": "0.0.0.0", "port": 8080, "base_path": "", "username": "", "password": ""},
 
 		"recurring": {"enabled": false, "scripts_enabled": false, "scan_interval": "5s"},
-		"logs":      {"level": "info", "file_mb": 10, "keep_days": 30, "total_mb": 200, "step_max_mb": 200, "step_keep_days": 7},
+		"logs":      {"level": "info", "file_mb": 10, "keep_days": 30, "total_mb": 200, "step_max_mb": 200, "step_keep_days": 7, "chat_context": 16000, "chat_rounds": 8, "chat_template": "templates/logs-chat.txt"},
 	}
 }
 
@@ -318,6 +318,10 @@ func (s *settings) validate() error {
 		{s.integer("logs", "total_mb") < 2*s.integer("logs", "file_mb"), fmt.Sprintf("logs.total_mb must be at least twice logs.file_mb, so at least %d", 2*s.integer("logs", "file_mb"))},
 		{outside(s.integer("logs", "step_max_mb"), 0, 10000), "logs.step_max_mb must be from 0 to 10000"},
 		{outside(s.integer("logs", "step_keep_days"), 0, 3650), "logs.step_keep_days must be from 0 to 3650"},
+		// The context window is compared when the chat is used, so that no window that was valid before becomes invalid.
+		{outside(s.integer("logs", "chat_context"), 8000, 32000), "logs.chat_context must be from 8000 to 32000"},
+		{outside(s.integer("logs", "chat_rounds"), 1, 12), "logs.chat_rounds must be from 1 to 12"},
+		{s.str("logs", "chat_template") == "", "logs.chat_template must name a file"},
 	} {
 		if limit.wrong {
 			return errors.New(limit.text)

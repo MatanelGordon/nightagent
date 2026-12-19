@@ -66,7 +66,10 @@ const settingHelp = {
     keep_days: 'Log files older than this many days are removed. 0 removes them only by total size.',
     total_mb: 'When all log files together are larger, the oldest are removed.',
     step_max_mb: 'The most that is kept of the output of one attempt. The step goes on after that. 0 means no limit.',
-    step_keep_days: 'Removes the output of steps this many days after their run. Answers and reports stay. 0 keeps it.'
+    step_keep_days: 'Removes the output of steps this many days after their run. Answers and reports stay. 0 keeps it.',
+    chat_context: 'The most tokens one call to the model may use in the chat, including the reply, from 8000 to 32000. Never more than the Context window of the report model.',
+    chat_rounds: 'How many lookups the model may do for one question before it must answer, from 1 to 12.',
+    chat_template: 'The instructions for the chat, a file like the report templates. Keep the words in braces, or the chat is off and says which one is missing.'
   },
   recurring: {
     enabled: 'Runs the prompts in the scheduled folder on their own timetables. Turning it off drops the dates that are waiting.',

@@ -72,6 +72,59 @@ func TestLogSettings(t *testing.T) {
 	}
 }
 
+// TestChatSettings tries the three settings of the chat at their limits. The limit
+// of a call is compared with the context window only when the chat is used, so
+// a window that was valid before the chat stays valid.
+func TestChatSettings(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "nightagent.yaml")
+	load := func(text string) (*settings, error) {
+		write(t, file, text)
+		return loadSettings(file)
+	}
+	s, err := load("")
+	must(t, err)
+	for key, want := range map[string]any{"chat_context": 16000, "chat_rounds": 8, "chat_template": "templates/logs-chat.txt"} {
+		if got := s.values["logs"][key]; got != want {
+			t.Errorf("logs.%s is %v by default, want %v", key, got, want)
+		}
+	}
+	for _, c := range []struct {
+		key   string
+		value any
+		good  bool
+	}{
+		{"chat_context", 8000, true}, {"chat_context", 32000, true}, {"chat_context", 7999, false}, {"chat_context", 32001, false}, {"chat_context", 0, false},
+		{"chat_rounds", 1, true}, {"chat_rounds", 12, true}, {"chat_rounds", 0, false}, {"chat_rounds", 13, false},
+		{"chat_template", "templates/logs-chat.txt", true}, {"chat_template", "/srv/nightagent/chat.txt", true}, {"chat_template", "", false},
+	} {
+		name := fmt.Sprintf("logs.%s: %v", c.key, c.value)
+		text := fmt.Sprintf("logs:\n  %s: %v\n", c.key, c.value)
+		if word, ok := c.value.(string); ok {
+			text = fmt.Sprintf("logs:\n  %s: %q\n", c.key, word)
+		}
+		s, err := load(text)
+		if c.good && (err != nil || fmt.Sprint(s.values["logs"][c.key]) != fmt.Sprint(c.value)) {
+			t.Errorf("%s was refused: %v", name, err)
+		}
+		if !c.good && (err == nil || !strings.HasPrefix(err.Error(), "logs."+c.key+" ")) {
+			t.Errorf("%s gave %v", name, err)
+		}
+	}
+	for _, text := range []string{
+		"report:\n  context_window: 8000\n",
+		"report:\n  context_window: 8000\n  reserved_output: 4096\nlogs:\n  chat_context: 32000\n",
+		"report:\n  context_window: 5000\n  reserved_output: 1000\n",
+	} {
+		if _, err := load(text); err != nil {
+			t.Errorf("%q was refused: %v", text, err)
+		}
+	}
+	t.Setenv("NIGHTAGENT_LOGS_CHAT_ROUNDS", "12")
+	if s, err := load(""); err != nil || s.integer("logs", "chat_rounds") != 12 {
+		t.Errorf("the environment did not set the rounds: %v", err)
+	}
+}
+
 // Settings files written before the log existed still load, and get its defaults.
 func TestLogSettingsOldFiles(t *testing.T) {
 	for name, text := range map[string]string{"0.1.1": settingsOfRelease, "main": settingsOfMain, "recurring": settingsOfMain + recurringSection, "claude": "claude:\n  command: [claude, -p, '{prompt}']\n  model: sonnet\n"} {

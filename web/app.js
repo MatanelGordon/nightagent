@@ -10,6 +10,7 @@ const icons = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.1"/>',
   settings: '<path d="M4 7h16M4 12h16M4 17h16M8 5v4M15 10v4M10 15v4"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  logs: '<path d="M5 5h14M5 9.5h14M5 14h9M5 18.5h6"/><circle cx="17.5" cy="17" r="2.5"/><path d="m19.3 18.8 1.7 1.7"/>',
   play: '<path d="m8 5 11 7-11 7z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>'
 };
@@ -210,7 +211,7 @@ function runsList() {
 }
 function runDetail(run) {
   if (!run) return empty('Run unavailable', 'This run could not be found.', link('View runs', '#runs'));
-  const actions = link('Night overview', nightHref(run)) + (!valid(run.finished) ? pauseButton(run) : '');
+  const actions = link('Logs', '#logs/run/' + encode(run.id)) + link('Night overview', nightHref(run)) + (!valid(run.finished) ? pauseButton(run) : '');
   return header(run.id, time(run.started) + (valid(run.finished) ? ' · Finished ' + time(run.finished) : ' · In progress'),actions) + originLink(run) +
     lanes(run.steps, step => stepCard(run, step));
 }
@@ -227,7 +228,7 @@ function detailInfo(run, step, rerun = false) {
     button('Retry step', 'retry') + button('Rerun chain from here', 'rerun', {primary:rerun}) + (step.attempts ? button('Regenerate report', 'report') : '') :
     button('Cancel step', 'cancel', {danger:true});
   return header(step.slug, step.name, actions) +
-    '<div class="actions">' + link('Back to run', '#run/' + encode(run.id)) + pill(step.status) + originLink(run) +
+    '<div class="actions">' + link('Back to run', '#run/' + encode(run.id)) + link('Logs', '#logs/step/' + path(run.id, step.name)) + pill(step.status) + originLink(run) +
     documentLinks(run, step) + '</div>';
 }
 function detailFacts(run, step) {
@@ -330,6 +331,24 @@ function render(html, fill) {
   void page.offsetWidth; // restarts the animation
   page.classList.add('enter');
   if (linkTarget === shownRoute) scrollPositions.delete(shownRoute); // at the top already, no scroll event would say so
+  scrollTo(0, scrollPositions.get(shownRoute) || 0);
+  linkTarget = '';
+}
+// The Logs page keeps its element while the tab lives, so its rows, filters, query
+// and chat are there again when it comes back. logs.js builds it and reads the address.
+function logsView() {
+  if (connection) { connection.close(); connection = null; }
+  const arrived = shownRoute !== location.hash;
+  shownRoute = location.hash;
+  page.dataset.view = 'logs';
+  lastRendered.delete(page);
+  logsPage.enter(page, getRoute().slice(1));
+  frameViewer();
+  if (!arrived) return;
+  page.classList.remove('enter');
+  void page.offsetWidth; // restarts the animation
+  page.classList.add('enter');
+  if (linkTarget === shownRoute) scrollPositions.delete(shownRoute);
   scrollTo(0, scrollPositions.get(shownRoute) || 0);
   linkTarget = '';
 }
@@ -477,6 +496,7 @@ async function route() {
   if (!leaveScheduleEditor()) return;
   const version = ++routeVersion;
   const [view] = getRoute();
+  if (activeRoute === 'logs' && view !== 'logs') logsPage.leave();
   activeRoute = view || 'tonight';
   const parent = ['run','step'].includes(activeRoute) ? 'runs' : ['night',...Object.keys(documents)].includes(activeRoute) ? 'responses' : activeRoute;
   for (const element of document.querySelectorAll('.sidebar nav a')) {
@@ -493,6 +513,7 @@ async function route() {
     if (activeRoute === 'prompts') await promptsView(version);
     else if (activeRoute === 'settings') await settingsView(version);
     else if (activeRoute === 'schedules') await schedulesView(version);
+    else if (activeRoute === 'logs') logsView();
     else if (liveViews[activeRoute] || activeRoute === 'step') {
       if (runViews.includes(activeRoute) && !findRun(getRoute()[1])) await loadRun(getRoute()[1]);
       if (version === routeVersion) renderLive();
@@ -511,7 +532,11 @@ async function route() {
     }
   }
 }
+// The Logs page has its own handlers and names (data-log), so the handlers of the
+// other pages leave it alone.
+const onLogsPage = event => !!event.target.closest?.('[data-log-page]');
 page.addEventListener('input', event => {
+  if (onLogsPage(event)) return;
   settingsInput(event.target);
   if (event.target.id === 'prompt-content') { editor.content = event.target.value; preview(); }
   if (event.target.id === 'prompt-name') { editor.name = event.target.value; updateFilenameHint(); }
@@ -552,6 +577,7 @@ page.addEventListener('focusin', event => {
 });
 page.addEventListener('focusout', () => openTip(null));
 page.addEventListener('keydown', event => {
+  if (onLogsPage(event)) return;
   if (event.altKey || event.ctrlKey || event.metaKey || !event.target.matches('[role=tab]')) return;
   const tabs = [...event.target.parentNode.children];
   const index = tabs.indexOf(event.target);
@@ -563,6 +589,7 @@ page.addEventListener('keydown', event => {
   next.focus();
 });
 page.addEventListener('click', async event => {
+  if (onLogsPage(event)) return;
   const tab = event.target.closest('[role=tab]');
   if (tab) showTab(tab.dataset.tab);
   const target = event.target.closest('button[data-action]');
@@ -633,6 +660,7 @@ page.addEventListener('click', async event => {
 });
 page.addEventListener('submit', async event => {
   event.preventDefault();
+  if (onLogsPage(event)) return;
   const form = event.target;
   const submit = $('button[type=submit]',form);
   const version = routeVersion;

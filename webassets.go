@@ -27,6 +27,27 @@ var assetKinds = map[string]webAsset{
 	".css":   {Type: "text/css; charset=utf-8"},
 	".woff2": {Type: "font/woff2"},
 	".html":  {Type: "text/html; charset=utf-8"},
+	".wasm":  {Type: "application/wasm"},
+}
+
+// vendorCache keeps SQLite and Monaco for a year. Their folders carry the
+// version, so a new version is a new address.
+const vendorCache = "public, max-age=31536000, immutable"
+
+// workerPolicy is the policy of the SQLite worker, the only file that may
+// compile WebAssembly. The page itself keeps script-src 'self'.
+var workerPolicy = strings.Replace(appPolicy, "script-src 'self';", "script-src 'self' 'wasm-unsafe-eval';", 1)
+
+// assetFor says how the file name of web/ is served, and false when it is not.
+func assetFor(name string) (webAsset, bool) {
+	kind, known := assetKinds[path.Ext(name)]
+	if strings.HasPrefix(name, "vendor/") {
+		kind.Cache = vendorCache
+	}
+	if name == "logs-worker.js" {
+		kind.Policy = workerPolicy
+	}
+	return kind, known
 }
 
 // serveAsset answers a request for a file of web/. address is the path below the
@@ -43,7 +64,7 @@ func serveAsset(w http.ResponseWriter, r *http.Request, address string) bool {
 	case name == "index.html" || path.Clean(address) != address || !fs.ValidPath(name):
 		return false
 	}
-	kind, known := assetKinds[path.Ext(name)]
+	kind, known := assetFor(name)
 	if !known {
 		return false
 	}

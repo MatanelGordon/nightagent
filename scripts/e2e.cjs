@@ -467,6 +467,27 @@ async function main() {
     await heading('Chain a').waitFor({timeout:500}).catch(() => page.getByText('Chain a',{exact:true}).waitFor());
     const runRoute = new URL(page.url()).hash.slice(1);
     await shot('run-desktop');
+    // The Logs page opens from the run, the step and the navigation, under the base path, with its areas empty.
+    const logsShown = async hash => {
+      await page.waitForFunction(address => location.hash === address,hash);
+      await heading('Logs').waitFor();
+      await page.waitForFunction(() => logsDB.state.load > 0 && !logsDB.state.loading);
+      await page.getByText(/^0 rows · loaded 0\.0 MB · times in /).waitFor();
+      for (const area of ['range','list','sql','ask']) assert.equal(await page.locator('[data-area=' + area + ']').innerHTML(),'','the area ' + area + ' is not empty');
+      assert.deepEqual(await page.getByRole('tab').allInnerTexts(),['List','SQL']);
+      assert.equal(await page.locator('.sidebar a[data-page=logs]').getAttribute('aria-current'),'page');
+    };
+    await page.locator('#page').getByRole('link',{name:'Logs',exact:true}).click();
+    await logsShown('#logs/run/' + runID);
+    await shot('logs-desktop');
+    await page.goBack();
+    await page.getByText('Chain a',{exact:true}).waitFor();
+    await goto('step/' + runID + '/1a-budget.md');
+    await page.getByRole('heading',{name:'budget',exact:true}).waitFor();
+    await page.locator('#page').getByRole('link',{name:'Logs',exact:true}).click();
+    await logsShown('#logs/step/' + runID + '/1a-budget.md');
+    await page.locator('.sidebar a[data-page=logs]').click();
+    await logsShown('#logs');
     await overview.frameLocator('iframe').getByRole('navigation',{name:'review'}).getByText('done').waitFor();
     await waiting.frameLocator('iframe').getByRole('heading',{name:'Overnight session summary'}).waitFor();
     assert.equal(await waiting.evaluate(() => document.body.classList.contains('viewing')),true,'the report opened in the wrong layout');
@@ -630,7 +651,7 @@ async function main() {
     await page.setViewportSize({width:390,height:844});
     for (const [name, route] of [
       ['tonight','tonight'],['runs','runs'],['run',runRoute],['step',stepRoute],
-      ['prompts','prompts'],['responses','responses'],['settings','settings'],['viewer',viewerRoute]
+      ['prompts','prompts'],['responses','responses'],['logs','logs'],['settings','settings'],['viewer',viewerRoute]
     ]) {
       await goto(route);
       await page.locator('h1').first().waitFor();
@@ -659,7 +680,7 @@ async function main() {
     assert.deepEqual(external,[]);
     assert.deepEqual(errors,[]);
     assert.equal(model.exitCode,null,modelOutput());
-    console.log('Browser workflow, recurring prompts and 27 desktop/phone screenshots passed. No external requests.');
+    console.log('Browser workflow, recurring prompts and 29 desktop/phone screenshots passed. No external requests.');
   } finally {
     if (browser) await browser.close();
     for (const child of children) {
