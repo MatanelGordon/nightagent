@@ -322,9 +322,12 @@ async function stopping(t, width, night) {
   await ask(page, 'SLOW, please', {wait: false});
   await page.waitForFunction(() => document.querySelector('.chat-step summary')?.textContent.startsWith('Looked over'));
   await sleep(500);
-  const pressed = Date.now();
+  // The clock starts when the page gets the click, not when Playwright begins to
+  // act: under load its checks before a click can take longer than the page.
+  await page.locator('[data-chat="stop"]').evaluate(button => button.addEventListener('click', () => { window.stopClickedAt = Date.now(); }, {capture: true, once: true}));
   await page.locator('[data-chat="stop"]').click();
   await ended(page);
+  const pressed = await page.evaluate(() => window.stopClickedAt);
   assert.ok(Date.now() - pressed < 1000, 'Stop took ' + (Date.now() - pressed) + ' ms');
   for (const deadline = Date.now() + 2000; !failed.length && Date.now() < deadline;) await sleep(20);
   assert.ok(failed.length === 1 && failed[0] - pressed < 1000, 'the request to the server did not end: ' + JSON.stringify({failed: failed.map(at => at - pressed), sent: page.chat.requests.map(item => [item.body.kind, item.at - pressed])}));
