@@ -61,9 +61,10 @@
 
 /* The list: a grid of fixed rows, drawn only where it is seen */
 .logs-grid{--logs-row:30px;position:relative;border:1px solid var(--line);border-radius:9px;background:#0f1229;min-width:0}
-.logs-head,.logs-row{display:grid;grid-template-columns:128px 50px minmax(110px,190px) minmax(80px,150px) minmax(0,1fr);gap:0 10px;align-items:center;padding:0 10px}
+.logs-head,.logs-row{display:grid;grid-template-columns:112px 44px minmax(90px,170px) minmax(60px,120px) minmax(0,1fr);gap:0 10px;align-items:center;padding:0 10px}
 .logs-head{height:32px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.04em}
-.logs-viewport{position:relative;height:min(62vh,620px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
+.logs-viewport{position:relative;max-height:min(62vh,620px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
+.logs-grid:has(~.logs-details:not([hidden])) .logs-viewport{max-height:min(36vh,360px)}
 .logs-space{position:relative;overflow:hidden}
 .logs-rows{position:absolute;left:0;right:0;top:0}
 .logs-row{height:var(--logs-row);font-size:12px;cursor:pointer;border-bottom:1px solid #1b1f3d}
@@ -73,10 +74,10 @@
 .logs-row>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .logs-time{font-family:var(--mono);font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .logs-level{font-size:11px;font-weight:700;letter-spacing:.03em}
-.logs-row.error .logs-level{color:var(--rose)}
-.logs-row.warn .logs-level{color:#ffd37d}
-.logs-row.info .logs-level{color:#9fd8c0}
-.logs-row.debug .logs-level{color:var(--muted)}
+.logs-row.level-error .logs-level{color:var(--rose)}
+.logs-row.level-warn .logs-level{color:#ffd37d}
+.logs-row.level-info .logs-level{color:#9fd8c0}
+.logs-row.level-debug .logs-level{color:var(--muted)}
 .logs-event{font-family:var(--mono);font-size:11px}
 .logs-step{color:var(--muted)}
 .logs-fields{color:var(--muted);margin-left:8px;font-family:var(--mono);font-size:11px}
@@ -114,7 +115,7 @@
   .logs-row{grid-template-columns:auto auto minmax(0,1fr);grid-template-rows:24px 22px;gap:0 8px;align-content:center}
   .logs-row .logs-step{display:none}
   .logs-row .logs-message{grid-column:1/-1}
-  .logs-viewport{height:60vh}
+  .logs-viewport,.logs-grid:has(~.logs-details:not([hidden])) .logs-viewport{max-height:60vh}
   .logs-details{position:fixed;inset:0;z-index:5;margin:0;border:0;border-radius:0;overflow:auto;padding:16px}
   .logs-details-bar .logs-back{display:inline-flex}
   .logs-details-bar .logs-close{display:none}

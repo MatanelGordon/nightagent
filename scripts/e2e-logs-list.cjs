@@ -7,7 +7,7 @@
 // part does not wait for the reader. See scripts/e2e-logs.cjs.
 
 const assert = require('node:assert/strict');
-const {writeFile} = require('node:fs/promises');
+const {readFile, writeFile} = require('node:fs/promises');
 const path = require('node:path');
 
 const ZONE = 'Asia/Jerusalem';
@@ -670,6 +670,177 @@ async function detailsFlow(t, width, real) {
   await page.close();
 }
 
+// ---- 5. Follow, the yellow lines and downloads (F3, F8, F9, F11, A6) -----------------------------
+
+// A source that grows while the test runs. A request with after gets the rows behind it.
+function growing(run, start) {
+  const items = [];
+  const add = n => {
+    for (let k = 0; k < n; k++) {
+      const i = items.length;
+      items.push(JSON.stringify(record(run, i, start + i * 1000, {message: 'Followed record ' + i})));
+    }
+  };
+  const behind = after => items.filter(line => Number(JSON.parse(line).ref.split(':')[2]) > Number(after.split(':')[2]));
+  return {items, add, serve: (url, extra) => {
+    const after = url.searchParams.getAll('after').find(ref => ref.startsWith('a:'));
+    const lines = after ? behind(after) : items;
+    return body(stateLine(run, {started: start, finished: start + HOUR}), lines, endLine(lines.length ? lines : items.slice(-1), extra));
+  }};
+}
+
+const followButton = page => page.getByRole('button', {name: 'Follow'});
+const hide = (page, hidden) => page.evaluate(on => {
+  Object.defineProperty(document, 'hidden', {configurable: true, get: () => on});
+  Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => on ? 'hidden' : 'visible'});
+  document.dispatchEvent(new Event('visibilitychange'));
+}, hidden);
+
+async function followFlow(t, width, run) {
+  const page = await logsPage(t, width);
+  const source = growing(run.id, Date.now() - 30 * MINUTE);
+  source.add(40);
+  let limit = null;
+  page.serve('range', url => source.serve(url, limit && url.searchParams.getAll('after').length ? limit : {}));
+  await page.goto(t.url + '#logs');
+  await settled(page);
+  await listed(page, 40);
+  assert.equal(await followButton(page).isEnabled(), true, 'Follow is not offered for the last 24 hours');
+  // On: the end goes away, new rows come every two seconds, and the list stays at the newest.
+  await followButton(page).click();
+  assert.equal(await followButton(page).getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.getByLabel('To', {exact: true}).inputValue(), '');
+  source.add(3);
+  await page.waitForFunction(() => logsDB.state.rows === 43, undefined, {timeout: 6000});
+  await listed(page, 43);
+  assert.equal((await drawn(page))[0], 43, 'the newest row is not on top while following');
+  const asked = lastRange(page);
+  assert.deepEqual([asked.get('to'), asked.getAll('after').length > 0], [null, true], 'Follow did not go on behind the last row with an open end');
+  // Scrolled away from the newest row: the rows on the screen stay, and the new ones are counted.
+  await viewport(page).evaluate(element => { element.scrollTop = element.querySelector('[role=row][data-id]').offsetHeight * 10; });
+  await page.waitForFunction(() => { const port = document.querySelector('[data-area=list] .logs-viewport'); return port.dataset.drawn === String(Math.round(port.scrollTop)); });
+  const topRow = () => viewport(page).evaluate(element => {
+    const box = element.getBoundingClientRect();
+    return [...element.querySelectorAll('[role=row][data-id]')].find(row => row.getBoundingClientRect().bottom > box.top + 2)?.dataset.id;
+  });
+  const before = await topRow();
+  source.add(5);
+  await page.waitForFunction(() => logsDB.state.rows === 48, undefined, {timeout: 6000});
+  await listed(page, 48);
+  assert.equal(await topRow(), before, 'new rows moved the rows that were read');
+  const newer = page.locator('[data-area=list]').getByRole('button', {name: '5 newer rows ↑'});
+  await newer.click();
+  await page.waitForFunction(() => document.activeElement?.dataset?.id === '48');
+  // A hidden tab waits.
+  await hide(page, true);
+  await sleep(2500);
+  const quiet = page.seen.ranges.length;
+  source.add(2);
+  await sleep(4500);
+  assert.equal(page.seen.ranges.length, quiet, 'Follow asked while the tab was hidden');
+  await hide(page, false);
+  await page.waitForFunction(() => logsDB.state.rows === 50, undefined, {timeout: 6000});
+  // At the limit Follow stops, and the yellow line offers Load from.
+  const next = Date.now() - 5 * MINUTE;
+  limit = {more_from: new Date(next).toISOString()};
+  source.add(1);
+  await page.waitForFunction(() => logsDB.state.rows === 51, undefined, {timeout: 6000});
+  await page.waitForFunction(() => document.querySelector('[data-log=follow]').getAttribute('aria-pressed') === 'false');
+  const banner = page.locator('[data-area=banner]');
+  const range = await state(page);
+  await banner.getByText('Loaded ' + short(range.range.from) + ' to ' + short(next) + '. The rest of the range is not loaded.').waitFor();
+  limit = null;
+  source.add(4);
+  const loaded = await loads(page);
+  await banner.getByRole('button', {name: 'Load from ' + short(next)}).click();
+  await settled(page, loaded);
+  assert.equal((await state(page)).rows, 4, 'Load from did not replace the rows with those behind them');
+  assert.ok(lastRange(page).getAll('after').length, 'Load from did not go on behind the last row');
+  await banner.getByText(/The rest of the range is not loaded/).waitFor({state: 'detached'});
+  await banner.getByRole('button', {name: 'Choose a shorter range'}).waitFor({state: 'detached'});
+  // A range with a fixed end ends Follow and does not offer it.
+  await followButton(page).click();
+  assert.equal(await followButton(page).getAttribute('aria-pressed'), 'true');
+  const fixed = await loads(page);
+  await page.getByLabel('Range', {exact: true}).selectOption('custom');
+  await page.getByLabel('From', {exact: true}).fill(wall(Date.now() - 2 * HOUR));
+  await page.getByLabel('To', {exact: true}).fill(wall(Date.now() - HOUR));
+  await settled(page, fixed);
+  assert.deepEqual([await followButton(page).getAttribute('aria-pressed'), await followButton(page).isEnabled()], ['false', false]);
+  await page.getByLabel('To', {exact: true}).fill('');
+  await settled(page, fixed + 1);
+  assert.equal(await followButton(page).isEnabled(), true, 'Follow is not offered for a range without an end');
+  await t.sideways(page);
+  await page.close();
+}
+
+// F11 and what the end of a range says: the log cannot be written, a note, damaged lines.
+async function yellowFlow(t, width, run) {
+  const page = await logsPage(t, width);
+  const since = Date.now() - 3 * HOUR;
+  page.serve('info', real => ({...real, log: {...real.log, writable: false, error: 'no space left on device', since: new Date(since).toISOString()}}));
+  const lines = many(run.id, 10, Date.now() - 10 * MINUTE);
+  page.serve('range', () => body(stateLine(run.id, {started: 0, finished: 0}), lines, endLine(lines, {damaged: 1, note: 'Log files were removed while this was loaded'})));
+  await page.goto(t.url + '#logs');
+  await settled(page);
+  const banner = page.locator('[data-area=banner]');
+  await banner.getByText('NightAgent cannot write its log since ' + short(since) + ': no space left on device').waitFor();
+  await banner.getByText('Log files were removed while this was loaded').waitFor();
+  await banner.getByText('1 damaged line was skipped.').waitFor();
+  await t.sideways(page);
+  await t.shot(page, 'logs-list-yellow-' + width);
+  await page.close();
+}
+
+// F9: these rows as CSV and JSON lines from the browser; the whole range and a run from the server.
+async function downloads(t, width, run) {
+  const page = await logsPage(t, width);
+  const start = Date.now() - 50 * MINUTE;
+  const lines = mixed([RUN, run.id], start);
+  const items = lines.map(line => JSON.parse(line));
+  page.serve('range', () => JSON.stringify({state: {runs: [{run: RUN, started: start, finished: start + HOUR}, {run: run.id, started: start + 1, finished: start + HOUR}], steps: []}}) + '\n' + lines.join('\n') + '\n' + endLine(lines) + '\n');
+  await page.goto(t.url + '#logs');
+  await settled(page);
+  await listed(page, 300);
+  await page.locator('[data-area=list]').getByLabel('Search the rows').fill('HYPERLINK');
+  const wanted = items.filter(item => item.message.includes('HYPERLINK'));
+  await listed(page, wanted.length);
+  const menuButton = page.getByRole('button', {name: 'Download ▾'});
+  const save = async name => {
+    await menuButton.click();
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', {name}).click()]);
+    return {name: file.suggestedFilename(), text: await readFile(await file.path(), 'utf8')};
+  };
+  const csv = await save('These rows as CSV');
+  assert.match(csv.name, /^nightagent-rows-\d{8}-\d{4}\.csv$/);
+  const csvLines = csv.text.trimEnd().split('\r\n');
+  assert.equal(csvLines.length, wanted.length + 1);
+  assert.equal(csvLines[0].split(',')[0], 'id');
+  assert.ok(csvLines.slice(1).every(line => line.includes(',"\'=HYPERLINK(""http://example.invalid"")",')), 'a cell that begins with = has no leading quote:\n' + csvLines[1]);
+  const jsonl = await save('These rows as JSON lines');
+  const rows = jsonl.text.trimEnd().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(rows.map(row => row.message), wanted.map(item => item.message));
+  await menuButton.click();
+  const range = (await state(page)).range;
+  const href = name => page.getByRole('menuitem', {name}).getAttribute('href');
+  for (const [name, format] of [['The whole range as JSON lines', 'jsonl'], ['The whole range as plain text', 'text']]) {
+    const address = new URL(await href(name), t.url);
+    assert.equal(address.pathname, '/api/logs/download');
+    assert.deepEqual([address.searchParams.get('format'), Date.parse(address.searchParams.get('from')), Date.parse(address.searchParams.get('to')), address.searchParams.get('app')],
+      [format, Number(range.from), Number(range.to), '1']);
+  }
+  assert.equal(await href('Run ' + run.id + ' as ZIP'), 'api/logs/download?run=' + encodeURIComponent(run.id));
+  assert.equal(await href('Run ' + RUN + ' as ZIP'), 'api/logs/download?run=' + RUN);
+  // By keyboard: Down moves, Escape closes and gives the focus back.
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'These rows as JSON lines');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByRole('menu').isVisible(), false);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.log), 'download');
+  await t.sideways(page);
+  await page.close();
+}
+
 // 17 Dec 08:00, as the list names a time in a sentence.
 function whenText(ms, seconds = false) {
   const p = partsOf(ms);
@@ -691,7 +862,10 @@ module.exports = {
       ['range', width => rangeFlow(t, width, run)],
       ['scrolling', width => scrolling(t, width, big)],
       ['filters', width => filters(t, width)],
-      ['details', width => detailsFlow(t, width, run)]
+      ['details', width => detailsFlow(t, width, run)],
+      ['follow', width => followFlow(t, width, run)],
+      ['yellow', width => yellowFlow(t, width, run)],
+      ['downloads', width => downloads(t, width, run)]
     ];
     for (const width of [1440, 390]) {
       for (const [name, flow] of flows) {

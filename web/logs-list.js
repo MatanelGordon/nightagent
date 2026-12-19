@@ -389,7 +389,7 @@
 
   function rowNode(row, lastDay) {
     const fields = fieldsOf(row);
-    return el('div', {role: 'row', class: 'logs-row ' + row.level, 'data-id': row.id, tabindex: '-1'},
+    return el('div', {role: 'row', class: 'logs-row level-' + row.level, 'data-id': row.id, tabindex: '-1'},
       el('span', {role: 'gridcell', class: 'logs-time', title: row.exact === 0 ? 'The time is estimated' : null}, (row.exact === 0 ? '≈ ' : '') + rowTime(row.time, lastDay)),
       el('span', {role: 'gridcell', class: 'logs-level'}, String(row.level).toUpperCase()),
       el('span', {role: 'gridcell', class: 'logs-event'}, row.event),
