@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-69 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+71 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -581,6 +581,31 @@ What to do: Run the command as the service account on the VM.
 | `exit_code` (optional) | Its exit code, if it ended. |
 | `last_lines` (optional) | The last lines of its output, secrets hidden: at most 8 of 300 characters. |
 | `duration_ms` | How long the test took. |
+| `err` | The full error text, at most 2,000 characters. |
+
+## The chat of the Logs page
+
+### `chat.answered`
+
+**info**. A question about the logs was answered. Never the question itself.
+
+| Field | Meaning |
+|---|---|
+| `calls` | Calls to the model server for the question, the answer included. |
+| `prompt_tokens` | Tokens sent for the question, as the server counted them or as estimated. |
+| `completion_tokens` | Tokens of the replies, as the server counted them or as estimated. |
+| `duration_ms` | How long the calls of the question took together. |
+
+### `chat.failed`
+
+**warn**. A model call of the chat failed.
+
+What to do: Check address, token and model on the Report model tab with Test.
+
+| Field | Meaning |
+|---|---|
+| `status` (optional) | The HTTP status of the model server, if it answered. |
+| `kind` | The kind of the call: action, notes or answer. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ## Schedules
