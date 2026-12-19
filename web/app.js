@@ -39,6 +39,7 @@ let settingsChanged = false;
 let settingsTab = 'schedule'; // the open section stays open across saves and other views
 const base = new URL('.', location.href);
 const recentRuns = 20;
+const maxPageSize = 200; // The API's limit for one list.
 const olderRuns = new Map(); // Runs loaded on request, beyond the recent ones in state.
 let olderCursor = '';
 
@@ -49,6 +50,7 @@ const fileStem = name => name.replace(/\.[^.]*$/, '');
 const path = (...parts) => parts.map(encode).join('/');
 const human = status => String(status || '').replaceAll('_', ' ').replace(/^./, ch => ch.toUpperCase());
 const valid = date => date && !date.startsWith('0001-');
+const reportPending = step => ['queued','generating'].includes(step?.report);
 const terminal = status => ['done','failed','skipped','not_started','canceled'].includes(status);
 const stepHref = (run, step) => '#step/' + path(run.id, step.name);
 const documents = {
@@ -113,7 +115,7 @@ async function refresh(draw = true) {
     $('#zone').textContent = state.timezone;
     $('#service-status').textContent = state.healthy ? 'Service online' : 'State unavailable';
     $('.service').classList.toggle('offline', !state.healthy);
-    if (draw) renderLive();
+    if (draw && !page.inert) renderLive(); // While a view opens, route() draws it.
   } catch (error) {
     $('#service-status').textContent = 'Service disconnected';
     $('.service').classList.add('offline');
@@ -125,6 +127,7 @@ const findRun = id => allRuns().find(run => run.id === id);
 // A waiting inbox snapshot is newer than the run it waits for, so take the oldest.
 const activeRun = () => state.runs.filter(run => !valid(run.finished)).pop();
 async function loadRun(id) {
+  if (!id) return; // That address is the list.
   try { olderRuns.set(id, await api('runs/' + encode(id))); }
   catch (error) {
     if (error.status !== 404) throw error;
@@ -135,8 +138,10 @@ async function loadRun(id) {
 async function refreshOlderRuns(recent) {
   if (!olderRuns.size) return;
   for (const run of recent) olderRuns.set(run.id, run);
-  const finishing = [...olderRuns.values()].filter(({id, finished}) => !valid(finished) && !recent.some(run => run.id === id));
-  await Promise.all(finishing.map(run => loadRun(run.id)));
+  const isChanging = run => !valid(run.finished) || run.steps.some(reportPending);
+  if (![...olderRuns.values()].some(run => isChanging(run) && !recent.some(({id}) => id === run.id))) return;
+  const {items} = await api('runs?limit=' + maxPageSize);
+  for (const run of items) if (olderRuns.has(run.id)) olderRuns.set(run.id, run);
 }
 async function loadOlderRuns() {
   const version = routeVersion;
@@ -287,7 +292,7 @@ for (const kind of ['night', ...Object.keys(documents)]) liveViews[kind] = (id, 
   const run = findRun(id);
   const step = run?.steps.find(item => item.name === name);
   if (run && (kind === 'night' || step && documents[kind].ready(step))) return viewer(kind, run, step);
-  return empty(step?.report === 'queued' || step?.report === 'generating' ? 'The report is being written' : 'Nothing to show here',
+  return empty(reportPending(step) ? 'The report is being written' : 'Nothing to show here',
     'This view opens by itself as soon as it is ready.', link('Back to Responses', '#responses'));
 };
 function renderLive() {
