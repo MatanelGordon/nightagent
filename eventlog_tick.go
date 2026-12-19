@@ -11,11 +11,13 @@ type logTicker struct {
 	stop, done, wake chan struct{}
 }
 
-// tick is called every 10 seconds: is the file still the one with its name,
-// are folded records due, can a failed log be written again, and is it time to
-// remove old files. The file is checked first, so that no folded record goes
-// to a file that was removed. The removal runs after mu is given back.
+// tick is called every 10 seconds: did Claude's settings change, is the file
+// still the one with its name, are folded records due, can a failed log be
+// written again, and is it time to remove old files. The file is checked
+// first, so that no folded record goes to a file that was removed. Claude's
+// settings are read and old files removed while mu is not held.
 func (l *eventLog) tick(now time.Time) {
+	l.rereadClaude()
 	l.mu.Lock()
 	if l.state != logOpen {
 		l.mu.Unlock()

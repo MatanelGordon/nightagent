@@ -162,3 +162,34 @@ func TestScrubNames(t *testing.T) {
 		t.Errorf("scrubbed: %q", got)
 	}
 }
+
+// TestScrubClaudeLater: claude-import and claude-setup write Claude's settings
+// while the service runs. The next tick reads their secrets again when the
+// size or time of the file changed, and the old ones stay hidden.
+func TestScrubClaudeLater(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	file := filepath.Join(dir, "settings.json")
+	must(t, os.WriteFile(file, []byte(`{"env":{"ANTHROPIC_AUTH_TOKEN":"old-gateway-token-1111"}}`), 0600))
+	noon := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	l := openTestLog(t, noon, nil)
+	// The same size as before: only the time of the file tells.
+	must(t, os.WriteFile(file, []byte(`{"env":{"ANTHROPIC_AUTH_TOKEN":"new-gateway-token-2222"}}`), 0600))
+	later := time.Now().Add(time.Minute)
+	must(t, os.Chtimes(file, later, later))
+	l.tick(noon.Add(10 * time.Second))
+	if got := l.scrubber().line("old-gateway-token-1111 new-gateway-token-2222"); got != hidden+" "+hidden {
+		t.Errorf("scrubbed: %q", got)
+	}
+	l.emit(stepWaiting, where{}, "Waits for new-gateway-token-2222", fields{"waits": 1, "retry_at": noon, "err": "old-gateway-token-1111"})
+	if line := l.lines(t)[0]; strings.Contains(line, "gateway-token") {
+		t.Errorf("record: %s", line)
+	}
+	// Only size and time are compared: a file with both as before is not read.
+	must(t, os.WriteFile(file, []byte(`{"env":{"ANTHROPIC_AUTH_TOKEN":"not-read-token-3333333"}}`), 0600))
+	must(t, os.Chtimes(file, later, later))
+	l.tick(noon.Add(20 * time.Second))
+	if got := l.scrubber().line("new-gateway-token-2222 not-read-token-3333333"); got != hidden+" not-read-token-3333333" {
+		t.Errorf("after a tick without a change: %q", got)
+	}
+}

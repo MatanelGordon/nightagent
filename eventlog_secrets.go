@@ -76,3 +76,22 @@ func (l *eventLog) scrubber() *scrubber {
 	}
 	return newScrubber(values)
 }
+
+// rereadClaude reads the secrets of Claude's settings again when a file
+// changed since they were read, because claude-import and claude-setup write it
+// while the service runs. Only size and time are compared, so a tick costs a
+// stat of each file.
+func (l *eventLog) rereadClaude() {
+	at := claudeStamp(claudeSecretFiles())
+	l.mu.Lock()
+	same := l.state != logOpen || at == l.claudeAt
+	l.mu.Unlock()
+	if same {
+		return
+	}
+	values, at := readClaude()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.claudeAt = at
+	l.addSecrets(values)
+}
