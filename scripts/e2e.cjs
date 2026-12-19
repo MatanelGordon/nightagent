@@ -467,13 +467,14 @@ async function main() {
     await heading('Chain a').waitFor({timeout:500}).catch(() => page.getByText('Chain a',{exact:true}).waitFor());
     const runRoute = new URL(page.url()).hash.slice(1);
     await shot('run-desktop');
-    // The Logs page opens from the run, the step and the navigation, under the base path, with its areas empty.
+    // The Logs page opens from the run, the step and the navigation, under the base path, with all its areas.
+    // What they show is tested by scripts/e2e-logs-*.cjs.
     const logsShown = async hash => {
       await page.waitForFunction(address => location.hash === address,hash);
       await heading('Logs').waitFor();
       await page.waitForFunction(() => logsDB.state.load > 0 && !logsDB.state.loading);
-      await page.getByText(/^0 rows · loaded 0\.0 MB · times in /).waitFor();
-      for (const area of ['range','list','sql','ask']) assert.equal(await page.locator('[data-area=' + area + ']').innerHTML(),'','the area ' + area + ' is not empty');
+      await page.getByText(/^[\d,]+ rows · loaded [\d.]+ MB · times in /).waitFor();
+      for (const area of ['range','list','sql','ask']) assert.equal(await page.locator('[data-area=' + area + ']').count(),1,'the area ' + area + ' is missing');
       assert.deepEqual(await page.getByRole('tab').allInnerTexts(),['List','SQL']);
       assert.equal(await page.locator('.sidebar a[data-page=logs]').getAttribute('aria-current'),'page');
     };
