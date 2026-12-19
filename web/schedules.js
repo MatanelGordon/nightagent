@@ -9,7 +9,6 @@ const scheduleProblems = ['invalid','blocked'];
 const hostProblems = ['scripts_disabled','state_unavailable']; // Calculating again does not help.
 const maxPromptBytes = 65536;
 const schedulesPerPage = 50;
-const maxRefreshedSchedules = 200; // The API's page limit. A longer list only changes on request.
 const schedulePollMs = 5000;
 const exampleScript = `const after = Date.parse(input.after)
 const hours = new Date(after).getUTCDay() === 5 ? 3 : 1.5
@@ -516,7 +515,8 @@ async function refreshSchedules() {
   }
   try {
     const shown = scheduleList?.items.length || 0;
-    if (!id && $('#schedule-list') && shown <= maxRefreshedSchedules) await loadSchedules(version, {limit:Math.max(schedulesPerPage, shown)});
+    // A longer list only changes on request.
+    if (!id && $('#schedule-list') && shown <= maxPageSize) await loadSchedules(version, {limit:Math.max(schedulesPerPage, shown)});
     if (id && scheduleDetail?.id === id && $('#schedule-live')) await Promise.all([refreshScheduleStatus(version), refreshHistory(version)]);
     if (pollFailed && version === routeVersion) notify();
     pollFailed = false;
