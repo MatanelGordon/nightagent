@@ -194,24 +194,3 @@ func logReadSeek(f io.ReaderAt, size int64, before func(head []byte) bool) (int6
 	}
 	return lo, nil
 }
-
-// logReadLastLine is the offset of the last whole line of a file, or -1 when
-// it has none.
-func logReadLastLine(f io.ReaderAt, size int64) (int64, error) {
-	end, err := wholeLines(f, size)
-	if err != nil || end == 0 {
-		return -1, err
-	}
-	chunk := make([]byte, 4096)
-	for at := end - 1; at > 0; {
-		n := min(int64(len(chunk)), at)
-		if _, err := f.ReadAt(chunk[:n], at-n); err != nil && !errors.Is(err, io.EOF) {
-			return -1, err
-		}
-		if i := bytes.LastIndexByte(chunk[:n], '\n'); i >= 0 {
-			return at - n + int64(i) + 1, nil
-		}
-		at -= n
-	}
-	return 0, nil
-}

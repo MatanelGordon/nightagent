@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -366,4 +367,102 @@ func TestLogDigestSpeed(t *testing.T) {
 		t.Fatalf("%d MB took %v", size>>20, took)
 	}
 	t.Logf("a session of %.1f MB in %v: %.0f MB/s", float64(size)/(1<<20), took.Round(time.Millisecond), float64(size)/(1<<20)/took.Seconds())
+}
+
+// TestLogDigestShapes are the shapes of section 9 that the samples do not
+// have: thinking, compaction, other tools, a rejected rate limit, and lines a
+// harness may write that the digest gives as session.other.
+func TestLogDigestShapes(t *testing.T) {
+	for name, c := range map[string]struct {
+		lines []string
+		want  []string
+	}{
+		"claude": {[]string{
+			`{"type":"system","subtype":"compact_boundary"}`,
+			`{"type":"system","subtype":"hook_started"}`,
+			`{"type":"assistant","message":{"model":"m","content":[{"type":"thinking","thinking":"Let me think"},{"type":"redacted_thinking"},{"type":"tool_use","id":"g","name":"Grep","input":{"pattern":"TODO","path":"src"}}]}}`,
+			`{"type":"user","message":{"content":"a prompt as text"}}`,
+			`{"type":"user","message":{"content":[{"type":"text","text":"x"},{"type":"tool_result","tool_use_id":"g","content":[{"type":"text","text":"src/a.go"}]}]}}`,
+			`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}`,
+			`{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":1,"duration_ms":61000}`,
+		}, []string{
+			"session.compacted The harness shortened its context",
+			"session.other system hook_started",
+			"session.thought Let me think",
+			"session.other assistant redacted_thinking",
+			"session.tool_called Grep: TODO",
+			"session.other user",
+			"session.tool_result Grep: src/a.go",
+			"session.problem Rate limit: rejected",
+			"session.failed Failed: the harness reported: error_during_execution",
+		}},
+		"codex": {[]string{
+			`{"type":"thread.started","thread_id":"t"}`,
+			`{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"**Plan**"}}`,
+			`{"type":"item.started","item":{"id":"item_1","type":"mcp_tool_call","server":"docs","tool":"search","arguments":{"query":"retry"}}}`,
+			`{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"docs","tool":"search","status":"failed","error":{"message":"server gone"}}}`,
+			`{"type":"item.started","item":{"id":"item_2","type":"web_search","query":"go 1.21 slices"}}`,
+			`{"type":"item.started","item":{"id":"item_3","type":"command_execution","command":"go test ./...","status":"in_progress"}}`,
+			`{"type":"item.started","item":{"id":"item_4","type":"todo_list"}}`,
+			`{"type":"item.completed","item":{"id":"item_4","type":"todo_list"}}`,
+		}, []string{
+			"session.started Session opened",
+			"session.thought **Plan**",
+			"session.tool_called docs.search: retry",
+			"session.tool_failed docs.search failed: retry",
+			"session.tool_called web_search: go 1.21 slices",
+			"session.tool_called shell: go test ./...",
+			"session.other item.started",
+			"session.other item.completed",
+		}},
+		"copilot": {[]string{
+			`{"type":"session.resume","data":{"selectedModel":"gpt"}}`,
+			`{"type":"assistant.message","data":{"content":"","reasoningText":"Thinking first"}}`,
+			`{"type":"assistant.message","data":{"content":""}}`,
+			`{"type":"tool.execution_start","data":{"toolCallId":"v","toolName":"view","arguments":{"path":"a.go"}}}`,
+			`{"type":"tool.execution_complete","data":{"toolCallId":"v","success":false,"error":{"message":"no such file"}}}`,
+			`{"type":"session.compaction_complete","data":{}}`,
+		}, []string{
+			"session.started Session continued with gpt",
+			"session.thought Thinking first",
+			"session.other assistant.message",
+			"session.tool_called view: a.go",
+			"session.tool_failed view failed: a.go",
+			"session.compacted The harness shortened its context",
+		}},
+		"pi": {[]string{
+			`{"type":"session","version":3,"id":"p"}`,
+			`{"type":"message_end","message":{"role":"assistant","model":"q","content":[{"type":"thinking","thinking":"Hmm"},{"type":"toolCall","id":"r","name":"read","arguments":{"path":"a.go"}}],"stopReason":"toolUse"}}`,
+			`{"type":"message_end","message":{"role":"toolResult","toolCallId":"r","toolName":"read","content":[{"type":"text","text":"package main"}],"isError":false,"durationMs":3}}`,
+			`{"type":"auto_compaction_end"}`,
+			`{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"aborted"}}`,
+			`{"type":"agent_end"}`,
+		}, []string{
+			"session.started Session opened",
+			"session.thought Hmm",
+			"session.tool_called read: a.go",
+			"session.tool_result read: package main",
+			"session.compacted The harness shortened its context",
+			"session.problem aborted",
+			"session.failed Failed: the harness reported: aborted",
+		}},
+	} {
+		if got := logDigestTestRows(strings.Join(c.lines, "\n")); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s:\n%s\nwant\n%s", name, strings.Join(got, "\n"), strings.Join(c.want, "\n"))
+		}
+	}
+	for raw, want := range map[string]string{
+		`"plain"`:                          "plain",
+		`[1,2]`:                            "[1,2]",
+		`{"b":1,"z":"first text","a":"x"}`: "first text",
+		`{"n":1}`:                          `{"n":1}`,
+		`{"path":"a.go","command":"ls"}`:   "ls",
+	} {
+		if got := logDigestArgument(json.RawMessage(raw)); got != want {
+			t.Errorf("the argument of %s is %q", raw, got)
+		}
+	}
+	if got := logDigestDuration(3*60*1000 + 4000); got != "3 min 4 s" {
+		t.Errorf("a duration is %q", got)
+	}
 }

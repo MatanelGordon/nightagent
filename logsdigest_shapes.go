@@ -275,7 +275,7 @@ func logDigestArgument(raw json.RawMessage) string {
 	if json.Unmarshal(raw, &object) != nil {
 		return string(raw)
 	}
-	for _, key := range []string{"command", "cmd", "file_path", "path", "url", "query", "pattern", "prompt"} {
+	for _, key := range []string{"command", "cmd", "file_path", "pattern", "query", "url", "path", "prompt"} {
 		if json.Unmarshal(object[key], &text) == nil {
 			return text
 		}

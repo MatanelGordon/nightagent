@@ -193,3 +193,68 @@ func (g *logDownloadTestGone) Write(p []byte) (int, error) {
 	g.cancel()
 	return 0, errors.New("the client went away")
 }
+
+// logDownloadTestZip reads the files of a ZIP that a download gave.
+func logDownloadTestZip(t *testing.T, response *httptest.ResponseRecorder) map[string]string {
+	t.Helper()
+	archive, err := zip.NewReader(bytes.NewReader(response.Body.Bytes()), int64(response.Body.Len()))
+	must(t, err)
+	files := map[string]string{}
+	for _, file := range archive.File {
+		f, err := file.Open()
+		must(t, err)
+		b, err := io.ReadAll(f)
+		must(t, err)
+		files[file.Name] = string(b)
+	}
+	return files
+}
+
+// TestLogDownloadZip: damaged records, a run.json and times that are missing,
+// a private key over several lines and a line that is too long, a run where
+// nothing is missing, and a run that is not known.
+func TestLogDownloadZip(t *testing.T) {
+	night := &run{ID: "2026-12-18_1700", Started: logReadTestDay, Steps: []*step{{Name: "01a-keys.md", Status: "failed", Attempts: 1}}}
+	clean := &run{ID: "2026-12-18_2300", Started: logReadTestDay, Steps: []*step{{Name: "01a-none.md", Status: "skipped"}}}
+	e, s := logReadTestEngine(t, night, clean)
+	logReadTestFile(t, s, logReadTestDay,
+		logReadTestRecord(logReadTestDay, "run.started", where{Run: night.ID}, "began", nil),
+		`{"time":"broken","run":"2026-12-18_1700"}`+"\n")
+	place := where{Run: night.ID, Step: "01a-keys.md"}
+	path := logReadTestSession(t, s, place, []string{
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"-----BEGIN RSA PRIVATE KEY-----"}]}}`,
+		"bm90IGEgcmVhbCBrZXkgYnV0IGl0IGxvb2tzIGxpa2Ugb25l",
+		"-----END RSA PRIVATE KEY----- shown",
+		strings.Repeat("w", logReadMaxLine+1),
+	}, nil, time.Time{})
+	if _, err := os.Stat(timesPath(path)); err == nil {
+		t.Fatal("a .times file")
+	}
+	files := logDownloadTestZip(t, logDownloadTestGet(t, e, logQuery{Run: night.ID}))
+	session := files[night.ID+"/sessions/01a-keys.md.log"]
+	if strings.Contains(session, "bm90IGEg") || !strings.Contains(session, "[hidden] shown") || !strings.Contains(session, "[NightAgent] a line longer than 32 MB was left out") {
+		t.Errorf("the session %q", session)
+	}
+	readme := files[night.ID+"/README.txt"]
+	for _, want := range []string{"records.jsonl: 1 damaged lines", "run.json: missing", "01a-keys.md: the times of its session are missing", "01a-keys.md: 1 lines longer than 32 MB"} {
+		if !strings.Contains(readme, want) {
+			t.Errorf("README.txt lacks %q:\n%s", want, readme)
+		}
+	}
+	if strings.Contains(readme, "its answer is") {
+		t.Errorf("a failed step without an answer is named:\n%s", readme)
+	}
+	files = logDownloadTestZip(t, logDownloadTestGet(t, e, logQuery{Run: clean.ID}))
+	if !strings.Contains(files[clean.ID+"/README.txt"], "run.json: missing") || files[clean.ID+"/records.jsonl"] != "" {
+		t.Errorf("the clean run %v", files)
+	}
+	must(t, os.MkdirAll(filepath.Join(s.folder("results"), clean.ID, ".state"), 0750))
+	write(t, filepath.Join(s.folder("results"), clean.ID, ".state", "run.json"), "not JSON with sk-ant-api03-abcdefghijklmnopqrstuv")
+	files = logDownloadTestZip(t, logDownloadTestGet(t, e, logQuery{Run: clean.ID}))
+	if !strings.Contains(files[clean.ID+"/README.txt"], "Nothing is missing or cut.") || files[clean.ID+"/run.json"] != "not JSON with [hidden]\n" {
+		t.Errorf("the clean run %q %q", files[clean.ID+"/README.txt"], files[clean.ID+"/run.json"])
+	}
+	if response := logDownloadTestGet(t, e, logQuery{Run: "2026-12-19_0000"}); response.Code != 400 {
+		t.Errorf("an unknown run gave %d", response.Code)
+	}
+}
