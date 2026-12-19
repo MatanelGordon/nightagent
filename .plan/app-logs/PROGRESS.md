@@ -26,10 +26,10 @@
 | 3 | page-reader | Claude | `.wt-nightagent-logs/page-reader`, ports 27210-27219 | running since 05:35, without the fixture until page-samples is merged (then `git merge feat/app-logs` in its worktree) |
 | 3 | page-chat | Claude | `.wt-nightagent-logs/page-chat`, ports 23800-23809 | running since 05:35, same note |
 | 3 | page-list | Claude | `.wt-nightagent-logs/page-list`, ports 25330-25339 | running since 05:58, fixture later |
-| 3 | page-sql | Claude | | waits for a free place |
+| 3 | page-sql | Claude | `.wt-nightagent-logs/page-sql`, ports 27200-27209 | running since 06:22 |
 | 1 | log-service | Claude | | **merged** 04:05: 328 tests and subtests pass; `log` kept only for `http.Server.ErrorLog` and terminal commands (TestNoOtherLogging must allow `main.go` usage and command errors, `service.go` serverLog). CONTRACT: `resultHasPage` is called only from `recover`, so no `request.failed` there |
 | 1 | page-frame | Claude | | **merged** 05:05: vendored files match every checksum; `e2e-logs PART=frame` passes all 9 steps. Its CONTRACT patch applied by the coordinator (`TestLogsAPIRoute` expects real answers; the settings part knows the 3 chat settings). `session.*` live in `sessionEvents`, apart from `eventList` (69). Merged branch: 192 Go tests, `make e2e` with frame and settings green |
-| 1 | page-samples | Claude | `.wt-nightagent-logs/page-samples`, ports 25820-25829 | running since 04:40 (steps 3 and 4: the night, range.jsonl, overview.txt) |
+| 1 | page-samples | Claude | | **merged** 06:20 (3d73c8f): 416 records, 5 runs, 14 step logs of all four harnesses, generator `testdata/logs/make-night.py`; tests split into 9 files ≤ 376 lines. Clash fixed: log-join's `nightRecord` → `nightEntry` |
 
 ## Notes for the digest (page-reader) from the recorder
 - Copilot: a failing command still has `success:true`; only `toolTelemetry.metrics.exit_code`, `shell_error_category: command_nonzero_exit` and the content's end show it.
