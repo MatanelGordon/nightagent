@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// registeredEvents are sections 1 to 8 of events.md without chat.*: name, level,
+// registeredEvents are sections 1 to 8 of events.md: name, level,
 // "folds" when it folds, then its fields, with ? when optional. The err of every
 // warn and error is not listed.
 const registeredEvents = `service.started info version mode address previous_stop runs
@@ -63,6 +63,8 @@ model.test_passed info model duration_ms
 model.test_failed warn model status? duration_ms
 harness.test_passed info harness duration_ms
 harness.test_failed warn harness exit_code? last_lines? duration_ms
+chat.answered info calls prompt_tokens completion_tokens duration_ms
+chat.failed warn status? kind
 schedule.triggered info kind due_at late_s revision?
 schedule.waiting info due_at active_run
 schedule.missed warn due_at last_record_at
@@ -97,8 +99,8 @@ func TestEventRegistry(t *testing.T) {
 		name, _, _ := strings.Cut(line, " ")
 		want[name] = line
 	}
-	if len(want) != 69 || len(eventList) != 69 {
-		t.Fatalf("%d events in the table and %d in the registry, want 69", len(want), len(eventList))
+	if len(want) != 71 || len(eventList) != 71 {
+		t.Fatalf("%d events in the table and %d in the registry, want 71", len(want), len(eventList))
 	}
 	name := regexp.MustCompile(`^([a-z]+)\.[a-z_]+$`)
 	seen := map[string]bool{}
