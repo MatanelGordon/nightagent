@@ -16,14 +16,14 @@ import (
 // the row of an after. Records never go back in time, also from one file to the
 // next, so the source ends at the first record at or after the end.
 
-// logNoteRemoved is the note of a range during which log files were removed.
-const logNoteRemoved = "Log files were removed while this was loaded"
+// logReadNoteRemoved is the note of a range during which log files were removed.
+const logReadNoteRemoved = "Log files were removed while this was loaded"
 
-// logRecordHead is the start of every record: its time comes first.
-var logRecordHead = regexp.MustCompile(`^\{"time":"([^"]+)"`)
+// logReadRecordHead is the start of every record: its time comes first.
+var logReadRecordHead = regexp.MustCompile(`^\{"time":"([^"]+)"`)
 
-// logRecordLine is a record as the reader takes it from a line.
-type logRecordLine struct {
+// logReadRecord is a record as the reader takes it from a line.
+type logReadRecord struct {
 	Time     time.Time       `json:"time"`
 	Level    string          `json:"level"`
 	Event    string          `json:"event"`
@@ -36,15 +36,15 @@ type logRecordLine struct {
 	Repeats  int             `json:"repeats"`
 }
 
-// logFilePart is the part of a log file's name that a ref names: its time and
+// logReadFilePart is the part of a log file's name that a ref names: its time and
 // the number after it.
-func logFilePart(name string) string {
+func logReadFilePart(name string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(name, "nightagent-"), ".jsonl")
 }
 
-// logAppFiles are the regular log files, oldest first. A folder that is not
+// logReadAppFiles are the regular log files, oldest first. A folder that is not
 // there has none.
-func logAppFiles(folder string) ([]logEntry, error) {
+func logReadAppFiles(folder string) ([]logEntry, error) {
 	entries, err := listLogFiles(folder)
 	if err != nil && !logReadMissing(err) {
 		return nil, err
@@ -58,15 +58,15 @@ func logAppFiles(folder string) ([]logEntry, error) {
 	return files, nil
 }
 
-// logAppSource reads the records of a range.
-type logAppSource struct {
+// logReadApp reads the records of a range.
+type logReadApp struct {
 	q      logQuery
 	files  []logEntry // still to read, the current one first
 	start  int64      // where the current file is read from; -1 seeks from
 	skip   bool       // the line at start is the after row itself
 	behind bool       // the source goes on behind an after, whatever its time
 	file   *logReadFile
-	lines  *logLines
+	lines  *logReadLines
 	part   string // of the current file, for refs
 	row    *logRow
 	sent   string // the ref of the last row given, or of the after
@@ -82,12 +82,12 @@ type logReadStats struct {
 	note    string
 }
 
-func newLogAppSource(folder string, q logQuery, after *logRef, stats *logReadStats) (*logAppSource, error) {
-	files, err := logAppFiles(folder)
+func logReadAppOpen(folder string, q logQuery, after *logRef, stats *logReadStats) (*logReadApp, error) {
+	files, err := logReadAppFiles(folder)
 	if err != nil {
 		return nil, err
 	}
-	s := &logAppSource{q: q, stats: stats, start: -1}
+	s := &logReadApp{q: q, stats: stats, start: -1}
 	if len(files) > 0 {
 		s.newest = files[len(files)-1].name
 	}
@@ -110,15 +110,15 @@ func newLogAppSource(folder string, q logQuery, after *logRef, stats *logReadSta
 
 // afterFiles gives the files from the one of the after on. If that one is gone,
 // the source goes on with the next one, and the range says so.
-func (s *logAppSource) afterFiles(files []logEntry, after logRef) []logEntry {
+func (s *logReadApp) afterFiles(files []logEntry, after logRef) []logEntry {
 	for i, file := range files {
-		if logFilePart(file.name) == after.File {
+		if logReadFilePart(file.name) == after.File {
 			s.start, s.skip = after.Offset, true
 			return files[i:]
 		}
 	}
-	s.stats.note = logNoteRemoved
-	at, seq := logRefTime(after.File)
+	s.stats.note = logReadNoteRemoved
+	at, seq := logReadRefTime(after.File)
 	for i, file := range files {
 		if file.at.After(at) || file.at.Equal(at) && file.seq > seq {
 			return files[i:]
@@ -127,8 +127,8 @@ func (s *logAppSource) afterFiles(files []logEntry, after logRef) []logEntry {
 	return nil
 }
 
-// logRefTime is the time and number in the file part of a ref.
-func logRefTime(part string) (time.Time, int) {
+// logReadRefTime is the time and number in the file part of a ref.
+func logReadRefTime(part string) (time.Time, int) {
 	stamp, number, _ := strings.Cut(part, "-")
 	at, _ := time.Parse(logNameLayout, stamp)
 	seq, err := strconv.Atoi(number)
@@ -138,10 +138,10 @@ func logRefTime(part string) (time.Time, int) {
 	return at, seq
 }
 
-func (s *logAppSource) key() logSourceKey { return logSourceKey{} }
-func (s *logAppSource) last() string      { return s.sent }
+func (s *logReadApp) key() logReadKey { return logReadKey{} }
+func (s *logReadApp) last() string    { return s.sent }
 
-func (s *logAppSource) close() {
+func (s *logReadApp) close() {
 	if s.file != nil {
 		s.file.Close()
 		s.file = nil
@@ -149,13 +149,13 @@ func (s *logAppSource) close() {
 }
 
 // pop drops the row that peek gave.
-func (s *logAppSource) pop() {
+func (s *logReadApp) pop() {
 	s.sent = s.row.Ref
 	s.row = nil
 }
 
 // peek gives the next row of the range, or nil at its end.
-func (s *logAppSource) peek() (*logRow, error) {
+func (s *logReadApp) peek() (*logRow, error) {
 	for s.row == nil && !s.ended {
 		if s.lines == nil {
 			if err := s.openNext(); err != nil || s.ended {
@@ -186,14 +186,14 @@ func (s *logAppSource) peek() (*logRow, error) {
 
 // openNext opens the next file and finds where to read it from. A file that
 // was removed meanwhile is left out, and the range says so.
-func (s *logAppSource) openNext() error {
+func (s *logReadApp) openNext() error {
 	if len(s.files) == 0 {
 		s.ended = true
 		return nil
 	}
 	f, err := logReadOpen(s.files[0].path)
 	if logReadMissing(err) {
-		s.stats.note = logNoteRemoved
+		s.stats.note = logReadNoteRemoved
 		s.files, s.start, s.skip = s.files[1:], -1, false
 		return nil
 	}
@@ -215,8 +215,8 @@ func (s *logAppSource) openNext() error {
 		start = f.size()
 		s.skip = false
 	}
-	s.file, s.part, s.start = f, logFilePart(s.files[0].name), -1
-	s.lines = newLogLines(f, start, f.size(), logReadMaxRecord)
+	s.file, s.part, s.start = f, logReadFilePart(s.files[0].name), -1
+	s.lines = logReadLinesOf(f, start, f.size(), logReadMaxRecord)
 	if s.scrub == nil {
 		s.scrub = events.scrubber()
 	}
@@ -224,8 +224,8 @@ func (s *logAppSource) openNext() error {
 }
 
 // before says whether the head of a line is a record before the range.
-func (s *logAppSource) before(head []byte) bool {
-	match := logRecordHead.FindSubmatch(head)
+func (s *logReadApp) before(head []byte) bool {
+	match := logReadRecordHead.FindSubmatch(head)
 	if match == nil {
 		return false
 	}
@@ -234,8 +234,8 @@ func (s *logAppSource) before(head []byte) bool {
 }
 
 // take makes a row of a line, or counts it as damaged.
-func (s *logAppSource) take(line []byte, at int64, long bool) {
-	r, ok := readLogRecord(line)
+func (s *logReadApp) take(line []byte, at int64, long bool) {
+	r, ok := logReadRecordOf(line)
 	if long || !ok {
 		s.stats.damaged++
 		return
@@ -250,9 +250,9 @@ func (s *logAppSource) take(line []byte, at int64, long bool) {
 	s.row = s.makeRow(r, line, at)
 }
 
-// readLogRecord reads a record. One without a time or an event is damaged.
-func readLogRecord(line []byte) (logRecordLine, bool) {
-	var r logRecordLine
+// logReadRecordOf reads a record. One without a time or an event is damaged.
+func logReadRecordOf(line []byte) (logReadRecord, bool) {
+	var r logReadRecord
 	if json.Unmarshal(line, &r) != nil || r.Time.IsZero() || r.Event == "" {
 		return r, false
 	}
@@ -261,7 +261,7 @@ func readLogRecord(line []byte) (logRecordLine, bool) {
 
 // makeRow is the row of a record, with its secrets hidden by the scrubber of its
 // file. A record of an older release keeps what it has.
-func (s *logAppSource) makeRow(r logRecordLine, line []byte, at int64) *logRow {
+func (s *logReadApp) makeRow(r logReadRecord, line []byte, at int64) *logRow {
 	hide := func(text string) string { return s.scrub.fresh().text(text) }
 	level := r.Level
 	if level == "" {
@@ -275,14 +275,14 @@ func (s *logAppSource) makeRow(r logRecordLine, line []byte, at int64) *logRow {
 		Run: hide(r.Run), Step: hide(r.Step), Schedule: hide(r.Schedule), Message: hide(r.Message), Src: r.Src,
 		Repeats: r.Repeats, Bytes: int64(len(line)),
 	}
-	if data := logReadData(r.Data, hide); len(data) > 0 {
+	if data := logReadFields(r.Data, hide); len(data) > 0 {
 		row.Data = data
 	}
 	return row
 }
 
-// logReadData are the fields of a record with every text in them hidden.
-func logReadData(raw json.RawMessage, hide func(string) string) fields {
+// logReadFields are the fields of a record with every text in them hidden.
+func logReadFields(raw json.RawMessage, hide func(string) string) fields {
 	if len(raw) == 0 {
 		return nil
 	}
@@ -294,26 +294,26 @@ func logReadData(raw json.RawMessage, hide func(string) string) fields {
 	}
 	clean := fields{}
 	for key, value := range data {
-		clean[key] = logHideValue(value, hide)
+		clean[key] = logReadHide(value, hide)
 	}
 	return clean
 }
 
-// logHideValue hides the texts in a value of JSON.
-func logHideValue(value any, hide func(string) string) any {
+// logReadHide hides the texts in a value of JSON.
+func logReadHide(value any, hide func(string) string) any {
 	switch v := value.(type) {
 	case string:
 		return hide(v)
 	case []any:
 		items := make([]any, len(v))
 		for i, item := range v {
-			items[i] = logHideValue(item, hide)
+			items[i] = logReadHide(item, hide)
 		}
 		return items
 	case map[string]any:
 		items := make(map[string]any, len(v))
 		for key, item := range v {
-			items[key] = logHideValue(item, hide)
+			items[key] = logReadHide(item, hide)
 		}
 		return items
 	}

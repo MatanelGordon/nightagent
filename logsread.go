@@ -29,19 +29,19 @@ type logQuery struct {
 // Exact is set only to false.
 type logRow struct {
 	State    *logRangeState `json:"state,omitempty"`
-	Ref      string    `json:"ref,omitempty"`
-	TS       int64     `json:"ts,omitempty"` // Unix milliseconds
-	Level    string    `json:"level,omitempty"`
-	Event    string    `json:"event,omitempty"`
-	Run      string    `json:"run,omitempty"`
-	Step     string    `json:"step,omitempty"`
-	Schedule string    `json:"schedule,omitempty"`
-	Message  string    `json:"message,omitempty"`
-	Src      string    `json:"src,omitempty"`
-	Repeats  int       `json:"repeats,omitempty"`
-	Data     fields    `json:"data,omitempty"`
-	Exact    *bool     `json:"exact,omitempty"` // false: the time is estimated
-	Bytes    int64     `json:"bytes,omitempty"` // the size of the original line
+	Ref      string         `json:"ref,omitempty"`
+	TS       int64          `json:"ts,omitempty"` // Unix milliseconds
+	Level    string         `json:"level,omitempty"`
+	Event    string         `json:"event,omitempty"`
+	Run      string         `json:"run,omitempty"`
+	Step     string         `json:"step,omitempty"`
+	Schedule string         `json:"schedule,omitempty"`
+	Message  string         `json:"message,omitempty"`
+	Src      string         `json:"src,omitempty"`
+	Repeats  int            `json:"repeats,omitempty"`
+	Data     fields         `json:"data,omitempty"`
+	Exact    *bool          `json:"exact,omitempty"` // false: the time is estimated
+	Bytes    int64          `json:"bytes,omitempty"` // the size of the original line
 }
 
 // logRangeState holds the runs that overlap the range and their steps, as they are

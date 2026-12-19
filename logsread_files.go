@@ -25,12 +25,12 @@ const (
 // Follow use it.
 var logReadBytes atomics.Int64
 
-// logGoneError is a 404: the file of a row has gone, is no regular file, or no
+// logReadGone is a 404: the file of a row has gone, is no regular file, or no
 // line begins where a ref says.
-type logGoneError string
+type logReadGone string
 
-func (e logGoneError) Error() string        { return string(e) }
-func (e logGoneError) Is(target error) bool { return target == errLogGone }
+func (e logReadGone) Error() string        { return string(e) }
+func (e logReadGone) Is(target error) bool { return target == errLogGone }
 
 // logReadFile is a file opened for reading, with its size and time when it was opened.
 type logReadFile struct {
@@ -44,13 +44,13 @@ func logReadOpen(path string) (*logReadFile, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		if errors.Is(err, syscall.ELOOP) {
-			return nil, logGoneError("the file of this row is a link, which is not read")
+			return nil, logReadGone("the file of this row is a link, which is not read")
 		}
 		return nil, err
 	}
 	info, err := f.Stat()
 	if err == nil && !info.Mode().IsRegular() {
-		err = logGoneError("the file of this row is not a regular file")
+		err = logReadGone("the file of this row is not a regular file")
 	}
 	if err != nil {
 		f.Close()
@@ -76,9 +76,9 @@ func (f *logReadFile) ReadAt(p []byte, at int64) (int, error) {
 // up to there, and the rest the next time.
 func (f *logReadFile) size() int64 { return f.info.Size() }
 
-// logLines reads the whole lines of a part of a file. A line that is longer
+// logReadLines reads the whole lines of a part of a file. A line that is longer
 // than max is skipped and reported as long.
-type logLines struct {
+type logReadLines struct {
 	r       *bufio.Reader
 	offset  int64 // of the next line
 	max     int
@@ -86,14 +86,14 @@ type logLines struct {
 	partial int // bytes of a last line without its newline
 }
 
-func newLogLines(f io.ReaderAt, start, end int64, max int) *logLines {
-	return &logLines{r: bufio.NewReaderSize(io.NewSectionReader(f, start, end-start), logReadChunk), offset: start, max: max}
+func logReadLinesOf(f io.ReaderAt, start, end int64, max int) *logReadLines {
+	return &logReadLines{r: bufio.NewReaderSize(io.NewSectionReader(f, start, end-start), logReadChunk), offset: start, max: max}
 }
 
 // next gives the next whole line without its newline and its offset. The
 // line is valid until the next call. long says that it was longer than max;
 // it is then empty. io.EOF comes at the end, also after half a line.
-func (l *logLines) next() (line []byte, at int64, long bool, err error) {
+func (l *logReadLines) next() (line []byte, at int64, long bool, err error) {
 	l.buf = l.buf[:0]
 	at = l.offset
 	size := 0
@@ -121,11 +121,11 @@ func (l *logLines) next() (line []byte, at int64, long bool, err error) {
 	}
 }
 
-// logLineStart is the offset of the first line that begins at or after at and
+// logReadLineStart is the offset of the first line that begins at or after at and
 // before end, or -1 if none does, and the head of that line.
-func logLineStart(f io.ReaderAt, at, end int64) (int64, []byte, error) {
+func logReadLineStart(f io.ReaderAt, at, end int64) (int64, []byte, error) {
 	if at > 0 {
-		next, err := logFindNewline(f, at-1, end)
+		next, err := logReadNewline(f, at-1, end)
 		if err != nil || next < 0 {
 			return -1, nil, err
 		}
@@ -142,9 +142,9 @@ func logLineStart(f io.ReaderAt, at, end int64) (int64, []byte, error) {
 	return at, head[:n], nil
 }
 
-// logFindNewline is the offset of the first newline at or after at and before
+// logReadNewline is the offset of the first newline at or after at and before
 // end, or -1.
-func logFindNewline(f io.ReaderAt, at, end int64) (int64, error) {
+func logReadNewline(f io.ReaderAt, at, end int64) (int64, error) {
 	chunk := make([]byte, 4096)
 	for at < end {
 		n, err := f.ReadAt(chunk[:min(int64(len(chunk)), end-at)], at)
@@ -168,7 +168,7 @@ func logFindNewline(f io.ReaderAt, at, end int64) (int64, error) {
 func logReadSeek(f io.ReaderAt, size int64, before func(head []byte) bool) (int64, error) {
 	lo, hi := int64(0), size
 	for hi-lo > logReadChunk {
-		start, head, err := logLineStart(f, lo+(hi-lo)/2, hi)
+		start, head, err := logReadLineStart(f, lo+(hi-lo)/2, hi)
 		if err != nil {
 			return 0, err
 		}
@@ -184,9 +184,9 @@ func logReadSeek(f io.ReaderAt, size int64, before func(head []byte) bool) (int6
 	return lo, nil
 }
 
-// logLastLineStart is the offset of the last whole line of a file, or -1 when
+// logReadLastLine is the offset of the last whole line of a file, or -1 when
 // it has none.
-func logLastLineStart(f io.ReaderAt, size int64) (int64, error) {
+func logReadLastLine(f io.ReaderAt, size int64) (int64, error) {
 	end, err := wholeLines(f, size)
 	if err != nil || end == 0 {
 		return -1, err

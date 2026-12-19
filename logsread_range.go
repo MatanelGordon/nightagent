@@ -12,23 +12,23 @@ import (
 // last names the last row of each source, so that a range goes on behind them
 // without a row twice or one missing.
 
-// logSource gives the rows of one source in time order.
-type logSource interface {
+// logReadSource gives the rows of one source in time order.
+type logReadSource interface {
 	peek() (*logRow, error) // the next row, or nil at the end
 	pop()                   // the row of peek was sent
-	key() logSourceKey
+	key() logReadKey
 	last() string // the ref of the last row sent, or of the after
 	close()
 }
 
-// logSourceKey orders the rows of sources that have the same time:
+// logReadKey orders the rows of sources that have the same time:
 // NightAgent's own records first, then by step name.
-type logSourceKey struct {
+type logReadKey struct {
 	session   bool
 	step, run string
 }
 
-func (k logSourceKey) before(other logSourceKey) bool {
+func (k logReadKey) before(other logReadKey) bool {
 	if k.session != other.session {
 		return !k.session
 	}
@@ -38,8 +38,8 @@ func (k logSourceKey) before(other logSourceKey) bool {
 	return k.run < other.run
 }
 
-// logPlan is what a range takes from the engine, under its lock.
-type logPlan struct {
+// logReadWork is what a range takes from the engine, under its lock.
+type logReadWork struct {
 	logs, results string
 	state         logRangeState
 	sessions      []where // the step logs to read
@@ -62,18 +62,18 @@ func (e *engine) logRange(ctx context.Context, q logQuery, each func(logRow) err
 	if err != nil {
 		return logEnd{}, err
 	}
-	return logMerge(ctx, q, sources, stats, each)
+	return logReadMerge(ctx, q, sources, stats, each)
 }
 
-// logMerge always sends the earliest next row of all sources, up to the limits.
-func logMerge(ctx context.Context, q logQuery, sources []logSource, stats *logReadStats, each func(logRow) error) (logEnd, error) {
+// logReadMerge always sends the earliest next row of all sources, up to the limits.
+func logReadMerge(ctx context.Context, q logQuery, sources []logReadSource, stats *logReadStats, each func(logRow) error) (logEnd, error) {
 	end := logEnd{End: true, Last: []string{}}
 	var size int64
 	for {
 		if err := ctx.Err(); err != nil {
 			return logEnd{}, err
 		}
-		source, row, err := logEarliest(sources)
+		source, row, err := logReadEarliest(sources)
 		if err != nil {
 			return logEnd{}, err
 		}
@@ -100,9 +100,9 @@ func logMerge(ctx context.Context, q logQuery, sources []logSource, stats *logRe
 	return end, nil
 }
 
-// logEarliest is the source whose next row comes first, and that row.
-func logEarliest(sources []logSource) (logSource, *logRow, error) {
-	var best logSource
+// logReadEarliest is the source whose next row comes first, and that row.
+func logReadEarliest(sources []logReadSource) (logReadSource, *logRow, error) {
+	var best logReadSource
 	var first *logRow
 	for _, source := range sources {
 		row, err := source.peek()
@@ -117,15 +117,15 @@ func logEarliest(sources []logSource) (logSource, *logRow, error) {
 }
 
 // open opens a source for NightAgent's records and one for each step log.
-func (p logPlan) open(q logQuery, stats *logReadStats) ([]logSource, error) {
+func (p logReadWork) open(q logQuery, stats *logReadStats) ([]logReadSource, error) {
 	afters := map[string]*logRef{}
 	for i := range q.After {
 		ref := q.After[i]
 		afters[ref.Run+"/"+ref.Step] = &ref
 	}
-	var sources []logSource
+	var sources []logReadSource
 	if q.App {
-		app, err := newLogAppSource(p.logs, q, afters["/"], stats)
+		app, err := logReadAppOpen(p.logs, q, afters["/"], stats)
 		if err != nil {
 			return sources, err
 		}
@@ -133,7 +133,7 @@ func (p logPlan) open(q logQuery, stats *logReadStats) ([]logSource, error) {
 	}
 	for _, at := range p.sessions {
 		path := filepath.Join(p.results, at.Run, ".state", at.Step+".log")
-		session, err := newLogSessionSource(path, at, q, afters[at.Run+"/"+at.Step], stats)
+		session, err := logReadSessionOpen(path, at, q, afters[at.Run+"/"+at.Step], stats)
 		if err != nil {
 			return sources, err
 		}
@@ -144,9 +144,9 @@ func (p logPlan) open(q logQuery, stats *logReadStats) ([]logSource, error) {
 
 // logReadPlan takes the folders, the runs that overlap the range as they are
 // now, and the sessions to read. The files are looked at after the lock.
-func (e *engine) logReadPlan(q logQuery) logPlan {
+func (e *engine) logReadPlan(q logQuery) logReadWork {
 	e.mu.Lock()
-	plan := logPlan{logs: e.s.folder("logs"), results: e.s.folder("results"), state: logRangeState{Runs: []logRunState{}, Steps: []logStepState{}}}
+	plan := logReadWork{logs: e.s.folder("logs"), results: e.s.folder("results"), state: logRangeState{Runs: []logRunState{}, Steps: []logStepState{}}}
 	wanted := map[where]bool{}
 	for _, at := range q.Steps {
 		wanted[at] = true
@@ -159,12 +159,12 @@ func (e *engine) logReadPlan(q logQuery) logPlan {
 	for _, r := range e.runs {
 		overlaps := (q.To.IsZero() || r.Started.Before(q.To)) && (r.Finished.IsZero() || !r.Finished.Before(q.From))
 		if overlaps {
-			plan.state.Runs = append(plan.state.Runs, logRunStateOf(r))
+			plan.state.Runs = append(plan.state.Runs, logReadRunState(r))
 		}
 		for _, p := range r.Steps {
 			at := where{Run: r.ID, Step: p.Name}
 			if overlaps {
-				plan.state.Steps = append(plan.state.Steps, logStepStateOf(r, p))
+				plan.state.Steps = append(plan.state.Steps, logReadStepState(r, p))
 			}
 			if overlaps && q.AllSteps || wanted[at] {
 				plan.sessions = append(plan.sessions, at)
@@ -173,13 +173,13 @@ func (e *engine) logReadPlan(q logQuery) logPlan {
 	}
 	e.mu.Unlock()
 	for i, step := range plan.state.Steps {
-		plan.state.Steps[i].Session = logSessionState(plan.results, step)
+		plan.state.Steps[i].Session = logReadSessionState(plan.results, step)
 	}
 	return plan
 }
 
-func logRunStateOf(r *run) logRunState {
-	state := logRunState{Run: r.ID, Started: logMillis(r.Started), Finished: logMillis(r.Finished), Steps: len(r.Steps)}
+func logReadRunState(r *run) logRunState {
+	state := logRunState{Run: r.ID, Started: logReadMillis(r.Started), Finished: logReadMillis(r.Finished), Steps: len(r.Steps)}
 	if r.Origin != nil {
 		state.Schedule = r.Origin.ScheduleID
 	}
@@ -199,9 +199,9 @@ func logRunStateOf(r *run) logRunState {
 	return state
 }
 
-func logStepStateOf(r *run, p *step) logStepState {
+func logReadStepState(r *run, p *step) logStepState {
 	state := logStepState{Run: r.ID, Step: p.Name, Chain: p.Chain, Status: p.Status, Attempts: p.Attempts, Waits: p.Waits,
-		Started: logMillis(p.Started), Finished: logMillis(p.Finished), Harness: p.Harness, Branch: p.Branch, Report: p.Report}
+		Started: logReadMillis(p.Started), Finished: logReadMillis(p.Finished), Harness: p.Harness, Branch: p.Branch, Report: p.Report}
 	if len(p.Events) > 0 {
 		state.Note = p.Events[len(p.Events)-1].Note
 	}
@@ -211,9 +211,9 @@ func logStepStateOf(r *run, p *step) logStepState {
 	return state
 }
 
-// logSessionState is kept, cut, removed or none: whether the step log is there,
+// logReadSessionState is kept, cut, removed or none: whether the step log is there,
 // and what run.json says about it.
-func logSessionState(results string, step logStepState) string {
+func logReadSessionState(results string, step logStepState) string {
 	if step.Session == "removed" {
 		return "removed"
 	}
@@ -227,8 +227,8 @@ func logSessionState(results string, step logStepState) string {
 	return "kept"
 }
 
-// logMillis is a time in Unix milliseconds, or 0 for none.
-func logMillis(at time.Time) int64 {
+// logReadMillis is a time in Unix milliseconds, or 0 for none.
+func logReadMillis(at time.Time) int64 {
 	if at.IsZero() {
 		return 0
 	}
