@@ -595,7 +595,7 @@ var (
 			field("kind", "records: NightAgent's own files; sessions: the output of steps"),
 			field("files", "How many files were removed"),
 			field("bytes", "Their size together"),
-			field("because", "age or size"),
+			field("because", `age or size, or "age, size" when a round removed files for both`),
 		}})
 	logRemoveFailed = define(eventDef{Name: "log.remove_failed", Level: "warn",
 		Meaning: "Old files could not be removed, one record per round and kind. err is the first error",
@@ -610,7 +610,7 @@ var (
 		Hint:    "Check the free space and permissions of the log folder.",
 		Fields:  []fieldDef{field("file", "The log file")}})
 	logWriteResumed = define(eventDef{Name: "log.write_resumed", Level: "warn",
-		Meaning: "The log can be written again. err is the earlier error",
+		Meaning: "The log can be written again. err is the earlier error. Written at every level, like service.*, because it marks a gap in the files",
 		Hint:    "The missing records are in the system journal.",
 		Fields: []fieldDef{
 			field("missed", "Records that went to the journal only"),

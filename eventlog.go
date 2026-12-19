@@ -1,28 +1,39 @@
 package main
 
 import (
-	"encoding/json"
-	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"regexp"
-	"runtime"
-	"slices"
-	"sort"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
 
-// The application log. Every record goes through emit with an event of the
-// registry. This first version writes the system journal only; the files, their
-// rotation and removal, folding and hidden secrets follow the specification,
-// section 6.
+// The application log, section 6 of the specification. Every record goes
+// through emit with an event of the registry. Secrets are hidden first, then
+// texts are cut. The record goes to the journal and, once the process that holds
+// the lock of the results folder has called open, to the files in folders.logs.
+// Records are written at once, without waiting for the disk. Old files are
+// removed by the goroutine of tick, never under the lock of the engine, and
+// nothing here calls the engine or waits for it.
 
-// events is the log of this process. It writes files only after open, which the
-// process that holds the lock of the results folder calls.
+const (
+	maxMessageChars  = 300
+	maxTextChars     = 2000
+	maxRecordBytes   = 16 << 10 // a whole line
+	megabyte         = 1 << 20
+	logTickEvery     = 10 * time.Second
+	logRemoveEvery   = time.Hour
+	foldWindow       = 10 * time.Minute
+	logFolderMode    = 0750
+	logFileMode      = 0640
+	logTailBytes     = 64 << 10 // read from the end of a file for its last record
+	previousFiles    = 3        // files searched for the last record
+	maxSameName      = 1000     // files started in one millisecond
+	maxRemovedPaths  = 5
+	recordTimeLayout = "2006-01-02T15:04:05.000Z"
+	logNameLayout    = "20060102T150405.000Z"
+)
+
+// events is the log of this process. It writes files only after open.
 var events = newEventLog(os.Stderr)
 
 // lastRecord says how the last stop went, from the last record of the newest
@@ -36,7 +47,7 @@ type lastRecord struct {
 type logHealth struct {
 	Writable bool      `json:"writable"`
 	Error    string    `json:"error,omitempty"` // why it cannot be written
-	Since    time.Time `json:"since"`           // since when
+	Since    time.Time `json:"since"`           // since when it can or cannot
 	Oldest   time.Time `json:"oldest"`          // the time of the oldest record
 	Newest   time.Time `json:"newest"`          // and of the newest
 }
@@ -52,160 +63,134 @@ const (
 // Lock order: recurring.files, then engine.mu, then eventLog.mu. The log never
 // calls the engine.
 type eventLog struct {
-	mu      sync.Mutex
-	journal io.Writer
-	now     func() time.Time
-	seen    func(record) // tests: every record, of every level, before folding
-	level   string
+	mu       sync.Mutex
+	journal  io.Writer
+	now      func() time.Time
+	seen     func(record) // tests: every record, of every level, before folding
+	openFile func(path string, flag int, perm os.FileMode) (logFile, error)
+	every    time.Duration // how often its goroutine ticks; 0 starts none
+
 	state   logState
+	level   string
+	limits  logLimits
 	secrets map[string]bool // every secret of the settings since the start
+	hide    *scrubber       // the secrets for records
+
+	file    logFile
+	path    string
+	size    int64
+	started time.Time // the time in the name of the file
+	last    time.Time // of the newest record so far: time never goes back
+	newest  time.Time // of the newest record in a file
+
+	failed error     // why the files cannot be written; nil while they can
+	since  time.Time // since when they can, or cannot
+	missed int       // records only in the journal since failed
+
+	folds       map[string]fold
+	removeDue   bool
+	nextRemoval time.Time
+	ticker      *logTicker
+	removing    sync.Mutex // one removal at a time, outside mu
 }
 
 func newEventLog(journal io.Writer) *eventLog {
-	return &eventLog{journal: journal, now: time.Now, level: "info", secrets: map[string]bool{}}
+	return &eventLog{journal: journal, now: time.Now, openFile: openLogFile, every: logTickEvery, level: "info", limits: logLimits{zone: time.UTC}, secrets: map[string]bool{}, hide: newScrubber(environmentSecrets()), folds: map[string]fold{}}
 }
 
 // emit writes one record. It never fails and never waits for the engine.
 func (l *eventLog) emit(d *eventDef, at where, message string, f fields) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.write(d, at, message, f, 3)
+	l.record(l.make(d, at, message, f, 2))
 }
 
 // open starts writing files. The caller holds the lock of the results folder.
+// It continues the newest file if it can and says how the last stop went.
 func (l *eventLog) open(s *settings) lastRecord {
+	claude := claudeSecrets()
+	l.stopTicking()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.state = logOpen
-	l.apply(s)
-	return lastRecord{Stop: "none"}
-}
-
-// configure applies changed settings at once: the level counts from the next record.
-func (l *eventLog) configure(s *settings) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.apply(s)
-}
-
-func (l *eventLog) apply(s *settings) {
-	l.level = s.str("logs", "level")
-	for _, key := range [][2]string{{"report", "token"}, {"server", "password"}} {
-		if secret := s.str(key[0], key[1]); len(secret) >= minSettingSecret {
-			l.secrets[secret] = true
+	l.drop()
+	l.apply(s, s.folder("logs"), claude)
+	now := l.now()
+	l.state, l.failed, l.missed, l.since = logOpen, nil, 0, now
+	l.removeDue, l.nextRemoval = true, now.Add(logRemoveEvery)
+	previous := lastRecord{Stop: "none"}
+	if err := os.MkdirAll(l.limits.folder, logFolderMode); err != nil {
+		l.fail(err, 0)
+	} else {
+		entries, _ := listLogFiles(l.limits.folder)
+		previous = previousStop(entries)
+		if previous.At.After(l.last) {
+			l.last = previous.At
 		}
+		l.newest = previous.At
+		l.attach(entries, now)
 	}
+	l.startTicking()
+	return previous
 }
 
-// tick is called every 10 seconds: is the file still there, are folded records
-// due, are files to be removed.
-func (l *eventLog) tick(now time.Time) {}
+// configure applies changed settings at once: the level and file_mb count from
+// the next record, keep_days and total_mb from the removal that it starts. A
+// changed folder needs a restart.
+func (l *eventLog) configure(s *settings) {
+	claude := claudeSecrets()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	folder := l.limits.folder
+	if l.state == logNew {
+		folder = s.folder("logs")
+	}
+	l.apply(s, folder, claude)
+	l.removeDue = true
+	l.wake()
+}
+
+func (l *eventLog) apply(s *settings, folder string, claude []string) {
+	zone := s.zone
+	if zone == nil {
+		zone = time.UTC
+	}
+	l.level = s.str("logs", "level")
+	l.limits = logLimits{folder: folder, zone: zone, fileMax: int64(s.integer("logs", "file_mb")) * megabyte, keepDays: s.integer("logs", "keep_days"), totalMax: int64(s.integer("logs", "total_mb")) * megabyte}
+	for _, secret := range append(settingSecrets(s), claude...) {
+		l.secrets[secret] = true
+	}
+	l.hide = newScrubber(append(l.secretValues(), environmentSecrets()...))
+}
+
+func (l *eventLog) secretValues() []string {
+	values := make([]string, 0, len(l.secrets))
+	for secret := range l.secrets {
+		values = append(values, secret)
+	}
+	return values
+}
 
 // close writes what was folded, then this last record, and closes the file. A
 // second call does nothing. Without open the record goes to the journal only.
 func (l *eventLog) close(d *eventDef, message string, f fields) {
+	l.stopTicking()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.state == logClosed {
 		return
 	}
-	l.write(d, where{}, message, f, 3)
+	if l.state == logOpen {
+		l.flushFolds(l.now(), true)
+	}
+	l.record(l.make(d, where{}, message, f, 2))
+	l.drop()
 	l.state = logClosed
 }
 
 // scrubber returns a new scrubber with the current and all earlier secrets.
 func (l *eventLog) scrubber() *scrubber {
 	l.mu.Lock()
-	values := make([]string, 0, len(l.secrets))
-	for secret := range l.secrets {
-		values = append(values, secret)
-	}
+	values := l.secretValues()
 	l.mu.Unlock()
 	return newScrubber(append(values, environmentSecrets()...))
-}
-
-func (l *eventLog) health() logHealth {
-	return logHealth{Writable: true}
-}
-
-// write makes the record and sends it on. The caller holds l.mu; skip counts the
-// frames above write, to find the line that wrote the record.
-func (l *eventLog) write(d *eventDef, at where, message string, f fields, skip int) {
-	r := record{Time: l.now(), Level: d.Level, Event: d.Name, Run: at.Run, Step: at.Step, Schedule: at.Schedule, Message: message, Data: fields{}, def: d}
-	for key, value := range f {
-		if err, ok := value.(error); ok {
-			value = err.Error()
-		}
-		r.Data[key] = value
-	}
-	if _, file, line, ok := runtime.Caller(skip - 1); ok {
-		r.Src = filepath.Base(file) + ":" + strconv.Itoa(line)
-	}
-	if l.seen != nil {
-		l.seen(r)
-	}
-	if l.wanted(r) {
-		fmt.Fprintln(l.journal, journalLine(r))
-	}
-}
-
-// wanted reports whether the level lets a record through. A stop must always
-// be readable, so service.* is written at every level.
-func (l *eventLog) wanted(r record) bool {
-	return strings.HasPrefix(r.Event, "service.") || slices.Index(logLevels, r.Level) <= slices.Index(logLevels, l.level)
-}
-
-var plainValue = regexp.MustCompile(`^[^\s"=]+$`)
-
-// journalLine is a record as one readable line, as section 6.6 shows it.
-func journalLine(r record) string {
-	words := []string{strings.ToUpper(r.Level), r.Event}
-	for _, part := range [][2]string{{"run", r.Run}, {"step", r.Step}, {"schedule", r.Schedule}} {
-		if part[1] != "" {
-			words = append(words, part[0]+"="+journalValue(part[1]))
-		}
-	}
-	words = append(words, r.Message)
-	var keys []string
-	for _, f := range r.def.Fields {
-		if _, ok := r.Data[f.Name]; ok {
-			keys = append(keys, f.Name)
-		}
-	}
-	var others []string
-	for key := range r.Data {
-		if !slices.Contains(keys, key) {
-			others = append(others, key)
-		}
-	}
-	sort.Strings(others)
-	for i, key := range append(keys, others...) {
-		if i == 0 {
-			words = append(words, "·")
-		}
-		words = append(words, key+"="+journalValue(r.Data[key]))
-	}
-	return strings.Join(words, " ")
-}
-
-func journalValue(value any) string {
-	var text string
-	switch v := value.(type) {
-	case string, error, nil:
-		text = fieldText(v)
-	case time.Time:
-		text = v.UTC().Format(time.RFC3339Nano)
-	case int, int64, float64, bool:
-		text = fmt.Sprint(v)
-	default:
-		b, err := json.Marshal(v)
-		if err != nil {
-			b = []byte(fmt.Sprint(v))
-		}
-		text = string(b)
-	}
-	if plainValue.MatchString(text) {
-		return text
-	}
-	return strconv.Quote(text)
 }
