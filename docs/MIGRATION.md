@@ -13,7 +13,7 @@ NightAgent is a systemd service that runs Markdown prompts overnight through a c
 1. **Stop if you are running inside NightAgent.** Step 1 checks this. The migration restarts the service, which would kill you halfway.
 2. **Never print secrets.** `nightagent.env`, `server.password`, `report.token` and the service account's Claude `settings.json` hold them, and the backup holds copies. Do not `cat` those files. Some commands here print the harness command, so step 3 first checks that no secret is hiding in it.
 3. **Never run the `nightagent` binary as root.** It can create folders that the service then cannot write to. Use the `as-service` helper from step 2.
-4. **Ask the user before you** interrupt an unfinished run, add a flag that skips permission checks, switch to another harness, let the installer copy their Claude connection to the service (step 7), or delete the backup. Ask them to do any sign-in themselves.
+4. **Ask the user before you** interrupt an unfinished run, add a flag that skips permission checks, switch to another harness, let the new release remove old step output (step 5), let the installer copy their Claude connection to the service (step 7), or delete the backup. Ask them to do any sign-in themselves.
 5. **Stop at the first result that differs** from what a step expects. Look the message up in [Troubleshooting](#troubleshooting). If it is not there, tell the user what you saw. If step 7 already ran, [roll back](#roll-back) first. For a problem in step 8 or 9, undo only that step. Before step 7, nothing is installed, so there is nothing to roll back.
 6. **Run each block as it is**, on the VM itself. Change only the marked values: the zip path, `OPTIONS` in step 7, the new command in step 8 and the template path in step 9. Shell variables do not survive between your tool calls, so every block sets its own.
 
@@ -27,6 +27,8 @@ NightAgent is a systemd service that runs Markdown prompts overnight through a c
 | `/opt/nightagent/config/templates/` | Editable prompts and the report page | Keeps existing files, adds missing ones |
 | `/opt/nightagent/config/CLAUDE.md.template` | An example for the user to adapt | Overwrites it. Step 7 puts the user's copy back |
 | `/opt/nightagent/config/share/` | Inbox, results, reports, worktrees (unless `folders` says otherwise) | Keeps the contents, the group and the mode. If the folder belongs to root, the service account becomes its owner |
+| `share/results/<run>/.state/<step>.log` | The full output of each step | Nothing. The new release removes it 7 days after its run as soon as it starts, unless the user keeps it (step 5). Answers and reports stay |
+| `share/logs/` | NightAgent's own log, new in this release | Nothing. The new release makes it at its first start |
 | `/etc/systemd/system/nightagent.service` | The service | Keeps an edited one and writes the new one to `/opt/nightagent/nightagent.service.new`. Keeps the account it names. Files in `nightagent.service.d/` survive |
 | `/var/lib/nightagent` | Home of the `nightagent` user, with the harness's sign-in and sessions | Keeps the contents, sets the folder's mode to 750. Step 7 restores it |
 | `settings.json` in the service account's Claude folder (`~/.claude`) | What Claude Code reads for the service | May be created or filled with the connection settings of the account that ran `sudo` (step 7). Step 5 saves it. If the installer wrote to it, rollback puts that copy back |
@@ -191,6 +193,23 @@ This sends one tiny prompt through the real service. `HTTP 200` with a `result` 
 
 ### 5. Back up
 
+**Ask the user first:** "The new release removes the full output of every step 7 days after its run, also of old runs, as soon as it starts. Answers and reports stay. Shall I keep all of it instead?" The output is `results/<run>/.state/<step>.log`, the session that the step page shows. Nothing can bring it back after the restart in step 7. On a yes, run this before the backup, so that the backup and a rollback keep it. The old release ignores the variable:
+
+```sh
+sudo sh -eu <<'ROOT'
+E=/opt/nightagent/config/nightagent.env
+if ! grep -q '^NIGHTAGENT_LOGS_STEP_KEEP_DAYS=' "$E"; then
+  [ ! -s "$E" ] || [ -z "$(tail -c 1 "$E")" ] || echo >> "$E"
+  echo 'NIGHTAGENT_LOGS_STEP_KEEP_DAYS=0' >> "$E"
+fi
+grep '^NIGHTAGENT_LOGS_STEP_KEEP_DAYS=' "$E"
+ROOT
+```
+
+Expect `NIGHTAGENT_LOGS_STEP_KEEP_DAYS=0`. Another number means somebody set it before: ask the user. Settings shows the value as locked. To change it later, remove the line from `nightagent.env`, set `logs.step_keep_days` in Settings, and restart.
+
+Then make the backup:
+
 ```sh
 sudo sh -eu <<'ROOT'
 B=/root/nightagent-migration/backup
@@ -221,7 +240,7 @@ find "$B" -type f
 ROOT
 ```
 
-The backup holds `nightagent.env` and the service's `settings.json` (if there is one), so it holds secrets. The migration does not change the share or the harness's sessions, so they are not copied. If the user wants copies of those too, make them now.
+The backup holds `nightagent.env` and the service's `settings.json` (if there is one), so it holds secrets. The migration does not change the share or the harness's sessions, so they are not copied, apart from the old step output that the new release removes unless you kept it above. If the user wants copies of those too, make them now.
 
 ### 6. Unpack the new release and try it next to the old one
 
@@ -477,11 +496,14 @@ rm -rf "$W/release" "$W/nightagent.yaml.new" /opt/nightagent/config/nightagent.y
 ROOT
 ```
 
-Expect `active`, `enabled`, no new `FAIL`, the same runs as in step 3, no errors in the log since the last start, and no files in the last list that step 3 did not show. The block also deletes the unpacked release and the working copies of the settings.
+Expect `active`, `enabled`, no new `FAIL`, the same runs as in step 3, no line that begins with `ERROR` in the log since the last start, and no files in the last list that step 3 did not show. The block also deletes the unpacked release and the working copies of the settings.
+
+The new release writes the lines of the journal as `LEVEL event …`, and the same records as JSON to `share/logs/`. `INFO log.removed` says how much old step output went, unless you kept it in step 5. `WARN` lines are problems that NightAgent dealt with; read them. [Logs](LOGS.md) explains the files.
 
 Then tell the user:
 
 - what you changed, and the final `new session:` command;
+- whether old step output is kept, and that NightAgent now keeps its own log in `share/logs/`;
 - when the next run starts, and that the first overnight run is the real test;
 - that the backup is in `/root/nightagent-migration/`, contains secrets, and that this folder can go after a good night;
 - what you skipped, and any warning you saw.
@@ -527,11 +549,12 @@ sh /root/nightagent-migration/api POST /api/test/claude
 ROOT
 ```
 
-Expect `active` and `HTTP 200`. Always restore all of it together. The old binary stops at a YAML file with a `harness:` section, and cannot build reports with the new `report.html`. The installer's own copies `settings.json.nightagent-backup-TIME` may stay next to `settings.json`: they hold only what the account had before.
+Expect `active` and `HTTP 200`. Always restore all of it together. The old binary stops at a YAML file with a `harness:` or `logs:` section or `folders.logs`, and cannot build reports with the new `report.html`. The files in `share/logs/` stay; the old release does not read them. Step output that the new release removed does not come back. The installer's own copies `settings.json.nightagent-backup-TIME` may stay next to `settings.json`: they hold only what the account had before.
 
 **If the backup was made after the new binary was already on disk**, it cannot bring back the old release by itself. Ask the user for the old zip, take `bin/nightagent-linux-amd64` or `-arm64` from it, and put it in the backup as `nightagent`. Then change the backup where it already has the new form, and run the block:
 
 - If `nightagent.yaml` has a `harness:` section, move its keys back under `claude:` and leave out `resume_command`.
+- Remove the `logs:` section and `logs:` under `folders:`. Saving from Settings writes both. The old release knows neither.
 - If the command contains `{extra_args}`, write it in the old order, because the old binary does not know that item. Keep the user's program and flags: `[claude, -p, '{prompt}', --output-format, stream-json, --verbose, --append-system-prompt, '{night_note}']`.
 - If the live report page contains `Step.Harness`, remove the part from `{{if .Step.Harness}}` to its `{{end}}` there, or no report can be built.
 
@@ -643,6 +666,8 @@ EOF
 
 **`unknown setting harness.comand`**. A spelling mistake in the YAML file.
 
+**`unknown setting logs.level`** (or another `logs.` name, or `folders.logs`). The old binary is reading settings that the new release saved. Remove the `logs:` section and `logs:` under `folders:`, or finish step 7.
+
 **`mapping key "harness" already defined`**. Two `harness:` sections. Merge them into one.
 
 **`cannot unmarshal !!str ... into []string`**. A list setting has a plain value. Write `extra_args: [--flag]`, not `extra_args: --flag`.
@@ -701,7 +726,9 @@ EOF
 
 **`fatal: detected dubious ownership in repository`**. The repository belongs to another user than `nightagent`. Give the service account access to it, or ask the user whether to add the folder to that account's Git `safe.directory`.
 
-**Last night's run never started.** Look for `scheduled start:` in the log, which gives the reason, for example that another run was still active or that the inbox was empty. If there is no such line, the service was down in the minute when the run should have started. The user can start it from the web page.
+**Last night's run never started.** Look in the log around the start time for `schedule.triggered`, then `run.nothing_to_start` (the inbox was empty) or `run.not_started` (another run was still active, or a prompt is wrong), which give the reason. `schedule.missed` means the service was down in the minute when the run should have started. The user can start it from the web page. `sudo journalctl -u nightagent --since yesterday -o cat | grep -E 'schedule\.|run\.n'` shows them.
+
+**`ERROR log.write_failed`** in the journal. The service cannot write its log folder, usually `share/logs`, because of its owner, a full disk or a mount that refuses it. The runs go on and the records stay in the journal. Give the folder to the service account like the rest of the share. Within ten seconds `log.write_resumed` says how many records are only in the journal.
 
 **A step failed with `Execution window closed before the next attempt`**. It was interrupted or had to wait, and the run's stop time had passed. Retry in the web page starts it from the beginning.
 
