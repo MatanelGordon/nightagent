@@ -101,6 +101,10 @@ func TestLogsAPIParameters(t *testing.T) {
 		"/api/logs/size?from=2026-12-18T25:00&app=1":                                                             "from",
 		"/api/logs/size?from=..&app=1":                                                                           "from",
 		"/api/logs/size?from=2026-12-18T17:00%00&app=1":                                                          "from",
+		"/api/logs/size?from=2026-12-18T17%2f00&app=1":                                                           "from",
+		"/api/logs/size?from=2026-12-18T17:00&to=..&app=1":                                                       "to",
+		"/api/logs/size?from=2026-12-18T17:00&app=%00":                                                           "app",
+		"/api/logs/size?from=2026-12-18T17:00&steps=..":                                                          "steps",
 		"/api/logs/size?from=2026-12-18T17:00&from=2026-12-18T18:00&app=1":                                       "from",
 		"/api/logs/size?from=2026-12-18T18:00&to=2026-12-18T17:00&app=1":                                         "to",
 		"/api/logs/size?from=2026-12-18T18:00&to=2026-12-18T18:00&app=1":                                         "to",
@@ -134,20 +138,27 @@ func TestLogsAPIParameters(t *testing.T) {
 		"/api/logs/range?from=2026-12-18T17:00&steps=all&after=s:" + logsTestRun + "%2f" + logsTestStep + ":x:0": "after",
 		"/api/logs/raw":             "ref",
 		"/api/logs/raw?ref=nothing": "ref",
-		"/api/logs/raw?ref=a:20261218T170000.123Z:5&view=html":      "view",
-		"/api/logs/raw?ref=a:20261218T170000.123Z:5&offset=-1":      "offset",
-		"/api/logs/raw?ref=a:20261218T170000.123Z:5&length=0":       "length",
-		"/api/logs/raw?ref=a:20261218T170000.123Z:5&length=262145":  "length",
-		"/api/logs/raw?ref=a:20261218T170000.123Z:5&download=yes":   "download",
-		"/api/logs/raw?ref=s:" + logsTestRun + "/03a-docs.md:0:0":   "ref",
-		"/api/logs/raw?ref=s:%2e%2e/" + logsTestStep + ":0:0":       "ref",
-		"/api/logs/download?run=2026-12-19_1700":                    "run",
-		"/api/logs/download?run=..":                                 "run",
-		"/api/logs/download?run=" + logsTestRun + "%2f..":           "run",
-		"/api/logs/download?run=" + logsTestRun + "&format=jsonl":   "run",
-		"/api/logs/download?from=2026-12-18T17:00&app=1":            "format",
-		"/api/logs/download?from=2026-12-18T17:00&app=1&format=csv": "format",
-		"/api/logs/events?from=2026-12-18T17:00":                    "from",
+		"/api/logs/raw?ref=a:20261218T170000.123Z:5&view=html":                  "view",
+		"/api/logs/raw?ref=a:20261218T170000.123Z:5&offset=-1":                  "offset",
+		"/api/logs/raw?ref=a:20261218T170000.123Z:5&length=0":                   "length",
+		"/api/logs/raw?ref=a:20261218T170000.123Z:5&length=262145":              "length",
+		"/api/logs/raw?ref=a:20261218T170000.123Z:5&download=yes":               "download",
+		"/api/logs/raw?ref=s:" + logsTestRun + "/03a-docs.md:0:0":               "ref",
+		"/api/logs/raw?ref=s:%2e%2e/" + logsTestStep + ":0:0":                   "ref",
+		"/api/logs/download?run=2026-12-19_1700":                                "run",
+		"/api/logs/download?run=..":                                             "run",
+		"/api/logs/download?run=%00":                                            "run",
+		"/api/logs/download?from=2026-12-18T17:00&app=1&format=..":              "format",
+		"/api/logs/download?from=2026-12-18T17:00&app=1&format=jsonl%2f":        "format",
+		"/api/logs/raw?ref=a:20261218T170000.123Z:5&view=..":                    "view",
+		"/api/logs/raw?ref=a:20261218T170000.123Z:5&view=%00":                   "view",
+		"/api/logs/raw?ref=a:20261218T170000.123Z%2f..:5":                       "ref",
+		"/api/logs/raw?ref=s:" + logsTestRun + "/" + logsTestStep + "%2f..:0:0": "ref",
+		"/api/logs/download?run=" + logsTestRun + "%2f..":                       "run",
+		"/api/logs/download?run=" + logsTestRun + "&format=jsonl":               "run",
+		"/api/logs/download?from=2026-12-18T17:00&app=1":                        "format",
+		"/api/logs/download?from=2026-12-18T17:00&app=1&format=csv":             "format",
+		"/api/logs/events?from=2026-12-18T17:00":                                "from",
 	} {
 		response := ask("GET", target)
 		var answer struct{ Error string }
@@ -156,7 +167,7 @@ func TestLogsAPIParameters(t *testing.T) {
 			t.Errorf("%s: %d %q, want 400 that begins with %q", target, response.Code, answer.Error, name)
 		}
 	}
-	for _, kind := range []string{`{"kind":"tools"}`, `{"kind":"../action"}`, `{"kind":"action\u0000"}`, `{}`, `[]`, `{"kind":`} {
+	for _, kind := range []string{`{"kind":"tools"}`, `{"kind":"../action"}`, `{"kind":"action\u0000"}`, `{"kind":"answer%2f"}`, `{"kind":"answer/.."}`, `{}`, `[]`, `{"kind":`} {
 		response := httptest.NewRecorder()
 		request := httptest.NewRequest("POST", "/api/logs/chat", strings.NewReader(kind))
 		request.Header.Set("Content-Type", "application/json")
