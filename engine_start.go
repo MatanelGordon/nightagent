@@ -1,0 +1,326 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+)
+
+// slotOwner returns the unfinished run that may launch steps. Only one run works
+// at a time. An inbox snapshot taken during a recurring run waits behind it.
+func (e *engine) slotOwner() *run {
+	for i := len(e.runs) - 1; i >= 0; i-- { // Oldest first.
+		if e.runs[i].Finished.IsZero() {
+			return e.runs[i]
+		}
+	}
+	return nil
+}
+
+// unfinishedInbox returns the inbox run that is active or waiting for the slot.
+func (e *engine) unfinishedInbox() *run {
+	for _, r := range e.runs {
+		if r.Finished.IsZero() && r.Origin == nil {
+			return r
+		}
+	}
+	return nil
+}
+
+// startError says why a start did not happen. trigger and createRun return it.
+type startError struct {
+	Reason   string   // run_active, nothing, invalid_prompt or error
+	File     string   // the prompt with the mistake, for invalid_prompt
+	Leftover []string // folders of the failed start that could not be removed
+	Err      error
+}
+
+func (e *startError) Error() string { return e.Err.Error() }
+func (e *startError) Unwrap() error { return e.Err }
+
+// trigger starts the inbox, by the schedule or by hand. It is the one way to do
+// it: the nightly start, POST runs and run-now call it. Any unfinished run
+// blocks a manual start. The nightly snapshot waits behind a recurring run.
+func (e *engine) trigger(by string, now time.Time) (*run, error) {
+	active := e.slotOwner()
+	if by == "schedule" {
+		active = e.unfinishedInbox()
+	}
+	if active != nil {
+		err := &startError{Reason: "run_active", Err: errors.New("a run is already active")}
+		e.noteStartError(by, err)
+		return nil, err
+	}
+	r, err := e.snapshotInbox(now, by)
+	if err != nil {
+		e.noteStartError(by, err)
+	}
+	return r, err
+}
+
+// noteStartError writes why a start of the inbox did not happen.
+func (e *engine) noteStartError(by string, err error) {
+	failed := &startError{Reason: "error", Err: err}
+	errors.As(err, &failed)
+	if failed.Reason == "nothing" {
+		events.emit(runNothingToStart, where{}, "Nothing was started, because the inbox has no prompt to run", fields{"trigger": by})
+		return
+	}
+	refused := fields{"trigger": by, "reason": failed.Reason, "err": err}
+	if failed.File != "" {
+		refused["file"] = failed.File
+	}
+	if len(failed.Leftover) > 0 {
+		refused["leftover"] = failed.Leftover
+	}
+	message := "The run could not start: " + err.Error()
+	if failed.Reason == "run_active" {
+		message = "The run was not started, because another run is active"
+	}
+	events.emit(runNotStarted, where{}, message, refused)
+}
+
+// noteMissedNight looks once at the start whether a nightly start lies between
+// the last record of the log and now. Of several, it names the newest.
+func (e *engine) noteMissedNight(last, now time.Time) {
+	due := e.lastNightly(now)
+	if last.IsZero() || due.IsZero() || !due.After(last) {
+		return
+	}
+	at := due.In(e.s.zone).Format("15:04")
+	events.emit(scheduleMissed, where{}, fmt.Sprintf("NightAgent was not running at %s on %s, so that nightly run was left out", at, due.In(e.s.zone).Format("2006-01-02")), fields{"due_at": due.UTC(), "last_record_at": last.UTC(), "err": "NightAgent was not running at " + at})
+}
+
+// lastNightly is the newest nightly start whose minute is over, within a week.
+func (e *engine) lastNightly(now time.Time) time.Time {
+	local := now.In(e.s.zone)
+	for back := 0; back <= 7; back++ {
+		day := local.AddDate(0, 0, -back)
+		if !slices.Contains(e.s.list("schedule", "days"), day.Weekday().String()) {
+			continue
+		}
+		if due := wall(day, e.s.str("schedule", "start")); !due.Add(time.Minute).After(now) {
+			return due
+		}
+	}
+	return time.Time{}
+}
+
+func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
+	items, err := scanPrompts(e.s, e.s.folder("inbox"))
+	if err != nil {
+		return nil, &startError{Reason: "error", Err: err}
+	}
+	var runnable []prompt
+	for _, p := range items {
+		if p.Ignored {
+			continue
+		}
+		if p.Issue != "" {
+			return nil, &startError{Reason: "invalid_prompt", File: p.Name, Err: fmt.Errorf("%s: %s", p.Name, p.Issue)}
+		}
+		runnable = append(runnable, p)
+	}
+	if len(runnable) == 0 {
+		return nil, &startError{Reason: "nothing", Err: errors.New("no runnable prompts in inbox")}
+	}
+	r, err := e.createRun(now, runnable, nil, nil, by)
+	if err != nil {
+		return nil, err
+	}
+	if e.s.str("folders", "snapshot") == "move" {
+		e.clearInbox(r.ID, runnable)
+	}
+	return r, nil
+}
+
+// clearInbox removes the prompts that a run took from the inbox. One that
+// changed meanwhile, or that cannot be read or removed, stays and runs again
+// next time. One that is gone already is normal.
+func (e *engine) clearInbox(id string, items []prompt) {
+	for _, p := range items {
+		path := filepath.Join(e.s.folder("inbox"), p.Name)
+		current, err := os.ReadFile(path)
+		why := "unreadable"
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			continue
+		case err != nil:
+		case !bytes.Equal(current, p.Raw):
+			why, err = "changed", errors.New("the prompt changed after the run took it")
+		default:
+			if err = os.Remove(path); err == nil {
+				continue
+			}
+			why = "not_removed"
+		}
+		events.emit(promptKept, where{Run: id}, fmt.Sprintf("%s stayed in the inbox, so it runs again next time", p.Name), fields{"file": p.Name, "why": why, "err": err})
+	}
+}
+
+// runFolders hold one folder for each run, named after its ID.
+var runFolders = []string{"archive", "results", "responses"}
+
+// newRunID formats the start time and adds a suffix when the ID is taken.
+func (e *engine) newRunID(now time.Time) (string, error) {
+	base := now.In(e.s.zone).Format(e.s.str("folders", "run_id_format"))
+	for n := 1; ; n++ {
+		id := base
+		if n > 1 {
+			id = fmt.Sprintf("%s-%d", base, n)
+		}
+		taken := false
+		for _, key := range runFolders {
+			_, err := os.Stat(filepath.Join(e.s.folder(key), id))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return "", err
+			}
+			taken = taken || err == nil
+		}
+		if !taken {
+			return id, nil
+		}
+	}
+}
+
+// createRun archives the prompts and commits run.json, which is the moment the
+// run exists. audit holds extra private files to keep beside run.json. by is
+// what started it: schedule, manual or recurring.
+func (e *engine) createRun(now time.Time, items []prompt, source *origin, audit map[string][]byte, by string) (*run, error) {
+	if e.fault != nil {
+		return nil, &startError{Reason: "error", Err: e.fault}
+	}
+	id, err := e.newRunID(now)
+	if err != nil {
+		return nil, &startError{Reason: "error", Err: err}
+	}
+	r, err := e.writeRun(id, now, items, source, audit)
+	if err != nil {
+		failed := &startError{Reason: "error", Err: err}
+		if _, statErr := os.Stat(e.statePath(id)); errors.Is(statErr, os.ErrNotExist) { // The run was not committed. Leave nothing behind.
+			failed.Leftover = e.discardRun(id)
+		}
+		return nil, failed
+	}
+	e.runs = append([]*run{r}, e.runs...)
+	noteStarted(r, by)
+	e.updateIndex(r)
+	e.notify()
+	return r, nil
+}
+
+// noteStarted writes run.started for a run that now exists.
+func noteStarted(r *run, by string) {
+	chains := map[string]bool{}
+	for _, p := range r.Steps {
+		chains[p.Chain] = true
+	}
+	started := fields{"trigger": by, "steps": len(r.Steps), "chains": len(chains)}
+	if !r.Stop.IsZero() {
+		started["stop_at"] = r.Stop.UTC()
+	}
+	if !r.Cutoff.IsZero() {
+		started["cutoff_at"] = r.Cutoff.UTC()
+	}
+	at := where{Run: r.ID}
+	if r.Origin != nil {
+		at.Schedule = r.Origin.ScheduleID
+	}
+	events.emit(runStarted, at, fmt.Sprintf("Run %s started (%s) with %d steps in %d chains", r.ID, by, len(r.Steps), len(chains)), started)
+}
+
+// discardRun removes the folders of a start that failed before its run.json was
+// written, and returns those that stayed.
+func (e *engine) discardRun(id string) []string {
+	var leftover []string
+	for _, key := range runFolders {
+		folder := filepath.Join(e.s.folder(key), id)
+		if err := os.RemoveAll(folder); err != nil {
+			leftover = append(leftover, folder)
+		}
+	}
+	return leftover
+}
+
+// writeRun writes the folders and the state of a new run.
+func (e *engine) writeRun(id string, now time.Time, items []prompt, source *origin, audit map[string][]byte) (*run, error) {
+	r := &run{ID: id, Origin: source, Started: now, Stop: e.s.deadline(now, e.s.str("schedule", "stop_after")), Cutoff: e.s.deadline(now, e.s.str("budget", "cutoff"))}
+	tmp, err := os.MkdirTemp(e.s.folder("archive"), ".snapshot-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	for _, p := range items {
+		if err = atomic(filepath.Join(tmp, p.Name), p.Raw, 0600); err != nil {
+			return nil, err
+		}
+		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Status: "queued", Events: []event{{At: now, Status: "queued"}}}
+		if source != nil {
+			s.Digest = digest(p.Raw)
+		}
+		r.Steps = append(r.Steps, s)
+	}
+	if err = os.Rename(tmp, filepath.Join(e.s.folder("archive"), id)); err != nil {
+		return nil, err
+	}
+	state := filepath.Dir(e.statePath(id))
+	for _, dir := range []string{state, filepath.Join(e.s.folder("responses"), id)} {
+		if err = os.MkdirAll(dir, 0750); err != nil {
+			return nil, err
+		}
+	}
+	for name, content := range audit {
+		if err = atomic(filepath.Join(state, name), content, 0600); err != nil {
+			return nil, err
+		}
+	}
+	if err = e.persist(r); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+func digest(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// dispatchInbox starts the nightly run once, in its configured minute.
+func (e *engine) dispatchInbox(now time.Time) {
+	scheduled := wall(now.In(e.s.zone), e.s.str("schedule", "start"))
+	if !slices.Contains(e.s.list("schedule", "days"), scheduled.Weekday().String()) || now.Before(scheduled) || now.Sub(scheduled) >= time.Minute {
+		return
+	}
+	key := scheduled.Format(time.RFC3339)
+	path := filepath.Join(e.s.folder("results"), ".last-schedule")
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		noteNightlyState(path, err)
+	}
+	// A marker that cannot be written is remembered here, so the night starts once.
+	if string(b) == key || e.nightly == key {
+		return
+	}
+	events.emit(scheduleTriggered, where{}, fmt.Sprintf("The nightly run of %s starts", scheduled.Format("15:04")), fields{"kind": "nightly", "due_at": scheduled.UTC(), "late_s": int(now.Sub(scheduled).Seconds())})
+	// Commit the snapshot before the marker, so a crash between them cannot lose
+	// the night. trigger writes why nothing started.
+	e.trigger("schedule", now)
+	e.nightly = key
+	if err = atomic(path, []byte(key), 0600); err != nil {
+		noteNightlyState(path, savedError(path, err))
+		return
+	}
+	e.cleanup(now)
+}
+
+// noteNightlyState writes that the marker of the last nightly start could not
+// be read or written.
+func noteNightlyState(path string, err error) {
+	events.emit(scheduleStateFailed, where{}, "NightAgent could not read or write when the nightly run was last started", fields{"file": path, "err": err})
+}

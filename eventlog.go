@@ -100,9 +100,21 @@ func newEventLog(journal io.Writer) *eventLog {
 
 // emit writes one record. It never fails and never waits for the engine.
 func (l *eventLog) emit(d *eventDef, at where, message string, f fields) {
+	l.emitDepth(3, d, at, message, f)
+}
+
+// emitFrom is emit for a function that writes records for its callers, such as
+// transition: the record names the line skip frames above the caller of
+// emitFrom, so 0 is the same as emit.
+func (l *eventLog) emitFrom(skip int, d *eventDef, at where, message string, f fields) {
+	l.emitDepth(3+skip, d, at, message, f)
+}
+
+// emitDepth writes a record whose src is depth frames above make.
+func (l *eventLog) emitDepth(depth int, d *eventDef, at where, message string, f fields) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.record(l.make(d, at, message, f, 2))
+	l.record(l.make(d, at, message, f, depth))
 }
 
 // open starts writing files. The caller holds the lock of the results folder.
