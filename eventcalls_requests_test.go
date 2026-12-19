@@ -102,20 +102,22 @@ func failLiveView(t *testing.T, got *capturedEvents) {
 }
 
 // handleRequests: request.handled is for answers the browser asked for, not
-// for polls, log reads, live views and static files.
+// for polls, log reads, live views and static files. The Prompts and Schedules
+// pages poll the prompts, the schedules, and the status and runs of one schedule.
 func handleRequests(t *testing.T, got *capturedEvents) {
 	e, id, get := pageFixture(t, "")
-	if response := get("/api/prompts"); response.Code != 200 {
+	if response := get("/api/settings"); response.Code != 200 {
 		t.Fatalf("status %d", response.Code)
 	}
 	handled := got.named("request.handled")
-	if len(handled) != 1 || handled[0].Level != "debug" || handled[0].Data["path"] != "/api/prompts" || !same(handled[0].Data["status"], 200) || handled[0].Data["method"] != "GET" {
+	if len(handled) != 1 || handled[0].Level != "debug" || handled[0].Data["path"] != "/api/settings" || !same(handled[0].Data["status"], 200) || handled[0].Data["method"] != "GET" {
 		t.Fatalf("handled: %+v", handled)
 	}
 	if took, ok := number(handled[0].Data["duration_ms"]); !ok || took < 0 {
 		t.Errorf("duration_ms is %T", handled[0].Data["duration_ms"])
 	}
-	for _, path := range []string{"/api/status", "/api/logs", "/api/logs/range", "/app.js", "/"} {
+	for _, path := range []string{"/api/status", "/api/logs", "/api/logs/range", "/app.js", "/",
+		"/api/prompts", "/api/schedules?limit=20", "/api/schedules/nightly-check/status", "/api/schedules/nightly-check/runs"} {
 		get(path)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)

@@ -76,7 +76,7 @@ func (e *engine) health(w http.ResponseWriter) {
 }
 
 // route answers one request. It reports whether request.handled leaves the
-// request out: status polls, log reads, live views and static files.
+// request out: polls, log reads, live views and static files.
 func (e *engine) route(w *answerWriter, r *http.Request, base string) (quiet bool) {
 	e.mu.Lock()
 	s := e.s
@@ -117,11 +117,11 @@ func (e *engine) route(w *answerWriter, r *http.Request, base string) (quiet boo
 	}
 	if view := e.runView(parts); view != nil && r.Method == "GET" {
 		e.readRuns(w, r, view)
-		return path == "/api/status"
+		return polled(r.Method, parts)
 	}
 	if strings.HasPrefix(path, "/api/") {
 		e.api(w, r, parts[1:])
-		return false
+		return polled(r.Method, parts)
 	}
 	if servePage(w, r, s, base, parts) {
 		return false
@@ -130,6 +130,22 @@ func (e *engine) route(w *answerWriter, r *http.Request, base string) (quiet boo
 		return true
 	}
 	http.NotFound(w, r)
+	return false
+}
+
+// polled says whether an open page asks for this again every few seconds: the
+// status of the runs, the lists of the Prompts and Schedules pages, and the
+// status and runs of an open schedule (events.md: not for status polling).
+func polled(method string, parts []string) bool {
+	if method != "GET" || len(parts) < 2 || parts[0] != "api" {
+		return false
+	}
+	switch {
+	case len(parts) == 2:
+		return parts[1] == "status" || parts[1] == "prompts" || parts[1] == "schedules"
+	case len(parts) == 4 && parts[1] == "schedules":
+		return parts[3] == "status" || parts[3] == "runs"
+	}
 	return false
 }
 
