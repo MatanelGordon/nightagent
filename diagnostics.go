@@ -14,7 +14,7 @@ import (
 
 func diagnostics(s *settings) error {
 	folders := map[string]any{}
-	for _, name := range append([]string{"scheduled"}, shareFolders...) {
+	for _, name := range append([]string{"scheduled", "logs"}, shareFolders...) {
 		path := s.folder(name)
 		readable := false
 		if f, err := os.Open(path); err == nil {

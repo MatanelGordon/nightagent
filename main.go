@@ -241,14 +241,14 @@ func doctor(ctx context.Context, s *settings) error {
 	check("share folders", err)
 	if err == nil {
 		for _, key := range shareFolders {
-			f, err := os.CreateTemp(s.folder(key), ".doctor-*")
-			if err == nil {
-				f.Close()
-				err = os.Remove(f.Name())
-			}
-			check(key+" writable", err)
+			check(key+" writable", writable(s.folder(key)))
 		}
 	}
+	err = os.MkdirAll(s.folder("logs"), 0750) // The log makes its folder too, and runs without it.
+	if err == nil {
+		err = writable(s.folder("logs"))
+	}
+	check("logs writable", err)
 	if s.flag("recurring", "enabled") {
 		check("scheduled folder", errors.Join(s.prepareScheduled(), checkLocking(s.folder("scheduled"))))
 	}
@@ -273,4 +273,14 @@ func doctor(ctx context.Context, s *settings) error {
 		fmt.Println("vLLM URL is unset. Reports will remain queued.")
 	}
 	return errors.Join(failures...)
+}
+
+// writable creates and removes a file in dir.
+func writable(dir string) error {
+	f, err := os.CreateTemp(dir, ".doctor-*")
+	if err != nil {
+		return err
+	}
+	f.Close()
+	return os.Remove(f.Name())
 }

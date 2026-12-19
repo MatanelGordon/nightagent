@@ -178,6 +178,21 @@ print(new Date(after + hours * 3600000).toISOString())
 
 Print a date with an offset, at least one second and at most 3650 days ahead. `input.timezone` holds the schedule's zone. Local `Date` methods use UTC, `Date.now()` returns `input.after`, and `Math.random()` returns 0, so the same input always gives the same date. Each script runs in its own process with a limit of 2 seconds, 64 MiB of memory and 1 KiB of output. It has no files, network, environment or modules. If it fails, only that schedule stops. Fix it, or select Recalculate.
 
+## Logs
+
+The section `logs` sets how much NightAgent records about its own work and how long it keeps it. The records are JSON lines in `folders.logs`, which is `logs` inside the share unless you give a full path. NightAgent makes that folder itself, and a missing or unusable log folder never stops the service: `doctor` reports it as `logs writable`, and `diagnostics` lists it with the other folders. A changed folder takes effect at restart. The settings below apply at once, without a restart. One MB is 1,048,576 bytes.
+
+| Setting | Default | Allowed | Effect |
+| --- | --- | --- | --- |
+| `level` | `info` | `error`, `warn`, `info`, `debug` | How much is logged. `info` is right for normal use. `debug` adds every model call, Git command and request. |
+| `file_mb` | `10` | 1 to 100 | A new log file starts at this size, and every midnight. |
+| `keep_days` | `30` | 0 to 3650 | Log files older than this many days are removed. `0` removes them only by total size. |
+| `total_mb` | `200` | at least twice `file_mb` | When all log files together are larger, the oldest are removed. |
+| `step_max_mb` | `200` | 0 to 10000 | The most that is kept of the output of one attempt. The step goes on after that. `0` means no limit. |
+| `step_keep_days` | `7` | 0 to 3650 | Removes the output of steps this many days after their run. Answers and reports stay. `0` keeps it. |
+
+Releases before the log do not know the section `logs` and refuse a settings file that has it. Remove the section before you go back to such a release.
+
 ## Command and template inputs
 
 `claude-setup` reuses `harness.command`, `harness.extra_args` and `harness.model` for its merge session, with a setup note in place of `{night_note}`. `claude.settings_wanted` names a JSON file holding the Claude Code settings NightAgent wants; the default asks for `env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (no autoupdater, telemetry or error reporting on an offline VM) and denies `Bash(git push:*)` to match `chains.never_push`. Remove the deny rule if you allow pushes. `claude.settings_prompt` is the merge instruction template; it receives `{target}`, `{current}` (your settings with secrets hidden) and `{wanted}`. See [Operations](OPERATIONS.md#merge-nightagents-claude-settings).

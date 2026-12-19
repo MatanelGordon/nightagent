@@ -40,7 +40,7 @@ async function settingsTabs(page, values) {
     assert.equal(await page.getByRole('tabpanel',{name,exact:true}).count(),1,'the tab shows another section');
   };
   const focused = locator => locator.evaluate(element => element === document.activeElement);
-  const names = ['Schedule','Budget & retries','Chains & Git','Harness','Claude setup','Report model','Recurring prompts','Folders','Server'];
+  const names = ['Schedule','Budget & retries','Chains & Git','Harness','Claude setup','Report model','Logs','Recurring prompts','Folders','Server'];
   assert.deepEqual(await page.getByRole('tab').allInnerTexts(),names);
   const shown = [];
   for (const name of names) {

@@ -31,6 +31,7 @@ test-race: fixtures
 
 e2e: build fixtures
 	$(NODE) scripts/e2e.cjs
+	$(NODE) scripts/e2e-logs.cjs
 
 # The browser parts of the Logs feature, all at once or one: make e2e-logs PART=settings
 e2e-logs: build fixtures
