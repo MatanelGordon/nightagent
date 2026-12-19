@@ -468,7 +468,7 @@ func TestRecurringDispatchStaleCalculation(t *testing.T) {
 	old, reference := item.definition, item.record.Pending
 	m.add("review", `{"type":"daily","at":"12:00"}`, "Work")
 	m.settle(start.Add(time.Minute))
-	m.finishCalculation(old, reference, instant(t, "2026-12-21T09:00:00Z"), nil)
+	m.finishCalculation(old, reference, instant(t, "2026-12-21T09:00:00Z"), nil, time.Millisecond)
 	m.wantNext("review", "2026-12-21T12:00:00Z")
 }
 
