@@ -43,6 +43,20 @@ func (l *eventLog) fail(err error, missed int) {
 	l.drop()
 	r := l.make(logWriteFailed, where{}, "The log cannot be written, so records go to the system journal only: "+err.Error(), fields{"file": file, "err": err}, 2)
 	l.failed, l.since, l.missed = err, r.Time, missed
+	l.journalOnly(r)
+}
+
+// notContinued says in the journal that the newest file could not be
+// continued, because the half line a crash left at its end could not be cut
+// off. The file keeps it and the next record starts a new file, so no record
+// is missed and the log is not failed.
+func (l *eventLog) notContinued(file string, err error) {
+	l.journalOnly(l.make(logWriteFailed, where{}, "The newest log file cannot be continued, so a new one is started: "+err.Error(), fields{"file": file, "err": err}, 2))
+}
+
+// journalOnly writes a record of the log about itself to the journal, never to
+// a file.
+func (l *eventLog) journalOnly(r record) {
 	if l.seen != nil {
 		l.seen(r)
 	}

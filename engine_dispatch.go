@@ -12,27 +12,33 @@ func terminal(state string) bool {
 
 // change is what happens to a step: its new state, the note on the step page,
 // and the record that says so. event is nil only in recover, which writes one
-// run.recovered for the whole run.
+// run.recovered for the whole run. save, when set, saves the new state before
+// the record is written.
 type change struct {
 	event                *eventDef
 	state, note, message string
 	fields               fields
+	save                 func() error
 }
 
 // transition is the one way a step changes its state, so none changes without
-// its record.
-func transition(r *run, p *step, c change, at time.Time) {
+// its record. It reports false, and writes no record, when save failed.
+func transition(r *run, p *step, c change, at time.Time) bool {
 	p.Status = c.state
 	p.Events = append(p.Events, event{At: at, Status: c.state, Note: c.note})
-	if c.event != nil {
-		events.emitFrom(1, c.event, where{Run: r.ID, Step: p.Name}, c.message, c.fields)
-	}
 	if terminal(c.state) {
 		p.Finished = at
 		p.Next = time.Time{}
 	} else {
 		p.Finished = time.Time{}
 	}
+	if c.save != nil && c.save() != nil {
+		return false
+	}
+	if c.event != nil {
+		events.emitFrom(1, c.event, where{Run: r.ID, Step: p.Name}, c.message, c.fields)
+	}
+	return true
 }
 func (e *engine) dispatch(now time.Time) {
 	if e.fault != nil {

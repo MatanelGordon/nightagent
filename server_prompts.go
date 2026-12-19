@@ -1,0 +1,195 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+)
+
+// The prompt API: one prompt read, saved, renamed or deleted, and two prompts
+// swapped in their chain order.
+
+func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) {
+	if !safeName(name) {
+		apiError(w, 400, errors.New("invalid prompt filename"))
+		return
+	}
+	dir := e.s.folder("inbox")
+	path := filepath.Join(dir, name)
+	info, existsErr := os.Lstat(path)
+	if existsErr != nil && !errors.Is(existsErr, fs.ErrNotExist) { // Not a wrong name: the inbox cannot be searched.
+		failedRequest(r, 500, existsErr)
+		apiError(w, 500, existsErr)
+		return
+	}
+	exists := existsErr == nil && info.Mode().IsRegular()
+	if existsErr == nil && !exists {
+		apiError(w, 400, errors.New("prompt must be a regular file"))
+		return
+	}
+	switch r.Method {
+	case "GET":
+		b, err := os.ReadFile(path)
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				failedRequest(r, 400, err)
+			}
+			apiError(w, 400, err)
+			return
+		}
+		respond(w, map[string]string{"name": name, "content": string(b)})
+	case "PUT":
+		putPrompt(w, r, dir, name, exists)
+	case "DELETE":
+		if err := os.Remove(path); err != nil {
+			if !errors.Is(err, fs.ErrNotExist) { // Otherwise the name was wrong.
+				promptFailed(name, "delete", err)
+			}
+			apiError(w, 400, err)
+			return
+		}
+		events.emit(promptDeleted, where{}, "The prompt "+name+" was deleted", fields{"file": name})
+		respond(w, map[string]bool{"ok": true})
+	default:
+		apiError(w, 405, errors.New("method not allowed"))
+	}
+}
+
+// putPrompt creates, changes or renames a prompt. original in the body is the
+// name before a rename.
+func putPrompt(w http.ResponseWriter, r *http.Request, dir, name string, exists bool) {
+	var input struct{ Content, Original string }
+	if err := readJSON(w, r, &input); err != nil {
+		apiError(w, 400, err)
+		return
+	}
+	saved := fields{"file": name, "created": !exists, "bytes": len(input.Content)}
+	switch {
+	case input.Original != "" && input.Original != name:
+		if !safeName(input.Original) || exists {
+			apiError(w, 409, errors.New("invalid rename or target already exists"))
+			return
+		}
+		oldPath := filepath.Join(dir, input.Original)
+		info, oldErr := os.Lstat(oldPath)
+		if oldErr != nil && !errors.Is(oldErr, fs.ErrNotExist) {
+			failedRequest(r, 500, oldErr)
+			apiError(w, 500, oldErr)
+			return
+		}
+		if oldErr != nil || !info.Mode().IsRegular() {
+			apiError(w, 404, errors.New("original prompt not found"))
+			return
+		}
+		if err := renamePrompt(oldPath, filepath.Join(dir, name), input.Content); err != nil {
+			promptFailed(input.Original, "rename", err)
+			apiError(w, 400, err)
+			return
+		}
+		saved["was"], saved["created"] = input.Original, false
+	case input.Original == "" && exists:
+		apiError(w, 409, errors.New("prompt already exists"))
+		return
+	case input.Original != "" && !exists:
+		apiError(w, 404, errors.New("original prompt no longer exists"))
+		return
+	default:
+		if err := atomic(filepath.Join(dir, name), []byte(input.Content), 0640); err != nil {
+			promptFailed(name, "save", err)
+			apiError(w, 400, err)
+			return
+		}
+	}
+	events.emit(promptSaved, where{}, "The prompt "+name+" was saved", saved)
+	respond(w, map[string]bool{"ok": true})
+}
+
+// renamePrompt writes the prompt under its new name and removes the old one.
+// If that fails, the new file goes again; if even that fails, the error says so.
+func renamePrompt(oldPath, path, content string) error {
+	if err := atomic(path, []byte(content), 0640); err != nil {
+		return err
+	}
+	if err := os.Remove(oldPath); err != nil {
+		return errors.Join(err, os.Remove(path))
+	}
+	return nil
+}
+
+// promptFailed writes prompt.save_failed. action is save, rename, delete or reorder.
+func promptFailed(file, action string, err error) {
+	events.emit(promptSaveFailed, where{}, fmt.Sprintf("The prompt %s could not be changed (%s): %v", file, action, err), fields{"file": file, "action": action, "err": err})
+}
+
+// wrongInput is a mistake of the request, not a problem of the inbox.
+type wrongInput struct{ error }
+
+func (w wrongInput) Unwrap() error { return w.error }
+
+func swapPrompts(s *settings, first, second string) error {
+	if !safeName(first) || !safeName(second) || first == second {
+		return wrongInput{errors.New("select two distinct prompt files")}
+	}
+	pattern := regexp.MustCompile(s.str("chains", "pattern"))
+	a, b := pattern.FindStringSubmatchIndex(first), pattern.FindStringSubmatchIndex(second)
+	if a == nil || b == nil || a[2] < 0 || b[2] < 0 {
+		return wrongInput{errors.New("filenames must match the chain pattern")}
+	}
+	dir := s.folder("inbox")
+	firstPath, secondPath := filepath.Join(dir, first), filepath.Join(dir, second)
+	for _, path := range []string{firstPath, secondPath} {
+		info, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return wrongInput{err}
+		}
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return wrongInput{errors.New("prompt must be a regular file")}
+		}
+	}
+	newFirst := first[:a[2]] + second[b[2]:b[3]] + first[a[3]:]
+	newSecond := second[:b[2]] + first[a[2]:a[3]] + second[b[3]:]
+	if !safeName(newFirst) || !safeName(newSecond) || newFirst == newSecond {
+		return wrongInput{errors.New("cannot reorder these names")}
+	}
+	for _, name := range []string{newFirst, newSecond} {
+		if name == first || name == second {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
+			return wrongInput{fmt.Errorf("reorder target %s already exists or is inaccessible", name)}
+		}
+	}
+	return swapFiles(dir, firstPath, secondPath, filepath.Join(dir, newFirst), filepath.Join(dir, newSecond))
+}
+
+// swapFiles moves two prompts to their new names through a folder of its own.
+// A failed step undoes the earlier ones, and a way back that fails is part of
+// the error.
+func swapFiles(dir, firstPath, secondPath, newFirst, newSecond string) error {
+	tmp, err := os.MkdirTemp(dir, ".reorder-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	tmpA, tmpB := filepath.Join(tmp, "first"), filepath.Join(tmp, "second")
+	if err = os.Rename(firstPath, tmpA); err != nil {
+		return err
+	}
+	if err = os.Rename(secondPath, tmpB); err != nil {
+		return errors.Join(err, os.Rename(tmpA, firstPath))
+	}
+	if err = os.Rename(tmpA, newFirst); err != nil {
+		return errors.Join(err, os.Rename(tmpA, firstPath), os.Rename(tmpB, secondPath))
+	}
+	if err = os.Rename(tmpB, newSecond); err != nil {
+		return errors.Join(err, os.Rename(newFirst, firstPath), os.Rename(tmpB, secondPath))
+	}
+	return nil
+}

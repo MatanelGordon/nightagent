@@ -76,16 +76,49 @@ func TestScrub(t *testing.T) {
 			{"Slack", "slack " + fakeKey("xo"+"xb-1234567890-", 30) + " ok", "slack [hidden] ok"},
 			{"Slack hook", "post to https://hooks.slack.com/services/T0000/B0000/" + fakeKey("", 24) + " now", "post to https://hooks.slack.com/services/[hidden] now"},
 			{"Bearer", "Authorization: Bearer " + fakeKey("eyJ", 30) + " sent", "Authorization: Bearer [hidden] sent"},
+			{"Bearer with dots", "bearer abc.def.ghi", "bearer [hidden]"},
+			{"Bearer of letters", "Bearer abcdefghijklmnop", "Bearer [hidden]"},
 			{"user:password@", "clone https://night:hunter2@git.example.com/repo.git failed", "clone https://[hidden]@git.example.com/repo.git failed"},
 		} {
 			if got := s.line(c.text); got != c.want {
 				t.Errorf("%s: %q, want %q", c.name, got, c.want)
 			}
 		}
-		for _, plain := range []string{"task-runner finished", "a bearer of good news", "https://git.example.com/repo.git", "risk-assessment-and-planning-for-the-night", "mail night@example.com"} {
+		for _, plain := range []string{
+			"task-runner finished", "a bearer of good news", "https://git.example.com/repo.git", "risk-assessment-and-planning-for-the-night", "mail night@example.com",
+			// Ordinary words in the place of a key
+			"branch nightagent/translations-sk-SK-update-missing-keys", "feature/sk-add-the-new-payment-provider-integration-now",
+			"The server wants Bearer authentication", "The server wants Bearer authentication.",
+		} {
 			if got := s.line(plain); got != plain {
 				t.Errorf("%q became %q", plain, got)
 			}
+		}
+	})
+
+	// A short value of the settings, such as a password 1700, is no part of a
+	// name of a run, step or schedule, which NightAgent makes or checks itself.
+	// A longer value and a known form of key still are.
+	t.Run("names of runs, steps and schedules", func(t *testing.T) {
+		long := "night-password-1234"
+		l := openTestLog(t, at, func(c config) {
+			c["server"]["username"] = "night"
+			c["server"]["password"] = "1700"
+			c["report"]["token"] = long
+		})
+		key := fakeKey("gh"+"p_", 36)
+		l.emit(runPaused, where{Run: "2026-12-18_1700", Step: "1700-review.md", Schedule: "daily 1700"}, "Run 2026-12-18_1700 paused", nil)
+		l.emit(runPaused, where{Run: "2026-12-18_1700", Step: "02a-" + long + ".md", Schedule: "deploy " + key}, "Paused", nil)
+		records := l.records(t)
+		first, second := records[0], records[1]
+		if first["run"] != "2026-12-18_1700" || first["step"] != "1700-review.md" || first["schedule"] != "daily 1700" || first["message"] != "Run 2026-12-18_[hidden] paused" {
+			t.Errorf("a short value: %v", first)
+		}
+		if second["step"] != "02a-[hidden].md" || second["schedule"] != "deploy [hidden]" {
+			t.Errorf("a long value and a key: %v", second)
+		}
+		if journal := l.journal.String(); !strings.Contains(journal, "run=2026-12-18_1700 step=1700-review.md") || strings.Contains(journal, long) || strings.Contains(journal, key) {
+			t.Errorf("journal:\n%s", journal)
 		}
 	})
 

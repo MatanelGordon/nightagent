@@ -152,6 +152,41 @@ var _ = addEventCases(
 			t.Fatalf("not started: %v, %+v", leftover, refused)
 		}
 	}},
+	eventCase{event: "run.not_started", variant: "leftover of a start", cause: func(t *testing.T, got *capturedEvents) {
+		if os.Geteuid() == 0 {
+			t.Skip("root writes into a locked folder")
+		}
+		// The start fails at responses/<run>, before run.json, and its archived
+		// prompts cannot be removed.
+		s := quietSettings(t, nil)
+		prompts(t, s, map[string]string{"1a-one.md": "One"})
+		e := idleEngine(t, s)
+		archive := s.folder("archive")
+		real := removeFolder
+		removeFolder = func(path string) error {
+			if filepath.Dir(path) == archive {
+				return errors.New("the archive is locked")
+			}
+			return real(path)
+		}
+		t.Cleanup(func() { removeFolder = real })
+		must(t, os.Chmod(s.folder("responses"), 0500))
+		t.Cleanup(func() { os.Chmod(s.folder("responses"), 0750) })
+		if _, err := triggered(e, "manual"); err == nil {
+			t.Fatal("a run started without its folder in responses")
+		}
+		refused := got.named("run.not_started")
+		if len(refused) != 1 || !is(refused[0], "reason", "error") {
+			t.Fatalf("not started: %+v", refused)
+		}
+		leftover := textList(refused[0].Data["leftover"])
+		if len(leftover) != 1 || filepath.Dir(leftover[0]) != archive {
+			t.Fatalf("leftover: %+v", refused[0].Data)
+		}
+		if _, err := os.Stat(filepath.Join(s.folder("results"), filepath.Base(leftover[0]))); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the results folder of the failed start stayed: %v", err)
+		}
+	}},
 	eventCase{event: "run.finished", cause: func(t *testing.T, got *capturedEvents) {
 		s := quietSettings(t, func(c config) { c["chains"]["max_parallel_chains"] = 1 })
 		e, id := startNight(t, s, map[string]string{

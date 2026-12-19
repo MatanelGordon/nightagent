@@ -20,7 +20,7 @@ Part of the [specification](spec.md). 71 events of NightAgent (sections 1 to 8) 
 | `service.failed` | error | NightAgent could not start, or ended because of an error. Then it is the last record instead of `service.stopped`. Before the lock is held it goes to the journal only | service.go, `shutdown`, when an error ended the service, and `serve` and `runNow`, when there is no engine yet; engine.go, `newEngine`, when the runs cannot be recovered | `phase` (start, running) |
 | `server.problem` | error, folds | The web server had an internal error, for example a crash in a request | service.go, `http.Server.ErrorLog`; `srv.Shutdown` if it is not a timeout | none besides `err` |
 | `request.failed` | error, folds | A request of the browser failed because of NightAgent or the share, not because of its input | server.go, pages.go and recurring_api.go: every 5xx answer without a more exact event, and every file error other than "does not exist", also where the browser gets 404 or an empty view | `method`, `path`, `status` |
-| `request.handled` | debug | A request was answered. Not for status polling, log reads, live views and static files | server.go, `handler` | `method`, `path`, `status`, `duration_ms` |
+| `request.handled` | debug | A request was answered. Not for status polling (also the polls of the Prompts and Schedules pages: `api/prompts`, `api/schedules`, a schedule's status and runs), log reads, live views and static files | server.go, `handler` | `method`, `path`, `status`, `duration_ms` |
 | `login.refused` | warn, folds | Someone sent a wrong name or password. `err` is "wrong name or password" | server.go, `handler`, only when credentials were sent | `address` (without the port, or nothing would fold) |
 | `settings.changed` | info | Settings were saved | server.go, `api`, `PUT settings`, when something changed | `changes` (list of `key`, `from`, `to`; secret values as `[hidden]`), `restart_required` |
 
@@ -248,7 +248,7 @@ Which line of each harness gives which row:
 | recurring_dispatch.go, `reconcileRuns` | corrected without a word | `schedule.state_repaired` |
 | server.go, `stream` | read errors are dropped | `request.failed`, once per open view. A log that does not exist yet is normal |
 | server.go, `promptAPI` | only told to the browser | `prompt.save_failed`; a prompt that cannot be read: `request.failed` |
-| pages.go, `serveFile`, `serveClaudePage`, `regularFile`, `resultHasPage` | any error becomes "not found" | `request.failed` unless the file does not exist |
+| pages.go, `serveFile`, `serveClaudePage`, `regularFile`, `resultHasPage` | any error becomes "not found" | `request.failed` unless the file does not exist; `resultHasPage` runs at start without a request, so there it is `run.overview_failed` with the answer as `file` |
 | service.go, `srv.Shutdown` | dropped | `server.problem` if it is not a timeout |
 | net/http | its own lines on standard error | `server.problem` |
 
