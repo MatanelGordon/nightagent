@@ -16,12 +16,15 @@
 ## Phases
 | Wave | Worker | Tool | Worktree | State |
 |---|---|---|---|---|
-| 0 | base | Claude subagent | | not started |
-| 0' | stand-ins (page-samples steps 1 and 5) | Nemotron | | not started |
+| 0 | base | Claude subagent (background) | `.wt-nightagent-logs/base`, ports 23840-23849 | running since 02:20 |
+| 0' | standins (page-samples steps 1 and 5: fake-claude, fake-vllm) | Nemotron via `ori codex`, log `logs/standins-1.log` | `.wt-nightagent-logs/standins`, ports 22490-22499 | running since 02:22 |
 
 ## Problems
 - 2026-12-19: Go 1.21.1 test binaries abort on this macOS. Solved by the user's update to Go 1.27.5.
 - 2026-12-19: port 18991 taken by an ssh forward. Solved by own ports per run.
 
+## Tool per worker
+Weight *highest* (base, log-writer, page-frame, page-chat) and the subtle *high* ones (log-runs, log-service, page-reader) go to Claude subagents; the others (standins, page-samples, page-list, page-sql, parts of the joins) to Nemotron, with Claude or the coordinator taking over a brief whose tests do not pass after one return. At most four at once, at most two with browser tests.
+
 ## Resume here
-Commit the plan, dispatch `base` (Claude) and the stand-ins (Nemotron).
+Wait for `base` and `standins`. Verify each in its worktree (`Done when`, `git diff --name-only` against Owns), merge with `wt.sh merge`, run `make test` and `make e2e` (own ports, `NIGHTAGENT_SCREENSHOTS=build/screenshots`). Then write the wave 1 prompts from the base report.
