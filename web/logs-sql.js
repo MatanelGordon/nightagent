@@ -2,10 +2,10 @@
 
 // The SQL tab of the Logs page (specification F5 and section 8, The editor): the
 // editor, Run and Stop, the result as a table, Show in list, downloads, examples
-// and recent queries. The editor is a plain text field at first. When the tab is
-// shown for the first time, Monaco is loaded and takes its place, with the
-// language of logs-sqlite.js; on a phone, or when Monaco does not load, the plain
-// field stays, with the same buttons. Every query goes through logsDB with the
+// and recent queries. Nothing is drawn before the tab is shown for the first
+// time. Then the editor is a plain text field, and Monaco is loaded and takes its
+// place, with the language of logs-sqlite.js; on a phone, or when Monaco does
+// not load, the plain field stays, with the same buttons. Every query goes through logsDB with the
 // owner 'sql'. Elements use data-log, which app.js leaves alone.
 
 (() => {
@@ -50,6 +50,7 @@
   ];
 
   let root = null; // the element of this part, kept while the tab lives
+  let area = null; // where the frame wants it
   let frame = null; // the whole Logs page
   let plain = null; // the plain text field
   let box = null; // where Monaco draws
@@ -202,11 +203,18 @@
     if (focused) editor.focus();
   }
 
-  // The first time the tab is shown: Monaco, or the plain field on a phone.
-  function shownFirst(area) {
-    if (started || area.hidden) return;
+  // Builds the part once and puts it into its area.
+  function attach() {
+    if (!root) build();
+    if (area && root.parentNode !== area) area.replaceChildren(root);
+  }
+
+  // The first time the tab is shown: the part, and Monaco or, on a phone, the plain field.
+  function shownFirst() {
+    if (started || !area || area.hidden) return;
     started = true;
     observer?.disconnect();
+    attach();
     if (PHONE.matches) useEditor('plain');
     else startMonaco();
   }
@@ -547,18 +555,19 @@
   logsPage.register('sql', {
     open(element, page) {
       frame = page;
-      if (!root) build();
-      if (root.parentNode !== element) element.replaceChildren(root);
-      // The area is hidden until its tab is chosen; Monaco waits for that.
+      area = element;
+      if (root) attach();
+      // The area is hidden until its tab is chosen; the part waits for that.
       if (!started && !observer) {
-        observer = new MutationObserver(() => shownFirst(element));
+        observer = new MutationObserver(shownFirst);
         observer.observe(element, {attributes: true, attributeFilter: ['hidden']});
       }
-      shownFirst(element);
+      shownFirst();
     },
     leave: closeMenus,
     // From Show as SQL and from the chat: the query into the editor, and run it if asked.
     async show(input = {}) {
+      attach();
       if (typeof input.sql === 'string') setText(input.sql);
       if (!input.run) return;
       await stop();
