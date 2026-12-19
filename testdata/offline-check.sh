@@ -74,6 +74,17 @@ agent=$!
 sleep 1
 curl --noproxy '*' -fsS "http://127.0.0.1:${NIGHTAGENT_SMOKE_PORT:-18080}/healthz" | grep -q '"ok"'
 night=$(basename "$(dirname "$root"/responses/*/1a-budget.html)")
+# The Logs page: the state of the log, and one range of the small night with its sessions.
+logs="http://127.0.0.1:${NIGHTAGENT_SMOKE_PORT:-18080}/api/logs"
+curl --noproxy '*' -fsS "$logs" > "$temp/logs.json"
+grep -q '"writable":true' "$temp/logs.json" || { echo 'api/logs says the log cannot be written.' >&2; cat "$temp/logs.json" >&2; exit 1; }
+oldest=$(sed -n 's/.*"oldest":"\([^"]*\)".*/\1/p' "$temp/logs.json")
+[ -n "$oldest" ] || { echo 'api/logs names no oldest record.' >&2; exit 1; }
+curl --noproxy '*' -fsS "$logs/range?from=$oldest&app=1&steps=all" > "$temp/range.jsonl"
+for want in '"state":' '"event":"run.started"' "\"run\":\"$night\"" '"event":"run.finished"' '"event":"session.'; do
+  grep -q "$want" "$temp/range.jsonl" || { echo "The range of the night has no $want." >&2; exit 1; }
+done
+tail -n 1 "$temp/range.jsonl" | grep -q '^{"end":true' || { echo 'The range of the night has no last line.' >&2; exit 1; }
 for page in "$night/" "$night/index.html" "$night/1a-budget.html"; do
   curl --noproxy '*' -fsS -D "$temp/headers" -o /dev/null "http://127.0.0.1:${NIGHTAGENT_SMOKE_PORT:-18080}/responses/$page"
   grep -qi '^content-type: text/html' "$temp/headers"
@@ -87,4 +98,4 @@ until grep -qs '"schedule_id": "minutely"' "$root"/results/*/.state/run.json; do
   [ "$tries" -lt 90 ] || { echo 'The recurring prompt did not run.' >&2; cat "$temp/nightagent.log" >&2; exit 1; }
   sleep 1
 done
-printf '%s\n' 'Offline install, repeat installation, doctor, simulated night, its log, report fonts, HTTP health, report pages, and a recurring prompt passed.'
+printf '%s\n' 'Offline install, repeat installation, doctor, simulated night, its log and its range on the Logs page, report fonts, HTTP health, report pages, and a recurring prompt passed.'

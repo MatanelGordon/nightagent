@@ -30,6 +30,58 @@ A page from `/pages` runs in a sandbox with its own origin. Its inline scripts a
 
 Encode each filename or run ID separately in URL paths. API errors return JSON with an `error` string. A failure of NightAgent or the share, such as a status 500, also writes a `request.failed` record to the [log](LOGS.md); a wrong name or password writes `login.refused`, without the name that was typed.
 
+## Logs
+
+These endpoints serve the [Logs page](LOGS.md#the-logs-page). Every answer has `Cache-Control: no-store`, and none waits for the runs while it reads files. Known secrets are hidden in every answer, see [Logs](LOGS.md#what-is-hidden-and-what-cannot-be).
+
+`from` and `to` are RFC 3339, or a time without a zone such as `2026-12-18T17:00`, which means NightAgent's timezone. `from` is included and `to` is not; without `to` the range goes on until now. The sources are `app=1` for NightAgent's own records, `steps=all` for the sessions of every step in the range, and `step=<run>/<step>` for one step, once per step.
+
+| Method and path | Request and response |
+| --- | --- |
+| GET /api/logs | The server's time (`now`), `timezone` and `level`. `log` has `writable`, and when it is false the `error` and the time `since`, and the times of the `oldest` and `newest` record. `chat` says whether the chat is `ready`, the `reason` when it is not, the `host` and `model` that get its calls, and its limits. `limits` are the most `rows` and `bytes` of one page. |
+| GET /api/logs/events | `events`: the list of [EVENTS.md](EVENTS.md) with the `session.*` events, each with `name`, `level`, `area`, `meaning`, `hint` or `hints`, and `fields`. |
+| GET /api/logs/size?from&to&app&step&steps | What a range holds: `{"bytes":325058560,"rows":180400,"sources":[{"source":"app","bytes":91000,"rows":412},{"source":"2026-12-18_1700/02a-refactor.md","bytes":14680064,"rows":2812,"session":"kept"}]}`. Rows are estimated from bytes. `session` is `kept`, `cut`, `removed` or `none`. |
+| GET /api/logs/range?from&to&app&step&steps&after&max_rows&max_bytes | The rows of a range as JSON lines, in time order, see below. |
+| GET /api/logs/raw?ref&view&offset&length | `{"text":"…","next":6000,"total":14210}`: the readable text of a row (`view=text`) or its original line (`view=line`), counted in characters from `offset`, at most 262,144 at once (`length`, default 6,000). `next` is 0 at the end. `&download=1` gives all of it as a file. |
+| GET /api/logs/download?format&from&to&app&step&steps | The range as a file, `format=jsonl` or `format=text`, without the limit of the page. Its first line says that the file is complete only when its last line gives the number of rows, and its last line does: `{"end":true,"rows":412,"damaged":0}`, or `# End: 412 rows.` |
+| GET /api/logs/download?run={run} | The run as ZIP: `records.jsonl`, `run.json`, `sessions/<step>.log` and `.times`, `answers/`, and `README.txt`, which says what is missing or was cut. |
+| POST /api/logs/chat | One call of the chat to the report model, see below. |
+
+**The range** is sent in time order: at equal times NightAgent's own records come first, then the sessions by step name. Its first line is the state of the runs and steps that overlap the range, as they are now, then one line per row, then a last line:
+
+```json
+{"state":{"runs":[{"run":"2026-12-18_1700","started":1766070000000}],"steps":[{"run":"2026-12-18_1700","step":"02a-refactor.md","status":"failed"}]}}
+{"ref":"a:20261218T170000.123Z:48211","ts":1766084645123,"level":"error","event":"step.failed","run":"2026-12-18_1700","step":"02a-refactor.md","message":"…","src":"runner_complete.go:87","data":{"exit_code":1},"bytes":812}
+{"end":true,"rows":412,"damaged":0,"last":["a:20261218T170000.123Z:48211"],"more_from":"2026-12-19T00:14:07.512Z"}
+```
+
+- `ref` says where the original line is: `a:<file>:<offset>` for a record and `s:<run>/<step>:<offset>:<part>` for a session row. It is the same in every request. Keys without a value are left out, and `exact` is sent only as `false`, for an estimated time.
+- A range stops at 200,000 rows or 100 MB of text, or earlier at `max_rows` and `max_bytes`. `more_from` is then the time of the next row; without it the range is complete.
+- `last` has the last row of each source. Send each as `after=<ref>` to go on behind it, as **Continue**, **Load from** and Follow do: nothing is lost or repeated, also in the middle of many rows with the same time. A source without `after` starts at `from`.
+- When the file of an `after` is gone, that source goes on with the next file, or ends if it is a session, and the last line has a `note`. A stream without the last line was cut off.
+
+**The chat** takes one call of a question at a time. The browser runs the loop; the server holds the token and the instructions, counts the tokens, hides secrets and keeps nothing:
+
+```json
+{"kind":"action","overview":"…","history":"…","question":"…","work":"…","results":"…","lookups_left":7,"part":0,"parts":0,"look_for":"","spent":{"calls":3,"prompt":10400,"completion":390,"ms":8200}}
+```
+
+| `kind` | Reply |
+| --- | --- |
+| `action` | The next lookup, `{"note":"…","action":"sql","sql":"select …","target":"","question":""}`, with `"usage":{"prompt":3900,"completion":120}`. |
+| `notes` | Notes on one part of a scan, with `part`, `parts` and `look_for`: `{"text":"…","usage":{…}}`. |
+| `answer` | The answer as JSON lines while the model writes it: `{"text":"The tests "}` … `{"end":true,"usage":{…}}`, or `{"error":"…"}`. The server adds this call to `spent` and writes `chat.answered`. |
+
+| HTTP | When |
+| --- | --- |
+| 400 | A wrong date, an unknown run, step, `ref`, `view`, `kind` or parameter, or a field that is too long. The message begins with the name of the parameter. |
+| 404 | The file behind a `ref` was removed. |
+| 409 | Another chat call is running. The page tries again every second, ten times. |
+| 413 | A chat call has too many tokens: `{"error":"…","tokens":12900,"limit":11800}`. |
+| 429 | More than four range, download or ZIP requests at once. |
+| 502 | The model server failed. The message has its status and its own words. |
+| 503 | No report model is set, the smaller of `logs.chat_context` and `report.context_window` is below 8,000, or the chat template cannot be used. |
+
 ## Schedules
 
 These endpoints read and write the [recurring prompt](CONFIG.md#recurring-prompts) folders.

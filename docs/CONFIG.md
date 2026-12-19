@@ -184,10 +184,10 @@ The section `logs` sets how much NightAgent records about its own work and how l
 
 | Setting | Default | Allowed | Effect |
 | --- | --- | --- | --- |
-| `level` | `info` | `error`, `warn`, `info`, `debug` | How much is logged. `info` is right for normal use. `debug` adds every model call, Git command and request. |
+| `level` | `info` | `error`, `warn`, `info`, `debug` | How much is logged. `info` is right for normal use. `debug` adds every model call, Git command and request, apart from the polls of the pages, reads of the log, live views and static files. |
 | `file_mb` | `10` | 1 to 100 | A new log file starts at this size, and every midnight. |
 | `keep_days` | `30` | 0 to 3650 | Log files older than this many days are removed. `0` removes them only by total size. |
-| `total_mb` | `200` | at least twice `file_mb` | When all log files together are larger, the oldest are removed. |
+| `total_mb` | `200` | at least twice `file_mb`, at most 1,048,576 (1 TB) | When all log files together are larger, the oldest are removed. |
 | `step_max_mb` | `200` | 0 to 10000 | The most that is kept of the output of one attempt. The step goes on after that. `0` means no limit. |
 | `step_keep_days` | `7` | 0 to 3650 | Removes the output of steps this many days after their run. Answers and reports stay. `0` keeps it. |
 | `chat_context` | `16000` | 8000 to 32000 | The most tokens one call to the model may use in the chat of the Logs page, including the reply. Never more than `report.context_window`: the smaller of the two counts, and below 8,000 the chat is off and says why. |

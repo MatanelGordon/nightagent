@@ -15,17 +15,17 @@ sudo systemctl start nightagent
 
 From Windows or another workstation, open `http://VM_HOST:8080/` or substitute the configured port and base path. The VM needs no desktop. If `unzip` is unavailable, extract the zip on Windows and transfer the complete directory.
 
-If you run Claude Code, the installer copies the settings and variables that already work for you to the `nightagent` account. Check them with `doctor`, or install with `--user ACCOUNT` to run the service as an account whose Claude works. For another harness, set up its provider and credentials for that account. Check the provider's limit messages against `budget.patterns`. Set `VLLM_URL`, `VLLM_MODEL`, and optionally `VLLM_TOKEN` in `nightagent.env`. Add prompts to `/opt/nightagent/config/share/inbox` or use the Prompts page. NightAgent records its work and every error in `/opt/nightagent/config/share/logs`, see [Logs](LOGS.md). For prompts that repeat on their own timetable, see [Recurring prompts](CONFIG.md#recurring-prompts).
+If you run Claude Code, the installer copies the settings and variables that already work for you to the `nightagent` account. Check them with `doctor`, or install with `--user ACCOUNT` to run the service as an account whose Claude works. For another harness, set up its provider and credentials for that account. Check the provider's limit messages against `budget.patterns`. Set `VLLM_URL`, `VLLM_MODEL`, and optionally `VLLM_TOKEN` in `nightagent.env`. Add prompts to `/opt/nightagent/config/share/inbox` or use the Prompts page. NightAgent records its work and every error in `/opt/nightagent/config/share/logs`, and the **Logs** page of the app lets you filter, query and ask about it, see [Logs](LOGS.md). For prompts that repeat on their own timetable, see [Recurring prompts](CONFIG.md#recurring-prompts).
 
 The installer never changes your own `settings.json`, and never replaces a value the service account already has. See [Operations](OPERATIONS.md#keep-claude-working-in-a-closed-network). `claude-setup` asks Claude to merge NightAgent's wanted settings into yours and writes the result only if every existing value survived and nothing unexpected was added. Run it without `-dry-run` to apply. See [Operations](OPERATIONS.md#merge-nightagents-claude-settings).
 
 ## Inside the zip
 
-Static Linux x86-64 and ARM64 binaries, service and standalone installers, complete vendored Go source and embedded UI, templates, example prompts, Linux test doubles, Go 1.26.11 toolchain archives for both architectures, and checksums. The prebuilt NightAgent runs independently of Go, RPMs, Node, and Python packages. Git is required for managed worktrees. The harness and vLLM are supplied by your network.
+Static Linux x86-64 and ARM64 binaries, service and standalone installers, complete vendored Go source and embedded UI, which carries SQLite and the Monaco editor for the Logs page, templates, example prompts, Linux test doubles, Go 1.26.11 toolchain archives for both architectures, and checksums. The prebuilt NightAgent runs independently of Go, RPMs, Node, and Python packages. Git is required for managed worktrees. The harness and vLLM are supplied by your network.
 
 - [Configuration](CONFIG.md)
 - [Operations and troubleshooting](OPERATIONS.md)
-- [Logs](LOGS.md): where NightAgent's own log is and how to read it, and [every event](EVENTS.md) in it
+- [Logs](LOGS.md): the Logs page, SQL and the chat, where NightAgent's own log is and how to read it, and [every event](EVENTS.md) in it
 - [Migrate an installed 0.1.1](MIGRATION.md), written for an AI model
 - [HTTP API](API.md)
 - [Implementation decisions](DECISIONS.md)
@@ -40,4 +40,4 @@ The prebuilt Linux binaries were compiled with Go 1.26.11, whose documented Linu
 
 `make test` runs unit and simulated integration tests. `make e2e` uses Playwright Core and a local Chromium binary. Set `NIGHTAGENT_PLAYWRIGHT` to a local Playwright Core module path and `NIGHTAGENT_CHROMIUM` to a compatible browser if needed. The suite writes desktop and phone screenshots to `docs/screenshots` or `NIGHTAGENT_SCREENSHOTS`. `make offline-check` verifies the distributable and runs the packaged smoke test on Linux.
 
-The release was cross-built on macOS. Its unit and in-process HTTP integration tests cover run recovery, worktrees, reports, and SSE. Playwright covers the browser workflow at desktop and phone widths and checks for external requests. The bundle includes Space Grotesk for headings, Inter for body text, and JetBrains Mono for paths and logs.
+The release was cross-built on macOS. Its unit and in-process HTTP integration tests cover run recovery, worktrees, reports, and SSE. Playwright covers the browser workflow at desktop and phone widths and checks for external requests. The bundle includes Space Grotesk for headings, Inter for body text, and JetBrains Mono for paths and logs. The licences of these and of SQLite and Monaco are in `LICENSES/`.
