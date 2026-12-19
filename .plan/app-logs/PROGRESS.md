@@ -21,7 +21,11 @@
 | 0' | standins2 | Claude (after two failed Nemotron tries) | | **merged** 04:35: fake-vllm in five files ≤ 219 lines, 18 subtests; SLOW checked by hand for 60 s |
 | 1 | log-writer | Claude | | **merged** 04:05: 74 tests incl. race clean; BenchmarkEmit 21-35 µs; coverage eventlog 94 %, scrub 98.9 %; split into 7 files ≤ 285 lines on request. `log.write_resumed` is written at every level; run/step/schedule names are scrubbed too (A7) |
 | 1 | log-runs | Claude | | **merged** 04:30: 196 tests and subtests, race clean, steplog 89.9 %. Merge clashes fixed by the coordinator (`removal` → `outputRemoval`, test helper `one` → `oneAbout`, duplicate `lockedBuffer`), and the settings part closes its pages before a restart. Merged branch: 180 Go tests, `make e2e` green |
-| 1b | log-tidy (same agent) | Claude | `.wt-nightagent-logs/log-tidy`, ports 26850-26859 | running since 04:40: `src` through `transition` (CONTRACT), `harness.test_failed` lines hidden before the cut, split engine/runner/report and the runs' event tests |
+| 1b | log-tidy (same agent) | Claude | | **merged** 05:25: `emitFrom(skip)` so step records name their caller; a leak fixed (a private key whose BEGIN line fell out of the kept lines was in `harness.test_failed`); engine/runner/report and their tests split, every file < 500 lines. Merged branch: 194 Go tests |
+| 2 | log-join | Claude | `.wt-nightagent-logs/log-join`, ports 22500-22509 | running since 05:30 |
+| 3 | page-reader | Claude | `.wt-nightagent-logs/page-reader`, ports 27210-27219 | running since 05:35, without the fixture until page-samples is merged (then `git merge feat/app-logs` in its worktree) |
+| 3 | page-chat | Claude | `.wt-nightagent-logs/page-chat`, ports 23800-23809 | running since 05:35, same note |
+| 3 | page-list, page-sql | Claude | | wait for page-samples and a free place |
 | 1 | log-service | Claude | | **merged** 04:05: 328 tests and subtests pass; `log` kept only for `http.Server.ErrorLog` and terminal commands (TestNoOtherLogging must allow `main.go` usage and command errors, `service.go` serverLog). CONTRACT: `resultHasPage` is called only from `recover`, so no `request.failed` there |
 | 1 | page-frame | Claude | | **merged** 05:05: vendored files match every checksum; `e2e-logs PART=frame` passes all 9 steps. Its CONTRACT patch applied by the coordinator (`TestLogsAPIRoute` expects real answers; the settings part knows the 3 chat settings). `session.*` live in `sessionEvents`, apart from `eventList` (69). Merged branch: 192 Go tests, `make e2e` with frame and settings green |
 | 1 | page-samples | Claude | `.wt-nightagent-logs/page-samples`, ports 25820-25829 | running since 04:40 (steps 3 and 4: the night, range.jsonl, overview.txt) |
@@ -50,4 +54,4 @@ Weight *highest* (base, log-writer, page-frame, page-chat) and the subtle *high*
 `nightagent-logs` (Lima, Ubuntu 24.04 arm64, 2 CPUs, 2 GiB), made 2026-12-19 for the recordings and the VM checks. The VMs `nightagent-check` and `nightagent-pages` belong to other sessions and are not touched. Delete with `limactl delete -f nightagent-logs` when the plan is complete.
 
 ## Resume here
-When log-tidy is merged, start `log-join` (brief `prompts/log-join.md`). When page-samples is merged, start wave 3: page-reader, page-list, page-chat at once, page-sql when a place is free (at most four workers, at most two running browser tests). Briefs in `prompts/`, each with `_common.md` appended and `{WT}`, `{PORT}` filled.
+Running: page-samples (no commit after 40 min, nudged at 05:30), log-join, page-reader, page-chat. When page-samples is merged, tell page-reader and page-chat to `git merge feat/app-logs`, and start page-list, then page-sql, as places free (at most two with browser tests).
