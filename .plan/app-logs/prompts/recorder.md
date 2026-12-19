@@ -1,6 +1,6 @@
 # Task: worker `recorder` — record the four real agent programs making one tool call that works and one that fails
 
-You are an autonomous coding subagent in an isolated git worktree: `{WT}` (branch `sa/recorder`). Work only there. Do not ask questions; choose, go on, and name the choice in the report.
+You are an autonomous coding subagent in an isolated git worktree: `~/Desktop/Projects/_worktrees/.wt-nightagent-logs/recorder` (branch `sa/recorder`). Work only there. Do not ask questions; choose, go on, and name the choice in the report.
 
 ## Context
 This is step 2 of `page-samples` in `.plan/app-logs/workers.md`; read plan.md "Tool calls in samples" first. Today `testdata/harness/` holds eight samples (`claude.jsonl`, `codex.jsonl`, `copilot.jsonl`, `pi.jsonl` and their `-limit` twins) with no tool calls. The Logs page will turn session lines into rows (`events.md` section 9), and needs real lines of each program for a tool call that works and one that fails.
