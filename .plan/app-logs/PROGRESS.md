@@ -23,7 +23,7 @@
 | 1 | log-runs | Claude | | **merged** 04:30: 196 tests and subtests, race clean, steplog 89.9 %. Merge clashes fixed by the coordinator (`removal` → `outputRemoval`, test helper `one` → `oneAbout`, duplicate `lockedBuffer`), and the settings part closes its pages before a restart. Merged branch: 180 Go tests, `make e2e` green |
 | 1b | log-tidy (same agent) | Claude | `.wt-nightagent-logs/log-tidy`, ports 26850-26859 | running since 04:40: `src` through `transition` (CONTRACT), `harness.test_failed` lines hidden before the cut, split engine/runner/report and the runs' event tests |
 | 1 | log-service | Claude | | **merged** 04:05: 328 tests and subtests pass; `log` kept only for `http.Server.ErrorLog` and terminal commands (TestNoOtherLogging must allow `main.go` usage and command errors, `service.go` serverLog). CONTRACT: `resultHasPage` is called only from `recover`, so no `request.failed` there |
-| 1 | page-frame | Claude | `.wt-nightagent-logs/page-frame`, ports 27700-27709 | running since 03:22 |
+| 1 | page-frame | Claude | | **merged** 05:05: vendored files match every checksum; `e2e-logs PART=frame` passes all 9 steps. Its CONTRACT patch applied by the coordinator (`TestLogsAPIRoute` expects real answers; the settings part knows the 3 chat settings). `session.*` live in `sessionEvents`, apart from `eventList` (69). Merged branch: 192 Go tests, `make e2e` with frame and settings green |
 | 1 | page-samples | Claude | `.wt-nightagent-logs/page-samples`, ports 25820-25829 | running since 04:40 (steps 3 and 4: the night, range.jsonl, overview.txt) |
 
 ## Notes for the digest (page-reader) from the recorder
@@ -50,4 +50,4 @@ Weight *highest* (base, log-writer, page-frame, page-chat) and the subtle *high*
 `nightagent-logs` (Lima, Ubuntu 24.04 arm64, 2 CPUs, 2 GiB), made 2026-12-19 for the recordings and the VM checks. The VMs `nightagent-check` and `nightagent-pages` belong to other sessions and are not touched. Delete with `limactl delete -f nightagent-logs` when the plan is complete.
 
 ## Resume here
-Wave 1 runs (four Claude workers, filled prompts in the scratchpad; templates in `prompts/`, `_common.md` appended). When the first one finishes, start `standins2` (Claude, brief `prompts/standins.md` from scratch on a fresh worktree), then `page-samples`. Merge order of wave 1: log-writer, log-runs, log-service, then page-frame; `make test` and `make e2e` after each merge.
+When log-tidy is merged, start `log-join` (brief `prompts/log-join.md`). When page-samples is merged, start wave 3: page-reader, page-list, page-chat at once, page-sql when a place is free (at most four workers, at most two running browser tests). Briefs in `prompts/`, each with `_common.md` appended and `{WT}`, `{PORT}` filled.
