@@ -132,8 +132,7 @@ func (p logReadWork) open(q logQuery, stats *logReadStats) ([]logReadSource, err
 		sources = append(sources, app)
 	}
 	for _, at := range p.sessions {
-		path := filepath.Join(p.results, at.Run, ".state", at.Step+".log")
-		session, err := logReadSessionOpen(path, at, q, afters[at.Run+"/"+at.Step], stats)
+		session, err := logReadSessionOpen(logReadStepLog(p.results, at), at, q, afters[at.Run+"/"+at.Step], stats)
 		if err != nil {
 			return sources, err
 		}
@@ -211,13 +210,18 @@ func logReadStepState(r *run, p *step) logStepState {
 	return state
 }
 
+// logReadStepLog is the step log of a step of a known run.
+func logReadStepLog(results string, at where) string {
+	return filepath.Join(results, at.Run, ".state", at.Step+".log")
+}
+
 // logReadSessionState is kept, cut, removed or none: whether the step log is there,
 // and what run.json says about it.
 func logReadSessionState(results string, step logStepState) string {
 	if step.Session == "removed" {
 		return "removed"
 	}
-	info, err := os.Lstat(filepath.Join(results, step.Run, ".state", step.Step+".log"))
+	info, err := os.Lstat(logReadStepLog(results, where{Run: step.Run, Step: step.Step}))
 	if err != nil || !info.Mode().IsRegular() {
 		return "none"
 	}

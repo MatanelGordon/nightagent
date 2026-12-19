@@ -92,7 +92,8 @@ func logReadLinesOf(f io.ReaderAt, start, end int64, max int) *logReadLines {
 
 // next gives the next whole line without its newline and its offset. The
 // line is valid until the next call. long says that it was longer than max;
-// it is then empty. io.EOF comes at the end, also after half a line.
+// the line is then only its first max bytes. io.EOF comes at the end, also
+// after half a line.
 func (l *logReadLines) next() (line []byte, at int64, long bool, err error) {
 	l.buf = l.buf[:0]
 	at = l.offset
@@ -100,14 +101,14 @@ func (l *logReadLines) next() (line []byte, at int64, long bool, err error) {
 	for {
 		chunk, err := l.r.ReadSlice('\n')
 		size += len(chunk)
-		if size <= l.max+1 {
-			l.buf = append(l.buf, chunk...)
+		if room := l.max + 1 - len(l.buf); room > 0 {
+			l.buf = append(l.buf, chunk[:min(len(chunk), room)]...)
 		}
 		switch {
 		case err == nil:
 			l.offset += int64(size)
 			if size > l.max+1 {
-				return nil, at, true, nil
+				return l.buf[:l.max], at, true, nil
 			}
 			return l.buf[:len(l.buf)-1], at, false, nil
 		case errors.Is(err, bufio.ErrBufferFull):

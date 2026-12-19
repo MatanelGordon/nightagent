@@ -188,14 +188,3 @@ type logText struct {
 
 // errLogGone means that the file behind a ref has been removed: 404.
 var errLogGone = errors.New("the file of this row has been removed")
-
-// logSize says how many bytes and rows the range has, per source.
-func (e *engine) logSize(q logQuery) (logSize, error) {
-	return logSize{Sources: []logSourceSize{}}, nil
-}
-
-// logRaw gives length characters from offset of the readable text of a row
-// (view text) or of its original line (view line).
-func (e *engine) logRaw(ref, view string, offset, length int) (logText, error) {
-	return logText{}, errLogGone
-}

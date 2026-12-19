@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // The reader of the Logs page: a range of NightAgent's records and of step
@@ -831,4 +833,163 @@ func TestLogRangeSecrets(t *testing.T) {
 			t.Errorf("from %s too much is hidden: %s", from.Format(time.TimeOnly), text)
 		}
 	}
+}
+
+// TestLogSize says how much the night is: the bytes to read exact, the rows
+// within 20 % of what the range then gives, and a session that was removed.
+func TestLogSize(t *testing.T) {
+	e, s := logReadTestNight(t)
+	values, err := url.ParseQuery(logReadTestNightQuery)
+	must(t, err)
+	q, err := e.logsQuery(values, s, "range")
+	must(t, err)
+	_, rows, _ := logReadTestRange(t, e, q)
+	bytes, counted := map[string]int64{}, map[string]int64{}
+	for _, row := range rows {
+		source := "app"
+		if strings.HasPrefix(row.Ref, "s:") {
+			source = row.Run + "/" + row.Step
+		}
+		bytes[source] += row.Bytes + 1
+		counted[source]++
+	}
+	size, err := e.logSize(q)
+	must(t, err)
+	var total, all int64
+	for _, source := range size.Sources {
+		total += source.Bytes
+		all += source.Rows
+		want := bytes["app"]
+		if source.Source != "app" {
+			info, err := os.Stat(logReadStepLog(s.folder("results"), where{Run: strings.Split(source.Source, "/")[0], Step: strings.Split(source.Source, "/")[1]}))
+			if err != nil || counted[source.Source] == 0 {
+				if source.Bytes != 0 {
+					t.Errorf("%s is not in the range and has %d bytes", source.Source, source.Bytes)
+				}
+				continue
+			}
+			want = info.Size()
+			if source.Session != "kept" && source.Session != "cut" {
+				t.Errorf("%s is %s", source.Source, source.Session)
+			}
+		}
+		if source.Bytes != want || source.Rows < counted[source.Source]*8/10 || source.Rows > counted[source.Source]*12/10 {
+			t.Errorf("%s: %d bytes and %d rows, the range read %d bytes and gave %d rows", source.Source, source.Bytes, source.Rows, want, counted[source.Source])
+		}
+	}
+	if size.Bytes != total || size.Rows != all || len(size.Sources) < len(counted) {
+		t.Errorf("the total %d bytes, %d rows of %d sources", size.Bytes, size.Rows, len(size.Sources))
+	}
+	t.Run("a step whose log was removed", func(t *testing.T) {
+		r := e.getRun("2026-12-18_1700")
+		p := r.getStep("01a-tests.md")
+		p.Output = &outputState{State: "removed", KeepDays: 7}
+		path := logReadStepLog(s.folder("results"), where{Run: r.ID, Step: p.Name})
+		must(t, os.Remove(path))
+		must(t, os.Remove(timesPath(path)))
+		size, err := e.logSize(logQuery{From: q.From, To: q.To, Steps: []where{{Run: r.ID, Step: p.Name}}})
+		must(t, err)
+		want := logSize{Sources: []logSourceSize{{Source: r.ID + "/" + p.Name, Session: "removed"}}}
+		if !reflect.DeepEqual(size, want) {
+			t.Fatalf("size %+v", size)
+		}
+	})
+}
+
+func TestLogRaw(t *testing.T) {
+	t.Setenv("NIGHTAGENT_TEST_RAW_TOKEN", `raw"secret-12345678`)
+	place := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
+	e, s := logReadTestEngine(t, logReadTestRun(place.Run, place.Step))
+	output := strings.Repeat("שורה ארוכה 🌙 ", 3000) + `raw"secret-12345678`
+	encoded, err := json.Marshal(output)
+	must(t, err)
+	result := `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"x","content":` + string(encoded) + `,"is_error":false}]}}`
+	lines := []string{
+		`{"type":"session.start","data":{"sessionId":"c","selectedModel":"gpt"}}`,
+		`{"type":"session.error","data":{"message":"429 rate limit"}}`,
+		`{"type":"result","sessionId":"c","exitCode":1}`,
+		result,
+		"[stderr] plain text with raw\"secret-12345678",
+	}
+	path := logReadTestSession(t, s, place, lines, []int64{1, 2, 3, 4, 5}, time.Time{})
+	record := logReadTestRecord(logReadTestDay, "step.failed", place, "it failed", fields{"cause": "attempt", "exit_code": 1})
+	file := logReadTestFile(t, s, logReadTestDay, record)
+	offsets := []int64{0}
+	for _, line := range lines {
+		offsets = append(offsets, offsets[len(offsets)-1]+int64(len(line))+1)
+	}
+	ref := func(line, part int) string {
+		return logRef{Run: place.Run, Step: place.Step, Offset: offsets[line], Part: part}.String()
+	}
+	appRef := "a:" + logReadFilePart(filepath.Base(file)) + ":0"
+	t.Run("parts of 6,000 characters", func(t *testing.T) {
+		var whole strings.Builder
+		offset, parts := 0, 0
+		for {
+			part, err := e.logRaw(ref(3, 0), "text", offset, logsRawLength)
+			must(t, err)
+			if !utf8.ValidString(part.Text) || utf8.RuneCountInString(part.Text) > logsRawLength {
+				t.Fatalf("part %d is not whole characters", parts)
+			}
+			whole.WriteString(part.Text)
+			parts++
+			if part.Next == 0 {
+				if part.Total != utf8.RuneCountInString(whole.String()) {
+					t.Fatalf("total %d, read %d", part.Total, utf8.RuneCountInString(whole.String()))
+				}
+				break
+			}
+			offset = part.Next
+		}
+		if want := strings.Replace(output, `raw"secret-12345678`, "[hidden]", 1); whole.String() != want || parts != (utf8.RuneCountInString(want)+logsRawLength-1)/logsRawLength {
+			t.Fatalf("%d parts, the text differs: %t", parts, whole.String() != want)
+		}
+	})
+	t.Run("the original line and the readable texts", func(t *testing.T) {
+		line, err := e.logRaw(ref(3, 0), "line", 0, logsRawMax)
+		must(t, err)
+		var got, want any
+		must(t, json.Unmarshal([]byte(line.Text), &got))
+		must(t, json.Unmarshal([]byte(strings.Replace(result, `raw\"secret-12345678`, "[hidden]", 1)), &want))
+		if !reflect.DeepEqual(got, want) || !strings.HasPrefix(line.Text, `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"x"`) {
+			t.Errorf("the line is %.200s", line.Text)
+		}
+		for _, c := range []struct{ ref, view, want string }{
+			{ref(2, 0), "text", "429 rate limit"},
+			{ref(3, 1000), "text", "tool: (the call is not in the part of the log that was read)"},
+			{ref(4, 0), "text", "plain text with [hidden]"},
+			{ref(4, 0), "line", "[stderr] plain text with [hidden]"},
+			{ref(0, 0), "text", "Session opened with gpt"},
+			{appRef, "text", "it failed\n\ncause: attempt\nexit_code: 1"},
+			{appRef, "line", strings.TrimSuffix(record, "\n")},
+		} {
+			text, err := e.logRaw(c.ref, c.view, 0, logsRawMax)
+			if err != nil || text.Text != c.want || text.Next != 0 {
+				t.Errorf("%s %s: %q %v", c.ref, c.view, text.Text, err)
+			}
+		}
+	})
+	t.Run("404", func(t *testing.T) {
+		for _, c := range []string{ref(1, 0)[:len(ref(1, 0))-3] + "1:0", ref(3, 7), "a:" + logReadFilePart(filepath.Base(file)) + ":5", "a:20261219T000000.000Z:0"} {
+			if _, err := e.logRaw(c, "text", 0, 10); !errors.Is(err, errLogGone) {
+				t.Errorf("%s gave %v", c, err)
+			}
+		}
+		copied := filepath.Join(t.TempDir(), "elsewhere.log")
+		b, err := os.ReadFile(path)
+		must(t, err)
+		write(t, copied, string(b))
+		must(t, os.Remove(path))
+		must(t, os.Symlink(copied, path))
+		if _, err := e.logRaw(ref(3, 0), "line", 0, 10); !errors.Is(err, errLogGone) {
+			t.Errorf("a link in place of the step log gave %v", err)
+		}
+	})
+	t.Run("download", func(t *testing.T) {
+		response := httptest.NewRecorder()
+		logsRawAnswer(response, httptest.NewRequest("GET", "/api/logs/raw", nil), logsRawAsk{ref: appRef, view: "line", download: true}, e.logRaw)
+		if response.Code != 200 || response.Body.String() != strings.TrimSuffix(record, "\n") {
+			t.Errorf("%d %q", response.Code, response.Body)
+		}
+	})
 }
