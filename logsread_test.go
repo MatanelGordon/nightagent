@@ -369,3 +369,192 @@ func TestLogRangeTimes(t *testing.T) {
 		}
 	})
 }
+
+// logReadTestTool is a Claude Code call of a command and its failed result.
+func logReadTestTool(id, command string) (string, string) {
+	call := `{"type":"assistant","message":{"content":[{"type":"text","text":"Running ` + id + `"},{"type":"tool_use","id":"` + id + `","name":"Bash","input":{"command":"` + command + `"}}]}}`
+	result := `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"` + id + `","content":"Exit code 1\nfailed","is_error":true}]}}`
+	return call, result
+}
+
+func TestLogRangeSessions(t *testing.T) {
+	ms := func(seconds int) int64 { return logReadTestDay.Add(time.Duration(seconds) * time.Second).UnixMilli() }
+	t.Run("ten sources in time order, NightAgent's own first at equal times", func(t *testing.T) {
+		var steps []string
+		for i := 9; i >= 1; i-- {
+			steps = append(steps, fmt.Sprintf("%02da-step.md", i))
+		}
+		night := logReadTestRun("2026-12-18_1700", steps...)
+		e, s := logReadTestEngine(t, night)
+		var records []string
+		for second := 0; second < 30; second += 3 {
+			records = append(records, logReadTestRecord(time.UnixMilli(ms(second)), "run.started", where{}, fmt.Sprintf("app %02d", second), nil))
+		}
+		logReadTestFile(t, s, logReadTestDay, records...)
+		for i, name := range steps {
+			var lines []string
+			var times []int64
+			for second := i % 3; second < 30; second += 3 {
+				lines = append(lines, fmt.Sprintf("%s %02d", name, second))
+				times = append(times, ms(second))
+			}
+			logReadTestSession(t, s, where{Run: night.ID, Step: name}, lines, times, time.Time{})
+		}
+		_, rows, end := logReadTestRange(t, e, logQuery{From: logReadTestDay, To: logReadTestDay.Add(30 * time.Second), App: true, AllSteps: true})
+		if len(rows) != 10+9*10 || end.Rows != len(rows) || len(end.Last) != 10 {
+			t.Fatalf("%d rows, end %+v", len(rows), end)
+		}
+		for i := 1; i < len(rows); i++ {
+			a, b := rows[i-1], rows[i]
+			if b.TS < a.TS || b.TS == a.TS && (strings.HasPrefix(b.Ref, "a:") && strings.HasPrefix(a.Ref, "s:") || a.Step > b.Step && b.Step != "") {
+				t.Fatalf("row %d (%s) comes after %s", i, b.Message, a.Message)
+			}
+		}
+		if rows[0].Message != "app 00" || rows[1].Message != "03a-step.md 00" || rows[2].Message != "06a-step.md 00" || rows[3].Message != "09a-step.md 00" {
+			t.Errorf("at the first second: %s", logReadTestMessages(rows[:4]))
+		}
+		if rows[1].Event != "session.output" || rows[1].Run != night.ID || rows[1].Step != "03a-step.md" || rows[1].Level != "info" || rows[1].Data["attempt"] != 0 || rows[1].Exact != nil {
+			t.Errorf("a session row is %+v", rows[1])
+		}
+	})
+	t.Run("a range that begins inside a session", func(t *testing.T) {
+		at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
+		e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step))
+		call, result := logReadTestTool("t1", "make test")
+		lines := []string{"[NightAgent] attempt at 2026-12-18T17:00:00+02:00 (resuming: false)", "[NightAgent] attempt at 2026-12-18T17:00:01+02:00 (resuming: true)", call, result, "after"}
+		logReadTestSession(t, s, at, lines, []int64{ms(0), ms(1), ms(2), ms(10), ms(11)}, time.Time{})
+		_, rows, _ := logReadTestRange(t, e, logQuery{From: time.UnixMilli(ms(10)), Steps: []where{at}})
+		if got := logReadTestMessages(rows); got != "Bash failed (exit 1): make test after" || rows[0].Data["attempt"] != 2 || rows[0].Data["input"] != "make test" {
+			t.Fatalf("rows %q %v", got, rows[0].Data)
+		}
+		_, rows, _ = logReadTestRange(t, e, logQuery{From: time.UnixMilli(ms(2)), To: time.UnixMilli(ms(10)), Steps: []where{at}})
+		if got := logReadTestMessages(rows); got != "Running t1 Bash: make test" || rows[0].Ref != fmt.Sprintf("s:%s/%s:%d:0", at.Run, at.Step, len(lines[0])+len(lines[1])+2) || rows[1].Ref[len(rows[1].Ref)-2:] != ":1" {
+			t.Fatalf("rows %q, refs %s %s", got, rows[0].Ref, rows[1].Ref)
+		}
+	})
+	t.Run("a step without a log and a log that ended before the range", func(t *testing.T) {
+		at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
+		e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step, "02a-none.md"))
+		logReadTestSession(t, s, at, []string{"old"}, []int64{ms(0)}, logReadTestDay)
+		_, rows, end := logReadTestRange(t, e, logQuery{From: logReadTestDay.Add(time.Hour), AllSteps: true})
+		if len(rows) != 0 || end.Note != "" {
+			t.Fatalf("rows %v, end %+v", rows, end)
+		}
+	})
+}
+
+// TestLogRangeLimit stops exactly at a limit, and the parts that go on behind
+// last are together the whole range, without a row twice.
+func TestLogRangeLimit(t *testing.T) {
+	at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
+	other := where{Run: at.Run, Step: "02a-docs.md"}
+	moment := logReadTestDay.Add(time.Minute)
+	// collect reads the range in parts of the given limits, each behind the last of the one before.
+	collect := func(t *testing.T, e *engine, q logQuery) ([]string, int) {
+		t.Helper()
+		var refs []string
+		seen := map[string]bool{}
+		parts := 0
+		for {
+			_, rows, end := logReadTestRange(t, e, q)
+			parts++
+			for _, row := range rows {
+				if seen[row.Ref] {
+					t.Fatalf("%s came twice, in part %d", row.Ref, parts)
+				}
+				seen[row.Ref] = true
+				refs = append(refs, row.Ref)
+			}
+			if end.MoreFrom == "" {
+				return refs, parts
+			}
+			if len(rows) == 0 || end.MoreFrom < logsStamp(time.UnixMilli(rows[len(rows)-1].TS)) {
+				t.Fatalf("more_from %s after %d rows", end.MoreFrom, len(rows))
+			}
+			q.After = nil
+			for _, ref := range end.Last {
+				parsed, err := parseLogRef(ref)
+				must(t, err)
+				q.After = append(q.After, parsed)
+			}
+		}
+	}
+	t.Run("in the middle of 500 rows with the same time", func(t *testing.T) {
+		e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step, other.Step))
+		var records []string
+		for i := 0; i < 300; i++ {
+			records = append(records, logReadTestRecord(moment, "run.started", where{}, fmt.Sprint(i), nil))
+		}
+		logReadTestFile(t, s, moment, records...)
+		var lines, otherLines []string
+		var times, otherTimes []int64
+		for i := 0; i < 50; i++ {
+			call, result := logReadTestTool(fmt.Sprintf("c%d", i), "go test")
+			lines = append(lines, call, result) // a call gives two rows, a result one
+			times = append(times, moment.UnixMilli(), moment.UnixMilli())
+			otherLines = append(otherLines, fmt.Sprintf("plain %d", i))
+			otherTimes = append(otherTimes, moment.UnixMilli())
+		}
+		logReadTestSession(t, s, at, lines, times, time.Time{})
+		logReadTestSession(t, s, other, otherLines, otherTimes, time.Time{})
+		q := logQuery{From: logReadTestDay, App: true, AllSteps: true}
+		_, all, _ := logReadTestRange(t, e, q)
+		if len(all) != 300+150+50 {
+			t.Fatalf("%d rows", len(all))
+		}
+		var whole []string
+		for _, row := range all {
+			whole = append(whole, row.Ref)
+		}
+		for _, limit := range []int{1, 7, 250, 299, 301, 499} {
+			q.MaxRows = limit
+			refs, parts := collect(t, e, q)
+			if !reflect.DeepEqual(refs, whole) || parts != (len(whole)+limit-1)/limit {
+				t.Fatalf("with %d rows at once: %d rows in %d parts, want %d", limit, len(refs), parts, len(whole))
+			}
+		}
+	})
+	t.Run("a limit of text", func(t *testing.T) {
+		e, s := logReadTestEngine(t)
+		var records []string
+		for i := 0; i < 100; i++ {
+			records = append(records, logReadTestRecord(moment.Add(time.Duration(i)*time.Millisecond), "run.started", where{}, fmt.Sprintf("%03d", i), nil))
+		}
+		logReadTestFile(t, s, moment, records...)
+		size := int64(len(records[0]) - 1)
+		q := logQuery{From: logReadTestDay, App: true, MaxBytes: 10*size + size/2}
+		_, rows, end := logReadTestRange(t, e, q)
+		if len(rows) != 10 || end.MoreFrom != logsStamp(moment.Add(10*time.Millisecond)) {
+			t.Fatalf("%d rows, more from %s", len(rows), end.MoreFrom)
+		}
+		refs, _ := collect(t, e, q)
+		if len(refs) != 100 {
+			t.Fatalf("%d rows in all", len(refs))
+		}
+	})
+	t.Run("200,000 rows", func(t *testing.T) {
+		e, s := logReadTestEngine(t)
+		var b strings.Builder
+		for i := 0; i < logsMaxRows+500; i++ {
+			b.WriteString(logReadTestRecord(moment.Add(time.Duration(i)*time.Millisecond), "run.started", where{}, "r", nil))
+		}
+		logReadTestFile(t, s, moment, b.String())
+		q := logQuery{From: logReadTestDay, App: true, MaxRows: logsMaxRows, MaxBytes: logsMaxBytes}
+		count := 0
+		end, err := e.logRange(context.Background(), q, func(row logRow) error {
+			count++
+			return nil
+		})
+		must(t, err)
+		if count != logsMaxRows+1 || end.Rows != logsMaxRows || end.MoreFrom != logsStamp(moment.Add(logsMaxRows*time.Millisecond)) {
+			t.Fatalf("%d lines, end %d rows, more from %s", count, end.Rows, end.MoreFrom)
+		}
+		after, err := parseLogRef(end.Last[0])
+		must(t, err)
+		q.After = []logRef{after}
+		_, rows, end := logReadTestRange(t, e, q)
+		if len(rows) != 500 || end.MoreFrom != "" || rows[0].TS != moment.Add(logsMaxRows*time.Millisecond).UnixMilli() {
+			t.Fatalf("the rest: %d rows, %+v", len(rows), end)
+		}
+	})
+}
