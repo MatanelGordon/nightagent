@@ -337,3 +337,12 @@ func TestEventJournal(t *testing.T) {
 		t.Errorf("health: %+v", h)
 	}
 }
+
+// A case of section 3 of tests.md, run by TestEveryEvent, and an example for
+// the cases of the other events.
+var _ = addEventCases(eventCase{event: "service.stopped", variant: "close", cause: func(t *testing.T, got *capturedEvents) {
+	engineFor(t, testSettings(t, nil)).close()
+	if stopped := got.named("service.stopped"); len(stopped) != 1 || stopped[0].Data["reason"] != "finished" || stopped[0].Data["mode"] != "run-now" {
+		t.Errorf("stopped: %+v", stopped)
+	}
+}})

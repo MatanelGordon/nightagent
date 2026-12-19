@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -551,7 +553,7 @@ cat "$HARNESS_DIR/codex.jsonl"
 	e := engineFor(t, s)
 	defer e.close()
 	e.mu.Lock()
-	r, err := e.start(time.Now())
+	r, err := e.trigger("manual", time.Now())
 	if err == nil {
 		r.Steps[0].Session, r.Steps[0].Harness = "gone", "codex"
 	}
@@ -563,5 +565,32 @@ cat "$HARNESS_DIR/codex.jsonl"
 	}
 	if _, err := os.Stat(filepath.Join(s.folder("results"), r.ID, "1a-work.md")); errors.Is(err, os.ErrNotExist) {
 		t.Fatal("no result was written")
+	}
+}
+
+// TestLastLines hides secrets in the last lines of an attempt before it cuts them.
+func TestLastLines(t *testing.T) {
+	secret := "sk-ant-api03-secret"
+	cut := strings.Repeat("x", 298) + secret + " and more"
+	got := lastLines("first\n"+cut, newScrubber([]string{secret}))
+	if len(got) != 2 || got[0] != "first" || strings.Contains(got[1], "s") || utf8.RuneCountInString(got[1]) != 300 || !strings.HasSuffix(got[1], "x[…") {
+		t.Fatalf("a secret at character 299: %q", got)
+	}
+	var many []string
+	for i := 1; i <= 20; i++ {
+		many = append(many, fmt.Sprintf("line %d", i))
+	}
+	if got := lastLines(strings.Join(many, "\n"), newScrubber(nil)); strings.Join(got, ",") != strings.Join(many[12:], ",") {
+		t.Fatalf("20 lines: %q", got)
+	}
+	trace := "TypeError: x is undefined\n    at run (/app/a.js:1:2)\n    at main (/app/b.js:3:4)\n\n"
+	if got := lastLines(trace, newScrubber(nil)); len(got) != 1 || got[0] != "TypeError: x is undefined" {
+		t.Fatalf("a stack trace: %q", got)
+	}
+	if got := lastLines("", newScrubber(nil)); len(got) != 0 {
+		t.Fatalf("no output: %q", got)
+	}
+	if got := lastLines(strings.Repeat("ü", 400), newScrubber(nil)); utf8.RuneCountInString(got[0]) != 300 || !utf8.ValidString(got[0]) {
+		t.Fatalf("a long line: %q", got)
 	}
 }

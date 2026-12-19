@@ -67,6 +67,9 @@ func environmentSecrets() []string {
 
 // cutText shortens a text to at most limit characters. What is cut ends with ….
 func cutText(text string, limit int) string {
+	if limit < 1 {
+		return ""
+	}
 	if utf8.RuneCountInString(text) <= limit {
 		return text
 	}

@@ -46,10 +46,10 @@ func manual(t *testing.T, s *settings) *manualScheduler {
 	return m
 }
 
-// stop releases the folder lock, as the end of the process would.
+// stop closes the log and releases the folder lock, as the end of the process
+// would. A second call does nothing.
 func (m *manualScheduler) stop() {
-	m.e.tasks.Wait()
-	m.e.lock.Close()
+	m.e.shutdown("finished", nil)
 }
 
 func (m *manualScheduler) add(id, rule, prompt string) {
@@ -88,7 +88,7 @@ func (m *manualScheduler) finishRun(r *run, status string, now time.Time) {
 	m.e.mu.Lock()
 	defer m.e.mu.Unlock()
 	for _, p := range r.Steps {
-		transition(p, status, "", now)
+		transition(r, p, change{state: status}, now)
 	}
 	r.Finished = now
 	must(m.t, m.e.persist(r))
@@ -224,7 +224,7 @@ func TestRecurringDispatchInboxFirst(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(s.folder("inbox"), "1a-night.md")); (err == nil) != (mode != "move") {
 				t.Fatalf("snapshot mode %s: %v", mode, err)
 			}
-			if _, err := m.e.start(five); err == nil {
+			if _, err := m.e.trigger("manual", five); err == nil {
 				t.Fatal("Run now started beside a waiting snapshot")
 			}
 			prompts(t, s, map[string]string{"1a-night.md": "Tomorrow"})
@@ -629,7 +629,7 @@ func TestRecurringDispatchFailedRunLeavesNothing(t *testing.T) {
 			must(t, os.Chmod(s.folder(blocked), 0500))
 			defer os.Chmod(s.folder(blocked), 0750)
 			now := instant(t, "2026-12-21T17:00:00Z")
-			if _, err := m.e.startScheduled(now); err == nil {
+			if _, err := m.e.trigger("schedule", now); err == nil {
 				t.Fatal("a run started without its folders")
 			}
 			for _, key := range []string{"archive", "results", "responses"} {

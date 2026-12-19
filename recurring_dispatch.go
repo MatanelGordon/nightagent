@@ -362,7 +362,7 @@ func (r *recurring) startRun(item *scheduleItem, d definition, now time.Time) {
 		audit[scheduleScriptFile] = d.Files.Script
 	}
 	work := prompt{Name: schedulePromptFile, Chain: "a", Order: 1, Slug: d.ID, Raw: d.Files.Prompt, Options: d.Options}
-	run, err := r.e.createRun(now, []prompt{work}, source, audit)
+	run, err := r.e.createRun(now, []prompt{work}, source, audit, "recurring")
 	if err != nil {
 		r.suspend("A scheduled run could not be created.", err)
 		return
