@@ -459,62 +459,7 @@ func (e *engine) dispatch(now time.Time) {
 	for _, r := range e.runs {
 		changed := false
 		if r.Finished.IsZero() {
-			chainState := map[string]string{}
-			active := map[string]bool{}
-			for _, p := range r.Steps {
-				if p.Status == "running" || p.Status == "waiting_for_budget" || p.Status == "retrying" {
-					active[p.Chain] = true
-				}
-			}
-			allDone := true
-			for _, p := range r.Steps {
-				j := job{r.ID, p.Name}
-				previous := chainState[p.Chain]
-				if previous == "blocked" && p.Status == "not_started" {
-					transition(r, p, change{state: "skipped", note: "Earlier step in this chain failed or was canceled"}, now)
-					changed = true
-				}
-				if !terminal(p.Status) && e.workers[j] == nil {
-					switch {
-					case previous == "blocked":
-						transition(r, p, change{state: "skipped", note: "Earlier step in this chain failed or was canceled"}, now)
-						changed = true
-					case p.Attempts == 0 && !r.Stop.IsZero() && !now.Before(r.Stop):
-						transition(r, p, change{state: "not_started", note: "Past configured stop time"}, now)
-						changed = true
-					case !r.Stop.IsZero() && !now.Before(r.Stop):
-						transition(r, p, change{state: "failed", note: "Execution window closed before the next attempt"}, now)
-						e.queueReport(p)
-						changed = true
-					case p.Status == "waiting_for_budget" && !r.Cutoff.IsZero() && !now.Before(r.Cutoff):
-						transition(r, p, change{state: "failed", note: "Budget retry cutoff reached"}, now)
-						e.queueReport(p)
-						changed = true
-					case previous == "" && r == owner && !r.Paused && !p.Next.After(now) && (active[p.Chain] || len(active) < e.s.integer("chains", "max_parallel_chains")):
-						active[p.Chain] = true
-						e.launch(r, p, now)
-						changed = true
-					}
-				}
-				switch p.Status {
-				case "failed", "canceled", "skipped":
-					chainState[p.Chain] = "blocked"
-				case "not_started":
-					if chainState[p.Chain] == "" {
-						chainState[p.Chain] = "pending"
-					}
-				case "done":
-				default:
-					allDone = false
-					if chainState[p.Chain] == "" {
-						chainState[p.Chain] = "pending"
-					}
-				}
-			}
-			if allDone {
-				r.Finished = now
-				changed = true
-			}
+			changed = e.advance(r, r == owner, now)
 		}
 		if changed {
 			e.persist(r)
@@ -530,6 +475,87 @@ func (e *engine) dispatch(now time.Time) {
 	if e.recurring != nil {
 		e.recurring.dispatch(now)
 	}
+}
+
+// advance moves the steps of an unfinished run on: it skips those behind a
+// failed step, ends those that ran out of time, launches the next ones, and
+// finishes the run when every step has ended. owner says whether the run may
+// launch steps.
+func (e *engine) advance(r *run, owner bool, now time.Time) bool {
+	changed := false
+	chainState := map[string]string{}
+	blocker := map[string]string{} // the step that blocked its chain
+	active := map[string]bool{}
+	for _, p := range r.Steps {
+		if p.Status == "running" || p.Status == "waiting_for_budget" || p.Status == "retrying" {
+			active[p.Chain] = true
+		}
+	}
+	allDone := true
+	for _, p := range r.Steps {
+		previous := chainState[p.Chain]
+		idle := !terminal(p.Status) && e.workers[job{r.ID, p.Name}] == nil
+		stopped := !r.Stop.IsZero() && !now.Before(r.Stop)
+		moved := true
+		switch {
+		case previous == "blocked" && (idle || p.Status == "not_started"):
+			transition(r, p, change{event: stepSkipped, state: "skipped", note: "Earlier step in this chain failed or was canceled", message: fmt.Sprintf("%s was skipped, because %s did not finish", stepTitle(p), outputName(blocker[p.Chain], "")), fields: fields{"chain": p.Chain, "because": blocker[p.Chain]}}, now)
+		case !idle:
+			moved = false
+		case p.Attempts == 0 && stopped:
+			transition(r, p, change{event: stepNotStarted, state: "not_started", note: "Past configured stop time", message: stepTitle(p) + " did not start, because the stop time of the run came first", fields: fields{"chain": p.Chain, "stop_at": r.Stop.UTC(), "err": "stop time reached"}}, now)
+		case stopped:
+			transition(r, p, change{event: stepFailed, state: "failed", note: "Execution window closed before the next attempt", message: stepTitle(p) + " failed, because the stop time came before its next attempt", fields: endedByTime(p, "stop_time", "the stop time came before the next attempt", now)}, now)
+			e.queueReport(p)
+		case p.Status == "waiting_for_budget" && !r.Cutoff.IsZero() && !now.Before(r.Cutoff):
+			transition(r, p, change{event: stepFailed, state: "failed", note: "Budget retry cutoff reached", message: stepTitle(p) + " failed, because the usage limit did not end before the cutoff", fields: endedByTime(p, "cutoff", "the cutoff came while the step waited for a usage limit", now)}, now)
+			e.queueReport(p)
+		case previous == "" && owner && !r.Paused && !p.Next.After(now) && (active[p.Chain] || len(active) < e.s.integer("chains", "max_parallel_chains")):
+			active[p.Chain] = true
+			e.launch(r, p, now)
+		default:
+			moved = false
+		}
+		changed = changed || moved
+		switch p.Status {
+		case "failed", "canceled", "skipped":
+			chainState[p.Chain] = "blocked"
+			if blocker[p.Chain] == "" {
+				blocker[p.Chain] = p.Name
+			}
+		case "not_started":
+			if chainState[p.Chain] == "" {
+				chainState[p.Chain] = "pending"
+			}
+		case "done":
+		default:
+			allDone = false
+			if chainState[p.Chain] == "" {
+				chainState[p.Chain] = "pending"
+			}
+		}
+	}
+	if allDone {
+		r.Finished = now
+		changed = true
+	}
+	return changed
+}
+
+// stepTitle names a step in a message: its file without .md.
+func stepTitle(p *step) string { return outputName(p.Name, "") }
+
+// endedByTime are the fields of a step that failed because its time ran out.
+func endedByTime(p *step, cause, err string, now time.Time) fields {
+	return fields{"cause": cause, "err": err, "attempts": p.Attempts, "waits": p.Waits, "duration_s": secondsSince(p.Started, now), "answer_saved": false}
+}
+
+// secondsSince is the whole seconds from start to now, or 0 without a start.
+func secondsSince(start, now time.Time) int {
+	if start.IsZero() {
+		return 0
+	}
+	return int(now.Sub(start).Seconds())
 }
 
 // dispatchInbox starts the nightly run once, in its configured minute.
@@ -608,7 +634,7 @@ func (e *engine) control(r *run, p *step, action string) error {
 		if cancel := e.workers[job{r.ID, p.Name}]; cancel != nil {
 			cancel()
 		}
-		transition(r, p, change{state: "canceled", note: "Canceled by operator"}, now)
+		transition(r, p, change{event: stepCanceled, state: "canceled", note: "Canceled by operator", message: stepTitle(p) + " was canceled by the operator", fields: fields{"was": p.Status}}, now)
 	case "retry", "rerun":
 		if p == nil || !terminal(p.Status) {
 			return errors.New("select a finished step")
@@ -645,11 +671,12 @@ func (e *engine) control(r *run, p *step, action string) error {
 			}
 		}
 		for _, q := range affected {
-			os.Remove(filepath.Join(e.s.folder("results"), r.ID, outputName(q.Name, ".md")))
-			os.Remove(filepath.Join(e.s.folder("results"), r.ID, outputName(q.Name, ".diff")))
-			os.Remove(filepath.Join(e.s.folder("responses"), r.ID, outputName(q.Name, ".html")))
+			requeued := fields{"action": action}
+			if leftover := e.removeResults(r.ID, q.Name); len(leftover) > 0 {
+				requeued["leftover"] = leftover
+			}
 			resetStep(q, now)
-			transition(r, q, change{state: "queued", note: "Requeued by operator"}, now)
+			transition(r, q, change{event: stepRequeued, state: "queued", note: "Requeued by operator", message: fmt.Sprintf("%s is queued again for a %s", stepTitle(q), action), fields: requeued}, now)
 		}
 		r.Finished = time.Time{}
 		r.Stop = time.Time{}
@@ -671,6 +698,23 @@ func (e *engine) control(r *run, p *step, action string) error {
 	e.notify()
 	return nil
 }
+
+// removeResults removes the answer, the patch and the report of a step that
+// runs again, and returns the files that stayed. One that was never there is normal.
+func (e *engine) removeResults(id, name string) []string {
+	var leftover []string
+	for _, path := range []string{
+		filepath.Join(e.s.folder("results"), id, outputName(name, ".md")),
+		filepath.Join(e.s.folder("results"), id, outputName(name, ".diff")),
+		filepath.Join(e.s.folder("responses"), id, outputName(name, ".html")),
+	} {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			leftover = append(leftover, path)
+		}
+	}
+	return leftover
+}
+
 func outputName(name, extension string) string {
 	return strings.TrimSuffix(name, filepath.Ext(name)) + extension
 }
