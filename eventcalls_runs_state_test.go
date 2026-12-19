@@ -1,0 +1,67 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Records around a state of a run that cannot be saved (review round 1).
+
+// lateSession is a harness that names its session after 0.8 s and answers a second later.
+const lateSession = "#!/bin/sh\nsleep 0.8\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"late-session\"}'\nsleep 1\necho '{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"late-session\",\"result\":\"Done\"}'\n"
+
+// folderInPlace puts a folder where run.json of the run is.
+func folderInPlace(t *testing.T, e *engine, id string) {
+	t.Helper()
+	state := e.statePath(id)
+	must(t, os.Remove(state))
+	must(t, os.MkdirAll(state, 0750))
+	write(t, filepath.Join(state, "keep"), "a folder in place of run.json")
+}
+
+// workersGone waits until the engine runs no attempt.
+func workersGone(t *testing.T, e *engine) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		e.mu.Lock()
+		count := len(e.workers)
+		e.mu.Unlock()
+		if count == 0 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("an attempt is still running")
+}
+
+var _ = addEventCases(
+	eventCase{event: "run.state_failed", variant: "session not saved", cause: func(t *testing.T, got *capturedEvents) {
+		// NightAgent does not stop when the session of a step cannot be saved, so
+		// step.interrupted would be false. The step keeps its state until a restart.
+		script := filepath.Join(t.TempDir(), "late-session")
+		must(t, os.WriteFile(script, []byte(lateSession), 0700))
+		s := quietSettings(t, func(c config) { c["harness"]["command"] = []string{script, "{prompt}"} })
+		e, id := startNight(t, s, map[string]string{"1a-work.md": "Work"})
+		finish(t, e, id, stepIn("1a-work.md", "running"))
+		folderInPlace(t, e, id)
+		if _, ok := got.waitFor("run.state_failed", 5*time.Second); !ok {
+			t.Fatal("no run.state_failed")
+		}
+		workersGone(t, e)
+		if names := strings.Join(stepRecords(got, "1a-work.md"), " "); names != "step.started" {
+			t.Fatalf("step records: %s", names)
+		}
+		locked(e, id, func(r *run) {
+			if p := r.getStep("1a-work.md"); p.Status != "running" || p.Attempts != 1 {
+				t.Errorf("step: %s after %d attempts", p.Status, p.Attempts)
+			}
+		})
+		if failed := got.named("run.state_failed"); !is(failed[0], "file", e.statePath(id)) || failed[0].Run != id {
+			t.Fatalf("state failed: %+v", failed)
+		}
+	}},
+)
