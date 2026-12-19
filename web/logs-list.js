@@ -602,20 +602,29 @@
       steps ? el('div', {class: 'logs-step-said'}) : null,
       list,
       el('div', {class: 'actions'},
-        button('Only this event', () => setFilter({...filter, events: [row.event]})),
-        row.run ? button('Only this run', () => setFilter({...filter, run: row.run, step: ''})) : null,
-        steps ? button('Only this step', () => setFilter({...filter, run: row.run, step: row.step})) : null,
-        button('Around this moment', () => setFilter({from: row.ts - AROUND_MS, to: row.ts + AROUND_MS + 1})),
+        button('Only this event', () => narrow({...filter, events: [row.event]})),
+        row.run ? button('Only this run', () => narrow({...filter, run: row.run, step: ''})) : null,
+        steps ? button('Only this step', () => narrow({...filter, run: row.run, step: row.step})) : null,
+        button('Around this moment', () => narrow({from: row.ts - AROUND_MS, to: row.ts + AROUND_MS + 1})),
         session ? button('Full text', () => raw(row, 'text', 0)) : null,
         session ? button('Raw line', () => raw(row, 'line', 0)) : null,
         button('Copy as JSON', () => copy(row)),
-        button('Ask about this', () => logsPage.ask('What happened in row #' + row.id + ' (' + row.event + (row.step ? ' of ' + stepName(row.step) : '') + ' at ' + row.time.slice(0, 19) + ')?')),
+        button('Ask about this', () => {
+          if (PHONE.matches) close(false);
+          logsPage.ask('What happened in row #' + row.id + ' (' + row.event + (row.step ? ' of ' + stepName(row.step) : '') + ' at ' + row.time.slice(0, 19) + ')?');
+        }),
         steps ? el('a', {class: 'btn', href: '#step/' + encodeURIComponent(row.run) + '/' + encodeURIComponent(row.step)}, 'Open step') : null,
         steps && FAILED_OFFERED.includes(row.event) ? button('Failed commands of this step', () => failedCommands(row)) : null),
       el('div', {class: 'logs-copied', role: 'status'}),
       el('div', {class: 'logs-raw'})
     ];
     return parts;
+  }
+
+  // A filter from the details. On a phone the details cover the list, so they close.
+  async function narrow(next) {
+    await setFilter(next);
+    if (PHONE.matches) close();
   }
 
   // The hint of the registry, or the one for a field of this row, such as cause=cutoff.
@@ -675,16 +684,18 @@
   async function failedCommands(row) {
     const source = row.run + '/' + row.step;
     const state = logsDB.state;
-    said('Adding the session of ' + stepName(row.step) + '…');
+    close(false);
     let session = (await stepOf(row))?.session;
-    if (!state.range?.allSteps && !(state.sources || []).includes(source)) {
+    if (session !== 'removed' && session !== 'none' && !state.range?.allSteps && !(state.sources || []).includes(source)) {
+      said('Adding the session of ' + stepName(row.step) + '…');
       const added = await logsPage.addStep(row.run, row.step);
       if (added.reason === 'replaced') return;
       session = added.session ?? session;
     }
     const gone = sessionText(row, session);
-    if (session === 'removed' || session === 'none') {
+    if (session === 'removed' || session === 'none' || /^The session of this step is gone/.test(gone)) {
       said(gone || 'This step has no session.');
+      goTo(active, true);
       return;
     }
     const failed = {run: row.run, step: row.step, events: ['session.tool_failed']};
@@ -697,7 +708,6 @@
       await setFilter(last);
       said('No command failed in this session. Its last ' + LAST_ROWS + ' rows are shown instead.' + after, [], JSON.stringify(tidy(last)));
     }
-    close(false);
     goTo(0, true);
   }
 
