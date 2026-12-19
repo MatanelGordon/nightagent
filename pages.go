@@ -3,7 +3,9 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -82,9 +84,13 @@ func serveResponse(w http.ResponseWriter, r *http.Request, s *settings, base str
 		notStored(w)
 		return
 	}
-	location, ok := regularFile(s.folder("responses"), parts[0], name)
-	if !ok || filepath.Ext(name) != ".html" {
+	if filepath.Ext(name) != ".html" {
 		notStored(w)
+		return
+	}
+	location, err := regularFile(s.folder("responses"), parts[0], name)
+	if err != nil {
+		notServed(w, r, err)
 		return
 	}
 	// Links in the overview are relative, so it needs the trailing slash.
@@ -96,30 +102,41 @@ func serveResponse(w http.ResponseWriter, r *http.Request, s *settings, base str
 }
 
 func serveResult(w http.ResponseWriter, r *http.Request, s *settings, parts []string) {
-	if len(parts) == 2 {
-		location, ok := regularFile(s.folder("results"), parts[0], parts[1])
-		if kind := resultTypes[filepath.Ext(parts[1])]; ok && kind != "" {
-			serveFile(w, r, location, kind)
-			return
-		}
+	if len(parts) != 2 || resultTypes[filepath.Ext(parts[1])] == "" {
+		notStored(w)
+		return
 	}
-	notStored(w)
+	location, err := regularFile(s.folder("results"), parts[0], parts[1])
+	if err != nil {
+		notServed(w, r, err)
+		return
+	}
+	serveFile(w, r, location, resultTypes[filepath.Ext(parts[1])])
 }
 
 func serveClaudePage(w http.ResponseWriter, r *http.Request, s *settings, parts []string) {
-	if len(parts) == 2 && filepath.Ext(parts[1]) == ".html" {
-		if location, ok := regularFile(s.folder("results"), parts[0], outputName(parts[1], ".md")); ok {
-			answer, err := os.ReadFile(location)
-			if page := htmlPage(string(answer)); err == nil && page != "" {
-				w.Header().Set("Cache-Control", "no-cache")
-				w.Header().Set("Content-Security-Policy", claudePolicy)
-				w.Header().Set("Content-Type", "text/html; charset=utf-8")
-				http.ServeContent(w, r, "", time.Time{}, strings.NewReader(page+"\n"+outsideLinks))
-				return
-			}
-		}
+	if len(parts) != 2 || filepath.Ext(parts[1]) != ".html" {
+		notStored(w)
+		return
 	}
-	notStored(w)
+	location, err := regularFile(s.folder("results"), parts[0], outputName(parts[1], ".md"))
+	var answer []byte
+	if err == nil {
+		answer, err = os.ReadFile(location)
+	}
+	if err != nil {
+		notServed(w, r, err)
+		return
+	}
+	page := htmlPage(string(answer))
+	if page == "" {
+		notStored(w)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Content-Security-Policy", claudePolicy)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	http.ServeContent(w, r, "", time.Time{}, strings.NewReader(page+"\n"+outsideLinks))
 }
 
 // notStored is a 404 the viewer can show. The app's own policy would leave a blank frame.
@@ -128,14 +145,34 @@ func notStored(w http.ResponseWriter) {
 	http.Error(w, "This file does not exist. Claude may have stopped before it answered, or the file was removed from the share.", http.StatusNotFound)
 }
 
-// regularFile joins root, run and name. It refuses hidden names, symlinks and folders.
-func regularFile(root, run, name string) (string, bool) {
+// notServed answers a file that could not be served with notStored. Unless the
+// file does not exist or was refused, the share has a problem, and that is a
+// request.failed.
+func notServed(w http.ResponseWriter, r *http.Request, err error) {
+	if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errRefused) {
+		failedRequest(r, http.StatusNotFound, err)
+	}
+	notStored(w)
+}
+
+// errRefused is a file that is never served: a hidden name, a link or a folder.
+var errRefused = errors.New("this file is not served")
+
+// regularFile joins root, run and name. It refuses hidden names, symlinks and
+// folders with errRefused.
+func regularFile(root, run, name string) (string, error) {
 	if !safeName(run) || !safeName(name) {
-		return "", false
+		return "", errRefused
 	}
 	location := filepath.Join(root, run, name)
 	info, err := os.Lstat(location)
-	return location, err == nil && info.Mode().IsRegular()
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errRefused
+	}
+	return location, nil
 }
 
 // serveFile sends one file. http.ServeFile cannot be used for index.html: it
@@ -143,13 +180,13 @@ func regularFile(root, run, name string) (string, bool) {
 func serveFile(w http.ResponseWriter, r *http.Request, location, contentType string) {
 	file, err := os.Open(location)
 	if err != nil {
-		notStored(w)
+		notServed(w, r, err)
 		return
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		notStored(w)
+		notServed(w, r, err)
 		return
 	}
 	// Reports are written again in place, so a browser must ask before it shows a copy.
@@ -203,7 +240,7 @@ func (e *engine) readRuns(w http.ResponseWriter, r *http.Request, view func(*htt
 	}
 	e.mu.Unlock()
 	if err != nil {
-		respondError(w, err)
+		respondError(w, r, err)
 		return
 	}
 	tag := fmt.Sprintf(`"%x"`, sha256.Sum256(body))

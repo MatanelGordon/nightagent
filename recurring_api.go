@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -37,16 +36,16 @@ func (e *engine) scheduleAPI(w http.ResponseWriter, req *http.Request, parts []s
 	r := e.recurring
 	e.mu.Unlock()
 	if r == nil {
-		respondError(w, errNotRunning())
+		respondError(w, req, errNotRunning())
 		return
 	}
 	methods, id := r.routes(parts)
 	if methods == nil {
-		respondError(w, notFound())
+		respondError(w, req, notFound())
 		return
 	}
 	if id != "" && !validScheduleID(id) {
-		respondError(w, newScheduleError(http.StatusBadRequest, "invalid_request", "Invalid schedule ID."))
+		respondError(w, req, newScheduleError(http.StatusBadRequest, "invalid_request", "Invalid schedule ID."))
 		return
 	}
 	handler := methods[req.Method]
@@ -54,12 +53,12 @@ func (e *engine) scheduleAPI(w http.ResponseWriter, req *http.Request, parts []s
 		for method := range methods {
 			w.Header().Add("Allow", method)
 		}
-		respondError(w, newScheduleError(http.StatusMethodNotAllowed, "method_not_allowed", "This method is not allowed here."))
+		respondError(w, req, newScheduleError(http.StatusMethodNotAllowed, "method_not_allowed", "This method is not allowed here."))
 		return
 	}
 	value, err := handler(w, req, id)
 	if err != nil {
-		respondError(w, err)
+		respondError(w, req, err)
 		return
 	}
 	if req.Method == http.MethodPost && len(parts) == 0 {
@@ -87,11 +86,12 @@ func (r *recurring) routes(parts []string) (map[string]scheduleHandler, string) 
 	return nil, ""
 }
 
-// respondError writes a scheduleError. Any other error is logged and hidden.
-func respondError(w http.ResponseWriter, err error) {
+// respondError writes a scheduleError. Any other error is hidden from the
+// browser and written to the log as request.failed.
+func respondError(w http.ResponseWriter, req *http.Request, err error) {
 	var issue *scheduleError
 	if !errors.As(err, &issue) {
-		log.Printf("schedule request: %v", err)
+		failedRequest(req, http.StatusInternalServerError, err)
 		issue = newScheduleError(http.StatusInternalServerError, "internal_error", "The request failed. See the service log.")
 	}
 	if issue.Status == http.StatusTooManyRequests {
@@ -230,6 +230,7 @@ func (r *recurring) save(ctx context.Context, input scheduleInput, previous stri
 	now := time.Now()
 	d, err := input.definition()
 	if err != nil {
+		noteCalculation(d, "save", time.Time{}, err, 0, true) // A rule that never gives a date.
 		return d, err
 	}
 	current, err := r.replaceable(d.ID, previous)
@@ -242,9 +243,16 @@ func (r *recurring) save(ctx context.Context, input scheduleInput, previous stri
 	if d.Revision == current.Revision {
 		return current, nil
 	}
+	started := time.Now()
 	first, err := r.scripts.firstDate(ctx, d, current, r.scriptsEnabled(), now)
+	took := time.Since(started)
 	if err != nil {
+		noteCalculation(d, "save", first, err, took, true)
 		return d, err
+	}
+	used := false // Whether the first date is stored with the save.
+	if !first.IsZero() {
+		defer func() { noteCalculation(d, "save", first, nil, took, used) }()
 	}
 	r.files.Lock()
 	defer r.files.Unlock()
@@ -252,13 +260,13 @@ func (r *recurring) save(ctx context.Context, input scheduleInput, previous stri
 		return d, err
 	}
 	if err = publishDefinition(r.root, d.ID, d.Files, previous); err != nil {
-		return d, storageError(err)
+		return d, storageError(d.ID, err)
 	}
 	r.e.mu.Lock()
 	defer r.e.mu.Unlock()
 	item := r.item(d.ID)
 	r.accept(item, d, now)
-	if !first.IsZero() && !item.record.Pending.IsZero() && first.After(item.record.Pending) {
+	if used = !first.IsZero() && !item.record.Pending.IsZero() && first.After(item.record.Pending); used {
 		r.update(item, item.record.calculated(first, nil))
 	}
 	r.notify()
@@ -269,13 +277,14 @@ func (r *recurring) save(ctx context.Context, input scheduleInput, previous stri
 	return d, nil
 }
 
-// storageError keeps a typed error and hides the details of any other one.
-func storageError(err error) error {
+// storageError keeps a typed error and hides the details of any other one,
+// which go to the log as schedule.save_failed.
+func storageError(id string, err error) error {
 	var issue *scheduleError
 	if errors.As(err, &issue) {
 		return issue
 	}
-	log.Printf("save schedule: %v", err)
+	events.emit(scheduleSaveFailed, where{Schedule: id}, "The schedule "+id+" could not be saved: "+err.Error(), fields{"err": err})
 	issue = newScheduleError(http.StatusServiceUnavailable, "storage_unavailable", "The schedule could not be saved. Load it again to see what was stored.")
 	issue.Retryable = true
 	return issue
@@ -391,6 +400,7 @@ func (r *recurring) handleRecalculate(w http.ResponseWriter, req *http.Request, 
 		return nil, newScheduleError(http.StatusConflict, "not_blocked", "Only an enabled schedule whose last calculation failed can be recalculated.")
 	}
 	now := time.Now()
+	events.emit(scheduleChanged, where{Schedule: id}, "The schedule "+id+" is calculated again", fields{"change": "recalculated", "revision": item.definition.Revision, "type": item.definition.Settings.Schedule.Type})
 	r.update(item, item.record.recalculate(now))
 	r.notify()
 	return r.view(item, r.latestRuns(), now), nil

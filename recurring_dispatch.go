@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -37,6 +38,17 @@ type recurring struct {
 	scanIssues []scanIssue
 	outage     *scheduleError // Set while storage problems suspend admissions.
 	cleaned    time.Time
+	// For the records of an outage. scan clears outage before it knows whether
+	// everything works again, so the suspension is remembered here: since when,
+	// and the date whose run could not be made.
+	suspendedAt time.Time
+	failedStart occurrence
+}
+
+// occurrence is one date of one schedule.
+type occurrence struct {
+	id  string
+	due time.Time
 }
 
 // scheduleItem is the live state of one schedule ID.
@@ -51,6 +63,7 @@ type scheduleItem struct {
 	held      bool
 	candidate string
 	changedAt time.Time
+	waitedFor time.Time // The date already logged as waiting for another run.
 }
 
 // startRecurring loads the schedules and begins scanning. Only the service calls
@@ -105,7 +118,7 @@ func newRecurring(e *engine, root string) (*recurring, error) {
 		r.items[id] = &scheduleItem{record: record, definition: definition{ID: id, Revision: record.Revision}}
 	}
 	for id, err := range damaged {
-		log.Printf("schedule %s: %v", id, err)
+		events.emit(scheduleStateDamaged, where{Schedule: id}, "The saved state of the schedule "+id+" cannot be read, so it does not run: "+err.Error(), fields{"file": r.store.path(id), "err": err})
 		r.item(id).damaged = newScheduleError(http.StatusServiceUnavailable, "state_unavailable", "The saved state of this schedule is damaged. Restore or remove "+r.store.path(id)+", then restart NightAgent.")
 	}
 	r.reconcileRuns()
@@ -130,6 +143,8 @@ func (r *recurring) reconcileRuns() {
 			continue
 		}
 		if item := r.item(run.Origin.ScheduleID); run.Origin.AdmittedAt.After(item.record.Consumed) {
+			events.emit(scheduleStateRepaired, where{Schedule: run.Origin.ScheduleID}, "The saved state of the schedule "+run.Origin.ScheduleID+" did not know its run "+run.ID+" and was corrected",
+				fields{"last_run": run.ID, "err": "the state was older than the last run"})
 			r.update(item, item.record.admitted(run.Origin.AdmittedAt))
 		}
 	}
@@ -180,9 +195,10 @@ func (r *recurring) scan(now time.Time) {
 	defer r.e.mu.Unlock()
 	r.scanned = now
 	if err != nil { // Never mistake an unreachable share for deleted schedules.
-		r.suspend("The scheduled folder cannot be read.", err)
+		r.suspend("folder", "The scheduled folder cannot be read.", err)
 		return
 	}
+	noteScanIssues(r.scanIssues, issues)
 	r.outage, r.scanIssues, r.lastScan = nil, issues, now
 	for id := range found {
 		r.item(id)
@@ -190,6 +206,39 @@ func (r *recurring) scan(now time.Time) {
 	for id, item := range r.items {
 		r.observe(item, found[id], now)
 	}
+	r.noteResumed(now)
+}
+
+// noteScanIssues writes schedule.invalid for each problem of the folder that
+// the scan before did not have.
+func noteScanIssues(before, now []scanIssue) {
+	for _, issue := range now {
+		if slices.ContainsFunc(before, func(old scanIssue) bool {
+			return old.Entry == issue.Entry && old.Issue.Code == issue.Issue.Code && old.Issue.Message == issue.Issue.Message
+		}) {
+			continue
+		}
+		at := where{}
+		if validScheduleID(issue.Entry) {
+			at.Schedule = issue.Entry
+		}
+		events.emit(scheduleInvalid, at, "The entry "+issue.Entry+" of the scheduled folder cannot be used: "+issue.Issue.Message,
+			fields{"code": issue.Issue.Code, "file": issue.Entry, "err": issue.Issue.Message})
+	}
+}
+
+// noteResumed writes schedule.resumed when nothing suspends recurring prompts
+// any more. A run that could not be made counts until one is made or its date
+// is gone.
+func (r *recurring) noteResumed(now time.Time) {
+	if item := r.items[r.failedStart.id]; item == nil || !item.due(now) || !item.record.Next.Equal(r.failedStart.due) {
+		r.failedStart = occurrence{}
+	}
+	if r.suspendedAt.IsZero() || r.outage != nil || r.failedStart.id != "" {
+		return
+	}
+	events.emit(scheduleResumed, where{}, "Recurring prompts start again", fields{"suspended_s": int(time.Since(r.suspendedAt).Seconds())})
+	r.suspendedAt = time.Time{}
 }
 
 // observe accepts a definition once two scans agree on it. A missing folder has
@@ -214,8 +263,51 @@ func (item *scheduleItem) hold(revision string, now time.Time) {
 
 // accept makes d the current definition and moves the cursor if needed.
 func (r *recurring) accept(item *scheduleItem, d definition, now time.Time) {
+	previous := item.definition
 	item.definition, item.held = d, false
+	if d.Revision != previous.Revision {
+		noteChange(previous, d)
+	}
 	r.update(item, item.record.follow(d, r.armed(d), now))
+}
+
+// noteChange writes schedule.changed for a new version of a schedule, and
+// schedule.invalid when that version cannot be used.
+func noteChange(previous, d definition) {
+	change, kind := "edited", d.Settings.Schedule.Type
+	known := previous.Settings.Version != 0 && previous.Issue == nil && d.Issue == nil
+	switch {
+	case d.Revision == "":
+		change, kind = "removed", previous.Settings.Schedule.Type
+	case previous.Revision == "":
+		change = "added"
+	case known && !previous.Settings.Enabled && d.Settings.Enabled:
+		change = "enabled"
+	case known && previous.Settings.Enabled && !d.Settings.Enabled:
+		change = "disabled"
+	}
+	at := where{Schedule: d.ID}
+	events.emit(scheduleChanged, at, "The schedule "+d.ID+" was "+change, fields{"change": change, "revision": d.Revision, "type": kind})
+	if d.Issue == nil {
+		return
+	}
+	invalid := fields{"code": d.Issue.Code, "err": d.Issue.Message}
+	if file := issueFile(d.Issue); file != "" {
+		invalid["file"] = d.ID + "/" + file
+	}
+	events.emit(scheduleInvalid, at, "The schedule "+d.ID+" cannot be used: "+d.Issue.Message, invalid)
+}
+
+// issueFile is the file of a definition that an issue is about, or "".
+func issueFile(issue *scheduleError) string {
+	for field := range issue.Fields {
+		for prefix, file := range map[string]string{"settings": scheduleSettingsFile, "prompt": schedulePromptFile, "script": scheduleScriptFile} {
+			if strings.HasPrefix(field, prefix) {
+				return file
+			}
+		}
+	}
+	return ""
 }
 
 // refresh applies a settings change to every schedule at once. During an outage
@@ -245,14 +337,20 @@ func (r *recurring) update(item *scheduleItem, next scheduleRecord) {
 	err := r.store.save(next)
 	item.unsaved = err != nil
 	if err != nil {
-		r.suspend("The schedule state cannot be saved.", err)
+		r.suspend("state", "The schedule state cannot be saved.", err)
 	}
 }
 
-func (r *recurring) suspend(message string, err error) {
-	log.Printf("recurring prompts suspended: %s %v", message, err)
+// suspend stops admissions until a scan finds everything working. reason is
+// folder, state or run. Only the start of an outage is a record.
+func (r *recurring) suspend(reason, message string, err error) {
 	r.outage = newScheduleError(http.StatusServiceUnavailable, "storage_unavailable", message)
 	r.outage.Retryable = true
+	if !r.suspendedAt.IsZero() {
+		return
+	}
+	r.suspendedAt = time.Now()
+	events.emit(scheduleSuspended, where{}, "Recurring prompts are suspended. "+message+" "+err.Error(), fields{"reason": reason, "err": err})
 }
 
 // startCalculations works out missing due times outside the engine lock.
@@ -268,14 +366,16 @@ func (r *recurring) startCalculations() {
 		r.e.tasks.Add(1)
 		go func(d definition, after time.Time) {
 			defer r.e.tasks.Done()
+			started := time.Now()
 			next, err := r.scripts.nextFor(r.ctx, r.scripts.live, d, after)
-			r.finishCalculation(d, after, next, err)
+			r.finishCalculation(d, after, next, err, time.Since(started))
 		}(item.definition, item.record.Pending)
 	}
 }
 
-// finishCalculation drops a result that an edit has made obsolete.
-func (r *recurring) finishCalculation(d definition, after, next time.Time, err error) {
+// finishCalculation drops a result that an edit has made obsolete. took is how
+// long the calculation ran.
+func (r *recurring) finishCalculation(d definition, after, next time.Time, err error, took time.Duration) {
 	r.e.mu.Lock()
 	defer r.e.mu.Unlock()
 	item := r.items[d.ID]
@@ -283,11 +383,48 @@ func (r *recurring) finishCalculation(d definition, after, next time.Time, err e
 	if r.ctx.Err() != nil { // The service is stopping. The next start resumes it.
 		return
 	}
-	if item.record.Timing == d.timing() && item.record.Pending.Equal(after) {
+	used := item.record.Timing == d.timing() && item.record.Pending.Equal(after)
+	if used {
 		r.update(item, item.record.calculated(next, err))
 	}
+	noteCalculation(d, "next_run", next, err, took, used)
 	r.notify()
 	r.e.notify()
+}
+
+// calculationCodes are the codes of a date that could not be worked out.
+var calculationCodes = []string{"script_timeout", "script_limit", "script_error", "script_syntax", "script_output", "no_occurrence", "runtime_unavailable", "calculation_failed"}
+
+// noteCalculation writes what working out the next date of d gave. purpose is
+// next_run or save. A script that gave a date is schedule.evaluated, even when
+// the date is not used; a date that could not be worked out is
+// schedule.eval_failed, for every type, when it counts.
+func noteCalculation(d definition, purpose string, next time.Time, err error, took time.Duration, used bool) {
+	at, kind := where{Schedule: d.ID}, d.Settings.Schedule.Type
+	if err == nil {
+		if kind == "script" {
+			events.emit(scheduleEvaluated, at, fmt.Sprintf("The script of %s gave its next date, %s", d.ID, next.UTC().Format(time.RFC3339)),
+				fields{"for": purpose, "next_at": next.UTC(), "duration_ms": took.Milliseconds(), "revision": d.Revision, "used": used})
+		}
+		return
+	}
+	var issue *scheduleError
+	code := "calculation_failed"
+	if errors.As(err, &issue) {
+		code = issue.Code
+	}
+	if !used || !slices.Contains(calculationCodes, code) || errors.Is(err, context.Canceled) {
+		return
+	}
+	effect := "blocked"
+	if purpose == "save" {
+		effect = "save_refused"
+	}
+	failed := fields{"for": purpose, "effect": effect, "code": code, "type": kind, "revision": d.Revision, "err": err}
+	if kind == "script" {
+		failed["duration_ms"] = took.Milliseconds()
+	}
+	events.emit(scheduleEvalFailed, at, "The next date of "+d.ID+" could not be worked out: "+err.Error(), failed)
 }
 
 // dispatch starts the next due schedule if no run is unfinished. The caller holds
@@ -297,8 +434,26 @@ func (r *recurring) dispatch(now time.Time) {
 		return
 	}
 	r.skipOverlaps(now)
-	if r.outage == nil && r.e.slotOwner() == nil {
-		r.admit(now)
+	if r.outage != nil {
+		return
+	}
+	if owner := r.e.slotOwner(); owner != nil {
+		r.noteWaiting(owner, now)
+		return
+	}
+	r.admit(now)
+}
+
+// noteWaiting writes schedule.waiting once for each date that waits for
+// another run.
+func (r *recurring) noteWaiting(owner *run, now time.Time) {
+	for id, item := range r.items {
+		if !item.due(now) || item.waitedFor.Equal(item.record.Next) {
+			continue
+		}
+		item.waitedFor = item.record.Next
+		events.emit(scheduleWaiting, where{Schedule: id}, "The schedule "+id+" is due and waits for the run "+owner.ID,
+			fields{"due_at": item.record.Next, "active_run": owner.ID})
 	}
 }
 
@@ -317,7 +472,12 @@ func (r *recurring) skipOverlaps(now time.Time) {
 		if ended.Before(item.record.Next) {
 			continue
 		}
-		log.Printf("recurring %s: skipped %s, the previous run was still working", id, item.record.Next.Format(time.RFC3339))
+		previous := latest[id].active
+		if previous == nil {
+			previous = latest[id].last
+		}
+		events.emit(scheduleSkipped, where{Schedule: id}, fmt.Sprintf("The date %s of %s was left out, because its run %s was still working", item.record.Next.Format(time.RFC3339), id, previous.ID),
+			fields{"due_at": item.record.Next, "previous_run": previous.ID})
 		r.update(item, item.record.recalculate(ended))
 		r.notify()
 	}
@@ -357,22 +517,52 @@ func (r *recurring) oldestDue(now time.Time) *scheduleItem {
 
 func (r *recurring) startRun(item *scheduleItem, d definition, now time.Time) {
 	source := newOrigin(d, item.record.Next, now)
+	// A date whose run could not be made is tried again after each scan. Only
+	// the first try is a record.
+	date := occurrence{d.ID, source.ScheduledFor}
+	again := r.failedStart.id == d.ID && r.failedStart.due.Equal(date.due)
+	at := where{Schedule: d.ID}
+	if !again {
+		events.emit(scheduleTriggered, at, fmt.Sprintf("The recurring prompt %s starts its run of %s", d.ID, source.ScheduledFor.Format(time.RFC3339)),
+			fields{"kind": "recurring", "due_at": source.ScheduledFor, "late_s": int(now.Sub(source.ScheduledFor) / time.Second), "revision": d.Revision})
+	}
 	audit := map[string][]byte{scheduleSettingsFile: d.Files.Settings}
 	if d.Files.Script != nil {
 		audit[scheduleScriptFile] = d.Files.Script
 	}
 	work := prompt{Name: schedulePromptFile, Chain: "a", Order: 1, Slug: d.ID, Raw: d.Files.Prompt, Options: d.Options}
-	run, err := r.e.createRun(now, []prompt{work}, source, audit, "recurring")
+	_, err := r.e.createRun(now, []prompt{work}, source, audit, "recurring")
 	if err != nil {
-		r.suspend("A scheduled run could not be created.", err)
+		if !again {
+			r.failedStart = date
+			noteNotStarted(at, err)
+		}
+		r.suspend("run", "A scheduled run could not be created.", err)
 		return
 	}
-	log.Printf("recurring %s: run %s, revision %s, %s late", d.ID, run.ID, d.Revision, now.Sub(source.ScheduledFor).Round(time.Second))
+	r.failedStart = occurrence{}
 	r.update(item, item.record.admitted(now))
+	r.noteResumed(now)
 	r.notify()
 	// Without a nightly run nothing else would remove old worktrees.
 	if now.Sub(r.cleaned) > 24*time.Hour {
 		r.cleaned = now
 		r.e.cleanup(now)
 	}
+}
+
+// noteNotStarted writes run.not_started for a recurring prompt.
+func noteNotStarted(at where, err error) {
+	failed := fields{"trigger": "recurring", "reason": "error", "err": err}
+	var start *startError
+	if errors.As(err, &start) {
+		failed["reason"] = start.Reason
+		if start.File != "" {
+			failed["file"] = start.File
+		}
+		if len(start.Leftover) > 0 {
+			failed["leftover"] = start.Leftover
+		}
+	}
+	events.emit(runNotStarted, at, "The recurring prompt "+at.Schedule+" could not start its run: "+err.Error(), failed)
 }

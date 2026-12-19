@@ -9,10 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -62,102 +65,118 @@ func (e *engine) handler() http.Handler {
 	base := e.s.str("server", "base_path")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" && r.Method == "GET" {
-			e.mu.Lock()
-			defer e.mu.Unlock()
-			if e.fault != nil {
-				apiError(w, 503, errors.New("run state unavailable"))
-				return
-			}
-			respond(w, map[string]string{"status": "ok"})
+			e.health(w)
 			return
 		}
-		e.mu.Lock()
-		s := e.s
-		e.mu.Unlock()
-		user, password := s.str("server", "username"), s.str("server", "password")
-		if user != "" {
-			u, p, ok := r.BasicAuth()
-			if !ok || !equalSecret(u, user) || !equalSecret(p, password) {
-				w.Header().Set("WWW-Authenticate", `Basic realm="NightAgent"`)
-				http.Error(w, "Authentication required", 401)
-				return
-			}
+		start := time.Now()
+		answer := &answerWriter{ResponseWriter: w, status: http.StatusOK}
+		if quiet := e.route(answer, r, base); !quiet {
+			events.emit(requestHandled, where{}, fmt.Sprintf("%s %s answered %d", r.Method, r.URL.Path, answer.status),
+				fields{"method": r.Method, "path": r.URL.Path, "status": answer.status, "duration_ms": time.Since(start).Milliseconds()})
 		}
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "same-origin")
-		w.Header().Set("Content-Security-Policy", appPolicy)
-		if base != "" && r.URL.Path == base {
-			http.Redirect(w, r, base+"/", http.StatusTemporaryRedirect)
-			return
-		}
-		if base != "" && !strings.HasPrefix(r.URL.Path, base+"/") {
-			http.NotFound(w, r)
-			return
-		}
-		path := strings.TrimPrefix(r.URL.Path, base)
-		parts := strings.Split(strings.Trim(path, "/"), "/")
-		if r.Method != "GET" && r.Method != "HEAD" {
-			if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-				apiError(w, 415, errors.New("application/json required"))
-				return
-			}
-			if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-				apiError(w, 403, errors.New("cross-site request"))
-				return
-			}
-		}
-		if len(parts) == 5 && parts[0] == "api" && parts[1] == "log" && r.Method == "GET" && parts[4] == "stream" {
-			e.stream(w, r, parts[2], parts[3])
-			return
-		}
-		if view := e.runView(parts); view != nil && r.Method == "GET" {
-			e.readRuns(w, r, view)
-			return
-		}
-		if len(parts) >= 2 && parts[0] == "api" && parts[1] == "logs" { // Reads files, so not under the lock of api().
-			e.logsAPI(w, r, parts[2:])
-			return
-		}
-		if strings.HasPrefix(path, "/api/") {
-			e.api(w, r, parts[1:])
-			return
-		}
-		if servePage(w, r, s, base, parts) {
-			return
-		}
-		if serveAsset(w, r, path) {
-			return
-		}
-		http.NotFound(w, r)
 	})
 }
+
+func (e *engine) health(w http.ResponseWriter) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.fault != nil {
+		apiError(w, 503, errors.New("run state unavailable"))
+		return
+	}
+	respond(w, map[string]string{"status": "ok"})
+}
+
+// route answers one request. It reports whether request.handled leaves the
+// request out: status polls, log reads, live views and static files.
+func (e *engine) route(w *answerWriter, r *http.Request, base string) (quiet bool) {
+	e.mu.Lock()
+	s := e.s
+	e.mu.Unlock()
+	if !authorized(w, r, s) {
+		return false
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "same-origin")
+	w.Header().Set("Content-Security-Policy", appPolicy)
+	if base != "" && r.URL.Path == base {
+		http.Redirect(w, r, base+"/", http.StatusTemporaryRedirect)
+		return false
+	}
+	if base != "" && !strings.HasPrefix(r.URL.Path, base+"/") {
+		http.NotFound(w, r)
+		return false
+	}
+	path := strings.TrimPrefix(r.URL.Path, base)
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if r.Method != "GET" && r.Method != "HEAD" {
+		if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+			apiError(w, 415, errors.New("application/json required"))
+			return false
+		}
+		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			apiError(w, 403, errors.New("cross-site request"))
+			return false
+		}
+	}
+	switch {
+	case len(parts) == 5 && parts[0] == "api" && parts[1] == "log" && r.Method == "GET" && parts[4] == "stream":
+		e.stream(w.ResponseWriter, r, parts[2], parts[3])
+		return true
+	case len(parts) >= 2 && parts[0] == "api" && parts[1] == "logs": // Reads files, so not under the lock of api().
+		e.logsAPI(w, r, parts[2:])
+		return true
+	}
+	if view := e.runView(parts); view != nil && r.Method == "GET" {
+		e.readRuns(w, r, view)
+		return path == "/api/status"
+	}
+	if strings.HasPrefix(path, "/api/") {
+		e.api(w, r, parts[1:])
+		return false
+	}
+	if servePage(w, r, s, base, parts) {
+		return false
+	}
+	if serveAsset(w, r, path) {
+		return true
+	}
+	http.NotFound(w, r)
+	return false
+}
+
+// authorized checks the login, if one is set. Wrong credentials are a
+// login.refused; a browser that sent none is only asked for them.
+func authorized(w http.ResponseWriter, r *http.Request, s *settings) bool {
+	user, password := s.str("server", "username"), s.str("server", "password")
+	if user == "" {
+		return true
+	}
+	u, p, sent := r.BasicAuth()
+	if sent && equalSecret(u, user) && equalSecret(p, password) {
+		return true
+	}
+	if sent {
+		address := remoteHost(r)
+		events.emit(loginRefused, where{}, "A wrong name or password was sent from "+address, fields{"address": address, "err": "wrong name or password"})
+	}
+	w.Header().Set("WWW-Authenticate", `Basic realm="NightAgent"`)
+	http.Error(w, "Authentication required", 401)
+	return false
+}
+
 func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 	w.Header().Set("Cache-Control", "no-store")
 	if len(parts) == 2 && parts[0] == "test" && r.Method == "POST" {
 		e.mu.Lock()
 		s := e.s
 		e.mu.Unlock()
-		start := time.Now()
 		switch parts[1] {
 		case "harness", "claude": // claude is the name from earlier releases
-			o := testHarness(r.Context(), s)
-			if o.err != nil {
-				err := o.err
-				if o.started {
-					err = fmt.Errorf("%w: %s", o.err, o.diagnostics)
-				}
-				apiError(w, 502, err)
-				return
-			}
-			respond(w, map[string]any{"harness": harnessName(s), "result": o.answer, "latency_ms": time.Since(start).Milliseconds()})
+			testHarnessAPI(w, r, s)
 			return
 		case "vllm":
-			out, err := testModel(r.Context(), s)
-			if err != nil {
-				apiError(w, 502, err)
-				return
-			}
-			respond(w, map[string]any{"result": out, "model": s.str("report", "model"), "latency_ms": time.Since(start).Milliseconds()})
+			testModelAPI(w, r, s)
 			return
 		}
 	}
@@ -207,6 +226,7 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 	case key == "prompts" && r.Method == "GET":
 		list, err := scanPrompts(s, s.folder("inbox"))
 		if err != nil {
+			failedRequest(r, 500, err)
 			apiError(w, 500, err)
 			return
 		}
@@ -219,9 +239,14 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 			return
 		}
 		if err := swapPrompts(s, input.First, input.Second); err != nil {
+			var wrong wrongInput
+			if !errors.As(err, &wrong) {
+				promptFailed(input.First, "reorder", err)
+			}
 			apiError(w, 409, err)
 			return
 		}
+		events.emit(promptReordered, where{}, fmt.Sprintf("The prompts %s and %s changed places", input.First, input.Second), fields{"first": input.First, "second": input.Second})
 		respond(w, map[string]bool{"ok": true})
 		return
 	case len(parts) == 2 && parts[0] == "prompts":
@@ -231,76 +256,145 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		respond(w, e.settingsView())
 		return
 	case key == "settings" && r.Method == "PUT":
-		var input config
-		if err := readJSON(w, r, &input); err != nil {
-			apiError(w, 400, err)
-			return
-		}
-		for key := range input["claude"] {
-			if _, both := input["harness"][key]; both {
-				apiError(w, 400, fmt.Errorf("claude.%s is the old name of harness.%s; send only harness.%s", key, key, key))
-				return
-			}
-		}
-		input = currentNames(input)
-		stored := cloneConfig(e.pending.stored)
-		for section, keys := range input {
-			for key, v := range keys {
-				if s.env[section+"."+key] != "" || ((section == "report" && key == "token" || section == "server" && key == "password") && v == "••••••••") {
-					delete(keys, key)
-				}
-			}
-		}
-		if allowed, ok := input["recurring"]["scripts_enabled"]; ok && allowed != s.flag("recurring", "scripts_enabled") {
-			apiError(w, 400, errors.New("recurring.scripts_enabled can only be changed in the configuration file or environment"))
-			return
-		}
-		if err := merge(stored, input); err != nil {
-			apiError(w, 400, err)
-			return
-		}
-		next, err := effective(s.file, stored)
-		if err != nil {
-			apiError(w, 400, err)
-			return
-		}
-		b, err := yaml.Marshal(stored)
-		if err == nil {
-			err = atomic(s.file, b, 0600)
-		}
-		if err != nil {
-			apiError(w, 500, err)
-			return
-		}
-		restart := false
-		active := cloneConfig(stored)
-		for _, section := range []string{"folders", "server"} {
-			for key, v := range next.values[section] {
-				requiresRestart := section == "folders" && key != "snapshot" && key != "run_id_format" || section == "server" && key != "username" && key != "password"
-				if requiresRestart && v != s.values[section][key] {
-					restart = true
-					active[section][key] = s.stored[section][key]
-				}
-			}
-		}
-		runtime, err := effective(s.file, active)
-		if err != nil {
-			apiError(w, 500, err)
-			return
-		}
-		e.s = runtime
-		e.pending = next
-		if e.recurring != nil {
-			e.recurring.refresh(time.Now())
-		}
-		e.notify()
-		view := e.settingsView()
-		view["restart_required"] = restart
-		respond(w, view)
+		e.saveSettings(w, r, s)
 		return
 	}
 	apiError(w, 404, errors.New("endpoint not found"))
 }
+
+// saveSettings stores the settings that the browser sent. What needs no
+// restart is used at once, by the log too. The caller holds e.mu.
+func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *settings) {
+	var input config
+	if err := readJSON(w, r, &input); err != nil {
+		apiError(w, 400, err)
+		return
+	}
+	for key := range input["claude"] {
+		if _, both := input["harness"][key]; both {
+			apiError(w, 400, fmt.Errorf("claude.%s is the old name of harness.%s; send only harness.%s", key, key, key))
+			return
+		}
+	}
+	input = currentNames(input)
+	stored := cloneConfig(e.pending.stored)
+	for section, keys := range input {
+		for key, v := range keys {
+			if s.env[section+"."+key] != "" || ((section == "report" && key == "token" || section == "server" && key == "password") && v == "••••••••") {
+				delete(keys, key)
+			}
+		}
+	}
+	if allowed, ok := input["recurring"]["scripts_enabled"]; ok && allowed != s.flag("recurring", "scripts_enabled") {
+		apiError(w, 400, errors.New("recurring.scripts_enabled can only be changed in the configuration file or environment"))
+		return
+	}
+	if err := merge(stored, input); err != nil {
+		apiError(w, 400, err)
+		return
+	}
+	next, err := effective(s.file, stored)
+	if err != nil {
+		apiError(w, 400, err)
+		return
+	}
+	b, err := yaml.Marshal(stored)
+	if err == nil {
+		err = atomic(s.file, b, 0600)
+	}
+	if err != nil {
+		failedRequest(r, 500, err)
+		apiError(w, 500, err)
+		return
+	}
+	restart := false
+	active := cloneConfig(stored)
+	for _, section := range []string{"folders", "server"} {
+		for key, v := range next.values[section] {
+			requiresRestart := section == "folders" && key != "snapshot" && key != "run_id_format" || section == "server" && key != "username" && key != "password"
+			if requiresRestart && v != s.values[section][key] {
+				restart = true
+				active[section][key] = s.stored[section][key]
+			}
+		}
+	}
+	runtime, err := effective(s.file, active)
+	if err != nil {
+		failedRequest(r, 500, err)
+		apiError(w, 500, err)
+		return
+	}
+	changes := settingChanges(e.pending, next)
+	e.s = runtime
+	e.pending = next
+	events.configure(runtime)
+	if len(changes) > 0 {
+		events.emit(settingsChanged, where{}, settingsMessage(changes, restart), fields{"changes": changes, "restart_required": restart})
+	}
+	if e.recurring != nil {
+		e.recurring.refresh(time.Now())
+	}
+	e.notify()
+	view := e.settingsView()
+	view["restart_required"] = restart
+	respond(w, view)
+}
+
+// settingChanges lists each setting that differs, as key, from and to, in the
+// order of the keys. Secret values are hidden.
+func settingChanges(before, after *settings) []map[string]any {
+	var keys []string
+	for _, values := range []config{before.values, after.values} {
+		for section, settings := range values {
+			for key := range settings {
+				if name := section + "." + key; !slices.Contains(keys, name) {
+					keys = append(keys, name)
+				}
+			}
+		}
+	}
+	sort.Strings(keys)
+	var changes []map[string]any
+	for _, name := range keys {
+		section, key, _ := strings.Cut(name, ".")
+		from, to := before.values[section][key], after.values[section][key]
+		if sameValue(from, to) {
+			continue
+		}
+		if secretKey.MatchString(key) {
+			from, to = hiddenValue(from), hiddenValue(to)
+		}
+		changes = append(changes, map[string]any{"key": name, "from": from, "to": to})
+	}
+	return changes
+}
+
+func sameValue(a, b any) bool {
+	ab, aErr := json.Marshal(a)
+	bb, bErr := json.Marshal(b)
+	return aErr == nil && bErr == nil && string(ab) == string(bb)
+}
+
+// hiddenValue keeps only whether a secret is set.
+func hiddenValue(value any) any {
+	if fieldText(value) == "" {
+		return value
+	}
+	return "[hidden]"
+}
+
+func settingsMessage(changes []map[string]any, restart bool) string {
+	var keys []string
+	for _, c := range changes {
+		keys = append(keys, c["key"].(string))
+	}
+	message := fmt.Sprintf("Settings were saved: %s changed", strings.Join(keys, ", "))
+	if restart {
+		message += ". Some take effect after a restart"
+	}
+	return message
+}
+
 func (e *engine) settingsView() map[string]any {
 	view := settingsView(e.pending)
 	restart := false
@@ -336,88 +430,142 @@ func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) 
 		apiError(w, 400, errors.New("prompt must be a regular file"))
 		return
 	}
-	var err error
 	switch r.Method {
 	case "GET":
-		var b []byte
-		b, err = os.ReadFile(path)
-		if err == nil {
-			respond(w, map[string]string{"name": name, "content": string(b)})
+		b, err := os.ReadFile(path)
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				failedRequest(r, 400, err)
+			}
+			apiError(w, 400, err)
 			return
 		}
+		respond(w, map[string]string{"name": name, "content": string(b)})
 	case "PUT":
-		var input struct{ Content, Original string }
-		if err = readJSON(w, r, &input); err == nil {
-			if input.Original != "" && input.Original != name {
-				if !safeName(input.Original) || exists {
-					apiError(w, 409, errors.New("invalid rename or target already exists"))
-					return
-				}
-				oldPath := filepath.Join(dir, input.Original)
-				if info, oldErr := os.Lstat(oldPath); oldErr != nil || !info.Mode().IsRegular() {
-					apiError(w, 404, errors.New("original prompt not found"))
-					return
-				}
-				if err = atomic(path, []byte(input.Content), 0640); err == nil {
-					if err = os.Remove(oldPath); err != nil {
-						os.Remove(path)
-					}
-				}
-			} else if input.Original == "" && exists {
-				apiError(w, 409, errors.New("prompt already exists"))
-				return
-			} else if input.Original != "" && !exists {
-				apiError(w, 404, errors.New("original prompt no longer exists"))
-				return
-			} else {
-				err = atomic(path, []byte(input.Content), 0640)
-			}
-		}
+		putPrompt(w, r, dir, name, exists)
 	case "DELETE":
-		err = os.Remove(path)
+		if err := os.Remove(path); err != nil {
+			if !errors.Is(err, fs.ErrNotExist) { // Otherwise the name was wrong.
+				promptFailed(name, "delete", err)
+			}
+			apiError(w, 400, err)
+			return
+		}
+		events.emit(promptDeleted, where{}, "The prompt "+name+" was deleted", fields{"file": name})
+		respond(w, map[string]bool{"ok": true})
 	default:
 		apiError(w, 405, errors.New("method not allowed"))
-		return
 	}
-	if err != nil {
+}
+
+// putPrompt creates, changes or renames a prompt. original in the body is the
+// name before a rename.
+func putPrompt(w http.ResponseWriter, r *http.Request, dir, name string, exists bool) {
+	var input struct{ Content, Original string }
+	if err := readJSON(w, r, &input); err != nil {
 		apiError(w, 400, err)
 		return
 	}
+	saved := fields{"file": name, "created": !exists, "bytes": len(input.Content)}
+	switch {
+	case input.Original != "" && input.Original != name:
+		if !safeName(input.Original) || exists {
+			apiError(w, 409, errors.New("invalid rename or target already exists"))
+			return
+		}
+		oldPath := filepath.Join(dir, input.Original)
+		if info, oldErr := os.Lstat(oldPath); oldErr != nil || !info.Mode().IsRegular() {
+			apiError(w, 404, errors.New("original prompt not found"))
+			return
+		}
+		if err := renamePrompt(oldPath, filepath.Join(dir, name), input.Content); err != nil {
+			promptFailed(input.Original, "rename", err)
+			apiError(w, 400, err)
+			return
+		}
+		saved["was"], saved["created"] = input.Original, false
+	case input.Original == "" && exists:
+		apiError(w, 409, errors.New("prompt already exists"))
+		return
+	case input.Original != "" && !exists:
+		apiError(w, 404, errors.New("original prompt no longer exists"))
+		return
+	default:
+		if err := atomic(filepath.Join(dir, name), []byte(input.Content), 0640); err != nil {
+			promptFailed(name, "save", err)
+			apiError(w, 400, err)
+			return
+		}
+	}
+	events.emit(promptSaved, where{}, "The prompt "+name+" was saved", saved)
 	respond(w, map[string]bool{"ok": true})
 }
+
+// renamePrompt writes the prompt under its new name and removes the old one.
+// If that fails, the new file goes again; if even that fails, the error says so.
+func renamePrompt(oldPath, path, content string) error {
+	if err := atomic(path, []byte(content), 0640); err != nil {
+		return err
+	}
+	if err := os.Remove(oldPath); err != nil {
+		return errors.Join(err, os.Remove(path))
+	}
+	return nil
+}
+
+// promptFailed writes prompt.save_failed. action is save, rename, delete or reorder.
+func promptFailed(file, action string, err error) {
+	events.emit(promptSaveFailed, where{}, fmt.Sprintf("The prompt %s could not be changed (%s): %v", file, action, err), fields{"file": file, "action": action, "err": err})
+}
+
+// wrongInput is a mistake of the request, not a problem of the inbox.
+type wrongInput struct{ error }
+
+func (w wrongInput) Unwrap() error { return w.error }
+
 func swapPrompts(s *settings, first, second string) error {
 	if !safeName(first) || !safeName(second) || first == second {
-		return errors.New("select two distinct prompt files")
+		return wrongInput{errors.New("select two distinct prompt files")}
 	}
 	pattern := regexp.MustCompile(s.str("chains", "pattern"))
 	a, b := pattern.FindStringSubmatchIndex(first), pattern.FindStringSubmatchIndex(second)
 	if a == nil || b == nil || a[2] < 0 || b[2] < 0 {
-		return errors.New("filenames must match the chain pattern")
+		return wrongInput{errors.New("filenames must match the chain pattern")}
 	}
 	dir := s.folder("inbox")
 	firstPath, secondPath := filepath.Join(dir, first), filepath.Join(dir, second)
 	for _, path := range []string{firstPath, secondPath} {
 		info, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return wrongInput{err}
+		}
 		if err != nil {
 			return err
 		}
 		if !info.Mode().IsRegular() {
-			return errors.New("prompt must be a regular file")
+			return wrongInput{errors.New("prompt must be a regular file")}
 		}
 	}
 	newFirst := first[:a[2]] + second[b[2]:b[3]] + first[a[3]:]
 	newSecond := second[:b[2]] + first[a[2]:a[3]] + second[b[3]:]
 	if !safeName(newFirst) || !safeName(newSecond) || newFirst == newSecond {
-		return errors.New("cannot reorder these names")
+		return wrongInput{errors.New("cannot reorder these names")}
 	}
 	for _, name := range []string{newFirst, newSecond} {
 		if name == first || name == second {
 			continue
 		}
 		if _, err := os.Lstat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("reorder target %s already exists or is inaccessible", name)
+			return wrongInput{fmt.Errorf("reorder target %s already exists or is inaccessible", name)}
 		}
 	}
+	return swapFiles(dir, firstPath, secondPath, filepath.Join(dir, newFirst), filepath.Join(dir, newSecond))
+}
+
+// swapFiles moves two prompts to their new names through a folder of its own.
+// A failed step undoes the earlier ones, and a way back that fails is part of
+// the error.
+func swapFiles(dir, firstPath, secondPath, newFirst, newSecond string) error {
 	tmp, err := os.MkdirTemp(dir, ".reorder-*")
 	if err != nil {
 		return err
@@ -428,21 +576,17 @@ func swapPrompts(s *settings, first, second string) error {
 		return err
 	}
 	if err = os.Rename(secondPath, tmpB); err != nil {
-		os.Rename(tmpA, firstPath)
-		return err
+		return errors.Join(err, os.Rename(tmpA, firstPath))
 	}
-	if err = os.Rename(tmpA, filepath.Join(dir, newFirst)); err != nil {
-		os.Rename(tmpA, firstPath)
-		os.Rename(tmpB, secondPath)
-		return err
+	if err = os.Rename(tmpA, newFirst); err != nil {
+		return errors.Join(err, os.Rename(tmpA, firstPath), os.Rename(tmpB, secondPath))
 	}
-	if err = os.Rename(tmpB, filepath.Join(dir, newSecond)); err != nil {
-		os.Rename(filepath.Join(dir, newFirst), firstPath)
-		os.Rename(tmpB, secondPath)
-		return err
+	if err = os.Rename(tmpB, newSecond); err != nil {
+		return errors.Join(err, os.Rename(newFirst, firstPath), os.Rename(tmpB, secondPath))
 	}
 	return nil
 }
+
 func (e *engine) stream(w http.ResponseWriter, r *http.Request, id, name string) {
 	e.mu.Lock()
 	run := e.getRun(id)
@@ -455,6 +599,7 @@ func (e *engine) stream(w http.ResponseWriter, r *http.Request, id, name string)
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
+		failedRequest(r, 500, errors.New("this connection cannot stream"))
 		http.Error(w, "Streaming unavailable", 500)
 		return
 	}
@@ -476,20 +621,20 @@ func (e *engine) stream(w http.ResponseWriter, r *http.Request, id, name string)
 	defer tick.Stop()
 	heartbeat := time.NewTicker(12 * time.Second)
 	defer heartbeat.Stop()
+	reported := false // A view that cannot read the log says so once.
 	for {
-		if file, err := os.Open(path); err == nil {
-			file.Seek(offset, io.SeekStart)
-			b, _ := io.ReadAll(io.LimitReader(file, 64<<10))
-			file.Close()
-			b = wholeRunes(b)
-			if len(b) > 0 {
-				offset += int64(len(b))
-				data, _ := json.Marshal(string(b))
-				if _, err := fmt.Fprintf(w, "id: %d\ndata: %s\n\n", offset, data); err != nil {
-					return
-				}
-				flusher.Flush()
+		b, err := readFrom(path, offset)
+		if err != nil && !reported && !errors.Is(err, fs.ErrNotExist) { // A log that does not exist yet is normal.
+			failedRequest(r, 200, err)
+			reported = true
+		}
+		if b = wholeRunes(b); len(b) > 0 {
+			offset += int64(len(b))
+			data, _ := json.Marshal(string(b))
+			if _, err := fmt.Fprintf(w, "id: %d\ndata: %s\n\n", offset, data); err != nil {
+				return
 			}
+			flusher.Flush()
 		}
 		select {
 		case <-r.Context().Done():
@@ -502,6 +647,19 @@ func (e *engine) stream(w http.ResponseWriter, r *http.Request, id, name string)
 			flusher.Flush()
 		}
 	}
+}
+
+// readFrom reads at most 64 KiB of a log from offset on.
+func readFrom(path string, offset int64) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if _, err = file.Seek(offset, io.SeekStart); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(io.LimitReader(file, 64<<10))
 }
 
 // tailOffset is where the last tail bytes of a log start, moved to the next
@@ -539,6 +697,54 @@ func wholeRunes(b []byte) []byte {
 		}
 	}
 	return b
+}
+
+// testHarnessAPI runs the harness once, for the Test button.
+func testHarnessAPI(w http.ResponseWriter, r *http.Request, s *settings) {
+	start := time.Now()
+	o := testHarness(r.Context(), s)
+	name := harnessName(s)
+	if o.err != nil {
+		if r.Context().Err() == nil { // Not when the browser went away.
+			failed := fields{"harness": name, "duration_ms": time.Since(start).Milliseconds(), "err": o.err}
+			if o.started && o.code >= 0 {
+				failed["exit_code"] = o.code
+			}
+			if lines := lastLines(o.diagnostics, events.scrubber()); len(lines) > 0 {
+				failed["last_lines"] = lines
+			}
+			events.emit(harnessTestFailed, where{}, "The test of the harness "+name+" failed: "+o.err.Error(), failed)
+		}
+		err := o.err
+		if o.started {
+			err = fmt.Errorf("%w: %s", o.err, o.diagnostics)
+		}
+		apiError(w, 502, err)
+		return
+	}
+	events.emit(harnessTestPassed, where{}, "The test of the harness "+name+" worked", fields{"harness": name, "duration_ms": time.Since(start).Milliseconds()})
+	respond(w, map[string]any{"harness": name, "result": o.answer, "latency_ms": time.Since(start).Milliseconds()})
+}
+
+// testModelAPI asks the report model for a short answer, for the Test button.
+func testModelAPI(w http.ResponseWriter, r *http.Request, s *settings) {
+	start := time.Now()
+	out, err := testModel(r.Context(), s)
+	model := s.str("report", "model")
+	if err != nil {
+		if r.Context().Err() == nil { // Not when the browser went away.
+			failed := fields{"model": model, "duration_ms": time.Since(start).Milliseconds(), "err": err}
+			var answer *modelError
+			if errors.As(err, &answer) {
+				failed["status"] = answer.Status
+			}
+			events.emit(modelTestFailed, where{}, "The test of the model "+model+" failed: "+err.Error(), failed)
+		}
+		apiError(w, 502, err)
+		return
+	}
+	events.emit(modelTestPassed, where{}, "The test of the model "+model+" worked", fields{"model": model, "duration_ms": time.Since(start).Milliseconds()})
+	respond(w, map[string]any{"result": out, "model": model, "latency_ms": time.Since(start).Milliseconds()})
 }
 
 // testHarness runs the harness once with a short prompt and returns all it did.

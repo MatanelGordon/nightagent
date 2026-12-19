@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -182,7 +181,7 @@ func publishDefinition(root, id string, files scheduleFiles, previous string) er
 		return err
 	}
 	if err := discardReplaced(replaced, live); err != nil { // The save itself is complete.
-		log.Printf("clean up schedule %s: %v", id, err)
+		noteUnfinished(id, replaced, err)
 	}
 	return nil
 }
@@ -308,10 +307,16 @@ func recoverTransactions(root string) error {
 	for _, entry := range entries {
 		id := strings.TrimSuffix(strings.TrimSuffix(entry.Name(), stagedSuffix), replacedSuffix)
 		if err := recoverTransaction(filepath.Join(root, id), filepath.Join(transactions, id)); err != nil {
-			log.Printf("recover the interrupted save of schedule %s: %v", id, err)
+			noteUnfinished(id, filepath.Join(transactions, entry.Name()), err)
 		}
 	}
 	return nil
+}
+
+// noteUnfinished writes schedule.save_unfinished for a folder of a save that
+// stays behind.
+func noteUnfinished(id, folder string, err error) {
+	events.emit(scheduleSaveUnfinished, where{Schedule: id}, "An interrupted save of the schedule "+id+" could not be finished or cleaned up: "+err.Error(), fields{"folder": folder, "err": err})
 }
 
 // recoverTransaction restores the old folder if the new one was never published,
