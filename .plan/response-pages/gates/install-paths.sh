@@ -103,6 +103,8 @@ cp $unit.d/zz-* /before; run $new/install.sh --user op; cmp /before $unit.d/zz-*
 rm -rf /home/op/npm
 check 'share out of reach'; run $new/install.sh; rm -rf /data; install -d -o nightagent -m 750 /data; sed -i 's|^  share: share|  share: /data|' $config/nightagent.yaml; run $new/install.sh --user op; says 'FAIL share folders'; says 'op cannot use every folder'
 check 'share out of reach, named in the environment'; run $new/install.sh; echo NIGHTAGENT_FOLDERS_SHARE=/data >> $env; run $new/install.sh --user op; says 'op cannot use every folder'
+check 'scheduled folder out of reach'; run $new/install.sh; rm -rf /data; install -d -o nightagent -m 750 /data; sed -i 's|^  scheduled: .*|  scheduled: /data|; /^recurring:/,/enabled:/s|enabled: false|enabled: true|' $config/nightagent.yaml
+run $new/install.sh --user op; says 'FAIL scheduled folder'; says 'op cannot use every folder'
 check 'config of someone else'; run $new/install.sh; chown -R team $config; chown nightagent $env $config/nightagent.yaml; chmod -R g+rX $config; rm $config/templates/map.txt; touch $config/share/team.md; chown team:team $config/share/team.md
 run $new/install.sh; says 'cannot write'; [ "$(stat -c %U $config/share/team.md $config | sort -u)" = team ] || die 'an upgrade took the files over'
 check 'unit that is hard to read'; run $old/install.sh; install -d $unit.d; printf '[Service]\nEnvironment="BROKEN=1\nEnvironment=ANTHROPIC_BASE_URL=http://night' > $unit.d/a.conf; printf '[Service]\nUser=nightagent' > $unit.d/b.conf; untouched
