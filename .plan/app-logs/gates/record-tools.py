@@ -16,6 +16,7 @@ lists that describe the installation; it never adds or rewrites a line.
 """
 import json
 import os
+import pwd
 import re
 import shutil
 import socket
@@ -132,7 +133,7 @@ def record_one(name, kind, setup):
             code = "timeout"
     meta = {"program": name, "kind": kind, "exit": code, "argv": argv, "root": str(root), "home": str(home),
             "work": str(work), "tools": str(setup["tools"]), "vm_home": os.environ.get("HOME", ""),
-            "user": os.environ.get("USER") or os.getlogin(), "host": socket.gethostname()}
+            "user": pwd.getpwuid(os.getuid()).pw_name, "host": socket.gethostname()}
     Path(f"{out}.meta.json").write_text(json.dumps(meta, indent=1) + "\n")
     print(f"recorded {name}-{kind}: exit {code}, {sum(1 for _ in open(f'{out}.jsonl'))} lines", flush=True)
 
@@ -151,8 +152,10 @@ def versions(tools):
 
 def record(tools, repo, out):
     out.mkdir(parents=True, exist_ok=True)
-    for old in out.glob("*-*.*"):
-        old.unlink()
+    # The folder is the recordings' own: what an earlier run left goes.
+    for old in out.iterdir():
+        if old.is_file():
+            old.unlink()
     root = Path(tempfile.mkdtemp(prefix="record-tools."))
     port = free_port()
     mock = subprocess.Popen([sys.executable, str(repo / ".plan/harness/gates/mock-provider.py"), str(port),
