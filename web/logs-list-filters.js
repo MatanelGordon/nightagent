@@ -14,7 +14,7 @@
   // Problems alone, and nothing else.
   const isProblems = filter => sameSet(filter.levels, PROBLEMS) && Object.keys(tidy({...filter, levels: []})).length === 0;
 
-  // list: {setFilter(next)}. The list shows each new filter here with show().
+  // list: {setFilter(next), applied()}. The list shows each new filter here with show().
   function create(list) {
     const ui = {};
     let filter = {};
@@ -24,7 +24,8 @@
     let searchTimer = null;
 
     function build() {
-      ui.search = el('input', {type: 'search', 'aria-label': 'Search the rows', placeholder: 'Search…', 'data-log': 'search', oninput: searched});
+      ui.search = el('input', {type: 'search', 'aria-label': 'Search the rows', placeholder: 'Search…', 'data-log': 'search', oninput: searched,
+        onkeydown: event => { if (event.key === 'Enter') search(); }});
       ui.problems = el('button', {type: 'button', class: 'logs-chip', 'aria-pressed': 'false', onclick: () => list.setFilter({...filter, levels: sameSet(filter.levels, PROBLEMS) ? [] : PROBLEMS})}, 'Problems');
       ui.levels = LEVELS.map(level => el('button', {type: 'button', class: 'logs-chip', 'aria-pressed': 'false', 'data-level': level, onclick: () => toggleLevel(level)}));
       ui.eventsLabel = el('summary', {}, 'Events');
@@ -40,7 +41,7 @@
       ui.step = el('select', {'aria-label': 'Step', 'data-log': 'step', onchange: stepChosen});
       ui.clear = button('Clear filters', () => list.setFilter({}));
       const filters = el('div', {class: 'logs-filters'}, ui.search, el('div', {class: 'logs-chips'}, ui.problems, ...ui.levels), ui.events, ui.run, ui.step,
-        button('Show as SQL', () => logsPage.openSql(logsDB.sqlOf(filter), {run: filter.run})), ui.clear);
+        button('Show as SQL', showSql), ui.clear);
       ui.note = el('div', {class: 'logs-note', role: 'status'});
       document.addEventListener('click', event => {
         if (ui.events.open && !ui.events.contains(event.target)) ui.events.open = false;
@@ -51,7 +52,20 @@
 
     function searched() {
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => list.setFilter({...filter, text: ui.search.value}), SEARCH_MS);
+      searchTimer = setTimeout(search, SEARCH_MS);
+    }
+
+    // The search as typed, now: when typing rests, on Enter, and before Show as SQL.
+    async function search() {
+      clearTimeout(searchTimer);
+      if (ui.search.value !== (filter.text || '')) await list.setFilter({...filter, text: ui.search.value});
+    }
+
+    // Show as SQL shows the filter that was asked for last, also when the list does not have it yet.
+    async function showSql() {
+      await search();
+      await list.applied();
+      logsPage.openSql(logsDB.sqlOf(filter), {run: filter.run});
     }
 
     function toggleLevel(level) {
