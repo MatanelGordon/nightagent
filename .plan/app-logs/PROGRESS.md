@@ -18,18 +18,24 @@
 |---|---|---|---|---|
 | 0 | base | Claude subagent | | **merged** 03:20 (d89788f): 154 Go tests, `make e2e`, `e2e-logs PART=settings` pass in its worktree; no contract changed |
 | 0' | recorder (page-samples step 2: the four `*-tools.jsonl` recorded in the VM) | Claude subagent | Lima VM `nightagent-logs` (made for this plan) | **merged** 02:45: all four recorded (claude-code 2.1.353, codex 0.179.0, copilot 1.0.129, pi 1.10.0); shapes in `gates/record-tools.md` |
-| 0' | standins | Nemotron, 2 iterations | dropped | failed review twice; redone by `standins2` (Claude, `.wt-nightagent-logs/standins2`, running since 03:50) |
+| 0' | standins2 | Claude (after two failed Nemotron tries) | | **merged** 04:35: fake-vllm in five files ≤ 219 lines, 18 subtests; SLOW checked by hand for 60 s |
 | 1 | log-writer | Claude | | **merged** 04:05: 74 tests incl. race clean; BenchmarkEmit 21-35 µs; coverage eventlog 94 %, scrub 98.9 %; split into 7 files ≤ 285 lines on request. `log.write_resumed` is written at every level; run/step/schedule names are scrubbed too (A7) |
-| 1 | log-runs | Claude | `.wt-nightagent-logs/log-runs`, ports 29890-29899 | running since 03:22 |
+| 1 | log-runs | Claude | | **merged** 04:30: 196 tests and subtests, race clean, steplog 89.9 %. Merge clashes fixed by the coordinator (`removal` → `outputRemoval`, test helper `one` → `oneAbout`, duplicate `lockedBuffer`), and the settings part closes its pages before a restart. Merged branch: 180 Go tests, `make e2e` green |
+| 1b | log-tidy (same agent) | Claude | `.wt-nightagent-logs/log-tidy`, ports 26850-26859 | running since 04:40: `src` through `transition` (CONTRACT), `harness.test_failed` lines hidden before the cut, split engine/runner/report and the runs' event tests |
 | 1 | log-service | Claude | | **merged** 04:05: 328 tests and subtests pass; `log` kept only for `http.Server.ErrorLog` and terminal commands (TestNoOtherLogging must allow `main.go` usage and command errors, `service.go` serverLog). CONTRACT: `resultHasPage` is called only from `recover`, so no `request.failed` there |
 | 1 | page-frame | Claude | `.wt-nightagent-logs/page-frame`, ports 27700-27709 | running since 03:22 |
-| 1 | page-samples | Nemotron | | waits for standins2 (both own `logsfixtures_test.go`) |
+| 1 | page-samples | Claude | `.wt-nightagent-logs/page-samples`, ports 25820-25829 | running since 04:40 (steps 3 and 4: the night, range.jsonl, overview.txt) |
 
 ## Notes for the digest (page-reader) from the recorder
 - Copilot: a failing command still has `success:true`; only `toolTelemetry.metrics.exit_code`, `shell_error_category: command_nonzero_exit` and the content's end show it.
 - Claude: a failure has `is_error:true`, and `tool_use_result` is then a string.
 - Codex: the command is `/bin/bash -lc '…'`, no call id; item numbers restart per session; `item_0` is a model-metadata `error` item.
 - Pi: a failure has `isError:true` and `structuredContent.exit_code`; each message repeats in `message_start`, `turn_end`, `agent_end`.
+
+## Open items for later workers
+- The step page does not show `step.output` (cut or removed) yet (spec 7.3): `web/app.js`, after page-frame; give it to page-list or page-join.
+- `TestNoOtherLogging` (log-join) must allow: `main.go` usage text and terminal command errors, `service.go` `serverLog` for `http.Server.ErrorLog`.
+- Workers of one package clash on top-level names (types and test helpers). Merges are checked with `go vet` at once.
 
 ## Problems
 - 2026-12-19: the worker convention `HANDOFF.md` collides with the project's own `HANDOFF.md`. Briefs now use `WORKER-HANDOFF.md`.
