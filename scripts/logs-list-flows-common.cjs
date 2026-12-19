@@ -144,6 +144,7 @@ async function streamed(page, respond) {
     respond(url, response);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  server.unref(); // a test that fails before close() does not keep the run alive
   const handler = route => route.continue({url: 'http://127.0.0.1:' + server.address().port + '/range' + new URL(route.request().url()).search});
   const matches = url => url.pathname.endsWith('/api/logs/range');
   await page.route(matches, handler);

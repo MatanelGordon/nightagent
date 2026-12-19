@@ -101,7 +101,7 @@
         el('div', {class: 'logs-copied', role: 'status'}),
         el('div', {class: 'logs-raw'})
       ];
-      return parts;
+      return parts.filter(Boolean); // a part that this row does not have is left out
     }
 
     // A filter from the details. On a phone the details cover the list, so they close.
