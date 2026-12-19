@@ -121,6 +121,16 @@ func (l *logReadLines) next() (line []byte, at int64, long bool, err error) {
 	}
 }
 
+// peek is the start of the next line, at most n bytes, without reading it.
+// It is nil when nothing follows yet.
+func (l *logReadLines) peek(n int) []byte {
+	head, _ := l.r.Peek(n)
+	if len(head) == 0 {
+		return nil
+	}
+	return head
+}
+
 // logReadLineStart is the offset of the first line that begins at or after at and
 // before end, or -1 if none does, and the head of that line.
 func logReadLineStart(f io.ReaderAt, at, end int64) (int64, []byte, error) {

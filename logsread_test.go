@@ -224,3 +224,146 @@ func TestLogRangeState(t *testing.T) {
 		t.Fatalf("a range that ends where the night begins: %+v", state)
 	}
 }
+
+// logReadTestSession writes the step log of a step with its times: ms[i] is the
+// time of line i, 0 for a line without an entry. Without ms there is no .times
+// file. The log was last changed at changed, when it is not zero.
+func logReadTestSession(t *testing.T, s *settings, at where, lines []string, ms []int64, changed time.Time) string {
+	t.Helper()
+	folder := filepath.Join(s.folder("results"), at.Run, ".state")
+	must(t, os.MkdirAll(folder, 0750))
+	path := filepath.Join(folder, at.Step+".log")
+	var log, times strings.Builder
+	for i, line := range lines {
+		if i < len(ms) && ms[i] > 0 {
+			fmt.Fprintf(&times, "%d %d\n", log.Len(), ms[i])
+		}
+		log.WriteString(line + "\n")
+	}
+	write(t, path, log.String())
+	if ms != nil {
+		write(t, timesPath(path), times.String())
+	}
+	if !changed.IsZero() {
+		must(t, os.Chtimes(path, changed, changed))
+	}
+	return path
+}
+
+// logReadTestRun is a run of the night with these steps.
+func logReadTestRun(id string, steps ...string) *run {
+	r := &run{ID: id, Started: logReadTestDay}
+	for _, name := range steps {
+		r.Steps = append(r.Steps, &step{Name: name, Status: "done", Attempts: 1})
+	}
+	return r
+}
+
+// logReadTestTimes are the times and exactness of rows.
+func logReadTestTimes(rows []logRow) ([]int64, []bool) {
+	var times []int64
+	var exact []bool
+	for _, row := range rows {
+		times = append(times, row.TS)
+		exact = append(exact, row.Exact == nil)
+	}
+	return times, exact
+}
+
+func TestLogRangeTimes(t *testing.T) {
+	at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
+	ms := func(seconds float64) int64 { return logReadTestDay.Add(time.Duration(seconds * float64(time.Second))).UnixMilli() }
+	attempt := func(seconds int) string {
+		return "[NightAgent] attempt at " + logReadTestDay.Add(time.Duration(seconds)*time.Second).In(time.FixedZone("", 7200)).Format(time.RFC3339) + " (resuming: false)"
+	}
+	// Two attempts of four lines; every line has 10 characters and its newline.
+	lines := []string{attempt(0), "line a 001", "line a 002", "line a 003", attempt(100), "line b 001", "line b 002", "line b 003"}
+	for i := range lines[1:4] {
+		lines[1+i] = fmt.Sprintf("%-50s", lines[1+i])
+		lines[5+i] = fmt.Sprintf("%-50s", lines[5+i])
+	}
+	offsets := []int64{}
+	size := int64(0)
+	for _, line := range lines {
+		offsets = append(offsets, size)
+		size += int64(len(line)) + 1
+	}
+	// Lines between two known times are spread by where they begin.
+	spread := func(from, to int64, start, end, off int64) int64 {
+		return from + int64(float64(off-start)/float64(end-start)*float64(to-from))
+	}
+	changed := logReadTestDay.Add(200 * time.Second)
+	estimated := []int64{ms(0), 0, 0, 0, ms(100), 0, 0, 0}
+	for i := 1; i < 4; i++ {
+		estimated[i] = spread(ms(0), ms(100), offsets[0], offsets[4], offsets[i])
+		estimated[4+i] = spread(ms(100), changed.UnixMilli(), offsets[4], size, offsets[4+i])
+	}
+	for name, c := range map[string]struct {
+		times []int64 // nil: no .times
+		text  string  // the .times file instead, when given
+		want  []int64
+		exact []bool
+	}{
+		"times are missing": {want: estimated, exact: make([]bool, 8)},
+		"times are empty":   {times: []int64{}, want: estimated, exact: make([]bool, 8)},
+		"every line has its time": {times: []int64{ms(0), ms(1), ms(2), ms(3), ms(100), ms(101), ms(102), ms(103)},
+			want: []int64{ms(0), ms(1), ms(2), ms(3), ms(100), ms(101), ms(102), ms(103)}, exact: []bool{true, true, true, true, true, true, true, true}},
+		"times are too short": {times: []int64{ms(0), ms(1), ms(2)},
+			want:  []int64{ms(0), ms(1), ms(2), spread(ms(2), ms(100), offsets[2], offsets[4], offsets[3]), ms(100), estimated[5], estimated[6], estimated[7]},
+			exact: []bool{true, true, true, false, false, false, false, false}},
+		"a clock that went back": {times: []int64{ms(10), ms(5), ms(11), ms(12), ms(100), ms(90), ms(101), ms(102)},
+			want: []int64{ms(10), ms(10), ms(11), ms(12), ms(100), ms(100), ms(101), ms(102)}, exact: []bool{true, true, true, true, true, true, true, true}},
+		"times point behind the end": {text: fmt.Sprintf("0 %d\n%d %d\n%d %d\nnot a line\n", ms(0), size, ms(50), size+400, ms(60)),
+			want: append([]int64{ms(0)}, estimated[1:]...), exact: []bool{true, false, false, false, false, false, false, false}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step))
+			path := logReadTestSession(t, s, at, lines, c.times, changed)
+			if c.text != "" {
+				write(t, timesPath(path), c.text)
+			}
+			q := logQuery{From: logReadTestDay.Add(-time.Hour), Steps: []where{at}}
+			_, rows, _ := logReadTestRange(t, e, q)
+			var sessionRows []logRow
+			for _, row := range rows {
+				sessionRows = append(sessionRows, row)
+			}
+			times, exact := logReadTestTimes(sessionRows)
+			if !reflect.DeepEqual(times, c.want) || !reflect.DeepEqual(exact, c.exact) {
+				t.Fatalf("times %v %v\nwant  %v %v", times, exact, c.want, c.exact)
+			}
+			if _, again, _ := logReadTestRange(t, e, q); !reflect.DeepEqual(again, rows) {
+				t.Fatal("a second request gives other rows")
+			}
+		})
+	}
+	t.Run("a rerun", func(t *testing.T) {
+		e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step))
+		path := logReadTestSession(t, s, at, lines, nil, changed)
+		q := logQuery{From: logReadTestDay.Add(-time.Hour), Steps: []where{at}}
+		_, before, _ := logReadTestRange(t, e, q)
+		// The rerun goes on in the same log, now with times.
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+		must(t, err)
+		_, err = f.WriteString(attempt(300) + "\nline c 001\n")
+		must(t, err)
+		must(t, f.Close())
+		write(t, timesPath(path), fmt.Sprintf("%d %d\n%d %d\n", size, ms(300), size+int64(len(attempt(300)))+1, ms(301)))
+		_, after, _ := logReadTestRange(t, e, q)
+		times, exact := logReadTestTimes(after)
+		if len(after) != 10 || !reflect.DeepEqual(exact, []bool{false, false, false, false, false, false, false, false, true, true}) || times[8] != ms(300) || times[9] != ms(301) {
+			t.Fatalf("after the rerun %v %v", times, exact)
+		}
+		for i := 1; i < len(times); i++ {
+			if times[i] < times[i-1] || i < 8 && times[i] > ms(300) {
+				t.Fatalf("times go back or beyond the rerun: %v", times)
+			}
+		}
+		if !reflect.DeepEqual(after[:5], before[:5]) {
+			t.Errorf("the first attempt changed with the rerun")
+		}
+		if _, again, _ := logReadTestRange(t, e, q); !reflect.DeepEqual(again, after) {
+			t.Fatal("a second request gives other rows")
+		}
+	})
+}
