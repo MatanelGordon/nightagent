@@ -47,7 +47,7 @@ func startServe(t *testing.T, got *capturedEvents) {
 		t.Fatal("no service.started after the port was open")
 	}
 	address := service.listener.Addr().String()
-	if started.Data["mode"] != "serve" || started.Data["address"] != address || started.Data["version"] != version || started.Data["runs"] != 0 || started.Data["previous_stop"] == "" {
+	if started.Data["mode"] != "serve" || started.Data["address"] != address || started.Data["version"] != version || !same(started.Data["runs"], 0) || started.Data["previous_stop"] == "" {
 		t.Errorf("started: %+v", started.Data)
 	}
 	if want := "NightAgent " + version + " listening on " + address + "/night"; started.Message != want {
@@ -159,7 +159,8 @@ func failShareHeld(t *testing.T, got *capturedEvents) {
 	s := testSettings(t, func(c config) { c["report"]["url"] = "" })
 	holder, err := newEngine(s)
 	must(t, err)
-	defer holder.shutdown("finished", nil)
+	// After the log of this process is back, so that the holder closes it.
+	t.Cleanup(func() { holder.shutdown("finished", nil) })
 	before := folderState(t, s.folder("logs"))
 	journal := asNewProcess(t)
 	if err := serve(context.Background(), s, net.Listen); err == nil {
@@ -276,7 +277,7 @@ func send(e *engine, method, target, body string, change func(*http.Request)) *h
 func wantRequestFailed(t *testing.T, records []record, method, path string, status int) {
 	t.Helper()
 	for _, r := range records {
-		if r.Data["method"] != method || r.Data["path"] != path || r.Data["status"] != status {
+		if r.Data["method"] != method || r.Data["path"] != path || !same(r.Data["status"], status) {
 			t.Errorf("request.failed: %+v, want %s %s %d", r.Data, method, path, status)
 		}
 	}
@@ -342,10 +343,10 @@ func handleRequests(t *testing.T, got *capturedEvents) {
 		t.Fatalf("status %d", response.Code)
 	}
 	handled := got.named("request.handled")
-	if len(handled) != 1 || handled[0].Level != "debug" || handled[0].Data["path"] != "/api/prompts" || handled[0].Data["status"] != 200 || handled[0].Data["method"] != "GET" {
+	if len(handled) != 1 || handled[0].Level != "debug" || handled[0].Data["path"] != "/api/prompts" || !same(handled[0].Data["status"], 200) || handled[0].Data["method"] != "GET" {
 		t.Fatalf("handled: %+v", handled)
 	}
-	if _, ok := handled[0].Data["duration_ms"].(int64); !ok {
+	if took, ok := number(handled[0].Data["duration_ms"]); !ok || took < 0 {
 		t.Errorf("duration_ms is %T", handled[0].Data["duration_ms"])
 	}
 	for _, path := range []string{"/api/status", "/api/logs", "/api/logs/range", "/app.js", "/"} {
@@ -592,7 +593,7 @@ func testModelAt(t *testing.T, got *capturedEvents, status int) {
 	}
 	wantStatus(t, response, 502)
 	failed := got.named("model.test_failed")
-	if len(failed) != 1 || failed[0].Data["status"] != 401 || !strings.Contains(fieldText(failed[0].Data["err"]), "the token is not valid") {
+	if len(failed) != 1 || !same(failed[0].Data["status"], 401) || !strings.Contains(fieldText(failed[0].Data["err"]), "the token is not valid") {
 		t.Fatalf("failed: %+v", failed)
 	}
 }
@@ -620,10 +621,10 @@ func testHarnessWith(t *testing.T, got *capturedEvents, fails bool) {
 	}
 	wantStatus(t, response, 502)
 	failed := got.named("harness.test_failed")
-	if len(failed) != 1 || failed[0].Data["harness"] != "broken-harness" || failed[0].Data["exit_code"] != 3 {
+	if len(failed) != 1 || failed[0].Data["harness"] != "broken-harness" || !same(failed[0].Data["exit_code"], 3) {
 		t.Fatalf("failed: %+v", failed)
 	}
-	if lines, _ := failed[0].Data["last_lines"].([]string); len(lines) == 0 || !strings.Contains(strings.Join(lines, "\n"), "harness cannot reach its model") {
+	if !strings.Contains(fmt.Sprint(failed[0].Data["last_lines"]), "harness cannot reach its model") {
 		t.Errorf("last_lines: %#v", failed[0].Data["last_lines"])
 	}
 }

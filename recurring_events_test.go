@@ -40,6 +40,23 @@ func at(value any) string {
 	return fieldText(value)
 }
 
+// same compares a value of a record with the wanted one by its text, so that a
+// number is the same whether the log keeps it as an int or a float.
+func same(value, want any) bool { return fmt.Sprint(value) == fmt.Sprint(want) }
+
+// number is a numeric value of a record.
+func number(value any) (float64, bool) {
+	switch n := value.(type) {
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case float64:
+		return n, true
+	}
+	return 0, false
+}
+
 // one fails unless exactly one record of the event was written, and returns it.
 func one(t *testing.T, got *capturedEvents, event string) record {
 	t.Helper()
@@ -59,7 +76,7 @@ func triggerLate(t *testing.T, got *capturedEvents) {
 	m.tick(instant(t, "2026-12-21T09:01:30Z"))
 	m.wantRuns("review@2026-12-21T09:00:00Z")
 	triggered := one(t, got, "schedule.triggered")
-	if triggered.Schedule != "review" || triggered.Run != "" || triggered.Data["kind"] != "recurring" || at(triggered.Data["due_at"]) != "2026-12-21T09:00:00Z" || triggered.Data["late_s"] != 90 || triggered.Data["revision"] != revision {
+	if triggered.Schedule != "review" || triggered.Run != "" || triggered.Data["kind"] != "recurring" || at(triggered.Data["due_at"]) != "2026-12-21T09:00:00Z" || !same(triggered.Data["late_s"], 90) || triggered.Data["revision"] != revision {
 		t.Errorf("triggered: %+v %+v", triggered, triggered.Data)
 	}
 	names := eventNames(got.all())
@@ -153,7 +170,7 @@ func evaluateNextRun(t *testing.T, got *capturedEvents) {
 	if evaluated.Schedule != "adaptive" || evaluated.Data["for"] != "next_run" || at(evaluated.Data["next_at"]) != "2026-12-18T11:00:00Z" || evaluated.Data["used"] != true || evaluated.Data["revision"] != m.items["adaptive"].definition.Revision {
 		t.Errorf("evaluated: %+v %+v", evaluated, evaluated.Data)
 	}
-	if took, ok := evaluated.Data["duration_ms"].(int64); !ok || took < 0 {
+	if took, ok := number(evaluated.Data["duration_ms"]); !ok || took < 0 {
 		t.Errorf("duration_ms: %#v", evaluated.Data["duration_ms"])
 	}
 }
@@ -369,7 +386,7 @@ func suspendForFolder(t *testing.T, got *capturedEvents) {
 	m.scan(due.Add(time.Minute))
 	m.scan(due.Add(time.Minute + time.Second))
 	resumed := one(t, got, "schedule.resumed")
-	if seconds, ok := resumed.Data["suspended_s"].(int); !ok || seconds < 0 {
+	if seconds, ok := number(resumed.Data["suspended_s"]); !ok || seconds < 0 {
 		t.Errorf("suspended_s: %#v", resumed.Data["suspended_s"])
 	}
 	m.tick(due.Add(time.Minute))
