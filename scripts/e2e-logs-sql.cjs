@@ -389,6 +389,8 @@ async function results(t, width, big) {
   assert.deepEqual(await listShown(page), [{id: 6}]);
   assert.equal(await selectedTab(page), 'list');
   assert.equal(await part(page).isVisible(), false);
+  // On a phone the details of the opened row cover the screen (spec section 5).
+  if (width === PHONE) await page.getByRole('button', {name: '← Back'}).click();
   // Show in list takes every row of the query, not only the 10,000 shown.
   await page.locator('[data-log-tab=sql]').click();
   const filtered = page.evaluate(() => new Promise(resolve => { const off = logsPage.on('filter', value => { off(); resolve({count: value.count, sql: value.filter.sql}); }); }));
