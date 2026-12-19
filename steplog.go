@@ -172,8 +172,8 @@ type stepOutput struct {
 	paths     []string // the step log first
 }
 
-// removal is what one round of removing step logs did.
-type removal struct {
+// outputRemoval is what one round of removing step logs did.
+type outputRemoval struct {
 	files  int
 	bytes  int64
 	failed []string
@@ -228,8 +228,8 @@ func (e *engine) oldStepLogs(now time.Time) ([]stepOutput, int) {
 }
 
 // removeOutputs removes the files. One that is not there is normal.
-func removeOutputs(due []stepOutput) removal {
-	var round removal
+func removeOutputs(due []stepOutput) outputRemoval {
+	var round outputRemoval
 	for _, output := range due {
 		for i, path := range output.paths {
 			info, err := os.Lstat(path)

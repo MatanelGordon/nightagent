@@ -298,7 +298,7 @@ var _ = addEventCases(
 		if r := finish(t, e, id, ended); r.Steps[0].Status != "done" {
 			t.Fatalf("step: %+v", r.Steps[0])
 		}
-		failed := one(t, got, "step.log_failed", "1a-work.md")
+		failed := oneAbout(t, got, "step.log_failed", "1a-work.md")
 		if lost, err := strconv.Atoi(fmt.Sprint(failed.Data["lost_lines"])); err != nil || lost < 1 {
 			t.Fatalf("failed: %+v", failed)
 		}

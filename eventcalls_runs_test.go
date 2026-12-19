@@ -69,8 +69,8 @@ func about(got *capturedEvents, event, step string) []record {
 	return found
 }
 
-// one returns the only record of the event about the step, or fails the test.
-func one(t *testing.T, got *capturedEvents, event, step string) record {
+// oneAbout returns the only record of the event about the step, or fails the test.
+func oneAbout(t *testing.T, got *capturedEvents, event, step string) record {
 	t.Helper()
 	found := about(got, event, step)
 	if len(found) != 1 {
@@ -226,7 +226,7 @@ var _ = addEventCases(
 		s := quietSettings(t, nil)
 		e, id := startNight(t, s, map[string]string{"1a-work.md": "Work"})
 		finish(t, e, id, ended)
-		done := one(t, got, "step.done", "1a-work.md")
+		done := oneAbout(t, got, "step.done", "1a-work.md")
 		answer, err := os.ReadFile(filepath.Join(s.folder("results"), id, "1a-work.md"))
 		must(t, err)
 		if !is(done, "answer_bytes", len(answer)) || !is(done, "attempts", 1) || !is(done, "waits", 0) || !lacks(done, "commits", "files_changed") {
@@ -237,7 +237,7 @@ var _ = addEventCases(
 		s := quietSettings(t, nil)
 		e, id := startNight(t, s, map[string]string{"1a-limit.md": "[BUDGET:1] Wait once"})
 		finish(t, e, id, ended)
-		waiting := one(t, got, "step.waiting", "1a-limit.md")
+		waiting := oneAbout(t, got, "step.waiting", "1a-limit.md")
 		if !is(waiting, "waits", 1) || !is(waiting, "exit_code", 1) || waiting.Data["retry_at"] == nil {
 			t.Fatalf("waiting: %+v", waiting)
 		}
@@ -249,7 +249,7 @@ var _ = addEventCases(
 		s := quietSettings(t, nil)
 		e, id := startNight(t, s, map[string]string{"1a-fail.md": "[FAIL] Fail twice"})
 		finish(t, e, id, ended)
-		retrying := one(t, got, "step.retrying", "1a-fail.md")
+		retrying := oneAbout(t, got, "step.retrying", "1a-fail.md")
 		if !is(retrying, "phase", "run") || !is(retrying, "exit_code", 2) || !is(retrying, "failures", 1) || !is(retrying, "max_retries", 1) || retrying.Data["retry_at"] == nil || !lacks(retrying, "git") {
 			t.Fatalf("retrying: %+v", retrying)
 		}
@@ -261,7 +261,7 @@ var _ = addEventCases(
 		s := quietSettings(t, func(c config) { c["chains"]["repo"] = t.TempDir() })
 		e, id := startNight(t, s, map[string]string{"1a-work.md": "Work"})
 		finish(t, e, id, ended)
-		retrying := one(t, got, "step.retrying", "1a-work.md")
+		retrying := oneAbout(t, got, "step.retrying", "1a-work.md")
 		if !is(retrying, "phase", "prepare") || !is(retrying, "git", "worktree") || !lacks(retrying, "exit_code", "last_lines") {
 			t.Fatalf("retrying: %+v", retrying)
 		}
@@ -272,7 +272,7 @@ var _ = addEventCases(
 		})
 		e, id := startNight(t, s, map[string]string{"1a-work.md": "Work"})
 		finish(t, e, id, ended)
-		retrying := one(t, got, "step.retrying", "1a-work.md")
+		retrying := oneAbout(t, got, "step.retrying", "1a-work.md")
 		if !is(retrying, "phase", "prepare") || !lacks(retrying, "git", "exit_code", "last_lines") {
 			t.Fatalf("retrying: %+v", retrying)
 		}
@@ -281,7 +281,7 @@ var _ = addEventCases(
 		s := quietSettings(t, func(c config) { c["budget"]["max_retries"] = 0 })
 		e, id := startNight(t, s, map[string]string{"1a-fail.md": "[FAIL] Fail once"})
 		finish(t, e, id, ended)
-		failed := one(t, got, "step.failed", "1a-fail.md")
+		failed := oneAbout(t, got, "step.failed", "1a-fail.md")
 		if !is(failed, "cause", "attempt") || !is(failed, "phase", "run") || !is(failed, "exit_code", 2) || !is(failed, "attempts", 1) || !is(failed, "answer_saved", true) || failed.Data["last_lines"] == nil {
 			t.Fatalf("failed: %+v", failed)
 		}
@@ -292,7 +292,7 @@ var _ = addEventCases(
 		finish(t, e, id, stepIn("1a-fail.md", "retrying"))
 		locked(e, id, func(r *run) { r.Stop = time.Now().Add(-time.Second) })
 		finish(t, e, id, ended)
-		failed := one(t, got, "step.failed", "1a-fail.md")
+		failed := oneAbout(t, got, "step.failed", "1a-fail.md")
 		if !is(failed, "cause", "stop_time") || !lacks(failed, "phase") || !is(failed, "attempts", 1) || !is(failed, "answer_saved", false) {
 			t.Fatalf("failed: %+v", failed)
 		}
@@ -303,7 +303,7 @@ var _ = addEventCases(
 		finish(t, e, id, stepIn("1a-limit.md", "waiting_for_budget"))
 		locked(e, id, func(r *run) { r.Cutoff = time.Now().Add(-time.Second) })
 		finish(t, e, id, ended)
-		failed := one(t, got, "step.failed", "1a-limit.md")
+		failed := oneAbout(t, got, "step.failed", "1a-limit.md")
 		if !is(failed, "cause", "cutoff") || !lacks(failed, "phase") || !is(failed, "waits", 1) {
 			t.Fatalf("failed: %+v", failed)
 		}
@@ -315,7 +315,7 @@ var _ = addEventCases(
 		must(t, os.MkdirAll(answer, 0750))
 		write(t, filepath.Join(answer, "keep"), "a folder in place of the answer")
 		finish(t, e, id, ended)
-		failed := one(t, got, "step.failed", "1a-work.md")
+		failed := oneAbout(t, got, "step.failed", "1a-work.md")
 		if !is(failed, "cause", "result_not_saved") || !is(failed, "phase", "save") || !is(failed, "answer_saved", false) {
 			t.Fatalf("failed: %+v", failed)
 		}
@@ -327,7 +327,7 @@ var _ = addEventCases(
 		s := quietSettings(t, func(c config) { c["budget"]["max_retries"] = 0 })
 		e, id := startNight(t, s, map[string]string{"1a-hang.md": "---\ntimeout: 1s\n---\n[HANG] Never end"})
 		finish(t, e, id, ended)
-		failed := one(t, got, "step.failed", "1a-hang.md")
+		failed := oneAbout(t, got, "step.failed", "1a-hang.md")
 		if !is(failed, "cause", "attempt") || !is(failed, "phase", "run") || !strings.Contains(fieldText(failed.Data["err"]), "deadline") {
 			t.Fatalf("failed: %+v", failed)
 		}
@@ -337,7 +337,7 @@ var _ = addEventCases(
 		e, id := startNight(t, s, map[string]string{"1a-fail.md": "[FAIL] Fail", "2a-next.md": "Next", "3a-last.md": "Last"})
 		finish(t, e, id, ended)
 		for _, name := range []string{"2a-next.md", "3a-last.md"} {
-			if skipped := one(t, got, "step.skipped", name); !is(skipped, "because", "1a-fail.md") || !is(skipped, "chain", "a") {
+			if skipped := oneAbout(t, got, "step.skipped", name); !is(skipped, "because", "1a-fail.md") || !is(skipped, "chain", "a") {
 				t.Fatalf("skipped: %+v", skipped)
 			}
 		}
@@ -348,7 +348,7 @@ var _ = addEventCases(
 		finish(t, e, id, stepIn("1b-slow.md", "running"))
 		locked(e, id, func(r *run) { must(t, e.control(r, r.getStep("1b-slow.md"), "cancel")) })
 		finish(t, e, id, ended)
-		if skipped := one(t, got, "step.skipped", "2b-next.md"); !is(skipped, "because", "1b-slow.md") {
+		if skipped := oneAbout(t, got, "step.skipped", "2b-next.md"); !is(skipped, "because", "1b-slow.md") {
 			t.Fatalf("skipped: %+v", skipped)
 		}
 	}},
@@ -366,7 +366,7 @@ var _ = addEventCases(
 		e.mu.Unlock()
 		must(t, err)
 		finish(t, e, r.ID, ended)
-		late := one(t, got, "step.not_started", "1a-late.md")
+		late := oneAbout(t, got, "step.not_started", "1a-late.md")
 		if !isTime(late, "stop_at", stop) || !is(late, "chain", "a") || fieldText(late.Data["err"]) != "stop time reached" {
 			t.Fatalf("not started: %+v", late)
 		}
@@ -381,10 +381,10 @@ var _ = addEventCases(
 		})
 		finish(t, e, id, ended)
 		e.close() // the worker of the first one has ended
-		if canceled := one(t, got, "step.canceled", "1a-slow.md"); !is(canceled, "was", "running") {
+		if canceled := oneAbout(t, got, "step.canceled", "1a-slow.md"); !is(canceled, "was", "running") {
 			t.Fatalf("canceled: %+v", canceled)
 		}
-		if canceled := one(t, got, "step.canceled", "2a-next.md"); !is(canceled, "was", "queued") {
+		if canceled := oneAbout(t, got, "step.canceled", "2a-next.md"); !is(canceled, "was", "queued") {
 			t.Fatalf("canceled: %+v", canceled)
 		}
 		if names := stepRecords(got, "1a-slow.md"); strings.Join(names, " ") != "step.started step.canceled" {
@@ -406,13 +406,13 @@ var _ = addEventCases(
 		finish(t, e, id, reported)
 		locked(e, id, func(r *run) { must(t, e.control(r, r.getStep("1a-work.md"), "rerun")) })
 		finish(t, e, id, ended)
-		if retried := one(t, got, "step.requeued", "1b-fail.md"); !is(retried, "action", "retry") || !lacks(retried, "leftover") {
+		if retried := oneAbout(t, got, "step.requeued", "1b-fail.md"); !is(retried, "action", "retry") || !lacks(retried, "leftover") {
 			t.Fatalf("requeued: %+v", retried)
 		}
-		if rerun := one(t, got, "step.requeued", "1a-work.md"); !is(rerun, "action", "rerun") || !is(rerun, "leftover", []string{report}) {
+		if rerun := oneAbout(t, got, "step.requeued", "1a-work.md"); !is(rerun, "action", "rerun") || !is(rerun, "leftover", []string{report}) {
 			t.Fatalf("requeued: %+v", rerun)
 		}
-		if follower := one(t, got, "step.requeued", "2a-next.md"); !is(follower, "action", "rerun") || !lacks(follower, "leftover") {
+		if follower := oneAbout(t, got, "step.requeued", "2a-next.md"); !is(follower, "action", "rerun") || !lacks(follower, "leftover") {
 			t.Fatalf("requeued: %+v", follower)
 		}
 	}},
@@ -423,7 +423,7 @@ var _ = addEventCases(
 		id := startTest(t, e)
 		finish(t, e, id, stepIn("1a-slow.md", "running"))
 		e.close()
-		if interrupted := one(t, got, "step.interrupted", "1a-slow.md"); !is(interrupted, "attempt", 1) {
+		if interrupted := oneAbout(t, got, "step.interrupted", "1a-slow.md"); !is(interrupted, "attempt", 1) {
 			t.Fatalf("interrupted: %+v", interrupted)
 		}
 		again, err := newEngine(s)
@@ -448,7 +448,7 @@ var _ = addEventCases(
 		if done := finish(t, e, r.ID, ended); done.Steps[0].Status != "done" {
 			t.Fatalf("step: %+v", done.Steps[0])
 		}
-		if lost := one(t, got, "step.session_lost", "1a-work.md"); !is(lost, "harness", "fake-claude") {
+		if lost := oneAbout(t, got, "step.session_lost", "1a-work.md"); !is(lost, "harness", "fake-claude") {
 			t.Fatalf("lost: %+v", lost)
 		}
 	}},
@@ -782,7 +782,7 @@ func diffFailed(failing, command string) func(t *testing.T, got *capturedEvents)
 		if r := finish(t, e, id, ended); r.Steps[0].Status != "done" {
 			t.Fatalf("step: %+v", r.Steps[0])
 		}
-		if failed := one(t, got, "step.diff_failed", "1a-work.md"); !is(failed, "command", command) {
+		if failed := oneAbout(t, got, "step.diff_failed", "1a-work.md"); !is(failed, "command", command) {
 			t.Fatalf("diff failed: %+v", failed)
 		}
 	}
@@ -793,7 +793,7 @@ var _ = addEventCases(
 		s := repoSettings(t, "")
 		e, id := startNight(t, s, map[string]string{"1a-work.md": "Work"})
 		finish(t, e, id, ended)
-		if done := one(t, got, "step.done", "1a-work.md"); !is(done, "commits", 1) || !is(done, "files_changed", 1) || !is(done, "answer_bytes", len("Committed one file")) {
+		if done := oneAbout(t, got, "step.done", "1a-work.md"); !is(done, "commits", 1) || !is(done, "files_changed", 1) || !is(done, "answer_bytes", len("Committed one file")) {
 			t.Fatalf("done: %+v", done)
 		}
 	}},
@@ -969,14 +969,14 @@ var _ = addEventCases(
 			})
 		}
 		reportedNight(t, withUsage)
-		ready := one(t, got, "report.ready", "1a-work.md")
+		ready := oneAbout(t, got, "report.ready", "1a-work.md")
 		if !is(ready, "prompt_tokens", 120) || !is(ready, "completion_tokens", 30) || !is(ready, "estimated_tokens", true) || !is(ready, "model", "test-model") || !is(ready, "calls", 1) || ready.Data["duration_s"] == nil {
 			t.Fatalf("ready: %+v", ready)
 		}
 	}},
 	eventCase{event: "report.ready", variant: "not counted", cause: func(t *testing.T, got *capturedEvents) {
 		reportedNight(t, nil)
-		ready := one(t, got, "report.ready", "1a-work.md")
+		ready := oneAbout(t, got, "report.ready", "1a-work.md")
 		if !lacks(ready, "prompt_tokens", "completion_tokens") || !is(ready, "estimated_tokens", false) {
 			t.Fatalf("ready: %+v", ready)
 		}
@@ -1025,7 +1025,7 @@ var _ = addEventCases(
 	eventCase{event: "report.requeued", cause: func(t *testing.T, got *capturedEvents) {
 		e, _, id := reportedNight(t, nil)
 		reportAgain(t, got, e, id, func(p *step) {})
-		one(t, got, "report.requeued", "1a-work.md")
+		oneAbout(t, got, "report.requeued", "1a-work.md")
 	}},
 	eventCase{event: "model.called", variant: "report", cause: func(t *testing.T, got *capturedEvents) {
 		reportedNight(t, nil)
