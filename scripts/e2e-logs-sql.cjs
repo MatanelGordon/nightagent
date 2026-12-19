@@ -338,6 +338,25 @@ async function running(t, width, night) {
   assert.equal(await stop.isDisabled(), true);
   result = await runQuery(page, 'select count(*) from logs');
   assert.deepEqual(result.rows, [[String(night.rows)]]);
+  // Show as SQL and the chat hand a query over, and may run it.
+  await page.locator('[data-log-tab=list]').click();
+  await clearOutput(page);
+  await page.evaluate(() => logsPage.openSql("select 'handed over' as shown", {run: true}));
+  await finished(page);
+  assert.equal(await selectedTab(page), 'sql');
+  assert.equal(await getQuery(page), "select 'handed over' as shown");
+  assert.deepEqual((await shown(page)).rows, [['handed over']]);
+  // A new range stops the query that runs and empties the result; the query stays.
+  await setQuery(page, SLOW);
+  await part(page).locator('[data-log=sql-run]').click();
+  await sleep(300);
+  const loading = Date.now();
+  await page.evaluate(() => logsPage.load({...logsDB.state.range}));
+  await page.waitForFunction(() => document.querySelector('.logs-sql').getAttribute('aria-busy') !== 'true');
+  assert.ok(Date.now() - loading < 5000, 'the new range waited ' + (Date.now() - loading) + ' ms for the query');
+  result = await shown(page);
+  assert.deepEqual([result.message, result.status, result.columns], ['', '', []]);
+  assert.equal(await getQuery(page), SLOW);
   await t.sideways(page);
   await page.close();
 }

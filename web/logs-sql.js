@@ -58,7 +58,7 @@
   let started = false; // the tab has been shown, so its editor is chosen
   let observer = null; // watches the area until then
   let busy = null; // {done, owner} of a query, a download or Show in list that runs
-  let result = null; // the result that is shown: {sql, ids}
+  let result = null; // the result that is shown: {sql, ids, status}
 
   const $ = selector => root.querySelector(selector);
   const number = n => Number(n).toLocaleString('en-US');
@@ -162,7 +162,8 @@
 
   function startMonaco() {
     useEditor('loading');
-    loadMonaco().then(createEditor).catch(() => {
+    loadMonaco().then(createEditor).catch(error => {
+      console.warn('The SQL editor stays a plain text field:', error);
       useEditor('plain');
       editor = null;
       note('The editor could not be loaded, so this is a plain text field. Run, Stop, Examples and Recent work the same.');
@@ -251,7 +252,7 @@
       try {
         await work();
       } catch (error) {
-        say('');
+        say(result?.status || ''); // the earlier result stays, and so does its line
         warn(messageOf(error));
       } finally {
         busy = null;
@@ -299,8 +300,8 @@
 
   function draw(sql, {columns, rows, more, ms}) {
     const idColumn = /^explain\b/i.test(withoutComments(sql)) ? -1 : columns.indexOf('id');
-    result = {sql: sql.trim(), ids: idColumn >= 0};
-    say((more ? 'The first ' + plural(rows.length, 'row') : plural(rows.length, 'row')) + ' · ' + ms + ' ms');
+    result = {sql: sql.trim(), ids: idColumn >= 0, status: (more ? 'The first ' + plural(rows.length, 'row') : plural(rows.length, 'row')) + ' · ' + ms + ' ms'};
+    say(result.status);
     const moreLine = $('.logs-sql-more');
     moreLine.textContent = more ? 'The query has more than ' + number(rows.length) + ' rows. ' + (result.ids ? 'Show in list and Download take' : 'Download takes') + ' all of them.' : '';
     moreLine.hidden = !more;
@@ -444,17 +445,19 @@
       strong.textContent = title;
       button.append(strong);
     }
-    const preview = document.createElement('code');
-    preview.textContent = code;
-    if (title) preview.setAttribute('aria-hidden', 'true');
-    button.append(preview);
+    if (code) {
+      const preview = document.createElement('code');
+      preview.textContent = code;
+      if (title) preview.setAttribute('aria-hidden', 'true');
+      button.append(preview);
+    }
     return button;
   }
 
   function fillMenu(name) {
     const pop = $('#logs-sql-' + name);
     if (name === 'examples') pop.replaceChildren(...EXAMPLES.map((example, n) => item('sql-example', n, example.title, example.sql.split('\n')[0])));
-    if (name === 'download') pop.replaceChildren(...Object.entries(KINDS).map(([kind, {label}]) => item('sql-' + kind, 0, label, 'All rows of the query')));
+    if (name === 'download') pop.replaceChildren(...Object.entries(KINDS).map(([kind, {label}]) => item('sql-' + kind, 0, label, '')));
     if (name !== 'recent') return;
     const list = recentQueries();
     if (list.length) {
@@ -554,10 +557,13 @@
       shownFirst(element);
     },
     leave: closeMenus,
-    show(input = {}) {
+    // From Show as SQL and from the chat: the query into the editor, and run it if asked.
+    async show(input = {}) {
       if (typeof input.sql === 'string') setText(input.sql);
       if (!input.run) return;
-      stop().then(() => run(typeof input.sql === 'string' ? input.sql : undefined));
+      await stop();
+      await busy?.done; // Show in list ends by itself
+      await run(typeof input.sql === 'string' ? input.sql : undefined);
     },
     stop
   });
