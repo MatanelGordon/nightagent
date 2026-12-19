@@ -58,6 +58,7 @@ async function tabs(t, width) {
   const shown = await values(t);
   assert.deepEqual(LOG_KEYS.map(key => shown.logs[key.split('.')[1]]), ['info', 10, 30, 200, 200, 7]);
   assert.equal(shown.folders.logs, 'logs');
+  await page.context().close(); // an open page would poll the service while the part restarts it
 }
 
 // A refused value opens its tab and stays in focus. The level needs no restart, the folder does.
@@ -83,6 +84,7 @@ async function saves(t, width) {
   await page.locator('#restart-note').waitFor();
   assert.equal((await values(t)).folders.logs, 'other-logs');
   await t.sideways(page);
+  await page.context().close();
 }
 
 // The same tab by keyboard alone: to the tabs, to Logs, into the level, and save with Enter.
@@ -102,6 +104,7 @@ async function keyboard(t, width) {
   await page.locator('#notice').getByText(SAVED, {exact: true}).waitFor();
   await opened('Logs');
   assert.equal((await values(t)).logs.level, 'warn');
+  await page.context().close();
 }
 
 module.exports = {
