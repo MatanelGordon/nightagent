@@ -594,3 +594,26 @@ func TestLastLines(t *testing.T) {
 		t.Fatalf("a long line: %q", got)
 	}
 }
+
+// TestBudgetText: the patterns for usage limits see the same text as before
+// secrets were hidden, while the last lines of a record never show a secret,
+// not even its start where the line was cut.
+func TestBudgetText(t *testing.T) {
+	secret := "sk-ant-api03-budgettext-0123456789"
+	t.Setenv("NIGHTAGENT_TEST_API_KEY", secret)
+	first := strings.Repeat("x", 400) + " " + secret + " Usage limit reached"
+	second := strings.Repeat("y", diagnosticLineSize-4) + secret
+	script := fmt.Sprintf("printf '%%s\\n%%s\\n' '%s' '%s' >&2; exit 1", first, second)
+	s := testSettings(t, nil)
+	o := execute(context.Background(), []string{"sh", "-c", script}, s.path("."), os.Environ(), func(string) {}, func(string) {})
+	if !isBudget(s, o) {
+		t.Fatalf("not seen as a usage limit: %+v", o.err)
+	}
+	if want := first + "\n" + second[:diagnosticLineSize]; o.diagnostics != want {
+		t.Fatalf("the patterns see other text than before:\n%.80q", o.diagnostics)
+	}
+	lines := strings.Join(lastLines(o.hidden, events.scrubber()), "\n")
+	if strings.Contains(o.hidden, secret[:4]) || strings.Contains(lines, secret[:4]) || !strings.Contains(o.hidden, hidden) {
+		t.Fatalf("a secret in the last lines: %.80q", lines)
+	}
+}

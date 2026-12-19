@@ -797,6 +797,7 @@ func (e *engine) control(r *run, p *step, action string) error {
 		}
 		p.Report = "queued"
 		p.ReportNext = time.Time{}
+		events.emit(reportRequeued, where{Run: r.ID, Step: p.Name}, "The operator asked for a new report of "+stepTitle(p), nil)
 	default:
 		return errors.New("unknown action")
 	}
