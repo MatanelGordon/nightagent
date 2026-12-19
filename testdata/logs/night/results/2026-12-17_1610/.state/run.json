@@ -1,0 +1,69 @@
+{
+  "id": "2026-12-17_1610",
+  "started": "2026-12-17T16:10:00.412841598+02:00",
+  "finished": "2026-12-18T09:31:02.912418449+02:00",
+  "stop": "0001-01-01T00:00:00Z",
+  "cutoff": "0001-01-01T00:00:00Z",
+  "paused": false,
+  "steps": [
+    {
+      "name": "prompt.md",
+      "chain": "a",
+      "slug": "issue-triage",
+      "status": "done",
+      "session": "08443332-765b-4d0e-a1cf-95f4f5ff4176",
+      "harness": "claude",
+      "attempts": 1,
+      "failures": 0,
+      "waits": 0,
+      "started": "2026-12-18T09:05:31.460560898+02:00",
+      "finished": "2026-12-18T09:31:02.700467144+02:00",
+      "next": "0001-01-01T00:00:00Z",
+      "events": [
+        {
+          "at": "2026-12-17T16:10:00.412937554+02:00",
+          "status": "queued"
+        },
+        {
+          "at": "2026-12-18T08:31:07.655874887+02:00",
+          "status": "not_started",
+          "note": "Past configured stop time"
+        },
+        {
+          "at": "2026-12-18T09:05:31.208347123+02:00",
+          "status": "queued",
+          "note": "Requeued by operator"
+        },
+        {
+          "at": "2026-12-18T09:05:31.460046729+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T09:31:02.700391793+02:00",
+          "status": "done"
+        }
+      ],
+      "branch": "night/2026-12-17_1610/chain-a",
+      "commits": "4be81d0 docs: triage the open issues of the week",
+      "start_commit": "e34767d32c5fb089134df9dd00cfeecb2b946647",
+      "diff": "38\t0\tTRIAGE.md",
+      "report": "ready",
+      "report_next": "0001-01-01T00:00:00Z",
+      "report_at": "2026-12-18T09:32:20.508275596+02:00",
+      "options": {},
+      "digest": "cb4dc936f347ce3c98ec8f84c2bd7b938e7f349b"
+    }
+  ],
+  "origin": {
+    "kind": "recurring",
+    "schedule_id": "issue-triage",
+    "name": "Issue triage",
+    "revision": "2f00e7c5960aacb205b28e6103eafdc2",
+    "scheduled_for": "2026-12-17T14:10:00Z",
+    "admitted_at": "2026-12-17T14:10:00.412Z",
+    "timezone": "Asia/Jerusalem",
+    "scheduled_local": "2026-12-17T16:10:00+02:00",
+    "summary": "Every day at 16:10",
+    "occurrence_id": "issue-triage@2026-12-17T14:10:00Z"
+  }
+}

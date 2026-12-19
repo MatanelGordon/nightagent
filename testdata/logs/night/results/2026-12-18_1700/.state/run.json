@@ -1,0 +1,400 @@
+{
+  "id": "2026-12-18_1700",
+  "started": "2026-12-18T17:00:03.391187606+02:00",
+  "finished": "2026-12-18T23:20:10.204563261+02:00",
+  "stop": "2026-12-19T07:30:00+02:00",
+  "cutoff": "0001-01-01T00:00:00Z",
+  "paused": false,
+  "steps": [
+    {
+      "name": "01a-tests.md",
+      "chain": "a",
+      "slug": "tests",
+      "status": "done",
+      "session": "a436db35-f218-494e-ad74-7a256e225dd2",
+      "harness": "claude",
+      "attempts": 3,
+      "failures": 0,
+      "waits": 2,
+      "started": "2026-12-18T17:00:03.661867178+02:00",
+      "finished": "2026-12-18T17:41:27.205600001+02:00",
+      "next": "0001-01-01T00:00:00Z",
+      "events": [
+        {
+          "at": "2026-12-18T17:00:03.391606171+02:00",
+          "status": "queued"
+        },
+        {
+          "at": "2026-12-18T17:00:03.661396081+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T17:00:06.911139046+02:00",
+          "status": "waiting_for_budget",
+          "note": "Provider limit reached"
+        },
+        {
+          "at": "2026-12-18T17:05:07.104320176+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T17:05:10.302680396+02:00",
+          "status": "waiting_for_budget",
+          "note": "Provider limit reached"
+        },
+        {
+          "at": "2026-12-18T17:10:10.511712691+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T17:41:27.205209325+02:00",
+          "status": "done"
+        }
+      ],
+      "branch": "night/2026-12-18_1700/chain-a",
+      "commits": "5d2e7a1 test: cover cart totals and fix rounding",
+      "start_commit": "9a3e72d4281ad7ffc1b1f3f5f3ec98249caf34ac",
+      "diff": "3\t2\tsrc/cart.js\n58\t0\tsrc/cart.test.js",
+      "report": "ready",
+      "report_next": "0001-01-01T00:00:00Z",
+      "report_at": "2026-12-18T17:42:51.30252926+02:00",
+      "options": {}
+    },
+    {
+      "name": "01b-deps.md",
+      "chain": "b",
+      "slug": "deps",
+      "status": "done",
+      "session": "f93464a4-8a2b-4281-a80b-555fac1081b1",
+      "harness": "claude",
+      "attempts": 1,
+      "failures": 0,
+      "waits": 0,
+      "started": "2026-12-18T17:00:03.662822827+02:00",
+      "finished": "2026-12-18T17:24:50.031968051+02:00",
+      "next": "0001-01-01T00:00:00Z",
+      "events": [
+        {
+          "at": "2026-12-18T17:00:03.391297308+02:00",
+          "status": "queued"
+        },
+        {
+          "at": "2026-12-18T17:00:03.662444526+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T17:24:50.031428006+02:00",
+          "status": "done"
+        }
+      ],
+      "branch": "night/2026-12-18_1700/chain-b",
+      "commits": "e19c4b0 chore: update express and lodash",
+      "start_commit": "683bd17480ad2996f41a3792a15a147eed77f084",
+      "diff": "2\t2\tpackage.json\n38\t31\tpackage-lock.json",
+      "report": "ready",
+      "report_next": "0001-01-01T00:00:00Z",
+      "report_at": "2026-12-18T17:26:12.077620699+02:00",
+      "options": {}
+    },
+    {
+      "name": "01c-lint.md",
+      "chain": "c",
+      "slug": "lint",
+      "status": "done",
+      "session": "da966368-ea66-4ea5-a1cb-8252f53a8e9c",
+      "harness": "claude",
+      "attempts": 1,
+      "failures": 0,
+      "waits": 0,
+      "started": "2026-12-18T19:22:05.703210167+02:00",
+      "finished": "2026-12-18T19:58:40.104329322+02:00",
+      "next": "0001-01-01T00:00:00Z",
+      "events": [
+        {
+          "at": "2026-12-18T17:00:03.391219108+02:00",
+          "status": "queued"
+        },
+        {
+          "at": "2026-12-18T19:22:05.703468292+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T19:58:40.104469937+02:00",
+          "status": "done"
+        }
+      ],
+      "branch": "night/2026-12-18_1700/chain-c",
+      "commits": "2aa7e55 style: fix the lint findings",
+      "start_commit": "bab58493480d4c03ca390e6f0c37f319e98456a4",
+      "diff": "0\t1\tsrc/cart.js\n1\t1\tsrc/api/orders.js",
+      "report": "ready",
+      "report_next": "0001-01-01T00:00:00Z",
+      "report_at": "2026-12-18T19:59:55.204635536+02:00",
+      "options": {}
+    },
+    {
+      "name": "02a-refactor.md",
+      "chain": "a",
+      "slug": "refactor",
+      "status": "failed",
+      "session": "423fb404-ba34-457a-af5f-fbd3b09bd4aa",
+      "harness": "claude",
+      "attempts": 4,
+      "failures": 4,
+      "waits": 0,
+      "started": "2026-12-18T17:41:27.640360294+02:00",
+      "finished": "2026-12-18T19:22:05.404033245+02:00",
+      "next": "0001-01-01T00:00:00Z",
+      "events": [
+        {
+          "at": "2026-12-18T17:00:03.391043224+02:00",
+          "status": "queued"
+        },
+        {
+          "at": "2026-12-18T17:41:27.640481283+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T18:09:02.410186042+02:00",
+          "status": "retrying",
+          "note": "the harness reported: error_max_turns"
+        },
+        {
+          "at": "2026-12-18T18:09:17.630278514+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T18:37:40.208003659+02:00",
+          "status": "retrying",
+          "note": "the harness reported: error_max_turns"
+        },
+        {
+          "at": "2026-12-18T18:38:10.42096331+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T19:00:55.604931611+02:00",
+          "status": "retrying",
+          "note": "the harness reported: error_max_turns"
+        },
+        {
+          "at": "2026-12-18T19:01:55.80209809+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T19:22:05.404159676+02:00",
+          "status": "failed",
+          "note": "the harness reported: error_max_turns"
+        }
+      ],
+      "branch": "night/2026-12-18_1700/chain-a",
+      "start_commit": "b38abadc7045b39ec06cbd757e110aca7d960f29",
+      "report": "ready",
+      "report_next": "0001-01-01T00:00:00Z",
+      "report_at": "2026-12-18T19:24:40.550244909+02:00",
+      "options": {}
+    },
+    {
+      "name": "02b-types.md",
+      "chain": "b",
+      "slug": "types",
+      "status": "done",
+      "session": "8d846022-1bf4-4b29-af96-4884b40a9ba6",
+      "harness": "claude",
+      "attempts": 1,
+      "failures": 0,
+      "waits": 0,
+      "started": "2026-12-18T17:24:50.312807313+02:00",
+      "finished": "2026-12-18T18:03:31.10860716+02:00",
+      "next": "0001-01-01T00:00:00Z",
+      "events": [
+        {
+          "at": "2026-12-18T17:00:03.391933078+02:00",
+          "status": "queued"
+        },
+        {
+          "at": "2026-12-18T17:24:50.312468658+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T18:03:31.108609051+02:00",
+          "status": "done"
+        }
+      ],
+      "branch": "night/2026-12-18_1700/chain-b",
+      "start_commit": "451ad3f064fa5c376febacb8cbec32c7bae4c9f6",
+      "diff": "13\t0\tsrc/types.d.ts\n1\t1\tsrc/checkout.js",
+      "report": "ready",
+      "report_next": "0001-01-01T00:00:00Z",
+      "report_at": "2026-12-18T18:05:02.946427293+02:00",
+      "options": {}
+    },
+    {
+      "name": "02c-api.md",
+      "chain": "c",
+      "slug": "api",
+      "status": "done",
+      "session": "14c2529e-b449-4c5d-affd-6915d05bf58a",
+      "harness": "claude",
+      "attempts": 1,
+      "failures": 0,
+      "waits": 0,
+      "started": "2026-12-18T19:58:40.412061307+02:00",
+      "finished": "2026-12-18T21:09:58.104457388+02:00",
+      "next": "0001-01-01T00:00:00Z",
+      "events": [
+        {
+          "at": "2026-12-18T17:00:03.391638904+02:00",
+          "status": "queued"
+        },
+        {
+          "at": "2026-12-18T19:58:40.412503982+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T21:09:58.104084948+02:00",
+          "status": "done"
+        }
+      ],
+      "branch": "night/2026-12-18_1700/chain-c",
+      "commits": "9e04b31 feat: validate new orders",
+      "diff": "6\t1\tsrc/api/routes.js\n48\t0\tsrc/api/routes.test.js",
+      "report": "ready",
+      "report_next": "0001-01-01T00:00:00Z",
+      "report_at": "2026-12-18T21:46:40.512596622+02:00",
+      "options": {}
+    },
+    {
+      "name": "03a-cleanup.md",
+      "chain": "a",
+      "slug": "cleanup",
+      "status": "skipped",
+      "attempts": 0,
+      "failures": 0,
+      "waits": 0,
+      "started": "0001-01-01T00:00:00Z",
+      "finished": "2026-12-18T19:22:05.702187828+02:00",
+      "next": "0001-01-01T00:00:00Z",
+      "events": [
+        {
+          "at": "2026-12-18T17:00:03.391611198+02:00",
+          "status": "queued"
+        },
+        {
+          "at": "2026-12-18T19:22:05.702993103+02:00",
+          "status": "skipped",
+          "note": "Earlier step in this chain failed or was canceled"
+        }
+      ],
+      "branch": "night/2026-12-18_1700/chain-a",
+      "report_next": "0001-01-01T00:00:00Z",
+      "report_at": "0001-01-01T00:00:00Z",
+      "options": {}
+    },
+    {
+      "name": "03b-docs.md",
+      "chain": "b",
+      "slug": "docs",
+      "status": "done",
+      "session": "46b42b42-29cd-4a39-a564-e780bb665a8b",
+      "harness": "claude",
+      "attempts": 1,
+      "failures": 0,
+      "waits": 0,
+      "started": "2026-12-18T18:03:31.502568137+02:00",
+      "finished": "2026-12-18T19:55:31.902954367+02:00",
+      "next": "0001-01-01T00:00:00Z",
+      "events": [
+        {
+          "at": "2026-12-18T17:00:03.39125064+02:00",
+          "status": "queued"
+        },
+        {
+          "at": "2026-12-18T18:03:31.502792332+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T19:55:31.902285222+02:00",
+          "status": "done"
+        }
+      ],
+      "branch": "night/2026-12-18_1700/chain-b",
+      "commits": "0c8d4f2 docs: describe the cart and the checkout",
+      "diff": "88\t0\tdocs/cart.md\n117\t0\tdocs/checkout.md\n2\t3\tdocs/api.md\n5\t0\tdocs/index.md",
+      "report": "ready",
+      "report_next": "0001-01-01T00:00:00Z",
+      "report_at": "2026-12-19T07:41:52.31828525+02:00",
+      "options": {}
+    },
+    {
+      "name": "03c-changelog.md",
+      "chain": "c",
+      "slug": "changelog",
+      "status": "done",
+      "session": "6665bc2f-57c4-4704-ad34-7313a1566d91",
+      "harness": "codex",
+      "attempts": 1,
+      "failures": 0,
+      "waits": 0,
+      "started": "2026-12-18T21:09:58.412062292+02:00",
+      "finished": "2026-12-18T21:52:20.402315755+02:00",
+      "next": "0001-01-01T00:00:00Z",
+      "events": [
+        {
+          "at": "2026-12-18T17:00:03.391204532+02:00",
+          "status": "queued"
+        },
+        {
+          "at": "2026-12-18T21:09:58.412328049+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T21:52:20.402462765+02:00",
+          "status": "done"
+        }
+      ],
+      "branch": "night/2026-12-18_1700/chain-c",
+      "commits": "61b2f08 docs: changelog for the night",
+      "diff": "9\t0\tCHANGELOG.md",
+      "report": "ready",
+      "report_next": "0001-01-01T00:00:00Z",
+      "report_at": "2026-12-18T21:53:41.118494127+02:00",
+      "options": {}
+    },
+    {
+      "name": "04c-release-notes.md",
+      "chain": "c",
+      "slug": "release-notes",
+      "status": "done",
+      "session": "ab5aa970-74c4-44a0-a320-57e704220d9a",
+      "harness": "codex",
+      "attempts": 1,
+      "failures": 0,
+      "waits": 0,
+      "started": "2026-12-18T21:52:20.711933894+02:00",
+      "finished": "2026-12-18T23:20:09.904897761+02:00",
+      "next": "0001-01-01T00:00:00Z",
+      "events": [
+        {
+          "at": "2026-12-18T17:00:03.391086507+02:00",
+          "status": "queued"
+        },
+        {
+          "at": "2026-12-18T21:52:20.7113319+02:00",
+          "status": "running"
+        },
+        {
+          "at": "2026-12-18T23:20:09.904202232+02:00",
+          "status": "done"
+        }
+      ],
+      "branch": "night/2026-12-18_1700/chain-c",
+      "commits": "3f61a9d docs: release notes for 1.5.0",
+      "diff": "31\t0\tdocs/release-notes.md",
+      "report": "ready",
+      "report_next": "0001-01-01T00:00:00Z",
+      "report_at": "2026-12-18T23:21:31.009731194+02:00",
+      "options": {}
+    }
+  ]
+}
