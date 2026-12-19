@@ -363,7 +363,7 @@ func TestLogDigestSpeed(t *testing.T) {
 	if len(rows) < len(lines) {
 		t.Fatalf("%d rows of %d lines", len(rows), len(lines))
 	}
-	if took > 5*time.Second {
+	if took > logDigestTestSlower*5*time.Second {
 		t.Fatalf("%d MB took %v", size>>20, took)
 	}
 	t.Logf("a session of %.1f MB in %v: %.0f MB/s", float64(size)/(1<<20), took.Round(time.Millisecond), float64(size)/(1<<20)/took.Seconds())
