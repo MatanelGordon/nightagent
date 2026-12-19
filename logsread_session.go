@@ -10,8 +10,10 @@ import (
 // is read from its start, so that the open tool calls, the attempt, a private
 // key over several lines and the reason of a failure are known; the rows
 // before the range are read for this but not sent. With an after (Continue,
-// Load from and Follow) only the logReadWindow before that row are read, and
-// nothing when the session has no new row (specification 7.2).
+// Load from and Follow) the reader goes on where the request that sent that
+// row ended, with what it knew there (logsread_resume.go), or else reads the
+// logReadWindow before that row, and nothing when the session has no new row
+// (specification 7.2).
 
 const (
 	logReadWindow = 4 << 20          // read before the row of an after
