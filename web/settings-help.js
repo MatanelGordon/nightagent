@@ -1,7 +1,7 @@
 'use strict';
 
 // The Settings page: one tab per section, and the text behind the "i" of every setting, in the order shown.
-const settingTabs = {schedule:'Schedule',budget:'Budget & retries',chains:'Chains & Git',harness:'Harness',claude:'Claude setup',report:'Report model',folders:'Folders',server:'Server'};
+const settingTabs = {schedule:'Schedule',budget:'Budget & retries',chains:'Chains & Git',harness:'Harness',claude:'Claude setup',report:'Report model',recurring:'Recurring prompts',folders:'Folders',server:'Server'};
 const settingHelp = {
   schedule: {
     days: 'The days a run starts on its own, as a JSON array of English weekday names. With [] runs start only when you press Run now.',
@@ -60,9 +60,15 @@ const settingHelp = {
     final_template: 'A file with the prompt that writes the final summary. It must contain {input} and ask for the same JSON fields as the file that comes with NightAgent.',
     html_template: 'A file with the page layout of a report, as a Go HTML template.'
   },
+  recurring: {
+    enabled: 'Runs the prompts in the scheduled folder on their own timetables. Turning it off drops the dates that are waiting.',
+    scripts_enabled: 'Allows schedules that calculate their next date with JavaScript. This page only shows it. Change it in nightagent.yaml or with NIGHTAGENT_RECURRING_SCRIPTS_ENABLED, then restart NightAgent.',
+    scan_interval: 'How often NightAgent looks for changes in the scheduled folder, from 1s to 5m.'
+  },
   folders: {
     share: 'The folder that holds the folders below. A relative path starts at the folder of the configuration file. Existing files are not moved. Restart NightAgent to apply.',
     inbox: 'Where you drop prompts. A name inside the share, or a full path. Restart NightAgent to apply.',
+    scheduled: 'Where recurring prompts are, with one folder for each. A name inside the share, or a full path. Restart NightAgent to apply.',
     results: 'Where the answers, logs and the state of each run are kept. A name inside the share, or a full path. Restart NightAgent to apply.',
     responses: 'Where the finished reports go. A name inside the share, or a full path. Restart NightAgent to apply.',
     archive: 'Where each run keeps a copy of its prompts. A name inside the share, or a full path. Restart NightAgent to apply.',

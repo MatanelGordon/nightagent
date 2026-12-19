@@ -30,10 +30,17 @@ func defaults() config {
 		"harness":  {"command": claude.Command, "resume_command": claude.ResumeCommand, "resume_args": claude.ResumeArgs, "extra_args": []string{}, "workdir": ".", "model": "", "timeout": "2h", "night_note": "templates/night-note.txt", "continue_prompt": "templates/continue.txt"},
 		"claude":   {"settings_wanted": "templates/claude-settings.json", "settings_prompt": "templates/claude-settings-merge.txt"},
 		"report":   {"url": "", "token": "", "model": "", "context_window": 64000, "reserved_output": 4096, "reasoning_effort": "", "temperature": 0.2, "request_timeout": "2m", "parallel": 1, "chars_per_token": 3.0, "retry_interval": "5m", "map_template": "templates/map.txt", "reduce_template": "templates/reduce.txt", "final_template": "templates/final.txt", "html_template": "templates/report.html"},
-		"folders":  {"share": "share", "inbox": "inbox", "results": "results", "responses": "responses", "archive": "archive", "worktrees": "worktrees", "snapshot": "move", "run_id_format": "2006-01-02_1504"},
+		"folders":  {"share": "share", "inbox": "inbox", "scheduled": "scheduled", "results": "results", "responses": "responses", "archive": "archive", "worktrees": "worktrees", "snapshot": "move", "run_id_format": "2006-01-02_1504"},
 		"server":   {"bind": "0.0.0.0", "port": 8080, "base_path": "", "username": "", "password": ""},
+
+		"recurring": {"enabled": false, "scripts_enabled": false, "scan_interval": "5s"},
 	}
 }
+
+var weekdays = []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
+
+// shareFolders are the directories every run needs.
+var shareFolders = []string{"inbox", "archive", "results", "responses", "worktrees"}
 
 type settings struct {
 	file   string
@@ -188,12 +195,46 @@ func (s *settings) folder(key string) string {
 	return filepath.Join(s.path(s.str("folders", "share")), p)
 }
 func (s *settings) dirs() error {
-	for _, k := range []string{"inbox", "archive", "results", "responses", "worktrees"} {
+	for _, k := range shareFolders {
 		if err := os.MkdirAll(s.folder(k), 0750); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// prepareScheduled creates the scheduled folder. Only recurring prompts need it,
+// so a problem here must not stop the inbox.
+func (s *settings) prepareScheduled() error {
+	if err := os.MkdirAll(s.folder("scheduled"), 0750); err != nil {
+		return err
+	}
+	return s.checkScheduledFolder(filepath.EvalSymlinks)
+}
+
+// checkScheduledFolder keeps scheduled definitions apart from the folders that
+// runs write to.
+func (s *settings) checkScheduledFolder(resolve func(string) (string, error)) error {
+	scheduled, err := resolve(s.folder("scheduled"))
+	if err != nil {
+		return err
+	}
+	for _, key := range shareFolders {
+		other, err := resolve(s.folder(key))
+		if err != nil {
+			return err
+		}
+		if contains(scheduled, other) || contains(other, scheduled) {
+			return fmt.Errorf("folders.scheduled must be separate from folders.%s", key)
+		}
+	}
+	return nil
+}
+
+// contains reports whether path is parent itself or something below it.
+func contains(parent, path string) bool {
+	rel, err := filepath.Rel(parent, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
 }
 
 // validate checks the values. Every error starts with the setting it is about,
@@ -205,7 +246,7 @@ func (s *settings) validate() error {
 		return fmt.Errorf("schedule.timezone: %w", err)
 	}
 	for _, d := range s.list("schedule", "days") {
-		if !slices.Contains([]string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}, d) {
+		if !slices.Contains(weekdays, d) {
 			return fmt.Errorf("schedule.days: %q is not a weekday such as Sunday", d)
 		}
 	}
@@ -222,6 +263,14 @@ func (s *settings) validate() error {
 	for _, key := range [][2]string{{"harness", "timeout"}, {"budget", "backoff"}, {"report", "request_timeout"}, {"report", "retry_interval"}} {
 		if s.duration(key[0], key[1]) <= 0 {
 			return fmt.Errorf("%s.%s must be a positive duration", key[0], key[1])
+		}
+	}
+	if d := s.duration("recurring", "scan_interval"); d < time.Second || d > 5*time.Minute {
+		return errors.New("recurring.scan_interval must be between 1s and 5m")
+	}
+	if s.flag("recurring", "enabled") {
+		if err = s.checkScheduledFolder(filepath.Abs); err != nil {
+			return err
 		}
 	}
 	pattern, err := regexp.Compile(s.str("chains", "pattern"))

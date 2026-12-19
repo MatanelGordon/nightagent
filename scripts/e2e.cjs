@@ -2,10 +2,11 @@
 
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
-const {appendFile, mkdir, mkdtemp, readFile, rm, unlink, writeFile} = require('node:fs/promises');
-const {tmpdir} = require('node:os');
+const {appendFile, cp, mkdir, mkdtemp, readFile, rm, unlink, writeFile} = require('node:fs/promises');
+const {homedir, tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {desktopSchedules, phoneSchedules} = require('./e2e-schedules.cjs');
 
 const root = path.resolve(__dirname, '..');
 const port = process.env.NIGHTAGENT_E2E_PORT || '18080';
@@ -39,7 +40,7 @@ async function settingsTabs(page, values) {
     assert.equal(await page.getByRole('tabpanel',{name,exact:true}).count(),1,'the tab shows another section');
   };
   const focused = locator => locator.evaluate(element => element === document.activeElement);
-  const names = ['Schedule','Budget & retries','Chains & Git','Harness','Claude setup','Report model','Folders','Server'];
+  const names = ['Schedule','Budget & retries','Chains & Git','Harness','Claude setup','Report model','Recurring prompts','Folders','Server'];
   assert.deepEqual(await page.getByRole('tab').allInnerTexts(),names);
   const shown = [];
   for (const name of names) {
@@ -192,15 +193,14 @@ async function main() {
   try {
     await mkdir(path.join(temp,'share','inbox'),{recursive:true});
     await mkdir(screenshots,{recursive:true});
+    // Next to the configuration, as installed, so Settings shows no path of this computer.
+    await cp(path.join(root,'templates'),path.join(temp,'templates'),{recursive:true});
     const config = path.join(temp,'nightagent.yaml');
     await writeFile(config,JSON.stringify({
-      schedule:{days:[],stop_after:''},budget:{retry_minutes:0.005,max_retries:0,exit_codes:null}, // null: a list that the user left empty in the file
-      harness:{command:[path.join(root,'build','fake-claude'),'-p','{prompt}'],timeout:'8s',
-        night_note:path.join(root,'templates','night-note.txt'),continue_prompt:path.join(root,'templates','continue.txt')},
+      schedule:{days:[],stop_after:''},recurring:{enabled:true,scripts_enabled:true,scan_interval:'1s'},budget:{retry_minutes:0.005,max_retries:0,exit_codes:null}, // null: a list that the user left empty in the file
+      harness:{command:[path.join(root,'build','fake-claude'),'-p','{prompt}'],timeout:'8s'},
       report:{
-        url:'http://127.0.0.1:' + modelPort, model:'e2e-model', retry_interval:'250ms',
-        map_template:path.join(root,'templates','map.txt'),reduce_template:path.join(root,'templates','reduce.txt'),
-        final_template:path.join(root,'templates','final.txt'),html_template:path.join(root,'templates','report.html')
+        url:'http://127.0.0.1:' + modelPort, model:'e2e-model', retry_interval:'250ms'
       },
       server:{bind:'127.0.0.1',port:Number(port),base_path:'/night'}
     }));
@@ -223,13 +223,19 @@ async function main() {
     });
     const page = await context.newPage();
     page.on('pageerror',error => errors.push(String(error)));
-    page.on('console',message => { if (message.type() === 'error') errors.push(message.text()); });
+    // The schedule scenarios provoke refusals, which the browser reports as errors.
+    const refusal = /status of (404|409|412|422) /;
+    page.on('console',message => { if (message.type() === 'error' && !refusal.test(message.text())) errors.push(message.text()); });
     page.setDefaultTimeout(timeout);
     const goto = hash => page.goto(url + '/night/' + (hash ? '#' + hash : ''));
     const heading = title => page.getByRole('heading',{name:title,exact:true}).first();
     const openTab = name => page.getByRole('tab',{name,exact:true}).click();
     const shot = async name => {
       await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0, 0); });
+      for (const frame of page.frames()) {
+        const text = await frame.evaluate(() => document.body.innerText + [...document.querySelectorAll('input,textarea')].filter(field => field.offsetHeight).map(field => field.value));
+        assert.ok(!text.includes(homedir()),name + ' shows the home folder'); // The screenshots are public.
+      }
       await page.screenshot({path:path.join(screenshots,name+'.png'),fullPage:true,animations:'disabled'});
     };
     await goto('prompts');
@@ -312,6 +318,8 @@ async function main() {
       await page.getByText('Settings saved.',{exact:true}).first().waitFor();
       assert.deepEqual(await savedFlags(),flags);
     }
+    await openTab('Recurring prompts');
+    assert.deepEqual([await field('Enabled').isEnabled(),await field('Scripts enabled').isEnabled()],[true,false],'only the host may allow scripts');
     await settingsTabs(page,async () => (await (await context.request.get(url + '/night/api/settings')).json()).values);
     const refused = errors.filter(text => /status of 400/.test(text)); // the three values that only the service can refuse
     assert.equal(refused.length,3,'the service accepted a wrong setting');
@@ -420,10 +428,10 @@ async function main() {
     assert.equal(await heading('Runs').isVisible(),true,'a finished save replaced the page');
     await goto('tonight');
     // One status request that never gets an answer does not stop the updates.
-    await page.route('**/api/status',() => {},{times:1});
-    await page.waitForRequest('**/api/status');
-    await page.waitForResponse('**/api/status',{timeout:13000});
-    await page.unroute('**/api/status');
+    await page.route('**/api/status*',() => {},{times:1});
+    await page.waitForRequest('**/api/status*');
+    await page.waitForResponse('**/api/status*',{timeout:13000});
+    await page.unroute('**/api/status*');
     errors.splice(0,errors.length,...errors.filter(text => !/ERR_(ABORTED|TIMED_OUT|FAILED)/.test(text)));
     await page.getByRole('button',{name:'Run now'}).click();
     await page.getByRole('link',{name:/budget 1a-budget/}).waitFor();
@@ -539,7 +547,7 @@ async function main() {
     assert.equal(await page.evaluate(() => window.frameLoads()),0,'a live update reloaded the report');
     // The next step changes when a report in between is ready. The link keeps the focus.
     await page.getByRole('link',{name:'Next',exact:true}).focus();
-    await page.route('**/api/status',async request => {
+    await page.route('**/api/status*',async request => {
       const response = await request.fetch({headers:{accept:'application/json'}});
       const body = await response.json();
       const steps = body.runs.find(run => run.id === runID).steps;
@@ -550,7 +558,7 @@ async function main() {
     const nextLink = await page.getByRole('link',{name:'Next',exact:true}).getAttribute('href');
     await page.waitForFunction(href => [...document.querySelectorAll('.viewer a')].find(link => link.textContent === 'Next')?.getAttribute('href') !== href,nextLink);
     assert.equal(await page.evaluate(() => document.activeElement.textContent),'Next','the link to the next step lost the focus');
-    await page.unroute('**/api/status');
+    await page.unroute('**/api/status*');
     await page.waitForFunction(href => [...document.querySelectorAll('.viewer a')].find(link => link.textContent === 'Next')?.getAttribute('href') === href,nextLink);
     // The keyboard stays on the links of the viewer from one document to the next.
     const focusedLink = () => page.evaluate(() => document.activeElement.textContent);
@@ -619,6 +627,9 @@ async function main() {
     await page.goto(url + '/night/responses/' + runRoute.split('/')[1] + '/index.html');
     await page.getByText('NightAgent · Night overview').waitFor();
     await shot('overview-desktop');
+    const scheduled = path.join(temp,'share','scheduled');
+    await desktopSchedules({page,goto,heading,shot,scheduled});
+    errors.splice(0,errors.length,...errors.filter(text => !/ERR_FAILED/.test(text)));
     await page.setViewportSize({width:390,height:844});
     for (const [name, route] of [
       ['tonight','tonight'],['runs','runs'],['run',runRoute],['step',stepRoute],
@@ -643,13 +654,15 @@ async function main() {
       }
       await page.setViewportSize({width:390,height:844});
     }
+    await phoneSchedules({page,goto,heading,shot});
+    await page.setViewportSize({width:390,height:844});
     await page.goto(report);
     await heading('Overnight session summary').waitFor();
     await shot('report-phone');
     assert.deepEqual(external,[]);
     assert.deepEqual(errors,[]);
     assert.equal(model.exitCode,null,modelOutput());
-    console.log('Browser workflow and 20 desktop/phone screenshots passed. No external requests.');
+    console.log('Browser workflow, recurring prompts and 27 desktop/phone screenshots passed. No external requests.');
   } finally {
     if (browser) await browser.close();
     for (const child of children) {

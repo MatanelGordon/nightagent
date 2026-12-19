@@ -32,6 +32,10 @@ chains:
 harness:
   command: [$bin/fake-claude, -p, '{prompt}']
   timeout: 10s
+recurring:
+  enabled: true
+  scripts_enabled: true
+  scan_interval: 1s
 server:
   bind: 127.0.0.1
   port: ${NIGHTAGENT_SMOKE_PORT:-18080}
@@ -44,7 +48,13 @@ export FAKE_CLAUDE_STATE="$temp"
 model=$!
 sleep 1
 "$bin/nightagent" -config "$config" doctor
-mkdir -p "$temp/install/config/share/inbox"
+share="$temp/install/config/share"
+mkdir -p "$share/inbox" "$share/scheduled"
+cp -R "$archive"/examples/scheduled/* "$share/scheduled/"
+# The first occurrence is at most a minute after the service starts below.
+"$bin/nightagent" -config "$config" schedule add minutely -cron '* * * * *' -timezone UTC -prompt 'A recurring prompt.'
+"$bin/nightagent" -config "$config" schedule list | grep -q '^minutely  *enabled'
+"$bin/nightagent" -config "$config" validate
 cp "$archive"/testdata/sample-night/*.md "$temp/install/config/share/inbox/"
 "$bin/nightagent" -config "$config" run-now
 "$bin/nightagent" -config "$config" diagnostics > "$temp/diagnostics.json"
@@ -59,9 +69,18 @@ test -f "$root"/responses/*/1c-long.html
 agent=$!
 sleep 1
 curl --noproxy '*' -fsS "http://127.0.0.1:${NIGHTAGENT_SMOKE_PORT:-18080}/healthz" | grep -q '"ok"'
-night=$(basename "$root"/responses/*)
+night=$(basename "$(dirname "$root"/responses/*/1a-budget.html)")
 for page in "$night/" "$night/index.html" "$night/1a-budget.html"; do
   curl --noproxy '*' -fsS -D "$temp/headers" -o /dev/null "http://127.0.0.1:${NIGHTAGENT_SMOKE_PORT:-18080}/responses/$page"
   grep -qi '^content-type: text/html' "$temp/headers"
 done
-printf '%s\n' 'Offline install, repeat installation, doctor, simulated night, report fonts, HTTP health, and report pages passed.'
+base="http://127.0.0.1:${NIGHTAGENT_SMOKE_PORT:-18080}/api/schedules"
+curl --noproxy '*' -fsS -H 'Content-Type: application/json' "$base/preview" \
+  -d '{"timezone":"UTC","schedule":{"type":"script"},"script":"print(new Date(Date.now() + 60000).toISOString())"}' | grep -q '"occurrences"'
+tries=0
+until grep -qs '"schedule_id": "minutely"' "$root"/results/*/.state/run.json; do
+  tries=$((tries + 1))
+  [ "$tries" -lt 90 ] || { echo 'The recurring prompt did not run.' >&2; cat "$temp/nightagent.log" >&2; exit 1; }
+  sleep 1
+done
+printf '%s\n' 'Offline install, repeat installation, doctor, simulated night, report fonts, HTTP health, report pages, and a recurring prompt passed.'

@@ -160,18 +160,50 @@ func serveFile(w http.ResponseWriter, r *http.Request, location, contentType str
 	http.ServeContent(w, r, "", info.ModTime(), file)
 }
 
-// status answers the UI's poll. It encodes under the lock and writes after it,
-// so a slow browser cannot hold up the runs.
-func (e *engine) status(w http.ResponseWriter, r *http.Request) {
-	e.mu.Lock()
-	s, runs := e.s, e.runs
-	if runs == nil {
-		runs = []*run{}
+// runView selects what a GET request about runs returns, or nil for another route.
+func (e *engine) runView(parts []string) func(*http.Request) (any, error) {
+	switch path := strings.Join(parts, "/"); {
+	case path == "api/status":
+		return e.statusView
+	case path == "api/runs":
+		return e.runsView
+	case len(parts) == 3 && strings.HasPrefix(path, "api/runs/"):
+		return func(*http.Request) (any, error) {
+			if run := e.getRun(parts[2]); run != nil {
+				return run, nil
+			}
+			return nil, newScheduleError(http.StatusNotFound, "not_found", "run not found")
+		}
 	}
-	body, err := json.Marshal(map[string]any{"runs": runs, "next": s.next(time.Now()), "timezone": s.str("schedule", "timezone"), "pattern": s.str("chains", "pattern"), "healthy": e.fault == nil, "schedule": s.values["schedule"]})
+	return nil
+}
+
+func (e *engine) statusView(r *http.Request) (any, error) {
+	runs, err := e.recentRuns(r.URL.Query().Get("limit"))
+	if err != nil {
+		return nil, err
+	}
+	s, now := e.s, time.Now()
+	return map[string]any{"runs": runs, "next": s.next(now), "timezone": s.str("schedule", "timezone"), "pattern": s.str("chains", "pattern"), "healthy": e.fault == nil, "schedule": s.values["schedule"], "recurring": e.recurringOverview(now)}, nil
+}
+
+func (e *engine) runsView(r *http.Request) (any, error) {
+	items, next, err := page(e.runs, func(r *run) string { return r.ID }, r.URL.Query())
+	return map[string]any{"items": items, "next_cursor": next}, err
+}
+
+// readRuns answers the UI's poll and its requests for older runs. It encodes
+// under the lock and writes after it, so a slow browser cannot hold up the runs.
+func (e *engine) readRuns(w http.ResponseWriter, r *http.Request, view func(*http.Request) (any, error)) {
+	e.mu.Lock()
+	value, err := view(r)
+	var body []byte
+	if err == nil {
+		body, err = json.Marshal(value)
+	}
 	e.mu.Unlock()
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, err)
+		respondError(w, err)
 		return
 	}
 	tag := fmt.Sprintf(`"%x"`, sha256.Sum256(body))

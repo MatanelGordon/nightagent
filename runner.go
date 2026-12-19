@@ -206,6 +206,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 	s := e.s
 	options := p.Options
 	chain := p.Chain
+	expected := p.Digest
 	e.tasks.Add(1)
 	go func() {
 		defer e.tasks.Done()
@@ -229,6 +230,9 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 			}
 		}
 		raw, err := os.ReadFile(filepath.Join(s.folder("archive"), j.run, j.step))
+		if err == nil && expected != "" && digest(raw) != expected {
+			err = errors.New("the archived prompt changed after this run was created")
+		}
 		if err != nil {
 			e.complete(j, s, outcome{err: err}, "", "", "")
 			return
