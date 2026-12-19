@@ -100,6 +100,32 @@ func TestModelError(t *testing.T) {
 	}
 }
 
+// TestModelErrorHidden: the Test button shows the model server's message with
+// known secrets hidden, and the record keeps it hidden too (6.7).
+func TestModelErrorHidden(t *testing.T) {
+	got := captureEvents(t)
+	const token = "tok-model-test-9876"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(401)
+		fmt.Fprintf(w, `{"error":{"message":"invalid api key %s"}}`, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	}))
+	defer server.Close()
+	s := testSettings(t, func(c config) {
+		c["report"]["url"] = server.URL
+		c["report"]["token"] = token
+	})
+	e := engineFor(t, s)
+	defer e.close()
+	response := send(e, "POST", "/api/test/vllm", "{}", nil)
+	if response.Code != 502 || strings.Contains(response.Body.String(), token) || !strings.Contains(response.Body.String(), "invalid api key "+hidden) {
+		t.Fatalf("%d %s", response.Code, response.Body)
+	}
+	failed := got.named("model.test_failed")
+	if len(failed) != 1 || strings.Contains(fieldText(failed[0].Data["err"]), token) || !same(failed[0].Data["status"], 401) {
+		t.Fatalf("failed: %+v", failed)
+	}
+}
+
 // TestModelCall: send passes the reasoning effort in both forms, streams an
 // answer part by part, and closes the connection when its caller gives up.
 func TestModelCall(t *testing.T) {
