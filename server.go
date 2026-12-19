@@ -5,12 +5,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
-	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,9 +20,6 @@ import (
 
 	"go.yaml.in/yaml/v4"
 )
-
-//go:embed web
-var assets embed.FS
 
 func respond(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -65,8 +60,6 @@ func equalSecret(a, b string) bool {
 }
 func (e *engine) handler() http.Handler {
 	base := e.s.str("server", "base_path")
-	static, _ := fs.Sub(assets, "web")
-	files := http.FileServer(http.FS(static))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" && r.Method == "GET" {
 			e.mu.Lock()
@@ -128,8 +121,7 @@ func (e *engine) handler() http.Handler {
 		if servePage(w, r, s, base, parts) {
 			return
 		}
-		if path == "/" || path == "/app.js" || path == "/schedules.js" || path == "/settings-help.js" || path == "/style.css" || strings.HasPrefix(path, "/fonts/") {
-			http.StripPrefix(base, files).ServeHTTP(w, r)
+		if serveAsset(w, r, path) {
 			return
 		}
 		http.NotFound(w, r)
