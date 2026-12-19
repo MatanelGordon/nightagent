@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -86,6 +85,8 @@ type engine struct {
 	previous lastRecord
 	looping  bool // the loop runs, guarded by mu
 	ending   sync.Once
+	// The nightly start that began in this process, when its marker could not be written.
+	nightly string
 	// The last removal of old step logs, and the settings it used.
 	removedAt  time.Time
 	removedFor *settings
@@ -350,8 +351,30 @@ func (e *engine) noteStartError(by string, err error) {
 }
 
 // noteMissedNight looks once at the start whether a nightly start lies between
-// the last record of the log and now.
-func (e *engine) noteMissedNight(last, now time.Time) {}
+// the last record of the log and now. Of several, it names the newest.
+func (e *engine) noteMissedNight(last, now time.Time) {
+	due := e.lastNightly(now)
+	if last.IsZero() || due.IsZero() || !due.After(last) {
+		return
+	}
+	at := due.In(e.s.zone).Format("15:04")
+	events.emit(scheduleMissed, where{}, fmt.Sprintf("NightAgent was not running at %s on %s, so that nightly run was left out", at, due.In(e.s.zone).Format("2006-01-02")), fields{"due_at": due.UTC(), "last_record_at": last.UTC(), "err": "NightAgent was not running at " + at})
+}
+
+// lastNightly is the newest nightly start whose minute is over, within a week.
+func (e *engine) lastNightly(now time.Time) time.Time {
+	local := now.In(e.s.zone)
+	for back := 0; back <= 7; back++ {
+		day := local.AddDate(0, 0, -back)
+		if !slices.Contains(e.s.list("schedule", "days"), day.Weekday().String()) {
+			continue
+		}
+		if due := wall(day, e.s.str("schedule", "start")); !due.Add(time.Minute).After(now) {
+			return due
+		}
+	}
+	return time.Time{}
+}
 
 func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
 	items, err := scanPrompts(e.s, e.s.folder("inbox"))
@@ -376,16 +399,33 @@ func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
 		return nil, err
 	}
 	if e.s.str("folders", "snapshot") == "move" {
-		for _, p := range runnable {
-			path := filepath.Join(e.s.folder("inbox"), p.Name)
-			if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, p.Raw) {
-				if err = os.Remove(path); err != nil {
-					log.Printf("retain inbox prompt %s: %v", p.Name, err)
-				}
-			}
-		}
+		e.clearInbox(r.ID, runnable)
 	}
 	return r, nil
+}
+
+// clearInbox removes the prompts that a run took from the inbox. One that
+// changed meanwhile, or that cannot be read or removed, stays and runs again
+// next time. One that is gone already is normal.
+func (e *engine) clearInbox(id string, items []prompt) {
+	for _, p := range items {
+		path := filepath.Join(e.s.folder("inbox"), p.Name)
+		current, err := os.ReadFile(path)
+		why := "unreadable"
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			continue
+		case err != nil:
+		case !bytes.Equal(current, p.Raw):
+			why, err = "changed", errors.New("the prompt changed after the run took it")
+		default:
+			if err = os.Remove(path); err == nil {
+				continue
+			}
+			why = "not_removed"
+		}
+		events.emit(promptKept, where{Run: id}, fmt.Sprintf("%s stayed in the inbox, so it runs again next time", p.Name), fields{"file": p.Name, "why": why, "err": err})
+	}
 }
 
 // runFolders hold one folder for each run, named after its ID.
@@ -672,19 +712,30 @@ func (e *engine) dispatchInbox(now time.Time) {
 	}
 	key := scheduled.Format(time.RFC3339)
 	path := filepath.Join(e.s.folder("results"), ".last-schedule")
-	if b, _ := os.ReadFile(path); string(b) == key {
+	b, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		noteNightlyState(path, err)
+	}
+	// A marker that cannot be written is remembered here, so the night starts once.
+	if string(b) == key || e.nightly == key {
 		return
 	}
+	events.emit(scheduleTriggered, where{}, fmt.Sprintf("The nightly run of %s starts", scheduled.Format("15:04")), fields{"kind": "nightly", "due_at": scheduled.UTC(), "late_s": int(now.Sub(scheduled).Seconds())})
 	// Commit the snapshot before the marker, so a crash between them cannot lose
-	// the night.
-	if _, err := e.trigger("schedule", now); err != nil {
-		log.Printf("scheduled start: %v", err)
-	}
-	if err := atomic(path, []byte(key), 0600); err != nil {
-		log.Print(err)
+	// the night. trigger writes why nothing started.
+	e.trigger("schedule", now)
+	e.nightly = key
+	if err = atomic(path, []byte(key), 0600); err != nil {
+		noteNightlyState(path, savedError(path, err))
 		return
 	}
 	e.cleanup(now)
+}
+
+// noteNightlyState writes that the marker of the last nightly start could not
+// be read or written.
+func noteNightlyState(path string, err error) {
+	events.emit(scheduleStateFailed, where{}, "NightAgent could not read or write when the nightly run was last started", fields{"file": path, "err": err})
 }
 
 func (e *engine) getRun(id string) *run {
