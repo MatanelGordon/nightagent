@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -14,6 +16,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -502,5 +505,106 @@ func TestLogsAPILogin(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestLogsAPIAnswers sends on what the reader gives: a range in parts with its
+// state first and its end last, a range cut off when the reader fails, and the
+// full text of a row in parts or as a file.
+func TestLogsAPIAnswers(t *testing.T) {
+	got := captureEvents(t)
+	ranged := func(rows int, fail error) logsReader {
+		return func(ctx context.Context, q logQuery, each func(logRow) error) (logEnd, error) {
+			if err := each(logRow{State: &logRangeState{Runs: []logRunState{{Run: logsTestRun}}, Steps: []logStepState{}}}); err != nil {
+				return logEnd{}, err
+			}
+			for i := 0; i < rows; i++ {
+				if err := each(logRow{Ref: fmt.Sprintf("a:20261218T170000.000Z:%d", i), TS: int64(i), Event: "step.done", Message: strings.Repeat("x", 300)}); err != nil {
+					return logEnd{}, err
+				}
+			}
+			if fail != nil {
+				return logEnd{}, fail
+			}
+			return logEnd{End: true, Rows: rows, Last: []string{fmt.Sprintf("a:20261218T170000.000Z:%d", rows-1)}}, nil
+		}
+	}
+	request := httptest.NewRequest("GET", "/api/logs/range?from=2026-12-18T17:00&app=1", nil)
+	response := httptest.NewRecorder()
+	logsStreamRange(response, request, logQuery{}, ranged(1000, nil))
+	lines := strings.Split(strings.TrimSuffix(response.Body.String(), "\n"), "\n")
+	if response.Code != 200 || len(lines) != 1002 || !strings.HasPrefix(lines[0], `{"state":{"runs":[{"run":"`+logsTestRun) ||
+		lines[1001] != `{"end":true,"rows":1000,"damaged":0,"last":["a:20261218T170000.000Z:999"]}` || !response.Flushed ||
+		response.Header().Get("Content-Type") != "application/x-ndjson; charset=utf-8" {
+		t.Fatalf("%d with %d lines, flushed %t: %.200s … %s", response.Code, len(lines), response.Flushed, lines[0], lines[len(lines)-1])
+	}
+	if lines[1] != `{"ref":"a:20261218T170000.000Z:0","event":"step.done","message":"`+strings.Repeat("x", 300)+`"}` {
+		t.Errorf("a row is %s", lines[1])
+	}
+	// The reader fails after the answer began: it ends without its end line.
+	response = httptest.NewRecorder()
+	logsStreamRange(response, request, logQuery{}, ranged(1000, errors.New("the share is gone")))
+	lines = strings.Split(strings.TrimSuffix(response.Body.String(), "\n"), "\n")
+	if response.Code != 200 || len(lines) != 1001 || strings.Contains(lines[1000], `"end"`) {
+		t.Errorf("a range that failed in its middle: %d with %d lines, the last %.80s", response.Code, len(lines), lines[len(lines)-1])
+	}
+	// It fails before: an answer with the status of the error.
+	for _, c := range []struct {
+		err    error
+		status int
+	}{{logsMistake("after names a file that is not a log file"), 400}, {errLogGone, 404}, {errors.New("read logs: input/output error"), 500}} {
+		response = httptest.NewRecorder()
+		logsStreamRange(response, request, logQuery{}, ranged(3, c.err))
+		var answer struct{ Error string }
+		if json.Unmarshal(response.Body.Bytes(), &answer); response.Code != c.status || answer.Error != c.err.Error() {
+			t.Errorf("%v gave %d %s", c.err, response.Code, response.Body)
+		}
+	}
+	if failed := got.named("request.failed"); len(failed) != 1 || failed[0].Data["status"] != 500 || failed[0].Data["path"] != "/api/logs/range" || failed[0].Data["method"] != "GET" {
+		t.Errorf("request.failed came as %+v", failed)
+	}
+	// The full text of a row, by characters, in parts or as a file.
+	text := []rune(strings.Repeat("שורה ארוכה 🌙 ", 30000))
+	parts := 0
+	read := func(fail int) logsTexts {
+		return func(ref, view string, offset, length int) (logText, error) {
+			parts++
+			if parts == fail {
+				return logText{}, errLogGone
+			}
+			end := min(offset+length, len(text))
+			next := end
+			if end == len(text) {
+				next = 0
+			}
+			return logText{Text: string(text[offset:end]), Next: next, Total: len(text)}, nil
+		}
+	}
+	raw := httptest.NewRequest("GET", "/api/logs/raw?ref=a:20261218T170000.000Z:5", nil)
+	response = httptest.NewRecorder()
+	logsRawAnswer(response, raw, logsRawAsk{ref: "a:20261218T170000.000Z:5", view: "text", offset: 6000, length: 6000}, read(0))
+	var part logText
+	if json.Unmarshal(response.Body.Bytes(), &part); response.Code != 200 || part.Text != string(text[6000:12000]) || part.Next != 12000 || part.Total != len(text) {
+		t.Errorf("a part: %d, next %d of %d", response.Code, part.Next, part.Total)
+	}
+	parts = 0
+	response = httptest.NewRecorder()
+	logsRawAnswer(response, raw, logsRawAsk{ref: "a:20261218T170000.000Z:5", view: "line", length: 6000, download: true}, read(0))
+	if response.Code != 200 || response.Body.String() != string(text) || parts != 2 || response.Header().Get("Content-Disposition") != `attachment; filename="nightagent-line.txt"` {
+		t.Errorf("the download: %d, %d of %d characters in %d parts, %q", response.Code, utf8.RuneCount(response.Body.Bytes()), len(text), parts, response.Header().Get("Content-Disposition"))
+	}
+	for fail, want := range map[int]int{1: 404, 2: 200} {
+		parts = 0
+		response = httptest.NewRecorder()
+		logsRawAnswer(response, raw, logsRawAsk{ref: "a:20261218T170000.000Z:5", view: "text", length: 6000, download: true}, read(fail))
+		if response.Code != want || fail == 2 && utf8.RuneCount(response.Body.Bytes()) != logsRawMax {
+			t.Errorf("a download whose part %d is gone: %d with %d characters", fail, response.Code, utf8.RuneCount(response.Body.Bytes()))
+		}
+	}
+	parts = 0
+	response = httptest.NewRecorder()
+	logsRawAnswer(response, raw, logsRawAsk{ref: "a:20261218T170000.000Z:5", view: "text", length: 6000}, read(1))
+	if response.Code != 404 {
+		t.Errorf("a row whose file is gone: %d", response.Code)
 	}
 }

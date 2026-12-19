@@ -7,7 +7,8 @@
 @media(max-width:620px){.shell{display:block}.sidebar{position:static;height:auto;gap:12px;border-right:0;border-bottom:1px solid var(--line);padding:13px}.brand{font-size:19px}.mark{width:31px;height:31px}.mark svg{width:20px;height:20px}nav{display:flex;overflow-x:auto;gap:4px}nav a{padding:9px 7px;gap:5px;white-space:nowrap;font-size:11px}nav .icon{width:13px;height:13px}.service{display:none}.topbar{padding:11px 14px}.workspace{padding:24px 14px 40px}.heading{flex-wrap:wrap;gap:13px;margin-bottom:18px}.heading p{line-height:1.5}.schedule{align-items:flex-start;gap:8px;margin-bottom:19px;padding:12px;font-size:12px}.schedule span{font-size:11px}.stats{grid-template-columns:repeat(2,1fr)}.editor-grid{grid-template-columns:1fr}.panel{padding:14px}.lane-grid{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 
-@media(max-width:420px){nav a{justify-content:center;flex:1}nav a>[data-icon]{display:none}}
+/* Seven pages do not fit in one row of a phone, so they stand in two. */
+@media(max-width:480px){nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible}nav a{justify-content:center}nav a>[data-icon]{display:none}}
 
 /* Views: the old one dims only when the next takes a moment, and a new one fades in. */
 #page{transition:opacity .15s}

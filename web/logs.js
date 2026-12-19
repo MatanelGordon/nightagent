@@ -170,7 +170,7 @@
     frame.addEventListener('keydown', keyed);
     WIDE.addEventListener('change', layout);
     on('load', () => summary('Loading…'));
-    on('progress', ({rows}) => summary('Loading ' + number(rows) + ' rows…'));
+    on('progress', ({rows}) => summary(rows ? 'Loading ' + number(rows) + ' rows…' : 'Loading…'));
     on('rows', () => summary());
   }
 
@@ -183,7 +183,7 @@
     if (!line) return;
     const state = logsDB.state;
     if (text) line.textContent = text;
-    else if (state.loading) line.textContent = 'Loading ' + number(state.rows) + ' rows…';
+    else if (state.loading) line.textContent = state.rows ? 'Loading ' + number(state.rows) + ' rows…' : 'Loading…';
     else if (state.load) line.textContent = number(state.rows) + (state.rows === 1 ? ' row' : ' rows') + ' · loaded ' + megabytes(state.bytes) + ' · times in ' + (state.range?.zone || zone());
     else line.textContent = 'Times in ' + zone();
   }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -158,7 +159,7 @@ func (e *engine) logsRead(w http.ResponseWriter, r *http.Request, values url.Val
 		e.logDownload(w, r, q)
 		return
 	}
-	e.logsRange(w, r, q)
+	logsStreamRange(w, r, q, e.logRange)
 }
 
 // logsTake holds a place of the four, or answers 429.
@@ -415,11 +416,14 @@ func parseLogRef(text string) (logRef, error) {
 	return logRef{}, wrong
 }
 
-// logsRange sends the range as JSON lines: the state, the rows and the end. A
-// stream without its end was cut off, and the page goes on behind its last rows.
-func (e *engine) logsRange(w http.ResponseWriter, r *http.Request, q logQuery) {
+// logsReader is the reader of a range, e.logRange.
+type logsReader func(ctx context.Context, q logQuery, each func(logRow) error) (logEnd, error)
+
+// logsStreamRange sends the range as JSON lines: the state, the rows and the end.
+// A stream without its end was cut off, and the page goes on behind its last rows.
+func logsStreamRange(w http.ResponseWriter, r *http.Request, q logQuery, read logsReader) {
 	out := &logsStream{w: w}
-	end, err := e.logRange(r.Context(), q, out.row)
+	end, err := read(r.Context(), q, out.row)
 	if err == nil {
 		err = out.line(end)
 	}
@@ -472,16 +476,23 @@ type logsRawAsk struct {
 	download       bool
 }
 
-// logsRaw answers a part of the full text of a row or of its original line, or
-// with download=1 all of it as a file.
+// logsTexts is the reader of a row's full text, e.logRaw.
+type logsTexts func(ref, view string, offset, length int) (logText, error)
+
 func (e *engine) logsRaw(w http.ResponseWriter, r *http.Request, values url.Values) {
 	ask, err := e.logsRawQuery(values)
 	if err != nil {
 		apiError(w, http.StatusBadRequest, err)
 		return
 	}
+	logsRawAnswer(w, r, ask, e.logRaw)
+}
+
+// logsRawAnswer answers a part of the full text of a row or of its original
+// line, or with download=1 all of it as a file.
+func logsRawAnswer(w http.ResponseWriter, r *http.Request, ask logsRawAsk, read logsTexts) {
 	if !ask.download {
-		text, err := e.logRaw(ask.ref, ask.view, ask.offset, ask.length)
+		text, err := read(ask.ref, ask.view, ask.offset, ask.length)
 		if err != nil {
 			logsFailed(w, r, err)
 			return
@@ -489,7 +500,7 @@ func (e *engine) logsRaw(w http.ResponseWriter, r *http.Request, values url.Valu
 		respond(w, text)
 		return
 	}
-	text, err := e.logRaw(ask.ref, ask.view, 0, logsRawMax)
+	text, err := read(ask.ref, ask.view, 0, logsRawMax)
 	if err != nil {
 		logsFailed(w, r, err)
 		return
@@ -500,7 +511,7 @@ func (e *engine) logsRaw(w http.ResponseWriter, r *http.Request, values url.Valu
 		if _, err := io.WriteString(w, text.Text); err != nil || text.Next == 0 {
 			return
 		}
-		if text, err = e.logRaw(ask.ref, ask.view, text.Next, logsRawMax); err != nil {
+		if text, err = read(ask.ref, ask.view, text.Next, logsRawMax); err != nil {
 			return // the answer has begun, so it ends short
 		}
 	}
