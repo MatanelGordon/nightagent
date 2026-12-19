@@ -1,0 +1,172 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v4"
+)
+
+// The settings API: saving what the browser sent, and the settings.changed record.
+
+// saveSettings stores the settings that the browser sent. What needs no
+// restart is used at once, by the log too. The caller holds e.mu.
+func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *settings) {
+	var input config
+	if err := readJSON(w, r, &input); err != nil {
+		apiError(w, 400, err)
+		return
+	}
+	for key := range input["claude"] {
+		if _, both := input["harness"][key]; both {
+			apiError(w, 400, fmt.Errorf("claude.%s is the old name of harness.%s; send only harness.%s", key, key, key))
+			return
+		}
+	}
+	input = currentNames(input)
+	stored := cloneConfig(e.pending.stored)
+	for section, keys := range input {
+		for key, v := range keys {
+			if s.env[section+"."+key] != "" || ((section == "report" && key == "token" || section == "server" && key == "password") && v == "••••••••") {
+				delete(keys, key)
+			}
+		}
+	}
+	if allowed, ok := input["recurring"]["scripts_enabled"]; ok && allowed != s.flag("recurring", "scripts_enabled") {
+		apiError(w, 400, errors.New("recurring.scripts_enabled can only be changed in the configuration file or environment"))
+		return
+	}
+	if err := merge(stored, input); err != nil {
+		apiError(w, 400, err)
+		return
+	}
+	next, err := effective(s.file, stored)
+	if err != nil {
+		apiError(w, 400, err)
+		return
+	}
+	b, err := yaml.Marshal(stored)
+	if err == nil {
+		err = atomic(s.file, b, 0600)
+	}
+	if err != nil {
+		failedRequest(r, 500, err)
+		apiError(w, 500, err)
+		return
+	}
+	restart := false
+	active := cloneConfig(stored)
+	for _, section := range []string{"folders", "server"} {
+		for key, v := range next.values[section] {
+			requiresRestart := section == "folders" && key != "snapshot" && key != "run_id_format" || section == "server" && key != "username" && key != "password"
+			if requiresRestart && v != s.values[section][key] {
+				restart = true
+				active[section][key] = s.stored[section][key]
+			}
+		}
+	}
+	runtime, err := effective(s.file, active)
+	if err != nil {
+		failedRequest(r, 500, err)
+		apiError(w, 500, err)
+		return
+	}
+	changes := settingChanges(e.pending, next)
+	e.s = runtime
+	e.pending = next
+	events.configure(runtime)
+	if len(changes) > 0 {
+		events.emit(settingsChanged, where{}, settingsMessage(changes, restart), fields{"changes": changes, "restart_required": restart})
+	}
+	if e.recurring != nil {
+		e.recurring.refresh(time.Now())
+	}
+	e.notify()
+	view := e.settingsView()
+	view["restart_required"] = restart
+	respond(w, view)
+}
+
+// settingChanges lists each setting that differs, as key, from and to, in the
+// order of the keys. Secret values are hidden.
+func settingChanges(before, after *settings) []map[string]any {
+	var keys []string
+	for _, values := range []config{before.values, after.values} {
+		for section, settings := range values {
+			for key := range settings {
+				if name := section + "." + key; !slices.Contains(keys, name) {
+					keys = append(keys, name)
+				}
+			}
+		}
+	}
+	sort.Strings(keys)
+	var changes []map[string]any
+	for _, name := range keys {
+		section, key, _ := strings.Cut(name, ".")
+		from, to := before.values[section][key], after.values[section][key]
+		if sameValue(from, to) {
+			continue
+		}
+		if secretKey.MatchString(key) {
+			from, to = hiddenValue(from), hiddenValue(to)
+		}
+		changes = append(changes, map[string]any{"key": name, "from": from, "to": to})
+	}
+	return changes
+}
+
+func sameValue(a, b any) bool {
+	ab, aErr := json.Marshal(a)
+	bb, bErr := json.Marshal(b)
+	return aErr == nil && bErr == nil && string(ab) == string(bb)
+}
+
+// hiddenValue keeps only whether a secret is set.
+func hiddenValue(value any) any {
+	if fieldText(value) == "" {
+		return value
+	}
+	return "[hidden]"
+}
+
+func settingsMessage(changes []map[string]any, restart bool) string {
+	var keys []string
+	for _, c := range changes {
+		keys = append(keys, c["key"].(string))
+	}
+	message := fmt.Sprintf("Settings were saved: %s changed", strings.Join(keys, ", "))
+	if restart {
+		message += ". Some take effect after a restart"
+	}
+	return message
+}
+
+func (e *engine) settingsView() map[string]any {
+	view := settingsView(e.pending)
+	restart := false
+	for _, section := range []string{"folders", "server"} {
+		for key, v := range e.pending.values[section] {
+			if v != e.s.values[section][key] {
+				restart = true
+			}
+		}
+	}
+	view["restart_required"] = restart
+	return view
+}
+func settingsView(s *settings) map[string]any {
+	values := cloneConfig(s.values)
+	for _, key := range [][2]string{{"report", "token"}, {"server", "password"}} {
+		if values[key[0]][key[1]] != "" {
+			values[key[0]][key[1]] = "••••••••"
+		}
+	}
+	return map[string]any{"values": values, "environment": s.env, "harness_presets": harnessPresets()}
+}
