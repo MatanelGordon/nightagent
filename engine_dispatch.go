@@ -1,0 +1,156 @@
+package main
+
+import (
+	"fmt"
+	"slices"
+	"time"
+)
+
+func terminal(state string) bool {
+	return slices.Contains([]string{"done", "failed", "skipped", "not_started", "canceled"}, state)
+}
+
+// change is what happens to a step: its new state, the note on the step page,
+// and the record that says so. event is nil only in recover, which writes one
+// run.recovered for the whole run.
+type change struct {
+	event                *eventDef
+	state, note, message string
+	fields               fields
+}
+
+// transition is the one way a step changes its state, so none changes without
+// its record.
+func transition(r *run, p *step, c change, at time.Time) {
+	p.Status = c.state
+	p.Events = append(p.Events, event{At: at, Status: c.state, Note: c.note})
+	if c.event != nil {
+		events.emitFrom(1, c.event, where{Run: r.ID, Step: p.Name}, c.message, c.fields)
+	}
+	if terminal(c.state) {
+		p.Finished = at
+		p.Next = time.Time{}
+	} else {
+		p.Finished = time.Time{}
+	}
+}
+func (e *engine) dispatch(now time.Time) {
+	if e.fault != nil {
+		return
+	}
+	owner := e.slotOwner()
+	for _, r := range e.runs {
+		changed := false
+		if r.Finished.IsZero() {
+			changed = e.advance(r, r == owner, now)
+		}
+		if changed {
+			e.persist(r)
+			e.updateIndex(r)
+		}
+		for _, p := range r.Steps {
+			if e.s.str("report", "url") != "" && p.Report == "queued" && !p.ReportNext.After(now) && len(e.reports) < e.s.integer("report", "parallel") {
+				e.launchReport(r, p)
+			}
+		}
+	}
+	e.dispatchInbox(now)
+	if e.recurring != nil {
+		e.recurring.dispatch(now)
+	}
+}
+
+// advance moves the steps of an unfinished run on: it skips those behind a
+// failed step, ends those that ran out of time, launches the next ones, and
+// finishes the run when every step has ended. owner says whether the run may
+// launch steps.
+func (e *engine) advance(r *run, owner bool, now time.Time) bool {
+	changed := false
+	chainState := map[string]string{}
+	blocker := map[string]string{} // the step that blocked its chain
+	active := map[string]bool{}
+	for _, p := range r.Steps {
+		if p.Status == "running" || p.Status == "waiting_for_budget" || p.Status == "retrying" {
+			active[p.Chain] = true
+		}
+	}
+	allDone := true
+	for _, p := range r.Steps {
+		previous := chainState[p.Chain]
+		idle := !terminal(p.Status) && e.workers[job{r.ID, p.Name}] == nil
+		stopped := !r.Stop.IsZero() && !now.Before(r.Stop)
+		moved := true
+		switch {
+		case previous == "blocked" && (idle || p.Status == "not_started"):
+			transition(r, p, change{event: stepSkipped, state: "skipped", note: "Earlier step in this chain failed or was canceled", message: fmt.Sprintf("%s was skipped, because %s did not finish", stepTitle(p), outputName(blocker[p.Chain], "")), fields: fields{"chain": p.Chain, "because": blocker[p.Chain]}}, now)
+		case !idle:
+			moved = false
+		case p.Attempts == 0 && stopped:
+			transition(r, p, change{event: stepNotStarted, state: "not_started", note: "Past configured stop time", message: stepTitle(p) + " did not start, because the stop time of the run came first", fields: fields{"chain": p.Chain, "stop_at": r.Stop.UTC(), "err": "stop time reached"}}, now)
+		case stopped:
+			transition(r, p, change{event: stepFailed, state: "failed", note: "Execution window closed before the next attempt", message: stepTitle(p) + " failed, because the stop time came before its next attempt", fields: endedByTime(p, "stop_time", "the stop time came before the next attempt", now)}, now)
+			e.queueReport(p)
+		case p.Status == "waiting_for_budget" && !r.Cutoff.IsZero() && !now.Before(r.Cutoff):
+			transition(r, p, change{event: stepFailed, state: "failed", note: "Budget retry cutoff reached", message: stepTitle(p) + " failed, because the usage limit did not end before the cutoff", fields: endedByTime(p, "cutoff", "the cutoff came while the step waited for a usage limit", now)}, now)
+			e.queueReport(p)
+		case previous == "" && owner && !r.Paused && !p.Next.After(now) && (active[p.Chain] || len(active) < e.s.integer("chains", "max_parallel_chains")):
+			active[p.Chain] = true
+			e.launch(r, p, now)
+		default:
+			moved = false
+		}
+		changed = changed || moved
+		switch p.Status {
+		case "failed", "canceled", "skipped":
+			chainState[p.Chain] = "blocked"
+			if blocker[p.Chain] == "" {
+				blocker[p.Chain] = p.Name
+			}
+		case "not_started":
+			if chainState[p.Chain] == "" {
+				chainState[p.Chain] = "pending"
+			}
+		case "done":
+		default:
+			allDone = false
+			if chainState[p.Chain] == "" {
+				chainState[p.Chain] = "pending"
+			}
+		}
+	}
+	if allDone {
+		r.Finished = now
+		changed = true
+		noteFinished(r, now)
+	}
+	return changed
+}
+
+// noteFinished writes run.finished with how each step ended.
+func noteFinished(r *run, now time.Time) {
+	finished := fields{"done": 0, "failed": 0, "skipped": 0, "canceled": 0, "not_started": 0, "duration_s": secondsSince(r.Started, now)}
+	counts := map[string]int{}
+	for _, p := range r.Steps {
+		counts[p.Status]++
+	}
+	for state, count := range counts {
+		finished[state] = count
+	}
+	events.emit(runFinished, where{Run: r.ID}, fmt.Sprintf("Run %s finished: %d done, %d failed", r.ID, counts["done"], counts["failed"]), finished)
+}
+
+// stepTitle names a step in a message: its file without .md.
+func stepTitle(p *step) string { return outputName(p.Name, "") }
+
+// endedByTime are the fields of a step that failed because its time ran out.
+func endedByTime(p *step, cause, err string, now time.Time) fields {
+	return fields{"cause": cause, "err": err, "attempts": p.Attempts, "waits": p.Waits, "duration_s": secondsSince(p.Started, now), "answer_saved": false}
+}
+
+// secondsSince is the whole seconds from start to now, or 0 without a start.
+func secondsSince(start, now time.Time) int {
+	if start.IsZero() {
+		return 0
+	}
+	return int(now.Sub(start).Seconds())
+}

@@ -1,0 +1,161 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+func (e *engine) getRun(id string) *run {
+	for _, r := range e.runs {
+		if r.ID == id {
+			return r
+		}
+	}
+	return nil
+}
+func (r *run) getStep(name string) *step {
+	for _, p := range r.Steps {
+		if p.Name == name {
+			return p
+		}
+	}
+	return nil
+}
+func (e *engine) queueReport(p *step) {
+	if !p.Options.SkipReport {
+		p.Report = "queued"
+		p.ReportNext = time.Time{}
+	}
+}
+func resetStep(p *step, now time.Time) {
+	p.Session = ""
+	p.Harness = ""
+	p.Attempts = 0
+	p.Waits = 0
+	p.Failures = 0
+	p.Next = time.Time{}
+	p.Started = time.Time{}
+	p.Branch = ""
+	p.Commits = ""
+	p.StartCommit = ""
+	p.Diff = ""
+	p.Report = ""
+	p.ReportNext = time.Time{}
+	p.Page = false
+}
+func (e *engine) control(r *run, p *step, action string) error {
+	now := time.Now()
+	switch action {
+	case "pause", "resume":
+		if !r.Finished.IsZero() {
+			return errors.New("run has finished")
+		}
+		if paused := action == "pause"; paused != r.Paused {
+			r.Paused = paused
+			noteSwitch(r, paused)
+		}
+	case "cancel":
+		if p == nil || terminal(p.Status) {
+			return errors.New("step is already finished")
+		}
+		if cancel := e.workers[job{r.ID, p.Name}]; cancel != nil {
+			cancel()
+		}
+		transition(r, p, change{event: stepCanceled, state: "canceled", note: "Canceled by operator", message: stepTitle(p) + " was canceled by the operator", fields: fields{"was": p.Status}}, now)
+	case "retry", "rerun":
+		if p == nil || !terminal(p.Status) {
+			return errors.New("select a finished step")
+		}
+		for _, other := range e.runs {
+			if other != r && other.Finished.IsZero() {
+				return errors.New("another run is active")
+			}
+		}
+		affected := []*step{p}
+		after := false
+		for _, q := range r.Steps {
+			if q == p {
+				after = true
+				continue
+			}
+			if q.Chain != p.Chain {
+				continue
+			}
+			if !terminal(q.Status) {
+				return errors.New("wait for the chain to finish")
+			}
+			if !after && q.Status != "done" {
+				return errors.New("requeue the first unfinished step in this chain")
+			}
+			if after && (action == "rerun" || q.Status == "skipped" || q.Status == "not_started") {
+				affected = append(affected, q)
+			}
+		}
+		for _, q := range affected {
+			j := job{r.ID, q.Name}
+			if e.workers[j] != nil || e.reports[j] {
+				return errors.New("wait for the step worker or report to finish")
+			}
+		}
+		for _, q := range affected {
+			requeued := fields{"action": action}
+			if leftover := e.removeResults(r.ID, q.Name); len(leftover) > 0 {
+				requeued["leftover"] = leftover
+			}
+			resetStep(q, now)
+			transition(r, q, change{event: stepRequeued, state: "queued", note: "Requeued by operator", message: fmt.Sprintf("%s is queued again for a %s", stepTitle(q), action), fields: requeued}, now)
+		}
+		r.Finished = time.Time{}
+		r.Stop = time.Time{}
+		r.Cutoff = time.Time{}
+		r.Paused = false
+	case "report":
+		if p == nil || !terminal(p.Status) || p.Attempts == 0 || e.reports[job{r.ID, p.Name}] {
+			return errors.New("report is unavailable or already generating")
+		}
+		p.Report = "queued"
+		p.ReportNext = time.Time{}
+		events.emit(reportRequeued, where{Run: r.ID, Step: p.Name}, "The operator asked for a new report of "+stepTitle(p), nil)
+	default:
+		return errors.New("unknown action")
+	}
+	if err := e.persist(r); err != nil {
+		return err
+	}
+	e.updateIndex(r)
+	e.notify()
+	return nil
+}
+
+// removeResults removes the answer, the patch and the report of a step that
+// runs again, and returns the files that stayed. One that was never there is normal.
+func (e *engine) removeResults(id, name string) []string {
+	var leftover []string
+	for _, path := range []string{
+		filepath.Join(e.s.folder("results"), id, outputName(name, ".md")),
+		filepath.Join(e.s.folder("results"), id, outputName(name, ".diff")),
+		filepath.Join(e.s.folder("responses"), id, outputName(name, ".html")),
+	} {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			leftover = append(leftover, path)
+		}
+	}
+	return leftover
+}
+
+// noteSwitch writes that the operator paused or resumed a run.
+func noteSwitch(r *run, paused bool) {
+	if paused {
+		events.emit(runPaused, where{Run: r.ID}, "The operator paused run "+r.ID, nil)
+		return
+	}
+	events.emit(runResumed, where{Run: r.ID}, "The operator resumed run "+r.ID, nil)
+}
+
+func outputName(name, extension string) string {
+	return strings.TrimSuffix(name, filepath.Ext(name)) + extension
+}
