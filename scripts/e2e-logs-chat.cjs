@@ -51,49 +51,12 @@ function madeNight() {
   return {state, rows: rows.sort((a, b) => a.ts - b.ts)};
 }
 
-// The night of the fixtures, the answer of api/logs/range for all its sources.
-// Until range.jsonl has the sessions too, the session of a step comes from its
-// step log, read here only as far as this test needs: Claude's tool calls and
-// failed results, at the times of its .times file.
+// The night of the fixtures: the answer of api/logs/range for all its sources,
+// NightAgent's records and every session, in time order.
 function fixtureNight() {
   if (!existsSync(NIGHT)) return null;
   const lines = readFileSync(NIGHT, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
-  const night = {state: lines.find(item => item.state).state, rows: lines.filter(item => item.ref)};
-  const failed = night.rows.find(row => row.event === 'step.failed' && row.step === FAILED);
-  if (failed && !night.rows.some(row => row.ref.startsWith('s:' + failed.run + '/' + FAILED + ':'))) {
-    night.rows = [...night.rows, ...stepSession(failed.run, FAILED)].sort((a, b) => a.ts - b.ts);
-  }
-  return night;
-}
-
-function stepSession(run, step) {
-  const folder = path.join(path.dirname(NIGHT), 'night', 'results', run, '.state');
-  const times = readFileSync(path.join(folder, step + '.times'), 'utf8').split('\n').filter(Boolean).map(line => line.split(' ').map(Number));
-  const timeAt = offset => times.filter(([at]) => at <= offset).pop()?.[1] ?? times[0][1];
-  const rows = [];
-  const calls = new Map();
-  let offset = 0;
-  let attempt = 0;
-  for (const line of readFileSync(path.join(folder, step + '.log'), 'utf8').split('\n')) {
-    const row = (event, level, message, data) => rows.push({ref: 's:' + run + '/' + step + ':' + offset + ':' + rows.filter(item => item.ref.includes(':' + offset + ':')).length,
-      ts: timeAt(offset), level, event, run, step, message, data: {attempt, ...data}});
-    if (line.startsWith('[NightAgent] attempt at')) row('session.attempt', 'info', 'Attempt ' + ++attempt + ' began', {});
-    let item = null;
-    try { item = line.startsWith('{') ? JSON.parse(line) : null; } catch { /* not JSON */ }
-    for (const part of item?.message?.content || []) {
-      if (part.type === 'tool_use') {
-        const input = part.input?.command || part.input?.file_path || '';
-        calls.set(part.id, {tool: part.name, input});
-        row('session.tool_called', 'info', part.name + ': ' + input, {call: part.id, tool: part.name, input});
-      } else if (part.type === 'tool_result' && part.is_error) {
-        const call = calls.get(part.tool_use_id) || {tool: 'tool', input: ''};
-        const code = Number((/^Exit code (\d+)/.exec(String(part.content)) || [])[1] || 1);
-        row('session.tool_failed', 'warn', call.tool + ' failed (exit ' + code + '): ' + call.input, {call: part.tool_use_id, tool: call.tool, input: call.input, exit_code: code, output: String(part.content).slice(-300)});
-      }
-    }
-    offset += Buffer.byteLength(line) + 1;
-  }
-  return rows;
+  return {state: lines.find(item => item.state).state, rows: lines.filter(item => item.ref)};
 }
 
 const sourceOf = ref => ref.startsWith('a:') ? 'app' : ref.slice(2).split(':').slice(0, -2).join(':');
@@ -522,9 +485,10 @@ module.exports = {
       await noModel(t, width, made);
     }
     const fixture = fixtureNight();
-    assert.ok(fixture, 'testdata/logs/range.jsonl is not on this branch yet: merge feat/app-logs once page-samples is in, then the chat runs on the night of the fixtures');
+    assert.ok(fixture, 'testdata/logs/range.jsonl is missing');
     const failed = fixture.rows.find(row => row.event === 'step.failed' && row.step === FAILED);
     assert.ok(failed, 'the night of the fixtures has no step.failed of ' + FAILED);
+    assert.ok(fixture.rows.some(row => row.ref.startsWith('s:' + failed.run + '/' + FAILED + ':') && row.event === 'session.tool_failed'), 'range.jsonl has no failed command in the session of ' + FAILED);
     for (const width of [1440, 390]) await why(t, width, fixture, {run: failed.run});
   }
 };
