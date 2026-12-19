@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -65,6 +66,7 @@ type logReadApp struct {
 	start  int64      // where the current file is read from; -1 seeks from
 	skip   bool       // the line at start is the after row itself
 	behind bool       // the source goes on behind an after, whatever its time
+	inside bool       // a record of the range was read, so a damaged line is one of the range
 	file   *logReadFile
 	lines  *logReadLines
 	part   string // of the current file, for refs
@@ -73,14 +75,45 @@ type logReadApp struct {
 	ended  bool
 	stats  *logReadStats
 	scrub  *scrubber
-	newest string // the name of the newest file, whose last line may still be written
+	names  *scrubber // of runs, steps and schedules, as the log has them
+	newest string    // the name of the newest file, whose last line may still be written
 }
 
 // logReadStats are what all sources of a range count together.
 type logReadStats struct {
-	damaged int
-	note    string
+	damaged  int
+	note     string // logReadNoteRemoved when files were removed meanwhile
+	logs     int    // log files that the service may not read
+	sessions int    // step logs that the service may not read
 }
+
+// text is the note of the end line: what is missing from the range.
+func (s *logReadStats) text() string {
+	var notes []string
+	if s.note != "" {
+		notes = append(notes, s.note)
+	}
+	if s.logs > 0 {
+		notes = append(notes, logReadCount(s.logs, "log file", "log files")+" could not be read: permission denied")
+	}
+	if s.sessions > 0 {
+		notes = append(notes, logReadCount(s.sessions, "session", "sessions")+" could not be read: permission denied")
+	}
+	return strings.Join(notes, ". ")
+}
+
+// logReadCount is a number with its noun, such as "1 log file" or "2 log files".
+func logReadCount(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
+// logReadLocked reports whether an error of logReadOpen means that the service
+// may not read the file: it belongs to another user, as one that a run-now as
+// root wrote (specification 14). Such a file is left out and counted.
+func logReadLocked(err error) bool { return errors.Is(err, os.ErrPermission) }
 
 func logReadAppOpen(folder string, q logQuery, after *logRef, stats *logReadStats) (*logReadApp, error) {
 	files, err := logReadAppFiles(folder)
@@ -165,7 +198,7 @@ func (s *logReadApp) peek() (*logRow, error) {
 		}
 		line, at, long, err := s.lines.next()
 		if errors.Is(err, io.EOF) {
-			if s.lines.partial > 0 && s.files[0].name != s.newest {
+			if s.lines.partial > 0 && s.files[0].name != s.newest && s.counts() {
 				s.stats.damaged++ // half a line that a crash left in an older file
 			}
 			s.close()
@@ -192,14 +225,19 @@ func (s *logReadApp) openNext() error {
 		return nil
 	}
 	f, err := logReadOpen(s.files[0].path)
-	if logReadMissing(err) {
+	switch {
+	case logReadMissing(err):
 		s.stats.note = logReadNoteRemoved
+	case logReadLocked(err):
+		s.stats.logs++
+	case err != nil:
+		return err
+	}
+	if err != nil {
 		s.files, s.start, s.skip = s.files[1:], -1, false
 		return nil
 	}
-	if err != nil {
-		return err
-	}
+	s.inside = s.inside || !s.files[0].at.Before(s.q.From) // every record of a file is at or after the time in its name
 	start := s.start
 	if start < 0 && s.behind {
 		start = 0
@@ -218,7 +256,7 @@ func (s *logReadApp) openNext() error {
 	s.file, s.part, s.start = f, logReadFilePart(s.files[0].name), -1
 	s.lines = logReadLinesOf(f, start, f.size(), logReadMaxRecord)
 	if s.scrub == nil {
-		s.scrub = events.scrubber()
+		s.scrub, s.names = events.scrubber(), logReadNames()
 	}
 	return nil
 }
@@ -237,17 +275,39 @@ func (s *logReadApp) before(head []byte) bool {
 func (s *logReadApp) take(line []byte, at int64, long bool) {
 	r, ok := logReadRecordOf(line)
 	if long || !ok {
-		s.stats.damaged++
+		if s.counts() {
+			s.stats.damaged++
+		}
 		return
 	}
 	if !s.behind && r.Time.Before(s.q.From) {
 		return
 	}
+	s.inside = true
 	if !s.q.To.IsZero() && !r.Time.Before(s.q.To) {
 		s.ended = true
 		return
 	}
 	s.row = s.makeRow(r, line, at)
+}
+
+// counts says whether a damaged line here is one of the range: the reader
+// starts a little before it, and a line between records before the range is
+// none of its own.
+func (s *logReadApp) counts() bool { return s.behind || s.inside }
+
+// logReadNames is the scrubber of names, as the log hides the run, step and
+// schedule of a record: only the secret values from minNameSecret characters
+// on, and the forms of keys. It is events.scrubber with longValues.
+func logReadNames() *scrubber {
+	events.mu.Lock()
+	values := append(events.secretValues(), events.env...)
+	environ, reread := events.environ, events.reread
+	events.mu.Unlock()
+	if reread {
+		values = append(values, environmentSecrets(environ())...)
+	}
+	return newScrubber(longValues(values))
 }
 
 // logReadRecordOf reads a record. One without a time or an event is damaged.
@@ -263,6 +323,7 @@ func logReadRecordOf(line []byte) (logReadRecord, bool) {
 // file. A record of an older release keeps what it has.
 func (s *logReadApp) makeRow(r logReadRecord, line []byte, at int64) *logRow {
 	hide := func(text string) string { return s.scrub.fresh().text(text) }
+	name := func(text string) string { return s.names.fresh().text(text) }
 	level := r.Level
 	if level == "" {
 		level = "info"
@@ -272,7 +333,7 @@ func (s *logReadApp) makeRow(r logReadRecord, line []byte, at int64) *logRow {
 	}
 	row := &logRow{
 		Ref: "a:" + s.part + ":" + strconv.FormatInt(at, 10), TS: r.Time.UnixMilli(), Level: level, Event: r.Event,
-		Run: hide(r.Run), Step: hide(r.Step), Schedule: hide(r.Schedule), Message: hide(r.Message), Src: r.Src,
+		Run: name(r.Run), Step: name(r.Step), Schedule: name(r.Schedule), Message: hide(r.Message), Src: r.Src,
 		Repeats: r.Repeats, Bytes: int64(len(line)),
 	}
 	if data, order := logReadFields(r.Data, hide); len(data) > 0 {

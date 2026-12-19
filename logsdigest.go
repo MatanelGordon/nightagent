@@ -33,23 +33,29 @@ type logDigestPart struct {
 	message string
 	data    fields
 	full    string // the whole text of the row, not hidden yet, for view=text
+	line    bool   // full is the line of JSON itself, whose texts are hidden after they are decoded
 }
 
-// logDigestCall is a tool call that the digest has seen.
-type logDigestCall struct{ tool, input string }
+// logDigestCall is a tool call that the digest has seen, and where its line begins.
+type logDigestCall struct {
+	tool, input string
+	at          int64
+}
 
 // logDigest makes the rows of one step log, line by line.
 type logDigest struct {
 	attempt int
 	model   string
 	calls   map[string]logDigestCall
-	results map[string]bool // calls whose result gave a row
-	output  harnessOutput   // of the harness in this attempt, as execute has it
-	scrub   *scrubber       // of this step log
+	results map[string]int64 // calls whose result gave a row, and where the line of the result begins
+	output  harnessOutput    // of the harness in this attempt, as execute has it
+	scrub   *scrubber        // of this step log
+	at      int64            // where the line being digested begins, as the reader of a range says
+	window  bool             // it began inside the log behind a row: a call before it gave its row there
 }
 
 func logDigestOpen(attempt int, scrub *scrubber) *logDigest {
-	return &logDigest{attempt: attempt, calls: map[string]logDigestCall{}, results: map[string]bool{}, scrub: scrub}
+	return &logDigest{attempt: attempt, calls: map[string]logDigestCall{}, results: map[string]int64{}, scrub: scrub}
 }
 
 // logDigestLine is what the digest reads from a line of JSON of any harness.
@@ -190,7 +196,7 @@ func (d *logDigest) plain(text string) (string, string) {
 	if d.scrub.inKey || strings.Contains(text, "PRIVATE KEY") {
 		return logDigestOneLine(d.scrub.line(text), logDigestMessage), text
 	}
-	return logDigestOneLine(d.scrub.fresh().line(logDigestHead(text, logDigestMessage+logDigestSlack)), logDigestMessage), text
+	return logDigestOneLine(d.scrub.fresh().line(logDigestShownHead(text, logDigestMessage+logDigestSlack)), logDigestMessage), text
 }
 
 // keepKeyState lets the scrubber of the step log see a line of JSON that could
@@ -230,7 +236,14 @@ func (d *logDigest) firstLine(text string) string {
 
 // other is a line that the digest does not know: its type and subtype.
 func (d *logDigest) other(l *logDigestLine) logDigestPart {
-	return d.part(0, sessionOther, strings.TrimSpace(l.Type+" "+l.Subtype), nil, string(l.raw))
+	return d.linePart(0, sessionOther, d.text(l.Type+" "+l.Subtype), l)
+}
+
+// linePart is a row whose full text is its line of JSON.
+func (d *logDigest) linePart(number int, event *eventDef, message string, l *logDigestLine) logDigestPart {
+	part := d.part(number, event, message, nil, string(l.raw))
+	part.line = true
+	return part
 }
 
 func (d *logDigest) compacted(l *logDigestLine) []logDigestPart {
@@ -248,7 +261,7 @@ func (d *logDigest) started(how, model string) []logDigestPart {
 // called is the row of a tool call, which the digest remembers for its result.
 func (d *logDigest) called(number int, id, tool, input string) logDigestPart {
 	if id != "" {
-		d.calls[id] = logDigestCall{tool: tool, input: input}
+		d.calls[id] = logDigestCall{tool: tool, input: logDigestShownHead(input, logDigestInput+logDigestSlack), at: d.at} // all that its result row shows of it
 	}
 	shown := d.text(input)
 	return d.part(number, sessionToolCalled, d.text(tool)+": "+shown, fields{"call": d.text(id), "tool": d.text(tool), "input": logDigestHead(shown, logDigestInput)}, input)
@@ -264,7 +277,9 @@ type logDigestResult struct {
 }
 
 // toolDone is the row of a tool's result, after the call row of a result whose
-// call was not seen. number is its place in the line.
+// call was not seen. number is its place in the line. A digest that began
+// inside the log behind a row gives no call row: one read of the log gave the
+// call its row where the call is.
 func (d *logDigest) toolDone(number int, r logDigestResult) []logDigestPart {
 	var parts []logDigestPart
 	call, seen := d.calls[r.id]
@@ -277,12 +292,16 @@ func (d *logDigest) toolDone(number int, r logDigestResult) []logDigestPart {
 		if r.input != "" {
 			shown = d.text(r.input)
 		}
-		parts = append(parts, d.part(logDigestLonePart+number, sessionToolCalled, d.text(call.tool)+": "+shown, fields{"call": d.text(r.id), "tool": d.text(call.tool), "input": logDigestHead(d.text(r.input), logDigestInput)}, r.input))
+		if !d.window {
+			parts = append(parts, d.part(logDigestLonePart+number, sessionToolCalled, d.text(call.tool)+": "+shown, fields{"call": d.text(r.id), "tool": d.text(call.tool), "input": logDigestHead(d.text(r.input), logDigestInput)}, r.input))
+		}
 	}
 	if r.tool == "" {
 		r.tool = call.tool
 	}
-	d.results[r.id] = r.id != ""
+	if r.id != "" {
+		d.results[r.id] = d.at
+	}
 	f := fields{"call": d.text(r.id), "tool": d.text(r.tool), "output": logDigestHideTail(d.scrub, strings.TrimSpace(r.output), logDigestOutput), "duration_ms": logDigestInt(r.duration)}
 	if r.exit != nil {
 		f["exit_code"] = *r.exit
@@ -311,7 +330,7 @@ func (d *logDigest) toolDone(number int, r logDigestResult) []logDigestPart {
 // code when the line has one.
 func (d *logDigest) ended(failed bool, exit *int, f fields) []logDigestPart {
 	if model, _ := f["model"].(string); model == "" && d.model != "" {
-		f["model"] = d.model
+		f["model"] = d.text(d.model)
 	}
 	if !failed {
 		return []logDigestPart{d.part(0, sessionFinished, logDigestFinished(f), f, "")}

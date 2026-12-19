@@ -10,8 +10,10 @@ import (
 // is read from its start, so that the open tool calls, the attempt, a private
 // key over several lines and the reason of a failure are known; the rows
 // before the range are read for this but not sent. With an after (Continue,
-// Load from and Follow) only the logReadWindow before that row are read, and
-// nothing when the session has no new row (specification 7.2).
+// Load from and Follow) the reader goes on where the request that sent that
+// row ended, with what it knew there (logsread_resume.go), or else reads the
+// logReadWindow before that row, and nothing when the session has no new row
+// (specification 7.2).
 
 const (
 	logReadWindow = 4 << 20          // read before the row of an after
@@ -36,6 +38,11 @@ type logReadSession struct {
 	rows   []logRow // of the current line, still to send
 	sent   string
 	ended  bool
+	begin  int64             // where this request began to read the log
+	end    int64             // where the line after the last one digested begins
+	timed  logReadTimesState // the times there
+	whole  bool              // read from the start of the log to its end, without a limit or a failure
+	failed bool              // reading failed, so what it read is not kept
 }
 
 func logReadSessionOpen(path string, at where, q logQuery, after *logRef, stats *logReadStats) (*logReadSession, error) {
@@ -44,15 +51,17 @@ func logReadSessionOpen(path string, at where, q logQuery, after *logRef, stats 
 		s.sent = after.String()
 	}
 	f, err := logReadOpen(path)
-	if logReadMissing(err) {
-		if after != nil {
-			stats.note = logReadNoteRemoved
-		}
-		s.ended = true
-		return s, nil
+	switch {
+	case logReadMissing(err) && after != nil:
+		stats.note = logReadNoteRemoved
+	case logReadLocked(err):
+		stats.sessions++
+	case err != nil && !logReadMissing(err):
+		return nil, err
 	}
 	if err != nil {
-		return nil, err
+		s.ended = true
+		return s, nil
 	}
 	s.file = f
 	if err := s.start(); err != nil {
@@ -62,44 +71,30 @@ func logReadSessionOpen(path string, at where, q logQuery, after *logRef, stats 
 	return s, nil
 }
 
-// start finds where to read from, the attempt there and the times from there.
+// start finds where to read from: the start of the log, behind the row where
+// the last request behind the same after ended, or a window before the after.
 func (s *logReadSession) start() error {
-	size := s.file.size()
 	s.marks = logReadMarksOf(s.path, s.file.info)
-	from := int64(0)
-	switch {
+	switch resume := s.marks.resume; {
 	case s.after == nil && s.file.info.ModTime().Before(s.q.From.Add(-logReadSlack)):
 		s.ended = true // it ended before the range
-		return nil
-	case s.after != nil && s.after.Offset >= size:
+	case s.after == nil && s.marks.quietBefore(s.file.info, s.q.From.UnixMilli()):
+		s.ended = true // it was read as it is, and has no line in the range
+	case s.after == nil:
+		return s.fromStart()
+	case s.after.Offset >= s.file.size():
 		s.stats.note = logReadNoteRemoved // not the step log of that row any more
 		s.ended = true
-		return nil
-	case s.after != nil:
+	case resume != nil && resume.sent == s.after.String():
+		return s.goOn(*resume)
+	default:
 		nothing, err := s.nothingNew()
 		if err != nil || nothing {
 			s.ended = true
 			return err
 		}
-		start, _, err := logReadLineStart(s.file, max(0, s.after.Offset-logReadWindow), s.after.Offset+1)
-		if err != nil {
-			return err
-		}
-		from = max(0, start)
+		return s.fromWindow()
 	}
-	attempt, err := s.marks.attemptsBefore(s.file, from)
-	if err != nil {
-		return err
-	}
-	if s.times, err = logReadTimesOf(timesPath(s.path), s.file, from); err != nil {
-		return err
-	}
-	if s.after == nil && !s.q.To.IsZero() && len(s.times.entries) > 0 && s.times.entries[0].off == 0 && s.times.entries[0].ms >= s.q.To.UnixMilli() {
-		s.ended = true // it began after the range
-		return nil
-	}
-	s.digest = logDigestOpen(attempt, events.scrubber())
-	s.lines = logReadLinesOf(s.file, from, size, logReadMaxLine)
 	return nil
 }
 
@@ -132,7 +127,13 @@ func (s *logReadSession) close() {
 	if s.file == nil {
 		return
 	}
-	if s.digest != nil {
+	if s.digest != nil && !s.failed {
+		s.marks.calls = s.digest.openCalls()
+		s.marks.resume = s.resumeHere()
+		s.marks.quiet = 0
+		if s.whole {
+			s.marks.quiet = s.times.last + 1
+		}
 		s.marks.keep(s.path, s.file.info)
 	}
 	s.file.Close()
@@ -156,26 +157,33 @@ func (s *logReadSession) peek() (*logRow, error) {
 func (s *logReadSession) read() error {
 	line, at, long, err := s.lines.next()
 	if errors.Is(err, io.EOF) {
-		s.ended = true
+		s.ended, s.whole = true, s.begin == 0
 		return nil
 	}
 	if err != nil {
+		s.failed = true
 		return err
 	}
 	if long {
 		s.stats.damaged++ // above what execute itself reads
+		s.marks.saw(at, s.lines.offset, nil, nil)
+		s.end = s.lines.offset
 		return nil
 	}
 	ms, exact, err := s.times.at(at, s.lines.offset, line)
 	if err != nil {
+		s.failed = true
 		return err
 	}
 	if !s.q.To.IsZero() && ms >= s.q.To.UnixMilli() {
 		s.ended = true
 		return nil
 	}
+	s.digest.at = at
 	parts := s.digest.line(line, s.lines.peek(logReadPeek))
 	s.marks.saw(at, s.lines.offset, line, parts)
+	s.end, s.timed = s.lines.offset, s.times.state()
+	s.lines.release() // the rows wait for their turn, the line does not
 	if s.after == nil && ms < s.q.From.UnixMilli() || s.after != nil && at < s.after.Offset {
 		return nil
 	}

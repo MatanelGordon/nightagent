@@ -96,7 +96,7 @@ func logReadMerge(ctx context.Context, q logQuery, sources []logReadSource, stat
 			end.Last = append(end.Last, ref)
 		}
 	}
-	end.Damaged, end.Note = stats.damaged, stats.note
+	end.Damaged, end.Note = stats.damaged, stats.text()
 	return end, nil
 }
 
@@ -165,7 +165,7 @@ func (e *engine) logReadPlan(q logQuery) logReadWork {
 			if overlaps {
 				plan.state.Steps = append(plan.state.Steps, logReadStepState(r, p))
 			}
-			if overlaps && q.AllSteps || wanted[at] {
+			if (overlaps && q.AllSteps || wanted[at]) && safeName(at.Step) {
 				plan.sessions = append(plan.sessions, at)
 			}
 		}
@@ -174,7 +174,27 @@ func (e *engine) logReadPlan(q logQuery) logReadWork {
 	for i, step := range plan.state.Steps {
 		plan.state.Steps[i].Session = logReadSessionState(plan.results, step)
 	}
+	plan.state = logReadHideState(plan.state, events.scrubber(), logReadNames())
 	return plan
+}
+
+// logReadHideState is the state with the secrets of its texts hidden: the
+// note of a step is the error of its last state, with what a harness or Git
+// said. The other texts are names that NightAgent made or checked, hidden as
+// the log hides names; runs and steps are safe names already.
+func logReadHideState(state logRangeState, texts, names *scrubber) logRangeState {
+	name := func(text string) string { return names.fresh().text(text) }
+	hidden := logRangeState{Runs: make([]logRunState, len(state.Runs)), Steps: make([]logStepState, len(state.Steps))}
+	for i, r := range state.Runs {
+		r.Schedule = name(r.Schedule)
+		hidden.Runs[i] = r
+	}
+	for i, p := range state.Steps {
+		p.Chain, p.Harness, p.Branch, p.Report = name(p.Chain), name(p.Harness), name(p.Branch), name(p.Report)
+		p.Note = texts.fresh().text(p.Note)
+		hidden.Steps[i] = p
+	}
+	return hidden
 }
 
 func logReadRunState(r *run) logRunState {
@@ -220,6 +240,9 @@ func logReadStepLog(results string, at where) string {
 func logReadSessionState(results string, step logStepState) string {
 	if step.Session == "removed" {
 		return "removed"
+	}
+	if !safeName(step.Run) || !safeName(step.Step) {
+		return "none" // a name from run.json that becomes no path
 	}
 	info, err := os.Lstat(logReadStepLog(results, where{Run: step.Run, Step: step.Step}))
 	if err != nil || !info.Mode().IsRegular() {

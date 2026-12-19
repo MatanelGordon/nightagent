@@ -1,0 +1,84 @@
+package main
+
+// Where the reader of a session begins (logsread_session.go): at the start of
+// the step log, behind the row where the last request behind the same after
+// ended, with what it knew there, or from logReadWindow before the after,
+// seeded with what the marks know of the lines before that window.
+
+// fromStart reads the step log from its start.
+func (s *logReadSession) fromStart() error {
+	times, err := logReadTimesOf(timesPath(s.path), s.file, 0, 0)
+	if err != nil {
+		return err
+	}
+	if !s.q.To.IsZero() && len(times.entries) > 0 && times.entries[0].off == 0 && times.entries[0].ms >= s.q.To.UnixMilli() {
+		s.ended = true // it began after the range
+		return nil
+	}
+	s.read0(0, times, logDigestOpen(0, events.scrubber()))
+	return nil
+}
+
+// fromWindow reads from logReadWindow before the row of the after. The times
+// go on from the last line before the window whose time is known, and the
+// digest knows the open calls before it that the marks kept.
+func (s *logReadSession) fromWindow() error {
+	start, _, err := logReadLineStart(s.file, max(0, s.after.Offset-logReadWindow), s.after.Offset+1)
+	if err != nil {
+		return err
+	}
+	from := max(0, start)
+	attempt, err := s.marks.attemptsBefore(s.file, from)
+	if err != nil {
+		return err
+	}
+	times, err := logReadTimesOf(timesPath(s.path), s.file, from, 0)
+	if err != nil {
+		return err
+	}
+	times.seed(s.marks.attemptBefore(from))
+	d := logDigestOpen(attempt, events.scrubber())
+	d.seed(s.marks.calls, from)
+	d.window = from > 0
+	s.read0(from, times, d)
+	return nil
+}
+
+// goOn reads behind the row where the last request ended: first the rows it
+// made and did not send, then the lines after it.
+func (s *logReadSession) goOn(r logReadResume) error {
+	times, err := logReadTimesOf(timesPath(s.path), s.file, r.end, r.times.floor)
+	if err != nil {
+		return err
+	}
+	times.goOn(r.times)
+	for _, row := range r.rows {
+		if !s.q.To.IsZero() && row.TS >= s.q.To.UnixMilli() {
+			s.ended = true
+			break
+		}
+		s.rows = append(s.rows, row)
+	}
+	s.read0(r.end, times, logDigestResume(r.digest, events.scrubber()))
+	return nil
+}
+
+// read0 sets where the lines are read from, their times and their digest.
+func (s *logReadSession) read0(from int64, times *logReadTimes, d *logDigest) {
+	s.begin, s.end, s.times, s.digest, s.timed = from, from, times, d, times.state()
+	s.lines = logReadLinesOf(s.file, from, s.file.size(), logReadMaxLine)
+}
+
+// resumeHere is where the next request behind the last row sent goes on, or
+// nil when it cannot: nothing was sent, too many rows wait, or what the
+// harness said is too long to keep.
+func (s *logReadSession) resumeHere() *logReadResume {
+	if s.sent == "" || len(s.rows) > logReadKeptRows {
+		return nil
+	}
+	st, small := s.digest.state()
+	if !small {
+		return nil
+	}
+	return &logReadResume{sent: s.sent, end: s.end, rows: append([]logRow(nil), s.rows...), digest: st, times: s.timed}
+}
