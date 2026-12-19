@@ -23,7 +23,7 @@
 | 1 | log-runs | Claude | | **merged** 04:30: 196 tests and subtests, race clean, steplog 89.9 %. Merge clashes fixed by the coordinator (`removal` → `outputRemoval`, test helper `one` → `oneAbout`, duplicate `lockedBuffer`), and the settings part closes its pages before a restart. Merged branch: 180 Go tests, `make e2e` green |
 | 1b | log-tidy (same agent) | Claude | | **merged** 05:25: `emitFrom(skip)` so step records name their caller; a leak fixed (a private key whose BEGIN line fell out of the kept lines was in `harness.test_failed`); engine/runner/report and their tests split, every file < 500 lines. Merged branch: 194 Go tests |
 | 2 | log-join | Claude | | **merged** 05:55: 8 completeness and night tests (each of the four checks shown failing by hand), race step in CI, docs (LOGS, EVENTS generated, MIGRATION with the week of step output). Coordinator: CONFIG says `folders.logs` must go too before 0.1.1. **Part 1 is complete on the branch.** |
-| 3 | page-reader | Claude | `.wt-nightagent-logs/page-reader`, ports 27210-27219 | running since 05:35, without the fixture until page-samples is merged (then `git merge feat/app-logs` in its worktree) |
+| 3 | page-reader | Claude | | **merged** 06:55: 20 tests, race clean, 85.8–99.1 % per file; range.jsonl regenerated with sessions (674 rows, `-update` on TestLogRangeFixture); digest ~100 MB/s; Follow over ten 40 MB sessions reads 5 MB |
 | 3 | page-chat | Claude | `.wt-nightagent-logs/page-chat`, ports 23800-23809 | running since 05:35, same note |
 | 3 | page-list | Claude | `.wt-nightagent-logs/page-list`, ports 25330-25339 | running since 05:58, fixture later |
 | 3 | page-sql | Claude | `.wt-nightagent-logs/page-sql`, ports 27200-27209 | running since 06:22 |
@@ -38,6 +38,9 @@
 - Pi: a failure has `isError:true` and `structuredContent.exit_code`; each message repeats in `message_start`, `turn_end`, `agent_end`.
 
 ## Open items for later workers
+- Review finding to raise: `secretKey` (`settingsmerge.go`) matches `auth` inside `GIT_AUTHOR_NAME`, so the scrubber hides an author name such as "NightAgent" in every record when the service's environment has it. The tests also read the real environment (they failed with `GIT_AUTHOR_NAME=NightAgent` exported). Never export the commit identity in a shell that runs tests.
+- **Before the push:** two commits carry the account's name instead of the neutral author: `1c39267 docs: name the recorder's worktree` (coordinator) and `b433a1c style: format the reader's tests` (page-reader). Rewrite their author and committer once, after the last merge, over `d9df07d..feat/app-logs` (e.g. `git filter-branch --env-filter` that changes only those), then check with the gate. Not earlier: running workers' branches contain them.
+- `testdata/logs/make-night.py` writes the records-only `range.jsonl`; after running it, run `go test -run TestLogRangeFixture -update`.
 - `range.jsonl`: page-samples writes it for app=1 only; page-reader regenerates it with `app=1&steps=all` (`-update` on `TestLogRangeFixture`), so list and chat test against records and sessions together.
 - VM checks 1-6 and `make offline-check` run once at the end, for both parts together (one pull request).
 - The step page does not show `step.output` (cut or removed) yet (spec 7.3): `web/app.js`, after page-frame; give it to page-list or page-join.

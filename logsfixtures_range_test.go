@@ -53,7 +53,16 @@ func checkNightRange(t *testing.T, records []nightRecord, runs []nightRun) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines := strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
+	all := strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
+	// The range holds every session of the night too (page-reader writes it with
+	// TestLogRangeFixture -update); the records are the rows whose ref begins with a:.
+	lines := []string{all[0]}
+	for _, line := range all[1 : len(all)-1] {
+		if strings.HasPrefix(line, `{"ref":"a:`) {
+			lines = append(lines, line)
+		}
+	}
+	lines = append(lines, all[len(all)-1])
 	if len(lines) != len(records)+2 {
 		t.Fatalf("%d lines for %d records", len(lines), len(records))
 	}
@@ -95,7 +104,7 @@ func checkNightRange(t *testing.T, records []nightRecord, runs []nightRun) {
 		}
 	}
 	last := records[len(records)-1]
-	if want := fmt.Sprintf(`{"end":true,"rows":%d,"damaged":0,"last":["a:%s:%d"]}`, len(records), last.file, last.offset); lines[len(lines)-1] != want {
+	if want := fmt.Sprintf(`{"end":true,"rows":%d,"damaged":0,"last":["a:%s:%d",`, len(all)-2, last.file, last.offset); !strings.HasPrefix(lines[len(lines)-1], want) {
 		t.Errorf("end line %s, want %s", lines[len(lines)-1], want)
 	}
 }
