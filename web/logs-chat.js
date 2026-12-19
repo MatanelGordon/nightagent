@@ -380,7 +380,7 @@
     const kinds = await rows('select event, count(*) n from logs group by event order by n desc, event limit 13');
     const sessions = await rows("select distinct run || '/' || step from logs where event like 'session.%' and step is not null order by 1 limit 20");
     const steps = await rows('select run, step from steps order by started, run, step limit 40');
-    const runs = await rows('select run, steps, done, failed, other, started, finished from runs order by failed > 0 desc, started desc limit 4');
+    const runs = await rows('select run, coalesce(steps, 0), coalesce(done, 0), coalesce(failed, 0), coalesce(other, 0), started, finished from runs order by coalesce(failed, 0) > 0 desc, started desc limit 6');
     const failed = await rows("select id, step, ts, data ->> 'attempts', coalesce(data ->> 'err', message) from logs where event = 'step.failed' order by ts desc limit 4");
     let previousRun = '';
     const stepNames = steps.map(([run, name]) => {

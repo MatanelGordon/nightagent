@@ -52,10 +52,48 @@ function madeNight() {
 }
 
 // The night of the fixtures, the answer of api/logs/range for all its sources.
+// Until range.jsonl has the sessions too, the session of a step comes from its
+// step log, read here only as far as this test needs: Claude's tool calls and
+// failed results, at the times of its .times file.
 function fixtureNight() {
   if (!existsSync(NIGHT)) return null;
   const lines = readFileSync(NIGHT, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
-  return {state: lines.find(item => item.state).state, rows: lines.filter(item => item.ref)};
+  const night = {state: lines.find(item => item.state).state, rows: lines.filter(item => item.ref)};
+  const failed = night.rows.find(row => row.event === 'step.failed' && row.step === FAILED);
+  if (failed && !night.rows.some(row => row.ref.startsWith('s:' + failed.run + '/' + FAILED + ':'))) {
+    night.rows = [...night.rows, ...stepSession(failed.run, FAILED)].sort((a, b) => a.ts - b.ts);
+  }
+  return night;
+}
+
+function stepSession(run, step) {
+  const folder = path.join(path.dirname(NIGHT), 'night', 'results', run, '.state');
+  const times = readFileSync(path.join(folder, step + '.times'), 'utf8').split('\n').filter(Boolean).map(line => line.split(' ').map(Number));
+  const timeAt = offset => times.filter(([at]) => at <= offset).pop()?.[1] ?? times[0][1];
+  const rows = [];
+  const calls = new Map();
+  let offset = 0;
+  let attempt = 0;
+  for (const line of readFileSync(path.join(folder, step + '.log'), 'utf8').split('\n')) {
+    const row = (event, level, message, data) => rows.push({ref: 's:' + run + '/' + step + ':' + offset + ':' + rows.filter(item => item.ref.includes(':' + offset + ':')).length,
+      ts: timeAt(offset), level, event, run, step, message, data: {attempt, ...data}});
+    if (line.startsWith('[NightAgent] attempt at')) row('session.attempt', 'info', 'Attempt ' + ++attempt + ' began', {});
+    let item = null;
+    try { item = line.startsWith('{') ? JSON.parse(line) : null; } catch { /* not JSON */ }
+    for (const part of item?.message?.content || []) {
+      if (part.type === 'tool_use') {
+        const input = part.input?.command || part.input?.file_path || '';
+        calls.set(part.id, {tool: part.name, input});
+        row('session.tool_called', 'info', part.name + ': ' + input, {call: part.id, tool: part.name, input});
+      } else if (part.type === 'tool_result' && part.is_error) {
+        const call = calls.get(part.tool_use_id) || {tool: 'tool', input: ''};
+        const code = Number((/^Exit code (\d+)/.exec(String(part.content)) || [])[1] || 1);
+        row('session.tool_failed', 'warn', call.tool + ' failed (exit ' + code + '): ' + call.input, {call: part.tool_use_id, tool: call.tool, input: call.input, exit_code: code, output: String(part.content).slice(-300)});
+      }
+    }
+    offset += Buffer.byteLength(line) + 1;
+  }
+  return rows;
 }
 
 const sourceOf = ref => ref.startsWith('a:') ? 'app' : ref.slice(2).split(':').slice(0, -2).join(':');
@@ -77,12 +115,10 @@ function rangeAnswer(night, url) {
 
 // ---- The page ---------------------------------------------------------------------
 
-// The Logs page with the night loaded and the chat in front. hold(url) may
-// return a promise that a range request waits for.
-async function chatPage(t, width, night, {hold = null} = {}) {
+// The Logs page with the night loaded and the chat in front, unless the keys
+// of the test are to bring it there.
+async function chatPage(t, width, night, {keys = false} = {}) {
   const page = await t.page({width});
-  page.on('console', message => console.error('CONSOLE', message.type(), message.text()));
-  page.on('pageerror', error => console.error('PAGEERROR', error));
   const chat = {requests: [], statuses: []};
   page.chat = chat;
   page.on('request', request => {
@@ -93,7 +129,6 @@ async function chatPage(t, width, night, {hold = null} = {}) {
   });
   await page.route(url => url.pathname.endsWith('/api/logs/range'), async route => {
     const url = new URL(route.request().url());
-    await hold?.(url);
     try {
       await route.fulfill({status: 200, contentType: 'application/x-ndjson; charset=utf-8', body: rangeAnswer(night, url)});
     } catch { /* the page went on without it */ }
@@ -109,10 +144,8 @@ async function chatPage(t, width, night, {hold = null} = {}) {
     return route.fulfill({json: {text: text.slice(offset, offset + length), next: offset + length < text.length ? offset + length : 0, total: text.length}});
   });
   await page.goto(t.url + '#logs');
-  await page.waitForFunction(() => logsDB.state.load > 0 && !logsDB.state.loading && logsDB.state.rows > 0 && logsPage.info?.chat, undefined, {timeout: 8000}).catch(async error => {
-    console.error('DEBUG', JSON.stringify(await page.evaluate(() => ({state: logsDB.state, info: logsPage.info && Object.keys(logsPage.info), hash: location.hash, view: document.querySelector('#page')?.dataset.view, frame: !!document.querySelector('[data-log-page]'), body: document.body.innerText.slice(0, 300)}))));
-    throw error;
-  });
+  await page.waitForFunction(() => logsDB.state.load > 0 && !logsDB.state.loading && logsDB.state.rows > 0 && logsPage.info?.chat, undefined, {timeout: ANSWER_MS});
+  if (keys) return page;
   if (width < 1100) await page.locator('[data-log-tab="ask"]').click();
   await page.locator('#chat-question').waitFor();
   return page;
@@ -207,7 +240,7 @@ async function why(t, width, night, {run = RUN, step = FAILED, question = WHY} =
 
 // The same by keyboard alone: to the field, Enter, to the link, Enter.
 async function keyboard(t, width, night) {
-  const page = await chatPage(t, width, night);
+  const page = await chatPage(t, width, night, {keys: true});
   const focused = () => page.evaluate(() => ({id: document.activeElement.id, row: document.activeElement.dataset.chatRow || '', tab: document.activeElement.dataset.logTab || ''}));
   const press = async (key, until) => {
     for (let i = 0; i < 80; i++) {
@@ -320,7 +353,8 @@ async function stopping(t, width, night) {
   await page.locator('[data-chat="stop"]').click();
   await ended(page);
   assert.ok(Date.now() - pressed < 1000, 'Stop took ' + (Date.now() - pressed) + ' ms');
-  assert.ok(failed.length === 1 && failed[0] - pressed < 1000, 'the request to the server did not end');
+  for (const deadline = Date.now() + 2000; !failed.length && Date.now() < deadline;) await sleep(20);
+  assert.ok(failed.length === 1 && failed[0] - pressed < 1000, 'the request to the server did not end: ' + JSON.stringify({failed: failed.map(at => at - pressed), sent: page.chat.requests.map(item => [item.body.kind, item.at - pressed])}));
   assert.match((await lastEntry(page)).problem, /^Stopped/);
   const {entry} = await ask(page, WHY); // the model server is free again
   assert.match(entry.answer, /The step failed because/);
@@ -407,7 +441,8 @@ async function budget(t, width, night) {
 // No report model: one sentence and a link to the settings; the rest works.
 async function noModel(t, width, night) {
   await t.restart({report: {url: ''}});
-  const page = await chatPage(t, width, night);
+  const page = await chatPage(t, width, night, {keys: true});
+  if (width < 1100) await page.locator('[data-log-tab="ask"]').click();
   await page.getByText(/^No report model is set\./).waitFor();
   assert.equal(await page.locator('.chat-off a').getAttribute('href'), '#settings');
   assert.equal(await page.locator('#chat-question').isVisible(), false);
@@ -418,11 +453,17 @@ async function noModel(t, width, night) {
 }
 
 module.exports = {
+  flows: {why, keyboard, words, rendered, stopping, newRange, waitsForSql, twoTabs, budget, noModel},
   settings: t => ({schedule: {timezone: 'Asia/Jerusalem'}, logs: {chat_template: path.join(t.root, 'templates', 'logs-chat.txt')}}),
   async run(t) {
     t.allow(/status of 409/); // another tab asks: the page tries again
     t.allow(/status of 413/); // a call too long: the page halves the results
     const made = madeNight();
+    // While working on one flow: CHAT_ONLY=why,words CHAT_WIDTH=390 make e2e-logs PART=chat
+    if (process.env.CHAT_ONLY) {
+      for (const name of process.env.CHAT_ONLY.split(',')) await module.exports.flows[name](t, Number(process.env.CHAT_WIDTH || 1440), made);
+      return;
+    }
     for (const width of [1440, 390]) {
       await why(t, width, made);
       await keyboard(t, width, made);
