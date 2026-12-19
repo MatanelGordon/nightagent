@@ -134,8 +134,7 @@
     else if (action === 'new') clear();
     else if (action === 'suggestion') ask(target.textContent);
     else if (action === 'open-sql') logsPage.openSql(target.closest('[data-chat-query]').dataset.chatQuery);
-    else if (action === 'run-sql') runQuery(target.closest('[data-chat-query]'));
-    else if (action === 'list-sql') showInList(target.closest('[data-chat-query]'));
+    else if (action === 'run-sql' || action === 'list-sql') useQuery(target.closest('[data-chat-query]'), action === 'list-sql');
   }
 
   // New chat: the conversation goes, the rows stay.
@@ -336,16 +335,13 @@
         share = 0.5;
         continue;
       }
-      if (!response.ok) throw new Ended(refusal(response.status, await until(q, response.json().catch(() => ({})))));
+      if (!response.ok) {
+        const error = (await until(q, response.json().catch(() => ({})))).error || 'The server answered ' + response.status + '.';
+        throw new Ended(response.status === 413 ? 'The question does not fit into one call, even with half the results. ' + error + ' Ask about less, or choose a shorter range.' : error);
+      }
       for (const id of built.ids) q.shown.add(id);
       return {response, started};
     }
-  }
-
-  function refusal(status, answer) {
-    const error = answer.error || 'The server answered ' + status + '.';
-    if (status === 413) return 'The question does not fit into one call, even with half the results. ' + error + ' Ask about less, or choose a shorter range.';
-    return error;
   }
 
   async function json(q, kind, extra) {
@@ -483,9 +479,8 @@
     const key = text + '\u0000' + logsDB.state.rows;
     if (q.ran.has(key)) {
       step.set('Did not run the same query again');
-      q.work.push({line: '- sql ' + oneLine(text) + ': not run again, the same as before', short: '- sql (the same query again): not run'});
-      q.results.push(textResult('RESULT sql: not run again. You ran this query before and no rows came since. It gave ' + q.ran.get(key) + '.'));
-      return;
+      return noted(q, '- sql ' + oneLine(text) + ': not run again, the same as before',
+        textResult('RESULT sql: not run again. You ran this query before and no rows came since. It gave ' + q.ran.get(key) + '.'), '- sql (the same query again): not run');
     }
     try {
       const answer = await until(q, logsDB.query(text, {owner: 'chat', limit: LOOKUP_ROWS}));
@@ -494,8 +489,7 @@
       q.ran.set(key, count + ' rows');
       step.set('Ran SQL: ' + count + (answer.rows.length === 1 ? ' row' : ' rows'));
       step.add(tableOf(answer.columns, answer.rows.slice(0, SHOWN_ROWS), answer.rows.length > SHOWN_ROWS ? 'The first ' + SHOWN_ROWS + ' of ' + count + ' rows' : ''));
-      q.work.push({line: '- sql ' + oneLine(text) + ': ' + count + ' rows', short: '- sql (query left out): ' + count + ' rows'});
-      q.results.push(tableResult('sql', answer.columns, answer.rows, answer.more));
+      noted(q, '- sql ' + oneLine(text) + ': ' + count + ' rows', tableResult('sql', answer.columns, answer.rows, answer.more), '- sql (query left out): ' + count + ' rows');
     } catch (error) {
       alive(q);
       const message = error.kind === 'time' ? 'It ran longer than 5 seconds and was stopped. Narrow it: a condition on ts, event or step, fewer columns, or a limit.' : error.message;
@@ -503,31 +497,32 @@
     }
   }
 
+  // A lookup done: its line in {work}, shorter when the work is long, and its result.
+  function noted(q, line, result, short = line) {
+    q.work.push({line, short});
+    q.results.push(result);
+  }
+
   // A query that went wrong: SQLite's own message and the tables go to the model.
   function wrong(q, step, sql, message) {
     q.wrong++;
     step.set('SQL failed: ' + cut(oneLine(message), 120));
-    q.work.push({line: '- sql ' + oneLine(sql) + ': error: ' + oneLine(message), short: '- sql (query left out): error'});
-    q.results.push(textResult('RESULT sql: error: ' + message + '\nThe tables are:\n' + TABLES));
+    noted(q, '- sql ' + oneLine(sql) + ': error: ' + oneLine(message), textResult('RESULT sql: error: ' + message + '\nThe tables are:\n' + TABLES), '- sql (query left out): error');
   }
 
   async function read(q, target) {
     const match = /^#?(\d+)(?:\/(\d+))?$/.exec(String(target || '').trim());
     const step = stepOf(q.entry, 'Reading row ' + oneLine(target) + '…');
-    const result = (line, text, ids) => {
-      q.work.push({line, short: line});
-      q.results.push(textResult(text, ids));
-    };
     if (!match) {
       step.set('Could not read ' + oneLine(target));
-      return result('- read ' + oneLine(target) + ': not a row id', 'RESULT read: "' + oneLine(target) + '" is not a row id such as 1204 or 1204/2.');
+      return noted(q, '- read ' + oneLine(target) + ': not a row id', textResult('RESULT read: "' + oneLine(target) + '" is not a row id such as 1204 or 1204/2.'));
     }
     const id = Number(match[1]);
     const part = Math.max(1, Number(match[2] || 1));
     const row = await until(q, logsDB.row(id));
     if (!row) {
       step.set('Row ' + id + ' is not loaded');
-      return result('- read ' + id + ': no such row', 'RESULT read ' + id + ': there is no row ' + id + ' in the loaded range.');
+      return noted(q, '- read ' + id + ': no such row', textResult('RESULT read ' + id + ': there is no row ' + id + ' in the loaded range.'));
     }
     const size = Math.max(200, Math.min(READ_CHARS, Math.floor(room(q, build(q, 'action', {}, 1).body) * q.limits.chars_per_token) - 200));
     let text = '';
@@ -548,22 +543,18 @@
     const count = Math.max(1, Math.ceil(total / size));
     step.set('Read row ' + id + (count > 1 ? ', part ' + part + ' of ' + count : ''));
     step.add(el('pre', 'chat-code', cut(text, 2000)));
-    result('- read ' + id + (part > 1 ? '/' + part : '') + ': part ' + part + ' of ' + count,
-      'RESULT read ' + id + ': part ' + part + ' of ' + count + ', ' + row.time + ' ' + row.event + (row.step ? ' ' + row.step : '') + '\n' + text, [id]);
+    noted(q, '- read ' + id + (part > 1 ? '/' + part : '') + ': part ' + part + ' of ' + count,
+      textResult('RESULT read ' + id + ': part ' + part + ' of ' + count + ', ' + row.time + ' ' + row.event + (row.step ? ' ' + row.step : '') + '\n' + text, [id]));
   }
 
   async function loadStep(q, target) {
     const [run, ...rest] = String(target || '').trim().split('/');
     const name = rest.join('/');
     const step = stepOf(q.entry, 'Adding the session of ' + oneLine(name || target) + '…');
-    const result = (line, value) => {
-      q.work.push({line, short: line});
-      q.results.push(value);
-    };
     const known = run && name ? (await until(q, logsDB.query('select session from steps where run = ' + literal(run) + ' and step = ' + literal(name), {owner: 'chat', limit: 1}))).rows : [];
     if (!known.length) {
       step.set('No step ' + oneLine(target) + ' in the range');
-      return result('- load ' + oneLine(target) + ': not a step of the range', textResult('RESULT load: ' + oneLine(target) + ' is not run/step of a step in the loaded range. The overview names the steps.'));
+      return noted(q, '- load ' + oneLine(target) + ': not a step of the range', textResult('RESULT load: ' + oneLine(target) + ' is not run/step of a step in the loaded range. The overview names the steps.'));
     }
     const state = logsDB.state;
     const loaded = state.range?.allSteps || state.sources.includes(run + '/' + name);
@@ -583,7 +574,7 @@
       note = (added.session && added.session !== 'kept' ? ', session ' + added.session : '') + (added.reason === 'limit' ? ', stopped at the limit of the page' : '');
     }
     step.set('Added the session of ' + name.replace(/\.md$/, '') + ': ' + number(rows) + ' rows' + note);
-    result('- load ' + run + '/' + name + ': ' + number(rows) + ' rows' + note, tableResult('load ' + run + '/' + name + ', ' + number(rows) + ' rows' + note, ['event', 'rows'], counts, false));
+    noted(q, '- load ' + run + '/' + name + ': ' + number(rows) + ' rows' + note, tableResult('load ' + run + '/' + name + ', ' + number(rows) + ' rows' + note, ['event', 'rows'], counts, false));
   }
 
   // Many rows read by the model in parts, each a notes call of its own.
@@ -630,8 +621,8 @@
     const unread = ids.length - done;
     step.set('Scanned ' + number(done) + ' rows' + (unread ? ', ' + number(unread) + ' not read' : ''));
     if (notes.length) step.add(el('pre', 'chat-code', notes.join('\n')));
-    q.work.push({line: '- scan ' + oneLine(text) + ': ' + number(done) + ' of ' + number(ids.length) + ' rows read', short: '- scan (query left out): ' + number(done) + ' rows read'});
-    q.results.push(textResult('RESULT scan for "' + lookFor + '": ' + number(done) + ' rows read in ' + parts.length + ' parts, ' + number(unread) + ' not read\n' + notes.join('\n')));
+    noted(q, '- scan ' + oneLine(text) + ': ' + number(done) + ' of ' + number(ids.length) + ' rows read',
+      textResult('RESULT scan for "' + lookFor + '": ' + number(done) + ' rows read in ' + parts.length + ' parts, ' + number(unread) + ' not read\n' + notes.join('\n')), '- scan (query left out): ' + number(done) + ' rows read');
   }
 
   // The answer, word by word. What arrived stays when it stops early.
@@ -677,19 +668,15 @@
 
   // ---- What the chat shows ---------------------------------------------------
 
+  // A question in the conversation, with its steps, answer, queries and problem.
   function entryOf(question) {
     const item = el('li', 'chat-entry');
-    const steps = el('ol', 'chat-steps');
-    steps.setAttribute('aria-label', 'What the model looked up');
-    const answer = el('div', 'chat-answer');
-    const queries = el('div', 'chat-queries');
-    const problem = el('p', 'chat-problem');
-    problem.setAttribute('role', 'status');
-    problem.hidden = true;
-    const foot = el('p', 'chat-usage subtle');
-    item.append(el('p', 'chat-question', question), steps, answer, queries, problem, foot);
+    item.innerHTML = '<p class="chat-question"></p><ol class="chat-steps" aria-label="What the model looked up"></ol><div class="chat-answer"></div>' +
+      '<div class="chat-queries"></div><p class="chat-problem" role="status" hidden></p><p class="chat-usage subtle"></p>';
+    item.firstChild.textContent = question;
     parts.log.append(item);
-    const entry = {item, steps, answer, queries, problem, foot, text: '', shown: new Set(), earlier: false, running: false, frame: 0};
+    const [steps, answer, queries, problem, foot] = [...item.children].slice(1);
+    const entry = {item, steps, answer, queries, problem, foot, text: '', shown: new Set(), recommended: new Set(), earlier: false, running: false, frame: 0};
     entries.push(entry);
     return entry;
   }
@@ -716,23 +703,31 @@
       number(tokens) + ' tokens' + (q.estimated ? '. Token counts are estimated' : '');
   }
 
-  function tableOf(columns, rows, caption) {
-    if (!columns.length) return null;
+  // A table that scrolls by itself; cell(value) gives the nodes of one cell.
+  function tableNode(head, rows, cell, caption) {
     const wrap = el('div', 'chat-table');
     const table = el('table');
+    const line = (row, tag) => {
+      const item = el('tr');
+      for (const value of row) {
+        const node = el(tag);
+        node.append(...cell(value));
+        item.append(node);
+      }
+      return item;
+    };
     if (caption) table.append(el('caption', '', caption));
-    const head = el('tr');
-    for (const name of columns) head.append(el('th', '', name));
-    table.append(el('thead'), el('tbody'));
-    table.tHead.append(head);
-    for (const row of rows) {
-      const line = el('tr');
-      for (const value of row) line.append(el('td', '', value === null || value === undefined ? '' : cut(String(value), 300)));
-      table.tBodies[0].append(line);
-    }
+    if (head) table.append(el('thead'));
+    table.tHead?.append(line(head, 'th'));
+    table.append(el('tbody'));
+    table.tBodies[0].append(...rows.map(row => line(row, 'td')));
     wrap.append(table);
     return wrap;
   }
+
+  // A result of SQLite: its cells as text.
+  const tableOf = (columns, rows, caption) => columns.length ?
+    tableNode(columns, rows, value => [document.createTextNode(value === null || value === undefined ? '' : cut(String(value), 300))], caption) : null;
 
   // Draws the answer from its text, at most once per frame while it streams.
   function draw(entry, now) {
@@ -741,7 +736,7 @@
       return;
     }
     entry.answer.setAttribute('aria-busy', String(entry.running));
-    entry.answer.replaceChildren(...blocks(entry.text, (id, text) => rowLink(entry, id, text)));
+    entry.answer.replaceChildren(...blocks(entry.text, (id, text) => rowLink(entry, id, text), entry.recommended));
   }
 
   // A row number becomes a link only if the model was shown that row in this load.
@@ -761,8 +756,9 @@
   }
 
   // The renderer of answers: paragraphs, lists, bold, code and tables. Anything
-  // else, links, images and HTML among them, stays text.
-  function blocks(text, link) {
+  // else, links, images and HTML among them, stays text. Recommended queries are
+  // left out, because they have boxes of their own.
+  function blocks(text, link, recommended = new Set()) {
     const lines = String(text).replace(/\r/g, '').split('\n');
     const bullet = /^\s*([-*+]|\d+[.)])\s+/;
     const fence = /^\s*```/;
@@ -776,6 +772,7 @@
         const code = [];
         for (i++; i < lines.length && !fence.test(lines[i]); i++) code.push(lines[i]);
         i++;
+        if (/^\s*```\s*sql\s*$/i.test(line) && recommended.has(code.join('\n').trim())) continue;
         const pre = el('pre', 'chat-code');
         pre.append(el('code', '', code.join('\n')));
         nodes.push(pre);
@@ -802,31 +799,12 @@
     return nodes;
   }
 
+  // A table of the answer: | a | b |, with a header when a rule |---| follows it.
   function tableBlock(lines, link) {
-    const cells = line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim());
+    const rows = lines.map(line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim()));
     const rule = row => row.every(cell => /^:?-+:?$/.test(cell));
-    const rows = lines.map(cells);
     const header = rows.length > 1 && rule(rows[1]) ? rows[0] : null;
-    const wrap = el('div', 'chat-table');
-    const table = el('table');
-    const add = (row, tag, parent) => {
-      const line = el('tr');
-      for (const value of row) {
-        const cell = el(tag);
-        cell.append(...inline(value, link));
-        line.append(cell);
-      }
-      parent.append(line);
-    };
-    if (header) {
-      table.append(el('thead'));
-      add(header, 'th', table.tHead);
-    }
-    const body = el('tbody');
-    for (const row of rows.slice(header ? 2 : 0)) if (!rule(row)) add(row, 'td', body);
-    table.append(body);
-    wrap.append(table);
-    return wrap;
+    return tableNode(header, rows.slice(header ? 2 : 0).filter(row => !rule(row)), value => inline(value, link));
   }
 
   function inline(text, link) {
@@ -848,7 +826,9 @@
 
   // Queries that the answer recommends, checked by SQLite before they are shown.
   async function recommend(entry) {
-    const found = [...entry.text.matchAll(/```[ \t]*sql[ \t]*\n([\s\S]*?)```/gi)].map(match => match[1].trim()).filter(Boolean).slice(0, QUERIES);
+    const found = [...entry.text.matchAll(/^[ \t]*```[ \t]*sql[ \t]*\n([\s\S]*?)\n[ \t]*```/gim)].map(match => match[1].trim()).filter(Boolean).slice(0, QUERIES);
+    entry.recommended = new Set(found);
+    if (found.length) draw(entry, true);
     for (const sql of found) {
       const box = el('div', 'chat-query');
       box.dataset.chatQuery = sql;
@@ -862,23 +842,19 @@
     }
   }
 
-  // Run: the first rows of a recommended query, in the chat.
-  async function runQuery(box) {
-    box.querySelector('.chat-table, .chat-result')?.remove();
-    try {
-      const answer = await logsDB.query(box.dataset.chatQuery, {owner: 'sql', limit: SHOWN_ROWS});
-      box.append(tableOf(answer.columns, answer.rows, number(answer.rows.length) + (answer.more ? '+' : '') + ' rows, ' + answer.ms + ' ms') || el('p', 'chat-result subtle', 'No rows.'));
-    } catch (error) {
-      box.append(el('p', 'chat-result chat-problem', error.message));
-    }
-  }
-
-  // Show in list: the list shows the rows of the query, because the operator asked.
-  async function showInList(box) {
+  // Run shows the first rows of a recommended query in the chat; Show in list
+  // limits the list to its rows, because the operator asked for it.
+  async function useQuery(box, inList) {
     box.querySelector('.chat-result')?.remove();
     try {
-      await logsPage.setFilter({sql: box.dataset.chatQuery});
-      frame?.querySelector('[data-log-tab="list"]')?.click();
+      if (inList) {
+        await logsPage.setFilter({sql: box.dataset.chatQuery});
+        frame?.querySelector('[data-log-tab="list"]')?.click();
+        return;
+      }
+      const answer = await logsDB.query(box.dataset.chatQuery, {owner: 'sql', limit: SHOWN_ROWS});
+      const table = tableOf(answer.columns, answer.rows, number(answer.rows.length) + (answer.more ? '+' : '') + ' rows, ' + answer.ms + ' ms');
+      box.append(table ? Object.assign(table, {className: 'chat-table chat-result'}) : el('p', 'chat-result subtle', 'No rows.'));
     } catch (error) {
       box.append(el('p', 'chat-result chat-problem', error.message));
     }

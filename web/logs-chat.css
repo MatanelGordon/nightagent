@@ -28,7 +28,7 @@
 .chat-table{max-width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:7px;margin:0 0 8px}
 .chat-table table{border-collapse:collapse;font-size:12px;min-width:100%}
 .chat-table caption{caption-side:bottom;text-align:left;padding:5px 8px;color:var(--muted);font-size:11px}
-.chat-table th,.chat-table td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;max-width:28ch;overflow-wrap:anywhere}
+.chat-table th,.chat-table td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;max-width:28ch;overflow-wrap:break-word}
 .chat-table th{color:var(--muted);font-weight:650}
 .chat-table tr:last-child td{border-bottom:0}
 .chat-row{border:0;background:none;padding:0;color:var(--indigo);font:inherit;font-weight:650;cursor:pointer;text-decoration:underline;text-underline-offset:2px}

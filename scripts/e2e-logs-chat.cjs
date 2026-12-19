@@ -327,7 +327,8 @@ async function rendered(t, width, night) {
   assert.deepEqual(entry.unchecked, ['#99999 (not checked)']);
   assert.ok(entry.answer.includes(PWNED) && entry.answer.includes('[a link](javascript:alert(1))') && entry.answer.includes('![a picture](http://example.invalid/x.png)') && entry.answer.includes('<b>not bold</b>'), entry.answer);
   for (const tag of ['img', 'a', 'b', 'i', 'script', 'iframe']) assert.ok(!entry.elements.includes(tag), 'the answer has a ' + tag);
-  for (const tag of ['p', 'strong', 'code', 'table', 'th', 'td', 'ul', 'li', 'pre']) assert.ok(entry.elements.includes(tag), 'the answer has no ' + tag);
+  for (const tag of ['p', 'strong', 'code', 'table', 'th', 'td', 'ul', 'li']) assert.ok(entry.elements.includes(tag), 'the answer has no ' + tag);
+  assert.ok(!entry.answer.includes('select nothing'), 'a recommended query is shown twice');
   assert.equal(await page.evaluate(() => window.chatPwned), undefined);
   const queries = page.locator('.chat-entry:last-child .chat-query');
   assert.equal(await queries.count(), 2);
@@ -338,6 +339,30 @@ async function rendered(t, width, night) {
   await t.sideways(page);
   await queries.nth(0).locator('[data-chat="open-sql"]').click();
   assert.equal(await page.locator('[data-log-tab="sql"]').getAttribute('aria-selected'), 'true');
+  await page.close();
+}
+
+// scan: the model reads many rows in parts, one notes call each, and gets their notes.
+async function scanning(t, width, night) {
+  const page = await chatPage(t, width, night);
+  const chat = url => url.pathname.endsWith('/api/logs/chat');
+  let first = true;
+  await page.route(chat, async route => {
+    if (!first || JSON.parse(route.request().postData()).kind !== 'action') return route.continue();
+    first = false;
+    return route.fulfill({json: {note: 'Read the problems.', action: 'scan', sql: "select id from logs where level in ('error', 'warn')", target: '', question: 'failed commands', usage: {prompt: 900, completion: 40}}});
+  });
+  const {entry, calls} = await ask(page, 'What went wrong in this range?');
+  await page.unroute(chat);
+  const problems = await one(page, "select count(*) from logs where level in ('error', 'warn')");
+  const notes = calls.filter(call => call.body.kind === 'notes');
+  assert.ok(notes.length >= 1 && notes.every((call, i) => call.body.part === i + 1 && call.body.parts === notes.length && call.body.look_for === 'failed commands' && call.body.overview === ''), JSON.stringify(notes.map(call => call.body)));
+  assert.ok(notes.every(call => /^id \| time \| event \| step \| message \| data\n\d+ \| /.test(call.body.results)), notes[0].body.results);
+  assert.ok(entry.steps.includes('Scanned ' + problems + ' rows'), JSON.stringify(entry.steps));
+  const next = calls[calls.indexOf(notes[notes.length - 1]) + 1];
+  assert.match(next.body.results, new RegExp('^RESULT scan for "failed commands": ' + problems + ' rows read in ' + notes.length + ' parts, 0 not read\npart 1: '));
+  assert.equal(next.body.work, "- scan select id from logs where level in ('error', 'warn'): " + problems + ' of ' + problems + ' rows read');
+  assert.match(entry.usage, new RegExp('^1 lookup, ' + calls.length + ' calls'));
   await page.close();
 }
 
@@ -453,7 +478,7 @@ async function noModel(t, width, night) {
 }
 
 module.exports = {
-  flows: {why, keyboard, words, rendered, stopping, newRange, waitsForSql, twoTabs, budget, noModel},
+  flows: {why, keyboard, words, rendered, scanning, stopping, newRange, waitsForSql, twoTabs, budget, noModel},
   settings: t => ({schedule: {timezone: 'Asia/Jerusalem'}, logs: {chat_template: path.join(t.root, 'templates', 'logs-chat.txt')}}),
   async run(t) {
     t.allow(/status of 409/); // another tab asks: the page tries again
@@ -469,6 +494,7 @@ module.exports = {
       await keyboard(t, width, made);
       await words(t, width, made);
       await rendered(t, width, made);
+      await scanning(t, width, made);
       await stopping(t, width, made);
       await newRange(t, width, made);
       await waitsForSql(t, width, made);
