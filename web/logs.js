@@ -158,8 +158,8 @@
       '<div class="logs-banner" data-area="banner"></div>' +
       '<section class="logs-range" data-area="range" aria-label="Range and sources"></section>' +
       '<div class="logs-body"><div class="logs-main">' +
-      '<div class="tabs logs-tabs" role="tablist" aria-label="Views of the log">' +
-      tabButton('list', 'List') + tabButton('sql', 'SQL') + tabButton('ask', 'Ask') +
+      '<div class="logs-tabbar"><div class="tabs logs-tabs" role="tablist" aria-label="Views of the log">' +
+      tabButton('list', 'List') + tabButton('sql', 'SQL') + tabButton('ask', 'Ask') + '</div>' +
       '<button type="button" class="btn logs-open-ask" data-log="open-ask" hidden>Ask</button></div>' +
       '<section class="logs-area" id="logs-panel-list" data-area="list" role="tabpanel" aria-labelledby="logs-tab-list" tabindex="-1"></section>' +
       '<section class="logs-area" id="logs-panel-sql" data-area="sql" role="tabpanel" aria-labelledby="logs-tab-sql" tabindex="-1" hidden></section></div>' +

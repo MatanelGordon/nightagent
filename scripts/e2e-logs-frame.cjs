@@ -301,6 +301,73 @@ async function broken(t, page, run, big) {
   assert.equal(await one(page, 'select count(*) from logs a join logs b on b.id = a.id + 1 where b.ts < a.ts'), 0);
 }
 
+// The rest of the browser contract that the parts build on: the view and its
+// Show as SQL, a page, a place, a row, counts, a download, Stop of one owner, a
+// session added, and how the frame talks to a part.
+async function contract(t, page, run, width) {
+  const answers = await page.evaluate(async ([run, step]) => {
+    const ids = rows => rows.map(row => row[0]);
+    const filter = {levels: ['info', 'error'], events: ['step.done', 'session.tool_called', 'step.started'], text: 'NUMBER 1', run};
+    const {count} = await logsDB.view(filter);
+    const shown = await logsDB.page(0, count + 5);
+    const asSql = await logsDB.query(logsDB.sqlOf(filter));
+    const odd = {text: "it's 100%_\u0000 -- done"};
+    const oddCount = (await logsDB.view(odd)).count;
+    const oddSql = (await logsDB.query(logsDB.sqlOf(odd))).rows.length;
+    const errors = (await logsDB.query("select count(*) from logs where level = 'error'")).rows[0][0];
+    const listed = (await logsDB.view({sql: "select level, id from logs where level = 'error' order by message desc"})).count;
+    const hidden = (await logsDB.query("select id from logs where event = 'model.called' limit 1")).rows[0][0];
+    await logsDB.view(filter);
+    const csv = await (await logsDB.export("select '=1+1' formula, id, 'a \"b\"' quoted from logs where id <= 3 order by id", 'csv')).blob.text();
+    const jsonl = await logsDB.export('select id from logs where id <= 3', 'jsonl');
+    const started = performance.now();
+    const stopped = logsDB.query('with recursive r(n) as (select 1 union all select n + 1 from r) select count(*) from r');
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await logsDB.stopQuery('sql');
+    const stop = await stopped.then(() => 'not stopped', error => error.kind);
+    const stopMs = performance.now() - started;
+    return {
+      count, same: JSON.stringify(shown.map(row => row.id)) === JSON.stringify(ids(asSql.rows)), sorted: shown.every((row, i) => i === 0 || shown[i - 1].ts <= row.ts),
+      matches: shown.every(row => ['info', 'error'].includes(row.level) && row.event !== 'model.called' && /number 1/.test(row.message)), data: typeof shown[0]?.data,
+      oddCount, oddSql, errors, listed, place: await logsDB.place(shown[1]?.id ?? -9), hiddenPlace: await logsDB.place(hidden), hiddenRow: (await logsDB.row(hidden))?.id === hidden,
+      counts: await logsDB.counts({}), csv, jsonl: {rows: jsonl.rows, complete: jsonl.complete, text: await jsonl.blob.text()},
+      stop, stopMs, after: (await logsDB.query('select count(*) from logs')).rows[0][0], shownAfter: logsDB.state.shown
+    };
+  }, [run.id, STEP]);
+  assert.ok(answers.count > 0 && answers.count < 1000, 'the filter shows ' + answers.count + ' rows');
+  assert.deepEqual([answers.same, answers.sorted, answers.matches, answers.data], [true, true, true, 'object'], 'the view and its Show as SQL differ');
+  assert.deepEqual([answers.oddCount, answers.oddSql], [0, 0]);
+  assert.equal(answers.listed, answers.errors);
+  assert.deepEqual([answers.place, answers.hiddenPlace, answers.hiddenRow], [1, -1, true]);
+  assert.equal(answers.counts.total, 1000);
+  assert.equal(Object.values(answers.counts.levels).reduce((a, b) => a + b, 0), 1000);
+  assert.equal(answers.counts.steps[run.id + '/' + STEP], 1000);
+  assert.equal(answers.csv, 'formula,id,quoted\r\n\'=1+1,1,"a ""b"""\r\n\'=1+1,2,"a ""b"""\r\n\'=1+1,3,"a ""b"""\r\n');
+  assert.deepEqual(answers.jsonl, {rows: 3, complete: true, text: '{"id":1}\n{"id":2}\n{"id":3}\n'});
+  assert.equal(answers.stop, 'stopped');
+  assert.ok(answers.stopMs < 3000, 'Stop took ' + Math.round(answers.stopMs) + ' ms');
+  assert.deepEqual([answers.after, answers.shownAfter], [1000, answers.count], 'the rows or the view are not back after Stop');
+  // A session added by the frame, and what a part gets from the frame.
+  const big = {times: {started: Date.parse(run.started), finished: Date.parse(run.started) + 3600 * 1000}};
+  page.setServe(() => body(run.id, big.times, rows(run.id, 40, {start: big.times.started + 1000000, offset: 5000}).filter(line => line.includes('"s:'))));
+  const frame = await page.evaluate(async ([run, step]) => {
+    const calls = [];
+    const events = new Set();
+    logsPage.register('ask', {open: element => calls.push('open ' + element.dataset.area), stop: () => { calls.push('stop'); }, show: input => calls.push('show ' + JSON.stringify(input)), leave: () => calls.push('leave')});
+    const off = ['load', 'progress', 'rows', 'filter'].map(name => logsPage.on(name, () => events.add(name)));
+    const added = await logsPage.addStep(run, step);
+    await logsPage.load({...logsDB.state.range});
+    await logsPage.setFilter({levels: ['error']});
+    logsPage.ask('Why did it fail?');
+    off.forEach(remove => remove());
+    return {added, calls, events: [...events].sort(), tab: document.querySelector('[data-log-tab][aria-selected=true]').dataset.logTab, ask: !document.querySelector('#logs-panel-ask').hidden};
+  }, [run.id, STEP]);
+  assert.deepEqual([frame.added.rows, frame.added.events, frame.added.session], [10, {'session.tool_called': 10}, 'kept']);
+  assert.deepEqual(frame.calls, ['open ask', 'stop', 'show {"text":"Why did it fail?"}']);
+  assert.deepEqual(frame.events, ['filter', 'load', 'progress', 'rows']);
+  assert.deepEqual([frame.tab, frame.ask], [width < 1100 ? 'ask' : 'list', true]);
+}
+
 // One flow by keyboard alone: from the run to its Logs, and through the tabs.
 async function keyboard(t, width, run) {
   const page = await logsPage(t, width);
@@ -410,6 +477,7 @@ module.exports = {
       await guard(page);
       await replaced(t, page, run, big);
       await broken(t, page, run, big);
+      await contract(t, page, run, width);
       await page.close();
       await keyboard(t, width, run);
       await oldBrowser(t, width);
