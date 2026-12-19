@@ -4,7 +4,7 @@ You are an autonomous coding subagent working in an isolated git worktree:
 `~/Desktop/Projects/_worktrees/.wt-nightagent-logs/standins`.
 Implement this end to end. Do not ask questions — if something is ambiguous, pick the most conventional option, proceed, and note the choice in your report.
 
-FIRST: if `HANDOFF.md` exists at the worktree root, read it and continue from its NEXT line.
+FIRST: if `WORKER-HANDOFF.md` exists at the worktree root, read it and continue from its NEXT line.
 
 ## Context
 NightAgent is a Go service. Tests use two small stand-in programs, built by `make fixtures` into `build/`:
@@ -18,7 +18,7 @@ You may create/modify ONLY:
 - `testdata/fake-claude/main.go`
 - `testdata/fake-vllm/main.go` (you may split it into several files in `testdata/fake-vllm/`)
 - `logsfixtures_test.go` (new; only the tests `TestFakeModel` and `TestFakeClaudeTools`)
-- `HANDOFF.md` (worktree root; delete it in your last iteration)
+- `WORKER-HANDOFF.md` (worktree root; delete it in your last iteration)
 - `~/Desktop/Projects/_worktrees/nightagent-logs/.plan/app-logs/agents/standins.md` (your status file)
 
 ## Off-limits
@@ -89,8 +89,8 @@ git add -A && GIT_AUTHOR_NAME=NightAgent GIT_AUTHOR_EMAIL=noreply@nightagent.inv
 ```
 Finish with no uncommitted changes.
 
-## Iterations and HANDOFF.md
-Work in slices. When you have used most of your budget, or after each finished part, overwrite `HANDOFF.md` (never append) with:
+## Iterations and WORKER-HANDOFF.md
+Work in slices. When you have used most of your budget, or after each finished part, overwrite `WORKER-HANDOFF.md` (never append) with:
 ```
 # OBJECTIVE (verbatim)
 New words for fake-claude and fake-vllm as in .plan/app-logs/prompts/standins.md
@@ -99,7 +99,7 @@ New words for fake-claude and fake-vllm as in .plan/app-logs/prompts/standins.md
 # BLOCKED   — what stopped you
 # DECISIONS — assumptions made
 ```
-and commit it. In the final iteration, when everything passes, delete `HANDOFF.md` and commit.
+and commit it. In the final iteration, when everything passes, delete `WORKER-HANDOFF.md` and commit.
 
 ## Progress reporting (required)
 Overwrite `~/Desktop/Projects/_worktrees/nightagent-logs/.plan/app-logs/agents/standins.md` when you start, after each step, and at the end (under 20 lines):
