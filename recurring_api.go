@@ -37,16 +37,16 @@ func (e *engine) scheduleAPI(w http.ResponseWriter, req *http.Request, parts []s
 	r := e.recurring
 	e.mu.Unlock()
 	if r == nil {
-		respondError(w, errNotRunning())
+		respondError(w, req, errNotRunning())
 		return
 	}
 	methods, id := r.routes(parts)
 	if methods == nil {
-		respondError(w, notFound())
+		respondError(w, req, notFound())
 		return
 	}
 	if id != "" && !validScheduleID(id) {
-		respondError(w, newScheduleError(http.StatusBadRequest, "invalid_request", "Invalid schedule ID."))
+		respondError(w, req, newScheduleError(http.StatusBadRequest, "invalid_request", "Invalid schedule ID."))
 		return
 	}
 	handler := methods[req.Method]
@@ -54,12 +54,12 @@ func (e *engine) scheduleAPI(w http.ResponseWriter, req *http.Request, parts []s
 		for method := range methods {
 			w.Header().Add("Allow", method)
 		}
-		respondError(w, newScheduleError(http.StatusMethodNotAllowed, "method_not_allowed", "This method is not allowed here."))
+		respondError(w, req, newScheduleError(http.StatusMethodNotAllowed, "method_not_allowed", "This method is not allowed here."))
 		return
 	}
 	value, err := handler(w, req, id)
 	if err != nil {
-		respondError(w, err)
+		respondError(w, req, err)
 		return
 	}
 	if req.Method == http.MethodPost && len(parts) == 0 {
@@ -87,11 +87,12 @@ func (r *recurring) routes(parts []string) (map[string]scheduleHandler, string) 
 	return nil, ""
 }
 
-// respondError writes a scheduleError. Any other error is logged and hidden.
-func respondError(w http.ResponseWriter, err error) {
+// respondError writes a scheduleError. Any other error is hidden from the
+// browser and written to the log as request.failed.
+func respondError(w http.ResponseWriter, req *http.Request, err error) {
 	var issue *scheduleError
 	if !errors.As(err, &issue) {
-		log.Printf("schedule request: %v", err)
+		failedRequest(req, http.StatusInternalServerError, err)
 		issue = newScheduleError(http.StatusInternalServerError, "internal_error", "The request failed. See the service log.")
 	}
 	if issue.Status == http.StatusTooManyRequests {
