@@ -164,12 +164,6 @@ func (s *logReadSession) read() error {
 		s.failed = true
 		return err
 	}
-	if long {
-		s.stats.damaged++ // above what execute itself reads
-		s.marks.saw(at, s.lines.offset, nil, nil)
-		s.end = s.lines.offset
-		return nil
-	}
 	ms, exact, err := s.times.at(at, s.lines.offset, line)
 	if err != nil {
 		s.failed = true
@@ -179,12 +173,20 @@ func (s *logReadSession) read() error {
 		s.ended = true
 		return nil
 	}
+	if long {
+		if s.inRange(at, ms) {
+			s.stats.damaged++ // above what execute itself reads
+		}
+		s.marks.saw(at, s.lines.offset, nil, nil)
+		s.end, s.timed = s.lines.offset, s.times.state()
+		return nil
+	}
 	s.digest.at = at
 	parts := s.digest.line(line, s.lines.peek(logReadPeek))
 	s.marks.saw(at, s.lines.offset, line, parts)
 	s.end, s.timed = s.lines.offset, s.times.state()
 	s.lines.release() // the rows wait for their turn, the line does not
-	if s.after == nil && ms < s.q.From.UnixMilli() || s.after != nil && at < s.after.Offset {
+	if !s.inRange(at, ms) {
 		return nil
 	}
 	if s.after != nil && at == s.after.Offset {
@@ -202,6 +204,15 @@ func (s *logReadSession) read() error {
 		s.rows = append(s.rows, row)
 	}
 	return nil
+}
+
+// inRange says whether the line at at, of time ms, is sent: from from on, or
+// with an after from its row on. The lines before it are read for the state.
+func (s *logReadSession) inRange(at, ms int64) bool {
+	if s.after != nil {
+		return at >= s.after.Offset
+	}
+	return ms >= s.q.From.UnixMilli()
 }
 
 // logReadBehind are the parts of a line behind the one that was sent last. A
