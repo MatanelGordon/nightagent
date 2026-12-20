@@ -1,12 +1,12 @@
-# Migrate an installed NightAgent 0.1.1
+# Migrate an installed NightAgent 0.1.1 to 0.2.0
 
-This guide is for an AI model with shell access to a Linux VM that already runs NightAgent 0.1.1, either the old release or the middle one that `main` shipped before (step 1 tells them apart). Read all of it first, in parts if your tool cuts it off, then follow it from top to bottom. It assumes you know nothing about NightAgent.
+This guide is for an AI model with shell access to a Linux VM that already runs NightAgent 0.1.1: the old release, the middle one that `main` shipped first, or the last one that `main` ships in `release/` now (step 3 tells them apart). It moves that VM to the new release, 0.2.0. Read all of it first, in parts if your tool cuts it off, then follow it from top to bottom. It assumes you know nothing about NightAgent.
 
-NightAgent is a systemd service that runs Markdown prompts overnight through a coding agent (the "harness"). The old release always ran Claude Code and kept its command under `claude:` in a YAML file. The new release can run any harness and keeps the command under `harness:`.
+NightAgent is a systemd service that runs Markdown prompts overnight through a coding agent (the "harness"). The old release always ran Claude Code and kept its command under `claude:` in a YAML file. The middle and the last 0.1.1 can run any harness and keep the command under `harness:`, and the last one has the installer that copies Claude's connection (step 7). The new release keeps the command under `harness:` too, and adds NightAgent's own log, the Logs page and recurring prompts.
 
 **The goal:** the new binary is running, every setting, prompt, run and report is still there, and the harness answers a test prompt.
 
-**The name trap:** three zips are called `nightagent-0.1.1.zip` and their binaries print `NightAgent 0.1.1`: the old one (saves its command under `claude:`), the middle one (has `harness:`, but its installer is the old one) and the new one. Never tell them apart by name or version. Step 1 has a command that tells them apart by content.
+**The name trap:** three zips are called `nightagent-0.1.1.zip` and their binaries print `NightAgent 0.1.1`: the old one (saves its command under `claude:`), the middle one (has `harness:`, but its installer is the old one) and the last one (has the new installer, but not the log). The new release is `nightagent-0.2.0.zip`, and its binary prints `NightAgent 0.2.0`. A file can be renamed, so never tell the zips apart by their name. Step 1 has a command that tells them apart by content, and step 3 tells which release is installed.
 
 ## Rules
 
@@ -28,7 +28,7 @@ NightAgent is a systemd service that runs Markdown prompts overnight through a c
 | `/opt/nightagent/config/CLAUDE.md.template` | An example for the user to adapt | Overwrites it. Step 7 puts the user's copy back |
 | `/opt/nightagent/config/share/` | Inbox, results, reports, worktrees (unless `folders` says otherwise) | Keeps the contents, the group and the mode. If the folder belongs to root, the service account becomes its owner |
 | `share/results/<run>/.state/<step>.log` | The full output of each step | Nothing. The new release removes it 7 days after its run as soon as it starts, unless the user keeps it (step 5). Answers and reports stay |
-| `share/logs/` | NightAgent's own log, new in this release | Nothing. The new release makes it at its first start |
+| `share/logs/` | NightAgent's own log, new in 0.2.0 | Nothing. The new release makes it at its first start, and its `doctor` in step 6 already does. 0.1.1 does not read it |
 | `/etc/systemd/system/nightagent.service` | The service | Keeps an edited one and writes the new one to `/opt/nightagent/nightagent.service.new`. Keeps the account it names. Files in `nightagent.service.d/` survive |
 | `/var/lib/nightagent` | Home of the `nightagent` user, with the harness's sign-in and sessions | Keeps the contents, sets the folder's mode to 750. Step 7 restores it |
 | `settings.json` in the service account's Claude folder (`~/.claude`) | What Claude Code reads for the service | May be created or filled with the connection settings of the account that ran `sudo` (step 7). Step 5 saves it. If the installer wrote to it, rollback puts that copy back |
@@ -54,7 +54,7 @@ Expect no `STOP` line, a user other than the one in `User=`, `Linux x86_64` or `
 - Not active or not enabled: ask the user whether that is on purpose. The installer turns on the start at boot, and step 7 restarts the service.
 - `DropInPaths` is not empty: the user customised the service. The files survive, and the helper in step 2 picks up their variables. Do not print the files, because they may hold secrets. Look only at `sudo grep -hE '^(ExecStart|WorkingDirectory)=' FILE`, and put any change into the paths and the helper.
 
-You also need the new zip on the VM. This tells you which zip is which, because the name does not. Change the folder to where the user put them:
+You also need the new zip on the VM. This tells you which zip is which by its content, because the three 0.1.1 zips share one name and any file can be renamed. Change the folder to where the user put them:
 
 ```sh
 python3 - /path/to/*.zip <<'EOF'
@@ -65,11 +65,11 @@ for path in sys.argv[1:]:
         known = 'nightagent.example.yaml' in names and 'install.sh' in names
         text = bundle.read('nightagent.example.yaml') if known else b''
         installer = bundle.read('install.sh') if known else b''
-    print('NEW' if b'--import-claude' in installer else 'middle' if b'\nharness:' in text else 'old' if known else 'not NightAgent', path)
+    print('NEW' if b'\nlogs:' in text else 'last' if b'--import-claude' in installer else 'middle' if b'\nharness:' in text else 'old' if known else 'not NightAgent', path)
 EOF
 ```
 
-`NEW` is the release to install. `old` and `middle` have the same name. `middle` has the `harness:` section but the old installer. If there is no `NEW` zip, ask the user to copy it to the VM. On RHEL without `python3`, use `/usr/libexec/platform-python`.
+`NEW` is 0.2.0, the release to install. Its example settings have the `logs:` section. `old`, `middle` and `last` are the three 0.1.1 zips. `middle` has the `harness:` section but the old installer. `last` is the 0.1.1 that `main` ships in `release/`: it has the new installer, but not the log. Do not install any of these three. If there is no `NEW` zip, ask the user to copy `nightagent-0.2.0.zip` to the VM. On RHEL without `python3`, use `/usr/libexec/platform-python`.
 
 ### 2. Create three helpers
 
@@ -172,7 +172,8 @@ Decide from the output:
 | --- | --- |
 | `"executables"` has the key `"claude":` | The old release is installed. Continue. The path behind the key does not matter. |
 | `"executables"` has the key `"harness":`, and the release line is empty | The middle release is installed, or an earlier attempt put it there. Continue. The backup in step 5 then holds the middle release, and rolling back brings it back. |
-| `"harness":` and the release line names `-environment` | The new binary is already on disk from an earlier attempt. Continue anyway: the steps can be repeated. If step 5 makes its first backup now, read the note about this case in [Roll back](#roll-back). |
+| `"harness":`, the release line names `-environment`, and `"version": "0.1.1"` | The last 0.1.1 is installed, the one that `main` ships in `release/`. Continue. The backup in step 5 then holds it, and rolling back brings it back. |
+| `"harness":`, the release line names `-environment`, and `"version": "0.2.0"` | The new binary is already on disk from an earlier attempt. Continue anyway: the steps can be repeated. If step 5 makes its first backup now, read the note about this case in [Roll back](#roll-back). |
 | A run with `"finished": "0001-01-01T00:00:00Z"` | That run is not finished. Wait for it, or ask the user. See the note below. |
 | `next_run` is less than 30 minutes after `date` | Wait until that run has started and finished. A run whose start minute passes while the service is down is skipped, not started late. `next_run` is in the time zone of the schedule, `date` in the one of the VM. `0001-01-01` means that no run is scheduled. |
 | A number above 0 for lines that may hold a secret | Do not run steps 6 and 8 yet, because they print the harness command. Ask the user to look at those lines. A secret must not be part of the command. The harness has to read it from its own variable in `nightagent.env`, such as `ANTHROPIC_AUTH_TOKEN`, or a wrapper script has to add it. |
@@ -215,7 +216,7 @@ sudo sh -eu <<'ROOT'
 B=/root/nightagent-migration/backup
 # An earlier migration can have left a backup here. Only one that this guide made just before it installed
 # the new release is still right. Any other is moved aside, not deleted.
-if [ -e "$B" ] && { [ ! -f "$B/settings.path" ] || ! grep -q claude-import /opt/nightagent/bin/nightagent; }; then
+if [ -e "$B" ] && { [ ! -f "$B/settings.path" ] || ! grep -q step_keep_days /opt/nightagent/bin/nightagent; }; then
   mv "$B" "$B.$(date +%Y%m%d-%H%M%S)"
   echo 'The backup that was here is older than what is installed now, so this makes a fresh one.'
 fi
@@ -248,14 +249,14 @@ Set `ZIP` to the file that step 1 called `NEW`. The old service keeps running du
 
 ```sh
 sudo sh -eu <<'ROOT'
-ZIP='/path/to/nightagent-0.1.1.zip'
+ZIP='/path/to/nightagent-0.2.0.zip'
 W=/root/nightagent-migration
 rm -rf "$W/release"
 mkdir "$W/release"
 if command -v unzip >/dev/null; then unzip -q "$ZIP" -d "$W/release"
 else "$(command -v python3 || echo /usr/libexec/platform-python)" -m zipfile -e "$ZIP" "$W/release"; fi
 cd "$W/release"
-grep -q -e '--import-claude' install.sh || { echo 'STOP: this is not the new zip'; exit 1; }
+grep -q '^logs:' nightagent.example.yaml || { echo 'STOP: this is not the new zip'; exit 1; }
 sha256sum -c --quiet SHA256SUMS
 case "$(uname -m)" in x86_64) arch=amd64 ;; *) arch=arm64 ;; esac
 diff "$W/backup/nightagent.service" systemd/nightagent.service |
@@ -270,7 +271,7 @@ Expect `OK harness executable (claude)`, then the two commands that NightAgent w
 
 - A `WARN` about flags after `--` does not block you. Step 8 fixes it.
 - `vLLM URL is unset` is fine if the user does not use generated reports.
-- A `FAIL` that step 3 did not show blocks you. Nothing is installed yet, so fix the cause first. `FAIL Claude settings` or a file that the service account cannot use is new: the old `doctor` did not look. The message says how to fix it.
+- A `FAIL` that step 3 did not show blocks you. Nothing is installed yet, so fix the cause first. `FAIL Claude settings` or a file that the service account cannot use is new: the `doctor` of the old and the middle release did not look. The message says how to fix it. `FAIL logs writable` is new in 0.2.0: the service account cannot write `share/logs`. Give that folder to it like the rest of the share.
 - `NOTE: the user edited the service file`: the installer keeps that file and writes the standard one to `/opt/nightagent/nightagent.service.new`. `as-service` already uses its variables. If the edit changes `WorkingDirectory` or `ExecStart`, put the same change into `as-service` and run this block again.
 
 ### 7. Install and restart
@@ -317,7 +318,7 @@ ROOT
 
 Expect `active`, `{"status":"ok"}`, then `HTTP 200` with `"harness"` and a `result`, then `settings untouched`, then one line each for `nightagent.env` and `settings.json`. `settings differ from the backup` is right only if step 8 was already done in an earlier attempt, or you fixed the settings file after the backup. The installer ends by telling you to configure and restart NightAgent, and mentions `claude-setup`. Ignore both: the block restarts the service, and `claude-setup` is not part of a migration.
 
-`/api/test/harness` exists only in the new release, so `HTTP 404` there means the old binary is still running.
+`/api/test/harness` does not exist in the old release, so `HTTP 404` there means that the old release is still running. The middle and the last 0.1.1 answer it too; step 11 shows which version runs.
 
 **What the installer copies for Claude.** Before it ends, the installer prints `Copying the Claude settings that work for ACCOUNT`, then lines that start with two spaces. ACCOUNT is the account that ran `sudo` (`root` after a root login). If the service runs as a person's account with a shell, it reads that account instead.
 
@@ -340,7 +341,7 @@ Compare the sections from step 3 with the `new session:` line from step 6:
 | --- | --- |
 | `claude:` and no `harness:` | Continue below. |
 | Neither | The new defaults apply, and `new session:` ends with `-- {prompt}`. Go to step 9. |
-| `harness:`, with or without `claude:` | The middle release was installed, somebody already started, or the new Settings page saved the file. The script below skips such a file, so edit a copy by hand as in step 10. The middle release already has the new command: if `new session:` ends with `-- {prompt}`, go to step 9. Under `claude:`, only `settings_wanted` and `settings_prompt` may stay. Move the other keys to `harness:`, unless `harness:` has the same key, which wins. If `new session:` does not end with `-- {prompt}`, also change `command` by the rules below. |
+| `harness:`, with or without `claude:` | The middle or the last 0.1.1 was installed, somebody already started, or the Settings page of one of them saved the file. The script below skips such a file, so edit a copy by hand as in step 10. The middle and the last 0.1.1 may already have the new command: if `new session:` ends with `-- {prompt}`, go to step 9. Under `claude:`, only `settings_wanted` and `settings_prompt` may stay. Move the other keys to `harness:`, unless `harness:` has the same key, which wins. If `new session:` does not end with `-- {prompt}`, also change `command` by the rules below. |
 
 If step 3 showed `NIGHTAGENT_CLAUDE_COMMAND` in `nightagent.env`, that variable wins over the YAML file. Change its value by the rules below before you build the new file. The restart at the end of this step applies it. Do not print the value if step 3 found a possible secret.
 
@@ -440,7 +441,7 @@ Leave the `NIGHTAGENT_CLAUDE_...` names in `nightagent.env` as they are. They ke
 
 ### 9. Update the report page
 
-The installer never overwrites templates, so reports would lack the new Harness row. This makes the two changes in place and keeps the user's own edits. If `report.html_template` in the YAML file names another file, change `T`.
+The installer never overwrites templates, so reports would lack the Harness row that came after the old release. This makes the two changes in place and keeps the user's own edits. The page of the middle and the last 0.1.1 has the row already, so the block changes nothing there. If `report.html_template` in the YAML file names another file, change `T`.
 
 ```sh
 sudo sh -eu <<'ROOT'
@@ -488,7 +489,7 @@ A=$(systemctl show -p User nightagent | cut -d= -f2)
 systemctl is-active nightagent
 systemctl is-enabled nightagent
 sh "$W/as-service" /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml doctor || :
-sh "$W/as-service" /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml diagnostics | grep -E '"(harness|next_run|port|id|finished)"'
+sh "$W/as-service" /opt/nightagent/bin/nightagent -config /opt/nightagent/config/nightagent.yaml diagnostics | grep -E '"(version|harness|next_run|port|id|finished)"'
 sh "$W/api" GET /api/logs | grep -o '"writable":[a-z]*' || :
 journalctl -u nightagent -n 20 --no-pager -o cat
 echo '--- files outside the share that do not belong to nightagent'
@@ -497,7 +498,7 @@ rm -rf "$W/release" "$W/nightagent.yaml.new" /opt/nightagent/config/nightagent.y
 ROOT
 ```
 
-Expect `active`, `enabled`, no new `FAIL`, the same runs as in step 3, `"writable":true` (the Logs page can read the log; `false` means the service cannot write `share/logs`, see Troubleshooting), no line that begins with `ERROR` in the log since the last start, and no files in the last list that step 3 did not show. The block also deletes the unpacked release and the working copies of the settings.
+Expect `active`, `enabled`, no new `FAIL`, `"version": "0.2.0"`, the same runs as in step 3, `"writable":true` (the Logs page can read the log; `false` means the service cannot write `share/logs`, see Troubleshooting), the last start in the log as `INFO service.started NightAgent 0.2.0 listening on …`, which shows that 0.2.0 is the one running, no line that begins with `ERROR` in the log since the last start, and no files in the last list that step 3 did not show. The block also deletes the unpacked release and the working copies of the settings.
 
 The new release writes the lines of the journal as `LEVEL event …`, and the same records as JSON to `share/logs/`. `INFO log.removed` says how much old step output went, unless you kept it in step 5. `WARN` lines are problems that NightAgent dealt with; read them. [Logs](LOGS.md) explains the files.
 
@@ -512,7 +513,7 @@ Then tell the user:
 
 ## Roll back
 
-This brings back the old binary, settings, `nightagent.env`, the Claude settings of the service account, the service file and the report page. That undoes what the installer copied for Claude in step 7. Runs, reports and prompts stay, including those made after the migration. The files that it replaces go to a `replaced.DATE` folder next to the backup, in case the user changed something since. If you changed `NIGHTAGENT_CLAUDE_COMMAND` in `nightagent.env` in step 8, the block puts it back too. Interrupting an unfinished run has the same risk as in step 3.
+This brings back the 0.1.1 binary that ran before, its settings, `nightagent.env`, the Claude settings of the service account, the service file and the report page. That undoes what the installer copied for Claude in step 7. Runs, reports and prompts stay, including those made after the migration. The files that it replaces go to a `replaced.DATE` folder next to the backup, in case the user changed something since. If you changed `NIGHTAGENT_CLAUDE_COMMAND` in `nightagent.env` in step 8, the block puts it back too. Interrupting an unfinished run has the same risk as in step 3.
 
 ```sh
 sudo sh -eu <<'ROOT'
@@ -551,14 +552,14 @@ sh /root/nightagent-migration/api POST /api/test/claude
 ROOT
 ```
 
-Expect `active` and `HTTP 200`. Always restore all of it together. The old binary stops at a YAML file with a `harness:` or `logs:` section or `folders.logs`, and cannot build reports with the new `report.html`. The files in `share/logs/` stay; the old release does not read them. Step output that the new release removed does not come back. The installer's own copies `settings.json.nightagent-backup-TIME` may stay next to `settings.json`: they hold only what the account had before.
+Expect `active` and `HTTP 200`. Always restore all of it together. Every 0.1.1 stops at a YAML file with a `logs:` or `recurring:` section, `folders.logs` or `folders.scheduled`, which saving from Settings writes. The old release also stops at a `harness:` section, and cannot build reports with the new `report.html`. The files in `share/logs/` stay; 0.1.1 does not read them. Step output that the new release removed does not come back. The installer's own copies `settings.json.nightagent-backup-TIME` may stay next to `settings.json`: they hold only what the account had before.
 
-**If the backup was made after the new binary was already on disk**, it cannot bring back the old release by itself. Ask the user for the old zip, take `bin/nightagent-linux-amd64` or `-arm64` from it, and put it in the backup as `nightagent`. Then change the backup where it already has the new form, and run the block:
+**If the backup was made after the new binary was already on disk**, it cannot bring back the release that ran before by itself. Ask the user for that zip (step 1 tells the three 0.1.1 zips apart), take `bin/nightagent-linux-amd64` or `-arm64` from it, and put it in the backup as `nightagent`. Then change the backup where it already has the new form, and run the block:
 
-- If `nightagent.yaml` has a `harness:` section, move its keys back under `claude:` and leave out `resume_command`.
-- Remove the `logs:` section and `logs:` under `folders:`. Saving from Settings writes both. The old release knows neither.
-- If the command contains `{extra_args}`, write it in the old order, because the old binary does not know that item. Keep the user's program and flags: `[claude, -p, '{prompt}', --output-format, stream-json, --verbose, --append-system-prompt, '{night_note}']`.
-- If the live report page contains `Step.Harness`, remove the part from `{{if .Step.Harness}}` to its `{{end}}` there, or no report can be built.
+- Remove the `logs:` and `recurring:` sections, and `logs:` and `scheduled:` under `folders:`. Saving from Settings writes them. No 0.1.1 knows them.
+- Going back to the old release only: if `nightagent.yaml` has a `harness:` section, move its keys back under `claude:` and leave out `resume_command`.
+- Going back to the old release only: if the command contains `{extra_args}`, write it in the old order, because the old binary does not know that item. Keep the user's program and flags: `[claude, -p, '{prompt}', --output-format, stream-json, --verbose, --append-system-prompt, '{night_note}']`.
+- Going back to the old release only: if the live report page contains `Step.Harness`, remove the part from `{{if .Step.Harness}}` to its `{{end}}` there, or no report can be built.
 
 **If the backup was made after the installer had copied Claude settings**, it holds them, and rolling back cannot remove them. Remove them by hand from `nightagent.env` (the block after the `claude-import` line) and from `settings.json`.
 
@@ -571,7 +572,7 @@ Someone who installed with `./install.sh --no-systemd --prefix PREFIX` has no se
 ```sh
 sh -eu <<'EOF'
 P=/absolute/path/to/prefix
-ZIP='/path/to/nightagent-0.1.1.zip'
+ZIP='/path/to/nightagent-0.2.0.zip'
 W=$HOME/nightagent-migration
 umask 077
 [ ! -e "$W" ] || { echo "STOP: $W exists already. Look at it, then rename it"; exit 1; }
@@ -589,7 +590,7 @@ for folder in "$P" "$P/bin" "$P/config" "$P/config/templates" "$P/config/share";
 done > "$W/backup/folders"
 python3 -m zipfile -e "$ZIP" "$W/release"
 cd "$W/release"
-grep -q -e '--import-claude' install.sh || { echo 'STOP: this is not the new zip'; exit 1; }
+grep -q '^logs:' nightagent.example.yaml || { echo 'STOP: this is not the new zip'; exit 1; }
 sha256sum -c --quiet SHA256SUMS
 sh ./install.sh --no-systemd --prefix "$P"
 [ ! -f "$W/backup/CLAUDE.md.template" ] || cp -p "$W/backup/CLAUDE.md.template" "$P/config/"
@@ -630,7 +631,7 @@ sudo sh /root/nightagent-migration/as-service /opt/nightagent/bin/nightagent -co
 
 **`sudo: a password is required`** or **`a terminal is required to read the password`**. You cannot type the password. Ask the user to run the blocks in their own terminal and paste the output, or to start you with the rights you need.
 
-**`STOP: this is not the new zip`**. The old, middle and new zips have the same name. Use the check at the end of step 1 on the others, or ask the user for the new one.
+**`STOP: this is not the new zip`**. The zip has no `logs:` section in its example settings, so it is one of the three 0.1.1 zips, whatever its name. Use the check at the end of step 1 on the others, or ask the user for `nightagent-0.2.0.zip`.
 
 **`STOP: a run is not finished`**. Wait for it, or ask the user. See the note in step 3. A run that somebody paused also counts as unfinished.
 
@@ -642,7 +643,7 @@ sudo sh /root/nightagent-migration/as-service /opt/nightagent/bin/nightagent -co
 
 **The installer stopped halfway.** The old process is still running, because step 7 restarts it only at the end. Read the installer's error, fix it, and run step 7 again. `Operation not permitted` from `chown` or `chmod` usually means that `config/share` is a network mount that refuses them. Ask the user how the share is mounted, and do not work around it by changing the installer.
 
-**`unrecognized option '--pipe'`** from `systemd-run`. Its version is older than 236. Replace the `as-service` file with this. It reads `nightagent.env` as a shell script, so values with spaces, `$`, `;`, `&`, backticks or brackets must be in single quotes there. If the service file sets other variables or another `PATH`, add them. The new binary can also read the file itself, with `nightagent -environment /opt/nightagent/config/nightagent.env -config ... doctor`, run as the service account. The old binaries have no such option:
+**`unrecognized option '--pipe'`** from `systemd-run`. Its version is older than 236. Replace the `as-service` file with this. It reads `nightagent.env` as a shell script, so values with spaces, `$`, `;`, `&`, backticks or brackets must be in single quotes there. If the service file sets other variables or another `PATH`, add them. The new binary can also read the file itself, with `nightagent -environment /opt/nightagent/config/nightagent.env -config ... doctor`, run as the service account. The binaries of the old and the middle release have no such option:
 
 ```sh
 sudo tee /root/nightagent-migration/as-service >/dev/null <<'EOF'
@@ -662,13 +663,13 @@ EOF
 
 **`Start request repeated too quickly`** or `start-limit-hit`. You restarted the service more than five times in ten seconds. Run `sudo systemctl reset-failed nightagent`, then start it once.
 
-**`HTTP 404` from `/api/test/harness`**, or no Harness section in Settings. The old process is still running, because the installer does not restart it. Run `sudo systemctl restart nightagent`. If that does not help, compare `/opt/nightagent/bin/nightagent` with the file in `release/bin` using `cmp`.
+**`HTTP 404` from `/api/test/harness`**, or no Harness section in Settings. The process of the old release is still running, because the installer does not restart it. Coming from the middle or the last 0.1.1, the sign is a last `service.started` line in the log that does not name `NightAgent 0.2.0`. Run `sudo systemctl restart nightagent`. If that does not help, compare `/opt/nightagent/bin/nightagent` with the file in `release/bin` using `cmp`.
 
 **`unknown setting harness.command`** (or another `harness.` name that is spelled correctly). The old binary is reading the new settings. Either the install did not happen, or somebody rolled back only the binary. Finish step 7, or restore the old YAML file.
 
 **`unknown setting harness.comand`**. A spelling mistake in the YAML file.
 
-**`unknown setting logs.level`** (or another `logs.` name, or `folders.logs`). The old binary is reading settings that the new release saved. Remove the `logs:` section and `logs:` under `folders:`, or finish step 7.
+**`unknown setting logs.level`** (or another `logs.` or `recurring.` name, `folders.logs` or `folders.scheduled`). A 0.1.1 binary is reading settings that 0.2.0 saved. Remove the `logs:` and `recurring:` sections and `logs:` and `scheduled:` under `folders:`, or finish step 7.
 
 **`mapping key "harness" already defined`**. Two `harness:` sections. Merge them into one.
 
@@ -740,8 +741,9 @@ EOF
 
 ### Not tested
 
-The steps and the rollback were run on Ubuntu 24.04 on arm64, from the old release and from the middle one, with a stand-in harness. The standalone commands and a real Claude Code were run on Rocky Linux 9 with SELinux enforcing, before the installer copied Claude settings. Not covered by that:
+The steps and the rollback were run on Ubuntu 24.04 on arm64 with a stand-in harness: from the last 0.1.1 to 0.2.0, and, before 0.2.0 existed, from the old release and from the middle one to the last 0.1.1. The standalone commands and a real Claude Code were run on Rocky Linux 9 with SELinux enforcing, before the installer copied Claude settings. Not covered by that:
 
+- **From the old or the middle release straight to 0.2.0.** The blocks are the same as on the way to the last 0.1.1, and 0.2.0 reads the same settings.
 - **Copying Claude settings with a real Claude sign-in or key helper.** Only what `doctor` and the harness test show counts. The copy is described in step 7.
 - **SELinux or `fapolicyd` blocks the new binary.** The log shows `Permission denied` or `status=203/EXEC` although the file mode is right. Check `sudo ausearch -m avc -ts recent`, and try `sudo restorecon -Rv /opt/nightagent`. With `fapolicyd`, the administrator has to trust the new file. Do not switch either of them off.
 - **RHEL 8 and x86_64.** The commands were checked with the RHEL 8 versions of the shell tools, but not with its systemd.
