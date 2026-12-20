@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -111,4 +112,58 @@ func TestLogRaw(t *testing.T) {
 			t.Errorf("%d %q", response.Code, response.Body)
 		}
 	})
+}
+
+// TestLogRawEnded: the full text of the row that ends a session agrees with
+// the row, for each harness. Pi decides between failed and finished from the
+// lines before its agent_end, so that row is read with the lines before it.
+func TestLogRawEnded(t *testing.T) {
+	samples := []string{"pi-limit.jsonl", "pi.jsonl", "claude-limit.jsonl", "claude.jsonl", "codex-limit.jsonl", "codex.jsonl", "copilot-limit.jsonl", "copilot.jsonl"}
+	var steps []string
+	for i := range samples {
+		steps = append(steps, fmt.Sprintf("%02da-sample.md", i+1))
+	}
+	night := logReadTestRun("2026-12-18_1700", steps...)
+	e, s := logReadTestEngine(t, night)
+	logRawTestForget()
+	t.Cleanup(logRawTestForget)
+	for i, sample := range samples {
+		lines := []string{"[NightAgent] attempt at " + logReadTestDay.Format(time.RFC3339) + " (resuming: false)"}
+		lines = append(lines, strings.Split(strings.TrimSuffix(recorded(t, sample), "\n"), "\n")...)
+		var ms []int64
+		for j := range lines {
+			ms = append(ms, logReadTestDay.Add(time.Duration(j)*time.Second).UnixMilli())
+		}
+		logReadTestSession(t, s, where{Run: night.ID, Step: steps[i]}, lines, ms, time.Time{})
+	}
+	_, rows, _ := logReadTestRange(t, e, logQuery{From: logReadTestDay.Add(-time.Hour), AllSteps: true})
+	ended := map[string]string{}
+	for _, row := range rows {
+		if row.Event != "session.failed" && row.Event != "session.finished" {
+			continue
+		}
+		ended[row.Step] = row.Event
+		full, err := e.logRaw(row.Ref, "text", 0, logsRawMax)
+		must(t, err)
+		want := full.Text
+		if row.Event == "session.failed" {
+			want = logDigestOneLine("Failed: "+full.Text, logDigestMessage)
+		}
+		if want != row.Message {
+			t.Errorf("%s: the row %s says %q, its full text %q", samples[logRawTestIndex(steps, row.Step)], row.Event, row.Message, full.Text)
+		}
+	}
+	if len(ended) != len(samples) || ended[steps[0]] != "session.failed" {
+		t.Errorf("the sessions ended with %v", ended)
+	}
+}
+
+// logRawTestIndex is the place of a step among steps.
+func logRawTestIndex(steps []string, step string) int {
+	for i, name := range steps {
+		if name == step {
+			return i
+		}
+	}
+	return -1
 }

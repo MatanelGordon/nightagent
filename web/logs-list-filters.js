@@ -65,7 +65,7 @@
     async function showSql() {
       await search();
       await list.applied();
-      logsPage.openSql(logsDB.sqlOf(filter), {run: filter.run});
+      logsPage.openSql(logsDB.sqlOf(filter)); // into the editor; the operator runs it
     }
 
     function toggleLevel(level) {

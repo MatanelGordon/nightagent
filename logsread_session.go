@@ -25,28 +25,32 @@ var logReadNotExact = false
 
 // logReadSession reads the rows of one step log.
 type logReadSession struct {
-	at     where
-	q      logQuery
-	after  *logRef
-	stats  *logReadStats
-	path   string
-	file   *logReadFile
-	lines  *logReadLines
-	times  *logReadTimes
-	digest *logDigest
-	marks  logReadMarks
-	rows   []logRow // of the current line, still to send
-	sent   string
-	ended  bool
-	begin  int64             // where this request began to read the log
-	end    int64             // where the line after the last one digested begins
-	timed  logReadTimesState // the times there
-	whole  bool              // read from the start of the log to its end, without a limit or a failure
-	failed bool              // reading failed, so what it read is not kept
+	at       where
+	attempts int // of the step, as run.json says
+	attempt  int // the attempt before the line of the after's row, given to the digest there; -1 when it knows
+	q        logQuery
+	after    *logRef
+	stats    *logReadStats
+	path     string
+	file     *logReadFile
+	lines    *logReadLines
+	times    *logReadTimes
+	digest   *logDigest
+	marks    logReadMarks
+	rows     []logRow // of the current line, still to send
+	held     []logRow // rows of the last request at or after to, kept for the next one
+	sent     string
+	secrets  string // logReadSecretsKey before the rows were made
+	ended    bool
+	begin    int64             // where this request began to read the log
+	end      int64             // where the line after the last one digested begins
+	timed    logReadTimesState // the times there
+	whole    bool              // read from the start of the log to its end, without a limit or a failure
+	failed   bool              // reading failed, so what it read is not kept
 }
 
-func logReadSessionOpen(path string, at where, q logQuery, after *logRef, stats *logReadStats) (*logReadSession, error) {
-	s := &logReadSession{at: at, q: q, after: after, stats: stats, path: path}
+func logReadSessionOpen(path string, at where, attempts int, q logQuery, after *logRef, stats *logReadStats) (*logReadSession, error) {
+	s := &logReadSession{at: at, attempts: attempts, attempt: -1, q: q, after: after, stats: stats, path: path}
 	if after != nil {
 		s.sent = after.String()
 	}
@@ -75,6 +79,7 @@ func logReadSessionOpen(path string, at where, q logQuery, after *logRef, stats 
 // the last request behind the same after ended, or a window before the after.
 func (s *logReadSession) start() error {
 	s.marks = logReadMarksOf(s.path, s.file.info)
+	s.secrets = logReadSecretsKey() // before any row is made
 	switch resume := s.marks.resume; {
 	case s.after == nil && s.file.info.ModTime().Before(s.q.From.Add(-logReadSlack)):
 		s.ended = true // it ended before the range
@@ -85,7 +90,7 @@ func (s *logReadSession) start() error {
 	case s.after.Offset >= s.file.size():
 		s.stats.note = logReadNoteRemoved // not the step log of that row any more
 		s.ended = true
-	case resume != nil && resume.sent == s.after.String():
+	case resume != nil && resume.sent == s.after.String() && resume.secrets == s.secrets:
 		return s.goOn(*resume)
 	default:
 		nothing, err := s.nothingNew()
@@ -164,11 +169,8 @@ func (s *logReadSession) read() error {
 		s.failed = true
 		return err
 	}
-	if long {
-		s.stats.damaged++ // above what execute itself reads
-		s.marks.saw(at, s.lines.offset, nil, nil)
-		s.end = s.lines.offset
-		return nil
+	if s.attempt >= 0 && at >= s.after.Offset {
+		s.digest.attempt, s.attempt = s.attempt, -1
 	}
 	ms, exact, err := s.times.at(at, s.lines.offset, line)
 	if err != nil {
@@ -179,12 +181,20 @@ func (s *logReadSession) read() error {
 		s.ended = true
 		return nil
 	}
+	if long {
+		if s.inRange(at, ms) {
+			s.stats.damaged++ // above what execute itself reads
+		}
+		s.marks.saw(at, s.lines.offset, nil, nil)
+		s.end, s.timed = s.lines.offset, s.times.state()
+		return nil
+	}
 	s.digest.at = at
 	parts := s.digest.line(line, s.lines.peek(logReadPeek))
 	s.marks.saw(at, s.lines.offset, line, parts)
 	s.end, s.timed = s.lines.offset, s.times.state()
 	s.lines.release() // the rows wait for their turn, the line does not
-	if s.after == nil && ms < s.q.From.UnixMilli() || s.after != nil && at < s.after.Offset {
+	if !s.inRange(at, ms) {
 		return nil
 	}
 	if s.after != nil && at == s.after.Offset {
@@ -202,6 +212,15 @@ func (s *logReadSession) read() error {
 		s.rows = append(s.rows, row)
 	}
 	return nil
+}
+
+// inRange says whether the line at at, of time ms, is sent: from from on, or
+// with an after from its row on. The lines before it are read for the state.
+func (s *logReadSession) inRange(at, ms int64) bool {
+	if s.after != nil {
+		return at >= s.after.Offset
+	}
+	return ms >= s.q.From.UnixMilli()
 }
 
 // logReadBehind are the parts of a line behind the one that was sent last. A

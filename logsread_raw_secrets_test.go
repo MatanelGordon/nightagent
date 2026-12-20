@@ -56,3 +56,33 @@ func TestLogRawSecrets(t *testing.T) {
 		}
 	}
 }
+
+// TestLogRawSecretsKeys hides the keys of JSON objects too, in the original
+// line of a row and in the ZIP: the arguments of a call may be keyed by an
+// address with a password or by a token. The keys of a record itself, which
+// NightAgent writes, stay as they are.
+func TestLogRawSecretsKeys(t *testing.T) {
+	t.Setenv("NIGHTAGENT_TEST_KEYS_TOKEN", "keyed-secret-12345678")
+	line := []byte(`{"type":"item.completed","item":{"type":"mcp_tool_call","arguments":{"https://bot:hunter2secret@git.example.com/x.git":"clone","ghp_abcdefghijklmnopqrstuvwxyz0123":1,"keyed-secret-12345678":true}}}`)
+	hide := events.scrubber()
+	for name, text := range map[string]string{
+		"view=line": logRawHideLine(line, hide),
+		"ZIP":       logRawHideKeyed(line, hide),
+	} {
+		for _, secret := range []string{"hunter2secret", "ghp_abcdefghij", "keyed-secret"} {
+			if strings.Contains(text, secret) {
+				t.Errorf("%s shows %s: %s", name, secret, text)
+			}
+		}
+		if !strings.Contains(text, `"https://[hidden]@git.example.com/x.git":"clone"`) || !json.Valid([]byte(text)) {
+			t.Errorf("%s: %s", name, text)
+		}
+	}
+	record := logReadTestRecord(logReadTestDay, "step.failed", where{Run: "2026-12-18_1700"}, "it failed", fields{"cause": "attempt", "env": map[string]any{"keyed-secret-12345678": "x"}})
+	text := logRawHideRecord([]byte(strings.TrimSuffix(record, "\n")), hide, logReadNames())
+	var got map[string]any
+	must(t, json.Unmarshal([]byte(text), &got))
+	if strings.Contains(text, "keyed-secret") || got["event"] != "step.failed" || got["run"] != "2026-12-18_1700" || got["message"] != "it failed" {
+		t.Errorf("the record became %s", text)
+	}
+}

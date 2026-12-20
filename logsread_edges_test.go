@@ -171,3 +171,43 @@ func TestLogRangeNames(t *testing.T) {
 		t.Errorf("records.jsonl %q", records)
 	}
 }
+
+// TestLogRangeLongOutside: a session line above 32 MB counts as damaged only
+// inside the range: not before from, where the reader reads for its state,
+// not at or after to, and not before the row of an after.
+func TestLogRangeLongOutside(t *testing.T) {
+	place := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
+	e, s := logReadTestEngine(t, logReadTestRun(place.Run, place.Step))
+	at := func(d time.Duration) int64 { return logReadTestDay.Add(d).UnixMilli() }
+	path := logReadTestSession(t, s, place, []string{"before", strings.Repeat("y", logReadMaxLine+1), "inside"},
+		[]int64{at(0), at(time.Second), at(time.Hour)}, time.Time{})
+	for _, c := range []struct {
+		name     string
+		q        logQuery
+		rows     string
+		damaged  int
+		forget   bool
+		followed bool
+	}{
+		{name: "the whole session", q: logQuery{From: logReadTestDay.Add(-time.Hour)}, rows: "before inside", damaged: 1},
+		{name: "a range after it", q: logQuery{From: logReadTestDay.Add(30 * time.Minute)}, rows: "inside"},
+		{name: "a range before it", q: logQuery{From: logReadTestDay.Add(-time.Hour), To: logReadTestDay.Add(time.Millisecond)}, rows: "before"},
+		{name: "Follow behind a row after it", q: logQuery{From: logReadTestDay.Add(30 * time.Minute)}, followed: true},
+		{name: "Follow after a restart", q: logQuery{From: logReadTestDay.Add(30 * time.Minute)}, followed: true, forget: true},
+	} {
+		c.q.Steps = []where{place}
+		if c.followed {
+			_, _, end := logReadTestRange(t, e, c.q)
+			c.q.After = logReadTestAfter(t, end)
+			logReadTestAppend(t, path, at(2*time.Hour), "new")
+			c.rows = "new"
+		}
+		if c.forget {
+			logReadTestForget()
+		}
+		_, rows, end := logReadTestRange(t, e, c.q)
+		if logReadTestMessages(rows) != c.rows || end.Damaged != c.damaged {
+			t.Errorf("%s: rows %q, damaged %d; want %q and %d", c.name, logReadTestMessages(rows), end.Damaged, c.rows, c.damaged)
+		}
+	}
+}

@@ -18,6 +18,7 @@
   let following = false;
   let followTimer = null;
   let followBusy = false;
+  let opened = 0; // the opening of the Download menu that the runs as ZIP belong to
 
   // ---- Follow ---------------------------------------------------------------------
 
@@ -79,8 +80,11 @@
     });
   }
 
+  // The menu opens at once with what needs no database. The runs as ZIP come when
+  // the query of the runs has had its turn, which can wait behind a long query.
   async function menu(open) {
     ui.download.setAttribute('aria-expanded', String(open));
+    const version = ++opened;
     if (!open) {
       ui.menu.hidden = true;
       return;
@@ -96,11 +100,12 @@
       items.push(el('div', {role: 'separator'}), link('The whole range as JSON lines', 'api/logs/download?format=jsonl&' + whole),
         link('The whole range as plain text', 'api/logs/download?format=text&' + whole));
     }
-    const ids = await runsOfRange();
-    if (ids.length) items.push(el('div', {role: 'separator'}), ...ids.map(id => link('Run ' + id + ' as ZIP', 'api/logs/download?run=' + encodeURIComponent(id))));
     ui.menu.replaceChildren(...items);
     ui.menu.hidden = false;
     ui.menu.querySelector('[role=menuitem]')?.focus();
+    const ids = await runsOfRange();
+    if (version !== opened || !ids.length) return;
+    ui.menu.append(el('div', {role: 'separator'}), ...ids.map(id => link('Run ' + id + ' as ZIP', 'api/logs/download?run=' + encodeURIComponent(id))));
   }
 
   async function runsOfRange() {

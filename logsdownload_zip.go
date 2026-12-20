@@ -257,8 +257,8 @@ func (j *logDownloadZip) session(step logDownloadStep) error {
 }
 
 // hideLines copies a step log line by line with its secrets hidden: a line of
-// JSON keeps its shape, other lines go through the scrubber of the file, which
-// remembers a private key over several lines.
+// JSON keeps its shape, and its texts, like the other lines, go through the
+// scrubber of the file, which remembers a private key over several lines.
 func (j *logDownloadZip) hideLines(f *logReadFile, out io.Writer, name string) error {
 	hide := events.scrubber()
 	lines := logReadLinesOf(f, 0, f.size(), logReadMaxLine)
@@ -280,10 +280,7 @@ func (j *logDownloadZip) hideLines(f *logReadFile, out io.Writer, name string) e
 		case long:
 			skipped++
 		case isJSON:
-			if hide.inKey || bytes.Contains(line, []byte("PRIVATE KEY")) {
-				hide.line(string(line)) // a private key that begins here hides the plain lines after it
-			}
-			text = logRawHideLine(line, hide)
+			text = logRawHideKeyed(line, hide) // a key that its texts begin goes on in the lines after it
 		default:
 			text = hide.line(string(line))
 		}

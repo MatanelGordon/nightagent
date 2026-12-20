@@ -196,7 +196,8 @@ func (d *logDigest) plain(text string) (string, string) {
 	if d.scrub.inKey || strings.Contains(text, "PRIVATE KEY") {
 		return logDigestOneLine(d.scrub.line(text), logDigestMessage), text
 	}
-	return logDigestOneLine(d.scrub.fresh().line(logDigestShownHead(text, logDigestMessage+logDigestSlack)), logDigestMessage), text
+	hide := func(window string) string { return d.scrub.fresh().line(window) }
+	return logDigestOneLine(logDigestHideStart(hide, text, logDigestMessage), logDigestMessage), text
 }
 
 // keepKeyState lets the scrubber of the step log see a line of JSON that could
@@ -260,10 +261,10 @@ func (d *logDigest) started(how, model string) []logDigestPart {
 
 // called is the row of a tool call, which the digest remembers for its result.
 func (d *logDigest) called(number int, id, tool, input string) logDigestPart {
-	if id != "" {
-		d.calls[id] = logDigestCall{tool: tool, input: logDigestShownHead(input, logDigestInput+logDigestSlack), at: d.at} // all that its result row shows of it
-	}
 	shown := d.text(input)
+	if id != "" {
+		d.calls[id] = logDigestCall{tool: tool, input: shown, at: d.at} // all that its result row shows of it, hidden and cut already
+	}
 	return d.part(number, sessionToolCalled, d.text(tool)+": "+shown, fields{"call": d.text(id), "tool": d.text(tool), "input": logDigestHead(shown, logDigestInput)}, input)
 }
 

@@ -32,8 +32,9 @@
 | 3b | list-fix | Claude | | **merged** 09:20: two page bugs found under load: a 24 h range could become Custom and lose Follow; Show as SQL could use the filter before a pending search. Fixed with tests that fail without them; all five parts 3× in a row |
 | F1 | fix-calls, fix-log, fix-reader | Claude | | **merged** 10:00–10:40: every finding of their briefs fixed with a test (see their reports in `agents/`); coordinator fixed a flaky report test (it raced `report.incomplete`, 60 runs green now) |
 | F1 | fix-page | Claude | | **merged** 11:05: all its findings but part of page-6 (see round1.md); found Stop dropping rows before 1 MB. Coordinator: the chat's Stop test now times from the page's click; all eight parts 3× in a row |
-| R2 | review round 2 | 5 Claude (log, server, browser, security, docs) + Nemotron (are round 1's highs fixed?) | snapshot `.wt-nightagent-logs/review2` at f32f4ab | running since 11:15 |
-| V | vm-check | Claude | `.wt-nightagent-logs/vm-check`, VM `nightagent-logs` | running since 11:45: `make dist` 0.2.0, offline check in the VM, checks 1–6 of tests.md section 6 as scripts under `gates/vm/` |
+| R2 | review round 2 | 5 Claude + Nemotron | snapshot f32f4ab | **done** 12:15: 48 findings — server 6 (1 CRITICAL), security 7 (2 HIGH), log 7, browser 10 (3 HIGH), docs 15 (1 HIGH), nemotron 3 (1 HIGH). Round 1's security fixes confirmed by both. Rejected: docs-14 (loopback address in screenshots). Done already: docs-15 (version) |
+| F2 | fix2-reader, fix2-core, fix2-browser, fix2-docs | Claude | `.wt-nightagent-logs/fix2-*` | started 12:20 on 2026-12-19; all four stopped at the weekly usage limit (reset 2026-12-20 16:00); fix2-docs had committed docs-7. Resumed 2026-12-21 |
+| V | vm-check | Claude | | **merged** 12:55 (scripts and RESULTS.md in `gates/vm/`): `make dist` 0.2.0 with Go 1.26.11; offline check PASS (network cut with `unshare --net`); checks 1–5 PASS; check 6 FAIL by a bug older than this work (F1: after `run-now` as root, run.json is root's 0600 and `recover` fails, so systemd restarts the service forever) — not fixed here, named in the PR; F2 (MIGRATION.md and the 0.1.1 zip in `release/`) sent to fix2-docs |
 | 4 | page-join | Claude | | **merged** 10:45: night part (fails only on defect A until fix-page), TestLogSecrets (found defect B: a private key on stderr leaked into raw lines and the ZIP — fixed by the coordinator with a unit test), packaged check lines, docs, screenshots (Settings pictures retaken without a home folder). Merged branch: 260 Go tests |
 | 3 | page-sql | Claude | | **merged** 07:20: sql part 5 runs in a row; CONTRACTs: e2e.cjs empty-area check (relaxed by the coordinator, also the frame part's "0 rows" under a base path), no `logsPage` call to bring a part to the front without input (Show in list clicks the List tab) |
 | 1 | log-service | Claude | | **merged** 04:05: 328 tests and subtests pass; `log` kept only for `http.Server.ErrorLog` and terminal commands (TestNoOtherLogging must allow `main.go` usage and command errors, `service.go` serverLog). CONTRACT: `resultHasPage` is called only from `recover`, so no `request.failed` there |
@@ -47,6 +48,8 @@
 - Pi: a failure has `isError:true` and `structuredContent.exit_code`; each message repeats in `message_start`, `turn_end`, `agent_end`.
 
 ## Open items for later workers
+- Known issue for the PR (not fixed, older than this work): `run-now` as root leaves `results/<run>/.state/run.json` owned by root with mode 0600; the service then cannot recover it and restarts every 5 s (VM check 6, F1).
+- VM check 7 (Firefox and Safari) was not run: the tests use Chromium. Ask the operator.
 - docs/MIGRATION.md still says all three zips are called `nightagent-0.1.1.zip` (the "name trap", `ZIP=` lines ~251, ~574): the new one is `nightagent-0.2.0.zip` and prints 0.2.0. Fix with the docs findings of round 2.
 - Review finding to raise: `secretKey` (`settingsmerge.go`) matches `auth` inside `GIT_AUTHOR_NAME`, so the scrubber hides an author name such as "NightAgent" in every record when the service's environment has it. The tests also read the real environment (they failed with `GIT_AUTHOR_NAME=NightAgent` exported). Never export the commit identity in a shell that runs tests.
 - **Before the push:** two commits carry the account's name instead of the neutral author: `1c39267 docs: name the recorder's worktree` (coordinator) and `b433a1c style: format the reader's tests` (page-reader). Rewrite their author and committer once, after the last merge, over `d9df07d..feat/app-logs` (e.g. `git filter-branch --env-filter` that changes only those), then check with the gate. Not earlier: running workers' branches contain them.
@@ -58,6 +61,7 @@
 - Workers of one package clash on top-level names (types and test helpers). Merges are checked with `go vet` at once.
 
 ## Problems
+- 2026-12-19 ~13:00: the weekly Claude usage limit stopped all four round 2 fix workers; they were resumed after the reset (2026-12-21).
 - 2026-12-19: the worker convention `HANDOFF.md` collides with the project's own `HANDOFF.md`. Briefs now use `WORKER-HANDOFF.md`.
 - 2026-12-19: Nemotron reported DONE over placeholder code with tests that did not check it. Every Nemotron result is read line by line before merging.
 - 2026-12-19: Go 1.21.1 test binaries abort on this macOS. Solved by the user's update to Go 1.27.5.
@@ -70,4 +74,4 @@ Weight *highest* (base, log-writer, page-frame, page-chat) and the subtle *high*
 `nightagent-logs` (Lima, Ubuntu 24.04 arm64, 2 CPUs, 2 GiB), made 2026-12-19 for the recordings and the VM checks. The VMs `nightagent-check` and `nightagent-pages` belong to other sessions and are not touched. Delete with `limactl delete -f nightagent-logs` when the plan is complete.
 
 ## Resume here
-Round 1 is closed (`reviews/round1.md`: 64 findings, 0 open). Review round 2 runs on the snapshot in `.wt-nightagent-logs/review2`. After it: fix HIGH and CRITICAL (test first), then VM checks and offline-check, release 0.2.0, author rewrite of the two commits, push, PR.
+Round 2 fixes run (4 workers) beside vm-check. After they are merged and green: write `reviews/round2.md` (every finding's status), then a verification pass of round 2's CRITICAL and HIGH fixes (one Claude verifier and Nemotron, like round 1's Nemotron check), then release 0.2.0 (`make dist` with Go 1.26.11, `release/nightagent-0.2.0.zip`, remove 0.1.1's zip), author rewrite of `1c39267` and `b433a1c`, push, PR to main.

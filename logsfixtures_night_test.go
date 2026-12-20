@@ -16,8 +16,9 @@ import (
 
 // The night of testdata/logs: a copy of a share after one night, the answer
 // of GET api/logs/range for it (range.jsonl) and the overview of section 9.5
-// of the specification (overview.txt). testdata/logs/make-night.py writes
-// them; these tests read only the files.
+// of the specification (overview.txt). testdata/logs/make-night.py writes the
+// night and the overview; range.jsonl comes from the reader itself
+// (go test -run TestLogRangeFixture -update). These tests read only the files.
 
 const (
 	nightFolder = "testdata/logs/night"

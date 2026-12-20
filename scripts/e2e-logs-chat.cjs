@@ -363,6 +363,7 @@ async function newRange(t, width, night) {
   assert.deepEqual(await modelCalls(t, true), [], 'the model server got a call after the new range');
   assert.equal((await lastEntry(page)).problem, 'A new range was chosen, so this question ended.');
   assert.equal(await page.locator('.chat-earlier').count(), 1);
+  assert.ok(await page.evaluate(() => document.querySelector('.chat-earlier').nextElementSibling === document.querySelector('.chat-entry')), 'the line "Earlier range" is not above the earlier answers');
   assert.equal(await page.locator('.chat-answer .chat-row').count(), 0, 'an earlier answer still links rows');
   assert.match(await page.locator('.chat-entry').first().locator('.chat-answer').innerText(), /#\d+/);
   await page.unroute(chat);
