@@ -42,7 +42,8 @@ func (k logReadKey) before(other logReadKey) bool {
 type logReadWork struct {
 	logs, results string
 	state         logRangeState
-	sessions      []where // the step logs to read
+	sessions      []where       // the step logs to read
+	attempts      map[where]int // of each step, as run.json says
 }
 
 // logRange gives the state line, then every row of the range in time order, and
@@ -132,7 +133,7 @@ func (p logReadWork) open(q logQuery, stats *logReadStats) ([]logReadSource, err
 		sources = append(sources, app)
 	}
 	for _, at := range p.sessions {
-		session, err := logReadSessionOpen(logReadStepLog(p.results, at), at, q, afters[at.Run+"/"+at.Step], stats)
+		session, err := logReadSessionOpen(logReadStepLog(p.results, at), at, p.attempts[at], q, afters[at.Run+"/"+at.Step], stats)
 		if err != nil {
 			return sources, err
 		}
@@ -145,7 +146,7 @@ func (p logReadWork) open(q logQuery, stats *logReadStats) ([]logReadSource, err
 // now, and the sessions to read. The files are looked at after the lock.
 func (e *engine) logReadPlan(q logQuery) logReadWork {
 	e.mu.Lock()
-	plan := logReadWork{logs: e.s.folder("logs"), results: e.s.folder("results"), state: logRangeState{Runs: []logRunState{}, Steps: []logStepState{}}}
+	plan := logReadWork{logs: e.s.folder("logs"), results: e.s.folder("results"), state: logRangeState{Runs: []logRunState{}, Steps: []logStepState{}}, attempts: map[where]int{}}
 	wanted := map[where]bool{}
 	for _, at := range q.Steps {
 		wanted[at] = true
@@ -167,6 +168,7 @@ func (e *engine) logReadPlan(q logQuery) logReadWork {
 			}
 			if (overlaps && q.AllSteps || wanted[at]) && safeName(at.Step) {
 				plan.sessions = append(plan.sessions, at)
+				plan.attempts[at] = p.Attempts
 			}
 		}
 	}

@@ -124,8 +124,10 @@ func (m *logReadMarks) attemptBefore(from int64) *logReadMark {
 }
 
 // saw notes a line that was read: an attempt line, and the last line read.
+// Attempt lines are known only without a gap: a part read after a restart
+// from a window far behind what the marks know leaves them as they are.
 func (m *logReadMarks) saw(at, end int64, line []byte, parts []logDigestPart) {
-	if at >= m.scanned {
+	if at == m.scanned {
 		if logReadAttemptTime.Match(line) {
 			ms, _ := logReadAttemptMs(line)
 			m.attempts = append(m.attempts, logReadMark{at, ms})

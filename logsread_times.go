@@ -79,7 +79,8 @@ func logReadTimesOf(path string, log *logReadFile, start, floor int64) (*logRead
 	}
 	defer f.Close()
 	from, err := logReadSeek(f, f.size(), func(head []byte) bool {
-		mark, ok := logReadTimesLine(head)
+		first, _, _ := bytes.Cut(head, []byte("\n")) // the head holds the lines after it too
+		mark, ok := logReadTimesLine(first)
 		return ok && mark.off < start
 	})
 	if err != nil {

@@ -259,3 +259,41 @@ func TestLogRangeResumeTo(t *testing.T) {
 	_, rows, _ = logReadTestRange(t, e, q)
 	logReadTestSame(t, "behind a request with an earlier to", append(parts, rows...), whole)
 }
+
+// TestLogRangeFollowPlain: a harness that writes plain text, such as a command
+// of one's own, keeps up to 2 MB of it for its answer. Follow over such a
+// growing session still reads only what is new in each round.
+func TestLogRangeFollowPlain(t *testing.T) {
+	ms := func(seconds int) int64 { return logReadTestDay.Add(time.Duration(seconds) * time.Second).UnixMilli() }
+	at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
+	e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step))
+	lines := []string{"[NightAgent] attempt at 2026-12-18T17:00:00+02:00 (resuming: false)"}
+	times := []int64{ms(0)}
+	for i := 0; i < 60000; i++ {
+		lines = append(lines, fmt.Sprintf("plain output line %06d %s", i, strings.Repeat("p", 80)))
+		times = append(times, ms(1))
+	}
+	lines = append(lines, "   ") // the answer ends with blanks
+	times = append(times, ms(2))
+	path := logReadTestSession(t, s, at, lines, times, time.Time{})
+	q := logQuery{From: logReadTestDay, Steps: []where{at}}
+	_, all, end := logReadTestRange(t, e, q)
+	for round := 1; round <= 3; round++ {
+		q.After = logReadTestAfter(t, end)
+		logReadTestAppend(t, path, ms(10+round), fmt.Sprintf("new %d", round))
+		before := logReadBytes.Load()
+		var rows []logRow
+		_, rows, end = logReadTestRange(t, e, q)
+		if read := logReadBytes.Load() - before; read >= 1<<20 || logReadTestMessages(rows) != fmt.Sprintf("new %d", round) {
+			t.Fatalf("round %d: %q, read %.1f MB", round, logReadTestMessages(rows), float64(read)/(1<<20))
+		}
+		all = append(all, rows...)
+	}
+	// The end of the session gives the same row as one read: it failed, and
+	// says why from what the harness printed last.
+	logReadTestAppend(t, path, ms(20), `{"type":"turn.failed","error":{"message":"the model went away"}}`)
+	q.After = logReadTestAfter(t, end)
+	_, rows, _ := logReadTestRange(t, e, q)
+	_, whole, _ := logReadTestRange(t, e, logQuery{From: q.From, Steps: q.Steps})
+	logReadTestSame(t, "Follow over plain text", append(all, rows...), whole)
+}

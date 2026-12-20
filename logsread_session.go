@@ -25,29 +25,31 @@ var logReadNotExact = false
 
 // logReadSession reads the rows of one step log.
 type logReadSession struct {
-	at     where
-	q      logQuery
-	after  *logRef
-	stats  *logReadStats
-	path   string
-	file   *logReadFile
-	lines  *logReadLines
-	times  *logReadTimes
-	digest *logDigest
-	marks  logReadMarks
-	rows   []logRow // of the current line, still to send
-	held   []logRow // rows of the last request at or after to, kept for the next one
-	sent   string
-	ended  bool
-	begin  int64             // where this request began to read the log
-	end    int64             // where the line after the last one digested begins
-	timed  logReadTimesState // the times there
-	whole  bool              // read from the start of the log to its end, without a limit or a failure
-	failed bool              // reading failed, so what it read is not kept
+	at       where
+	attempts int // of the step, as run.json says
+	attempt  int // the attempt of the after's row, set when the digest reaches it; -1 when the digest knows
+	q        logQuery
+	after    *logRef
+	stats    *logReadStats
+	path     string
+	file     *logReadFile
+	lines    *logReadLines
+	times    *logReadTimes
+	digest   *logDigest
+	marks    logReadMarks
+	rows     []logRow // of the current line, still to send
+	held     []logRow // rows of the last request at or after to, kept for the next one
+	sent     string
+	ended    bool
+	begin    int64             // where this request began to read the log
+	end      int64             // where the line after the last one digested begins
+	timed    logReadTimesState // the times there
+	whole    bool              // read from the start of the log to its end, without a limit or a failure
+	failed   bool              // reading failed, so what it read is not kept
 }
 
-func logReadSessionOpen(path string, at where, q logQuery, after *logRef, stats *logReadStats) (*logReadSession, error) {
-	s := &logReadSession{at: at, q: q, after: after, stats: stats, path: path}
+func logReadSessionOpen(path string, at where, attempts int, q logQuery, after *logRef, stats *logReadStats) (*logReadSession, error) {
+	s := &logReadSession{at: at, attempts: attempts, attempt: -1, q: q, after: after, stats: stats, path: path}
 	if after != nil {
 		s.sent = after.String()
 	}
@@ -164,6 +166,9 @@ func (s *logReadSession) read() error {
 	if err != nil {
 		s.failed = true
 		return err
+	}
+	if s.attempt >= 0 && at >= s.after.Offset {
+		s.digest.attempt, s.attempt = s.attempt, -1
 	}
 	ms, exact, err := s.times.at(at, s.lines.offset, line)
 	if err != nil {

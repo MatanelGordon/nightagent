@@ -1,6 +1,11 @@
 package main
 
-import "sort"
+import (
+	"bytes"
+	"sort"
+	"unicode"
+	"unicode/utf8"
+)
 
 // What a digest remembers of the lines it has read, kept between two requests
 // so that the next one goes on behind the last line without reading it again
@@ -10,6 +15,7 @@ import "sort"
 const (
 	logDigestKeptCalls = 256       // open calls, and calls with a result, that a state keeps
 	logDigestKeptText  = 256 << 10 // of what the harness said; a state with more is not kept
+	logDigestKeptPlain = 64 << 10  // of the last line of plain text that a harness printed
 )
 
 // logDigestKept is a call by its id, at the line of its call or of its result.
@@ -49,13 +55,28 @@ func (d *logDigest) state() (logDigestState, bool) {
 		results = append(results, logDigestKept{id, logDigestCall{tool: d.calls[id].tool, input: d.calls[id].input, at: at}})
 	}
 	o := d.output
+	o.plain = logDigestPlainTail(o.plain)
 	size := len(o.plain) + len(o.lastText) + len(o.note) + len(o.failure) + len(o.session)
 	if o.answer != nil {
 		size += len(*o.answer)
 	}
-	o.plain = append([]byte(nil), o.plain...)
 	st := logDigestState{attempt: d.attempt, model: d.model, calls: d.openCalls(), results: logDigestLatest(results), output: o, inKey: d.scrub.inKey, window: d.window}
 	return st, size <= logDigestKeptText
+}
+
+// logDigestPlainTail is a copy of what the digest needs of the plain text that
+// a harness without JSON printed, which execute keeps up to 2 MB of for its
+// answer: whether there is any (finish), and its last line (explanation). That
+// is its last line that is not blank, and what follows it, at most
+// logDigestKeptPlain bytes of it.
+func logDigestPlainTail(plain []byte) []byte {
+	end := len(bytes.TrimRightFunc(plain, unicode.IsSpace))
+	start := bytes.LastIndexByte(plain[:end], '\n') + 1
+	start = max(start, end-logDigestKeptPlain)
+	for start < end && !utf8.RuneStart(plain[start]) {
+		start++
+	}
+	return append([]byte(nil), plain[start:]...)
 }
 
 // logDigestLatest are at most logDigestKeptCalls of the calls, the latest by
