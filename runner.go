@@ -74,8 +74,11 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 	var mu sync.Mutex
 	var scans sync.WaitGroup
 	var errorLines, hiddenLines []string
+	// Each stream has its own key state: the error output, then the harness's
+	// explanation, which it gave on standard output.
 	hide := events.scrubber()
 	output := harnessOutput{}
+	hold := &stdoutHold{mu: &mu, write: write}
 	read := func(pipe io.Reader, isError bool) {
 		defer scans.Done()
 		scanner := bufio.NewScanner(pipe)
@@ -87,8 +90,9 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 				write(stderrMark + line)
 				errorLines = appendDiagnostic(errorLines, line)
 				hiddenLines = appendDiagnostic(hiddenLines, hide.line(line))
+				hold.key(hide.inKey)
 			} else {
-				write(line)
+				hold.out(line)
 				output.add(line)
 				if output.session != result.session {
 					result.session = output.session
@@ -97,10 +101,16 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 			}
 			mu.Unlock()
 		}
-		if err := scanner.Err(); err != nil {
-			mu.Lock()
+		err := scanner.Err()
+		mu.Lock()
+		if isError {
+			hold.stderrEnded()
+		}
+		if err != nil {
 			result.err = err
-			mu.Unlock()
+		}
+		mu.Unlock()
+		if err != nil {
 			cmd.Cancel()
 		}
 	}
@@ -123,8 +133,9 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 	result.code = cmd.ProcessState.ExitCode()
 	explanation := output.explanation(ctx.Err() != nil)
 	result.diagnostics = strings.Join(appendDiagnostic(errorLines, explanation), "\n")
+	explained := hide.fresh()
 	for _, line := range strings.Split(explanation, "\n") {
-		hiddenLines = appendDiagnostic(hiddenLines, hide.line(line))
+		hiddenLines = appendDiagnostic(hiddenLines, explained.line(line))
 	}
 	result.hidden = strings.Join(hiddenLines, "\n")
 	answer, problem := output.finish()
