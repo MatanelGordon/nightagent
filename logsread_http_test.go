@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -183,18 +184,41 @@ func TestLogsAPIAnswers(t *testing.T) {
 	}
 }
 
+// logsTestFlushes counts the parts that an answer sent on at once.
+type logsTestFlushes struct {
+	*httptest.ResponseRecorder
+	flushes int
+}
+
+func (w *logsTestFlushes) Flush() {
+	w.flushes++
+	w.ResponseRecorder.Flush()
+}
+
 // TestLogsAPIFlush sends each part of a range, a download and a ZIP on at once,
-// also through the writer of the service, which remembers the status.
+// also through the writer of the service, which remembers the status: an
+// answer of about 800 KB is sent in many parts, not at its end.
 func TestLogsAPIFlush(t *testing.T) {
-	_, s, ask := logsFixture(t, "", nil)
+	e, s, _ := logsFixture(t, "", nil)
 	at := time.Now().Add(-30 * time.Minute)
-	logReadTestFile(t, s, at, logReadTestRecord(at, "run.started", where{Run: logsTestRun}, "the night began", nil))
-	from := url.QueryEscape(at.Add(-time.Minute).Format(time.RFC3339))
-	for _, path := range []string{"/api/logs/range?app=1&from=" + from, "/api/logs/download?format=jsonl&app=1&from=" + from, "/api/logs/download?run=" + logsTestRun} {
-		response := ask("GET", path)
-		if response.Code != 200 || !response.Flushed {
-			t.Errorf("%s: %d, flushed %t", path, response.Code, response.Flushed)
+	var lines []string
+	for i := 0; i < 2000; i++ {
+		var message strings.Builder
+		for j := 0; j < 5; j++ { // as little to compress as a log has, for the ZIP
+			fmt.Fprintf(&message, "%x", sha256.Sum256([]byte(fmt.Sprint(i, j))))
 		}
+		lines = append(lines, logReadTestRecord(at.Add(time.Duration(i)*time.Millisecond), "run.started", where{Run: logsTestRun}, message.String(), nil))
+	}
+	logReadTestFile(t, s, at, lines...)
+	from := url.QueryEscape(at.Add(-time.Minute).Format(time.RFC3339))
+	handler := e.handler()
+	for _, path := range []string{"/api/logs/range?app=1&from=" + from, "/api/logs/download?format=jsonl&app=1&from=" + from, "/api/logs/download?run=" + logsTestRun} {
+		w := &logsTestFlushes{ResponseRecorder: httptest.NewRecorder()}
+		handler.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if parts := w.Body.Len() / logsFlushBytes; w.Code != 200 || parts < 4 || w.flushes < parts {
+			t.Errorf("%s: %d, %d bytes sent in %d parts", path, w.Code, w.Body.Len(), w.flushes)
+		}
+		t.Logf("%s: %d bytes in %d parts", path, w.Body.Len(), w.flushes)
 	}
 }
 
@@ -210,34 +234,58 @@ func logsTestFailing(fail error) logsReader {
 	}
 }
 
+// logsTestCanceled reads the state line, and then the client goes away while
+// the reader still reads, before the first part was sent.
+func logsTestCanceled(cancel context.CancelFunc) logsReader {
+	return func(ctx context.Context, q logQuery, each func(logRow) error) (logEnd, error) {
+		if err := each(logRow{State: &logRangeState{}}); err != nil {
+			return logEnd{}, err
+		}
+		if err := each(logRow{Ref: "a:20261218T170000.000Z:0", TS: 1, Event: "step.done", Message: "one"}); err != nil {
+			return logEnd{}, err
+		}
+		cancel() // Stop, or a new range, while a session before from is read
+		return logEnd{}, ctx.Err()
+	}
+}
+
 // TestLogsAPIBroken writes request.failed when reading fails after the answer
-// began, which then only ends short, and not when the client went away.
+// began, which then only ends short, and not when the client went away:
+// neither while it is sent nor before its first part.
 func TestLogsAPIBroken(t *testing.T) {
 	read := errors.New("read nightagent-20261218T150000.000Z.jsonl: input/output error")
-	request := httptest.NewRequest("GET", "/api/logs/range?from=2026-12-18T17:00&app=1", nil)
-	download := httptest.NewRequest("GET", "/api/logs/download?from=2026-12-18T17:00&app=1&format=text", nil)
 	cases := []struct {
 		name string
-		send func(w http.ResponseWriter)
+		send func(w http.ResponseWriter, ctx context.Context, read logsReader)
 	}{
-		{"range", func(w http.ResponseWriter) { logsStreamRange(w, request, logQuery{}, logsTestFailing(read)) }},
-		{"download", func(w http.ResponseWriter) {
-			logDownloadFile(w, download, logQuery{From: logReadTestDay, Format: "text"}, time.UTC, logsTestFailing(read))
+		{"range", func(w http.ResponseWriter, ctx context.Context, read logsReader) {
+			logsStreamRange(w, httptest.NewRequest("GET", "/api/logs/range?from=2026-12-18T17:00&app=1", nil).WithContext(ctx), logQuery{}, read)
+		}},
+		{"download", func(w http.ResponseWriter, ctx context.Context, read logsReader) {
+			request := httptest.NewRequest("GET", "/api/logs/download?from=2026-12-18T17:00&app=1&format=text", nil).WithContext(ctx)
+			logDownloadFile(w, request, logQuery{From: logReadTestDay, Format: "text"}, time.UTC, read)
 		}},
 	}
 	for _, c := range cases {
 		got := captureEvents(t)
 		response := httptest.NewRecorder()
-		c.send(response)
+		c.send(response, context.Background(), logsTestFailing(read))
 		failed := got.named("request.failed")
 		if response.Code != 200 || response.Body.Len() < 64<<10 || len(failed) != 1 || failed[0].Data["status"] != 200 || !strings.Contains(failed[0].Message, "input/output error") {
 			t.Errorf("%s: %d with %d bytes, request.failed %+v", c.name, response.Code, response.Body.Len(), failed)
 		}
 		gone := captureEvents(t)
 		ctx, cancel := context.WithCancel(context.Background())
-		c.send(&logDownloadTestGone{header: http.Header{}, cancel: cancel})
+		c.send(&logDownloadTestGone{header: http.Header{}, cancel: cancel}, ctx, logsTestFailing(read))
 		if ctx.Err() == nil || len(gone.named("request.failed")) != 0 {
 			t.Errorf("%s: a client that went away gave %+v", c.name, gone.named("request.failed"))
+		}
+		early := captureEvents(t)
+		ctx, cancel = context.WithCancel(context.Background())
+		response = httptest.NewRecorder()
+		c.send(response, ctx, logsTestCanceled(cancel))
+		if failed := early.named("request.failed"); len(failed) != 0 || response.Body.Len() != 0 {
+			t.Errorf("%s: a client that went away before the first part gave %q and %+v", c.name, response.Body, failed)
 		}
 	}
 }

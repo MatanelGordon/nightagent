@@ -100,6 +100,14 @@ func TestLogRangeCallsWindow(t *testing.T) {
 	_, whole, _ := logReadTestRange(t, e, q)
 	q.MaxRows = len(whole) - 2 // stop just before the result, far behind the call
 	logReadTestSame(t, "Continue", logReadTestParts(t, e, q, false), whole)
+	// A stream that was cut goes on behind the last row the page received,
+	// which is not where the request ended: the window path, seeded with the
+	// open calls that the marks know.
+	_, first, _ := logReadTestRange(t, e, q)
+	cut := q
+	cut.MaxRows, cut.After = 0, []logRef{logReadTestRef(t, first[len(first)-2].Ref)}
+	_, rest, _ := logReadTestRange(t, e, cut)
+	logReadTestSame(t, "behind a cut stream", append(first[:len(first)-1:len(first)-1], rest...), whole)
 	// After a restart the reader knows nothing of the call: the failed result
 	// cannot name it (specification 7.2), but no row comes twice.
 	parts := logReadTestParts(t, e, q, true)
@@ -159,6 +167,9 @@ func TestLogRangeFollowBefore(t *testing.T) {
 		must(t, f.Close())
 		if times != nil {
 			logReadTestAppendTime(t, timesPath(path), int64(len(lines))*(1<<20+1), from.Add(time.Minute).UnixMilli())
+			// The share's clock is behind: the file seems to have changed before
+			// from, and only the slack lets its late line in.
+			must(t, os.Chtimes(path, from.Add(-2*time.Minute), from.Add(-2*time.Minute)))
 		} else {
 			must(t, os.Chtimes(path, from.Add(time.Minute), from.Add(time.Minute)))
 		}
@@ -234,4 +245,74 @@ func TestLogRangeMarksOldest(t *testing.T) {
 	if len(logReadMarked.logs) != logReadMarksMost || !first || second {
 		t.Fatalf("%d remembered; the one used again %t, the oldest %t", len(logReadMarked.logs), first, second)
 	}
+}
+
+// TestLogRangeResumeTo: a request behind a row whose to ends before the rows
+// that the last request made and did not send leaves them for the next one,
+// so no row goes missing (A8), whatever its to was.
+func TestLogRangeResumeTo(t *testing.T) {
+	ms := func(seconds int) int64 { return logReadTestDay.Add(time.Duration(seconds) * time.Second).UnixMilli() }
+	at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
+	e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step))
+	two := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"Bash","input":{"command":"one"}},{"type":"tool_use","id":"b","name":"Bash","input":{"command":"two"}}]}}`
+	logReadTestSession(t, s, at, []string{"[NightAgent] first", two, "[NightAgent] later"}, []int64{ms(1), ms(10), ms(20)}, time.Time{})
+	q := logQuery{From: logReadTestDay, Steps: []where{at}}
+	_, whole, _ := logReadTestRange(t, e, q)
+	q.MaxRows = 2 // "first" and "Bash: one"; "Bash: two" waits
+	_, parts, end := logReadTestRange(t, e, q)
+	early := q
+	early.MaxRows, early.After, early.To = 0, logReadTestAfter(t, end), logReadTestDay.Add(5*time.Second)
+	_, rows, end := logReadTestRange(t, e, early)
+	if len(rows) != 0 {
+		t.Fatalf("a to before the waiting rows gave %q", logReadTestMessages(rows))
+	}
+	q.MaxRows, q.After = 0, logReadTestAfter(t, end)
+	_, rows, _ = logReadTestRange(t, e, q)
+	logReadTestSame(t, "behind a request with an earlier to", append(parts, rows...), whole)
+}
+
+// TestLogRangeFollowPlain: a harness that writes plain text, such as a command
+// of one's own, keeps up to 2 MB of it for its answer. Follow over such a
+// growing session still reads only what is new in each round.
+func TestLogRangeFollowPlain(t *testing.T) {
+	ms := func(seconds int) int64 { return logReadTestDay.Add(time.Duration(seconds) * time.Second).UnixMilli() }
+	at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
+	e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step))
+	lines := []string{"[NightAgent] attempt at 2026-12-18T17:00:00+02:00 (resuming: false)"}
+	times := []int64{ms(0)}
+	for i := 0; i < 60000; i++ {
+		lines = append(lines, fmt.Sprintf("plain output line %06d %s", i, strings.Repeat("p", 80)))
+		times = append(times, ms(1))
+	}
+	lines = append(lines, "   ") // the answer ends with blanks
+	times = append(times, ms(2))
+	path := logReadTestSession(t, s, at, lines, times, time.Time{})
+	q := logQuery{From: logReadTestDay, Steps: []where{at}}
+	_, all, end := logReadTestRange(t, e, q)
+	for round := 1; round <= 3; round++ {
+		q.After = logReadTestAfter(t, end)
+		logReadTestAppend(t, path, ms(10+round), fmt.Sprintf("new %d", round))
+		before := logReadBytes.Load()
+		var rows []logRow
+		_, rows, end = logReadTestRange(t, e, q)
+		if read := logReadBytes.Load() - before; read >= 1<<20 || logReadTestMessages(rows) != fmt.Sprintf("new %d", round) {
+			t.Fatalf("round %d: %q, read %.1f MB", round, logReadTestMessages(rows), float64(read)/(1<<20))
+		}
+		all = append(all, rows...)
+	}
+	// The end of the session gives the same row as one read: it failed, and
+	// says why from what the harness printed last.
+	logReadTestAppend(t, path, ms(20), `{"type":"turn.failed","error":{"message":"the model went away"}}`)
+	q.After = logReadTestAfter(t, end)
+	_, rows, _ := logReadTestRange(t, e, q)
+	_, whole, _ := logReadTestRange(t, e, logQuery{From: q.From, Steps: q.Steps})
+	logReadTestSame(t, "Follow over plain text", append(all, rows...), whole)
+}
+
+// logReadTestRef is a ref as the page sends it back.
+func logReadTestRef(t *testing.T, text string) logRef {
+	t.Helper()
+	ref, err := parseLogRef(text)
+	must(t, err)
+	return ref
 }

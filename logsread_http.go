@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 )
 
 // The answers of api/logs that read the log: size, range, download and raw.
@@ -71,6 +72,16 @@ func logsFailed(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
+// logsFailedEarly answers an error before the first byte of the answer, unless
+// the client went away, which is no failure of NightAgent and waits for no
+// answer: the operator pressed Stop or chose a new range while it was read.
+func logsFailedEarly(w http.ResponseWriter, r *http.Request, err error) {
+	if r.Context().Err() != nil {
+		return
+	}
+	logsFailed(w, r, err)
+}
+
 // logsReader is the reader of a range, e.logRange.
 type logsReader func(ctx context.Context, q logQuery, each func(logRow) error) (logEnd, error)
 
@@ -83,7 +94,7 @@ func logsStreamRange(w http.ResponseWriter, r *http.Request, q logQuery, read lo
 		err = out.line(end)
 	}
 	if err != nil && !out.sent {
-		logsFailed(w, r, err)
+		logsFailedEarly(w, r, err)
 		return
 	}
 	if sent := out.flush(); err == nil {
@@ -100,6 +111,16 @@ func logsBroken(r *http.Request, err, gone error) {
 		return
 	}
 	failedRequest(r, http.StatusOK, err)
+}
+
+// logsWriteWait is how long one write of a long answer may wait for its
+// client. A client that stopped reading then ends its request, and gives back
+// its place of the four, or of raw.
+var logsWriteWait = 30 * time.Second
+
+// logsWriteSoon gives the next write of an answer logsWriteWait to finish.
+func logsWriteSoon(w http.ResponseWriter) {
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(logsWriteWait)) // a writer without deadlines, as in a test, has none
 }
 
 // logsFlush sends on what was written so far.
@@ -135,6 +156,7 @@ func (o *logsStream) flush() error {
 		o.w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 		o.sent = true
 	}
+	logsWriteSoon(o.w)
 	_, err := o.w.Write(o.buf.Bytes())
 	o.buf.Reset()
 	if err != nil {
@@ -192,13 +214,21 @@ func logsRawAnswer(w http.ResponseWriter, r *http.Request, ask logsRawAsk, read 
 		logsFailed(w, r, err)
 		return
 	}
+	logsWriteSoon(w)
 	if !ask.download {
 		respond(w, logRawPart(text, ask.offset, ask.length))
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="nightagent-`+ask.view+`.txt"`)
-	_, _ = io.WriteString(w, text) // a client that went away ends it
+	for len(text) > 0 { // in parts, each with its own time to be read
+		part := text[:min(len(text), logsFlushBytes)]
+		if _, err := io.WriteString(w, part); err != nil {
+			return // a client that went away, or stopped reading, ends it
+		}
+		text = text[len(part):]
+		logsWriteSoon(w)
+	}
 }
 
 func (e *engine) logsRawQuery(values url.Values) (logsRawAsk, error) {

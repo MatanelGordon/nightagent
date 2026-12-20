@@ -37,11 +37,12 @@ type logReadMarks struct {
 // with that row as its after sends the rows made and not sent, and goes on
 // with the next line, as one read of the log would.
 type logReadResume struct {
-	sent   string // the ref of the last row sent
-	end    int64  // where the next line begins
-	rows   []logRow
-	digest logDigestState
-	times  logReadTimesState
+	sent    string // the ref of the last row sent
+	secrets string // logReadSecretsKey when its rows were made
+	end     int64  // where the next line begins
+	rows    []logRow
+	digest  logDigestState
+	times   logReadTimesState
 }
 
 var logReadMarked = struct {
@@ -124,8 +125,10 @@ func (m *logReadMarks) attemptBefore(from int64) *logReadMark {
 }
 
 // saw notes a line that was read: an attempt line, and the last line read.
+// Attempt lines are known only without a gap: a part read after a restart
+// from a window far behind what the marks know leaves them as they are.
 func (m *logReadMarks) saw(at, end int64, line []byte, parts []logDigestPart) {
-	if at >= m.scanned {
+	if at == m.scanned {
 		if logReadAttemptTime.Match(line) {
 			ms, _ := logReadAttemptMs(line)
 			m.attempts = append(m.attempts, logReadMark{at, ms})

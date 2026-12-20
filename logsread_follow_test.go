@@ -218,31 +218,54 @@ func TestLogRangeSecrets(t *testing.T) {
 }
 
 // TestLogRangeFollowRestart goes on behind a row after a restart, when the
-// reader knows nothing of the step log yet: the attempt still counts the
-// attempts before the part it reads.
+// reader knows nothing of the step log yet: it reads the logReadWindow before
+// that row and what is new, not the 40 MB before them (specification 7.2,
+// A21), and the attempt still counts the attempts before the part it reads,
+// as run.json says, also one that began in what is new.
 func TestLogRangeFollowRestart(t *testing.T) {
 	ms := func(seconds int) int64 { return logReadTestDay.Add(time.Duration(seconds) * time.Second).UnixMilli() }
 	place := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
-	e, s := logReadTestEngine(t, logReadTestRun(place.Run, place.Step))
-	lines := []string{
-		"[NightAgent] attempt at 2026-12-18T17:00:00+02:00 (resuming: false)",
-		strings.Repeat("z", 5<<20),
-		"[NightAgent] attempt at 2026-12-18T17:00:05+02:00 (resuming: true)",
-		"last",
+	night := logReadTestRun(place.Run, place.Step)
+	night.Steps[0].Attempts = 2
+	e, s := logReadTestEngine(t, night)
+	lines := []string{"[NightAgent] attempt at 2026-12-18T17:00:00+02:00 (resuming: false)"}
+	times := []int64{ms(0)}
+	for len(lines) <= 40 {
+		lines = append(lines, strings.Repeat("z", 1<<20))
+		times = append(times, ms(1))
 	}
-	path := logReadTestSession(t, s, place, lines, []int64{ms(0), ms(1), ms(5), ms(6)}, time.Time{})
+	lines = append(lines, "[NightAgent] attempt at 2026-12-18T17:00:05+02:00 (resuming: true)", "last")
+	times = append(times, ms(5), ms(6))
+	path := logReadTestSession(t, s, place, lines, times, time.Time{})
 	q := logQuery{From: logReadTestDay, Steps: []where{place}}
-	_, _, end := logReadTestRange(t, e, q)
-	q.After = logReadTestAfter(t, end)
-	logReadMarked.Lock()
-	logReadMarked.logs = map[string]logReadMarks{}
-	logReadMarked.Unlock()
-	logReadTestAppend(t, path, ms(7), "new")
-	before := logReadBytes.Load()
-	_, rows, _ := logReadTestRange(t, e, q)
-	if logReadTestMessages(rows) != "new" || rows[0].Data["attempt"] != 2 || logReadBytes.Load()-before > 2*logReadWindow+2<<20 {
-		t.Fatalf("after a restart %q %v, read %d", logReadTestMessages(rows), rows, logReadBytes.Load()-before)
+	_, first, end := logReadTestRange(t, e, q)
+	rounds := []struct {
+		attempts int
+		lines    []string
+		want     string
+	}{
+		{2, []string{"new"}, "new"},
+		{3, []string{"[NightAgent] attempt at 2026-12-18T17:00:08+02:00 (resuming: true)", "newer"}, "Attempt 3 began, continuing the session newer"},
 	}
+	all := first
+	for i, round := range rounds {
+		q.After = logReadTestAfter(t, end)
+		logReadTestForget()
+		e.mu.Lock()
+		night.Steps[0].Attempts = round.attempts
+		e.mu.Unlock()
+		logReadTestAppend(t, path, ms(7+i), round.lines...)
+		before := logReadBytes.Load()
+		var rows []logRow
+		_, rows, end = logReadTestRange(t, e, q)
+		read := logReadBytes.Load() - before
+		all = append(all, rows...)
+		if logReadTestMessages(rows) != round.want || rows[len(rows)-1].Data["attempt"] != round.attempts || read > 2*logReadWindow+2<<20 {
+			t.Fatalf("round %d after a restart: %q %v, read %.1f MB", i+1, logReadTestMessages(rows), rows, float64(read)/(1<<20))
+		}
+	}
+	_, whole, _ := logReadTestRange(t, e, logQuery{From: q.From, Steps: q.Steps})
+	logReadTestSame(t, "Follow after restarts", all, whole)
 	// An after behind the end of the log is of another step log: it ends with the note.
 	q.After = []logRef{{Run: place.Run, Step: place.Step, Offset: 1 << 30}}
 	if _, rows, end := logReadTestRange(t, e, q); len(rows) != 0 || end.Note != logReadNoteRemoved {
