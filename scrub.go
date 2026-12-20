@@ -105,12 +105,14 @@ const minPlainBearer = 16
 // where an OpenAI key always has digits.
 func noDigit(match string) bool { return !strings.ContainsAny(match, "0123456789") }
 
-// plainBearer keeps a word after bearer that has no digit, no dot inside it and
-// fewer than minPlainBearer characters, such as "Bearer authentication".
+// plainBearer keeps a word after bearer that has letters alone and fewer than
+// minPlainBearer characters, such as "Bearer authentication." A token has
+// digits, dots, dashes, underscores or slashes, which no ordinary word has, so
+// "Bearer my-secret-token" is hidden.
 func plainBearer(match string) bool {
 	words := strings.Fields(match)
 	value := strings.TrimRight(words[len(words)-1], ".")
-	return len(value) < minPlainBearer && !strings.ContainsAny(value, "0123456789.")
+	return len(value) < minPlainBearer && strings.Trim(value, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") == ""
 }
 
 var secretForms = []secretForm{

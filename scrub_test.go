@@ -78,6 +78,10 @@ func TestScrub(t *testing.T) {
 			{"Bearer", "Authorization: Bearer " + fakeKey("eyJ", 30) + " sent", "Authorization: Bearer [hidden] sent"},
 			{"Bearer with dots", "bearer abc.def.ghi", "bearer [hidden]"},
 			{"Bearer of letters", "Bearer abcdefghijklmnop", "Bearer [hidden]"},
+			// Short, but with a sign that no ordinary word has (review 2, nemotron-3)
+			{"Bearer with dashes", "Authorization: Bearer my-secret-token", "Authorization: Bearer [hidden]"},
+			{"Bearer with underscores", "bearer my_secret_tok", "bearer [hidden]"},
+			{"Bearer with a slash", "Bearer abc/defgh", "Bearer [hidden]"},
 			{"user:password@", "clone https://night:hunter2@git.example.com/repo.git failed", "clone https://[hidden]@git.example.com/repo.git failed"},
 		} {
 			if got := s.line(c.text); got != c.want {
@@ -88,7 +92,7 @@ func TestScrub(t *testing.T) {
 			"task-runner finished", "a bearer of good news", "https://git.example.com/repo.git", "risk-assessment-and-planning-for-the-night", "mail night@example.com",
 			// Ordinary words in the place of a key
 			"branch nightagent/translations-sk-SK-update-missing-keys", "feature/sk-add-the-new-payment-provider-integration-now",
-			"The server wants Bearer authentication", "The server wants Bearer authentication.",
+			"The server wants Bearer authentication", "The server wants Bearer authentication.", "Send a Bearer credential, not Basic",
 		} {
 			if got := s.line(plain); got != plain {
 				t.Errorf("%q became %q", plain, got)
