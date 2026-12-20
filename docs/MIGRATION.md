@@ -22,6 +22,7 @@ NightAgent is a systemd service that runs Markdown prompts overnight through a c
 | Path | What it is | What the installer does |
 | --- | --- | --- |
 | `/opt/nightagent/bin/nightagent` | The program | Replaces it |
+| `/opt/nightagent/bin/nightagent-node` | Node, for JavaScript schedules | Adds it only if the service finds no working Node |
 | `/opt/nightagent/config/nightagent.yaml` | Settings | Keeps it |
 | `/opt/nightagent/config/nightagent.env` | Secrets and overrides for the service | Keeps it. May add a block of Claude variables (step 7) |
 | `/opt/nightagent/config/templates/` | Editable prompts and the report page | Keeps existing files, adds missing ones |
@@ -296,7 +297,7 @@ else echo 'the service account has no Claude settings.json'; fi
 ROOT
 ```
 
-Expect `active`, `{"status":"ok"}`, then `HTTP 200` with `"harness"` and a `result`, then `settings untouched`, then one line each for `nightagent.env` and `settings.json`. `settings differ from the backup` is right only if step 8 was already done in an earlier attempt, or you fixed the settings file after the backup. The installer ends by telling you to configure and restart NightAgent, and mentions `claude-setup`. Ignore both: the block restarts the service, and `claude-setup` is not part of a migration.
+Expect `active`, `{"status":"ok"}`, then `HTTP 200` with `"harness"` and a `result`, then `settings untouched`, then one line each for `nightagent.env` and `settings.json`. `settings differ from the backup` is right only if step 8 was already done in an earlier attempt, or you fixed the settings file after the backup. The installer may say that it found no working Node and installed one for JavaScript schedules. That is fine. It ends by telling you to configure and restart NightAgent, and mentions `claude-setup`. Ignore both: the block restarts the service, and `claude-setup` is not part of a migration.
 
 `/api/test/harness` exists only in the new release, so `HTTP 404` there means the old binary is still running.
 

@@ -182,9 +182,9 @@ Print a date with an offset, at least one second and at most 3650 days after `AF
 AFTER=2026-12-18T08:00:00Z TZ=Asia/Jerusalem node next.js
 ```
 
-A script gets 5 seconds, 64 MiB of memory and 64 KiB of output. It runs on a copy in an empty folder, so use full paths to read other files. It does not get NightAgent's passwords and tokens as variables, but it is not locked in: like a prompt, it can do whatever the service account can. If it fails, only that schedule stops. Fix it, or select **Recalculate**.
+A script gets 5 seconds, 64 MiB of JavaScript heap and 64 KiB of output. It runs on a copy in a temporary folder, so use full paths to read other files. It does not get NightAgent's passwords and tokens as variables, but it is not locked in: like a prompt, it can do whatever the service account can. If it fails, only that schedule stops. Fix it, or select **Recalculate**.
 
-NightAgent uses the `node` on the `PATH` of the service. If the installer finds none there, it puts Node 24 from the release next to NightAgent, with no network. Any recent version works, but `import` needs Node 22.7 or newer.
+NightAgent uses the `node` on the `PATH` of the service. If none works there, the installer adds Node 24 from the release as `nightagent-node` next to NightAgent, with no network. It removes that copy when you install again on a host that has a working Node. Any recent version works, but `import` needs Node 22.7 or newer, and a syntax error in a script that uses `import` may only show when you preview or enable the schedule.
 
 ## Command and template inputs
 

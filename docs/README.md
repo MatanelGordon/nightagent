@@ -21,7 +21,7 @@ The installer never changes your own `settings.json`, and never replaces a value
 
 ## Inside the zip
 
-Static Linux x86-64 and ARM64 binaries, the Node 24 program for both, service and standalone installers, complete vendored Go source and embedded UI, templates, example prompts, Linux test doubles, Go 1.26.11 toolchain archives for both architectures, and checksums. The prebuilt NightAgent runs independently of Go, RPMs, Node, and Python packages. Only JavaScript schedules use Node. The installer copies the included one when the host has none. Git is required for managed worktrees. The harness and vLLM are supplied by your network.
+Static Linux x86-64 and ARM64 binaries, the Node 24 program for both, service and standalone installers, complete vendored Go source and embedded UI, templates, example prompts, Linux test doubles, Go 1.26.11 toolchain archives for both architectures, and checksums. The prebuilt NightAgent runs independently of Go, RPMs, Node, and Python packages. Only JavaScript schedules use Node. The installer adds the included one when the host has no working Node. Git is required for managed worktrees. The harness and vLLM are supplied by your network.
 
 - [Configuration](CONFIG.md)
 - [Operations and troubleshooting](OPERATIONS.md)
