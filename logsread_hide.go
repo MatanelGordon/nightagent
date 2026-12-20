@@ -39,6 +39,66 @@ func logRawHideJSON(line []byte, s *scrubber) (string, bool) {
 // logRawHideNames is logRawHideJSON, with the run, step and schedule of an
 // object hidden by names, when names is given.
 func logRawHideNames(line []byte, s, names *scrubber) (string, bool) {
+	return logRawWalk(line, func(text string, key, outer bool, field string) string {
+		switch {
+		case key:
+			return text
+		case outer && names != nil && (field == "run" || field == "step" || field == "schedule"):
+			return names.fresh().text(text)
+		default:
+			return s.fresh().text(text)
+		}
+	})
+}
+
+// logRawHideKeyed is a line of JSON of a step log with its secrets hidden, its
+// texts in their order through the scrubber of the file (logRawKeyText).
+func logRawHideKeyed(line []byte, s *scrubber) string {
+	hidden, ok := logRawWalk(line, func(text string, key, outer bool, field string) string {
+		if key {
+			return text
+		}
+		return logRawKeyText(s, text)
+	})
+	if !ok {
+		return s.line(string(line))
+	}
+	return hidden
+}
+
+// logRawKeyText hides a text of a line of JSON with the scrubber of its file,
+// which carries a private key from one text to the next, as a harness may
+// stream the lines of a key in several lines of JSON. Inside a key, a text of
+// key lines is hidden, and one beside them, such as the name of the event,
+// leaves the key open; the key ends with its END line, or with a plain line
+// of the file that is no key line.
+func logRawKeyText(s *scrubber, text string) string {
+	switch {
+	case !s.inKey && !strings.Contains(text, "PRIVATE KEY"):
+		return s.fresh().text(text)
+	case !s.inKey, keyEnd.MatchString(text):
+		return s.text(text) // a key that begins here stays open for the texts after it
+	case logRawKeyLines(text):
+		return hidden
+	default:
+		return s.fresh().text(text)
+	}
+}
+
+// logRawKeyLines says whether each line of a text belongs to a private key.
+func logRawKeyLines(text string) bool {
+	for _, line := range strings.Split(text, "\n") {
+		if !isKeyBody(line) {
+			return false
+		}
+	}
+	return true
+}
+
+// logRawWalk writes a value of JSON again with each of its texts as hide gives
+// it: key says that the text is a key of an object, outer that it is in the
+// outer object, whose last key is field.
+func logRawWalk(line []byte, hide func(text string, key, outer bool, field string) string) (string, bool) {
 	decoder := json.NewDecoder(bytes.NewReader(line))
 	decoder.UseNumber()
 	var b strings.Builder
@@ -82,15 +142,10 @@ func logRawHideNames(line []byte, s, names *scrubber) (string, bool) {
 			}
 		case string:
 			outer := len(stack) == 1
-			switch {
-			case key && outer:
+			if key && outer {
 				field = v
-			case !key && outer && names != nil && (field == "run" || field == "step" || field == "schedule"):
-				v = names.fresh().text(v)
-			case !key:
-				v = s.fresh().text(v)
 			}
-			b.WriteString(recordJSON(v))
+			b.WriteString(recordJSON(hide(v, key, outer, field)))
 		case nil:
 			b.WriteString("null")
 		default:
