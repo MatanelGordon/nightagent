@@ -363,6 +363,8 @@ func (c *logChatCall) stoppedEarly(reply modelReply, err error) string {
 
 // logChatLines writes JSON lines and sends each at once. When a line cannot be
 // sent, the browser is gone: gone stops the call, and no more lines are sent.
+// A browser that stops reading is gone after logsWriteWait, so that it cannot
+// hold the chat's one place.
 type logChatLines struct {
 	w      http.ResponseWriter
 	gone   func()
@@ -380,6 +382,7 @@ func (o *logChatLines) line(value any) {
 		o.sent = true
 	}
 	b, _ := json.Marshal(value)
+	logsWriteSoon(o.w)
 	_, err := o.w.Write(append(b, '\n'))
 	if err == nil {
 		if err = http.NewResponseController(o.w).Flush(); errors.Is(err, http.ErrNotSupported) {

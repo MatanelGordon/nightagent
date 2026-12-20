@@ -256,3 +256,54 @@ func TestLogChatAnswerGone(t *testing.T) {
 		t.Errorf("the model server was still read after %d parts", sent.Load())
 	}
 }
+
+// TestLogChatAnswerStalled: a browser that stops reading a streamed answer
+// holds the chat's one place for at most logsWriteWait, as the range does
+// (review 2, security-3 for the chat).
+func TestLogChatAnswerStalled(t *testing.T) {
+	captureEvents(t)
+	wait := logsWriteWait
+	logsWriteWait = 300 * time.Millisecond
+	t.Cleanup(func() { logsWriteWait = wait })
+	part := strings.Repeat("x", 32<<10)
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tokenize" {
+			respond(w, map[string]int{"count": 100})
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		for i := 0; i < 2000 && r.Context().Err() == nil; i++ {
+			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q}}]}\n\n", part)
+			w.(http.Flusher).Flush()
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	t.Cleanup(model.Close)
+	e, _ := chatTestEngine(t, model.URL, nil)
+	server := httptest.NewServer(e.handler())
+	t.Cleanup(server.Close)
+	body, err := json.Marshal(chatTestAsk("answer", nil))
+	must(t, err)
+	c, err := net.Dial("tcp", strings.TrimPrefix(server.URL, "http://"))
+	must(t, err)
+	t.Cleanup(func() { c.Close() })
+	if tcp, ok := c.(*net.TCPConn); ok {
+		must(t, tcp.SetReadBuffer(4096))
+	}
+	_, err = fmt.Fprintf(c, "POST /api/logs/chat HTTP/1.1\r\nHost: nightagent\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
+	must(t, err)
+	time.Sleep(time.Second) // the answer is sent until the buffers are full
+	notes, err := json.Marshal(chatTestAsk("notes", nil))
+	must(t, err)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		response, err := http.Post(server.URL+"/api/logs/chat", "application/json", bytes.NewReader(notes))
+		must(t, err)
+		response.Body.Close()
+		if response.StatusCode != http.StatusConflict {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("still 409 after 10 s: a browser that stopped reading holds the chat")
+		}
+	}
+}
