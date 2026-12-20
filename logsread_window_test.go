@@ -100,6 +100,14 @@ func TestLogRangeCallsWindow(t *testing.T) {
 	_, whole, _ := logReadTestRange(t, e, q)
 	q.MaxRows = len(whole) - 2 // stop just before the result, far behind the call
 	logReadTestSame(t, "Continue", logReadTestParts(t, e, q, false), whole)
+	// A stream that was cut goes on behind the last row the page received,
+	// which is not where the request ended: the window path, seeded with the
+	// open calls that the marks know.
+	_, first, _ := logReadTestRange(t, e, q)
+	cut := q
+	cut.MaxRows, cut.After = 0, []logRef{logReadTestRef(t, first[len(first)-2].Ref)}
+	_, rest, _ := logReadTestRange(t, e, cut)
+	logReadTestSame(t, "behind a cut stream", append(first[:len(first)-1:len(first)-1], rest...), whole)
 	// After a restart the reader knows nothing of the call: the failed result
 	// cannot name it (specification 7.2), but no row comes twice.
 	parts := logReadTestParts(t, e, q, true)
@@ -159,6 +167,9 @@ func TestLogRangeFollowBefore(t *testing.T) {
 		must(t, f.Close())
 		if times != nil {
 			logReadTestAppendTime(t, timesPath(path), int64(len(lines))*(1<<20+1), from.Add(time.Minute).UnixMilli())
+			// The share's clock is behind: the file seems to have changed before
+			// from, and only the slack lets its late line in.
+			must(t, os.Chtimes(path, from.Add(-2*time.Minute), from.Add(-2*time.Minute)))
 		} else {
 			must(t, os.Chtimes(path, from.Add(time.Minute), from.Add(time.Minute)))
 		}
@@ -296,4 +307,12 @@ func TestLogRangeFollowPlain(t *testing.T) {
 	_, rows, _ := logReadTestRange(t, e, q)
 	_, whole, _ := logReadTestRange(t, e, logQuery{From: q.From, Steps: q.Steps})
 	logReadTestSame(t, "Follow over plain text", append(all, rows...), whole)
+}
+
+// logReadTestRef is a ref as the page sends it back.
+func logReadTestRef(t *testing.T, text string) logRef {
+	t.Helper()
+	ref, err := parseLogRef(text)
+	must(t, err)
+	return ref
 }
