@@ -144,22 +144,24 @@ func valueAs(old any, b []byte) (any, error) {
 	return nil, fmt.Errorf("unsupported type")
 }
 
-// settingsEnv looks a setting up in the environment; the tests replace it.
-var settingsEnv = os.LookupEnv
+// envNames are the variables that set a setting; the first one wins.
+func envNames(section, key string) []string {
+	names := []string{"NIGHTAGENT_" + strings.ToUpper(section+"_"+key)}
+	if section == "report" && slices.Contains([]string{"url", "token", "model"}, key) {
+		names = append([]string{"VLLM_" + strings.ToUpper(key)}, names...)
+	}
+	if section == "harness" {
+		names = append(names, "NIGHTAGENT_CLAUDE_"+strings.ToUpper(key))
+	}
+	return names
+}
 
 func effective(path string, stored config) (*settings, error) {
 	s := &settings{file: path, stored: stored, values: defaults(), env: map[string]string{}}
 	for section, keys := range stored {
 		for key, value := range keys {
-			names := []string{"NIGHTAGENT_" + strings.ToUpper(section+"_"+key)}
-			if section == "report" && slices.Contains([]string{"url", "token", "model"}, key) {
-				names = append([]string{"VLLM_" + strings.ToUpper(key)}, names...)
-			}
-			if section == "harness" {
-				names = append(names, "NIGHTAGENT_CLAUDE_"+strings.ToUpper(key))
-			}
-			for _, name := range names {
-				raw, ok := settingsEnv(name)
+			for _, name := range envNames(section, key) {
+				raw, ok := os.LookupEnv(name)
 				if !ok {
 					continue
 				}

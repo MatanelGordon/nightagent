@@ -10,20 +10,18 @@ import (
 // The tests never read the settings in the environment of whoever runs them
 // (review 2, docs-2): NIGHTAGENT_<SECTION>_<KEY> and VLLM_URL, VLLM_MODEL and
 // VLLM_TOKEN of the shell would change counts, defaults and the timezone, and
-// send calls to a real model server. Only what a test set with t.Setenv counts.
+// send calls to a real model server. So every name that effective reads is
+// removed before the first test, also for the programs that the tests start;
+// only what a test sets with t.Setenv counts.
 
 func init() {
-	settingsEnv = testSettingsEnv
-}
-
-// testSettingsEnv looks a name up, unless its value is the one the tests began
-// with (startEnviron).
-func testSettingsEnv(name string) (string, bool) {
-	value, ok := os.LookupEnv(name)
-	if !ok || startEnviron[name+"="+value] {
-		return "", false
+	for section, keys := range defaults() {
+		for key := range keys {
+			for _, name := range envNames(section, key) {
+				os.Unsetenv(name)
+			}
+		}
 	}
-	return value, true
 }
 
 // shellSettings is what the test below runs with as if a shell had set it.
@@ -31,7 +29,7 @@ var shellSettings = []string{"NIGHTAGENT_LOGS_LEVEL=debug", "VLLM_URL=http://127
 
 // TestSettingsShell: the test binary, started with settings in its
 // environment, makes the same settings as without them, and t.Setenv still
-// changes them.
+// changes them, also to the value the shell had.
 func TestSettingsShell(t *testing.T) {
 	if os.Getenv("NIGHTAGENT_TEST_SHELL_SETTINGS") == "" {
 		executable, err := os.Executable()
@@ -57,9 +55,10 @@ func TestSettingsShell(t *testing.T) {
 	if len(s.env) != 0 {
 		t.Errorf("settings named as set by the environment: %v", s.env)
 	}
-	t.Setenv("NIGHTAGENT_LOGS_LEVEL", "warn")
+	// Also a value that the shell had: the test set it.
+	t.Setenv("NIGHTAGENT_LOGS_LEVEL", "debug")
 	t.Setenv("VLLM_URL", "http://127.0.0.1:10")
-	if s := testSettings(t, nil); s.str("logs", "level") != "warn" || s.str("report", "url") != "http://127.0.0.1:10" {
+	if s := testSettings(t, nil); s.str("logs", "level") != "debug" || s.str("report", "url") != "http://127.0.0.1:10" {
 		t.Errorf("what a test set is not used: %s, %s", s.str("logs", "level"), s.str("report", "url"))
 	}
 }
