@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Add recurring prompts. Each folder in `share/scheduled` holds a `prompt.md` and a `settings.json` with a daily, weekly, cron, interval or JavaScript timetable. They are off until you set `recurring.enabled`. See [Recurring prompts](docs/CONFIG.md#recurring-prompts).
+- JavaScript timetables run with Node. The release zip includes Node 24 for Linux, and the installer copies it next to NightAgent when the host has none. It needs no network.
 - Add a Schedules page to create, edit, preview, enable and follow recurring prompts, and `/api/schedules` behind it.
 - Add `nightagent schedule` to list, add, enable and disable recurring prompts from a terminal.
 - Add `GET /api/runs`, `GET /api/runs/{run}` and `GET /api/status?limit=N`. The browser now loads recent runs first and older runs on request.

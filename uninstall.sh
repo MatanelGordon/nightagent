@@ -3,7 +3,7 @@ set -eu
 if [ "$#" -eq 2 ] && [ "$1" = --prefix ]; then
   prefix=$2
   case "$prefix" in /|/opt/nightagent|*[!A-Za-z0-9_./-]*|*/../*|*/..|[!/]*) echo 'Use the absolute --no-systemd prefix.' >&2; exit 2 ;; esac
-  rm -f "$prefix/bin/nightagent" "$prefix/bin/fake-claude" "$prefix/bin/fake-vllm"
+  rm -f "$prefix/bin/nightagent" "$prefix/bin/fake-claude" "$prefix/bin/fake-vllm" "$prefix/bin/node"
   printf 'Kept configuration and share data in %s\n' "$prefix/config"
   exit 0
 fi
@@ -19,5 +19,5 @@ if [ -f /etc/systemd/system/nightagent.service ]; then
   rmdir /etc/systemd/system/nightagent.service.d 2>/dev/null || :
   systemctl daemon-reload
 fi
-rm -f /opt/nightagent/bin/nightagent /opt/nightagent/bin/fake-claude /opt/nightagent/bin/fake-vllm
+rm -f /opt/nightagent/bin/nightagent /opt/nightagent/bin/fake-claude /opt/nightagent/bin/fake-vllm /opt/nightagent/bin/node
 printf '%s\n' 'Kept /opt/nightagent/config and the nightagent service user.'
