@@ -44,7 +44,7 @@ func TestLogRawOnce(t *testing.T) {
 		before := logReadBytes.Load()
 		response := httptest.NewRecorder()
 		logsRawAnswer(response, httptest.NewRequest("GET", "/api/logs/raw", nil), logsRawAsk{ref: ref, view: view, download: true}, e.logRawText)
-		if read := logReadBytes.Load() - before; response.Code != 200 || response.Body.Len() < 3<<20-1<<10 || read > 2*info.Size() {
+		if read := logReadBytes.Load() - before; response.Code != 200 || response.Body.Len() < 3<<20-1<<10 || read > info.Size()+64<<10 { // once, and the start of the line after it
 			t.Errorf("view=%s: a download of a line of %d bytes read %d bytes, sent %d", view, info.Size(), read, response.Body.Len())
 		}
 		whole := response.Body.String()

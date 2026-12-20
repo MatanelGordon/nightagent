@@ -339,7 +339,9 @@ func TestLogDigestFailure(t *testing.T) {
 }
 
 // TestLogDigestSpeed reads a session of 42 MB, the largest one measured, with
-// its times, from the disk to the rows of a range. The target is 40 MB/s.
+// its times, from the disk to the rows of a range. The target is 40 MB/s, about
+// 1 s; the test allows twice that, 21 MB/s, for a machine that is busy with
+// other work. It measured 55 to 75 MB/s.
 func TestLogDigestSpeed(t *testing.T) {
 	at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
 	e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step))
@@ -363,7 +365,7 @@ func TestLogDigestSpeed(t *testing.T) {
 	if len(rows) < len(lines) {
 		t.Fatalf("%d rows of %d lines", len(rows), len(lines))
 	}
-	if took > logDigestTestSlower*5*time.Second {
+	if took > logDigestTestSlower*2*time.Second {
 		t.Fatalf("%d MB took %v", size>>20, took)
 	}
 	t.Logf("a session of %.1f MB in %v: %.0f MB/s", float64(size)/(1<<20), took.Round(time.Millisecond), float64(size)/(1<<20)/took.Seconds())

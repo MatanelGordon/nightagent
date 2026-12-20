@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -183,18 +184,41 @@ func TestLogsAPIAnswers(t *testing.T) {
 	}
 }
 
+// logsTestFlushes counts the parts that an answer sent on at once.
+type logsTestFlushes struct {
+	*httptest.ResponseRecorder
+	flushes int
+}
+
+func (w *logsTestFlushes) Flush() {
+	w.flushes++
+	w.ResponseRecorder.Flush()
+}
+
 // TestLogsAPIFlush sends each part of a range, a download and a ZIP on at once,
-// also through the writer of the service, which remembers the status.
+// also through the writer of the service, which remembers the status: an
+// answer of about 800 KB is sent in many parts, not at its end.
 func TestLogsAPIFlush(t *testing.T) {
-	_, s, ask := logsFixture(t, "", nil)
+	e, s, _ := logsFixture(t, "", nil)
 	at := time.Now().Add(-30 * time.Minute)
-	logReadTestFile(t, s, at, logReadTestRecord(at, "run.started", where{Run: logsTestRun}, "the night began", nil))
-	from := url.QueryEscape(at.Add(-time.Minute).Format(time.RFC3339))
-	for _, path := range []string{"/api/logs/range?app=1&from=" + from, "/api/logs/download?format=jsonl&app=1&from=" + from, "/api/logs/download?run=" + logsTestRun} {
-		response := ask("GET", path)
-		if response.Code != 200 || !response.Flushed {
-			t.Errorf("%s: %d, flushed %t", path, response.Code, response.Flushed)
+	var lines []string
+	for i := 0; i < 2000; i++ {
+		var message strings.Builder
+		for j := 0; j < 5; j++ { // as little to compress as a log has, for the ZIP
+			fmt.Fprintf(&message, "%x", sha256.Sum256([]byte(fmt.Sprint(i, j))))
 		}
+		lines = append(lines, logReadTestRecord(at.Add(time.Duration(i)*time.Millisecond), "run.started", where{Run: logsTestRun}, message.String(), nil))
+	}
+	logReadTestFile(t, s, at, lines...)
+	from := url.QueryEscape(at.Add(-time.Minute).Format(time.RFC3339))
+	handler := e.handler()
+	for _, path := range []string{"/api/logs/range?app=1&from=" + from, "/api/logs/download?format=jsonl&app=1&from=" + from, "/api/logs/download?run=" + logsTestRun} {
+		w := &logsTestFlushes{ResponseRecorder: httptest.NewRecorder()}
+		handler.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if parts := w.Body.Len() / logsFlushBytes; w.Code != 200 || parts < 4 || w.flushes < parts {
+			t.Errorf("%s: %d, %d bytes sent in %d parts", path, w.Code, w.Body.Len(), w.flushes)
+		}
+		t.Logf("%s: %d bytes in %d parts", path, w.Body.Len(), w.flushes)
 	}
 }
 
