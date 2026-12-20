@@ -67,16 +67,19 @@ func (d *logDigest) state() (logDigestState, bool) {
 // logDigestPlainTail is a copy of what the digest needs of the plain text that
 // a harness without JSON printed, which execute keeps up to 2 MB of for its
 // answer: whether there is any (finish), and its last line (explanation). That
-// is its last line that is not blank, and what follows it, at most
-// logDigestKeptPlain bytes of it.
+// is its last line that is not blank, at most logDigestKeptPlain bytes of it,
+// with the newline that the next line goes on behind.
 func logDigestPlainTail(plain []byte) []byte {
 	end := len(bytes.TrimRightFunc(plain, unicode.IsSpace))
+	if end == 0 {
+		return nil
+	}
 	start := bytes.LastIndexByte(plain[:end], '\n') + 1
 	start = max(start, end-logDigestKeptPlain)
 	for start < end && !utf8.RuneStart(plain[start]) {
 		start++
 	}
-	return append([]byte(nil), plain[start:]...)
+	return append(append([]byte(nil), plain[start:end]...), '\n')
 }
 
 // logDigestLatest are at most logDigestKeptCalls of the calls, the latest by

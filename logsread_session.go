@@ -27,7 +27,7 @@ var logReadNotExact = false
 type logReadSession struct {
 	at       where
 	attempts int // of the step, as run.json says
-	attempt  int // the attempt of the after's row, set when the digest reaches it; -1 when the digest knows
+	attempt  int // the attempt before the line of the after's row, given to the digest there; -1 when it knows
 	q        logQuery
 	after    *logRef
 	stats    *logReadStats

@@ -106,8 +106,8 @@ func (s *logReadSession) read0(from int64, times *logReadTimes, d *logDigest) {
 // resumeHere is where the next request behind the last row sent goes on, or
 // nil when it cannot: nothing was sent, too many rows wait, or what the
 // harness said is too long to keep, or the attempt of the after's row is not
-// known yet. The rows that wait are those not sent,
-// then those that the end of this range held back.
+// known yet. The rows that wait are those not sent, then those that the end of
+// this range held back.
 func (s *logReadSession) resumeHere() *logReadResume {
 	if s.sent == "" || len(s.rows)+len(s.held) > logReadKeptRows || s.attempt >= 0 {
 		return nil
