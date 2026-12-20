@@ -62,9 +62,9 @@ var _ = addEventCases(
 		answer := filepath.Join(s.folder("results"), night.ID, "1a-page.md")
 		write(t, answer, "<!doctype html><html><body>A page</body></html>")
 		must(t, os.Chmod(answer, 0))
-		e := idleEngine(t, s)
-		failed := got.named("run.overview_failed")
-		if len(failed) != 1 || failed[0].Run != night.ID || failed[0].Step != "1a-page.md" || !is(failed[0], "file", e.indexPath(&night)) || !strings.Contains(fieldText(failed[0].Data["err"]), "permission denied") {
+		idleEngine(t, s)
+		failed := got.named("run.overview_failed") // its file is the answer that cannot be read (events.md, section 10)
+		if len(failed) != 1 || failed[0].Run != night.ID || failed[0].Step != "1a-page.md" || !is(failed[0], "file", answer) || !strings.Contains(fieldText(failed[0].Data["err"]), "permission denied") {
 			t.Fatalf("overview failed: %+v", failed)
 		}
 	}},

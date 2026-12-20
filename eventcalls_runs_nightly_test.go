@@ -172,3 +172,36 @@ var _ = addEventCases(
 		}
 	}},
 )
+
+// TestMissedNightRan: no schedule.missed for a night that started, as its
+// marker .last-schedule says, when the log holds no record of it: at level
+// warn a night writes none, and an unclean stop leaves service.started of the
+// start before as the last record (review 2, log-2). The marker of an earlier
+// night does not hide a missed one.
+func TestMissedNightRan(t *testing.T) {
+	for name, back := range map[string]int{"this night": 0, "a week before": 7} {
+		t.Run(name, func(t *testing.T) {
+			got := captureEvents(t)
+			now := time.Now()
+			due := now.Add(-2 * time.Hour).Truncate(time.Minute)
+			earlier := now.Add(-8 * time.Hour).UTC().Truncate(time.Millisecond)
+			s := quietSettings(t, func(c config) { c["logs"]["level"] = "warn" })
+			s.values["schedule"]["start"] = due.In(s.zone).Format("15:04")
+			s.values["schedule"]["days"] = []string{due.In(s.zone).Weekday().String()}
+			folder := s.folder("logs")
+			must(t, os.MkdirAll(folder, 0750))
+			line := encodeRecord(record{Time: earlier, Level: "info", Event: "service.started", Message: "NightAgent 0.2.0 listening on 127.0.0.1:8080", Src: "service.go:39", def: serviceStarted}, fields{"version": "0.2.0", "mode": "serve", "address": "127.0.0.1:8080", "previous_stop": "clean", "runs": 0})
+			must(t, os.WriteFile(filepath.Join(folder, logFileName(earlier, 1)), append(line, '\n'), 0640))
+			scheduled := wall(due.In(s.zone), s.str("schedule", "start"))
+			write(t, filepath.Join(s.folder("results"), ".last-schedule"), scheduled.AddDate(0, 0, -back).Format(time.RFC3339))
+			idleEngine(t, s)
+			missed := got.named("schedule.missed")
+			if back == 0 && len(missed) > 0 {
+				t.Errorf("schedule.missed for a night that started: %+v", missed)
+			}
+			if back > 0 && (len(missed) != 1 || !isTime(missed[0], "due_at", due)) {
+				t.Errorf("missed: %+v", missed)
+			}
+		})
+	}
+}

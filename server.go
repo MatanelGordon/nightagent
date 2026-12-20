@@ -134,8 +134,9 @@ func (e *engine) route(w *answerWriter, r *http.Request, base string) (quiet boo
 }
 
 // polled says whether an open page asks for this again every few seconds: the
-// status of the runs, the lists of the Prompts and Schedules pages, and the
-// status and runs of an open schedule (events.md: not for status polling).
+// status of the runs, an open run older than those, the lists of the Prompts
+// and Schedules pages, and the status and runs of an open schedule (events.md:
+// not for status polling).
 func polled(method string, parts []string) bool {
 	if method != "GET" || len(parts) < 2 || parts[0] != "api" {
 		return false
@@ -143,6 +144,8 @@ func polled(method string, parts []string) bool {
 	switch {
 	case len(parts) == 2:
 		return parts[1] == "status" || parts[1] == "prompts" || parts[1] == "schedules"
+	case len(parts) == 3:
+		return parts[1] == "runs"
 	case len(parts) == 4 && parts[1] == "schedules":
 		return parts[3] == "status" || parts[3] == "runs"
 	}
