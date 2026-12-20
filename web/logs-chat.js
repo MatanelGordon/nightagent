@@ -108,22 +108,24 @@
   }
 
   // A new range: a running question ends, and earlier answers stay readable
-  // under a line, without links to rows that are gone.
+  // under a line "Earlier range" (F3), without links to rows that are gone. They
+  // are dimmed, so the answers of the new range below them stand apart.
   function newRange() {
     loop.stop(current, loop.NEW_RANGE);
     history = [];
     shown = new Set();
     suggestedFor = -1;
     parts.suggest.replaceChildren(); // they were made from the old rows
-    if (!entries.some(entry => !entry.earlier)) return;
-    for (const entry of entries) {
-      if (entry.earlier) continue;
+    const now = entries.filter(entry => !entry.earlier);
+    if (!now.length) return;
+    for (const entry of now) {
       entry.earlier = true;
+      entry.item.classList.add('chat-entry-earlier');
       draw(entry, true);
     }
     const line = el('li', 'chat-earlier', 'Earlier range');
     line.setAttribute('role', 'separator');
-    parts.log.append(line);
+    now[0].item.before(line);
   }
 
   // Up to four questions made from the loaded rows.

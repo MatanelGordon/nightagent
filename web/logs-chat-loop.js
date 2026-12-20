@@ -309,24 +309,28 @@
     const size = q.readSize;
     let text = '';
     let total = 0;
+    let failed = null; // {why, short}: the full text could not be read, so the model gets the short form and is told (9.2, 9.4)
     try {
       const response = await until(q, fetch('api/logs/raw?' + new URLSearchParams({ref: row.ref, view: 'text', offset: String((part - 1) * size), length: String(size)}),
         {signal: q.controller.signal, cache: 'no-store'}));
-      if (!response.ok) throw new Error('The full text is not there: ' + response.status);
-      const answer = await until(q, response.json());
+      const answer = await until(q, response.json().catch(() => ({})));
+      if (!response.ok) throw Object.assign(new Error(response.status === 404 ? 'The file of this row has been removed' : answer.error || 'The server answered ' + response.status), {status: response.status});
       text = String(answer.text ?? '');
       total = Number(answer.total) || text.length;
     } catch (error) {
       alive(q);
+      failed = {why: String(error.message || error).replace(/\.$/, ''), short: String(error.status || error.message || error)};
       const whole = row.message + '\n' + JSON.stringify(row.data ?? {});
       text = whole.slice((part - 1) * size, part * size);
       total = whole.length;
     }
     const count = Math.max(1, Math.ceil(total / size));
-    step.set('Read row ' + id + (count > 1 ? ', part ' + part + ' of ' + count : ''));
+    const parts = count > 1 ? ', part ' + part + ' of ' + count : '';
+    step.set('Read row ' + id + (failed ? ': its full text could not be read (' + oneLine(failed.short) + '), only its short form' : '') + parts);
     step.add(el('pre', 'chat-code', cut(text, 2000)));
-    noted(q, '- read ' + id + (part > 1 ? '/' + part : '') + ': part ' + part + ' of ' + count,
-      textResult('RESULT read ' + id + ': part ' + part + ' of ' + count + ', ' + row.time + ' ' + row.event + (row.step ? ' ' + row.step : '') + '\n' + text, [id]));
+    const said = failed ? 'the full text is not available (' + oneLine(failed.why) + '), only the short form' + parts : 'part ' + part + ' of ' + count;
+    noted(q, '- read ' + id + (part > 1 ? '/' + part : '') + ': ' + said,
+      textResult('RESULT read ' + id + ': ' + said + ', ' + row.time + ' ' + row.event + (row.step ? ' ' + row.step : '') + '\n' + text, [id]));
   }
 
   // The size of read parts in this question. It leaves room for the work so far at
@@ -355,13 +359,15 @@
       counts = (await until(q, logsDB.query("select event, count(*) from logs where event like 'session.%' and run = " + literal(run) + ' and step = ' + literal(name) + ' group by event order by 2 desc', {owner: 'chat', limit: 50}))).rows;
       rows = counts.reduce((sum, [, n]) => sum + n, 0);
       note = ', loaded already';
-    } else if (state.rows >= MOST_ROWS) {
-      note = ', not added: the page holds the most rows it can';
     } else {
-      const added = await until(q, logsPage.addStep(run, name));
+      const added = state.rows >= MOST_ROWS ? {added: false, message: 'the page holds the most rows it can.'} : await until(q, logsPage.addStep(run, name));
+      if (!added.added) { // the reason, never "0 rows" (F1, 9.4)
+        step.set('Could not add the session of ' + name.replace(/\.md$/, '') + ': ' + added.message);
+        return noted(q, '- load ' + run + '/' + name + ': not added: ' + added.message, textResult('RESULT load ' + run + '/' + name + ': the session could not be added: ' + added.message));
+      }
       rows = added.rows || 0;
       counts = Object.entries(added.events || {}).sort((a, b) => b[1] - a[1]);
-      note = (added.session && added.session !== 'kept' ? ', session ' + added.session : '') + (added.reason === 'limit' ? ', stopped at the limit of the page' : '');
+      note = (added.session && added.session !== 'kept' ? ', session ' + added.session : '') + (added.reason ? ', only part of it: ' + added.message.replace(/\.$/, '') : '');
     }
     step.set('Added the session of ' + name.replace(/\.md$/, '') + ': ' + number(rows) + ' rows' + note);
     noted(q, '- load ' + run + '/' + name + ': ' + number(rows) + ' rows' + note, tableResult('load ' + run + '/' + name + ', ' + number(rows) + ' rows' + note, ['event', 'rows'], counts, false));

@@ -4,7 +4,8 @@
 // a call refused with 413 is sent again with half its results, for every kind; a
 // retry never takes the call kept for the answer; 409s count as calls and are
 // tried again each second, ten times; row links are checked against the rows of
-// this load; read parts keep one size; log text cannot close <results>; the
+// this load; read parts keep one size, and a read or a load that fails says so;
+// log text cannot close <results>; the
 // Report model settings are one click away when the model cannot be used; and a
 // new range clears the old suggestions. Also two tabs that ask at once, and the
 // limits of one question at chat_context 8,000 (A16), at both widths. The model's
@@ -15,7 +16,7 @@
 const assert = require('node:assert/strict');
 const {helpers, settings} = require('./e2e-logs-chat.cjs');
 
-const {madeNight, chatPage, ask, lastEntry, one, modelCalls, withinLimit, WHY, FAILED, CALLS, sleep} = helpers;
+const {madeNight, chatPage, ask, lastEntry, one, modelCalls, withinLimit, WHY, RUN, FAILED, CALLS, sleep} = helpers;
 const BUSY = 'Another question is being answered. Try again in a moment.';
 const CHAT = url => url.pathname.endsWith('/api/logs/chat');
 const only = new Set((process.env.CHAT_CALLS_ONLY || '').split(',').filter(Boolean));
@@ -245,6 +246,52 @@ async function suggestions(t, night) {
   await page.close();
 }
 
+// browser-3: a row whose full text cannot be read (its file was removed): the step
+// and the model are told so, and the model gets the short form.
+async function readGone(t, night) {
+  t.allow(/status of 404/);
+  const page = await chatPage(t, 1440, night);
+  const id = await one(page, "select id from logs where event = 'step.failed' order by ts, id limit 1");
+  const ref = await one(page, 'select ref from logs where id = ' + id);
+  await page.route(url => url.pathname.endsWith('/api/logs/raw') && url.searchParams.get('ref') === ref, route => route.fulfill({status: 404, json: {error: 'There is no such file.'}}));
+  const bodies = [];
+  await script(page, body => {
+    bodies.push(body);
+    if (body.kind !== 'action') return null;
+    return bodies.filter(item => item.kind === 'action').length === 1 ? {action: 'read', target: String(id)} : {action: 'answer'};
+  });
+  const {entry} = await ask(page, 'What did the failed command print?');
+  await page.unroute(CHAT);
+  assert.ok(entry.steps.includes('Read row ' + id + ': its full text could not be read (404), only its short form'), JSON.stringify(entry.steps));
+  const next = bodies.filter(body => body.kind === 'action')[1];
+  assert.ok(next.results.includes('RESULT read ' + id + ': the full text is not available (The file of this row has been removed), only the short form'), next.results.slice(0, 300));
+  assert.match(next.work, new RegExp('^- read ' + id + ': the full text is not available', 'm'), next.work);
+  await page.close();
+}
+
+// browser-2: a session that the chat cannot add gives the step and the model the
+// reason, never "0 rows", and is not counted as loaded.
+async function loadFails(t, night) {
+  t.allow(/status of 429/);
+  const page = await chatPage(t, 1440, night);
+  const refused = 'More than four range, download or ZIP requests run at once.';
+  await page.route(url => url.pathname.endsWith('/api/logs/range') && url.searchParams.getAll('step').length > 0, route => route.fulfill({status: 429, json: {error: refused}}));
+  const bodies = [];
+  await script(page, body => {
+    bodies.push(body);
+    if (body.kind !== 'action') return null;
+    return bodies.filter(item => item.kind === 'action').length === 1 ? {action: 'load', target: RUN + '/' + FAILED} : {action: 'answer'};
+  });
+  const {entry} = await ask(page, 'Load the session of the failed step.');
+  await page.unroute(CHAT);
+  assert.ok(entry.steps.includes('Could not add the session of 02a-refactor: ' + refused), JSON.stringify(entry.steps));
+  const next = bodies.filter(body => body.kind === 'action')[1];
+  assert.ok(next.results.includes('RESULT load ' + RUN + '/' + FAILED + ': the session could not be added: ' + refused), next.results.slice(0, 300));
+  assert.match(next.work, new RegExp('^- load ' + RUN + '/' + FAILED + ': not added: ', 'm'), next.work);
+  assert.equal(await page.evaluate(source => logsDB.state.sources.includes(source), RUN + '/' + FAILED), false);
+  await page.close();
+}
+
 // A second tab waits its turn, and says so after ten seconds.
 async function twoTabs(t, width, night) {
   const first = await chatPage(t, width, night);
@@ -290,7 +337,7 @@ async function budget(t, width, night) {
   await t.restart({logs: {chat_context: 16000, chat_rounds: 8}});
 }
 
-const FLOWS = {halved, lastCall, busy, links, readParts, escaped, settingsLink, suggestions};
+const FLOWS = {halved, lastCall, busy, links, readParts, escaped, settingsLink, suggestions, readGone, loadFails};
 const AT_BOTH_WIDTHS = {twoTabs, budget};
 
 module.exports = {
