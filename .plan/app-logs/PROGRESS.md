@@ -33,7 +33,7 @@
 | F1 | fix-calls, fix-log, fix-reader | Claude | | **merged** 10:00–10:40: every finding of their briefs fixed with a test (see their reports in `agents/`); coordinator fixed a flaky report test (it raced `report.incomplete`, 60 runs green now) |
 | F1 | fix-page | Claude | | **merged** 11:05: all its findings but part of page-6 (see round1.md); found Stop dropping rows before 1 MB. Coordinator: the chat's Stop test now times from the page's click; all eight parts 3× in a row |
 | R2 | review round 2 | 5 Claude + Nemotron | snapshot f32f4ab | **done** 12:15: 48 findings — server 6 (1 CRITICAL), security 7 (2 HIGH), log 7, browser 10 (3 HIGH), docs 15 (1 HIGH), nemotron 3 (1 HIGH). Round 1's security fixes confirmed by both. Rejected: docs-14 (loopback address in screenshots). Done already: docs-15 (version) |
-| F2 | fix2-reader, fix2-core, fix2-browser, fix2-docs | Claude | `.wt-nightagent-logs/fix2-*` | running since 12:20 |
+| F2 | fix2-reader, fix2-core, fix2-browser, fix2-docs | Claude | `.wt-nightagent-logs/fix2-*` | started 12:20 on 2026-12-19; all four stopped at the weekly usage limit (reset 2026-12-20 16:00); fix2-docs had committed docs-7. Resumed 2026-12-21 |
 | V | vm-check | Claude | | **merged** 12:55 (scripts and RESULTS.md in `gates/vm/`): `make dist` 0.2.0 with Go 1.26.11; offline check PASS (network cut with `unshare --net`); checks 1–5 PASS; check 6 FAIL by a bug older than this work (F1: after `run-now` as root, run.json is root's 0600 and `recover` fails, so systemd restarts the service forever) — not fixed here, named in the PR; F2 (MIGRATION.md and the 0.1.1 zip in `release/`) sent to fix2-docs |
 | 4 | page-join | Claude | | **merged** 10:45: night part (fails only on defect A until fix-page), TestLogSecrets (found defect B: a private key on stderr leaked into raw lines and the ZIP — fixed by the coordinator with a unit test), packaged check lines, docs, screenshots (Settings pictures retaken without a home folder). Merged branch: 260 Go tests |
 | 3 | page-sql | Claude | | **merged** 07:20: sql part 5 runs in a row; CONTRACTs: e2e.cjs empty-area check (relaxed by the coordinator, also the frame part's "0 rows" under a base path), no `logsPage` call to bring a part to the front without input (Show in list clicks the List tab) |
@@ -61,6 +61,7 @@
 - Workers of one package clash on top-level names (types and test helpers). Merges are checked with `go vet` at once.
 
 ## Problems
+- 2026-12-19 ~13:00: the weekly Claude usage limit stopped all four round 2 fix workers; they were resumed after the reset (2026-12-21).
 - 2026-12-19: the worker convention `HANDOFF.md` collides with the project's own `HANDOFF.md`. Briefs now use `WORKER-HANDOFF.md`.
 - 2026-12-19: Nemotron reported DONE over placeholder code with tests that did not check it. Every Nemotron result is read line by line before merging.
 - 2026-12-19: Go 1.21.1 test binaries abort on this macOS. Solved by the user's update to Go 1.27.5.
