@@ -50,7 +50,7 @@ func logDownloadFile(w http.ResponseWriter, r *http.Request, q logQuery, zone *t
 // first byte, and after it with request.failed, unless the client went away.
 func (o *logDownloadWriter) finish(r *http.Request, err error) {
 	if err != nil && !o.started {
-		logsFailed(o.w, r, err)
+		logsFailedEarly(o.w, r, err)
 		return
 	}
 	if sent := o.buf.Flush(); err == nil {

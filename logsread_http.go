@@ -71,6 +71,16 @@ func logsFailed(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
+// logsFailedEarly answers an error before the first byte of the answer, unless
+// the client went away, which is no failure of NightAgent and waits for no
+// answer: the operator pressed Stop or chose a new range while it was read.
+func logsFailedEarly(w http.ResponseWriter, r *http.Request, err error) {
+	if r.Context().Err() != nil {
+		return
+	}
+	logsFailed(w, r, err)
+}
+
 // logsReader is the reader of a range, e.logRange.
 type logsReader func(ctx context.Context, q logQuery, each func(logRow) error) (logEnd, error)
 
@@ -83,7 +93,7 @@ func logsStreamRange(w http.ResponseWriter, r *http.Request, q logQuery, read lo
 		err = out.line(end)
 	}
 	if err != nil && !out.sent {
-		logsFailed(w, r, err)
+		logsFailedEarly(w, r, err)
 		return
 	}
 	if sent := out.flush(); err == nil {
