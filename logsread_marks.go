@@ -37,11 +37,12 @@ type logReadMarks struct {
 // with that row as its after sends the rows made and not sent, and goes on
 // with the next line, as one read of the log would.
 type logReadResume struct {
-	sent   string // the ref of the last row sent
-	end    int64  // where the next line begins
-	rows   []logRow
-	digest logDigestState
-	times  logReadTimesState
+	sent    string // the ref of the last row sent
+	secrets string // logReadSecretsKey when its rows were made
+	end     int64  // where the next line begins
+	rows    []logRow
+	digest  logDigestState
+	times   logReadTimesState
 }
 
 var logReadMarked = struct {

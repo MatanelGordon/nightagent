@@ -40,6 +40,7 @@ type logReadSession struct {
 	rows     []logRow // of the current line, still to send
 	held     []logRow // rows of the last request at or after to, kept for the next one
 	sent     string
+	secrets  string // logReadSecretsKey before the rows were made
 	ended    bool
 	begin    int64             // where this request began to read the log
 	end      int64             // where the line after the last one digested begins
@@ -78,6 +79,7 @@ func logReadSessionOpen(path string, at where, attempts int, q logQuery, after *
 // the last request behind the same after ended, or a window before the after.
 func (s *logReadSession) start() error {
 	s.marks = logReadMarksOf(s.path, s.file.info)
+	s.secrets = logReadSecretsKey() // before any row is made
 	switch resume := s.marks.resume; {
 	case s.after == nil && s.file.info.ModTime().Before(s.q.From.Add(-logReadSlack)):
 		s.ended = true // it ended before the range
@@ -88,7 +90,7 @@ func (s *logReadSession) start() error {
 	case s.after.Offset >= s.file.size():
 		s.stats.note = logReadNoteRemoved // not the step log of that row any more
 		s.ended = true
-	case resume != nil && resume.sent == s.after.String():
+	case resume != nil && resume.sent == s.after.String() && resume.secrets == s.secrets:
 		return s.goOn(*resume)
 	default:
 		nothing, err := s.nothingNew()

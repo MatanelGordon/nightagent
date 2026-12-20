@@ -117,5 +117,5 @@ func (s *logReadSession) resumeHere() *logReadResume {
 		return nil
 	}
 	rows := append(append([]logRow(nil), s.rows...), s.held...)
-	return &logReadResume{sent: s.sent, end: s.end, rows: rows, digest: st, times: s.timed}
+	return &logReadResume{sent: s.sent, secrets: s.secrets, end: s.end, rows: rows, digest: st, times: s.timed}
 }

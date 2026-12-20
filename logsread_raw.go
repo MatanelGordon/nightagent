@@ -40,7 +40,8 @@ func (e *engine) logRawText(text, view string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
-	if kept, ok := logRawKeptText(ref.String(), view, f); ok {
+	secrets := logReadSecretsKey() // before the text is made, which may then hide more, never less
+	if kept, ok := logRawKeptText(ref.String(), view, secrets, f); ok {
 		return kept, nil
 	}
 	whole, stable := "", true
@@ -52,7 +53,7 @@ func (e *engine) logRawText(text, view string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	logRawKeep(logRawEntry{ref: ref.String(), view: view, file: f.info, stable: stable, text: whole})
+	logRawKeep(logRawEntry{ref: ref.String(), view: view, secrets: secrets, file: f.info, stable: stable, text: whole})
 	return whole, nil
 }
 
