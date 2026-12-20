@@ -234,11 +234,11 @@ events(name, level, area, meaning, hint, fields)
 
 **Ask** answers questions about the loaded rows with the report model, `report.url` and `report.model`. It offers up to four questions made from the rows, such as "Why did 02a-refactor fail?". Type your own and press Enter.
 
-The model looks things up on its own. It runs SQL on the loaded rows, reads the full text of a row, and adds the session of a step in the range when it needs it. The chat shows each lookup while it happens, such as "Ran SQL: 6 rows" or "Added the session of 02a-refactor: 2,812 rows", and each opens to show the query and its result. The answer appears word by word. Its row numbers, such as #1204, are links that open the row in the list; a number the model was never shown stays plain text, marked "not checked". A query that the model recommends comes with **Open in editor** and **Run**. Under the answer you see how many lookups, calls and tokens it took.
+The model looks things up on its own. It runs SQL on the loaded rows, reads the full text of a row, and adds the session of a step in the range when it needs it. The chat shows each lookup while it happens, such as "Ran SQL: 6 rows" or "Added the session of 02a-refactor: 2,812 rows", and each opens to show the query and its result. The answer appears word by word. Its row numbers, such as #1204, are links that open the row in the list; a number the model was never shown stays plain text, marked "not checked". A query that the model recommends is checked by SQLite and comes with **Open in editor**, **Run** and **Show in list**. Under the answer you see how many lookups, calls and tokens it took.
 
 Follow-up questions know the last answers. **Stop** ends a question at once and keeps what was found, and **New chat** clears the conversation. A new range ends a running question; earlier answers stay readable under the line "Earlier range", without links. The conversation is kept only until the tab is reloaded.
 
-If no report model is set, or it cannot be reached, the panel says so and links to Settings. The rest of the page works. One question at a time is answered, for all browsers together: another tab waits up to ten seconds for its turn.
+If no report model is set, or it cannot be reached, the panel says so and links to Settings. The rest of the page works. One call to the model runs at a time, for all browsers together. A call of another tab tries again every second, up to ten times, so two questions take turns call by call. When the other call takes longer, for example while its answer is still streaming, the question ends with "Another question is being answered. Try again in a moment." Each try counts as a call of the question.
 
 <table>
   <tr>
@@ -251,9 +251,10 @@ If no report model is set, or it cannot be reached, the panel says so and links 
 
 Each call goes from your browser to NightAgent, and from NightAgent to `report.url` only, with the report's token and the same rules as the reports: no proxy and no redirects. The panel names that host. A call carries:
 
-- your question, and the last two questions and answers of this load, shortened;
-- an overview that the browser computes with SQL: the range, how many rows of each level and event, the runs and the failed steps;
-- the excerpts that the model looked up: the rows of its queries, cut to 160 characters per cell, and the full text of the rows it read;
+- your question, up to 1,500 characters, and the last two questions and answers of this load, each answer cut to 1,200 characters;
+- an overview that the browser computes with SQL: the range, how many rows of each level, the 12 most frequent events with their counts, the steps and sessions in the range, up to 6 runs, and the last 4 failed steps with their error, cut to 160 characters;
+- one line for each lookup so far, with its query or target and its result in short;
+- the excerpts that the model looked up: the rows of its queries, cut to 160 characters per cell; for a scan, the time, event, step, message and fields of each chosen row, the message up to 1,200 and the fields up to 600 characters, in up to six calls; the full text of the rows it read, up to 6,000 characters per call; and for a session it added, how many rows of each event it has;
 - the instructions of `logs.chat_template`, with the tables and the list of events.
 
 Nothing else of the log leaves the VM, and NightAgent keeps no conversation. Before a call is sent, the server hides the secrets that it knows, as in the log files (see [What is hidden](#what-is-hidden-and-what-cannot-be)). **That cannot be complete.** A secret in a form that nobody recognises reaches the model server as the agent printed it. Do not use the chat with a model server that should not see what your agents print.
@@ -379,4 +380,4 @@ The tab **Logs** in Settings, or the section `logs` of the YAML file. [Configura
 
 Apart from the folder, a change applies at once: the level and the size from the next record, the removal settings from the removal that a save starts, `step_max_mb` from the next attempt, and the chat settings from the next call. One MB is 1,048,576 bytes.
 
-Releases without the log, such as 0.1.1, refuse a settings file with a `logs` section or `folders.logs`, and saving from Settings writes both. Remove them before you go back to such a release. [Migration](MIGRATION.md) has the steps.
+Releases without the log, such as 0.1.1, refuse a settings file with a `logs` section or `folders.logs`. Saving from Settings writes both, and also the `recurring` section and `folders.scheduled`, which 0.1.1 refuses too. Remove all four before you go back to such a release. [Migration](MIGRATION.md) has the steps.
