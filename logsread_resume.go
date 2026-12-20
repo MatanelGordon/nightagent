@@ -52,9 +52,10 @@ func (s *logReadSession) goOn(r logReadResume) error {
 		return err
 	}
 	times.goOn(r.times)
-	for _, row := range r.rows {
+	for i, row := range r.rows {
 		if !s.q.To.IsZero() && row.TS >= s.q.To.UnixMilli() {
 			s.ended = true
+			s.held = r.rows[i:] // not sent at this to, but by the next request behind the same row
 			break
 		}
 		s.rows = append(s.rows, row)
@@ -71,14 +72,16 @@ func (s *logReadSession) read0(from int64, times *logReadTimes, d *logDigest) {
 
 // resumeHere is where the next request behind the last row sent goes on, or
 // nil when it cannot: nothing was sent, too many rows wait, or what the
-// harness said is too long to keep.
+// harness said is too long to keep. The rows that wait are those not sent,
+// then those that the end of this range held back.
 func (s *logReadSession) resumeHere() *logReadResume {
-	if s.sent == "" || len(s.rows) > logReadKeptRows {
+	if s.sent == "" || len(s.rows)+len(s.held) > logReadKeptRows {
 		return nil
 	}
 	st, small := s.digest.state()
 	if !small {
 		return nil
 	}
-	return &logReadResume{sent: s.sent, end: s.end, rows: append([]logRow(nil), s.rows...), digest: st, times: s.timed}
+	rows := append(append([]logRow(nil), s.rows...), s.held...)
+	return &logReadResume{sent: s.sent, end: s.end, rows: rows, digest: st, times: s.timed}
 }

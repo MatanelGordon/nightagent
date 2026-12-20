@@ -36,6 +36,7 @@ type logReadSession struct {
 	digest *logDigest
 	marks  logReadMarks
 	rows   []logRow // of the current line, still to send
+	held   []logRow // rows of the last request at or after to, kept for the next one
 	sent   string
 	ended  bool
 	begin  int64             // where this request began to read the log

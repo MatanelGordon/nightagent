@@ -235,3 +235,27 @@ func TestLogRangeMarksOldest(t *testing.T) {
 		t.Fatalf("%d remembered; the one used again %t, the oldest %t", len(logReadMarked.logs), first, second)
 	}
 }
+
+// TestLogRangeResumeTo: a request behind a row whose to ends before the rows
+// that the last request made and did not send leaves them for the next one,
+// so no row goes missing (A8), whatever its to was.
+func TestLogRangeResumeTo(t *testing.T) {
+	ms := func(seconds int) int64 { return logReadTestDay.Add(time.Duration(seconds) * time.Second).UnixMilli() }
+	at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
+	e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step))
+	two := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"Bash","input":{"command":"one"}},{"type":"tool_use","id":"b","name":"Bash","input":{"command":"two"}}]}}`
+	logReadTestSession(t, s, at, []string{"[NightAgent] first", two, "[NightAgent] later"}, []int64{ms(1), ms(10), ms(20)}, time.Time{})
+	q := logQuery{From: logReadTestDay, Steps: []where{at}}
+	_, whole, _ := logReadTestRange(t, e, q)
+	q.MaxRows = 2 // "first" and "Bash: one"; "Bash: two" waits
+	_, parts, end := logReadTestRange(t, e, q)
+	early := q
+	early.MaxRows, early.After, early.To = 0, logReadTestAfter(t, end), logReadTestDay.Add(5*time.Second)
+	_, rows, end := logReadTestRange(t, e, early)
+	if len(rows) != 0 {
+		t.Fatalf("a to before the waiting rows gave %q", logReadTestMessages(rows))
+	}
+	q.MaxRows, q.After = 0, logReadTestAfter(t, end)
+	_, rows, _ = logReadTestRange(t, e, q)
+	logReadTestSame(t, "behind a request with an earlier to", append(parts, rows...), whole)
+}
