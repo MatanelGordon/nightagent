@@ -133,16 +133,21 @@ mv -f "$prefix/bin/.nightagent.new" "$prefix/bin/nightagent"
 for fake in fake-claude fake-vllm; do
   install -m 0755 "$archive/testdata/bin/$fake-linux-$arch" "$prefix/bin/$fake"
 done
-# JavaScript schedules run with the Node on the PATH of NightAgent, or else with the one in its own folder.
+# JavaScript schedules run with the Node of this host, or else with the one in this release.
+# That one has its own name, because PREFIX can be a folder with a Node of the host.
 provide_node() { # PATH
-  ! as_account env PATH="$1" node --version >/dev/null 2>&1 || return 0
-  install -m 0755 "$archive/bin/node-linux-$arch" "$prefix/bin/.node.new"
-  if version=$("$prefix/bin/.node.new" --version 2>/dev/null); then
-    mv -f "$prefix/bin/.node.new" "$prefix/bin/node"
-    printf 'NightAgent found no Node here, so Node %s was installed for JavaScript schedules: %s\n' "$version" "$prefix/bin/node"
+  node=$prefix/bin/nightagent-node
+  if as_account env PATH="$1" node --version >/dev/null 2>&1; then
+    rm -f "$node"
+    return 0
+  fi
+  install -m 0755 "$archive/bin/node-linux-$arch" "$node.new"
+  if version=$("$node.new" --version 2>/dev/null); then
+    mv -f "$node.new" "$node"
+    printf 'NightAgent found no working Node here, so Node %s was installed for JavaScript schedules: %s\n' "$version" "$node"
   else
-    rm -f "$prefix/bin/.node.new"
-    printf 'This system has no Node, and the one in this release does not run on it. Only JavaScript schedules need it.\n' >&2
+    rm -f "$node.new"
+    printf 'This system has no working Node, and the one in this release does not run on it. Only JavaScript schedules need it.\n' >&2
   fi
 }
 for folder in templates share; do

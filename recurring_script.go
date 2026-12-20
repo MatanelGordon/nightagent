@@ -22,7 +22,8 @@ const (
 )
 
 // Node reports an error as "/path/next.js:2", the source line and "TypeError: text".
-// A stack line with "next.js:2:7" shows that the script was already running.
+// An error with a stack line such as "next.js:2:7", or with no line at all, comes
+// from a script that was already running.
 var (
 	scriptErrorLine  = regexp.MustCompile(`next\.js:(\d+)`)
 	scriptErrorText  = regexp.MustCompile(`(?m)^([A-Z][A-Za-z]*Error)\b.*`)
@@ -119,8 +120,8 @@ func (r *scriptRunner) acquire(ctx context.Context, slot chan struct{}) (func(),
 	}
 }
 
-// run starts Node on a copy of the script in an empty folder. It gets the given
-// variables and none of the service's own, which hold passwords and tokens.
+// run starts Node on a copy of the script in a folder of its own. The script gets
+// the given variables and none of the service's, which hold passwords and tokens.
 func (r *scriptRunner) run(ctx context.Context, slot chan struct{}, source []byte, env []string, flags ...string) (string, error) {
 	release, err := r.acquire(ctx, slot)
 	if err != nil {
@@ -136,8 +137,11 @@ func (r *scriptRunner) run(ctx context.Context, slot chan struct{}, source []byt
 		return "", runtimeUnavailable(err)
 	}
 	defer os.RemoveAll(dir)
-	if err = os.WriteFile(filepath.Join(dir, scheduleScriptFile), source, 0600); err != nil {
-		return "", runtimeUnavailable(err)
+	// Without a package.json here, Node would follow one in the shared folder above.
+	for name, content := range map[string][]byte{scheduleScriptFile: source, "package.json": []byte("{}")} {
+		if err = os.WriteFile(filepath.Join(dir, name), content, 0600); err != nil {
+			return "", runtimeUnavailable(err)
+		}
 	}
 	limited, cancel := context.WithTimeout(ctx, scriptTimeout)
 	defer cancel()
@@ -157,7 +161,8 @@ func (r *scriptRunner) run(ctx context.Context, slot chan struct{}, source []byt
 		return "", scriptError("script_timeout", fmt.Sprintf("The script did not finish within %s.", scriptTimeout))
 	case errors.As(err, &exit):
 		return "", describeFailure(problem.text.String())
-	case err != nil:
+	// A program that the script left behind can hold the output open. The script itself is done.
+	case err != nil && !errors.Is(err, exec.ErrWaitDelay):
 		return "", runtimeUnavailable(err)
 	}
 	return output.text.String(), nil
@@ -179,8 +184,8 @@ func (o *scriptOutput) Write(part []byte) (int, error) {
 	return o.text.Write(part)
 }
 
-// hostNode finds the Node of this host, or else the one that the installer puts
-// next to NightAgent when there is none.
+// hostNode finds the Node that the installer put next to NightAgent, which it does
+// when the host has no working one, or else the Node of the host.
 func hostNode() (string, error) {
 	executable, err := os.Executable()
 	if err != nil {
@@ -190,11 +195,10 @@ func hostNode() (string, error) {
 }
 
 func findNode(beside string) (string, error) {
-	if node, err := exec.LookPath("node"); err == nil {
-		return node, nil
-	}
-	if node, err := exec.LookPath(filepath.Join(beside, "node")); err == nil {
-		return node, nil
+	for _, name := range []string{filepath.Join(beside, "nightagent-node"), "node"} {
+		if node, err := exec.LookPath(name); err == nil {
+			return node, nil
+		}
 	}
 	return "", errors.New("there is no node on the PATH of NightAgent. Install Node.js 24, or run the NightAgent installer again")
 }
@@ -213,7 +217,8 @@ func runtimeUnavailable(err error) *scheduleError {
 // error that the script threw, because issues appear in lists and logs.
 func describeFailure(problem string) *scheduleError {
 	where := "."
-	if line := scriptErrorLine.FindStringSubmatch(problem); line != nil {
+	line := scriptErrorLine.FindStringSubmatch(problem)
+	if line != nil {
 		where = " on line " + line[1] + "."
 	}
 	thrown := scriptErrorText.FindStringSubmatch(problem)
@@ -222,7 +227,7 @@ func describeFailure(problem string) *scheduleError {
 		return scriptError("script_limit", fmt.Sprintf("The script used more than %d MiB of memory.", scriptMemoryMB))
 	case thrown == nil:
 		return scriptError("script_error", "The script failed"+where)
-	case thrown[1] == "SyntaxError" && !scriptErrorStack.MatchString(problem):
+	case thrown[1] == "SyntaxError" && line != nil && !scriptErrorStack.MatchString(problem):
 		return scriptError("script_syntax", thrown[0]+where)
 	}
 	return scriptError("script_error", "The script threw a "+thrown[1]+where)

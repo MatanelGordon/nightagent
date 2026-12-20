@@ -25,6 +25,7 @@ func TestRecurringScriptResults(t *testing.T) {
 		"warnings are ignored":  {`console.error("careful"); console.log("2026-12-18T10:00:00Z")`, "2026-12-18T10:00:00Z"},
 		"local time of the job": {`const d = new Date(process.env.AFTER); d.setHours(12); console.log(d.toISOString())`, "2026-12-18T10:00:00Z"},
 		"modules of Node":       {`console.log("2026-12-18T10:00:00Z" + require("node:os").EOL)`, "2026-12-18T10:00:00Z"},
+		"program left behind":   {`require("node:child_process").execSync("sleep 3 &", {stdio: "inherit"}); console.log("2026-12-18T10:00:00Z")`, "2026-12-18T10:00:00Z"},
 		"no service variables":  {`console.log(process.env.NIGHTAGENT_SERVER_PASSWORD ? "" : "2026-12-18T10:00:00Z")`, "2026-12-18T10:00:00Z"},
 	} {
 		test := test
@@ -47,6 +48,7 @@ func TestRecurringScriptFailures(t *testing.T) {
 		"control character": {"/(?<=\x1b[31m/", "script_syntax", "on line 1."},
 		"thrown after":      {valid + "\nthrow new TypeError('private text')", "script_error", "The script threw a TypeError on line 2."},
 		"thrown while read": {"JSON.parse('private text')", "script_error", "The script threw a SyntaxError on line 1."},
+		"thrown later":      {"Promise.resolve('private text').then(JSON.parse)", "script_error", "The script threw a SyntaxError."},
 		"thrown value":      {"throw 'private text'", "script_error", "The script failed on line 1."},
 		"rejected promise":  {"Promise.reject(new RangeError('private text'))", "script_error", "The script threw a RangeError on line 1."},
 		"exit code":         {valid + "; process.exit(3)", "script_error", "The script failed."},
@@ -91,19 +93,19 @@ func TestRecurringScriptCheckDoesNotRun(t *testing.T) {
 	wantCode(t, runner.check(context.Background(), []byte("for (")), "script_syntax")
 }
 
-// Node can be on the PATH or next to NightAgent, where the installer puts it.
+// The installer puts a Node next to NightAgent only when the one on the PATH does not work.
 func TestRecurringScriptFindsNode(t *testing.T) {
-	onPath, err := findNode("")
+	onPath, err := findNode(t.TempDir())
 	must(t, err)
-	beside := t.TempDir()
-	must(t, os.Symlink(onPath, filepath.Join(beside, "node")))
-	if got, err := findNode(beside); err != nil || got != onPath {
-		t.Fatalf("got %s, %v instead of the one on the PATH", got, err)
+	if filepath.Base(onPath) != "node" {
+		t.Fatalf("got %s instead of the one on the PATH", onPath)
 	}
-	t.Setenv("PATH", t.TempDir())
-	if got, err := findNode(beside); err != nil || got != filepath.Join(beside, "node") {
+	beside := t.TempDir()
+	must(t, os.Symlink(onPath, filepath.Join(beside, "nightagent-node")))
+	if got, err := findNode(beside); err != nil || got != filepath.Join(beside, "nightagent-node") {
 		t.Fatalf("got %s, %v", got, err)
 	}
+	t.Setenv("PATH", t.TempDir())
 	runner := newScriptRunner()
 	_, err = runner.next(context.Background(), runner.live, []byte(fridayScript), "UTC", time.Now())
 	if issue := wantCode(t, err, "runtime_unavailable"); !strings.Contains(issue.Message, "Node.js") {
@@ -111,6 +113,18 @@ func TestRecurringScriptFindsNode(t *testing.T) {
 	}
 	// A draft can be saved without Node. Nothing runs it.
 	must(t, runner.check(context.Background(), []byte("for (")))
+}
+
+// Anyone on the host can leave files in the shared temporary folder.
+func TestRecurringScriptIgnoresSharedFolder(t *testing.T) {
+	shared := t.TempDir()
+	t.Setenv("TMPDIR", shared)
+	for _, content := range []string{"{broken", `{"type":"module"}`} {
+		must(t, os.WriteFile(filepath.Join(shared, "package.json"), []byte(content), 0600))
+		runner := newScriptRunner()
+		_, err := runner.next(context.Background(), runner.live, []byte(`require("node:os"); `+fridayScript), "UTC", time.Now())
+		must(t, err)
+	}
 }
 
 func TestRecurringScriptSlots(t *testing.T) {
