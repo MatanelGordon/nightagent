@@ -83,6 +83,7 @@ func (o *logDownloadWriter) Write(p []byte) (int, error) {
 		o.w.Header().Set("Content-Type", o.kind)
 		o.w.Header().Set("Content-Disposition", `attachment; filename="`+o.name+`"`)
 	}
+	logsWriteSoon(o.w)
 	n, err := o.w.Write(p)
 	if err != nil {
 		o.failed = err
