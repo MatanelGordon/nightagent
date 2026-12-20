@@ -117,11 +117,11 @@ func (e *engine) route(w *answerWriter, r *http.Request, base string) (quiet boo
 	}
 	if view := e.runView(parts); view != nil && r.Method == "GET" {
 		e.readRuns(w, r, view)
-		return polled(r.Method, parts)
+		return polled(r.Method, parts, w.status)
 	}
 	if strings.HasPrefix(path, "/api/") {
 		e.api(w, r, parts[1:])
-		return polled(r.Method, parts)
+		return polled(r.Method, parts, w.status)
 	}
 	if servePage(w, r, s, base, parts) {
 		return false
@@ -136,8 +136,9 @@ func (e *engine) route(w *answerWriter, r *http.Request, base string) (quiet boo
 // polled says whether an open page asks for this again every few seconds: the
 // status of the runs, an open run older than those, the lists of the Prompts
 // and Schedules pages, and the status and runs of an open schedule (events.md:
-// not for status polling).
-func polled(method string, parts []string) bool {
+// not for status polling). A run that is not there is a 4xx answer, which
+// events.md keeps at debug.
+func polled(method string, parts []string, status int) bool {
 	if method != "GET" || len(parts) < 2 || parts[0] != "api" {
 		return false
 	}
@@ -145,7 +146,7 @@ func polled(method string, parts []string) bool {
 	case len(parts) == 2:
 		return parts[1] == "status" || parts[1] == "prompts" || parts[1] == "schedules"
 	case len(parts) == 3:
-		return parts[1] == "runs"
+		return parts[1] == "runs" && status == http.StatusOK
 	case len(parts) == 4 && parts[1] == "schedules":
 		return parts[3] == "status" || parts[3] == "runs"
 	}
