@@ -69,9 +69,11 @@ func (e *engine) dispatch(now time.Time) {
 // advance moves the steps of an unfinished run on: it skips those behind a
 // failed step, ends those that ran out of time, launches the next ones, and
 // finishes the run when every step has ended. owner says whether the run may
-// launch steps.
+// launch steps. Each change is saved before its record; after a save that
+// failed (e.fault), nothing more moves.
 func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 	changed := false
+	save := func() error { return e.persist(r) }
 	chainState := map[string]string{}
 	blocker := map[string]string{} // the step that blocked its chain
 	active := map[string]bool{}
@@ -82,23 +84,26 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 	}
 	allDone := true
 	for _, p := range r.Steps {
+		if e.fault != nil {
+			return false
+		}
 		previous := chainState[p.Chain]
 		idle := !terminal(p.Status) && e.workers[job{r.ID, p.Name}] == nil
 		stopped := !r.Stop.IsZero() && !now.Before(r.Stop)
 		moved := true
 		switch {
 		case previous == "blocked" && (idle || p.Status == "not_started"):
-			transition(r, p, change{event: stepSkipped, state: "skipped", note: "Earlier step in this chain failed or was canceled", message: fmt.Sprintf("%s was skipped, because %s did not finish", stepTitle(p), outputName(blocker[p.Chain], "")), fields: fields{"chain": p.Chain, "because": blocker[p.Chain]}}, now)
+			transition(r, p, change{event: stepSkipped, state: "skipped", note: "Earlier step in this chain failed or was canceled", message: fmt.Sprintf("%s was skipped, because %s did not finish", stepTitle(p), outputName(blocker[p.Chain], "")), fields: fields{"chain": p.Chain, "because": blocker[p.Chain]}, save: save}, now)
 		case !idle:
 			moved = false
 		case p.Attempts == 0 && stopped:
-			transition(r, p, change{event: stepNotStarted, state: "not_started", note: "Past configured stop time", message: stepTitle(p) + " did not start, because the stop time of the run came first", fields: fields{"chain": p.Chain, "stop_at": r.Stop.UTC(), "err": "stop time reached"}}, now)
+			transition(r, p, change{event: stepNotStarted, state: "not_started", note: "Past configured stop time", message: stepTitle(p) + " did not start, because the stop time of the run came first", fields: fields{"chain": p.Chain, "stop_at": r.Stop.UTC(), "err": "stop time reached"}, save: save}, now)
 		case stopped:
-			transition(r, p, change{event: stepFailed, state: "failed", note: "Execution window closed before the next attempt", message: stepTitle(p) + " failed, because the stop time came before its next attempt", fields: endedByTime(p, "stop_time", "the stop time came before the next attempt", now)}, now)
 			e.queueReport(p)
+			transition(r, p, change{event: stepFailed, state: "failed", note: "Execution window closed before the next attempt", message: stepTitle(p) + " failed, because the stop time came before its next attempt", fields: endedByTime(p, "stop_time", "the stop time came before the next attempt", now), save: save}, now)
 		case p.Status == "waiting_for_budget" && !r.Cutoff.IsZero() && !now.Before(r.Cutoff):
-			transition(r, p, change{event: stepFailed, state: "failed", note: "Budget retry cutoff reached", message: stepTitle(p) + " failed, because the usage limit did not end before the cutoff", fields: endedByTime(p, "cutoff", "the cutoff came while the step waited for a usage limit", now)}, now)
 			e.queueReport(p)
+			transition(r, p, change{event: stepFailed, state: "failed", note: "Budget retry cutoff reached", message: stepTitle(p) + " failed, because the usage limit did not end before the cutoff", fields: endedByTime(p, "cutoff", "the cutoff came while the step waited for a usage limit", now), save: save}, now)
 		case previous == "" && owner && !r.Paused && !p.Next.After(now) && (active[p.Chain] || len(active) < e.s.integer("chains", "max_parallel_chains")):
 			active[p.Chain] = true
 			e.launch(r, p, now)
@@ -124,8 +129,14 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 			}
 		}
 	}
+	if e.fault != nil {
+		return false
+	}
 	if allDone {
 		r.Finished = now
+		if save() != nil {
+			return false
+		}
 		changed = true
 		noteFinished(r, now)
 	}

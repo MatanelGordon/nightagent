@@ -47,8 +47,18 @@ func resetStep(p *step, now time.Time) {
 	p.ReportNext = time.Time{}
 	p.Page = false
 }
+
+// control does what the operator asked for a run or a step. A change is saved
+// before its record is written; a save that failed is the answer's error.
 func (e *engine) control(r *run, p *step, action string) error {
 	now := time.Now()
+	var saveErr error
+	saved := false
+	save := func() error {
+		saved, saveErr = true, e.persist(r)
+		return saveErr
+	}
+	var after func() // the record of a change without a transition, once it is saved
 	switch action {
 	case "pause", "resume":
 		if !r.Finished.IsZero() {
@@ -56,7 +66,7 @@ func (e *engine) control(r *run, p *step, action string) error {
 		}
 		if paused := action == "pause"; paused != r.Paused {
 			r.Paused = paused
-			noteSwitch(r, paused)
+			after = func() { noteSwitch(r, paused) }
 		}
 	case "cancel":
 		if p == nil || terminal(p.Status) {
@@ -65,7 +75,9 @@ func (e *engine) control(r *run, p *step, action string) error {
 		if cancel := e.workers[job{r.ID, p.Name}]; cancel != nil {
 			cancel()
 		}
-		transition(r, p, change{event: stepCanceled, state: "canceled", note: "Canceled by operator", message: stepTitle(p) + " was canceled by the operator", fields: fields{"was": p.Status}}, now)
+		if !transition(r, p, change{event: stepCanceled, state: "canceled", note: "Canceled by operator", message: stepTitle(p) + " was canceled by the operator", fields: fields{"was": p.Status}, save: save}, now) {
+			return saveErr
+		}
 	case "retry", "rerun":
 		if p == nil || !terminal(p.Status) {
 			return errors.New("select a finished step")
@@ -101,30 +113,39 @@ func (e *engine) control(r *run, p *step, action string) error {
 				return errors.New("wait for the step worker or report to finish")
 			}
 		}
+		r.Finished = time.Time{}
+		r.Stop = time.Time{}
+		r.Cutoff = time.Time{}
+		r.Paused = false
 		for _, q := range affected {
 			requeued := fields{"action": action}
 			if leftover := e.removeResults(r.ID, q.Name); len(leftover) > 0 {
 				requeued["leftover"] = leftover
 			}
 			resetStep(q, now)
-			transition(r, q, change{event: stepRequeued, state: "queued", note: "Requeued by operator", message: fmt.Sprintf("%s is queued again for a %s", stepTitle(q), action), fields: requeued}, now)
+			if !transition(r, q, change{event: stepRequeued, state: "queued", note: "Requeued by operator", message: fmt.Sprintf("%s is queued again for a %s", stepTitle(q), action), fields: requeued, save: save}, now) {
+				return saveErr
+			}
 		}
-		r.Finished = time.Time{}
-		r.Stop = time.Time{}
-		r.Cutoff = time.Time{}
-		r.Paused = false
 	case "report":
 		if p == nil || !terminal(p.Status) || p.Attempts == 0 || e.reports[job{r.ID, p.Name}] {
 			return errors.New("report is unavailable or already generating")
 		}
 		p.Report = "queued"
 		p.ReportNext = time.Time{}
-		events.emit(reportRequeued, where{Run: r.ID, Step: p.Name}, "The operator asked for a new report of "+stepTitle(p), nil)
+		after = func() {
+			events.emit(reportRequeued, where{Run: r.ID, Step: p.Name}, "The operator asked for a new report of "+stepTitle(p), nil)
+		}
 	default:
 		return errors.New("unknown action")
 	}
-	if err := e.persist(r); err != nil {
-		return err
+	if !saved {
+		if err := e.persist(r); err != nil {
+			return err
+		}
+	}
+	if after != nil {
+		after()
 	}
 	e.updateIndex(r)
 	e.notify()
