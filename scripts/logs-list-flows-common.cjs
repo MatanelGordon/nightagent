@@ -155,6 +155,54 @@ async function streamed(page, respond) {
   }};
 }
 
+// An init script: counts in the page how many reads of a range are open at once,
+// from the request until its answer has been read to the end, broke off or was stopped.
+function countReads() {
+  const real = window.fetch;
+  window.rangeReads = {open: 0, most: 0, urls: []};
+  window.fetch = async function (input, init) {
+    if (!String(input).startsWith('api/logs/range')) return real.call(this, input, init);
+    const reads = window.rangeReads;
+    let closed = false;
+    const close = () => { if (!closed) { closed = true; reads.open--; } };
+    reads.open++;
+    reads.most = Math.max(reads.most, reads.open);
+    reads.urls.push(String(input));
+    init?.signal?.addEventListener('abort', close);
+    try {
+      const response = await real.call(this, input, init);
+      const reader = response.body.getReader();
+      const body = new ReadableStream({
+        async pull(controller) {
+          try {
+            const {done, value} = await reader.read();
+            if (done) { close(); controller.close(); } else controller.enqueue(value);
+          } catch (error) { close(); controller.error(error); }
+        },
+        cancel(reason) { close(); return reader.cancel(reason); }
+      });
+      return new Response(body, {status: response.status, headers: response.headers});
+    } catch (error) {
+      close();
+      throw error;
+    }
+  };
+}
+
+// An init script: counts the bytes that the page has read from streams, such as
+// the answer of a range, so that a test can wait until what the server sent has arrived.
+function countBytes() {
+  const read = ReadableStreamDefaultReader.prototype.read;
+  window.bytesRead = 0;
+  ReadableStreamDefaultReader.prototype.read = async function (...input) {
+    const result = await read.apply(this, input);
+    if (!result.done && result.value?.byteLength) window.bytesRead += result.value.byteLength;
+    return result;
+  };
+}
+// Waits until the page has read this many bytes in all (countBytes).
+const bytesRead = (page, bytes) => page.waitForFunction(n => window.bytesRead >= n, bytes, {timeout: TIMEOUT_MS});
+
 const state = page => page.evaluate(() => JSON.parse(JSON.stringify(logsDB.state)));
 const loads = page => page.evaluate(() => logsDB.state.load);
 // Waits until a load after the given one has ended.
@@ -220,7 +268,7 @@ function whenText(ms, seconds = false) {
 module.exports = {
   ZONE, STEP, BIG, JUMPS, JUMP_MS, CAP_PX, MINUTE, HOUR, TIMEOUT_MS, sleep,
   MONTHS, partsOf, wall, short, record, sessionRow, many, stateLine, endLine, body,
-  json, api, finishedRun, logsPage, streamed, state, loads, settled, lastRange, viewport, drawn,
+  json, api, finishedRun, logsPage, streamed, countReads, countBytes, bytesRead, state, loads, settled, lastRange, viewport, drawn,
   listed, ODD, STEPS, mixed, RUN, A, B, D, stepOf, rowByText,
   detailsOf, reveal, focusedId, followButton, number, whenText
 };

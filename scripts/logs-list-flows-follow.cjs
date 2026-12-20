@@ -167,6 +167,24 @@ async function downloads(t, width, run) {
   const wanted = items.filter(item => item.message.includes('HYPERLINK'));
   await listed(page, wanted.length);
   const menuButton = page.getByRole('button', {name: 'Download ▾'});
+  // The menu opens at once, also while a query holds the database, and fits the
+  // screen; the runs as ZIP come when the query has ended.
+  await page.evaluate(() => {
+    window.slowDone = false;
+    window.slow = logsDB.query('with recursive r(n) as (select 1 union all select n + 1 from r where n < 15000000) select count(*) from r', {owner: 'sql', timeout: 60000})
+      .finally(() => { window.slowDone = true; });
+  });
+  await menuButton.click();
+  await page.getByRole('menuitem', {name: 'These rows as CSV'}).waitFor({timeout: 2000});
+  assert.equal(await page.evaluate(() => window.slowDone), false, 'the query ended before the menu was seen, so this proves nothing');
+  await page.getByRole('menuitem', {name: 'Run ' + RUN + ' as ZIP'}).waitFor({timeout: 60000});
+  const outside = await page.getByRole('menuitem').evaluateAll(items => items.filter(item => {
+    const box = item.getBoundingClientRect();
+    return box.left < 0 || box.right > innerWidth;
+  }).map(item => item.textContent));
+  assert.deepEqual(outside, [], 'menu items stick out of the screen at ' + width + ' pixels');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.slow);
   const save = async name => {
     await menuButton.click();
     const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', {name}).click()]);

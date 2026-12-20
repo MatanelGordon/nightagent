@@ -9,7 +9,9 @@
 // optional: open gets its area each time the page is shown, and the whole frame,
 // whose data-area="tools" (beside the title) and data-area="banner" (the yellow
 // lines) are free for the parts. Elements of the page use data-log and never
-// data-action, which app.js sends to the run API.
+// data-action, which app.js sends to the run API. Events of logsPage.on: load,
+// progress, reading (Continue or an added session began to read), rows, filter
+// and info.
 
 (() => {
   const AREAS = ['range', 'list', 'sql', 'ask'];
@@ -68,11 +70,22 @@
     return result;
   }
 
-  // A new range replaces the rows. The address no longer says what is loaded.
+  // A new range replaces the rows. The address no longer says what is loaded:
+  // that of a run or a step becomes #logs, so Back to it shows these rows again
+  // and the run's address loads the run.
   function load(range) {
     loadedFor = null;
+    if (shown && /^#logs\/(run|step)\//.test(location.hash)) {
+      const before = location.hash;
+      history.replaceState(history.state, '', '#logs');
+      if (typeof shownRoute === 'string' && shownRoute === before) shownRoute = location.hash; // the global of app.js, which keeps scroll positions by it
+    }
     return loadRange(range);
   }
+
+  // The progress of Continue or an added session, whose start is the event
+  // 'reading', so that the range part offers Stop while it reads.
+  const reading = value => emit(value.started ? 'reading' : 'progress', value);
 
   // continue: the rest of the range behind the last rows; from: replaces the rows
   // and goes on behind them, so the range then starts there, as in logsDB;
@@ -80,24 +93,26 @@
   async function more(kind) {
     const range = logsDB.state.range;
     if (!range) return {rows: 0, reason: 'empty'};
-    const progress = value => emit('progress', value);
+    const progress = value => { if (!value.started) emit('progress', value); }; // a Follow round says nothing until rows come
     let result;
     if (kind === 'from') {
-      await stopParts();
       const from = Date.parse(logsDB.state.moreFrom);
-      emit('load', Number.isFinite(from) ? {...range, from, preset: 'custom'} : range);
+      if (!Number.isFinite(from)) return {rows: 0, reason: 'empty'}; // nothing to go on from
+      await stopParts();
+      emit('load', {...range, from, preset: 'custom'});
       result = await logsDB.loadFrom(progress);
     } else {
-      result = await logsDB.add({app: range.app, steps: range.steps, allSteps: range.allSteps, ...(kind === 'follow' ? {to: null} : {})}, progress);
+      result = await logsDB.add({app: range.app, steps: range.steps, allSteps: range.allSteps, ...(kind === 'follow' ? {to: null} : {})}, kind === 'follow' ? progress : reading);
     }
     if (result.reason !== 'replaced') emit('rows', result);
     return result;
   }
 
-  // Adds the session of a step to the load → {rows, events, session}, where
-  // session is kept, cut, removed or none, as the server knows it.
+  // Adds the session of a step to the load → {rows, events, session, added,
+  // reason, message}, where session is kept, cut, removed or none, as the server
+  // knows it, and added says whether the session is loaded now.
   async function addStep(run, step) {
-    const result = await logsDB.add({steps: [run + '/' + step]}, value => emit('progress', value));
+    const result = await logsDB.add({steps: [run + '/' + step]}, reading);
     if (result.reason !== 'replaced') emit('rows', result);
     const literal = text => "'" + String(text).replace(/'/g, "''") + "'";
     const session = await logsDB.query('select session from steps where run = ' + literal(run) + ' and step = ' + literal(step), {owner: 'page', limit: 1})

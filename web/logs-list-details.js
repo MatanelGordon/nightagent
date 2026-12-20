@@ -163,17 +163,25 @@
     }
 
     // F1: the session of the step, added when it is not loaded, and only its
-    // failed commands; or, when none failed, its last rows.
+    // failed commands; or, when none failed, its last rows. A session that could
+    // not be added is said with the reason, and nothing is filtered.
     async function failedCommands(row) {
       const source = row.run + '/' + row.step;
       const state = logsDB.state;
       close(false);
       let session = (await stepOf(row))?.session;
+      let partly = '';
       if (session !== 'removed' && session !== 'none' && !state.range?.allSteps && !(state.sources || []).includes(source)) {
         list.said('Adding the session of ' + stepName(row.step) + '…');
         const added = await logsPage.addStep(row.run, row.step);
         if (added.reason === 'replaced') return;
+        if (!added.added) {
+          list.said('The session of ' + stepName(row.step) + ' could not be added: ' + added.message);
+          list.goTo(list.active(), true);
+          return;
+        }
         session = added.session ?? session;
+        if (added.reason) partly = ' Only part of the session could be added: ' + added.message;
       }
       const gone = sessionText(row, session);
       if (session === 'removed' || session === 'none' || /^The session of this step is gone/.test(gone)) {
@@ -183,7 +191,7 @@
       }
       const failed = {run: row.run, step: row.step, events: ['session.tool_failed']};
       const answer = await list.setFilter(failed);
-      const after = session === 'cut' ? ' ' + gone : '';
+      const after = (session === 'cut' ? ' ' + gone : '') + partly;
       if (answer.count) {
         list.said((answer.count === 1 ? 'The command that failed' : 'The ' + number(answer.count) + ' commands that failed') + ' in the session of ' + stepName(row.step) + '.' + after, [], JSON.stringify(tidy(failed)));
       } else {

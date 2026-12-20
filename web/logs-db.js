@@ -9,22 +9,27 @@
 // and so with the same ids, and the view of the list. The calls that waited run
 // then. Every call but sqlOf returns a promise; a call that fails rejects with
 // an Error that has a kind: sql, time, stopped, refused, memory or replaced.
-// Addresses are relative to the page, so they work under any base path.
+// Addresses are relative to the page, so they work under any base path. What
+// holds no state, such as the SQL of a filter, is in logs-db-parts.js.
 
 (() => {
-  const BLOCK_BYTES = 1024 * 1024;
   const MAX_ROWS = 200000; // one load with everything added to it, section 13
   const MAX_BYTES = 100 * 1024 * 1024;
   const RESULT_ROWS = 10000;
   const TIMEOUTS = {sql: 15000, chat: 5000, check: 2000, export: 60000, list: 15000, load: 60000};
   const STOPPED = {stopped: 'The query was stopped.', replaced: 'A new range replaced the rows.'};
+  // Why a read added less than it asked for, in the words that follow "could not be added: ".
+  const WHY = {limit: 'the page holds the most rows it can.', cut: 'the connection broke off.', stopped: 'it was stopped.', empty: 'no range is loaded.'};
+  const {timeOf, isoOf, sourceOf, chosen, coversRange, rangeQuery, rangeFrom, readBlocks, joined, viewOf, sqlOf} = logsDBParts;
 
   const supported = typeof WebAssembly === 'object' && typeof Worker === 'function' && typeof ReadableStream === 'function';
 
   // What is loaded. load grows with every new range, so a question can tell
-  // whether its rows are still the ones it started with.
+  // whether its rows are still the ones it started with. reason and message say
+  // why the load is not complete (cut, stopped, limit, error, memory), for the
+  // yellow line.
   const state = {load: 0, range: null, rows: 0, bytes: 0, sources: [], complete: true, moreFrom: null,
-    damaged: 0, note: '', shown: 0, loading: false};
+    reason: null, message: '', damaged: 0, note: '', shown: 0, loading: false};
 
   let registry = null; // GET api/logs/events, once
   let journal = []; // the messages that made the database, in order: open, insert…, index
@@ -39,11 +44,10 @@
   let current = null;
   let pumping = false;
   let network = null; // {controller, done} of the range that is being read
+  let opening = null; // a new load, from its new number until its read has ended
+  let newest = null; // the time of the newest row of the load
 
   const problem = (kind, message) => Object.assign(new Error(message), {kind});
-  const timeOf = value => value === null || value === undefined || value === '' ? NaN : value instanceof Date ? value.getTime() : typeof value === 'number' ? value : Date.parse(value);
-  const isoOf = value => typeof value === 'string' && Number.isNaN(Date.parse(value)) ? value : new Date(timeOf(value)).toISOString();
-  const sourceOf = ref => ref.startsWith('a:') ? 'app' : ref.slice(2).split(':').slice(0, -2).join(':');
 
   // ---- The worker -----------------------------------------------------------
 
@@ -160,25 +164,6 @@
     return registry || [];
   }
 
-  function chosen(sources) {
-    return {app: !!sources.app, steps: [...new Set(sources.steps || [])], allSteps: !!sources.allSteps};
-  }
-
-  function rangeQuery(sources, after, limits) {
-    const query = new URLSearchParams();
-    query.set('from', isoOf(state.range.from));
-    if (state.range.to !== null && state.range.to !== undefined && state.range.to !== '') query.set('to', isoOf(state.range.to));
-    if (sources.app) query.set('app', '1');
-    if (sources.allSteps) query.set('steps', 'all');
-    for (const step of sources.steps) query.append('step', step);
-    for (const ref of after) query.append('after', ref);
-    if (limits) {
-      query.set('max_rows', String(limits.rows));
-      query.set('max_bytes', String(limits.bytes));
-    }
-    return query.toString();
-  }
-
   function noteSources(sources) {
     const names = new Set(state.sources);
     if (sources.app) names.add('app');
@@ -199,7 +184,8 @@
     let finished;
     network = {controller, done: new Promise(resolve => { finished = resolve; })};
     state.loading = true;
-    const result = {rows: 0, damaged: 0, complete: false, moreFrom: null, note: '', reason: null, message: '', events: {}};
+    onProgress?.({rows: state.rows, bytes: state.bytes, started: true}); // the read is on, and Stop reaches it
+    const result = {rows: 0, damaged: 0, complete: false, moreFrom: null, note: '', reason: null, message: '', events: {}, ended: false};
     const inserts = [];
     let end = null;
     let latest = null;
@@ -216,7 +202,10 @@
       state.damaged += answer.damaged;
       Object.assign(last, answer.last);
       for (const [name, n] of Object.entries(answer.events)) result.events[name] = (result.events[name] || 0) + n;
-      if (answer.latest !== null) latest = answer.latest;
+      if (answer.latest !== null) {
+        latest = answer.latest;
+        newest = Math.max(newest ?? answer.latest, answer.latest);
+      }
       if (answer.end) end = answer.end;
       onProgress?.({rows: state.rows, bytes: state.bytes});
     }));
@@ -226,7 +215,7 @@
         const answer = await response.json().catch(() => ({}));
         throw Object.assign(new Error(answer.error || 'The server answered ' + response.status + '.'), {status: response.status});
       }
-      await readBlocks(response.body.getReader(), load, insert, controller.signal);
+      await readBlocks(response.body.getReader(), insert, {going: () => load === state.load, replaced: () => problem('replaced', STOPPED.replaced), signal: controller.signal});
     } catch (error) {
       result.reason = controller.signal.aborted ? String(controller.signal.reason || 'stopped') : error.status ? 'error' : 'cut';
       result.message = error.status ? error.message : '';
@@ -238,7 +227,7 @@
       result.message = failed.kind === 'memory' ? 'Too many rows for this browser. Choose a shorter range.' : failed.message;
     }
     if (end && !result.reason) {
-      Object.assign(result, {complete: !end.more_from, moreFrom: end.more_from || null, note: end.note || ''});
+      Object.assign(result, {complete: !end.more_from, moreFrom: end.more_from || null, note: end.note || '', ended: true});
       result.damaged += end.damaged || 0;
       state.damaged += end.damaged || 0;
       for (const ref of end.last || []) last[sourceOf(ref)] = ref;
@@ -252,31 +241,6 @@
     return result;
   }
 
-  // Cuts what arrives into blocks of about 1 MB at a line end. What is held when
-  // the reading ends, breaks off or is stopped goes in too, up to its last whole
-  // line: a line without its end was cut off and is left out.
-  async function readBlocks(reader, load, insert, signal) {
-    let held = [];
-    let size = 0;
-    try {
-      for (;;) {
-        const {done, value} = await reader.read();
-        if (done) break;
-        if (load !== state.load) throw problem('replaced', STOPPED.replaced);
-        held.push(value);
-        size += value.length;
-        const cut = value.lastIndexOf(10);
-        if (size < BLOCK_BYTES || cut < 0) continue;
-        insert(new Blob([...held.slice(0, -1), value.subarray(0, cut + 1)]));
-        held = [value.subarray(cut + 1)];
-        size = held[0].length;
-      }
-    } finally {
-      const at = held.findLastIndex(chunk => chunk.includes(10));
-      if (at >= 0 && load === state.load && signal.reason !== 'memory') insert(new Blob([...held.slice(0, at), held[at].subarray(0, held[at].lastIndexOf(10) + 1)]));
-    }
-  }
-
   // SQLite ran out of memory: the reading stops, the blocks that wait are dropped,
   // and the worker starts again empty, so that the range can be made shorter.
   function outOfMemory(controller) {
@@ -288,12 +252,15 @@
     journal = journal.filter(message => message.action === 'open');
     indexed = false;
     last = {};
+    newest = null;
     Object.assign(state, {rows: 0, bytes: 0, shown: 0});
     broken = true;
   }
 
-  // Finishes a read: indexes once per load, the view of the list again, and the state.
-  async function settle(result, load) {
+  // Finishes a read: indexes once per load, the view of the list again, and the
+  // state. A read of every source says what is loaded (whole); one of some sources
+  // that brought rows adds its gap to it (part); one that brought nothing leaves it.
+  async function settle(result, load, mode = 'whole') {
     if (load !== state.load) return {...result, reason: 'replaced'};
     try {
       if (!indexed && journal.length) {
@@ -307,7 +274,9 @@
       result.message ||= error.message;
     }
     noteSources({app: false, steps: []});
-    Object.assign(state, {complete: result.complete, moreFrom: result.moreFrom, note: result.note || state.note, loading: false});
+    const loaded = {whole: () => ({complete: result.complete, moreFrom: result.moreFrom, reason: result.reason, message: result.message}),
+      part: () => joined(state, result), none: () => ({})}[mode]();
+    Object.assign(state, loaded, {note: result.note || state.note, loading: false});
     return {...result, rows: state.rows, damaged: state.damaged};
   }
 
@@ -323,118 +292,90 @@
     if (load !== state.load) return load;
     replaceAll();
     last = keep ? last : {};
+    newest = null;
     Object.assign(state, {range: {...range, ...sources, zone: range.zone || state.range?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone},
-      rows: 0, bytes: 0, sources: keep ? state.sources : [], complete: false, moreFrom: null, damaged: 0, note: '', shown: 0, loading: true});
+      rows: 0, bytes: 0, sources: keep ? state.sources : [], complete: false, moreFrom: null, reason: null, message: '', damaged: 0, note: '', shown: 0, loading: true});
     const list = await events();
     if (load === state.load) enqueue('open', {zone: state.range.zone, events: list}, {record: true}).catch(() => {});
     return load;
   }
 
-  async function load(range, onProgress) {
+  // A new load holds the reading from its new number on (it may still ask for the
+  // registry), so a Continue, Follow or session that comes in that time waits for
+  // it instead of reading beside it. The number grows before this returns.
+  function holding(work) {
+    const done = work.catch(() => {}).then(() => { if (opening === done) opening = null; });
+    opening = done;
+    return work;
+  }
+
+  const load = (range, onProgress) => holding(loadRange(range, onProgress));
+
+  async function loadRange(range, onProgress) {
     if (!supported) return {rows: 0, damaged: 0, complete: false, moreFrom: null, note: '', reason: 'unsupported', message: 'This browser cannot show the log.'};
     const sources = chosen(range);
     const loadNumber = await begin(range, sources, false);
     if (loadNumber !== state.load) return {rows: 0, reason: 'replaced'};
     noteSources(sources);
-    const result = await stream(rangeQuery(sources, [], null), loadNumber, onProgress);
+    const result = await stream(rangeQuery(state.range, sources, [], null), loadNumber, onProgress);
     return settle(result, loadNumber);
   }
 
   // Load from 02:14: replaces all rows and goes on behind the last ones. The range
   // then starts at 02:14, so its start, complete and the yellow line say which
-  // part is loaded.
-  async function loadFrom(onProgress) {
-    if (!state.range) return {rows: 0, reason: 'empty'};
+  // part is loaded. Without a time to go on from it does nothing.
+  function loadFrom(onProgress) {
+    if (!state.range || !Number.isFinite(timeOf(state.moreFrom))) return Promise.resolve({rows: 0, reason: 'empty'});
+    return holding(loadOn(onProgress));
+  }
+
+  async function loadOn(onProgress) {
     const sources = chosen(state.range);
     const after = Object.values(last);
     const loadNumber = await begin(rangeFrom(state.range, state.moreFrom), sources, true);
     if (loadNumber !== state.load) return {rows: 0, reason: 'replaced'};
-    const result = await stream(rangeQuery(sources, after, null), loadNumber, onProgress);
+    const result = await stream(rangeQuery(state.range, sources, after, null), loadNumber, onProgress);
     return settle(result, loadNumber);
-  }
-
-  // The range of Load from: from where the rows go on, a range of its own.
-  function rangeFrom(range, moreFrom) {
-    const from = timeOf(moreFrom);
-    return Number.isFinite(from) ? {...range, from, preset: 'custom'} : range;
   }
 
   // Continue, Follow and a session: more rows in the same load, behind the last
   // row of each source. With to, the end of the range changes (null: open, Follow).
   // One reading at a time; one that waited for a range that was replaced ends.
+  // A source counts as loaded, and is a source of the range, only when rows or
+  // the end came back; added says so. message says why a read did not end.
   async function add(sources, onProgress) {
-    if (!state.range) return {rows: 0, reason: 'empty', events: {}};
+    const answer = (result, added) => ({rows: 0, damaged: 0, complete: false, moreFrom: null, note: '', events: {}, ...result,
+      added, message: result.message || WHY[result.reason] || ''});
+    if (!state.range) return answer({reason: 'empty'}, false);
     const loadNumber = state.load;
-    while (network) {
-      await network.done;
-      if (loadNumber !== state.load) return {rows: 0, damaged: 0, complete: false, moreFrom: null, note: '', reason: 'replaced', message: '', events: {}};
+    while (network || opening) {
+      await (network ? network.done : opening);
+      if (loadNumber !== state.load) return answer({reason: 'replaced'}, false);
     }
     const wanted = chosen(sources);
+    const whole = coversRange(wanted, state.range);
     if ('to' in sources) state.range.to = sources.to;
     const left = {rows: MAX_ROWS - state.rows, bytes: MAX_BYTES - state.bytes};
     if (left.rows <= 0 || left.bytes <= 0) {
-      Object.assign(state, {complete: false, moreFrom: state.moreFrom});
-      return {rows: 0, damaged: 0, complete: false, moreFrom: state.moreFrom, note: '', reason: 'limit', message: '', events: {}};
+      // Full: Load from goes on behind the newest row, if nothing earlier is missing.
+      const full = {complete: false, moreFrom: state.moreFrom || (newest === null ? null : isoOf(newest)), reason: 'limit', message: ''};
+      if (whole) Object.assign(state, full);
+      return answer({...full, rows: 0}, false);
     }
     const after = Object.entries(last).filter(([source]) => source === 'app' ? wanted.app : wanted.allSteps || wanted.steps.includes(source)).map(([, ref]) => ref);
-    state.range.app ||= wanted.app;
-    state.range.allSteps ||= wanted.allSteps;
-    state.range.steps = [...new Set([...(state.range.steps || []), ...wanted.steps])];
-    noteSources(wanted);
-    const result = await stream(rangeQuery(wanted, after, left), loadNumber, onProgress);
-    const settled = await settle(result, loadNumber);
-    return {...settled, rows: result.rows, events: result.events};
+    const result = await stream(rangeQuery(state.range, wanted, after, left), loadNumber, onProgress);
+    const added = loadNumber === state.load && (result.rows > 0 || result.ended);
+    if (added) {
+      state.range.app ||= wanted.app;
+      state.range.allSteps ||= wanted.allSteps;
+      state.range.steps = [...new Set([...(state.range.steps || []), ...wanted.steps])];
+      noteSources(wanted);
+    }
+    const settled = await settle(result, loadNumber, whole || result.reason === 'memory' ? 'whole' : added ? 'part' : 'none');
+    return answer({...settled, rows: result.rows, events: result.events}, added);
   }
 
   // ---- The view of the list and SQL -----------------------------------------
-
-  function literal(value) {
-    return "'" + String(value).replace(/'/g, "''").replace(/\0/g, "' || char(0) || '") + "'";
-  }
-
-  // The conditions of a filter as SQL. The same text is the view of the list and
-  // what Show as SQL shows, so both give the same rows.
-  function conditions(wanted = {}) {
-    const parts = [];
-    const list = values => values.map(literal).join(', ');
-    if (wanted.levels?.length) parts.push('level in (' + list(wanted.levels) + ')');
-    if (wanted.events?.length) parts.push('event in (' + list(wanted.events) + ')');
-    for (const key of ['run', 'step', 'schedule']) if (wanted[key]) parts.push(key + ' = ' + literal(wanted[key]));
-    const from = timeOf(wanted.from);
-    const to = timeOf(wanted.to);
-    if (Number.isFinite(from)) parts.push('ts >= ' + Math.floor(from));
-    if (Number.isFinite(to)) parts.push('ts < ' + Math.ceil(to));
-    if (wanted.text) parts.push("instr(lower(message || char(10) || event || char(10) || coalesce(step, '') || char(10) || data), lower(" + literal(wanted.text) + ')) > 0');
-    return parts;
-  }
-
-  const viewOf = wanted => ({where: conditions(wanted).join(' and ') || '1', sql: wanted.sql ? String(wanted.sql) : ''});
-
-  // The statement without what may follow it: semicolons, spaces and comments,
-  // which the worker's guard allows. Strings, quoted names and comments are read
-  // as SQLite reads them, so a -- or ; inside them stays.
-  function statementOf(sql) {
-    const text = String(sql);
-    let end = 0;
-    for (let i = 0; i < text.length;) {
-      const two = text.slice(i, i + 2);
-      if (two === '--') i = text.includes('\n', i) ? text.indexOf('\n', i) + 1 : text.length;
-      else if (two === '/*') i = text.includes('*/', i + 2) ? text.indexOf('*/', i + 2) + 2 : text.length;
-      else if (/\s|;/.test(text[i])) i++;
-      else {
-        const close = {"'": "'", '"': '"', '`': '`', '[': ']'}[text[i]];
-        i = close ? (text.indexOf(close, i + 1) + 1 || text.length) : i + 1;
-        end = i;
-      }
-    }
-    return text.slice(0, end).trim();
-  }
-
-  function sqlOf(wanted = {}) {
-    const parts = conditions(wanted);
-    if (wanted.sql) parts.push('id in (select id from (\n' + statementOf(wanted.sql) + '\n))');
-    return 'select * from logs' + (parts.length ? '\nwhere ' + parts.join('\n  and ') : '') + '\norder by ts, id';
-  }
 
   const loaded = () => journal.length > 0 || queue.some(job => job.record);
 

@@ -10,7 +10,7 @@
 // NIGHTAGENT_E2E_DB_ONLY=race,refill runs only those flows. See scripts/e2e-logs.cjs.
 
 const assert = require('node:assert/strict');
-const {ZONE, MINUTE, HOUR, sleep, wall, short, record, sessionRow, stateLine, endLine, body, logsPage, state, loads, settled, lastRange} = require('./logs-list-flows-common.cjs');
+const {ZONE, MINUTE, HOUR, sleep, wall, short, record, sessionRow, stateLine, endLine, body, logsPage, countReads, state, loads, settled, lastRange} = require('./logs-list-flows-common.cjs');
 
 const RUN = '2026-12-18_1700';
 const STEP = '02a-refactor.md';
@@ -22,39 +22,6 @@ const tsOf = line => JSON.parse(line).ts;
 const iso = ms => new Date(ms).toISOString();
 const minuteText = new Intl.DateTimeFormat('sv-SE', {timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
 const banner = page => page.locator('[data-area=banner]');
-
-// Counts in the page how many reads of a range are open at once: from the
-// request until its answer has been read to the end, broke off or was stopped.
-function countReads() {
-  const real = window.fetch;
-  window.rangeReads = {open: 0, most: 0};
-  window.fetch = async function (input, init) {
-    if (!String(input).startsWith('api/logs/range')) return real.call(this, input, init);
-    const reads = window.rangeReads;
-    let closed = false;
-    const close = () => { if (!closed) { closed = true; reads.open--; } };
-    reads.open++;
-    reads.most = Math.max(reads.most, reads.open);
-    init?.signal?.addEventListener('abort', close);
-    try {
-      const response = await real.call(this, input, init);
-      const reader = response.body.getReader();
-      const body = new ReadableStream({
-        async pull(controller) {
-          try {
-            const {done, value} = await reader.read();
-            if (done) { close(); controller.close(); } else controller.enqueue(value);
-          } catch (error) { close(); controller.error(error); }
-        },
-        cancel(reason) { close(); return reader.cancel(reason); }
-      });
-      return new Response(body, {status: response.status, headers: response.headers});
-    } catch (error) {
-      close();
-      throw error;
-    }
-  };
-}
 
 // The page with rows from a route, and the first load ended.
 async function opened(t, serve) {

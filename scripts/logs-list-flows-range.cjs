@@ -4,12 +4,13 @@
 // with its scrolling through 200,000 rows (F4, A11).
 
 const assert = require('node:assert/strict');
-const {ZONE, STEP, BIG, JUMPS, JUMP_MS, CAP_PX, MINUTE, HOUR, sleep, partsOf, wall, short, many, stateLine, body, logsPage, streamed, state, loads, settled, lastRange, viewport, drawn, listed} = require('./logs-list-flows-common.cjs');
+const {ZONE, STEP, BIG, JUMPS, JUMP_MS, CAP_PX, MINUTE, HOUR, sleep, partsOf, wall, short, many, stateLine, body, logsPage, streamed, countBytes, bytesRead, state, loads, settled, lastRange, viewport, drawn, listed} = require('./logs-list-flows-common.cjs');
 
 // ---- 1. Range and sources (F3) --------------------------------------------------------
 
 async function rangeFlow(t, width, run) {
   const page = await logsPage(t, width);
+  await page.addInitScript(countBytes);
   const times = {started: Date.parse(run.started), finished: Date.parse(run.finished)};
   const state0 = stateLine(run.id, times);
   page.serve('range', () => body(state0, many(run.id, 30, Date.now() - 20 * MINUTE)));
@@ -111,9 +112,10 @@ async function rangeFlow(t, width, run) {
   });
   try {
     before = await loads(page);
+    const read = await page.evaluate(() => window.bytesRead);
     await preset.selectOption('hour');
     for (const deadline = Date.now() + 10000; !stream.urls.length; await sleep(20)) assert.ok(Date.now() < deadline, 'the range was not asked for');
-    await sleep(700); // the eight rows reach the page
+    await bytesRead(page, read + Buffer.byteLength(state0 + '\n' + rest.slice(0, 8).join('\n') + '\n')); // the eight rows reached the page
     await page.locator('[data-area=range]').getByRole('button', {name: 'Stop'}).click();
     await settled(page, before);
     assert.equal((await state(page)).rows, 8, 'Stop did not keep the rows that arrived');

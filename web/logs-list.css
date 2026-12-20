@@ -103,6 +103,7 @@
 .logs-details .actions .btn{min-height:34px;padding:7px 12px}
 
 @media(max-width:620px){
+  .logs-menu-list{left:0;right:auto} /* the header wraps and Download sits at the left */
   .logs-range-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .logs-range-form>*{min-width:0}
   .logs-range-form select,.logs-range-form input[type=datetime-local]{width:100%;min-width:0}

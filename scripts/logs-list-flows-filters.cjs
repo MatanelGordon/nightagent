@@ -13,6 +13,7 @@ async function sameAsSql(page, label, part = null) {
   await page.locator('[data-area=list]').getByRole('button', {name: 'Show as SQL'}).click();
   await page.waitForFunction(() => window.shownSql?.sql);
   const sql = await page.evaluate(() => window.shownSql.sql);
+  assert.equal(await page.evaluate(() => window.shownSql.run), undefined, label + ': Show as SQL asked the SQL tab to run the query'); // run says run it, not a run of the filter
   if (part !== null) assert.ok(sql.includes(part), label + ': Show as SQL has not ' + part + ':\n' + sql);
   await page.locator('[data-log-tab=list]').click();
   const ids = await page.evaluate(async sql => {

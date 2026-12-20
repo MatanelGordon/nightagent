@@ -46,6 +46,7 @@
 .chat-usage:empty{display:none}
 .chat-earlier{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.06em}
 .chat-earlier::before,.chat-earlier::after{content:"";flex:1;border-top:1px solid var(--line)}
+.chat-entry-earlier .chat-question,.chat-entry-earlier .chat-answer{color:var(--muted)}
 .chat-form{display:grid;gap:8px}
 .chat-form textarea{min-height:64px;resize:vertical}
 .chat-running .chat-form textarea{opacity:.8}
