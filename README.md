@@ -260,7 +260,7 @@ The commented [nightagent.example.yaml](nightagent.example.yaml) lists every opt
 | `serve` | Runs the scheduler, web UI and HTTP API. |
 | `run-now` | Starts a run now, through the running service if there is one. |
 | `validate` | Checks the configuration, every prompt in the inbox and every schedule. |
-| `doctor` | Tests executables, folders, templates, timezone, recurring prompts and the report model. |
+| `doctor` | Tests executables, folders and the log folder, templates, timezone, recurring prompts and the report model. |
 | `diagnostics` | Prints a JSON health summary with no secrets or prompt text. |
 | `schedule` | Lists, adds, enables and disables [recurring prompts](docs/CONFIG.md#the-schedule-command). |
 | `claude-setup` | Merges NightAgent's Claude settings into yours. Try `-dry-run` first. |
@@ -302,7 +302,7 @@ Every pull request to `main` runs `make test`, and the tests of the log with the
 | `prompts.go` | Prompt names and front matter |
 | `recurring*.go` | Recurring prompts: definitions, dates, scripts, files, state, dispatch and API |
 | `report.go`, `report_*.go` | Summaries and HTML reports; making a report (`report_make.go`), calls to the vLLM server (`report_model.go`) |
-| `events.go` | Every log event: name, level, meaning, fields and hints |
+| `events.go`, `eventslogs.go` | Every log event: name, level, meaning, fields and hints; and the `session.*` rows that the Logs page makes from sessions |
 | `eventlog_*.go`, `scrub.go` | The log: records, files, rotation, removal, repeats, the journal, and hiding secrets |
 | `steplog.go` | Step output with the time of each line, its limit and its removal |
 | `service.go` | `serve` and `run-now`: start and stop in order, with their records |
@@ -316,7 +316,7 @@ Every pull request to `main` runs `make test`, and the tests of the log with the
 | `web/vendor/` | SQLite (`sql.js` 1.17.0) and the Monaco editor 0.58.0, unchanged, with their checksums. Their licences are in `LICENSES/` |
 | `templates/` | Night note, continue prompt, Claude settings, summary prompts, report template and the instructions of the chat (`logs-chat.txt`) |
 | `scripts/` | Release, toolchain and browser-test scripts |
-| `testdata/` | Fake Claude, fake vLLM, recorded harness output and the offline smoke test |
+| `testdata/` | Fake Claude, fake vLLM, recorded harness output, the offline smoke test, and the night that the tests of the Logs page read (`testdata/logs`, see `make-night.py` there) |
 | `vendor/` | Vendored Go dependencies |
 
 </details>
