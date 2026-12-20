@@ -166,9 +166,10 @@ func (e *engine) logRawSessionFile(ref logRef) (*logReadFile, error) {
 }
 
 // logRawSession is a line of a step log, or the full text of one of its rows.
-// A row of the line alone gives its text; a failed session, whose reason
-// comes from the lines before it, and a plain line, which may be inside a
-// private key, are read with the logReadWindow before them. stable says that
+// A row of the line alone gives its text; the end of a session, whose reason
+// comes from the lines before it (and for Pi whether it failed at all), and a
+// plain line, which may be inside a private key, are read with the
+// logReadWindow before them. stable says that
 // the text stays the same when the log grows: a row of Pi depends on the start
 // of the line after it, which is then all there.
 func logRawSession(f *logReadFile, ref logRef, view string) (string, bool, error) {
@@ -182,7 +183,7 @@ func logRawSession(f *logReadFile, ref logRef, view string) (string, bool, error
 			return logRawHideLine(line, events.scrubber()), stable, nil
 		}
 		parts := logDigestOpen(0, events.scrubber()).line(line, next)
-		if part, found := logRawFind(parts, ref.Part); found && part.event != sessionFailed {
+		if part, found := logRawFind(parts, ref.Part); found && part.event != sessionFailed && part.event != sessionFinished {
 			return logRawPartText(part), stable, nil
 		}
 	}
