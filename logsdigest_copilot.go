@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode"
 )
 
 // The lines of Copilot and Pi, and the texts of rows: hidden first, then cut.
@@ -236,49 +235,6 @@ func logDigestTail(text string, n int) string {
 }
 
 func logDigestRuneStart(b byte) bool { return b&0xC0 != 0x80 }
-
-// logDigestShownHead is the shortest start of a text that holds its first n
-// characters as a row shows them: with each run of blanks and control
-// characters folded into one space, and none at the start. Hiding that start
-// before folding it hides a secret that blanks pull into the row's text, also
-// one that a plain cut at n characters would split.
-func logDigestShownHead(text string, n int) string {
-	count, gap := 0, true
-	for i, r := range text {
-		if unicode.IsSpace(r) || unicode.IsControl(r) {
-			if !gap {
-				count++
-			}
-			gap = true
-			continue
-		}
-		if count >= n {
-			return text[:i]
-		}
-		gap = false
-		count++
-	}
-	return text
-}
-
-// logDigestHideHead hides the secrets of the start of a text, as far as a cut to
-// limit characters of the folded text needs. A text with a private key is
-// hidden whole.
-func logDigestHideHead(s *scrubber, text string, limit int) string {
-	if !strings.Contains(text, "PRIVATE KEY") {
-		text = logDigestShownHead(text, limit+logDigestSlack)
-	}
-	return s.fresh().text(text)
-}
-
-// logDigestHideTail is the end of a text: its secrets hidden, then cut to limit
-// characters that begin with … when something was cut.
-func logDigestHideTail(s *scrubber, text string, limit int) string {
-	if !strings.Contains(text, "PRIVATE KEY") {
-		text = logDigestTail(text, limit+logDigestSlack)
-	}
-	return logDigestTailCut(s.fresh().text(text), limit)
-}
 
 func logDigestTailCut(text string, limit int) string {
 	tail := logDigestTail(text, limit)
