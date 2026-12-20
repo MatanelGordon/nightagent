@@ -4,8 +4,9 @@ Request: implement recurring prompts from the plan on a separate branch and work
 existing behavior intact, keep the code simple, cover it with unit tests, and open a PR.
 Added later: a schedule whose own run is still working skips the dates that arrive meanwhile.
 Added later: a command to add, list, enable and disable schedules from a terminal.
+Changed later: JavaScript schedules run with Node instead of an embedded interpreter.
 
-Run from the repository root after `make build fixtures`. Set `GO` to choose a toolchain.
+Run from the repository root after `make build fixtures dist`. Set `GO` to choose a toolchain.
 IDs in parentheses are rows of the plan's acceptance matrix.
 
 - [x] Every test that existed before this change still passes, unmodified
@@ -17,7 +18,7 @@ IDs in parentheses are rows of the plan's acceptance matrix.
 - [x] Daily, weekly, cron and interval times match exact UTC instants, DST included (T1-T5)
       CHECK: sh .plan/recurring-prompts/gates/run-tests.sh '^TestRecurringTime'
       EVIDENCE: 2026-12-19, exit 0
-- [x] Scripts run in an isolated, time and memory bounded child (J1, J2)
+- [x] Scripts run with Node, with limits on time, memory and output and without the service's variables (J1, J2)
       CHECK: sh .plan/recurring-prompts/gates/run-tests.sh '^TestRecurringScript'
       EVIDENCE: 2026-12-19, exit 0
 - [x] Only safe folders are read, and a save is all or nothing across a crash (F1, F2, F5, D6)
@@ -47,6 +48,6 @@ IDs in parentheses are rows of the plan's acceptance matrix.
 - [x] The module still builds with the Go version named in go.mod, with no network
       CHECK: grep -q "^go 1.21$" go.mod && CGO_ENABLED=0 GOOS=linux GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local go build -mod=vendor -o /dev/null .
       EVIDENCE: 2026-12-19, exit 0, Go 1.21.1
-- [x] Every vendored dependency has its license in LICENSES
-      CHECK: for name in goja regexp2 sourcemap pprof go-text; do test -s "LICENSES/$name.txt" || exit 1; done
+- [x] No new dependency is vendored, and the package carries the Node programs for Linux with their license
+      CHECK: git diff --quiet origin/main -- vendor go.mod go.sum LICENSES && unzip -l "dist/nightagent-$(sed -n 's/^const version = "\(.*\)"$/\1/p' config.go).zip" | awk '$4 ~ /^bin\/node-linux-(amd64|arm64)$/ && $1 > 50000000 || $4 == "LICENSES/node.txt" {n++} END {exit n != 3}'
       EVIDENCE: 2026-12-19, exit 0

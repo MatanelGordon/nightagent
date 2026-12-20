@@ -133,6 +133,18 @@ mv -f "$prefix/bin/.nightagent.new" "$prefix/bin/nightagent"
 for fake in fake-claude fake-vllm; do
   install -m 0755 "$archive/testdata/bin/$fake-linux-$arch" "$prefix/bin/$fake"
 done
+# JavaScript schedules run with the Node on the PATH of NightAgent, or else with the one in its own folder.
+provide_node() { # PATH
+  ! as_account env PATH="$1" node --version >/dev/null 2>&1 || return 0
+  install -m 0755 "$archive/bin/node-linux-$arch" "$prefix/bin/.node.new"
+  if version=$("$prefix/bin/.node.new" --version 2>/dev/null); then
+    mv -f "$prefix/bin/.node.new" "$prefix/bin/node"
+    printf 'NightAgent found no Node here, so Node %s was installed for JavaScript schedules: %s\n' "$version" "$prefix/bin/node"
+  else
+    rm -f "$prefix/bin/.node.new"
+    printf 'This system has no Node, and the one in this release does not run on it. Only JavaScript schedules need it.\n' >&2
+  fi
+}
 for folder in templates share; do
   [ -e "$prefix/config/$folder" ] || as_account mkdir -m 0750 "$prefix/config/$folder" 2>/dev/null || cannot_write "$prefix/config/$folder"
 done
@@ -149,6 +161,7 @@ for image in "$archive"/docs/screenshots/*.png; do
   if [ -f "$image" ]; then install -m 0644 "$image" "$prefix/docs/screenshots/"; fi
 done
 if [ "$service" = 0 ]; then
+  provide_node "$PATH"
   printf 'Installed NightAgent at %s\n' "$prefix"
   exit 0
 fi
@@ -194,6 +207,7 @@ elif [ -n "$chosen" ]; then
 fi
 systemctl daemon-reload
 systemctl enable nightagent.service
+provide_node "$(service_path)"
 
 service_home=$(service_value HOME)
 service_home=${service_home:-$(home_of "$account")}

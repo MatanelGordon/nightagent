@@ -103,6 +103,11 @@ cp $unit.d/zz-* /before; run $new/install.sh --user op; cmp /before $unit.d/zz-*
 rm -rf /home/op/npm
 check 'share out of reach'; run $new/install.sh; rm -rf /data; install -d -o nightagent -m 750 /data; sed -i 's|^  share: share|  share: /data|' $config/nightagent.yaml; run $new/install.sh --user op; says 'FAIL share folders'; says 'op cannot use every folder'
 check 'share out of reach, named in the environment'; run $new/install.sh; echo NIGHTAGENT_FOLDERS_SHARE=/data >> $env; run $new/install.sh --user op; says 'op cannot use every folder'
+check 'host without Node'; command -v node && die 'this check needs a host without Node'; run $new/install.sh; says 'found no Node here, so Node v24'
+sed -i '/^recurring:/,/scripts_enabled:/s|enabled: false|enabled: true|' $config/nightagent.yaml
+runuser -u nightagent -- env PATH=/usr/bin:/bin $app/bin/nightagent -config $config/nightagent.yaml doctor > /doctor 2>&1 || true; grep -qx 'OK schedule scripts' /doctor || die "$(grep 'schedule scripts' /doctor)"
+run $new/uninstall.sh; [ ! -e $app/bin/node ] || die 'node is left'
+check 'host with Node'; printf '#!/bin/sh\necho v22.0.0\n' > /usr/local/bin/node; chmod 755 /usr/local/bin/node; run $new/install.sh; rm /usr/local/bin/node; [ ! -e $app/bin/node ] || die 'the Node of the host was ignored'
 check 'scheduled folder out of reach'; run $new/install.sh; rm -rf /data; install -d -o nightagent -m 750 /data; sed -i 's|^  scheduled: .*|  scheduled: /data|; /^recurring:/,/enabled:/s|enabled: false|enabled: true|' $config/nightagent.yaml
 run $new/install.sh --user op; says 'FAIL scheduled folder'; says 'op cannot use every folder'
 check 'config of someone else'; run $new/install.sh; chown -R team $config; chown nightagent $env $config/nightagent.yaml; chmod -R g+rX $config; rm $config/templates/map.txt; touch $config/share/team.md; chown team:team $config/share/team.md
