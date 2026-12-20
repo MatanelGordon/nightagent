@@ -144,8 +144,7 @@ func valueAs(old any, b []byte) (any, error) {
 	return nil, fmt.Errorf("unsupported type")
 }
 
-// settingsEnv looks up a setting in the environment. The tests replace it, so
-// that the environment of whoever runs them changes nothing.
+// settingsEnv looks a setting up in the environment; the tests replace it.
 var settingsEnv = os.LookupEnv
 
 func effective(path string, stored config) (*settings, error) {
