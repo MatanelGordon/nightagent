@@ -85,14 +85,7 @@
 
   // The progress of Continue or an added session, whose start is the event
   // 'reading', so that the range part offers Stop while it reads.
-  function reading() {
-    let started = false;
-    return value => {
-      if (!started) emit('reading', value);
-      started = true;
-      emit('progress', value);
-    };
-  }
+  const reading = value => emit(value.started ? 'reading' : 'progress', value);
 
   // continue: the rest of the range behind the last rows; from: replaces the rows
   // and goes on behind them, so the range then starts there, as in logsDB;
@@ -100,16 +93,16 @@
   async function more(kind) {
     const range = logsDB.state.range;
     if (!range) return {rows: 0, reason: 'empty'};
-    const progress = value => emit('progress', value);
+    const progress = value => { if (!value.started) emit('progress', value); }; // a Follow round says nothing until rows come
     let result;
     if (kind === 'from') {
-      if (!Number.isFinite(Date.parse(logsDB.state.moreFrom))) return {rows: 0, reason: 'empty'}; // nothing to go on from
-      await stopParts();
       const from = Date.parse(logsDB.state.moreFrom);
-      emit('load', Number.isFinite(from) ? {...range, from, preset: 'custom'} : range);
+      if (!Number.isFinite(from)) return {rows: 0, reason: 'empty'}; // nothing to go on from
+      await stopParts();
+      emit('load', {...range, from, preset: 'custom'});
       result = await logsDB.loadFrom(progress);
     } else {
-      result = await logsDB.add({app: range.app, steps: range.steps, allSteps: range.allSteps, ...(kind === 'follow' ? {to: null} : {})}, kind === 'follow' ? progress : reading());
+      result = await logsDB.add({app: range.app, steps: range.steps, allSteps: range.allSteps, ...(kind === 'follow' ? {to: null} : {})}, kind === 'follow' ? progress : reading);
     }
     if (result.reason !== 'replaced') emit('rows', result);
     return result;
@@ -119,7 +112,7 @@
   // reason, message}, where session is kept, cut, removed or none, as the server
   // knows it, and added says whether the session is loaded now.
   async function addStep(run, step) {
-    const result = await logsDB.add({steps: [run + '/' + step]}, reading());
+    const result = await logsDB.add({steps: [run + '/' + step]}, reading);
     if (result.reason !== 'replaced') emit('rows', result);
     const literal = text => "'" + String(text).replace(/'/g, "''") + "'";
     const session = await logsDB.query('select session from steps where run = ' + literal(run) + ' and step = ' + literal(step), {owner: 'page', limit: 1})

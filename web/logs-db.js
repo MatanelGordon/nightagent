@@ -184,7 +184,7 @@
     let finished;
     network = {controller, done: new Promise(resolve => { finished = resolve; })};
     state.loading = true;
-    onProgress?.({rows: state.rows, bytes: state.bytes}); // the read is on, and Stop reaches it
+    onProgress?.({rows: state.rows, bytes: state.bytes, started: true}); // the read is on, and Stop reaches it
     const result = {rows: 0, damaged: 0, complete: false, moreFrom: null, note: '', reason: null, message: '', events: {}, ended: false};
     const inserts = [];
     let end = null;
