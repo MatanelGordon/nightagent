@@ -46,9 +46,6 @@ func cli() error {
 		return errors.New("select a command")
 	}
 	command := flags.Arg(0)
-	if command == scriptCommand { // Internal: the isolated child that evaluates next.js.
-		return runScriptChild(os.Stdin, os.Stdout)
-	}
 	if command == "version" {
 		fmt.Println("NightAgent " + version)
 		return nil

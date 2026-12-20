@@ -134,7 +134,7 @@ func TestRecurringDispatchSkipsOverlap(t *testing.T) {
 	t.Run("script", func(t *testing.T) {
 		m := manual(t, recurringSettings(t, nil))
 		files := filesFor(settingsJSON("build", true, `{"type":"script"}`), "Work")
-		files.Script = []byte("print(new Date(Date.parse(input.after) + 600000).toISOString())")
+		files.Script = []byte("console.log(new Date(Date.parse(process.env.AFTER) + 600000).toISOString())")
 		writeSchedule(t, m.root, "build", files)
 		m.settle(started.Add(-10*time.Minute - settleDelay))
 		m.wantNext("build", "2026-12-21T08:45:00Z")

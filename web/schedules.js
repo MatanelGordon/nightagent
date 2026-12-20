@@ -10,9 +10,9 @@ const hostProblems = ['scripts_disabled','state_unavailable']; // Calculating ag
 const maxPromptBytes = 65536;
 const schedulesPerPage = 50;
 const schedulePollMs = 5000;
-const exampleScript = `const after = Date.parse(input.after)
-const hours = new Date(after).getUTCDay() === 5 ? 3 : 1.5
-print(new Date(after + hours * 3600000).toISOString())
+const exampleScript = `const after = Date.parse(process.env.AFTER)
+const hours = new Date(after).getDay() === 5 ? 3 : 1.5
+console.log(new Date(after + hours * 3600000).toISOString())
 `;
 
 let scheduleFilters = {q:'',state:'',type:''};
@@ -298,7 +298,7 @@ function renderRuleFields() {
       field('Unit','schedule-unit','<select id="schedule-unit" data-draft="rule.unit">' + Object.entries(intervalUnits).map(([value, label]) => '<option value="' + value + '"' + (value === unit ? ' selected' : '') + '>' + label + '</option>').join('') + '</select>') + '</div>' +
       field('First run','schedule-anchor',textInput('schedule-anchor','rule.anchor',anchor,'class="mono"'),'Date and time with an offset, such as 2026-12-18T08:00:00Z. A day is always 24 hours. Use Daily to keep the same local hour when clocks change.'),
     script: () => field('next.js','schedule-script','<textarea class="editor mono" id="schedule-script" data-draft="script" spellcheck="false">' + esc(draft.script) + '</textarea>',
-      'Print one date and time after <code>input.after</code>. <code>input.timezone</code> is also available. The script has 2 seconds, 64 MiB of memory, and no files or network.') +
+      'Runs with Node. The last line it prints is the next date, such as 2026-12-18T08:00:00Z. <code>process.env.AFTER</code> is the moment to count from, and local times are in the time zone of this schedule. It has 5 seconds.') +
       '<div class="actions">' + button('Insert example','script-example') + button('Preview next five','preview-schedule') + '</div>' +
       (draft.capabilities.scripts_enabled ? '' : '<p class="subtle">JavaScript schedules are turned off on this host, so you can only save a disabled draft.</p>')
   };

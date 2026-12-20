@@ -402,25 +402,25 @@ func TestRecurringAPIPreview(t *testing.T) {
 		"clock change":   {`{"timezone":"America/New_York","schedule":{"type":"daily","at":"02:30"},"after":"2026-03-08T00:00:00Z"}`, "clock_change"},
 		"window closing": {`{"timezone":"UTC","schedule":{"type":"daily","at":"09:00"}}`, "window_closing"},
 		"high frequency": {`{"timezone":"UTC","schedule":{"type":"interval","every":"1s","anchor":"2026-12-18T08:00:00Z"}}`, "high_frequency"},
-		"script":         {`{"timezone":"UTC","schedule":{"type":"script"},"script":"print(new Date(Date.now()+60000).toISOString())"}`, "punctual_start_assumed"},
+		"script":         {`{"timezone":"UTC","schedule":{"type":"script"},"script":"console.log(new Date(Date.parse(process.env.AFTER)+60000).toISOString())"}`, "punctual_start_assumed"},
 	} {
 		if response := c.want(preview(test.body), 200, ""); !strings.Contains(response.Body.String(), test.warning) || len(response.body["occurrences"].([]any)) != maxPreviewDates {
 			t.Errorf("%s: %s", name, response.Body)
 		}
 	}
 	for body, code := range map[string]string{
-		`{"timezone":"UTC","schedule":{"type":"daily","at":"9:00"}}`:                                                                        "invalid_schedule",
-		`{"timezone":"UTC","schedule":{"type":"script"}}`:                                                                                   "invalid_schedule",
-		`{"timezone":"UTC","schedule":{"type":"daily","at":"09:00"},"script":"1"}`:                                                          "invalid_schedule",
-		`{"timezone":"UTC","schedule":{"type":"daily","at":"09:00"},"count":6}`:                                                             "invalid_request",
-		`{"timezone":"UTC","schedule":{"type":"daily","at":"09:00"},"after":"tomorrow"}`:                                                    "invalid_request",
-		`{"timezone":"UTC","schedule":{"type":"script"},"script":"print('2030-01-01T00:00:00Z')","after":"2029-12-31T00:00:00Z","count":2}`: "script_output",
+		`{"timezone":"UTC","schedule":{"type":"daily","at":"9:00"}}`:                                                                              "invalid_schedule",
+		`{"timezone":"UTC","schedule":{"type":"script"}}`:                                                                                         "invalid_schedule",
+		`{"timezone":"UTC","schedule":{"type":"daily","at":"09:00"},"script":"1"}`:                                                                "invalid_schedule",
+		`{"timezone":"UTC","schedule":{"type":"daily","at":"09:00"},"count":6}`:                                                                   "invalid_request",
+		`{"timezone":"UTC","schedule":{"type":"daily","at":"09:00"},"after":"tomorrow"}`:                                                          "invalid_request",
+		`{"timezone":"UTC","schedule":{"type":"script"},"script":"console.log('2030-01-01T00:00:00Z')","after":"2029-12-31T00:00:00Z","count":2}`: "script_output",
 	} {
 		if response := preview(body); response.body["code"] != code {
 			t.Errorf("%s: got %s, want %s", body, response.Body, code)
 		}
 	}
-	if failed := preview(`{"timezone":"UTC","schedule":{"type":"script"},"script":"print('2030-01-01T00:00:00Z')","after":"2029-12-31T00:00:00Z"}`); !strings.HasPrefix(failed.body["error"].(string), "Occurrence 2: ") {
+	if failed := preview(`{"timezone":"UTC","schedule":{"type":"script"},"script":"console.log('2030-01-01T00:00:00Z')","after":"2029-12-31T00:00:00Z"}`); !strings.HasPrefix(failed.body["error"].(string), "Occurrence 2: ") {
 		t.Fatalf("failure has no index: %s", failed.Body)
 	}
 	if entries, err := os.ReadDir(c.root); err != nil || len(entries) > 1 {
@@ -445,7 +445,7 @@ func TestRecurringAPIScripts(t *testing.T) {
 	c.e.mu.Unlock()
 	path := "/api/schedules/adaptive"
 	c.want(c.send("PUT", path, body(true, "for (;;) {}"), "If-Match", created.Header().Get("ETag")), 422, "script_timeout")
-	tomorrow := `print(new Date(Date.parse(input.after) + 86400000).toISOString())`
+	tomorrow := `console.log(new Date(Date.parse(process.env.AFTER) + 86400000).toISOString())`
 	saved := c.want(c.send("PUT", path, body(true, tomorrow), "If-Match", created.Header().Get("ETag")), 200, "")
 	tag := saved.Header().Get("ETag")
 	if status := c.send("GET", path+"/status", ""); status.body["state"] != "scheduled" {
