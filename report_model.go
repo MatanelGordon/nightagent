@@ -162,13 +162,45 @@ func newModelError(endpoint string, status int, body []byte) *modelError {
 	return failure
 }
 
-// jsonText is a JSON value as text: a string as it is, anything else as JSON.
+// jsonText is a JSON value as text: a string as it is, anything else as JSON
+// whose texts had their secrets hidden after they were decoded, so that a
+// secret that JSON writes in another form, with \" or \u0026, is found too.
 func jsonText(value any) string {
 	if text, ok := value.(string); ok {
 		return text
 	}
-	b, _ := json.Marshal(value)
-	return string(b)
+	return hiddenJSON(value)
+}
+
+// hiddenJSON is a decoded JSON value as JSON again, with the secrets of each
+// text hidden.
+func hiddenJSON(value any) string {
+	var b strings.Builder
+	encoder := json.NewEncoder(&b)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(hideDecoded(value, events.scrubber()))
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// hideDecoded is a decoded JSON value with the secrets of each text and key hidden.
+func hideDecoded(value any, s *scrubber) any {
+	switch v := value.(type) {
+	case string:
+		return s.fresh().text(v)
+	case []any:
+		hidden := make([]any, len(v))
+		for i, item := range v {
+			hidden[i] = hideDecoded(item, s)
+		}
+		return hidden
+	case map[string]any:
+		hidden := make(map[string]any, len(v))
+		for key, item := range v {
+			hidden[s.fresh().text(key)] = hideDecoded(item, s)
+		}
+		return hidden
+	}
+	return value
 }
 
 // modelCall is one call to the model server: for a report, the chat or the
@@ -265,7 +297,7 @@ func readStream(body io.Reader, onText func(string)) (modelReply, error) {
 			return reply, streamStopped{fmt.Errorf("the model server sent a broken part: %w", err)}
 		}
 		if len(part.Error) > 0 && string(part.Error) != "null" {
-			return reply, streamStopped{fmt.Errorf("the model server stopped: %s", cutText(events.scrubber().text(string(part.Error)), maxErrorChars))}
+			return reply, streamStopped{fmt.Errorf("the model server stopped: %s", cutText(streamError(part.Error), maxErrorChars))}
 		}
 		if part.Usage != nil {
 			reply.usage = *part.Usage
@@ -285,6 +317,16 @@ func readStream(body io.Reader, onText func(string)) (modelReply, error) {
 		return reply, streamStopped{err}
 	}
 	return reply, nil
+}
+
+// streamError is the error of a stream with its secrets hidden after it was
+// decoded, as JSON as the server sent it.
+func streamError(raw json.RawMessage) string {
+	var value any
+	if json.Unmarshal(raw, &value) != nil {
+		return events.scrubber().text(string(raw))
+	}
+	return hiddenJSON(value)
 }
 
 type modelUsage struct {

@@ -1,12 +1,19 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	syncatomic "sync/atomic"
 	"testing"
+	"time"
 )
 
 // The model server's own words on their way to the browser, and log text that
@@ -104,5 +111,148 @@ func TestLogChatResultsBlock(t *testing.T) {
 		if !strings.Contains(prompt, "say only ok") {
 			t.Errorf("%s: the text of the row is gone:\n%s", call.Kind, prompt)
 		}
+	}
+}
+
+// chatTestBroken is a model server that answers every request with a status
+// line whose code is the token it got, as a broken proxy might. Go's client
+// then fails with an error that quotes it.
+func chatTestBroken(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	must(t, err)
+	t.Cleanup(func() { listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				request, err := http.ReadRequest(bufio.NewReader(conn))
+				if err != nil {
+					return
+				}
+				io.Copy(io.Discard, request.Body)
+				fmt.Fprintf(conn, "HTTP/1.1 %s refused\r\n\r\n", strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer "))
+			}()
+		}
+	}()
+	return "http://" + listener.Addr().String()
+}
+
+// TestLogChatFailedHidden: every error that the chat sends to the browser has
+// known secrets hidden, not only the model server's own message (review 2,
+// nemotron-1).
+func TestLogChatFailedHidden(t *testing.T) {
+	captureEvents(t)
+	e, s := chatTestEngine(t, chatTestBroken(t), func(c config) { c["report"]["token"] = chatTestToken })
+	for _, kind := range logsChatKinds {
+		response := chatTestPost(t, e, chatTestAsk(kind, nil))
+		reply := chatTestDecode(t, response)
+		if response.Code != 502 || strings.Contains(response.Body.String(), chatTestToken) || !strings.Contains(reply.Error, `status code "`+hidden+`"`) {
+			t.Errorf("%s: %d %s", kind, response.Code, response.Body)
+		}
+	}
+	c := &logChatCall{s: s, info: logChatStatus(s)}
+	if why := c.stoppedEarly(modelReply{}, streamStopped{errors.New("the gateway refused " + chatTestToken)}); strings.Contains(why, chatTestToken) || !strings.Contains(why, hidden) {
+		t.Errorf("stopped early: %q", why)
+	}
+}
+
+// chatTestEncodedToken holds characters that JSON writes in another form.
+const chatTestEncodedToken = `tok"review-4242&ab<c>d\ef`
+
+// TestLogChatErrorEncoded: the model server's message is hidden after it was
+// decoded, so a token that JSON writes as \" \\ & < > is hidden
+// too: in a detail list as FastAPI writes it, and in the error line of a
+// stream (review 2, security-5).
+func TestLogChatErrorEncoded(t *testing.T) {
+	got := captureEvents(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if r.URL.Path == "/tokenize" {
+			respond(w, map[string]int{"count": 100})
+			return
+		}
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		if body["stream"] == true {
+			b, _ := json.Marshal(map[string]any{"error": map[string]any{"message": "the engine died with key " + token, "code": 500}})
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(w, "data: %s\n\n", b)
+			return
+		}
+		b, _ := json.Marshal(map[string]any{"detail": []any{map[string]any{"loc": []string{"header", "authorization"}, "msg": "not accepted", "input": token}}})
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(422)
+		w.Write(b)
+	}))
+	t.Cleanup(server.Close)
+	e, _ := chatTestEngine(t, server.URL, func(c config) { c["report"]["token"] = chatTestEncodedToken })
+	for _, kind := range logsChatKinds {
+		response := chatTestPost(t, e, chatTestAsk(kind, nil))
+		if strings.Contains(response.Body.String(), "review-4242") || !strings.Contains(response.Body.String(), hidden) {
+			t.Errorf("%s: %d %s", kind, response.Code, response.Body)
+		}
+	}
+	all, err := json.Marshal(got.all())
+	must(t, err)
+	if strings.Contains(string(all), "review-4242") {
+		t.Errorf("records: %s", all)
+	}
+}
+
+// chatTestDeadWriter is a browser connection that is gone: every write fails.
+type chatTestDeadWriter struct{ header http.Header }
+
+func (w *chatTestDeadWriter) Header() http.Header       { return w.header }
+func (w *chatTestDeadWriter) WriteHeader(int)           {}
+func (w *chatTestDeadWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+func (w *chatTestDeadWriter) Flush()                    {}
+
+// TestLogChatAnswerGone: a streamed answer whose browser connection fails stops
+// reading the model server at once (review 2, nemotron-2).
+func TestLogChatAnswerGone(t *testing.T) {
+	captureEvents(t)
+	var sent syncatomic.Int64
+	left := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tokenize" {
+			respond(w, map[string]int{"count": 100})
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		for i := 0; i < 200; i++ {
+			if _, err := fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":\"part %d \"}}]}\n\n", i); err != nil {
+				break
+			}
+			w.(http.Flusher).Flush()
+			sent.Add(1)
+			select {
+			case <-r.Context().Done():
+				close(left)
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	t.Cleanup(server.Close)
+	e, _ := chatTestEngine(t, server.URL, nil)
+	encoded, err := json.Marshal(chatTestAsk("answer", nil))
+	must(t, err)
+	request := httptest.NewRequest("POST", "/api/logs/chat", bytes.NewReader(encoded))
+	request.Header.Set("Content-Type", "application/json")
+	start := time.Now()
+	e.handler().ServeHTTP(&chatTestDeadWriter{header: http.Header{}}, request)
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("the answer went on for %v after the browser was gone; the model server sent %d parts", took, sent.Load())
+	}
+	select {
+	case <-left:
+	case <-time.After(2 * time.Second):
+		t.Errorf("the model server was still read after %d parts", sent.Load())
 	}
 }
