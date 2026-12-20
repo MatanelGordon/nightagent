@@ -107,6 +107,7 @@ check 'host without Node'; command -v node && die 'this check needs a host witho
 sed -i '/^recurring:/,/scripts_enabled:/s|enabled: false|enabled: true|' $config/nightagent.yaml
 runuser -u nightagent -- env PATH=/usr/bin:/bin $app/bin/nightagent -config $config/nightagent.yaml doctor > /doctor 2>&1 || true; grep -qx 'OK schedule scripts' /doctor || die "$(grep 'schedule scripts' /doctor)"
 run $new/uninstall.sh; [ ! -e $app/bin/nightagent-node ] || die 'node is left'
+check 'no room for Node'; (ulimit -f 60000; run $new/install.sh); imported; says 'could not be installed'; [ -z "$(find $app/bin -name 'nightagent-node*')" ] || die 'half a Node is left'
 host_node() { printf '#!/bin/sh\n%s\n' "$1" > /usr/local/bin/node; chmod 755 /usr/local/bin/node; }
 check 'host with Node'; run $new/install.sh; [ -e $app/bin/nightagent-node ] || die 'no Node'; host_node 'echo v22.0.0'; run $new/install.sh; [ ! -e $app/bin/nightagent-node ] || die 'the Node of the host is ignored'
 check 'host with a Node that does not run'; host_node 'exit 126'; run $new/install.sh; says 'found no working Node here'

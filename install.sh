@@ -141,13 +141,12 @@ provide_node() { # PATH
     rm -f "$node"
     return 0
   fi
-  install -m 0755 "$archive/bin/node-linux-$arch" "$node.new"
-  if version=$("$node.new" --version 2>/dev/null); then
+  if install -m 0755 "$archive/bin/node-linux-$arch" "$node.new" && version=$("$node.new" --version 2>/dev/null); then
     mv -f "$node.new" "$node"
     printf 'NightAgent found no working Node here, so Node %s was installed for JavaScript schedules: %s\n' "$version" "$node"
   else
     rm -f "$node.new"
-    printf 'This system has no working Node, and the one in this release does not run on it. Only JavaScript schedules need it.\n' >&2
+    printf 'This system has no working Node, and the one in this release could not be installed or does not run here. Only JavaScript schedules need it.\n' >&2
   fi
 }
 for folder in templates share; do

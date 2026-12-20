@@ -180,6 +180,12 @@ func TestRecurringChecksHost(t *testing.T) {
 		t.Fatal("a missing folder passed")
 	}
 	must(t, checkScripts(context.Background()))
+	broken := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(broken, "node"), []byte("#!/bin/sh\nexit 1\n"), 0700))
+	t.Setenv("PATH", broken)
+	if err := checkScripts(context.Background()); err == nil || !strings.Contains(err.Error(), "Node.js") {
+		t.Fatalf("a broken Node gave: %v", err)
+	}
 }
 
 func TestRecurringChecksDiagnostics(t *testing.T) {
