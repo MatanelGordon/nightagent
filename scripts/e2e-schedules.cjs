@@ -88,7 +88,7 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await page.waitForFunction(() => document.querySelectorAll('#schedule-preview li').length === 5);
   await page.getByLabel('next.js').fill('const a =');
   await page.getByRole('button', {name:'Preview next five'}).click();
-  await page.locator('#schedule-preview').getByText(/Syntax error/).waitFor();
+  await page.locator('#schedule-preview').getByText(/SyntaxError/).waitFor();
   await page.getByRole('button', {name:'Insert example'}).click();
   await page.getByLabel('Run automatically after saving').check();
   await save('Create schedule');

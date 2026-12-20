@@ -830,6 +830,6 @@ The future feature is ready when an operator can carry out this walkthrough on a
 * A date that arrives while the same schedule is still running is skipped. The plan combined such dates into one late run.
 * An inbox snapshot taken during a recurring run is an ordinary unfinished run that is next in line. There is no separate queue.
 * The cron parser is our own, because common libraries treat skipped and repeated local times differently from the rule above.
-* The script process stops itself at its memory limit, and `doctor` tests that on the host.
+* JavaScript schedules run as `node next.js` instead of in an embedded interpreter. The last line that a script prints is the date, `process.env.AFTER` replaces `input.after`, and local times use the schedule's zone. A script has limits on time, memory and output, but it can use files and the network as the service account. The release includes Node for Linux, and the installer copies it when the host has none.
 * The schedule page shows its prompt, files and runs on one page, not in tabs.
 * `nightagent schedule` lists, adds, enables and disables schedules from a terminal. The plan had no command.

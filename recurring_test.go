@@ -2,26 +2,10 @@ package main
 
 import (
 	"errors"
-	"os"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
-
-// TestMain lets the test binary act as its own script child, so script tests
-// cross a real process boundary.
-func TestMain(m *testing.M) {
-	if len(os.Args) == 2 && os.Args[1] == scriptCommand {
-		code := 0
-		if err := runScriptChild(os.Stdin, os.Stdout); err != nil {
-			code = 1
-		}
-		// With the race detector, os.Exit sleeps for half of the script time limit.
-		syscall.Exit(code)
-	}
-	os.Exit(m.Run())
-}
 
 const dailyRule = `{"type":"daily","at":"09:00"}`
 
@@ -108,7 +92,7 @@ func TestRecurringDefinitionRejects(t *testing.T) {
 		"offset zone":        {filesFor(strings.Replace(valid, "UTC", "+02:00", 1), "Work"), "invalid_schedule", "settings.timezone"},
 		"script missing":     {filesFor(script, "Work"), "invalid_schedule", "script"},
 		"script blank":       {scheduleFiles{Settings: []byte(script), Prompt: []byte("Work"), Script: []byte(" \n")}, "invalid_schedule", "script"},
-		"script not used":    {scheduleFiles{Settings: []byte(valid), Prompt: []byte("Work"), Script: []byte("print()")}, "invalid_schedule", "script"},
+		"script not used":    {scheduleFiles{Settings: []byte(valid), Prompt: []byte("Work"), Script: []byte("console.log()")}, "invalid_schedule", "script"},
 		"unknown rule":       {filesFor(settingsJSON("Review", true, `{"type":"hourly"}`), "Work"), "invalid_schedule", "settings.schedule.type"},
 		"other rule's field": {filesFor(settingsJSON("Review", true, `{"type":"daily","at":"09:00","every":"5m"}`), "Work"), "invalid_schedule", "settings.schedule.every"},
 		"missing rule field": {filesFor(settingsJSON("Review", true, `{"type":"interval","every":"5m"}`), "Work"), "invalid_schedule", "settings.schedule.anchor"},

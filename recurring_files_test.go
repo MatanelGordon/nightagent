@@ -96,10 +96,10 @@ func TestRecurringFilesPublish(t *testing.T) {
 	}
 	must(t, os.Chmod(filepath.Join(root, "review"), 0770|os.ModeSetgid))
 	must(t, os.Chmod(filepath.Join(root, "review", schedulePromptFile), 0660))
-	second := scheduleFiles{Settings: []byte(settingsJSON("Second", true, `{"type":"script"}`)), Prompt: []byte("Work"), Script: []byte("print('')")}
+	second := scheduleFiles{Settings: []byte(settingsJSON("Second", true, `{"type":"script"}`)), Prompt: []byte("Work"), Script: []byte("console.log('')")}
 	must(t, publishDefinition(root, "review", second, created.Revision))
 	replaced := readBack(t, root, "review")
-	if replaced.Settings.Name != "Second" || string(replaced.Files.Script) != "print('')" {
+	if replaced.Settings.Name != "Second" || string(replaced.Files.Script) != "console.log('')" {
 		t.Fatalf("replaced: %+v", replaced)
 	}
 	for path, want := range map[string]os.FileMode{"review": os.ModeDir | os.ModeSetgid | 0770, "review/" + schedulePromptFile: 0660, "review/" + scheduleScriptFile: 0640} {

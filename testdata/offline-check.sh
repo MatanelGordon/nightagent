@@ -76,7 +76,7 @@ for page in "$night/" "$night/index.html" "$night/1a-budget.html"; do
 done
 base="http://127.0.0.1:${NIGHTAGENT_SMOKE_PORT:-18080}/api/schedules"
 curl --noproxy '*' -fsS -H 'Content-Type: application/json' "$base/preview" \
-  -d '{"timezone":"UTC","schedule":{"type":"script"},"script":"print(new Date(Date.now() + 60000).toISOString())"}' | grep -q '"occurrences"'
+  -d '{"timezone":"UTC","schedule":{"type":"script"},"script":"console.log(new Date(Date.parse(process.env.AFTER) + 60000).toISOString())"}' | grep -q '"occurrences"'
 tries=0
 until grep -qs '"schedule_id": "minutely"' "$root"/results/*/.state/run.json; do
   tries=$((tries + 1))

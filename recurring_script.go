@@ -3,75 +3,56 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
-	"runtime/debug"
-	"runtime/metrics"
 	"strings"
 	"time"
-
-	"github.com/dop251/goja"
 )
 
 const (
-	// scriptCommand starts the hidden child mode that evaluates next.js.
-	scriptCommand     = "schedule-script"
-	scriptTimeout     = 2 * time.Second
-	scriptMemoryBytes = 64 << 20
-	scriptOutputBytes = 1 << 10
-	scriptLimitExit   = 3
+	scriptTimeout     = 5 * time.Second
+	scriptMemoryMB    = 64
+	scriptOutputBytes = 64 << 10
 	maxQueuedPreviews = 32
 )
 
-var scriptErrorName = regexp.MustCompile(`^[A-Z][A-Za-z]*Error$`)
+// Node reports an error as "/path/next.js:2", the source line and "TypeError: text".
+// A stack line with "next.js:2:7" shows that the script was already running.
+var (
+	scriptErrorLine  = regexp.MustCompile(`next\.js:(\d+)`)
+	scriptErrorText  = regexp.MustCompile(`(?m)^([A-Z][A-Za-z]*Error)\b.*`)
+	scriptErrorStack = regexp.MustCompile(`(?m)^ +at .*next\.js:\d+:\d+`)
+)
 
-// scriptRequest goes to the child on stdin. CheckOnly parses without running.
-type scriptRequest struct {
-	Source    string `json:"source"`
-	After     string `json:"after"`
-	Timezone  string `json:"timezone"`
-	CheckOnly bool   `json:"check_only"`
-}
-
-type scriptResponse struct {
-	Output string         `json:"output"`
-	Issue  *scheduleError `json:"issue,omitempty"`
-}
-
-// scriptRunner limits how many children run at once. Live schedules and previews
+// scriptRunner limits how many scripts run at once. Live schedules and previews
 // have separate slots, so a preview can never delay a real calculation.
 type scriptRunner struct {
-	executable            string
 	live, preview, queued chan struct{}
 }
 
-func newScriptRunner() (*scriptRunner, error) {
-	executable, err := os.Executable()
-	if err != nil {
-		return nil, err
-	}
-	return &scriptRunner{executable: executable, live: make(chan struct{}, 1), preview: make(chan struct{}, 1), queued: make(chan struct{}, maxQueuedPreviews)}, nil
+func newScriptRunner() *scriptRunner {
+	return &scriptRunner{live: make(chan struct{}, 1), preview: make(chan struct{}, 1), queued: make(chan struct{}, maxQueuedPreviews)}
 }
 
-// next evaluates the script once and validates the date it prints.
+// next runs the script once. The last line that it prints is the date.
 func (r *scriptRunner) next(ctx context.Context, slot chan struct{}, source []byte, timezone string, after time.Time) (time.Time, error) {
 	reference := after.UTC().Truncate(time.Millisecond)
-	output, err := r.run(ctx, slot, scriptRequest{Source: string(source), After: reference.Format("2006-01-02T15:04:05.000Z07:00"), Timezone: timezone})
+	output, err := r.run(ctx, slot, source, []string{"AFTER=" + reference.Format("2006-01-02T15:04:05.000Z07:00"), "TZ=" + timezone})
 	if err != nil {
 		return time.Time{}, err
 	}
-	next, err := parseInstant(strings.TrimSuffix(output, "\n"))
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	next, err := parseInstant(strings.TrimSpace(lines[len(lines)-1]))
 	if err != nil {
-		return time.Time{}, scriptError("script_output", "Print exactly one date and time with an offset, such as 2026-12-18T08:00:00Z.")
+		return time.Time{}, scriptError("script_output", "The last line that the script prints must be a date and time with an offset, such as 2026-12-18T08:00:00Z.")
 	}
 	if next.Before(reference.Add(time.Second)) || next.After(reference.AddDate(0, 0, maxScheduleDays)) {
-		return time.Time{}, scriptError("script_output", fmt.Sprintf("The date must be at least one second and at most %d days after input.after.", maxScheduleDays))
+		return time.Time{}, scriptError("script_output", fmt.Sprintf("The date must be at least one second and at most %d days after AFTER.", maxScheduleDays))
 	}
 	return next, nil
 }
@@ -108,15 +89,18 @@ func (r *scriptRunner) firstDate(ctx context.Context, d, current definition, scr
 	return r.nextFor(ctx, r.live, d, now)
 }
 
-// check reports syntax errors without running the script.
+// check reports syntax errors without running the script. A host without Node
+// cannot run it either, so there a draft is saved as it is.
 func (r *scriptRunner) check(ctx context.Context, source []byte) error {
-	_, err := r.run(ctx, r.preview, scriptRequest{Source: string(source), CheckOnly: true})
+	if _, err := hostNode(); err != nil {
+		return nil
+	}
+	_, err := r.run(ctx, r.preview, source, nil, "--check")
 	return err
 }
 
-// run evaluates one request in a child process with no environment, no inherited
-// files and an empty working directory.
-func (r *scriptRunner) run(ctx context.Context, slot chan struct{}, request scriptRequest) (string, error) {
+// acquire waits for a slot. Only so many previews may wait for theirs.
+func (r *scriptRunner) acquire(ctx context.Context, slot chan struct{}) (func(), error) {
 	if slot == r.preview {
 		select {
 		case r.queued <- struct{}{}:
@@ -124,49 +108,95 @@ func (r *scriptRunner) run(ctx context.Context, slot chan struct{}, request scri
 		default:
 			busy := newScheduleError(http.StatusTooManyRequests, "preview_busy", "Too many script previews are running. Try again in a moment.")
 			busy.Retryable = true
-			return "", busy
+			return nil, busy
 		}
 	}
 	select {
 	case slot <- struct{}{}:
-		defer func() { <-slot }()
+		return func() { <-slot }, nil
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return nil, ctx.Err()
 	}
-	input, err := json.Marshal(request)
+}
+
+// run starts Node on a copy of the script in an empty folder. It gets the given
+// variables and none of the service's own, which hold passwords and tokens.
+func (r *scriptRunner) run(ctx context.Context, slot chan struct{}, source []byte, env []string, flags ...string) (string, error) {
+	release, err := r.acquire(ctx, slot)
 	if err != nil {
 		return "", err
+	}
+	defer release()
+	node, err := hostNode()
+	if err != nil {
+		return "", runtimeUnavailable(err)
 	}
 	dir, err := os.MkdirTemp("", "nightagent-script-*")
 	if err != nil {
 		return "", runtimeUnavailable(err)
 	}
 	defer os.RemoveAll(dir)
+	if err = os.WriteFile(filepath.Join(dir, scheduleScriptFile), source, 0600); err != nil {
+		return "", runtimeUnavailable(err)
+	}
 	limited, cancel := context.WithTimeout(ctx, scriptTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(limited, r.executable, scriptCommand)
-	cmd.Dir, cmd.Env, cmd.Stdin, cmd.WaitDelay = dir, []string{"TZ=UTC"}, bytes.NewReader(input), time.Second
-	output, err := cmd.Output()
+	cmd := exec.CommandContext(limited, node, append(flags, fmt.Sprintf("--max-old-space-size=%d", scriptMemoryMB), scheduleScriptFile)...)
+	cmd.Dir, cmd.Env = dir, append(env, "PATH="+os.Getenv("PATH"), "HOME="+os.Getenv("HOME"))
+	killTogether(cmd, time.Second)
+	output, problem := scriptOutput{stop: cancel}, scriptOutput{stop: cancel}
+	cmd.Stdout, cmd.Stderr = &output, &problem
+	err = cmd.Run()
 	var exit *exec.ExitError
 	switch {
 	case ctx.Err() != nil:
 		return "", ctx.Err()
+	case output.full || problem.full:
+		return "", scriptError("script_output", fmt.Sprintf("The script printed more than %d KiB.", scriptOutputBytes>>10))
 	case limited.Err() != nil:
 		return "", scriptError("script_timeout", fmt.Sprintf("The script did not finish within %s.", scriptTimeout))
 	case errors.As(err, &exit):
-		return "", scriptError("script_limit", fmt.Sprintf("The script exceeded its resource limits (%d MiB of memory).", scriptMemoryBytes>>20))
+		return "", describeFailure(problem.text.String())
 	case err != nil:
 		return "", runtimeUnavailable(err)
 	}
-	var response scriptResponse
-	if err = json.Unmarshal(output, &response); err != nil {
-		return "", runtimeUnavailable(err)
+	return output.text.String(), nil
+}
+
+// scriptOutput keeps what a script prints, and stops one that prints too much.
+type scriptOutput struct {
+	text bytes.Buffer
+	full bool
+	stop func()
+}
+
+func (o *scriptOutput) Write(part []byte) (int, error) {
+	if o.text.Len()+len(part) > scriptOutputBytes {
+		o.full = true
+		o.stop()
+		return 0, errors.New("too much output")
 	}
-	if response.Issue != nil {
-		response.Issue.Status = http.StatusUnprocessableEntity
-		return "", response.Issue
+	return o.text.Write(part)
+}
+
+// hostNode finds the Node of this host, or else the one that the installer puts
+// next to NightAgent when there is none.
+func hostNode() (string, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return "", err
 	}
-	return response.Output, nil
+	return findNode(filepath.Dir(executable))
+}
+
+func findNode(beside string) (string, error) {
+	if node, err := exec.LookPath("node"); err == nil {
+		return node, nil
+	}
+	if node, err := exec.LookPath(filepath.Join(beside, "node")); err == nil {
+		return node, nil
+	}
+	return "", errors.New("there is no node on the PATH of NightAgent. Install Node.js 24, or run the NightAgent installer again")
 }
 
 func scriptError(code, message string) *scheduleError {
@@ -174,115 +204,26 @@ func scriptError(code, message string) *scheduleError {
 }
 
 func runtimeUnavailable(err error) *scheduleError {
-	issue := newScheduleError(http.StatusServiceUnavailable, "runtime_unavailable", "The script runtime could not start: "+err.Error())
+	issue := newScheduleError(http.StatusServiceUnavailable, "runtime_unavailable", "Node.js could not start: "+err.Error()+".")
 	issue.Retryable = true
 	return issue
 }
 
-// runScriptChild is the whole life of the child process. It only talks to its
-// parent: the script sees the input object and print, and nothing else.
-func runScriptChild(in io.Reader, out io.Writer) error {
-	debug.SetMemoryLimit(scriptMemoryBytes)
-	debug.SetMaxStack(scriptMemoryBytes / 4)
-	go enforceScriptMemory()
-	// The parent kills a slow child. This also ends one whose parent is gone.
-	time.AfterFunc(2*scriptTimeout, func() { os.Exit(scriptLimitExit) })
-	var request scriptRequest
-	if err := json.NewDecoder(in).Decode(&request); err != nil {
-		return err
+// describeFailure names the error and its line. It leaves out the text of an
+// error that the script threw, because issues appear in lists and logs.
+func describeFailure(problem string) *scheduleError {
+	where := "."
+	if line := scriptErrorLine.FindStringSubmatch(problem); line != nil {
+		where = " on line " + line[1] + "."
 	}
-	output, issue := evaluateScript(request)
-	if scriptMemoryExceeded() { // The script may have finished between two samples.
-		os.Exit(scriptLimitExit)
+	thrown := scriptErrorText.FindStringSubmatch(problem)
+	switch {
+	case strings.Contains(problem, "heap out of memory"):
+		return scriptError("script_limit", fmt.Sprintf("The script used more than %d MiB of memory.", scriptMemoryMB))
+	case thrown == nil:
+		return scriptError("script_error", "The script failed"+where)
+	case thrown[1] == "SyntaxError" && !scriptErrorStack.MatchString(problem):
+		return scriptError("script_syntax", thrown[0]+where)
 	}
-	return json.NewEncoder(out).Encode(scriptResponse{Output: output, Issue: issue})
-}
-
-func enforceScriptMemory() {
-	for !scriptMemoryExceeded() {
-		time.Sleep(2 * time.Millisecond)
-	}
-	os.Exit(scriptLimitExit)
-}
-
-func scriptMemoryExceeded() bool {
-	sample := []metrics.Sample{{Name: "/memory/classes/total:bytes"}, {Name: "/memory/classes/heap/released:bytes"}}
-	metrics.Read(sample)
-	return sample[0].Value.Uint64()-sample[1].Value.Uint64() > scriptMemoryBytes
-}
-
-func evaluateScript(request scriptRequest) (string, *scheduleError) {
-	program, err := goja.Compile(scheduleScriptFile, request.Source, false)
-	if err != nil {
-		return "", describeSyntaxError(err)
-	}
-	if request.CheckOnly {
-		return "", nil
-	}
-	after, err := parseInstant(request.After)
-	if err != nil {
-		return "", scriptError("script_output", "The reference time is invalid.")
-	}
-	vm := goja.New()
-	// The same input must always give the same date.
-	vm.SetTimeSource(func() time.Time { return after })
-	vm.SetRandSource(func() float64 { return 0 })
-	input := vm.NewObject()
-	var printed strings.Builder
-	err = errors.Join(
-		input.DefineDataProperty("after", vm.ToValue(request.After), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_TRUE),
-		input.DefineDataProperty("timezone", vm.ToValue(request.Timezone), goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_TRUE),
-		vm.GlobalObject().DefineDataProperty("input", input, goja.FLAG_FALSE, goja.FLAG_FALSE, goja.FLAG_TRUE),
-		vm.Set("print", func(call goja.FunctionCall) goja.Value {
-			text, ok := call.Argument(0).Export().(string)
-			if !ok || len(call.Arguments) != 1 {
-				panic(vm.NewTypeError("print takes one string"))
-			}
-			if printed.Len()+len(text) >= scriptOutputBytes {
-				panic(vm.NewTypeError("too much output"))
-			}
-			printed.WriteString(strings.TrimSuffix(text, "\n") + "\n")
-			return goja.Undefined()
-		}),
-	)
-	if err != nil {
-		return "", scriptError("script_error", "The script input could not be prepared.")
-	}
-	if _, err = vm.RunProgram(program); err != nil {
-		return "", describeException(err)
-	}
-	return printed.String(), nil
-}
-
-func describeSyntaxError(err error) *scheduleError {
-	var syntax *goja.CompilerSyntaxError
-	if !errors.As(err, &syntax) {
-		return scriptError("script_syntax", "The script has a syntax error.")
-	}
-	if syntax.File == nil { // Parser messages already start with the position.
-		return scriptError("script_syntax", "Syntax error: "+strings.TrimPrefix(syntax.Message, scheduleScriptFile+": "))
-	}
-	position := syntax.File.Position(syntax.Offset)
-	return scriptError("script_syntax", fmt.Sprintf("Syntax error: Line %d:%d %s", position.Line, position.Column, syntax.Message))
-}
-
-// describeException names the error and its line but never repeats the thrown
-// text, because issues appear in lists and logs.
-func describeException(err error) *scheduleError {
-	message := "The script threw an error"
-	var exception *goja.Exception
-	if errors.As(err, &exception) {
-		if object, ok := exception.Value().(*goja.Object); ok {
-			if name := object.Get("name"); name != nil && scriptErrorName.MatchString(name.String()) {
-				message = "The script threw a " + name.String()
-			}
-		}
-		for _, frame := range exception.Stack() {
-			if line := frame.Position().Line; line > 0 {
-				message += fmt.Sprintf(" on line %d", line)
-				break
-			}
-		}
-	}
-	return scriptError("script_error", message+".")
+	return scriptError("script_error", "The script threw a "+thrown[1]+where)
 }

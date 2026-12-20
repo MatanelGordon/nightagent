@@ -248,11 +248,7 @@ func switchedName(enabled bool) string {
 }
 
 func firstDateFor(ctx context.Context, s *settings, d definition) (time.Time, error) {
-	scripts, err := newScriptRunner()
-	if err != nil {
-		return time.Time{}, err
-	}
-	return scripts.firstDate(ctx, d, definition{}, s.flag("recurring", "scripts_enabled"), time.Now())
+	return newScriptRunner().firstDate(ctx, d, definition{}, s.flag("recurring", "scripts_enabled"), time.Now())
 }
 
 func printSchedule(s *settings, verb string, d definition, first time.Time) {

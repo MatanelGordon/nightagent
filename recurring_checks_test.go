@@ -144,7 +144,7 @@ func TestRecurringChecksValidate(t *testing.T) {
 	if failures != 3 {
 		t.Fatalf("%d failures: %s", failures, output)
 	}
-	for _, expected := range []string{"scheduled/empty: Prompt is empty", "scheduled/Wrong: ", "scheduled/syntax: Syntax error"} {
+	for _, expected := range []string{"scheduled/empty: Prompt is empty", "scheduled/Wrong: ", "scheduled/syntax: SyntaxError"} {
 		if !strings.Contains(output, expected) {
 			t.Errorf("missing %q in %s", expected, output)
 		}
