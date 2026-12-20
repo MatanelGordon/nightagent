@@ -177,7 +177,7 @@ Decide from the output:
 | A number above 0 for lines that may hold a secret | Do not run steps 6 and 8 yet, because they print the harness command. Ask the user to look at those lines. A secret must not be part of the command. The harness has to read it from its own variable in `nightagent.env`, such as `ANTHROPIC_AUTH_TOKEN`, or a wrapper script has to add it. |
 | `NIGHTAGENT_CLAUDE_...` among the names | These still work and win over the YAML file. Remember them for step 8. |
 | `No such file` for the Claude settings of the service account | Normal when the service connects through `nightagent.env`, or has no settings yet. Step 7 says what the installer does about it. |
-| Less than 500 MB free on either path | Ask the user to make room. |
+| Less than 700 MB free on either path | Ask the user to make room. |
 | `FAIL` lines in the health check | Note them. They are older than the migration, so do not blame it for them later. |
 
 **Interrupting an unfinished run can lose work.** Before the run's stop time (`schedule.stop_after`, 07:30 by default), NightAgent queues the interrupted step again and resumes its saved session. After the stop time, it marks the step as failed and skips the rest of the chain. A run that is still active during the day is usually past its stop time, so wait for it. `check-idle` enforces this in steps 7 and 8. Remove that line from the blocks only if the user agreed to interrupt the run.
@@ -515,7 +515,7 @@ if [ -e "$B/settings.filled" ]; then # only what the installer wrote is undone
 fi
 if [ -f "$B/report.path" ]; then cat "$B/report.before.html" > "$(cat "$B/report.path")"; fi
 install -m 0644 "$B/nightagent.service" /etc/systemd/system/nightagent.service
-rm -f /opt/nightagent/bin/nightagent.new "$C/nightagent.yaml.new" /run/nightagent-migration.env
+rm -f /opt/nightagent/bin/nightagent.new /opt/nightagent/bin/nightagent-node "$C/nightagent.yaml.new" /run/nightagent-migration.env
 [ ! -f "$B/config/CLAUDE.md.template" ] || cp -p "$B/config/CLAUDE.md.template" "$C/"
 while read -r mode owner folder; do
   chown "$owner" "$folder" && chmod "$mode" "$folder" || echo "could not reset $folder"
@@ -588,6 +588,7 @@ test -f "$B/nightagent" && test -f "$B/nightagent.yaml"
 cp -p "$P/config/nightagent.yaml" "$B/../nightagent.yaml.$(date +%Y%m%d-%H%M%S)"
 cp -p "$B/nightagent" "$P/bin/.nightagent.old"
 mv -f "$P/bin/.nightagent.old" "$P/bin/nightagent"
+rm -f "$P/bin/nightagent-node"
 cp -p "$B/nightagent.yaml" "$P/config/nightagent.yaml"
 if [ -f "$B/report.path" ]; then cat "$B/report.before.html" > "$(cat "$B/report.path")"; fi
 EOF

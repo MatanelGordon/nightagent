@@ -75,7 +75,10 @@ func checkLocking(dir string) error {
 func checkScripts(ctx context.Context) error {
 	scripts := newScriptRunner()
 	_, err := scripts.next(ctx, scripts.live, []byte(`console.log(new Date(Date.parse(process.env.AFTER) + 60000).toISOString())`), "UTC", time.Now())
-	return err
+	if err != nil {
+		return fmt.Errorf("Node.js cannot run a test script: %w", err)
+	}
+	return nil
 }
 
 // recurringDiagnostics summarises the saved state without names or contents.
