@@ -144,6 +144,10 @@ func valueAs(old any, b []byte) (any, error) {
 	return nil, fmt.Errorf("unsupported type")
 }
 
+// settingsEnv looks up a setting in the environment. The tests replace it, so
+// that the environment of whoever runs them changes nothing.
+var settingsEnv = os.LookupEnv
+
 func effective(path string, stored config) (*settings, error) {
 	s := &settings{file: path, stored: stored, values: defaults(), env: map[string]string{}}
 	for section, keys := range stored {
@@ -156,7 +160,7 @@ func effective(path string, stored config) (*settings, error) {
 				names = append(names, "NIGHTAGENT_CLAUDE_"+strings.ToUpper(key))
 			}
 			for _, name := range names {
-				raw, ok := os.LookupEnv(name)
+				raw, ok := settingsEnv(name)
 				if !ok {
 					continue
 				}
