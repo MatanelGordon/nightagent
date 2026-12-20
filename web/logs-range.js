@@ -24,7 +24,8 @@
   let range = null; // the range of the rows: {preset, from, to, app, allSteps, steps, run, chosen}
   let typingTimer = null;
   let asking = 0; // the answer of the size that still counts
-  let loadLine = null; // the yellow line of the last load
+  let loadLine = null; // the yellow line of what is loaded
+  let reading = false; // Continue or an added session reads, and Stop is offered
   let healthLine = null; // the yellow line of a log that cannot be written
 
   // 180,400 → "180,000"; 310,000,000 bytes → "310 MB".
@@ -289,26 +290,27 @@
     ui.from.focus();
   }
 
-  // The line that the result of a load, Continue, Follow or an added session asks for.
-  function lineOf(result) {
-    const r = logsDB.state.range;
+  // The line for what is loaded (logsDB.state), not for the last read alone: a
+  // session added to a load that is not complete leaves its line.
+  function lineOf(loaded) {
+    const r = loaded.range;
     const from = Number(r?.from);
-    const moreFrom = Date.parse(result.moreFrom);
-    switch (result.reason) {
+    const moreFrom = Date.parse(loaded.moreFrom);
+    switch (loaded.reason) {
       case 'limit': {
         const at = Number.isFinite(moreFrom) ? short(moreFrom) : '';
         return yellow('Loaded ' + short(from) + ' to ' + at + '. The rest of the range is not loaded.',
-          [button('Load from ' + at, () => logsPage.more('from')), button('Choose a shorter range', shorter)]);
+          [at ? button('Load from ' + at, () => logsPage.more('from')) : null, button('Choose a shorter range', shorter)].filter(Boolean));
       }
       case 'cut':
       case 'stopped':
-        return yellow((result.reason === 'stopped' ? 'Stopped. ' : '') + 'Loaded up to ' + short(Number.isFinite(moreFrom) ? moreFrom : from) + '.',
+        return yellow((loaded.reason === 'stopped' ? 'Stopped. ' : '') + 'Loaded up to ' + short(Number.isFinite(moreFrom) ? moreFrom : from) + '.',
           [button('Continue', () => logsPage.more('continue'))]);
       case 'memory':
-        return yellow(result.message || 'Too many rows for this browser. Choose a shorter range.', [button('Choose a shorter range', shorter)]);
+        return yellow(loaded.message || 'Too many rows for this browser. Choose a shorter range.', [button('Choose a shorter range', shorter)]);
       case 'error':
-        return yellow('The range could not be loaded: ' + (result.message || 'the server did not answer.'),
-          [logsDB.state.rows ? button('Continue', () => logsPage.more('continue')) : button('Try again', () => logsPage.load({...r}))]);
+        return yellow('The range could not be loaded: ' + (loaded.message || 'the server did not answer.'),
+          [loaded.rows ? button('Continue', () => logsPage.more('continue')) : button('Try again', () => logsPage.load({...r}))]);
       default:
         return null;
     }
@@ -316,7 +318,7 @@
 
   function banner() {
     if (!ui.lines) return;
-    const lines = [healthLine, loadLine];
+    const lines = [healthLine, reading ? null : loadLine]; // its Continue waits while a read goes on
     const state = logsDB.state;
     if (!state.loading && state.note) lines.push(yellow(state.note));
     if (!state.loading && state.damaged) lines.push(yellow(state.damaged === 1 ? '1 damaged line was skipped.' : number(state.damaged) + ' damaged lines were skipped.'));
@@ -339,13 +341,22 @@
     if (!ui.form) return;
     showRange(r);
     loadLine = null;
+    reading = false;
+    banner();
+    status('', [button('Stop', () => logsDB.stopLoad())]);
+  });
+
+  // Continue or an added session began to read: Stop keeps what has arrived.
+  logsPage.on('reading', () => {
+    if (!ui.form) return;
+    reading = true;
     banner();
     status('', [button('Stop', () => logsDB.stopLoad())]);
   });
 
   // A session that another part added (the chat, Failed commands) is a source of
   // the rows from now on, so the Sources control names it and keeps it chosen.
-  logsPage.on('rows', result => {
+  logsPage.on('rows', () => {
     if (!ui.form) return;
     const loaded = logsDB.state.range;
     if (range && loaded && !sameSources(sourcesOf(loaded), sourcesOf(range))) {
@@ -353,7 +364,8 @@
       showSources(range);
     }
     if (!ui.said.classList.contains('error')) status('');
-    loadLine = lineOf(result);
+    loadLine = lineOf(logsDB.state);
+    reading = false;
     banner();
   });
 
