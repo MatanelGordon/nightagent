@@ -9,8 +9,8 @@ import (
 )
 
 // Lines with their secrets hidden for the full text of a row and the ZIP: a
-// line of JSON keeps its keys and their order, and each of its texts is hidden
-// after it was decoded.
+// line of JSON keeps its shape and the order of its keys, and each of its
+// texts, keys too, is hidden after it was decoded.
 
 // logRawHideLine is a line with its secrets hidden. A line of JSON keeps its
 // keys and their order, and every text in it is hidden after it was read, so
@@ -37,12 +37,15 @@ func logRawHideJSON(line []byte, s *scrubber) (string, bool) {
 }
 
 // logRawHideNames is logRawHideJSON, with the run, step and schedule of an
-// object hidden by names, when names is given.
+// object hidden by names, when names is given. Keys are hidden as texts are,
+// but the outer keys of a record, which NightAgent writes.
 func logRawHideNames(line []byte, s, names *scrubber) (string, bool) {
 	return logRawWalk(line, func(text string, key, outer bool, field string) string {
 		switch {
+		case key && outer && names != nil:
+			return text // a key of a record, which NightAgent writes
 		case key:
-			return text
+			return s.fresh().text(text)
 		case outer && names != nil && (field == "run" || field == "step" || field == "schedule"):
 			return names.fresh().text(text)
 		default:
@@ -56,7 +59,7 @@ func logRawHideNames(line []byte, s, names *scrubber) (string, bool) {
 func logRawHideKeyed(line []byte, s *scrubber) string {
 	hidden, ok := logRawWalk(line, func(text string, key, outer bool, field string) string {
 		if key {
-			return text
+			return s.fresh().text(text)
 		}
 		return logRawKeyText(s, text)
 	})
