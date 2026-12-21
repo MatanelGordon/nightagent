@@ -1,6 +1,6 @@
 # Progress: app-logs
 
-**Status:** executing
+**Status:** complete
 **Branch:** `feat/app-logs` in `_worktrees/nightagent-logs`, from `d9df07d` (PR 2 with `main` merged in, not pushed by its session yet)
 **Workers:** worktrees under `_worktrees/.wt-nightagent-logs/<slug>`, branches `sa/<slug>`, made with `wt.sh` from this worktree
 
@@ -76,5 +76,12 @@ Weight *highest* (base, log-writer, page-frame, page-chat) and the subtle *high*
 ## VM
 `nightagent-logs` (Lima, Ubuntu 24.04 arm64, 2 CPUs, 2 GiB), made 2026-12-19 for the recordings and the VM checks. The VMs `nightagent-check` and `nightagent-pages` belong to other sessions and are not touched. Delete with `limactl delete -f nightagent-logs` when the plan is complete.
 
+## What shipped
+Both parts on `feat/app-logs`: the log (71 events, files, rotation, removal, hidden secrets, step logs with times, limit and a week of keeping) and the Logs page (range, list, SQL with SQLite and Monaco, chat). Release `release/nightagent-0.2.0.zip`. Two review rounds and a verification, every finding closed (`reviews/round1.md`, `round2.md`, `round2-verify-*.md`). 22 of 23 gates pass; the last is the pull request's check on GitHub.
+
+## Left on purpose
+- VM check 6 fails because of a bug older than this work (root's run.json after `run-now` as root); named in the pull request.
+- A24 (the ten questions against a real vLLM) and VM check 7 (Firefox, Safari) need the operator.
+
 ## Resume here
-Round 2 fixes run (4 workers) beside vm-check. After they are merged and green: write `reviews/round2.md` (every finding's status), then a verification pass of round 2's CRITICAL and HIGH fixes (one Claude verifier and Nemotron, like round 1's Nemotron check), then release 0.2.0 (`make dist` with Go 1.26.11, `release/nightagent-0.2.0.zip`, remove 0.1.1's zip), author rewrite of `1c39267` and `b433a1c`, push, PR to main.
+Push `feat/app-logs`, open the pull request to `main` (stacked on #2), wait for "Unit tests", tick the last gate.
