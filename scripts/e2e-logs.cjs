@@ -107,6 +107,8 @@ async function harness(name, browser, ports) {
   const [port, modelPort] = ports;
   await mkdir(path.join(share, 'inbox'), {recursive: true});
   const model = boot('fake-vllm', ['-address', '127.0.0.1:' + modelPort], {});
+  // A part may ask the model for its calls before the service ever calls it.
+  await answers(model, 'http://127.0.0.1:' + modelPort + '/calls');
   let current = defaults(dir, port, modelPort);
   let service = null;
   const contexts = [];
