@@ -76,7 +76,7 @@ For a standalone installation under your own account, run `PREFIX/bin/nightagent
 
 1. Copy a sample from `examples/scheduled/` to `share/scheduled/`, or create a schedule on the Schedules page or with [`nightagent schedule add`](CONFIG.md#the-schedule-command). Leave it disabled.
 2. Check its next five dates on the Schedules page, then run `validate`.
-3. Set `recurring.enabled: true` in Settings or the YAML file. Run `doctor` to test the folder lock, and the script limits if you allow scripts.
+3. Set `recurring.enabled: true` in Settings or the YAML file. Run `doctor` to test the folder lock, and that Node runs if you allow scripts.
 4. Enable the schedule and watch its first run.
 
 `scheduled/` must be apart from the inbox, results, responses, archive and worktree folders, and only one NightAgent service may use it. Other people can edit it over the share. To change several files at once, disable the schedule, copy the files, then enable it. Keep unrelated files and folders out of the schedule folders, because they block saves from the browser. A schedule folder that disappears or cannot be read counts as removed, also when its drive is unmounted. A date that was waiting is then dropped.

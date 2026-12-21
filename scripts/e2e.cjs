@@ -2,8 +2,8 @@
 
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
-const {appendFile, mkdir, mkdtemp, readFile, rm, unlink, writeFile} = require('node:fs/promises');
-const {tmpdir} = require('node:os');
+const {appendFile, cp, mkdir, mkdtemp, readFile, rm, unlink, writeFile} = require('node:fs/promises');
+const {homedir, tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
 const {desktopSchedules, phoneSchedules} = require('./e2e-schedules.cjs');
@@ -193,15 +193,14 @@ async function main() {
   try {
     await mkdir(path.join(temp,'share','inbox'),{recursive:true});
     await mkdir(screenshots,{recursive:true});
+    // Next to the configuration, as installed, so Settings shows no path of this computer.
+    await cp(path.join(root,'templates'),path.join(temp,'templates'),{recursive:true});
     const config = path.join(temp,'nightagent.yaml');
     await writeFile(config,JSON.stringify({
       schedule:{days:[],stop_after:''},recurring:{enabled:true,scripts_enabled:true,scan_interval:'1s'},budget:{retry_minutes:0.005,max_retries:0,exit_codes:null}, // null: a list that the user left empty in the file
-      harness:{command:[path.join(root,'build','fake-claude'),'-p','{prompt}'],timeout:'8s',
-        night_note:path.join(root,'templates','night-note.txt'),continue_prompt:path.join(root,'templates','continue.txt')},
+      harness:{command:[path.join(root,'build','fake-claude'),'-p','{prompt}'],timeout:'8s'},
       report:{
-        url:'http://127.0.0.1:' + modelPort, model:'e2e-model', retry_interval:'250ms',
-        map_template:path.join(root,'templates','map.txt'),reduce_template:path.join(root,'templates','reduce.txt'),
-        final_template:path.join(root,'templates','final.txt'),html_template:path.join(root,'templates','report.html')
+        url:'http://127.0.0.1:' + modelPort, model:'e2e-model', retry_interval:'250ms'
       },
       server:{bind:'127.0.0.1',port:Number(port),base_path:'/night'}
     }));
@@ -233,6 +232,10 @@ async function main() {
     const openTab = name => page.getByRole('tab',{name,exact:true}).click();
     const shot = async name => {
       await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0, 0); });
+      for (const frame of page.frames()) {
+        const text = await frame.evaluate(() => document.body.innerText + [...document.querySelectorAll('input,textarea')].filter(field => field.offsetHeight).map(field => field.value));
+        assert.ok(!text.includes(homedir()),name + ' shows the home folder'); // The screenshots are public.
+      }
       await page.screenshot({path:path.join(screenshots,name+'.png'),fullPage:true,animations:'disabled'});
     };
     await goto('prompts');

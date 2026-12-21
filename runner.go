@@ -39,11 +39,9 @@ type outcome struct {
 // stderrMark begins a line of the step log that the harness wrote on standard error.
 const stderrMark = "[stderr] "
 
-func execute(ctx context.Context, args []string, dir string, env []string, write func(string), saveSession func(string)) outcome {
-	result := outcome{code: -1}
-	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-	cmd.Dir = dir
-	cmd.Env = env
+// killTogether makes a canceled command end together with every program it
+// started. After that, wait limits how long their output is still read.
+func killTogether(cmd *exec.Cmd, wait time.Duration) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
@@ -52,7 +50,15 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 		}
 		return err
 	}
-	cmd.WaitDelay = 2 * time.Second
+	cmd.WaitDelay = wait
+}
+
+func execute(ctx context.Context, args []string, dir string, env []string, write func(string), saveSession func(string)) outcome {
+	result := outcome{code: -1}
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd.Dir = dir
+	cmd.Env = env
+	killTogether(cmd, 2*time.Second)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		result.err = err

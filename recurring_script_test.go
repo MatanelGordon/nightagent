@@ -2,36 +2,31 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
-const fridayScript = `const after = Date.parse(input.after)
-const hours = new Date(after).getUTCDay() === 5 ? 3 : 1.5
-print(new Date(after + hours * 3600000).toISOString())`
-
-func scriptRunnerFor(t *testing.T) *scriptRunner {
-	t.Helper()
-	runner, err := newScriptRunner()
-	must(t, err)
-	return runner
-}
+const fridayScript = `const after = Date.parse(process.env.AFTER)
+const hours = new Date(after).getDay() === 5 ? 3 : 1.5
+console.log(new Date(after + hours * 3600000).toISOString())`
 
 func TestRecurringScriptResults(t *testing.T) {
-	runner := scriptRunnerFor(t)
+	t.Setenv("NIGHTAGENT_SERVER_PASSWORD", "secret")
+	runner := newScriptRunner()
 	after := time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)
 	for name, test := range map[string]struct{ source, want string }{
-		"plan example":        {fridayScript, "2026-12-18T11:00:00Z"},
-		"explicit offset":     {`print("2026-12-18T12:00:00+02:00")`, "2026-12-18T10:00:00Z"},
-		"final newline":       {`print("2026-12-18T10:00:00Z\n")`, "2026-12-18T10:00:00Z"},
-		"one second later":    {`print("2026-12-18T08:00:01Z")`, "2026-12-18T08:00:01Z"},
-		"clock reads input":   {`print(new Date(Date.now() + 3600000).toISOString())`, "2026-12-18T09:00:00Z"},
-		"local time is UTC":   {`const d = new Date(input.after); d.setHours(12); print(d.toISOString())`, "2026-12-18T12:00:00Z"},
-		"randomness is fixed": {`print(new Date(Date.now() + 1000 + Math.random() * 1e6).toISOString())`, "2026-12-18T08:00:01Z"},
-		"zone is available":   {`print(input.timezone === "Asia/Jerusalem" ? "2026-12-18T10:00:00Z" : "")`, "2026-12-18T10:00:00Z"},
-		"input is read-only":  {`input.after = "x"; input = null; print(new Date(Date.parse(input.after) + 1000).toISOString())`, "2026-12-18T08:00:01Z"},
-		"no host access":      {`print([typeof require, typeof process, typeof fetch, typeof console].join() === "undefined,undefined,undefined,undefined" ? "2026-12-18T10:00:00Z" : "")`, "2026-12-18T10:00:00Z"},
+		"example":               {fridayScript, "2026-12-18T11:00:00Z"},
+		"explicit offset":       {`console.log("2026-12-18T12:00:00+02:00")`, "2026-12-18T10:00:00Z"},
+		"one second later":      {`console.log("2026-12-18T08:00:01Z")`, "2026-12-18T08:00:01Z"},
+		"only the last line":    {`console.log("looking"); console.log("2026-12-18T09:00:00Z"); console.log("2026-12-18T10:00:00Z\n")`, "2026-12-18T10:00:00Z"},
+		"warnings are ignored":  {`console.error("careful"); console.log("2026-12-18T10:00:00Z")`, "2026-12-18T10:00:00Z"},
+		"local time of the job": {`const d = new Date(process.env.AFTER); d.setHours(12); console.log(d.toISOString())`, "2026-12-18T10:00:00Z"},
+		"modules of Node":       {`console.log("2026-12-18T10:00:00Z" + require("node:os").EOL)`, "2026-12-18T10:00:00Z"},
+		"program left behind":   {`require("node:child_process").execSync("sleep 3 &", {stdio: "inherit"}); console.log("2026-12-18T10:00:00Z")`, "2026-12-18T10:00:00Z"},
+		"no service variables":  {`console.log(process.env.NIGHTAGENT_SERVER_PASSWORD ? "" : "2026-12-18T10:00:00Z")`, "2026-12-18T10:00:00Z"},
 	} {
 		test := test
 		t.Run(name, func(t *testing.T) {
@@ -45,28 +40,26 @@ func TestRecurringScriptResults(t *testing.T) {
 }
 
 func TestRecurringScriptFailures(t *testing.T) {
-	runner := scriptRunnerFor(t)
+	runner := newScriptRunner()
 	after := time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)
-	valid := `print("2026-12-18T10:00:00Z")`
+	valid := `console.log("2026-12-18T10:00:00Z")`
 	for name, test := range map[string]struct{ source, code, message string }{
-		"syntax error":      {"const a =\n)", "script_syntax", "Line 2:1"},
-		"duplicate const":   {"const a = 1\nconst a = 2", "script_syntax", "Line 2"},
-		"control character": {"/(?<=\x1b[31m/", "script_syntax", ""},
-		"thrown after":      {valid + "\nthrow new TypeError('private text')", "script_error", "TypeError on line 2"},
-		"reference error":   {"missing()", "script_error", "ReferenceError"},
-		"nothing printed":   {"1", "script_output", ""},
-		"two lines":         {valid + ";" + valid, "script_output", ""},
-		"blank line":        {valid + `;print("")`, "script_output", ""},
-		"no offset":         {`print("2026-12-18T10:00:00")`, "script_output", ""},
-		"not a string":      {`print(5)`, "script_error", "TypeError"},
-		"invalid date":      {`print(new Date(NaN).toISOString())`, "script_error", "RangeError"},
-		"equal to after":    {`print(input.after)`, "script_output", "at least one second"},
-		"too far ahead":     {`print("2037-12-18T10:00:00Z")`, "script_output", "3650 days"},
-		"too much output":   {`for (;;) print("x".repeat(100))`, "script_error", ""},
-		"endless loop":      {`for (;;) {}`, "script_timeout", "2s"},
-		"memory pressure":   {`let text = "x"; for (;;) text += text`, "script_limit", "64 MiB"},
-		"one huge buffer":   {`new ArrayBuffer(1 << 30); ` + valid, "script_limit", ""},
-		"endless recursion": {`const f = () => [1].map(f); f()`, "script_limit", ""},
+		"syntax error":      {"const a =\n)", "script_syntax", "SyntaxError: Unexpected token ')' on line 2."},
+		"control character": {"/(?<=\x1b[31m/", "script_syntax", "on line 1."},
+		"thrown after":      {valid + "\nthrow new TypeError('private text')", "script_error", "The script threw a TypeError on line 2."},
+		"thrown while read": {"JSON.parse('private text')", "script_error", "The script threw a SyntaxError on line 1."},
+		"thrown later":      {"Promise.resolve('private text').then(JSON.parse)", "script_error", "The script threw a SyntaxError."},
+		"thrown value":      {"throw 'private text'", "script_error", "The script failed on line 1."},
+		"rejected promise":  {"Promise.reject(new RangeError('private text'))", "script_error", "The script threw a RangeError on line 1."},
+		"exit code":         {valid + "; process.exit(3)", "script_error", "The script failed."},
+		"nothing printed":   {"1", "script_output", "last line"},
+		"last line is text": {valid + `;console.log("done")`, "script_output", "last line"},
+		"no offset":         {`console.log("2026-12-18T10:00:00")`, "script_output", "last line"},
+		"equal to after":    {`console.log(process.env.AFTER)`, "script_output", "at least one second"},
+		"too far ahead":     {`console.log("2037-12-18T10:00:00Z")`, "script_output", "3650 days"},
+		"too much output":   {`for (;;) console.log("x".repeat(1000))`, "script_output", "64 KiB"},
+		"too many warnings": {`for (;;) console.error("x".repeat(1000))`, "script_output", "64 KiB"},
+		"memory pressure":   {`const a = []; for (;;) a.push(new Array(1000).fill(a.length))`, "script_limit", "64 MiB"},
 	} {
 		test := test
 		t.Run(name, func(t *testing.T) {
@@ -79,43 +72,63 @@ func TestRecurringScriptFailures(t *testing.T) {
 	}
 }
 
-// The child normally evaluates in its own process. This runs it here.
-func TestRecurringScriptEvaluation(t *testing.T) {
-	for name, test := range map[string]struct {
-		request      scriptRequest
-		output, code string
-	}{
-		"prints":            {scriptRequest{Source: `print(input.after + input.timezone)`}, "2026-12-18T08:00:00ZUTC\n", ""},
-		"syntax check only": {scriptRequest{Source: `print(1)`, CheckOnly: true}, "", ""},
-		"syntax error":      {scriptRequest{Source: `const a = 1; const a = 2`}, "", "script_syntax"},
-		"parser error":      {scriptRequest{Source: `const`}, "", "script_syntax"},
-		"exception":         {scriptRequest{Source: `null.x`}, "", "script_error"},
-		"thrown value":      {scriptRequest{Source: `throw 5`}, "", "script_error"},
-		"print type":        {scriptRequest{Source: `print(1)`}, "", "script_error"},
-		"too much output":   {scriptRequest{Source: `print("x".repeat(2000))`}, "", "script_error"},
-	} {
-		test := test
-		t.Run(name, func(t *testing.T) {
-			test.request.After, test.request.Timezone = "2026-12-18T08:00:00Z", "UTC"
-			output, issue := evaluateScript(test.request)
-			if output != test.output || (issue == nil) != (test.code == "") || issue != nil && issue.Code != test.code {
-				t.Fatalf("got %q, %+v", output, issue)
-			}
-		})
+// The time limit also ends what the script has started.
+func TestRecurringScriptTimeout(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "alive")
+	source := `require("node:child_process").spawn("sh", ["-c", "sleep 5.5; touch '` + marker + `'"], {stdio: "inherit"}); for (;;) {}`
+	runner, started := newScriptRunner(), time.Now()
+	_, err := runner.next(context.Background(), runner.live, []byte(source), "UTC", started)
+	if issue := wantCode(t, err, "script_timeout"); !strings.Contains(issue.Message, "5s") {
+		t.Fatalf("message: %s", issue.Message)
 	}
-	if _, issue := evaluateScript(scriptRequest{Source: `1`, After: "never"}); issue == nil {
-		t.Fatal("an invalid reference time was accepted")
+	time.Sleep(time.Until(started.Add(6500 * time.Millisecond)))
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("a program of the script outlived it")
 	}
 }
 
 func TestRecurringScriptCheckDoesNotRun(t *testing.T) {
-	runner := scriptRunnerFor(t)
+	runner := newScriptRunner()
 	must(t, runner.check(context.Background(), []byte("for (;;) {}")))
 	wantCode(t, runner.check(context.Background(), []byte("for (")), "script_syntax")
 }
 
+// The installer puts a Node next to NightAgent only when the one on the PATH does not work.
+func TestRecurringScriptFindsNode(t *testing.T) {
+	onPath, err := findNode(t.TempDir())
+	must(t, err)
+	if filepath.Base(onPath) != "node" {
+		t.Fatalf("got %s instead of the one on the PATH", onPath)
+	}
+	beside := t.TempDir()
+	must(t, os.Symlink(onPath, filepath.Join(beside, "nightagent-node")))
+	if got, err := findNode(beside); err != nil || got != filepath.Join(beside, "nightagent-node") {
+		t.Fatalf("got %s, %v", got, err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	runner := newScriptRunner()
+	_, err = runner.next(context.Background(), runner.live, []byte(fridayScript), "UTC", time.Now())
+	if issue := wantCode(t, err, "runtime_unavailable"); !strings.Contains(issue.Message, "Node.js") {
+		t.Fatalf("message: %s", issue.Message)
+	}
+	// A draft can be saved without Node. Nothing runs it.
+	must(t, runner.check(context.Background(), []byte("for (")))
+}
+
+// Anyone on the host can leave files in the shared temporary folder.
+func TestRecurringScriptIgnoresSharedFolder(t *testing.T) {
+	shared := t.TempDir()
+	t.Setenv("TMPDIR", shared)
+	for _, content := range []string{"{broken", `{"type":"module"}`} {
+		must(t, os.WriteFile(filepath.Join(shared, "package.json"), []byte(content), 0600))
+		runner := newScriptRunner()
+		_, err := runner.next(context.Background(), runner.live, []byte(`require("node:os"); `+fridayScript), "UTC", time.Now())
+		must(t, err)
+	}
+}
+
 func TestRecurringScriptSlots(t *testing.T) {
-	runner := scriptRunnerFor(t)
+	runner := newScriptRunner()
 	after := time.Now()
 	ctx, cancel := context.WithCancel(context.Background())
 	runner.preview <- struct{}{} // A running preview.
@@ -139,7 +152,4 @@ func TestRecurringScriptSlots(t *testing.T) {
 	if issue := wantCode(t, err, "preview_busy"); !issue.Retryable {
 		t.Fatal("a busy preview should be retryable")
 	}
-	runner.executable = "/nonexistent"
-	_, err = runner.next(context.Background(), runner.live, []byte(fridayScript), "UTC", after)
-	wantCode(t, err, "runtime_unavailable")
 }

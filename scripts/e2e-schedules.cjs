@@ -5,6 +5,7 @@
 const assert = require('node:assert/strict');
 const {readFile, rm, writeFile} = require('node:fs/promises');
 const path = require('node:path');
+const {setTimeout: sleep} = require('node:timers/promises');
 
 async function answer(page, accept, expected, action) {
   const seen = new Promise((resolve, reject) => page.once('dialog', async dialog => {
@@ -87,7 +88,7 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await page.waitForFunction(() => document.querySelectorAll('#schedule-preview li').length === 5);
   await page.getByLabel('next.js').fill('const a =');
   await page.getByRole('button', {name:'Preview next five'}).click();
-  await page.locator('#schedule-preview').getByText(/Syntax error/).waitFor();
+  await page.locator('#schedule-preview').getByText(/SyntaxError/).waitFor();
   await page.getByRole('button', {name:'Insert example'}).click();
   await page.getByLabel('Run automatically after saving').check();
   await save('Create schedule');
@@ -107,24 +108,25 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await page.locator('#schedule-history').getByText('Done', {exact:true}).waitFor({timeout:30000});
   await page.locator('#schedule-history').getByRole('link', {name:'Report'}).waitFor({timeout:30000});
   await shot('schedule-desktop');
-  // Its report opens in the app, also when newer runs have pushed the run out of the status.
-  const noRuns = async route => { const response = await route.fetch(); await route.fulfill({response, json:{...await response.json(), runs:[]}}); };
-  await page.route('**/api/status*', noRuns);
-  await page.reload();
-  await page.locator('#schedule-history').getByRole('link', {name:'Report'}).click();
-  await page.frameLocator('iframe.document').getByRole('heading', {name:'Overnight session summary'}).waitFor();
-  await page.unroute('**/api/status*', noRuns);
-  await page.goBack();
-  await page.locator('#schedule-history').getByRole('link', {name:'Run', exact:true}).click();
-  await page.locator('a.origin').filter({hasText:'Build check'}).waitFor();
+  await olderRuns({page, goto, heading});
   await goto('tonight');
   await page.getByText(/Next recurring prompt/).waitFor();
 
-  // One failed load does not leave the page stuck on its error.
+  // One failed load does not leave the page stuck on its error. A slow retry is not overtaken by another one.
+  let loading = 0, mostLoading = 0;
+  const slowLoad = async route => {
+    mostLoading = Math.max(mostLoading, ++loading);
+    await sleep(6000);
+    loading--;
+    await route.continue();
+  };
+  await page.route('**/api/schedules?*', slowLoad);
   await page.route('**/api/schedules?*', route => route.abort(), {times:1});
   await page.getByRole('link', {name:'Schedules', exact:true}).click();
   await heading('This page could not be loaded').waitFor();
   await page.locator('.schedules tbody tr').first().waitFor();
+  await page.unroute('**/api/schedules?*', slowLoad);
+  assert.equal(mostLoading, 1, 'retries ran at the same time');
 
   // Files written by hand: a broken one can be repaired here.
   await writeFile(settingsFile('release-watch'), '{"version":1,"name":"Release watch",}');
@@ -135,6 +137,7 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await page.waitForFunction(() => document.querySelectorAll('.schedules tbody tr').length === 1);
   await page.getByRole('link', {name:/^Fix/}).click();
   await page.locator('[data-error-for="schedule-raw"]').filter({hasText:/line 1/}).waitFor();
+  await page.waitForFunction(() => document.activeElement.id === 'schedule-raw', null, {timeout:3000});
   // Values of the wrong type must not break the form.
   await page.getByLabel('settings.json as stored').fill(JSON.stringify({version:1,name:5,enabled:false,timezone:'UTC',schedule:{type:'weekly',days:5,at:'07:30'}}));
   await page.getByRole('button', {name:'Read into form'}).click();
@@ -171,6 +174,74 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   assert.equal(JSON.parse(await readFile(settingsFile('monday-review'), 'utf8')).enabled, false);
   await goto('schedules');
   await page.getByLabel('State').selectOption('');
+}
+
+// Starts on the page of a schedule that ran, after other runs.
+async function olderRuns({page, goto, heading}) {
+  const schedule = new URL(page.url()).hash.slice(1);
+  const fetched = route => route.fetch({headers:{accept:'application/json'}});
+  // Playwright answers a request itself when its route is removed meanwhile.
+  const answered = (route, options) => route.fulfill(options).catch(() => {});
+  // As when newer runs have pushed the others out of the status.
+  const newerRun = async route => {
+    const response = await fetched(route), status = await response.json();
+    await answered(route, {response, json:{...status, runs:[{...status.runs[0], id:'newer', steps:[]}]}, headers:{...response.headers(),etag:'"newer"'}});
+  };
+  const delayed = ms => async route => { await sleep(ms); await route.continue(); };
+  const openReport = () => page.frameLocator('iframe.document').getByRole('heading', {name:'Overnight session summary'}).waitFor();
+
+  // The report of a run opens in the app.
+  await page.route('**/api/status*', newerRun);
+  await page.reload();
+  await page.locator('#schedule-history').getByRole('link', {name:'Report'}).click();
+  await openReport();
+  await page.unroute('**/api/status*', newerRun);
+  // A run that drops out while its report is open changes nothing, also while the run is loaded separately.
+  await page.reload();
+  await openReport();
+  await page.evaluate(() => { window.openFrame = document.querySelector('iframe'); });
+  await page.route('**/api/runs/*', delayed(2500), {times:1});
+  await page.route('**/api/status*', newerRun);
+  await page.waitForResponse(/\/api\/runs\/[^?]+$/);
+  assert.ok(await page.evaluate(() => window.openFrame.isConnected), 'the open report was loaded again');
+
+  // Responses notices when the report of an older run is ready.
+  const writing = async route => {
+    const response = await fetched(route), run = await response.json();
+    await answered(route, {response, json:{...run, steps:run.steps.map(step => ({...step, report:'generating'}))}});
+  };
+  await page.route('**/api/runs/*', writing);
+  await page.reload();
+  await page.getByText('The report is being written').waitFor();
+  await page.getByRole('link', {name:'Responses', exact:true}).click();
+  await page.getByText('Generating', {exact:true}).waitFor();
+  await page.unroute('**/api/runs/*', writing);
+  await page.getByRole('link', {name:'Open report'}).waitFor();
+
+  // Going from one older run to another shows no error while the second one loads.
+  const [first, second] = (await page.evaluate(() => api('runs'))).items;
+  await goto('run/' + first.id);
+  await page.locator('a.origin').filter({hasText:'Build check'}).waitFor();
+  await page.route('**/api/runs/' + first.id, delayed(1500), {times:1});
+  await page.waitForRequest('**/api/runs/' + first.id);
+  await page.route('**/api/runs/' + second.id, delayed(3000), {times:1});
+  const late = page.waitForResponse('**/api/runs/' + first.id);
+  await goto('run/' + second.id);
+  await late;
+  await sleep(300);
+  assert.equal(await page.getByText('Run unavailable').count(), 0, 'a run that still loads was called unavailable');
+  await page.waitForFunction(() => !document.querySelector('#page').inert);
+
+  // A link without a run ID does not break the other pages.
+  await goto('run/');
+  await page.getByText('Run unavailable').waitFor();
+  await goto('responses');
+  await heading('Responses').waitFor();
+  await page.unroute('**/api/status*', newerRun);
+
+  await goto(schedule);
+  await page.locator('#schedule-history').getByRole('link', {name:'Run', exact:true}).click();
+  await page.locator('a.origin').filter({hasText:'Build check'}).waitFor();
 }
 
 async function phoneSchedules({page, goto, heading, shot}) {

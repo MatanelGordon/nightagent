@@ -25,10 +25,7 @@ func validateSchedules(ctx context.Context, s *settings) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	scripts, err := newScriptRunner()
-	if err != nil {
-		return 0, err
-	}
+	scripts := newScriptRunner()
 	problems := []string{}
 	for _, issue := range issues {
 		problems = append(problems, issue.Entry+": "+issue.Issue.Message)
@@ -74,21 +71,12 @@ func checkLocking(dir string) error {
 	return nil
 }
 
-// checkScripts proves that this host can start the script child and that the
-// memory limit stops it. It never touches a user's script.
+// checkScripts proves that Node runs on this host. It never touches a user's script.
 func checkScripts(ctx context.Context) error {
-	scripts, err := newScriptRunner()
+	scripts := newScriptRunner()
+	_, err := scripts.next(ctx, scripts.live, []byte(`console.log(new Date(Date.parse(process.env.AFTER) + 60000).toISOString())`), "UTC", time.Now())
 	if err != nil {
-		return err
-	}
-	now := time.Now()
-	if _, err = scripts.next(ctx, scripts.live, []byte(`print(new Date(Date.now() + 60000).toISOString())`), "UTC", now); err != nil {
-		return err
-	}
-	_, err = scripts.next(ctx, scripts.live, []byte(`let text = "x"; for (;;) text += text`), "UTC", now)
-	var issue *scheduleError
-	if !errors.As(err, &issue) || issue.Code != "script_limit" {
-		return errors.New("the script memory limit is not enforced on this host")
+		return fmt.Errorf("Node.js cannot run a test script: %w", err)
 	}
 	return nil
 }

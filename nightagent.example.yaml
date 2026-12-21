@@ -11,7 +11,8 @@ schedule:
 recurring:
   # Run the prompts in folders.scheduled automatically. Each folder has its own timetable.
   enabled: false
-  # Allow schedules that calculate their next date with JavaScript. Needs a restart.
+  # Allow schedules that calculate their next date with a Node script. It can do whatever
+  # the service account can. Needs a restart.
   scripts_enabled: false
   # How often to look for changed folders, from 1s to 5m.
   scan_interval: 5s

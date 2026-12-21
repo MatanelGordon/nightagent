@@ -133,6 +133,22 @@ mv -f "$prefix/bin/.nightagent.new" "$prefix/bin/nightagent"
 for fake in fake-claude fake-vllm; do
   install -m 0755 "$archive/testdata/bin/$fake-linux-$arch" "$prefix/bin/$fake"
 done
+# JavaScript schedules run with the Node of this host, or else with the one in this release.
+# That one has its own name, because PREFIX can be a folder with a Node of the host.
+provide_node() { # PATH
+  node=$prefix/bin/nightagent-node
+  if as_account env PATH="$1" node --version >/dev/null 2>&1; then
+    rm -f "$node"
+    return 0
+  fi
+  if install -m 0755 "$archive/bin/node-linux-$arch" "$node.new" && version=$("$node.new" --version 2>/dev/null); then
+    mv -f "$node.new" "$node"
+    printf 'NightAgent found no working Node here, so Node %s was installed for JavaScript schedules: %s\n' "$version" "$node"
+  else
+    rm -f "$node.new"
+    printf 'This system has no working Node, and the one in this release could not be installed or does not run here. Only JavaScript schedules need it.\n' >&2
+  fi
+}
 for folder in templates share; do
   [ -e "$prefix/config/$folder" ] || as_account mkdir -m 0750 "$prefix/config/$folder" 2>/dev/null || cannot_write "$prefix/config/$folder"
 done
@@ -149,6 +165,7 @@ for image in "$archive"/docs/screenshots/*.png; do
   if [ -f "$image" ]; then install -m 0644 "$image" "$prefix/docs/screenshots/"; fi
 done
 if [ "$service" = 0 ]; then
+  provide_node "$PATH"
   printf 'Installed NightAgent at %s\n' "$prefix"
   exit 0
 fi
@@ -194,6 +211,7 @@ elif [ -n "$chosen" ]; then
 fi
 systemctl daemon-reload
 systemctl enable nightagent.service
+provide_node "$(service_path)"
 
 service_home=$(service_value HOME)
 service_home=${service_home:-$(home_of "$account")}
@@ -256,8 +274,8 @@ if [ "$usual" = 1 ] && as_service 20 diagnostics 2>/dev/null | grep -q '"harness
 fi
 # The account of --user may have no access to folders that are kept outside config.
 if [ -n "$chosen" ] && as_service 20 doctor 2>&1 |
-  grep -E '^FAIL (share folders|[a-z]+ writable):' >&2; then
-  printf '%s cannot use every folder named in nightagent.yaml. Give it access, or the service cannot start.\n' "$account" >&2
+  grep -E '^FAIL (share folders|scheduled folder|[a-z]+ writable):' >&2; then
+  printf '%s cannot use every folder named in nightagent.yaml. Give it access, or the service cannot start or run recurring prompts.\n' "$account" >&2
 fi
 printf '%s\n' 'Configure /opt/nightagent/config/nightagent.yaml and nightagent.env, then run sudo systemctl restart nightagent.'
 printf 'NightAgent runs as %s. Its Claude settings are in %s. Check them with doctor (docs/OPERATIONS.md).\n' "$account" "$service_claude"

@@ -139,7 +139,7 @@ Nothing runs until `recurring.enabled` is true. You can write and preview schedu
 | `weekly` | `days`, `at` | On the named weekdays at a local time. |
 | `cron` | `expression` | At each local minute that matches five fields: minute, hour, day of month, month, day of week. Lists, ranges, steps and names such as `MON-FRI` work. If both day fields are restricted, either may match. Macros such as `@daily` are not supported. |
 | `interval` | `every`, `anchor` | At a fixed elapsed distance from `anchor`, which needs an offset: `"every": "90m", "anchor": "2026-12-18T08:00:00Z"`. Units are `s`, `m`, `h`, `d` and `w`, up to 3650 days. A day is always 24 hours. |
-| `script` | none | At the date that `next.js` prints. |
+| `script` | none | At the date that `next.js` prints last. |
 
 When clocks go forward over a chosen local time, the prompt runs at the next valid minute. When they go back and the time happens twice, it runs the first time only.
 
@@ -167,16 +167,24 @@ The command edits the folders directly, so it needs no password and also works w
 
 ### JavaScript schedules
 
-Set `recurring.scripts_enabled` in the configuration file or environment and restart. The Settings page shows the value but cannot change it. The script prints one date after `input.after`. That is the moment the previous run started, or the moment you enabled the schedule. After a skipped date it is the moment of the skip, or the end of the long run if that was earlier:
+Set `recurring.scripts_enabled` in the configuration file or environment and restart. The Settings page shows the value but cannot change it. NightAgent runs the script with Node, and the last line that it prints is the next date. `process.env.AFTER` is the moment to count from. That is when the previous run started, or when you enabled the schedule. After a skipped date it is the moment of the skip, or the end of the long run if that was earlier:
 
 ```js
 // Wait 3 hours on Fridays and 90 minutes on other days.
-const after = Date.parse(input.after)
-const hours = new Date(after).getUTCDay() === 5 ? 3 : 1.5
-print(new Date(after + hours * 3600000).toISOString())
+const after = Date.parse(process.env.AFTER)
+const hours = new Date(after).getDay() === 5 ? 3 : 1.5
+console.log(new Date(after + hours * 3600000).toISOString())
 ```
 
-Print a date with an offset, at least one second and at most 3650 days ahead. `input.timezone` holds the schedule's zone. Local `Date` methods use UTC, `Date.now()` returns `input.after`, and `Math.random()` returns 0, so the same input always gives the same date. Each script runs in its own process with a limit of 2 seconds, 64 MiB of memory and 1 KiB of output. It has no files, network, environment or modules. If it fails, only that schedule stops. Fix it, or select Recalculate.
+Print a date with an offset, at least one second and at most 3650 days after `AFTER`. Local `Date` methods use the schedule's time zone. To try a script and see all of its output, run it yourself:
+
+```sh
+AFTER=2026-12-18T08:00:00Z TZ=Asia/Jerusalem node next.js
+```
+
+A script gets 5 seconds, 64 MiB of JavaScript heap and 64 KiB of output. It runs on a copy in a temporary folder, so use full paths to read other files. It does not get NightAgent's passwords and tokens as variables, but it is not locked in: like a prompt, it can do whatever the service account can. If it fails, only that schedule stops. Fix it, or select **Recalculate**.
+
+NightAgent uses the `node` on the `PATH` of the service. If none works there, the installer adds Node 24 from the release as `nightagent-node` next to NightAgent, with no network. It removes that copy when you install again on a host that has a working Node. Any recent version works, but `import` needs Node 22.7 or newer, and a syntax error in a script that uses `import` may only show when you preview or enable the schedule.
 
 ## Logs
 

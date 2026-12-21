@@ -73,7 +73,7 @@ const settingHelp = {
   },
   recurring: {
     enabled: 'Runs the prompts in the scheduled folder on their own timetables. Turning it off drops the dates that are waiting.',
-    scripts_enabled: 'Allows schedules that calculate their next date with JavaScript. This page only shows it. Change it in nightagent.yaml or with NIGHTAGENT_RECURRING_SCRIPTS_ENABLED, then restart NightAgent.',
+    scripts_enabled: 'Allows schedules that calculate their next date with a Node script. A script can do whatever the service account can. This page only shows it. Change it in nightagent.yaml or with NIGHTAGENT_RECURRING_SCRIPTS_ENABLED, then restart NightAgent.',
     scan_interval: 'How often NightAgent looks for changes in the scheduled folder, from 1s to 5m.'
   },
   folders: {

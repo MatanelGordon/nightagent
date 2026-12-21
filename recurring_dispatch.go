@@ -102,14 +102,10 @@ func (e *engine) startRecurring() error {
 }
 
 func newRecurring(e *engine, root string) (*recurring, error) {
-	scripts, err := newScriptRunner()
-	if err != nil {
-		return nil, err
-	}
-	if err = recoverTransactions(root); err != nil {
+	if err := recoverTransactions(root); err != nil {
 		return nil, fmt.Errorf("recover scheduled folder: %w", err)
 	}
-	r := &recurring{e: e, root: root, store: newScheduleStore(e.s), scripts: scripts, ctx: context.Background(), changed: make(chan struct{}, 1), items: map[string]*scheduleItem{}}
+	r := &recurring{e: e, root: root, store: newScheduleStore(e.s), scripts: newScriptRunner(), ctx: context.Background(), changed: make(chan struct{}, 1), items: map[string]*scheduleItem{}}
 	records, damaged, err := r.store.load()
 	if err != nil {
 		return nil, err

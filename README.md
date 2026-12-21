@@ -275,9 +275,9 @@ You need Go 1.21 or later; releases are built with Go 1.26.11. Builds never touc
 
 ```sh
 make build          # build/nightagent for this machine
-make test           # unit and integration tests against a fake Claude and a fake vLLM
+make test           # unit and integration tests against a fake Claude and a fake vLLM (needs Node)
 make e2e            # browser run with desktop and phone screenshots (Node 20+)
-make toolchains     # download the Go toolchain archives for the zip (needs network)
+make toolchains     # download the Go toolchains and Node for the zip (needs network)
 make dist           # dist/nightagent-<version>.zip with Linux amd64 and arm64 binaries
 make offline-check  # verify the zip and run its packaged smoke test (Linux)
 ```
