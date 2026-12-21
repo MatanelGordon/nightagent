@@ -3,7 +3,8 @@
 # Usage: sh .plan/app-logs/gates/coverage.sh [minimum percent, default 85]
 set -eu
 min=${1:-85}
-files="events.go eventlog.go scrub.go service.go steplog.go webassets.go logsapi.go eventslogs.go logsread.go logsdownload.go logsdigest.go logschat.go"
+# Every Go file (not a test) that this work added since the base of the branch.
+files=$(git diff --name-only --diff-filter=A d9df07d..HEAD -- '*.go' ':!*_test.go' ':!vendor' ':!testdata' | tr '\n' ' ')
 profile=$(mktemp)
 trap 'rm -f "$profile"' EXIT
 make fixtures >/dev/null
