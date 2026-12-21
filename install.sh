@@ -136,7 +136,9 @@ if [ "$service" = 1 ]; then
   # The group stays: a team can work in the share through it.
   find "$prefix/config" "$prefix/config/templates" -maxdepth 1 -user root -exec chown -h "$account" {} + 2>/dev/null || :
 else
-  install -d -m 0750 "$prefix" "$prefix/bin" "$prefix/config"
+  # PREFIX can be a folder that others use, such as /usr/local. Only the folders made here get umask 027.
+  mkdir -p "$prefix/bin"
+  install -d -m 0750 "$prefix/config"
 fi
 
 install -m 0755 "$binary" "$prefix/bin/.nightagent.new"

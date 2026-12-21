@@ -257,3 +257,8 @@ The operator asked for the release to carry the tools to change its code on the 
 Two runs before the final one failed and led to fixes: the installer's checksums covered `src/` (`./src/config.go: FAILED`), and `TestRecurringScriptFailures` failed once on timing (`reviews/tweak-claude.md`, last section).
 
 PASS offline 02f32c9aed75: check-dist.sh and offline-check.sh of the release passed without a network
+## After main took pull requests 2 and 4 (2026-12-21)
+
+GitHub squash-merged pull requests 4 and 2 into main. This branch merged #2's last commit (2ab72b7, which holds #4's fix to `install.sh --no-systemd --prefix`) and then main by content: main's tree is exactly that commit's tree. `make dist` with Go 1.26.11 built the zip again, so its `install.sh` has #4's fix. The VM checks now name release 0.1.1 only for the migration check (`need_old_zip`).
+
+PASS offline 9f67ca7decba: check-dist.sh and offline-check.sh of the release passed without a network

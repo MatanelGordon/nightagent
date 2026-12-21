@@ -32,6 +32,7 @@
 - Reports, night overviews and raw output open inside the app. When Claude answers with an HTML page, the app shows it as a page, in a sandbox.
 - Fix: "Night overview" answered 404. An open overview now follows the run.
 - Fix: a browser could show the old report after Regenerate report.
+- Fix: `install.sh --no-systemd --prefix` into a folder that others use, such as `/usr/local`, set that folder and its `bin` to mode 750, so other accounts could no longer use them. Only the folders the installer makes get that mode now.
 - Live updates no longer rebuild the page, so focus, hover and text selection stay. Views no longer go blank while loading, Back returns to your place, and messages show wherever you are on the page. Moving a prompt or pausing a run keeps the keyboard focus.
 - The Prompts page picks up files dropped in the share and asks before it discards a draft.
 - Enter on Previous, Next or a tab of the viewer keeps the keyboard focus. Settings loads by itself after a failed try, and shows the result of a connection test also when you saved or left in the meantime.
