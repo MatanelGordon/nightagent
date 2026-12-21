@@ -58,11 +58,11 @@ Open **Logs** in the navigation. The page loads NightAgent's records of the last
 
 The addresses are `#logs`, `#logs/run/<run>` and `#logs/step/<run>/<step>`, and the browser's Back button returns to where you were. Leaving the page and coming back in the same tab keeps the rows, filters, query and chat. Closing or reloading the tab forgets them, except the recent queries of the SQL tab.
 
-From 1,100 pixels wide the chat is a column on the right that you can close. Below that, **List**, **SQL** and **Ask** are three tabs. On a phone the details of a row cover the screen and have a **Back** button. Everything can be reached with the keyboard.
+From 1,100 pixels wide **Ask** floats at the bottom right: a button until you open it, then a panel over the page that grows with the conversation up to a height that keeps the page's header clear. **Escape** or its **×** closes it. Below that width, **List**, **SQL** and **Ask** are three tabs. On a phone the details of a row cover the screen and have a **Back** button. Everything can be reached with the keyboard.
 
 <table>
   <tr>
-    <td width="70%"><img src="screenshots/logs-list-desktop.png" alt="The Logs page: the Problems filter, the failed step and its details, with the chat beside them"></td>
+    <td width="70%"><img src="screenshots/logs-list-desktop.png" alt="The Logs page: the time bar, the failed step and its details, with the narrowing group and the actions under them"></td>
     <td width="30%"><img src="screenshots/logs-list-phone.png" alt="The details of a failed step on a phone"></td>
   </tr>
 </table>
@@ -89,16 +89,16 @@ Click a row, or press Enter on it, for its details. Up and Down move through the
 
 ### Details
 
-The details show what the event means, every field with its value, and what to do next about a warning or an error. A failed tool call names the command it belongs to. The buttons:
+The details show what the event means, every field with its value, and what to do next about a warning or an error. A failed tool call names the command it belongs to. Under them, one group narrows the list to this row: **Event**, **Run**, **Step** and **±2 min**. A narrowing in force shows as pressed, and pressing it again lifts it. Then come the actions for the row itself:
 
-| Button | What it does |
+| Control | What it does |
 | --- | --- |
-| **Only this event**, **Only this run**, **Only this step** | Filters the list. |
-| **Around this moment** | All rows from two minutes before to two minutes after the row. |
+| **Event**, **Run**, **Step** | Only the rows of this event, run or step. |
+| **±2 min** | All rows from two minutes before to two minutes after the row. |
 | **Failed commands of this step** | On `step.failed`, `step.retrying` and `step.waiting`. Adds the step's session if it is not loaded, and shows only the commands that failed in it. If none failed, it says so and shows the last 20 rows of the session. If the session was removed or cut, it says when and why. |
 | **Full text**, **Raw line** | For a session row: the whole readable text of the row, or the line as the harness printed it, with known secrets hidden. |
-| **Copy as JSON** | The row, to paste elsewhere. |
-| **Ask about this** | A question about this row in the chat. |
+| **Copy** | The row as JSON, to paste elsewhere. |
+| **Ask** | A question about this row in the chat. |
 | **Open step** | The step page. |
 | **Load the whole step** | Offered when the step began before the range. Loads it from a minute before it started. |
 
