@@ -54,6 +54,8 @@ func logDigestTestCopies(t *testing.T, token string, pad int, sep string) map[st
 		"thought":     {`{"type":"assistant","message":{"content":[{"type":"thinking","thinking":` + value + `}]}}`},
 		"tool input":  {`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":` + value + `}}]}}`},
 		"tool result": {`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t9","content":` + value + `,"is_error":true}]}}`},
+		"ok result":   {`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t8","content":` + value + `,"is_error":false}]}}`},
+		"failed turn": {`{"type":"result","subtype":"error_during_execution","is_error":true,"result":` + value + `}`},
 		"failed call": {
 			`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":` + value + `}}]}}`,
 			`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"exit 1","is_error":true}]}}`,
@@ -117,6 +119,64 @@ func TestLogRangeSecretsRepeated(t *testing.T) {
 	for _, token := range []string{short, long} {
 		if piece := logDigestTestPiece(token, string(encoded)); piece != "" {
 			t.Errorf("the range shows %q of a token of %d characters: %.400s", piece, len(token), encoded)
+		}
+	}
+}
+
+// TestLogDigestSecretsLong: a known secret longer than the window of a row,
+// even than twice the window, at the start of a text or across the window's
+// edge, is hidden whole.
+func TestLogDigestSecretsLong(t *testing.T) {
+	pads := []int{0, 100, 299, 4395, 4396, 4397, 8792}
+	if logDigestTestSlower > 1 {
+		pads = []int{0, 4396} // the race detector is slow
+	}
+	for _, size := range []int{9 << 10, 20 << 10, 100 << 10} {
+		token := logDigestTestToken(size)
+		for _, sep := range []string{"", " ", "\n"} {
+			for _, pad := range pads {
+				for name, lines := range logDigestTestCopies(t, token, pad, sep) {
+					d := logDigestOpen(0, newScrubber([]string{token}))
+					for _, line := range lines {
+						for _, part := range d.line([]byte(line), nil) {
+							shown, err := json.Marshal(map[string]any{"message": part.message, "data": part.data})
+							must(t, err)
+							if piece := logDigestTestPiece(token, string(shown)); piece != "" {
+								t.Fatalf("a token of %d characters, %d before it, %q between copies, %s: the row %s shows %q: %.200s", size, pad, sep, name, part.event.Name, piece, shown)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// TestLogRangeSecretsLong: the same through a range, with tokens of the
+// environment of 9, 20 and 100 KB, on standard error and in an answer.
+func TestLogRangeSecretsLong(t *testing.T) {
+	place := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
+	e, s := logReadTestEngine(t, logReadTestRun(place.Run, place.Step))
+	var tokens, lines []string
+	var ms []int64
+	for i, size := range []int{9 << 10, 20 << 10, 100 << 10} {
+		token := logDigestTestToken(size)
+		tokens = append(tokens, token)
+		t.Setenv(fmt.Sprintf("NIGHTAGENT_TEST_LONG%d_TOKEN", i), token)
+		said := logDigestTestJSON(t, token+"\nThat was the token; the build went on and passed all tests.")
+		lines = append(lines, `{"type":"assistant","message":{"content":[{"type":"text","text":`+said+`}]}}`, "[stderr] export TOKEN="+token+" && make test")
+		ms = append(ms, logReadTestDay.Add(time.Duration(2*i)*time.Second).UnixMilli(), logReadTestDay.Add(time.Duration(2*i+1)*time.Second).UnixMilli())
+	}
+	logReadTestSession(t, s, place, lines, ms, time.Time{})
+	_, rows, _ := logReadTestRange(t, e, logQuery{From: logReadTestDay.Add(-time.Hour), Steps: []where{place}})
+	encoded, err := json.Marshal(rows)
+	must(t, err)
+	if len(rows) != len(lines) {
+		t.Fatalf("%d rows for %d lines", len(rows), len(lines))
+	}
+	for _, token := range tokens {
+		if piece := logDigestTestPiece(token, string(encoded)); piece != "" {
+			t.Errorf("the range shows %q of a token of %d characters: %q", piece, len(token), logReadTestMessages(rows))
 		}
 	}
 }

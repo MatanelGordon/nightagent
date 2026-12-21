@@ -212,8 +212,7 @@ func (d *logDigest) stderr(marked, text string) (string, string) {
 // windowed hides and cuts a line in which no private key is open, a window at
 // a time, so that a line of megabytes is not hidden whole.
 func (d *logDigest) windowed(text string) string {
-	hide := func(window string) string { return d.scrub.fresh().line(window) }
-	return logDigestOneLine(logDigestHideStart(hide, text, logDigestMessage), logDigestMessage)
+	return logDigestOneLine(logDigestHideStart(d.scrub, text, logDigestMessage), logDigestMessage)
 }
 
 // keepKeyState lets the scrubber of the step log see a line of JSON that could
