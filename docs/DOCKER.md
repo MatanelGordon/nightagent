@@ -99,7 +99,7 @@ The image's default configuration already runs every prompt through `nightagent-
 | `NIGHTAGENT_SSH_REMOTE_PATH` | empty | Folders put in front of `PATH` on the remote machine, separated by `:`. |
 | `NIGHTAGENT_SSH_COPY_BACK` | `yes` | `no` leaves the files on the remote machine. |
 
-The wrapper connects with `BatchMode=yes`, so it never waits for a password, and sends a keepalive every 30 seconds. A connection that does not answer for two minutes counts as lost.
+The wrapper connects with `BatchMode=yes`, so it never waits for a password, never reuses a shared connection (`ControlPath=none`), and sends a keepalive every 30 seconds. A connection that does not answer for two minutes counts as lost.
 
 ### Codex
 
@@ -121,7 +121,7 @@ NightAgent tells the harness which run and step it serves in `NIGHTAGENT_RUN_ID`
 
 - Each step runs in its own remote folder, `<NIGHTAGENT_SSH_REMOTE_DIR>/<run>/<step>`, such as `~/nightagent/2026-12-22_1700/1a-plan/`. Retries and resumed sessions use the same folder, so the harness finds its session and its files again.
 - When the harness ends, whether it succeeded or failed, the whole remote folder is copied to `share/results/<run>/<step>/`. That is beside the answer, `share/results/<run>/<step>.md`. The report is `share/responses/<run>/<step>.html`.
-- Each copy adds and replaces files. A file the agent deleted stays in the share. Symbolic links and special files are not copied.
+- Each copy replaces the step's results folder with the remote folder as it is then, so a file the agent deleted is gone from the share too. A copy that fails leaves the previous one in place. Symbolic links and special files are not copied.
 - An attempt that NightAgent cancels or stops at `harness.timeout` is not copied. The next attempt or a rerun brings everything.
 - Steps of a chain do not share a folder. If several steps should work on one repository, name its path on the remote machine in the prompts. Only the step folder comes back, so ask the agent to leave what you want to read there, or commit and push.
 - Remote folders stay until you remove them, for example with `find ~/nightagent -mindepth 1 -maxdepth 1 -mtime +30 -exec rm -rf {} +` on the remote machine.
@@ -140,9 +140,9 @@ The image's night note tells the agent that files in its folder are copied back.
   The key is mounted read-only, but anyone who can read the Docker host's files, or start a container there, can read it.
 - **Host keys.** The default checks the remote host key against your known_hosts file, so a machine that pretends to be the remote one is refused. `accept-new` is an opt-in: it trusts whatever answers the first time, and protects only later connections. It also needs a known_hosts file the container can write, such as `NIGHTAGENT_SSH_KNOWN_HOSTS=/config/known_hosts`, or it trusts the host again on every connection. There is no setting that turns checking off.
 - **What the remote account can do.** The harness runs as that account and can do whatever it can. With `--dangerously-skip-permissions` or `--dangerously-bypass-approvals-and-sandbox` it runs any command without asking. So anyone who can write a prompt, in the share or in the browser, can run commands there. Use an account of its own without `sudo`, on a machine or VM where that is acceptable, and give it only the repositories and credentials it needs. The harness's own sign-in lives in that account.
-- **What comes back.** Anything the agent leaves in its folder, including a copy of a file it could read, lands in the share. Treat the share as being as sensitive as the remote account. The copy never writes outside the step's results folder: tar strips a leading `/` and skips names that contain `..`, and links are removed after unpacking.
+- **What comes back.** Anything the agent leaves in its folder, including a copy of a file it could read, lands in the share. Treat the share as being as sensitive as the remote account. The copy never writes outside the step's results folder. It is unpacked into a new hidden folder beside it, where tar strips a leading `/` and skips names that contain `..`. Then its folders are made writable, links and special files are removed, and only then does it replace the old results folder.
 - **The container.** It runs as user 10001, and `docker-compose.yml` drops every Linux capability and publishes the app on `127.0.0.1` only. Before you publish it to the network, set `NIGHTAGENT_SERVER_USERNAME` and `NIGHTAGENT_SERVER_PASSWORD`.
-- **Stopping.** When NightAgent cancels a step or stops it at its timeout, the connection closes. The remote side sees its input end and stops the harness and everything it started. If the network fails instead, that happens once the remote SSH server notices; `ClientAliveInterval 60` in its `sshd_config` makes that take minutes, not hours.
+- **Stopping.** When NightAgent cancels a step or stops it at its timeout, the connection closes. The remote side sees its input end, asks the harness and everything it started to stop, and kills what still runs 10 seconds later. A program that leaves the session's process group with `setsid` is out of its reach. If the network fails instead, that happens once the remote SSH server notices; `ClientAliveInterval 60` in its `sshd_config` makes that take minutes, not hours.
 
 ## Without Docker
 
