@@ -1,5 +1,5 @@
 #!/bin/sh
-# Check 1 of tests.md section 6: installs release/nightagent-0.1.1.zip as the
+# Check 1 of tests.md section 6: installs release 0.1.1 (lib.sh, need_old_zip) as the
 # systemd service with a settings file of its own and makes one run, then runs
 # the blocks of docs/MIGRATION.md as they are written (taken from the file, with
 # only the values the guide marks changed) to install 0.2.0 over it, then its
@@ -13,6 +13,7 @@
 set -eu
 . .plan/app-logs/gates/vm/lib.sh
 host_setup
+need_old_zip
 guest <<'GUEST'
 refuse_used_vm
 say "0.1.1 zip: $old_zip"

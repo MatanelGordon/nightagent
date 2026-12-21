@@ -80,7 +80,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     </td>
     <td valign="top">
       <h3>🔌 Made for air-gapped networks</h3>
-      One static Go binary with the UI and fonts embedded: no CDNs, no telemetry. The release zip also carries the full vendored source and Go toolchains, so you can rebuild with no network.
+      One static Go binary with the UI and fonts embedded: no CDNs, no telemetry. The release zip also carries the full vendored source, Go and Node, so you can test, change and rebuild it with no network.
     </td>
   </tr>
   <tr>

@@ -30,9 +30,30 @@ Static Linux x86-64 and ARM64 binaries, the Node 24 program for both, service an
 - [HTTP API](API.md)
 - [Implementation decisions](DECISIONS.md)
 
-## Rebuild and verify
+## Change the code and rebuild
 
-From the extracted release on Linux, run `sh ./rebuild.sh`. It checks the included Go archive, installs Go under `toolchain/installed/`, and compiles the bundled source to `src/build/nightagent` with vendored dependencies and CGO disabled. The rebuild uses standard Linux shell utilities, including `tar`, `gzip`, and `sha256sum`. It requires no package repositories, network access, root account, Make, C compiler, or system Go installation.
+The extracted release can change NightAgent on the machine itself, without a network. `src/` is the complete source, and the release carries the Go and the Node it needs. Work from the extracted folder on Linux:
+
+```sh
+sh ./test.sh                  # the tests of the source, as make test runs them
+sh ./test.sh TestNight        # only the Go tests whose names begin with these words
+sh ./rebuild.sh               # compiles src/ to src/build/nightagent
+sudo sh ./install.sh --program src/build/nightagent
+sudo systemctl restart nightagent
+```
+
+1. Edit the files in `src/`. The zip keeps the original source.
+2. Run `sh ./test.sh`. It runs the Go tests against the fake Claude and the fake vLLM, then a syntax check of the page's JavaScript. It needs Git, as NightAgent does.
+3. Run `sh ./rebuild.sh`. It compiles `src/` to `src/build/nightagent`.
+4. Run `install.sh --program src/build/nightagent` with the options of your first installation, such as `--user`, then restart the service. The installer refuses a file that is not a NightAgent program for this machine, and it keeps your settings and the share, as an update does.
+
+To go back to the released program, run `install.sh` again without `--program`.
+
+`sh ./dev.sh COMMAND` runs any command in `src/` with the same tools first on the PATH, such as `sh ./dev.sh gofmt -l .`, `sh ./dev.sh go vet ./...` or `sh ./dev.sh node --check web/app.js`.
+
+The browser tests, `make e2e`, need Playwright and Chromium, which the release does not carry, and the race detector needs a C compiler.
+
+All three scripts check the included Go archive, install Go under `toolchain/installed/`, and build with vendored dependencies and CGO disabled. They use standard Linux shell utilities, including `tar`, `gzip`, and `sha256sum`. They require no package repositories, network access, root account, Make, C compiler, or system Go installation. Only the installation of the service needs `sudo`.
 
 Run `sh ./install-go.sh` to install only the toolchain. The installer prints the path to the Go executable. You can also supply a different installation directory as its first argument. Official archives and their upstream checksums are listed on the [Go releases page](https://go.dev/dl/).
 

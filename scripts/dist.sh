@@ -39,11 +39,11 @@ for arch in amd64 arm64; do
     CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOAMD64=v1 "$GO" build -mod=vendor -trimpath -buildvcs=false -ldflags='-s -w' -o "$stage/testdata/bin/$fake-linux-$arch" "./testdata/$fake"
   done
 done
-cp install.sh install-go.sh rebuild.sh uninstall.sh nightagent.example.yaml CHANGELOG.md "$stage/"
+cp install.sh install-go.sh rebuild.sh dev.sh test.sh uninstall.sh nightagent.example.yaml CHANGELOG.md "$stage/"
 cp -R templates claude examples docs systemd LICENSES "$stage/"
 mv "$stage/node-license.txt" "$stage/LICENSES/node.txt"
 cp -R testdata/fake-claude testdata/fake-vllm testdata/sample-night testdata/offline-check.sh "$stage/testdata/"
-cp ./*.go go.mod go.sum Makefile install.sh install-go.sh rebuild.sh uninstall.sh nightagent.example.yaml CHANGELOG.md "$stage/src/"
+cp ./*.go go.mod go.sum Makefile install.sh install-go.sh rebuild.sh dev.sh test.sh uninstall.sh nightagent.example.yaml CHANGELOG.md "$stage/src/"
 cp -R web vendor scripts templates systemd claude examples docs LICENSES testdata "$stage/src/"
 root=$(pwd)
 target="$root/dist/nightagent-$version.zip"

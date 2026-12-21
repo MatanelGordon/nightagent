@@ -83,4 +83,19 @@ kill "$server"
 wait "$server" 2>/dev/null || :
 server=
 printf '%s\n' 'Licences of SQLite and Monaco, and the vendored files of the Logs page, verified.'
+
+# The code can be changed on the machine itself: the tests of the source pass
+# with the Go and the Node of the release, and a change reaches the installed
+# program. The installer puts the released program back when asked without one.
+sh test.sh
+sed -i.orig 's/^const version = "\([^"]*\)"$/const version = "\1-changed"/' src/config.go
+sh rebuild.sh
+sh install.sh --prefix "$temp/changed" --no-systemd --program src/build/nightagent
+"$temp/changed/bin/nightagent" version | grep -qx "NightAgent $version-changed" || fail 'The changed program was not installed.'
+mv src/config.go.orig src/config.go
+if sh install.sh --prefix "$temp/changed" --no-systemd --program src/config.go 2>/dev/null; then fail 'The installer took a file that is no program.'; fi
+"$temp/changed/bin/nightagent" version | grep -qx "NightAgent $version-changed" || fail 'A refused program replaced the installed one.'
+sh install.sh --prefix "$temp/changed" --no-systemd
+cmp -s "$temp/changed/bin/nightagent" "bin/nightagent-linux-$arch" || fail 'The installer did not put the released program back.'
+printf '%s\n' 'Tests of the source, a change, its rebuild and its installation, and the way back, passed with the tools of the release.'
 sh testdata/offline-check.sh

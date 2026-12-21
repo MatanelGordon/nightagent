@@ -7,6 +7,7 @@ prefix=/opt/nightagent
 service=1
 account=
 import=once
+program=
 unit=/etc/systemd/system/nightagent.service
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -15,7 +16,8 @@ while [ "$#" -gt 0 ]; do
     --user) [ "$#" -ge 2 ] || exit 2; account=$2; shift ;;
     --import-claude) import=always ;;
     --no-import-claude) import=never ;;
-    *) printf 'Usage: %s [--user ACCOUNT] [--import-claude | --no-import-claude] [--prefix ABSOLUTE_PATH --no-systemd]\n' "$0" >&2; exit 2 ;;
+    --program) [ "$#" -ge 2 ] || exit 2; program=$2; shift ;;
+    *) printf 'Usage: %s [--user ACCOUNT] [--import-claude | --no-import-claude] [--prefix ABSOLUTE_PATH --no-systemd] [--program FILE]\n' "$0" >&2; exit 2 ;;
   esac
   shift
 done
@@ -35,6 +37,15 @@ case "$(uname -s):$(uname -m)" in
   Linux:aarch64|Linux:arm64) arch=arm64 ;;
   *) echo 'NightAgent packages support Linux x86_64 and aarch64.' >&2; exit 1 ;;
 esac
+# The released program, or with --program one built from changed source by rebuild.sh.
+binary=$archive/bin/nightagent-linux-$arch
+if [ -n "$program" ]; then
+  case "$program" in /*) binary=$program ;; *) binary=$(pwd)/$program ;; esac
+  case "$("$binary" version 2>/dev/null || :)" in
+    'NightAgent '*) ;;
+    *) printf '%s is not a NightAgent program that runs here.\n' "$program" >&2; exit 2 ;;
+  esac
+fi
 
 # Every value of a directive in the installed unit and its drop-ins, in the order systemd reads them.
 # A line that ends in a backslash goes on in the next one, and an empty value clears the earlier ones.
@@ -128,8 +139,9 @@ else
   install -d -m 0750 "$prefix" "$prefix/bin" "$prefix/config"
 fi
 
-install -m 0755 "$archive/bin/nightagent-linux-$arch" "$prefix/bin/.nightagent.new"
+install -m 0755 "$binary" "$prefix/bin/.nightagent.new"
 mv -f "$prefix/bin/.nightagent.new" "$prefix/bin/nightagent"
+[ -z "$program" ] || printf 'Installed %s, %s, in place of the released program.\n' "$("$binary" version)" "$binary"
 for fake in fake-claude fake-vllm; do
   install -m 0755 "$archive/testdata/bin/$fake-linux-$arch" "$prefix/bin/$fake"
 done
