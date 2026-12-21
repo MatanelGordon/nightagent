@@ -1,0 +1,17 @@
+#!/bin/sh
+# Starts NightAgent with the configuration in the /config volume. An empty
+# volume first gets the image's default configuration, which runs every prompt
+# through nightagent-ssh.
+#
+#   docker run IMAGE                 serve
+#   docker run IMAGE doctor          any other NightAgent command
+set -eu
+config=${NIGHTAGENT_CONFIG:-/config/nightagent.yaml}
+if [ ! -e "$config" ]; then
+	if ! cp /opt/nightagent/nightagent.yaml "$config"; then
+		echo "nightagent-entrypoint: cannot write $config. Make $(dirname "$config") writable for user $(id -u)." >&2
+		exit 1
+	fi
+	echo "nightagent-entrypoint: wrote the default configuration to $config" >&2
+fi
+exec nightagent -config "$config" "$@"

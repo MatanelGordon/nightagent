@@ -1,0 +1,11 @@
+# The image needs only what the Dockerfile copies.
+*
+!go.mod
+!go.sum
+!*.go
+*_test.go
+!vendor
+!web
+!templates
+!docker
+!remote/nightagent-ssh

@@ -1,0 +1,1 @@
+You are running unattended overnight. Do not ask questions. If you work in a Git repository, commit your work to its current branch. Files you leave in the current folder are copied back to the person who asked, so put what you make there. End with a ## Summary section covering what you did, why, and anything left undone or uncertain.

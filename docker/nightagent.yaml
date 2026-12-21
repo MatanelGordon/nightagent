@@ -1,0 +1,47 @@
+# NightAgent in Docker. The container runs no harness itself: nightagent-ssh
+# sends every prompt to Claude Code on another machine and brings its files
+# back. Its NIGHTAGENT_SSH_* variables are explained in docs/DOCKER.md.
+# nightagent.example.yaml in the repository lists every other option.
+# The Settings page edits this file in the /config volume.
+
+schedule:
+  # Change to your own IANA timezone, or set NIGHTAGENT_SCHEDULE_TIMEZONE.
+  timezone: UTC
+
+recurring:
+  # JavaScript timetables need Node, which this image does not have. Daily,
+  # weekly, cron and interval timetables work. docs/DOCKER.md shows how to
+  # extend the image when you want them.
+  scripts_enabled: false
+
+harness:
+  # Claude Code on the remote machine. docs/DOCKER.md has the Codex recipe.
+  command: [nightagent-ssh, claude, -p, --output-format, stream-json, --verbose, --append-system-prompt, '{night_note}', '{extra_args}', --, '{prompt}']
+  resume_args: [--resume, '{session_id}']
+  resume_command: []
+  # For Claude Code to work without asking: [--dangerously-skip-permissions]
+  extra_args: []
+  # Tells the harness that its files are copied back.
+  night_note: /opt/nightagent/templates/night-note-ssh.txt
+  continue_prompt: /opt/nightagent/templates/continue.txt
+
+claude:
+  settings_wanted: /opt/nightagent/templates/claude-settings.json
+  settings_prompt: /opt/nightagent/templates/claude-settings-merge.txt
+
+report:
+  # Your vLLM server and model, or set VLLM_URL and VLLM_MODEL.
+  url: ''
+  model: ''
+  map_template: /opt/nightagent/templates/map.txt
+  reduce_template: /opt/nightagent/templates/reduce.txt
+  final_template: /opt/nightagent/templates/final.txt
+  html_template: /opt/nightagent/templates/report.html
+
+folders:
+  # The share volume.
+  share: /share
+
+server:
+  bind: 0.0.0.0
+  port: 8080
