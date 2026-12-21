@@ -78,13 +78,35 @@ func logDigestHideTail(s *scrubber, text string, limit int) string {
 	keep := limit + logDigestSlack
 	text = logDigestValues(s, text, keep)
 	for n := keep; ; n *= 2 {
-		window := logDigestTail(text, n)
+		window := logDigestWholeWords(text, logDigestTail(text, n))
 		hidden := s.fresh().text(window)
 		if len(window) == len(text) || len(logDigestTail(hidden, keep)) < len(hidden) {
 			return logDigestTailCut(hidden, limit)
 		}
 	}
 }
+
+// logDigestWholeWords moves the start of a window at the end of a text back to
+// the beginning of the word it splits, and over the word before it, so that the
+// forms of keys see a key whole: "Bearer" and a value longer than the window.
+func logDigestWholeWords(text, window string) string {
+	start := len(text) - len(window)
+	if start == 0 || logDigestBlank(text[start-1]) || logDigestBlank(text[start]) {
+		return window
+	}
+	for start > 0 && !logDigestBlank(text[start-1]) {
+		start--
+	}
+	for start > 0 && (text[start-1] == ' ' || text[start-1] == '\t') {
+		start--
+	}
+	for start > 0 && !logDigestBlank(text[start-1]) {
+		start--
+	}
+	return text[start:]
+}
+
+func logDigestBlank(b byte) bool { return b == ' ' || b == '\t' || b == '\n' || b == '\r' }
 
 // logDigestValues hides the known secrets in a text that a window of keep
 // characters may cut. A known secret has no bound on its length, so a window

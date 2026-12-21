@@ -180,3 +180,29 @@ func TestLogRangeSecretsLong(t *testing.T) {
 		}
 	}
 }
+
+// TestLogDigestFormsLong: the form of a key whose value is longer than the
+// window, at the end of a command's output, is hidden too. The window at the
+// end began inside the value, behind "Bearer", so the form was not seen.
+func TestLogDigestFormsLong(t *testing.T) {
+	place := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
+	for _, size := range []int{9000, 20000, 100000} {
+		for _, after := range []string{"\n< HTTP/1.1 401 Unauthorized", ""} {
+			token := logDigestTestToken(size)
+			e, s := logReadTestEngine(t, logReadTestRun(place.Run, place.Step))
+			output := logDigestTestJSON(t, "* Connected to api.example.com\n> GET /v1/items HTTP/1.1\n> Authorization: Bearer "+token+after)
+			lines := []string{
+				`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"curl -v https://api.example.com/v1/items"}}]}}`,
+				`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":` + output + `,"is_error":true}]}}`,
+			}
+			logReadTestSession(t, s, place, lines, []int64{logReadTestDay.UnixMilli(), logReadTestDay.Add(time.Second).UnixMilli()}, time.Time{})
+			_, rows, _ := logReadTestRange(t, e, logQuery{From: logReadTestDay.Add(-time.Hour), Steps: []where{place}})
+			for _, row := range rows {
+				b, _ := json.Marshal(row.Data)
+				if piece := logDigestTestPiece(token, row.Message+string(b)); piece != "" {
+					t.Errorf("%d characters, %q after: row %s shows %q", size, after, row.Event, piece)
+				}
+			}
+		}
+	}
+}
