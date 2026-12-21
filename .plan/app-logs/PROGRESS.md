@@ -83,5 +83,10 @@ Both parts on `feat/app-logs`: the log (71 events, files, rotation, removal, hid
 - VM check 6 fails because of a bug older than this work (root's run.json after `run-now` as root); named in the pull request.
 - A24 (the ten questions against a real vLLM) and VM check 7 (Firefox, Safari) need the operator.
 
+## After the pull request (2026-12-21)
+Pull request #5 is open and "Unit tests" passed on 00f9e66. The operator then asked for the release to carry the tools to change its code on the machine (plan.md, Amendments): commit 4978bee adds `test.sh`, `dev.sh` and `install.sh --program`, with a part of `check-dist.sh` that proves them. Review: `reviews/tweak-claude.md`.
+
+The review found 1 critical, 4 medium and 7 low; all fixed (`reviews/tweak-claude.md`, Outcomes). The VM runs also found a timing-dependent test of pull request 2 (`TestRecurringScriptFailures`), now fixed. The final zip `02f32c9aed75` passed `offline.sh` and is in `release/`. A full gate run under heavy load (other sessions) found the chat browser part asking the stand-in model before it listened; the harness now waits for it.
+
 ## Resume here
-Push `feat/app-logs`, open the pull request to `main` (stacked on #2), wait for "Unit tests", tick the last gate.
+`feat/app-logs` stays at `00f9e66` (pull request #5, as reviewed). The tools to change the code are on `feat/release-dev-tools`, six commits on top of it, in their own pull request to `main`, stacked on #5. 24 of 24 gates passed on it. Merge order: #2, #5, then that one, each by fast-forward after its "Unit tests" passed. Open with the operator: the home-folder paths in 12 files of `.plan/app-logs/` that #5 already pushed (scrub the tree, or rewrite #5's history).

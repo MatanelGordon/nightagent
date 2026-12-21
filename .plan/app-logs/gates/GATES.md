@@ -76,6 +76,12 @@ The browser checks need `NIGHTAGENT_PLAYWRIGHT` to name a `playwright-core` fold
       CHECK: test -s release/nightagent-0.2.0.zip && ! ls release/nightagent-0.1.1.zip 2>/dev/null
       EVIDENCE: 2026-12-21, gate-check.sh over this file on the final branch, pass
 
+## Changing the code on the machine
+
+- [x] The release carries the tools to change its own code without a network, and its offline check passed on this zip in a Linux VM: the tests of the source, a change, its rebuild and installation, and the way back
+      CHECK: for f in dev.sh test.sh src/dev.sh src/test.sh; do unzip -l release/nightagent-0.2.0.zip "$f" >/dev/null || exit 1; done && grep -q "^PASS offline $(shasum -a 256 release/nightagent-0.2.0.zip | cut -c 1-12):" .plan/app-logs/gates/vm/RESULTS.md
+      EVIDENCE: 2026-12-21, offline.sh in the VM on zip 02f32c9aed75, PASS (gates/vm/RESULTS.md); red first on a zip without test.sh
+
 ## Delivery
 
 - [x] Two review rounds ran over the whole change, and the last has no open finding of high weight

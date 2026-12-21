@@ -249,3 +249,11 @@ After review round 2, the merge of pull request 2's latest (Node for schedules) 
 - `1-migration.sh`: PASS — 0.1.1 → 0.2.0 by MIGRATION.md (`service.started … version=0.2.0 … previous_stop=none runs=1`) and back to 0.1.1; the service started each time. The script's edit of the `ZIP=` line now matches the guide's `nightagent-0.2.0.zip`.
 
 Checks 2 to 5 were not run again: their code (the log writer, the journal, the share handling) did not change after their first run apart from review fixes covered by `make test` and `make test-race`. Check 6 still fails for the reason above, which is older than this work.
+
+## Changing the code on the machine (2026-12-21)
+
+The operator asked for the release to carry the tools to change its code on the machine. `check-dist.sh` gained a part that proves this on the zip. `offline.sh` ran it in the VM with the network cut off, last on zip `02f32c9aed75` (after the browser-test fix, which ships in `src/`): `sh test.sh` (the whole Go suite in 96 s with the release's Go and Node, then the JavaScript syntax check); `sh test.sh TestNight`; a name that fits no test fails; `sh dev.sh go vet ./...`; a change of `const version` to `0.2.0-changed`, `rebuild.sh`, and `install.sh --program src/build/nightagent` (`Installed NightAgent 0.2.0-changed from … in place of the released program`). Then four refused files: a text file, a script without `#!` that prints `NightAgent 9.9`, Node, and the x86-64 NightAgent. The VM has no x86-64 emulation registered in `binfmt_misc`, so that case ran. Each exits 2 and leaves the installed program as it was. A changed `templates/final.txt` is refused by the checksums. The way back runs while `src/` is still changed and puts back the released program byte for byte. The rest of the offline check followed.
+
+Two runs before the final one failed and led to fixes: the installer's checksums covered `src/` (`./src/config.go: FAILED`), and `TestRecurringScriptFailures` failed once on timing (`reviews/tweak-claude.md`, last section).
+
+PASS offline 02f32c9aed75: check-dist.sh and offline-check.sh of the release passed without a network
