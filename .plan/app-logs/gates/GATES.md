@@ -12,8 +12,8 @@ The browser checks need `NIGHTAGENT_PLAYWRIGHT` to name a `playwright-core` fold
       CHECK: make e2e
 - [ ] Every part of the Logs browser tests passes
       CHECK: make e2e-logs
-- [ ] No commit of this branch carries a personal name or address
-      CHECK: git log --format='%an|%ae|%cn|%ce' d9df07d..HEAD | grep -v '^NightAgent|noreply@nightagent.invalid|NightAgent|noreply@nightagent.invalid$' | grep . ; test $? -eq 1
+- [ ] No commit of this branch carries a personal name or address (pull request 2's own commits, up to 446aee2, are its own)
+      CHECK: git log --format='%an|%ae|%cn|%ce' 446aee2..HEAD | grep -v '^NightAgent|noreply@nightagent.invalid|NightAgent|noreply@nightagent.invalid$' | grep . ; test $? -eq 1
 
 ## Part 1: the log
 

@@ -1,6 +1,6 @@
 # Plan: app-logs
 
-**Status:** executing
+**Status:** complete
 **Created:** 2026-12-18   **Base branch:** `feat/recurring-prompts` at `d9df07d` (pull request 2 with `main` merged into it), see Amendments
 
 | File | For |
@@ -388,3 +388,4 @@ The project records decisions in `docs/DECISIONS.md`, not in `.adr/`. Two lines 
 - 2026-12-19, **after review round 1** (fix-calls): `transition` saves first (a `save` function in `change`) and writes its record only when the save worked; a session id that cannot be saved gives `run.state_failed` and no step record; a `run.json` with an unsafe step name stops the start like an invalid run id; `request.handled` leaves out the polls of the Prompts and Schedules pages; `resultHasPage` at start gives `run.overview_failed`. events.md and tests.md are changed to match.
 - 2026-12-19, after review round 1 (fix-log): the scrubber's rule for secret names of environment and Claude variables is a whole-word rule of its own (`secretName`), not the broader `secretKey` of the settings page, which stays as it was; spec 6.7 says so. `logs.total_mb` has an upper limit.
 - 2026-12-19, after review round 1 (fix-reader): a session read with `after` goes on from the state of the previous read (spec 7.2 changed); a raw download takes one of the four places, a raw part waits for one; a log file the service may not read is skipped with a note.
+- 2026-12-21: pull request 2 moved on (Node instead of goja); its latest (`446aee2`) is merged into this branch. Two commits of this branch that carried the account's name were given the neutral author by `git filter-branch` over `origin/feat/recurring-prompts..feat/app-logs` only, so pull request 2's commits keep their hashes. The release is `release/nightagent-0.2.0.zip` (250 MB with Node), built with Go 1.26.11; the 0.1.1 zip is gone from `release/`.
