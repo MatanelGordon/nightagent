@@ -210,7 +210,7 @@ func failEvaluations(t *testing.T, got *capturedEvents) {
 		"loops":  "while (true) {}",
 		"throws": "throw new Error('no date today')",
 		"syntax": "for (",
-		"output": "print('tomorrow')",
+		"output": "console.log('tomorrow')",
 	} {
 		scriptSchedule(t, m, id, source)
 	}
@@ -436,7 +436,7 @@ func scriptBody(id, source string) string {
 	return fmt.Sprintf(`{"id":%q,"prompt":"Work","settings":%s,"script":%q}`, id, settingsJSON(id, true, `{"type":"script"}`), source)
 }
 
-const tomorrowScript = `print(new Date(Date.parse(input.after) + 86400000).toISOString())`
+const tomorrowScript = `console.log(new Date(Date.parse(process.env.AFTER) + 86400000).toISOString())`
 
 // evaluateSave: saving a script schedule runs its script once. A preview is
 // not logged.
