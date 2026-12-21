@@ -240,3 +240,12 @@ FAIL check 6: the service did not start after run-now as root (case A B) until r
 - The journal keeps lines from earlier installations, and step 11 of the guide prints its last 20 lines. In the last run of check 1 that included the `service.failed` lines of check 6. The guide asks for no ERROR "since the last start", and check 1 checks exactly that.
 - After the runs quoted here, `vm_cleanup` also started to remove work folders that a run with `NIGHTAGENT_VM_KEEP=1` left behind. `3-read-only.sh` and `5-kill.sh` passed again with that change.
 - Nothing is left in the VM: every check ended with `CLEANUP: no service, user, mount or file of the check is left`. A final look found no `/opt/nightagent`, no `nightagent` user, group or unit, no mount, no loop device and no work folder.
+
+## Rerun on the final release (2026-12-21)
+
+After review round 2, the merge of pull request 2's latest (Node for schedules) and the rewrite of docs/MIGRATION.md for 0.2.0, `make dist` with Go 1.26.11 built `dist/nightagent-0.2.0.zip` (250 MB, with Node) and two checks ran again in the VM:
+
+- `offline.sh`: PASS — check-dist.sh and offline-check.sh of the release passed without a network ("Offline install, repeat installation, doctor, simulated night, its log and its range on the Logs page, report fonts, HTTP health, report pages, and a recurring prompt passed.").
+- `1-migration.sh`: PASS — 0.1.1 → 0.2.0 by MIGRATION.md (`service.started … version=0.2.0 … previous_stop=none runs=1`) and back to 0.1.1; the service started each time. The script's edit of the `ZIP=` line now matches the guide's `nightagent-0.2.0.zip`.
+
+Checks 2 to 5 were not run again: their code (the log writer, the journal, the share handling) did not change after their first run apart from review fixes covered by `make test` and `make test-race`. Check 6 still fails for the reason above, which is older than this work.

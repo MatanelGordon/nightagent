@@ -53,7 +53,7 @@ say "run of 0.1.1: $before $(step_states "$before")"
 migration_blocks "$repo/docs/MIGRATION.md" "$work/blocks" >/dev/null
 chmod -R a+rX "$work"
 edit_block "$work/blocks/1-1.sh" '/path/to/*.zip' "$old_zip $new_zip"
-edit_block "$work/blocks/6-0.sh" "ZIP='/path/to/nightagent-0.1.1.zip'" "ZIP='$new_zip'"
+edit_block "$work/blocks/6-0.sh" "ZIP='/path/to/nightagent-0.2.0.zip'" "ZIP='$new_zip'"
 
 run_block 1-0
 expect_not 1-0 STOP
