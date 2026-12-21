@@ -176,6 +176,12 @@ async function detailsFlow(t, width, real) {
   await details.getByText('<b>full</b> line of the line').waitFor();
   const raws = page.seen.raws.map(url => [url.searchParams.get('ref'), url.searchParams.get('view'), url.searchParams.get('offset')]);
   assert.deepEqual(raws.slice(-3), [['s:' + RUN + '/' + D + ':360000:0', 'text', '0'], ['s:' + RUN + '/' + D + ':360000:0', 'text', '6000'], ['s:' + RUN + '/' + D + ':360000:0', 'line', '0']]);
+  // Something in front of the service answers with a page of its own: said, not shown as the text.
+  const signIn = url => url.pathname.endsWith('/api/logs/raw');
+  await page.route(signIn, route => route.fulfill({status: 200, contentType: 'text/html', body: '<html><body>Sign in to continue</body></html>'}));
+  await details.getByRole('button', {name: 'Full text'}).click();
+  await details.locator('.logs-raw').getByText('Something in front of NightAgent answered instead, such as a sign-in page.', {exact: true}).waitFor();
+  await page.unroute(signIn);
   // A step that began before the range: Load the whole step.
   await details.getByText(/^This step began before the range, at /).waitFor();
   const loaded = await loads(page);

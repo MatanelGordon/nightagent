@@ -4,7 +4,8 @@
 // a call refused with 413 is sent again with half its results, for every kind; a
 // retry never takes the call kept for the answer; 409s count as calls and are
 // tried again each second, ten times; row links are checked against the rows of
-// this load; read parts keep one size, and a read or a load that fails says so;
+// this load; read parts keep one size, and a read or a load that fails or comes
+// only in part says so;
 // log text cannot close <results>; the
 // Report model settings are one click away when the model cannot be used; and a
 // new range clears the old suggestions. Also two tabs that ask at once, and the
@@ -246,26 +247,67 @@ async function suggestions(t, night) {
   await page.close();
 }
 
-// browser-3: a row whose full text cannot be read (its file was removed): the step
+// browser-3: a row whose full text cannot be read (its file was removed, or
+// something in front of the service answered with a page of its own): the step
 // and the model are told so, and the model gets the short form.
 async function readGone(t, night) {
   t.allow(/status of 404/);
   const page = await chatPage(t, 1440, night);
   const id = await one(page, "select id from logs where event = 'step.failed' order by ts, id limit 1");
   const ref = await one(page, 'select ref from logs where id = ' + id);
-  await page.route(url => url.pathname.endsWith('/api/logs/raw') && url.searchParams.get('ref') === ref, route => route.fulfill({status: 404, json: {error: 'There is no such file.'}}));
-  const bodies = [];
-  await script(page, body => {
-    bodies.push(body);
-    if (body.kind !== 'action') return null;
-    return bodies.filter(item => item.kind === 'action').length === 1 ? {action: 'read', target: String(id)} : {action: 'answer'};
+  const raw = url => url.pathname.endsWith('/api/logs/raw') && url.searchParams.get('ref') === ref;
+  const notOurs = ["not NightAgent's answer", 'Something in front of NightAgent answered instead, such as a sign-in page'];
+  for (const [answer, short, why] of [[{status: 404, json: {error: 'There is no such file.'}}, '404', 'The file of this row has been removed'],
+    [{status: 200, contentType: 'text/html', body: '<html><body>Sign in to continue</body></html>'}, ...notOurs], [{status: 200, json: {}}, ...notOurs]]) {
+    await page.unroute(raw).catch(() => {});
+    await page.route(raw, route => route.fulfill(answer));
+    const bodies = [];
+    await script(page, body => {
+      bodies.push(body);
+      if (body.kind !== 'action') return null;
+      return bodies.filter(item => item.kind === 'action').length === 1 ? {action: 'read', target: String(id)} : {action: 'answer'};
+    });
+    const {entry} = await ask(page, 'What did the failed command print? ' + short);
+    await page.unroute(CHAT);
+    assert.ok(entry.steps.includes('Read row ' + id + ': its full text could not be read (' + short + '), only its short form'), JSON.stringify(entry.steps));
+    const next = bodies.filter(body => body.kind === 'action')[1];
+    assert.ok(next.results.includes('RESULT read ' + id + ': the full text is not available (' + why + '), only the short form'), short + ': ' + next.results.slice(0, 300));
+    assert.match(next.work, new RegExp('^- read ' + id + ': the full text is not available', 'm'), next.work);
+  }
+  await page.close();
+}
+
+// browser-2: a session that came only in part is said to be partial to the
+// model, and the next load asks for the rest behind it instead of saying
+// "loaded already".
+async function loadPart(t, night) {
+  const page = await chatPage(t, 1440, night);
+  const source = RUN + '/' + FAILED;
+  const session = night.rows.filter(row => row.ref.startsWith('s:' + source + ':'));
+  const asked = [];
+  await page.route(url => url.pathname.endsWith('/api/logs/range') && url.searchParams.getAll('step').length > 0, route => {
+    asked.push(new URL(route.request().url()).searchParams.getAll('after'));
+    if (asked.length > 1) return route.fallback(); // the rest, behind what came
+    return route.fulfill({status: 200, contentType: 'application/x-ndjson', body: [{state: night.state}, ...session.slice(0, 3)].map(item => JSON.stringify(item)).join('\n') + '\n'});
   });
-  const {entry} = await ask(page, 'What did the failed command print?');
+  const said = [];
+  for (const round of [1, 2]) {
+    const bodies = [];
+    await script(page, body => {
+      bodies.push(body);
+      if (body.kind !== 'action') return null;
+      return bodies.filter(item => item.kind === 'action').length === 1 ? {action: 'load', target: source} : {action: 'answer'};
+    });
+    const {entry} = await ask(page, 'Load the session of the failed step, round ' + round + '.');
+    said.push({steps: entry.steps, next: bodies.filter(body => body.kind === 'action')[1]});
+  }
   await page.unroute(CHAT);
-  assert.ok(entry.steps.includes('Read row ' + id + ': its full text could not be read (404), only its short form'), JSON.stringify(entry.steps));
-  const next = bodies.filter(body => body.kind === 'action')[1];
-  assert.ok(next.results.includes('RESULT read ' + id + ': the full text is not available (The file of this row has been removed), only the short form'), next.results.slice(0, 300));
-  assert.match(next.work, new RegExp('^- read ' + id + ': the full text is not available', 'm'), next.work);
+  const part = 'Added the session of 02a-refactor: 3 rows, only part of it: the connection broke off';
+  assert.ok(said[0].steps.includes(part), JSON.stringify(said[0].steps));
+  assert.match(said[0].next.work, new RegExp('^- load ' + source + ': 3 rows, only part of it: the connection broke off', 'm'), said[0].next.work);
+  assert.ok(said[1].steps.includes('Added the session of 02a-refactor: ' + session.length + ' rows'), JSON.stringify(said[1].steps));
+  assert.deepEqual(asked, [[], [session[2].ref]], 'the second load did not ask for the rest behind what came');
+  assert.deepEqual(await page.evaluate(() => logsDB.state.partial), []);
   await page.close();
 }
 
@@ -337,7 +379,7 @@ async function budget(t, width, night) {
   await t.restart({logs: {chat_context: 16000, chat_rounds: 8}});
 }
 
-const FLOWS = {halved, lastCall, busy, links, readParts, escaped, settingsLink, suggestions, readGone, loadFails};
+const FLOWS = {halved, lastCall, busy, links, readParts, escaped, settingsLink, suggestions, readGone, loadFails, loadPart};
 const AT_BOTH_WIDTHS = {twoTabs, budget};
 
 module.exports = {

@@ -20,15 +20,15 @@
   const STOPPED = {stopped: 'The query was stopped.', replaced: 'A new range replaced the rows.'};
   // Why a read added less than it asked for, in the words that follow "could not be added: ".
   const WHY = {limit: 'the page holds the most rows it can.', cut: 'the connection broke off.', stopped: 'it was stopped.', empty: 'no range is loaded.'};
-  const {timeOf, isoOf, sourceOf, chosen, coversRange, rangeQuery, rangeFrom, readBlocks, joined, viewOf, sqlOf} = logsDBParts;
+  const {timeOf, isoOf, sourceOf, chosen, coversRange, rangeQuery, rangeFrom, readBlocks, joined, partialAfter, rawPart, viewOf, sqlOf} = logsDBParts;
 
   const supported = typeof WebAssembly === 'object' && typeof Worker === 'function' && typeof ReadableStream === 'function';
 
   // What is loaded. load grows with every new range, so a question can tell
   // whether its rows are still the ones it started with. reason and message say
   // why the load is not complete (cut, stopped, limit, error, memory), for the
-  // yellow line.
-  const state = {load: 0, range: null, rows: 0, bytes: 0, sources: [], complete: true, moreFrom: null,
+  // yellow line. partial names the sessions that were added only in part.
+  const state = {load: 0, range: null, rows: 0, bytes: 0, sources: [], partial: [], complete: true, moreFrom: null,
     reason: null, message: '', damaged: 0, note: '', shown: 0, loading: false};
 
   let registry = null; // GET api/logs/events, once
@@ -253,7 +253,7 @@
     indexed = false;
     last = {};
     newest = null;
-    Object.assign(state, {rows: 0, bytes: 0, shown: 0});
+    Object.assign(state, {rows: 0, bytes: 0, shown: 0, partial: []});
     broken = true;
   }
 
@@ -294,7 +294,7 @@
     last = keep ? last : {};
     newest = null;
     Object.assign(state, {range: {...range, ...sources, zone: range.zone || state.range?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone},
-      rows: 0, bytes: 0, sources: keep ? state.sources : [], complete: false, moreFrom: null, reason: null, message: '', damaged: 0, note: '', shown: 0, loading: true});
+      rows: 0, bytes: 0, sources: keep ? state.sources : [], partial: [], complete: false, moreFrom: null, reason: null, message: '', damaged: 0, note: '', shown: 0, loading: true});
     const list = await events();
     if (load === state.load) enqueue('open', {zone: state.range.zone, events: list}, {record: true}).catch(() => {});
     return load;
@@ -342,7 +342,8 @@
   // row of each source. With to, the end of the range changes (null: open, Follow).
   // One reading at a time; one that waited for a range that was replaced ends.
   // A source counts as loaded, and is a source of the range, only when rows or
-  // the end came back; added says so. message says why a read did not end.
+  // the end came back; added says so, and a session whose read did not end is
+  // in state.partial until one does. message says why a read did not end.
   async function add(sources, onProgress) {
     const answer = (result, added) => ({rows: 0, damaged: 0, complete: false, moreFrom: null, note: '', events: {}, ...result,
       added, message: result.message || WHY[result.reason] || ''});
@@ -371,7 +372,9 @@
       state.range.steps = [...new Set([...(state.range.steps || []), ...wanted.steps])];
       noteSources(wanted);
     }
-    const settled = await settle(result, loadNumber, whole || result.reason === 'memory' ? 'whole' : added ? 'part' : 'none');
+    const mode = whole || result.reason === 'memory' ? 'whole' : added ? 'part' : 'none';
+    const settled = await settle(result, loadNumber, mode);
+    if (settled.reason !== 'replaced') state.partial = partialAfter(state.partial, wanted.steps, mode, settled.reason, state.complete);
     return answer({...settled, rows: result.rows, events: result.events}, added);
   }
 
@@ -438,6 +441,7 @@
     row: none(rowOf),
     counts: none(countsOf),
     sqlOf,
+    raw: rawPart, // ({ref, view, offset, length}, signal) → {text, next, total}
     export: download,
     // How much memory SQLite holds: WebAssembly's and the pages of the database.
     memory: none(Object.assign(() => enqueue('memory', {}), {empty: 0}))

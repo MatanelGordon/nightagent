@@ -311,15 +311,12 @@
     let total = 0;
     let failed = null; // {why, short}: the full text could not be read, so the model gets the short form and is told (9.2, 9.4)
     try {
-      const response = await until(q, fetch('api/logs/raw?' + new URLSearchParams({ref: row.ref, view: 'text', offset: String((part - 1) * size), length: String(size)}),
-        {signal: q.controller.signal, cache: 'no-store'}));
-      const answer = await until(q, response.json().catch(() => ({})));
-      if (!response.ok) throw Object.assign(new Error(response.status === 404 ? 'The file of this row has been removed' : answer.error || 'The server answered ' + response.status), {status: response.status});
-      text = String(answer.text ?? '');
-      total = Number(answer.total) || text.length;
+      const answer = await until(q, logsDB.raw({ref: row.ref, view: 'text', offset: (part - 1) * size, length: size}, q.controller.signal));
+      text = answer.text;
+      total = answer.total || text.length;
     } catch (error) {
       alive(q);
-      failed = {why: String(error.message || error).replace(/\.$/, ''), short: String(error.status || error.message || error)};
+      failed = {why: String(error.message || error).replace(/\.$/, ''), short: String(error.short || error.message || error)};
       const whole = row.message + '\n' + JSON.stringify(row.data ?? {});
       text = whole.slice((part - 1) * size, part * size);
       total = whole.length;
@@ -350,25 +347,23 @@
       step.set('No step ' + oneLine(target) + ' in the range');
       return noted(q, '- load ' + oneLine(target) + ': not a step of the range', textResult('RESULT load: ' + oneLine(target) + ' is not run/step of a step in the loaded range. The overview names the steps.'));
     }
+    // A session that came only in part is asked for again, behind what came, and
+    // the model is told while it stays incomplete.
     const state = logsDB.state;
-    const loaded = state.range?.allSteps || state.sources.includes(run + '/' + name);
-    let rows = 0;
-    let counts = [];
-    let note = '';
-    if (loaded) {
-      counts = (await until(q, logsDB.query("select event, count(*) from logs where event like 'session.%' and run = " + literal(run) + ' and step = ' + literal(name) + ' group by event order by 2 desc', {owner: 'chat', limit: 50}))).rows;
-      rows = counts.reduce((sum, [, n]) => sum + n, 0);
-      note = ', loaded already';
-    } else {
-      const added = state.rows >= MOST_ROWS ? {added: false, message: 'the page holds the most rows it can.'} : await until(q, logsPage.addStep(run, name));
-      if (!added.added) { // the reason, never "0 rows" (F1, 9.4)
+    const source = run + '/' + name;
+    const partial = state.partial.includes(source);
+    const loaded = state.range?.allSteps || state.sources.includes(source) && !partial;
+    let note = loaded ? ', loaded already' : '';
+    if (!loaded) {
+      const added = state.rows >= MOST_ROWS ? {added: false, reason: 'limit', message: 'the page holds the most rows it can.'} : await until(q, logsPage.addStep(run, name));
+      if (!added.added && !partial) { // the reason, never "0 rows" (F1, 9.4)
         step.set('Could not add the session of ' + name.replace(/\.md$/, '') + ': ' + added.message);
-        return noted(q, '- load ' + run + '/' + name + ': not added: ' + added.message, textResult('RESULT load ' + run + '/' + name + ': the session could not be added: ' + added.message));
+        return noted(q, '- load ' + source + ': not added: ' + added.message, textResult('RESULT load ' + source + ': the session could not be added: ' + added.message));
       }
-      rows = added.rows || 0;
-      counts = Object.entries(added.events || {}).sort((a, b) => b[1] - a[1]);
       note = (added.session && added.session !== 'kept' ? ', session ' + added.session : '') + (added.reason ? ', only part of it: ' + added.message.replace(/\.$/, '') : '');
     }
+    const counts = (await until(q, logsDB.query("select event, count(*) from logs where event like 'session.%' and run = " + literal(run) + ' and step = ' + literal(name) + ' group by event order by 2 desc', {owner: 'chat', limit: 50}))).rows;
+    const rows = counts.reduce((sum, [, n]) => sum + n, 0);
     step.set('Added the session of ' + name.replace(/\.md$/, '') + ': ' + number(rows) + ' rows' + note);
     noted(q, '- load ' + run + '/' + name + ': ' + number(rows) + ' rows' + note, tableResult('load ' + run + '/' + name + ', ' + number(rows) + ' rows' + note, ['event', 'rows'], counts, false));
   }
