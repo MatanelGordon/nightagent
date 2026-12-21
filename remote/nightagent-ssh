@@ -11,24 +11,25 @@
 # connection's standard input and the remote `sh` runs it. The harness runs in
 # <remote dir>/<run>/<step>, its output streams back as it is written, and
 # nightagent-ssh exits with its exit code. Then, whether the harness succeeded
-# or not, that folder is copied into NIGHTAGENT_RESULTS_DIR, beside the step's
-# answer and report. Symbolic links and special files are not copied.
+# or not, a copy of that folder replaces NIGHTAGENT_RESULTS_DIR, beside the
+# step's answer and report. Symbolic links and special files are left out.
 #
-# If the connection drops or NightAgent stops the step, the remote harness and
-# everything it started are stopped too.
+# When NightAgent stops the step or the connection closes, the remote harness
+# and everything it started are stopped too.
 #
 # Settings come from the environment. docs/DOCKER.md explains them.
 #   NIGHTAGENT_SSH_TARGET             user@host to connect to. Required.
 #   NIGHTAGENT_SSH_PORT               SSH port. Default 22.
 #   NIGHTAGENT_SSH_IDENTITY           private key file. Default: what ssh picks.
-#   NIGHTAGENT_SSH_KNOWN_HOSTS        known_hosts file. Default: ~/.ssh/known_hosts.
+#   NIGHTAGENT_SSH_KNOWN_HOSTS        known_hosts file. Default: ssh's own,
+#                                     ~/.ssh/known_hosts.
 #   NIGHTAGENT_SSH_HOST_KEY_CHECKING  yes (default): the host key must be in
 #                                     known_hosts. accept-new: also trust a host
 #                                     seen for the first time. Nothing else.
 #   NIGHTAGENT_SSH_REMOTE_DIR         remote base folder, absolute or relative to
 #                                     the remote home. Default nightagent.
 #   NIGHTAGENT_SSH_REMOTE_PATH        folders put in front of PATH on the remote
-#                                     machine, such as /home/me/.local/bin.
+#                                     machine, such as /home/agent/.local/bin.
 #   NIGHTAGENT_SSH_COPY_BACK          yes (default) or no.
 #
 # NightAgent sets NIGHTAGENT_RUN_ID, NIGHTAGENT_STEP and NIGHTAGENT_RESULTS_DIR.
@@ -41,6 +42,7 @@ ME=nightagent-ssh
 CONNECT_TIMEOUT=30 # seconds to set up a connection
 ALIVE_INTERVAL=30  # seconds between keepalive messages
 ALIVE_COUNT=4      # unanswered keepalives before the connection counts as lost
+STOP_GRACE=10      # seconds between asking remote programs to stop and killing them
 REMOTE_FOLDER_FAILED=125
 NL='
 '
@@ -87,24 +89,26 @@ yes | accept-new) ;;
 esac
 case $copy_back in yes | no) ;; *) fail "NIGHTAGENT_SSH_COPY_BACK must be yes or no, not '$copy_back'" ;; esac
 [ -z "$identity" ] || [ -r "$identity" ] || fail "cannot read the key $identity"
+# The remote shell starts in the home folder, so ~/ becomes a relative path.
 # shellcheck disable=SC2088 # a literal ~ is meant: the remote home
 case $remote_dir in
 '') fail "NIGHTAGENT_SSH_REMOTE_DIR is empty" ;;
-'~') remote_dir=. ;;
-'~/'*) remote_dir=${remote_dir#'~/'} ;; # the remote shell starts in the home folder
+'~' | '~/') remote_dir=. ;;
+'~/'*) remote_dir=${remote_dir#'~/'} ;;
 esac
 
 if [ -n "$run" ] && [ -n "$step" ]; then
 	for name in "$run" "$step"; do
 		case $name in */* | . | ..) fail "refusing the run or step name '$name'" ;; esac
 	done
-	folder=$remote_dir/$run/${step%.md}
-	# Copying back removes links inside the results folder, so it must be the
-	# folder of this step, as NightAgent names it.
+	step_folder=${step%.*} # as NightAgent names the step's files: 1a-plan.md gives 1a-plan
+	folder=$remote_dir/$run/$step_folder
+	# The copy replaces the results folder, so it must be the folder of this
+	# step, as NightAgent names it.
 	case $results in
-	'' | */"$run/${step%.md}") ;;
+	'' | */"$run/$step_folder") ;;
 	*)
-		warn "NIGHTAGENT_RESULTS_DIR does not end with $run/${step%.md}, so no files are copied back"
+		warn "NIGHTAGENT_RESULTS_DIR does not end with $run/$step_folder, so no files are copied back"
 		results=
 		;;
 	esac
@@ -122,9 +126,10 @@ remote_command() {
 byte_count() { printf '%s' "$1" | wc -c | tr -d ' \t'; }
 
 # The session script. fd 3 keeps the connection's standard input open: it ends
-# when the connection does, and then everything this session started is stopped.
+# when the connection does, and then everything this session started is
+# stopped. CDPATH would make cd print the folder into the output.
 quote "$folder"
-script="exec 3<&0 </dev/null${NL}dir=$quoted$NL"
+script="exec 3<&0 </dev/null${NL}unset CDPATH${NL}dir=$quoted$NL"
 if [ -n "$remote_path" ]; then
 	quote "$remote_path"
 	script="${script}PATH=$quoted:\$PATH; export PATH$NL"
@@ -140,7 +145,13 @@ if ! mkdir -p -- "$dir" || ! cd -- "$dir"; then
 	printf "nightagent-ssh: cannot use the remote folder %s\n" "$dir" >&2
 	exit '"$REMOTE_FOLDER_FAILED"'
 fi
-{ cat <&3 >/dev/null 2>&1; kill -TERM 0; } >/dev/null 2>&1 &
+{
+	trap "" TERM
+	cat <&3 >/dev/null 2>&1
+	kill -TERM 0
+	sleep '"$STOP_GRACE"'
+	kill -KILL 0
+} >/dev/null 2>&1 &
 exec 3<&-
 "$@" </dev/null
 exit $?
@@ -149,6 +160,7 @@ exit $?
 set -- -T -p "$port" \
 	-o BatchMode=yes \
 	-o StrictHostKeyChecking="$host_keys" \
+	-o ControlPath=none \
 	-o ConnectTimeout="$CONNECT_TIMEOUT" \
 	-o ServerAliveInterval="$ALIVE_INTERVAL" \
 	-o ServerAliveCountMax="$ALIVE_COUNT"
@@ -189,9 +201,11 @@ trap - HUP INT TERM
 
 [ "$copy_back" = yes ] && [ -n "$results" ] || exit "$status"
 
-# Copy the step folder back. Only GNU tar and bsdtar are trusted to unpack an
-# archive from another machine: both refuse absolute paths and "..". Links and
-# special files are removed after unpacking.
+# Copy the step folder back. The archive comes from another machine, so it is
+# unpacked into a new folder beside the results. Only GNU tar and bsdtar are
+# trusted with it: both strip a leading / and skip names that contain "..".
+# Then its folders become writable, links and special files are removed, and
+# only then does it replace the results folder. A failed copy changes nothing.
 case $(tar --version 2>/dev/null) in
 *'GNU tar'*) tar_flags=--warning=no-unknown-keyword ;;
 *bsdtar*) tar_flags= ;;
@@ -200,24 +214,42 @@ case $(tar --version 2>/dev/null) in
 	exit "$status"
 	;;
 esac
+discard() { # discard FOLDER removes a folder, also one with read-only folders inside
+	find "$1" -type d -exec chmod u+rwx {} + 2>/dev/null
+	rm -rf -- "$1"
+}
 quote "$folder"
 # shellcheck disable=SC2016 # the remote sh expands these
-pack="dir=$quoted$NL"'cd -- "$dir" || exit '"$REMOTE_FOLDER_FAILED"'
+pack="unset CDPATH${NL}dir=$quoted$NL"'cd -- "$dir" || exit '"$REMOTE_FOLDER_FAILED"'
 COPYFILE_DISABLE=1
 export COPYFILE_DISABLE
 exec tar -cf - .
 '
-if ! mkdir -p -- "$results"; then
-	warn "files were not copied back: cannot create $results"
+parent=${results%/*}
+if ! mkdir -p -- "$parent" || ! incoming=$(mktemp -d "$parent/.nightagent-ssh.XXXXXX"); then
+	warn "files were not copied back: cannot create a folder in $parent"
 	exit "$status"
 fi
-(set -o pipefail) 2>/dev/null && set -o pipefail
+mkdir -- "$incoming/files"
 # shellcheck disable=SC2086 # tar_flags is one plain word or nothing
-if ! printf '%s' "$pack" |
-	ssh "$@" -- "$target" "$(remote_command "$(byte_count "$pack")")" |
-	tar -xf - -C "$results" --no-same-owner --no-same-permissions $tar_flags; then
-	warn "the files of this step were not all copied back to $results"
-	rmdir -- "$results" 2>/dev/null
+{
+	printf '%s' "$pack" | ssh "$@" -- "$target" "$(remote_command "$(byte_count "$pack")")"
+	echo "$?" >"$incoming/sent"
+} | tar -xf - -C "$incoming/files" --no-same-owner --no-same-permissions $tar_flags
+unpacked=$?
+if [ "$unpacked" -eq 0 ] && [ "$(cat "$incoming/sent" 2>/dev/null)" = 0 ] &&
+	find "$incoming/files" -type d -exec chmod u+rwx {} + &&
+	find "$incoming/files" ! -type f ! -type d -exec rm -f {} + &&
+	find "$incoming/files" -type f -exec chmod u+rw {} +; then
+	if [ -e "$results" ] || [ -L "$results" ]; then
+		mv -- "$results" "$incoming/previous" || warn "cannot replace $results"
+	fi
+	if [ ! -e "$results" ] && [ ! -L "$results" ] && ! mv -- "$incoming/files" "$results"; then
+		warn "the files of this step were not copied back to $results"
+		[ ! -e "$incoming/previous" ] || mv -- "$incoming/previous" "$results"
+	fi
+else
+	warn "the files of this step were not copied back to $results"
 fi
-find "$results" ! -type f ! -type d -exec rm -f -- {} + 2>/dev/null
+discard "$incoming"
 exit "$status"
