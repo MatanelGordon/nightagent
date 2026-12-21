@@ -14,7 +14,8 @@ import (
 
 var snapshotPattern = regexp.MustCompile(`^(0)()(.*)$`)
 
-// errStateNotSaved stops an attempt whose session could not be saved in run.json.
+// errStateNotSaved stops an attempt whose session or start commit could not be
+// saved in run.json.
 var errStateNotSaved = errors.New("the state of the run could not be saved")
 
 func (e *engine) launch(r *run, p *step, now time.Time) {
@@ -98,7 +99,7 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 		steps.write(err.Error())
 		return outcome{err: err, git: failedGit(err)}, end
 	}
-	before, err := e.startCommit(ctx, s, j, workdir, repo, in.baseline)
+	before, err := e.startCommit(ctx, s, j, workdir, repo, in)
 	if err != nil {
 		return outcome{err: err}, end
 	}
@@ -145,10 +146,12 @@ func harnessEnv(s *settings, repo string) []string {
 }
 
 // startCommit is the commit a step began from. The first attempt in a
-// repository reads it and saves it with the step.
-func (e *engine) startCommit(ctx context.Context, s *settings, j job, workdir, repo, baseline string) (string, error) {
-	if repo == "" || baseline != "" {
-		return baseline, nil
+// repository reads it and saves it with the step. A start commit that cannot
+// be saved stops the attempt, as a session does that cannot be saved: persist
+// wrote run.state_failed, and the step stays running until a restart.
+func (e *engine) startCommit(ctx context.Context, s *settings, j job, workdir, repo string, in attemptInput) (string, error) {
+	if repo == "" || in.baseline != "" {
+		return in.baseline, nil
 	}
 	before, err := git(ctx, s, workdir, "rev-parse", "HEAD")
 	if err != nil {
@@ -159,7 +162,11 @@ func (e *engine) startCommit(ctx context.Context, s *settings, j job, workdir, r
 	defer e.mu.Unlock()
 	current := e.getRun(j.run)
 	current.getStep(j.step).StartCommit = before
-	return before, e.persist(current)
+	if err := e.persist(current); err != nil {
+		in.cancel(errStateNotSaved)
+		return "", err
+	}
+	return before, nil
 }
 
 // runHarness runs the harness, and once more with a new session when the saved

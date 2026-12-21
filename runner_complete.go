@@ -39,28 +39,36 @@ func (e *engine) complete(j job, s *settings, o outcome, end attemptEnd) {
 	if end.cut {
 		p.Output = &outputState{State: "cut", At: now.UTC(), LimitMB: end.limitMB}
 	}
+	// A transition saves the run before its record; then it need not be saved again.
+	saved := false
+	save := func() error {
+		saved = true
+		return e.persist(r)
+	}
 	switch {
 	case p.Status == "canceled":
-		if err := e.saveAnswer(s, r, p, o.answer); err != nil {
-			transition(r, p, change{event: stepFailed, state: "failed", note: "Write raw result: " + err.Error(), message: notSavedMessage(p, err), fields: notSavedFields(p, err, now)}, now)
-		}
 		e.queueReport(p)
+		if err := e.saveAnswer(s, r, p, o.answer); err != nil {
+			transition(r, p, change{event: stepFailed, state: "failed", note: "Write raw result: " + err.Error(), message: notSavedMessage(p, err), fields: notSavedFields(p, err, now), save: save}, now)
+		}
 	case end.unsaved:
 		// NightAgent runs on, so this is no step.interrupted. persist wrote
 		// run.state_failed, and the step stays running until a restart queues it.
 	case errors.Is(o.err, context.Canceled):
-		transition(r, p, change{event: stepInterrupted, state: "queued", note: "Interrupted by service shutdown", message: stepTitle(p) + " was interrupted by the stop of NightAgent and runs again after the start", fields: fields{"attempt": p.Attempts, "err": "NightAgent stopped during the attempt"}}, now)
+		transition(r, p, change{event: stepInterrupted, state: "queued", note: "Interrupted by service shutdown", message: stepTitle(p) + " was interrupted by the stop of NightAgent and runs again after the start", fields: fields{"attempt": p.Attempts, "err": "NightAgent stopped during the attempt"}, save: save}, now)
 	case isBudget(s, o):
 		p.Waits++
 		p.Next = now.Add(time.Duration(s.decimal("budget", "retry_minutes") * float64(time.Minute)))
-		transition(r, p, change{event: stepWaiting, state: "waiting_for_budget", note: "Provider limit reached", message: fmt.Sprintf("%s hit a usage limit and tries again at %s", stepTitle(p), clock(s, p.Next)), fields: waitingFields(p, o)}, now)
+		transition(r, p, change{event: stepWaiting, state: "waiting_for_budget", note: "Provider limit reached", message: fmt.Sprintf("%s hit a usage limit and tries again at %s", stepTitle(p), clock(s, p.Next)), fields: waitingFields(p, o), save: save}, now)
 	case o.err != nil && e.retries(s, p, o):
 		p.Next = now.Add(retryDelay(s.duration("budget", "backoff"), p.Failures))
-		transition(r, p, change{event: stepRetrying, state: "retrying", note: o.err.Error(), message: fmt.Sprintf("%s failed in attempt %d and is tried again at %s: %s", stepTitle(p), p.Attempts, clock(s, p.Next), attemptError(o)), fields: retryingFields(s, p, o)}, now)
+		transition(r, p, change{event: stepRetrying, state: "retrying", note: o.err.Error(), message: fmt.Sprintf("%s failed in attempt %d and is tried again at %s: %s", stepTitle(p), p.Attempts, clock(s, p.Next), attemptError(o)), fields: retryingFields(s, p, o), save: save}, now)
 	default:
-		e.end(r, p, s, o, end, now)
+		e.end(r, p, s, o, end, now, save)
 	}
-	e.persist(r)
+	if !saved {
+		e.persist(r)
+	}
 	e.updateIndex(r)
 	e.notify()
 }
@@ -80,23 +88,23 @@ func maxRetries(s *settings, p *step) int {
 }
 
 // end finishes a step for good: it saves the answer first, then the state
-// says done or failed, and the report is queued.
-func (e *engine) end(r *run, p *step, s *settings, o outcome, end attemptEnd, now time.Time) {
+// says done or failed, with the report queued.
+func (e *engine) end(r *run, p *step, s *settings, o outcome, end attemptEnd, now time.Time, save func() error) {
 	err := e.saveAnswer(s, r, p, o.answer)
+	e.queueReport(p)
 	switch {
 	case err != nil:
-		transition(r, p, change{event: stepFailed, state: "failed", note: "Write raw result: " + err.Error(), message: notSavedMessage(p, err), fields: notSavedFields(p, err, now)}, now)
+		transition(r, p, change{event: stepFailed, state: "failed", note: "Write raw result: " + err.Error(), message: notSavedMessage(p, err), fields: notSavedFields(p, err, now), save: save}, now)
 	case o.err != nil:
 		failed := with(attemptFields(o), fields{"cause": "attempt", "attempts": p.Attempts, "waits": p.Waits, "duration_s": secondsSince(p.Started, now), "answer_saved": o.answer != ""})
-		transition(r, p, change{event: stepFailed, state: "failed", note: o.err.Error(), message: fmt.Sprintf("%s failed after %d attempts: %s", stepTitle(p), p.Attempts, attemptError(o)), fields: failed}, now)
+		transition(r, p, change{event: stepFailed, state: "failed", note: o.err.Error(), message: fmt.Sprintf("%s failed after %d attempts: %s", stepTitle(p), p.Attempts, attemptError(o)), fields: failed, save: save}, now)
 	default:
 		done := fields{"duration_s": secondsSince(p.Started, now), "attempts": p.Attempts, "waits": p.Waits, "answer_bytes": len(o.answer)}
 		if end.repo {
 			done["commits"], done["files_changed"] = countLines(end.commits), countLines(end.diff)
 		}
-		transition(r, p, change{event: stepDone, state: "done", message: fmt.Sprintf("%s is done after %d attempts", stepTitle(p), p.Attempts), fields: done}, now)
+		transition(r, p, change{event: stepDone, state: "done", message: fmt.Sprintf("%s is done after %d attempts", stepTitle(p), p.Attempts), fields: done, save: save}, now)
 	}
-	e.queueReport(p)
 }
 
 // saveAnswer writes the answer of a step that ended, if it has one.

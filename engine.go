@@ -202,11 +202,13 @@ func (e *engine) recover() error {
 }
 
 // answerHasPage says whether the answer of a finished step holds a page. An
-// answer that cannot be read leaves that link out of the overview, and says so.
+// answer that cannot be read leaves that link out of the overview, and says so
+// with the answer as the file (events.md, section 10).
 func (e *engine) answerHasPage(r *run, p *step) bool {
 	page, err := resultHasPage(e.s, r.ID, p.Name)
 	if err != nil {
-		events.emit(runOverviewFailed, where{Run: r.ID, Step: p.Name}, fmt.Sprintf("The answer of %s could not be read, so run %s shows no link to its page", stepTitle(p), r.ID), fields{"file": e.indexPath(r), "err": err})
+		answer := filepath.Join(e.s.folder("results"), r.ID, outputName(p.Name, ".md"))
+		events.emit(runOverviewFailed, where{Run: r.ID, Step: p.Name}, fmt.Sprintf("The answer of %s could not be read, so run %s shows no link to its page", stepTitle(p), r.ID), fields{"file": answer, "err": err})
 	}
 	return page
 }

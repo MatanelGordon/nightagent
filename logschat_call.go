@@ -253,7 +253,7 @@ func (c *logChatCall) failed(w http.ResponseWriter, ctx context.Context, err err
 		status = failure.Status
 	}
 	c.note(err, status)
-	answer := map[string]any{"error": "The model server failed: " + err.Error()}
+	answer := map[string]any{"error": "The model server failed: " + events.scrubber().text(err.Error())}
 	if status != 0 {
 		answer["status"] = status
 	}
@@ -317,9 +317,12 @@ func logChatThought(text string) string {
 }
 
 // answer streams the answer as JSON lines: its parts, then the end with the
-// usage, or the reason why it stopped early. What arrived stays with the browser.
+// usage, or the reason why it stopped early. What arrived stays with the
+// browser. A browser that went away ends the call to the model server.
 func (c *logChatCall) answer(w http.ResponseWriter, ctx context.Context, input map[string]any) {
-	out := &logChatLines{w: w}
+	ctx, gone := context.WithCancel(ctx)
+	defer gone()
+	out := &logChatLines{w: w, gone: gone}
 	shown := &logChatShown{send: func(text string) { out.line(map[string]string{"text": text}) }}
 	reply, err := c.send(ctx, input, shown.add)
 	var stopped streamStopped
@@ -349,7 +352,7 @@ func (c *logChatCall) stoppedEarly(reply modelReply, err error) string {
 	case errors.Is(err, io.ErrUnexpectedEOF):
 		return "the connection to the model server broke off."
 	case err != nil:
-		return err.Error()
+		return events.scrubber().text(err.Error())
 	case reply.finish == "length":
 		return fmt.Sprintf("it reached its limit of %s tokens.", logChatNumber(c.info.Reply))
 	case c.watch != nil && !c.watch.done:
@@ -358,20 +361,36 @@ func (c *logChatCall) stoppedEarly(reply modelReply, err error) string {
 	return ""
 }
 
-// logChatLines writes JSON lines and sends each at once.
+// logChatLines writes JSON lines and sends each at once. When a line cannot be
+// sent, the browser is gone: gone stops the call, and no more lines are sent.
+// A browser that stops reading is gone after logsWriteWait, so that it cannot
+// hold the chat's one place.
 type logChatLines struct {
-	w    http.ResponseWriter
-	sent bool
+	w      http.ResponseWriter
+	gone   func()
+	sent   bool
+	broken bool
 }
 
 func (o *logChatLines) line(value any) {
+	if o.broken {
+		return
+	}
 	if !o.sent {
 		o.w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
 		o.w.WriteHeader(http.StatusOK)
 		o.sent = true
 	}
 	b, _ := json.Marshal(value)
-	if _, err := o.w.Write(append(b, '\n')); err == nil {
-		_ = http.NewResponseController(o.w).Flush()
+	logsWriteSoon(o.w)
+	_, err := o.w.Write(append(b, '\n'))
+	if err == nil {
+		if err = http.NewResponseController(o.w).Flush(); errors.Is(err, http.ErrNotSupported) {
+			err = nil
+		}
+	}
+	if err != nil {
+		o.broken = true
+		o.gone()
 	}
 }

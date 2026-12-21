@@ -103,7 +103,9 @@ func failLiveView(t *testing.T, got *capturedEvents) {
 
 // handleRequests: request.handled is for answers the browser asked for, not
 // for polls, log reads, live views and static files. The Prompts and Schedules
-// pages poll the prompts, the schedules, and the status and runs of one schedule.
+// pages poll the prompts, the schedules, and the status and runs of one
+// schedule; an open run older than the recent ones is polled by its id
+// (review 2, log-4).
 func handleRequests(t *testing.T, got *capturedEvents) {
 	e, id, get := pageFixture(t, "")
 	if response := get("/api/settings"); response.Code != 200 {
@@ -117,7 +119,7 @@ func handleRequests(t *testing.T, got *capturedEvents) {
 		t.Errorf("duration_ms is %T", handled[0].Data["duration_ms"])
 	}
 	for _, path := range []string{"/api/status", "/api/logs", "/api/logs/range", "/app.js", "/",
-		"/api/prompts", "/api/schedules?limit=20", "/api/schedules/nightly-check/status", "/api/schedules/nightly-check/runs"} {
+		"/api/prompts", "/api/schedules?limit=20", "/api/schedules/nightly-check/status", "/api/schedules/nightly-check/runs", "/api/runs/" + id} {
 		get(path)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)

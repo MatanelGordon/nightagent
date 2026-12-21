@@ -88,8 +88,9 @@ func (l *eventLog) create(at time.Time) error {
 
 // attach continues the newest file if it is a file from today, below file_mb
 // and writable, after it cut off half a line that a crash left. Otherwise the
-// next record starts a new file. If the half line cannot be cut off, the
-// journal says so, because that file keeps it.
+// next record starts a new file (section 6.5). A half line that cannot be cut
+// off stays in that file, where the reader counts it as damaged; that is no
+// log.write_failed, because the log can be written and nothing is missed.
 func (l *eventLog) attach(entries []logEntry, now time.Time) {
 	if len(entries) == 0 {
 		return
@@ -105,7 +106,6 @@ func (l *eventLog) attach(entries []logEntry, now time.Time) {
 	size, err := cutHalfLine(f)
 	if err != nil {
 		f.Close()
-		l.notContinued(newest.path, err)
 		return
 	}
 	l.file, l.path, l.size, l.started = f, newest.path, size, newest.at

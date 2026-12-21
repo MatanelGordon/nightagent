@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // timesOf reads a .times file as its pairs of offset and time.
@@ -122,6 +123,28 @@ func TestStepLog(t *testing.T) {
 		if full := got.named("step.log_full"); len(full) != 2 || full[0].Step != "1a-work.md" {
 			t.Fatalf("full: %+v", full)
 		}
+	})
+	// The limit stops the attempt's output, not NightAgent's own lines, such as
+	// why the attempt failed (review 2, log-5).
+	t.Run("own lines after the limit", func(t *testing.T) {
+		captureEvents(t)
+		path := filepath.Join(dir, "own.log")
+		l, err := openStepLog(path, 100, at)
+		must(t, err)
+		l.write("[NightAgent] attempt at 2026-12-18T17:00:00Z (resuming: false)")
+		l.write(strings.Repeat("x", 200))
+		l.write("more output")
+		l.write("[NightAgent] the harness reported: tests failed\nin two lines")
+		l.write("[NightAgent] " + strings.Repeat("y", 3*stepLogNoteChars))
+		must(t, l.close())
+		b, err := os.ReadFile(path)
+		must(t, err)
+		lines := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+		if len(lines) != 5 || !strings.Contains(lines[1], "limit") || lines[2] != "[NightAgent] the harness reported: tests failed" || lines[3] != "in two lines" ||
+			utf8.RuneCountInString(lines[4]) != stepLogNoteChars || strings.Contains(string(b), "more output") {
+			t.Fatalf("lines: %.80q", lines)
+		}
+		wantTimesFit(t, path)
 	})
 	t.Run("writer fails", func(t *testing.T) {
 		got := captureEvents(t)

@@ -19,10 +19,58 @@ const (
 )
 
 // scrubber hides secrets in texts. It remembers an open private key from one
-// line to the next, so each file or text gets a fresh one.
+// line to the next, so each file or text gets a fresh one. A step log mixes
+// two streams, whose lines can arrive in any order: a key that began on a line
+// with stderrMark is continued or ended only by such lines, and a key on the
+// other lines only by those.
 type scrubber struct {
-	values *strings.Replacer // nil when there are no values
-	inKey  bool              // a private key began on an earlier line
+	values    *strings.Replacer // nil when there are no values
+	inKey     bool              // a private key began on an earlier line without stderrMark
+	keyInJSON bool              // that line was JSON, so the next line of JSON is no part of it
+	inErrKey  bool              // a private key began on an earlier line with stderrMark
+}
+
+// lineKind is the stream of a line, as far as its text shows it.
+type lineKind int
+
+const (
+	plainLine lineKind = iota
+	jsonLine           // a session line; the digest also cuts the mark off a line of standard error
+	errorLine          // a line of the step log that begins with stderrMark
+)
+
+func kindOf(line string) lineKind {
+	if strings.HasPrefix(line, stderrMark) {
+		return errorLine
+	}
+	if trimmed := strings.TrimLeft(line, " \t"); strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		return jsonLine
+	}
+	return plainLine
+}
+
+// keyOpen says whether a key that began earlier can go on in a line of this
+// kind. A line of JSON never continues a key that a plain line began, because
+// that may be a line of standard error whose mark the digest cut off. A marked
+// line continues such a key too, because a raw line is read after the digest
+// of the lines before it, which saw them without their marks.
+func (s *scrubber) keyOpen(kind lineKind) bool {
+	switch kind {
+	case errorLine:
+		return s.inErrKey || s.inKey && !s.keyInJSON
+	case jsonLine:
+		return s.inKey && s.keyInJSON
+	}
+	return s.inKey
+}
+
+// setKey opens or ends the key of the stream of a line.
+func (s *scrubber) setKey(kind lineKind, open bool) {
+	if kind == errorLine {
+		s.inErrKey = open
+		return
+	}
+	s.inKey, s.keyInJSON = open, open && kind == jsonLine
 }
 
 // secretForm is a text that looks like a known kind of key. One of probes must
@@ -57,12 +105,14 @@ const minPlainBearer = 16
 // where an OpenAI key always has digits.
 func noDigit(match string) bool { return !strings.ContainsAny(match, "0123456789") }
 
-// plainBearer keeps a word after bearer that has no digit, no dot inside it and
-// fewer than minPlainBearer characters, such as "Bearer authentication".
+// plainBearer keeps a word after bearer that has letters alone and fewer than
+// minPlainBearer characters, such as "Bearer authentication." A token has
+// digits, dots, dashes, underscores or slashes, which no ordinary word has, so
+// "Bearer my-secret-token" is hidden.
 func plainBearer(match string) bool {
 	words := strings.Fields(match)
 	value := strings.TrimRight(words[len(words)-1], ".")
-	return len(value) < minPlainBearer && !strings.ContainsAny(value, "0123456789.")
+	return len(value) < minPlainBearer && strings.Trim(value, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") == ""
 }
 
 var secretForms = []secretForm{
@@ -127,23 +177,23 @@ func (s *scrubber) fresh() *scrubber {
 // line hides the secrets of a whole line. Cut it only afterwards, or the start
 // of a secret could stay.
 func (s *scrubber) line(text string) string {
-	head := ""
-	if s.inKey {
+	head, kind := "", kindOf(text)
+	if s.keyOpen(kind) {
 		end := keyEnd.FindStringIndex(text)
 		switch {
 		case end != nil:
 			head, text = hidden, text[end[1]:]
-			s.inKey = false
+			s.setKey(kind, false)
 		case isKeyBody(text):
 			return hidden
 		default:
-			s.inKey = false
+			s.setKey(kind, false)
 		}
 	}
 	if s.values != nil {
 		text = s.values.Replace(text)
 	}
-	return head + hideForms(s.hideKeys(text))
+	return head + hideForms(s.hideKeys(text, kind))
 }
 
 // text hides the secrets of a text of several lines, one after the other.
@@ -160,8 +210,9 @@ func (s *scrubber) text(text string) string {
 }
 
 // hideKeys hides private keys from their first to their last line. A key whose
-// end is not in this line hides the rest of it, and the lines that follow.
-func (s *scrubber) hideKeys(text string) string {
+// end is not in this line hides the rest of it, and the lines of its stream
+// that follow.
+func (s *scrubber) hideKeys(text string, kind lineKind) string {
 	if !strings.Contains(text, "PRIVATE KEY") {
 		return text
 	}
@@ -177,7 +228,7 @@ func (s *scrubber) hideKeys(text string) string {
 		rest := text[begin[1]:]
 		end := keyEnd.FindStringIndex(rest)
 		if end == nil {
-			s.inKey = true
+			s.setKey(kind, true)
 			return b.String()
 		}
 		text = rest[end[1]:]

@@ -93,21 +93,33 @@ func lastTime(path string) int64 {
 	return ms
 }
 
+// stepLogNoteChars is the most of one of NightAgent's own texts that a step
+// log keeps after the limit of the attempt.
+const stepLogNoteChars = 2000
+
 // write adds a line, or several when the text holds newlines, as an error of
 // Git can: each gets its own time. When the limit of the attempt is reached,
-// one line says so and the rest of the attempt is not stored.
+// one line says so and the rest of the attempt's output is not stored.
+// NightAgent's own lines still are, such as why the attempt failed (7.3 limits
+// the output), cut to stepLogNoteChars.
 func (l *stepLog) write(line string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.cut {
+	own := strings.HasPrefix(line, "[NightAgent] ")
+	if l.cut && !own {
 		return
 	}
 	text := line + "\n"
-	if l.limit > 0 && l.added+int64(len(text)) > l.limit {
+	if !l.cut && l.limit > 0 && l.added+int64(len(text)) > l.limit {
 		l.cut = true
 		l.put(fmt.Sprintf("[NightAgent] This attempt reached the limit of %s for its output, so the rest of it is not stored.\n", sizeText(l.limit)))
 		events.emit(stepLogFull, l.at, fmt.Sprintf("%s reached the limit of %s for the output of one attempt, so the rest of it is not stored", outputName(l.at.Step, ""), sizeText(l.limit)), fields{"limit_mb": int(l.limit >> 20), "err": fmt.Sprintf("limit of %s reached", sizeText(l.limit))})
-		return
+		if !own {
+			return
+		}
+	}
+	if l.cut {
+		text = cutText(line, stepLogNoteChars) + "\n"
 	}
 	for text != "" {
 		end := strings.IndexByte(text, '\n') + 1

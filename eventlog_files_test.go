@@ -323,7 +323,9 @@ func (uncuttable) Truncate(int64) error {
 }
 
 // TestEventLogRestartUncut: a newest file whose half line cannot be cut off is
-// left as it is, the journal says why, and the records go to a new file.
+// left as it is, and the records go to a new file. That is no log.write_failed,
+// because the log can be written and nothing is missed (review 2, log-7); the
+// reader counts the half line as damaged.
 func TestEventLogRestartUncut(t *testing.T) {
 	now := time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC)
 	s := testSettings(t, nil)
@@ -349,11 +351,10 @@ func TestEventLogRestartUncut(t *testing.T) {
 	if names := l.names(t); len(names) != 2 || names[1] != logFileName(now, 1) {
 		t.Errorf("files: %v", names)
 	}
-	journal := l.journal.String()
-	if !strings.Contains(journal, "ERROR log.write_failed") || !strings.Contains(journal, "file="+old) || !strings.Contains(journal, "operation not permitted") {
+	if journal := l.journal.String(); strings.Contains(journal, "log.write_failed") || !strings.Contains(journal, "run.resumed") {
 		t.Errorf("journal:\n%s", journal)
 	}
-	if len(seen) != 2 || seen[0].Event != "log.write_failed" || fieldText(seen[0].Data["file"]) != old {
+	if len(seen) != 1 || seen[0].Event != "run.resumed" {
 		t.Errorf("seen: %v", seen)
 	}
 	if lines := fileLines(t, filepath.Join(l.folder, logFileName(now, 1))); len(lines) != 1 || strings.Contains(lines[0], "log.write_failed") {

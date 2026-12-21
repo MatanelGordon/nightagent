@@ -87,10 +87,15 @@ func (e *engine) noteStartError(by string, err error) {
 }
 
 // noteMissedNight looks once at the start whether a nightly start lies between
-// the last record of the log and now. Of several, it names the newest.
+// the last record of the log and now. Of several, it names the newest. A night
+// whose start the marker of dispatchInbox holds did run, even when the log has
+// no record of it: at level warn a night writes none.
 func (e *engine) noteMissedNight(last, now time.Time) {
 	due := e.lastNightly(now)
 	if last.IsZero() || due.IsZero() || !due.After(last) {
+		return
+	}
+	if marker, err := os.ReadFile(filepath.Join(e.s.folder("results"), ".last-schedule")); err == nil && string(marker) == due.Format(time.RFC3339) {
 		return
 	}
 	at := due.In(e.s.zone).Format("15:04")
