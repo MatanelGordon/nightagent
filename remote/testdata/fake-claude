@@ -1,0 +1,25 @@
+#!/bin/sh
+# A stand-in for Claude Code on the remote machine of remote/test-e2e.sh.
+# It keeps the prompt it received, prints the stream-json lines NightAgent
+# reads, leaves files in its working folder, and then succeeds, fails with
+# exit code 7 ("[FAIL]"), or runs until it is stopped ("[HANG]").
+set -eu
+for prompt do :; done # the prompt is the last argument
+printf '%s' "$prompt" >received-prompt.txt
+pwd >working-folder.txt
+mkdir -p notes
+printf 'made by the fake harness\n' >notes/made-by-agent.txt
+ln -sf /etc/passwd outside-link # must not come back
+session=fake-session-$$
+printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$session"
+printf '{"type":"assistant","session_id":"%s","message":{"content":[{"type":"text","text":"FAKE-REMOTE-SESSION-OUTPUT"}]}}\n' "$session"
+case $prompt in
+*'[FAIL]'*)
+	echo 'the fake harness fails on purpose' >&2
+	exit 7
+	;;
+*'[HANG]'*)
+	while :; do sleep 1; done
+	;;
+esac
+printf '{"type":"result","subtype":"success","session_id":"%s","result":"E2E-FINAL-ANSWER"}\n' "$session"
