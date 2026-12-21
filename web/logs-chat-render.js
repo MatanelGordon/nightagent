@@ -8,6 +8,7 @@
 (() => {
   const {cut} = logsChatParts.budget;
   const SHOWN_ROWS = 20; // of a result in the chat
+  const CELL_LINE = 32; // characters of a cell that stays on one line
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -23,7 +24,8 @@
     return node;
   }
 
-  // A table that scrolls by itself; cell(value) gives the nodes of one cell.
+  // A table that scrolls by itself; cell(value) gives the nodes of one cell. Short
+  // values such as run names and times stay on one line; only long text wraps.
   function tableNode(head, rows, cell, caption) {
     const wrap = el('div', 'chat-table');
     const table = el('table');
@@ -32,6 +34,7 @@
       for (const value of row) {
         const node = el(tag);
         node.append(...cell(value));
+        if (node.textContent.length > CELL_LINE) node.className = 'wrap';
         item.append(node);
       }
       return item;

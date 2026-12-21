@@ -97,6 +97,9 @@ async function nightPage(browser, port) {
 }
 
 async function ask(page, question) {
+  // Ask floats and starts closed on a wide screen.
+  const launcher = page.locator('[data-log="open-ask"]');
+  if (await launcher.isVisible()) await launcher.click();
   await page.locator('[data-chat="new"]').click();
   await page.locator('#chat-question').fill(question);
   await page.locator('[data-chat="ask"]').click();

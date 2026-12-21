@@ -29,8 +29,8 @@
   let shown = false; // the page is on the screen
   let loadedFor = null; // the address whose range is loaded
   let tab = 'list'; // in front: list, sql, or ask on a narrow screen
-  let mainTab = 'list'; // list or sql, beside the column of the chat
-  let askClosed = false; // the column of the chat, which can be closed
+  let mainTab = 'list'; // list or sql, under the chat
+  let askClosed = true; // on a wide screen the chat floats over the page, and opens on request
 
   const $ = (selector, root = frame) => root.querySelector(selector);
   const number = n => Number(n || 0).toLocaleString('en-US');
@@ -177,7 +177,7 @@
       '<div class="logs-body"><div class="logs-main">' +
       '<div class="logs-tabbar"><div class="tabs logs-tabs" role="tablist" aria-label="Views of the log">' +
       tabButton('list', 'List') + tabButton('sql', 'SQL') + tabButton('ask', 'Ask') + '</div>' +
-      '<button type="button" class="btn logs-open-ask" data-log="open-ask" hidden>Ask</button></div>' +
+      '<button type="button" class="logs-open-ask" data-log="open-ask" hidden>' + (typeof icon === 'function' ? icon('ask') : '') + '<span>Ask</span></button></div>' +
       '<section class="logs-area" id="logs-panel-list" data-area="list" role="tabpanel" aria-labelledby="logs-tab-list" tabindex="-1"></section>' +
       '<section class="logs-area" id="logs-panel-sql" data-area="sql" role="tabpanel" aria-labelledby="logs-tab-sql" tabindex="-1" hidden></section></div>' +
       '<aside class="logs-ask" id="logs-panel-ask" tabindex="-1"><div class="logs-ask-bar"><h2>Ask</h2>' +
@@ -242,10 +242,7 @@
     }
     const action = event.target.closest('[data-log]')?.dataset.log;
     if (action === 'close-ask') {
-      askClosed = true;
-      tab = mainTab;
-      layout();
-      $('[data-log="open-ask"]').focus();
+      closeAsk();
     } else if (action === 'open-ask') {
       askClosed = false;
       layout();
@@ -253,8 +250,21 @@
     }
   }
 
-  // Left, Right, Home and End move between the tabs, as on the Settings page.
+  function closeAsk() {
+    askClosed = true;
+    tab = mainTab;
+    layout();
+    $('[data-log="open-ask"]').focus();
+  }
+
+  // Escape closes the floating chat. Left, Right, Home and End move between the
+  // tabs, as on the Settings page.
   function keyed(event) {
+    if (event.key === 'Escape' && WIDE.matches && !askClosed && event.target.closest?.('.logs-ask') && !event.defaultPrevented) {
+      event.preventDefault();
+      closeAsk();
+      return;
+    }
     if (event.altKey || event.ctrlKey || event.metaKey || !event.target.matches('[data-log-tab]')) return;
     const tabs = [...frame.querySelectorAll('[data-log-tab]')].filter(button => !button.hidden);
     const index = tabs.indexOf(event.target);

@@ -9,7 +9,7 @@
 // logsListParts; see logs-list-common.js. Text from the server goes into the page
 // as text.
 (() => {
-  const {el, button, number, zone, short, wallOf, timeOfWall} = logsListParts.common;
+  const {el, button, glyph, number, zone, short, wallOf, timeOfWall} = logsListParts.common;
   const MINUTE = 60 * 1000;
   const HOUR = 60 * MINUTE;
   const DAY = 24 * HOUR;
@@ -134,7 +134,8 @@
     ui.preset.value = preset;
     ui.from.value = Number.isFinite(range.from) ? wallOf(range.from) : '';
     ui.to.value = range.to === null ? '' : wallOf(range.to);
-    ui.zone.textContent = 'Times in ' + zone();
+    ui.zoneName.textContent = zone();
+    ui.zone.title = 'Times in ' + zone();
     showSources(range);
     said(null);
   }
@@ -154,8 +155,10 @@
     ui.preset = el('select', {'aria-label': 'Range', 'data-log': 'preset', onchange: presetChanged}, PRESETS.map(([value, label]) => el('option', {value}, label)));
     ui.from = el('input', {type: 'datetime-local', 'data-log': 'from', 'aria-describedby': 'logs-range-said', onchange: typed});
     ui.to = el('input', {type: 'datetime-local', 'data-log': 'to', 'aria-describedby': 'logs-range-said', onchange: typed});
-    ui.zone = el('span', {class: 'logs-zone'}, 'Times in ' + zone());
-    ui.sourcesLabel = el('summary', {}, 'Sources: NightAgent');
+    ui.zoneName = el('span', {}, zone());
+    ui.zone = el('span', {class: 'logs-zone', title: 'Times in ' + zone()}, glyph('clock'), el('span', {class: 'visually-hidden'}, 'Times in '), ui.zoneName);
+    ui.sourcesText = el('span', {}, 'Sources: NightAgent');
+    ui.sourcesLabel = el('summary', {}, glyph('sources'), ui.sourcesText);
     ui.app = el('input', {type: 'checkbox', 'data-source': 'app', checked: true});
     ui.all = el('input', {type: 'checkbox', 'data-source': 'all', onchange: () => { for (const box of ui.steps.querySelectorAll('input')) box.disabled = ui.all.checked; }});
     ui.steps = el('div', {class: 'logs-step-sources'});
@@ -169,9 +172,11 @@
       ui.sources.open = false;
       ui.sourcesLabel.focus();
     });
+    // One bar, as a time picker: the quick ranges, then start → end. Sources and the zone follow.
     ui.form = el('div', {class: 'logs-range-form'},
-      el('label', {class: 'logs-preset'}, 'Range', ui.preset),
-      el('label', {}, 'from', ui.from), el('label', {}, 'to', ui.to),
+      el('div', {class: 'logs-timebar', role: 'group', 'aria-label': 'Time range'},
+        el('label', {class: 'logs-preset'}, glyph('calendar'), ui.preset),
+        el('div', {class: 'logs-span'}, ui.from, glyph('arrow'), ui.to)),
       ui.sources, ui.zone);
     ui.from.setAttribute('aria-label', 'From');
     ui.to.setAttribute('aria-label', 'To');
@@ -239,7 +244,7 @@
     if (r.app) names.push('NightAgent');
     if (r.allSteps) names.push('all sessions');
     else if (r.steps.length) names.push(r.steps.length === 1 ? '1 step' : r.steps.length + ' steps');
-    ui.sourcesLabel.textContent = 'Sources: ' + (names.join(', ') || 'none');
+    ui.sourcesText.textContent = 'Sources: ' + (names.join(', ') || 'none');
   }
 
   // The steps of the runs that overlap the range, and those that are chosen.

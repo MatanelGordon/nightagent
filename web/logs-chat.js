@@ -11,6 +11,7 @@
   const {SHOWN_ROWS, el, button, tableOf, answerNodes} = logsChatParts.render;
   const loop = logsChatParts.loop;
   const QUERIES = 3; // recommended in an answer
+  const FOLLOW_PX = 40; // this close to the end, the conversation follows a growing answer
 
   let root = null;
   let frame = null;
@@ -23,12 +24,12 @@
 
   function panel() {
     root = el('div', 'chat');
-    root.innerHTML = '<div class="chat-bar"><p class="chat-host subtle" data-chat-host></p>' +
+    root.innerHTML = '<div class="chat-scroll" data-chat-scroll><div class="chat-bar"><p class="chat-host subtle" data-chat-host></p>' +
       '<button type="button" class="btn chat-new" data-chat="new">New chat</button></div>' +
       '<p class="chat-off" data-chat-off hidden></p>' +
       '<div class="chat-suggest" data-chat-suggest aria-label="Suggested questions"></div>' +
       '<ol class="chat-log" data-chat-log aria-label="Questions and answers"></ol>' +
-      '<p class="visually-hidden" aria-live="polite" data-chat-said></p>' +
+      '<p class="visually-hidden" aria-live="polite" data-chat-said></p></div>' +
       '<form class="chat-form" data-chat-form><label class="visually-hidden" for="chat-question">Question about the loaded rows</label>' +
       '<textarea id="chat-question" rows="2" maxlength="' + QUESTION_CHARS + '" placeholder="Ask about the loaded rows…" data-chat-field></textarea>' +
       '<div class="chat-buttons"><button type="submit" class="btn primary" data-chat="ask">Ask</button>' +
@@ -37,6 +38,7 @@
     parts = {host: find('host'), off: find('off'), suggest: find('suggest'), log: find('log'), said: find('said'), form: find('form'), field: find('field'),
       ask: root.querySelector('[data-chat="ask"]'), stop: root.querySelector('[data-chat="stop"]')};
     root.addEventListener('click', clicked);
+    follow(find('scroll'));
     parts.form.addEventListener('submit', event => {
       event.preventDefault();
       ask(parts.field.value);
@@ -94,6 +96,14 @@
     else if (action === 'suggestion') ask(target.textContent);
     else if (action === 'open-sql') logsPage.openSql(target.closest('[data-chat-query]').dataset.chatQuery);
     else if (action === 'run-sql' || action === 'list-sql') useQuery(target.closest('[data-chat-query]'), action === 'list-sql');
+  }
+
+  // Where the conversation scrolls in a box of its own (the floating panel), it
+  // follows a growing answer down, unless the reader scrolled up to read.
+  function follow(box) {
+    let atEnd = true;
+    box.addEventListener('scroll', () => { atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < FOLLOW_PX; });
+    new ResizeObserver(() => { if (atEnd) box.scrollTop = box.scrollHeight; }).observe(parts.log);
   }
 
   // New chat: the conversation goes, the rows stay.
@@ -182,7 +192,7 @@
       await recommend(entry);
     }
     entry.foot.textContent = number(q.lookups) + (q.lookups === 1 ? ' lookup, ' : ' lookups, ') + number(q.calls) + (q.calls === 1 ? ' call, ' : ' calls, ') +
-      number(q.spent.prompt + q.spent.completion) + ' tokens' + (q.estimated ? '. Token counts are estimated' : '');
+      number(q.spent.prompt + q.spent.completion) + ' tokens';
     current = null;
     busy(false);
   }

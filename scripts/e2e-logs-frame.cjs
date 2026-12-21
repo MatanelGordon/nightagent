@@ -400,7 +400,17 @@ async function keyboard(t, width, run) {
     assert.equal(await selected(), 'List');
   } else {
     assert.equal(await selected(), 'List', 'the tabs do not go round');
-    assert.equal(await page.locator('#logs-panel-ask').isVisible(), true, 'a wide screen has no column Ask');
+    // Ask floats over the page, starts closed, and closes with its × or Escape.
+    assert.equal(await page.locator('#logs-panel-ask').isVisible(), false, 'Ask covers the page before anyone asked for it');
+    await press('Tab', async () => (await focused()).log === 'open-ask');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#logs-panel-ask').isVisible(), true);
+    const panel = await page.locator('#logs-panel-ask').boundingBox();
+    assert.ok(panel.height <= page.viewportSize().height - 40, 'Ask is taller than the screen');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#logs-panel-ask').isVisible(), false, 'Escape did not close Ask');
+    assert.equal((await focused()).log, 'open-ask');
+    await page.keyboard.press('Enter');
     await press('Tab', async () => (await focused()).log === 'close-ask');
     await page.keyboard.press('Enter');
     assert.equal(await page.locator('#logs-panel-ask').isVisible(), false);

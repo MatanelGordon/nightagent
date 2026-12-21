@@ -7,9 +7,10 @@
 // Load the whole step. On a phone they cover the list, with Back. Part of
 // logsListParts; see logs-list-common.js. Log text goes into the page as text.
 (() => {
-  const {PHONE, el, button, number, literal, stepName, tidy, when, registry} = logsListParts.common;
+  const {PHONE, el, button, glyph, number, literal, stepName, tidy, when, registry} = logsListParts.common;
   const MINUTE = 60 * 1000;
   const AROUND_MS = 2 * MINUTE;
+  const COPIED_MS = 1600; // how long Copy shows its check
   const LAST_ROWS = 20; // of a session in which no command failed
   const RAW_LENGTH = 6000;
   const FAILED_OFFERED = ['step.failed', 'step.retrying', 'step.waiting'];
@@ -50,6 +51,7 @@
 
     // The open row may be hidden by the filter; the details then say so.
     async function hidden(row) {
+      if (selected === row) pressed(row);
       const place = await logsDB.place(row.id).catch(() => -1);
       const line = section.querySelector('.logs-hidden');
       if (!line || selected !== row) return;
@@ -84,30 +86,61 @@
         hint ? el('p', {class: 'logs-hint'}, 'What to do: ' + hint) : null,
         steps ? el('div', {class: 'logs-step-said'}) : null,
         table,
-        el('div', {class: 'actions'},
-          button('Only this event', () => narrow({...list.filter(), events: [row.event]})),
-          row.run ? button('Only this run', () => narrow({...list.filter(), run: row.run, step: ''})) : null,
-          steps ? button('Only this step', () => narrow({...list.filter(), run: row.run, step: row.step})) : null,
-          button('Around this moment', () => narrow({from: row.ts - AROUND_MS, to: row.ts + AROUND_MS + 1})),
-          session ? button('Full text', () => raw(row, 'text', 0)) : null,
-          session ? button('Raw line', () => raw(row, 'line', 0)) : null,
-          button('Copy as JSON', () => copy(row)),
-          button('Ask about this', () => {
-            if (PHONE.matches) close(false);
-            logsPage.ask('What happened in row #' + row.id + ' (' + row.event + (row.step ? ' of ' + stepName(row.step) : '') + ' at ' + row.time.slice(0, 19) + ')?');
-          }),
-          steps ? el('a', {class: 'btn', href: '#step/' + encodeURIComponent(row.run) + '/' + encodeURIComponent(row.step)}, 'Open step') : null,
-          steps && FAILED_OFFERED.includes(row.event) ? button('Failed commands of this step', () => failedCommands(row)) : null),
+        actions(row, steps, session),
         el('div', {class: 'logs-copied', role: 'status'}),
         el('div', {class: 'logs-raw'})
       ];
       return parts.filter(Boolean); // a part that this row does not have is left out
     }
 
+    // Under the details: one group that narrows the list to this row's event, run,
+    // step or moment, then what to do with the row itself. A narrowing that is in
+    // force shows as pressed, and pressing it again lifts it.
+    function actions(row, steps, session) {
+      const filter = list.filter();
+      const segments = narrowings(row, steps).map(item => el('button', {type: 'button', class: 'logs-seg', 'data-narrow': item.key,
+        'aria-label': item.name, title: item.title, 'aria-pressed': String(item.on(filter)),
+        onclick: () => narrow(item.on(list.filter()) ? item.off(list.filter()) : item.set(list.filter()))}, glyph(item.icon), el('span', {}, item.label)));
+      const act = (label, name, title, mark, onclick, kind = '') => el('button', {type: 'button', class: 'logs-act' + kind, 'aria-label': name === label ? null : name, title, onclick},
+        glyph(mark), el('span', {}, label));
+      return el('div', {class: 'logs-actions'},
+        el('div', {class: 'logs-narrow', role: 'group', 'aria-label': 'Show only'}, glyph('filter'), ...segments),
+        el('div', {class: 'logs-row-actions'},
+          act('Copy', 'Copy as JSON', 'Copy this row as JSON', 'copy', event => copy(row, event.currentTarget)),
+          act('Ask', 'Ask about this', 'Ask the report model about this row', 'ask', () => {
+            if (PHONE.matches) close(false);
+            logsPage.ask('What happened in row #' + row.id + ' (' + row.event + (row.step ? ' of ' + stepName(row.step) : '') + ' at ' + row.time.slice(0, 19) + ')?');
+          }),
+          steps ? el('a', {class: 'logs-act', href: '#step/' + encodeURIComponent(row.run) + '/' + encodeURIComponent(row.step)}, glyph('open'), el('span', {}, 'Open step')) : null,
+          session ? act('Full text', 'Full text', null, 'prompts', () => raw(row, 'text', 0)) : null,
+          session ? act('Raw line', 'Raw line', null, 'code', () => raw(row, 'line', 0)) : null,
+          steps && FAILED_OFFERED.includes(row.event) ? act('Failed commands of this step', 'Failed commands of this step', null, 'terminal', () => failedCommands(row), ' alert') : null));
+    }
+
+    function narrowings(row, steps) {
+      const around = {from: row.ts - AROUND_MS, to: row.ts + AROUND_MS + 1};
+      return [
+        {key: 'event', label: 'Event', name: 'Only this event', icon: 'event', title: 'Only rows of ' + row.event,
+          on: filter => filter.events?.length === 1 && filter.events[0] === row.event, set: filter => ({...filter, events: [row.event]}), off: filter => ({...filter, events: []})},
+        row.run && {key: 'run', label: 'Run', name: 'Only this run', icon: 'runs', title: 'Only rows of run ' + row.run,
+          on: filter => filter.run === row.run && !filter.step, set: filter => ({...filter, run: row.run, step: ''}), off: filter => ({...filter, run: '', step: ''})},
+        steps && {key: 'step', label: 'Step', name: 'Only this step', icon: 'step', title: 'Only rows of ' + stepName(row.step),
+          on: filter => filter.run === row.run && filter.step === row.step, set: filter => ({...filter, run: row.run, step: row.step}), off: filter => ({...filter, run: '', step: ''})},
+        {key: 'around', label: '±2 min', name: 'Around this moment, ±2 min', icon: 'clock', title: 'Only the 2 minutes before and after this row',
+          on: filter => filter.from === around.from && filter.to === around.to, set: () => around, off: filter => ({...filter, from: '', to: ''})}
+      ].filter(Boolean);
+    }
+
     // A filter from the details. On a phone the details cover the list, so they close.
     async function narrow(next) {
       await list.setFilter(next);
       if (PHONE.matches) close();
+    }
+
+    // The pressed narrowings follow the filter, however it changed.
+    function pressed(row) {
+      const filter = list.filter();
+      for (const item of narrowings(row, row.run && row.step)) section.querySelector('[data-narrow="' + item.key + '"]')?.setAttribute('aria-pressed', String(item.on(filter)));
     }
 
     // The hint of the registry, or the one for a field of this row, such as cause=cutoff.
@@ -206,13 +239,16 @@
       list.goTo(0, true);
     }
 
-    async function copy(row) {
+    async function copy(row, source) {
       const text = JSON.stringify({id: row.id, ts: row.ts, time: row.time, level: row.level, event: row.event, run: row.run, step: row.step, schedule: row.schedule,
         message: row.message, src: row.src, repeats: row.repeats, data: row.data, exact: row.exact, bytes: row.bytes, ref: row.ref}, null, 2);
       const line = section.querySelector('.logs-copied');
       try {
         await navigator.clipboard.writeText(text);
         line.replaceChildren('Copied.');
+        // The button says it too, for a moment, with a check in place of its icon.
+        source?.querySelector('.logs-glyph')?.replaceWith(glyph('check'));
+        setTimeout(() => source?.querySelector('.logs-glyph')?.replaceWith(glyph('copy')), COPIED_MS);
       } catch {
         line.replaceChildren(el('p', {}, 'The browser did not allow copying. Select it here:'), el('pre', {class: 'logs-text'}, text));
       }

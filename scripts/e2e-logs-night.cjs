@@ -228,9 +228,16 @@ async function bySql(t, page, width, run, id) {
   await detailsOf(page).getByText('The command: ' + COMMAND).waitFor();
 }
 
+// Ask is a tab on a narrow screen. On a wide one it floats, starts closed, and its launcher opens it.
+async function openAsk(page, width) {
+  if (width < WIDE) return page.locator('[data-log-tab=ask]').click();
+  const launcher = page.locator('[data-log="open-ask"]');
+  if (await launcher.isVisible()) await launcher.click();
+}
+
 async function byChat(t, page, width, id) {
   await closeDetails(page, width);
-  if (width < WIDE) await page.locator('[data-log-tab=ask]').click();
+  await openAsk(page, width);
   const question = 'Why did ' + stepName(FAILED) + ' fail?';
   await page.locator('.chat-host').getByText('Questions and excerpts of the log go to 127.0.0.1:' + t.modelPort, {exact: false}).waitFor();
   await page.locator('.chat-suggestion', {hasText: question}).click();
@@ -365,7 +372,7 @@ async function settingsLevel(page, level) {
 }
 
 async function askAnything(page, width) {
-  if (width < WIDE) await page.locator('[data-log-tab=ask]').click();
+  await openAsk(page, width);
   const before = await page.locator('.chat-entry').count();
   await page.locator('#chat-question').fill('What happened tonight?');
   await page.locator('[data-chat="ask"]').click();

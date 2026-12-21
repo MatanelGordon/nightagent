@@ -109,7 +109,7 @@ async function chatPage(t, width, night, {keys = false} = {}) {
   await page.goto(t.url + '#logs');
   await page.waitForFunction(() => logsDB.state.load > 0 && !logsDB.state.loading && logsDB.state.rows > 0 && logsPage.info?.chat, undefined, {timeout: ANSWER_MS});
   if (keys) return page;
-  if (width < 1100) await page.locator('[data-log-tab="ask"]').click();
+  await openAsk(page, width);
   await page.locator('#chat-question').waitFor();
   return page;
 }
@@ -128,6 +128,13 @@ const lastEntry = page => page.evaluate(() => {
     elements: [...entry.querySelectorAll('.chat-answer *')].map(item => item.tagName.toLowerCase())
   };
 });
+
+// Ask is a tab on a narrow screen. On a wide one it floats, starts closed, and its launcher opens it.
+async function openAsk(page, width) {
+  if (width < 1100) return page.locator('[data-log-tab="ask"]').click();
+  const launcher = page.locator('[data-log="open-ask"]');
+  if (await launcher.isVisible()) await launcher.click();
+}
 
 // Asks a question by the field and waits until it has ended.
 async function ask(page, question, {wait = true} = {}) {
@@ -204,7 +211,7 @@ async function why(t, width, night, {run = RUN, step = FAILED, question = WHY} =
 // The same by keyboard alone: to the field, Enter, to the link, Enter.
 async function keyboard(t, width, night) {
   const page = await chatPage(t, width, night, {keys: true});
-  const focused = () => page.evaluate(() => ({id: document.activeElement.id, row: document.activeElement.dataset.chatRow || '', tab: document.activeElement.dataset.logTab || ''}));
+  const focused = () => page.evaluate(() => ({id: document.activeElement.id, row: document.activeElement.dataset.chatRow || '', tab: document.activeElement.dataset.logTab || '', log: document.activeElement.dataset.log || ''}));
   const press = async (key, until) => {
     for (let i = 0; i < 80; i++) {
       if (await until(await focused())) return;
@@ -217,6 +224,9 @@ async function keyboard(t, width, night) {
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');
     assert.equal((await focused()).tab, 'ask');
+  } else {
+    await press('Tab', item => item.log === 'open-ask'); // Ask floats, closed, on a wide screen
+    await page.keyboard.press('Enter');
   }
   await press('Tab', item => item.id === 'chat-question');
   await page.keyboard.type(WHY);
@@ -238,7 +248,7 @@ async function words(t, width, night) {
     ['LOOP', entry => entry.steps.filter(text => text === 'Did not run the same query again').length === 7 && /I could not find it/.test(entry.answer), 9],
     ['NO_SCHEMA', entry => /I could not find it/.test(entry.answer) && !entry.problem, 2],
     ['THINK', entry => entry.answer.trim() === 'I could not find it.' && !entry.problem, 2],
-    ['NO_USAGE', entry => /Token counts are estimated/.test(entry.usage) && /I could not find it/.test(entry.answer), 2],
+    ['NO_USAGE', entry => /\d tokens$/.test(entry.usage) && !/estimated/i.test(entry.usage) && /I could not find it/.test(entry.answer), 2],
     ['DROP', entry => /^The answer stopped early/.test(entry.problem) && entry.answer.trim() === 'I could not', 2],
     ['ERROR_LINE', entry => /^The answer stopped early: .*internal server error/.test(entry.problem) && entry.answer.trim() === 'I could', 2]
   ];
@@ -384,7 +394,7 @@ async function waitsForSql(t, width, night) {
 async function noModel(t, width, night) {
   await t.restart({report: {url: ''}});
   const page = await chatPage(t, width, night, {keys: true});
-  if (width < 1100) await page.locator('[data-log-tab="ask"]').click();
+  await openAsk(page, width);
   await page.getByText(/^No report model is set\./).waitFor();
   assert.equal(await page.locator('.chat-off a').getAttribute('href'), '#settings');
   assert.equal(await page.locator('#chat-question').isVisible(), false);
@@ -395,7 +405,7 @@ async function noModel(t, width, night) {
   const template = path.join(t.dir, 'a-folder-whose-name-goes-on-for-quite-a-while-without-a-single-space', 'logs-chat-template-that-is-not-there.txt');
   await t.restart({report: {url: 'http://127.0.0.1:' + t.modelPort}, logs: {chat_template: template}});
   const missing = await chatPage(t, width, night, {keys: true});
-  if (width < 1100) await missing.locator('[data-log-tab="ask"]').click();
+  await openAsk(missing, width);
   await missing.getByText(/^The chat template .* cannot be read/).waitFor();
   await t.sideways(missing);
   await missing.close();

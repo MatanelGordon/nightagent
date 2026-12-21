@@ -218,6 +218,7 @@ async function settingsLink(t, night) {
   await t.restart({report: {url: ''}});
   try {
     const page = await chatPage(t, 1440, night, {keys: true});
+    await page.locator('[data-log="open-ask"]').click(); // Ask floats, closed, on a wide screen
     await page.locator('.chat-off a', {hasText: 'Report model settings'}).click();
     await reportTab(page);
     await page.close();

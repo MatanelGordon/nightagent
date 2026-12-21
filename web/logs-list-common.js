@@ -25,6 +25,13 @@
   }
 
   const button = (label, onclick, kind = '') => el('button', {type: 'button', class: 'btn ' + kind, onclick}, label);
+  // An icon of the app's set (app.js), which has run by the time anything is drawn.
+  // The markup is the app's own constant, never log text.
+  function glyph(name) {
+    const holder = el('span', {class: 'logs-glyph', 'aria-hidden': 'true'});
+    holder.innerHTML = typeof icon === 'function' ? icon(name) : '';
+    return holder;
+  }
   const number = n => Number(n || 0).toLocaleString('en-US');
   const literal = text => "'" + String(text).replace(/'/g, "''") + "'";
   const stepName = step => String(step || '').replace(/\.md$/, '');
@@ -97,6 +104,6 @@
   }
 
   window.logsListParts = Object.freeze({...window.logsListParts, common: Object.freeze({
-    MONTHS, PHONE, el, button, number, literal, stepName, sameSet, tidy, zone, partsOf, when, short, wallOf, timeOfWall, registry
+    MONTHS, PHONE, el, button, glyph, number, literal, stepName, sameSet, tidy, zone, partsOf, when, short, wallOf, timeOfWall, registry
   })});
 })();

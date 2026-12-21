@@ -12,7 +12,19 @@ const icons = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   logs: '<path d="M5 5h14M5 9.5h14M5 14h9M5 18.5h6"/><circle cx="17.5" cy="17" r="2.5"/><path d="m19.3 18.8 1.7 1.7"/>',
   play: '<path d="m8 5 11 7-11 7z"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>'
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  filter: '<path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/>',
+  event: '<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>',
+  step: '<circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  ask: '<path d="M5 19V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H8z"/><path d="M9 9.5h6M9 12.5h4"/>',
+  open: '<path d="M8 16 16 8M10 8h6v6"/>',
+  code: '<path d="m9 8-4 4 4 4M15 8l4 4-4 4"/>',
+  terminal: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m7.5 10 2.5 2-2.5 2M12.5 14.5h4"/>',
+  calendar: '<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+  sources: '<ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>',
+  arrow: '<path d="M5 12h14M14 7l5 5-5 5"/>'
 };
 function icon(name) { return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + icons[name] + '</svg>'; }
 for (const marker of document.querySelectorAll('[data-icon]')) marker.innerHTML = icon(marker.dataset.icon);

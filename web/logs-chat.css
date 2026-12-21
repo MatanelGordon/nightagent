@@ -1,11 +1,17 @@
 /* Ask, the chat of the Logs page: the host line, suggestions, the questions with what the model looked up, the answer, and the field. */
 .chat{display:grid;gap:12px;min-width:0}
+.chat-scroll{display:grid;gap:12px;align-content:start;min-width:0}
 .chat-bar{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;min-width:0}
 .chat-host{margin:0;font-size:12px;line-height:1.5;min-width:0;overflow-wrap:anywhere}
 .chat-new{flex:none;min-height:32px;padding:6px 11px;font-size:12px}
 .chat-off{margin:0;padding:12px;border:1px solid #5c4b39;border-radius:8px;background:#302838;color:#ffda99;line-height:1.5;overflow-wrap:anywhere;min-width:0}
 .chat-off a{font-weight:650}
 .chat-suggest{display:flex;flex-wrap:wrap;gap:6px}
+/* Suggestions and New chat are quiet: outline chips and a text button, not filled buttons. */
+.chat .chat-suggestion{background:none;border-color:var(--line);color:var(--muted);font-weight:550}
+.chat .chat-suggestion:hover{background:#ffffff08;border-color:#535b91;color:var(--text)}
+.chat .chat-new{background:none;border-color:transparent;color:var(--muted)}
+.chat .chat-new:hover{background:var(--raised);color:var(--text)}
 .chat-suggest:empty{display:none}
 .chat-suggestion{min-height:32px;padding:6px 11px;font-size:12px;font-weight:600;text-align:left}
 .chat-log{list-style:none;margin:0;padding:0;display:grid;gap:14px;min-width:0}
@@ -13,6 +19,7 @@
 .chat-entry{display:grid;gap:8px;min-width:0}
 .chat-question{justify-self:end;max-width:92%;margin:0;padding:9px 12px;border-radius:10px 10px 2px 10px;background:#292638;border:1px solid #4a4050;white-space:pre-wrap;overflow-wrap:anywhere}
 .chat-steps{list-style:none;margin:0;padding:0;display:grid;gap:4px;min-width:0}
+.chat-step{min-width:0} /* a grid item: without this a wide table widens the whole column */
 .chat-step details{min-width:0}
 .chat-step summary{padding:3px 0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 .chat-step details[open]>summary{color:var(--text)}
@@ -28,7 +35,8 @@
 .chat-table{max-width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:7px;margin:0 0 8px}
 .chat-table table{border-collapse:collapse;font-size:12px;min-width:100%}
 .chat-table caption{caption-side:bottom;text-align:left;padding:5px 8px;color:var(--muted);font-size:11px}
-.chat-table th,.chat-table td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;max-width:28ch;overflow-wrap:break-word}
+.chat-table th,.chat-table td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;white-space:nowrap;font-variant-numeric:tabular-nums}
+.chat-table td.wrap{white-space:normal;min-width:24ch;max-width:48ch;overflow-wrap:anywhere}
 .chat-table th{color:var(--muted);font-weight:650}
 .chat-table tr:last-child td{border-bottom:0}
 .chat-row{border:0;background:none;padding:0;color:var(--indigo);font:inherit;font-weight:650;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
@@ -47,7 +55,9 @@
 .chat-earlier{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.06em}
 .chat-earlier::before,.chat-earlier::after{content:"";flex:1;border-top:1px solid var(--line)}
 .chat-entry-earlier .chat-question,.chat-entry-earlier .chat-answer{color:var(--muted)}
-.chat-form{display:grid;gap:8px}
-.chat-form textarea{min-height:64px;resize:vertical}
+/* The question and its button side by side, as in any chat. */
+.chat-form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}
+.chat-form textarea{min-height:44px;resize:none}
+.chat-form .chat-buttons .btn{min-height:44px;padding:0 16px;font-size:13px}
 .chat-running .chat-form textarea{opacity:.8}
 @media(max-width:620px){.chat-buttons .btn,.chat-suggestion,.chat-new{min-height:40px}.chat-question{max-width:100%}}
