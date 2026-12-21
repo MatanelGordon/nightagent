@@ -55,7 +55,7 @@ schedule:
   days: []
   stop_after: ''
 harness:
-  command: [/bin/true]
+  command: [/bin/true, '{prompt}']
 server:
   bind: 127.0.0.1
   port: $port
