@@ -7,12 +7,12 @@
 FROM golang:1.26.11-alpine3.24 AS build
 WORKDIR /src
 # Dependencies are vendored, so the build never downloads anything.
-ENV CGO_ENABLED=0 GOFLAGS=-mod=vendor GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local
+ENV GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local
 COPY go.mod go.sum ./
 COPY vendor/ vendor/
 COPY *.go ./
 COPY web/ web/
-RUN go build -trimpath -buildvcs=false -ldflags='-s -w' -o /out/nightagent .
+RUN CGO_ENABLED=0 go build -mod=vendor -trimpath -buildvcs=false -ldflags='-s -w' -o /out/nightagent .
 
 # The runtime has NightAgent, the SSH wrapper, the SSH client and GNU tar, which
 # unpacks the files that come back. Certificates come with the base image.
