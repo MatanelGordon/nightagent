@@ -317,6 +317,9 @@ func terminalOutput(n ast.Node, logName string) string {
 	return ""
 }
 
+// The way to write docs/EVENTS.md again, also in an extracted release, which has no Make.
+const eventDocsHint = "run make event-docs, or in a release sh ./dev.sh go test -run '^TestEventDocs$' . -args -update"
+
 // TestEventDocs: docs/EVENTS.md is what the registry says. make event-docs
 // writes it again; it is never edited by hand.
 func TestEventDocs(t *testing.T) {
@@ -327,10 +330,10 @@ func TestEventDocs(t *testing.T) {
 	}
 	b, err := os.ReadFile(eventDocsPath)
 	if err != nil {
-		t.Fatalf("%v: run make event-docs", err)
+		t.Fatalf("%v: %s", err, eventDocsHint)
 	}
 	if got := string(b); got != want {
-		t.Fatalf("%s is not what the registry says, at line %d: run make event-docs\n got: %s\nwant: %s", eventDocsPath, docsDifference(got, want)+1, docsLine(got, docsDifference(got, want)), docsLine(want, docsDifference(got, want)))
+		t.Fatalf("%s is not what the registry says, at line %d: %s\n got: %s\nwant: %s", eventDocsPath, docsDifference(got, want)+1, eventDocsHint, docsLine(got, docsDifference(got, want)), docsLine(want, docsDifference(got, want)))
 	}
 }
 

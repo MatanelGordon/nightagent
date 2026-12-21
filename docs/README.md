@@ -35,6 +35,7 @@ Static Linux x86-64 and ARM64 binaries, the Node 24 program for both, service an
 The extracted release can change NightAgent on the machine itself, without a network. `src/` is the complete source, and the release carries the Go and the Node it needs. Work from the extracted folder on Linux:
 
 ```sh
+cp -R src src.orig            # once, before the first change: diff -r src.orig src shows it later
 sh ./test.sh                  # the tests of the source, as make test runs them
 sh ./test.sh TestNight        # only the Go tests whose names begin with these words
 sh ./rebuild.sh               # compiles src/ to src/build/nightagent
@@ -42,14 +43,22 @@ sudo sh ./install.sh --program src/build/nightagent
 sudo systemctl restart nightagent
 ```
 
-1. Edit the files in `src/`. The zip keeps the original source.
+1. Edit the files in `src/`, and only there: the installer checks every other file of the release against `SHA256SUMS`. Add a suffix to `const version` in `src/config.go`, such as `"0.2.0-local1"`. `nightagent version` and the `service.started` record of the log then show which program runs.
 2. Run `sh ./test.sh`. It runs the Go tests against the fake Claude and the fake vLLM, then a syntax check of the page's JavaScript. It needs Git, as NightAgent does.
 3. Run `sh ./rebuild.sh`. It compiles `src/` to `src/build/nightagent`.
-4. Run `install.sh --program src/build/nightagent` with the options of your first installation, such as `--user`, then restart the service. The installer refuses a file that is not a NightAgent program for this machine, and it keeps your settings and the share, as an update does.
+4. Run `install.sh --program src/build/nightagent` with the options of your first installation: `--user ACCOUNT` if you chose one, or `--prefix DIR --no-systemd` for an installation without systemd. The installer runs the new program once as the account of the service, never as root, and refuses it unless it answers as NightAgent. It keeps your settings and the share, as an update does. Then restart the service.
 
-To go back to the released program, run `install.sh` again without `--program`.
+To go back to the released program, run `install.sh` again without `--program`, then restart the service.
 
-`sh ./dev.sh COMMAND` runs any command in `src/` with the same tools first on the PATH, such as `sh ./dev.sh gofmt -l .`, `sh ./dev.sh go vet ./...` or `sh ./dev.sh node --check web/app.js`.
+`--program` takes only the program from `src/`. The pages of the app are built into it, so changes in `src/web/` arrive with it. The templates are read from `/opt/nightagent/config/templates/`, and the installer adds only the ones that are missing there: copy a changed template there yourself, as the account of the service. Change the systemd unit with `sudo systemctl edit nightagent`.
+
+Two tests compare files that are written from the code. After a change to the events of the log, `TestEventDocs` fails until `docs/EVENTS.md` is written again. After a change to what the Logs page reads, `TestLogRangeFixture` fails until `testdata/logs/range.jsonl` is written again. Write a file again only for a change you meant, with the test's name:
+
+```sh
+sh ./dev.sh go test -mod=vendor -count=1 -run '^TestEventDocs$' . -args -update
+```
+
+`sh ./dev.sh COMMAND` runs any command in `src/` with the same tools first on the PATH, such as `sh ./dev.sh gofmt -l .`, `sh ./dev.sh go vet ./...` or `sh ./dev.sh node --check web/app.js`. It keeps the Go caches and temporary files in `src/build/`.
 
 The browser tests, `make e2e`, need Playwright and Chromium, which the release does not carry, and the race detector needs a C compiler.
 

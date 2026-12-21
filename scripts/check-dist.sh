@@ -88,14 +88,39 @@ printf '%s\n' 'Licences of SQLite and Monaco, and the vendored files of the Logs
 # with the Go and the Node of the release, and a change reaches the installed
 # program. The installer puts the released program back when asked without one.
 sh test.sh
+test -L src/build/tools/node || fail 'The tests did not use the Node of the release.'
+sh test.sh TestNight
+if sh test.sh TestNothingHasThisName 2>/dev/null; then fail 'test.sh passed with a name that fits no test.'; fi
+sh dev.sh go vet ./...
 sed -i.orig 's/^const version = "\([^"]*\)"$/const version = "\1-changed"/' src/config.go
 sh rebuild.sh
-sh install.sh --prefix "$temp/changed" --no-systemd --program src/build/nightagent
-"$temp/changed/bin/nightagent" version | grep -qx "NightAgent $version-changed" || fail 'The changed program was not installed.'
+changed=$temp/changed
+sh install.sh --prefix "$changed" --no-systemd --program src/build/nightagent
+"$changed/bin/nightagent" version | grep -qx "NightAgent $version-changed" || fail 'The changed program was not installed.'
+
+# Only a NightAgent that runs here is installed, and a refused file changes nothing.
+refuse() {
+  status=0
+  sh install.sh --prefix "$changed" --no-systemd --program "$1" </dev/null 2>"$temp/refused" || status=$?
+  { [ "$status" = 2 ] && grep -q 'is not a NightAgent program that runs here' "$temp/refused"; } || fail "The installer took $1."
+  "$changed/bin/nightagent" version | grep -qx "NightAgent $version-changed" || fail "Refusing $1 replaced the installed program."
+}
+printf 'echo NightAgent 9.9\n' > "$temp/script"
+chmod 755 "$temp/script"
+refuse src/config.go
+refuse "$temp/script"
+refuse "bin/node-linux-$arch"
+other=amd64
+[ "$arch" != amd64 ] || other=arm64
+"bin/nightagent-linux-$other" version >/dev/null 2>&1 || refuse "bin/nightagent-linux-$other"
+# The source is excluded from the checksums, the files that are installed are not.
+cp templates/final.txt "$temp/final.txt"
+echo changed >> templates/final.txt
+if sh install.sh --prefix "$changed" --no-systemd >/dev/null 2>&1; then fail 'The installer took a changed file of the release.'; fi
+cp "$temp/final.txt" templates/final.txt
+
+sh install.sh --prefix "$changed" --no-systemd
+cmp -s "$changed/bin/nightagent" "bin/nightagent-linux-$arch" || fail 'The installer did not put the released program back while src/ was changed.'
 mv src/config.go.orig src/config.go
-if sh install.sh --prefix "$temp/changed" --no-systemd --program src/config.go 2>/dev/null; then fail 'The installer took a file that is no program.'; fi
-"$temp/changed/bin/nightagent" version | grep -qx "NightAgent $version-changed" || fail 'A refused program replaced the installed one.'
-sh install.sh --prefix "$temp/changed" --no-systemd
-cmp -s "$temp/changed/bin/nightagent" "bin/nightagent-linux-$arch" || fail 'The installer did not put the released program back.'
-printf '%s\n' 'Tests of the source, a change, its rebuild and its installation, and the way back, passed with the tools of the release.'
+printf '%s\n' 'Tests of the source, a change, its rebuild and installation, refused files, and the way back passed with the tools of the release.'
 sh testdata/offline-check.sh

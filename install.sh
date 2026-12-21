@@ -16,7 +16,7 @@ while [ "$#" -gt 0 ]; do
     --user) [ "$#" -ge 2 ] || exit 2; account=$2; shift ;;
     --import-claude) import=always ;;
     --no-import-claude) import=never ;;
-    --program) [ "$#" -ge 2 ] || exit 2; program=$2; shift ;;
+    --program) [ "$#" -ge 2 ] && [ -n "$2" ] || exit 2; program=$2; shift ;;
     *) printf 'Usage: %s [--user ACCOUNT] [--import-claude | --no-import-claude] [--prefix ABSOLUTE_PATH --no-systemd] [--program FILE]\n' "$0" >&2; exit 2 ;;
   esac
   shift
@@ -38,13 +38,12 @@ case "$(uname -s):$(uname -m)" in
   *) echo 'NightAgent packages support Linux x86_64 and aarch64.' >&2; exit 1 ;;
 esac
 # The released program, or with --program one built from changed source by rebuild.sh.
+# Only a compiled program: the system would run a text file as a script.
 binary=$archive/bin/nightagent-linux-$arch
+refuse_program() { printf '%s is not a NightAgent program that runs here.\n' "$program" >&2; exit 2; }
 if [ -n "$program" ]; then
   case "$program" in /*) binary=$program ;; *) binary=$(pwd)/$program ;; esac
-  case "$("$binary" version 2>/dev/null || :)" in
-    'NightAgent '*) ;;
-    *) printf '%s is not a NightAgent program that runs here.\n' "$program" >&2; exit 2 ;;
-  esac
+  [ -f "$binary" ] && [ -x "$binary" ] && [ "$(head -c 4 "$binary" | od -An -c | tr -d ' \n')" = '177ELF' ] || refuse_program
 fi
 
 # Every value of a directive in the installed unit and its drop-ins, in the order systemd reads them.
@@ -102,7 +101,8 @@ put() { # MODE SOURCE DESTINATION
 cannot_write() { printf '%s cannot write %s. Correct the owner and install again.\n' "${account:-This account}" "$1" >&2; }
 
 umask 027
-( cd "$archive" && sha256sum -c --quiet SHA256SUMS )
+# The source in src/ is there to be changed, and nothing is installed from it.
+( cd "$archive" && grep -v '^[0-9a-f]*  \./src/' SHA256SUMS | sha256sum -c --quiet - )
 if [ "$service" = 1 ]; then
   incoming=$(mktemp -d /tmp/nightagent-install.XXXXXX)
   trap 'rm -rf "$incoming"' EXIT
@@ -140,8 +140,16 @@ else
 fi
 
 install -m 0755 "$binary" "$prefix/bin/.nightagent.new"
+if [ -n "$program" ]; then
+  # The copy that is installed runs once, as the account of the service and never as root.
+  installed=$(as_account timeout 10 "$prefix/bin/.nightagent.new" version </dev/null 2>/dev/null || :)
+  case "$installed" in
+    'NightAgent '*) ;;
+    *) rm -f "$prefix/bin/.nightagent.new"; refuse_program ;;
+  esac
+fi
 mv -f "$prefix/bin/.nightagent.new" "$prefix/bin/nightagent"
-[ -z "$program" ] || printf 'Installed %s, %s, in place of the released program.\n' "$("$binary" version)" "$binary"
+[ -z "$program" ] || printf 'Installed %s from %s in place of the released program. Restart the service to use it.\n' "$installed" "$binary"
 for fake in fake-claude fake-vllm; do
   install -m 0755 "$archive/testdata/bin/$fake-linux-$arch" "$prefix/bin/$fake"
 done

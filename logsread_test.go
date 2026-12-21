@@ -646,12 +646,13 @@ func TestLogRangeFixture(t *testing.T) {
 	want, err := os.ReadFile("testdata/logs/range.jsonl")
 	must(t, err)
 	if got != string(want) {
+		const hint = "after a deliberate change, write range.jsonl again: go test -run '^TestLogRangeFixture$' . -args -update, in a release through sh ./dev.sh"
 		gotLines, wantLines := strings.Split(got, "\n"), strings.Split(string(want), "\n")
 		for i := 0; i < min(len(gotLines), len(wantLines)); i++ {
 			if gotLines[i] != wantLines[i] {
-				t.Fatalf("line %d is\n%s\nnot\n%s", i+1, gotLines[i], wantLines[i])
+				t.Fatalf("line %d is\n%s\nnot\n%s\n%s", i+1, gotLines[i], wantLines[i], hint)
 			}
 		}
-		t.Fatalf("%d lines, range.jsonl has %d", len(gotLines), len(wantLines))
+		t.Fatalf("%d lines, range.jsonl has %d; %s", len(gotLines), len(wantLines), hint)
 	}
 }
