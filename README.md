@@ -161,6 +161,17 @@ Open `http://VM_HOST:8080/` from any machine on the network. With no root access
 > [!NOTE]
 > The installer reads your Claude settings and never changes them. It copies what Claude needs to connect, and only when the service has no connection of its own. See [Operations](docs/OPERATIONS.md#keep-claude-working-in-a-closed-network). The harness and your vLLM server come from your own network. NightAgent only needs to know how to call them.
 
+### Run it in Docker, with the harness on another machine
+
+NightAgent can also run in a small container (about 25 MB) that has no coding agent of its own. It sends every prompt over SSH to Claude Code or Codex on another machine, streams the session back, and copies the files the agent made into the share:
+
+```sh
+echo NIGHTAGENT_SSH_TARGET=agent@build-box > .env   # then put the SSH key and known_hosts in ./ssh
+docker compose up -d --build
+```
+
+[Docker and SSH](docs/DOCKER.md) covers the remote machine, how files come back, security, and using the SSH wrapper without Docker.
+
 ## Writing prompts
 
 A prompt is a Markdown file named `<step><chain>-<slug>.md`. The number is the step and the letter is the chain:
@@ -280,9 +291,10 @@ make e2e            # browser run with desktop and phone screenshots (Node 20+)
 make toolchains     # download the Go toolchains and Node for the zip (needs network)
 make dist           # dist/nightagent-<version>.zip with Linux amd64 and arm64 binaries
 make offline-check  # verify the zip and run its packaged smoke test (Linux)
+make docker-e2e     # the Docker image and SSH wrapper against a throwaway SSH server (needs Docker)
 ```
 
-Every pull request to `main` runs `make test`, and the tests of the log with the race detector, on GitHub. Run `make e2e` yourself, it is not part of that check.
+Every pull request to `main` runs `make test`, and the tests of the log with the race detector, on GitHub. Run `make e2e` and `make docker-e2e` yourself, they are not part of that check.
 
 `make test-only TESTS="TestNight TestEventLog"` runs the Go tests whose names begin with those words, and `make test-race` does the same with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
 
@@ -317,6 +329,8 @@ Every pull request to `main` runs `make test`, and the tests of the log with the
 | `templates/` | Night note, continue prompt, Claude settings, summary prompts, report template and the instructions of the chat (`logs-chat.txt`) |
 | `scripts/` | Release, toolchain and browser-test scripts |
 | `testdata/` | Fake Claude, fake vLLM, recorded harness output, the offline smoke test, and the night that the tests of the Logs page read (`testdata/logs`, see `make-night.py` there) |
+| `remote/` | `nightagent-ssh`, which runs the harness on another machine, and its Docker end-to-end test |
+| `Dockerfile`, `docker/`, `docker-compose.yml` | The Docker image, its default configuration and a Compose example |
 | `vendor/` | Vendored Go dependencies |
 
 </details>
@@ -330,6 +344,7 @@ Every pull request to `main` runs `make test`, and the tests of the log with the
 | [Logs](docs/LOGS.md) | The Logs page, SQL and the chat, where the log files are, how to find last night's errors, and what is hidden |
 | [Events](docs/EVENTS.md) | Every event of the log, with its fields and what to do |
 | [Migration](docs/MIGRATION.md) | A guide for an AI model that moves an installed 0.1.1 to this release |
+| [Docker and SSH](docs/DOCKER.md) | The Docker image, running the harness on another machine over SSH, and how files come back |
 | [HTTP API](docs/API.md) | The endpoints behind the web UI |
 | [Decisions](docs/DECISIONS.md) | Why NightAgent works the way it does |
 | [Changelog](CHANGELOG.md) | What changed in each release |

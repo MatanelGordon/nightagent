@@ -81,6 +81,8 @@ harness:
   command: [/usr/local/bin/my-agent, --prompt, '{prompt}']
 ```
 
+To run the harness on another machine over SSH, put `nightagent-ssh` in front of any of these commands. [Docker and SSH](DOCKER.md) explains it, with or without Docker.
+
 NightAgent recognises the JSON lines of the four harnesses above, and of tools that copy Claude's `stream-json`. From them it reads the session, the final answer and failures. From any other harness it takes everything printed to standard output as the answer, and a nonzero exit code as a failure.
 
 A failure counts as a usage limit when `budget.patterns` matches the reason the harness gives. If it gives none, the last ten lines of standard error count, without stack traces, and so does the last line of a plain-text answer, unless the attempt timed out. Without a recognised session, the wait starts the prompt again from the beginning. A run that Claude Code stops at your own `--max-budget-usd` fails at once, because another attempt would spend that amount again.
@@ -209,6 +211,8 @@ Releases before the log, such as 0.1.1, do not know the section `logs` or the se
 ## Command and template inputs
 
 `claude-setup` reuses `harness.command`, `harness.extra_args` and `harness.model` for its merge session, with a setup note in place of `{night_note}`. `claude.settings_wanted` names a JSON file holding the Claude Code settings NightAgent wants; the default asks for `env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (no autoupdater, telemetry or error reporting on an offline VM) and denies `Bash(git push:*)` to match `chains.never_push`. Remove the deny rule if you allow pushes. `claude.settings_prompt` is the merge instruction template; it receives `{target}`, `{current}` (your settings with secrets hidden) and `{wanted}`. See [Operations](OPERATIONS.md#merge-nightagents-claude-settings).
+
+The harness starts with the service's environment and three more variables: `NIGHTAGENT_RUN_ID`, `NIGHTAGENT_STEP` (the prompt's file name) and `NIGHTAGENT_RESULTS_DIR`, an absolute `results/<run>/<step>` folder beside the step's answer, for files that belong to the step. NightAgent does not create that folder. **Test harness** and `claude-setup` do not set them.
 
 A saved session gets the text of `harness.continue_prompt` as its `{prompt}`. A missing session triggers a fresh attempt. NightAgent knows the messages of the four harnesses, and `budget.lost_session_pattern` adds yours.
 

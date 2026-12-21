@@ -3,6 +3,10 @@
 ## Unreleased
 
 - The app has a favicon: the moon of its sidebar.
+- Add an optional Docker image that runs no coding agent itself. It sends every prompt over SSH to Claude Code or Codex on another machine, streams the session back, and copies the files the agent made into the share. It is about 25 MB, runs as a non-root user, and keeps the share and configuration in volumes. `docker-compose.yml` is a ready example. See [Docker and SSH](docs/DOCKER.md).
+- Add `remote/nightagent-ssh`, which runs the harness on another machine over SSH, with or without Docker. Put it in front of `harness.command`. Each step runs in its own remote folder, prompts arrive unchanged, the exit code is kept, host keys are always checked, and the step's files come back into `results/<run>/<step>/`, also after a failure. Canceling a step stops the remote harness.
+- The harness gets `NIGHTAGENT_RUN_ID`, `NIGHTAGENT_STEP` and `NIGHTAGENT_RESULTS_DIR` in its environment.
+- Add `make docker-e2e`, which tests the image and the wrapper against a throwaway SSH server.
 
 ## 0.2.0
 
