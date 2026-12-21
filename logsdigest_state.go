@@ -31,7 +31,7 @@ type logDigestState struct {
 	calls   []logDigestKept // open calls, the oldest first
 	results []logDigestKept // calls whose result came last, at the line of the result
 	output  harnessOutput
-	inKey   bool
+	key     scrubber // the key state of the scrubber of the step log, for each stream, without its secrets
 	window  bool
 }
 
@@ -60,7 +60,9 @@ func (d *logDigest) state() (logDigestState, bool) {
 	if o.answer != nil {
 		size += len(*o.answer)
 	}
-	st := logDigestState{attempt: d.attempt, model: d.model, calls: d.openCalls(), results: logDigestLatest(results), output: o, inKey: d.scrub.inKey, window: d.window}
+	key := *d.scrub
+	key.values = nil // the next request hides with the secrets known then
+	st := logDigestState{attempt: d.attempt, model: d.model, calls: d.openCalls(), results: logDigestLatest(results), output: o, key: key, window: d.window}
 	return st, size <= logDigestKeptText
 }
 
@@ -91,10 +93,13 @@ func logDigestLatest(calls []logDigestKept) []logDigestKept {
 	return calls[max(0, len(calls)-logDigestKeptCalls):]
 }
 
-// logDigestResume is a digest that goes on from a state.
+// logDigestResume is a digest that goes on from a state, with the secrets of
+// scrub and the key state of the state.
 func logDigestResume(st logDigestState, scrub *scrubber) *logDigest {
-	d := logDigestOpen(st.attempt, scrub)
-	d.model, d.output, d.scrub.inKey, d.window = st.model, st.output, st.inKey, st.window
+	key := st.key
+	key.values = scrub.values
+	d := logDigestOpen(st.attempt, &key)
+	d.model, d.output, d.window = st.model, st.output, st.window
 	d.output.plain = append([]byte(nil), st.output.plain...)
 	d.seed(st.calls, -1)
 	for _, kept := range st.results {
