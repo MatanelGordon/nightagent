@@ -528,9 +528,9 @@ var (
 			"code=script_limit":        "The script used more memory than it may. Make it simpler, then save it again.",
 			"code=script_error":        "The script threw an error. Fix it on the Schedules page, then save it again.",
 			"code=script_syntax":       "The script has a syntax error. Fix the line that the error names.",
-			"code=script_output":       "Print exactly one date and time with an offset, such as 2026-12-18T08:00:00Z, after input.after.",
+			"code=script_output":       "The last line the script prints must be one date and time with an offset after AFTER, such as 2026-12-18T08:00:00Z.",
 			"code=no_occurrence":       "The rule never matches a date. Change it on the Schedules page.",
-			"code=runtime_unavailable": "The script runtime could not start. Check the service log, then restart NightAgent.",
+			"code=runtime_unavailable": "Node.js could not start. Check that the service account can run it (the installer adds one when the host has none), then restart NightAgent.",
 			"code=calculation_failed":  "Calculate the schedule again on the Schedules page.",
 		},
 		Fields: []fieldDef{

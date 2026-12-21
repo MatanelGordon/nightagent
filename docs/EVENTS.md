@@ -671,10 +671,10 @@ What to do:
 
 - when `code` is `calculation_failed`: Calculate the schedule again on the Schedules page.
 - when `code` is `no_occurrence`: The rule never matches a date. Change it on the Schedules page.
-- when `code` is `runtime_unavailable`: The script runtime could not start. Check the service log, then restart NightAgent.
+- when `code` is `runtime_unavailable`: Node.js could not start. Check that the service account can run it (the installer adds one when the host has none), then restart NightAgent.
 - when `code` is `script_error`: The script threw an error. Fix it on the Schedules page, then save it again.
 - when `code` is `script_limit`: The script used more memory than it may. Make it simpler, then save it again.
-- when `code` is `script_output`: Print exactly one date and time with an offset, such as 2026-12-18T08:00:00Z, after input.after.
+- when `code` is `script_output`: The last line the script prints must be one date and time with an offset after AFTER, such as 2026-12-18T08:00:00Z.
 - when `code` is `script_syntax`: The script has a syntax error. Fix the line that the error names.
 - when `code` is `script_timeout`: The script did not finish in time. Make it simpler, then save it again.
 
