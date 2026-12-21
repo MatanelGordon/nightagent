@@ -198,7 +198,11 @@ in_app cat "$results_a/received-prompt.txt" >"$tmp/copied-a"
 cmp "$tmp/prompt-a" "$tmp/copied-a" || die "a copied file changed on the way back"
 pass "the files the agent made are in $results_a"
 in_app sh -c '[ ! -e "$1" ] && [ ! -L "$1" ]' sh "$results_a/outside-link" || die "a symbolic link was copied back"
-pass "symbolic links are not copied back"
+in_app sh -c '[ -d "$1" ] && [ -w "$1" ] && [ ! -e "$1/link" ] && [ ! -L "$1/link" ]' sh "$results_a/locked" ||
+	die "a link in a read-only folder was copied back, or the folder stayed read-only"
+pass "symbolic links are not copied back, also from a read-only folder"
+in_app sh -c '[ -z "$(find "$1" -name ".nightagent-ssh.*")" ]' sh "/share/results/$run" || die "a temporary folder was left in results"
+pass "copying back leaves no temporary folder"
 
 wait_until "1b-fail.md has failed" step_is 1b-fail.md failed
 log_b=$(in_app cat "/share/results/$run/.state/1b-fail.md.log")

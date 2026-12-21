@@ -10,6 +10,12 @@ pwd >working-folder.txt
 mkdir -p notes
 printf 'made by the fake harness\n' >notes/made-by-agent.txt
 ln -sf /etc/passwd outside-link # must not come back
+# A link in a folder nobody may write to must not come back either.
+if [ ! -d locked ]; then
+	mkdir locked
+	ln -s /etc locked/link
+	chmod 555 locked
+fi
 session=fake-session-$$
 printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$session"
 printf '{"type":"assistant","session_id":"%s","message":{"content":[{"type":"text","text":"FAKE-REMOTE-SESSION-OUTPUT"}]}}\n' "$session"
