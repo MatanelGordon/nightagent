@@ -47,6 +47,16 @@ waits out usage limits, resumes the same session, and has a report ready by morn
   </tr>
   <tr>
     <td valign="top">
+      <h3>🔁 Recurring prompts</h3>
+      Give a prompt its own timetable: daily, weekly, cron, a fixed interval or a few lines of JavaScript. Edit it in the browser or as plain files, and preview the next five dates before you turn it on.
+    </td>
+    <td valign="top">
+      <h3>📅 One run at a time</h3>
+      If a prompt is still running when its next date arrives, that date is skipped. Dates missed during downtime combine into one run, and a restart never repeats a date. The nightly inbox always goes first. Every run links back to the schedule that started it.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
       <h3>⏳ Survives usage limits</h3>
       When the harness hits its usage limit, NightAgent waits, retries every few minutes and resumes the <i>same</i> session, so no work is lost. It also picks up where it left off after its own restart.
     </td>
@@ -99,6 +109,7 @@ Everything a run produces lands in the shared folder, so you can read it from Wi
 ```text
 share/
 ├── inbox/                 you drop prompts here
+├── scheduled/<name>/      recurring prompts, one folder each
 ├── archive/<run-id>/      the exact prompts that ran
 ├── results/<run-id>/      the final answers, plus .state/ with logs and run.json
 └── responses/<run-id>/    one HTML report per prompt and an index for the night
@@ -166,6 +177,24 @@ Review the project and write a short implementation plan.
 | `extra_args` | Extra arguments for this prompt's command. |
 | `skip_report` | Skip the automatic report. You can still ask for one later. |
 
+### Recurring prompts
+
+To run a prompt again and again, give it a folder in `share/scheduled/` with a `prompt.md` and a `settings.json`, or create it on the **Schedules** page or with `nightagent schedule add`:
+
+```json
+{
+  "version": 1,
+  "name": "Monday review",
+  "enabled": true,
+  "timezone": "Asia/Jerusalem",
+  "schedule": { "type": "weekly", "days": ["Monday"], "at": "09:00" }
+}
+```
+
+<img src="docs/screenshots/schedule-edit-desktop.png" alt="The schedule editor: a prompt on the left, weekday and time controls on the right, and the next five dates" width="100%">
+
+Recurring prompts are off until you set `recurring.enabled: true`. [Recurring prompts](docs/CONFIG.md#recurring-prompts) covers the five kinds of timetable, clock changes and missed dates.
+
 ## Choosing a harness
 
 NightAgent runs Claude Code unless you tell it otherwise. The `harness` section is the command it runs, so you control both the tool and its flags. `extra_args` is empty until you fill it in:
@@ -211,9 +240,10 @@ The commented [nightagent.example.yaml](nightagent.example.yaml) lists every opt
 | --- | --- |
 | `serve` | Runs the scheduler, web UI and HTTP API. |
 | `run-now` | Starts a run now, through the running service if there is one. |
-| `validate` | Checks the configuration and every prompt in the inbox. |
-| `doctor` | Tests executables, folders, templates, timezone and the report model. |
+| `validate` | Checks the configuration, every prompt in the inbox and every schedule. |
+| `doctor` | Tests executables, folders, templates, timezone, recurring prompts and the report model. |
 | `diagnostics` | Prints a JSON health summary with no secrets or prompt text. |
+| `schedule` | Lists, adds, enables and disables [recurring prompts](docs/CONFIG.md#the-schedule-command). |
 | `claude-setup` | Merges NightAgent's Claude settings into yours. Try `-dry-run` first. |
 | `claude-import` | Copies missing Claude settings and variables from another account. The installer runs it. |
 | `version` | Prints the version. |
@@ -226,9 +256,9 @@ You need Go 1.21 or later; releases are built with Go 1.26.11. Builds never touc
 
 ```sh
 make build          # build/nightagent for this machine
-make test           # unit and integration tests against a fake Claude and a fake vLLM
+make test           # unit and integration tests against a fake Claude and a fake vLLM (needs Node)
 make e2e            # browser run with desktop and phone screenshots (Node 20+)
-make toolchains     # download the Go toolchain archives for the zip (needs network)
+make toolchains     # download the Go toolchains and Node for the zip (needs network)
 make dist           # dist/nightagent-<version>.zip with Linux amd64 and arm64 binaries
 make offline-check  # verify the zip and run its packaged smoke test (Linux)
 ```
@@ -249,6 +279,7 @@ Every pull request to `main` runs `make test` on GitHub. Run `make e2e` yourself
 | `runner.go` | Attempts, usage-limit waits, retries and Git worktrees |
 | `harness.go`, `harnessoutput.go` | The harness command, presets and reading its output |
 | `prompts.go` | Prompt names and front matter |
+| `recurring*.go` | Recurring prompts: definitions, dates, scripts, files, state, dispatch and API |
 | `report.go` | vLLM summaries and HTML reports |
 | `server.go` | HTTP API, live events and the embedded UI |
 | `config.go` | Defaults, YAML and environment overrides |

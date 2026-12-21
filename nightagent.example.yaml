@@ -8,6 +8,15 @@ schedule:
   # Stop starting attempts at this local time. In-flight attempts can finish. Empty disables the limit.
   stop_after: '07:30'
 
+recurring:
+  # Run the prompts in folders.scheduled automatically. Each folder has its own timetable.
+  enabled: false
+  # Allow schedules that calculate their next date with a Node script. It can do whatever
+  # the service account can. Needs a restart.
+  scripts_enabled: false
+  # How often to look for changed folders, from 1s to 5m.
+  scan_interval: 5s
+
 budget:
   # Go regular expressions that recognise a usage limit in the reason the harness
   # gives for a failure, or in the end of its output when it gives none.
@@ -112,6 +121,8 @@ folders:
   share: share
   # Children of share, or absolute paths.
   inbox: inbox
+  # One folder per recurring prompt. Keep it apart from the other folders.
+  scheduled: scheduled
   results: results
   responses: responses
   archive: archive

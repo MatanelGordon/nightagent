@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "Monday review",
+  "enabled": false,
+  "timezone": "UTC",
+  "schedule": {
+    "type": "weekly",
+    "days": ["Monday"],
+    "at": "09:00"
+  }
+}

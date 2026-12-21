@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add recurring prompts. Each folder in `share/scheduled` holds a `prompt.md` and a `settings.json` with a daily, weekly, cron, interval or JavaScript timetable. They are off until you set `recurring.enabled`. See [Recurring prompts](docs/CONFIG.md#recurring-prompts).
+- JavaScript timetables run with Node. The release zip includes Node 24 for Linux, and the installer adds it as `nightagent-node` next to NightAgent when the host has no working Node. It needs no network.
+- Add a Schedules page to create, edit, preview, enable and follow recurring prompts, and `/api/schedules` behind it.
+- Add `nightagent schedule` to list, add, enable and disable recurring prompts from a terminal.
+- Add `GET /api/runs`, `GET /api/runs/{run}` and `GET /api/status?limit=N`. The browser now loads recent runs first and older runs on request.
+- `validate`, `doctor` and `diagnostics` also cover recurring prompts.
+- The nightly snapshot is now saved before the start is marked as done, so a crash at that moment can no longer skip a night.
 - Claude keeps its offline settings. When the service has no gateway, token or key helper, the installer copies the connection settings and exported variables that work for you to the service account. A service that already connects, or that starts Claude through a launcher of its own, stays as it is, and the installer names what it lacks. `install.sh --user ACCOUNT` runs the service as an account whose Claude works.
 - An upgrade keeps an edited `nightagent.service`, the account it names, and the mode of your share folder.
 - `claude-setup` keeps the owner of `settings.json` under `sudo`, refuses settings nobody asked for, and does not deny a rule you allow or ask about.

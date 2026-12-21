@@ -12,11 +12,14 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 )
+
+var commandsWithArguments = []string{"claude-setup", "claude-import", "schedule"}
 
 func main() {
 	if err := cli(); err != nil {
@@ -29,7 +32,7 @@ func cli() error {
 	file := flags.String("config", "nightagent.yaml", "configuration file")
 	environment := flags.String("environment", "", "file with NAME=value lines to run with, such as the nightagent.env that systemd reads")
 	flags.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: nightagent [-config PATH] [-environment PATH] {serve|run-now|validate|doctor|diagnostics|claude-setup [-dry-run] [-settings PATH]|claude-import [-settings-from PATH] [-env-from PATH]|version}")
+		fmt.Fprintln(os.Stderr, "Usage: nightagent [-config PATH] [-environment PATH] {serve|run-now|validate|doctor|diagnostics|claude-setup [-dry-run] [-settings PATH]|claude-import [-settings-from PATH] [-env-from PATH]|schedule {list|add|enable|disable}|version}")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(os.Args[1:]); err != nil {
@@ -38,7 +41,7 @@ func cli() error {
 		}
 		return err
 	}
-	if takesArguments := flags.Arg(0) == "claude-setup" || flags.Arg(0) == "claude-import"; flags.NArg() < 1 || !takesArguments && flags.NArg() != 1 {
+	if flags.NArg() < 1 || flags.NArg() != 1 && !slices.Contains(commandsWithArguments, flags.Arg(0)) {
 		flags.Usage()
 		return errors.New("select a command")
 	}
@@ -60,6 +63,9 @@ func cli() error {
 	if err != nil {
 		return err
 	}
+	if command == "schedule" { // Before signals are caught, so Ctrl-C ends a half-typed prompt.
+		return runSchedule(context.Background(), s, flags.Args()[1:])
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	switch command {
@@ -69,6 +75,9 @@ func cli() error {
 			return err
 		}
 		defer e.close()
+		if err = e.startRecurring(); err != nil { // The inbox must keep working.
+			log.Printf("recurring prompts are unavailable: %v", err)
+		}
 		address := net.JoinHostPort(s.str("server", "bind"), strconv.Itoa(s.integer("server", "port")))
 		srv := &http.Server{Addr: address, Handler: e.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 		go func() {
@@ -105,7 +114,11 @@ func cli() error {
 				}
 			}
 		}
-		if failures != 0 {
+		invalid, err := validateSchedules(ctx, s)
+		if err != nil {
+			return err
+		}
+		if failures += invalid; failures != 0 {
 			return fmt.Errorf("%d invalid prompts", failures)
 		}
 		fmt.Println("Configuration and inbox valid")
@@ -224,7 +237,7 @@ func doctor(ctx context.Context, s *settings) error {
 	err = s.dirs()
 	check("share folders", err)
 	if err == nil {
-		for _, key := range []string{"inbox", "results", "archive", "responses", "worktrees"} {
+		for _, key := range shareFolders {
 			f, err := os.CreateTemp(s.folder(key), ".doctor-*")
 			if err == nil {
 				f.Close()
@@ -232,6 +245,12 @@ func doctor(ctx context.Context, s *settings) error {
 			}
 			check(key+" writable", err)
 		}
+	}
+	if s.flag("recurring", "enabled") {
+		check("scheduled folder", errors.Join(s.prepareScheduled(), checkLocking(s.folder("scheduled"))))
+	}
+	if s.flag("recurring", "scripts_enabled") {
+		check("schedule scripts", checkScripts(ctx))
 	}
 	fmt.Printf("OK timezone: %s\n", s.zone)
 	for _, group := range []struct {

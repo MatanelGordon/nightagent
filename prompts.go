@@ -53,7 +53,14 @@ func parsePrompt(pattern *regexp.Regexp, name string, raw []byte) prompt {
 	if m[3] != "" {
 		p.Slug = m[3]
 	}
-	body := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	p.Body, p.Options, p.Issue = parseMarkdown(raw)
+	return p
+}
+
+// parseMarkdown splits optional YAML front matter from the prompt body and
+// validates both. The issue is empty when the prompt can run.
+func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
+	body = strings.ReplaceAll(string(raw), "\r\n", "\n")
 	if strings.HasPrefix(body, "---\n") {
 		lines := strings.Split(body, "\n")
 		close := 0
@@ -64,28 +71,25 @@ func parsePrompt(pattern *regexp.Regexp, name string, raw []byte) prompt {
 			}
 		}
 		if close == 0 {
-			p.Issue = "Front matter is missing its closing delimiter"
-			return p
+			return "", options, "Front matter is missing its closing delimiter"
 		}
-		if err = decodeYAML([]byte(strings.Join(lines[1:close], "\n")), &p.Options); err != nil {
-			p.Issue = err.Error()
-			return p
+		if err := decodeYAML([]byte(strings.Join(lines[1:close], "\n")), &options); err != nil {
+			return "", options, err.Error()
 		}
 		body = strings.Join(lines[close+1:], "\n")
 	}
-	p.Body = body
-	if p.Options.Timeout != "" {
-		if d, err := time.ParseDuration(p.Options.Timeout); err != nil || d <= 0 {
-			p.Issue = "timeout must be a positive duration"
+	if options.Timeout != "" {
+		if d, err := time.ParseDuration(options.Timeout); err != nil || d <= 0 {
+			issue = "timeout must be a positive duration"
 		}
 	}
-	if p.Options.MaxRetries != nil && *p.Options.MaxRetries < 0 {
-		p.Issue = "max_retries must be nonnegative"
+	if options.MaxRetries != nil && *options.MaxRetries < 0 {
+		issue = "max_retries must be nonnegative"
 	}
 	if strings.TrimSpace(body) == "" {
-		p.Issue = "Prompt is empty"
+		issue = "Prompt is empty"
 	}
-	return p
+	return body, options, issue
 }
 
 func scanPrompts(s *settings, dir string) ([]prompt, error) {

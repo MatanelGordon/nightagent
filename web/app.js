@@ -38,6 +38,10 @@ const READ_TIMEOUT_MS = 10000; // an unanswered read must not stop the polling
 let settingsChanged = false;
 let settingsTab = 'schedule'; // the open section stays open across saves and other views
 const base = new URL('.', location.href);
+const recentRuns = 20;
+const maxPageSize = 200; // The API's limit for one list.
+const olderRuns = new Map(); // Runs loaded on request, beyond the recent ones in state.
+let olderCursor = '';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const encode = encodeURIComponent;
@@ -46,6 +50,7 @@ const fileStem = name => name.replace(/\.[^.]*$/, '');
 const path = (...parts) => parts.map(encode).join('/');
 const human = status => String(status || '').replaceAll('_', ' ').replace(/^./, ch => ch.toUpperCase());
 const valid = date => date && !date.startsWith('0001-');
+const reportPending = step => ['queued','generating'].includes(step?.report);
 const terminal = status => ['done','failed','skipped','not_started','canceled'].includes(status);
 const stepHref = (run, step) => '#step/' + path(run.id, step.name);
 const documents = {
@@ -56,6 +61,7 @@ const documents = {
 const documentHref = (kind, run, step) => '#' + kind + '/' + path(run.id, step.name);
 const documentLinks = (run, step, kinds = Object.keys(documents)) => kinds.filter(kind => documents[kind].ready(step))
   .map(kind => link(documents[kind].open, documentHref(kind, run, step))).join('');
+const runViews = ['run','step','night',...Object.keys(documents)]; // their route names a run
 const nightHref = run => '#night/' + encode(run.id);
 const now = () => Date.now() + clockSkew;
 const pill = status => '<span class="pill ' + esc(status) + '"><i></i>' + esc(human(status)) + '</span>';
@@ -88,29 +94,63 @@ function notify(message = '', failed = false) {
   $('span', panel).textContent = message;
   if (message && !failed) noticeTimer = setTimeout(notify, NOTICE_MS);
 }
-async function api(endpoint, method = 'GET', body) {
+async function request(endpoint, method = 'GET', body, headers = {}) {
   const response = await fetch(routeURL('api/' + endpoint), {
-    method, ...(method === 'GET' ? {signal: AbortSignal.timeout?.(READ_TIMEOUT_MS)} : {headers: {'Content-Type':'application/json'}, body: JSON.stringify(body ?? {})})
+    method, ...(method === 'GET' ? {signal: AbortSignal.timeout?.(READ_TIMEOUT_MS)} : {headers: {'Content-Type':'application/json', ...headers}, body: JSON.stringify(body ?? {})})
   });
   const skew = Date.parse(response.headers.get('Date')) - Date.now();
   clockSkew = Math.abs(skew) > 2000 ? skew : 0;
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || 'Request failed');
-  return result;
+  if (!response.ok) throw Object.assign(new Error(result.error || 'Request failed'), {status: response.status, code: result.code, fields: result.fields});
+  return {result, tag: response.headers.get('ETag')?.replace(/^W\//, '')};
 }
+async function api(...options) { return (await request(...options)).result; }
 async function refresh(draw = true) {
   try {
-    state = await api('status');
+    const latest = await api('status?limit=' + recentRuns);
+    await refreshOlderRuns(latest.runs);
+    const [view, id] = getRoute();
+    if (runViews.includes(view) && !latest.runs.some(run => run.id === id)) await loadRun(id);
+    state = latest; // Last, so an open run that is not in it any more never disappears.
     $('#zone').textContent = state.timezone;
     $('#service-status').textContent = state.healthy ? 'Service online' : 'State unavailable';
     $('.service').classList.toggle('offline', !state.healthy);
-    if (draw) renderLive();
+    if (draw && !page.inert) renderLive(); // While a view opens, route() draws it.
   } catch (error) {
     $('#service-status').textContent = 'Service disconnected';
     $('.service').classList.add('offline');
     if (!page.hasChildNodes()) notify(error.message, true);
   }
 }
+const allRuns = () => [...state.runs, ...[...olderRuns.values()].filter(run => !state.runs.some(recent => recent.id === run.id))].sort((a, b) => new Date(b.started) - new Date(a.started));
+const findRun = id => allRuns().find(run => run.id === id);
+// A waiting inbox snapshot is newer than the run it waits for, so take the oldest.
+const activeRun = () => state.runs.filter(run => !valid(run.finished)).pop();
+async function loadRun(id) {
+  if (!id) return; // That address is the list.
+  try { olderRuns.set(id, await api('runs/' + encode(id))); }
+  catch (error) {
+    if (error.status !== 404) throw error;
+    olderRuns.delete(id);
+  }
+}
+// Keeps runs on the page when newer ones push them out of the status response.
+async function refreshOlderRuns(recent) {
+  if (!olderRuns.size) return;
+  for (const run of recent) olderRuns.set(run.id, run);
+  const isChanging = run => !valid(run.finished) || run.steps.some(reportPending);
+  if (![...olderRuns.values()].some(run => isChanging(run) && !recent.some(({id}) => id === run.id))) return;
+  const {items} = await api('runs?limit=' + maxPageSize);
+  for (const run of items) if (olderRuns.has(run.id)) olderRuns.set(run.id, run);
+}
+async function loadOlderRuns() {
+  const version = routeVersion;
+  const result = await api('runs?limit=50' + (olderCursor ? '&cursor=' + olderCursor : ''));
+  for (const run of result.items) olderRuns.set(run.id, run);
+  olderCursor = result.next_cursor;
+  if (version === routeVersion) renderLive();
+}
+const olderRunsButton = () => state.runs.length >= recentRuns && olderCursor !== null ? button('Load older runs', 'older-runs') : '';
 function groups(items) {
   const result = new Map();
   for (const item of items) {
@@ -145,14 +185,14 @@ function stepCard(run, step) {
 }
 const pauseButton = run => button(run.paused ? 'Resume run' : 'Pause run', run.paused ? 'resume' : 'pause', {key:'pause'});
 function tonight() {
-  const run = state.runs.find(r => !valid(r.finished)) || state.runs[0];
+  const run = activeRun() || state.runs[0];
   const live = run && !valid(run.finished);
   const actions = live ? pauseButton(run) :
     button('Run now', 'start', {primary:true,icon:'play'});
-  const next = valid(state.next) ? 'Next run in ' + duration(+new Date(state.next) - now()) : 'No scheduled runs';
+  const next = valid(state.next) ? 'Next inbox run in ' + duration(+new Date(state.next) - now()) : 'No scheduled inbox runs';
   const {start, stop_after: stop} = state.schedule || {};
   const hours = start && valid(state.next) ? ' · ' + start + (stop ? '–' + stop : '') + ' local' : '';
-  const schedule = '<div class="schedule">' + icon('clock') + '<strong>' + esc(next) + '</strong><span>' + esc((valid(state.next) ? time(state.next) : state.timezone) + hours) + '</span></div>';
+  const schedule = '<div class="schedule">' + icon('clock') + '<strong>' + esc(next) + '</strong><span>' + esc((valid(state.next) ? time(state.next) : state.timezone) + hours) + '</span></div>' + recurringStrip(state.recurring);
   if (!run) return header('Tonight', 'Monitor the overnight queue and active chains.', actions) + schedule +
     empty('Ready for the first run', 'Add prompts to the shared inbox. They’ll appear here as soon as the run starts.', link('Open prompts', '#prompts'));
   const stats = [
@@ -163,41 +203,41 @@ function tonight() {
   ];
   return header('Tonight', live ? (run.paused ? 'Run paused' : 'Run in progress') : 'Latest run complete', actions) + schedule +
     '<div class="stats">' + stats.map(([label,n]) => '<div class="stat"><small>' + label + '</small><strong>' + n + '</strong></div>').join('') +
-    '</div><div class="section-title"><h2>Chains</h2><a class="mono" href="#run/' + encode(run.id) + '">' + esc(run.id) + '</a></div>' +
+    '</div><div class="section-title"><h2>Chains</h2>' + originLink(run) + '<a class="mono" href="#run/' + encode(run.id) + '">' + esc(run.id) + '</a></div>' +
     lanes(run.steps, step => stepCard(run, step));
 }
 function runsList() {
   return header('Runs', 'Review previous nights and reopen a run for details.') +
-    (state.runs.length ? state.runs.map(run => {
+    (state.runs.length ? allRuns().map(run => {
       const done = run.steps.filter(s => s.status === 'done').length;
       const failed = run.steps.filter(s => s.status === 'failed').length;
       const skipped = run.steps.filter(s => ['skipped','not_started','canceled'].includes(s.status)).length;
       return '<article class="list-row" data-key="' + esc(run.id) + '"><div class="row"><div><h3><a href="#run/' + encode(run.id) + '">' + esc(run.id) +
         '</a></h3><small>' + done + ' complete · ' + failed + ' failed · ' + skipped + ' skipped or stopped · ' +
-        duration(run.steps.reduce((n, s) => n + waitTime(s), 0)) + ' budget wait</small></div>' +
+        duration(run.steps.reduce((n, s) => n + waitTime(s), 0)) + ' budget wait</small> ' + originLink(run) + '</div>' +
         link('Night overview', nightHref(run)) + '</div></article>';
-    }).join('') : empty('No runs yet', 'Scheduled and manual runs will appear here.', link('Back to Tonight', '#tonight')));
+    }).join('') + olderRunsButton() : empty('No runs yet', 'Scheduled and manual runs will appear here.', link('Back to Tonight', '#tonight')));
 }
 function runDetail(run) {
   if (!run) return empty('Run unavailable', 'This run could not be found.', link('View runs', '#runs'));
   const actions = link('Night overview', nightHref(run)) + (!valid(run.finished) ? pauseButton(run) : '');
-  return header(run.id, time(run.started) + (valid(run.finished) ? ' · Finished ' + time(run.finished) : ' · In progress'),actions) +
+  return header(run.id, time(run.started) + (valid(run.finished) ? ' · Finished ' + time(run.finished) : ' · In progress'),actions) + originLink(run) +
     lanes(run.steps, step => stepCard(run, step));
 }
 function responses() {
   return header('Responses', 'Open morning reports and raw output.') +
-    (state.runs.length ? state.runs.map(run => '<section class="panel" data-key="' + esc(run.id) + '"><div class="section-title"><h2>' + esc(run.id) +
-      '</h2>' + link('Night overview', nightHref(run)) + '</div>' +
+    (state.runs.length ? allRuns().map(run => '<section class="panel" data-key="' + esc(run.id) + '"><div class="section-title"><h2>' + esc(run.id) +
+      '</h2>' + originLink(run) + link('Night overview', nightHref(run)) + '</div>' +
       run.steps.map(step => '<article class="list-row"><div class="row"><div><h3><a href="' + esc(stepHref(run,step)) + '">' +
       esc(step.slug) + '</a></h3><small class="mono">' + esc(step.name) + '</small></div><div class="actions">' +
-      pill(step.report || step.status) + documentLinks(run, step) + '</div></div></article>').join('') + '</section>').join('') : empty('No responses yet', 'A report is queued when a prompt finishes.'));
+      pill(step.report || step.status) + documentLinks(run, step) + '</div></div></article>').join('') + '</section>').join('') + olderRunsButton() : empty('No responses yet', 'A report is queued when a prompt finishes.'));
 }
 function detailInfo(run, step, rerun = false) {
   const actions = terminal(step.status) ?
     button('Retry step', 'retry') + button('Rerun chain from here', 'rerun', {primary:rerun}) + (step.attempts ? button('Regenerate report', 'report') : '') :
     button('Cancel step', 'cancel', {danger:true});
   return header(step.slug, step.name, actions) +
-    '<div class="actions">' + link('Back to run', '#run/' + encode(run.id)) + pill(step.status) +
+    '<div class="actions">' + link('Back to run', '#run/' + encode(run.id)) + pill(step.status) + originLink(run) +
     documentLinks(run, step) + '</div>';
 }
 function detailFacts(run, step) {
@@ -234,7 +274,7 @@ function adoptLinks(frame) {
   for (const anchor of links) {
     const target = new URL(anchor.href);
     const [, folder, id, file] = /^(responses|pages|results)\/([^/]+)\/([^/]+)\.(?:html|md)$/.exec(target.href.startsWith(base.href) ? decoded(target.href.slice(base.href.length)) : '') || [];
-    const run = folder && state.runs.find(item => item.id === id);
+    const run = folder && findRun(id);
     const step = run?.steps.find(item => fileStem(item.name) === file);
     const kind = {responses:'report', pages:'page', results:'raw'}[folder];
     if (step) anchor.href = routeURL(documentHref(kind, run, step));
@@ -246,13 +286,13 @@ function adoptLinks(frame) {
 }
 const liveViews = {
   tonight, runs: runsList, responses,
-  run: id => runDetail(state.runs.find(run => run.id === id))
+  run: id => runDetail(findRun(id))
 };
 for (const kind of ['night', ...Object.keys(documents)]) liveViews[kind] = (id, name) => {
-  const run = state.runs.find(item => item.id === id);
+  const run = findRun(id);
   const step = run?.steps.find(item => item.name === name);
   if (run && (kind === 'night' || step && documents[kind].ready(step))) return viewer(kind, run, step);
-  return empty(step?.report === 'queued' || step?.report === 'generating' ? 'The report is being written' : 'Nothing to show here',
+  return empty(reportPending(step) ? 'The report is being written' : 'Nothing to show here',
     'This view opens by itself as soon as it is ready.', link('Back to Responses', '#responses'));
 };
 function renderLive() {
@@ -262,7 +302,7 @@ function renderLive() {
   else if (liveViews[view]) render(liveViews[view](...rest));
 }
 function renderStep(id, name, intent) {
-  const run = state.runs.find(item => item.id === id);
+  const run = findRun(id);
   const step = run?.steps.find(item => item.name === name);
   if (!step) { render(empty('Step unavailable', 'This step could not be found.', link('View runs', '#runs'))); return; }
   const fill = () => {
@@ -291,6 +331,7 @@ function render(html, fill) {
   }
   if (connection) { connection.close(); connection = null; }
   shownRoute = location.hash;
+  page.dataset.view = activeRoute;
   page.innerHTML = html;
   lastRendered.set(page, html);
   fill?.();
@@ -397,7 +438,7 @@ async function promptsView(version) {
   if (version !== routeVersion) return;
   const fill = () => patch($('#prompt-list'), promptList(prompts));
   if (shownRoute !== location.hash) {
-    render(header('Prompts', 'Edit the shared inbox and preview chain order.', button('New prompt','new',{primary:true,icon:'plus'})) +
+    render(header('Prompts', 'Edit the shared inbox and preview chain order. Each prompt here runs once.', link('Recurring prompts','#schedules') + button('New prompt','new',{primary:true,icon:'plus'})) +
       '<div id="prompt-editor"></div><div id="prompt-list"></div>', () => { if (editor) renderEditor(); fill(); });
   } else fill();
 }
@@ -427,11 +468,13 @@ function updateFilenameHint() {
 }
 function preview() {
   const input = $('#prompt-content');
-  if (!input) return;
+  if (input) $('#preview').innerHTML = renderMarkdown(input.value);
+}
+function renderMarkdown(text) {
   const format = line => esc(line).replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/`([^`]+)`/g,'<code>$1</code>');
   let fenced = false;
-  const lines = input.value.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '').split(/\r?\n/);
-  $('#preview').innerHTML = lines.map(line => {
+  const lines = text.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '').split(/\r?\n/);
+  return lines.map(line => {
     if (line.startsWith('```')) { fenced = !fenced; return fenced ? '<pre>' : '</pre>'; }
     if (fenced) return esc(line) + '\n';
     const heading = /^(#{1,6})\s+(.*)/.exec(line);
@@ -514,10 +557,12 @@ async function settingsView(version) {
       '<div class="settings-grid">' + Object.keys(settingHelp[section]).map(name => settingField(section, name)).join('') + '</div></section>').join('') +
     '<div class="actions"><button class="btn primary" type="submit">Save settings</button><small>Saves the changes in all tabs.</small></div></form>', () => showTab(settingsTab));
 }
+const hostOnly = ['recurring.scripts_enabled'];
 function settingField(section, name) {
   const key = section + '.' + name;
   const value = settingsData.values[section][name] ?? []; // only a list that is empty in the file comes as null
   const origin = settingsData.environment[key];
+  const locked = origin || hostOnly.includes(key);
   const id = 'setting-' + section + '-' + name;
   const type = Array.isArray(value) ? 'list' : typeof value;
   const shown = type !== 'list' ? value : section === 'harness' ? formatWords(value) : JSON.stringify(value);
@@ -525,9 +570,9 @@ function settingField(section, name) {
   return '<div class="field' + (type === 'list' || name.endsWith('pattern') ? ' wide' : '') + '"><div class="field-label"><label for="' + id + '">' + esc(human(name)) + '</label>' +
     '<span class="help"><button type="button" class="info" aria-label="About ' + esc(human(name)) + '" aria-describedby="' + id + '-help">' + icon('info') + '</button>' +
     '<span class="tip" role="tooltip" id="' + id + '-help">' + esc(settingHelp[section][name]) + '</span></span></div>' +
-    '<input id="' + id + '" aria-describedby="' + id + '-help" data-key="' + esc(key) + '" data-type="' + type + '"' + (origin ? ' data-environment="true"' : '') +
-    (type === 'boolean' ? ' type="checkbox"' + (value ? ' checked' : '') + (origin ? ' disabled' : '') :
-      ' type="' + kind + '"' + (type === 'number' ? ' step="any"' : '') + ' class="mono" value="' + esc(shown) + '"' + (origin ? ' readonly' : '')) + '>' +
+    '<input id="' + id + '" aria-describedby="' + id + '-help" data-key="' + esc(key) + '" data-type="' + type + '"' + (locked ? ' data-environment="true"' : '') +
+    (type === 'boolean' ? ' type="checkbox"' + (value ? ' checked' : '') + (locked ? ' disabled' : '') :
+      ' type="' + kind + '"' + (type === 'number' ? ' step="any"' : '') + ' class="mono" value="' + esc(shown) + '"' + (locked ? ' readonly' : '')) + '>' +
     (origin ? '<small class="mono">Environment · ' + esc(origin) + '</small>' : '') + '</div>';
 }
 function showTab(section) {
@@ -559,6 +604,7 @@ function showMistake(input) {
 // Every error of the service about a setting names it, such as "server.port".
 const namedSetting = message => (message.match(/[a-z]+\.[a-z_]+/g) || []).map(key => $('[data-key="' + key + '"]',page)).find(Boolean);
 async function route() {
+  if (!leaveScheduleEditor()) return;
   const version = ++routeVersion;
   const [view] = getRoute();
   activeRoute = view || 'tonight';
@@ -576,7 +622,11 @@ async function route() {
   try {
     if (activeRoute === 'prompts') await promptsView(version);
     else if (activeRoute === 'settings') await settingsView(version);
-    else if (liveViews[activeRoute] || activeRoute === 'step') renderLive();
+    else if (activeRoute === 'schedules') await schedulesView(version);
+    else if (liveViews[activeRoute] || activeRoute === 'step') {
+      if (runViews.includes(activeRoute) && !findRun(getRoute()[1])) await loadRun(getRoute()[1]);
+      if (version === routeVersion) renderLive();
+    }
     else location.replace('#tonight');
   } catch (error) {
     if (version !== routeVersion) return;
@@ -595,6 +645,7 @@ page.addEventListener('input', event => {
   if (event.target.form?.id === 'settings-form') settingsChanged = true;
   if (event.target.id === 'prompt-content') { editor.content = event.target.value; preview(); }
   if (event.target.id === 'prompt-name') { editor.name = event.target.value; updateFilenameHint(); }
+  scheduleInput(event.target);
 });
 // One text of an "i" is open at a time, for the one that the pointer or the keyboard used last.
 // It opens above its setting, or below when it would leave the screen.
@@ -653,7 +704,11 @@ page.addEventListener('click', async event => {
   busy.add(target);
   target.disabled = true;
   try {
-    if (action === 'scroll') {
+    if (scheduleActions[action]) {
+      await scheduleActions[action](value);
+    } else if (action === 'older-runs') {
+      await loadOlderRuns();
+    } else if (action === 'scroll') {
       setScrolling(!scrollLog);
       if (scrollLog) $('#log').scrollTop = $('#log').scrollHeight;
     } else if (action === 'new' || action === 'edit') {
@@ -700,7 +755,7 @@ page.addEventListener('click', async event => {
       await refresh();
     } else {
       const [, id, name] = getRoute();
-      const runID = id || state.runs.find(run => !valid(run.finished))?.id;
+      const runID = id || activeRun()?.id;
       if (!runID) throw new Error('No active run.');
       if (['cancel','rerun'].includes(action) && !confirm(action === 'cancel' ? 'Cancel this step?' : 'Rerun this step and all following steps in its chain?')) return;
       const suffix = name ? path(runID,name,action) : path(runID,action);
@@ -722,7 +777,9 @@ page.addEventListener('submit', async event => {
   if (submit) submit.disabled = true;
   notify();
   try {
-    if (form.id === 'prompt-form') {
+    if (form.id === 'schedule-form') {
+      await saveSchedule();
+    } else if (form.id === 'prompt-form') {
       const name = $('#prompt-name').value.trim();
       const submitted = editor;
       const sent = {name:editor.name,content:editor.content};

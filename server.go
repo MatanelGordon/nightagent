@@ -35,8 +35,11 @@ func apiError(w http.ResponseWriter, status int, err error) {
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 }
+
+const maxRequestBytes = 8 << 20
+
 func readJSON(w http.ResponseWriter, r *http.Request, value any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBytes))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(value); err != nil {
 		return err
@@ -114,8 +117,8 @@ func (e *engine) handler() http.Handler {
 			e.stream(w, r, parts[2], parts[3])
 			return
 		}
-		if path == "/api/status" && r.Method == "GET" {
-			e.status(w, r)
+		if view := e.runView(parts); view != nil && r.Method == "GET" {
+			e.readRuns(w, r, view)
 			return
 		}
 		if strings.HasPrefix(path, "/api/") {
@@ -125,7 +128,7 @@ func (e *engine) handler() http.Handler {
 		if servePage(w, r, s, base, parts) {
 			return
 		}
-		if path == "/" || path == "/app.js" || path == "/settings-help.js" || path == "/style.css" || strings.HasPrefix(path, "/fonts/") {
+		if path == "/" || path == "/app.js" || path == "/schedules.js" || path == "/settings-help.js" || path == "/style.css" || strings.HasPrefix(path, "/fonts/") {
 			http.StripPrefix(base, files).ServeHTTP(w, r)
 			return
 		}
@@ -157,6 +160,10 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 			respond(w, map[string]any{"result": out, "model": s.str("report", "model"), "latency_ms": time.Since(start).Milliseconds()})
 			return
 		}
+	}
+	if parts[0] == "schedules" { // These handlers take the engine lock only briefly.
+		e.scheduleAPI(w, r, parts[1:])
+		return
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -244,6 +251,10 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 				}
 			}
 		}
+		if allowed, ok := input["recurring"]["scripts_enabled"]; ok && allowed != s.flag("recurring", "scripts_enabled") {
+			apiError(w, 400, errors.New("recurring.scripts_enabled can only be changed in the configuration file or environment"))
+			return
+		}
 		if err := merge(stored, input); err != nil {
 			apiError(w, 400, err)
 			return
@@ -279,6 +290,9 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		}
 		e.s = runtime
 		e.pending = next
+		if e.recurring != nil {
+			e.recurring.refresh(time.Now())
+		}
 		e.notify()
 		view := e.settingsView()
 		view["restart_required"] = restart
