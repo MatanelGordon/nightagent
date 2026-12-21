@@ -142,4 +142,8 @@ install -d /root/.claude; echo '{"env":{"ANTHROPIC_BASE_URL":"http://root-gatewa
 
 check 'links out of config'; run $new/install.sh; rm -rf $config/templates $config/nightagent.yaml; ln -s /etc $config/templates; ln -s /etc/shadow $config/nightagent.yaml; chown -h nightagent: $config/templates $config/nightagent.yaml
 before=$(ls -ln /etc); sh $new/install.sh >> /log 2>&1 || true; [ "$before" = "$(ls -ln /etc)" ] || die 'the installer followed a link'
+check 'standalone in a folder of others'; mkdir -p /srv/shared/bin; chmod 755 /srv/shared /srv/shared/bin
+run $new/install.sh --prefix /srv/shared --no-systemd; [ "$(stat -c %a /srv/shared /srv/shared/bin | sort -u)" = 755 ] || die 'others lost access to the folder'
+[ "$(stat -c %a /srv/shared/config)" = 750 ] || die 'the configuration is open to others'; run $new/uninstall.sh --prefix /srv/shared
+run $new/install.sh --prefix /srv/new --no-systemd; [ "$(stat -c %a /srv/new /srv/new/bin /srv/new/config | sort -u)" = 750 ] || die 'a new folder is open to others'; rm -rf /srv/shared /srv/new
 check done; echo 'All ways to install keep what Claude needs, and leave a working service and the operator alone.'
