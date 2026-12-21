@@ -6,7 +6,7 @@ export GOPROXY = off
 export GOSUMDB = off
 export GOTOOLCHAIN = local
 
-.PHONY: build fixtures test test-only test-race event-docs e2e e2e-logs dist toolchains offline-check
+.PHONY: build fixtures test test-only test-race event-docs e2e e2e-logs docker-e2e dist toolchains offline-check
 
 build:
 	mkdir -p build
@@ -49,3 +49,6 @@ dist:
 
 offline-check: dist
 	sh scripts/check-dist.sh
+
+docker-e2e:
+	sh remote/test-e2e.sh
