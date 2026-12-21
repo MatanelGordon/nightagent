@@ -53,6 +53,16 @@ Snapshot `f32f4ab`. Reviewers: five Claude reviewers (log, server, browser, secu
 | nemotron-2 | MEDIUM | logschat_call.go:370-378 | `logChatLines.line()` ignores write/flush errors. If the client disconnects during a streamed answer, the server continues processing the model stream and calling `shown.add()` wit… | fixed (fix2-core, TestLogChatAnswerGone; also a write deadline, TestLogChatAnswerStalled) |
 | nemotron-3 | LOW | scrub.go:88-94 | `plainBearer` keeps a bearer token without digits, no dots, and <16 chars (e.g., "Bearer my-secret"). The regex `(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}` matches it, but `plainBear… | fixed (fix2-core: only a word of letters alone under 16 characters stays visible) |
 
+## Found by the verification of round 2 (`round2-verify-claude.md`, `round2-verify-nemotron.md`)
+
+| # | Weight | Finding | Status |
+|---|---|---|---|
+| security-1 (again) | HIGH | The fix of round 2 did not keep the new stderr key state between requests: Continue or Follow ending inside a key on standard error showed its body | fixed (fix3-reader: the kept digest state holds the scrubber's whole key state; `TestLogRangeKeyContinue`, `TestLogRangeKeyFollow`), verified FIXED in the second pass |
+| browser-2 (again) | HIGH | A session added only in part said "No command failed" on the second click | fixed (fix3-browser: `logsDB.state.partial`), verified FIXED in the second pass |
+| verify-1 | HIGH | A known secret longer than about 8,800 characters showed 300 characters in rows | fixed (fix3-reader: known secrets are replaced in the whole text first), verified FIXED |
+| verify-2 | MEDIUM | A raw read answered 200 with a page that is not NightAgent's JSON was taken as an empty text | fixed (fix3-browser: `logsDB.raw`), verified FIXED |
+| verify-3 | HIGH | A `Bearer` value longer than the window at the end of an output showed its last characters | fixed by the coordinator (aeb2111, `TestLogDigestFormsLong`); the verifier's own scratch tests pass on it |
+
 ## Found during the fixes, outside the review tables
 
 | What | Found by | Status |
