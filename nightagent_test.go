@@ -425,3 +425,72 @@ func TestLocalAssetsAndRegex(t *testing.T) {
 		t.Fatal("missing JSON")
 	}
 }
+
+func TestFavicon(t *testing.T) {
+	t.Run("link in HTML", func(t *testing.T) {
+		b, err := os.ReadFile("web/index.html")
+		must(t, err)
+		if !strings.Contains(string(b), `<link rel="icon" href="favicon.svg" type="image/svg+xml">`) {
+			t.Fatal("missing favicon link in index.html")
+		}
+	})
+	t.Run("served without password", func(t *testing.T) {
+		s := testSettings(t, func(c config) {
+			c["server"]["username"] = "user"
+			c["server"]["password"] = "secret"
+		})
+		e := engineFor(t, s)
+		defer e.close()
+		handler := e.handler()
+		for _, path := range []string{"/favicon.svg", "/favicon.ico"} {
+			req := httptest.NewRequest("GET", path, nil)
+			resp := httptest.NewRecorder()
+			handler.ServeHTTP(resp, req)
+			if resp.Code != 200 {
+				t.Fatalf("%s returned %d", path, resp.Code)
+			}
+			if ct := resp.Header().Get("Content-Type"); ct != "image/svg+xml" {
+				t.Fatalf("%s Content-Type = %q", path, ct)
+			}
+		}
+	})
+	t.Run("served under base path without password", func(t *testing.T) {
+		s := testSettings(t, func(c config) {
+			c["server"]["base_path"] = "/night"
+			c["server"]["username"] = "user"
+			c["server"]["password"] = "secret"
+		})
+		e := engineFor(t, s)
+		defer e.close()
+		handler := e.handler()
+		for _, path := range []string{"/night/favicon.svg", "/night/favicon.ico"} {
+			req := httptest.NewRequest("GET", path, nil)
+			resp := httptest.NewRecorder()
+			handler.ServeHTTP(resp, req)
+			if resp.Code != 200 {
+				t.Fatalf("%s returned %d", path, resp.Code)
+			}
+			if ct := resp.Header().Get("Content-Type"); ct != "image/svg+xml" {
+				t.Fatalf("%s Content-Type = %q", path, ct)
+			}
+		}
+	})
+	t.Run("served with auth", func(t *testing.T) {
+		s := testSettings(t, func(c config) {
+			c["server"]["username"] = "user"
+			c["server"]["password"] = "secret"
+		})
+		e := engineFor(t, s)
+		defer e.close()
+		handler := e.handler()
+		for _, path := range []string{"/favicon.svg", "/favicon.ico"} {
+			req := httptest.NewRequest("GET", path, nil)
+			req.SetBasicAuth("user", "secret")
+			resp := httptest.NewRecorder()
+			handler.ServeHTTP(resp, req)
+			if resp.Code != 200 {
+				t.Fatalf("%s returned %d", path, resp.Code)
+			}
+		}
+	})
+}

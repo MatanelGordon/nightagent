@@ -28,6 +28,7 @@ var assetKinds = map[string]webAsset{
 	".woff2": {Type: "font/woff2"},
 	".html":  {Type: "text/html; charset=utf-8"},
 	".wasm":  {Type: "application/wasm"},
+	".svg":   {Type: "image/svg+xml"},
 }
 
 // vendorCache keeps SQLite and Monaco for a year. Their folders carry the

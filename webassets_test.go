@@ -14,7 +14,7 @@ import (
 
 // TestStaticFiles serves every file of web/ with its type, and nothing else.
 func TestStaticFiles(t *testing.T) {
-	types := map[string]string{".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".html": "text/html; charset=utf-8", ".wasm": "application/wasm"}
+	types := map[string]string{".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".html": "text/html; charset=utf-8", ".wasm": "application/wasm", ".svg": "image/svg+xml"}
 	for _, base := range []string{"", "/night"} {
 		s := testSettings(t, func(c config) { c["server"]["base_path"] = base })
 		e := engineFor(t, s)

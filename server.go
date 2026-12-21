@@ -56,6 +56,9 @@ func (e *engine) handler() http.Handler {
 			e.health(w)
 			return
 		}
+		if serveFavicon(w, r, base) {
+			return
+		}
 		start := time.Now()
 		answer := &answerWriter{ResponseWriter: w, status: http.StatusOK}
 		if quiet := e.route(answer, r, base); !quiet {
@@ -63,6 +66,28 @@ func (e *engine) handler() http.Handler {
 				fields{"method": r.Method, "path": r.URL.Path, "status": answer.status, "duration_ms": time.Since(start).Milliseconds()})
 		}
 	})
+}
+
+// serveFavicon answers /favicon.svg and /favicon.ico before the password
+// check, because a browser asks for the icon on the sign-in screen too.
+func serveFavicon(w http.ResponseWriter, r *http.Request, base string) bool {
+	if r.Method != "GET" && r.Method != "HEAD" {
+		return false
+	}
+	if p := r.URL.Path; p != base+"/favicon.svg" && p != base+"/favicon.ico" {
+		return false
+	}
+	b, err := assets.ReadFile("web/favicon.svg")
+	if err != nil {
+		http.NotFound(w, r)
+		return true
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "same-origin")
+	w.Header().Set("Content-Security-Policy", appPolicy)
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Write(b)
+	return true
 }
 
 func (e *engine) health(w http.ResponseWriter) {

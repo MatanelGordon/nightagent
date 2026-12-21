@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The app has a favicon: the moon of its sidebar.
+
 ## 0.2.0
 
 - Add the **Logs** page. Choose a range and its sources, NightAgent's records and the sessions of the agents, and read them in one time line: filter by text, level, event, run and step, open the details of a row with what to do next, and go from **Problems** to the command that failed in three clicks. **Follow** adds new rows every two seconds. **Download** saves the rows of a filter, the whole range, or a run as ZIP with its sessions and answers. Run and step pages have a **Logs** button. See [Logs](docs/LOGS.md#the-logs-page).
