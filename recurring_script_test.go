@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,8 +58,8 @@ func TestRecurringScriptFailures(t *testing.T) {
 		"no offset":         {`console.log("2026-12-18T10:00:00")`, "script_output", "last line"},
 		"equal to after":    {`console.log(process.env.AFTER)`, "script_output", "at least one second"},
 		"too far ahead":     {`console.log("2037-12-18T10:00:00Z")`, "script_output", "3650 days"},
-		"too much output":   {`for (;;) console.log("x".repeat(1000))`, "script_output", "64 KiB"},
-		"too many warnings": {`for (;;) console.error("x".repeat(1000))`, "script_output", "64 KiB"},
+		"too much output":   {`console.log("x".repeat(70 << 10));` + valid, "script_output", "64 KiB"},
+		"too many warnings": {`console.error("x".repeat(70 << 10));` + valid, "script_output", "64 KiB"},
 		"memory pressure":   {`const a = []; for (;;) a.push(new Array(1000).fill(a.length))`, "script_limit", "64 MiB"},
 	} {
 		test := test
@@ -69,6 +70,21 @@ func TestRecurringScriptFailures(t *testing.T) {
 				t.Fatalf("message: %s", issue.Message)
 			}
 		})
+	}
+}
+
+// A script that prints without end is stopped by the output limit, or by the
+// memory limit when Node keeps what the pipe cannot take yet: which one comes
+// first depends on how soon NightAgent reads.
+func TestRecurringScriptPrintsForever(t *testing.T) {
+	runner := newScriptRunner()
+	after := time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)
+	for _, stream := range []string{"log", "error"} {
+		_, err := runner.next(context.Background(), runner.live, []byte(`for (;;) console.`+stream+`("x".repeat(1000))`), "UTC", after)
+		var issue *scheduleError
+		if !errors.As(err, &issue) || issue.Code != "script_output" && issue.Code != "script_limit" {
+			t.Fatalf("console.%s: expected script_output or script_limit, got %v", stream, err)
+		}
 	}
 }
 
