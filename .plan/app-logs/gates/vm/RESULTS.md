@@ -263,3 +263,9 @@ PASS offline 02f32c9aed75: check-dist.sh and offline-check.sh of the release pas
 GitHub squash-merged pull requests 4 and 2 into main. This branch merged #2's last commit (2ab72b7, which holds #4's fix to `install.sh --no-systemd --prefix`) and then main by content: main's tree is exactly that commit's tree. `make dist` with Go 1.26.11 built the zip again, so its `install.sh` has #4's fix. The VM checks now name release 0.1.1 only for the migration check (`need_old_zip`).
 
 PASS offline 9f67ca7decba: check-dist.sh and offline-check.sh of the release passed without a network
+
+## Without stand-ins for Claude and vLLM (2026-12-21)
+
+The operator runs their own model server and Claude, so the release no longer ships `fake-claude` and `fake-vllm`, and the installer no longer installs them. `offline-check.sh` builds them from the release's source with `dev.sh` and checks that the installer put neither in `bin/`; `check-dist.sh` fails when the zip carries either outside `src/`. The run below is on the zip of `feat/release-dev-tools` after the merge of #5's update (main with #2 and #4).
+
+PASS offline 322edfc8bd7f: check-dist.sh and offline-check.sh of the release passed without a network

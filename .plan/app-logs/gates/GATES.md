@@ -80,7 +80,7 @@ The browser checks need `NIGHTAGENT_PLAYWRIGHT` to name a `playwright-core` fold
 
 - [x] The release carries the tools to change its own code without a network, and its offline check passed on this zip in a Linux VM: the tests of the source, a change, its rebuild and installation, and the way back
       CHECK: for f in dev.sh test.sh src/dev.sh src/test.sh; do unzip -l release/nightagent-0.2.0.zip "$f" >/dev/null || exit 1; done && grep -q "^PASS offline $(shasum -a 256 release/nightagent-0.2.0.zip | cut -c 1-12):" .plan/app-logs/gates/vm/RESULTS.md
-      EVIDENCE: 2026-12-21, offline.sh in the VM on zip 02f32c9aed75, PASS (gates/vm/RESULTS.md); red first on a zip without test.sh
+      EVIDENCE: 2026-12-21, offline.sh in the VM on zip 322edfc8bd7f, PASS (gates/vm/RESULTS.md); red first on a zip without test.sh
 
 ## Delivery
 
