@@ -149,6 +149,9 @@ install_new() {
 install_release() {
   unpack "$new_zip" "$work/pkg"
   sudo sh "$work/pkg/install.sh" --no-import-claude > "$work/install.txt" 2>&1 || { cat "$work/install.txt"; fail 'install.sh failed'; }
+  # The release carries no stand-ins for Claude and vLLM. The checks build them from its source.
+  sh "$work/pkg/dev.sh" sh -eu -c 'for fake in fake-claude fake-vllm; do go build -mod=vendor -trimpath -o "build/$fake" "./testdata/$fake"; done'
+  sudo install -m 0755 "$work/pkg/src/build/fake-claude" "$work/pkg/src/build/fake-vllm" /opt/nightagent/bin/
 }
 
 # fake_state: a folder for the sessions of fake-claude, named in nightagent.env.

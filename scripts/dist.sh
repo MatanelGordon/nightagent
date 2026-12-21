@@ -4,7 +4,7 @@ version=$(sed -n 's/^const version = "\([^"]*\)"$/\1/p' config.go)
 [ -n "$version" ]
 stage=$(mktemp -d "${TMPDIR:-/tmp}/nightagent-dist.XXXXXX")
 trap 'rm -rf "$stage"' EXIT HUP INT TERM
-mkdir -p dist "$stage/bin" "$stage/testdata/bin" "$stage/src" "$stage/toolchain"
+mkdir -p dist "$stage/bin" "$stage/testdata" "$stage/src" "$stage/toolchain"
 archives=${NIGHTAGENT_GO_ARCHIVES:-build/toolchains}
 if [ -z "${NIGHTAGENT_GO_ARCHIVES:-}" ] && [ -f ../toolchain/SHA256SUMS ]; then
   archives=../toolchain
@@ -33,16 +33,15 @@ while read -r digest archive; do
   fi
   chmod 755 "$stage/$node"
 done < scripts/node.sha256
+# Claude and vLLM come from the operator's network. The stand-ins of the tests are
+# only source, in src/testdata, and the checks build them there.
 for arch in amd64 arm64; do
   CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOAMD64=v1 "$GO" build -mod=vendor -trimpath -buildvcs=false -ldflags='-s -w' -o "$stage/bin/nightagent-linux-$arch" .
-  for fake in fake-claude fake-vllm; do
-    CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOAMD64=v1 "$GO" build -mod=vendor -trimpath -buildvcs=false -ldflags='-s -w' -o "$stage/testdata/bin/$fake-linux-$arch" "./testdata/$fake"
-  done
 done
 cp install.sh install-go.sh rebuild.sh dev.sh test.sh uninstall.sh nightagent.example.yaml CHANGELOG.md "$stage/"
 cp -R templates claude examples docs systemd LICENSES "$stage/"
 mv "$stage/node-license.txt" "$stage/LICENSES/node.txt"
-cp -R testdata/fake-claude testdata/fake-vllm testdata/sample-night testdata/offline-check.sh "$stage/testdata/"
+cp -R testdata/sample-night testdata/offline-check.sh "$stage/testdata/"
 cp ./*.go go.mod go.sum Makefile install.sh install-go.sh rebuild.sh dev.sh test.sh uninstall.sh nightagent.example.yaml CHANGELOG.md "$stage/src/"
 cp -R web vendor scripts templates systemd claude examples docs LICENSES testdata "$stage/src/"
 root=$(pwd)

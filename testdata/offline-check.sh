@@ -18,6 +18,10 @@ trap cleanup EXIT HUP INT TERM
 "$archive/install.sh" --prefix "$temp/install" --no-systemd
 "$archive/install.sh" --prefix "$temp/install" --no-systemd
 bin="$temp/install/bin"
+[ ! -e "$bin/fake-claude" ] && [ ! -e "$bin/fake-vllm" ] || { echo 'The installer put stand-ins for Claude or vLLM in bin/.' >&2; exit 1; }
+# The release carries no Claude and no vLLM. Their stand-ins are built from its source.
+sh "$archive/dev.sh" sh -eu -c 'for fake in fake-claude fake-vllm; do go build -mod=vendor -trimpath -o "build/$fake" "./testdata/$fake"; done'
+fakes="$archive/src/build"
 config="$temp/install/config/nightagent.yaml"
 cat > "$config" <<CFG
 schedule:
@@ -30,7 +34,7 @@ budget:
 chains:
   max_parallel_chains: 3
 harness:
-  command: [$bin/fake-claude, -p, '{prompt}']
+  command: [$fakes/fake-claude, -p, '{prompt}']
   timeout: 10s
 recurring:
   enabled: true
@@ -44,7 +48,7 @@ export VLLM_URL="http://127.0.0.1:${NIGHTAGENT_SMOKE_VLLM_PORT:-18991}"
 export VLLM_MODEL=offline-test
 export VLLM_TOKEN=''
 export FAKE_CLAUDE_STATE="$temp"
-"$bin/fake-vllm" -address "${VLLM_URL#http://}" >"$temp/vllm.log" 2>&1 &
+"$fakes/fake-vllm" -address "${VLLM_URL#http://}" >"$temp/vllm.log" 2>&1 &
 model=$!
 sleep 1
 "$bin/nightagent" -config "$config" doctor

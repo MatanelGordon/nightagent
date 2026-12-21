@@ -24,11 +24,13 @@ for arch in amd64:x86-64 arm64:aarch64; do
   test -x "bin/node-linux-${arch%:*}"
 done
 for arch in amd64 arm64; do
-  for name in "bin/nightagent-linux-$arch" "testdata/bin/fake-claude-linux-$arch" "testdata/bin/fake-vllm-linux-$arch"; do
-    file "$name" | grep -q 'statically linked'
-    test -x "$name"
-  done
+  file "bin/nightagent-linux-$arch" | grep -q 'statically linked'
+  test -x "bin/nightagent-linux-$arch"
 done
+# Claude and vLLM come from the operator's network: no stand-in for them is shipped as a program.
+if find . -name 'fake-claude*' -type f -o -name 'fake-vllm*' -type f | grep -v '^\./src/' | grep -q .; then
+  fail 'The release carries a stand-in for Claude or vLLM.'
+fi
 printf '%s\n' 'Archive checksums, executable bits, static Linux binaries, and the Node programs verified.'
 
 # SQLite and Monaco come with their licences, beside the program and in its source.
@@ -53,7 +55,7 @@ schedule:
   days: []
   stop_after: ''
 harness:
-  command: [$temp/testdata/bin/fake-claude-linux-$arch, -p, '{prompt}']
+  command: [/bin/true]
 server:
   bind: 127.0.0.1
   port: $port

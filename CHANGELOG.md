@@ -18,6 +18,7 @@
 - A log folder that is missing, full or read-only never stops the service. The records go to the journal until it can be written again.
 - Add recurring prompts. Each folder in `share/scheduled` holds a `prompt.md` and a `settings.json` with a daily, weekly, cron, interval or JavaScript timetable. They are off until you set `recurring.enabled`. See [Recurring prompts](docs/CONFIG.md#recurring-prompts).
 - JavaScript timetables run with Node. The release zip includes Node 24 for Linux, and the installer adds it as `nightagent-node` next to NightAgent when the host has no working Node. It needs no network.
+- The release no longer carries `fake-claude` and `fake-vllm`, and the installer no longer puts them in `bin/`: Claude and the model server come from your network. The tests and `testdata/offline-check.sh` build them from `src/` when they need them. An update leaves the ones of an earlier release where they are; `uninstall.sh` removes them.
 - Change the code on the machine itself, without a network: `test.sh` runs the tests of the source in the release with its Go and Node, `rebuild.sh` compiles it, and `install.sh --program src/build/nightagent` installs the result. `dev.sh` runs any command with those tools. See [Change the code and rebuild](docs/README.md#change-the-code-and-rebuild).
 - Add a Schedules page to create, edit, preview, enable and follow recurring prompts, and `/api/schedules` behind it.
 - Add `nightagent schedule` to list, add, enable and disable recurring prompts from a terminal.

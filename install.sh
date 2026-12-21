@@ -152,9 +152,6 @@ if [ -n "$program" ]; then
 fi
 mv -f "$prefix/bin/.nightagent.new" "$prefix/bin/nightagent"
 [ -z "$program" ] || printf 'Installed %s from %s in place of the released program. Restart the service to use it.\n' "$installed" "$binary"
-for fake in fake-claude fake-vllm; do
-  install -m 0755 "$archive/testdata/bin/$fake-linux-$arch" "$prefix/bin/$fake"
-done
 # JavaScript schedules run with the Node of this host, or else with the one in this release.
 # That one has its own name, because PREFIX can be a folder with a Node of the host.
 provide_node() { # PATH
