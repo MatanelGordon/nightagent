@@ -336,7 +336,7 @@ sudo journalctl -u nightagent -f -o cat
 - At a start NightAgent continues the newest file if it is from today, below the limit and can be written. Otherwise it starts a new one. If a crash left half a line at the end, that half line is cut off first.
 - Every ten seconds NightAgent looks whether its file is still there, and starts a new one if somebody removed it or the folder.
 - Files older than `logs.keep_days` are removed, then the oldest until all together are below `logs.total_mb`. The time in the name counts, not the time of the file system. This runs at the start, once an hour, after each new file and after a save of the settings. The file in use and files with other names are never removed. One `log.removed` record says what went; a file that cannot be removed gives `log.remove_failed`.
-- One attempt of a step stores at most `logs.step_max_mb` of output. The step goes on, and one last line in its log says that the limit was reached. The next attempt is stored again.
+- One attempt of a step stores at most `logs.step_max_mb` of the harness's output. The step goes on, and one line in its log says that the limit was reached. NightAgent's own lines (`[NightAgent] …`, such as the reason of a failed attempt) are still stored after that, each cut to 2,000 characters. The next attempt is stored again.
 - The output of a step, its `.log` and `.times`, is removed `logs.step_keep_days` after its run ended, 7 days by default, but not while its report waits. The answer, the report and `run.json` stay, and `run.json` says when the output went. `0` keeps it for ever.
 
 ### When the files cannot be written
@@ -353,7 +353,7 @@ Before a record is written, and before anything leaves the server for the Logs p
 
 - the values of `report.token` and `server.password`, from 4 characters;
 - the values of environment variables, and of `env` in the service account's Claude settings, whose names look secret, from 8 characters. A name looks secret when one of its words, split at `_`, `.` or `-`, is `TOKEN`, `TOKENS`, `SECRET`, `SECRETS`, `PASSWORD`, `PASSWORDS`, `PASSWD`, `PASSPHRASE`, `CREDENTIAL`, `CREDENTIALS`, `COOKIE`, `COOKIES` or `APIKEY`; or two of its words are `API`, `PRIVATE`, `ACCESS`, `SECRET` or `SESSION` followed by `KEY`; or its last word is `SESSION`; or it ends in `PASSWORD`, `PASSWD`, `TOKEN` or `SECRET`, as `PGPASSWORD` does. Case does not matter. So `ANTHROPIC_AUTH_TOKEN`, `GITHUB_TOKEN` and `AWS_SECRET_ACCESS_KEY` are secret, and `GIT_AUTHOR_NAME`, `SSH_AUTH_SOCK` or `DBUS_SESSION_BUS_ADDRESS` are not;
-- text that looks like a key of Anthropic, OpenAI, GitHub, GitLab, AWS or Slack, `Bearer` tokens, `user:password@` in addresses, and private key blocks over all their lines.
+- text that looks like a key of Anthropic, OpenAI, GitHub, GitLab, AWS or Slack, `Bearer` tokens (a word after `Bearer` is kept only when it is letters alone and shorter than 16, so ordinary text such as "bearer authentication" stays readable), `user:password@` in addresses, and private key blocks over all their lines, also when the harness prints them on standard error between lines of its other output.
 
 A whole line is hidden before it is cut, so a secret across the cut is hidden too. Inside the names of runs, steps and schedules, only values of 8 characters or more and the known kinds of key are hidden, so that a short password does not hide part of a step's name. After a secret is changed in Settings, the old and the new value are hidden until the next start.
 
