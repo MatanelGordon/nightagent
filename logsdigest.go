@@ -139,7 +139,7 @@ func (d *logDigest) line(text, next []byte) []logDigestPart {
 		return d.nightAgent(string(rest))
 	}
 	if rest, ok := bytes.CutPrefix(text, []byte(stderrMark)); ok {
-		message, full := d.plain(string(rest))
+		message, full := d.stderr(string(text), string(rest))
 		return []logDigestPart{d.part(0, sessionStderr, message, nil, full)}
 	}
 	line := string(text)
@@ -196,8 +196,24 @@ func (d *logDigest) plain(text string) (string, string) {
 	if d.scrub.inKey || strings.Contains(text, "PRIVATE KEY") {
 		return logDigestOneLine(d.scrub.line(text), logDigestMessage), text
 	}
+	return d.windowed(text), text
+}
+
+// stderr is plain for a line of standard error. The scrubber gets it with its
+// mark, so that a key printed there keeps its own state and a line of standard
+// output between its lines cannot end it.
+func (d *logDigest) stderr(marked, text string) (string, string) {
+	if d.scrub.keyOpen(errorLine) || strings.Contains(text, "PRIVATE KEY") {
+		return logDigestOneLine(strings.TrimPrefix(d.scrub.line(marked), stderrMark), logDigestMessage), text
+	}
+	return d.windowed(text), text
+}
+
+// windowed hides and cuts a line in which no private key is open, a window at
+// a time, so that a line of megabytes is not hidden whole.
+func (d *logDigest) windowed(text string) string {
 	hide := func(window string) string { return d.scrub.fresh().line(window) }
-	return logDigestOneLine(logDigestHideStart(hide, text, logDigestMessage), logDigestMessage), text
+	return logDigestOneLine(logDigestHideStart(hide, text, logDigestMessage), logDigestMessage)
 }
 
 // keepKeyState lets the scrubber of the step log see a line of JSON that could

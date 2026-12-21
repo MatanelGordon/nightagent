@@ -77,12 +77,13 @@ func TestScrubStreams(t *testing.T) {
 // plain order (TestScrubStreamsWritten).
 func TestScrubStreamsReaders(t *testing.T) {
 	keys, plain := where{Run: "2026-12-18_1700", Step: "01a-keys.md"}, where{Run: "2026-12-18_1700", Step: "01b-plain.md"}
-	night := &run{ID: keys.Run, Started: logReadTestDay, Steps: []*step{{Name: keys.Step, Status: "failed", Attempts: 1}, {Name: plain.Step, Status: "failed", Attempts: 1}}}
+	plain2 := where{Run: "2026-12-18_1700", Step: "01c-plain.md"}
+	night := &run{ID: keys.Run, Started: logReadTestDay, Steps: []*step{{Name: keys.Step, Status: "failed", Attempts: 1}, {Name: plain.Step, Status: "failed", Attempts: 1}, {Name: plain2.Step, Status: "failed", Attempts: 1}}}
 	e, s := logReadTestEngine(t, night)
 	for _, c := range []struct {
 		at      where
 		between string
-	}{{keys, `{"type":"system","subtype":"init","session_id":"x"}`}, {plain, "Done: 3 files, 2 tests!"}} {
+	}{{keys, `{"type":"system","subtype":"init","session_id":"x"}`}, {plain, "Done: 3 files, 2 tests!"}, {plain2, "Build finished (3 files, 2 tests)!"}} {
 		lines := []string{
 			"[NightAgent] attempt at 2026-12-18T17:00:00+02:00 (resuming: false)",
 			stderrMark + streamKeyBegin,
@@ -97,7 +98,7 @@ func TestScrubStreamsReaders(t *testing.T) {
 		}
 		logReadTestSession(t, s, c.at, lines, ms, time.Time{})
 	}
-	_, rows, _ := logReadTestRange(t, e, logQuery{From: logReadTestDay, Steps: []where{keys}})
+	_, rows, _ := logReadTestRange(t, e, logQuery{From: logReadTestDay, Steps: []where{keys, plain, plain2}})
 	if len(rows) < 5 {
 		t.Fatalf("rows: %+v", rows)
 	}
