@@ -35,5 +35,5 @@ sudo unshare --net -- bash -euc '
   echo "network: only lo ($(ip -o link | wc -l) link), no default route, proxy.golang.org unreachable"
   exec runuser -u "$SUDO_USER" -- env PATH="$1/bin:$PATH" sh -euc "cd \"\$1/pkg/src\" && sh scripts/check-dist.sh" sh "$1"
 ' bash "$work"
-say 'PASS offline: check-dist.sh and offline-check.sh of the release passed without a network'
+say "PASS offline $(sha256sum "$new_zip" | cut -c 1-12): check-dist.sh and offline-check.sh of the release passed without a network"
 GUEST

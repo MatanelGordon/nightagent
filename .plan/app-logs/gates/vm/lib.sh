@@ -24,9 +24,15 @@ host_setup() {
   repo=$(pwd -P)
   lib=$repo/.plan/app-logs/gates/vm/lib.sh
   new_zip=$(python3 .plan/harness/gates/release-zip.py) || fail 'Build the release first: make dist with Go 1.26.11.'
-  old_zip=$repo/release/nightagent-0.1.1.zip
+  # This branch replaced release/nightagent-0.1.1.zip with 0.2.0. The main
+  # branch still has it, and NIGHTAGENT_OLD_ZIP can name it.
+  old_zip=${NIGHTAGENT_OLD_ZIP:-$repo/release/nightagent-0.1.1.zip}
+}
+
+# need_old_zip: only the migration check installs 0.1.1.
+need_old_zip() {
   python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).close()' "$old_zip" 2>/dev/null ||
-    fail "$old_zip is not a zip. Run git lfs pull."
+    fail "$old_zip is not a zip. Set NIGHTAGENT_OLD_ZIP to release 0.1.1, such as the one of the main branch after git lfs pull."
 }
 
 # guest ARGS... < VM-PART: runs lib.sh and the VM part in the VM. The script is

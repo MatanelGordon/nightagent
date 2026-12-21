@@ -249,3 +249,9 @@ After review round 2, the merge of pull request 2's latest (Node for schedules) 
 - `1-migration.sh`: PASS — 0.1.1 → 0.2.0 by MIGRATION.md (`service.started … version=0.2.0 … previous_stop=none runs=1`) and back to 0.1.1; the service started each time. The script's edit of the `ZIP=` line now matches the guide's `nightagent-0.2.0.zip`.
 
 Checks 2 to 5 were not run again: their code (the log writer, the journal, the share handling) did not change after their first run apart from review fixes covered by `make test` and `make test-race`. Check 6 still fails for the reason above, which is older than this work.
+
+## After main took pull requests 2 and 4 (2026-12-21)
+
+GitHub squash-merged pull requests 4 and 2 into main. This branch merged #2's last commit (2ab72b7, which holds #4's fix to `install.sh --no-systemd --prefix`) and then main by content: main's tree is exactly that commit's tree. `make dist` with Go 1.26.11 built the zip again, so its `install.sh` has #4's fix. The VM checks now name release 0.1.1 only for the migration check (`need_old_zip`).
+
+PASS offline 9f67ca7decba: check-dist.sh and offline-check.sh of the release passed without a network
