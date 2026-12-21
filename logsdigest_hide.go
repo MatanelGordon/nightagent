@@ -7,11 +7,12 @@ import (
 
 // The texts of rows are hidden before they are cut (specification 6.7). A row
 // shows at most a few hundred characters of a text that may hold megabytes, so
-// only a window of it is hidden: its start or its end, logDigestSlack
-// characters longer than the row shows, so that a secret across the window's
-// edge lies behind what is shown. Hiding makes a text shorter, as [hidden] is
-// shorter than most secrets, so a window that hiding shrank below that is
-// hidden again twice as long, up to the whole text.
+// the known secrets are hidden in all of it, but the forms of keys only in a
+// window: its start or its end, logDigestSlack characters longer than the row
+// shows, so that a key across the window's edge lies behind what is shown.
+// Hiding makes a text shorter, as [hidden] is shorter than most secrets, so a
+// window that hiding shrank below that is hidden again twice as long, up to
+// the whole text.
 
 // logDigestShownHead is the shortest start of a text that holds its first n
 // characters as a row shows them: with each run of blanks and control
@@ -41,21 +42,24 @@ func logDigestShownHead(text string, n int) string {
 // limit characters of the folded text needs. A text with a private key is
 // hidden whole.
 func logDigestHideHead(s *scrubber, text string, limit int) string {
-	return logDigestHideStart(func(window string) string { return s.fresh().text(window) }, text, limit)
+	return logDigestHideStart(s, text, limit)
 }
 
-// logDigestHideStart hides a start of text with hide. The window holds
-// logDigestSlack shown characters more than limit; it is hidden again twice as
-// long while the hidden window keeps no more than that, so that the part of a
-// secret that the window's edge split stays behind the cut at limit.
-func logDigestHideStart(hide func(string) string, text string, limit int) string {
+// logDigestHideStart hides a start of text. The known secrets are hidden in all
+// of it first, as one may be longer than any window. The window holds
+// logDigestSlack shown characters more than limit for the forms of keys; it is
+// hidden again twice as long while the hidden window keeps no more than that,
+// so that the part of a key that the window's edge split stays behind the cut
+// at limit.
+func logDigestHideStart(s *scrubber, text string, limit int) string {
 	if strings.Contains(text, "PRIVATE KEY") {
-		return hide(text)
+		return s.fresh().text(text)
 	}
 	keep := limit + logDigestSlack
+	text = logDigestValues(s, text, keep)
 	for n := keep; ; n *= 2 {
 		window := logDigestShownHead(text, n)
-		hidden := hide(window)
+		hidden := s.fresh().text(window)
 		if len(window) == len(text) || len(logDigestShownHead(hidden, keep)) < len(hidden) {
 			return hidden
 		}
@@ -63,14 +67,16 @@ func logDigestHideStart(hide func(string) string, text string, limit int) string
 }
 
 // logDigestHideTail is the end of a text: its secrets hidden, then cut to limit
-// characters that begin with … when something was cut. The window is hidden
-// again twice as long while hiding left no more than logDigestSlack characters
-// in front of the end that is shown.
+// characters that begin with … when something was cut. The known secrets are
+// hidden in all of it first; the window is hidden again twice as long while
+// hiding left no more than logDigestSlack characters in front of the end that
+// is shown.
 func logDigestHideTail(s *scrubber, text string, limit int) string {
 	if strings.Contains(text, "PRIVATE KEY") {
 		return logDigestTailCut(s.fresh().text(text), limit)
 	}
 	keep := limit + logDigestSlack
+	text = logDigestValues(s, text, keep)
 	for n := keep; ; n *= 2 {
 		window := logDigestTail(text, n)
 		hidden := s.fresh().text(window)
@@ -78,4 +84,15 @@ func logDigestHideTail(s *scrubber, text string, limit int) string {
 			return logDigestTailCut(hidden, limit)
 		}
 	}
+}
+
+// logDigestValues hides the known secrets in a text that a window of keep
+// characters may cut. A known secret has no bound on its length, so a window
+// that splits one could show its start; replacing them all is quick, unlike
+// the patterns of the forms of keys, which are tried in the window only.
+func logDigestValues(s *scrubber, text string, keep int) string {
+	if s.values == nil || len(text) <= keep {
+		return text // the window holds all of it
+	}
+	return s.values.Replace(text)
 }
