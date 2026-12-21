@@ -4,9 +4,10 @@
 // the server takes them, the address of a range request, the SQL of a filter (the
 // view of the list and the text of Show as SQL), and what an added read changes in
 // what the page says is loaded (specification F3, G4); and how the bytes of a
-// range become blocks for SQLite.
+// range become blocks for SQLite; and one part of a row's full text.
 (() => {
   const BLOCK_BYTES = 1024 * 1024;
+  const NOT_OURS = 'Something in front of NightAgent answered instead, such as a sign-in page.';
   const timeOf = value => value === null || value === undefined || value === '' ? NaN : value instanceof Date ? value.getTime() : typeof value === 'number' ? value : Date.parse(value);
   const isoOf = value => typeof value === 'string' && Number.isNaN(Date.parse(value)) ? value : new Date(timeOf(value)).toISOString();
   const sourceOf = ref => ref.startsWith('a:') ? 'app' : ref.slice(2).split(':').slice(0, -2).join(':');
@@ -80,6 +81,30 @@
     return {complete: false, moreFrom: earlier.moreFrom || was.moreFrom || now.moreFrom, reason, message: earlier.message};
   }
 
+  // The sessions added only in part, after a read (mode as in settle): a read of
+  // every source that ends complete leaves none; a session read that did not end
+  // makes its sessions partial until a read of them ends.
+  function partialAfter(partial, steps, mode, reason, complete) {
+    if (mode === 'whole') return complete ? [] : partial;
+    if (mode !== 'part') return partial;
+    const others = partial.filter(source => !steps.includes(source));
+    return reason ? [...others, ...steps] : others;
+  }
+
+  // One part of the full text or the original line of a session row, from
+  // api/logs/raw → {text, next, total}. An answer that is not NightAgent's, such as
+  // the sign-in page of a proxy in front of it, fails like a refusal. An error has
+  // short, the status or a few words, for a line that has little room.
+  async function rawPart({ref, view, offset, length}, signal) {
+    const response = await fetch('api/logs/raw?' + new URLSearchParams({ref, view, offset: String(offset), length: String(length)}), {signal, cache: 'no-store'});
+    const answer = await response.json().catch(() => null);
+    const failed = (message, short) => Object.assign(new Error(message), {status: response.status, short});
+    if (response.status === 404) throw failed('The file of this row has been removed.', '404');
+    if (!response.ok) throw failed(answer?.error || 'The server answered ' + response.status + '.', String(response.status));
+    if (typeof answer?.text !== 'string' || !Number.isFinite(answer.next) || !Number.isFinite(answer.total)) throw failed(NOT_OURS, "not NightAgent's answer");
+    return answer;
+  }
+
   // ---- The SQL of a filter ----------------------------------------------------
 
   function literal(value) {
@@ -130,5 +155,5 @@
     return 'select * from logs' + (parts.length ? '\nwhere ' + parts.join('\n  and ') : '') + '\norder by ts, id';
   }
 
-  window.logsDBParts = Object.freeze({timeOf, isoOf, sourceOf, chosen, coversRange, rangeQuery, rangeFrom, readBlocks, joined, viewOf, sqlOf});
+  window.logsDBParts = Object.freeze({timeOf, isoOf, sourceOf, chosen, coversRange, rangeQuery, rangeFrom, readBlocks, joined, partialAfter, rawPart, viewOf, sqlOf});
 })();

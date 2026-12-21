@@ -2,8 +2,8 @@
 
 // Loads that are added to, stopped, full or raced, and coming back to the page
 // (specification F1, F3, F4, G4): an added session keeps what the yellow line says
-// of the load; a session that cannot be added says so and does not count as
-// loaded; at the limit the line keeps a time and Load from needs one; Continue and
+// of the load; a session that cannot be added, or only in part, says so and does
+// not count as loaded; at the limit the line keeps a time and Load from needs one; Continue and
 // an added session can be stopped; Follow waits for a load whose registry is still
 // asked for; Show as SQL runs only when asked; and a new range on a run's address
 // stays when the page is left and opened again with Back. The range comes from
@@ -110,6 +110,50 @@ async function failedAdd(t) {
   assert.equal(stepAsks, 2, 'the session was not asked for again');
   assert.ok((await state(page)).sources.includes(SOURCE));
   await page.close();
+}
+
+// browser-2, a session added only in part (the connection broke off, or the page
+// filled up): it does not count as loaded, so Failed commands asks again for the
+// rest behind what came, or says that only part of the session is there.
+async function partAdded(t) {
+  for (const kind of ['cut', 'full']) {
+    const page = await logsPage(t, 1440);
+    const d = night(Date.now() - 30 * MINUTE);
+    const part = d.session.slice(0, 2); // the failed command is the fourth row
+    const others = d.lines.length - 1; // 300 bytes each
+    const lines = kind === 'cut' ? d.lines : d.lines.map((line, i) => i ? line : JSON.stringify({...JSON.parse(line), bytes: 100 * MB - 1000 - others * 300}));
+    const asked = [];
+    page.serve('range', url => {
+      if (!asksStep(url)) return body(d.head, lines);
+      const after = url.searchParams.getAll('after');
+      asked.push(after);
+      if (after.length) return body(d.head, d.session.slice(d.session.findIndex(line => JSON.parse(line).ref === after[0]) + 1)); // the rest
+      return kind === 'cut' ? [d.head, ...part].join('\n') + '\n' : body(d.head, part, endLine(part, {more_from: iso(tsOf(d.session[2]))})); // as at max_bytes
+    });
+    await page.goto(t.url + '#logs');
+    await settled(page);
+    await listed(page, d.lines.length);
+    const why = kind === 'cut' ? 'the connection broke off.' : 'the page holds the most rows it can.';
+    const incomplete = 'No command failed in the part of this session that could be loaded. Its last 20 rows are shown instead. Only part of the session could be added: ' + why;
+    await failedCommands(page);
+    await note(page).filter({hasText: /failed|could not be added/}).waitFor();
+    assert.equal(await note(page).innerText(), incomplete, kind);
+    assert.deepEqual((await state(page)).partial, [SOURCE], kind + ': the session is not said to be there only in part');
+    await page.evaluate(() => logsPage.setFilter({}));
+    await note(page).filter({hasText: /failed|could not be added/}).waitFor({state: 'detached'});
+    await listed(page, (await state(page)).rows);
+    await failedCommands(page);
+    await note(page).filter({hasText: /failed|could not be added/}).waitFor();
+    if (kind === 'cut') {
+      assert.equal(await note(page).innerText(), 'The command that failed in the session of 02a-refactor.');
+      assert.deepEqual(asked, [[], [JSON.parse(part[1]).ref]], 'the rest was not asked for behind the rows that came');
+      assert.deepEqual((await state(page)).partial, []);
+    } else {
+      assert.equal(await note(page).innerText(), incomplete, 'a full page: the second try does not say that the session is incomplete');
+      assert.equal(asked.length, 1);
+    }
+    await page.close();
+  }
 }
 
 // browser-4: at the limit with a complete load, an added session does not fit and
@@ -289,7 +333,7 @@ async function comeBack(t) {
   await page.close();
 }
 
-const FLOWS = {addAfterCut, failedAdd, limitLine, continueStop, registryRace, showSql, comeBack};
+const FLOWS = {addAfterCut, failedAdd, partAdded, limitLine, continueStop, registryRace, showSql, comeBack};
 
 module.exports = {
   settings: {schedule: {timezone: ZONE}},

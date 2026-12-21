@@ -42,7 +42,7 @@
     return [
       'RANGE ' + at(state.range?.from) + ' to ' + (open ? 'now, open' : at(state.range.to)) + ' ' + zone + ', now ' + at(Date.now()),
       'COMPLETE ' + (state.complete ? 'yes' : 'no, loaded only up to ' + (state.moreFrom ? at(state.moreFrom) : 'where it stopped')),
-      'SESSIONS LOADED ' + (sessions.map(item => item[0]).join(', ') || 'none') + '; steps in the range: ' + (stepNames.join(', ') || 'none'),
+      'SESSIONS LOADED ' + (sessions.map(item => item[0] + ((state.partial || []).includes(item[0]) ? ' (only part)' : '')).join(', ') || 'none') + '; steps in the range: ' + (stepNames.join(', ') || 'none'),
       'LEVELS ' + levels.map(([level, n]) => level + ' ' + n).join(', '),
       'EVENTS ' + kinds.slice(0, 12).map(([event, n]) => event + ' ' + n).join(', ') + (kinds.length > 12 ? ', …' : ''),
       ...runs.map(([run, total, done, bad, other, started, finished]) => 'RUNS ' + run + ': ' + total + ' steps, ' + done + ' done, ' + bad + ' failed' +

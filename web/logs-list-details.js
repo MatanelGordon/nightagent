@@ -164,18 +164,21 @@
 
     // F1: the session of the step, added when it is not loaded, and only its
     // failed commands; or, when none failed, its last rows. A session that could
-    // not be added is said with the reason, and nothing is filtered.
+    // not be added is said with the reason, and nothing is filtered. One that came
+    // only in part is asked for again, behind what came; while it is incomplete,
+    // the note says so.
     async function failedCommands(row) {
       const source = row.run + '/' + row.step;
       const state = logsDB.state;
       close(false);
       let session = (await stepOf(row))?.session;
       let partly = '';
-      if (session !== 'removed' && session !== 'none' && !state.range?.allSteps && !(state.sources || []).includes(source)) {
+      const partial = state.partial.includes(source);
+      if (session !== 'removed' && session !== 'none' && !state.range?.allSteps && (partial || !state.sources.includes(source))) {
         list.said('Adding the session of ' + stepName(row.step) + '…');
         const added = await logsPage.addStep(row.run, row.step);
         if (added.reason === 'replaced') return;
-        if (!added.added) {
+        if (!added.added && !partial) {
           list.said('The session of ' + stepName(row.step) + ' could not be added: ' + added.message);
           list.goTo(list.active(), true);
           return;
@@ -197,7 +200,8 @@
       } else {
         const last = {run: row.run, step: row.step, sql: 'select id from logs where run = ' + literal(row.run) + ' and step = ' + literal(row.step) + " and area = 'session' order by ts desc, id desc limit " + LAST_ROWS};
         await list.setFilter(last);
-        list.said('No command failed in this session. Its last ' + LAST_ROWS + ' rows are shown instead.' + after, [], JSON.stringify(tidy(last)));
+        const where = partly ? 'the part of this session that could be loaded' : 'this session';
+        list.said('No command failed in ' + where + '. Its last ' + LAST_ROWS + ' rows are shown instead.' + after, [], JSON.stringify(tidy(last)));
       }
       list.goTo(0, true);
     }
@@ -217,12 +221,9 @@
     // The full text or the original line of a session row, in parts.
     async function raw(row, view, offset) {
       const box = section.querySelector('.logs-raw');
-      const address = 'api/logs/raw?' + new URLSearchParams({ref: row.ref, view, offset: String(offset), length: String(RAW_LENGTH)});
       let answer;
       try {
-        const response = await fetch(address, {cache: 'no-store'});
-        answer = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(response.status === 404 ? 'The file of this row has been removed.' : answer.error || 'The server answered ' + response.status + '.');
+        answer = await logsDB.raw({ref: row.ref, view, offset, length: RAW_LENGTH});
       } catch (error) {
         if (selected === row) box.replaceChildren(el('p', {class: 'logs-said'}, error.message));
         return;
