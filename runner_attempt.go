@@ -104,7 +104,7 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 		return outcome{err: err}, end
 	}
 	steps.write(fmt.Sprintf("[NightAgent] attempt at %s (resuming: %t)", in.at.Format(time.RFC3339), in.session != ""))
-	o = e.runHarness(ctx, s, j, input, in, harnessEnv(s, repo), workdir, steps.write)
+	o = e.runHarness(ctx, s, j, input, in, append(harnessEnv(s, repo), stepEnv(s, j)...), workdir, steps.write)
 	if o.err != nil {
 		steps.write("[NightAgent] " + o.err.Error())
 	}
