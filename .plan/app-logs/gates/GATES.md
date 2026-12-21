@@ -58,6 +58,6 @@ The browser checks need `NIGHTAGENT_PLAYWRIGHT` to name a `playwright-core` fold
 ## Delivery
 
 - [ ] Two review rounds ran over the whole change, and the last has no open finding of high weight
-      CHECK: test -s .plan/app-logs/reviews/round1.md && test -s .plan/app-logs/reviews/round2.md && ! grep -Eq '^\| *(CRITICAL|HIGH) *\|.*\| *open *\|' .plan/app-logs/reviews/round2.md
+      CHECK: test -s .plan/app-logs/reviews/round1.md && test -s .plan/app-logs/reviews/round2.md && test -s .plan/app-logs/reviews/round2-verify.md && ! grep -Eiq '^\| [a-z0-9-]+ \| (CRITICAL|HIGH) \|.*\| *open' .plan/app-logs/reviews/round1.md .plan/app-logs/reviews/round2.md && ! grep -Eq '^\| [a-z0-9-]+ \| (CRITICAL|HIGH) \|.*\| *NOT FIXED' .plan/app-logs/reviews/round2-verify.md
 - [ ] The pull request is open and its check "Unit tests" passed on the last commit
       CHECK: gh pr view feat/app-logs --json state,headRefOid,statusCheckRollup --jq 'select(.state=="OPEN") | .statusCheckRollup[] | select(.name=="Unit tests") | .conclusion' | grep -qx SUCCESS
