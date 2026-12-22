@@ -31,6 +31,8 @@ The QA step is agent-neutral. Claude Code runs it today, and any other CLI agent
 - `lint_files REGEX` lists this run's files: by default those changed against the merge base with `LINT_BASE` (default `origin/main`) plus untracked files; with `--all`, every tracked file. `vendor/`, `web/vendor`, `web/fonts`, `web/dist`, `build/` and `node_modules` are always skipped.
 - `lint_fetch NAME VERSION URL SHA256 [MEMBER]` downloads a pinned binary into `build/lint-tools` and verifies its SHA-256. Each tool script pins its version, and one checksum per platform: linux_amd64 and linux_arm64 at least, darwin_arm64 when the tool publishes it. `LINT_USE_PATH=1` uses tools from PATH instead, for offline machines.
 - `lint_report NAME STATUS` prints the summary line.
+- **Ratchet:** `lint_ratchet TOOL` reads findings as `path<TAB>rule<TAB>message` on stdin and fails only on findings beyond `scripts/lint/baseline/TOOL.tsv` (`count<TAB>path<TAB>rule`). So old problems never block a PR that touches an old file, and new ones always do. `LINT_BASELINE=update scripts/lint/TOOL.sh --all` writes the baseline. Formatters report an unformatted file as rule `format`. Under `--fix` they leave baselined files alone (`lint_baselined TOOL PATH format`), so touching an old file never reformats it.
+- Every tool must pass `scripts/lint/<tool>.sh --all` on this branch: either clean, or with its baseline committed. Each owner writes its own `scripts/lint/baseline/<tool>.tsv`, generated on `feat/ci`'s base, which is `main`.
 - `run.sh` runs every `scripts/lint/*.sh` except `lib` and `run`, or the tools named after it. The Makefile targets are `lint`, `lint-all`, `fmt` (`--fix`) and `hooks`, and `TOOLS=go` picks one tool.
 - Tool names, which are also the job names "Lint (<name>)" in CI: `go`, `shell`, `python`, `docker`, `actions`, `js`, `secrets`.
 
@@ -38,10 +40,10 @@ The QA step is agent-neutral. Claude Code runs it today, and any other CLI agent
 | Owner | Files |
 |---|---|
 | coordinator (base) | `scripts/lint/lib.sh`, `scripts/lint/run.sh`, `Makefile` targets, this plan |
-| ci-lint-go | `.golangci.yml`, `scripts/lint/go.sh` |
-| ci-lint-scripts | `scripts/lint/shell.sh`, `scripts/lint/python.sh`, `scripts/lint/docker.sh`, `scripts/lint/actions.sh`, `.shellcheckrc`, `ruff.toml`, `.hadolint.yaml` |
-| ci-lint-js | `scripts/lint/js.sh`, `tools/lint/package.json`, `tools/lint/package-lock.json`, `eslint.config.mjs`, `.prettierrc.json`, `.prettierignore` |
-| ci-repo | `.github/workflows/lint.yml`, `.github/workflows/security.yml`, `.github/dependabot.yml`, `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/**`, `scripts/lint/secrets.sh`, `.gitleaks.toml`, `scripts/git-hooks/pre-commit`, `.editorconfig`, `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md`, a "Development" section in `README.md`, `CHANGELOG.md` |
+| ci-lint-go | `.golangci.yml`, `scripts/lint/go.sh`, `scripts/lint/baseline/go.tsv` |
+| ci-lint-scripts | `scripts/lint/shell.sh`, `scripts/lint/python.sh`, `scripts/lint/docker.sh`, `scripts/lint/actions.sh`, `.shellcheckrc`, `ruff.toml`, `.hadolint.yaml`, `scripts/lint/baseline/{shell,python,docker,actions}.tsv` |
+| ci-lint-js | `scripts/lint/js.sh`, `tools/lint/package.json`, `tools/lint/package-lock.json`, `eslint.config.mjs`, `.prettierrc.json`, `.prettierignore`, `scripts/lint/baseline/js.tsv` |
+| ci-repo | `.github/workflows/lint.yml`, `.github/workflows/security.yml`, `.github/dependabot.yml`, `.github/pull_request_template.md`, `.github/ISSUE_TEMPLATE/**`, `scripts/lint/secrets.sh`, `.gitleaks.toml`, `scripts/lint/baseline/secrets.tsv` (must stay empty: a secret is never baselined), `scripts/git-hooks/pre-commit`, `.editorconfig`, `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md`, a "Development" section in `README.md`, `CHANGELOG.md` |
 | ci-pr-qa | `.github/workflows/pr-qa.yml`, `scripts/pr-qa/**`, `testdata/pr-qa/**`, `docs/PR-QA.md`, `.gitignore` (build output of pr-qa only) |
 
 ## Rules for every owner

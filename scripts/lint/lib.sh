@@ -94,3 +94,43 @@ lint_report() {
   if [ "$2" = 0 ]; then echo "lint $1: clean"; else echo "lint $1: problems found" >&2; fi
   return "$2"
 }
+
+# The ratchet. Old code has problems that no one should have to fix just to
+# touch a file, so each tool keeps a baseline of the problems main already has,
+# in scripts/lint/baseline/<tool>.tsv, as lines "count<TAB>path<TAB>rule".
+#
+# lint_ratchet TOOL reads findings on stdin, one per line as
+# "path<TAB>rule<TAB>message", and prints the findings beyond what the baseline
+# allows for each path and rule. It returns 1 when it printed any.
+# A formatter reports an unformatted file as "path<TAB>format<TAB>…".
+# LINT_BASELINE=update writes the baseline from the findings instead (run it
+# with --all, on main, when a change is meant to accept the current state).
+lint_ratchet() {
+  local tool=$1 file="$LINT_ROOT/scripts/lint/baseline/$1.tsv" findings
+  findings=$(cat)
+  if [ "${LINT_BASELINE:-}" = update ]; then
+    mkdir -p "$(dirname "$file")"
+    if [ -n "$findings" ]; then
+      printf '%s\n' "$findings" | awk -F'\t' '{n[$1 "\t" $2]++} END {for (k in n) print n[k] "\t" k}' | LC_ALL=C sort -k2 >"$file"
+    else
+      : >"$file"
+    fi
+    echo "lint $tool: baseline written ($(wc -l <"$file" | tr -d ' ') entries)"
+    return 0
+  fi
+  [ -n "$findings" ] || return 0
+  local new
+  new=$(printf '%s\n' "$findings" | awk -F'\t' -v base="$file" '
+    BEGIN { while ((getline line < base) > 0) { split(line, f, "\t"); allow[f[2] "\t" f[3]] = f[1] } }
+    { key = $1 "\t" $2; seen[key]++; if (seen[key] > allow[key]) print $1 ": " $2 ": " $3 }')
+  [ -z "$new" ] && return 0
+  printf '%s\n' "$new"
+  return 1
+}
+
+# lint_baselined TOOL PATH RULE succeeds when the baseline allows RULE in PATH,
+# so a formatter can leave an old unformatted file alone under --fix.
+lint_baselined() {
+  local file="$LINT_ROOT/scripts/lint/baseline/$1.tsv"
+  [ -f "$file" ] && awk -F'\t' -v p="$2" -v r="$3" '$2 == p && $3 == r {found = 1} END {exit !found}' "$file"
+}
