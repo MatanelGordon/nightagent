@@ -182,6 +182,10 @@ func (s *logReadSession) read() error {
 		s.ended = true
 		return nil
 	}
+	if waits, err := s.waits(at, ms, long); err != nil || waits {
+		s.ended, s.failed = true, err != nil
+		return err // the next request reads this line again
+	}
 	if long {
 		if s.inRange(at, ms) {
 			s.stats.damaged++ // above what execute itself reads
@@ -220,6 +224,17 @@ func (s *logReadSession) read() error {
 		s.rows = append(s.rows, row)
 	}
 	return nil
+}
+
+// waits says whether the line at at, of time ms, and the rest wait for the next
+// request, as the lines at or after to do: its rows are sent, its step is
+// running, and its attempt began less than logIDsWait ago without its harness
+// having said its session yet. A download does not wait.
+func (s *logReadSession) waits(at, ms int64, long bool) (bool, error) {
+	if long || !s.step.running || s.q.Format != "" || !s.inRange(at, ms) {
+		return false, nil
+	}
+	return s.idsOf().waits(s.file, at, s.step.session, time.Now())
 }
 
 // idsOf are the sessions of the lines that this request reads: those of every

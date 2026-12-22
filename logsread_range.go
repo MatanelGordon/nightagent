@@ -50,6 +50,7 @@ type logReadWork struct {
 type logReadStep struct {
 	attempts int    // its attempts
 	session  string // the harness session it saved last
+	running  bool   // an attempt of it is on, so its step log grows
 }
 
 // logRange gives the state line, then every row of the range in time order, and
@@ -174,7 +175,7 @@ func (e *engine) logReadPlan(q logQuery) logReadWork {
 			}
 			if (overlaps && q.AllSteps || wanted[at]) && safeName(at.Step) {
 				plan.sessions = append(plan.sessions, at)
-				plan.steps[at] = logReadStep{attempts: p.Attempts, session: p.Session}
+				plan.steps[at] = logReadStep{attempts: p.Attempts, session: p.Session, running: p.Status == "running"}
 			}
 		}
 	}

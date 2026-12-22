@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -68,5 +69,53 @@ func TestLogIDsFollowRestart(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestLogIDsFollowWaits: the rows of an attempt that has just begun wait for
+// the next request until its harness says its session, so that Follow, which
+// sends no row twice, sends them with it. They wait at most logIDsWait after
+// the attempt began, and a download does not wait.
+func TestLogIDsFollowWaits(t *testing.T) {
+	now := time.Now()
+	ms := func(seconds int) int64 { return now.Add(time.Duration(seconds) * time.Second).UnixMilli() }
+	attempt := func(seconds int) string {
+		return "[NightAgent] attempt at " + now.Add(time.Duration(seconds)*time.Second).Format(time.RFC3339) + " (resuming: false)"
+	}
+	night := logReadTestRun("2026-12-18_1700", "01a-live.md", "02a-plain.md", "03a-plain.md")
+	for _, p := range night.Steps {
+		p.Status = "running"
+	}
+	e, s := logReadTestEngine(t, night)
+	live := where{Run: night.ID, Step: "01a-live.md"}
+	path := logReadTestSession(t, s, live, []string{attempt(-600), logIDsTestInit("sess-1"), logIDsTestSaid}, []int64{ms(-600), ms(-599), ms(-598)}, time.Time{})
+	q := logQuery{From: now.Add(-time.Hour), Steps: []where{live}}
+	_, first, end := logReadTestRange(t, e, q)
+	q.After = logReadTestAfter(t, end)
+	logReadTestAppend(t, path, ms(-1), attempt(-2), stderrMark+"warming up")
+	if _, rows, next := logReadTestRange(t, e, q); len(rows) != 0 || !reflect.DeepEqual(next.Last, end.Last) {
+		t.Fatalf("before the harness said its id: %v, last %v", logIDsTestSessions(rows), next.Last)
+	}
+	download := logQuery{From: q.From, Steps: q.Steps, Format: "jsonl"}
+	if _, rows, _ := logReadTestRange(t, e, download); len(rows) != 5 || rows[4].Session != "" {
+		t.Fatalf("a download: %v", logIDsTestSessions(rows))
+	}
+	logReadTestAppend(t, path, ms(0), logIDsTestInit("sess-2"), logIDsTestSaid)
+	_, rows, _ := logReadTestRange(t, e, q)
+	if got := strings.Join(logIDsTestSessions(rows), " "); len(rows) != 4 || strings.Count(got, "/sess-2") != 4 {
+		t.Fatalf("with the id: %s", got)
+	}
+	_, whole, _ := logReadTestRange(t, e, logQuery{From: q.From, Steps: q.Steps})
+	logReadTestSame(t, "Follow that waited", append(first, rows...), whole)
+	// A harness that says no id: its rows wait until logIDsWait after the attempt began.
+	for _, c := range []struct {
+		step        string
+		began, rows int
+	}{{"02a-plain.md", -2, 0}, {"03a-plain.md", -int(logIDsWait/time.Second) - 1, 2}} {
+		plain := where{Run: night.ID, Step: c.step}
+		logReadTestSession(t, s, plain, []string{attempt(c.began), "plain words"}, []int64{ms(c.began), ms(c.began)}, time.Time{})
+		if _, rows, _ := logReadTestRange(t, e, logQuery{From: q.From, Steps: []where{plain}}); len(rows) != c.rows || c.rows > 0 && rows[1].Session != "" {
+			t.Errorf("an attempt that began %d s ago: %v", c.began, logIDsTestSessions(rows))
+		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"sync"
 	atomics "sync/atomic"
+	"time"
 )
 
 // The harness session that each line of a step log belongs to (decision D13).
@@ -26,11 +27,17 @@ import (
 // began before it takes the first id that the harness reports in the window,
 // or else, while it is the last piece of the log, the session that run.json
 // saved for the step.
+//
+// A range sends no row twice, so the rows of an attempt that has just begun,
+// whose harness has not said its id yet, wait for the next request: Follow
+// sends them once their session is known, or logIDsWait after the attempt
+// began without one (logReadSession.waits).
 
 const (
-	logIDsLine  = 256 << 10 // a line above this is not read for an id; the harness's own header lines are far shorter
-	logIDsReach = 512 << 10 // a harness says its id in its first lines: one that comes later than this into a piece is not looked for
-	logIDsMost  = 512       // step logs remembered; an arbitrary one goes first
+	logIDsLine  = 256 << 10        // a line above this is not read for an id; the harness's own header lines are far shorter
+	logIDsReach = 512 << 10        // a harness says its id in its first lines: one that comes later than this into a piece is not looked for
+	logIDsMost  = 512              // step logs remembered; an arbitrary one goes first
+	logIDsWait  = 30 * time.Second // the rows of an attempt that began this long ago no longer wait for its harness to say its id
 )
 
 var logIDsAttempt = regexp.MustCompile(`^\[NightAgent\] attempt at \S+ \(resuming: (true|false)\)`)
@@ -44,6 +51,7 @@ type logIDsPiece struct {
 	Resuming bool   // its attempt began by continuing a session
 	ID       string // the session, "" when none is known
 	Unknown  bool   // its id may be in lines that the scan did not read: it began before the scan, or continues one that did
+	Began    int64  // the time its attempt line states, in Unix milliseconds; 0 when it is not known
 }
 
 // logIDs are the pieces of a step log up to where it was scanned. A scan goes
@@ -146,6 +154,23 @@ func (ids *logIDs) session(f *logReadFile, off int64, saved string) (string, err
 	return ids.at(off, saved), nil
 }
 
+// waits says whether the session of the line at off may still come: the line
+// is in the last piece of the log, which has no id yet and began less than
+// logIDsWait before now.
+func (ids *logIDs) waits(f *logReadFile, off int64, saved string, now time.Time) (bool, error) {
+	ids.mu.Lock()
+	defer ids.mu.Unlock()
+	if err := ids.scan(f, off); err != nil {
+		return false, err
+	}
+	n := sort.Search(len(ids.pieces), func(i int) bool { return ids.pieces[i].Off > off })
+	if n == 0 || n < len(ids.pieces) || ids.at(off, saved) != "" || ids.known(off) {
+		return false, nil
+	}
+	since := now.UnixMilli() - ids.pieces[n-1].Began
+	return ids.pieces[n-1].Began > 0 && since >= 0 && since < logIDsWait.Milliseconds(), nil
+}
+
 // all are the pieces of the whole log.
 func (ids *logIDs) all(f *logReadFile) ([]logIDsPiece, error) {
 	ids.mu.Lock()
@@ -165,9 +190,10 @@ func (ids *logIDs) line(line []byte, at int64) {
 	switch match := logIDsAttempt.FindSubmatch(line); {
 	case match != nil:
 		resuming := string(match[1]) == "true"
-		ids.begin(logIDsPiece{Off: at, Attempt: last.Attempt + 1, Resuming: resuming}, *last)
+		began, _ := logReadAttemptMs(line)
+		ids.begin(logIDsPiece{Off: at, Attempt: last.Attempt + 1, Resuming: resuming, Began: began}, *last)
 	case bytes.Equal(line, logIDsLost):
-		ids.begin(logIDsPiece{Off: at, Attempt: last.Attempt}, *last)
+		ids.begin(logIDsPiece{Off: at, Attempt: last.Attempt, Began: last.Began}, *last)
 	case last.ID == "" && (last.Unknown || at-last.Off < logIDsReach) && len(line) > 0 && line[0] == '{':
 		last.ID = readHarnessLine(string(line)).session
 	}
