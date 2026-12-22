@@ -146,7 +146,7 @@ func commandArgs(s *settings, p prompt, session string) ([]string, error) {
 			return nil, err
 		}
 	}
-	return harnessArgs(template, withBranch(body, p.Branch), withBranch(note, p.Branch), session), nil
+	return harnessArgs(template, withBranch(body, p.Branch, p.InRun), withBranch(note, p.Branch, p.InRun), session), nil
 }
 
 // branchName is the chains.branch_pattern of a chain in a run. {date} and
@@ -156,10 +156,11 @@ func branchName(s *settings, runID, chain string) string {
 	return strings.NewReplacer("{date}", runID, "{run_id}", runID, "{chain}", chain).Replace(s.str("chains", "branch_pattern"))
 }
 
-// withBranch fills {branch} in a prompt or a night note. Without a branch the
-// text stays as it is, so a prompt that is not part of a run keeps its words.
-func withBranch(text, branch string) string {
-	if branch == "" {
+// withBranch fills {branch} in a prompt or a night note. Outside a run the text
+// stays as it is, so a prompt that is not part of a run keeps its words. In a
+// run an empty branch_pattern gives an empty name.
+func withBranch(text, branch string, inRun bool) string {
+	if !inRun {
 		return text
 	}
 	return strings.ReplaceAll(text, "{branch}", branch)

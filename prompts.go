@@ -30,6 +30,7 @@ type prompt struct {
 	Ignored bool      `json:"ignored,omitempty"`
 	Body    string    `json:"-"`
 	Branch  string    `json:"-"` // what {branch} becomes, set when the step runs
+	InRun   bool      `json:"-"` // the step runs in a run, so {branch} is filled even when Branch is empty
 	Raw     []byte    `json:"-"`
 	Options overrides `json:"options"`
 }

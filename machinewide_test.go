@@ -180,11 +180,15 @@ func TestBranchNames(t *testing.T) {
 	if got := branchName(s, "2026-12-22_1700", "b"); got != "wip/2026-12-22_1700/2026-12-22_1700-b" {
 		t.Errorf("branch: %s", got)
 	}
-	if got := withBranch("on {branch} and {branch}", "x"); got != "on x and x" {
+	if got := withBranch("on {branch} and {branch}", "x", true); got != "on x and x" {
 		t.Errorf("filled: %s", got)
 	}
-	if got := withBranch("on {branch}", ""); got != "on {branch}" {
-		t.Errorf("no branch: %s", got)
+	if got := withBranch("on {branch}", "", false); got != "on {branch}" {
+		t.Errorf("no run: %s", got)
+	}
+	// In a run an empty pattern means an empty name, so the placeholder goes.
+	if got := withBranch("on [{branch}]", "", true); got != "on []" {
+		t.Errorf("empty name: %s", got)
 	}
 	// A prompt that is not part of a run, such as the harness test, keeps its words.
 	args, err := commandArgs(s, prompt{Body: "stay on {branch}"}, "")
@@ -228,9 +232,13 @@ func TestBranchInPromptAndNightNote(t *testing.T) {
 }
 
 func TestNoGitIsNeeded(t *testing.T) {
-	s := testSettings(t, nil)
-	t.Setenv("PATH", t.TempDir()) // there is no git, and no other program either
-	output := captureOutput(t, func() { doctor(context.Background(), s) })
+	s := testSettings(t, func(c config) { c["report"]["url"] = "" }) // no model to reach
+	t.Setenv("PATH", t.TempDir())                                    // there is no git, and no other program either
+	var failed error
+	output := captureOutput(t, func() { failed = doctor(context.Background(), s) })
+	if failed != nil {
+		t.Errorf("doctor fails without Git: %v\n%s", failed, output)
+	}
 	if strings.Contains(strings.ToLower(output), "git") {
 		t.Errorf("doctor talks about Git:\n%s", output)
 	}
