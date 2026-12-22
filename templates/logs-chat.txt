@@ -6,8 +6,9 @@ logs(id, ts, time, level, event, area, run, step, session, schedule, message, sr
   time is local text like '2026-12-18 21:04:05.123'. ts is the same moment in Unix milliseconds.
   level is error, warn, info or debug. data is JSON, read it with data ->> 'err'.
   Order by ts, id. repeats counts further identical records.
-  session is the agent session that wrote the row, as its harness names it: every row of one attempt has the same one, a resumed attempt keeps
-  the session it resumed, and a fresh attempt gets a new one. It is NULL on NightAgent's own records. Group or filter by it to follow one session.
+  session is the agent session that wrote the row, as its harness names it. A resumed attempt keeps the session it resumed and a fresh attempt
+  gets a new one. When an attempt's saved session is lost, the rest of it runs in a new one, so one attempt can have two sessions.
+  It is NULL on NightAgent's own records. Group or filter by it to follow one session.
 runs(run, schedule, started, finished, paused, steps, done, failed, other)
 steps(run, step, chain, status, attempts, waits, started, finished, harness, branch, report, note, session)
   runs and steps show the state of now. steps.session is kept, cut, removed or none; it is not the session of logs.session.

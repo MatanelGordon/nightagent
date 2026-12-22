@@ -151,7 +151,7 @@ func TestLogDownloadSessions(t *testing.T) {
 	if got := files["2026-12-18_1700/sessions.jsonl"]; got != want {
 		t.Errorf("sessions.jsonl\n%s\nwant\n%s", got, want)
 	}
-	if !strings.Contains(files["2026-12-18_1700/README.txt"], "sessions.jsonl") {
+	if !strings.Contains(files["2026-12-18_1700/README.txt"], "sessions.jsonl  the harness session of each attempt of each step, two for an attempt that lost its saved session") {
 		t.Errorf("README.txt: %s", files["2026-12-18_1700/README.txt"])
 	}
 }
@@ -238,9 +238,13 @@ func TestLogChatPromptNamesSession(t *testing.T) {
 	e, _ := chatTestEngine(t, "http://127.0.0.1:9", nil)
 	prompt, err := logChatPrompt(e.s, logChatAsk{Kind: "action", Question: "What did session sess-a do?", LookupsLeft: 3})
 	must(t, err)
-	for _, want := range []string{"run, step, session, schedule, message", "session is the agent session that wrote the row", "NULL on NightAgent's own records", "where session = '"} {
+	for _, want := range []string{"run, step, session, schedule, message", "session is the agent session that wrote the row", "NULL on NightAgent's own records", "where session = '",
+		"one attempt can have two sessions"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
+	}
+	if strings.Contains(prompt, "every row of one attempt has the same one") {
+		t.Error("the prompt says that an attempt has one session") // an attempt that lost its saved session has two
 	}
 }
