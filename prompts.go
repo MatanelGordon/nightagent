@@ -9,17 +9,20 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"go.yaml.in/yaml/v4"
 )
 
 type overrides struct {
 	Workdir string `yaml:"workdir" json:"workdir,omitempty"`
 	// Repo is read only to warn that it is gone: NightAgent works for a whole machine.
-	Repo       string   `yaml:"repo" json:"-"`
-	Model      string   `yaml:"model" json:"model,omitempty"`
-	ExtraArgs  []string `yaml:"extra_args" json:"extra_args,omitempty"`
-	Timeout    string   `yaml:"timeout" json:"timeout,omitempty"`
-	MaxRetries *int     `yaml:"max_retries" json:"max_retries,omitempty"`
-	SkipReport bool     `yaml:"skip_report" json:"skip_report,omitempty"`
+	// The node tells an empty value from a missing key.
+	Repo       yaml.Node `yaml:"repo" json:"-"`
+	Model      string    `yaml:"model" json:"model,omitempty"`
+	ExtraArgs  []string  `yaml:"extra_args" json:"extra_args,omitempty"`
+	Timeout    string    `yaml:"timeout" json:"timeout,omitempty"`
+	MaxRetries *int      `yaml:"max_retries" json:"max_retries,omitempty"`
+	SkipReport bool      `yaml:"skip_report" json:"skip_report,omitempty"`
 }
 type prompt struct {
 	Name    string    `json:"name"`
