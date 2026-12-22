@@ -65,6 +65,24 @@ Rewrite NightAgent's whole web UI (the app and the Logs page, about 10,000 lines
 
 These go into `docs/DECISIONS.md`; D1, D5 and D6 replace its first line ("Go serves an embedded HTML, CSS and JavaScript UI. Go and the vendored YAML module are sufficient for an offline rebuild.").
 
+## Screens for history and sources (added 2026-12-23)
+
+Two features are being built at the same time, each as its own pull request:
+- `feat/history`: rerun, re-enqueue and a kept history of every prompt; plan in `.plan/history/plan.md`;
+- `feat/sources`: several shared folders and S3-compatible stores, with priorities; plan in `.plan/sources/plan.md`.
+
+Their screens belong to this rewrite. Each plan's "UI requirements" section is the specification, with the binding decisions X1–X4 at the top of each plan.
+
+- **History** (history U1–U11). The History tab sits inside Prompts, at `#prompts/history` and `#prompts/history/<run>/<step>`; the rail stays one list.
+  - U1–U4 (the tab, the list, the selection bar, the details) and U9: **p2-history-ui** owns `web/src/pages/prompts/history/**`.
+  - U5–U7 and U11 (Run again on the Run, Step and Runs pages): **p2-run-flow**.
+  - U10, the Settings section History: **p2-prepare**.
+- **Sources** (sources "UI requirements"). Settings gets a Sources section with one card per connector: add, remove, configure, test the connection, priority, enabled. Secrets are never shown after saving.
+  - **p2-sources-ui** owns `web/src/pages/settings/sources/**`, plus a `web/src/lib/sources/**` client.
+  - It also owns the per-source parts of Prompts: a source column and a picker, as components under `web/src/pages/prompts/sources/**` that p2-prepare's page imports.
+- **p2-prepare** provides the slots: the Inbox | History tabs in Prompts, and the Sources and History entries in Settings' section list. It imports the components the two owners above build.
+- **Order:** p2-history-ui and p2-sources-ui start once `feat/history` and `feat/sources` (or at least their API endpoints) have been merged into `feat/svelte-ui`, and p2-prepare has merged. Their Vitest tests mock the API; the browser suites run against the real service.
+
 ## What must survive (from the inventory of the current UI)
 
 - **Addresses:** `#tonight` (and empty), `#runs`, `#run/<id>`, `#step/<run>/<step>[/rerun]`, `#report/…`, `#page/…`, `#raw/<run>/<step>`, `#night/<run>`, `#responses`, `#prompts`, `#schedules`, `#schedules/new`, `#schedules/<id>`, `#schedules/<id>/edit`, `#settings`, `#logs`, `#logs/run/<id>`, `#logs/step/<run>/<step>`; unknown → `#tonight`. Go writes `#step/…` and `#responses` links.
@@ -123,6 +141,8 @@ These go into `docs/DECISIONS.md`; D1, D5 and D6 replace its first line ("Go ser
 | `web/*.js`, `web/*.css`, `web/vendor/**`, `web/fonts/**` (old) | deleted once nothing serves them | 3 | p3-finish |
 | `docs/screenshots/**` | renewed from the browser suites | 3 | p3-finish |
 | `.devcontainer/devcontainer.json` | the Codespace: Go, Node 24.24, Chromium and its libraries | 1 | p1-foundation |
+| `web/src/pages/prompts/history/**`, `scripts/e2e-history.cjs` | the History tab (history U1–U4, U9) | 2c | p2-history-ui |
+| `web/src/pages/settings/sources/**`, `web/src/pages/prompts/sources/**`, `web/src/lib/sources/**`, `scripts/e2e-sources.cjs` | Sources settings cards, the source column and picker | 2c | p2-sources-ui |
 | `.plan/svelte-ui/**` | this plan, the sketch, progress | all | coordinator |
 
 ## Phases
@@ -178,6 +198,7 @@ make dist && make offline-check                      # in the Linux VM, both zip
 
 ## Amendments
 
+- 2026-12-23: added the screens of `feat/history` and `feat/sources` (section "Screens for history and sources") with two phase-2c owners. Every pull request gets two rounds of review by Codex (gpt-5.6-sol, xhigh), with findings posted as comments on the pull request and fixed between rounds (the owner's rule).
 - 2026-12-22: #5–#8 merged (every commit kept; 30 attribution trailers were removed from #5's messages first). D13's Go side moved to its own pull request, `feat/logs-session`, which runs at the same time as D11 and p1-foundation. Two more features are being planned in `.plan/sources/` and `.plan/history/`; their UI joins this rewrite once the owner approves their plans and screens.
 - 2026-12-22: the owner approved the design and answered Q1–Q3. Order of work: fix the logs tests on #5, merge #5–#8 and the Docker pull request, then D11 and D13 as their own pull requests, then this rewrite. Every change reaches `main` through a pull request. Development runs in a GitHub Codespace; the Mac keeps only the source.
 - 2026-12-22: the owner replaced the per-session Sources picker with two toggles, System and Agent, and asked for a Session column to query by (D13).
