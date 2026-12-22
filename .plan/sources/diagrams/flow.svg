@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 304" role="img" aria-labelledby="t d">
+  <title id="t">Where prompts come from and where outputs go, today and after this plan</title>
+  <desc id="d">Today one share inbox feeds the night run, which writes local results. After this plan several sources, shared folders and S3 buckets, feed a collect step that applies priority and claims; the run still writes local results, and a copy of each step's outputs goes back to its source.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .zone { fill: none; stroke: #d1d9e0; stroke-dasharray: 4 4; }
+    .card { fill: #f6f8fa; stroke: #d1d9e0; }
+    .new { fill: #ddf4ff; stroke: #0969da; }
+    .gone { fill: none; stroke: #818b98; stroke-dasharray: 6 4; }
+    .ask { fill: #fff8c5; stroke: #9a6700; }
+    .ink { fill: #1f2328; }
+    .muted { fill: #59636e; }
+    .wire { fill: none; stroke: #818b98; stroke-width: 1.5; }
+    .tip { fill: #818b98; }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; font-size: 14px; }
+    .small { font-size: 12px; }
+    .caps { font-size: 11px; font-weight: 600; letter-spacing: .08em; }
+    .strong { font-weight: 600; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .zone { stroke: #3d444d; }
+      .card { fill: #151b23; stroke: #3d444d; }
+      .new { fill: #121d2f; stroke: #4493f8; }
+      .gone { stroke: #656c76; }
+      .ask { fill: #272115; stroke: #d29922; }
+      .ink { fill: #f0f6fc; }
+      .muted { fill: #9198a1; }
+      .wire { stroke: #656c76; }
+      .tip { fill: #656c76; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="tip" d="M0 0 L8 4 L0 8 Z"/>
+    </marker>
+  </defs>
+  <rect class="bg" width="720" height="304" rx="8"/>
+
+  <text class="muted caps" x="24" y="36">TODAY</text>
+  <rect class="card" x="24" y="48" width="136" height="48" rx="8"/>
+  <text class="ink" x="92" y="77" text-anchor="middle">Share inbox</text>
+  <path class="wire" d="M160 72 H388" marker-end="url(#arrow)"/>
+  <rect class="card" x="392" y="48" width="136" height="48" rx="8"/>
+  <text class="ink" x="460" y="77" text-anchor="middle">Night run</text>
+  <path class="wire" d="M528 72 H564" marker-end="url(#arrow)"/>
+  <rect class="card" x="568" y="48" width="128" height="48" rx="8"/>
+  <text class="ink" x="632" y="77" text-anchor="middle">Local results</text>
+
+  <text class="muted caps" x="24" y="136">AFTER THIS PLAN</text>
+  <rect class="new" x="24" y="148" width="136" height="56" rx="8"/>
+  <text class="ink strong" x="92" y="172" text-anchor="middle">Sources</text>
+  <text class="muted small" x="92" y="189" text-anchor="middle">folders, S3</text>
+  <path class="wire" d="M160 176 H196" marker-end="url(#arrow)"/>
+  <rect class="new" x="200" y="148" width="152" height="56" rx="8"/>
+  <text class="ink strong" x="276" y="172" text-anchor="middle">Collect</text>
+  <text class="muted small" x="276" y="189" text-anchor="middle">priority, claims</text>
+  <path class="wire" d="M352 176 H388" marker-end="url(#arrow)"/>
+  <rect class="card" x="392" y="148" width="136" height="56" rx="8"/>
+  <text class="ink" x="460" y="172" text-anchor="middle">Night run</text>
+  <text class="muted small" x="460" y="189" text-anchor="middle">one run</text>
+  <path class="wire" d="M528 176 H564" marker-end="url(#arrow)"/>
+  <rect class="card" x="568" y="148" width="128" height="56" rx="8"/>
+  <text class="ink" x="632" y="172" text-anchor="middle">Local results</text>
+  <text class="muted small" x="632" y="189" text-anchor="middle">the original</text>
+  <path class="wire" d="M632 204 V236 H92 V208" marker-end="url(#arrow)"/>
+  <text class="muted small" x="362" y="256" text-anchor="middle">a copy of each step's outputs</text>
+
+  <rect class="new" x="24" y="272" width="12" height="12" rx="3"/>
+  <text class="muted small" x="44" y="283">new in this plan</text>
+</svg>
