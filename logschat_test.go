@@ -227,7 +227,7 @@ func TestLogChatCall(t *testing.T) {
 			t.Errorf("%s: the prompt lacks the question or the events:\n%s", kind, prompt)
 		}
 		for _, d := range append(append([]*eventDef{}, eventList...), sessionEvents...) {
-			if !strings.Contains(prompt, d.Name) {
+			if !d.Retired && !strings.Contains(prompt, d.Name) {
 				t.Errorf("%s: the event %s is not in the prompt", kind, d.Name)
 			}
 		}
