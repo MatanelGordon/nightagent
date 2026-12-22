@@ -23,7 +23,7 @@
   const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   const KINDS = {csv: {label: 'CSV', extension: 'csv'}, jsonl: {label: 'JSON lines', extension: 'jsonl'}};
 
-  // The eight examples of section 8, as they appear in Examples.
+  // The nine examples: the eight of section 8, and the sessions of D13, as they appear in Examples.
   const EXAMPLES = [
     {title: 'Errors and warnings, newest first', sql:
       "select id, time, level, event, step, message\nfrom logs\nwhere level in ('error', 'warn')\norder by ts desc, id desc"},
@@ -46,7 +46,10 @@
       "where event in ('schedule.skipped', 'schedule.missed', 'schedule.waiting')\n   or event = 'schedule.triggered' and data ->> 'late_s' >= 60\norder by ts, id"},
     {title: 'Script evaluations and how long they took', sql:
       "select id, time, schedule, event, data ->> 'duration_ms' as duration_ms,\n  data ->> 'for' as purpose, data ->> 'code' as code\nfrom logs\n" +
-      "where event in ('schedule.evaluated', 'schedule.eval_failed')\norder by ts, id"}
+      "where event in ('schedule.evaluated', 'schedule.eval_failed')\norder by ts, id"},
+    {title: 'What each agent session did', sql:
+      "select session, min(step) as step, count(*) as rows, min(time) as first, max(time) as last,\n  sum(level = 'error') as errors\nfrom logs\n" +
+      "where session is not null\ngroup by session\norder by min(ts)"}
   ];
 
   let root = null; // the element of this part, kept while the tab lives
