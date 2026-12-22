@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"sync"
+	atomics "sync/atomic"
 )
 
 // The harness session that each line of a step log belongs to (decision D13).
@@ -46,7 +47,7 @@ type logIDsPiece struct {
 type logIDs struct {
 	mu      sync.Mutex
 	file    os.FileInfo
-	scanned int64 // every whole line before here is in pieces
+	scanned atomics.Int64 // every whole line before here is in pieces; read without mu by logIDsOf
 	pieces  []logIDsPiece
 }
 
@@ -61,7 +62,7 @@ var logIDsKept = struct {
 func logIDsOf(path string, f *logReadFile) *logIDs {
 	logIDsKept.Lock()
 	defer logIDsKept.Unlock()
-	if ids, ok := logIDsKept.logs[path]; ok && os.SameFile(ids.file, f.info) && f.size() >= ids.scanned {
+	if ids, ok := logIDsKept.logs[path]; ok && os.SameFile(ids.file, f.info) && f.size() >= ids.scanned.Load() {
 		return ids
 	}
 	if len(logIDsKept.logs) >= logIDsMost {
@@ -79,10 +80,10 @@ func logIDsOf(path string, f *logReadFile) *logIDs {
 // f, until enough is known for the line at off: until the piece of the line is
 // closed or has its id. Without off it reads to the end.
 func (ids *logIDs) scan(f *logReadFile, off int64) error {
-	if ids.scanned >= f.size() || off >= 0 && ids.known(off) {
+	if ids.scanned.Load() >= f.size() || off >= 0 && ids.known(off) {
 		return nil
 	}
-	lines := logReadLinesOf(f, ids.scanned, f.size(), logIDsLine)
+	lines := logReadLinesOf(f, ids.scanned.Load(), f.size(), logIDsLine)
 	for {
 		line, at, long, err := lines.next()
 		if errors.Is(err, io.EOF) {
@@ -94,7 +95,7 @@ func (ids *logIDs) scan(f *logReadFile, off int64) error {
 		if !long {
 			ids.line(line, at)
 		}
-		ids.scanned = lines.offset
+		ids.scanned.Store(lines.offset)
 		if off >= 0 && ids.known(off) {
 			return nil
 		}
@@ -104,7 +105,8 @@ func (ids *logIDs) scan(f *logReadFile, off int64) error {
 // known says whether the session of the line at off is settled by what was
 // scanned: it is behind that line and the piece has an id or is closed.
 func (ids *logIDs) known(off int64) bool {
-	if ids.scanned <= off {
+	scanned := ids.scanned.Load()
+	if scanned <= off {
 		return false
 	}
 	n := sort.Search(len(ids.pieces), func(i int) bool { return ids.pieces[i].Off > off })
@@ -115,7 +117,7 @@ func (ids *logIDs) known(off int64) bool {
 		return false // only lines too long to read so far
 	}
 	last := ids.pieces[n-1]
-	return last.ID != "" || ids.scanned >= last.Off+logIDsReach
+	return last.ID != "" || scanned >= last.Off+logIDsReach
 }
 
 // session is the session of the line that begins at off, "" when none is

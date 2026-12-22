@@ -7,6 +7,7 @@ import (
 	"io"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -190,6 +191,46 @@ func TestLogIDsReach(t *testing.T) {
 		if row.Session != "" {
 			t.Fatalf("a late id was taken: %v", logIDsTestSessions(rows))
 		}
+	}
+}
+
+// Requests at the same time share what was scanned of a step log, such as two
+// ranges, or a range and the ZIP of its run: one scans while another looks the
+// log up, without a data race (make test-race).
+func TestLogIDsConcurrent(t *testing.T) {
+	night := logReadTestRun("2026-12-18_1700", "01a-busy.md")
+	_, s := logReadTestEngine(t, night)
+	lines := []string{logIDsTestFresh, logIDsTestInit("sess-C")}
+	for len(lines) < 400 {
+		lines = append(lines, logIDsTestSaid)
+	}
+	path := logReadTestSession(t, s, where{Run: night.ID, Step: "01a-busy.md"}, lines, nil, time.Time{})
+	f, err := logReadOpen(path)
+	must(t, err)
+	defer f.Close()
+	var offsets []int64
+	for at, i := int64(0), 0; i < len(lines); i++ {
+		offsets = append(offsets, at)
+		at += int64(len(lines[i]) + 1)
+	}
+	var wg sync.WaitGroup
+	failed := make(chan string, 4)
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for _, off := range offsets {
+				if id, err := logIDsOf(path, f).session(f, off); err != nil || id != "sess-C" {
+					failed <- fmt.Sprintf("at %d: %q %v", off, id, err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(failed)
+	for problem := range failed {
+		t.Error(problem)
 	}
 }
 
