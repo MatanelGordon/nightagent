@@ -20,8 +20,12 @@ import (
 // that the harness reports within logIDsReach bytes of its start.
 //
 // The pieces are found by their own scan of the log, not by the digest, so that
-// a request which begins inside the log, or after a restart, knows the id of a
-// line before its window.
+// a request which begins inside the log knows the id of a line before its
+// window. After a restart a request behind a row reads only the window before
+// that row (specification 7.2), and its scan begins there too: the piece that
+// began before it takes the first id that the harness reports in the window,
+// or else, while it is the last piece of the log, the session that run.json
+// saved for the step.
 
 const (
 	logIDsLine  = 256 << 10 // a line above this is not read for an id; the harness's own header lines are far shorter
@@ -39,11 +43,13 @@ type logIDsPiece struct {
 	Attempt  int    // the attempt it belongs to, 0 before the first attempt line
 	Resuming bool   // its attempt began by continuing a session
 	ID       string // the session, "" when none is known
+	Unknown  bool   // its id may be in lines that the scan did not read: it began before the scan, or continues one that did
 }
 
 // logIDs are the pieces of a step log up to where it was scanned. A scan goes
 // no further than a row needs: to the end of the piece of its line, or as far
-// as the harness takes to say its id.
+// as the harness takes to say its id. A scan that began inside the log goes to
+// the end of an unknown piece without an id.
 type logIDs struct {
 	mu      sync.Mutex
 	file    os.FileInfo
@@ -73,6 +79,14 @@ func logIDsOf(path string, f *logReadFile) *logIDs {
 	}
 	ids := &logIDs{file: f.info}
 	logIDsKept.logs[path] = ids
+	return ids
+}
+
+// logIDsFrom are the pieces of a step log from start on, for a request that
+// reads only from there: the first one began before it.
+func logIDsFrom(f *logReadFile, start int64) *logIDs {
+	ids := &logIDs{file: f.info, pieces: []logIDsPiece{{Off: start, Unknown: true}}}
+	ids.scanned.Store(start)
 	return ids
 }
 
@@ -117,18 +131,19 @@ func (ids *logIDs) known(off int64) bool {
 		return false // only lines too long to read so far
 	}
 	last := ids.pieces[n-1]
-	return last.ID != "" || scanned >= last.Off+logIDsReach
+	return last.ID != "" || !last.Unknown && scanned >= last.Off+logIDsReach
 }
 
 // session is the session of the line that begins at off, "" when none is
-// known, reading the step log as far as that needs.
-func (ids *logIDs) session(f *logReadFile, off int64) (string, error) {
+// known, reading the step log as far as that needs. saved is the session that
+// run.json saved for the step.
+func (ids *logIDs) session(f *logReadFile, off int64, saved string) (string, error) {
 	ids.mu.Lock()
 	defer ids.mu.Unlock()
 	if err := ids.scan(f, off); err != nil {
 		return "", err
 	}
-	return ids.at(off), nil
+	return ids.at(off, saved), nil
 }
 
 // all are the pieces of the whole log.
@@ -150,27 +165,35 @@ func (ids *logIDs) line(line []byte, at int64) {
 	switch match := logIDsAttempt.FindSubmatch(line); {
 	case match != nil:
 		resuming := string(match[1]) == "true"
-		ids.begin(logIDsPiece{Off: at, Attempt: last.Attempt + 1, Resuming: resuming}, last.ID)
+		ids.begin(logIDsPiece{Off: at, Attempt: last.Attempt + 1, Resuming: resuming}, *last)
 	case bytes.Equal(line, logIDsLost):
-		ids.begin(logIDsPiece{Off: at, Attempt: last.Attempt}, "")
-	case last.ID == "" && at-last.Off < logIDsReach && len(line) > 0 && line[0] == '{':
+		ids.begin(logIDsPiece{Off: at, Attempt: last.Attempt}, *last)
+	case last.ID == "" && (last.Unknown || at-last.Off < logIDsReach) && len(line) > 0 && line[0] == '{':
 		last.ID = readHarnessLine(string(line)).session
 	}
 }
 
-// begin opens a piece. One that continues a session starts with its id.
-func (ids *logIDs) begin(piece logIDsPiece, before string) {
+// begin opens a piece. One that continues a session starts with the id of the
+// piece before, and is unknown as long as that one is.
+func (ids *logIDs) begin(piece logIDsPiece, before logIDsPiece) {
 	if piece.Resuming {
-		piece.ID = before
+		piece.ID, piece.Unknown = before.ID, before.Unknown && before.ID == ""
 	}
 	ids.pieces = append(ids.pieces, piece)
 }
 
-// at is the session of the line that begins at off, "" when none is known.
-func (ids *logIDs) at(off int64) string {
+// at is the session of the line that begins at off, "" when none is known. An
+// unknown piece without an id that is the last one of what was scanned, which
+// is then the whole log, takes the session saved in run.json: it is that of the
+// attempt that wrote the last line, and stays its id when the log goes on.
+func (ids *logIDs) at(off int64, saved string) string {
 	n := sort.Search(len(ids.pieces), func(i int) bool { return ids.pieces[i].Off > off })
 	if n == 0 {
 		return ""
 	}
-	return ids.pieces[n-1].ID
+	piece := &ids.pieces[n-1]
+	if piece.ID == "" && piece.Unknown && n == len(ids.pieces) {
+		piece.ID = saved
+	}
+	return piece.ID
 }

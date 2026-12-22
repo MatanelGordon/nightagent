@@ -79,9 +79,7 @@ func TestLogRowSessions(t *testing.T) {
 		check(t, rows)
 	})
 	t.Run("a range inside the logs, after a restart", func(t *testing.T) {
-		logIDsKept.Lock()
-		logIDsKept.logs = map[string]*logIDs{}
-		logIDsKept.Unlock()
+		logReadTestForget()
 		inside := q
 		inside.From = logReadTestDay.Add(21 * time.Second)
 		_, rows, _ := logReadTestRange(t, e, inside)
@@ -220,7 +218,7 @@ func TestLogIDsConcurrent(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for _, off := range offsets {
-				if id, err := logIDsOf(path, f).session(f, off); err != nil || id != "sess-C" {
+				if id, err := logIDsOf(path, f).session(f, off, ""); err != nil || id != "sess-C" {
 					failed <- fmt.Sprintf("at %d: %q %v", off, id, err)
 					return
 				}

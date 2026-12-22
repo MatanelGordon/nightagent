@@ -165,7 +165,8 @@ How the session of a row is found, from the step log:
 - A part that **continues** a session (`resuming: true`) has the session of the part before it. A part that **starts fresh**, also after a lost session, has the first id its harness reports, so a lost session gives the rest of that attempt a new one.
 - The lines of a part before the harness reports its id belong to it too, such as the line that says the attempt began.
 - If the harness reports no id within the first 512 KB of a part, or prints plain text without any, the rows of that part have no session. A resumed part that reports no id keeps the one it resumed.
-- The same row has the same session in every request, also when a range begins in the middle of a step log or after a restart of the service.
+- The same row has the same session in every request, also when a range begins in the middle of a step log.
+- After a restart of the service, Follow behind a row reads only the 4 MB before that row, as it does for the open tool calls. A part that began before them then has the first id its harness reports in those 4 MB, or, while it is the last part of the step log, the session that `run.json` saved for the step.
 
 The JSON lines of a range and of a download, the text download and the details of a row carry it. The ZIP of a run has `sessions.jsonl`, with one line for each attempt of each step: `{"step":"02a-refactor.md","attempt":2,"resuming":true,"session":"…"}`.
 
