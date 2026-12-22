@@ -40,7 +40,7 @@ async function settingsTabs(page, values) {
     assert.equal(await page.getByRole('tabpanel',{name,exact:true}).count(),1,'the tab shows another section');
   };
   const focused = locator => locator.evaluate(element => element === document.activeElement);
-  const names = ['Schedule','Budget & retries','Chains & Git','Harness','Claude setup','Report model','Logs','Recurring prompts','Folders','Server'];
+  const names = ['Schedule','Budget & retries','Chains','Harness','Claude setup','Report model','Logs','Recurring prompts','Folders','Server'];
   assert.deepEqual(await page.getByRole('tab').allInnerTexts(),names);
   const shown = [];
   for (const name of names) {
@@ -128,8 +128,8 @@ async function settingsTabs(page, values) {
   for (const [name,label,typed,message] of [
     ['Budget & retries','Retry minutes','',/Retry minutes requires a number/],
     ['Schedule','Days','Sunday',/Days requires a JSON array/],
-    ['Chains & Git','Pattern','one',/chains\.pattern needs three capture groups/],
-    ['Chains & Git','Max parallel chains','0',/chains\.max_parallel_chains must be at least 1/],
+    ['Chains','Pattern','one',/chains\.pattern needs three capture groups/],
+    ['Chains','Prompts at once','0',/chains\.max_parallel_chains must be at least 1/],
     ['Report model','Temperature','3',/report\.temperature must be from 0 to 2/]
   ]) {
     await tab(name).click();

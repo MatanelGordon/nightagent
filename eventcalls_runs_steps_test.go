@@ -74,15 +74,6 @@ var _ = addEventCases(
 			t.Fatalf("retrying: %+v", retrying)
 		}
 	}},
-	eventCase{event: "step.retrying", variant: "no repository", cause: func(t *testing.T, got *capturedEvents) {
-		s := quietSettings(t, func(c config) { c["chains"]["repo"] = t.TempDir() })
-		e, id := startNight(t, s, map[string]string{"1a-work.md": "Work"})
-		finish(t, e, id, ended)
-		retrying := oneAbout(t, got, "step.retrying", "1a-work.md")
-		if !is(retrying, "phase", "prepare") || !is(retrying, "git", "worktree") || !lacks(retrying, "exit_code", "last_lines") {
-			t.Fatalf("retrying: %+v", retrying)
-		}
-	}},
 	eventCase{event: "step.retrying", variant: "no program", cause: func(t *testing.T, got *capturedEvents) {
 		s := quietSettings(t, func(c config) {
 			c["harness"]["command"] = []string{filepath.Join(t.TempDir(), "missing-harness"), "{prompt}"}

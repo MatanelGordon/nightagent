@@ -26,7 +26,6 @@ func TestSettingsErrorsNameTheSetting(t *testing.T) {
 		{"chains.pattern", "("},
 		{"chains.pattern", "(a)"},
 		{"chains.max_parallel_chains", 0},
-		{"chains.cleanup_days", -1},
 		{"harness.timeout", "-1s"},
 		{"harness.command", []string{}},
 		{"harness.resume_command", []string{"claude"}},

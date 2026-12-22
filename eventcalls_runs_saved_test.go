@@ -156,35 +156,3 @@ func TestSavedBeforeControl(t *testing.T) {
 		}
 	}
 }
-
-// TestSavedStartCommit: a start commit that cannot be saved stops the attempt
-// as a session that cannot be saved does: no step.retrying that promises
-// another attempt, and the step stays running until a restart.
-func TestSavedStartCommit(t *testing.T) {
-	got := captureEvents(t)
-	dir := t.TempDir()
-	harness, shim := filepath.Join(dir, "commit"), filepath.Join(dir, "git")
-	must(t, os.WriteFile(harness, []byte(committing), 0700))
-	// rev-parse puts a folder in place of run.json, so the start commit cannot be saved.
-	must(t, os.WriteFile(shim, []byte("#!/bin/sh\nif [ \"$3\" = rev-parse ]; then for f in \"$SAVED_TEST_RESULTS\"/*/.state/run.json; do rm -f \"$f\"; mkdir -p \"$f\"; done; fi\nexec git \"$@\"\n"), 0700))
-	s := quietSettings(t, func(c config) {
-		c["harness"]["command"] = []string{harness, "{prompt}"}
-		c["chains"]["git_command"] = shim
-	})
-	s.values["chains"]["repo"] = testRepo(t, s)
-	t.Setenv("SAVED_TEST_RESULTS", s.folder("results"))
-	e, id := startNight(t, s, map[string]string{"1a-work.md": "Work"})
-	if _, ok := got.waitFor("run.state_failed", 10*time.Second); !ok {
-		t.Fatalf("no run.state_failed: %v", eventNames(got.all()))
-	}
-	workersGone(t, e)
-	time.Sleep(time.Second) // a retry would have come by now
-	if names := stepRecords(got, "1a-work.md"); strings.Join(names, " ") != "step.started" {
-		t.Errorf("step records: %v", names)
-	}
-	locked(e, id, func(r *run) {
-		if p := r.getStep("1a-work.md"); p.Status != "running" || e.fault == nil {
-			t.Errorf("step %s, fault %v", p.Status, e.fault)
-		}
-	})
-}

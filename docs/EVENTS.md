@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-71 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+72 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -107,6 +107,19 @@ What to do: If this was not you, check who can reach NightAgent.
 |---|---|
 | `changes` | Each changed setting as key, from and to. Secret values are [hidden]. |
 | `restart_required` | Whether a changed setting needs a restart. |
+
+### `settings.key_removed`
+
+**warn**. A setting or a prompt option of an earlier release, such as chains.repo, was found. It is ignored.
+
+What to do: Remove it from the configuration file, the environment or the prompt. The next save from Settings drops it from the file.
+
+| Field | Meaning |
+|---|---|
+| `key` | The removed setting, such as chains.repo, or the prompt option, such as repo. |
+| `source` | file: the configuration file; environment: an environment variable; prompt: the front matter of a prompt. |
+| `name` (optional) | The environment variable or the prompt that sets it. |
+| `err` | The full error text, at most 2,000 characters. |
 
 ## Runs
 
@@ -351,7 +364,7 @@ What to do: Nothing to do. What the earlier session had in mind is gone, its fil
 
 ### `step.diff_failed`
 
-**warn**. The commits or the diff could not be read or saved. The answer is not affected.
+**warn**, retired: no longer written, kept so that older files can be read. The commits or the diff could not be read or saved. The answer is not affected.
 
 What to do: Look at the branch with Git.
 
@@ -387,7 +400,7 @@ What to do: Raise the limit on the Logs tab if you need the rest.
 
 ### `worktree.created`
 
-**info**. A chain got its own worktree and branch.
+**info**, retired: no longer written, kept so that older files can be read. A chain got its own worktree and branch.
 
 | Field | Meaning |
 |---|---|
@@ -398,7 +411,7 @@ What to do: Raise the limit on the Logs tab if you need the rest.
 
 ### `worktree.cleaned`
 
-**info**. Old worktrees were removed, one record per clean-up.
+**info**, retired: no longer written, kept so that older files can be read. Old worktrees were removed, one record per clean-up.
 
 | Field | Meaning |
 |---|---|
@@ -406,7 +419,7 @@ What to do: Raise the limit on the Logs tab if you need the rest.
 
 ### `worktree.kept`
 
-**warn**. Old worktrees could not be removed, one record per clean-up. err is the first error.
+**warn**, retired: no longer written, kept so that older files can be read. Old worktrees could not be removed, one record per clean-up. err is the first error.
 
 What to do: They usually hold uncommitted changes. Look at them, then remove them with Git.
 
@@ -418,7 +431,7 @@ What to do: They usually hold uncommitted changes. Look at them, then remove the
 
 ### `git.command`
 
-**debug**. A Git command ran.
+**debug**, retired: no longer written, kept so that older files can be read. A Git command ran.
 
 | Field | Meaning |
 |---|---|
