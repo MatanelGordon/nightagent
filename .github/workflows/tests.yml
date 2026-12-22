@@ -26,6 +26,39 @@ jobs:
         with:
           go-version: '1.26.11' # the version that builds the releases
           cache: false # dependencies are vendored
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version: '24.24.0'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - run: npm --prefix web run check
+      - run: npm --prefix web test
+      - run: make ui
       - run: make test
       # The log is written by many goroutines at once.
       - run: make test-race TESTS="TestEventLog TestStepLog"
+
+  browser-tests:
+    name: Browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.11'
+          cache: false
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version: '24.24.0'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - name: Install Chromium
+        run: |
+          npm install --prefix ../tools --save-exact playwright-core@1.65.2
+          node ../tools/node_modules/playwright-core/cli.js install --with-deps chromium
+      - run: make e2e

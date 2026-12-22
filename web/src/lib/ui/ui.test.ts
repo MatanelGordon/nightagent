@@ -1,0 +1,220 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import Button from './Button.svelte';
+import Chip from './Chip.svelte';
+import CommandPalette from './CommandPalette.svelte';
+import Drawer from './Drawer.svelte';
+import Empty from './Empty.svelte';
+import Field from './Field.svelte';
+import Float from './Float.svelte';
+import Icon from './Icon.svelte';
+import IconButton from './IconButton.svelte';
+import IconSprite from './IconSprite.svelte';
+import Kv from './Kv.svelte';
+import Menu from './Menu.svelte';
+import Panel from './Panel.svelte';
+import Popover from './Popover.svelte';
+import Segmented from './Segmented.svelte';
+import Sheet from './Sheet.svelte';
+import Status from './Status.svelte';
+import Table from './Table.svelte';
+import Tabs from './Tabs.svelte';
+import TimeZone from './TimeZone.svelte';
+import Toast from './Toast.svelte';
+
+describe('shared UI', () => {
+  it('Button invokes its action and exposes the disabled state', async () => {
+    const action = vi.fn();
+    const user = userEvent.setup();
+    const view = render(Button, { label: 'Save', onclick: action });
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(action).toHaveBeenCalledOnce();
+    await view.rerender({ disabled: true });
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(action).toHaveBeenCalledOnce();
+  });
+
+  it('IconButton has an accessible name and handles activation', async () => {
+    const action = vi.fn();
+    render(IconButton, { label: 'Search', icon: 'search', onclick: action });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Search' }));
+    expect(action).toHaveBeenCalledOnce();
+  });
+
+  it('Icon is decorative unless it is given a label', async () => {
+    const view = render(Icon, { name: 'search' });
+    expect(view.container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    await view.rerender({ label: 'Search' });
+    expect(screen.getByRole('img', { name: 'Search' })).toBeVisible();
+  });
+
+  it('IconSprite stays hidden while providing the shared symbols', () => {
+    const view = render(IconSprite);
+    const sprite = view.container.querySelector('svg');
+    expect(sprite).toHaveAttribute('aria-hidden', 'true');
+    expect(view.container.querySelector('#i-tonight')).toBeInTheDocument();
+  });
+
+  it('Segmented changes selection with arrow keys', async () => {
+    const changed = vi.fn();
+    render(Segmented, {
+      label: 'View',
+      value: 'flow',
+      options: [{ value: 'flow', label: 'Flow' }, { value: 'list', label: 'List' }],
+      onchange: changed
+    });
+    const flow = screen.getByRole('button', { name: 'Flow' });
+    flow.focus();
+    await fireEvent.keyDown(flow, { key: 'ArrowRight' });
+    expect(changed).toHaveBeenCalledWith('list');
+    expect(screen.getByRole('button', { name: 'List' })).toHaveFocus();
+  });
+
+  it('Tabs implements End and Home keyboard navigation', async () => {
+    const changed = vi.fn();
+    render(Tabs, {
+      label: 'Step views',
+      value: 'log',
+      tabs: [{ value: 'log', label: 'Log' }, { value: 'answer', label: 'Answer' }, { value: 'report', label: 'Report' }],
+      onchange: changed
+    });
+    const log = screen.getByRole('tab', { name: 'Log' });
+    log.focus();
+    await fireEvent.keyDown(log, { key: 'End' });
+    expect(changed).toHaveBeenCalledWith('report');
+    expect(screen.getByRole('tab', { name: 'Report' })).toHaveFocus();
+  });
+
+  it('Chip reports pressed state and offers an accessible remove action', async () => {
+    const remove = vi.fn();
+    render(Chip, { label: 'Failed', pressed: true, removable: true, onremove: remove });
+    expect(screen.getByRole('button', { name: 'Failed' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Remove Failed' }));
+    expect(remove).toHaveBeenCalledOnce();
+  });
+
+  it('Status announces live state using the approved vocabulary', () => {
+    render(Status, { state: 'waiting', detail: 'retries 04:12' });
+    expect(screen.getByRole('status')).toHaveTextContent('Waiting · retries 04:12');
+  });
+
+  it('Table exposes its caption, headers and cells', () => {
+    render(Table, { label: 'Runs', columns: ['Run', 'State'], rows: [['2026-12-21_2239', 'Done']] });
+    const table = screen.getByRole('table', { name: 'Runs' });
+    expect(within(table).getByRole('columnheader', { name: 'Run' })).toBeVisible();
+    expect(within(table).getByRole('cell', { name: 'Done' })).toBeVisible();
+  });
+
+  it('Kv preserves description-list semantics', () => {
+    render(Kv, { items: [{ term: 'Harness', description: 'claude' }] });
+    expect(screen.getByText('Harness').tagName).toBe('DT');
+    expect(screen.getByText('claude').tagName).toBe('DD');
+  });
+
+  it('Panel is an accessible named region', () => {
+    render(Panel, { label: 'Run summary' });
+    expect(screen.getByRole('region', { name: 'Run summary' })).toBeVisible();
+  });
+
+  it('Float uses the role supplied by its caller', () => {
+    render(Float, { label: 'Actions', role: 'menu' });
+    expect(screen.getByRole('menu', { name: 'Actions' })).toBeVisible();
+  });
+
+  it('Sheet closes with Escape and identifies itself as modal', async () => {
+    const close = vi.fn();
+    render(Sheet, { open: true, title: 'Schedule', onclose: close });
+    const dialog = screen.getByRole('dialog', { name: 'Schedule' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('Drawer closes with Escape and remains a named dialog', async () => {
+    const close = vi.fn();
+    render(Drawer, { open: true, title: 'Log details', onclose: close });
+    expect(screen.getByRole('dialog', { name: 'Log details' })).toBeVisible();
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('Menu supports arrow navigation and Enter selection', async () => {
+    const select = vi.fn();
+    const user = userEvent.setup();
+    render(Menu, {
+      label: 'Actions',
+      items: [{ value: 'retry', label: 'Retry' }, { value: 'cancel', label: 'Cancel' }],
+      onselect: select
+    });
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    const retry = screen.getByRole('menuitem', { name: 'Retry' });
+    expect(retry).toHaveFocus();
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(select).toHaveBeenCalledWith('cancel');
+  });
+
+  it('Popover tracks expanded state and closes with Escape', async () => {
+    const user = userEvent.setup();
+    render(Popover, { label: 'About retries', title: 'Retries', text: 'Ordinary failures may retry.' });
+    const trigger = screen.getByRole('button', { name: 'About retries' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('dialog', { name: 'Retries' })).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('TimeZone labels its control and reports a differing rule zone', async () => {
+    const changed = vi.fn();
+    const user = userEvent.setup();
+    render(TimeZone, {
+      id: 'tz-test', mode: 'rule', time: '08:30', value: 'Asia/Jerusalem',
+      deviceZone: 'UTC', zones: ['UTC', 'Asia/Jerusalem'], onchange: changed
+    });
+    await user.click(screen.getByLabelText('Time zone', { selector: 'summary' }));
+    expect(screen.getByText('Asia/Jerusalem', { selector: '[data-tz-diff]' })).toBeVisible();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Time zone' }), 'UTC');
+    expect(changed).toHaveBeenCalledWith('UTC');
+  });
+
+  it('Field connects its label and help text to the input', () => {
+    render(Field, { id: 'model', label: 'Model', value: 'qwen', help: 'The report model name.' });
+    const input = screen.getByRole('textbox', { name: 'Model' });
+    expect(input).toHaveAccessibleDescription('The report model name.');
+  });
+
+  it('Toast uses alert semantics for errors and dismisses with Escape', async () => {
+    const dismiss = vi.fn();
+    render(Toast, { message: 'Could not save', tone: 'error', ondismiss: dismiss });
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not save');
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(dismiss).toHaveBeenCalledOnce();
+  });
+
+  it('Empty announces the empty state without taking focus', () => {
+    render(Empty, { title: 'No runs yet', description: 'Start a run when you are ready.' });
+    expect(screen.getByRole('status')).toHaveTextContent('No runs yet');
+    expect(screen.getByRole('status')).not.toHaveAttribute('tabindex');
+  });
+
+  it('CommandPalette filters, moves with arrows and activates a result', async () => {
+    const navigate = vi.fn();
+    const close = vi.fn();
+    const user = userEvent.setup();
+    render(CommandPalette, {
+      open: true,
+      items: [{ label: 'Tonight', href: '#tonight' }, { label: 'Runs', href: '#runs' }],
+      onnavigate: navigate,
+      onclose: close
+    });
+    const input = screen.getByRole('combobox', { name: 'Go to a page' });
+    await waitFor(() => expect(input).toHaveFocus());
+    await user.type(input, 'run');
+    expect(screen.queryByRole('option', { name: 'Tonight' })).not.toBeInTheDocument();
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(navigate).toHaveBeenCalledWith('#runs');
+    expect(close).toHaveBeenCalledOnce();
+  });
+});

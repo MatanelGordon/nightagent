@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -323,14 +325,22 @@ func TestHTTPWorkflow(t *testing.T) {
 		handler.ServeHTTP(response, req)
 		return response
 	}
+	styles, err := fs.Glob(assets, "web/dist/assets/index-*.css")
+	must(t, err)
+	scripts, err := fs.Glob(assets, "web/dist/assets/index-*.js")
+	must(t, err)
+	if len(styles) != 1 || len(scripts) != 1 {
+		t.Fatalf("UI entry assets: styles %v, scripts %v", styles, scripts)
+	}
 	for _, test := range []struct {
 		path string
 		auth bool
 		code int
 	}{
 		{"/healthz", false, 200}, {"/night/", false, 401}, {"/night/", true, 200},
-		{"/night/style.css", true, 200}, {"/night/fonts/inter.woff2", true, 200},
-		{"/night/app.js", true, 200}, {"/night/settings-help.js", true, 200}, {"/outside", true, 404},
+		{"/night/" + strings.TrimPrefix(styles[0], "web/dist/"), true, 200},
+		{"/night/" + strings.TrimPrefix(scripts[0], "web/dist/"), true, 200},
+		{"/night/favicon.svg", false, 200}, {"/night/app.js", true, 404}, {"/outside", true, 404},
 	} {
 		if response := request("GET", test.path, "", test.auth); response.Code != test.code {
 			t.Fatalf("%s returned %d", test.path, response.Code)
@@ -410,16 +420,31 @@ func TestLiveLogSSE(t *testing.T) {
 	}
 }
 func TestLocalAssetsAndRegex(t *testing.T) {
-	for _, path := range []string{"web/index.html", "web/style.css", "web/app.js", "web/settings-help.js", "templates/report.html"} {
-		b, err := os.ReadFile(path)
-		must(t, err)
-		if regexp.MustCompile(`(?:src|href)\s*=\s*["']https?://|@import|url\(["']?https?://`).Match(b) {
-			t.Fatalf("external asset reference in %s", path)
+	external := regexp.MustCompile(`(?:src|href)\s*=\s*["']https?://|@import\s+["']?https?://|url\(["']?https?://`)
+	must(t, fs.WalkDir(assets, "web/dist", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
 		}
+		switch path.Ext(name) {
+		case ".css", ".html", ".js":
+			b, err := assets.ReadFile(name)
+			if err != nil {
+				return err
+			}
+			if external.Match(b) {
+				t.Errorf("external asset reference in %s", name)
+			}
+		}
+		return nil
+	}))
+	b, err := os.ReadFile("templates/report.html")
+	must(t, err)
+	if external.Match(b) {
+		t.Fatal("external asset reference in templates/report.html")
 	}
 	response := httptest.NewRecorder()
 	respond(response, map[string]string{"message": "test"})
-	b, err := io.ReadAll(response.Result().Body)
+	b, err = io.ReadAll(response.Result().Body)
 	must(t, err)
 	if !strings.Contains(string(b), "test") {
 		t.Fatal("missing JSON")

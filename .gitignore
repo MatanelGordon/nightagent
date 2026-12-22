@@ -3,4 +3,6 @@
 /nightagent.yaml
 /share/
 /node_modules/
+/web/coverage/
+/web/dist/
 .DS_Store

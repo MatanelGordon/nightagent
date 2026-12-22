@@ -6,9 +6,41 @@ export GOPROXY = off
 export GOSUMDB = off
 export GOTOOLCHAIN = local
 
-.PHONY: build fixtures test test-only test-race event-docs e2e e2e-logs docker-e2e dist toolchains offline-check
+.PHONY: build node-check ui ui-check ui-test test-node-version-message fixtures test test-only test-race event-docs e2e e2e-logs docker-e2e dist toolchains offline-check
 
-build:
+node-check:
+	@version="$$( $(NODE) --version 2>/dev/null || true )"; \
+	case "$$version" in \
+		v24.*) ;; \
+		*) echo "NightAgent's UI requires Node.js 24 (recommended: 24.24). Install it from https://nodejs.org/ or with your version manager." >&2; exit 1 ;; \
+	esac
+
+ui: node-check
+	npm --prefix web run build
+
+ui-test: node-check
+	npm --prefix web test
+
+ui-check: ui
+	npm --prefix web run check
+	@set -eu; \
+	total=0; count=0; \
+	for entry in web/dist/assets/index-*.js web/dist/assets/index-*.css; do \
+		test -f "$$entry"; \
+		bytes="$$(gzip -c "$$entry" | wc -c)"; \
+		total="$$((total + bytes))"; count="$$((count + 1))"; \
+	done; \
+	test "$$count" -eq 2; \
+	if test "$$total" -gt 204800; then echo "UI entry is $$total bytes compressed; the limit is 204800." >&2; exit 1; fi; \
+	echo "UI entry is $$total bytes compressed (limit: 204800)."
+
+test-node-version-message:
+	@set -eu; \
+	output="$$( $(MAKE) --no-print-directory node-check NODE=false 2>&1 || true )"; \
+	echo "$$output" | grep -q "requires Node.js 24"; \
+	echo "$$output" | grep -q "nodejs.org"
+
+build: ui
 	mkdir -p build
 	CGO_ENABLED=0 $(GO) build -mod=vendor -trimpath -o build/nightagent .
 
@@ -34,8 +66,7 @@ event-docs:
 	$(GO) test -mod=vendor -count=1 -run '^TestEventDocs$$' . -args -update
 
 e2e: build fixtures
-	$(NODE) scripts/e2e.cjs
-	$(NODE) scripts/e2e-logs.cjs
+	$(NODE) scripts/e2e-shell.cjs
 
 # The browser parts of the Logs feature, all at once or one: make e2e-logs PART=settings
 e2e-logs: build fixtures

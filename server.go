@@ -154,6 +154,13 @@ func (e *engine) route(w *answerWriter, r *http.Request, base string) (quiet boo
 	if serveAsset(w, r, path) {
 		return true
 	}
+	// A stale browser tab may still ask for a file from an earlier UI build.
+	// It remains a 404, but like any other static request it stays out of the
+	// request log.
+	if _, static := assetFor(strings.TrimPrefix(path, "/")); static {
+		http.NotFound(w, r)
+		return true
+	}
 	http.NotFound(w, r)
 	return false
 }
