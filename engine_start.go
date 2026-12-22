@@ -24,9 +24,11 @@ func (e *engine) slotOwner() *run {
 }
 
 // unfinishedInbox returns the inbox run that is active or waiting for the slot.
+// A run of a schedule is not one, and neither is a run that History started
+// again: the nightly snapshot waits behind those.
 func (e *engine) unfinishedInbox() *run {
 	for _, r := range e.runs {
-		if r.Finished.IsZero() && r.Origin == nil {
+		if r.Finished.IsZero() && r.Origin == nil && r.Trigger != "rerun" {
 			return r
 		}
 	}
@@ -46,7 +48,8 @@ func (e *startError) Unwrap() error { return e.Err }
 
 // trigger starts the inbox, by the schedule or by hand. It is the one way to do
 // it: the nightly start, POST runs and run-now call it. Any unfinished run
-// blocks a manual start. The nightly snapshot waits behind a recurring run.
+// blocks a manual start. The nightly snapshot waits behind a recurring run and
+// behind a rerun.
 func (e *engine) trigger(by string, now time.Time) (*run, error) {
 	active := e.slotOwner()
 	if by == "schedule" {
@@ -196,7 +199,7 @@ func (e *engine) newRunID(now time.Time) (string, error) {
 
 // createRun archives the prompts and commits run.json, which is the moment the
 // run exists. audit holds extra private files to keep beside run.json. by is
-// what started it: schedule, manual or recurring.
+// what started it: schedule, manual, recurring or rerun.
 func (e *engine) createRun(now time.Time, items []prompt, source *origin, audit map[string][]byte, by string) (*run, error) {
 	if e.fault != nil {
 		return nil, &startError{Reason: "error", Err: e.fault}
@@ -205,7 +208,7 @@ func (e *engine) createRun(now time.Time, items []prompt, source *origin, audit 
 	if err != nil {
 		return nil, &startError{Reason: "error", Err: err}
 	}
-	r, err := e.writeRun(id, now, items, source, audit)
+	r, err := e.writeRun(id, now, items, source, audit, by)
 	if err != nil {
 		failed := &startError{Reason: "error", Err: err}
 		if _, statErr := os.Stat(e.statePath(id)); errors.Is(statErr, os.ErrNotExist) { // The run was not committed. Leave nothing behind.
@@ -230,6 +233,9 @@ func noteStarted(r *run, by string) {
 		chains[p.Chain] = true
 	}
 	started := fields{"trigger": by, "steps": len(r.Steps), "chains": len(chains)}
+	if again := rerunNames(r); len(again) > 0 {
+		started["rerun_of"] = again
+	}
 	if !r.Stop.IsZero() {
 		started["stop_at"] = r.Stop.UTC()
 	}
@@ -241,6 +247,20 @@ func noteStarted(r *run, by string) {
 		at.Schedule = r.Origin.ScheduleID
 	}
 	events.emit(runStarted, at, fmt.Sprintf("Run %s started (%s) with %d steps in %d chains", r.ID, by, len(r.Steps), len(chains)), started)
+}
+
+// maxRerunNames is the most steps that run.started names in rerun_of.
+const maxRerunNames = 20
+
+// rerunNames are the run/step of each prompt that a run takes again, at most maxRerunNames.
+func rerunNames(r *run) []string {
+	var names []string
+	for _, p := range r.Steps {
+		if p.RerunOf != nil && len(names) < maxRerunNames {
+			names = append(names, p.RerunOf.Run+"/"+p.RerunOf.Step)
+		}
+	}
+	return names
 }
 
 // removeFolder removes a folder of a failed start. Tests replace it.
@@ -259,9 +279,11 @@ func (e *engine) discardRun(id string) []string {
 	return leftover
 }
 
-// writeRun writes the folders and the state of a new run.
-func (e *engine) writeRun(id string, now time.Time, items []prompt, source *origin, audit map[string][]byte) (*run, error) {
-	r := &run{ID: id, Origin: source, Started: now, Stop: e.s.deadline(now, e.s.str("schedule", "stop_after")), Cutoff: e.s.deadline(now, e.s.str("budget", "cutoff"))}
+// writeRun writes the folders and the state of a new run. by is what started
+// it, as createRun says. The archive keeps each prompt's bytes exactly, and the
+// steps of recurring runs and reruns pin them with their digest.
+func (e *engine) writeRun(id string, now time.Time, items []prompt, source *origin, audit map[string][]byte, by string) (*run, error) {
+	r := &run{ID: id, Origin: source, Trigger: by, Started: now, Stop: e.s.deadline(now, e.s.str("schedule", "stop_after")), Cutoff: e.s.deadline(now, e.s.str("budget", "cutoff"))}
 	tmp, err := os.MkdirTemp(e.s.folder("archive"), ".snapshot-*")
 	if err != nil {
 		return nil, err
@@ -271,8 +293,8 @@ func (e *engine) writeRun(id string, now time.Time, items []prompt, source *orig
 		if err = atomic(filepath.Join(tmp, p.Name), p.Raw, 0600); err != nil {
 			return nil, err
 		}
-		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Status: "queued", Events: []event{{At: now, Status: "queued"}}}
-		if source != nil {
+		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, Status: "queued", Events: []event{{At: now, Status: "queued"}}}
+		if source != nil || p.RerunOf != nil {
 			s.Digest = digest(p.Raw)
 		}
 		r.Steps = append(r.Steps, s)

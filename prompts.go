@@ -32,6 +32,9 @@ type prompt struct {
 	Branch  string    `json:"-"` // what {branch} becomes, set when the step runs
 	Raw     []byte    `json:"-"`
 	Options overrides `json:"options"`
+	Source  string    `json:"source,omitempty"` // source ID the prompt was read from; "" = folders.inbox
+	File    string    `json:"file,omitempty"`   // the file name inside that source; "" when it equals Name (always for folders.inbox)
+	RerunOf *rerunOf  `json:"-"`                // set only on prompts that History runs again
 }
 
 func parsePrompt(pattern *regexp.Regexp, name string, raw []byte) prompt {

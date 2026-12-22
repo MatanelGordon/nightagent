@@ -82,6 +82,9 @@ func (e *engine) control(r *run, p *step, action string) error {
 		if p == nil || !terminal(p.Status) {
 			return errors.New("select a finished step")
 		}
+		if r.Archive != nil {
+			return fmt.Errorf("the prompts of run %s were removed %d days after it ended (history.keep_days), so it cannot run again", r.ID, r.Archive.KeepDays)
+		}
 		for _, other := range e.runs {
 			if other != r && other.Finished.IsZero() {
 				return errors.New("another run is active")
@@ -111,6 +114,9 @@ func (e *engine) control(r *run, p *step, action string) error {
 			j := job{r.ID, q.Name}
 			if e.workers[j] != nil || e.reports[j] {
 				return errors.New("wait for the step worker or report to finish")
+			}
+			if err := e.archivedCopy(r, q); err != nil {
+				return err
 			}
 		}
 		r.Finished = time.Time{}
@@ -149,6 +155,19 @@ func (e *engine) control(r *run, p *step, action string) error {
 	}
 	e.updateIndex(r)
 	e.notify()
+	return nil
+}
+
+// archivedCopy refuses a step whose prompt copy is not in the archive, because
+// every attempt reads it.
+func (e *engine) archivedCopy(r *run, p *step) error {
+	_, err := os.Lstat(archivedPath(e.s, r.ID, p.Name))
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("the copy of %s is missing from the archive, so it cannot run again", p.Name)
+	}
+	if err != nil {
+		return fmt.Errorf("the copy of %s cannot be read, so it cannot run again: %w", p.Name, err)
+	}
 	return nil
 }
 

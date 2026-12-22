@@ -129,11 +129,12 @@ What to do: Remove it from the configuration file, the environment or the prompt
 
 | Field | Meaning |
 |---|---|
-| `trigger` | What started it: schedule, manual or recurring. |
+| `trigger` | What started it: schedule, manual, recurring, or rerun for prompts that History runs again. |
 | `steps` | How many prompts it has. |
 | `chains` | How many chains it has. |
 | `stop_at` (optional) | When no new attempt starts any more, if a stop time is set. |
 | `cutoff_at` (optional) | When steps that wait for a usage limit give up, if a cutoff is set. |
+| `rerun_of` (optional) | For a rerun, the run/step of each prompt it runs again, at most 20. |
 
 ### `run.nothing_to_start`
 
@@ -155,7 +156,7 @@ What to do:
 
 | Field | Meaning |
 |---|---|
-| `trigger` | What started it: schedule, manual or recurring. |
+| `trigger` | What started it: schedule, manual, recurring, or rerun for prompts that History runs again. |
 | `reason` | run_active: another run is working; invalid_prompt: a prompt has a mistake; error: the inbox or the share failed. |
 | `file` (optional) | The prompt with the mistake, for invalid_prompt. |
 | `leftover` (optional) | Folders of the failed start that could not be removed. |

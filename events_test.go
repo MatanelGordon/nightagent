@@ -23,7 +23,7 @@ request.handled debug method path status duration_ms
 login.refused warn folds address
 settings.changed info changes restart_required
 settings.key_removed warn key source name?
-run.started info trigger steps chains stop_at? cutoff_at?
+run.started info trigger steps chains stop_at? cutoff_at? rerun_of?
 run.nothing_to_start info trigger
 run.not_started warn trigger reason file? leftover?
 run.finished info done failed skipped canceled not_started duration_s
@@ -87,6 +87,22 @@ log.remove_failed warn kind files paths
 log.write_failed error file
 log.write_resumed warn missed since_at`
 
+// baseRegisteredEvents is how many lines registeredEvents has. A later feature
+// registers its lines with registerEventLines instead, so a line lost from the
+// table still fails.
+const baseRegisteredEvents = 72
+
+// moreRegisteredEvents are the lines of later features, in the format of
+// registeredEvents, from their own test files.
+var moreRegisteredEvents []string
+
+// registerEventLines adds lines to the table of TestEventRegistry, as
+// var _ = registerEventLines("history.removed info runs files bytes keep_days").
+func registerEventLines(lines ...string) bool {
+	moreRegisteredEvents = append(moreRegisteredEvents, lines...)
+	return true
+}
+
 // retiredEventAreas are the areas that only retired events have.
 var retiredEventAreas = []string{"worktree", "git"}
 
@@ -98,13 +114,24 @@ var causeHints = map[string][]string{
 }
 
 func TestEventRegistry(t *testing.T) {
-	want := map[string]string{}
-	for _, line := range strings.Split(registeredEvents, "\n") {
-		name, _, _ := strings.Cut(line, " ")
-		want[name] = line
+	base := strings.Split(registeredEvents, "\n")
+	if len(base) != baseRegisteredEvents {
+		t.Fatalf("registeredEvents has %d lines, want %d: register a new event with registerEventLines", len(base), baseRegisteredEvents)
 	}
-	if len(want) != 72 || len(eventList) != 72 {
-		t.Fatalf("%d events in the table and %d in the registry, want 72", len(want), len(eventList))
+	want := map[string]string{}
+	wantFolding := 0
+	for _, line := range append(base, moreRegisteredEvents...) {
+		name, _, _ := strings.Cut(line, " ")
+		if _, twice := want[name]; twice {
+			t.Errorf("%s is in the table twice", name)
+		}
+		want[name] = line
+		if slices.Contains(strings.Fields(line), "folds") {
+			wantFolding++
+		}
+	}
+	if len(want) != len(eventList) {
+		t.Fatalf("%d events in the table and %d in the registry", len(want), len(eventList))
 	}
 	name := regexp.MustCompile(`^([a-z]+)\.[a-z_]+$`)
 	seen := map[string]bool{}
@@ -155,8 +182,8 @@ func TestEventRegistry(t *testing.T) {
 			t.Errorf("%s has the hint %q and the hints %v", d.Name, d.Hint, keys)
 		}
 	}
-	if folding != 7 {
-		t.Errorf("%d events fold, want 7", folding)
+	if folding != wantFolding {
+		t.Errorf("%d events fold, and the table says %d", folding, wantFolding)
 	}
 }
 

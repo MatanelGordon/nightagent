@@ -217,6 +217,10 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		e.scheduleAPI(w, r, parts[1:])
 		return
 	}
+	if parts[0] == "history" { // These read the archive outside the engine lock.
+		e.historyAPI(w, r, parts[1:])
+		return
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	s := e.s

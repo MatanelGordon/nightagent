@@ -129,6 +129,12 @@ logs:
   # The instructions for the chat. Keep the words in braces.
   chat_template: templates/logs-chat.txt
 
+history:
+  # The exact copy of every prompt a run took stays in folders.archive, so it can run again.
+  # Copies go this many days after their run ends. Answers and reports stay. 0 keeps them
+  # forever. From 0 to 3650. Applies without a restart.
+  keep_days: 7
+
 folders:
   # Root of the share. Relative paths start at the config directory.
   share: share
