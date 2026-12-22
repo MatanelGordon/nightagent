@@ -12,6 +12,6 @@
 - [x] Check every route under `/` and `/night/` at 1440 px and 390 px with the real CSP.
 - [x] Add Node 24 UI checks and a separate Chromium job to CI.
 - [x] Add the pinned Codespace toolchain and Chromium setup.
-- [ ] Split the legacy app browser suite by page group in the final phase-1 commit.
+- [x] Split the legacy app browser suite by page group in the final phase-1 commit.
 
 Phase 2 page and Logs work remains intentionally empty on this integration branch.
