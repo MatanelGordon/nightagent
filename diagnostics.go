@@ -24,13 +24,11 @@ func diagnostics(s *settings) error {
 		folders[name] = map[string]any{"path": path, "readable": readable}
 	}
 	executables := map[string]string{}
-	for name, file := range map[string]string{"harness": s.list("harness", "command")[0], "git": s.str("chains", "git_command")} {
-		path, err := exec.LookPath(file)
-		if err != nil {
-			path = "unavailable on service PATH"
-		}
-		executables[name] = path
+	path, err := exec.LookPath(s.list("harness", "command")[0])
+	if err != nil {
+		path = "unavailable on service PATH"
 	}
+	executables["harness"] = path
 	result := map[string]any{
 		"version": version, "platform": runtime.GOOS + "/" + runtime.GOARCH, "go": runtime.Version(),
 		"config_file": s.file, "env_overrides": s.env, "executables": executables, "folders": folders,

@@ -22,6 +22,7 @@ request.failed error folds method path status
 request.handled debug method path status duration_ms
 login.refused warn folds address
 settings.changed info changes restart_required
+settings.key_removed warn key source name?
 run.started info trigger steps chains stop_at? cutoff_at?
 run.nothing_to_start info trigger
 run.not_started warn trigger reason file? leftover?
@@ -86,6 +87,9 @@ log.remove_failed warn kind files paths
 log.write_failed error file
 log.write_resumed warn missed since_at`
 
+// retiredEventAreas are the areas that only retired events have.
+var retiredEventAreas = []string{"worktree", "git"}
+
 // causeHints are the events whose hint depends on one field, with every value of it.
 var causeHints = map[string][]string{
 	"run.not_started":      {"reason=run_active", "reason=invalid_prompt", "reason=error"},
@@ -99,8 +103,8 @@ func TestEventRegistry(t *testing.T) {
 		name, _, _ := strings.Cut(line, " ")
 		want[name] = line
 	}
-	if len(want) != 71 || len(eventList) != 71 {
-		t.Fatalf("%d events in the table and %d in the registry, want 71", len(want), len(eventList))
+	if len(want) != 72 || len(eventList) != 72 {
+		t.Fatalf("%d events in the table and %d in the registry, want 72", len(want), len(eventList))
 	}
 	name := regexp.MustCompile(`^([a-z]+)\.[a-z_]+$`)
 	seen := map[string]bool{}
@@ -111,7 +115,7 @@ func TestEventRegistry(t *testing.T) {
 		}
 		seen[d.Name] = true
 		parts := name.FindStringSubmatch(d.Name)
-		if parts == nil || !slices.Contains(eventAreas, parts[1]) {
+		if parts == nil || !slices.Contains(eventAreas, parts[1]) && !(d.Retired && slices.Contains(retiredEventAreas, parts[1])) {
 			t.Errorf("%s is not area.word with a known area", d.Name)
 		}
 		if !slices.Contains(logLevels, d.Level) {

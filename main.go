@@ -8,7 +8,6 @@ import (
 	"log"
 	"net"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -154,9 +153,7 @@ func doctor(ctx context.Context, s *settings) error {
 			check("Claude settings "+target, err)
 		}
 	}
-	_, err := exec.LookPath(s.str("chains", "git_command"))
-	check("Git executable", err)
-	err = s.dirs()
+	err := s.dirs()
 	check("share folders", err)
 	if err == nil {
 		for _, key := range shareFolders {

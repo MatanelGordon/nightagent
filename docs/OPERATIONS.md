@@ -79,7 +79,7 @@ For a standalone installation under your own account, run `PREFIX/bin/nightagent
 3. Set `recurring.enabled: true` in Settings or the YAML file. Run `doctor` to test the folder lock, and that Node runs if you allow scripts.
 4. Enable the schedule and watch its first run.
 
-`scheduled/` must be apart from the inbox, results, responses, archive and worktree folders, and only one NightAgent service may use it. Other people can edit it over the share. To change several files at once, disable the schedule, copy the files, then enable it. Keep unrelated files and folders out of the schedule folders, because they block saves from the browser. A schedule folder that disappears or cannot be read counts as removed, also when its drive is unmounted. A date that was waiting is then dropped.
+`scheduled/` must be apart from the inbox, results, responses and archive folders, and only one NightAgent service may use it. Other people can edit it over the share. To change several files at once, disable the schedule, copy the files, then enable it. Keep unrelated files and folders out of the schedule folders, because they block saves from the browser. A schedule folder that disappears or cannot be read counts as removed, also when its drive is unmounted. A date that was waiting is then dropped.
 
 A one-minute schedule creates 1,440 runs a day, and NightAgent never deletes archives, results or reports. Watch the disk space in `diagnostics`.
 
@@ -115,14 +115,13 @@ Run `doctor` as the same user and with the same environment as the service to te
 | Claude works for you but not in NightAgent | Run `doctor` as the service account and use Test harness. See [Keep Claude working in a closed network](#keep-claude-working-in-a-closed-network). |
 | A step waits for budget | Read `share/results/<run-id>/.state/<prompt>.log` for the exact provider message. Compare it with `budget.patterns` and check the next attempt and session ID in `run.json`. |
 | The harness fails at once | Run `doctor` to see the exact commands, then run one by hand as the service account. Check that flags in `harness.extra_args` belong to this harness. |
-| Session resume fails | Inspect the captured session ID, the harness's data directory, provider environment, and Git worktree. Restore the same service home when moving a run. |
+| Session resume fails | Inspect the captured session ID, the harness's data directory, provider environment and working folder. Restore the same service home when moving a run. |
 | NightAgent restarted | `service.started` in the log says how the stop before it went: `clean`, `failed` or `unclean`. The record before it says why. The scheduler recovers previously running steps, writes `run.recovered`, and resumes the saved session if possible. |
 | Last night's run never started | Look for `schedule.triggered`, `run.nothing_to_start`, `run.not_started` or `schedule.missed` in the log around the start time. `schedule.missed` means NightAgent was not running then. |
 | Report stays queued | Look for `report.failed` in the log: it has the status and message of the model server and when the report is tried again. Test the vLLM connection from Settings. The run continues independently. |
 | The log folder has no new files | The share is full, read-only or gone. The Logs page shows a yellow line with the reason, and the journal has `log.write_failed`. The runs go on, and `log.write_resumed` says how many records are only in the journal once the folder can be written again. |
 | The Logs page says "This browser cannot show the log" | The browser has no WebAssembly or no web workers. Use a current Chrome, Edge, Firefox or Safari. Until then the page offers the last 24 hours and the last run as files. |
 | **Ask** on the Logs page is off | The panel says why: no report model, a `report.context_window` below 8,000, or a `logs.chat_template` that is missing or lacks a word in braces. Test the vLLM connection from Settings. The rest of the page works without it. |
-| Git blocks a chain | Read the step log for the Git error. Check repo permissions, base ref, worktree path, and whether the generated branch already exists. |
 
 ## Run artifacts and offline smoke test
 

@@ -27,7 +27,7 @@ NightAgent is a systemd service that runs Markdown prompts overnight through a c
 | `/opt/nightagent/config/nightagent.env` | Secrets and overrides for the service | Keeps it. May add a block of Claude variables (step 7) |
 | `/opt/nightagent/config/templates/` | Editable prompts and the report page | Keeps existing files, adds missing ones |
 | `/opt/nightagent/config/CLAUDE.md.template` | An example for the user to adapt | Overwrites it. Step 7 puts the user's copy back |
-| `/opt/nightagent/config/share/` | Inbox, results, reports, worktrees (unless `folders` says otherwise) | Keeps the contents, the group and the mode. If the folder belongs to root, the service account becomes its owner |
+| `/opt/nightagent/config/share/` | Inbox, results, reports (unless `folders` says otherwise). An old `worktrees` folder stays and is no longer used | Keeps the contents, the group and the mode. If the folder belongs to root, the service account becomes its owner |
 | `share/results/<run>/.state/<step>.log` | The full output of each step | Nothing. The new release removes it 7 days after its run as soon as it starts, unless the user keeps it (step 5). Answers and reports stay |
 | `share/logs/` | NightAgent's own log, new in 0.2.0 | Nothing. The new release makes it at its first start, and its `doctor` in step 6 already does. 0.1.1 does not read it |
 | `/etc/systemd/system/nightagent.service` | The service | Keeps an edited one and writes the new one to `/opt/nightagent/nightagent.service.new`. Keeps the account it names. Files in `nightagent.service.d/` survive |
@@ -468,6 +468,8 @@ Expect the owner of the service account, no `NOT ADDED`, and either `same as the
 
 These are choices for the user. Do not turn them on by yourself.
 
+- **Git settings that were removed.** NightAgent now works for a whole machine and runs no Git. `chains.repo`, `chains.base_branch`, `chains.git_command`, `chains.never_push`, `chains.cleanup_days`, `folders.worktrees` and the `repo:` front matter of a prompt are gone. A file, an environment variable (`NIGHTAGENT_CHAINS_REPO` and the like) or a prompt that still sets one loads and logs a `settings.key_removed` warning that names it, so there is nothing to change for the service to start. The next save from the Settings page drops the keys from the file. Old runs keep their branch, commits and diff. A step that worked in a worktree of `chains.repo` now works in `harness.workdir` (or its prompt's `workdir`), so ask the user whether to set it to the repository. The old worktrees stay on disk; `git worktree remove` takes them away. `chains.branch_pattern` now only names what `{branch}` becomes in a prompt and in the night note, and `chains.max_parallel_chains` is how many prompts run at once. The rollback of step 5 brings the old settings back, because the backup of `nightagent.yaml` still holds them.
+
 - **Flags for every run.** Add them to `harness.extra_args`, for example `extra_args: [--dangerously-skip-permissions]`. That flag lets Claude Code do anything the `nightagent` user can do without asking. Without it, an overnight run cannot answer permission questions, so steps may end as done with nothing changed.
 - **Another harness.** Codex, Copilot, Pi or a script. `/opt/nightagent/docs/CONFIG.md`, section [Choose a harness](CONFIG.md#choose-a-harness), has the settings for each. Replace `command`, `resume_args` and `resume_command` together, and clear `extra_args` and `model`, because they belong to the old harness. Do it only when no run is unfinished. The program must be installed where the `nightagent` user can run it, and signed in as that user.
 
@@ -727,7 +729,7 @@ EOF
 
 **A usage limit fails the step instead of waiting.** The message does not match `budget.patterns`. Add its wording to the list.
 
-**A step started over instead of continuing.** The harness no longer had the session, or the harness changed in between. NightAgent then starts a new session in the same worktree. The step's log says `Previous session is unavailable`, or the timeline names the new harness.
+**A step started over instead of continuing.** The harness no longer had the session, or the harness changed in between. NightAgent then starts a new session in the same working folder. The step's log says `Previous session is unavailable`, or the timeline names the new harness.
 
 **`fatal: detected dubious ownership in repository`**. The repository belongs to another user than `nightagent`. Give the service account access to it, or ask the user whether to add the folder to that account's Git `safe.directory`.
 

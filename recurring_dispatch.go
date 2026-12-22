@@ -37,7 +37,6 @@ type recurring struct {
 	lastScan   time.Time // The last scan that could read the folder.
 	scanIssues []scanIssue
 	outage     *scheduleError // Set while storage problems suspend admissions.
-	cleaned    time.Time
 	// For the records of an outage. scan clears outage before it knows whether
 	// everything works again, so the suspension is remembered here: since when,
 	// and the date whose run could not be made.
@@ -540,11 +539,6 @@ func (r *recurring) startRun(item *scheduleItem, d definition, now time.Time) {
 	r.update(item, item.record.admitted(now))
 	r.noteResumed(now)
 	r.notify()
-	// Without a nightly run nothing else would remove old worktrees.
-	if now.Sub(r.cleaned) > 24*time.Hour {
-		r.cleaned = now
-		r.e.cleanup(now)
-	}
 }
 
 // noteNotStarted writes run.not_started for a recurring prompt.

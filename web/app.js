@@ -57,7 +57,9 @@ const encode = encodeURIComponent;
 const routeURL = path => new URL(path, base).href;
 const fileStem = name => name.replace(/\.[^.]*$/, '');
 const path = (...parts) => parts.map(encode).join('/');
-const human = status => String(status || '').replaceAll('_', ' ').replace(/^./, ch => ch.toUpperCase());
+// Two settings are named for what they do, not for their key.
+const settingLabels = {max_parallel_chains: 'Prompts at once', branch_pattern: 'Branch name'};
+const human = status => settingLabels[status] || String(status || '').replaceAll('_', ' ').replace(/^./, ch => ch.toUpperCase());
 const valid = date => date && !date.startsWith('0001-');
 const reportPending = step => ['queued','generating'].includes(step?.report);
 const terminal = status => ['done','failed','skipped','not_started','canceled'].includes(status);
@@ -258,7 +260,7 @@ function outputNote(output) {
 function detailFacts(run, step) {
   return '<h2>Run details</h2><dl class="meta">' + [
     ['Chain', step.chain], ['Harness', step.harness || '—'], ['Session', step.session || '—'], ['Attempts', step.attempts], ['Budget waits', step.waits],
-    ['Started', time(step.started)], ['Finished', time(step.finished)], ['Branch', step.branch || '—'], ...(outputNote(step.output) ? [['Output', outputNote(step.output)]] : [])
+    ['Started', time(step.started)], ['Finished', time(step.finished)], ...(step.branch ? [['Branch', step.branch]] : []), ...(outputNote(step.output) ? [['Output', outputNote(step.output)]] : [])
   ].map(([label,value]) => '<dt>' + label + '</dt><dd>' + esc(value) + '</dd>').join('') +
     '</dl><hr><h2>Timeline</h2><ol class="events">' + step.events.map(event =>
       '<li><strong>' + esc(human(event.status)) + '</strong> · ' + esc(time(event.at)) +

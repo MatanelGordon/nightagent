@@ -87,7 +87,7 @@ NightAgent recognises the JSON lines of the four harnesses above, and of tools t
 
 A failure counts as a usage limit when `budget.patterns` matches the reason the harness gives. If it gives none, the last ten lines of standard error count, without stack traces, and so does the last line of a plain-text answer, unless the attempt timed out. Without a recognised session, the wait starts the prompt again from the beginning. A run that Claude Code stops at your own `--max-budget-usd` fails at once, because another attempt would spend that amount again.
 
-You can switch while a run is active. Attempts already running finish with the old command. A step that is waiting starts a new session in the new harness, in the same worktree, and its timeline says so. NightAgent tells harnesses apart by the name of the executable. If both commands start with the same launcher, such as `npx`, the new harness is first asked for the old session, and starts a new one when it reports that the session does not exist.
+You can switch while a run is active. Attempts already running finish with the old command. A step that is waiting starts a new session in the new harness, in the same working folder, and its timeline says so. NightAgent tells harnesses apart by the name of the executable. If both commands start with the same launcher, such as `npx`, the new harness is first asked for the old session, and starts a new one when it reports that the session does not exist.
 
 ### Settings from earlier releases
 
@@ -101,14 +101,28 @@ A prompt may start with YAML front matter between two `---` lines.
 
 | Field | Effect |
 | --- | --- |
-| `workdir` | With no repo, an absolute path or a path relative to the configuration directory. With a repo, a relative subdirectory of the worktree. |
-| `repo` | Local Git repository path. All steps in a chain must resolve to the same repository setting. |
+| `workdir` | The folder the harness works in: an absolute path or a path relative to the configuration directory. Without it, `harness.workdir` is used. |
 | `model` | Model to pass using `--model`. |
 | `extra_args` | Additional literal argv entries after the global extras and model. |
 | `timeout` | Attempt time as a Go duration, for example `25m` or `1h15m`. |
 | `max_retries` | Ordinary retry count after the first failure. Zero disables ordinary retries. |
 | `skip_report` | Skip automatic report generation for the step. The operator can still request a report. |
 
+A front matter `repo` from an earlier release still loads. NightAgent ignores it and logs `settings.key_removed` once for the prompt in each run.
+
+### Chains, the machine and `{branch}`
+
+NightAgent works for a whole machine, not for one Git repository. It never runs Git: it does not create worktrees, check out or push a branch, or read commits. What the harness does with Git is up to the harness and the prompt.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `chains.max_parallel_chains` | `2` | How many prompts run at the same time. The steps of a chain run one after the other. A chain that waits for a usage limit or a retry still counts. Called "Prompts at once" in Settings. |
+| `chains.pattern` | `^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$` | Reads the step number, the chain letter and the slug from a file name. It needs three capture groups. |
+| `chains.branch_pattern` | `night/{date}/chain-{chain}` | The name that `{branch}` becomes. `{date}` and `{run_id}` are the run ID and `{chain}` is the chain. Called "Branch name" in Settings. |
+
+`{branch}` is filled in the prompt, in the night note and in the continue prompt of every step, with the `chains.branch_pattern` of its chain, for example `night/2026-12-22_1700/chain-a`. A text outside a run, such as the harness test, keeps `{branch}` as it is. The default night note asks the agent to use that branch if it commits, and not to push it.
+
+These settings were removed: `chains.repo`, `chains.base_branch`, `chains.git_command`, `chains.never_push`, `chains.cleanup_days` and `folders.worktrees`. A configuration file, an environment variable such as `NIGHTAGENT_CHAINS_REPO`, or a prompt that still sets one loads and logs `settings.key_removed` as a warning that names it. Saving from Settings drops the keys from the file.
 ## Recurring prompts
 
 A recurring prompt is a folder in `folders.scheduled`. The folder name is its permanent ID, so use lowercase letters, digits and dashes.
@@ -165,7 +179,7 @@ The command edits the folders directly, so it needs no password and also works w
 - A schedule never overlaps or queues behind itself. If its own run is still unfinished when its next date arrives, that date is skipped. A run that is paused, retrying or waiting for budget is unfinished too.
 - Other missed dates are combined. After downtime, or after waiting for other runs, a schedule runs once and then continues from its next future date.
 - A run keeps a private copy of the prompt. Later edits apply to the next run. Editing only the prompt or the name keeps a waiting date. Editing the timetable replaces it.
-- `schedule.stop_after` and `budget.cutoff` apply to recurring runs too, from the moment they start. Retries, reports, worktrees and the controls on the run pages work as they do for inbox prompts. A schedule holds one prompt, not a chain.
+- `schedule.stop_after` and `budget.cutoff` apply to recurring runs too, from the moment they start. Retries, reports and the controls on the run pages work as they do for inbox prompts. A schedule holds one prompt, not a chain.
 
 ### JavaScript schedules
 
@@ -194,7 +208,7 @@ The section `logs` sets how much NightAgent records about its own work and how l
 
 | Setting | Default | Allowed | Effect |
 | --- | --- | --- | --- |
-| `level` | `info` | `error`, `warn`, `info`, `debug` | How much is logged. `info` is right for normal use. `debug` adds every model call, Git command and request, apart from the polls of the pages, reads of the log, live views and static files. |
+| `level` | `info` | `error`, `warn`, `info`, `debug` | How much is logged. `info` is right for normal use. `debug` adds every model call and request, apart from the polls of the pages, reads of the log, live views and static files. |
 | `file_mb` | `10` | 1 to 100 | A new log file starts at this size, and every midnight. |
 | `keep_days` | `30` | 0 to 3650 | Log files older than this many days are removed. `0` removes them only by total size. |
 | `total_mb` | `200` | at least twice `file_mb`, at most 1,048,576 (1 TB) | When all log files together are larger, the oldest are removed. |
