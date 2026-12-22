@@ -83,6 +83,24 @@ Their screens belong to this rewrite. Each plan's "UI requirements" section is t
 - **p2-prepare** provides the slots: the Inbox | History tabs in Prompts, and the Sources and History entries in Settings' section list. It imports the components the two owners above build.
 - **Order:** p2-history-ui and p2-sources-ui start once `feat/history` and `feat/sources` (or at least their API endpoints) have been merged into `feat/svelte-ui`, and p2-prepare has merged. Their Vitest tests mock the API; the browser suites run against the real service.
 
+## Scheduling prompts and joining chains (approved by the owner 2026-12-23)
+
+The sketch is `sketch/prompts-schedule.html`, and the owner's verdict was "UI is PERFECT! go for it". The backend plan is `.plan/scheduling/plan.md`.
+
+- **Files only wait.** A file in a folder or bucket waits. A prompt is scheduled only on the Prompts page or through the API (`POST /api/queue`). File names no longer decide chains.
+- **The Prompts page has three tabs:** Queue (what the next run takes), Waiting (every source's waiting files) and History.
+- **Add a prompt has three steps:**
+  1. The file: drop a `.md`, with its folder of files, or pick a waiting file from a source.
+  2. When it runs: "Schedule for the next run", or "Keep it waiting", which shows no canvas.
+  3. What it waits for: a Svelte Flow canvas.
+     - The chains are on the left, and only each chain's last step can be picked.
+     - The new prompt is a lone node on the right.
+     - One pick continues that chain, and several make a join.
+     - A "New chain" toggle starts a chain of its own.
+     - A sentence and the button label say what will happen.
+     - On a phone the canvas becomes a list of last steps to tick.
+- **Owner:** **p2-schedule-ui** (phase 2c) owns `web/src/pages/prompts/add/**`, `web/src/pages/prompts/queue/**`, `web/src/pages/prompts/waiting/**`, `web/src/lib/queue/**` and `scripts/e2e-schedule.cjs`. p2-prepare's Prompts page provides the three tabs and the Add a prompt entry point, and imports these pages. Until p2-schedule-ui merges, p2-prepare builds the editor and leaves the tabs as slots.
+
 ## What must survive (from the inventory of the current UI)
 
 - **Addresses:** `#tonight` (and empty), `#runs`, `#run/<id>`, `#step/<run>/<step>[/rerun]`, `#report/…`, `#page/…`, `#raw/<run>/<step>`, `#night/<run>`, `#responses`, `#prompts`, `#schedules`, `#schedules/new`, `#schedules/<id>`, `#schedules/<id>/edit`, `#settings`, `#logs`, `#logs/run/<id>`, `#logs/step/<run>/<step>`; unknown → `#tonight`. Go writes `#step/…` and `#responses` links.
@@ -143,6 +161,7 @@ Their screens belong to this rewrite. Each plan's "UI requirements" section is t
 | `.devcontainer/devcontainer.json` | the Codespace: Go, Node 24.24, Chromium and its libraries | 1 | p1-foundation |
 | `web/src/pages/prompts/history/**`, `scripts/e2e-history.cjs` | the History tab (history U1–U4, U9) | 2c | p2-history-ui |
 | `web/src/pages/settings/sources/**`, `web/src/pages/prompts/sources/**`, `web/src/lib/sources/**`, `scripts/e2e-sources.cjs` | Sources settings cards, the source column and picker | 2c | p2-sources-ui |
+| `web/src/pages/prompts/add/**`, `web/src/pages/prompts/queue/**`, `web/src/pages/prompts/waiting/**`, `web/src/lib/queue/**`, `scripts/e2e-schedule.cjs` | Queue and Waiting tabs, Add a prompt with the chain canvas | 2c | p2-schedule-ui |
 | `.plan/svelte-ui/**` | this plan, the sketch, progress | all | coordinator |
 
 ## Phases
@@ -198,6 +217,7 @@ make dist && make offline-check                      # in the Linux VM, both zip
 
 ## Amendments
 
+- 2026-12-23: the owner approved the scheduling design (`sketch/prompts-schedule.html`): files only wait; scheduling happens only on the Prompts page or through the API; chains are joined by picking last steps on a canvas. Added the section "Scheduling prompts and joining chains" and the owner p2-schedule-ui.
 - 2026-12-23: added the screens of `feat/history` and `feat/sources` (section "Screens for history and sources") with two phase-2c owners. Every pull request gets two rounds of review by Codex (gpt-5.6-sol, xhigh), with findings posted as comments on the pull request and fixed between rounds (the owner's rule).
 - 2026-12-22: #5–#8 merged (every commit kept; 30 attribution trailers were removed from #5's messages first). D13's Go side moved to its own pull request, `feat/logs-session`, which runs at the same time as D11 and p1-foundation. Two more features are being planned in `.plan/sources/` and `.plan/history/`; their UI joins this rewrite once the owner approves their plans and screens.
 - 2026-12-22: the owner approved the design and answered Q1–Q3. Order of work: fix the logs tests on #5, merge #5–#8 and the Docker pull request, then D11 and D13 as their own pull requests, then this rewrite. Every change reaches `main` through a pull request. Development runs in a GitHub Codespace; the Mac keeps only the source.
