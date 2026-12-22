@@ -1,0 +1,96 @@
+# Shared helpers for scripts/lint/<tool>.sh. Source it from a tool script; do not run it.
+#
+# A tool script is called as `scripts/lint/<tool>.sh [--fix] [--all]` and exits
+#   0 when its files are clean, 1 when it found problems, 2 when it could not run.
+# By default it checks only the files changed against the merge base with
+# LINT_BASE (origin/main unless set) and the untracked ones, so old code is
+# fixed when it is touched. --all checks every tracked file. --fix rewrites
+# files where the tool can (formatters), then reports what is left.
+set -euo pipefail
+
+LINT_ROOT=$(git rev-parse --show-toplevel)
+LINT_TOOLS="$LINT_ROOT/build/lint-tools"
+LINT_FIX=0
+LINT_ALL=0
+for lint_arg in "$@"; do
+  case "$lint_arg" in
+    --fix) LINT_FIX=1 ;;
+    --all) LINT_ALL=1 ;;
+    *) echo "lint: unknown option $lint_arg (use --fix and --all)" >&2; exit 2 ;;
+  esac
+done
+cd "$LINT_ROOT"
+
+# Paths no linter reads: vendored and generated code, fonts, build output.
+LINT_SKIP='^(vendor|web/vendor|web/fonts|web/dist|build)/|(^|/)node_modules/'
+
+# lint_files REGEX prints, one per line, the files of this run whose path
+# matches the extended regular expression REGEX.
+lint_files() {
+  local pattern=$1 base
+  {
+    if [ "$LINT_ALL" = 1 ]; then
+      git ls-files
+    else
+      if ! base=$(git merge-base HEAD "${LINT_BASE:-origin/main}" 2>/dev/null); then
+        echo "lint: no merge base with ${LINT_BASE:-origin/main}; run git fetch, set LINT_BASE, or pass --all" >&2
+        exit 2
+      fi
+      git diff --name-only --diff-filter=ACMR "$base"
+      git ls-files --others --exclude-standard
+    fi
+  } | grep -E -- "$pattern" | grep -vE -- "$LINT_SKIP" | sort -u | while IFS= read -r file; do
+    if [ -f "$file" ]; then printf '%s\n' "$file"; fi
+  done
+}
+
+# lint_platform prints linux_amd64, linux_arm64, darwin_amd64 or darwin_arm64.
+lint_platform() {
+  local os arch
+  os=$(uname -s | tr '[:upper:]' '[:lower:]')
+  arch=$(uname -m)
+  case "$arch" in x86_64 | amd64) arch=amd64 ;; aarch64 | arm64) arch=arm64 ;; esac
+  printf '%s_%s\n' "$os" "$arch"
+}
+
+# lint_fetch NAME VERSION URL SHA256 [MEMBER] downloads a pinned tool once into
+# build/lint-tools, checks its SHA-256, and prints the path of its binary.
+# URL may be a bare binary, a .tar.gz or a .zip; MEMBER is the binary's path
+# inside the archive (default NAME). LINT_USE_PATH=1 uses NAME from PATH
+# instead, for machines with no network.
+lint_fetch() {
+  local name=$1 version=$2 url=$3 sum=$4 member=${5:-$1}
+  if [ "${LINT_USE_PATH:-0}" = 1 ]; then
+    command -v "$name" || { echo "lint: $name is not on PATH" >&2; exit 2; }
+    return
+  fi
+  local dir="$LINT_TOOLS/$name-$version" bin
+  bin="$dir/$(basename "$member")"
+  if [ -x "$bin" ]; then printf '%s\n' "$bin"; return; fi
+  mkdir -p "$dir"
+  local tmp
+  tmp=$(mktemp -d)
+  if ! curl -fsSL --retry 3 -o "$tmp/download" "$url"; then
+    rm -rf "$tmp"; echo "lint: could not download $name $version from $url" >&2; exit 2
+  fi
+  local got
+  got=$( (sha256sum "$tmp/download" 2>/dev/null || shasum -a 256 "$tmp/download") | cut -d' ' -f1)
+  if [ "$got" != "$sum" ]; then
+    rm -rf "$tmp"; echo "lint: $name $version has SHA-256 $got, expected $sum" >&2; exit 2
+  fi
+  case "$url" in
+    *.tar.gz | *.tgz) tar -xzf "$tmp/download" -C "$tmp" && cp "$tmp/$member" "$bin" ;;
+    *.tar.xz) tar -xJf "$tmp/download" -C "$tmp" && cp "$tmp/$member" "$bin" ;;
+    *.zip) (cd "$tmp" && unzip -q download) && cp "$tmp/$member" "$bin" ;;
+    *) cp "$tmp/download" "$bin" ;;
+  esac
+  chmod +x "$bin"
+  rm -rf "$tmp"
+  printf '%s\n' "$bin"
+}
+
+# lint_report NAME STATUS prints one summary line and returns STATUS.
+lint_report() {
+  if [ "$2" = 0 ]; then echo "lint $1: clean"; else echo "lint $1: problems found" >&2; fi
+  return "$2"
+}

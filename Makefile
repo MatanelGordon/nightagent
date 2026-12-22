@@ -6,7 +6,7 @@ export GOPROXY = off
 export GOSUMDB = off
 export GOTOOLCHAIN = local
 
-.PHONY: build fixtures test test-only test-race event-docs e2e e2e-logs docker-e2e dist toolchains offline-check
+.PHONY: build fixtures test test-only test-race event-docs e2e e2e-logs docker-e2e dist toolchains offline-check lint lint-all fmt hooks
 
 build:
 	mkdir -p build
@@ -52,3 +52,20 @@ offline-check: dist
 
 docker-e2e:
 	sh remote/test-e2e.sh
+
+# Linters and formatters for every language here (scripts/lint/*.sh, pinned tools
+# in build/lint-tools). lint checks the files changed against origin/main,
+# lint-all checks every file, fmt rewrites what a formatter can fix.
+# One tool alone: make lint TOOLS=go
+lint:
+	scripts/lint/run.sh $(TOOLS)
+
+lint-all:
+	scripts/lint/run.sh --all $(TOOLS)
+
+fmt:
+	scripts/lint/run.sh --fix $(TOOLS)
+
+# Runs make fmt's checks before every commit in this clone (opt in).
+hooks:
+	git config core.hooksPath scripts/git-hooks
