@@ -222,6 +222,22 @@ The chat settings are compared with `report.context_window` only when the chat i
 
 Releases before the log, such as 0.1.1, do not know the section `logs` or the setting `folders.logs`, and refuse a settings file that has either. Saving from Settings writes both, and also the section `recurring` and `folders.scheduled`, which those releases refuse too. Remove all four before you go back to such a release.
 
+## History
+
+Every run copies the prompts it takes into `folders.archive`, as `archive/<run>/<prompt>`, byte for byte: front matter, line endings, a BOM and any encoding stay as they were. With `folders.snapshot: move`, the default, that copy is the only one left, because the original leaves the inbox. The copies are the history of your prompts. The [HTTP API](API.md#history) lists them, runs any of them again as a new run, with the same or edited text, and puts one back into the inbox for the next night. Running a prompt again never changes the run it came from.
+
+| Setting | Default | Allowed | Effect |
+| --- | --- | --- | --- |
+| `keep_days` | `7` | 0 to 3650 | Days after a run ends that NightAgent keeps the copies of its prompts, so they can run again. `0` keeps them forever. Answers, reports and run pages stay. Applies without a restart. |
+
+`NIGHTAGENT_HISTORY_KEEP_DAYS` overrides it. The copies of a run go at the first check after `keep_days` calendar days in `schedule.timezone` have passed since the run ended: a run that ended at 17:30 loses them at 17:30 local time, also across a change of the clock. NightAgent checks at its start, once an hour and right after you save the settings, so a lower value applies at once. It never removes the copies of a run that has not ended: one that runs, waits, is paused, or was recovered after a restart.
+
+Once the copies of a run are gone, **Retry** and **Rerun** on its run page answer that its prompts were removed, because every attempt reads its copy. They also refuse a step whose copy is missing from the archive.
+
+The first time this release looks at the copies, at its first start, it writes that moment to `results/.history-since`. A run that ended before it keeps its copies for `keep_days` from then, so the update removes nothing at once. To keep every copy, set `keep_days: 0`, or add `NIGHTAGENT_HISTORY_KEEP_DAYS=0` to `nightagent.env` before you update.
+
+Releases before history do not know the section `history` and refuse a settings file that has it, and saving from Settings writes it. Remove the section before you go back to such a release; see [Operations](OPERATIONS.md#go-back-to-an-earlier-release).
+
 ## Command and template inputs
 
 `claude-setup` reuses `harness.command`, `harness.extra_args` and `harness.model` for its merge session, with a setup note in place of `{night_note}`. `claude.settings_wanted` names a JSON file holding the Claude Code settings NightAgent wants; the default asks for `env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (no autoupdater, telemetry or error reporting on an offline VM) and denies `Bash(git push:*)`, so an unattended agent does not push. Remove the deny rule if you allow pushes. `claude.settings_prompt` is the merge instruction template; it receives `{target}`, `{current}` (your settings with secrets hidden) and `{wanted}`. See [Operations](OPERATIONS.md#merge-nightagents-claude-settings).

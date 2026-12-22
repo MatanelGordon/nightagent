@@ -128,7 +128,7 @@ Everything a run produces lands in the shared folder, so you can read it from Wi
 share/
 ├── inbox/                 you drop prompts here
 ├── scheduled/<name>/      recurring prompts, one folder each
-├── archive/<run-id>/      the exact prompts that ran
+├── archive/<run-id>/      the exact prompts that ran, kept 7 days after the run (history.keep_days)
 ├── results/<run-id>/      the final answers, plus .state/ with logs and run.json
 ├── responses/<run-id>/    one HTML report per prompt and an index for the night
 └── logs/                  NightAgent's own log: one JSON record per moment and error
@@ -205,6 +205,8 @@ Review the project and write a short implementation plan.
 | `max_retries` | Retries after an ordinary failure. `0` turns them off. |
 | `extra_args` | Extra arguments for this prompt's command. |
 | `skip_report` | Skip the automatic report. You can still ask for one later. |
+
+NightAgent keeps an exact copy of every prompt a run took for `history.keep_days`, 7 days by default, so you can run any of them again as a new run, with the same or edited text, or put one back in the inbox for the next night. See [History](docs/API.md#history).
 
 ### Recurring prompts
 
