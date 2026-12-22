@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Prompts · NightAgent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;700&amp;display=swap">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js"></script>
+<style type="text/tailwindcss">
+@theme {
+  --color-ink-950: #090b18; --color-ink-900: #0e1022; --color-ink-850: #11142b; --color-ink-800: #161936;
+  --color-ink-700: #1d2143; --color-ink-600: #262b52;
+  --color-line: #2b3055; --color-line-strong: #3a416c;
+  --color-fg: #ecedf6; --color-muted: #a3a7c7; --color-faint: #6f74a0;
+  --color-accent: #f2b84b; --color-accent-hi: #ffcd70; --color-accent-ink: #1a1722;
+  --color-info: #9b9fff; --color-ok: #4fd18b; --color-bad: #ffa1a9; --color-warn: #ffd37d;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, sans-serif;
+  --radius-ctl: 6px; --radius-panel: 10px; --radius-float: 14px;
+  --shadow-float: 0 24px 60px #000b, 0 0 0 1px #ffffff08;
+  --breakpoint-tab: 620px; --breakpoint-desk: 1100px;
+}
+@layer base {
+  :root { color-scheme: dark; }
+  html, body { background: var(--color-ink-900); color: var(--color-fg); }
+  body { font-family: var(--font-sans); font-size: 13px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+}
+@layer components {
+  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .btn-primary { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:bg-accent-hi; }
+  .btn { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl border border-line px-3 text-[13px] font-medium text-fg hover:bg-ink-700; }
+  .btn-quiet { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .btn-icon { @apply inline-grid size-8 place-items-center rounded-ctl text-muted hover:bg-ink-700 hover:text-fg; }
+  .seg { @apply inline-flex items-stretch rounded-ctl border border-line bg-ink-950/50 p-0.5; }
+  .seg-item { @apply inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[12.5px] font-medium text-muted hover:text-fg; }
+  .seg-item[aria-pressed="true"] { @apply bg-ink-700 text-fg; }
+  .tabs { @apply flex gap-1 border-b border-line; }
+  .tab { @apply -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-3 text-[13px] font-medium text-muted hover:text-fg; }
+  .tab[aria-selected="true"] { @apply border-accent text-fg; }
+  .chip { @apply inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] text-muted hover:border-line-strong hover:text-fg; }
+  .chip[aria-pressed="true"] { @apply border-accent/50 bg-accent/10 text-fg; }
+  .st { @apply inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-muted; }
+  .dot { @apply inline-block size-1.5 flex-none rounded-full; }
+  .label { @apply text-[12px] font-medium text-muted; }
+  .input { @apply h-8 w-full rounded-ctl border border-line-strong bg-ink-950 px-2.5 text-[13px] text-fg placeholder:text-faint focus:border-accent/60 focus:outline-none; }
+  .help { @apply text-[12px] text-faint; }
+  .kv { @apply grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-[13px]; }
+  .kv dt { @apply text-faint; } .kv dd { @apply m-0 min-w-0 break-words text-fg; }
+  .tbl { @apply w-full border-collapse text-[13px]; }
+  .tbl th { @apply h-8 whitespace-nowrap border-b border-line px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-faint; }
+  .tbl td { @apply h-9 border-b border-line/60 px-3 align-middle; }
+  .tbl tbody tr:hover { @apply bg-ink-800; }
+  .tbl tr[aria-selected="true"] { @apply bg-ink-700 shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .panel { @apply rounded-panel border border-line bg-ink-800; }
+  .float { @apply rounded-float border border-line-strong bg-ink-800 shadow-float; }
+  .kbd { @apply inline-grid h-5 min-w-5 place-items-center rounded border border-line px-1 font-mono text-[11px] text-faint; }
+  .rail-link { @apply flex h-9 items-center gap-3 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .rail-link[aria-current="page"] { @apply bg-ink-700 text-fg shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .tabbar-link { @apply flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-faint; }
+  .tabbar-link[aria-current="page"] { @apply text-accent; }
+}
+</style>
+</head>
+<body class="min-h-screen">
+<!-- One icon set for every page: 24 px, 1.6 stroke, round caps. Use <svg class="i"><use href="#i-name"/></svg>. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-tonight" viewBox="0 0 24 24"><path d="M20 15.5A8 8 0 0 1 8.5 4 8.2 8.2 0 1 0 20 15.5Z"/></symbol>
+  <symbol id="i-runs" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.5"/></symbol>
+  <symbol id="i-logs" viewBox="0 0 24 24"><path d="M5 5h14M5 9.5h14M5 14h8M5 18.5h5"/><circle cx="17" cy="16.5" r="3"/><path d="m19.2 18.7 2 2"/></symbol>
+  <symbol id="i-prompts" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/></symbol>
+  <symbol id="i-schedules" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4M8 14h3"/></symbol>
+  <symbol id="i-reports" viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.5" cy="12" r="1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5.5 11 6.5-11 6.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 0 1 13-5.1L20 9.5M20 4.5v5h-5M19.5 12a7.5 7.5 0 0 1-13 5.1L4 14.5M4 19.5v-5h5"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m10 8 4 4-4 4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><path d="M5 19V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H8z"/><path d="M9 9.5h6M9 12.5h4"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M8 16 16 8M10 8h6v6"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m7.5 10 2.5 2-2.5 2M12.5 14.5h4"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></symbol>
+  <symbol id="i-event" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></symbol>
+  <symbol id="i-step" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/></symbol>
+  <symbol id="i-chain" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.5" cy="12" r="2"/><path d="M7.5 12h2.5M14 12h2.5"/></symbol>
+  <symbol id="i-sources" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></symbol>
+  <symbol id="i-follow" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.1"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17v.1"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6.5" cy="6" r="2"/><circle cx="6.5" cy="18" r="2"/><circle cx="17.5" cy="9" r="2"/><path d="M6.5 8v8M17.5 11c0 3-3 4-9 5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m9 8-4 4 4 4M15 8l4 4-4 4"/></symbol>
+  <symbol id="i-sql" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.1M4.5 12h.1M4.5 18h.1"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M5 19h4l10-10-4-4L5 15z"/><path d="m13.5 6.5 4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/></symbol>
+  <symbol id="i-moon-mark" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/></symbol>
+</svg>
+
+<div class="min-h-screen tab:grid tab:grid-cols-[64px_minmax(0,1fr)] desk:grid-cols-[232px_minmax(0,1fr)]">
+  <!-- Rail: icons from 620 px, labels from 1100 px; the bottom tab bar replaces it on a phone. -->
+  <aside class="hidden border-r border-line bg-ink-850 tab:sticky tab:top-0 tab:flex tab:h-screen tab:flex-col tab:gap-6 tab:px-3 tab:py-4" aria-label="Main">
+    <a href="tonight.html" class="flex h-9 items-center gap-2.5 px-1.5" aria-label="NightAgent">
+      <span class="grid size-8 place-items-center rounded-[9px] border border-[#625035] bg-[#2d2530] text-accent"><svg class="i size-5"><use href="#i-moon-mark"/></svg></span>
+      <span class="hidden font-display text-[17px] font-bold tracking-tight desk:inline">NightAgent</span>
+    </a>
+    <nav class="flex flex-col gap-0.5">
+      <a class="rail-link" href="tonight.html"><svg class="i"><use href="#i-tonight"/></svg><span class="hidden desk:inline">Tonight</span></a>
+      <a class="rail-link" href="runs.html"><svg class="i"><use href="#i-runs"/></svg><span class="hidden desk:inline">Runs</span></a>
+      <a class="rail-link" href="logs.html"><svg class="i"><use href="#i-logs"/></svg><span class="hidden desk:inline">Logs</span></a>
+      <a class="rail-link" href="prompts.html" aria-current="page"><svg class="i"><use href="#i-prompts"/></svg><span class="hidden desk:inline">Prompts</span><span class="ml-auto hidden font-mono text-[11px] text-faint desk:inline">5</span></a>
+      <a class="rail-link" href="schedules.html"><svg class="i"><use href="#i-schedules"/></svg><span class="hidden desk:inline">Schedules</span></a>
+      <a class="rail-link" href="responses.html"><svg class="i"><use href="#i-reports"/></svg><span class="hidden desk:inline">Reports</span></a>
+    </nav>
+    <div class="mt-auto flex flex-col gap-1">
+      <a class="rail-link" href="settings.html"><svg class="i"><use href="#i-settings"/></svg><span class="hidden desk:inline">Settings</span></a>
+      <p class="flex h-8 items-center gap-2 px-2.5 text-[12px] text-faint"><i class="dot bg-ok"></i><span class="hidden desk:inline">Service online · 0.2.0</span></p>
+    </div>
+  </aside>
+
+  <div class="min-w-0 pb-16 tab:pb-0">
+    <!-- Top bar: where you are, the palette, the live run. -->
+    <header class="sticky top-0 z-20 flex h-[52px] items-center gap-3 border-b border-line bg-ink-900/90 px-4 backdrop-blur tab:px-6">
+      <div class="min-w-0 flex-1">
+        <p class="truncate text-[15px] font-semibold">Prompts</p>
+      </div>
+      <button type="button" class="hidden h-8 w-[300px] items-center gap-2 rounded-ctl border border-line bg-ink-950/60 px-2.5 text-[13px] text-faint hover:border-line-strong desk:flex">
+        <svg class="i"><use href="#i-search"/></svg><span class="flex-1 text-left">Go to a run, step, page…</span><span class="kbd">⌘K</span>
+      </button>
+      <a href="run.html" class="hidden h-8 items-center gap-2 rounded-full border border-line px-3 text-[12px] hover:border-line-strong tab:flex">
+        <i class="dot animate-pulse bg-info"></i><span class="font-mono">2026-12-21_2239</span><span class="text-faint">3/5</span>
+      </a>
+      <button type="button" class="btn-icon desk:hidden" aria-label="Search"><svg class="i"><use href="#i-search"/></svg></button>
+    </header>
+
+    <main class="px-4 py-5 tab:px-6 tab:py-6">
+      <!-- Prompts: the queue for the next nightly run (left) and the editor (right). A phone or tablet shows one pane at a time. -->
+      <div class="-mx-4 -my-5 tab:-mx-6 tab:-my-6 desk:grid desk:h-[calc(100dvh-52px)] desk:grid-cols-[minmax(0,380px)_minmax(0,1fr)] desk:grid-rows-[minmax(0,1fr)]">
+
+        <!-- Queue: chains in run order -->
+        <section id="pane-list" class="pb-8 desk:block desk:min-h-0 desk:overflow-y-auto desk:border-r desk:border-line" aria-labelledby="queue-title">
+          <div class="flex items-start gap-3 px-4 pt-5 tab:px-6 desk:px-5">
+            <div class="min-w-0 flex-1">
+              <h1 id="queue-title" class="text-[13px] font-semibold">Inbox <span class="font-normal text-faint">· 5 prompts in 3 chains</span></h1>
+              <p class="mt-0.5 text-[12px] text-muted">The next nightly run takes them <span class="text-fg">Tue 22 Dec at 22:30</span></p>
+            </div>
+            <button type="button" class="btn-quiet -mr-2.5 -mt-1.5 shrink-0"><svg class="i"><use href="#i-plus"/></svg>New prompt</button>
+          </div>
+          <p class="help mt-3 px-4 tab:px-6 desk:px-5">Steps in a chain run top to bottom. Chains run side by side, two prompts at a time. Drag a prompt by its handle to reorder it or move it to another chain.</p>
+
+          <!-- Chain a -->
+          <section class="mt-5" aria-labelledby="chain-a">
+            <div class="flex h-8 items-center gap-2 px-4 tab:px-6 desk:px-5">
+              <span class="grid size-5 place-items-center rounded-[5px] bg-ink-700 font-mono text-[11px] font-medium text-fg" aria-hidden="true">a</span>
+              <h2 id="chain-a" class="text-[12px] font-semibold">Chain a</h2>
+              <span class="text-[12px] text-faint">2 steps</span>
+              <button type="button" class="btn-icon -mr-1.5 ml-auto size-7" aria-label="Add a prompt to chain a"><svg class="i"><use href="#i-plus"/></svg></button>
+            </div>
+            <ol class="mt-1">
+              <li class="relative flex items-stretch hover:bg-ink-800">
+                <button type="button" class="grid w-10 shrink-0 cursor-grab place-items-center text-faint hover:text-fg active:cursor-grabbing tab:w-12 desk:w-10" aria-label="Move 1a-budget.md: drag it, or press Space and use the arrow keys"><svg class="i"><use href="#i-grip"/></svg></button>
+                <span class="relative w-5 shrink-0" aria-hidden="true">
+                  <span class="absolute bottom-0 left-1/2 top-1/2 w-px -translate-x-1/2 bg-line-strong"></span>
+                  <span class="absolute left-1/2 top-1/2 grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-line-strong bg-ink-900 font-mono text-[10.5px] text-muted">1</span>
+                </span>
+                <button type="button" data-open class="min-w-0 flex-1 py-2.5 pl-3 pr-4 text-left tab:pr-6 desk:pr-5">
+                  <span class="block truncate font-mono text-[13px] text-fg">1a-budget.md</span>
+                  <span class="mt-0.5 block truncate text-[12px] text-muted">Find why monthlyBudget() counts the 1st of the month twice, and fix it.</span>
+                </button>
+              </li>
+              <li class="relative flex items-stretch hover:bg-ink-800">
+                <button type="button" class="grid w-10 shrink-0 cursor-grab place-items-center text-faint hover:text-fg active:cursor-grabbing tab:w-12 desk:w-10" aria-label="Move 2a-follow-up.md: drag it, or press Space and use the arrow keys"><svg class="i"><use href="#i-grip"/></svg></button>
+                <span class="relative w-5 shrink-0" aria-hidden="true">
+                  <span class="absolute left-1/2 top-0 h-1/2 w-px -translate-x-1/2 bg-line-strong"></span>
+                  <span class="absolute left-1/2 top-1/2 grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-line-strong bg-ink-900 font-mono text-[10.5px] text-muted">2</span>
+                </span>
+                <button type="button" data-open class="min-w-0 flex-1 py-2.5 pl-3 pr-4 text-left tab:pr-6 desk:pr-5">
+                  <span class="block truncate font-mono text-[13px] text-fg">2a-follow-up.md</span>
+                  <span class="mt-0.5 block truncate text-[12px] text-muted">Read the report of 1a-budget and finish whatever it left undone.</span>
+                </button>
+              </li>
+            </ol>
+          </section>
+
+          <!-- Chain b: holds the open prompt -->
+          <section class="mt-5" aria-labelledby="chain-b">
+            <div class="flex h-8 items-center gap-2 px-4 tab:px-6 desk:px-5">
+              <span class="grid size-5 place-items-center rounded-[5px] bg-ink-700 font-mono text-[11px] font-medium text-fg" aria-hidden="true">b</span>
+              <h2 id="chain-b" class="text-[12px] font-semibold">Chain b</h2>
+              <span class="text-[12px] text-faint">2 steps</span>
+              <button type="button" class="btn-icon -mr-1.5 ml-auto size-7" aria-label="Add a prompt to chain b"><svg class="i"><use href="#i-plus"/></svg></button>
+            </div>
+            <ol class="mt-1">
+              <li class="relative flex items-stretch bg-ink-700 shadow-[inset_2px_0_0_var(--color-accent)]">
+                <button type="button" class="grid w-10 shrink-0 cursor-grab place-items-center text-muted hover:text-fg active:cursor-grabbing tab:w-12 desk:w-10" aria-label="Move 1b-refactor.md: drag it, or press Space and use the arrow keys"><svg class="i"><use href="#i-grip"/></svg></button>
+                <span class="relative w-5 shrink-0" aria-hidden="true">
+                  <span class="absolute bottom-0 left-1/2 top-1/2 w-px -translate-x-1/2 bg-line-strong"></span>
+                  <span class="absolute left-1/2 top-1/2 grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-line-strong bg-ink-900 font-mono text-[10.5px] text-fg">1</span>
+                </span>
+                <button type="button" data-open aria-current="true" class="min-w-0 flex-1 py-2.5 pl-3 pr-4 text-left tab:pr-6 desk:pr-5">
+                  <span class="flex items-center gap-2"><span class="truncate font-mono text-[13px] text-fg">1b-refactor.md</span><i class="dot bg-accent" title="Unsaved changes"></i><span class="sr-only">(unsaved changes)</span></span>
+                  <span class="mt-0.5 block truncate text-[12px] text-muted">Split src/runner/retry.ts into a pure planner and a thin executor.</span>
+                </button>
+              </li>
+              <li class="relative flex items-stretch hover:bg-ink-800">
+                <button type="button" class="grid w-10 shrink-0 cursor-grab place-items-center text-faint hover:text-fg active:cursor-grabbing tab:w-12 desk:w-10" aria-label="Move 2b-docs.md: drag it, or press Space and use the arrow keys"><svg class="i"><use href="#i-grip"/></svg></button>
+                <span class="relative w-5 shrink-0" aria-hidden="true">
+                  <span class="absolute left-1/2 top-0 h-1/2 w-px -translate-x-1/2 bg-line-strong"></span>
+                  <span class="absolute left-1/2 top-1/2 grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-line-strong bg-ink-900 font-mono text-[10.5px] text-muted">2</span>
+                </span>
+                <button type="button" data-open class="min-w-0 flex-1 py-2.5 pl-3 pr-4 text-left tab:pr-6 desk:pr-5">
+                  <span class="block truncate font-mono text-[13px] text-fg">2b-docs.md</span>
+                  <span class="mt-0.5 block truncate text-[12px] text-muted">Document the new retry planner in docs/retries.md, with one example.</span>
+                </button>
+              </li>
+            </ol>
+          </section>
+
+          <!-- Chain c -->
+          <section class="mt-5" aria-labelledby="chain-c">
+            <div class="flex h-8 items-center gap-2 px-4 tab:px-6 desk:px-5">
+              <span class="grid size-5 place-items-center rounded-[5px] bg-ink-700 font-mono text-[11px] font-medium text-fg" aria-hidden="true">c</span>
+              <h2 id="chain-c" class="text-[12px] font-semibold">Chain c</h2>
+              <span class="text-[12px] text-faint">1 step</span>
+              <button type="button" class="btn-icon -mr-1.5 ml-auto size-7" aria-label="Add a prompt to chain c"><svg class="i"><use href="#i-plus"/></svg></button>
+            </div>
+            <ol class="mt-1">
+              <li class="relative flex items-stretch hover:bg-ink-800">
+                <button type="button" class="grid w-10 shrink-0 cursor-grab place-items-center text-faint hover:text-fg active:cursor-grabbing tab:w-12 desk:w-10" aria-label="Move 1c-tests.md: drag it, or press Space and use the arrow keys"><svg class="i"><use href="#i-grip"/></svg></button>
+                <span class="relative w-5 shrink-0" aria-hidden="true">
+                  <span class="absolute left-1/2 top-1/2 grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-line-strong bg-ink-900 font-mono text-[10.5px] text-muted">1</span>
+                </span>
+                <button type="button" data-open class="min-w-0 flex-1 py-2.5 pl-3 pr-4 text-left tab:pr-6 desk:pr-5">
+                  <span class="flex items-center gap-2"><span class="truncate font-mono text-[13px] text-fg">1c-tests.md</span><span class="shrink-0 font-mono text-[11px] text-faint">timeout 45m</span></span>
+                  <span class="mt-0.5 block truncate text-[12px] text-muted">Make the three flaky tests in test/scheduler.test.ts deterministic.</span>
+                </button>
+              </li>
+            </ol>
+          </section>
+
+          <!-- Chain d: empty, a drop target -->
+          <section class="mt-5" aria-labelledby="chain-d">
+            <div class="flex h-8 items-center gap-2 px-4 tab:px-6 desk:px-5">
+              <span class="grid size-5 place-items-center rounded-[5px] border border-dashed border-line-strong font-mono text-[11px] text-faint" aria-hidden="true">d</span>
+              <h2 id="chain-d" class="text-[12px] font-semibold text-muted">Chain d</h2>
+              <span class="text-[12px] text-faint">empty</span>
+            </div>
+            <div class="mx-4 mt-1 flex items-center gap-3 rounded-panel border border-dashed border-line-strong py-3 pl-4 pr-2 tab:mx-6 desk:mx-5">
+              <p class="min-w-0 flex-1 text-[12px] text-muted">Drop a prompt here to run it in a chain of its own.</p>
+              <button type="button" class="btn-quiet shrink-0"><svg class="i"><use href="#i-plus"/></svg>Write one</button>
+            </div>
+          </section>
+
+          <p class="mx-4 mt-6 border-t border-line pt-3 text-[12px] text-faint tab:mx-6 desk:mx-5"><span class="text-muted">Ignored:</span> <span class="font-mono">notes.md</span> has no step number, so no run picks it up.</p>
+        </section>
+
+        <!-- Editor -->
+        <section id="pane-detail" class="hidden min-w-0 flex-col desk:flex desk:min-h-0" aria-labelledby="editor-title">
+          <div class="sticky top-[52px] z-10 flex h-14 shrink-0 items-center gap-2 border-b border-line bg-ink-900/95 px-4 backdrop-blur tab:px-6 desk:static desk:bg-transparent desk:backdrop-blur-none">
+            <button type="button" data-back class="btn-icon -ml-2 desk:hidden" aria-label="Back to the inbox"><svg class="i"><use href="#i-back"/></svg></button>
+            <div class="min-w-0 flex-1">
+              <h2 id="editor-title" class="truncate font-mono text-[14px] font-medium">1b-refactor.md</h2>
+              <p class="st"><i class="dot bg-accent"></i>Unsaved changes<span class="hidden text-faint tab:inline">· last saved 21:04</span></p>
+            </div>
+            <button type="button" class="btn-quiet"><svg class="i"><use href="#i-trash"/></svg><span class="sr-only tab:not-sr-only">Delete</span></button>
+            <button type="button" class="btn-primary">Save</button>
+          </div>
+
+          <div class="flex min-h-0 flex-1 flex-col gap-4 px-4 py-4 tab:px-6 desk:overflow-y-auto">
+            <!-- Front matter -->
+            <div class="grid grid-cols-[72px_minmax(0,1fr)_88px] gap-3 tab:grid-cols-[104px_minmax(0,1fr)_120px] desk:max-w-[680px]">
+              <div>
+                <label class="label" for="p-chain">Chain</label>
+                <div class="relative mt-1.5">
+                  <select id="p-chain" class="input appearance-none pr-7 font-mono">
+                    <option>a</option><option selected>b</option><option>c</option><option>d</option>
+                  </select>
+                  <svg class="i pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-faint"><use href="#i-chevron"/></svg>
+                </div>
+              </div>
+              <div>
+                <label class="label" for="p-model">Model</label>
+                <input id="p-model" class="input mt-1.5 font-mono" placeholder="Harness default" autocomplete="off">
+              </div>
+              <div>
+                <label class="label" for="p-retries">Max retries</label>
+                <input id="p-retries" type="number" min="0" value="3" class="input mt-1.5 font-mono">
+              </div>
+            </div>
+            <div class="-mt-2 flex flex-wrap items-center gap-x-3">
+              <button type="button" class="btn-quiet -ml-2.5 h-7 text-[12px]"><svg class="i"><use href="#i-plus"/></svg>Timeout, working folder and more</button>
+              <p class="help">Moving it to another chain renames the file.</p>
+            </div>
+
+            <!-- Text -->
+            <div class="flex items-center justify-between gap-3">
+              <div class="seg" role="group" aria-label="Editor view">
+                <button type="button" class="seg-item" data-view="write" aria-pressed="true"><svg class="i size-3.5"><use href="#i-edit"/></svg>Write</button>
+                <button type="button" class="seg-item" data-view="preview" aria-pressed="false"><svg class="i size-3.5"><use href="#i-reports"/></svg>Preview</button>
+              </div>
+              <p class="text-[12px] text-faint">Markdown · 15 lines</p>
+            </div>
+
+            <div id="md-write" class="min-h-[360px] flex-1 overflow-auto rounded-panel border border-line bg-ink-950 py-3 font-mono text-[12.5px] leading-[1.75] desk:min-h-[260px]" role="textbox" aria-multiline="true" aria-label="Prompt text" tabindex="0">
+              <div class="flex"><span class="w-10 shrink-0 select-none pr-3 text-right text-faint/60">1</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words pr-4"><span class="text-faint"># </span><span class="font-semibold text-fg">Split the retry module</span></span></div>
+              <div class="flex"><span class="w-10 shrink-0 select-none pr-3 text-right text-faint/60">2</span><span class="min-w-0 flex-1 pr-4"></span></div>
+              <div class="flex"><span class="w-10 shrink-0 select-none pr-3 text-right text-faint/60">3</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words pr-4 text-fg"><span class="text-faint">`</span><span class="text-info">src/runner/retry.ts</span><span class="text-faint">`</span> mixes the backoff maths with timers and I/O.</span></div>
+              <div class="flex"><span class="w-10 shrink-0 select-none pr-3 text-right text-faint/60">4</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words pr-4 text-fg">Split it in two:</span></div>
+              <div class="flex"><span class="w-10 shrink-0 select-none pr-3 text-right text-faint/60">5</span><span class="min-w-0 flex-1 pr-4"></span></div>
+              <div class="flex"><span class="w-10 shrink-0 select-none pr-3 text-right text-faint/60">6</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words pr-4 text-fg"><span class="text-faint">- </span><span class="text-faint">`</span><span class="text-info">planRetry(state, error)</span><span class="text-faint">`</span>: pure. Returns the next attempt time</span></div>
+              <div class="flex"><span class="w-10 shrink-0 select-none pr-3 text-right text-faint/60">7</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words pr-4 text-fg">  or <span class="text-faint">`</span><span class="text-info">null</span><span class="text-faint">`</span>. No clock, no I/O.</span></div>
+              <div class="flex"><span class="w-10 shrink-0 select-none pr-3 text-right text-faint/60">8</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words pr-4 text-fg"><span class="text-faint">- </span><span class="text-faint">`</span><span class="text-info">executeRetry(plan)</span><span class="text-faint">`</span>: the thin part that sleeps and calls the</span></div>
+              <div class="flex"><span class="w-10 shrink-0 select-none pr-3 text-right text-faint/60">9</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words pr-4 text-fg">  harness again.</span></div>
+              <div class="flex"><span class="w-10 shrink-0 select-none pr-3 text-right text-faint/60">10</span><span class="min-w-0 flex-1 pr-4"></span></div>
+              <div class="flex"><span class="w-10 shrink-0 select-none pr-3 text-right text-faint/60">11</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words pr-4 text-fg">Keep the exported API of <span class="text-faint">`</span><span class="text-info">retry.ts</span><span class="text-faint">`</span> the same. A usage-limit</span></div>
+              <div class="flex bg-ink-800/70"><span class="w-10 shrink-0 select-none pr-3 text-right text-muted">12</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words pr-4 text-fg">error carries <span class="text-faint">`</span><span class="text-info">resetsAt</span><span class="text-faint">`</span>; the plan must wait until then.<span class="ml-px inline-block h-[1.15em] w-[2px] translate-y-[3px] bg-accent" aria-hidden="true"></span></span></div>
+              <div class="flex"><span class="w-10 shrink-0 select-none pr-3 text-right text-faint/60">13</span><span class="min-w-0 flex-1 pr-4"></span></div>
+              <div class="flex"><span class="w-10 shrink-0 select-none pr-3 text-right text-faint/60">14</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words pr-4 text-fg">Run <span class="text-faint">`</span><span class="text-info">npm test -- src/runner</span><span class="text-faint">`</span> and stop if anything outside</span></div>
+              <div class="flex"><span class="w-10 shrink-0 select-none pr-3 text-right text-faint/60">15</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words pr-4 text-fg">it fails. Commit on the chain branch. Do not push.</span></div>
+            </div>
+
+            <div id="md-preview" class="hidden min-h-[360px] flex-1 overflow-auto rounded-panel border border-line px-5 py-4 text-[14px] leading-[1.7] desk:min-h-[260px] [&_code]:rounded [&_code]:bg-ink-950 [&_code]:px-1 [&_code]:py-px [&_code]:font-mono [&_code]:text-[12.5px] [&_code]:text-info">
+              <div class="max-w-[68ch] space-y-3">
+                <h3 class="text-[18px] font-semibold">Split the retry module</h3>
+                <p><code>src/runner/retry.ts</code> mixes the backoff maths with timers and I/O. Split it in two:</p>
+                <ul class="list-disc space-y-1 pl-5 marker:text-faint">
+                  <li><code>planRetry(state, error)</code>: pure. Returns the next attempt time or <code>null</code>. No clock, no I/O.</li>
+                  <li><code>executeRetry(plan)</code>: the thin part that sleeps and calls the harness again.</li>
+                </ul>
+                <p>Keep the exported API of <code>retry.ts</code> the same. A usage-limit error carries <code>resetsAt</code>; the plan must wait until then.</p>
+                <p>Run <code>npm test -- src/runner</code> and stop if anything outside it fails. Commit on the chain branch. Do not push.</p>
+              </div>
+            </div>
+
+            <p class="flex items-center justify-between gap-3 text-[12px] text-faint">
+              <span>The fields above are saved as the file's front matter.</span>
+              <span class="hidden items-center gap-1.5 tab:inline-flex"><span class="kbd">⌘S</span>Save</span>
+            </p>
+          </div>
+        </section>
+      </div>
+
+      <script>
+        // Phone and tablet: one pane at a time. A row opens the editor; Back returns to the queue.
+        const showDetail = (on) => { document.getElementById('pane-list').classList.toggle('hidden', on); document.getElementById('pane-detail').classList.toggle('hidden', !on); };
+        document.querySelectorAll('[data-open]').forEach((el) => el.addEventListener('click', () => showDetail(true)));
+        document.querySelectorAll('[data-back]').forEach((el) => el.addEventListener('click', () => showDetail(false)));
+        // Write / Preview.
+        document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
+          document.querySelectorAll('[data-view]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+          document.getElementById('md-write').classList.toggle('hidden', b.dataset.view !== 'write');
+          document.getElementById('md-preview').classList.toggle('hidden', b.dataset.view !== 'preview');
+        }));
+      </script>
+    </main>
+  </div>
+</div>
+
+<!-- Phone: bottom tabs. -->
+<nav class="fixed inset-x-0 bottom-0 z-30 flex h-16 border-t border-line bg-ink-850/95 pb-[env(safe-area-inset-bottom)] backdrop-blur tab:hidden" aria-label="Main">
+  <a class="tabbar-link" href="tonight.html"><svg class="i size-5"><use href="#i-tonight"/></svg>Tonight</a>
+  <a class="tabbar-link" href="runs.html"><svg class="i size-5"><use href="#i-runs"/></svg>Runs</a>
+  <a class="tabbar-link" href="logs.html"><svg class="i size-5"><use href="#i-logs"/></svg>Logs</a>
+  <a class="tabbar-link" href="prompts.html" aria-current="page"><svg class="i size-5"><use href="#i-prompts"/></svg>Prompts</a>
+  <a class="tabbar-link" href="settings.html"><svg class="i size-5"><use href="#i-more"/></svg>More</a>
+</nav>
+</body>
+</html>
