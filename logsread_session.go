@@ -36,6 +36,7 @@ type logReadSession struct {
 	lines    *logReadLines
 	times    *logReadTimes
 	digest   *logDigest
+	ids      *logIDs // the sessions of the lines, read as far as a row needs
 	marks    logReadMarks
 	rows     []logRow // of the current line, still to send
 	held     []logRow // rows of the last request at or after to, kept for the next one
@@ -200,9 +201,19 @@ func (s *logReadSession) read() error {
 	if s.after != nil && at == s.after.Offset {
 		parts = logReadBehind(parts, s.after.Part)
 	}
+	session := ""
+	if len(parts) > 0 {
+		if s.ids == nil {
+			s.ids = logIDsOf(s.path, s.file)
+		}
+		if session, err = s.ids.session(s.file, at); err != nil {
+			s.failed = true
+			return err
+		}
+	}
 	for _, part := range parts {
 		row := logRow{Ref: logRef{Run: s.at.Run, Step: s.at.Step, Offset: at, Part: part.part}.String(), TS: ms, Level: part.event.Level, Event: part.event.Name,
-			Run: s.at.Run, Step: s.at.Step, Message: part.message, Data: part.data, Bytes: int64(len(line))}
+			Run: s.at.Run, Step: s.at.Step, Session: session, Message: part.message, Data: part.data, Bytes: int64(len(line))}
 		for _, f := range part.event.Fields {
 			row.order = append(row.order, f.Name)
 		}
