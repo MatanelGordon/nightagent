@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-72 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+74 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -492,6 +492,31 @@ What to do: If it should not run again, remove it from the inbox.
 |---|---|
 | `file` | The name of the prompt. |
 | `why` | changed: it changed after the run took it; unreadable: it could not be read again; not_removed: it could not be removed. |
+| `err` | The full error text, at most 2,000 characters. |
+
+## History
+
+### `history.removed`
+
+**info**. The prompt copies of old runs were removed, one record per retention round.
+
+| Field | Meaning |
+|---|---|
+| `runs` | How many runs lost their prompt copies. |
+| `files` | How many prompt files were removed. |
+| `bytes` | Their size together. |
+| `keep_days` | The history.keep_days value for this round. |
+
+### `history.remove_failed`
+
+**warn**. Prompt copies or retention leftovers could not be removed. err is the first error.
+
+What to do: Check the permissions and free space of the archive folder.
+
+| Field | Meaning |
+|---|---|
+| `runs` | How many runs had a removal failure. |
+| `paths` | At most 5 paths that could not be read, marked, moved or removed. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ## Reports, the model and the tests
