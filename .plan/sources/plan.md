@@ -1,10 +1,10 @@
 # Plan: sources
 
-**Status:** approved 2026-12-23 (owner asleep; questions answered by the delegate in `answers.md`, binding decisions below)
+**Status:** approved (2026-12-23), rebuilt on ../scheduling/plan.md; build after scheduling and prompt-files
 
 ## Binding decisions of 2026-12-23 (they override any older text in this plan and in the sibling plan)
 
-Both plans share these. The reasons are in `answers.md` (X1–X4).
+Both plans share these. The reasons are in `../answers.md` (X1–X4).
 
 - **X1. No network I/O under `e.mu` when putting a prompt back.**
   ```go
@@ -36,6 +36,7 @@ Both plans share these. The reasons are in `answers.md` (X1–X4).
   3. At the same time: **p1-core** on `feat/sources`, branched from H1's head, and **H2**, **H3** and **H4**. Their files are disjoint.
   4. After p1-core: **p2-engine**, **p2-s3** and **p2-api** at the same time, then **p3-finish**.
   5. `feat/history` is never rebased after step 3. Both branches take later changes by merge and regenerate `docs/EVENTS.md`, never merging it by hand.
+  6. Amended 2026-12-23: `feat/sources` is built after `feat/scheduling` and `feat/prompt-files` have merged, on top of them (steps 2–3 above hold for history only). Where this plan says "from H1's head", read "from `main` once those two have merged".
 - **X4. Contradictions resolved.**
   1. A gone, disabled or read-only source is not redirected silently. `enqueuePrompt` returns `errSourceGone` (409 `source_gone`), and the UI offers "Put back in the inbox" of the default source instead.
   2. History takes the base name and order from `step.sourceFile()`, never from `Name`. Run again copies `File`.
@@ -43,18 +44,18 @@ Both plans share these. The reasons are in `answers.md` (X1–X4).
   4. `run.Token` is in the first `run.json`. p1-core adds `e.startToken` and one line in `writeRun`; p2-engine sets it around `createRun`. No signatures change.
   5. `queuePublish` is called outside `queueReport`'s `SkipReport` test.
   6. Downgrade notes go in `docs/OPERATIONS.md`, not `docs/MIGRATION.md`.
-**Created:** 2026-12-22   **Base branch:** `main` at `1513fe5` (pull requests #5–#9 merged), plus D11 `feat/machine-wide`, merged before p1-core starts.
+**Created:** 2026-12-22   **Base branch:** `main` after `feat/scheduling` and `feat/prompt-files` have merged (earlier: `1513fe5`, pull requests #5–#9, plus D11 `feat/machine-wide`).
 **Delivery:** one pull request, `feat/sources`, holding the whole feature (the owner prefers fewer pull requests, each a whole feature; the history plan does the same). Five work packages build it on that branch; three of them run at the same time. See [Phases](#phases).
 **Review for the owner:** [review.md](review.md)
 **Sibling plan:** `../history/` (history, rerun and re-enqueue). The seam between the two is fixed in [Contracts](#contracts-fixed-names-and-signatures).
 
 ## Goal
 
-Today NightAgent takes prompts from one folder, `folders.inbox` inside the share, and writes answers and reports into `results/` and `responses/` beside it. After this plan it reads prompts from any number of **sources**: shared folders and S3-compatible buckets (MinIO, AWS S3, R2, …), each with an id, a priority, a per-night limit and an enabled switch. Each start (nightly or Run now) goes over every enabled source, takes the right prompts in priority order, claims them so no prompt runs twice, and copies each step's answer, report and step files back to the source the prompt came from. Today's configuration keeps working unchanged as the source `default`.
+Today NightAgent takes prompts from one folder, `folders.inbox` inside the share, and writes answers and reports into `results/` and `responses/` beside it. After this plan it reads waiting files from any number of **sources**: shared folders and S3-compatible buckets (MinIO, AWS S3, R2, …), each with an id, a priority, an enabled switch and a `schedule_by_name` switch. A source is a **library of waiting files**, as the scheduling plan defines them: a file in a source only waits until it is scheduled on the Waiting tab or with `POST /api/queue` (which takes `source`), and scheduling copies its bytes into the queue. Nothing is collected by priority and nothing is limited per night. A source with `schedule_by_name` on is also read at each start, by name, as the inbox is today; only those sources are claimed and cleared. Each step's answer, report and step files go back to the source the prompt came from. Today's configuration keeps working unchanged as the source `default`, which takes its `schedule_by_name` from `folders.schedule_by_name`.
 
 **Success signal**
-- A night with three sources (the share, a second folder, a bucket in a real MinIO) runs every prompt exactly once, higher priority first, honours `max_prompts`, and goes on when one source is down. Its outputs appear under each source's `outputs` at the paths in [Outputs](#outputs-and-publishing). Shown by `TestSourcesNight` (fake S3) and `testdata/s3/e2e.sh` (MinIO, in the Codespace).
-- Two NightAgents on one bucket, started in the same second, run each prompt once: `TestS3TwoInstances` (p2-s3, two source values claiming the same entries), `TestSourcesNightTwoInstances` (p3, two engines on the fake) and `e2e.sh` against MinIO (p3).
+- A waiting file of a bucket source, scheduled with `POST /api/queue {source, file}`, is read outside `e.mu`, copied byte for byte into a queue entry, runs once, and its outputs appear under that source's `outputs` at the paths in [Outputs](#outputs-and-publishing); editing or deleting the file afterwards changes nothing. A night with three sources (the share, a second folder with `schedule_by_name`, a bucket in a real MinIO) runs each by-name prompt exactly once and every scheduled entry once, and goes on when one source is down. Shown by `TestSourcesNight` (fake S3) and `testdata/s3/e2e.sh` (MinIO, in the Codespace).
+- Two NightAgents on one bucket with `schedule_by_name`, started in the same second, run each by-name prompt once: `TestS3TwoInstances` (p2-s3, two source values claiming the same entries), `TestSourcesNightTwoInstances` (p3, two engines on the fake) and `e2e.sh` against MinIO (p3).
 - A configuration without `sources:` behaves as before, with one deliberate change (Q1: a taken prompt that could not be removed from the inbox is not run again). After p1-core the whole existing suite passes unchanged and a default-only `run.json` is unchanged (`source` is omitted for the default source). Later packages change existing tests only in the `registeredEvents` lines of `events_test.go` and in the `prompt.kept` cases that Q1 changes, and each package's report names them.
 - `GET /api/sources` lists the sources with secrets masked; adding, changing, testing and removing a source works through the API without a restart.
 - `go.mod`, `go.sum` and `vendor/` are unchanged: no new module, binary at most 1 MiB larger.
@@ -69,11 +70,13 @@ Today NightAgent takes prompts from one folder, `folders.inbox` inside the share
 - S3 multipart upload (files over 5 GiB), SSE-C, presigned URLs, IMDS or instance roles, ambient `AWS_*` variables, HTTP proxies, and buckets that need redirects.
 - Other kinds (SFTP, WebDAV, Git). The registry makes them possible later.
 - A source that is down at the start being retried later the same night (Q2, default no).
+- Automatic collection of prompts by priority, a per-start `max_prompts` and alternation between sources of equal priority: the scheduling design approved on 2026-12-23 makes a source a library of waiting files, so they are gone.
 
 ## Background
 
 Code read at `main` `2a21543` (the Go files are identical to `a6d8764` except `server.go` and `webassets.go`, which gained the favicon) and checked again at `1513fe5`, which adds PR #9 (`harnessenv.go`, `runner_attempt.go`); no seam used here moved:
 
+- **Scheduling comes first.** Lines below describe `main` before `../scheduling/plan.md`, which rewrites `snapshotInbox` (queue entries first, then the by-name files of every source that schedules by name; `schedule_by_name` is `folders.schedule_by_name` for the inbox) and keeps `trigger`, `createRun` and `writeRun`. This plan extends step 2 of that body to the sources that schedule by name.
 - **The prompt lifecycle.** `dispatchInbox` (`engine_start.go:303`) fires once in the nightly minute, under `e.mu` (the loop holds it around `dispatch`, `engine.go:278`), and calls `trigger("schedule")`, which calls `snapshotInbox` (`engine_start.go:120`). That scans `folders.inbox` with `scanPrompts` (`prompts.go:95`), refuses the whole start if one prompt has an issue (`invalid_prompt`), calls `createRun` → `writeRun`, which copies each prompt's bytes into `archive/<run>/<name>` through a temporary folder and a rename, then writes `results/<run>/.state/run.json` (the commit point). In `move` mode `clearInbox` removes each original that is still byte-equal; a changed, unreadable or unremovable one stays and is logged as `prompt.kept` ("so it runs again next time"). `POST /api/runs` and `nightagent run-now` call the same `trigger` (`server.go:226`, `service.go:166`), also under `e.mu`.
 - **Run order.** `advance` (`engine_dispatch.go:74`) walks `r.Steps` in order and launches the first open step of each chain while fewer than `chains.max_parallel_chains` chains are active. So the order of chains in `r.Steps` is the start order. `scanPrompts` sorts by chain, then step number.
 - **Names become paths.** A step's `Name` is the archive file, `results/<run>/<stem>.md`, `.diff`, `responses/<run>/<stem>.html`, the step log `.state/<Name>.log`, the URL segment and `NIGHTAGENT_STEP`. It must be a `safeName` (`config.go:408`). `outputName` strips the last extension (`engine_control.go:180`).
@@ -81,19 +84,20 @@ Code read at `main` `2a21543` (the Go files are identical to `a6d8764` except `s
 - **Config.** `config` is section → key → scalar (`config.go:22`); `merge` refuses unknown keys; `effective` applies `NIGHTAGENT_<SECTION>_<KEY>` (`envNames`, `config.go:148`); `validate` errors start with the setting's name. Only `saveSettings` writes the file (`server_settings.go:54`), as `yaml.Marshal(stored)`, mode 0600. Secrets: `secretSettings` masked as `••••••••` in the API, hidden in `settings.changed`, and fed to the log scrubber by `settingSecrets` (`scrub_sources.go:14`). The scrubber already hides AWS key ids and `aws_secret_access_key=` forms (`scrub.go:127`).
 - **Events.** Every record is a registered event (`events.go`); tests require a case, a use in non-test code and a generated entry in `docs/EVENTS.md` for each (`eventscomplete_test.go`, `make event-docs`). Areas are a fixed list, `eventAreas`. `TestEventRegistry` (`events_test.go`) compares every event with one line of the constant `registeredEvents` and requires exactly 71 events, 7 of them folding.
 - **Prior decisions honoured** (`docs/DECISIONS.md`): `move` removes originals only after the run commits and keeps a changed one; `run.json` is the commit point; the single-writer lock on `results/`; one run works at a time; a direct HTTP client with no ambient proxy and no redirects (the vLLM client); a second lock protects a shared folder (scheduled); our own small code over a large dependency (logger, cron parser, goja removed); a token must not reach a different gateway (installer). `.adr/` does not exist; the repo records decisions in `docs/DECISIONS.md`.
-- **D11** (`../../svelte-plan/plan.md`): no repository per prompt, no worktrees, `repo:` front matter gone, the prompts-at-once limit (still the key `chains.max_parallel_chains`, shown as "Prompts at once") and `{branch}` only in the prompt. This plan is written against post-D11 code; line numbers above are pre-D11 and the workers find the same functions by name.
+- **D11** (`../svelte-ui/plan.md` on `feat/svelte-ui`): no repository per prompt, no worktrees, `repo:` front matter gone, the prompts-at-once limit (still the key `chains.max_parallel_chains`, shown as "Prompts at once") and `{branch}` only in the prompt. This plan is written against post-D11 code; line numbers above are pre-D11 and the workers find the same functions by name.
 - **Constraints:** `go 1.21` in `go.mod` and "You need Go 1.21 or later" in `README.md:285`; releases are built with Go 1.26.11 (`scripts/go-toolchains.sha256`); `CGO_ENABLED=0`, `-mod=vendor`, `GOPROXY=off` (`Makefile`); the only module is `go.yaml.in/yaml/v4` (`vendor/` is 404 KB).
 - **Test baseline:** `make test` passes on `main`; the Go suite takes about 100 s. CI's required check "Unit tests" runs `make test` and `make test-race TESTS="TestEventLog TestStepLog"` (`.github/workflows/tests.yml`), 10-minute limit.
 
 ## Approach
 
-Five seams, chosen so that phase 2 has three workers on disjoint files:
+Six seams, chosen so that phase 2 has three workers on disjoint files:
 
 1. **A source is an interface with a registry of kinds** (`source.go`). The engine talks only to the interface; a kind registers itself from its own file. Folder and S3 are two kinds. A test-only `memory` kind with fault injection lets the engine and API work be built and tested before the S3 kind exists.
 2. **Local folders stay the original.** Every run still archives into `archive/<run>/` and writes into `results/` and `responses/`, exactly as today; the UI, the SSH wrapper and the reports keep their paths. A source gets a **published copy** of its steps' outputs after each step ends and after each report. This keeps PR #9 working with no change and keeps the S3 code out of the runner.
-3. **One run per start, steps from every source.** Priority decides the order of chains in `r.Steps`, which is already the start order. Rejected: one run per source, because only one run works at a time, so a low-priority source would wait for the whole night of a high one and the prompts-at-once slots would sit idle.
-4. **Claims are per prompt and live in the source.** Folder: an advisory lock on the inbox for the start plus a local ledger of taken prompts. S3: a claim object written with `If-None-Match: *`, which AWS (since 2024-08, AWS What's New and the S3 user guide), MinIO (since 2023-02, per MinIO's own blog; p2-s3 verifies it live) and R2 (its S3 API docs) document as atomic create-if-absent; the claim also marks a prompt as taken until its removal succeeds, so two nights never take it twice.
-5. **`trigger` keeps its contract but lets go of `e.mu` while it waits for a remote source.** Listing a bucket can take seconds, and the engine lock guards every API call and every step completion. Every caller of `trigger`, and every test, holds `e.mu` and expects the run back synchronously (`startTest`, `triggered`, `recurring_dispatch_test.go`), so the call stays synchronous: it reserves the start under the lock, releases the lock while it collects from all sources in parallel, each within its timeout, takes it back to create the run, and clears after. With only folder sources it keeps the lock throughout, as today. Rejected: an asynchronous nightly start in a goroutine, which breaks the tests that check the inbox right after `dispatchInbox`.
+3. **One run per start; its order is the queue's.** Scheduling decides the order of chains in `r.Steps` (queue chains first, then by-name chains), and by-name sources add their chains after the inbox's, in the file's source order. Source `priority` orders the Waiting tab's source list and nothing else. Rejected: one run per source, because only one run works at a time and the prompts-at-once slots would sit idle.
+4. **Claims are per prompt, live in the source, and exist only for sources that schedule by name.** Scheduling a waiting file copies its bytes and leaves it where it is, so it needs no claim. Folder: an advisory lock on the inbox for the start plus a local ledger of taken prompts. S3: a claim object written with `If-None-Match: *`, which AWS (since 2024-08, AWS What's New and the S3 user guide), MinIO (since 2023-02, per MinIO's own blog; p2-s3 verifies it live) and R2 (its S3 API docs) document as atomic create-if-absent; the claim also marks a prompt as taken until its removal succeeds, so two nights never take it twice.
+5. **`trigger` keeps its contract but lets go of `e.mu` while it waits for a remote source that schedules by name.** Listing a bucket can take seconds, and the engine lock guards every API call and every step completion. Every caller of `trigger`, and every test, holds `e.mu` and expects the run back synchronously (`startTest`, `triggered`, `recurring_dispatch_test.go`), so the call stays synchronous: it reserves the start under the lock, releases the lock while it collects from the by-name sources in parallel, each within its timeout, takes it back to create the run, and clears after. With only folder sources, or none that schedules by name, it keeps the lock throughout, as today. Rejected: an asynchronous nightly start in a goroutine, which breaks the tests that check the inbox right after `dispatchInbox`.
+6. **Scheduling a waiting file reads it outside `e.mu`.** `POST /api/queue` with `source` calls `source.Read` within the source's timeout before it takes the lock for the queue's commit; `GET /api/queue/waiting?source=` lists through `source.List`. A remote source that is down answers 503 `source_unavailable` and the queue is untouched.
 
 Library: **a small S3 client of our own on the standard library** (SigV4, six operations, conditional headers). Evidence in [S3 client](#s3-client-and-the-library-decision).
 
@@ -102,12 +106,16 @@ Library: **a small S3 client of our own on the standard library** (SigV4, six op
 ### Data flow
 
 ```
+POST /api/queue {source, file}  (no e.mu while it reads; scheduling plan's commit after)
+  └─ source.Read within the source's timeout → queue entry (bytes copied, source and file recorded)
+
 trigger (caller holds e.mu: nightly dispatchInbox, POST /api/runs, run-now)
-  └─ slot free? not collecting? → token, committed tokens, sources snapshot, e.collecting
-  └─ e.mu released only if a remote source is enabled; one goroutine per source, each with its timeout:
+  └─ slot free? not collecting? → token, committed tokens, snapshot of the sources that schedule by name, e.collecting
+  └─ e.mu released only if one of them is remote; one goroutine per such source, each with its timeout:
        Begin (lock / sweep old claims) → List → skip Held → Read each → checkPrompts
-       → pick whole chains up to max_prompts → Claim → (lost chain: release it)
-  └─ e.mu held again: merge in priority order → createRun (archive + run.json, token recorded)
+       → skip what the queue holds (queueHolds) → Claim → (lost chain: release it)
+  └─ e.mu held again: queue entries, then by-name chains (default first, then the file's order)
+       → scheduling's snapshotInbox steps 3–6 → createRun (archive + run.json, token recorded)
   └─ Finish(committed) per source (again without e.mu for a remote source) → remove taken prompts, drop claims
 step ends / report ready → step.Publish = queued → dispatchPublish → source.Publish (copy)
 ```
@@ -181,6 +189,8 @@ var errPromptGone = errors.New("the prompt is no longer in the inbox")
 func (e *engine) queuePublish(p *step)
 ```
 
+**Prompt files** (`../prompt-files/plan.md`): each kind also implements its `promptFilesStore`: a folder kind as `inboxFiles` does for its inbox; S3 lists `<prefix><inbox><stem>.files/` without a delimiter, bounded by `files.max_count` + 1, reads each object into the staging folder, refuses keys with `..` or empty segments, writes the folder's objects before the prompt on Put back, and deletes them with the prompt in a by-name `move`. `GET /api/sources/{id}/prompts` items gain `has_files`. A prompt scheduled from a source takes its `<stem>.files` folder with it (`readWaiting` also returns the walked files). A folder that is not a prompt's `<stem>.files` is never read or removed.
+
 **The source interface** (`source.go`):
 
 ```go
@@ -195,7 +205,8 @@ type source interface {
 	// that a run has taken and that waits to be removed.
 	List(ctx context.Context) ([]sourceEntry, error)
 	// Read returns an entry's bytes and the entry as read now, with Version
-	// and Digest of those bytes. errPromptGone when it vanished.
+	// and Digest of those bytes. errPromptGone when it vanished. Called without
+	// e.mu, by a start and by scheduling a waiting file.
 	Read(ctx context.Context, e sourceEntry) ([]byte, sourceEntry, error)
 	// Begin starts one start's use of the source and tidies what earlier starts left.
 	Begin(ctx context.Context, start sourceStart) (sourceLease, error)
@@ -286,6 +297,12 @@ func registerSourceKind(k sourceKind)
 func sourceKindNamed(name string) (sourceKind, bool)
 
 const defaultSourceID = "default"
+
+// source_waiting.go (p1-core, hooks in queue_api.go). Both resolve "" and "default"
+// to the inbox, never hold e.mu, and bound the call by the source's timeout.
+// Errors: errSourceGone, errSourceUnavailable, errPromptGone.
+func (e *engine) waitingFiles(ctx context.Context, sourceID string) ([]waitingFile, error)   // GET /api/queue/waiting?source=
+func (e *engine) readWaiting(ctx context.Context, sourceID, file string) ([]byte, sourceEntry, error) // POST /api/queue with file
 // folderInbox is the inbox folder of a folder-kind source, for the reorder
 // handler that only folders support. ok is false for other kinds.
 func folderInbox(c sourceConfig, s *settings) (dir string, ok bool)
@@ -293,8 +310,8 @@ func folderInbox(c sourceConfig, s *settings) (dir string, ok bool)
 type sourceConfig struct {
 	ID, Kind, Name string
 	Enabled        bool
-	Priority       int           // 0..100, higher starts first; default 50
-	MaxPrompts     int           // most prompts one start takes; 0 takes all
+	Priority       int           // 0..100; orders the Waiting tab's source list and nothing else; default 50
+	ScheduleByName bool          // read at each start, by name; default false; `default` takes folders.schedule_by_name
 	Snapshot       string        // move, keep or copy; "" uses folders.snapshot
 	ReadOnly       bool          // NightAgent never changes this inbox
 	Timeout        time.Duration // for one start's work with this source; default 30s, 5s..5m
@@ -313,7 +330,6 @@ type sourceStartResult struct {
 	At      time.Time `json:"at"`
 	Trigger string    `json:"trigger"`
 	Taken   int       `json:"taken"`
-	Left    int       `json:"left"` // runnable prompts left for a later start by max_prompts
 	Held    int       `json:"held"` // prompts another NightAgent holds
 	Skipped string    `json:"skipped,omitempty"` // a reason of source.skipped
 	Error   string    `json:"error,omitempty"`
@@ -348,12 +364,12 @@ A top-level list in `nightagent.yaml`, outside the section → key map, so `/api
 ```yaml
 sources:
   - id: default            # the share's inbox; always there, cannot be removed
-    priority: 40           # only name, enabled, priority, max_prompts and timeout apply to it
+    priority: 40           # only name, enabled, priority and timeout apply to it; schedule_by_name is folders.schedule_by_name
   - id: team-share
     kind: folder
     name: Team share
     priority: 70
-    max_prompts: 10
+    schedule_by_name: true       # also read at each start, by name; default false
     path: /mnt/team/nightagent   # inbox and outputs are relative to it
     inbox: inbox
     outputs: outputs             # '' publishes nothing
@@ -374,7 +390,7 @@ sources:
     refresh_interval: 1m
 ```
 
-- **Common keys:** `id` (`^[a-z][a-z0-9-]{0,31}$`, unique; `default` is the share), `kind`, `name`, `enabled` (true), `priority` (0..100, 50), `max_prompts` (0..1000, 0), `snapshot` (`move`, `keep`, `copy` or empty), `read_only` (false; implies keep), `timeout` (30s, 5s..5m).
+- **Common keys:** `id` (`^[a-z][a-z0-9-]{0,31}$`, unique; `default` is the share), `kind`, `name`, `enabled` (true), `priority` (0..100, 50; orders the Waiting tab's list), `schedule_by_name` (false; an error on `default`, which uses `folders.schedule_by_name`), `snapshot` (`move`, `keep`, `copy` or empty; it applies to by-name prompts and to entries scheduled from a by-name source), `read_only` (false; implies keep), `timeout` (30s, 5s..5m).
 - **Folder keys:** `path` (required except for `default`; absolute or relative to the config's folder), `inbox` (`inbox`), `outputs` (`outputs`, `''` for none). Inbox and outputs must not overlap each other, another source's, or any NightAgent folder (`results`, `responses`, `archive`, `scheduled`, `logs`), checked as `checkScheduledFolder` does. A missing folder is never created (a share that is not mounted must not fill the local disk); `Check` reports it.
 - **S3 keys:** `endpoint` (http or https URL without path, query, fragment or user info; empty means `https://s3.<region>.amazonaws.com`), `region` (`us-east-1`; `auto` for R2), `bucket` (S3 bucket name rules), `addressing` (`auto` = virtual-host for `*.amazonaws.com` with a bucket without dots, path style otherwise), `prefix` (`''`), `inbox` (`inbox/`), `outputs` (`outputs/`, `''` for none), `access_key_id`, `secret_access_key` (secret), `session_token` (secret), `ca_file`, `refresh_interval` (1m, 10s..1h). Prefixes are normalized to end in `/`, may not start with `/` or hold `..`, and inbox and outputs may not overlap. No key id and no secret means anonymous, allowed only with `read_only: true`.
 - **Loading:** `loadSettings` splits the top-level mapping: `sources` decodes into `[]map[string]any`, everything else into `config` as today. A `sources` that is not a list of mappings, an unknown key, a wrong type or a duplicate id is an error that starts with `sources.<id>.<key>` (or `sources[<n>]` before an id is known), as `validate`'s errors do. An unknown `kind` is an error (`kind: s3` is unknown until p2-s3 merges).
@@ -394,21 +410,24 @@ sources:
 | Finish not committed | unlock | delete our claims |
 | `keep`, `copy`, `read_only` | no lock, no ledger: runs every night, as today | no claims |
 
+These claims, the folder lock and the ledger exist only for a source with `schedule_by_name` on. A source without it is never claimed, locked or cleared: scheduling copies a waiting file's bytes and leaves the file where it is, and `queueHolds` stops a by-name read from running the same source, file and bytes twice.
+
 A chain that loses any of its prompts to another NightAgent is dropped whole for this start and its held claims are released, so a chain never splits across two machines. Nothing uses time-to-live, so clock skew between machines cannot break a claim. `results/.instance` names one NightAgent; copying a results folder to a second machine would give both the same name, and `docs/SOURCES.md` warns against it. A claim of a NightAgent that no longer exists stays until someone deletes it; the Sources status counts it as held elsewhere.
 
 `Check`: a folder lists its inbox and writes and removes a dot-named probe file in the inbox and in outputs; S3 lists the inbox (one key), writes a probe under `<prefix>.nightagent/probe/` twice with `If-None-Match: *` (the second must fail with 412) and under the outputs prefix, then deletes them. A read-only source skips the inbox writes.
 
 Stores without conditional writes ignore `If-None-Match`. `Check` detects it (the second probe write succeeds) and warns: "one NightAgent only". The claims still keep two nights of one NightAgent apart (Q6).
 
-### Scheduling across sources
+### Scheduling and by-name starts
 
-- **Who collects:** `trigger(by, now)` keeps its name, its result and its rule that the caller holds `e.mu`; its body calls `collectStart` in `sources_collect.go` (p2-engine). Under the lock it refuses a busy slot (`run_active`, as today) or a start that is already collecting (`run_active`, message "a start is already collecting prompts"), draws a token, snapshots the sources and the committed tokens, and sets `e.collecting`. If any enabled source's kind is `Remote`, it unlocks `e.mu` for the collection and for `Finish`, and locks it again before it touches engine state and before it returns (with `defer`, so a panic cannot leave it unlocked). `dispatchInbox`, `POST /api/runs` and `run-now` stay as they are; the `.last-schedule` marker is still written after `trigger` returns. While the loop waits in `trigger` it dispatches nothing else, so new attempts start up to one timeout later; running attempts, step completions and API requests go on. `clearInbox(id, items)` and `snapshotInbox` keep their signatures, because tests call them.
-- **Per source, in parallel, each bounded by its `timeout`:** Begin, List, skip Held, Read each, `checkPrompts` (the validation half of today's `scanPrompts`), pick, Claim. An error or timeout skips that source for this start (`source.skipped`, reason `unavailable` or `timeout`) and the start goes on with the others. An invalid prompt skips its own source only (reason `invalid_prompt`), so one team's typo does not stop another's night. More than 10,000 entries skips it (`too_many`).
-- **Pick:** chains in name order, steps by number; a chain is never split; chains are taken while the count stays within `max_prompts`, and the first chain is always taken, so a long chain is not starved. What is left stays in the source for the next start (`left`).
-- **Names:** prompts of `default` keep their names and chains. Prompts of another source become step `<id>.<file>` and chain `<id>.<chain>` (`lab-minio.1a-plan.md`, chain `lab-minio.a`): unique in the run, a valid `safeName`, a valid Git ref part for `{branch}`, and `${step%.*}` in the SSH wrapper equals `outputName`. A clash under a custom name pattern drops the later source's chain with `source.skipped` reason `name_clash` (Q4). A step name longer than 200 bytes (room for `.state/<name>.log` and other suffixes within a 255-byte file name) is an issue of that prompt, so its source is skipped with `invalid_prompt`, as any invalid prompt is; ids are at most 32 bytes, so only a file name near the limit hits it.
-- **Merge order** (Q3): sources by priority, highest first, ties by id. Within one priority, chains alternate between sources (A's first, B's first, A's second, …). Steps follow their chain. `r.Steps` in this order makes `advance` start higher priorities first without any change to dispatch. With one source the order is today's.
-- **Nothing runnable:** when no source gives a prompt, `run.not_started` is written with the first skipped source's reason (`invalid_prompt` keeps `file`; `unavailable`, `timeout` and the rest map to `error`), otherwise `run.nothing_to_start`. With only `default` this is today's behaviour.
-- **Records:** `source.collected` (info) once per source per start: taken, left, held, duration. `source.skipped` (warn). `prompt.kept` stays the record of a taken prompt left in its source, now with `source` and two more `why` values, `unreachable` and `claim_kept`; p2-engine rewrites its meaning and hint for Q1 (changed ones run again; the others do not, and are removed at a later start). The existing cases in `eventcalls_runs_nightly_test.go` stay valid as records; a test that expects an unremovable prompt to run again changes with Q1, and p2-engine's report names it.
+- **Scheduling a waiting file** (`POST /api/queue` with `source`, plus `file`): `readWaiting` runs outside `e.mu` within the source's timeout; the entry records `source` and `file`, and scheduling's `queueHolds(source, file, digest)` applies. A source that is gone or disabled answers 409 `source_gone`; unreachable, 503 `source_unavailable`; a file that vanished, scheduling's own "file gone" answer. `GET /api/queue/waiting?source=<id>` lists through `source.List`, with `queued` and the by-name chain and step when the source schedules by name; S3 listings are cached for `refresh_interval`, `?refresh=1` lists again at most once per 5 s. `""` and `default` both mean the inbox.
+- **Who collects at a start:** `trigger(by, now)` keeps its name, its result and its rule that the caller holds `e.mu`; its body calls `collectStart` in `sources_collect.go` (p2-engine), which stands in for the by-name part of scheduling's `snapshotInbox` step 2 and reads only sources with `schedule_by_name` on (`default` when `folders.schedule_by_name` is on). Under the lock it refuses a busy slot (`run_active`, as today) or a start that is already collecting (`run_active`, message "a start is already collecting prompts"), draws a token, snapshots those sources and the committed tokens, and sets `e.collecting`. If any of them is `Remote`, it unlocks `e.mu` for the collection and for `Finish`, and locks it again before it touches engine state and before it returns (with `defer`, so a panic cannot leave it unlocked). `dispatchInbox`, `POST /api/runs` and `run-now` stay as they are; the `.last-schedule` marker is still written after `trigger` returns. While the loop waits in `trigger` it dispatches nothing else, so new attempts start up to one timeout later; running attempts, step completions and API requests go on. `clearInbox(id, items)` and `snapshotInbox` keep their signatures, because tests call them.
+- **Per by-name source, in parallel, each bounded by its `timeout`:** Begin, List, skip Held, Read each, `checkPrompts` (the validation half of today's `scanPrompts`), skip what the queue holds (`queueHolds`), Claim. An error or timeout skips that source for this start (`source.skipped`, reason `unavailable` or `timeout`) and the start goes on with the others. An invalid prompt skips its own source only (reason `invalid_prompt`), so one team's typo does not stop another's night. More than 10,000 entries skips it (`too_many`).
+- **No pick:** every runnable by-name prompt of a source is taken; there is no `max_prompts` and nothing is left for a later start. Chains stay whole: in name order, steps by number.
+- **Order:** queue chains first, as scheduling's step 4 says, then by-name chains: the inbox's, then each other by-name source's in the file's order (`sourceSet.list`). Priority plays no part. With no `sources:` the order is scheduling's.
+- **Names:** queue entries keep their entry names, which the queue keeps unique, with no prefix. By-name prompts of `default` keep their names and chains. By-name prompts of another source become step `<id>.<file>` and chain `<id>.<chain>` (`lab-minio.1a-plan.md`, chain `lab-minio.a`): unique in the run, a valid `safeName`, a valid Git ref part for `{branch}`, and `${step%.*}` in the SSH wrapper equals `outputName`. A clash with an entry's name or under a custom name pattern takes scheduling's `-2` rule, or drops the later source's chain with `source.skipped` reason `name_clash` when no free name exists (Q4). A step name longer than 200 bytes (room for `.state/<name>.log` and other suffixes within a 255-byte file name) is an issue of that prompt, so its source is skipped with `invalid_prompt`; ids are at most 32 bytes, so only a file name near the limit hits it.
+- **Nothing runnable:** scheduling's "nothing is scheduled" start error. When a by-name source was skipped, `run.not_started` carries the first skipped source's reason (`invalid_prompt` keeps `file`; `unavailable`, `timeout` and the rest map to `error`). With only `default` this is scheduling's behaviour.
+- **Records:** `source.collected` (info) once per by-name source per start: taken, held, duration. `source.skipped` (warn). `prompt.kept` stays the record of a taken prompt left in its source, now with `source` and two more `why` values, `unreachable` and `claim_kept`; p2-engine rewrites its meaning and hint for Q1 (changed ones run again; the others do not, and are removed at a later start). The existing cases in `eventcalls_runs_nightly_test.go` stay valid as records; a test that expects an unremovable prompt to run again changes with Q1, and p2-engine's report names it.
 - **Shutdown or crash during collection:** the context is canceled, claims are released with a separate 5 s budget, no run is made. Claims that survive a crash are released by the next Begin, because their token has no run.
 - **Recurring prompts** stay in `folders.scheduled` and make runs whose steps have `Source ""`, so a re-enqueue puts them into the default inbox (Q5). The one-slot rule is unchanged: a nightly start still waits behind a recurring run.
 
@@ -436,7 +455,7 @@ Client rules: no ambient proxy (`Proxy: nil`) and no redirects (`CheckRedirect` 
 
 | Method and path | Request and response |
 |---|---|
-| GET /api/sources | `{etag, kinds: [{name, label, fields}], items: [{id, kind, name, enabled, priority, max_prompts, snapshot, read_only, timeout, fields: {…}, builtin, environment: {key: variable}, status: sourceState + {waiting, listed_at}}]}`; secrets masked. Quiet (polled). |
+| GET /api/sources | `{etag, kinds: [{name, label, fields}], items: [{id, kind, name, enabled, priority, schedule_by_name, snapshot, read_only, timeout, fields: {…}, builtin, environment: {key: variable}, status: sourceState + {waiting, listed_at}}]}`; secrets masked. Quiet (polled). |
 | POST /api/sources | Adds one source: the item without `status`. `If-Match: <etag>` required (428 without, 412 when stale). 201 with the item and the new `etag`. |
 | PUT /api/sources/{id} | Replaces one source's settings; `id` and `kind` cannot change; a masked secret keeps its value; an environment-locked key is ignored. `If-Match` required. |
 | DELETE /api/sources/{id} | Send `{}`. `default` → 409. Published copies and claims in the source stay. `If-Match` required. |
@@ -447,24 +466,26 @@ Client rules: no ambient proxy (`Proxy: nil`) and no redirects (`CheckRedirect` 
 
 `/api/prompts*` keeps its exact behaviour and is answered by the same handlers for `default`. To keep `server.go` p1-core's only, p1-core moves the bodies of `GET /api/prompts` and `POST /api/prompts/reorder` out of `api()` into `func (e *engine) promptListAPI(w http.ResponseWriter, r *http.Request, s *settings)` and `func (e *engine) promptReorderAPI(w http.ResponseWriter, r *http.Request, s *settings)` in `server_prompts.go`, unchanged, with the two `case` lines calling them; p2-api then edits only `server_prompts.go`. The `sources` dispatch goes into `api()` just before the `schedules` dispatch (the history plan adds its line just after it). `nightagent doctor` checks each enabled source with `Check`.
 
+The scheduling routes take the source: `POST /api/queue` (`source`, with `file`) and `GET /api/queue/waiting?source=<id>` and `POST /api/queue/import {source}` (scheduling's, by name) go through `readWaiting` and `waitingFiles` in `source_waiting.go`. p1-core adds the two hook lines in `queue_api.go`; p2-api adds the listing cache and the tests. `GET /api/sources/{id}/prompts` serves the Waiting tab's editor and shares the cache.
+
 ### UI requirements for the Svelte plan
 
 The Svelte plan absorbs this section into `web/src/pages/settings/**` and `web/src/pages/prompts/**` (owner p2-prepare there), or into a follow-up `feat/sources-ui` if p2-api's endpoints are not yet on `feat/sources` when p2-prepare starts (they are fixed here, so the screens can be built against this table).
 
 - **Settings → Sources section:** one card per source, ordered by priority, then id. The `default` card ("Share", built in) shows its folder read-only (it comes from Folders) and cannot be removed.
 - **Card header:** name (or id), kind label from `kinds`, an enabled switch, a status dot (ok, warning, error) from the last start, test or publish, and the priority.
-- **Card fields:** Name; Priority 0–100 with the hint "higher starts first"; Prompts per night (0 = all); After a start (Remove taken prompts / Keep them); Read only; then the kind's `fields`, rendered by `type`. Environment-locked keys are read-only with "Environment · VARIABLE". Secrets show Set or Not set with Replace and Clear, and are never filled in.
+- **Card fields:** Name; Priority 0–100 with the hint "orders the list on the Waiting tab"; "Run its files by their names at each start" (`schedule_by_name`, built-in for `default` as Settings › Folders); After a start (Remove taken prompts / Keep them); Read only; then the kind's `fields`, rendered by `type`. Environment-locked keys are read-only with "Environment · VARIABLE". Secrets show Set or Not set with Replace and Clear, and are never filled in.
 - **Actions:** Test connection (sends the draft, lists each check with its latency and every warning, such as "conditional writes not supported: one NightAgent only" or "plain HTTP to another host"), Save, Discard, and Remove with an in-page confirmation saying that outputs and claims already in the source stay.
 - **Add source:** a choice of Shared folder or S3-compatible storage opens a new card in edit mode, with an id field checked as typed and the kind's defaults.
 - **Errors and conflicts:** an error naming `sources.<id>.<key>` focuses that field; a 412 says the sources changed elsewhere, keeps the draft and offers Reload.
-- **Status line:** "3 waiting · last start took 3, left 0, 0 held elsewhere · 0 outputs waiting", plus the last error and its time.
-- **Prompts page:** a source switcher with waiting counts, `default` first; list and editor work per source; Reorder is disabled for S3 with the reason; remote sources show "listed 40 s ago" and a Refresh button.
+- **Status line:** "3 waiting · last start took 3 by name, 0 held elsewhere · 0 outputs waiting", plus the last error and its time.
+- **Waiting tab:** the source switcher of scheduling's S3 and S10, `default` first, then the sources by priority, with waiting counts; the list and editor work per source, with Schedule… per file; Reorder is disabled for S3 with the reason; remote sources show "listed 40 s ago" and a Refresh button. No Sources screen of its own lives on the Prompts page.
 - **Run and step pages:** a source chip on steps from other sources (`step.source`, `step.file`), and on the step page the copy's state: "Copied to Lab MinIO at 07:12", or "Waiting to copy, next try 07:30: <error>".
 - **Accessibility and layout:** each card is a `section` labelled by its title; switches have labels; test results are `role=status`, errors `role=alert`; 44 px targets; one column at 390 px.
 
 ## File map
 
-D11 is merged first. Phase 2 starts only after p1-core is merged into `feat/sources`.
+Scheduling and prompt-files are merged first. Phase 2 starts only after p1-core is merged into `feat/sources`.
 
 | Path | Change | Phase | Owner |
 |---|---|---|---|
@@ -475,6 +496,8 @@ D11 is merged first. Phase 2 starts only after p1-core is merged into `feat/sour
 | `events_sources.go` | new: `source.redirected` | 1 | p1-core |
 | `server_sources.go` | new: stub `sourcesAPI` that answers 404 | 1 | p1-core |
 | `prompts.go` | `Source`, `File`; `scanPrompts` split into listing and `checkPrompts` | 1 | p1-core |
+| `source_waiting.go` | new: `waitingFiles`, `readWaiting` (no cache yet); p2-api adds the listing cache | 1, 2 | p1-core, then p2-api |
+| `queue_api.go` | two hook lines: `source` on `POST /api/queue` and `GET /api/queue/waiting` call `readWaiting` and `waitingFiles` (scheduling's file; no other package here edits it) | 1 | p1-core |
 | `engine.go` | step and run fields, `publishState`, `sourceFile`, `e.sources`, `e.sourceStates`, open sources in `newEngine` | 1 | p1-core |
 | `engine_start.go` | `snapshotInbox` and `clearInbox` through the default source; `writeRun` copies `Source`, `File` (step literal only, no signature change) | 1 | p1-core |
 | `engine_control.go` | `queueReport` calls `queuePublish` (one line) | 1 | p1-core |
@@ -495,16 +518,16 @@ D11 is merged first. Phase 2 starts only after p1-core is merged into `feat/sour
 | `source_help_test.go` | new: `withSources(t, s, items...)` | 1 | p1-core |
 | `source_config_test.go`, `source_folder_test.go`, `source_enqueue_test.go`, `eventcalls_sources_test.go` (case and `registerEventLines` for `source.redirected`) | new tests; the history plan's `prompt_enqueue_test.go` stays its own | 1 | p1-core |
 | `.plan/sources/**` | this plan, copied in if the coordinator commits plans | 1 | coordinator |
-| `sources_collect.go`, `sources_pick.go`, `sources_taken.go`, `sources_instance.go`, `sources_publish.go` | new: `collectStart`, pick, ledger, `results/.instance`, publishing | 2 | p2-engine |
+| `sources_collect.go`, `sources_names.go`, `sources_taken.go`, `sources_instance.go`, `sources_publish.go` | new: `collectStart` (by-name sources only), by-name order and names, ledger, `results/.instance`, publishing | 2 | p2-engine |
 | `events_sources.go` | add `source.collected`, `source.skipped`, `source.publish_failed` (folds), `source.published` (debug) | 2 | p2-engine |
 | `events.go` | `prompt.kept`: meaning, hint and `why` values | 2 | p2-engine |
 | `docs/EVENTS.md` | regenerated | 2 | p2-engine |
-| `engine_start.go` | `trigger` and `snapshotInbox` through `collectStart` | 2 | p2-engine |
+| `engine_start.go` | `trigger` and step 2 of `snapshotInbox` through `collectStart` (scheduling's steps 3–8 stay) | 2 | p2-engine |
 | `engine_dispatch.go` | call `dispatchPublish` | 2 | p2-engine |
 | `engine.go` | `recover` requeues `publishing` | 2 | p2-engine |
 | `source_folder.go` | inbox lock, ledger, publishing to `outputs` | 2 | p2-engine |
 | `testdata/fake-claude/main.go` | `[FILES]` writes a file into `NIGHTAGENT_RESULTS_DIR` | 2 | p2-engine |
-| `docs/SOURCES.md` | new: sources, priority, limits, claims, copies | 2 | p2-engine |
+| `docs/SOURCES.md` | new: sources as libraries of waiting files, `schedule_by_name`, claims, copies | 2 | p2-engine |
 | `sources_*_test.go`, `eventcalls_sources_engine_test.go` (cases and `registerEventLines` for the four `source.*` events) | new tests | 2 | p2-engine |
 | `source_s3.go`, `source_s3_claims.go`, `s3client.go`, `s3sign.go`, `s3xml.go` | new: the S3 kind and client | 2 | p2-s3 |
 | `s3sign_test.go`, `s3client_test.go`, `s3fake_test.go`, `source_s3_test.go`, `source_s3_live_test.go` | new tests; the in-process fake S3 | 2 | p2-s3 |
@@ -526,14 +549,14 @@ D11 is merged first. Phase 2 starts only after p1-core is merged into `feat/sour
 
 ## Shared surface (phase 1 owns all of it)
 
-The interface and every type above; the kind registry; `sourceConfig` parsing and validation; `prompt.Source`, `prompt.File`, the step and run fields; `enqueuePrompt` and its errors; `queuePublish` and its two calls; `effectiveWith` and `writeSettingsFile`; the `source` event area, the optional `source` fields and `registerEventLines`; the `sources` route, its `polled` entries and the moved `promptListAPI` and `promptReorderAPI`; `sourceState`; `defaultSourceID` and `folderInbox`; the contract suite, the `memory` kind and `withSources`. Phase 2 workers consume these and never edit them; a needed change stops the worker and becomes an amendment.
+`source_waiting.go` and the two hooks in `queue_api.go`; the interface and every type above; the kind registry; `sourceConfig` parsing and validation; `prompt.Source`, `prompt.File`, the step and run fields; `enqueuePrompt` and its errors; `queuePublish` and its two calls; `effectiveWith` and `writeSettingsFile`; the `source` event area, the optional `source` fields and `registerEventLines`; the `sources` route, its `polled` entries and the moved `promptListAPI` and `promptReorderAPI`; `sourceState`; `defaultSourceID` and `folderInbox`; the contract suite, the `memory` kind and `withSources`. Phase 2 workers consume these and never edit them; a needed change stops the worker and becomes an amendment.
 
 ## Files the other plans also touch
 
 | File | Here | History plan (`feat/history`) | Svelte plan / D11 | Rule |
 |---|---|---|---|---|
 | `prompts.go` | p1: `Source`, `File`; `scanPrompts` split | H1: `Source`, `RerunOf` | — | Whichever lands first adds `Source`; the other rebases. This plan owns `scanPrompts` and the rest of the file. |
-| `engine_start.go` | p1, then p2-engine: `snapshotInbox`, `clearInbox`, `trigger`, `noteStartError`; p1's two-field copy in `writeRun` | H1: `writeRun` (+`by`), `createRun`, `noteStarted`, `unfinishedInbox` | D11 (repo grouping) | Each plan edits only its own functions; neither changes the other's signatures. If H1 lands first, p1 adds only `File` to the copy. |
+| `engine_start.go` | p1, then p2-engine: step 2 of `snapshotInbox`, `clearInbox`, `trigger`, `noteStartError`; p1's two-field copy in `writeRun`; the rest of `snapshotInbox` is scheduling's | H1: `writeRun` (+`by`), `createRun`, `noteStarted`, `unfinishedInbox` | D11 (repo grouping) | Each plan edits only its own functions; neither changes the other's signatures. If H1 lands first, p1 adds only `File` to the copy. |
 | `prompt_enqueue.go` | p1 owns the body | H1 creates it with an inbox-only body | — | If H1 lands first, p1 replaces the body and keeps the two errors; if p1 lands first, H1 drops its copy. Each plan keeps its own test file (`prompt_enqueue_test.go` is history's, `source_enqueue_test.go` this plan's), and history's `TestEnqueuePromptInbox` must pass against this body. |
 | `engine.go` | p1 fields, p2-engine `recover` | H1 fields, one loop line | — | Different hunks; the later one rebases. |
 | `config.go` | p1 only: `loadSettings`, settings fields, one `validate` call | H1: `history` in `defaults()` after `logs`, one limit row | D11 removes keys | This plan puts nothing next to `logs`; its parsing and validation live in `source_config.go`. |
@@ -545,11 +568,11 @@ The interface and every type above; the kind registry; `sourceConfig` parsing an
 | `CHANGELOG.md`, `docs/CONFIG.md`, `docs/API.md`, `docs/DECISIONS.md`, `README.md`, `nightagent.example.yaml` | p1, p2-api, p2-s3, p3 | their own sections | Svelte p3, D11 | Separate sections; the later one rebases. |
 | `.devcontainer/devcontainer.json` | needs Docker for MinIO | — | Svelte p1-foundation owns it | Ask Svelte p1 to add the `docker-in-docker` feature (PR #9's e2e needs it too); otherwise p2-s3 runs MinIO in CI only. |
 
-Order: D11 → `feat/sources` and `feat/history` are built at the same time and merge to `main` one after the other, whichever is green first; the second rebases, regenerates `docs/EVENTS.md` and waits for "Unit tests" on its new head. Neither needs the other: history ships `enqueuePrompt` with an inbox-only body when it lands first.
+Order: `feat/history`, then `feat/scheduling`, then `feat/prompt-files`, then `feat/sources` (the scheduling plan's build order); each merges to `main` before the next branches. This plan regenerates `docs/EVENTS.md` and waits for "Unit tests" on its head. `enqueuePrompt` has history's body by then.
 
 ## Phases
 
-**How the one pull request is built.** `feat/sources` is branched from `main` once D11 has merged. Each package is one worker on its own branch in its own worktree (named in its heading), branched from `feat/sources` once the packages before it are in. The coordinator merges each finished package into `feat/sources` with a merge commit (by the same neutral author, set the same way), one at a time, then runs `make test` and `make event-docs` there and pushes. After p1-core it opens the pull request `feat/sources` → `main` as a draft, so "Unit tests" runs on every push. Before the merge to `main`: rebase on `main` with `git rebase --rebase-merges main` (the package merge commits stay), regenerate `docs/EVENTS.md`, push, wait for "Unit tests" to pass on that exact head, mark it ready; it merges keeping every commit (a merge commit, not a squash), as the owner chose for #5–#9. If the pull request grows too large to review, p1-core can go to `main` first as its own pull request (it changes no behaviour) and the rest follows as a second.
+**How the one pull request is built.** `feat/sources` is branched from `main` once scheduling and prompt-files have merged. Each package is one worker on its own branch in its own worktree (named in its heading), branched from `feat/sources` once the packages before it are in. The coordinator merges each finished package into `feat/sources` with a merge commit (by the same neutral author, set the same way), one at a time, then runs `make test` and `make event-docs` there and pushes. After p1-core it opens the pull request `feat/sources` → `main` as a draft, so "Unit tests" runs on every push. Before the merge to `main`: rebase on `main` with `git rebase --rebase-merges main` (the package merge commits stay), regenerate `docs/EVENTS.md`, push, wait for "Unit tests" to pass on that exact head, mark it ready; it merges keeping every commit (a merge commit, not a squash), as the owner chose for #5–#9. If the pull request grows too large to review, p1-core can go to `main` first as its own pull request (it changes no behaviour) and the rest follows as a second.
 
 Rules for every worker, repeated in each brief:
 - Work in the GitHub Codespace, never on the Mac. Commit only on your own branch; never push to `main`; only `feat/sources` gets a pull request.
@@ -565,6 +588,7 @@ Rules for every worker, repeated in each brief:
 - [ ] `queuePublish` and its two calls; the two prompt handlers moved into `server_prompts.go`. CHECK: `make test-only TESTS="TestQueuePublish TestHTTPWorkflow"`
 - [ ] `memory` kind passes the same contract. CHECK: `make test-only TESTS="TestSourceContract"`
 - [ ] `enqueuePrompt` (X1, X4.1) and `registerEventLines` (owned by H1, X2). CHECK: `make test-only TESTS="TestEnqueuePrompt TestEveryEvent TestEventRegistry"`
+- [ ] `source_waiting.go` and the hooks in `queue_api.go`: `source` on scheduling and listing, inbox and `memory` source. CHECK: `make test-only TESTS="TestSourceWaiting TestQueueAPI"`
 - [ ] Route stub, `polled`, `validate`, `diagnostics`, `docs/CONFIG.md`, `make event-docs`. CHECK: `make event-docs && git diff --exit-code docs/EVENTS.md`
 - [ ] Gate. CHECK: `make test && make test-race TESTS="TestEventLog TestStepLog TestSource" && test -z "$(gofmt -l $(git ls-files '*.go' | grep -v '^vendor/'))" && go vet ./... && git diff --exit-code main -- go.mod go.sum vendor`
 
@@ -572,7 +596,7 @@ Rules for every worker, repeated in each brief:
 
 - **p2-engine — `feat/sources-engine`**
   - [ ] `trigger` through `collectStart`, releasing `e.mu` around remote sources; every existing caller and test unchanged. CHECK: `make test-only TESTS="TestHTTPWorkflow TestRunNow TestServeStops TestRecurringDispatch TestSourcesStart"`
-  - [ ] Pick, names, merge order, limits. CHECK: `make test-only TESTS="TestSourcesPick"`
+  - [ ] By-name order, names, no pick and no limit; `queueHolds` against entries. CHECK: `make test-only TESTS="TestSourcesByName"`
   - [ ] Down, slow and invalid sources; `source.*` events. CHECK: `make test-only TESTS="TestSourcesCollect TestEveryEvent TestEventsUsed"`
   - [ ] Folder lock, ledger (Q1), two engines on one inbox. CHECK: `make test-only TESTS="TestSourcesFolderClaims"`
   - [ ] Publishing with backoff and recovery; `[FILES]` in fake-claude. CHECK: `make test-only TESTS="TestSourcesPublish"`
@@ -587,14 +611,14 @@ Rules for every worker, repeated in each brief:
 - **p2-api — `feat/sources-api`**
   - [ ] CRUD with `If-Match`, masking, environment locks, `settings.changed`. CHECK: `make test-only TESTS="TestSourcesAPI"`
   - [ ] Test endpoint without the engine lock (a slow `memory` source does not delay `GET /api/status`). CHECK: `make test-only TESTS="TestSourcesAPITest"`
-  - [ ] Per-source prompts and the cache; `/api/prompts` unchanged. CHECK: `make test-only TESTS="TestSourcesAPIPrompts TestHTTPWorkflow"`
+  - [ ] Per-source prompts and the listing cache (`source_waiting.go`); `/api/prompts` unchanged. CHECK: `make test-only TESTS="TestSourcesAPIPrompts TestHTTPWorkflow"`
   - [ ] `doctor`, `docs/API.md`. CHECK: `make test`
 
 ### Phase 3 — p3-finish on `feat/sources-finish` (one worker or the coordinator), after the three phase-2 packages
 
 - [ ] `TestSourcesNight` and `TestSourcesNightTwoInstances` with the real S3 kind on the fake. CHECK: `make test-only TESTS="TestSourcesNight"`
 - [ ] Live night in the Codespace, including two NightAgents on one MinIO bucket: `sh testdata/s3/e2e.sh` and PR #9's `sh remote/test-e2e.sh`, both exit 0.
-- [ ] Docs: CHANGELOG (Unreleased), README, DECISIONS (the five decisions below), MIGRATION (rollback), DOCKER (S3 with the image), CONFIG links.
+- [ ] Docs: CHANGELOG (Unreleased), README, DECISIONS (the six decisions below), MIGRATION (rollback), DOCKER (S3 with the image), CONFIG links.
 - [ ] Gate. CHECK: `make test`; `test "$(git log --format='%an <%ae> %cn <%ce>' main..HEAD | sort -u)" = 'NightAgent <noreply@nightagent.invalid> NightAgent <noreply@nightagent.invalid>' && ! git log --format=%B main..HEAD | grep -Eiq 'co-authored|generated with|anthropic'`; `! git diff main...HEAD | grep '^+' | grep -Eiq 'co-authored|generated with|/Users/|@gmail'` (added lines only: `logsfixtures_samples_test.go` on `main` already holds a sample home path). The coordinator runs the same two checks on each package before merging it into `feat/sources` and on `feat/sources` before the merge to `main`. The pull request text carries no attribution line either.
 
 ### Phase 4 — review
@@ -627,9 +651,13 @@ sh testdata/s3/e2e.sh                                  # Codespace or the "S3 li
 | Saving settings keeps `sources`; a file without it stays without | concurrency | covered — `TestSettingsKeepSources` |
 | Folder inbox overlaps results, scheduled, another source; missing mount not created | boundaries | covered — `TestSourceConfig/overlap`, `TestSourceFolder/missing` |
 | Zero, one, many sources; all disabled; `default` disabled | cardinality | covered — `TestSourcesCollect` |
-| `max_prompts` 0, 1, equal to a chain, smaller than the first chain | boundaries | covered — `TestSourcesPick/limit` |
-| Equal priorities alternate; one source gives today's order | cardinality | covered — `TestSourcesPick/order` (property: every prompt once, chains contiguous, priority non-increasing by chain start) |
-| Same file name in two sources; clash under a custom pattern | concurrency | covered — `TestSourcesPick/names` |
+| A source without `schedule_by_name`: never read at a start, never claimed, locked or cleared; its waiting file scheduled by API runs once and stays | cardinality | covered — `TestSourcesByName/off` |
+| Every runnable by-name prompt is taken: no limit, nothing left for a later start | boundaries | covered — `TestSourcesByName/all` |
+| `schedule_by_name` on `default` → error; unknown source id on `POST /api/queue` → `source_gone` | malformed | covered — `TestSourceConfig/invalid`, `TestSourceWaiting` |
+| Priority changes the Waiting list's order and no run's order; by-name chains follow queue chains, the inbox's first, then the file's order; one source gives scheduling's order | cardinality | covered — `TestSourcesByName/order` (property: every prompt once, chains contiguous), `TestSourcesAPI/order` |
+| Scheduling a file of a remote source: read outside `e.mu`, source down → 503 and the queue untouched, file vanished or changed after listing → scheduling's answers, edits afterwards change nothing | concurrency | covered — `TestSourceWaiting/read`, `TestQueueAPI/source changed` |
+| A by-name prompt already scheduled by hand (same source, file, bytes) → skipped by `queueHolds`; `move` removes the entry's file after the run only for a by-name source | correctness | covered — `TestSourcesByName/holds` |
+| Same file name in two by-name sources; clash with an entry's name or under a custom pattern | concurrency | covered — `TestSourcesByName/names` |
 | Source down, slow past its timeout, invalid prompt, over 10,000 entries: night goes on | failure | covered — `TestSourcesCollect` with `memory` faults |
 | Every source skipped → `run.not_started` with the first reason | failure | covered — `TestSourcesCollect/none` |
 | Run now during a collection; second nightly tick in the same minute | concurrency | covered — `TestSourcesStart` |
@@ -643,7 +671,7 @@ sh testdata/s3/e2e.sh                                  # Codespace or the "S3 li
 | 409 on conditional PUT; lost reply then 412 with our token | failure | covered — `TestS3Client/retry` |
 | Wrong region, bad credentials, unknown CA, plain HTTP to a remote host | failure | covered — `TestS3Client/errors`, `Check` warnings |
 | Names with space, `+`, `%`, `~`, non-ASCII, 255 bytes | malformed | covered — `TestS3Sign/encoding`, contract |
-| `<id>.<file>` over 200 bytes | boundaries | covered — `TestSourcesPick/long` (source skipped, `invalid_prompt`) |
+| `<id>.<file>` over 200 bytes | boundaries | covered — `TestSourcesByName/long` (source skipped, `invalid_prompt`) |
 | Object over 8 MiB as a prompt; empty object; key ending in `/` | boundaries | covered — `TestS3Source/limits` |
 | Weak or multipart ETags | wrong-but-valid | covered — `TestS3Client/etag` |
 | Clock skew between machines | time | out of scope by design — no time-to-live anywhere |
@@ -666,14 +694,14 @@ At least 85% of statements in `source*.go`, `sources_*.go`, `s3*.go` and `prompt
 
 - Every check above passes on its package's branch and again on `feat/sources` after each package merges in; "Unit tests" passes on the exact head of `feat/sources` before it merges, and on `main` after.
 - The live MinIO night and PR #9's SSH end-to-end pass in the Codespace; the evidence (command, date, exit code) is in the pull request.
-- `docs/SOURCES.md`, `docs/SOURCES-S3.md`, `docs/CONFIG.md`, `docs/API.md`, `docs/MIGRATION.md`, CHANGELOG and the five decisions in `docs/DECISIONS.md` are written.
+- `docs/SOURCES.md`, `docs/SOURCES-S3.md`, `docs/CONFIG.md`, `docs/API.md`, `docs/MIGRATION.md`, CHANGELOG and the six decisions in `docs/DECISIONS.md` are written.
 - The Svelte plan has absorbed [UI requirements](#ui-requirements-for-the-svelte-plan), or `feat/sources-ui` is planned.
 - The history plan's re-enqueue calls `enqueuePrompt` and its tests pass against it.
 - Every commit is by NightAgent with no attribution line.
 
 ## Risks and unknowns
 
-- Releasing `e.mu` inside `trigger` changes locking in the oldest code path: state read before the call may change during it. -> Only for remote sources; `e.collecting` keeps other starts out; `trigger` re-reads what it needs after relocking; race tests (`make test-race TESTS="TestSources"`) with a slow remote `memory` source while steps complete and the API is called.
+- Releasing `e.mu` inside `trigger` changes locking in the oldest code path: state read before the call may change during it. -> Only for remote sources that schedule by name; `e.collecting` keeps other starts out; `trigger` re-reads what it needs after relocking; race tests (`make test-race TESTS="TestSources"`) with a slow remote `memory` source while steps complete and the API is called.
 - MinIO no longer publishes community images (October 2025); tags differ between sources. -> p2-s3 pins a digest it verified, or builds MinIO from source in the Codespace; the fake carries the unit suite.
 - SigV4 by hand can be wrong in corners. -> AWS's worked examples are exact vectors; MinIO checks every request live; AWS and R2 are tried by hand before release if the owner has accounts.
 - Anyone who can write a source's inbox can make the agent run commands as the service account, as with the share today (front matter `workdir`, `extra_args`). -> `docs/SOURCES.md` says so; Q8.
@@ -684,8 +712,8 @@ At least 85% of statements in `source*.go`, `sources_*.go`, `s3*.go` and `prompt
 - `enqueuePrompt` under the history API's `e.mu` waits on the network for a remote target. -> Bounded by the source's timeout (30 s by default); re-enqueue is a rare, user-started action; the history plan may release the lock around it later without a contract change.
 - Q1: a taken prompt that cannot be removed from a folder (permissions): never run it again and keep trying to remove it, or run it again next night as today -> your call; recommend never again; default never again. -> answered 2026-12-23: never run it again and keep trying to remove that exact object (a changed file still runs; `snapshot: keep` repeats on purpose) [REVISIT]
 - Q2: a source that is down when the night starts: skip it until the next start, or retry it during the night as a second run -> your call; recommend skip for now; default skip. -> answered 2026-12-23: skip it until the next start; its prompts stay where they are and `source.skipped` says why
-- Q3: priority: strict (higher-priority chains start first, lower ones may not start before `stop_after`), or a weighted share of the slots -> your call; recommend strict, alternating within one priority; default strict. -> answered 2026-12-23: strict priority, alternating between sources of equal priority
-- Q4: steps from other sources are named `<source>.<file>`, also in the copies, or keep plain names and refuse a night where two sources share a name -> your call; recommend the prefix; default the prefix. -> answered 2026-12-23: prefix `<id>.<file>` for steps from non-default sources (see X4.2)
+- Q3 (decided 2026-12-23, scheduling plan): no automatic collection by priority; `priority` orders the Waiting tab's source list only. Replaces the earlier answer "strict priority, alternating between sources of equal priority".
+- Q4 (decided 2026-12-23): queue entries keep their entry names; by-name steps of non-default sources are named `<id>.<file>`, also in the copies (see X4.2).
 - Q5: recurring prompts stay in the local `scheduled` folder with local outputs, or each schedule may copy its outputs to a chosen source -> your call; recommend local for now; default local. -> answered 2026-12-23: recurring prompts stay local
 - Q6: two NightAgents on a store without conditional writes: warn and go on, or refuse to claim -> your call; recommend warn; default warn. -> answered 2026-12-23: warn and go on
 - Q7: NightAgent never deletes copies in a source, even after history removes the run locally (bucket lifecycle rules do that), or it deletes them with the run -> your call; recommend never; default never. -> answered 2026-12-23: never delete copies in a source
@@ -695,10 +723,11 @@ At least 85% of statements in `source*.go`, `sources_*.go`, `s3*.go` and `prompt
 
 These are hard to reverse and go into `docs/DECISIONS.md` in p3 (the repo keeps no `.adr/`):
 
+- **A source is a library of waiting files.** Scheduling copies a file's bytes into the queue; only a source with `schedule_by_name` is read at a start, claimed and cleared. Priority orders the Waiting list and nothing else.
 - **Own S3 client, no SDK.** Every maintained S3 module needs `go 1.25`–`1.26` (`go.mod` files above), which breaks "Go 1.21 or later", and the smallest still brings 14 modules. Six operations and SigV4 are about 700 lines.
 - **Local folders stay the original; sources get copies.** Keeps the UI, the reports' links, PR #9's wrapper and the runner unchanged, and makes a down bucket a delayed copy, not a lost answer.
 - **Claims are objects written with `If-None-Match: *`, one per prompt, and they also mark a prompt as taken until it is removed.** The only atomic primitive that AWS, MinIO and R2 share; no time-to-live, so no clock.
-- **Steps from other sources are named `<id>.<file>`.** Paths, URLs, the wrapper and Git refs all accept it; one run holds every source. The default source's steps keep their names and record no `source`, so old runs and new ones read the same.
+- **By-name steps of non-default sources are named `<id>.<file>`; queue entries keep their entry names.** Paths, URLs, the wrapper and Git refs all accept it; one run holds every source. The default source's steps keep their names and record no `source`, so old runs and new ones read the same.
 - **Sources are a top-level list beside the sections,** not a section: `/api/settings` and today's page stay as they are, and each source is one object.
 
 ## Amendments
@@ -707,3 +736,4 @@ These are hard to reverse and go into `docs/DECISIONS.md` in p3 (the repo keeps 
 
 - 2026-12-22 — Plan written against `main` `2a21543` after #5–#8 merged; #9 and D11 assumed merged before p1.
 - 2026-12-23 — After the plan review (needs-changes) and the history plan's contracts: `trigger` stays synchronous and lets go of `e.mu` only around remote sources; `events_test.go` is p1-core's only, with history's `registerEventLines` (plus a folding count) for later events; p1-core moves the two prompt handlers from `server.go` into `server_prompts.go` and adds `queuePublish` with its calls in `engine_control.go` and `report_make.go`, so no phase-2 package shares a file with history's phase 2; the two-instance test is split (source level in p2-s3, engine level and live in p3); the success signal names the Q1 change; the attribution gate checks added lines only; step names over 200 bytes skip their source. `enqueuePrompt` takes history's contract: file `prompt_enqueue.go`, errors `fs.ErrExist`, `errPositionTaken`, `errSourceGone`, `wrongInput`, the caller may hold `e.mu`; this plan adds only the fallback to the default source, recorded as `source.redirected` (the `prompt.enqueued` event is history's). The default source is `""` in prompts, steps and `run.json`. Delivery is one pull request, `feat/sources`, with five packages, as the history plan does. Base `main` is now `1513fe5` (#9 merged); D11 keeps `chains.max_parallel_chains`.
+- 2026-12-23 — Rebuilt on `../scheduling/plan.md` and `../prompt-files/plan.md`: the scheduling design approved by the owner on 2026-12-23 makes a source a library of waiting files. Removed: automatic collection by priority, `max_prompts`, `source.collected`'s `left` and the alternation of equal priorities (so Q3 is decided, not open). Added: `schedule_by_name` per source (`default` maps `folders.schedule_by_name`); `source` on `POST /api/queue` and `GET /api/queue/waiting`, read outside `e.mu` through `source.Read` and `source.List` (`source_waiting.go`); the `<id>.<file>` prefix only for by-name steps of non-default sources (Q4); the sources UI is the Waiting tab's source switcher. Prompt files (`prompt-files/plan.md` Amendments): each kind implements `promptFilesStore`, and S3 lists `<prefix><inbox><stem>.files/` (the `<stem>.files` naming of `../answers-2.md`). Build order: after scheduling and prompt-files.

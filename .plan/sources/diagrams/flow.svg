@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 304" role="img" aria-labelledby="t d">
   <title id="t">Where prompts come from and where outputs go, today and after this plan</title>
-  <desc id="d">Today one share inbox feeds the night run, which writes local results. After this plan several sources, shared folders and S3 buckets, feed a collect step that applies priority and claims; the run still writes local results, and a copy of each step's outputs goes back to its source.</desc>
+  <desc id="d">Today one share inbox feeds the night run, which writes local results. After this plan several sources, shared folders and S3 buckets, are libraries of waiting files that the Prompts page and the API schedule from (a source with schedule_by_name is also read by name at a start, with claims); the run still writes local results, and a copy of each step's outputs goes back to its source.</desc>
   <style>
     .bg { fill: #ffffff; }
     .zone { fill: none; stroke: #d1d9e0; stroke-dasharray: 4 4; }
@@ -53,7 +53,7 @@
   <path class="wire" d="M160 176 H196" marker-end="url(#arrow)"/>
   <rect class="new" x="200" y="148" width="152" height="56" rx="8"/>
   <text class="ink strong" x="276" y="172" text-anchor="middle">Collect</text>
-  <text class="muted small" x="276" y="189" text-anchor="middle">priority, claims</text>
+  <text class="muted small" x="276" y="189" text-anchor="middle">waiting files, claims</text>
   <path class="wire" d="M352 176 H388" marker-end="url(#arrow)"/>
   <rect class="card" x="392" y="148" width="136" height="56" rx="8"/>
   <text class="ink" x="460" y="172" text-anchor="middle">Night run</text>
