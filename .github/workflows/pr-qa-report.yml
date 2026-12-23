@@ -112,6 +112,10 @@ jobs:
       - name: Let Chrome use its sandbox
         if: steps.pr.outputs.go == 'true'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Claude Code keeps the credential out of the commands it runs only inside bubblewrap.
+      - name: Install bubblewrap
+        if: steps.agent.outputs.name == 'claude'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends bubblewrap
       - name: Install the browser helper
         if: steps.pr.outputs.go == 'true'
         run: scripts/pr-qa/run.sh --pr "$PR" --only setup

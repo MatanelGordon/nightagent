@@ -56,6 +56,10 @@ jobs:
       # without an AppArmor profile. This runner is thrown away after the job.
       - name: Let Chrome use its sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Claude Code keeps the credential out of the commands it runs only inside bubblewrap, and
+      # refuses to start without it (test-agent.sh checks that it does).
+      - name: Install bubblewrap
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends bubblewrap
       - name: Install the browser helper
         run: scripts/pr-qa/run.sh --pr "$PR" --only setup
       # For the test of the Claude adapter, which talks to a fake API and needs no credential.
