@@ -10,8 +10,9 @@
 #   allowlist to let it through still has the key found by the base's steps, run here as GitHub would;
 # - the allowlist of .gitleaks.toml lets the made-up keys of the tests through, and a real-shaped key in
 #   the same files is found;
-# - the ratchet counts the baseline of the merge base, so a change cannot add or raise its own
-#   allowance, while lowering or removing an entry passes;
+# - the ratchet counts the baseline of the merge base, and a change that adds or raises an entry of a
+#   baseline fails even with no problem behind it, so it cannot bank an allowance for a later change,
+#   while lowering or removing an entry passes;
 # - a linter that cannot run, as with a config it cannot read, makes its script exit 2, not clean.
 # The keys it plants are random and made here, and it prints none of them: gitleaks runs with --redact.
 # run.sh does not run this file as a linter.
@@ -255,6 +256,20 @@ ratcheted "a change that fixes a problem and lowers the baseline passes" 0
 printf 'ok\nBAD\nBAD\nok\nok\n' >"$ratchet/old.txt"
 : >"$baseline"
 ratcheted "a change that removes an entry passes while main allows it" 0
+# The two changes of the review: the first raises only the baseline, with no problem behind it, so
+# that once it is merged the second could add a problem. The first fails now.
+git -C "$ratchet" checkout -q -- .
+printf '3\told.txt\tbad\n' >"$baseline"
+ratcheted "a change that only raises the baseline fails, with no problem behind it" 1
+has "the ratchet names the raised entry" 'old\.txt: bad: .*from 2 to 3' "$work/ratchet.log"
+printf '2\told.txt\tbad\n1\tother.txt\tbad\n' >"$baseline"
+ratcheted "a change that only adds an entry to the baseline fails" 1
+printf '2\told.txt\tbad\n0\tother.txt\tformat\n' >"$baseline"
+ratcheted "a change that adds an entry of count 0, which lets make fmt skip a file, fails" 1
+printf '1\told.txt\tbad\n' >"$baseline"
+ratcheted "a change that only lowers the baseline passes" 0
+rm "$baseline"
+ratcheted "a change that removes the baseline passes" 0
 git -C "$ratchet" checkout -q -- .
 # The change that adds the lint scripts has no baseline at its merge base to count.
 git -C "$ratchet" checkout -q --orphan bare

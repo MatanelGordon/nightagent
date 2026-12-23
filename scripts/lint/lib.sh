@@ -110,10 +110,15 @@ lint_fetch() {
   printf '%s\n' "$bin"
 }
 
-# lint_report NAME STATUS prints one summary line and returns STATUS.
+# lint_report NAME STATUS prints one summary line and returns STATUS, or 1 when
+# this change raises the baseline of NAME (lint_baseline_raised). Every tool
+# calls it, also when it has no files to check, so a change that touches only
+# the baseline is caught too.
 lint_report() {
-  if [ "$2" = 0 ]; then echo "lint $1: clean"; else echo "lint $1: problems found" >&2; fi
-  return "$2"
+  local status=$2
+  if ! lint_baseline_raised "$1"; then status=1; fi
+  if [ "$status" = 0 ]; then echo "lint $1: clean"; else echo "lint $1: problems found" >&2; fi
+  return "$status"
 }
 
 # lint_run TOOL PARSE FOUND [FAIL] -- COMMAND... runs COMMAND, with its stderr
@@ -150,10 +155,10 @@ lint_run() {
 # in scripts/lint/baseline/<tool>.tsv, as lines "count<TAB>path<TAB>rule".
 #
 # lint_baseline TOOL prints the baseline that this run counts. By default it is
-# the one at the merge base, so a change cannot add or raise its own allowance:
-# a new baseline counts once it is merged, and lowering one never fails. With
-# --all, and in the change that adds the lint scripts (its merge base has none),
-# it is the file in the working tree.
+# the one at the merge base, so a change cannot add or raise its own allowance,
+# and lint_baseline_raised fails a change that tries; lowering one never fails.
+# With --all, and in the change that adds the lint scripts (its merge base has
+# none), it is the file in the working tree.
 lint_baseline() {
   local path="scripts/lint/baseline/$1.tsv"
   if [ -n "$LINT_MERGE_BASE" ] && git cat-file -e "$LINT_MERGE_BASE:scripts/lint/lib.sh" 2>/dev/null; then
@@ -172,8 +177,41 @@ lint_baseline_note() {
   if ! git cat-file -e "$LINT_MERGE_BASE:scripts/lint/lib.sh" 2>/dev/null; then
     echo "lint $1: the merge base has no lint scripts, so the baseline of this checkout counts" >&2
   elif [ "$(lint_baseline "$1")" != "$(cat "$LINT_ROOT/$path" 2>/dev/null)" ]; then
-    echo "lint $1: the baseline of the merge base counts; changes to $path count once they are merged" >&2
+    echo "lint $1: the baseline of the merge base counts; what $path lowers counts once it is merged" >&2
   fi
+}
+
+# lint_baseline_raised TOOL compares the baseline of TOOL in the working tree
+# with the one of the merge base, and returns 1 after it names on stderr each
+# path and rule that the change adds, or allows more often, even with no
+# problem behind it: else a change that raises only the baseline would pass,
+# and once it is merged a later change could use the allowance. Lowering or
+# removing an entry, or the whole file, passes. It compares nothing with --all,
+# under LINT_BASELINE=update, or when the merge base has no lint scripts.
+lint_baseline_raised() {
+  local path="scripts/lint/baseline/$1.tsv" base raised
+  if [ -z "$LINT_MERGE_BASE" ] || [ "${LINT_BASELINE:-}" = update ] || [ ! -f "$LINT_ROOT/$path" ] ||
+    ! git cat-file -e "$LINT_MERGE_BASE:scripts/lint/lib.sh" 2>/dev/null; then
+    return 0
+  fi
+  base=$(mktemp)
+  lint_baseline "$1" >"$base"
+  # Read as lint_ratchet reads them: the last line of a path and rule counts.
+  raised=$(awk -F'\t' -v base="$base" '
+    BEGIN { while ((getline line < base) > 0) { split(line, f, "\t"); was[f[2] "\t" f[3]] = f[1] + 0 } }
+    NF { now[$2 "\t" $3] = $1 + 0 }
+    END {
+      for (key in now) {
+        split(key, k, "\t")
+        if (!(key in was)) print k[1] ": " k[2] ": added with " now[key]
+        else if (now[key] > was[key]) print k[1] ": " k[2] ": raised from " was[key] " to " now[key]
+      }
+    }' "$LINT_ROOT/$path" | LC_ALL=C sort)
+  rm -f "$base"
+  [ -z "$raised" ] && return 0
+  printf '%s\n' "$raised" >&2
+  echo "lint $1: $path adds or raises these entries; a baseline only goes down (CONTRIBUTING.md)" >&2
+  return 1
 }
 
 # lint_ratchet TOOL reads findings on stdin, one per line as
