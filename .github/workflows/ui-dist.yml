@@ -58,7 +58,7 @@ jobs:
             --base main \
             --head "$UI_BRANCH" \
             --title 'chore: refresh web distribution' \
-            --body 'Builds and commits `web/dist` from the merged UI source. Authored by NightAgent.'
+            --body "Builds and commits \`web/dist\` from the merged UI source. Authored by NightAgent."
           # A pull request opened with this token starts no pull_request run,
           # so start the required tests on its branch by hand.
           gh workflow run tests.yml --ref "$UI_BRANCH"
