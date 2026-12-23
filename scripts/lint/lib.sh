@@ -116,6 +116,35 @@ lint_report() {
   return "$2"
 }
 
+# lint_run TOOL PARSE FOUND [FAIL] -- COMMAND... runs COMMAND, with its stderr
+# in its stdout, and prints what the sed -E script PARSE reads from that output:
+# the findings, one per line as "path<TAB>rule<TAB>message". FOUND is the exit
+# status that the command's documentation gives for "found problems". COMMAND
+# checked the files when it exits 0, or FOUND with at least one finding read.
+# Any other status, FOUND with no finding read, or a line of output matching the
+# extended regex FAIL means that it did not: lint_run then prints the command's
+# output on stderr and returns 2, so the tool script exits 2 rather than clean.
+lint_run() {
+  local tool=$1 parse=$2 found=$3 fail='' status=0 out findings
+  shift 3
+  if [ "$1" != -- ]; then
+    fail=$1
+    shift
+  fi
+  shift
+  out=$("$@" 2>&1) || status=$?
+  findings=$(printf '%s\n' "$out" | sed -nE "$parse")
+  if [ -n "$fail" ] && printf '%s\n' "$out" | grep -Eq -- "$fail"; then
+    status="$status, with an error in its output"
+  elif [ "$status" = 0 ] || { [ "$status" = "$found" ] && [ -n "$findings" ]; }; then
+    if [ -n "$findings" ]; then printf '%s\n' "$findings"; fi
+    return 0
+  fi
+  printf '%s\n' "$out" >&2
+  echo "lint $tool: ${1##*/} exited $status and reported no finding, so it did not check the files" >&2
+  return 2
+}
+
 # The ratchet. Old code has problems that no one should have to fix just to
 # touch a file, so each tool keeps a baseline of the problems main already has,
 # in scripts/lint/baseline/<tool>.tsv, as lines "count<TAB>path<TAB>rule".

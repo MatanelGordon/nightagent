@@ -73,15 +73,17 @@ if [ "$LINT_FIX" = 1 ]; then
   done
 fi
 
+# findings prints the problems of the files, or returns 2 when a checker could not run (see lint_run).
 findings() {
-  local file
-  # gcc format of the checker: path:line:col: severity: message [SCnnnn]
-  "$shellcheck" --format=gcc --external-sources "${files[@]}" 2>&1 | sed -nE 's/^([^:]+):[0-9]+:[0-9]+: [a-z]+: (.*) \[(SC[0-9]+)\]$/\1\t\3\t\2/p' || true
-  "$shfmt" -l "${SHFMT_OPTS[@]}" "${files[@]}" | while IFS= read -r file; do
-    printf '%s\tformat\tnot formatted by shfmt (make fmt)\n' "$file"
-  done
+  # gcc format of the checker: path:line:col: severity: message [SCnnnn]. It exits 1 when it found any.
+  lint_run shell 's/^([^:]+):[0-9]+:[0-9]+: [a-z]+: (.*) \[(SC[0-9]+)\]$/\1\t\3\t\2/p' 1 -- \
+    "$shellcheck" --format=gcc --external-sources "${files[@]}" || return 2
+  # -l prints the path of each unformatted file and exits 0; any other status is an error.
+  lint_run shell 's/^(.+)$/\1\tformat\tnot formatted by shfmt (make fmt)/p' 0 -- \
+    "$shfmt" -l "${SHFMT_OPTS[@]}" "${files[@]}" || return 2
 }
 
+found=$(findings) || exit 2
 status=0
-findings | lint_ratchet shell || status=1
+printf '%s\n' "$found" | lint_ratchet shell || status=1
 lint_report shell "$status"

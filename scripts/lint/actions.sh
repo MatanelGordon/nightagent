@@ -45,11 +45,16 @@ if [ ${#files[@]} -eq 0 ]; then
   exit 0
 fi
 
+# findings prints the problems of the files, or returns 2 when actionlint could not run (see lint_run).
+# actionlint exits 1 when it found problems, 2 on a bad option and 3 on a fatal error, such as a
+# .github/actionlint.yaml it cannot parse.
 findings() {
   # message ends in [rule]; the rule is "syntax-check", "expression", "shellcheck" and so on.
-  "$actionlint" -oneline -no-color "${files[@]}" 2>&1 | sed -nE 's/^([^:]+):[0-9]+:[0-9]+: (.*) \[([a-z0-9-]+)\]$/\1\t\3\t\2/p' || true
+  lint_run actions 's/^([^:]+):[0-9]+:[0-9]+: (.*) \[([a-z0-9-]+)\]$/\1\t\3\t\2/p' 1 -- \
+    "$actionlint" -oneline -no-color "${files[@]}" || return 2
 }
 
+found=$(findings) || exit 2
 status=0
-findings | lint_ratchet actions || status=1
+printf '%s\n' "$found" | lint_ratchet actions || status=1
 lint_report actions "$status"

@@ -38,12 +38,17 @@ if [ "$LINT_FIX" = 1 ]; then
   done
 fi
 
+# findings prints the problems of the files, or returns 2 when ruff could not run (see lint_run).
+# ruff exits 1 when it found problems and 2 when it could not run, as with a ruff.toml it cannot read.
 findings() {
-  # concise format: path:line:col: CODE message
-  "$ruff" check --no-cache --output-format=concise "${files[@]}" 2>&1 | sed -nE 's/^([^:]+):[0-9]+:[0-9]+: ([A-Z]+[0-9]+) (\[\*\] )?(.*)$/\1\t\2\t\4/p' || true
-  "$ruff" format --check --no-cache "${files[@]}" 2>&1 | sed -nE 's/^Would reformat: (.*)$/\1\tformat\tnot formatted by ruff (make fmt)/p' || true
+  # concise format: path:line:col: CODE message, where a file it cannot parse has the code SyntaxError.
+  lint_run python 's/^([^:]+):[0-9]+:[0-9]+: ([A-Z]+[0-9]+|SyntaxError):? (\[\*\] )?(.*)$/\1\t\2\t\4/p' 1 -- \
+    "$ruff" check --no-cache --output-format=concise "${files[@]}" || return 2
+  lint_run python 's/^Would reformat: (.*)$/\1\tformat\tnot formatted by ruff (make fmt)/p' 1 -- \
+    "$ruff" format --check --no-cache "${files[@]}" || return 2
 }
 
+found=$(findings) || exit 2
 status=0
-findings | lint_ratchet python || status=1
+printf '%s\n' "$found" | lint_ratchet python || status=1
 lint_report python "$status"

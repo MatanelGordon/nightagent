@@ -8,7 +8,8 @@
 # - the allowlist of .gitleaks.toml lets the made-up keys of the tests through, and a real-shaped key in
 #   the same files is found;
 # - the ratchet counts the baseline of the merge base, so a change cannot add or raise its own
-#   allowance, while lowering or removing an entry passes.
+#   allowance, while lowering or removing an entry passes;
+# - a linter that cannot run, as with a config it cannot read, makes its script exit 2, not clean.
 # The keys it plants are random and made here, and it prints none of them: gitleaks runs with --redact.
 # run.sh does not run this file as a linter.
 set -euo pipefail
@@ -183,6 +184,44 @@ printf 'ok\nBAD\nBAD\nok\n' >"$ratchet/old.txt"
 printf '2\told.txt\tbad\n' >"$baseline"
 ratcheted "the change that adds the lint scripts counts its own baseline" 0
 has "the ratchet says why it counts this checkout's baseline" 'has no lint scripts' "$work/ratchet.log"
+
+# --- a linter that cannot run is an error, not a clean run
+# A copy of four lint scripts and their configs, with clean files, that shares this checkout's tools.
+tools=$work/tools
+mkdir -p "$tools/scripts/lint" "$tools/build" "$tools/.github/workflows" "$root/build/lint-tools"
+git init -q "$tools"
+cp "$here/lib.sh" "$here/shell.sh" "$here/python.sh" "$here/docker.sh" "$here/actions.sh" "$tools/scripts/lint/"
+cp "$root/ruff.toml" "$root/.hadolint.yaml" "$root/.shellcheckrc" "$tools/"
+ln -s "$root/build/lint-tools" "$tools/build/lint-tools"
+printf 'x = 1\n' >"$tools/clean.py"
+printf 'FROM alpine:3.20\nRUN echo hi\n' >"$tools/Dockerfile"
+printf 'on: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo hi\n' >"$tools/.github/workflows/ok.yml"
+commit "$tools" 'clean files'
+# linted NAME WANT TOOL [PATTERN] runs scripts/lint/TOOL.sh --all on the files of the copy, checks its
+# exit status, and checks that its output matches PATTERN, the message of the tool it runs.
+linted() {
+  local status=0
+  git -C "$tools" add -A
+  (cd "$tools" && "scripts/lint/$3.sh" --all) >"$work/linted.log" 2>&1 || status=$?
+  equals "$1" "$status" "$2"
+  if [ -n "${4:-}" ]; then has "$1, with the tool's own message" "$4" "$work/linted.log"; fi
+  if [ "$status" != "$2" ]; then show "$work/linted.log"; fi
+}
+for tool in shell python docker actions; do linted "$tool.sh passes clean files" 0 "$tool"; done
+printf 'import os\n' >"$tools/unused.py"
+linted "python.sh fails on a problem" 1 python 'F401'
+rm "$tools/unused.py"
+printf '[lint\nselect = 3\n' >"$tools/ruff.toml"
+linted "python.sh cannot run with a ruff.toml that ruff cannot read" 2 python 'Failed to parse'
+printf 'failure-threshold: [warning\n' >"$tools/.hadolint.yaml"
+linted "docker.sh cannot run with a .hadolint.yaml that hadolint cannot parse" 2 docker 'Error parsing your config file'
+rm "$tools/.hadolint.yaml"
+linted "docker.sh cannot run without its .hadolint.yaml" 2 docker 'does not exist'
+printf 'self-hosted-runner: [\n' >"$tools/.github/actionlint.yaml"
+linted "actions.sh cannot run with an actionlint.yaml that actionlint cannot parse" 2 actions 'could not parse config file'
+# A .shellcheckrc that shellcheck cannot read is a problem of each file to it, SC1134.
+printf 'disable=SCxyz\n' >"$tools/.shellcheckrc"
+linted "shell.sh fails with a .shellcheckrc that shellcheck cannot read" 1 shell 'SC1134'
 
 if [ "$failures" -gt 0 ]; then
   echo "lint test: $failures check(s) failed" >&2

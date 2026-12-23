@@ -30,6 +30,8 @@ make lint-test       # the tests of the lint scripts themselves (scripts/lint/te
 
 The tools are pinned to exact versions with checksums and download into `build/lint-tools` on first use. Without a network, put the tools on your `PATH` and set `LINT_USE_PATH=1`.
 
+A tool script exits 0 when its files are clean, 1 when it found problems and 2 when the tool could not check them, as with a config that it cannot read. Then it prints the tool's own message: a linter that did not run never counts as clean.
+
 ### The ratchet
 
 Old code has problems nobody should have to fix just to touch a file. Each tool keeps a baseline of what `main` already has in `scripts/lint/baseline/<tool>.tsv`. A pull request fails only on problems **beyond** the baseline, so your change must not add new ones, and fixing old ones is welcome but optional. `make fmt` never reformats a file that is baselined as unformatted, so a small change stays a small diff.

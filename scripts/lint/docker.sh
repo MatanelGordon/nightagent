@@ -30,11 +30,16 @@ if [ ${#files[@]} -eq 0 ]; then
   exit 0
 fi
 
+# findings prints the problems of the files, or returns 2 when hadolint could not run (see lint_run).
+# hadolint exits 1 when it found problems, and also when it cannot open a file or its config, with
+# no finding. A config it cannot parse it reports in its output and then ignores, so that is an error.
 findings() {
   # tty format without colour: path:line RULE severity: message
-  "$hadolint" --config .hadolint.yaml --no-color "${files[@]}" 2>&1 | sed -nE 's/^([^:]+):[0-9]+ ([A-Z]+[0-9]+) [a-z]+: (.*)$/\1\t\2\t\3/p' || true
+  lint_run docker 's/^([^:]+):[0-9]+ ([A-Z]+[0-9]+) [a-z]+: (.*)$/\1\t\2\t\3/p' 1 'Error parsing your config file' -- \
+    "$hadolint" --config .hadolint.yaml --no-color "${files[@]}" || return 2
 }
 
+found=$(findings) || exit 2
 status=0
-findings | lint_ratchet docker || status=1
+printf '%s\n' "$found" | lint_ratchet docker || status=1
 lint_report docker "$status"
