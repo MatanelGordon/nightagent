@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-74 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+76 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -492,6 +492,29 @@ What to do: If it should not run again, remove it from the inbox.
 |---|---|
 | `file` | The name of the prompt. |
 | `why` | changed: it changed after the run took it; unreadable: it could not be read again; not_removed: it could not be removed. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `prompt.enqueued`
+
+**info**. A past prompt was put back as a waiting file in its source.
+
+| Field | Meaning |
+|---|---|
+| `file` | The name of the waiting file. |
+| `source` (optional) | The source that now holds the waiting file; absent for folders.inbox. |
+| `renamed` | Whether conflict handling changed the file name. |
+| `edited` | Whether the operator changed the prompt text. |
+
+### `prompt.enqueue_failed`
+
+**error**. A past prompt could not be put back as a waiting file.
+
+What to do: Check the permissions and free space of the inbox folder.
+
+| Field | Meaning |
+|---|---|
+| `file` | The file name NightAgent tried. |
+| `source` (optional) | The source that was meant to hold the waiting file; absent for folders.inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ## History

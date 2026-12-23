@@ -1,10 +1,291 @@
 package main
 
-import "net/http"
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"regexp"
+	"strconv"
+)
 
-// historyEnqueue answers POST /api/history/enqueue, which puts past prompts
-// back into their source for its next start. Work package H4 replaces this
-// stub; until then it answers 501.
+var (
+	enqueueSucceededEvent = define(eventDef{Name: "prompt.enqueued", Level: "info",
+		Meaning: "A past prompt was put back as a waiting file in its source",
+		Fields: []fieldDef{
+			field("file", "The name of the waiting file"),
+			field("source?", "The source that now holds the waiting file; absent for folders.inbox"),
+			field("renamed", "Whether conflict handling changed the file name"),
+			field("edited", "Whether the operator changed the prompt text"),
+		}})
+	enqueueFailedEvent = define(eventDef{Name: "prompt.enqueue_failed", Level: "error",
+		Meaning: "A past prompt could not be put back as a waiting file",
+		Hint:    "Check the permissions and free space of the inbox folder.",
+		Fields: []fieldDef{
+			field("file", "The file name NightAgent tried"),
+			field("source?", "The source that was meant to hold the waiting file; absent for folders.inbox"),
+		}})
+)
+
+type enqueueRequest struct {
+	Items      []enqueueRequestItem `json:"items"`
+	OnConflict string               `json:"on_conflict"`
+}
+
+type enqueueRequestItem struct {
+	Run     string  `json:"run"`
+	Step    string  `json:"step"`
+	Content *string `json:"content"`
+	Name    *string `json:"name"`
+	Source  *string `json:"source"`
+}
+
+type enqueueResponse struct {
+	Message string          `json:"message"`
+	Items   []enqueueResult `json:"items"`
+	Failed  *enqueueFailure `json:"failed"`
+}
+
+type enqueueResult struct {
+	Run     string `json:"run"`
+	Step    string `json:"step"`
+	Name    string `json:"name"`
+	Source  string `json:"source"`
+	Renamed bool   `json:"renamed"`
+	Edited  bool   `json:"edited"`
+}
+
+type enqueueFailure struct {
+	Index  int               `json:"index"`
+	Run    string            `json:"run"`
+	Step   string            `json:"step"`
+	Code   string            `json:"code"`
+	Error  string            `json:"error"`
+	Fields map[string]string `json:"fields,omitempty"`
+}
+
+type enqueueCandidate struct {
+	name    string
+	chain   string
+	renamed bool
+}
+
+// historyEnqueue puts archived prompts back as waiting files. It holds e.mu
+// only while historyItem reads the run and while it copies the step and
+// settings. enqueuePrompt owns the check and write, and is always called after
+// e.mu is released.
 func (e *engine) historyEnqueue(w http.ResponseWriter, req *http.Request, _ historyRef) (any, error) {
-	return nil, newScheduleError(http.StatusNotImplemented, "not_implemented", "Putting a past prompt back is not built yet.")
+	var input enqueueRequest
+	if err := readScheduleBody(w, req, &input); err != nil {
+		return nil, err
+	}
+	if len(input.Items) == 0 || len(input.Items) > 200 {
+		return nil, invalidRequest("Use 1 to 200 items.")
+	}
+	if input.OnConflict == "" {
+		input.OnConflict = "fail"
+	}
+	if input.OnConflict != "fail" && input.OnConflict != "rename" {
+		return nil, invalidRequest("on_conflict must be fail or rename.")
+	}
+	seen := map[string]bool{}
+	for _, item := range input.Items {
+		key := item.Run + "\x00" + item.Step
+		if seen[key] {
+			return nil, invalidRequest("Each run and step may appear only once.")
+		}
+		seen[key] = true
+	}
+
+	answer := enqueueResponse{Message: "Put back as a waiting file.", Items: []enqueueResult{}}
+	chosenChains := map[string]string{}
+	for i, item := range input.Items {
+		result, issue := e.enqueueItem(req, item, input.OnConflict, chosenChains, i)
+		if issue == nil {
+			answer.Items = append(answer.Items, result)
+			continue
+		}
+		if len(answer.Items) == 0 {
+			return nil, issue
+		}
+		answer.Failed = &enqueueFailure{Index: i, Run: item.Run, Step: item.Step, Code: issue.Code, Error: issue.Message, Fields: issue.Fields}
+		return answer, nil
+	}
+	return answer, nil
+}
+
+func (e *engine) enqueueItem(req *http.Request, item enqueueRequestItem, onConflict string, chosenChains map[string]string, index int) (enqueueResult, *scheduleError) {
+	e.mu.Lock()
+	_, found, raw, err := e.historyItem(item.Run, item.Step)
+	var st step
+	var s *settings
+	if err == nil {
+		st = *found
+		s = e.s
+	}
+	e.mu.Unlock()
+	if err != nil {
+		return enqueueResult{}, enqueueIssue(err)
+	}
+	if item.Content != nil {
+		raw = []byte(*item.Content)
+	}
+	target := st.Source
+	if item.Source != nil {
+		target = *item.Source
+	}
+	pattern := regexp.MustCompile(s.str("chains", "pattern"))
+	base, issue := enqueueBase(pattern, st, item.Name, index)
+	if issue != nil {
+		return enqueueResult{}, issue
+	}
+	baseChain, _, err := inboxPosition(pattern, base)
+	if err != nil {
+		return enqueueResult{}, enqueueFieldError(http.StatusUnprocessableEntity, "invalid_name", enqueueField(index, "name"), err.Error())
+	}
+	candidates, err := enqueueCandidates(pattern, base, onConflict, chosenChains[baseChain])
+	if err != nil {
+		return enqueueResult{}, enqueueFieldError(http.StatusUnprocessableEntity, "invalid_name", enqueueField(index, "name"), err.Error())
+	}
+
+	for _, candidate := range candidates {
+		parsed := historyPrompt(s, candidate.name, &st, raw)
+		if parsed.Issue != "" {
+			field := enqueueField(index, "")
+			if item.Content != nil {
+				field = enqueueField(index, "content")
+			}
+			return enqueueResult{}, enqueueFieldError(http.StatusUnprocessableEntity, "invalid_prompt", field, parsed.Issue)
+		}
+		err = e.enqueuePrompt(req.Context(), target, candidate.name, raw)
+		if err == nil {
+			chosenChains[baseChain] = candidate.chain
+			edited := item.Content != nil
+			data := fields{"file": candidate.name, "renamed": candidate.renamed, "edited": edited}
+			if target != "" {
+				data["source"] = target
+			}
+			events.emit(enqueueSucceededEvent, where{Run: item.Run, Step: item.Step}, candidate.name+" was put back as a waiting file", data)
+			return enqueueResult{Run: item.Run, Step: item.Step, Name: candidate.name, Source: target, Renamed: candidate.renamed, Edited: edited}, nil
+		}
+		e.enqueueFailure(item, target, candidate.name, err)
+		if onConflict == "rename" && (errors.Is(err, fs.ErrExist) || errors.Is(err, errPositionTaken)) {
+			continue
+		}
+		return enqueueResult{}, enqueueStorageIssue(err, index)
+	}
+	return enqueueResult{}, enqueueFieldError(http.StatusConflict, "no_free_name", enqueueField(index, "name"), "No free prompt name was found.")
+}
+
+func enqueueBase(pattern *regexp.Regexp, st step, given *string, index int) (string, *scheduleError) {
+	if given != nil {
+		if _, _, err := inboxPosition(pattern, *given); err != nil {
+			return "", enqueueFieldError(http.StatusUnprocessableEntity, "invalid_name", enqueueField(index, "name"), err.Error())
+		}
+		return *given, nil
+	}
+	base := st.sourceFile()
+	if _, _, err := inboxPosition(pattern, base); err == nil {
+		return base, nil
+	}
+	base = "1" + st.Chain + "-" + st.Slug + ".md"
+	if _, _, err := inboxPosition(pattern, base); err != nil {
+		return "", enqueueFieldError(http.StatusUnprocessableEntity, "name_required", enqueueField(index, "name"), "Give this prompt a name that matches chains.pattern.")
+	}
+	return base, nil
+}
+
+func enqueueCandidates(pattern *regexp.Regexp, base, onConflict, preferred string) ([]enqueueCandidate, error) {
+	chain, order, err := inboxPosition(pattern, base)
+	if err != nil {
+		return nil, err
+	}
+	result := []enqueueCandidate{{name: base, chain: chain}}
+	if onConflict != "rename" {
+		return result, nil
+	}
+	match := pattern.FindStringSubmatchIndex(base)
+	if len(match) < 6 || match[2] < 0 || match[3] < 0 || match[4] < 0 || match[5] < 0 {
+		return result, nil
+	}
+	seen := map[string]bool{base: true}
+	add := func(name, wantChain string, wantOrder int) {
+		if seen[name] {
+			return
+		}
+		gotChain, gotOrder, err := inboxPosition(pattern, name)
+		if err != nil || gotChain != wantChain || gotOrder != wantOrder {
+			return
+		}
+		seen[name] = true
+		result = append(result, enqueueCandidate{name: name, chain: gotChain, renamed: name != base})
+	}
+	addChain := func(next string) {
+		if len(next) != 1 || next[0] < 'a' || next[0] > 'z' || next == chain {
+			return
+		}
+		add(base[:match[4]]+next+base[match[5]:], next, order)
+	}
+	addChain(preferred)
+	for letter := 'a'; letter <= 'z'; letter++ {
+		addChain(string(letter))
+	}
+	for next := order + 1; next <= order+20; next++ {
+		name := base[:match[2]] + strconv.Itoa(next) + base[match[3]:]
+		add(name, chain, next)
+	}
+	return result, nil
+}
+
+func (e *engine) enqueueFailure(item enqueueRequestItem, source, name string, err error) {
+	data := fields{"file": name, "err": err}
+	if source != "" {
+		data["source"] = source
+	}
+	events.emit(enqueueFailedEvent, where{Run: item.Run, Step: item.Step}, name+" could not be put back as a waiting file: "+err.Error(), data)
+}
+
+func enqueueStorageIssue(err error, index int) *scheduleError {
+	field := enqueueField(index, "name")
+	switch {
+	case errors.Is(err, fs.ErrExist):
+		return enqueueFieldError(http.StatusConflict, "name_taken", field, "A waiting file already has this name.")
+	case errors.Is(err, errPositionTaken):
+		return enqueueFieldError(http.StatusConflict, "position_taken", field, "Another waiting file already has this step position.")
+	case errors.Is(err, errSourceGone):
+		return enqueueFieldError(http.StatusConflict, "source_gone", enqueueField(index, "source"), "This source is no longer available for waiting files.")
+	case errors.Is(err, errSourceUnavailable):
+		issue := enqueueFieldError(http.StatusServiceUnavailable, "source_unavailable", enqueueField(index, "source"), "This source cannot be reached now. Try putting the waiting file back later.")
+		issue.Retryable = true
+		return issue
+	}
+	var bad wrongInput
+	if errors.As(err, &bad) {
+		return enqueueFieldError(http.StatusUnprocessableEntity, "invalid_name", field, bad.Error())
+	}
+	return enqueueFieldError(http.StatusInternalServerError, "internal_error", field, "The prompt could not be put back as a waiting file. See the service log.")
+}
+
+func enqueueIssue(err error) *scheduleError {
+	var issue *scheduleError
+	if errors.As(err, &issue) {
+		return issue
+	}
+	return newScheduleError(http.StatusInternalServerError, "internal_error", "The history copy could not be read. See the service log.")
+}
+
+func enqueueFieldError(status int, code, field, message string) *scheduleError {
+	issue := newScheduleError(status, code, message)
+	if field != "" {
+		issue.Fields = map[string]string{field: issue.Message}
+	}
+	return issue
+}
+
+func enqueueField(index int, name string) string {
+	field := fmt.Sprintf("items[%d]", index)
+	if name != "" {
+		field += "." + name
+	}
+	return field
 }
