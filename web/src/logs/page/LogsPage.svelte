@@ -77,6 +77,7 @@
   let downloadOpen = false;
   let compact = window.innerWidth < 620;
   let listRevision = 0;
+  let lastRun: { from: number; to: number | null } | undefined;
   let stepOutputs: Record<string, OutputState> = {};
   let selectedStepStart = 0;
   let hiddenSelected = false;
@@ -139,6 +140,10 @@
         requestJSON<Info>('logs', options()), requestJSON<{ events: NonNullable<LogsInfo['events']> }>('logs/events', options()),
         requestJSON<StatusResponse>('status?limit=20', options()).catch(() => null)
       ]);
+      if (status?.runs) {
+        const latest = status.runs.filter(run => isTime(run.started)).sort((a, b) => Date.parse(b.started) - Date.parse(a.started))[0];
+        lastRun = latest ? { from: Date.parse(latest.started) - 60_000, to: isTime(latest.finished) ? Date.parse(latest.finished) + 60_000 : null } : undefined;
+      }
       stepOutputs = Object.fromEntries((status?.runs || []).flatMap((run) => run.steps.filter((step) => step.output).map((step) => [`${run.id}/${step.name}`, step.output!] as const)));
       info = { ...answer, events: registry.events, step_outputs: stepOutputs };
       page.setInfo(info);
@@ -368,6 +373,7 @@
   }
 
   function canFollow({ preset, to }: LogRange) {
+    if (preset === 'run') return to === null;
     return preset === 'hour' || preset === 'day' || preset === 'week'
       || to === null || to === undefined || to === '' || Math.abs(Date.now() - Number(to)) <= 60_000;
   }
@@ -542,7 +548,7 @@
   <div class="mb-3 flex flex-wrap items-center gap-2">
     <div class="seg relative z-[60]" role="tablist" aria-label="Views of the log"><button type="button" role="tab" id="logs-tab-list" data-log-tab="list" class="seg-item max-tab:h-9" aria-selected={view === 'list'} tabindex={view === 'list' ? 0 : -1} on:click={showList} on:keydown={(event) => tabKey(event, 'list')}><Icon name="list" />List</button><button type="button" role="tab" id="logs-tab-sql" data-log-tab="sql" class="seg-item max-tab:h-9" aria-selected={view === 'sql'} tabindex={view === 'sql' ? 0 : -1} on:click={() => view = 'sql'} on:keydown={(event) => tabKey(event, 'sql')}><Icon name="sql" />SQL</button></div>
     <div class="ml-auto flex items-center gap-1 desk:order-last"><button type="button" data-log="open-ask" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-label="Ask about these rows" aria-expanded={askOpen} on:click={() => { askOpen = !askOpen; if (askOpen) page.ask(''); }}><Icon name="ask" size="text-accent" /><span class="sr-only tab:not-sr-only">Ask</span></button><button type="button" data-log="follow" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-pressed={following} disabled={!canFollow(controlRange)} on:click={follow}><Icon name="follow" /><span class="sr-only tab:not-sr-only">Follow</span></button><details class="relative" bind:open={downloadOpen} on:toggle={downloadToggled}><summary data-log="download" class="btn-icon max-tab:size-10 cursor-pointer list-none [&::-webkit-details-marker]:hidden" aria-label="Download this range"><Icon name="download" /></summary><div class="float absolute right-0 z-30 mt-1 w-64 p-1.5" role="menu" aria-label="Download" tabindex="-1" on:keydown={(event) => { event.stopPropagation(); downloadKey(event); }}><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('csv')}>These rows as CSV</button><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('jsonl')}>These rows as JSON lines</button><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=jsonl&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as JSON lines</a><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=text&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as plain text</a>{#each Object.keys(counts.runs) as run}<a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?run=${encodeURIComponent(run)}`)} on:click={() => downloadOpen = false}>Run {run} as ZIP</a>{/each}</div></details></div>
-    <TimeBar value={displayedRange} {loading} onstop={() => db.stopLoad()} onchange={changeRange} />
+    <TimeBar value={displayedRange} {lastRun} {loading} onstop={() => db.stopLoad()} onchange={changeRange} />
   </div>
 
   {#if info && !db.supported}<section class="panel mb-3 p-5"><h2 class="text-[15px] font-semibold">This browser cannot show the log</h2><p class="mt-1 text-muted">It has no WebAssembly or no web workers. NightAgent can still make files for you.</p><div class="mt-3 flex flex-wrap gap-2" data-log-downloads><a class="btn" download href={apiURL(`logs/download?format=jsonl&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1`)}>The last 24 hours as JSON lines</a><a class="btn" download href={apiURL(`logs/download?format=text&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1`)}>The last 24 hours as plain text</a></div></section>{/if}

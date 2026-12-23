@@ -5,6 +5,7 @@
   import { availableZones, timeOfWall, wallOf } from './time';
 
   export let value: LogRange;
+  export let lastRun: { from: number; to: number | null } | undefined = undefined;
   export let onchange: (range: LogRange) => void = () => undefined;
   export let zones = availableZones();
   export let loading = false;
@@ -42,6 +43,10 @@
   function choosePreset(next: string) {
     preset = next;
     if (next === 'custom') return;
+    if (next === 'run' && lastRun) {
+      emit({ ...lastRun, steps: [], preset: next });
+      return;
+    }
     const duration = next === 'hour' ? 3_600_000 : next === 'week' ? 7 * DAY : DAY;
     const to = Date.now();
     emit({ from: to - duration, to: next === 'day' ? null : to, preset: next });
@@ -75,7 +80,7 @@
   <span class="relative col-span-2 tab:col-span-1">
     <Icon name="calendar" size="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted" />
     <select id="logs-range" data-log="preset" aria-label="Range" value={preset} on:change={(event) => choosePreset(event.currentTarget.value)} class="h-11 w-full appearance-none rounded-t-[5px] bg-ink-950 pl-9 pr-8 font-medium text-fg hover:bg-ink-800 tab:h-9 tab:rounded-l-[5px] tab:rounded-r-none">
-      <option value="hour">Last hour</option><option value="day">Last 24 hours</option><option value="week">Last 7 days</option><option value="custom">Custom range</option>
+      <option value="hour">Last hour</option><option value="day">Last 24 hours</option><option value="week">Last 7 days</option>{#if lastRun}<option value="run">Last run</option>{/if}<option value="custom">Custom range</option>
     </select>
   </span>
   <div class="col-span-2 flex h-11 min-w-0 items-center gap-1.5 bg-ink-950 px-2 tab:col-span-1 tab:h-9">

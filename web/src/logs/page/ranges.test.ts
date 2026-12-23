@@ -7,7 +7,7 @@ const small = () => Response.json({ rows: 50_000, bytes: 20 * 1_048_576 });
 
 const run = { id: 'r1', started: '2026-12-21T22:00:00Z', finished: '2026-12-21T23:00:00Z', steps: [{ name: 'test.md', started: '2026-12-21T22:00:00Z' }] };
 
-function frame(size: () => Promise<Response> = async () => small(), scope: 'all' | 'run' | 'step' = 'all') {
+function frame(size: () => Promise<Response> = async () => small(), scope: 'all' | 'run' | 'step' = 'all', runs = [run]) {
   window.history.replaceState(null, '', scope === 'all' ? '#logs' : scope === 'run' ? '#logs/run/r1' : '#logs/step/r1/test.md');
   const db = createLogsDatabase({ supported: true });
   const page = createLogsPageHooks(db);
@@ -19,7 +19,7 @@ function frame(size: () => Promise<Response> = async () => small(), scope: 'all'
   });
   vi.spyOn(db, 'counts').mockResolvedValue({ total: 0, levels: {}, events: {}, runs: {}, steps: {} });
   vi.spyOn(db, 'view').mockResolvedValue({ count: 0 });
-  const fetcher = async (input: RequestInfo | URL) => String(input).includes('/logs/size?') ? size() : Response.json({ events: [], runs: [run] });
+  const fetcher = async (input: RequestInfo | URL) => String(input).includes('/logs/size?') ? size() : Response.json({ events: [], runs });
   render(LogsPage, { scope, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
   return { db, page, load };
 }
@@ -31,6 +31,29 @@ afterEach(() => {
 });
 
 describe('Logs range requests', () => {
+  it.each([false, true])('loads the newest run with the selected sources (active: %s)', async active => {
+    const newest = { ...run, id: 'r2', started: '2026-12-22T02:00:00Z', finished: active ? '0001-01-01T00:00:00Z' : '2026-12-22T03:00:00Z' };
+    const { db, load } = frame(undefined, 'all', [run, newest]);
+    await waitFor(() => expect(load).toHaveBeenCalledOnce());
+    await fireEvent.click(screen.getByRole('button', { name: /Agent/ }));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    const option = screen.getByRole('option', { name: 'Last run' }) as HTMLOptionElement;
+    await fireEvent.change(screen.getByRole('combobox', { name: 'Range' }), { target: { value: option.value } });
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(3));
+    expect(db.state.range).toMatchObject({
+      from: Date.parse(newest.started) - 60_000, to: active ? null : Date.parse(newest.finished) + 60_000,
+      app: true, allSteps: false, steps: []
+    });
+    expect(screen.getByRole('button', { name: 'Follow' })).toHaveProperty('disabled', !active);
+    expect(window.location.hash).toBe('#logs');
+  });
+
+  it('omits Last run when no runs exist', async () => {
+    const { load } = frame(undefined, 'all', []);
+    await waitFor(() => expect(load).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('option', { name: 'Last run' })).toBeNull();
+  });
+
   it('drops the moment and query restrictions on Load from but keeps the level', async () => {
     const { db, page, load } = frame();
     await waitFor(() => expect(load).toHaveBeenCalledOnce());
