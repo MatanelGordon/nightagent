@@ -29,6 +29,24 @@ afterEach(() => {
 });
 
 describe('Logs range requests', () => {
+  it.each(['small', 'large', 'failed'])('ignores a late %s estimate after a newer range loads', async (kind) => {
+    let resolve!: (value: Response) => void;
+    const slow = new Promise<Response>(done => { resolve = done; });
+    const size = vi.fn(async () => small()).mockResolvedValueOnce(small()).mockReturnValueOnce(slow);
+    const { load } = frame(size);
+    await waitFor(() => expect(load).toHaveBeenCalledOnce());
+    const preset = screen.getByRole('combobox', { name: 'Range' });
+    await fireEvent.change(preset, { target: { value: 'week' } });
+    expect(size).toHaveBeenCalledTimes(2);
+    await fireEvent.change(preset, { target: { value: 'hour' } });
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    resolve(kind === 'failed' ? new Response('', { status: 503 }) : kind === 'large' ? Response.json({ rows: 500_000, bytes: 10 }) : small());
+    await new Promise(done => window.setTimeout(done, 0));
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(preset).toHaveValue('hour');
+    expect(screen.queryByRole('button', { name: 'Load' })).toBeNull();
+  });
+
   it.each([
     ['above the row limit', () => Response.json({ rows: 50_001, bytes: 100 })],
     ['above the byte limit', () => Response.json({ rows: 1, bytes: 20 * 1_048_576 + 1 })],
