@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	stdatomic "sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -284,6 +285,37 @@ func TestHistorySweep(t *testing.T) {
 		response = send(e, "POST", "/api/runs/"+young.ID+"/1a-work.md/retry", "{}", nil)
 		if response.Code != 200 {
 			t.Errorf("retry before removal answered %d %s", response.Code, response.Body)
+		}
+	})
+
+	t.Run("retry refuses a copy that is not a file", func(t *testing.T) {
+		now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+		s := sweepSettings(t, 1, "UTC")
+		e := idleEngine(t, s)
+		writeHistorySince(t, s, "2020-01-01T00:00:00Z")
+		elsewhere := filepath.Join(t.TempDir(), "elsewhere.md")
+		write(t, elsewhere, "Not the archived prompt")
+		for kind, replace := range map[string]func(path string) error{
+			"folder": func(path string) error { return os.Mkdir(path, 0700) },
+			"link":   func(path string) error { return os.Symlink(elsewhere, path) },
+			"fifo":   func(path string) error { return syscall.Mkfifo(path, 0600) },
+		} {
+			r := sweepSeedRun(t, e, "not-a-file-"+kind, now)
+			copied := archivedPath(s, r.ID, r.Steps[0].Name)
+			must(t, os.Remove(copied))
+			must(t, replace(copied))
+			response := send(e, "POST", "/api/runs/"+r.ID+"/1a-work.md/retry", "{}", nil)
+			if response.Code != 409 || !strings.Contains(response.Body.String(), "is not a file") {
+				t.Errorf("a copy that is a %s answered %d %s", kind, response.Code, response.Body)
+			}
+			for _, path := range []string{
+				filepath.Join(s.folder("results"), r.ID, "1a-work.md"),
+				filepath.Join(s.folder("responses"), r.ID, "1a-work.html"),
+			} {
+				if _, err := os.Stat(path); err != nil {
+					t.Errorf("a refused retry of a %s copy removed %s: %v", kind, path, err)
+				}
+			}
 		}
 	})
 
