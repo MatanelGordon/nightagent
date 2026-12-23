@@ -73,10 +73,14 @@
   }
 
   async function refresh() {
+    const request = version;
+    const id = runID;
+    const name = stepName;
     try {
-      const next = await getRoutedRun(runID, fetcher);
-      run = next; step = kind === 'night' ? null : next?.steps.find((item) => item.name === stepName) ?? null; error = '';
-    } catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+      const next = await getRoutedRun(id, fetcher);
+      if (request !== version || id !== runID || name !== stepName) return;
+      run = next; step = kind === 'night' ? null : next?.steps.find((item) => item.name === name) ?? null; error = '';
+    } catch (caught) { if (request === version && id === runID && name === stepName) error = caught instanceof Error ? caught.message : String(caught); }
   }
 
   function adoptLinks(event: Event) {
@@ -103,7 +107,7 @@
     window.addEventListener('hashchange', hash);
     document.addEventListener('visibilitychange', visible);
     const timer = poll ? window.setInterval(visible, 1_500) : undefined;
-    return () => { document.body.classList.remove('viewing'); window.removeEventListener('hashchange', hash); document.removeEventListener('visibilitychange', visible); if (timer !== undefined) window.clearInterval(timer); };
+    return () => { version++; document.body.classList.remove('viewing'); window.removeEventListener('hashchange', hash); document.removeEventListener('visibilitychange', visible); if (timer !== undefined) window.clearInterval(timer); };
   });
 
   $: if (fetcher !== activeFetcher) { activeFetcher = fetcher; void load(); }

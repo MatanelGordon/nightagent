@@ -64,10 +64,14 @@
   }
 
   async function refresh() {
+    const request = version;
+    const id = runID;
+    const name = stepName;
     try {
-      const latest = await getRoutedRun(runID, fetcher);
-      run = latest; step = latest?.steps.find((item) => item.name === stepName) ?? null; error = '';
-    } catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+      const latest = await getRoutedRun(id, fetcher);
+      if (request !== version || id !== runID || name !== stepName) return;
+      run = latest; step = latest?.steps.find((item) => item.name === name) ?? null; error = '';
+    } catch (caught) { if (request === version && id === runID && name === stepName) error = caught instanceof Error ? caught.message : String(caught); }
   }
 
   async function act(action: 'cancel' | 'retry' | 'rerun' | 'report') {

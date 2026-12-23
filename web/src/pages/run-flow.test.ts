@@ -203,6 +203,51 @@ describe('run-flow pages', () => {
   });
 
   it.each([
+    ['Run', RunPage, (candidate: typeof run) => `#run/${candidate.id}`, (candidate: typeof run) => candidate.id],
+    ['Step', StepPage, (candidate: typeof run) => `#step/${candidate.id}/${candidate.steps[0].name}`, (candidate: typeof run) => candidate.steps[0].name],
+    ['Viewer', ReportPage, (candidate: typeof run) => `#report/${candidate.id}/${candidate.steps[0].name}`, (candidate: typeof run) => candidate.steps[0].slug]
+  ] as const)('%s ignores a poll response from the previous route', async (_name, component, routeFor, headingFor) => {
+    const older = { ...run, id: 'run-a', steps: [{ ...step, name: '1a-old.md', slug: 'old step' }] };
+    const current = { ...run, id: 'run-b', steps: [{ ...step, name: '1a-current.md', slug: 'current step' }] };
+    const pollers: Array<() => void> = [];
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
+      pollers.push(handler as () => void);
+      return pollers.length;
+    });
+    let stalled = false;
+    let finishPoll!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finishPoll = resolve; });
+    const load = vi.fn(() => {
+      if (stalled) return pending;
+      const candidate = window.location.hash.includes(current.id) ? current : older;
+      return Promise.resolve(Response.json({ ...status, runs: [candidate] }));
+    });
+    window.location.hash = routeFor(older);
+    const view = component === StepPage
+      ? render(component, { fetcher: load, poll: true, connect: () => (async function* () {})() })
+      : render(component, { fetcher: load, poll: true });
+    await screen.findByRole('heading', { name: headingFor(older) });
+
+    const callsBeforePoll = load.mock.calls.length;
+    stalled = true;
+    if (_name === 'Viewer') document.dispatchEvent(new Event('visibilitychange'));
+    else pollers.forEach((poller) => poller());
+    await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(callsBeforePoll));
+    stalled = false;
+    window.location.hash = routeFor(current);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await screen.findByRole('heading', { name: headingFor(current) });
+    finishPoll(Response.json({ ...status, runs: [older] }));
+    await pending;
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+
+    expect(screen.getByRole('heading', { name: headingFor(current) })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: headingFor(older) })).not.toBeInTheDocument();
+    view.unmount();
+  });
+
+  it.each([
     [{ state: 'cut', limit_mb: 200 }, 'Stored up to 200 MB of an attempt, cut on '],
     [{ state: 'removed', keep_days: 7 }, 'Removed after 7 days, on ']
   ] as const)('shows the timestamp of %s output before opening Details', async (output, prefix) => {

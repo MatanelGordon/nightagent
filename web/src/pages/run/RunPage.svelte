@@ -51,10 +51,14 @@
   }
 
   async function refresh() {
+    const request = version;
+    const id = runID;
     try {
-      run = await getRoutedRun(runID, fetcher);
+      const next = await getRoutedRun(id, fetcher);
+      if (request !== version || id !== runID) return;
+      run = next;
       error = '';
-    } catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+    } catch (caught) { if (request === version && id === runID) error = caught instanceof Error ? caught.message : String(caught); }
   }
 
   async function act(key: string, action: () => Promise<unknown>) {
