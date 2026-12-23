@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -63,7 +64,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		}
 		break
 	}
-	in := attemptInput{session: session, chain: p.Chain, digest: p.Digest, options: p.Options, parents: parents, lanes: lanes, at: now, cancel: stop}
+	in := attemptInput{session: session, chain: p.Chain, digest: p.Digest, options: p.Options, files: p.Files, parents: parents, lanes: lanes, at: now, cancel: stop}
 	s := e.s
 	e.tasks.Add(1)
 	go func() {
@@ -79,6 +80,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 type attemptInput struct {
 	session, chain, digest string
 	options                overrides
+	files                  *filesManifest
 	parents                []string
 	lanes                  map[string]string
 	at                     time.Time
@@ -102,8 +104,13 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	if err != nil {
 		return outcome{err: err}, end
 	}
+	input.FilesPath = availablePromptFiles(s, j, in.files)
+	input.ContextPath = availableContext(s)
 	if in.session == "" {
 		if input.Preamble, err = joinPreamble(s, j, in); err != nil {
+			return outcome{err: err}, end
+		}
+		if input.Preamble, err = filesPreamble(s, input, input.Preamble); err != nil {
 			return outcome{err: err}, end
 		}
 	}
@@ -114,11 +121,34 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	ctx, stop := context.WithTimeout(ctx, timeout)
 	defer stop()
 	steps.write(fmt.Sprintf("[NightAgent] attempt at %s (resuming: %t)", in.at.Format(time.RFC3339), in.session != ""))
-	o = e.runHarness(ctx, s, j, input, in, append(os.Environ(), stepEnv(s, j)...), stepWorkdir(s, in.options), steps.write)
+	env := slices.DeleteFunc(os.Environ(), func(v string) bool {
+		return strings.HasPrefix(v, "NIGHTAGENT_FILES_DIR=") || strings.HasPrefix(v, "NIGHTAGENT_CONTEXT_DIR=")
+	})
+	env = append(env, stepEnv(s, j, input.FilesPath, input.ContextPath)...)
+	o = e.runHarness(ctx, s, j, input, in, env, stepWorkdir(s, in.options), steps.write)
 	if o.err != nil {
 		steps.write("[NightAgent] " + o.err.Error())
 	}
 	return o, end
+}
+
+func availablePromptFiles(s *settings, j job, manifest *filesManifest) string {
+	if manifest == nil {
+		return ""
+	}
+	dir, err := archivedFilesDir(s, j.run, j.step)
+	if err != nil {
+		return ""
+	}
+	path, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return ""
+	}
+	return path
 }
 
 // joinPreamble is the join note of a new session of a join, and "" for any
@@ -141,7 +171,7 @@ func stepWorkdir(s *settings, o overrides) string {
 
 // archivedPrompt reads the prompt of the step from the archive of its run.
 func archivedPrompt(s *settings, j job, in attemptInput) (prompt, error) {
-	raw, err := os.ReadFile(filepath.Join(s.folder("archive"), j.run, j.step))
+	raw, _, err := historyCopy(s, j.run, j.step, 0)
 	if err == nil && in.digest != "" && digest(raw) != in.digest {
 		err = errors.New("the archived prompt changed after this run was created")
 	}
@@ -184,7 +214,10 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 		if err != nil {
 			return outcome{err: err}
 		}
-		input.Preamble = preamble
+		input.Preamble, err = filesPreamble(s, input, preamble)
+		if err != nil {
+			return outcome{err: err}
+		}
 		o = run("")
 	}
 	return o

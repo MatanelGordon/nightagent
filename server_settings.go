@@ -46,12 +46,35 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 		apiError(w, 400, err)
 		return
 	}
-	next, err := effective(s.file, stored)
+	_, supplied := input["folders"]["context"]
+	contextSet := e.pending.contextSet || supplied
+	next, err := effectiveWith(s.file, stored, contextSet)
 	if err != nil {
 		apiError(w, 400, err)
 		return
 	}
-	b, err := yaml.Marshal(stored)
+	restart := false
+	active := cloneConfig(stored)
+	for _, section := range []string{"folders", "server"} {
+		for key, v := range next.values[section] {
+			requiresRestart := section == "folders" && key != "snapshot" && key != "run_id_format" && key != "schedule_by_name" && key != "context" || section == "server" && key != "username" && key != "password"
+			if requiresRestart && v != s.values[section][key] {
+				restart = true
+				active[section][key] = s.stored[section][key]
+			}
+		}
+	}
+	runtime, err := effectiveWith(s.file, active, contextSet)
+	if err != nil {
+		apiError(w, 400, err)
+		return
+	}
+	// Saving an unrelated setting must not opt an upgraded layout into context.
+	disk := cloneConfig(stored)
+	if !contextSet {
+		delete(disk["folders"], "context")
+	}
+	b, err := yaml.Marshal(disk)
 	if err == nil {
 		err = atomic(s.file, b, 0600)
 	}
@@ -60,27 +83,12 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 		apiError(w, 500, err)
 		return
 	}
-	restart := false
-	active := cloneConfig(stored)
-	for _, section := range []string{"folders", "server"} {
-		for key, v := range next.values[section] {
-			requiresRestart := section == "folders" && key != "snapshot" && key != "run_id_format" && key != "schedule_by_name" || section == "server" && key != "username" && key != "password"
-			if requiresRestart && v != s.values[section][key] {
-				restart = true
-				active[section][key] = s.stored[section][key]
-			}
-		}
-	}
-	runtime, err := effective(s.file, active)
-	if err != nil {
-		failedRequest(r, 500, err)
-		apiError(w, 500, err)
-		return
-	}
 	changes := settingChanges(e.pending, next)
+	contextChanged := s.str("folders", "context") != runtime.str("folders", "context")
 	e.s = runtime
 	e.pending = next
 	events.configure(runtime)
+	e.ensureContext(contextChanged)
 	if len(changes) > 0 {
 		events.emit(settingsChanged, where{}, settingsMessage(changes, restart), fields{"changes": changes, "restart_required": restart})
 	}

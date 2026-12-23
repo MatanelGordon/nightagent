@@ -112,12 +112,19 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 		}
 		staged := map[string]string{}
 		for i, entry := range entries {
-			staged[entry.ID], err = queueStage(s, pending[i].Raw)
+			var manifest *filesManifest
+			staged[entry.ID], manifest, err = queueStageFiles(s, pending[i].Raw, pending[i].FilesDir, limitsOf(s))
 			if err != nil {
 				for _, path := range staged {
 					_ = os.RemoveAll(path)
 				}
-				return nil, left, err
+				return nil, left, invalidFiles(entry.Name, entry.Source, err)
+			}
+			entries[i].Files = manifest
+			for j := range next.Entries {
+				if next.Entries[j].ID == entry.ID {
+					next.Entries[j].Files = manifest
+				}
 			}
 		}
 		e.mu.Lock()
@@ -158,6 +165,8 @@ func (e *engine) scanWaitingPrompts(s *settings) ([]prompt, error) {
 		if issue := unreadable[items[i].Name]; issue != "" {
 			items[i].Issue = issue
 		}
+		// Probe even non-directories: a link or special file refuses import.
+		items[i].FilesDir = filepath.Join(s.folder("inbox"), filesFolder(items[i].Name))
 	}
 	return items, err
 }

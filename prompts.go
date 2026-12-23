@@ -2,12 +2,14 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"go.yaml.in/yaml/v4"
@@ -25,23 +27,28 @@ type overrides struct {
 	SkipReport bool      `yaml:"skip_report" json:"skip_report,omitempty"`
 }
 type prompt struct {
-	Name     string    `json:"name"`
-	Chain    string    `json:"chain"`
-	Order    int       `json:"order"`
-	Slug     string    `json:"slug"`
-	Issue    string    `json:"issue,omitempty"`
-	Ignored  bool      `json:"ignored,omitempty"`
-	Body     string    `json:"-"`
-	Branch   string    `json:"-"` // what {branch} becomes, set when the step runs
-	InRun    bool      `json:"-"` // the step runs in a run, so {branch} is filled even when Branch is empty
-	Raw      []byte    `json:"-"`
-	Options  overrides `json:"options"`
-	Source   string    `json:"source,omitempty"` // source ID the prompt was read from; "" = folders.inbox
-	File     string    `json:"file,omitempty"`   // the file name inside that source; "" when it equals Name (always for folders.inbox)
-	RerunOf  *rerunOf  `json:"-"`                // set only on prompts that History runs again
-	After    []string  `json:"after,omitempty"`  // names of the prompts this one waits for in its run
-	Entry    string    `json:"-"`                // queue entry this prompt came from
-	Preamble string    `json:"-"`                // text before the body of a new session
+	Name        string         `json:"name"`
+	Chain       string         `json:"chain"`
+	Order       int            `json:"order"`
+	Slug        string         `json:"slug"`
+	Issue       string         `json:"issue,omitempty"`
+	Ignored     bool           `json:"ignored,omitempty"`
+	Body        string         `json:"-"`
+	Branch      string         `json:"-"` // what {branch} becomes, set when the step runs
+	InRun       bool           `json:"-"` // the step runs in a run, so {branch} is filled even when Branch is empty
+	Raw         []byte         `json:"-"`
+	Options     overrides      `json:"options"`
+	Source      string         `json:"source,omitempty"` // source ID the prompt was read from; "" = folders.inbox
+	File        string         `json:"file,omitempty"`   // the file name inside that source; "" when it equals Name (always for folders.inbox)
+	RerunOf     *rerunOf       `json:"-"`                // set only on prompts that History runs again
+	After       []string       `json:"after,omitempty"`  // names of the prompts this one waits for in its run
+	Entry       string         `json:"-"`                // queue entry this prompt came from
+	Preamble    string         `json:"-"`                // text before the body of a new session
+	Files       *filesManifest `json:"files,omitempty"`
+	FilesDir    string         `json:"-"`
+	FilesPath   string         `json:"-"`
+	ContextPath string         `json:"-"`
+	HasFiles    bool           `json:"has_files,omitempty"`
 }
 
 func parsePrompt(pattern *regexp.Regexp, name string, raw []byte) prompt {
@@ -104,8 +111,26 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 	return body, options, issue
 }
 
+// A prompt can be replaced between the inbox listing and a read, or between
+// the snapshot and move cleanup. Never follow a replacement link or wait on a pipe.
+func readInboxPrompt(path string) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errRefused
+	}
+	return io.ReadAll(f)
+}
+
 func scanPrompts(s *settings, dir string) ([]prompt, error) {
-	return scanPromptsWith(s, dir, func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, name)) })
+	return scanPromptsWith(s, dir, func(name string) ([]byte, error) { return readInboxPrompt(filepath.Join(dir, name)) })
 }
 
 // scanPromptsWith is scanPrompts with read giving the bytes of each file whose
@@ -117,19 +142,24 @@ func scanPromptsWith(s *settings, dir string, read func(name string) ([]byte, er
 	}
 	items := make([]prompt, 0, len(entries))
 	pattern := regexp.MustCompile(s.str("chains", "pattern"))
+	files := filesFromListing(s, entries)
 	for _, entry := range entries {
 		if !safeName(entry.Name()) || !entry.Type().IsRegular() {
 			continue
 		}
 		if !pattern.MatchString(entry.Name()) {
-			items = append(items, parsePrompt(pattern, entry.Name(), nil))
+			item := parsePrompt(pattern, entry.Name(), nil)
+			item.HasFiles = files.HasFiles(item.Name)
+			items = append(items, item)
 			continue
 		}
 		b, err := read(entry.Name())
 		if err != nil {
 			return nil, err
 		}
-		items = append(items, parsePrompt(pattern, entry.Name(), b))
+		item := parsePrompt(pattern, entry.Name(), b)
+		item.HasFiles = files.HasFiles(item.Name)
+		items = append(items, item)
 	}
 	sort.SliceStable(items, func(i, j int) bool {
 		a, b := items[i], items[j]

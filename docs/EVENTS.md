@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-82 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+84 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -444,6 +444,32 @@ What to do: They usually hold uncommitted changes. Look at them, then remove the
 
 ## Prompts
 
+### `prompt.files_refused`
+
+**warn**. A prompt's files were refused, so the prompt stayed waiting.
+
+What to do: Remove the link or the extra files, or raise files.max_mb or files.max_count.
+
+| Field | Meaning |
+|---|---|
+| `file` | The prompt whose files were refused. |
+| `why` | too_large, too_many, too_deep, bad_name, link, special, or unreadable. |
+| `path` (optional) | The path inside the prompt's files. |
+| `limit` (optional) | The limit that was crossed. |
+| `source` (optional) | The waiting-file source; absent for folders.inbox. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `prompt.context_unavailable`
+
+**warn**. The shared context folder is unavailable, so prompts start without it.
+
+What to do: Check folders.context and its permissions.
+
+| Field | Meaning |
+|---|---|
+| `file` | The configured context folder. |
+| `err` | The full error text, at most 2,000 characters. |
+
 ### `prompt.saved`
 
 **info**. A prompt was created, changed or renamed in the app.
@@ -474,14 +500,14 @@ What to do: They usually hold uncommitted changes. Look at them, then remove the
 
 ### `prompt.save_failed`
 
-**error**. A prompt could not be written, renamed or removed.
+**error**. A prompt or its files could not be written, renamed or removed.
 
 What to do: Check the permissions and free space of the inbox folder.
 
 | Field | Meaning |
 |---|---|
 | `file` | The name of the prompt. |
-| `action` | save, rename, delete or reorder. |
+| `action` | save, rename, delete, reorder or files. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `prompt.kept`
@@ -493,7 +519,7 @@ What to do: If it should not run again, remove it from the inbox.
 | Field | Meaning |
 |---|---|
 | `file` | The name of the prompt. |
-| `why` | changed: it changed after the run took it; unreadable: it could not be read again; not_removed: it could not be removed. |
+| `why` | changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `prompt.enqueued`
