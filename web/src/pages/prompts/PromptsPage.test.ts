@@ -43,6 +43,7 @@ function mockAPI() {
     if (url.endsWith('/api/queue/2222222222222222') && method === 'PUT') return json({ ...entries[1], name: 'renamed.md' });
     if (url.endsWith('/api/queue/2222222222222222') && method === 'DELETE') return json({ ...queue, entries: [entries[0], entries[2]] });
     if (url.endsWith('/api/prompts/merge.md') && method === 'GET') return json({ name: 'merge.md', content: '# Merge both answers' });
+    if (url.includes('/api/history?') && method === 'GET') return json({ items: [], next_cursor: '', keep_days: 7, kept_since: '2026-12-01T00:00:00Z' });
     return json({});
   });
 }
@@ -122,6 +123,21 @@ describe('PromptsPage', () => {
     await waitFor(() => expect(summary).toHaveTextContent('A join. It waits for 2a and 1b'));
     expect(summary).toHaveTextContent('new session given every one of their answers');
     expect(screen.getByRole('button', { name: 'Schedule the join' })).toBeEnabled();
+  });
+
+  it('asks before leaving a waiting prompt with unsaved edits', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { params: { tab: 'waiting' }, poll: false } });
+    await user.click(await screen.findByRole('button', { name: `Edit ${waiting.items[0].name}` }));
+    const text = await screen.findByLabelText('Prompt text');
+    await user.type(text, ' and more');
+    const away = document.createElement('a');
+    away.href = '#runs';
+    away.textContent = 'Runs';
+    document.body.append(away);
+    await user.click(away);
+    expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    away.remove();
   });
 
   it('edits and removes a queue entry with revision protection and an in-page confirmation', async () => {

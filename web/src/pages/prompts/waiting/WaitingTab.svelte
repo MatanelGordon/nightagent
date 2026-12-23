@@ -31,7 +31,8 @@
   let leaveOpen = false;
   let pendingHash = '';
 
-  $: dirty = selected !== '' && content() !== originalContent;
+  // Every field is named here, so a legacy-mode $: reruns on each keystroke (a call to content() would hide them).
+  $: dirty = selected !== '' && compose(model, maxRetries, timeout, workdir, body) !== originalContent;
   $: visible = (waiting?.items ?? []).filter((item) => `${item.name}\n${item.title}`.toLowerCase().includes(filter.trim().toLowerCase()));
 
   function splitContent(value: string) {
@@ -44,7 +45,7 @@
     workdir = /^workdir:\s*(.*)$/m.exec(front)?.[1]?.trim() ?? '';
   }
 
-  function content() {
+  function compose(model: string, maxRetries: string, timeout: string, workdir: string, body: string) {
     const front = [
       model && `model: ${model}`,
       maxRetries !== '' && `max_retries: ${maxRetries}`,
@@ -53,6 +54,7 @@
     ].filter(Boolean);
     return front.length ? `---\n${front.join('\n')}\n---\n${body}` : body;
   }
+  function content() { return compose(model, maxRetries, timeout, workdir, body); }
 
   function markdown(value: string) {
     const inline = (line: string) => line
