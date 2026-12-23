@@ -118,7 +118,7 @@ So the cause of last night's failure is three clicks away: **Problems**, the row
 | **The whole range as JSON lines**, **The whole range as plain text** | The range with its sources, made by the server, without the limit of the page. The first line says that the file is complete only when its last line gives the number of rows. |
 | **Run … as ZIP** | One run: `records.jsonl` with NightAgent's records of the run, `run.json` with its state, `sessions.jsonl` with the session of each attempt of each step (two for an attempt that lost its saved session), `sessions/` with what the harness of each step printed and the time of each line, and `answers/`. `README.txt` says what is missing or was cut, such as a session removed after `logs.step_keep_days`. |
 
-A browser without WebAssembly or web workers cannot show the log. The page then says so and offers the last 24 hours as JSON lines and the last run as ZIP, which the server makes.
+A browser without WebAssembly or web workers cannot show the log. The page then says so and offers the last 24 hours as JSON lines or plain text and, when status has a run, the newest run as a ZIP, which the server makes.
 
 ## SQL
 

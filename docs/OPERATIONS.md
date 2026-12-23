@@ -149,7 +149,7 @@ Run `doctor` as the same user and with the same environment as the service to te
 | Last night's run never started | Look for `schedule.triggered`, `run.nothing_to_start`, `run.not_started` or `schedule.missed` in the log around the start time. `schedule.missed` means NightAgent was not running then. |
 | Report stays queued | Look for `report.failed` in the log: it has the status and message of the model server and when the report is tried again. Test the vLLM connection from Settings. The run continues independently. |
 | The log folder has no new files | The share is full, read-only or gone. The Logs page shows a yellow line with the reason, and the journal has `log.write_failed`. The runs go on, and `log.write_resumed` says how many records are only in the journal once the folder can be written again. |
-| The Logs page says "This browser cannot show the log" | The browser has no WebAssembly or no web workers. Use a current Chrome, Edge, Firefox or Safari. Until then the page offers the last 24 hours and the last run as files. |
+| The Logs page says "This browser cannot show the log" | The browser has no WebAssembly or no web workers. Use a current Chrome, Edge, Firefox or Safari. Until then the page offers the last 24 hours and, when one exists, the newest run as files. |
 | **Ask** on the Logs page is off | The panel says why: no report model, a `report.context_window` below 8,000, or a `logs.chat_template` that is missing or lacks a word in braces. Test the vLLM connection from Settings. The rest of the page works without it. |
 
 ## Run artifacts and offline smoke test
