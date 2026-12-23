@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.svelte';
+import type { RunStep } from '../../lib/timeline/run-data';
 
 const step = {
   name: '1a-budget.md', chain: 'a', slug: 'budget', status: 'done', attempts: 1, failures: 0, waits: 0,
@@ -68,8 +69,8 @@ describe('viewer focus', () => {
     ['raw', 'Raw output'],
     ['page', 'Page']
   ])('reloads the %s frame when a fast rerun has a newer terminal result', async (kind, label) => {
-    const first = { ...step, page: true };
-    let current = first;
+    const first: RunStep = { ...step, page: true };
+    let current: RunStep = first;
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...status, runs: [{ ...run, steps: [current] }] })));
     vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);

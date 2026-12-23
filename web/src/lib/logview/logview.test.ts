@@ -92,7 +92,7 @@ describe('LiveLogViewer', () => {
       return (async function* () {
         await new Promise<void>((resolve) => {
           releases.push(resolve);
-          options.signal?.addEventListener('abort', resolve, { once: true });
+          options.signal?.addEventListener('abort', () => resolve(), { once: true });
         });
       })();
     });

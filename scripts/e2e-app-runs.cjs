@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
-const {appendFile, cp, mkdir, mkdtemp, rm, unlink, writeFile} = require('node:fs/promises');
+const {access, appendFile, cp, mkdir, mkdtemp, rm, unlink, watch, writeFile} = require('node:fs/promises');
 const {homedir, tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
@@ -14,6 +14,23 @@ const url = 'http://127.0.0.1:' + port;
 const screenshots = process.env.NIGHTAGENT_SCREENSHOTS || path.join(root, 'docs', 'screenshots');
 const timeout = 18000;
 const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+
+async function waitForFile(filename) {
+  try { await access(filename); return; } catch {}
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const events = watch(path.dirname(filename), {signal: controller.signal});
+    try { await access(filename); return; } catch {}
+    for await (const event of events) {
+      if (String(event.filename) !== path.basename(filename)) continue;
+      try { await access(filename); return; } catch {}
+    }
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('Timed out waiting for ' + path.basename(filename));
+    throw error;
+  } finally { clearTimeout(timer); controller.abort(); }
+}
 
 async function healthy(child, endpoint, lastOutput) {
   const end = Date.now() + 6000;
@@ -45,19 +62,44 @@ async function main() {
     await mkdir(path.join(temp, 'share', 'inbox'), {recursive: true});
     await mkdir(screenshots, {recursive: true});
     await cp(path.join(root, 'templates'), path.join(temp, 'templates'), {recursive: true});
+    const holdHarness = path.join(temp, 'hold-harness.cjs');
+    await writeFile(holdHarness, `'use strict';
+const {existsSync, watch, writeFileSync} = require('node:fs');
+const {spawn} = require('node:child_process');
+const path = require('node:path');
+
+(async () => {
+  const [command, ...args] = process.argv.slice(2);
+  const hold = /\\[HOLD:([^\\]]+)\\]/.exec(args.join(' '));
+  if (hold) {
+    const state = process.env.FAKE_CLAUDE_STATE;
+    const release = path.join(state, hold[1] + '.release');
+    writeFileSync(path.join(state, hold[1] + '.held'), '');
+    if (!existsSync(release)) await new Promise(resolve => {
+      const watcher = watch(state, (_event, filename) => {
+        if (String(filename) === path.basename(release) && existsSync(release)) { watcher.close(); resolve(); }
+      });
+      if (existsSync(release)) { watcher.close(); resolve(); }
+    });
+  }
+  const child = spawn(command, args, {stdio: 'inherit'});
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
+  child.on('exit', (code, signal) => signal ? process.kill(process.pid, signal) : process.exit(code ?? 1));
+})().catch(error => { console.error(error); process.exit(1); });
+`);
     const config = path.join(temp, 'nightagent.yaml');
     await writeFile(config, JSON.stringify({
       schedule: {days: [], stop_after: ''},
       recurring: {enabled: true, scripts_enabled: true, scan_interval: '1s'},
       budget: {retry_minutes: 0.005, max_retries: 0, exit_codes: null},
-      harness: {command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'], timeout: '8s'},
+      harness: {command: [process.execPath, holdHarness, path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'], timeout: '30s'},
       report: {url: 'http://127.0.0.1:' + modelPort, model: 'e2e-model', retry_interval: '250ms'},
       server: {bind: '127.0.0.1', port: Number(port), base_path: '/night'}
     }));
     await writeFile(path.join(temp, 'share', 'inbox', '1a-budget.md'), '[BUDGET:1] [SLEEP:1s] Simulate an overnight step.');
     await writeFile(path.join(temp, 'share', 'inbox', '2a-local-check.md'), '## Check\n\n**Review** the new prompt.');
     await writeFile(path.join(temp, 'share', 'inbox', '3a-follow-up.md'), '[HTML] Run after the budget wait.');
-    await writeFile(path.join(temp, 'share', 'inbox', '1b-review.md'), '[SLEEP:6s] Run independently.');
+    await writeFile(path.join(temp, 'share', 'inbox', '1b-review.md'), '[HOLD:review] Run independently.');
 
     const [model, modelOutput] = boot('fake-vllm', ['-address', '127.0.0.1:' + modelPort]);
     const [agent, output] = boot('nightagent', ['-config', config, 'serve'], {
@@ -104,6 +146,7 @@ async function main() {
     await page.getByRole('button', {name: 'Run now'}).click();
     const budgetLink = page.getByRole('link', {name: /1a-budget\.md/}).first();
     await budgetLink.waitFor();
+    await waitForFile(path.join(temp, 'review.held'));
     await shot('tonight-desktop');
 
     // Updating node text must leave the focused link in place.
@@ -112,8 +155,18 @@ async function main() {
     const reviewCard = reviewLink.locator('xpath=ancestor::article');
     const before = await reviewCard.innerText();
     await reviewLink.evaluate(element => { window.watchedLink = element; });
+    const waiting = await context.newPage();
+    const runID = (await reviewLink.getAttribute('href')).split('/')[1];
+    await waiting.goto(url + '/night/#report/' + runID + '/1b-review.md');
+    await waiting.getByRole('heading', {name: /Nothing to show here|The report is being written/}).waitFor();
+    const statusAfterRelease = page.waitForResponse(response => response.ok() && response.url().includes('/api/status'));
+    await writeFile(path.join(temp, 'review.release'), '');
+    await statusAfterRelease;
     await page.waitForFunction(text => window.watchedLink.closest('article').innerText !== text, before);
     assert.equal(await page.evaluate(() => document.activeElement === window.watchedLink && window.watchedLink.isConnected), true, 'a live update dropped focus');
+    await waiting.frameLocator('iframe').getByRole('heading', {name: 'Overnight session summary'}).waitFor();
+    assert.equal(await waiting.evaluate(() => document.body.classList.contains('viewing')), true, 'the report opened in the wrong layout');
+    await waiting.close();
 
     await budgetLink.click();
     await heading('1a-budget.md').waitFor();
@@ -125,7 +178,7 @@ async function main() {
     await page.getByRole('button', {name: 'Resume following'}).waitFor();
     await shot('step-desktop');
     const stepRoute = new URL(page.url()).hash.slice(1);
-    const runID = stepRoute.split('/')[1];
+    assert.equal(stepRoute.split('/')[1], runID);
 
     // Run again schedules a kept copy through Add; it is separate from Retry in place.
     const stepRunAgain = page.getByRole('link', {name: 'Run again', exact: true});
@@ -179,14 +232,6 @@ async function main() {
     assert.match(await page.getByRole('link', {name: 'Diff', exact: true}).getAttribute('href'), /results\/.*1a-budget\.diff$/);
     await page.unroute('**/api/status*');
 
-    // Pending viewers open automatically, and completed documents stay inside the app.
-    const waiting = await context.newPage();
-    await waiting.goto(url + '/night/#report/' + runID + '/1b-review.md');
-    await waiting.getByRole('heading', {name: /Nothing to show here|The report is being written/}).waitFor();
-    await waiting.frameLocator('iframe').getByRole('heading', {name: 'Overnight session summary'}).waitFor();
-    assert.equal(await waiting.evaluate(() => document.body.classList.contains('viewing')), true, 'the report opened in the wrong layout');
-    await waiting.close();
-
     await goto('report/' + runID + '/1a-budget.md');
     const frame = page.frameLocator('iframe.document');
     await frame.getByRole('heading', {name: 'Overnight session summary'}).waitFor();
@@ -194,7 +239,7 @@ async function main() {
     await shot('viewer-desktop');
     await shot('report-desktop');
     await page.evaluate(() => { const node = document.querySelector('iframe'); let loads = 0; node.addEventListener('load', () => loads++); window.frameLoads = () => loads + (node.isConnected ? 0 : 100); });
-    await sleep(1800);
+    await page.waitForResponse(response => response.ok() && response.url().includes('/api/status'));
     assert.equal(await page.evaluate(() => window.frameLoads()), 0, 'polling reloaded an unchanged report');
 
     // Keyboard focus follows the equivalent control between documents and views.
@@ -225,7 +270,7 @@ async function main() {
     await goto('raw/' + runID + '/1b-review.md');
     await frame.getByText('does not exist').waitFor();
     await page.evaluate(() => { const node = document.querySelector('iframe'); let loads = 0; node.addEventListener('load', () => loads++); window.frameLoads = () => loads + (node.isConnected ? 0 : 100); });
-    await sleep(1800);
+    await page.waitForResponse(response => response.ok() && response.url().includes('/api/status'));
     assert.equal(await page.evaluate(() => window.frameLoads()), 0, 'a missing output reloads forever');
     errors.splice(0, errors.length, ...errors.filter(text => !/status of 404/.test(text)));
 

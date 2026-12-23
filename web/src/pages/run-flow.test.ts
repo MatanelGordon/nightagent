@@ -346,10 +346,10 @@ describe('run-flow pages', () => {
     const runningRun = { ...run, finished: '', steps: [runningStep] };
     const doneStep = { ...step, slug: 'done snapshot', status: 'done' };
     const doneRun = { ...run, steps: [doneStep] };
-    const pollers: Array<() => void> = [];
+    const pollers: Array<() => Promise<void>> = [];
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
-      pollers.push(handler as () => void);
+      pollers.push(handler as () => Promise<void>);
       return pollers.length as never;
     });
     let polling = false;
@@ -370,16 +370,16 @@ describe('run-flow pages', () => {
     await screen.findByRole('heading', { name: name === 'Viewer' ? 'running snapshot' : name === 'Run' ? run.id : step.name });
 
     polling = true;
-    pollers[0]();
-    pollers[0]();
+    const olderPoll = pollers[0]();
+    const newerPoll = pollers[0]();
     await waitFor(() => expect(pollCall).toBe(2));
     resolveNewer(Response.json({ ...status, runs: [doneRun] }));
+    await newerPoll;
     if (name === 'Viewer') await screen.findByRole('heading', { name: 'done snapshot' });
     else if (name === 'Step') await screen.findByRole('button', { name: 'Retry' });
     else await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument());
     resolveOlder(Response.json({ ...status, runs: [runningRun] }));
-    await older;
-    await new Promise((resolve) => window.setTimeout(resolve, 0));
+    await olderPoll;
 
     if (name === 'Viewer') expect(screen.getByRole('heading', { name: 'done snapshot' })).toBeVisible();
     else expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
@@ -389,9 +389,9 @@ describe('run-flow pages', () => {
   it('Runs keeps the newest same-route poll response', async () => {
     const running = { ...run, finished: '', steps: [{ ...step, status: 'running', finished: '' }] };
     const done = { ...run, steps: [{ ...step, status: 'done' }] };
-    const pollers: Array<() => void> = [];
+    const pollers: Array<() => Promise<void>> = [];
     vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
-      pollers.push(handler as () => void);
+      pollers.push(handler as () => Promise<void>);
       return pollers.length as never;
     });
     let resolveOlder!: (response: Response) => void;
@@ -405,14 +405,14 @@ describe('run-flow pages', () => {
     render(RunsPage, { fetcher: load, poll: true });
     await screen.findByRole('table', { name: 'Runs, newest first' });
 
-    pollers[0]();
-    pollers[0]();
+    const olderPoll = pollers[0]();
+    const newerPoll = pollers[0]();
     await waitFor(() => expect(pollCall).toBe(2));
     resolveNewer(Response.json({ ...status, runs: [done] }));
+    await newerPoll;
     await screen.findByRole('img', { name: 'done' });
     resolveOlder(Response.json({ ...status, runs: [running] }));
-    await older;
-    await new Promise((resolve) => window.setTimeout(resolve, 0));
+    await olderPoll;
 
     expect(screen.getByRole('img', { name: 'done' })).toBeVisible();
   });
