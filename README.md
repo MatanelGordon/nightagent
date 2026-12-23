@@ -215,6 +215,10 @@ Review the project and write a short implementation plan.
 
 NightAgent keeps an exact copy of every prompt a run took for `history.keep_days`, 7 days by default, so you can put any of them back as a waiting file in the inbox or schedule a copy through the queue. Put back does not schedule or start it. See [History](docs/API.md#history).
 
+<img src="docs/screenshots/history-desktop.png" alt="The History page: exact prompt copies from a completed run, ready to inspect, download, restore or schedule again" width="100%">
+
+<p align="center"><sub><b>History</b> · inspect exact prompt copies and put selected prompts back in the inbox</sub></p>
+
 ### Recurring prompts
 
 To run a prompt again and again, give it a folder in `share/scheduled/` with a `prompt.md` and a `settings.json`, or create it on the **Schedules** page or with `nightagent schedule add`:
@@ -229,7 +233,16 @@ To run a prompt again and again, give it a folder in `share/scheduled/` with a `
 }
 ```
 
-<img src="docs/screenshots/schedule-edit-desktop.png" alt="The schedule editor: a prompt on the left, weekday and time controls on the right, and the next five dates" width="100%">
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/schedules-desktop.png" alt="The Schedules page: recurring prompts with their timetable, enabled state and next run"></td>
+    <td width="50%"><img src="docs/screenshots/schedule-edit-desktop.png" alt="The schedule editor drawer: schedule name, weekly controls, the next five dates and the prompt text"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Schedules</b> · see what repeats, when it runs next and whether it is enabled</sub></td>
+    <td align="center"><sub><b>Schedule editor</b> · choose a timetable and preview its next five dates</sub></td>
+  </tr>
+</table>
 
 Recurring prompts are off until you set `recurring.enabled: true`. [Recurring prompts](docs/CONFIG.md#recurring-prompts) covers the five kinds of timetable, clock changes and missed dates.
 

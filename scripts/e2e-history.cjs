@@ -9,6 +9,7 @@ const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core
 
 const root = path.resolve(__dirname, '..');
 const startPort = Number(process.env.NIGHTAGENT_E2E_HISTORY_PORT || 18120);
+const screenshots = process.env.NIGHTAGENT_SCREENSHOTS || path.join(root, 'docs', 'screenshots');
 const timeout = 18000;
 const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 const exact = Buffer.from('---\r\nmodel: sonnet\r\n---\r\n# Keep these bytes\r\n\r\nTrailing spaces  \r\n');
@@ -128,6 +129,11 @@ async function checkCombination(browser, basePath, width, port) {
     await table.getByText(runName, {exact: true}).waitFor();
     await table.getByText(otherName, {exact: true}).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${basePath || '/'} history overflows at ${width}px`);
+    if (basePath === '/night' && width === 1440) {
+      await mkdir(screenshots, {recursive: true});
+      await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0, 0); });
+      await page.screenshot({path: path.join(screenshots, 'history-desktop.png'), fullPage: true, animations: 'disabled'});
+    }
 
     await table.getByText(runName, {exact: true}).click();
     const details = page.getByRole('dialog', {name: runName});

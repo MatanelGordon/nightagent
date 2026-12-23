@@ -192,6 +192,7 @@ async function main() {
     await frame.getByRole('heading', {name: 'Overnight session summary'}).waitFor();
     const viewerRoute = new URL(page.url()).hash.slice(1);
     await shot('viewer-desktop');
+    await shot('report-desktop');
     await page.evaluate(() => { const node = document.querySelector('iframe'); let loads = 0; node.addEventListener('load', () => loads++); window.frameLoads = () => loads + (node.isConnected ? 0 : 100); });
     await sleep(1800);
     assert.equal(await page.evaluate(() => window.frameLoads()), 0, 'polling reloaded an unchanged report');
