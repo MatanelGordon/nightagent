@@ -146,7 +146,28 @@ func commandArgs(s *settings, p prompt, session string) ([]string, error) {
 			return nil, err
 		}
 	}
-	return harnessArgs(template, body, note, session), nil
+	body = withBranch(body, p.Branch, p.InRun)
+	if session == "" && p.Preamble != "" {
+		body = p.Preamble + "\n\n" + body
+	}
+	return harnessArgs(template, body, withBranch(note, p.Branch, p.InRun), session), nil
+}
+
+// branchName is the chains.branch_pattern of a chain in a run. {date} and
+// {run_id} both become the run ID, and {chain} the chain. NightAgent only
+// passes the name on: it never creates, checks out or pushes a branch.
+func branchName(s *settings, runID, chain string) string {
+	return strings.NewReplacer("{date}", runID, "{run_id}", runID, "{chain}", chain).Replace(s.str("chains", "branch_pattern"))
+}
+
+// withBranch fills {branch} in a prompt or a night note. Outside a run the text
+// stays as it is, so a prompt that is not part of a run keeps its words. In a
+// run an empty branch_pattern gives an empty name.
+func withBranch(text, branch string, inRun bool) string {
+	if !inRun {
+		return text
+	}
+	return strings.ReplaceAll(text, "{branch}", branch)
 }
 
 func validateHarness(s *settings) error {

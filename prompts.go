@@ -9,27 +9,39 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"go.yaml.in/yaml/v4"
 )
 
 type overrides struct {
-	Workdir    string   `yaml:"workdir" json:"workdir,omitempty"`
-	Repo       string   `yaml:"repo" json:"repo,omitempty"`
-	Model      string   `yaml:"model" json:"model,omitempty"`
-	ExtraArgs  []string `yaml:"extra_args" json:"extra_args,omitempty"`
-	Timeout    string   `yaml:"timeout" json:"timeout,omitempty"`
-	MaxRetries *int     `yaml:"max_retries" json:"max_retries,omitempty"`
-	SkipReport bool     `yaml:"skip_report" json:"skip_report,omitempty"`
+	Workdir string `yaml:"workdir" json:"workdir,omitempty"`
+	// Repo is read only to warn that it is gone: NightAgent works for a whole machine.
+	// The node tells an empty value from a missing key.
+	Repo       yaml.Node `yaml:"repo" json:"-"`
+	Model      string    `yaml:"model" json:"model,omitempty"`
+	ExtraArgs  []string  `yaml:"extra_args" json:"extra_args,omitempty"`
+	Timeout    string    `yaml:"timeout" json:"timeout,omitempty"`
+	MaxRetries *int      `yaml:"max_retries" json:"max_retries,omitempty"`
+	SkipReport bool      `yaml:"skip_report" json:"skip_report,omitempty"`
 }
 type prompt struct {
-	Name    string    `json:"name"`
-	Chain   string    `json:"chain"`
-	Order   int       `json:"order"`
-	Slug    string    `json:"slug"`
-	Issue   string    `json:"issue,omitempty"`
-	Ignored bool      `json:"ignored,omitempty"`
-	Body    string    `json:"-"`
-	Raw     []byte    `json:"-"`
-	Options overrides `json:"options"`
+	Name     string    `json:"name"`
+	Chain    string    `json:"chain"`
+	Order    int       `json:"order"`
+	Slug     string    `json:"slug"`
+	Issue    string    `json:"issue,omitempty"`
+	Ignored  bool      `json:"ignored,omitempty"`
+	Body     string    `json:"-"`
+	Branch   string    `json:"-"` // what {branch} becomes, set when the step runs
+	InRun    bool      `json:"-"` // the step runs in a run, so {branch} is filled even when Branch is empty
+	Raw      []byte    `json:"-"`
+	Options  overrides `json:"options"`
+	Source   string    `json:"source,omitempty"` // source ID the prompt was read from; "" = folders.inbox
+	File     string    `json:"file,omitempty"`   // the file name inside that source; "" when it equals Name (always for folders.inbox)
+	RerunOf  *rerunOf  `json:"-"`                // set only on prompts that History runs again
+	After    []string  `json:"after,omitempty"`  // names of the prompts this one waits for in its run
+	Entry    string    `json:"-"`                // queue entry this prompt came from
+	Preamble string    `json:"-"`                // text before the body of a new session
 }
 
 func parsePrompt(pattern *regexp.Regexp, name string, raw []byte) prompt {
@@ -93,6 +105,12 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 }
 
 func scanPrompts(s *settings, dir string) ([]prompt, error) {
+	return scanPromptsWith(s, dir, func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, name)) })
+}
+
+// scanPromptsWith is scanPrompts with read giving the bytes of each file whose
+// name matches chains.pattern.
+func scanPromptsWith(s *settings, dir string, read func(name string) ([]byte, error)) ([]prompt, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -107,7 +125,7 @@ func scanPrompts(s *settings, dir string) ([]prompt, error) {
 			items = append(items, parsePrompt(pattern, entry.Name(), nil))
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		b, err := read(entry.Name())
 		if err != nil {
 			return nil, err
 		}
@@ -126,25 +144,6 @@ func scanPrompts(s *settings, dir string) ([]prompt, error) {
 			issue := fmt.Sprintf("Duplicate step %d in chain %s", a.Order, a.Chain)
 			a.Issue = issue
 			b.Issue = issue
-		}
-	}
-	repos := map[string]string{}
-	for i := range items {
-		p := &items[i]
-		if p.Ignored || p.Issue != "" {
-			continue
-		}
-		repo := p.Options.Repo
-		if repo == "" {
-			repo = s.str("chains", "repo")
-		}
-		if repo != "" {
-			repo = s.path(repo)
-		}
-		if previous, ok := repos[p.Chain]; ok && repo != previous {
-			p.Issue = "Each chain must use a single repository"
-		} else {
-			repos[p.Chain] = repo
 		}
 	}
 	return items, nil

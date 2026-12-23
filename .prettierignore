@@ -1,0 +1,18 @@
+# Code and data that nobody formats by hand.
+vendor/
+web/vendor/
+web/fonts/
+web/dist/
+build/
+node_modules/
+# Gets its own setup with the Svelte UI.
+web/src/
+# Plans and run notes.
+.plan/
+# Fixtures are compared byte for byte.
+testdata/
+# Go templates are not valid HTML.
+templates/*.html
+*.jsonl
+# Lock files are written by npm.
+package-lock.json

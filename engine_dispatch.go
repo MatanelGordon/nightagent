@@ -74,8 +74,9 @@ func (e *engine) dispatch(now time.Time) {
 func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 	changed := false
 	save := func() error { return e.persist(r) }
-	chainState := map[string]string{}
-	blocker := map[string]string{} // the step that blocked its chain
+	parents := runParents(r)
+	state := make([]string, len(r.Steps))
+	because := make([]string, len(r.Steps))
 	active := map[string]bool{}
 	for _, p := range r.Steps {
 		if p.Status == "running" || p.Status == "waiting_for_budget" || p.Status == "retrying" {
@@ -83,17 +84,29 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 		}
 	}
 	allDone := true
-	for _, p := range r.Steps {
+	for i, p := range r.Steps {
 		if e.fault != nil {
 			return false
 		}
-		previous := chainState[p.Chain]
+		previous, blockedBy := "", ""
+		for _, parent := range parents[i] {
+			switch state[parent] {
+			case "blocked":
+				if previous != "blocked" {
+					previous, blockedBy = "blocked", because[parent]
+				}
+			case "pending":
+				if previous == "" {
+					previous = "pending"
+				}
+			}
+		}
 		idle := !terminal(p.Status) && e.workers[job{r.ID, p.Name}] == nil
 		stopped := !r.Stop.IsZero() && !now.Before(r.Stop)
 		moved := true
 		switch {
 		case previous == "blocked" && (idle || p.Status == "not_started"):
-			transition(r, p, change{event: stepSkipped, state: "skipped", note: "Earlier step in this chain failed or was canceled", message: fmt.Sprintf("%s was skipped, because %s did not finish", stepTitle(p), outputName(blocker[p.Chain], "")), fields: fields{"chain": p.Chain, "because": blocker[p.Chain]}, save: save}, now)
+			transition(r, p, change{event: stepSkipped, state: "skipped", note: "Earlier step in this chain failed or was canceled", message: fmt.Sprintf("%s was skipped, because %s did not finish", stepTitle(p), outputName(blockedBy, "")), fields: fields{"chain": p.Chain, "because": blockedBy}, save: save}, now)
 		case !idle:
 			moved = false
 		case p.Attempts == 0 && stopped:
@@ -113,20 +126,26 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 		changed = changed || moved
 		switch p.Status {
 		case "failed", "canceled", "skipped":
-			chainState[p.Chain] = "blocked"
-			if blocker[p.Chain] == "" {
-				blocker[p.Chain] = p.Name
+			state[i] = "blocked"
+			because[i] = blockedBy
+			if because[i] == "" {
+				because[i] = p.Name
 			}
 		case "not_started":
-			if chainState[p.Chain] == "" {
-				chainState[p.Chain] = "pending"
+			state[i] = previous
+			if state[i] == "" {
+				state[i] = "pending"
 			}
 		case "done":
+			state[i] = previous
+			because[i] = blockedBy
 		default:
 			allDone = false
-			if chainState[p.Chain] == "" {
-				chainState[p.Chain] = "pending"
+			state[i] = previous
+			if state[i] == "" {
+				state[i] = "pending"
 			}
+			because[i] = blockedBy
 		}
 	}
 	if e.fault != nil {

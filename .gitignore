@@ -3,5 +3,6 @@
 /nightagent.yaml
 /share/
 /node_modules/
+/tools/lint/node_modules/
 .DS_Store
 .vscode/

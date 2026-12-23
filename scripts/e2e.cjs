@@ -40,7 +40,7 @@ async function settingsTabs(page, values) {
     assert.equal(await page.getByRole('tabpanel',{name,exact:true}).count(),1,'the tab shows another section');
   };
   const focused = locator => locator.evaluate(element => element === document.activeElement);
-  const names = ['Schedule','Budget & retries','Chains & Git','Harness','Claude setup','Report model','Logs','Recurring prompts','Folders','Server'];
+  const names = ['Schedule','Budget & retries','Chains','Harness','Claude setup','Report model','Logs','Recurring prompts','Folders','Server'];
   assert.deepEqual(await page.getByRole('tab').allInnerTexts(),names);
   const shown = [];
   for (const name of names) {
@@ -128,8 +128,8 @@ async function settingsTabs(page, values) {
   for (const [name,label,typed,message] of [
     ['Budget & retries','Retry minutes','',/Retry minutes requires a number/],
     ['Schedule','Days','Sunday',/Days requires a JSON array/],
-    ['Chains & Git','Pattern','one',/chains\.pattern needs three capture groups/],
-    ['Chains & Git','Max parallel chains','0',/chains\.max_parallel_chains must be at least 1/],
+    ['Chains','Pattern','one',/chains\.pattern needs three capture groups/],
+    ['Chains','Prompts at once','0',/chains\.max_parallel_chains must be at least 1/],
     ['Report model','Temperature','3',/report\.temperature must be from 0 to 2/]
   ]) {
     await tab(name).click();
@@ -488,6 +488,18 @@ async function main() {
     await page.getByText('Chain a',{exact:true}).waitFor();
     await goto('step/' + runID + '/1a-budget.md');
     await page.getByRole('heading',{name:'budget',exact:true}).waitFor();
+    assert.equal(await page.getByText('Commits',{exact:true}).count() + await page.getByRole('link',{name:'Diff',exact:true}).count(),0,'a new run shows commits or a diff');
+    // A run from before Git was dropped still shows its commits and its diff.
+    await page.route('**/api/status*',async request => {
+      const response = await request.fetch({headers:{accept:'application/json'}});
+      const body = await response.json();
+      const old = body.runs.find(run => run.id === runID).steps.find(step => step.name === '1a-budget.md');
+      Object.assign(old,{commits:'abc123 Make a file',diff:'1\t0\tmade.txt'});
+      await request.fulfill({response,json:body,headers:{...response.headers(),etag:'"legacy"'}});
+    });
+    await page.getByText('abc123 Make a file').waitFor();
+    assert.match(await page.getByRole('link',{name:'Diff',exact:true}).getAttribute('href'),/results\/.*1a-budget\.diff$/);
+    await page.unroute('**/api/status*');
     await page.locator('#page').getByRole('link',{name:'Logs',exact:true}).click();
     await logsShown('#logs/step/' + runID + '/1a-budget.md');
     await page.locator('.sidebar a[data-page=logs]').click();

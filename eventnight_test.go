@@ -439,7 +439,6 @@ func eventsTogether(t *testing.T, level string) {
 		c["server"]["password"] = "right-password"
 		c["report"]["token"] = togetherToken
 	})
-	s.values["chains"]["repo"] = testRepo(t, s)
 	prompts(t, s, map[string]string{
 		"1a-done.md":   "Do the work",
 		"2a-failed.md": "---\nmax_retries: 0\nskip_report: true\n---\nFAIL-ALWAYS Do the work",
@@ -485,7 +484,7 @@ func eventsTogether(t *testing.T, level string) {
 			t.Errorf("%s: %d records, want one and one with repeats %v: %v", event, len(found), repeats, found)
 		}
 	}
-	for _, event := range []string{"request.handled", "git.command", "model.called"} {
+	for _, event := range []string{"request.handled", "model.called"} {
 		written := slices.ContainsFunc(records, func(r map[string]any) bool { return r["event"] == event })
 		if written != (level == "debug") {
 			t.Errorf("%s written at %s: %v", event, level, written)

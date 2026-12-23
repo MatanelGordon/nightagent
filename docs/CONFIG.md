@@ -87,28 +87,57 @@ NightAgent recognises the JSON lines of the four harnesses above, and of tools t
 
 A failure counts as a usage limit when `budget.patterns` matches the reason the harness gives. If it gives none, the last ten lines of standard error count, without stack traces, and so does the last line of a plain-text answer, unless the attempt timed out. Without a recognised session, the wait starts the prompt again from the beginning. A run that Claude Code stops at your own `--max-budget-usd` fails at once, because another attempt would spend that amount again.
 
-You can switch while a run is active. Attempts already running finish with the old command. A step that is waiting starts a new session in the new harness, in the same worktree, and its timeline says so. NightAgent tells harnesses apart by the name of the executable. If both commands start with the same launcher, such as `npx`, the new harness is first asked for the old session, and starts a new one when it reports that the session does not exist.
+You can switch while a run is active. Attempts already running finish with the old command. A step that is waiting starts a new session in the new harness, in the same working folder, and its timeline says so. NightAgent tells harnesses apart by the name of the executable. If both commands start with the same launcher, such as `npx`, the new harness is first asked for the old session, and starts a new one when it reports that the session does not exist.
 
 ### Settings from earlier releases
 
 Earlier releases kept these settings under `claude`. `claude.command`, `NIGHTAGENT_CLAUDE_COMMAND` and the others still work, and saving from the Settings page moves them to `harness`. If both are set in YAML, `harness` wins; the API refuses a request that sends both. `GET /api/settings` returns them under `harness` only.
 
-## Prompts
+## Writing prompts
 
-The default name layout is `<step>[chain][-slug].md`. For example, `1a-review.md` and `2a-test.md` run sequentially, while `1b-docs.md` runs in its own chain. Files such as `notes.md` are listed as ignored. A duplicate numeric position in a chain blocks the run. Number exchanges preserve file content, slug, and chain suffix. Share folders should be on a filesystem that supports advisory locking, atomic rename, and file synchronization.
+Markdown files in `folders.inbox` are waiting files. Scheduling a file copies its exact bytes into the durable queue under `results/.queue`; editing or deleting the waiting file afterwards does not change that queued copy. A start takes the whole queue into one run. The queue API can upload text, schedule a waiting file, schedule a kept history copy, or import the runnable waiting files. The current embedded UI does not expose scheduling; its replacement Prompts page will use the same API.
+
+Two settings control the compatibility and join behavior:
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `folders.schedule_by_name` | `true` | At each start, also schedule the inbox files by their names, as releases before the queue did. When false, inbox files only wait until they are scheduled or imported. |
+| `harness.join_note` | `templates/join.txt` | Text put before a join's prompt, with `{count}` and `{answers}`. An empty path adds no join note. |
+
+In `{answers}`, each parent gets a section that names its chain and prompt, in the order of the parents. A missing answer is marked as missing. An answer longer than 16 KiB, or a note that would pass 64 KiB, is cut, and the cut answer links to its saved result.
+
+`folders.schedule_by_name` deliberately defaults to true when an existing configuration lacks it, so an upgrade never silently stops running the inbox. The shipped example configurations set it to false for fresh installs. Keep it true until you have a scheduling client you intend to use. Changing it in Settings applies at the next start without a restart. The environment names are `NIGHTAGENT_FOLDERS_SCHEDULE_BY_NAME` and `NIGHTAGENT_HARNESS_JOIN_NOTE`.
+
+When scheduling by name is on, the default name layout is `<step>[chain][-slug].md`. For example, `1a-review.md` and `2a-test.md` run sequentially, while `1b-docs.md` runs in its own chain. Files such as `notes.md` are listed as ignored. A duplicate numeric position in a chain blocks the run. Number exchanges preserve file content, slug, and chain suffix. When scheduling by name is off, any safe name ending in `.md` may wait in the inbox. `folders.snapshot` applies only to sources that schedule by name. Share folders should be on a filesystem that supports advisory locking, atomic rename, hard links (for putting a prompt back), and file synchronization.
 
 A prompt may start with YAML front matter between two `---` lines.
 
 | Field | Effect |
 | --- | --- |
-| `workdir` | With no repo, an absolute path or a path relative to the configuration directory. With a repo, a relative subdirectory of the worktree. |
-| `repo` | Local Git repository path. All steps in a chain must resolve to the same repository setting. |
+| `workdir` | The folder the harness works in: an absolute path or a path relative to the configuration directory. Without it, `harness.workdir` is used. |
 | `model` | Model to pass using `--model`. |
 | `extra_args` | Additional literal argv entries after the global extras and model. |
 | `timeout` | Attempt time as a Go duration, for example `25m` or `1h15m`. |
 | `max_retries` | Ordinary retry count after the first failure. Zero disables ordinary retries. |
 | `skip_report` | Skip automatic report generation for the step. The operator can still request a report. |
 
+A front matter `repo` from an earlier release still loads. NightAgent ignores it and logs `settings.key_removed` once for the prompt in each run.
+
+### Chains, joins, the machine and `{branch}`
+
+NightAgent works for a whole machine, not for one Git repository. It never runs Git: it does not create worktrees, check out or push a branch, or read commits. What the harness does with Git is up to the harness and the prompt.
+
+A queued step waits only for the steps named in its `after`. A new chain has no parent; a normal next step has one; a join has two or more. The queue accepts only current last steps as parents, so one step cannot lead to two successors and removing a step can splice the path safely. A join starts only after every parent finishes, runs once in a fresh harness session with their answers in its join note, holds one parallel slot, and continues in one parent chain. A retry resumes the join's own session, which already has the note; when the harness has lost that session, the new one gets the note again. If a parent fails, is canceled, or is skipped, the join and its descendants are skipped. Runs made before this feature and recurring one-prompt runs have no `after`; they retain the old previous-step-per-chain rule.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `chains.max_parallel_chains` | `2` | How many prompts run at the same time. The steps of a chain run one after the other. A chain that waits for a usage limit or a retry still counts. Called "Prompts at once" in Settings. |
+| `chains.pattern` | `^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$` | Reads the step number, the chain letter and the slug from a file name. It needs three capture groups. |
+| `chains.branch_pattern` | `night/{date}/chain-{chain}` | The name that `{branch}` becomes. `{date}` and `{run_id}` are the run ID and `{chain}` is the chain. Called "Branch name" in Settings. |
+
+`{branch}` is filled in the prompt, in the night note and in the continue prompt of every step, with the `chains.branch_pattern` of its chain, for example `night/2026-12-22_1700/chain-a`. A text outside a run, such as the harness test, keeps `{branch}` as it is. The default night note asks the agent to use that branch if it commits, and not to push it.
+
+These settings were removed: `chains.repo`, `chains.base_branch`, `chains.git_command`, `chains.never_push`, `chains.cleanup_days` and `folders.worktrees`. A configuration file, an environment variable such as `NIGHTAGENT_CHAINS_REPO`, or a prompt that still sets one loads and logs `settings.key_removed` as a warning that names it. Saving from Settings drops the keys from the file.
 ## Recurring prompts
 
 A recurring prompt is a folder in `folders.scheduled`. The folder name is its permanent ID, so use lowercase letters, digits and dashes.
@@ -165,7 +194,7 @@ The command edits the folders directly, so it needs no password and also works w
 - A schedule never overlaps or queues behind itself. If its own run is still unfinished when its next date arrives, that date is skipped. A run that is paused, retrying or waiting for budget is unfinished too.
 - Other missed dates are combined. After downtime, or after waiting for other runs, a schedule runs once and then continues from its next future date.
 - A run keeps a private copy of the prompt. Later edits apply to the next run. Editing only the prompt or the name keeps a waiting date. Editing the timetable replaces it.
-- `schedule.stop_after` and `budget.cutoff` apply to recurring runs too, from the moment they start. Retries, reports, worktrees and the controls on the run pages work as they do for inbox prompts. A schedule holds one prompt, not a chain.
+- `schedule.stop_after` and `budget.cutoff` apply to recurring runs too, from the moment they start. Retries, reports and the controls on the run pages work as they do for inbox prompts. A schedule holds one prompt, not a chain.
 
 ### JavaScript schedules
 
@@ -194,7 +223,7 @@ The section `logs` sets how much NightAgent records about its own work and how l
 
 | Setting | Default | Allowed | Effect |
 | --- | --- | --- | --- |
-| `level` | `info` | `error`, `warn`, `info`, `debug` | How much is logged. `info` is right for normal use. `debug` adds every model call, Git command and request, apart from the polls of the pages, reads of the log, live views and static files. |
+| `level` | `info` | `error`, `warn`, `info`, `debug` | How much is logged. `info` is right for normal use. `debug` adds every model call and request, apart from the polls of the pages, reads of the log, live views and static files. |
 | `file_mb` | `10` | 1 to 100 | A new log file starts at this size, and every midnight. |
 | `keep_days` | `30` | 0 to 3650 | Log files older than this many days are removed. `0` removes them only by total size. |
 | `total_mb` | `200` | at least twice `file_mb`, at most 1,048,576 (1 TB) | When all log files together are larger, the oldest are removed. |
@@ -208,9 +237,25 @@ The chat settings are compared with `report.context_window` only when the chat i
 
 Releases before the log, such as 0.1.1, do not know the section `logs` or the setting `folders.logs`, and refuse a settings file that has either. Saving from Settings writes both, and also the section `recurring` and `folders.scheduled`, which those releases refuse too. Remove all four before you go back to such a release.
 
+## History
+
+Every run copies the prompts it takes into `folders.archive`, as `archive/<run>/<prompt>`, byte for byte: front matter, line endings, a BOM and any encoding stay as they were. With `folders.snapshot: move`, the default, that copy is the only one left, because the original leaves the inbox. The copies are the history of your prompts. The [HTTP API](API.md#history) lists them, reads or downloads one, and puts one back into the inbox as a waiting file for the next night, with the same or edited text. Putting a prompt back starts no run and never changes the run it came from.
+
+| Setting | Default | Allowed | Effect |
+| --- | --- | --- | --- |
+| `keep_days` | `7` | 0 to 3650 | Days after a run ends that NightAgent keeps the copies of its prompts, so they can run again. `0` keeps them forever. Answers, reports and run pages stay. Applies without a restart. |
+
+`NIGHTAGENT_HISTORY_KEEP_DAYS` overrides it. The copies of a run go at the first check after `keep_days` calendar days in `schedule.timezone` have passed since the run ended: a run that ended at 17:30 loses them at 17:30 local time, also across a change of the clock. NightAgent checks at its start, once an hour and right after you save the settings, so a lower value applies at once. It never removes the copies of a run that has not ended: one that runs, waits, is paused, or was recovered after a restart.
+
+Once the copies of a run are gone, **Retry** and **Rerun** on its run page answer that its prompts were removed, because every attempt reads its copy. They also refuse a step whose copy is missing from the archive, is not a file or cannot be read, and keep its answer and report.
+
+The first time this release looks at the copies, at its first start, it writes that moment to `results/.history-since`. A run that ended before it keeps its copies for `keep_days` from then, so the update removes nothing at once. To keep every copy, set `keep_days: 0`, or add `NIGHTAGENT_HISTORY_KEEP_DAYS=0` to `nightagent.env` before you update.
+
+Releases before history do not know the section `history` and refuse a settings file that has it, and saving from Settings writes it. Remove the section before you go back to such a release; see [Operations](OPERATIONS.md#go-back-to-an-earlier-release).
+
 ## Command and template inputs
 
-`claude-setup` reuses `harness.command`, `harness.extra_args` and `harness.model` for its merge session, with a setup note in place of `{night_note}`. `claude.settings_wanted` names a JSON file holding the Claude Code settings NightAgent wants; the default asks for `env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (no autoupdater, telemetry or error reporting on an offline VM) and denies `Bash(git push:*)` to match `chains.never_push`. Remove the deny rule if you allow pushes. `claude.settings_prompt` is the merge instruction template; it receives `{target}`, `{current}` (your settings with secrets hidden) and `{wanted}`. See [Operations](OPERATIONS.md#merge-nightagents-claude-settings).
+`claude-setup` reuses `harness.command`, `harness.extra_args` and `harness.model` for its merge session, with a setup note in place of `{night_note}`. `claude.settings_wanted` names a JSON file holding the Claude Code settings NightAgent wants; the default asks for `env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (no autoupdater, telemetry or error reporting on an offline VM) and denies `Bash(git push:*)`, so an unattended agent does not push. Remove the deny rule if you allow pushes. `claude.settings_prompt` is the merge instruction template; it receives `{target}`, `{current}` (your settings with secrets hidden) and `{wanted}`. See [Operations](OPERATIONS.md#merge-nightagents-claude-settings).
 
 The harness starts with the service's environment and three more variables: `NIGHTAGENT_RUN_ID`, `NIGHTAGENT_STEP` (the prompt's file name) and `NIGHTAGENT_RESULTS_DIR`, an absolute `results/<run>/<step>` folder beside the step's answer, for files that belong to the step. NightAgent does not create that folder. **Test harness** and `claude-setup` do not set them.
 

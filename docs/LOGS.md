@@ -45,7 +45,7 @@ One JSON object per line:
 | `error` | Something failed for good, or needs a person. | `step.failed` |
 | `warn` | Something went wrong and NightAgent deals with it, or left something out. | `step.retrying` |
 | `info` | An important moment of normal work. | `run.started` |
-| `debug` | Detail for an investigation: every model call, Git command and request, apart from the polls of the pages, reads of the log, live views and static files. Off by default. | `model.called` |
+| `debug` | Detail for an investigation: every model call and request, apart from the polls of the pages, reads of the log, live views and static files. Off by default. | `model.called` |
 
 A night of ten steps writes about 45 records at `info`. `service.started`, `service.stopped` and `service.failed` are written at every level, because the next start reads how the last one ended from them.
 
@@ -116,7 +116,7 @@ So the cause of last night's failure is three clicks away: **Problems**, the row
 | --- | --- |
 | **These rows as CSV**, **These rows as JSON lines** | The rows of the current filter, made in the browser. A CSV cell that begins with `=`, `+`, `-`, `@`, a tab or a return gets a `'` in front, so a spreadsheet does not run it. |
 | **The whole range as JSON lines**, **The whole range as plain text** | The range with its sources, made by the server, without the limit of the page. The first line says that the file is complete only when its last line gives the number of rows. |
-| **Run … as ZIP** | One run: `records.jsonl` with NightAgent's records of the run, `run.json` with its state, `sessions/` with what the harness of each step printed and the time of each line, and `answers/`. `README.txt` says what is missing or was cut, such as a session removed after `logs.step_keep_days`. |
+| **Run … as ZIP** | One run: `records.jsonl` with NightAgent's records of the run, `run.json` with its state, `sessions.jsonl` with the session of each attempt of each step (two for an attempt that lost its saved session), `sessions/` with what the harness of each step printed and the time of each line, and `answers/`. `README.txt` says what is missing or was cut, such as a session removed after `logs.step_keep_days`. |
 
 A browser without WebAssembly or web workers cannot show the log. The page then says so and offers the last 24 hours as JSON lines and the last run as ZIP, which the server makes.
 
@@ -124,7 +124,7 @@ A browser without WebAssembly or web workers cannot show the log. The page then 
 
 The **SQL** tab runs SQLite on the rows that are loaded, in your browser. Nothing of it runs on the server, so a long query cannot slow down the runs. The editor is Monaco. It completes tables, columns, event names, levels, the fields of an event and SQLite's functions, explains a name when you rest on it, and marks a mistake with SQLite's own message. On a phone, or when Monaco cannot load, it is a plain text field with the same buttons. Tab leaves the editor.
 
-**Run**, or Ctrl+Enter (Cmd+Enter on a Mac), runs the query, or only the selected text. The result shows the first 10,000 rows, with the number of rows and the time it took. If it has an `id` column, a click on a row opens that row in the list, and **Show in list** limits the list to all rows of the query. **Download** saves the result as CSV or JSON lines, up to 200 MB. **Examples** has the eight queries below, and **Recent** the last 20 queries of this browser.
+**Run**, or Ctrl+Enter (Cmd+Enter on a Mac), runs the query, or only the selected text. The result shows the first 10,000 rows, with the number of rows and the time it took. If it has an `id` column, a click on a row opens that row in the list, and **Show in list** limits the list to all rows of the query. **Download** saves the result as CSV or JSON lines, up to 200 MB. **Examples** has the nine queries below, and **Recent** the last 20 queries of this browser.
 
 Only `select`, `with` and `explain` work, and the database is read-only. A query is stopped after 15 seconds. The page then fills a new database from the rows it already has, in about two seconds and with the same row numbers. **Stop** does the same at once.
 
@@ -133,17 +133,42 @@ Only `select`, `with` and `explain` work, and the database is read-only. A query
 ### The tables
 
 ```sql
-logs(id, ts, time, level, event, area, run, step, schedule, message, src, repeats, data, exact, bytes, ref)
+logs(id, ts, time, level, event, area, run, step, session, schedule, message, src, repeats, data, exact, bytes, ref)
 runs(run, schedule, started, finished, paused, steps, done, failed, other)
 steps(run, step, chain, status, attempts, waits, started, finished, harness, branch, report, note, session)
 events(name, level, area, meaning, hint, fields)
 ```
 
 - `logs` has one row per record and per session row. `id` is the number of the row in this load, as the chat names it (`#1204`). `ts` is the time in Unix milliseconds, and `time` the same time as text in NightAgent's timezone, such as `2026-12-18 21:04:05.123`. `area` is the part of the event before the dot.
+- `session` is the agent session that wrote the row, as its harness names it, and NULL on NightAgent's own records. An attempt has one, or two when its saved session was lost and the rest of it started fresh, see [Sessions of the rows](#sessions-of-the-rows). `steps.session` is something else: whether the step's output is `kept`, `cut`, `removed` or `none`.
 - `data` holds the fields as JSON: `data ->> 'exit_code'`. `repeats` counts the further records that a folded one stands for, so `sum(1 + repeats)` counts them all. `exact` is 0 for an estimated time.
-- `runs` and `steps` hold the runs that overlap the range, as they are now. `session` is `kept`, `cut`, `removed` or `none`, and `note` is the text of the step's last state.
+- `runs` and `steps` hold the runs that overlap the range, as they are now. `steps.session` is `kept`, `cut`, `removed` or `none`, and `note` is the text of the step's last state.
 - `events` is the list of [EVENTS.md](EVENTS.md).
 - Sort by `ts, id`. `x regexp 'pattern'` works, and ignores case.
+
+### Sessions of the rows
+
+Every row of an agent has `session`, the id its harness gave the session of the attempt that wrote the line. The rows of NightAgent's own log have none. Group by it to see what each session did, or filter by it to follow one:
+
+```sql
+select session, min(step) as step, count(*) as rows, min(time) as first, max(time) as last,
+  sum(level = 'error') as errors
+from logs
+where session is not null
+group by session
+order by min(ts)
+```
+
+How the session of a row is found, from the step log:
+
+- A step log is cut at each line `[NightAgent] attempt at … (resuming: …)` and at the line that says the saved session was lost. Each part has one session.
+- A part that **continues** a session (`resuming: true`) has the session of the part before it. A part that **starts fresh**, also after a lost session, has the first id its harness reports, so a lost session gives the rest of that attempt a new one.
+- The lines of a part before the harness reports its id belong to it too, such as the line that says the attempt began. While a step runs, the page gets the rows of an attempt that began less than 30 seconds ago only once its harness has reported its id, so that they come with it: Follow sends no row twice. After 30 seconds without an id they come without one. A download does not wait.
+- If the harness reports no id within the first 512 KB of a part, or prints plain text without any, the rows of that part have no session. A resumed part that reports no id keeps the one it resumed.
+- The same row has the same session in every request, also when a range begins in the middle of a step log.
+- After a restart of the service, Follow behind a row reads only the 4 MB before that row, as it does for the open tool calls. A part that began before them then has the first id its harness reports in those 4 MB, or, while it is the last part of the step log, the session that `run.json` saved for the step.
+
+The JSON lines of a range and of a download, the text download and the details of a row carry it. The harness chooses the id, so a known secret in it is replaced by `[hidden]`, as in the line it came from (see [What is hidden](#what-is-hidden-and-what-cannot-be)). The ZIP of a run has `sessions.jsonl`, with one line for each part: one for each attempt of each step, and a second one for an attempt that lost its saved session: `{"step":"02a-refactor.md","attempt":2,"resuming":true,"session":"…"}`.
 
 ### Examples
 
@@ -230,11 +255,22 @@ events(name, level, area, meaning, hint, fields)
    order by ts, id
    ```
 
+9. What each agent session did (see [Sessions of the rows](#sessions-of-the-rows)):
+
+   ```sql
+   select session, min(step) as step, count(*) as rows, min(time) as first, max(time) as last,
+     sum(level = 'error') as errors
+   from logs
+   where session is not null
+   group by session
+   order by min(ts)
+   ```
+
 ## Ask the model
 
 **Ask** answers questions about the loaded rows with the report model, `report.url` and `report.model`. It offers up to four questions made from the rows, such as "Why did 02a-refactor fail?". Type your own and press Enter.
 
-The model looks things up on its own. It runs SQL on the loaded rows, reads the full text of a row, and adds the session of a step in the range when it needs it. The chat shows each lookup while it happens, such as "Ran SQL: 6 rows" or "Added the session of 02a-refactor: 2,812 rows", and each opens to show the query and its result. The answer appears word by word. Its row numbers, such as #1204, are links that open the row in the list; a number the model was never shown stays plain text, marked "not checked". A query that the model recommends is checked by SQLite and comes with **Open in editor**, **Run** and **Show in list**. Under the answer you see how many lookups, calls and tokens it took.
+The model looks things up on its own. It knows the `session` column, so it can follow one agent session with `where session = '…'`. It runs SQL on the loaded rows, reads the full text of a row, and adds the session of a step in the range when it needs it. The chat shows each lookup while it happens, such as "Ran SQL: 6 rows" or "Added the session of 02a-refactor: 2,812 rows", and each opens to show the query and its result. The answer appears word by word. Its row numbers, such as #1204, are links that open the row in the list; a number the model was never shown stays plain text, marked "not checked". A query that the model recommends is checked by SQLite and comes with **Open in editor**, **Run** and **Show in list**. Under the answer you see how many lookups, calls and tokens it took.
 
 Follow-up questions know the last answers. **Stop** ends a question at once and keeps what was found, and **New chat** clears the conversation. A new range ends a running question; earlier answers stay readable under the line "Earlier range", without links. The conversation is kept only until the tab is reloaded.
 
@@ -357,7 +393,7 @@ Before a record is written, and before anything leaves the server for the Logs p
 
 A whole line is hidden before it is cut, so a secret across the cut is hidden too. Inside the names of runs, steps and schedules, only values of 8 characters or more and the known kinds of key are hidden, so that a short password does not hide part of a step's name. After a secret is changed in Settings, the old and the new value are hidden until the next start.
 
-Records never hold a prompt, an answer, a request body or a secret on purpose: they hold names, sizes, counts and times. The exception is what a program says about its own failure: the reason the harness, Git or the model server gave, and the last 8 lines of a failed attempt, 300 characters each. Without them an error explains nothing.
+Records never hold a prompt, an answer, a request body or a secret on purpose: they hold names, sizes, counts and times. The exception is what a program says about its own failure: the reason the harness or the model server gave, and the last 8 lines of a failed attempt, 300 characters each. Without them an error explains nothing.
 
 **Hiding cannot be complete.** An agent can print a secret in a form that nobody recognises, a value shorter than the limits above stays as it is, and a secret that was changed before the last start is known only by its form. Treat the log folder, the downloads and the chat like the rest of the share. What NightAgent kept before is not hidden either: the step logs on disk, the answers, the step page and the text that reports send to the model hold whatever the harness printed.
 

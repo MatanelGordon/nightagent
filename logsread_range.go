@@ -42,8 +42,15 @@ func (k logReadKey) before(other logReadKey) bool {
 type logReadWork struct {
 	logs, results string
 	state         logRangeState
-	sessions      []where       // the step logs to read
-	attempts      map[where]int // of each step, as run.json says
+	sessions      []where               // the step logs to read
+	steps         map[where]logReadStep // of each, as run.json says
+}
+
+// logReadStep is what run.json says of a step whose log is read.
+type logReadStep struct {
+	attempts int    // its attempts
+	session  string // the harness session it saved last
+	running  bool   // an attempt of it is on, so its step log grows; looked at again once the log is open
 }
 
 // logRange gives the state line, then every row of the range in time order, and
@@ -63,7 +70,29 @@ func (e *engine) logRange(ctx context.Context, q logQuery, each func(logRow) err
 	if err != nil {
 		return logEnd{}, err
 	}
+	e.logReadRunning(sources)
 	return logReadMerge(ctx, q, sources, stats, each)
+}
+
+// logReadRunning looks again which steps run, now that their step logs are
+// open. A step that began an attempt after logReadPlan may have written the
+// first lines of it already, and their rows wait for its session as well. A
+// step that does not run now wrote every line that its log had when it was
+// opened, as an attempt writes to it only while its step runs.
+func (e *engine) logReadRunning(sources []logReadSource) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, source := range sources {
+		s, ok := source.(*logReadSession)
+		if !ok {
+			continue
+		}
+		var p *step
+		if r := e.getRun(s.at.Run); r != nil {
+			p = r.getStep(s.at.Step)
+		}
+		s.step.running = p != nil && p.Status == "running"
+	}
 }
 
 // logReadMerge always sends the earliest next row of all sources, up to the limits.
@@ -133,7 +162,7 @@ func (p logReadWork) open(q logQuery, stats *logReadStats) ([]logReadSource, err
 		sources = append(sources, app)
 	}
 	for _, at := range p.sessions {
-		session, err := logReadSessionOpen(logReadStepLog(p.results, at), at, p.attempts[at], q, afters[at.Run+"/"+at.Step], stats)
+		session, err := logReadSessionOpen(logReadStepLog(p.results, at), at, p.steps[at], q, afters[at.Run+"/"+at.Step], stats)
 		if err != nil {
 			return sources, err
 		}
@@ -146,7 +175,7 @@ func (p logReadWork) open(q logQuery, stats *logReadStats) ([]logReadSource, err
 // now, and the sessions to read. The files are looked at after the lock.
 func (e *engine) logReadPlan(q logQuery) logReadWork {
 	e.mu.Lock()
-	plan := logReadWork{logs: e.s.folder("logs"), results: e.s.folder("results"), state: logRangeState{Runs: []logRunState{}, Steps: []logStepState{}}, attempts: map[where]int{}}
+	plan := logReadWork{logs: e.s.folder("logs"), results: e.s.folder("results"), state: logRangeState{Runs: []logRunState{}, Steps: []logStepState{}}, steps: map[where]logReadStep{}}
 	wanted := map[where]bool{}
 	for _, at := range q.Steps {
 		wanted[at] = true
@@ -168,7 +197,7 @@ func (e *engine) logReadPlan(q logQuery) logReadWork {
 			}
 			if (overlaps && q.AllSteps || wanted[at]) && safeName(at.Step) {
 				plan.sessions = append(plan.sessions, at)
-				plan.attempts[at] = p.Attempts
+				plan.steps[at] = logReadStep{attempts: p.Attempts, session: p.Session, running: p.Status == "running"}
 			}
 		}
 	}

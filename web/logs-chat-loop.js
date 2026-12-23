@@ -22,7 +22,7 @@
   const BUSY_TRIES = 10;
   const BUSY_MS = 1000;
   const MOST_ROWS = 200000; // of the page, section 13
-  const TABLES = 'logs(id, ts, time, level, event, area, run, step, schedule, message, src, repeats, data, exact, bytes, ref)\n' +
+  const TABLES = 'logs(id, ts, time, level, event, area, run, step, session, schedule, message, src, repeats, data, exact, bytes, ref)\n' +
     'runs(run, schedule, started, finished, paused, steps, done, failed, other)\n' +
     'steps(run, step, chain, status, attempts, waits, started, finished, harness, branch, report, note, session)\n' +
     'events(name, level, area, meaning, hint, fields)';

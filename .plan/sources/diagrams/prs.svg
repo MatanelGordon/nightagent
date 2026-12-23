@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 320" role="img" aria-labelledby="t d">
+  <title id="t">How the sources pull request is built</title>
+  <desc id="d">D11 merges first. One pull request, feat/sources, is built from five packages: p1 core lays the shared types; then p2 engine, p2 S3 and p2 API run in parallel; p3 finish follows them. The history plan's pull request, feat/history, is built at the same time; either merges first and the other rebases.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .zone { fill: none; stroke: #d1d9e0; stroke-dasharray: 4 4; }
+    .card { fill: #f6f8fa; stroke: #d1d9e0; }
+    .new { fill: #ddf4ff; stroke: #0969da; }
+    .gone { fill: none; stroke: #818b98; stroke-dasharray: 6 4; }
+    .ask { fill: #fff8c5; stroke: #9a6700; }
+    .ink { fill: #1f2328; }
+    .muted { fill: #59636e; }
+    .wire { fill: none; stroke: #818b98; stroke-width: 1.5; }
+    .tip { fill: #818b98; }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; font-size: 14px; }
+    .small { font-size: 12px; }
+    .caps { font-size: 11px; font-weight: 600; letter-spacing: .08em; }
+    .strong { font-weight: 600; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .zone { stroke: #3d444d; }
+      .card { fill: #151b23; stroke: #3d444d; }
+      .new { fill: #121d2f; stroke: #4493f8; }
+      .gone { stroke: #656c76; }
+      .ask { fill: #272115; stroke: #d29922; }
+      .ink { fill: #f0f6fc; }
+      .muted { fill: #9198a1; }
+      .wire { stroke: #656c76; }
+      .tip { fill: #656c76; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="tip" d="M0 0 L8 4 L0 8 Z"/>
+    </marker>
+  </defs>
+  <rect class="bg" width="720" height="320" rx="8"/>
+
+  <rect class="card" x="24" y="104" width="120" height="56" rx="8"/>
+  <text class="ink" x="84" y="128" text-anchor="middle">D11</text>
+  <text class="muted small" x="84" y="145" text-anchor="middle">merged first</text>
+  <path class="wire" d="M144 132 H176" marker-end="url(#arrow)"/>
+
+  <rect class="zone" x="164" y="20" width="532" height="208" rx="8"/>
+  <text class="muted caps" x="180" y="40">FEAT/SOURCES · ONE PULL REQUEST</text>
+
+  <rect class="new" x="180" y="104" width="112" height="56" rx="8"/>
+  <text class="ink strong" x="236" y="128" text-anchor="middle">p1 core</text>
+  <text class="muted small" x="236" y="145" text-anchor="middle">shared types</text>
+  <path class="wire" d="M292 132 H316"/>
+  <path class="wire" d="M316 76 V188"/>
+
+  <path class="wire" d="M316 76 H336" marker-end="url(#arrow)"/>
+  <rect class="card" x="340" y="56" width="160" height="40" rx="8"/>
+  <text class="ink" x="420" y="81" text-anchor="middle">p2 engine</text>
+  <path class="wire" d="M316 132 H336" marker-end="url(#arrow)"/>
+  <rect class="card" x="340" y="112" width="160" height="40" rx="8"/>
+  <text class="ink" x="420" y="137" text-anchor="middle">p2 S3</text>
+  <path class="wire" d="M316 188 H336" marker-end="url(#arrow)"/>
+  <rect class="card" x="340" y="168" width="160" height="40" rx="8"/>
+  <text class="ink" x="420" y="193" text-anchor="middle">p2 API</text>
+
+  <path class="wire" d="M500 76 H524"/>
+  <path class="wire" d="M500 132 H524"/>
+  <path class="wire" d="M500 188 H524"/>
+  <path class="wire" d="M524 76 V188"/>
+  <path class="wire" d="M524 132 H548" marker-end="url(#arrow)"/>
+  <rect class="card" x="552" y="104" width="128" height="56" rx="8"/>
+  <text class="ink strong" x="616" y="128" text-anchor="middle">p3 finish</text>
+  <text class="muted small" x="616" y="145" text-anchor="middle">night test, docs</text>
+
+  <rect class="card" x="180" y="252" width="320" height="48" rx="8"/>
+  <text class="muted" x="340" y="272" text-anchor="middle">feat/history: its own pull request</text>
+  <text class="muted small" x="340" y="289" text-anchor="middle">either merges first; the other rebases</text>
+</svg>

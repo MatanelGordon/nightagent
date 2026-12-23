@@ -36,22 +36,13 @@ budget:
   lost_session_pattern: '(?i)(session.*(not found|does not exist)|no (conversation|rollout|session)\b.*\b(found|matched))'
 
 chains:
-  # Chain slots, including chains waiting for budget or retry.
+  # How many prompts run at the same time. A chain that waits for budget or retry counts.
   max_parallel_chains: 2
   # Three groups capture number, chain letter and slug.
   pattern: '^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$'
-  # Default repository path. Empty uses the step workdir.
-  repo: ''
-  # Worktree branch template. Fields: {date}, {run_id}, {chain}.
+  # What {branch} becomes in a prompt and in the night note. Fields: {date}, {run_id}, {chain}.
+  # NightAgent never creates, checks out or pushes a branch.
   branch_pattern: 'night/{date}/chain-{chain}'
-  # Refspec from which to create a chain branch.
-  base_branch: HEAD
-  # Executable used for git operations.
-  git_command: git
-  # Use a pre-push hook for the harness launched inside managed worktrees.
-  never_push: true
-  # Remove clean worktrees after N days. 0 keeps all worktrees.
-  cleanup_days: 0
 
 harness:
   # The coding agent to run. These are Claude Code's commands. docs/CONFIG.md has
@@ -67,16 +58,18 @@ harness:
   # Whole argv for saved sessions, for a harness that resumes with a different
   # command. Needs {session_id} and {prompt}. Replaces command and resume_args.
   resume_command: []
-  # Working directory when the step has no Git repository.
+  # Working directory of the harness. A prompt can set its own workdir.
   workdir: .
   # Optional model passed via --model.
   model: ''
-  # Maximum time for each attempt, including worktree setup.
+  # Maximum time for each attempt.
   timeout: 2h
   # Editable template file for {night_note}.
   night_note: templates/night-note.txt
   # Editable prompt that replaces yours when a saved session resumes.
   continue_prompt: templates/continue.txt
+  # Text placed before a join prompt, with {count} and {answers}. Empty disables it.
+  join_note: templates/join.txt
 
 claude:
   # JSON file with the Claude Code settings NightAgent wants. `nightagent claude-setup`
@@ -118,7 +111,7 @@ report:
 
 logs:
   # NightAgent's own records, as JSON lines in folders.logs. None of these needs a restart.
-  # error, warn, info or debug. debug adds every model call, Git command and request.
+  # error, warn, info or debug. debug adds every model call and request.
   level: info
   # A new log file starts at this size in MB, and every midnight. From 1 to 100.
   file_mb: 10
@@ -138,6 +131,12 @@ logs:
   # The instructions for the chat. Keep the words in braces.
   chat_template: templates/logs-chat.txt
 
+history:
+  # The exact copy of every prompt a run took stays in folders.archive, so it can run again.
+  # Copies go this many days after their run ends. Answers and reports stay. 0 keeps them
+  # forever. From 0 to 3650. Applies without a restart.
+  keep_days: 7
+
 folders:
   # Root of the share. Relative paths start at the config directory.
   share: share
@@ -148,11 +147,13 @@ folders:
   results: results
   responses: responses
   archive: archive
-  worktrees: worktrees
   # NightAgent's own log files. It makes the folder, and runs without it.
   logs: logs
   # move removes matching prompt originals. keep and copy retain them.
   snapshot: move
+  # Fresh installs keep inbox files waiting until the Prompts page or API schedules them.
+  # Earlier configuration files omit this key and keep the old by-name behavior.
+  schedule_by_name: false
   # Go time layout used for run directories.
   run_id_format: '2006-01-02_1504'
 

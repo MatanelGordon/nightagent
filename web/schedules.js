@@ -307,8 +307,8 @@ function renderRuleFields() {
 function updateDraftHints() {
   const bytes = new TextEncoder().encode(draft.prompt).length;
   const frontMatter = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/.exec(draft.prompt)?.[1] || '';
-  const options = [...frontMatter.matchAll(/^(repo|model|timeout):\s*(.+)$/gm)].map(([, key, value]) => key + ' ' + value);
-  $('#schedule-prompt-info').textContent = [bytes + ' of ' + maxPromptBytes + ' bytes', ...options].join(' · ') + (options.length ? '' : '. Start with YAML front matter to set repo, model or timeout.');
+  const options = [...frontMatter.matchAll(/^(workdir|model|timeout):\s*(.+)$/gm)].map(([, key, value]) => key + ' ' + value);
+  $('#schedule-prompt-info').textContent = [bytes + ' of ' + maxPromptBytes + ' bytes', ...options].join(' · ') + (options.length ? '' : '. Start with YAML front matter to set workdir, model or timeout.');
   $('#schedule-prompt-preview').innerHTML = renderMarkdown(draft.prompt);
   $('#schedule-path').textContent = 'scheduled/' + (draft.id || '…') + '/';
   $('#schedule-json').textContent = JSON.stringify(draftSettings(draft), null, 2);

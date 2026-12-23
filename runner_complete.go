@@ -5,17 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
 // attemptEnd is what an attempt leaves besides the outcome of the harness.
 type attemptEnd struct {
-	branch, commits, diff string
-	repo                  bool // the step works on a chain branch, so its commits count
-	cut                   bool // the step log reached its limit
-	limitMB               int
-	unsaved               bool // the attempt was stopped because its session could not be saved
+	cut     bool // the step log reached its limit
+	limitMB int
+	unsaved bool // the attempt was stopped because its session could not be saved
 }
 
 // complete ends an attempt. A step that ends saves its answer before its state
@@ -27,15 +24,6 @@ func (e *engine) complete(j job, s *settings, o outcome, end attemptEnd) {
 	r := e.getRun(j.run)
 	p := r.getStep(j.step)
 	now := time.Now()
-	if end.branch != "" {
-		p.Branch = end.branch
-	}
-	if end.commits != "" {
-		p.Commits = strings.TrimSpace(end.commits)
-	}
-	if end.diff != "" {
-		p.Diff = end.diff
-	}
 	if end.cut {
 		p.Output = &outputState{State: "cut", At: now.UTC(), LimitMB: end.limitMB}
 	}
@@ -100,9 +88,6 @@ func (e *engine) end(r *run, p *step, s *settings, o outcome, end attemptEnd, no
 		transition(r, p, change{event: stepFailed, state: "failed", note: o.err.Error(), message: fmt.Sprintf("%s failed after %d attempts: %s", stepTitle(p), p.Attempts, attemptError(o)), fields: failed, save: save}, now)
 	default:
 		done := fields{"duration_s": secondsSince(p.Started, now), "attempts": p.Attempts, "waits": p.Waits, "answer_bytes": len(o.answer)}
-		if end.repo {
-			done["commits"], done["files_changed"] = countLines(end.commits), countLines(end.diff)
-		}
 		transition(r, p, change{event: stepDone, state: "done", message: fmt.Sprintf("%s is done after %d attempts", stepTitle(p), p.Attempts), fields: done, save: save}, now)
 	}
 }
@@ -140,14 +125,11 @@ func attemptError(o outcome) string {
 }
 
 // attemptFields say where an attempt failed: before the harness ran or in it,
-// the Git command, the exit code and the last lines with secrets hidden.
+// the exit code and the last lines with secrets hidden.
 func attemptFields(o outcome) fields {
 	f := fields{"phase": "prepare", "err": attemptError(o)}
 	if o.started {
 		f["phase"] = "run"
-	}
-	if o.git != "" {
-		f["git"] = o.git
 	}
 	if o.started && o.code >= 0 {
 		f["exit_code"] = o.code
@@ -209,14 +191,3 @@ func startedFields(s *settings, p *step, harness, session, note string) fields {
 
 // clock is a time of the day in the timezone of the settings, for a message.
 func clock(s *settings, at time.Time) string { return at.In(s.zone).Format("15:04:05") }
-
-// countLines counts the lines of a Git listing.
-func countLines(text string) int {
-	count := 0
-	for _, line := range strings.Split(text, "\n") {
-		if strings.TrimSpace(line) != "" {
-			count++
-		}
-	}
-	return count
-}

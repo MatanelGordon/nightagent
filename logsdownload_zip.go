@@ -35,7 +35,17 @@ type logDownloadZip struct {
 	id      string
 	results string
 	zone    *time.Location
-	missing []string // lines of README.txt
+	missing []string             // lines of README.txt
+	ids     []logDownloadSession // of every step, for sessions.jsonl
+}
+
+// logDownloadSession is a line of sessions.jsonl: the harness session of one
+// attempt of a step, or of the part of it after a lost session.
+type logDownloadSession struct {
+	Step     string `json:"step"`
+	Attempt  int    `json:"attempt"`
+	Resuming bool   `json:"resuming"`
+	Session  string `json:"session,omitempty"`
 }
 
 // logDownloadRun sends the ZIP of one run.
@@ -79,6 +89,9 @@ func (e *engine) logDownloadRun(w http.ResponseWriter, r *http.Request, id strin
 		if err == nil {
 			err = job.answer(step)
 		}
+	}
+	if err == nil {
+		err = job.sessions()
 	}
 	if err == nil {
 		err = job.readme()
@@ -242,6 +255,9 @@ func (j *logDownloadZip) session(step logDownloadStep) error {
 	if err := j.hideLines(f, out, step.name); err != nil {
 		return err
 	}
+	if err := j.keepIDs(path, f, step.name); err != nil {
+		return err
+	}
 	times, why, err := logDownloadRead(timesPath(path))
 	if err != nil {
 		return err
@@ -254,6 +270,41 @@ func (j *logDownloadZip) session(step logDownloadStep) error {
 		_, err = out.Write(times)
 	}
 	return err
+}
+
+// keepIDs notes the sessions of a step log for sessions.jsonl, with their
+// secrets hidden as in the copy of the log.
+func (j *logDownloadZip) keepIDs(path string, f *logReadFile, name string) error {
+	pieces, err := logIDsOf(path, f).all(f)
+	if err != nil {
+		return err
+	}
+	hide := events.scrubber()
+	for _, piece := range pieces {
+		if piece.Attempt > 0 {
+			j.ids = append(j.ids, logDownloadSession{Step: name, Attempt: piece.Attempt, Resuming: piece.Resuming, Session: hide.fresh().text(piece.ID)})
+		}
+	}
+	return nil
+}
+
+// sessions is sessions.jsonl, which says which harness session each attempt
+// of each step ran in. The rows of the step logs name them too (logRow.Session).
+func (j *logDownloadZip) sessions() error {
+	out, err := j.create("sessions.jsonl")
+	if err != nil {
+		return err
+	}
+	for _, entry := range j.ids {
+		b, err := json.Marshal(entry)
+		if err != nil {
+			return err
+		}
+		if _, err := out.Write(append(b, '\n')); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // hideLines copies a step log line by line with its secrets hidden: a line of
@@ -321,6 +372,7 @@ func (j *logDownloadZip) readme() error {
 	fmt.Fprintf(&b, "NightAgent run %s, downloaded %s (%s).\n\n", j.id, time.Now().In(j.zone).Format("2006-01-02 15:04"), j.zone)
 	b.WriteString("records.jsonl  NightAgent's own records about this run\n")
 	b.WriteString("run.json       the state of the run and its steps\n")
+	b.WriteString("sessions.jsonl  the harness session of each attempt of each step, two for an attempt that lost its saved session\n")
 	b.WriteString("sessions/      what the harness of each step printed, and the time of each line (.times)\n")
 	b.WriteString("answers/       the answer of each step\n\n")
 	b.WriteString("Secrets that NightAgent knows are replaced by [hidden], also in the answers. This is a safety net:\na secret in a form that nobody recognises is not hidden.\n\n")
