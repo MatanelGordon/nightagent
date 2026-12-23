@@ -445,17 +445,31 @@ describe('run-flow pages', () => {
     expect(screen.queryByText('first answer')).not.toBeInTheDocument();
   });
 
-  it('Step offers Run again beside Retry and disables it when history was removed', async () => {
+  it('Step keeps retry, rerun and report actions independent and disables actions that need removed prompts', async () => {
     window.location.hash = `#step/${run.id}/${step.name}`;
-    const view = render(StepPage, { fetcher: fetcher(run), poll: false, connect: () => (async function* () {})() });
+    const load = fetcher(run);
+    const view = render(StepPage, { fetcher: load, poll: false, connect: () => (async function* () {})() });
     await waitFor(() => expect(screen.getByRole('heading', { name: step.name })).toBeVisible());
     expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Rerun chain from here' })).toBeVisible();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Regenerate report' }));
+    await waitFor(() => expect(load.mock.calls.some(([input, init]) => init?.method === 'POST' && String(input).endsWith('/report'))).toBe(true));
     expect(screen.getByRole('link', { name: 'Run again' })).toHaveAttribute('href', `#prompts/add/history/${run.id}/${step.name}`);
     view.unmount();
+
+    window.location.hash = `#step/${run.id}/${step.name}/rerun`;
+    const rerunView = render(StepPage, { fetcher: fetcher(run), poll: false, connect: () => (async function* () {})() });
+    await waitFor(() => expect(screen.getByRole('heading', { name: step.name })).toBeVisible());
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Rerun chain from here' })).toBeVisible();
+    rerunView.unmount();
 
     window.location.hash = `#step/${run.id}/${step.name}`;
     render(StepPage, { fetcher: fetcher({ ...run, archive: { state: 'removed', at: '2026-12-29T00:00:00Z', keep_days: 7 } }), poll: false, connect: () => (async function* () {})() });
     await waitFor(() => expect(screen.getByRole('heading', { name: step.name })).toBeVisible());
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Rerun chain from here' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Regenerate report' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Run again' })).toBeDisabled();
     expect(screen.getByText('Prompts removed after 7 days.')).toBeVisible();
   });

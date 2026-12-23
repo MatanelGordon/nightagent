@@ -146,7 +146,9 @@
       <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><Status state={stepState(step.status)} /><span class="text-[12px] text-faint">Attempt <span class="font-mono text-muted">{step.attempts}</span>{#if maximumAttempts !== undefined} of <span class="font-mono text-muted">{maximumAttempts}</span>{/if}</span></p>
       <div bind:this={actionsElement} class="mt-1 flex flex-wrap items-center gap-1 desk:col-start-3 desk:row-span-3 desk:row-start-1 desk:mt-0 desk:ml-5 desk:self-start">
         {#if finished}
-          {#if rerunIntent}<Button label="Rerun chain from here" variant="primary" disabled={!!busy} onclick={() => confirmAction = 'rerun'}><Icon name="retry" /></Button>{:else}<Button label="Retry" variant="primary" disabled={!!busy} onclick={() => act('retry')}><Icon name="retry" /></Button>{/if}
+          <Button label="Retry" variant={rerunIntent ? 'quiet' : 'primary'} disabled={!!busy || !!removedReason} onclick={() => act('retry')}><Icon name="retry" /></Button>
+          <Button label="Rerun chain from here" variant={rerunIntent ? 'primary' : 'quiet'} disabled={!!busy || !!removedReason} onclick={() => confirmAction = 'rerun'}><Icon name="retry" /></Button>
+          <Button label={step.report === 'ready' ? 'Regenerate report' : 'Generate report'} variant="quiet" disabled={!!busy || !step.attempts || ['queued', 'generating'].includes(step.report ?? '')} onclick={() => act('report')}><Icon name="reports" /></Button>
           {#if removedReason}<Button label="Run again" variant="quiet" disabled={true}><Icon name="play" /></Button>{:else}<a class="btn-quiet" href={runAgainHash(run, [step])}><Icon name="play" />Run again</a>{/if}
         {:else}<Button label="Cancel" disabled={!!busy} onclick={() => confirmAction = 'cancel'}><Icon name="x" /></Button>{/if}
         <a class="btn-quiet" href={`#logs/step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}><Icon name="logs" />Open in Logs</a>
