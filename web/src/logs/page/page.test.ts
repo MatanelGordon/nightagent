@@ -108,6 +108,19 @@ describe('Logs filters', () => {
     expect(screen.getByRole('option', { name: 'a (2)' })).toBeInTheDocument();
   });
 
+  it('updates step options independently for new counts and run changes with no step selected', async () => {
+    const counts: CountsResult = { levels: {}, events: {}, runs: { r1: 2, r2: 1 }, steps: { 'r1/a.md': 2, 'r2/b.md': 1 }, total: 3 };
+    const view = render(Filters, { counts, value: {} });
+    const step = screen.getByRole('combobox', { name: 'Step' });
+    const options = () => within(step).getAllByRole('option').map(option => option.textContent);
+    expect(options()).toEqual(['Step', 'a (2)', 'b (1)']);
+    await view.rerender({ value: { run: 'r2' } });
+    expect(options()).toEqual(['Step', 'b (1)']);
+    await view.rerender({ counts: { ...counts, steps: { 'r1/a.md': 2, 'r2/c.md': 1 } } });
+    expect(options()).toEqual(['Step', 'c (1)']);
+    expect(step).toHaveValue('');
+  });
+
   it('does not replace active search input with a stale filter result', async () => {
     const counts: CountsResult = { levels: {}, events: {}, runs: {}, steps: {}, total: 0 };
     const change = vi.fn();
@@ -197,6 +210,23 @@ describe('Log details', () => {
 });
 
 describe('Logs page frame', () => {
+  it('updates event checkboxes for engine filters without refreshing counts', async () => {
+    const db = database();
+    const page = hooks(db);
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ events: [] })), poll: false });
+    const started = await screen.findByLabelText('step.started 2');
+    const failed = screen.getByLabelText('step.failed 1');
+    const user = userEvent.setup();
+    await user.click(screen.getByText('Events'));
+    await user.click(started);
+    expect(page.setFilter).toHaveBeenLastCalledWith({ events: ['step.started'] });
+    await page.setFilter({ events: ['step.failed'] });
+    await waitFor(() => expect(started).not.toBeChecked());
+    expect(failed).toBeChecked();
+    await page.setFilter({});
+    await waitFor(() => expect(failed).not.toBeChecked());
+  });
+
   it('does not reset keyboard navigation when the download toggle arrives late', async () => {
     const db = database([]);
     const page = hooks(db);
@@ -240,6 +270,55 @@ describe('Logs page frame', () => {
     render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.setFilter).toHaveBeenCalled());
     expect(screen.getByRole('alert')).toHaveTextContent('NightAgent cannot write its log: disk full');
+  });
+
+  it.each(['run', 'step'] as const)('updates the range and filter on same-scope %s navigation', async (scope) => {
+    const db = database([]);
+    const page = hooks(db);
+    const runs = ['r1', 'r2'].map((id, index) => {
+      const started = `2026-12-2${index}T22:00:00Z`;
+      const finished = `2026-12-2${index}T23:00:00Z`;
+      return { id, started, finished, steps: [{ name: `${id}.md`, started, finished }] };
+    });
+    const fetcher = vi.fn(async () => Response.json({ events: [], runs }));
+    const hash = (run: string) => scope === 'step' ? `#logs/step/${run}/${run}.md` : `#logs/run/${run}`;
+    const filter = (run: string) => scope === 'step' ? { run, step: `${run}.md` } : { run };
+    window.history.replaceState(null, '', hash('r1'));
+    render(LogsPage, { scope, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith(filter('r1')));
+    const run = screen.getByRole('combobox', { name: 'Run' });
+    expect(run).toHaveValue('r1');
+    window.location.hash = hash('r2');
+    await waitFor(() => expect(run).toHaveValue('r2'));
+    await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith(filter('r2')));
+    expect(page.load).toHaveBeenLastCalledWith(expect.objectContaining({
+      from: Date.parse(runs[1].started) - 60_000, to: Date.parse(runs[1].finished) + 60_000,
+      steps: scope === 'step' ? ['r2/r2.md'] : []
+    }));
+    expect(screen.getByRole('combobox', { name: 'Step' })).toHaveValue(scope === 'step' ? 'r2/r2.md' : '');
+    await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Range' }), 'day');
+    await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith({}));
+    expect(window.location.hash).toBe('#logs');
+    expect(run).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Step' })).toHaveValue('');
+  });
+
+  it('ignores a late load failure from the previous run', async () => {
+    const db = database([]);
+    const page = hooks(db);
+    let fail!: (error: Error) => void;
+    const first = new Promise<never>((_, reject) => { fail = reject; });
+    vi.mocked(page.load).mockReturnValueOnce(first);
+    const runs = ['r1', 'r2'].map(id => ({ id, started: '2026-12-21T22:00:00Z', steps: [] }));
+    const fetcher = vi.fn(async () => Response.json({ events: [], runs }));
+    window.history.replaceState(null, '', '#logs/run/r1');
+    render(LogsPage, { scope: 'run', engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
+    window.location.hash = '#logs/run/r2';
+    await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith({ run: 'r2' }));
+    fail(new Error('The first range failed.'));
+    await expect(first).rejects.toThrow('The first range failed.');
+    expect(screen.queryByText('The first range failed.')).not.toBeInTheDocument();
   });
 
   it('follows the same System and Agent range that opened the page', async () => {
