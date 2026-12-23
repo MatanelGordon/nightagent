@@ -48,9 +48,9 @@
   $: shownWaiting = waiting.items.filter((item) => `${item.name}\n${item.title}`.toLowerCase().includes(filter.trim().toLowerCase()));
   $: displayName = origin === 'history_steps' ? `${historySteps.length} kept prompts` : name || file || 'The prompt';
   $: lanes = graphLanes(queue, newChain);
-  $: nodes = graphNodes(queue, picked, newChain, displayName);
-  $: edges = graphEdges(queue, picked, newChain);
-  $: buttonLabel = !scheduling ? 'Keep waiting' : newChain ? 'Schedule as a new chain' : picked.size > 1 ? 'Schedule the join' : picked.size === 1 ? `Schedule after ${labelFor([...picked][0])}` : 'Schedule';
+  $: nodes = graphNodes(queue, picked, newChain, origin ? displayName : '');
+  $: edges = graphEdges(queue, picked, !!origin && !newChain);
+  $: buttonLabel = !scheduling ? 'Keep waiting' : newChain ? 'Schedule as a new chain' : picked.size > 1 ? 'Schedule the join' : picked.size === 1 ? `Schedule after ${labelIn(entryByID, [...picked][0])}` : 'Schedule';
   $: {
     scheduling; origin; checking; error; newChain; valid; picked; displayName; entryByID;
     summary = choiceSummary();
@@ -101,16 +101,16 @@
         selectable: entry.last, selected: selected.has(entry.id), pickLabel: `Run after ${entry.label} ${entry.name}`
       } : null;
     })).filter((node): node is ChainNode => node !== null);
-    if (!origin) return existing;
+    if (!newName) return existing;
     const parents = [...selected].map((id) => state.entries.find((entry) => entry.id === id)).filter((entry): entry is QueueEntry => !!entry);
     const lane = ownChain ? '__new' : parents[0]?.chain ?? state.chains[0]?.id ?? '__new';
     const order = Math.max(0, ...existing.map((node) => node.order + 1));
     return [...existing, { id: '__new-prompt', lane, order, label: `new ${newName}`, state: 'queued', summary: ownChain ? 'its own chain' : selected.size > 1 ? 'new session · given every answer' : selected.size === 1 ? 'continues that chain' : 'pick a last step', selectable: false }];
   }
 
-  function graphEdges(state: QueueState, selected: Set<string>, ownChain: boolean): ChainEdge[] {
+  function graphEdges(state: QueueState, selected: Set<string>, connectPrompt: boolean): ChainEdge[] {
     const existing = state.entries.flatMap((entry) => (entry.after ?? []).map((parent) => ({ id: `${parent}-${entry.id}`, source: parent, target: entry.id, state: (entry.after?.length ?? 0) > 1 ? 'dependency' as const : 'queued' as const })));
-    if (ownChain || !origin) return existing;
+    if (!connectPrompt) return existing;
     return [...existing, ...[...selected].map((parent) => ({ id: `${parent}-__new-prompt`, source: parent, target: '__new-prompt', state: 'dependency' as const }))];
   }
 
@@ -118,7 +118,8 @@
     return state.entries.find((candidate) => candidate.after?.includes(entry.id))?.label ?? 'the next step';
   }
 
-  function labelFor(id: string) { return entryByID.get(id)?.label ?? id; }
+  function labelIn(entries: Map<string, QueueEntry>, id: string) { return entries.get(id)?.label ?? id; }
+  function labelFor(id: string) { return labelIn(entryByID, id); }
   function pickedLabels() { return [...picked].map(labelFor); }
 
   function choiceSummary() {

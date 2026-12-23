@@ -107,6 +107,28 @@ describe('PromptsPage', () => {
     await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('dropped.md starts a new chain'));
   });
 
+  it('shows the uploaded prompt in the graph as soon as its file is read', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
+    const graph = await screen.findByRole('list', { name: /as a vertical flow/ });
+    await user.upload(screen.getByLabelText('Choose a Markdown file'), new File(['# Review'], 'notes.md', { type: 'text/markdown' }));
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('Pick at least one'));
+    expect(graph).toHaveTextContent('new notes.md');
+  });
+
+  it('draws the dependency arrow when the parent is picked before the file', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
+    const canvas = await screen.findByLabelText(/waits for flow canvas/);
+    await waitFor(() => expect(canvas.querySelector('[data-flow-canvas]')).toBeInTheDocument(), { timeout: 4000 });
+    await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' })[0]);
+    expect(canvas.querySelector('marker')).toBeNull();
+    await user.click(screen.getByRole('option', { name: /merge\.md/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule after 2a' })).toBeEnabled());
+    // Only dependency arrows use SVG markers. The existing queue has no joins.
+    expect(canvas.querySelector('marker')).toBeInTheDocument();
+  });
+
   it('describes and validates a multi-parent join on the accessible list', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
@@ -175,5 +197,31 @@ describe('PromptsPage', () => {
     await user.click(screen.getByRole('switch', { name: 'New chain' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The queue changed while you were choosing');
     expect(screen.getByRole('switch', { name: 'New chain' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('redraws the selected parent label after a queue refresh', async () => {
+    const user = userEvent.setup();
+    const normal = mockAPI();
+    const refreshed = {
+      ...queue,
+      revision: 'bbbbbbbbbbbbbbbb',
+      entries: queue.entries.map((entry) => entry.id === '2222222222222222' ? { ...entry, label: '9a' } : entry)
+    };
+    let validations = 0;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/api/queue') && method === 'GET' && validations > 0) return json(refreshed);
+      if (url.endsWith('/api/queue') && method === 'POST' && ++validations === 1) {
+        return json({ error: 'The queue changed.', code: 'queue_changed', retryable: false }, 412);
+      }
+      return normal(input, init);
+    });
+    render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
+    await screen.findByRole('heading', { name: 'Add a prompt' });
+    await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' })[0]);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The queue changed while you were choosing');
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('Runs after 9a'));
+    expect(screen.getByRole('button', { name: /^Schedule after/ })).toHaveTextContent('Schedule after 9a');
   });
 });
