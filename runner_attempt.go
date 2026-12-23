@@ -119,7 +119,7 @@ func archivedPrompt(s *settings, j job, in attemptInput) (prompt, error) {
 	input := parsePrompt(snapshotPattern, "0"+j.step, raw)
 	input.Name = j.step
 	input.Options = in.options
-	input.Branch = branchName(s, j.run, in.chain)
+	input.Branch, input.InRun = branchName(s, j.run, in.chain), true
 	return input, nil
 }
 

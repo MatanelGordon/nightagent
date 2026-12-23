@@ -79,7 +79,7 @@ func removedInEnvironment(lookup func(string) (string, bool)) []removedKey {
 // removedInPrompt finds the removed options that a prompt's front matter sets.
 func removedInPrompt(p prompt) []removedKey {
 	var found []removedKey
-	if p.Options.Repo != "" {
+	if p.Options.Repo.Kind != 0 {
 		found = append(found, removedKey{Key: "repo", Source: removedInPromptSource, Name: p.Name})
 	}
 	return found

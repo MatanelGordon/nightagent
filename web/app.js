@@ -257,12 +257,15 @@ function outputNote(output) {
   if (output?.state === 'removed') return 'Removed after ' + output.keep_days + (output.keep_days === 1 ? ' day' : ' days') + ', on ' + time(output.at);
   return '';
 }
+// A run from before NightAgent stopped running Git keeps its commit list and its diff; new runs have neither.
+const legacyGit = (run, step) => (step.commits ? '<h2>Commits</h2><pre class="mono">' + esc(step.commits) + '</pre>' : '') +
+  (step.diff ? '<div class="actions">' + link('Diff', routeURL('results/' + path(run.id, fileStem(step.name) + '.diff')), ' target="_blank" rel="noopener"') + '</div>' : '');
 function detailFacts(run, step) {
   return '<h2>Run details</h2><dl class="meta">' + [
     ['Chain', step.chain], ['Harness', step.harness || '—'], ['Session', step.session || '—'], ['Attempts', step.attempts], ['Budget waits', step.waits],
     ['Started', time(step.started)], ['Finished', time(step.finished)], ...(step.branch ? [['Branch', step.branch]] : []), ...(outputNote(step.output) ? [['Output', outputNote(step.output)]] : [])
   ].map(([label,value]) => '<dt>' + label + '</dt><dd>' + esc(value) + '</dd>').join('') +
-    '</dl><hr><h2>Timeline</h2><ol class="events">' + step.events.map(event =>
+    '</dl>' + legacyGit(run, step) + '<hr><h2>Timeline</h2><ol class="events">' + step.events.map(event =>
       '<li><strong>' + esc(human(event.status)) + '</strong> · ' + esc(time(event.at)) +
       (event.note ? '<span class="event-note">' + esc(event.note) + '</span>' : '') + '</li>').join('') + '</ol>';
 }
