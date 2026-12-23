@@ -21,22 +21,28 @@ for lint_arg in "$@"; do
 done
 cd "$LINT_ROOT"
 
+# The commit the changed files are measured from. It is found here, while the
+# tool script itself runs, because tools call lint_files in a subshell
+# ($(…), <(…) or a pipeline), where an exit would be lost and the tool would
+# report clean without checking anything.
+LINT_MERGE_BASE=""
+if [ "$LINT_ALL" != 1 ] && ! LINT_MERGE_BASE=$(git merge-base HEAD "${LINT_BASE:-origin/main}" 2>/dev/null); then
+  echo "lint: no merge base with ${LINT_BASE:-origin/main}; run git fetch, set LINT_BASE, or pass --all" >&2
+  exit 2
+fi
+
 # Paths no linter reads: vendored and generated code, fonts, build output.
 LINT_SKIP='^(vendor|web/vendor|web/fonts|web/dist|build)/|(^|/)node_modules/'
 
 # lint_files REGEX prints, one per line, the files of this run whose path
 # matches the extended regular expression REGEX.
 lint_files() {
-  local pattern=$1 base
+  local pattern=$1
   {
     if [ "$LINT_ALL" = 1 ]; then
       git ls-files
     else
-      if ! base=$(git merge-base HEAD "${LINT_BASE:-origin/main}" 2>/dev/null); then
-        echo "lint: no merge base with ${LINT_BASE:-origin/main}; run git fetch, set LINT_BASE, or pass --all" >&2
-        exit 2
-      fi
-      git diff --name-only --diff-filter=ACMR "$base"
+      git diff --name-only --diff-filter=ACMR "$LINT_MERGE_BASE"
       git ls-files --others --exclude-standard
     fi
   } | grep -E -- "$pattern" | grep -vE -- "$LINT_SKIP" | sort -u | while IFS= read -r file; do
