@@ -318,8 +318,8 @@ func (e *engine) loop() {
 		case <-ticks.C:
 		case <-e.wake:
 		}
-		now := time.Now()
 		e.mu.Lock()
+		now := time.Now()
 		e.dispatch(now)
 		// Old step logs and prompt copies go at the start, once an hour and after a save of the settings.
 		removing := e.s != e.removedFor || now.Sub(e.removedAt) >= time.Hour
