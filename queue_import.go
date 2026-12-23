@@ -32,7 +32,7 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 	e.mu.Lock()
 	s := e.s
 	e.mu.Unlock()
-	items, err := scanPrompts(s, s.folder("inbox"))
+	items, err := e.scanWaitingPrompts(s)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -60,6 +60,11 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 		issue.Fields = map[string]string{}
 		for _, name := range left {
 			issue.Fields[name] = "This prompt or another prompt in its chain has an issue."
+		}
+		for _, item := range items {
+			if !item.Ignored && item.Issue != "" {
+				issue.Fields[item.Name] = item.Issue
+			}
 		}
 		return nil, left, issue
 	}
@@ -134,6 +139,27 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 		noteImported(why, entries, left, "")
 		return entries, left, nil
 	}
+}
+
+// scanWaitingPrompts scans the inbox for an import. It reads each file as a
+// waiting file is read for scheduling: at most 8 MiB, and only while the file
+// stays as it was, so an edit during the import is never copied half done. A
+// file that cannot be read so is an issue of its chain.
+func (e *engine) scanWaitingPrompts(s *settings) ([]prompt, error) {
+	unreadable := map[string]string{}
+	items, err := scanPromptsWith(s, s.folder("inbox"), func(name string) ([]byte, error) {
+		raw, _, err := e.readWaitingPrompt("", name)
+		if err != nil {
+			unreadable[name] = oneLine(err.Error())
+		}
+		return raw, nil
+	})
+	for i := range items {
+		if issue := unreadable[items[i].Name]; issue != "" {
+			items[i].Issue = issue
+		}
+	}
+	return items, err
 }
 
 // noteImported records queue.imported. An empty message says how many were imported.

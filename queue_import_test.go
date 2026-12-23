@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -187,6 +188,52 @@ func TestQueueImport(t *testing.T) {
 			t.Fatalf("upgrade: added=%+v left=%v err=%v", added, left, err)
 		}
 		queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue/import", `{"source":""}`), http.StatusUnprocessableEntity, "invalid_prompt")
+	})
+
+	t.Run("reads like scheduling a file", func(t *testing.T) {
+		t.Run("over 8 MiB", func(t *testing.T) {
+			s := quietSettings(t, nil)
+			scheduleFile(t, s, "1a-huge.md", strings.Repeat("x", maxRequestBytes+1))
+			scheduleFile(t, s, "1b-small.md", "Small")
+			e := idleEngine(t, s)
+			answer := queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue/import", `{"source":""}`), http.StatusUnprocessableEntity, "invalid_prompt")
+			fields, _ := answer["fields"].(map[string]any)
+			if len(e.queue.Entries) != 0 || !strings.Contains(fmt.Sprint(fields["1a-huge.md"]), "8 MiB") {
+				t.Fatalf("an import with a file over 8 MiB: %v, queue %+v", answer, e.queue.Entries)
+			}
+			added, left, err := e.queueImport("", "upgrade", "upgrade", time.Now())
+			if err != nil || len(added) != 1 || added[0].File != "1b-small.md" || !slices.Equal(left, []string{"1a-huge.md"}) {
+				t.Fatalf("upgrade: added=%+v left=%v err=%v", added, left, err)
+			}
+		})
+
+		t.Run("saved while it is read", func(t *testing.T) {
+			s := quietSettings(t, nil)
+			path := filepath.Join(s.folder("inbox"), "1a-edited.md")
+			scheduleFile(t, s, "1a-edited.md", "First version, the whole of it\n")
+			e := idleEngine(t, s)
+			read := readWaitingFile
+			t.Cleanup(func() { readWaitingFile = read })
+			// An editor writes the same file in place while the first half is read.
+			readWaitingFile = func(r io.Reader) ([]byte, error) {
+				first := make([]byte, 14)
+				if _, err := io.ReadFull(r, first); err != nil {
+					return nil, err
+				}
+				must(t, os.WriteFile(path, []byte("Second version, saved over the first one meanwhile\n"), 0600))
+				rest, err := io.ReadAll(r)
+				return append(first, rest...), err
+			}
+			queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue/import", `{"source":""}`), http.StatusUnprocessableEntity, "invalid_prompt")
+			if len(e.queue.Entries) != 0 {
+				t.Fatalf("a torn read was imported: %+v", e.queue.Entries)
+			}
+			readWaitingFile = read
+			added, _, err := e.queueImport("", "import", "api", time.Now())
+			if err != nil || len(added) != 1 || added[0].Digest != digest([]byte("Second version, saved over the first one meanwhile\n")) {
+				t.Fatalf("the import after the save: added=%+v err=%v", added, err)
+			}
+		})
 	})
 
 	t.Run("invalid api is atomic", func(t *testing.T) {

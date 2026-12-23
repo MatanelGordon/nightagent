@@ -105,6 +105,12 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 }
 
 func scanPrompts(s *settings, dir string) ([]prompt, error) {
+	return scanPromptsWith(s, dir, func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(dir, name)) })
+}
+
+// scanPromptsWith is scanPrompts with read giving the bytes of each file whose
+// name matches chains.pattern.
+func scanPromptsWith(s *settings, dir string, read func(name string) ([]byte, error)) ([]prompt, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -119,7 +125,7 @@ func scanPrompts(s *settings, dir string) ([]prompt, error) {
 			items = append(items, parsePrompt(pattern, entry.Name(), nil))
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		b, err := read(entry.Name())
 		if err != nil {
 			return nil, err
 		}

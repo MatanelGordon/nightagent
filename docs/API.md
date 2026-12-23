@@ -42,7 +42,7 @@ The queue is a durable schedule for the next run. Adding an entry copies its exa
 | GET /api/queue/{id}/raw | Downloads the exact bytes as `text/markdown; charset=utf-8`. |
 | PUT /api/queue/{id} | Send `{"content":"…","name":"…"}` with either or both fields. The links stay. Returns the changed entry and records `queue.changed`. |
 | DELETE /api/queue/{id} | Send `{}`. Removes the entry and splices its parents into its successor's `after`; returns the queue and records `queue.removed`. |
-| POST /api/queue/import | Send `{"source":""}`. Adds every runnable waiting inbox file by its existing chain and step names, all or nothing, skipping an identical source file already held. A file whose name is over 200 bytes counts as an issue of its chain. Returns the entries and records `queue.imported`. |
+| POST /api/queue/import | Send `{"source":""}`. Adds every runnable waiting inbox file by its existing chain and step names, all or nothing, skipping an identical source file already held. Each file is read as `file` reads one, so a file over 8 MiB or saved again while it is read counts as an issue of its chain, as does a name over 200 bytes; `fields` names each file of such a chain, with its own issue where it has one. Returns the entries and records `queue.imported`. |
 | GET /api/queue/waiting | Returns `{source:"", by_name, items}` for waiting inbox files. Each item has `name`, `bytes`, `modified`, `title`, `issue`, and `queued`. |
 
 `POST /api/queue` accepts this strict JSON body, at most 8 MiB:
