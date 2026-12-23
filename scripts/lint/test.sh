@@ -4,7 +4,9 @@
 #   scripts/lint/test.sh       (make lint-test)
 # - secrets.sh scans the commits of another repository with this checkout's .gitleaks.toml, and the
 #   scanned repository's own .gitleaks.toml, .gitleaksignore and gitleaks:allow comments hide nothing;
-#   commits that the repository does not have are an error, not a clean scan.
+#   commits that the repository does not have are an error, not a clean scan;
+# - the allowlist of .gitleaks.toml lets the made-up keys of the tests through, and a real-shaped key in
+#   the same files is found.
 # The keys it plants are random and made here, and it prints none of them: gitleaks runs with --redact.
 # run.sh does not run this file as a linter.
 set -euo pipefail
@@ -78,6 +80,41 @@ status=0
   LINT_BASE=HEAD "$here/secrets.sh") >"$work/secrets.log" 2>&1 || status=$?
 equals "secrets.sh cannot run on commits that the repository does not have" "$status" 2
 has "secrets.sh says which commits it could not read" 'cannot read the commits' "$work/secrets.log"
+
+# --- the allowlist of .gitleaks.toml: the planted values only
+# FAKES lists the files that plant made-up keys on purpose, as .gitleaks.toml says.
+FAKES=(scrub_test.go logssecrets_test.go logsdownload_test.go logsdownload_keys_test.go logsread_test.go
+  logsread_follow_test.go logsread_keystate_test.go logsread_raw_secrets_test.go
+  .plan/app-logs/reviews/round2-security.md)
+fakes=$work/fakes
+git init -q "$fakes"
+for file in "${FAKES[@]}"; do
+  mkdir -p "$fakes/$(dirname "$file")"
+  cp "$root/$file" "$fakes/$file"
+done
+commit "$fakes" 'the planted keys'
+# scan_fakes STATUS LEAKS NAME scans every commit of the copies with this checkout's .gitleaks.toml.
+scan_fakes() {
+  local status=0
+  (cd "$root" && SECRETS_REPO=$fakes SECRETS_LOG_OPTS=--all LINT_BASE=HEAD "$here/secrets.sh") \
+    >"$work/fakes.log" 2>&1 || status=$?
+  equals "$3" "$status" "$1"
+  has "$3: gitleaks counts $2" "$2" "$work/fakes.log"
+  if [ "$status" != "$1" ]; then show "$work/fakes.log"; fi
+}
+scan_fakes 0 'no leaks found' "the made-up keys of the tests pass the scan"
+# Real-shaped keys, random and made here, in three of those files.
+printf '\nconst plantedToken = "%s"\n' "$(token)" >>"$fakes/logssecrets_test.go"
+printf '\nconst apiSecret = "%s"\n' "$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)" >>"$fakes/logsread_raw_secrets_test.go"
+# The markers are put together here, so this file holds no key block of its own.
+dashes=-----
+{
+  printf '\n/*\n%sBEGIN OPENSSH PRIVATE KEY%s\n' "$dashes" "$dashes"
+  head -c 280 /dev/urandom | base64 | tr -d '\n' | fold -w 70
+  printf '\n%sEND OPENSSH PRIVATE KEY%s\n*/\n' "$dashes" "$dashes"
+} >>"$fakes/scrub_test.go"
+commit "$fakes" 'real-shaped keys beside the planted ones'
+scan_fakes 1 'leaks found: 3([^0-9]|$)' "a real-shaped key beside the made-up ones is found"
 
 if [ "$failures" -gt 0 ]; then
   echo "lint test: $failures check(s) failed" >&2
