@@ -199,12 +199,12 @@ func (e *engine) prepareHistoryCandidates(ref queueHistoryStepsInput) ([]queueCa
 	if len(ref.Steps) == 0 {
 		return nil, invalidRequest("history_steps.steps must not be empty.")
 	}
-	seen := map[string]bool{}
+	selected := map[string]bool{}
 	for _, name := range ref.Steps {
-		if seen[name] {
+		if selected[name] {
 			return nil, invalidRequest("history_steps.steps must not contain duplicates.")
 		}
-		seen[name] = true
+		selected[name] = true
 	}
 	e.mu.Lock()
 	r := e.getRun(ref.Run)
@@ -224,9 +224,7 @@ func (e *engine) prepareHistoryCandidates(ref queueHistoryStepsInput) ([]queueCa
 		candidate := queueCandidate{name: copy.sourceFile(), from: "history", source: copy.Source, file: copy.sourceFile(), chain: copy.Chain, field: "history_steps.steps", rerun: &rerunOf{Run: ref.Run, Step: name}}
 		for i, current := range r.Steps {
 			if current.Name == name {
-				for _, parent := range parents[i] {
-					candidate.parents = append(candidate.parents, r.Steps[parent].Name)
-				}
+				candidate.parents = selectedParents(r, parents, i, selected)
 				break
 			}
 		}
@@ -307,16 +305,15 @@ func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candid
 	ids, chains := map[string]string{}, map[string]string{}
 	build := queueBuild{raws: make([][]byte, 0, len(candidates))}
 	for _, candidate := range candidates {
-		chain := chains[candidate.chain]
-		if chain == "" {
-			chain = queueNewChain(next)
-			chains[candidate.chain] = chain
-		}
 		var after []string
 		for _, parent := range candidate.parents {
 			if id := ids[parent]; id != "" {
 				after = append(after, id)
 			}
+		}
+		chain := queueHistoryChain(next, after, chains[candidate.chain])
+		if chains[candidate.chain] == "" {
+			chains[candidate.chain] = chain
 		}
 		entry := newQueueAPIEntry(next, candidate, chain, after)
 		var err error

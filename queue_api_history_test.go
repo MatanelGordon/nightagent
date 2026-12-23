@@ -83,6 +83,44 @@ func testQueueAPIHistory(t *testing.T) {
 		}
 	})
 
+	t.Run("a gap in the selection", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		id := finishedHistoryRun(t, e, time.Now(), "manual",
+			historyInboxPrompt(s, "1a-first.md", "First"),
+			historyInboxPrompt(s, "2a-second.md", "Second"),
+			historyInboxPrompt(s, "3a-third.md", "Third"))
+		request := fmt.Sprintf(`{"history_steps":{"run":%q,"steps":["1a-first.md","3a-third.md"]},"new_chain":true}`, id)
+		response, _ := queuePost(t, e, request)
+		if response.Code != http.StatusCreated {
+			t.Fatalf("history with a gap answered %d: %s", response.Code, response.Body)
+		}
+		first, third := e.queue.Entries[0], e.queue.Entries[1]
+		// 3a ran after 1a, through 2a, so it waits for 1a, as removing 2a from the queue would splice it.
+		if len(third.After) != 1 || third.After[0] != first.ID || third.Chain != first.Chain {
+			t.Fatalf("history with a gap: %+v then %+v", first, third)
+		}
+	})
+
+	t.Run("a join without the parent of its chain", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		first := historyInboxPrompt(s, "1a-first.md", "First")
+		second := historyInboxPrompt(s, "1b-second.md", "Second")
+		join := historyInboxPrompt(s, "2a-join.md", "Join")
+		join.After = []string{first.Name, second.Name}
+		id := finishedHistoryRun(t, e, time.Now(), "manual", first, second, join)
+		request := fmt.Sprintf(`{"history_steps":{"run":%q,"steps":["1b-second.md","2a-join.md"]},"new_chain":true}`, id)
+		response, _ := queuePost(t, e, request)
+		if response.Code != http.StatusCreated {
+			t.Fatalf("a join without the parent of its chain answered %d: %s", response.Code, response.Body)
+		}
+		parent, child := e.queue.Entries[0], e.queue.Entries[1]
+		if len(child.After) != 1 || child.After[0] != parent.ID || child.Chain != parent.Chain {
+			t.Fatalf("a join without the parent of its chain: %+v then %+v", parent, child)
+		}
+	})
+
 	t.Run("all or nothing", func(t *testing.T) {
 		s := quietSettings(t, nil)
 		e := idleEngine(t, s)

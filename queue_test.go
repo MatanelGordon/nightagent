@@ -67,6 +67,9 @@ func TestQueueCheck(t *testing.T) {
 			q.Entries[1].Chain = "b"
 		},
 		"wrong join lane": func(q *queueState) { q.Entries[3].Chain = "c"; q.Chains = append(q.Chains, "c") },
+		"two roots in one chain": func(q *queueState) {
+			q.Entries[1].After = nil
+		},
 	}
 	for name, breakQueue := range tests {
 		t.Run(name, func(t *testing.T) {

@@ -112,6 +112,17 @@ func queueCheck(q *queueState) error {
 			return fmt.Errorf("entry %s has unknown chain %q", entry.ID, entry.Chain)
 		}
 	}
+	// A chain is one lane: two first entries would both start at once.
+	roots := map[string]string{}
+	for _, entry := range q.Entries {
+		if len(entry.After) > 0 {
+			continue
+		}
+		if other := roots[entry.Chain]; other != "" {
+			return fmt.Errorf("entries %s and %s both start chain %q", other, entry.ID, entry.Chain)
+		}
+		roots[entry.Chain] = entry.ID
+	}
 	successor := map[string]string{}
 	for _, entry := range q.Entries {
 		seen := map[string]bool{}

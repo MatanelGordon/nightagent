@@ -165,7 +165,11 @@ func TestQueueImport(t *testing.T) {
 		e := idleEngine(t, s)
 		q := &queueState{Revision: newQueueRevision(), Chains: []string{"q"}}
 		for n := 1; n < queueMaxEntries; n++ {
-			q.Entries = append(q.Entries, queueTestEntry(n, fmt.Sprintf("%04d.md", n), "q"))
+			var after []string
+			if n > 1 {
+				after = []string{q.Entries[n-2].ID}
+			}
+			q.Entries = append(q.Entries, queueTestEntry(n, fmt.Sprintf("%04d.md", n), "q", after...))
 		}
 		e.queue = q
 		answer := queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue/import", `{"source":""}`), http.StatusConflict, "queue_full")

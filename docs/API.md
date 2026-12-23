@@ -59,7 +59,7 @@ Choose exactly one origin:
 - `content` uploads bytes and requires `name`; its stored origin is `upload`.
 - `file` reads a regular waiting file from `source` (`""` is the inbox); its stored origin is `source`, and `name` defaults to the file name. A file that is saved again while NightAgent reads it is refused with `invalid_request`, so a mixture of two versions is never queued; send the request again.
 - `history` reads one kept copy; optional `content` is an edited copy and `name` defaults from the step.
-- `history_steps` reads several steps from one run, preserves their links, and requires `new_chain: true`.
+- `history_steps` reads several steps from one run, preserves their links, and requires `new_chain: true`. Where a step's parent is not among them, the step waits for the nearest selected steps before it, as a removal splices the queue, so the steps keep the order they ran in; a step that waits for none starts a chain of its own.
 
 Choose either `new_chain: true` or `after`, with 1 to 26 stable IDs or current labels of last entries. A join waits for every entry in `after`, runs once in a fresh session, and continues along one of its parent lanes. `history`, `import`, and the one-time `upgrade` import are the other stored origins. `from` is therefore one of `upload`, `source`, `history`, `import`, or `upgrade`.
 

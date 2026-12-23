@@ -468,7 +468,11 @@ func TestQueueBytesExact(t *testing.T) {
 			raw = append(raw, '\r', '\n', 0, 0xff)
 		}
 		name := fmt.Sprintf("%03d.md", n)
-		entry := addedQueueEntry(n, name, "a", raw)
+		var after []string
+		if n > 1 {
+			after = []string{next.Entries[len(next.Entries)-1].ID}
+		}
+		entry := addedQueueEntry(n, name, "a", raw, after...)
 		var err error
 		next, err = queueWith(next, entry)
 		must(t, err)
