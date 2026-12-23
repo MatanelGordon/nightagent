@@ -36,6 +36,39 @@ function harness() {
 }
 
 describe('AskPanel', () => {
+  it('keeps answers, row links and follow-up history across a Logs remount until Clear', async () => {
+    const { db, page, chat } = harness();
+    const mount = () => render(AskPanel, { db, page, chat, open: true });
+    const first = mount();
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('textbox'), 'What failed?{enter}');
+    await screen.findByText(/120 tokens/);
+    first.unmount();
+    const second = mount();
+    expect(screen.getByRole('button', { name: 'Open row 16' })).toBeVisible();
+    await user.type(screen.getByRole('textbox'), 'Why?{enter}');
+    expect(chat.start).toHaveBeenLastCalledWith('Why?', expect.any(Object), [
+      { question: 'What failed?', answer: expect.stringContaining('TestBudgetSplit') }
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Clear the conversation' }));
+    second.unmount();
+    mount();
+    expect(screen.queryByText('What failed?')).toBeNull();
+  });
+
+  it('retains partial work but disables old row links if the range changed while away', async () => {
+    const { db, page, chat, question } = harness();
+    question.finished = new Promise(() => undefined);
+    const first = render(AskPanel, { db, page, chat, open: true });
+    await userEvent.setup().type(screen.getByRole('textbox'), 'Partial answer{enter}');
+    first.unmount();
+    db.state.load++;
+    render(AskPanel, { db, page, chat, open: true });
+    expect(screen.getByText('Earlier range')).toBeVisible();
+    expect(screen.getByText('TestBudgetSplit', { selector: 'strong' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Open row 16' })).toBeNull();
+  });
+
   it('is an accessible responsive dialog that closes with Escape', async () => {
     const { db, page, chat } = harness();
     const close = vi.fn();

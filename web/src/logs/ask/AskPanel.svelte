@@ -1,10 +1,18 @@
+<script context="module" lang="ts">
+  import type { ChatHistory } from '../engine/chat-budget';
+  import type { AskPanelProps, ChatEntry } from './contracts';
+
+  const conversations = new WeakMap<AskPanelProps['db'], {
+    load: number; entries: ChatEntry[]; history: ChatHistory; shown: Set<number>;
+  }>();
+</script>
+
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import { NEW_RANGE, QUESTION_CHARS, overviewText, type ChatView } from '../engine';
   import type { ChatQuestion } from '../engine/chat-loop';
-  import type { ChatHistory } from '../engine/chat-budget';
   import AskEntry from './AskEntry.svelte';
-  import type { AskPanelProps, ChatEntry, LookupNode, RecommendedQuery } from './contracts';
+  import type { LookupNode, RecommendedQuery } from './contracts';
   import { recommendedSQL } from './markdown';
 
   export let db: AskPanelProps['db'];
@@ -18,9 +26,10 @@
 
   let field: HTMLTextAreaElement;
   let question = '';
-  let entries: ChatEntry[] = [];
-  let history: ChatHistory = [];
-  let shown = new Set<number>();
+  const saved = conversations.get(db);
+  let entries = saved?.entries ?? [];
+  let history = saved?.history ?? [];
+  let shown = saved?.shown ?? new Set<number>();
   let current: ChatQuestion | null = null;
   let alert = '';
   let suggestions: string[] = [];
@@ -143,13 +152,18 @@
   }
 
   onMount(() => {
+    if (saved && saved.load !== db.state.load) earlierRange();
     page.register('ask', { show(input: unknown = {}) { open = true; question = String((input as { text?: string }).text || '').slice(0, QUESTION_CHARS); void tick().then(() => field?.focus()); }, stop: () => chat.stop(current, NEW_RANGE),
       test: { overviewText }
     } as Parameters<typeof page.register>[1]);
     offs = [page.on('load', earlierRange), page.on('rows', () => { void suggest(); }), page.on('info', value => { infoValue = (value as { chat?: ChatInfo } | null)?.chat; })];
     void suggest();
   });
-  onDestroy(() => { offs.forEach(off => off()); void chat.stop(current, 'Stopped.'); });
+  onDestroy(() => {
+    offs.forEach(off => off());
+    void chat.stop(current, 'Stopped.');
+    conversations.set(db, { load: db.state.load, entries, history, shown });
+  });
 </script>
 
 <svelte:window on:keydown={keydown} />
