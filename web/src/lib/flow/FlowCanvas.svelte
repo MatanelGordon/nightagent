@@ -40,7 +40,7 @@
   }));
 </script>
 
-<div data-flow-canvas class="min-w-[616px] overflow-hidden rounded-panel border border-line bg-ink-950/50" style={`width:${layout.width}px;height:${Math.min(Math.max(layout.height, 260), 620)}px;`}>
+<div data-flow-canvas class="min-w-[616px] max-w-full overflow-hidden rounded-panel border border-line bg-ink-950/50" style={`width:${layout.width}px;height:${Math.min(Math.max(layout.height, 260), 620)}px;`}>
   <SvelteFlow
     id={`chain-${label.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`}
     nodes={flowNodes}
@@ -67,5 +67,5 @@
   :global(.svelte-flow__edge.edge-running path) { stroke-dasharray: 7 6; }
   :global(.svelte-flow__edge.edge-blocked .svelte-flow__edge-textbg) { fill: var(--color-ink-900); }
   :global(.svelte-flow__controls) { border: 1px solid var(--color-line); box-shadow: none; }
-  :global(.svelte-flow__controls-button) { background: var(--color-ink-800); border-color: var(--color-line); fill: var(--color-muted); }
+  :global(.svelte-flow__controls-button) { color: var(--color-muted); background: var(--color-ink-800); border-color: var(--color-line); fill: var(--color-muted); }
 </style>

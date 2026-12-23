@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Show the active choice in the Logs List/SQL switch and the report viewer's view tabs, and keep phone details and Ask panels above the switch.
+- Keep Tonight's graph border inside the page and make its zoom controls visible on the dark background.
 - Fix the new app shell so command-palette navigation respects unsaved drafts, unhealthy services show as offline, status polls cannot overlap, and the active-run shortcut points to the run that owns the execution slot.
 - Replace the browser app with a responsive dark interface across Tonight, Runs, Prompts, Schedules, Settings and Logs. Runs show their chains as a flow or accessible list, Prompts includes Queue, Waiting and History, Settings includes Sources, and the same pages adapt to phone-sized screens while keeping the existing links and keyboard controls.
 - Add a durable next-run queue. Scheduling copies an upload, waiting file or kept history prompt byte for byte; entries can form chains or join several last steps, and a start takes the whole queue into one run. Queue state and prompt copies survive restarts under `results/.queue`. Schedule, read, change, remove and import entries on the Prompts page or through `/api/queue`, see [Queue](docs/API.md#queue).

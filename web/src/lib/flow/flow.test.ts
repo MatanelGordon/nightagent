@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -9,8 +11,14 @@ const nodes: ChainNode[] = [
   { id: 'one', lane: 'a', order: 0, label: '1a-budget.md', state: 'done', attempts: 1, maxAttempts: 3, duration: '6m 48s', href: '#step/run/1a-budget.md', logHref: '#step/run/1a-budget.md', reportHref: '#report/run/1a-budget.md', selectable: true },
   { id: 'two', lane: 'a', order: 1, label: '2a-follow-up.md', state: 'running', summary: 'resumed after a usage limit', attempts: 1, maxAttempts: 3 }
 ];
+const canvasSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/FlowCanvas.svelte'), 'utf8');
 
 describe('chain flow components', () => {
+  it('keeps the graph border in its container and colors the zoom controls', () => {
+    expect(canvasSource).toContain('min-w-[616px] max-w-full');
+    expect(canvasSource).toMatch(/\.svelte-flow__controls-button[^}]+color: var\(--color-muted\)/);
+  });
+
   it('ChainNode exposes a full link label and selection control', async () => {
     const select = vi.fn();
     render(ChainNodeView, { id: 'one', data: { node: nodes[0], selectable: true, onselect: select }, selected: false, standalone: true });
