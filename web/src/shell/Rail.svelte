@@ -4,6 +4,7 @@
   import { primaryNavigation } from './navigation';
 
   export let route: Route;
+  export let online: boolean | undefined = undefined;
 </script>
 
 <aside class="hidden border-r border-line bg-ink-850 tab:sticky tab:top-0 tab:flex tab:h-screen tab:flex-col tab:gap-6 tab:px-3 tab:py-4" aria-label="Main">
@@ -22,6 +23,6 @@
     <a class="rail-link" href="#settings" aria-current={route.section === 'settings' ? 'page' : undefined} aria-label="Settings">
       <Icon name="settings" /><span class="hidden desk:inline">Settings</span>
     </a>
-    <p class="flex h-8 items-center gap-2 px-2.5 text-[12px] text-faint"><i class="dot bg-ok"></i><span class="hidden desk:inline">Service online</span></p>
+    <p class="flex h-8 items-center gap-2 px-2.5 text-[12px] text-faint"><i class={`dot ${online === undefined ? 'bg-faint' : online ? 'bg-ok' : 'bg-bad'}`}></i><span class="hidden desk:inline">Service {online === undefined ? 'checking' : online ? 'online' : 'offline'}</span></p>
   </div>
 </aside>
