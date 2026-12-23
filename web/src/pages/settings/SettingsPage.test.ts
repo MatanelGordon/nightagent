@@ -74,6 +74,20 @@ describe('SettingsPage', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({ method: 'PUT' })));
   });
 
+  it('keeps a numeric setting numeric after it is cleared and retyped', async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await user.click(await screen.findByRole('tab', { name: 'Budget & retries' }));
+    const retries = screen.getByRole('spinbutton', { name: 'Max retries' });
+    await user.clear(retries);
+    await user.type(retries, '1');
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+
+    expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ budget: { max_retries: 1 } })
+    }));
+  });
+
   it('opens help with ARIA, closes it on Escape, and tests saved model settings', async () => {
     const user = userEvent.setup();
     render(SettingsPage);
