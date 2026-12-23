@@ -162,6 +162,56 @@ func TestQueueStart(t *testing.T) {
 		}
 	})
 
+	t.Run("durable before take", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		item := queuedPrompt(36, "only-copy.md", "a", "upload", "", "The only copy")
+		withQueue(t, e, item)
+		sync := syncRunFolder
+		t.Cleanup(func() { syncRunFolder = sync })
+		var synced []string
+		syncRunFolder = func(dir string) error {
+			if committed, _ := filepath.Glob(filepath.Join(s.folder("results"), "*", ".state", "run.json")); len(committed) > 0 {
+				t.Errorf("%s was synced after run.json committed the run", dir)
+			}
+			synced = append(synced, dir)
+			return sync(dir)
+		}
+		r := startQueuedNight(t, e)
+		for _, dir := range []string{s.folder("archive"), s.folder("results"), filepath.Join(s.folder("results"), r.ID), s.folder("responses")} {
+			if !slices.Contains(synced, dir) {
+				t.Errorf("%s was not synced before the queue let go of its prompt; synced %v", dir, synced)
+			}
+		}
+	})
+
+	t.Run("sync fails", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		item := queuedPrompt(37, "kept.md", "a", "upload", "", "Kept in the queue")
+		withQueue(t, e, item)
+		sync := syncRunFolder
+		t.Cleanup(func() { syncRunFolder = sync })
+		syncRunFolder = func(dir string) error {
+			if dir == s.folder("archive") {
+				return errors.New("input/output error")
+			}
+			return sync(dir)
+		}
+		e.mu.Lock()
+		_, err := e.trigger("manual", time.Now())
+		e.mu.Unlock()
+		if err == nil {
+			t.Fatal("a start whose archive could not be synced committed its run")
+		}
+		if len(e.queue.Entries) != 1 || len(e.runs) != 0 {
+			t.Fatalf("queue %+v, runs %d", e.queue.Entries, len(e.runs))
+		}
+		if kept, err := os.ReadFile(filepath.Join(queueDir(s), item.entry.ID, "prompt.md")); err != nil || string(kept) != string(item.raw) {
+			t.Fatalf("queued copy %q (%v)", kept, err)
+		}
+	})
+
 	t.Run("crash after commit", func(t *testing.T) {
 		s := quietSettings(t, nil)
 		e := idleEngine(t, s)

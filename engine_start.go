@@ -331,6 +331,9 @@ func rerunNames(r *run) []string {
 // removeFolder removes a folder of a failed start. Tests replace it.
 var removeFolder = os.RemoveAll
 
+// syncRunFolder makes the new names of a run durable. Tests replace it.
+var syncRunFolder = syncFolder
+
 // discardRun removes the folders of a start that failed before its run.json was
 // written, and returns those that stayed.
 func (e *engine) discardRun(id string) []string {
@@ -370,6 +373,13 @@ func (e *engine) writeRun(id string, now time.Time, items []prompt, source *orig
 	state := filepath.Dir(e.statePath(id))
 	for _, dir := range []string{state, filepath.Join(e.s.folder("responses"), id)} {
 		if err = os.MkdirAll(dir, 0750); err != nil {
+			return nil, err
+		}
+	}
+	// Once run.json exists the queue and the inbox let go of their prompts, so the
+	// archive and the run's folders must outlast a power loss before it is written.
+	for _, dir := range []string{e.s.folder("archive"), e.s.folder("results"), filepath.Dir(state), e.s.folder("responses")} {
+		if err = syncRunFolder(dir); err != nil {
 			return nil, err
 		}
 	}
