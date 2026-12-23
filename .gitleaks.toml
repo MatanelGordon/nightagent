@@ -1,0 +1,36 @@
+# gitleaks configuration: the default rules, plus an allowlist of the made-up keys that the tests plant
+# on purpose. Each entry matches one planted value exactly, as gitleaks reads it (the whole match of a
+# private key, which spans the code around the markers), so a real key in the same file is still
+# found. Add an entry only with a comment saying where the value is and why it is made up.
+# scripts/lint/test.sh checks that these pass and that a real-shaped key beside them does not.
+title = "NightAgent gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up keys that the tests plant on purpose, each matched exactly"
+regexes = [
+  # logsread_ids_test.go (in the history): a made-up session token in a session id.
+  '''^sess-secret-12345678$''',
+  # logsread_raw_secrets_test.go: the made-up value of a variable whose name says secret.
+  '''^keyed-secret-12345678$''',
+  # logssecrets_test.go: a made-up secret of the service account's settings.
+  '''^claude-env-secret-3141$''',
+  # logssecrets_test.go: a made-up GitHub token, spelled out to prove that the log hides it.
+  '''^ghp_LogSecretsTest0123456789abcdefABCDEF$''',
+  # logsread_keystate_test.go: a made-up line of a key body, "…qwertyuiopzxcvbnm1234567890" in base64.
+  '''^QyNTUxOQAAACBhc2RmZ2hqa2xxd2VydHl1aW9wenhjdmJubTEyMzQ1Njc4OTA$''',
+  # logsread_test.go, logsread_follow_test.go: a key block that holds only the header of the format.
+  '''^-----BEGIN OPENSSH PRIVATE KEY-----\\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ\\n-----END OPENSSH PRIVATE KEY-----$''',
+  # logsdownload_test.go: the body "not a real key but it looks like one", in plain text or base64.
+  '''^-----BEGIN RSA PRIVATE KEY-----"\}\]\}\}`,\s+"(not a real key but it looks like one|bm90IGEgcmVhbCBrZXkgYnV0IGl0IGxvb2tzIGxpa2Ugb25l)",\s+"-----END RSA PRIVATE KEY-----$''',
+  # logsdownload_keys_test.go: the markers around three variables that hold a made-up body.
+  '''^-----BEGIN OPENSSH PRIVATE KEY-----\\n"\+body1\+"\\n"\),\s+logDownloadTestShell\(t, 1, body2\+"\\n"\),\s+logDownloadTestShell\(t, 2, body3\+"\\n-----END OPENSSH PRIVATE KEY-----$''',
+  # logsread_keystate_test.go: the markers around the two made-up lines of a key body.
+  '''^-----BEGIN OPENSSH PRIVATE KEY-----"\}\s+if between != "" \{\s+lines = append\(lines, between\)\s+\}\s+return append\(lines, "\[stderr\] "\+logReadTestKeyBody1, "\[stderr\] "\+logReadTestKeyBody2, "\[stderr\] -----END OPENSSH PRIVATE KEY-----$''',
+  # scrub_test.go: the markers and the code up to the next marker; fakeKey makes the body when it runs.
+  '''^-----BEGIN RSA PRIVATE KEY-----", "-----END RSA PRIVATE KEY-----"\s+body := fakeKey\("MIIEowIBAAKCAQEA", 64\)[^\x00]*\slines := \[\]string\{"before", "-----BEGIN OPENSSH PRIVATE KEY-----$''',
+  # .plan/app-logs/reviews/round2-security.md: a review that quotes the markers, from one to the next.
+  '''^-----BEGIN OPENSSH PRIVATE KEY-----`, then `\{"type":"system","subtype":"init",…\}`, then `\[stderr\] b3BlbnNz…` \(the body\), then `\[stderr\] -----END …`\. That order is what [^\x00]*Chunks`: chunk 1 holds `-----BEGIN OPENSSH PRIVATE KEY-----$''',
+]

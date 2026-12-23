@@ -290,7 +290,12 @@ Run any of them as `nightagent -config PATH COMMAND`. Add `-environment PATH` be
 
 ## Development
 
-You need Go 1.21 or later and Node 24; releases are built with Go 1.26.11 and Node 24.24. Install the locked UI dependencies once with `npm --prefix web ci`. Go dependencies are vendored and `GOPROXY` is off; npm uses the cache you configure, and the development zip ships the cache needed for an offline install.
+[![Unit tests](https://github.com/MatanelGordon/nightagent/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/MatanelGordon/nightagent/actions/workflows/tests.yml)
+[![Lint](https://github.com/MatanelGordon/nightagent/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/MatanelGordon/nightagent/actions/workflows/lint.yml)
+
+Every pull request to `main` runs the unit tests, the browser tests and a linter per language. `make lint` checks your changes, `make fmt` fixes formatting, and [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the checks and how to open a pull request.
+
+You need Go 1.21 or later and Node 24; releases are built with Go 1.26.12 and Node 24.24 (the 0.2.0 zip in `release/` was built with Go 1.26.11). Install the locked UI dependencies once with `npm --prefix web ci`. Go dependencies are vendored and `GOPROXY` is off; npm uses the cache you configure, and the development zip ships the cache needed for an offline install.
 
 ```sh
 npm --prefix web ci # install the locked UI dependencies
