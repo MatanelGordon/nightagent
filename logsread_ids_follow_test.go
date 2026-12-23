@@ -64,8 +64,11 @@ func TestLogIDsFollowRestart(t *testing.T) {
 			// A fresh attempt has the id it reports, not the one run.json saved before.
 			logReadTestAppend(t, path, ms(5), logIDsTestFresh, logIDsTestInit("sess-new"), logIDsTestSaid)
 			_, rows, _ := logReadTestRange(t, e, q)
+			if len(rows) != 3 {
+				t.Fatalf("a fresh attempt after a restart, its attempt, init and text: %v", logIDsTestSessions(rows))
+			}
 			for _, row := range rows {
-				if len(rows) < 2 || row.Session != "sess-new" {
+				if row.Session != "sess-new" {
 					t.Fatalf("a fresh attempt after a restart: %v", logIDsTestSessions(rows))
 				}
 			}
