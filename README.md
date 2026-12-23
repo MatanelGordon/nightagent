@@ -6,7 +6,7 @@
 <br>
 
 [![Version](https://img.shields.io/badge/version-0.2.0-f2b84b?style=flat-square&labelColor=161936)](CHANGELOG.md)
-[![Go](https://img.shields.io/badge/go-1.21%2B-00ADD8?style=flat-square&logo=go&logoColor=white&labelColor=161936)](go.mod)
+[![Go](https://img.shields.io/badge/go-1.25%2B-00ADD8?style=flat-square&logo=go&logoColor=white&labelColor=161936)](go.mod)
 ![Linux amd64 and arm64](https://img.shields.io/badge/linux-amd64%20%7C%20arm64-9b9fff?style=flat-square&logo=linux&logoColor=white&labelColor=161936)
 ![Runs fully offline](https://img.shields.io/badge/runtime-fully%20offline-4fd18b?style=flat-square&labelColor=161936)
 ![Runs Claude Code, Codex, Copilot and Pi](https://img.shields.io/badge/runs-Claude%20Code%20%7C%20Codex%20%7C%20Copilot%20%7C%20Pi-d97757?style=flat-square&labelColor=161936)
@@ -293,7 +293,7 @@ Run any of them as `nightagent -config PATH COMMAND`. Add `-environment PATH` be
 
 ## Development
 
-You need Go 1.21 or later; releases are built with Go 1.26.11. Builds never touch the network: dependencies are vendored and `GOPROXY` is off.
+You need Go 1.25 or later; releases are built with Go 1.26.11. Builds never touch the network: dependencies are vendored and `GOPROXY` is off.
 
 ```sh
 make build          # build/nightagent for this machine

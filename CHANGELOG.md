@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Building from source needs Go 1.25 or newer.
 - Add prompt files. A folder named `<stem>.files` beside a waiting prompt is checked for links, special files, path, count and size limits, then copied with it through the queue, run archive, history and Put back. No other neighboring folder is taken or removed. When two waiting files have the same stem, such as `report.md` and `report.txt`, their `report.files` belongs to neither: deleting, renaming or reordering one leaves it in place, and uploads and deletes through the files routes answer 409 `files_shared` until one is renamed. A refused folder leaves the prompt waiting. Scheduling returns `invalid_files` with the path and reason. A by-name start returns `invalid_prompt`. The HTTP API lists, downloads, uploads and deletes waiting files, and reads the queue and kept history copies.
 - Add `folders.context`, shared reference files read live by every step, plus `NIGHTAGENT_FILES_DIR`, `NIGHTAGENT_CONTEXT_DIR`, `{files}`, `{context}`, the configurable folder note and generic `harness.dir_args`. Folder flags stay empty unless a configuration or preset sets them; Claude Code and Copilot presets use `--add-dir`, which also permits editing those folders.
 - **If the share already has a folder named `context`, every step is told about it as soon as it holds a non-dot file or folder.** It may contain secrets. Move or empty it before updating, or set `folders.context: ''`, unless every unattended prompt should be able to read it.

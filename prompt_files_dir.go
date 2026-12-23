@@ -1,8 +1,3 @@
-//go:build go1.25
-
-// The module's go line is older, so this build line lets the file use os.Root,
-// which every supported toolchain has. Only this file touches it.
-
 package main
 
 import (
