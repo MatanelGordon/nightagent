@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -24,6 +27,26 @@ type waitingFile struct {
 	FilesIssue string         `json:"files_issue,omitempty"`
 	parsed     prompt
 }
+
+type sourceListingCacheKey struct {
+	engine *engine
+	id     string
+}
+
+type sourceListingCacheEntry struct {
+	mu        sync.Mutex
+	signature [sha256.Size]byte
+	valid     bool
+	items     []sourceEntry
+	listedAt  time.Time
+}
+
+var sourceListingCache = struct {
+	sync.Mutex
+	items map[sourceListingCacheKey]*sourceListingCacheEntry
+}{items: map[sourceListingCacheKey]*sourceListingCacheEntry{}}
+
+var sourceListingNow = time.Now
 
 func canonicalWaitingSource(id string) string {
 	if id == "" || id == defaultSourceID {
@@ -58,7 +81,7 @@ func (e *engine) waitingFiles(ctx context.Context, sourceID string) ([]waitingFi
 	config := src.Config()
 	ctx, cancel := sourceTimeout(ctx, config.Timeout)
 	defer cancel()
-	entries, err := src.List(ctx)
+	entries, _, err := e.listSourceEntries(ctx, sourceID, src, false)
 	if err != nil {
 		return nil, waitingSourceError(ctx, err)
 	}
@@ -124,6 +147,96 @@ func (e *engine) waitingFiles(ctx context.Context, sourceID string) ([]waitingFi
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
 	return items, nil
+}
+
+// listSourceEntries caches remote listings with a refresh_interval. A forced
+// refresh bypasses that interval, but never causes more than one list in five
+// seconds. The cache lock is independent of engine.mu.
+func (e *engine) listSourceEntries(ctx context.Context, sourceID string, src source, refresh bool) ([]sourceEntry, time.Time, error) {
+	config := src.Config()
+	interval := sourceRefreshInterval(config)
+	key := sourceListingCacheKey{engine: e, id: canonicalWaitingSource(sourceID)}
+	sourceListingCache.Lock()
+	entry := sourceListingCache.items[key]
+	if entry == nil {
+		entry = &sourceListingCacheEntry{}
+		sourceListingCache.items[key] = entry
+	}
+	sourceListingCache.Unlock()
+
+	signature := sourceListingSignature(config)
+	now := sourceListingNow()
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if entry.signature != signature {
+		entry.signature = signature
+		entry.valid = false
+	}
+	if interval > 0 && entry.valid {
+		age := now.Sub(entry.listedAt)
+		if !refresh && age < interval || refresh && age < 5*time.Second {
+			return append([]sourceEntry(nil), entry.items...), entry.listedAt, nil
+		}
+	}
+	items, err := src.List(ctx)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	entry.items = append(entry.items[:0], items...)
+	entry.listedAt = now
+	entry.valid = true
+	return append([]sourceEntry(nil), items...), now, nil
+}
+
+func sourceRefreshInterval(config sourceConfig) time.Duration {
+	kind, ok := sourceKindNamed(config.Kind)
+	if !ok || !kind.Remote {
+		return 0
+	}
+	switch value := config.Fields["refresh_interval"].(type) {
+	case time.Duration:
+		return value
+	case string:
+		interval, _ := time.ParseDuration(value)
+		return interval
+	default:
+		return 0
+	}
+}
+
+func sourceListingSignature(config sourceConfig) [sha256.Size]byte {
+	b, _ := json.Marshal(config)
+	return sha256.Sum256(b)
+}
+
+func invalidateSourceWaitingCache(e *engine, sourceID string) {
+	key := sourceListingCacheKey{engine: e, id: canonicalWaitingSource(sourceID)}
+	sourceListingCache.Lock()
+	entry := sourceListingCache.items[key]
+	sourceListingCache.Unlock()
+	if entry != nil {
+		entry.mu.Lock()
+		entry.valid = false
+		entry.mu.Unlock()
+	}
+}
+
+func sourceWaitingCacheStatus(e *engine, sourceID string) (int, time.Time, bool) {
+	key := sourceListingCacheKey{engine: e, id: canonicalWaitingSource(sourceID)}
+	sourceListingCache.Lock()
+	entry := sourceListingCache.items[key]
+	sourceListingCache.Unlock()
+	if entry == nil {
+		return 0, time.Time{}, false
+	}
+	if !entry.mu.TryLock() {
+		return 0, time.Time{}, false
+	}
+	defer entry.mu.Unlock()
+	if !entry.valid {
+		return 0, time.Time{}, false
+	}
+	return len(entry.items), entry.listedAt, true
 }
 
 // readWaiting returns one stable version selected from the source listing.

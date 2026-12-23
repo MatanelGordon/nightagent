@@ -224,15 +224,21 @@ type wrongInput struct{ error }
 func (w wrongInput) Unwrap() error { return w.error }
 
 func swapPrompts(s *settings, first, second string) error {
+	return swapPromptsPattern(s.folder("inbox"), regexp.MustCompile(s.str("chains", "pattern")), first, second)
+}
+
+func swapPromptsIn(dir, first, second string) error {
+	return swapPromptsPattern(dir, regexp.MustCompile(defaults()["chains"]["pattern"].(string)), first, second)
+}
+
+func swapPromptsPattern(dir string, pattern *regexp.Regexp, first, second string) error {
 	if !safeName(first) || !safeName(second) || first == second {
 		return wrongInput{errors.New("select two distinct prompt files")}
 	}
-	pattern := regexp.MustCompile(s.str("chains", "pattern"))
 	a, b := pattern.FindStringSubmatchIndex(first), pattern.FindStringSubmatchIndex(second)
 	if a == nil || b == nil || a[2] < 0 || b[2] < 0 {
 		return wrongInput{errors.New("filenames must match the chain pattern")}
 	}
-	dir := s.folder("inbox")
 	firstPath, secondPath := filepath.Join(dir, first), filepath.Join(dir, second)
 	for _, path := range []string{firstPath, secondPath} {
 		info, err := os.Lstat(path)

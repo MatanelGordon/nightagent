@@ -208,6 +208,43 @@ func doctor(ctx context.Context, s *settings) error {
 			check(key+" writable", writable(s.folder(key)))
 		}
 	}
+	for _, config := range s.sourceList() {
+		if !config.Enabled {
+			continue
+		}
+		kind, ok := sourceKindNamed(config.Kind)
+		if !ok || kind.Open == nil {
+			check("source "+config.ID+" open", fmt.Errorf("kind %s is unavailable", config.Kind))
+			continue
+		}
+		src, openErr := kind.Open(config, sourceEnv{Settings: s, StateDir: filepath.Join(s.folder("results"), ".sources", config.ID)})
+		if openErr != nil {
+			check("source "+config.ID+" open", openErr)
+			continue
+		}
+		checkCtx, cancel := sourceTimeout(ctx, config.Timeout)
+		health := src.Check(checkCtx)
+		cancel()
+		failed := false
+		for _, result := range health.Checks {
+			var resultErr error
+			if !result.OK {
+				failed = true
+				detail := result.Detail
+				if detail == "" {
+					detail = "check failed"
+				}
+				resultErr = errors.New(detail)
+			}
+			check("source "+config.ID+" "+result.Name, resultErr)
+		}
+		if !health.OK && !failed {
+			check("source "+config.ID, errors.New("check failed"))
+		}
+		for _, warning := range health.Warnings {
+			fmt.Printf("WARN source %s: %s\n", config.ID, warning)
+		}
+	}
 	err = os.MkdirAll(s.folder("logs"), 0750) // The log makes its folder too, and runs without it.
 	if err == nil {
 		err = writable(s.folder("logs"))

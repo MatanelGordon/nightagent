@@ -21,6 +21,13 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | GET /api/prompts/{name}/files/{path...} | Downloads one file as `application/octet-stream` with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`. Links and invalid paths are refused. |
 | PUT /api/prompts/{name}/files/{path...} | Send the file bytes as `application/octet-stream`. The body is staged before the waiting prompt and path are rechecked. Replaces one file, creates real parent folders, answers 413 above `files.max_mb`, and answers 422 `invalid_files` when the resulting folder exceeds a files limit. It answers 200 only once the file and every folder made for it are synced to disk; a folder that cannot be synced answers 500. |
 | DELETE /api/prompts/{name}/files/{path...} | Send `{}` to remove one file. Omit the path to remove the whole files folder. The tree is validated first and links are never followed. PUT and DELETE answer 409 `files_shared` while another waiting file has the same stem; reading still works. |
+| GET /api/sources | Returns the source kinds and the effective source settings, including status and environment locks. Secrets are masked. |
+| POST /api/sources | Adds a source. Send the source object described under [Sources](#sources) with the current sources `ETag` in `If-Match`. |
+| PUT /api/sources/{id} | Replaces one source's settings. Its ID and kind cannot change. Send `If-Match`. |
+| DELETE /api/sources/{id} | Send `{}` with `If-Match`. The built-in `default` source cannot be removed. Existing outputs and claims in a removed source stay there. |
+| POST /api/sources/test | Tests a draft source and returns its reach, read, write and storage-specific checks. This does not save the draft or block status requests. |
+| GET, PUT, DELETE /api/sources/{id}/prompts/{name} | Reads, saves, renames or removes one prompt in a source. The collection route lists that source's prompts. |
+| POST /api/sources/{id}/prompts/reorder | Send two names as for `/api/prompts/reorder`. Only folder sources support reordering. |
 | GET /api/settings | Effective saved values, environment override names, restart state, and `harness_presets`. Secrets are masked. The `logs` section and `folders.logs` are the settings of the [log](LOGS.md#settings). |
 | PUT /api/settings | Accepts a partial set of section and key values; returns saved values and `restart_required`. Older `claude.*` names are stored under `harness`; sending both names of one setting is an error. |
 | POST /api/test/harness | Send `{}`. Runs a tiny prompt with the saved settings. Returns the harness name, its answer and latency. `/api/test/claude` still works. |
@@ -33,6 +40,38 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 A page from `/pages` runs in a sandbox with its own origin. Its inline scripts and styles work. It cannot call this API, read the app, or load anything from the network. NightAgent adds a short script that opens links to other sites in a new tab.
 
 Encode each filename or run ID separately in URL paths. API errors return JSON with an `error` string. A failure of NightAgent or the share, such as a status 500, also writes a `request.failed` record to the [log](LOGS.md); a wrong name or password writes `login.refused`, without the name that was typed.
+
+## Sources
+
+`GET /api/sources` returns an `ETag` header and the same quoted value in `etag`. It also returns `kinds`, whose field descriptions let a client render each kind, and `items`. The built-in `default` item is always first; other items are ordered by descending priority and then ID. A source item has this shape:
+
+```json
+{
+  "id": "team",
+  "kind": "folder",
+  "name": "Team share",
+  "enabled": true,
+  "priority": 70,
+  "schedule_by_name": false,
+  "snapshot": "move",
+  "read_only": false,
+  "timeout": "30s",
+  "fields": {"path":"/mnt/team","inbox":"inbox","outputs":"outputs"},
+  "builtin": false,
+  "environment": {"path":"NIGHTAGENT_SOURCE_TEAM_PATH"},
+  "status": {"waiting":3,"listed_at":"2026-12-23T16:00:00Z","publishing":0}
+}
+```
+
+Send the same object without `builtin`, `environment` or `status` to create or replace a source. The fields specific to its kind stay inside `fields`. Every create, replace and delete requires the current quoted `etag` in `If-Match`: a missing header answers 428 `precondition_required`, and an old one answers 412 `revision_changed`. A successful mutation returns the new `etag` and an `ETag` header. Source changes apply without restarting NightAgent and are recorded as `settings.changed`.
+
+Secret fields are returned as `"••••••••"`. Sending that mask back keeps the stored value; sending an empty string clears it. Values named in `environment` are read-only: a mutation ignores their submitted values and preserves the configuration file. Neither source errors nor `settings.changed` include a secret value.
+
+`POST /api/sources/test` accepts a draft item without `If-Match`. For an existing ID, a masked secret is filled from its saved setting. The result is `{ok,checks,warnings}`; a reachable source whose permission or conditional-write check fails still answers HTTP 200 with `ok: false`. An invalid draft answers 400. The check has the draft's timeout and runs without the engine lock, so run status and completions continue while a remote store is slow.
+
+`GET /api/sources/{id}/prompts` has the same prompt fields as `/api/prompts` plus `held`, which says another committed claim still owns the prompt. A prompt with attachments has `has_files: true`. Remote listings use the source's `refresh_interval`; `?refresh=1` asks for a fresh listing, limited to one source list every five seconds. Saves invalidate the cached listing. `default` uses the original `/api/prompts` handlers and behavior.
+
+For a source prompt, PUT accepts `{"content":"...","original":"..."}` as the default prompt API does. A rename writes the new name, moves its prompt files and then removes the old name. DELETE accepts `{}` and removes its prompt files. A read-only source answers 409 `read_only`; a duplicate name answers 409 `name_taken`; an unavailable source answers retryable 503 `source_unavailable`. Reordering is available only for folder sources.
 
 ## Queue
 
