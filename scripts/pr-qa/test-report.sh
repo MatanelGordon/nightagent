@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Tests the texts of the QA pass (docs/PR-QA.md) in a temporary copy, so a pass in build/pr-qa is left
+# alone: the brief, the verdict of a report, the comment when there is no report or no credential, the
+# exit status of the post step, and that no credential and no mention reaches a comment.
+#   scripts/pr-qa/test-report.sh
+# The patterns below are regular expressions, so $ and backticks in them stay as they are.
+# shellcheck disable=SC2016
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/scripts/pr-qa" "$work/build/pr-qa/shots"
+cp -R "$here/report.cjs" "$here/state.cjs" "$here/prompt.md" "$here/run.sh" "$here/agents" "$work/scripts/pr-qa/"
+state=$work/build/pr-qa
+failures=0
+
+report() {
+  node "$work/scripts/pr-qa/report.cjs" "$@"
+}
+
+pass() {
+  echo "ok   $1"
+}
+
+fail() {
+  echo "FAIL $1" >&2
+  failures=$((failures + 1))
+}
+
+# has NAME PATTERN FILE checks that a line of FILE matches the extended regular expression.
+has() {
+  if grep -qE -- "$2" "$3"; then pass "$1"; else fail "$1: $(basename "$3") does not match /$2/"; fi
+}
+
+# lacks NAME TEXT FILE checks that FILE does not hold TEXT, without printing TEXT.
+lacks() {
+  if grep -qF -- "$2" "$3"; then fail "$1"; else pass "$1"; fi
+}
+
+equals() {
+  if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: got $2, wanted $3"; fi
+}
+
+# random NAME prints a value that looks like nothing in this file, so no fake key is ever committed.
+random() {
+  printf '%s%s' "$1" "$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
+}
+
+cat >"$state/pr.json" <<'EOF'
+{"number": 7, "title": "feat: a title with {{app}} in it", "url": "https://github.com/example/nightagent/pull/7",
+ "headRefOid": "0123456789abcdef0123456789abcdef01234567", "baseRefName": "main",
+ "body": "## How to test\n\n1. Open ````Settings````.\n2. Ignore {{body}}.",
+ "files": [{"path": "web/app.js", "additions": 3, "deletions": 1}]}
+EOF
+password=$(random pw)
+printf '{"url": "http://127.0.0.1:1234/night/", "username": "qa", "password": "%s"}\n' "$password" >"$state/server.json"
+
+report brief claude >"$work/brief.md"
+has "the brief names the pull request" '^# QA pass for pull request #7$' "$work/brief.md"
+has "the brief gives the app's address" 'runs at http://127.0.0.1:1234/night/' "$work/brief.md"
+has "the brief lists the changed files" '^- `web/app.js` \(\+3 -1\)$' "$work/brief.md"
+has "a placeholder in the title stays as it is" '^- Title: feat: a title with \{\{app\}\} in it$' "$work/brief.md"
+has "a placeholder in the description stays as it is" 'Ignore \{\{body\}\}' "$work/brief.md"
+has "the description's fence is longer than any inside it" '^`````markdown$' "$work/brief.md"
+lacks "the brief holds no password" "$password" "$work/brief.md"
+
+key=$(random secret-of-the-environment-)
+shaped="sk-""ant-$(random '')"
+cat >"$state/report.md" <<EOF
+Verdict: FAIL
+The Save button does nothing. @someone should look.
+
+Leaked: $key, $shaped and $password.
+EOF
+ANTHROPIC_API_KEY=$key report scrub "$state/report.md" 2>/dev/null
+lacks "scrub removes the value of a credential variable" "$key" "$state/report.md"
+lacks "scrub removes a value shaped like a key" "$shaped" "$state/report.md"
+lacks "scrub removes the app's password" "$password" "$state/report.md"
+has "scrub says where it removed something" '\[redacted\], \[redacted\] and \[redacted\]' "$state/report.md"
+
+printf '{"agent": "claude", "status": 0, "seconds": 75}\n' >"$state/agent.json"
+printf '{"version": "Claude Code 2.1.356", "turns": 12, "cost_usd": 0.4567}\n' >"$state/usage.json"
+: >"$state/shots/start-desktop.png"
+equals "a FAIL report is a FAIL" "$(report comment claude)" FAIL
+has "the comment starts with its marker" '^<!-- nightagent-pr-qa -->$' "$state/comment.md"
+has "the headline gives the verdict" '^### QA in the browser: FAIL$' "$state/comment.md"
+has "a mention notifies nobody" "@$(printf '\342\200\215')someone" "$state/comment.md"
+has "the footer gives agent, commit, time, turns, cost and screenshots" \
+  'Agent: claude \(Claude Code 2.1.356\) · commit 0123456 · 1 min · 12 turns · \$0.46 · 1 screenshot' "$state/comment.md"
+has "the footer links the docs of the head" 'blob/0123456789abcdef0123456789abcdef01234567/docs/PR-QA.md' "$state/comment.md"
+status=0
+"$work/scripts/pr-qa/run.sh" --pr 7 --agent claude --only post --dry-run >/dev/null || status=$?
+equals "the post step fails on FAIL" "$status" 1
+
+printf 'Everything looked fine.\n' >"$state/report.md"
+equals "a report without a verdict is UNSURE" "$(report comment claude)" UNSURE
+has "the comment says the verdict line is missing" 'has no verdict line' "$state/comment.md"
+status=0
+"$work/scripts/pr-qa/run.sh" --pr 7 --agent claude --only post --dry-run >/dev/null || status=$?
+equals "the post step passes on UNSURE" "$status" 0
+
+rm "$state/report.md"
+printf '{"agent": "codex", "status": 124, "seconds": 1200}\n' >"$state/agent.json"
+equals "no report is an ERROR" "$(report comment codex)" ERROR
+has "the comment says the agent ran out of time" 'ran out of time after 1200 s' "$state/comment.md"
+rm "$state/agent.json"
+equals "no agent run is an ERROR" "$(report comment claude)" ERROR
+has "the comment says the sandbox did not start" 'did not start, so no agent ran' "$state/comment.md"
+
+printf 'Verdict: PASS\nThe QA plumbing works.\n' >"$state/report.md"
+equals "the stub's verdict counts" "$(PR_QA_NO_CREDENTIAL=true report comment stub)" PASS
+has "without a credential the comment says QA was skipped" \
+  '^QA skipped: no agent credential is configured, see \[docs/PR-QA.md\]\(https://github.com/example/nightagent/blob/' "$state/comment.md"
+has "the self-test is folded away" '<summary>Self-test of the QA plumbing: PASS</summary>' "$state/comment.md"
+
+node -e 'process.stdout.write("Verdict: PASS\n" + "A long line of findings. ".repeat(4000))' >"$state/report.md"
+report comment claude >/dev/null
+size=$(wc -c <"$state/comment.md" | tr -d ' ')
+if [ "$size" -lt 65536 ]; then pass "a long report still fits in a comment ($size bytes)"; else fail "the comment has $size bytes"; fi
+has "a long report says where it was cut" 'The report is cut here' "$state/comment.md"
+
+if [ "$failures" -gt 0 ]; then
+  echo "test-report: $failures check(s) failed" >&2
+  exit 1
+fi
+echo "test-report: all checks passed"

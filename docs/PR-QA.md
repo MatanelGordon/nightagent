@@ -85,7 +85,7 @@ node scripts/pr-qa/browse.cjs check
 scripts/pr-qa/run.sh --pr 12 --only stop
 ```
 
-`scripts/pr-qa/test-browse.sh` tests the helper itself on the planted pages in `testdata/pr-qa/pages`: a clean page passes `check`, and a page that scrolls sideways, logs an error, breaks its CSP, misses a file and calls another host fails it.
+Two scripts test the QA pass itself, and the workflow runs both before the app starts. `scripts/pr-qa/test-browse.sh` tests the helper on the planted pages in `testdata/pr-qa/pages`: a clean page passes `check`, and a page that scrolls sideways, logs an error, breaks its CSP, misses a file and calls another host fails it. `scripts/pr-qa/test-report.sh` tests the brief, the verdicts, the comment and the scrubbing of credentials.
 
 ## The browser helper
 
@@ -133,14 +133,14 @@ A pass starts on every push to a pull request that is not a draft. A new push ca
 
 ## Files
 
-| File                                                  | What it is                                                                 |
-| ----------------------------------------------------- | -------------------------------------------------------------------------- |
-| `.github/workflows/pr-qa.yml`                         | The workflow.                                                              |
-| `scripts/pr-qa/run.sh`                                | The six steps, for CI and for your machine.                                |
-| `scripts/pr-qa/serve.sh`                              | Builds and serves NightAgent in the sandbox.                               |
-| `scripts/pr-qa/browse.cjs`, `keeper.cjs`, `state.cjs` | The browser helper.                                                        |
-| `scripts/pr-qa/prompt.md`                             | The agent's instructions and the report's format.                          |
-| `scripts/pr-qa/report.cjs`                            | Writes the brief and the comment, and scrubs credentials.                  |
-| `scripts/pr-qa/agents/*.sh`                           | One adapter per agent CLI, and the stub.                                   |
-| `scripts/pr-qa/package.json`                          | Puppeteer, pinned, with its lock file.                                     |
-| `scripts/pr-qa/test-browse.sh`, `testdata/pr-qa/`     | The helper's own test, its planted pages and the sandbox's sample prompts. |
+| File                                                                | What it is                                                                    |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `.github/workflows/pr-qa.yml`                                       | The workflow.                                                                 |
+| `scripts/pr-qa/run.sh`                                              | The six steps, for CI and for your machine.                                   |
+| `scripts/pr-qa/serve.sh`                                            | Builds and serves NightAgent in the sandbox.                                  |
+| `scripts/pr-qa/browse.cjs`, `keeper.cjs`, `state.cjs`               | The browser helper.                                                           |
+| `scripts/pr-qa/prompt.md`                                           | The agent's instructions and the report's format.                             |
+| `scripts/pr-qa/report.cjs`                                          | Writes the brief and the comment, and scrubs credentials.                     |
+| `scripts/pr-qa/agents/*.sh`                                         | One adapter per agent CLI, and the stub.                                      |
+| `scripts/pr-qa/package.json`                                        | Puppeteer, pinned, with its lock file.                                        |
+| `scripts/pr-qa/test-browse.sh`, `test-report.sh`, `testdata/pr-qa/` | The tests of the QA pass, the planted pages and the sandbox's sample prompts. |

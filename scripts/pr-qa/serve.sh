@@ -112,7 +112,10 @@ stop() {
     rm -f "$pids_file"
   fi
   if [ -f "$dir_file" ]; then
-    rm -rf "$(cat "$dir_file")"
+    local dir
+    dir=$(cat "$dir_file")
+    # Only the folder that start made.
+    case $dir in */nightagent-qa.*) rm -rf "$dir" ;; esac
     rm -f "$dir_file"
   fi
   rm -f "$server_file"

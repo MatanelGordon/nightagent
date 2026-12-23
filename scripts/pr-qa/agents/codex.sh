@@ -32,6 +32,7 @@ unset OPENAI_API_KEY
 args=(
   exec
   --cd "$root"
+  --skip-git-repo-check
   --sandbox workspace-write
   --ephemeral
   --color never
