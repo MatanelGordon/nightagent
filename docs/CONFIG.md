@@ -141,7 +141,7 @@ The environment overrides are `NIGHTAGENT_FILES_MAX_MB`, `NIGHTAGENT_FILES_MAX_C
 
 `folders.context` accepts an absolute path or a path relative to the share. It defaults to `context` inside the share. NightAgent creates it when possible and reads it live for every attempt. It never copies shared context into a queue entry or run. The prompt file count and size limits do not apply to shared context. An empty folder, or one containing only dot names, is not exposed to a step. Set the path to an empty string to disable it.
 
-Context can contain secrets that every prompt can read. Add content only when every unattended prompt should receive it. An explicitly configured context folder must not overlap the inbox, scheduled, archive, results or responses folders. `NIGHTAGENT_FOLDERS_CONTEXT` overrides the setting. If the default overlaps an older layout, or the folder is unavailable, NightAgent logs `prompt.context_unavailable` and continues without it. A settings save retries creation. Schedule again uses the current contents.
+Context can contain secrets that every prompt can read. Add content only when every unattended prompt should receive it. An explicitly configured context folder must not overlap the inbox, scheduled, archive, results or responses folders, also once symbolic links in their paths are followed: a context path whose parent links into the archive is refused like the archive itself. `NIGHTAGENT_FOLDERS_CONTEXT` overrides the setting. If the default overlaps an older layout, or the folder is unavailable, NightAgent logs `prompt.context_unavailable` and continues without it. A settings save retries creation. Schedule again uses the current contents.
 
 ### Front matter
 

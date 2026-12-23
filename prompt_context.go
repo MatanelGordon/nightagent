@@ -18,6 +18,9 @@ func contextFolder(s *settings) string {
 	return path
 }
 
+// checkedContextFolder is the context folder when it is apart from the share's
+// other folders, compared as written and with links resolved, so a linked
+// parent cannot place it inside one of them.
 func checkedContextFolder(s *settings) (string, error) {
 	if s.str("folders", "context") == "" {
 		return "", nil
@@ -26,16 +29,34 @@ func checkedContextFolder(s *settings) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	real := resolvedFolder(path)
 	for _, key := range append(slices.Clone(shareFolders), "scheduled") {
 		other, err := filepath.Abs(s.folder(key))
 		if err != nil {
 			return "", err
 		}
-		if contains(path, other) || contains(other, path) {
+		otherReal := resolvedFolder(other)
+		if contains(path, other) || contains(other, path) || contains(real, otherReal) || contains(otherReal, real) {
 			return "", fmt.Errorf("folders.context must be separate from folders.%s", key)
 		}
 	}
 	return path, nil
+}
+
+// resolvedFolder resolves the links in the part of an absolute path that can
+// be resolved and keeps the rest as written, so a folder not made yet compares
+// by where it will be made.
+func resolvedFolder(path string) string {
+	var rest []string
+	for current := path; ; current = filepath.Dir(current) {
+		if real, err := filepath.EvalSymlinks(current); err == nil {
+			return filepath.Join(append([]string{real}, rest...)...)
+		}
+		if filepath.Dir(current) == current {
+			return path
+		}
+		rest = append([]string{filepath.Base(current)}, rest...)
+	}
 }
 
 func (e *engine) prepareContext() { e.ensureContext(true) }

@@ -8,8 +8,9 @@
 - [x] Review R1.3: a non-null archived files manifest cannot silently run without its directory.
       CHECK: make test-only TESTS="TestPromptFilesHarness TestPromptFilesArchiveLink"
       EVIDENCE: 2026-12-23, exit 0; TestPromptFilesHarness/archived_files_gone failed first for a missing, thinned and replaced copy.
-- [ ] Review R1.4: context validation rejects symlinked parents and actual overlap with managed folders.
+- [x] Review R1.4: context validation compares the folders after resolving links, so a linked parent cannot hide an overlap.
       CHECK: make test-only TESTS="TestPromptContext"
+      EVIDENCE: 2026-12-23, exit 0; TestPromptContext/linked_parent failed first for a linked context parent and a linked archive.
 - [ ] Review R1.5: prompts that map to the same files stem cannot mutate one another's attachments.
       CHECK: make test-only TESTS="TestPromptFilesRename TestPromptFilesDelete TestPromptFilesAPI"
 - [x] Review R1.6: successful prompt-file uploads durably commit the file and newly-created directories.
