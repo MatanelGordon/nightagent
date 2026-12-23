@@ -46,6 +46,6 @@ These checks run on every pull request to `main`: **Unit tests**, one **Lint** j
 
 ## Secrets
 
-Never commit a token, key, password or credential, not even a test one that looks real. Workflows read secrets only through `${{ secrets.NAME }}`. If a secret reaches a commit, treat it as leaked: revoke it first, then ask for the history to be cleaned. A fake key that a test needs on purpose goes in the allowlist of `.gitleaks.toml`, with a comment that says why.
+Never commit a token, key, password or credential, not even a test one that looks real. Workflows read secrets only through `${{ secrets.NAME }}`, and only from `main`: the QA agent's credential is a secret of the `pr-qa` environment, which serves `main` alone (see [docs/PR-QA.md](docs/PR-QA.md)). If a secret reaches a commit, treat it as leaked: revoke it first, then ask for the history to be cleaned. A fake key that a test needs on purpose goes in the allowlist of `.gitleaks.toml`, with a comment that says why.
 
 Report a vulnerability privately, as [SECURITY.md](SECURITY.md) describes.

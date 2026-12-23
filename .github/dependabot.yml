@@ -24,3 +24,12 @@ updates:
     open-pull-requests-limit: 3
     commit-message:
       prefix: chore
+
+  # The browser helper of the QA pass on pull requests (docs/PR-QA.md).
+  - package-ecosystem: npm
+    directory: /scripts/pr-qa
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore

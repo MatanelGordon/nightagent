@@ -6,7 +6,7 @@ export GOPROXY = off
 export GOSUMDB = off
 export GOTOOLCHAIN = local
 
-.PHONY: build fixtures test test-only test-race event-docs e2e e2e-logs docker-e2e dist toolchains offline-check lint lint-all fmt hooks
+.PHONY: build fixtures test test-only test-race event-docs e2e e2e-logs docker-e2e dist toolchains offline-check lint lint-all fmt hooks pr-qa
 
 build:
 	mkdir -p build
@@ -69,3 +69,8 @@ fmt:
 # Runs make fmt's checks before every commit in this clone (opt in).
 hooks:
 	git config core.hooksPath scripts/git-hooks
+
+# The QA pass of CI on a pull request, on this machine (docs/PR-QA.md): gh pr checkout 12, then
+# make pr-qa PR=12 AGENT=claude|codex|stub. It prints the comment; POST=1 posts it.
+pr-qa:
+	scripts/pr-qa/run.sh --pr "$(PR)" --agent "$(or $(AGENT),claude)" $(if $(POST),,--dry-run)

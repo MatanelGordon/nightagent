@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Every pull request to `main` gets a QA pass: a coding agent (Claude Code, or Codex) reads the description, tests the app in a real browser, function and looks at desktop and phone widths, and posts its verdict with screenshots as one comment. Only workflows from `main` hold its credential, and the pull request's app runs in a container without it. `make pr-qa PR=12` runs the same pass on your machine. See [docs/PR-QA.md](docs/PR-QA.md).
 - Every pull request to `main` now runs a linter per language, a secret scan, a Go vulnerability check and CodeQL, with `make lint`, `make lint-all` and `make fmt` to run them yourself. They fail only on problems beyond a baseline, so old code is fixed when touched. Added `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md` (the guide for any coding agent), issue and pull request templates, Dependabot and an optional pre-commit hook (`make hooks`).
 - The app has a favicon: the moon of its sidebar.
 - Add an optional Docker image that runs no coding agent itself. It sends every prompt over SSH to Claude Code or Codex on another machine, streams the session back, and copies the files the agent made into the share. It is about 25 MB, runs as a non-root user, and keeps the share and configuration in volumes. `docker-compose.yml` is a ready example. See [Docker and SSH](docs/DOCKER.md).
