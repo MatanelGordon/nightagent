@@ -21,7 +21,7 @@ The installer never changes your own `settings.json`, and never replaces a value
 
 ## Inside the zip
 
-Static Linux x86-64 and ARM64 binaries, the Node 24 program for both, service and standalone installers, complete vendored Go source and embedded UI, which carries SQLite and the Monaco editor for the Logs page, templates, example prompts, Go 1.26.11 toolchain archives for both architectures, and checksums. The prebuilt NightAgent runs independently of Go, RPMs, Node, and Python packages. Only JavaScript schedules use Node. The installer adds the included one when the host has no working Node. Git is required for managed worktrees. The release carries no Claude and no vLLM: the harness and the model server come from your network.
+Static Linux x86-64 and ARM64 binaries, the Node 24 program for both, service and standalone installers, complete vendored Go source and embedded UI, which carries SQLite and the Monaco editor for the Logs page, templates, example prompts, Go 1.26.11 toolchain archives for both architectures, and checksums. The prebuilt NightAgent runs independently of Go, RPMs, Node, and Python packages. Only JavaScript schedules use Node. The installer adds the included one when the host has no working Node. NightAgent runs no Git: it works for the whole machine, in `harness.workdir` or the `workdir` of a prompt. The release carries no Claude and no vLLM: the harness and the model server come from your network.
 
 - [Configuration](CONFIG.md)
 - [Operations and troubleshooting](OPERATIONS.md)
@@ -44,7 +44,7 @@ sudo systemctl restart nightagent
 ```
 
 1. Edit the files in `src/`, and only there: the installer checks every other file of the release against `SHA256SUMS`. Add a suffix to `const version` in `src/config.go`, such as `"0.2.0-local1"`. `nightagent version` and the `service.started` record of the log then show which program runs.
-2. Run `sh ./test.sh`. It builds a fake Claude and a fake vLLM from the source in `src/testdata`, runs the Go tests against them, then checks the syntax of the page's JavaScript. It needs Git, as NightAgent does.
+2. Run `sh ./test.sh`. It builds a fake Claude and a fake vLLM from the source in `src/testdata`, runs the Go tests against them, then checks the syntax of the page's JavaScript. It needs no Git.
 3. Run `sh ./rebuild.sh`. It compiles `src/` to `src/build/nightagent`.
 4. Run `install.sh --program src/build/nightagent` with the options of your first installation: `--user ACCOUNT` if you chose one, or `--prefix DIR --no-systemd` for an installation without systemd. The installer runs the new program once as the account of the service, never as root, and refuses it unless it answers as NightAgent. It keeps your settings and the share, as an update does. Then restart the service.
 
@@ -70,4 +70,4 @@ The prebuilt Linux binaries were compiled with Go 1.26.11, whose documented Linu
 
 `make test` runs unit and simulated integration tests. `make e2e` uses Playwright Core and a local Chromium binary. Set `NIGHTAGENT_PLAYWRIGHT` to a local Playwright Core module path and `NIGHTAGENT_CHROMIUM` to a compatible browser if needed. The suite writes desktop and phone screenshots to `docs/screenshots` or `NIGHTAGENT_SCREENSHOTS`. `make offline-check` verifies the distributable and runs the packaged smoke test on Linux.
 
-The release was cross-built on macOS. Its unit and in-process HTTP integration tests cover run recovery, worktrees, reports, and SSE. Playwright covers the browser workflow at desktop and phone widths and checks for external requests. The bundle includes Space Grotesk for headings, Inter for body text, and JetBrains Mono for paths and logs. The licences of these and of SQLite and Monaco are in `LICENSES/`.
+The release was cross-built on macOS. Its unit and in-process HTTP integration tests cover run recovery, reports, and SSE. Playwright covers the browser workflow at desktop and phone widths and checks for external requests. The bundle includes Space Grotesk for headings, Inter for body text, and JetBrains Mono for paths and logs. The licences of these and of SQLite and Monaco are in `LICENSES/`.

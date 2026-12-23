@@ -22,6 +22,13 @@ func init() {
 			}
 		}
 	}
+	// The removed settings are read too, to warn about them (Review R2.2).
+	for _, name := range removedSettingNames() {
+		section, key, _ := strings.Cut(name, ".")
+		for _, variable := range envNames(section, key) {
+			os.Unsetenv(variable)
+		}
+	}
 }
 
 // shellSettings is what the test below runs with as if a shell had set it.

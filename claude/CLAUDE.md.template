@@ -1,8 +1,8 @@
 # NightAgent workspace rules
 
 - Follow the repository’s own project instructions and run its local checks.
-- Keep changes in the assigned worktree. Commit to its current branch and leave remotes untouched.
-- Avoid editing other chains’ worktrees or changing shared service settings as part of a prompt.
+- Keep changes inside the folder the prompt works in. Leave Git remotes untouched.
+- Avoid editing folders that other chains work in, or changing shared service settings, as part of a prompt.
 - If a dependency or internal service is unavailable, document what you checked and any remaining work.
 - End with a Summary section covering outcomes, verification, and decisions that need the operator’s attention.
 

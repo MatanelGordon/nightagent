@@ -85,8 +85,8 @@ waits out usage limits, resumes the same session, and has a report ready by morn
   </tr>
   <tr>
     <td valign="top">
-      <h3>🌿 Git worktrees, no pushes</h3>
-      A chain that names a repository works in its own worktree, on a <code>night/{date}/chain-{chain}</code> branch. A pre-push hook blocks <code>git push</code> unless you turn that off.
+      <h3>🖥️ Made for the whole machine</h3>
+      Prompts work wherever you point them: no repository to set up, no Git needed. <code>{branch}</code> in a prompt becomes a branch name such as <code>night/{date}/chain-{chain}</code>, for the agent to use if it commits.
     </td>
     <td valign="top">
       <h3>🛡️ Leaves your Claude config alone</h3>
@@ -189,7 +189,7 @@ A prompt can start with optional YAML front matter:
 
 ```markdown
 ---
-repo: /srv/git/my-service
+workdir: /srv/my-service
 model: opus
 timeout: 1h15m
 max_retries: 1
@@ -199,8 +199,7 @@ Review the project and write a short implementation plan.
 
 | Field | What it does |
 | --- | --- |
-| `repo` | Local Git repository. The chain works in its own managed worktree. |
-| `workdir` | Working directory. With `repo`, a subdirectory of the worktree. |
+| `workdir` | The folder the harness works in. |
 | `model` | Passed to the harness as `--model`. |
 | `timeout` | Time limit per attempt, such as `25m` or `1h15m`. |
 | `max_retries` | Retries after an ordinary failure. `0` turns them off. |
@@ -251,8 +250,8 @@ schedule:
   start: '17:00'        # snapshot the inbox and start running
   stop_after: '07:30'   # start no new attempts after this
 chains:
-  max_parallel_chains: 2
-  never_push: true      # pre-push hook in managed worktrees
+  max_parallel_chains: 2   # prompts that run at once
+  branch_pattern: 'night/{date}/chain-{chain}'   # what {branch} becomes in a prompt
 report:
   url: http://vllm.internal:8000/v1
   model: your-model
@@ -309,7 +308,7 @@ Every pull request to `main` runs `make test`, and the tests of the log with the
 | --- | --- |
 | `main.go` | Command line and commands |
 | `engine.go`, `engine_*.go` | Run state and recovery; starting runs (`engine_start.go`), dispatch and step changes (`engine_dispatch.go`), pause, retry and cancel (`engine_control.go`) |
-| `runner.go`, `runner_*.go` | The harness process and usage limits; attempts (`runner_attempt.go`), their end and retries (`runner_complete.go`), Git worktrees (`runner_git.go`) |
+| `runner.go`, `runner_*.go` | The harness process and usage limits; attempts (`runner_attempt.go`), their end and retries (`runner_complete.go`) |
 | `harness.go`, `harnessoutput.go` | The harness command, presets and reading its output |
 | `prompts.go` | Prompt names and front matter |
 | `recurring*.go` | Recurring prompts: definitions, dates, scripts, files, state, dispatch and API |

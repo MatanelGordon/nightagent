@@ -82,7 +82,7 @@ docker run -d --name nightagent -p 127.0.0.1:8080:8080 \
 
 The image's default configuration already runs every prompt through `nightagent-ssh`. An empty `/config` volume gets it as `nightagent.yaml`, and the Settings page edits it there. `NIGHTAGENT_*` variables override it, as on any install, and Settings shows them as read-only. Set the schedule's time zone, the report model and Basic Auth there or in `docker-compose.yml`.
 
-`docker compose exec nightagent nightagent -config /config/nightagent.yaml doctor` checks the setup. It reports `FAIL Git executable`, because the image has no Git: prompts run on the remote machine, so leave `repo` out of their front matter. The other lines apply.
+`docker compose exec nightagent nightagent -config /config/nightagent.yaml doctor` checks the setup. It passes without Git: NightAgent runs no Git, and the prompts run on the remote machine.
 
 ## Settings
 
