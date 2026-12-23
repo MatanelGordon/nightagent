@@ -101,8 +101,9 @@ put() { # MODE SOURCE DESTINATION
 cannot_write() { printf '%s cannot write %s. Correct the owner and install again.\n' "${account:-This account}" "$1" >&2; }
 
 umask 027
-# The source in src/ is there to be changed, and nothing is installed from it.
-( cd "$archive" && grep -v '^[0-9a-f]*  \./src/' SHA256SUMS | sha256sum -c --quiet - )
+# Developer source, caches and toolchains are never installed. The runtime
+# tree is still verified before any of it is copied into place.
+( cd "$archive" && grep -v -e '^[0-9a-f]*  \./src/' -e '^[0-9a-f]*  \./npm-cache/' -e '^[0-9a-f]*  \./toolchain/' SHA256SUMS | sha256sum -c --quiet - )
 if [ "$service" = 1 ]; then
   incoming=$(mktemp -d /tmp/nightagent-install.XXXXXX)
   trap 'rm -rf "$incoming"' EXIT

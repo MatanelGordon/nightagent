@@ -1,0 +1,60 @@
+name: Refresh UI distribution
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: ui-dist-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    name: Build web/dist
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version: '24.24.0'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - run: npm --prefix web run check
+      - run: npm --prefix web test
+      - run: npm --prefix web run build
+      - name: Commit generated UI on an automation branch
+        id: commit
+        env:
+          UI_BRANCH: automation/ui-dist-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          git config user.name NightAgent
+          git config user.email nightagent@example.com
+          git add -f -A web/dist
+          if git diff --cached --quiet; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git switch -c "$UI_BRANCH"
+          git commit -m 'chore: refresh web distribution'
+          git push origin "HEAD:refs/heads/$UI_BRANCH"
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+          echo "branch=$UI_BRANCH" >> "$GITHUB_OUTPUT"
+      - name: Open the generated UI pull request
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UI_BRANCH: ${{ steps.commit.outputs.branch }}
+        run: |
+          gh pr create \
+            --base main \
+            --head "$UI_BRANCH" \
+            --title 'chore: refresh web distribution' \
+            --body 'Builds and commits `web/dist` from the merged UI source. Authored by NightAgent.'
