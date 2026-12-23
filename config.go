@@ -411,12 +411,19 @@ func atomicAs(path string, b []byte, mode os.FileMode, owner *syscall.Stat_t) er
 		return err
 	}
 	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
+	if err == nil {
+		defer dir.Close()
+		err = dir.Sync()
 	}
-	defer dir.Close()
-	return dir.Sync()
+	if err != nil {
+		return fmt.Errorf("%w: %w", errUnsynced, err)
+	}
+	return nil
 }
+
+// errUnsynced is in an error of atomic that came after the rename: readers see
+// the new file, but a power loss may still bring back the old one.
+var errUnsynced = errors.New("the file was replaced, but its folder could not be synced")
 
 func safeName(name string) bool {
 	return name != "" && !strings.HasPrefix(name, ".") && filepath.Base(name) == name && !strings.ContainsAny(name, "/\\\x00")

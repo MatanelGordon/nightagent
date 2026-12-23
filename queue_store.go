@@ -21,8 +21,9 @@ type queueDisk struct {
 }
 
 var (
-	renameQueue = os.Rename
-	writeQueue  = saveQueue
+	renameQueue     = os.Rename
+	writeQueue      = saveQueue
+	syncQueueFolder = syncFolder
 )
 
 func queuePath(s *settings) string { return filepath.Join(queueDir(s), "queue.json") }
@@ -241,8 +242,10 @@ func (e *engine) queueCommit(next *queueState, staged map[string]string) error {
 		moved = append(moved, entry)
 	}
 	if err := writeQueue(e.s, next); err != nil {
-		e.restoreQueueStages(moved, staged)
 		e.noteQueueSave(queueAction(added, "add"), err)
+		if !e.queueUnsettled(next, err) {
+			e.restoreQueueStages(moved, staged)
+		}
 		return err
 	}
 	e.queue = next
@@ -312,9 +315,11 @@ func (e *engine) queueReplace(next *queueState, id, staged string) error {
 		return err
 	}
 	if err = writeQueue(e.s, next); err != nil {
-		_ = renameQueue(live, staged)
-		_ = renameQueue(removing, live)
 		e.noteQueueSave("change", err)
+		if !e.queueUnsettled(next, err) {
+			_ = renameQueue(live, staged)
+			_ = renameQueue(removing, live)
+		}
 		return err
 	}
 	e.queue = next
@@ -362,7 +367,7 @@ func (e *engine) queueRemove(ids []string, take bool) ([]string, error) {
 	}
 	if err := writeQueue(e.s, next); err != nil {
 		e.noteQueueSave(action, err)
-		if take {
+		if !e.queueUnsettled(next, err) && take {
 			e.queueFault = err
 		}
 		return nil, err
@@ -388,6 +393,20 @@ func (e *engine) queueRemove(ids []string, take bool) ([]string, error) {
 	return folders, nil
 }
 
+// queueUnsettled takes a failed write of next. When only the sync after its
+// rename failed, queue.json says next, but a power loss may still bring back the
+// queue before it, so both must stay readable: the caller keeps every folder,
+// and the queue is next and faulted, so that nothing starts or changes. The
+// next start reads whichever queue.json is there and recovers its copies, and
+// its sweep removes nothing before a sync of the queue folder works.
+func (e *engine) queueUnsettled(next *queueState, err error) bool {
+	if !errors.Is(err, errUnsynced) {
+		return false
+	}
+	e.queue, e.queueFault = next, err
+	return true
+}
+
 func (e *engine) noteQueueSave(action string, err error) {
 	path := queuePath(e.s)
 	events.emit(queueSaveFailed, where{}, "The queue could not be saved", fields{"file": path, "action": action, "err": savedError(path, err)})
@@ -402,6 +421,10 @@ func queueSweepNow(s *settings, q *queueState) {
 }
 
 func queueSweepBefore(s *settings, q *queueState, before time.Time) {
+	// A copy goes only once the queue that does not name it is sure to last.
+	if syncQueueFolder(queueDir(s)) != nil {
+		return
+	}
 	entries, err := os.ReadDir(queueDir(s))
 	if err != nil {
 		return

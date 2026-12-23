@@ -63,7 +63,7 @@ Choose exactly one origin:
 
 Choose either `new_chain: true` or `after`, with 1 to 26 stable IDs or current labels of last entries. A join waits for every entry in `after`, runs once in a fresh session, and continues along one of its parent lanes. `history`, `import`, and the one-time `upgrade` import are the other stored origins. `from` is therefore one of `upload`, `source`, `history`, `import`, or `upgrade`.
 
-Without `If-Match`, labels resolve against the current queue. With it, an old revision is refused. An add or multi-step history add is all or nothing. The queue holds at most 1,000 entries. A queue state that cannot be loaded or saved stops starts and answers `queue_unavailable` until NightAgent is restarted after the problem is fixed.
+Without `If-Match`, labels resolve against the current queue. With it, an old revision is refused. An add or multi-step history add is all or nothing. The queue holds at most 1,000 entries. A queue state that cannot be loaded or saved stops starts and answers `queue_unavailable` until NightAgent is restarted after the problem is fixed. So does a change whose new `queue.json` is in place but whose folder could not be synced: it answers 500, a power loss could still bring back the queue before it, so NightAgent keeps the prompt copies of both, and the restart goes on with the `queue.json` it finds.
 
 | HTTP | `code` | Meaning |
 | --- | --- | --- |
