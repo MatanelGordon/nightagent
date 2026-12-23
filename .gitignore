@@ -5,6 +5,3 @@
 /node_modules/
 /tools/lint/node_modules/
 .DS_Store
-# The browser helper of the QA pass (scripts/pr-qa); its Chrome and state live in build/.
-/scripts/pr-qa/node_modules/
-/scripts/pr-qa/agent-cli/node_modules/

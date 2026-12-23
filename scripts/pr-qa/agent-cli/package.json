@@ -1,8 +1,0 @@
-{
-  "name": "nightagent-pr-qa-agent-cli",
-  "private": true,
-  "description": "The agent CLI of the QA pass on pull requests, pinned with its lock file. See docs/PR-QA.md.",
-  "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.356"
-  }
-}
