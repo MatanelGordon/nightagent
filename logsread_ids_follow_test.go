@@ -17,6 +17,12 @@ import (
 // that began far more than logReadWindow before it reads that window and what
 // is new, not the whole step log, and its rows keep their session.
 func TestLogIDsFollowRestart(t *testing.T) {
+	if defaultLogReadWindow != 4<<20 {
+		t.Fatalf("the product read window is %d, want 4 MiB", defaultLogReadWindow)
+	}
+	previous := logReadWindow
+	logReadWindow = 256 << 10
+	t.Cleanup(func() { logReadWindow = previous })
 	ms := func(seconds int) int64 { return logReadTestDay.Add(time.Duration(seconds) * time.Second).UnixMilli() }
 	said := func(id string) string {
 		return fmt.Sprintf(`{"type":"assistant","session_id":%q,"message":{"content":[{"type":"text","text":%q}]}}`, id, strings.Repeat("w", 100<<10))
@@ -35,7 +41,7 @@ func TestLogIDsFollowRestart(t *testing.T) {
 			e, s := logReadTestEngine(t, night)
 			lines := []string{logIDsTestFresh, c.first}
 			times := []int64{ms(0), ms(1)}
-			for len(lines) < 120 { // 12 MB
+			for len(lines) < 12 { // more than four test read windows
 				lines = append(lines, c.each)
 				times = append(times, ms(2))
 			}
@@ -56,7 +62,7 @@ func TestLogIDsFollowRestart(t *testing.T) {
 				before := logReadBytes.Load()
 				_, rows, next := logReadTestRange(t, e, q)
 				read := logReadBytes.Load() - before
-				if len(rows) != 1 || rows[0].Session != c.want || read > 2*logReadWindow+2<<20 {
+				if len(rows) != 1 || rows[0].Session != c.want || read > 2*logReadWindow+2*logReadChunk {
 					t.Fatalf("round %d after a restart: %v, read %.1f MB", round, logIDsTestSessions(rows), float64(read)/(1<<20))
 				}
 				q.After = logReadTestAfter(t, next)

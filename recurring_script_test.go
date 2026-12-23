@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -111,8 +112,20 @@ func TestRecurringScriptTimeout(t *testing.T) {
 		t.Fatalf("the product script limit is %s, want 5s", defaultScriptTimeout)
 	}
 	dir := t.TempDir()
-	pidFile, ready := filepath.Join(dir, "pid"), filepath.Join(dir, "ready")
+	pidFile, ready, gone := filepath.Join(dir, "pid"), filepath.Join(dir, "ready"), filepath.Join(dir, "gone")
 	must(t, syscall.Mkfifo(ready, 0600))
+	must(t, syscall.Mkfifo(gone, 0600))
+	goneDone := make(chan error, 1)
+	go func() {
+		f, err := os.Open(gone)
+		if err == nil {
+			_, err = io.Copy(io.Discard, f)
+			if closeErr := f.Close(); err == nil {
+				err = closeErr
+			}
+		}
+		goneDone <- err
+	}()
 	previous := scriptTimeoutStarted
 	seamDone := make(chan error, 1)
 	scriptTimeoutStarted = func(cancel context.CancelFunc) {
@@ -123,7 +136,8 @@ func TestRecurringScriptTimeout(t *testing.T) {
 		}()
 	}
 	t.Cleanup(func() { scriptTimeoutStarted = previous })
-	source := `const fs = require("node:fs"); require("node:child_process").spawn("sh", ["-c", "sleep 30"], {stdio: "inherit"}); fs.writeFileSync(` + strconv.Quote(pidFile) + `, String(process.pid)); fs.writeFileSync(` + strconv.Quote(ready) + `, "ready"); for (;;) {}`
+	hold := `exec 3>"$1"; printf ready >"$2"; sleep 30`
+	source := `const fs = require("node:fs"); fs.writeFileSync(` + strconv.Quote(pidFile) + `, String(process.pid)); require("node:child_process").spawn("sh", ["-c", ` + strconv.Quote(hold) + `, "holder", ` + strconv.Quote(gone) + `, ` + strconv.Quote(ready) + `], {stdio: "inherit"}); for (;;) {}`
 	runner, started := newScriptRunner(), time.Now()
 	_, err := runner.next(context.Background(), runner.live, []byte(source), "UTC", started)
 	if signalErr := <-seamDone; signalErr != nil {
@@ -132,12 +146,13 @@ func TestRecurringScriptTimeout(t *testing.T) {
 	if issue := wantCode(t, err, "script_timeout"); !strings.Contains(issue.Message, "5s") {
 		t.Fatalf("message: %s", issue.Message)
 	}
-	raw, err := os.ReadFile(pidFile)
-	must(t, err)
-	pid, err := strconv.Atoi(string(raw))
-	must(t, err)
-	if err := syscall.Kill(-pid, 0); !errors.Is(err, syscall.ESRCH) {
-		t.Fatalf("the script process group %d outlived the timeout: %v", pid, err)
+	select {
+	case err := <-goneDone:
+		if err != nil {
+			t.Fatalf("wait for script process group: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the script process group kept the FIFO open")
 	}
 }
 

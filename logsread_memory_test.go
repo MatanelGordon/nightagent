@@ -14,7 +14,7 @@ import (
 // buffer of a long line it has digested, or the memory of a range grows with
 // the number of sessions times their longest line.
 func TestLogRangeMemory(t *testing.T) {
-	const sessions, size = 4, 8 << 20
+	const sessions, size = 2, 2 << 20 // above logReadKeepLine, so retaining one per session still fails
 	var steps []string
 	for i := 1; i <= sessions; i++ {
 		steps = append(steps, fmt.Sprintf("%02da-step.md", i))
@@ -47,7 +47,7 @@ func TestLogRangeMemory(t *testing.T) {
 	for _, source := range sources {
 		source.close()
 	}
-	if held > size {
+	if held > 3*logReadKeepLine {
 		t.Fatalf("%d sessions that each read a line of %d MB hold %d MB", sessions, size>>20, held>>20)
 	}
 	t.Logf("%d sessions after a line of %d MB each hold %.1f MB", sessions, size>>20, float64(held)/(1<<20))

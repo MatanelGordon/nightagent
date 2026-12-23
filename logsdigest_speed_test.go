@@ -7,10 +7,14 @@ import (
 	"time"
 )
 
-const (
-	logDigestReadOnceSize  = 4 << 20
-	logDigestBenchmarkSize = 42 << 20
-)
+const logDigestBenchmarkSize = 42 << 20
+
+func logDigestReadOnceSize() int {
+	if logDigestTestSlower > 1 {
+		return 512 << 10
+	}
+	return 1 << 20
+}
 
 // logDigestTestLines makes a session like the largest one measured: ordinary
 // harness lines alternate with long tool results.
@@ -36,18 +40,18 @@ func logDigestTestLines(tb testing.TB, target int) ([]string, int) {
 	return lines, size
 }
 
-// TestLogDigestReadsOnce reads a 4 MB session from disk to the rows of a
+// TestLogDigestReadsOnce reads a session from disk to the rows of a
 // range. The byte count makes a second pass fail independently of machine
 // speed; the benchmark below retains the throughput measurement.
 func TestLogDigestReadsOnce(t *testing.T) {
 	t.Run("long lines", func(t *testing.T) {
-		lines, size := logDigestTestLines(t, logDigestReadOnceSize)
+		lines, size := logDigestTestLines(t, logDigestReadOnceSize())
 		logDigestTestReadsOnce(t, lines, size)
 	})
 	t.Run("many short lines", func(t *testing.T) {
 		lines := []string{logIDsTestFresh, logIDsTestInit("only-id")}
 		size := len(lines[0]) + len(lines[1]) + 2
-		for size < logDigestReadOnceSize {
+		for size < logDigestReadOnceSize() {
 			lines = append(lines, logIDsTestSaid)
 			size += len(logIDsTestSaid) + 1
 		}

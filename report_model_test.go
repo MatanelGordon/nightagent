@@ -174,6 +174,7 @@ func TestModelCall(t *testing.T) {
 	})
 	t.Run("the caller gives up", func(t *testing.T) {
 		closed := make(chan struct{}, 1)
+		clientGone := make(chan struct{}, 1)
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n")
@@ -181,19 +182,43 @@ func TestModelCall(t *testing.T) {
 			<-r.Context().Done()
 			closed <- struct{}{}
 		}))
-		defer server.Close()
+		t.Cleanup(func() {
+			server.CloseClientConnections()
+			server.Close()
+		})
 		s := testSettings(t, func(c config) { c["report"]["url"] = server.URL })
 		ctx, cancel := context.WithCancel(context.Background())
-		_, err := newReportModel(s).send(ctx, modelCall{purpose: "chat", input: map[string]any{"model": "test-model"}, onText: func(string) {
-			cancel()
-		}})
-		if err == nil {
-			t.Fatalf("send went on: %v", err)
-		}
+		returned := make(chan error, 1)
+		go func() {
+			_, err := newReportModel(s).send(ctx, modelCall{purpose: "chat", input: map[string]any{"model": "test-model"}, onText: func(string) {
+				cancel()
+				select {
+				case clientGone <- struct{}{}:
+				default:
+				}
+			}})
+			returned <- err
+		}()
 		select {
-		case <-closed:
-		case <-time.After(2 * time.Second):
-			t.Fatal("the connection stayed open")
+		case <-clientGone:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the streamed answer did not reach the caller")
+		}
+		// Without request cancellation the server waits for its connection until
+		// cleanup closes it, so this bound exposes a stalled cancellation.
+		deadline := time.After(10 * time.Second)
+		for returned != nil || closed != nil {
+			select {
+			case err := <-returned:
+				if err == nil {
+					t.Fatal("send went on")
+				}
+				returned = nil
+			case <-closed:
+				closed = nil
+			case <-deadline:
+				t.Fatal("the canceled call or its connection stayed open")
+			}
 		}
 	})
 }

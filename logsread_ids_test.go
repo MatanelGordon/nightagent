@@ -147,16 +147,24 @@ func TestLogIDsObserveMatchesScan(t *testing.T) {
 		"[NightAgent] " + logDigestLost,
 		logIDsTestInit("sess-B"),
 		logIDsTestSaid,
-		logIDsTestFresh,
-		"an attempt without an id",
 	}
-	path := logReadTestSession(t, s, at, lines, nil, time.Time{})
+	for i := 0; i < 2000; i++ {
+		lines = append(lines, logIDsTestSaid)
+	}
+	lines = append(lines, logIDsTestFresh, "an attempt without an id")
+	times := make([]int64, len(lines))
+	for i := range times {
+		times[i] = logReadTestDay.Add(time.Duration(i) * time.Millisecond).UnixMilli()
+	}
+	path := logReadTestSession(t, s, at, lines, times, time.Time{})
 	logInfo, err := os.Stat(path)
+	must(t, err)
+	timesInfo, err := os.Stat(timesPath(path))
 	must(t, err)
 	before := logReadBytes.Load()
 	_, rows, _ := logReadTestRange(t, e, logQuery{From: logReadTestDay, Steps: []where{at}})
 	read := logReadBytes.Load() - before
-	if limit := 2*logInfo.Size() + 2*logReadChunk; read > limit {
+	if limit := logInfo.Size() + timesInfo.Size() + 2*logReadChunk + logReadHead; read > limit {
 		t.Fatalf("the ID scan read a session of %d bytes again: read %d bytes (limit %d)", logInfo.Size(), read, limit)
 	}
 

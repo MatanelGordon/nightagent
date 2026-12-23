@@ -83,13 +83,9 @@ func testLogsAPIStalled(t *testing.T, name string) {
 	})
 	place := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
 	e, s := logReadTestEngine(t, logReadTestRun(place.Run, place.Step))
-	var lines []string
-	pad := strings.Repeat("x", 300)
-	for i := 0; i < 15000; i++ {
-		lines = append(lines, logReadTestRecord(logReadTestDay.Add(time.Duration(i)*time.Millisecond), "run.started", where{Run: place.Run}, "record "+pad, nil))
-	}
-	logReadTestFile(t, s, logReadTestDay, lines...)
-	logRawTestBig(t, s, place, 8<<20)
+	record := logReadTestRecord(logReadTestDay, "run.started", where{Run: place.Run}, "record "+strings.Repeat("x", 8<<10), nil)
+	logReadTestFile(t, s, logReadTestDay, strings.Repeat(record, 560)) // over a 4 MiB send buffer
+	logRawTestBig(t, s, place, (4<<20)+(256<<10))
 	t.Cleanup(logRawTestForget)
 	server := httptest.NewServer(e.handler())
 	t.Cleanup(server.Close)
@@ -128,12 +124,7 @@ func TestLogsAPIStalledKeepAlive(t *testing.T) {
 	logsWriteWait = 300 * time.Millisecond
 	t.Cleanup(func() { logsWriteWait = wait })
 	e, s := logReadTestEngine(t)
-	var lines []string
-	pad := strings.Repeat("x", 300)
-	for i := 0; i < 15000; i++ {
-		lines = append(lines, logReadTestRecord(logReadTestDay.Add(time.Duration(i)*time.Millisecond), "run.started", where{}, "record "+pad, nil))
-	}
-	logReadTestFile(t, s, logReadTestDay, lines...)
+	logReadTestFile(t, s, logReadTestDay, logReadTestRecord(logReadTestDay, "run.started", where{}, "record", nil))
 	server := httptest.NewServer(e.handler())
 	t.Cleanup(server.Close)
 	address := strings.TrimPrefix(server.URL, "http://")
