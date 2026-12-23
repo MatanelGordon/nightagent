@@ -265,6 +265,19 @@ describe('Log details', () => {
     await fireEvent.click(step);
     expect(narrow).toHaveBeenLastCalledWith(base);
   });
+
+  it('renders structured event fields as formatted JSON', () => {
+    render(Details, {
+      row: row(4, { data: { changes: [{ key: 'mode', value: '<safe>' }], paths: ['/tmp/a', '/tmp/b'] } }),
+      info,
+      open: true
+    });
+    const changes = screen.getByText('changes').nextElementSibling;
+    const paths = screen.getByText('paths').nextElementSibling;
+    expect(changes).toHaveTextContent('[ { "key": "mode", "value": "<safe>" } ]');
+    expect(paths).toHaveTextContent('[ "/tmp/a", "/tmp/b" ]');
+    expect(changes?.querySelector('safe')).toBeNull();
+  });
 });
 
 describe('Logs page frame', () => {

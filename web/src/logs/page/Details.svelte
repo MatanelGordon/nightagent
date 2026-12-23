@@ -31,7 +31,7 @@
   $: registry = (info?.events || []).find((item) => item.name === row?.event) as LogEventInfo | undefined;
   $: data = row?.data && typeof row.data === 'object' ? row.data as Record<string, unknown> : {};
   $: hint = hintFor(registry, data);
-  $: fields = row ? Object.entries({ run: row.run, step: row.step, session: row.session, schedule: row.schedule, src: row.src, ...data }).filter(([, value]) => value !== null && value !== undefined && value !== '' && typeof value !== 'object') : [];
+  $: fields = row ? Object.entries({ run: row.run, step: row.step, session: row.session, schedule: row.schedule, src: row.src, ...data }).filter(([name, value]) => name !== 'last_lines' && value !== null && value !== undefined && value !== '') : [];
   $: if (open && row && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 619px)').matches) void tick().then(() => back?.focus());
 
   function keydown(event: KeyboardEvent) { if (open && event.key === 'Escape') { event.preventDefault(); onclose(); } }
@@ -68,7 +68,7 @@
       {#if stepStart > 0 && rangeFrom > stepStart}<div class="space-y-2 text-[13px] text-muted"><p>This step began before the range, at {shortTime(stepStart, zone, true)}.</p><button type="button" class="btn" on:click={() => onloadstep(row!)}>Load the whole step</button></div>{/if}
       {#if hidden}<div class="space-y-2 text-[13px] text-muted"><p>The current filter hides this row.</p><button type="button" class="btn" on:click={onclear}>Clear filters</button></div>{/if}
       {#if hint}<section class="border-l-2 border-accent/70 pl-3" aria-labelledby={`what-to-do-${row.id}`}><h3 id={`what-to-do-${row.id}`} class="text-[11px] font-semibold uppercase tracking-wider text-faint">What to do</h3><p class="mt-1 text-[13px] text-fg"><span class="sr-only">What to do:</span>{' '}{hint}</p></section>{/if}
-      {#if fields.length}<section aria-labelledby={`fields-${row.id}`}><h3 id={`fields-${row.id}`} class="mb-2 text-[11px] font-semibold uppercase tracking-wider text-faint">Fields</h3><dl class="kv gap-x-5 font-mono text-[12px]">{#each fields as [name, value]}<dt>{name}</dt><dd>{String(value)}</dd>{/each}</dl></section>{/if}
+      {#if fields.length}<section aria-labelledby={`fields-${row.id}`}><h3 id={`fields-${row.id}`} class="mb-2 text-[11px] font-semibold uppercase tracking-wider text-faint">Fields</h3><dl class="kv gap-x-5 font-mono text-[12px]">{#each fields as [name, value]}<dt>{name}</dt><dd>{#if typeof value === 'object'}<pre class="overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{JSON.stringify(value, null, 2)}</pre>{:else}{String(value)}{/if}</dd>{/each}</dl></section>{/if}
       {#if Array.isArray(data.last_lines) || typeof data.last_lines === 'string'}<section aria-labelledby={`last-lines-${row.id}`}><h3 id={`last-lines-${row.id}`} class="mb-2 text-[11px] font-semibold uppercase tracking-wider text-faint">Last lines</h3><pre class="overflow-x-auto rounded-ctl border border-line bg-ink-950 px-3 py-2 font-mono text-[11.5px] leading-[18px] text-muted">{Array.isArray(data.last_lines) ? data.last_lines.join('\n') : data.last_lines}</pre></section>{/if}
     </div>
     <footer class="flex-none space-y-2 border-t border-line px-4 py-3 pb-[max(12px,env(safe-area-inset-bottom))]">
