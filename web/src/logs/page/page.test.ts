@@ -249,6 +249,22 @@ describe('Log details', () => {
     expect(within(details).getByRole('alert')).toHaveTextContent('Session unavailable.');
     expect(within(details).getByRole('button', { name: 'Load the whole step' })).toBeEnabled();
   });
+
+  it('preserves existing filters when a detail narrowing is toggled on and off', async () => {
+    const narrow = vi.fn();
+    const base: LogFilter = { levels: ['error', 'warn'], text: 'failed' };
+    const view = render(Details, { row: row(2), info, filter: base, open: true, onnarrow: narrow });
+    const step = screen.getByRole('button', { name: 'Only this step' });
+    expect(step).toHaveAttribute('aria-pressed', 'false');
+    await fireEvent.click(step);
+    const narrowed = { ...base, run: '2026-12-21_2239', step: '1a-check.md' };
+    expect(narrow).toHaveBeenLastCalledWith(narrowed);
+
+    await view.rerender({ row: row(2), info, filter: narrowed, open: true, onnarrow: narrow });
+    expect(step).toHaveAttribute('aria-pressed', 'true');
+    await fireEvent.click(step);
+    expect(narrow).toHaveBeenLastCalledWith(base);
+  });
 });
 
 describe('Logs page frame', () => {

@@ -270,8 +270,7 @@
   }
 
   function narrow(next: LogFilter) {
-    const events = (next.run || next.session) && filter.events?.length ? { events: filter.events } : {};
-    void applyFilter({ ...events, ...next }, Boolean(next.from || next.to) && !compact);
+    void applyFilter(next, Boolean(next.from || next.to) && !compact);
   }
 
   async function selectRow(row: LogRow, hidden = false) {
@@ -565,7 +564,7 @@
     <Filters {counts} value={shownFilter} {zone} onchange={applyFilter} onshowSql={showSQL} />
     <div class={`desk:grid desk:h-[calc(100dvh-196px)] desk:min-h-[440px] desk:gap-4 ${selected ? 'desk:grid-cols-[minmax(0,1fr)_408px]' : 'desk:grid-cols-1'}`}>
       <LogList {db} {zone} count={dbState.shown} revision={listRevision} {loading} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
-      <Details {zone} {rawError} row={selected} {info} outputNote={outputMessage(selected)} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />
+      <Details {zone} {rawError} row={selected} {info} filter={shownFilter} outputNote={outputMessage(selected)} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />
     </div>
   </div>
 

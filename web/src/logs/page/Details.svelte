@@ -6,6 +6,7 @@
 
   export let row: LogRow | null = null;
   export let info: LogsInfo | null = null;
+  export let filter: LogFilter = {};
   export let zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   export let rawError = '';
   export let outputNote = '';
@@ -39,6 +40,18 @@
     try { await navigator.clipboard.writeText(JSON.stringify(row, null, 2)); copied = 'Copied.'; }
     catch { copied = 'The browser did not allow copying.'; }
   }
+
+  function isNarrowed(fragment: LogFilter, keys: (keyof LogFilter)[]): boolean {
+    return keys.every((key) => JSON.stringify(filter[key] ?? null) === JSON.stringify(fragment[key] ?? null));
+  }
+
+  function narrow(fragment: LogFilter, keys: (keyof LogFilter)[]) {
+    const active = isNarrowed(fragment, keys);
+    const next = { ...filter };
+    for (const key of keys) delete next[key];
+    if (!active) Object.assign(next, fragment);
+    onnarrow(next);
+  }
 </script>
 
 <svelte:window on:keydown={keydown} />
@@ -59,7 +72,7 @@
       {#if Array.isArray(data.last_lines) || typeof data.last_lines === 'string'}<section aria-labelledby={`last-lines-${row.id}`}><h3 id={`last-lines-${row.id}`} class="mb-2 text-[11px] font-semibold uppercase tracking-wider text-faint">Last lines</h3><pre class="overflow-x-auto rounded-ctl border border-line bg-ink-950 px-3 py-2 font-mono text-[11.5px] leading-[18px] text-muted">{Array.isArray(data.last_lines) ? data.last_lines.join('\n') : data.last_lines}</pre></section>{/if}
     </div>
     <footer class="flex-none space-y-2 border-t border-line px-4 py-3 pb-[max(12px,env(safe-area-inset-bottom))]">
-      <div class="flex min-w-0 items-center gap-2 overflow-x-auto"><span class="flex-none text-[12px] text-faint">Narrow to</span><div class="seg flex-none" role="group" aria-label="Narrow to"><button type="button" class="seg-item px-2" aria-label="Only this event" aria-pressed="false" on:click={() => onnarrow({ events: [row!.event] })}>Event</button>{#if row.run}<button type="button" class="seg-item px-2" aria-label="Only this run" aria-pressed="false" on:click={() => onnarrow({ run: String(row!.run) })}>Run</button>{/if}{#if row.run && row.step}<button type="button" class="seg-item px-2" aria-label="Only this step" aria-pressed="false" on:click={() => onnarrow({ run: String(row!.run), step: String(row!.step) })}>Step</button>{/if}{#if row.session}<button type="button" class="seg-item px-2" aria-label="Only this session" aria-pressed="false" on:click={() => onnarrow({ session: String(row!.session) })}>Session</button>{/if}<button type="button" class="seg-item px-2" aria-label="Around this moment" aria-pressed="false" on:click={() => onnarrow({ from: row!.ts - 120_000, to: row!.ts + 120_001 })}>±2 min</button></div></div>
+      <div class="flex min-w-0 items-center gap-2 overflow-x-auto"><span class="flex-none text-[12px] text-faint">Narrow to</span><div class="seg flex-none" role="group" aria-label="Narrow to"><button type="button" class="seg-item px-2" aria-label="Only this event" aria-pressed={isNarrowed({ events: [row.event] }, ['events'])} on:click={() => narrow({ events: [row!.event] }, ['events'])}>Event</button>{#if row.run}<button type="button" class="seg-item px-2" aria-label="Only this run" aria-pressed={isNarrowed({ run: String(row.run), step: undefined }, ['run', 'step'])} on:click={() => narrow({ run: String(row!.run) }, ['run', 'step'])}>Run</button>{/if}{#if row.run && row.step}<button type="button" class="seg-item px-2" aria-label="Only this step" aria-pressed={isNarrowed({ run: String(row.run), step: String(row.step) }, ['run', 'step'])} on:click={() => narrow({ run: String(row!.run), step: String(row!.step) }, ['run', 'step'])}>Step</button>{/if}{#if row.session}<button type="button" class="seg-item px-2" aria-label="Only this session" aria-pressed={isNarrowed({ session: String(row.session) }, ['session'])} on:click={() => narrow({ session: String(row!.session) }, ['session'])}>Session</button>{/if}<button type="button" class="seg-item px-2" aria-label="Around this moment" aria-pressed={isNarrowed({ from: row.ts - 120_000, to: row.ts + 120_001 }, ['from', 'to'])} on:click={() => narrow({ from: row!.ts - 120_000, to: row!.ts + 120_001 }, ['from', 'to'])}>±2 min</button></div></div>
       <div class="-mx-2 flex flex-wrap items-center"><button type="button" class="btn-quiet px-2" aria-label="Copy as JSON" on:click={copy}><Icon name="copy" />Copy</button><button type="button" class="btn-quiet px-2" aria-label="Ask about this" on:click={() => onask(`What happened in row #${row!.id} (${row!.event})?`)}><Icon name="ask" />Ask</button>{#if row.run && row.step}<a class="btn-quiet px-2" href={`#step/${encodeURIComponent(String(row.run))}/${encodeURIComponent(String(row.step))}`}><Icon name="open" />Open step</a>{/if}{#if String(row.ref).startsWith('s:')}<button type="button" class="btn-quiet px-2" on:click={() => onraw(row!, 'text')}><Icon name="prompts" />Full text</button><button type="button" class="btn-quiet px-2" on:click={() => onraw(row!, 'line')}><Icon name="code" />Raw line</button>{/if}{#if row.run && row.step && ['step.failed', 'step.retrying', 'step.waiting'].includes(row.event)}<button type="button" class="btn-quiet px-2 text-bad hover:bg-bad/10 hover:text-bad" aria-label="Failed commands of this step" on:click={() => onfailed(row!)}><Icon name="terminal" />Failed commands</button>{/if}</div>
       <p class="min-h-5 text-[12px] text-faint" role="status" aria-live="polite">{copied}</p>
     </footer>
