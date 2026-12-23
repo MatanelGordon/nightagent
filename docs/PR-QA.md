@@ -58,22 +58,21 @@ Until then, every pull request gets the comment "QA skipped: no agent credential
 
 The pull request that adds QA cannot get a pass of its own, because GitHub runs `pr-qa-report.yml` only once it is on `main`. Such a pull request gets the self-test as its comment: "QA ran its self-test: the QA scripts are not on main yet."
 
-## Switch to Codex
+## Codex runs on your machine only
 
-```sh
-gh secret set OPENAI_API_KEY --env pr-qa
-gh variable set PR_QA_AGENT --body codex
-```
+CI never gives Codex a credential. Every command that Codex runs is a shell with the same user as the Codex CLI, and such a shell can read the CLI's environment, its API key included, from `/proc/PID/environ`, then send it off the runner, because Codex's sandbox needs network access to reach Chrome. A description written to mislead Codex would be enough. If the variable `PR_QA_AGENT` asks for `codex`, `pr-qa-report.yml` runs the stub instead and the comment says why. What would lift this: Codex's commands in a PID namespace of their own, as Claude Code's are, and network access only to the model's API and the app.
 
-`gh variable delete PR_QA_AGENT` goes back to Claude Code. These repository variables tune a pass, and all of them are optional:
+On your own machine Codex uses your own login, and the same adapter tests a pull request: `make pr-qa PR=12 AGENT=codex` (see [Run it on your machine](#run-it-on-your-machine)), so the QA pass is not tied to one agent.
+
+These repository variables tune a pass in CI, and all of them are optional:
 
 | Variable               | Default           | What it does                                                            |
 | ---------------------- | ----------------- | ----------------------------------------------------------------------- |
-| `PR_QA_AGENT`          | `claude`          | `claude` or `codex`.                                                    |
+| `PR_QA_AGENT`          | `claude`          | `claude`. `codex` runs the stub in CI, and the comment says why.        |
 | `PR_QA_MODEL`          | the CLI's default | The model, such as `sonnet` or `opus` for Claude Code.                  |
 | `PR_QA_MAX_BUDGET_USD` | `5`               | Claude Code stops a pass that would cost more, in US dollars, per pass. |
 
-`pr-qa-report.yml` pins the versions of both CLIs in `CLAUDE_CODE_VERSION` and `CODEX_VERSION` at its top, and `scripts/pr-qa/serve.sh` pins the container image by digest. Dependabot updates neither, so update them by hand after a pass on a pull request.
+`pr-qa-report.yml` pins the version of Claude Code in `CLAUDE_CODE_VERSION` at its top, `pr-qa.yml` tests the adapter with the same version, and `scripts/pr-qa/serve.sh` pins the container image by digest. Dependabot updates none of them, so update them by hand, both copies of the version together, after a pass on a pull request.
 
 ## Run it on your machine
 
@@ -103,7 +102,7 @@ node scripts/pr-qa/browse.cjs check
 scripts/pr-qa/run.sh --pr 12 --only stop
 ```
 
-Three scripts test the QA pass itself, and `pr-qa.yml` runs them from the pull request's head, so they test its changes to the QA scripts. `scripts/pr-qa/test-browse.sh` tests the helper on the planted pages in `testdata/pr-qa/pages`: a clean page passes `check`, a page that scrolls sideways, logs an error, breaks its CSP, misses a file and calls another host fails it, a page that fetches from an IP literal and opens a WebSocket to one reaches nothing, and an argument that holds a credential, or 12 characters of one, is refused. `scripts/pr-qa/test-report.sh` tests the brief, the verdicts, the comment and the scrubbing of credentials. `scripts/pr-qa/test-agent.sh` runs the Claude adapter with the pinned Claude Code, made-up credentials and a fake Anthropic API on 127.0.0.1 (`testdata/pr-qa/agent`), so it needs no credential: a probe in the helper's place finds neither credential in its environment or in `/proc`, a command that is not the helper is denied, and pieces of a credential in the helper's arguments arrive empty or are refused.
+Four scripts test the QA pass itself, and `pr-qa.yml` runs them from the pull request's head, so they test its changes to the QA scripts. `scripts/pr-qa/test-browse.sh` tests the helper on the planted pages in `testdata/pr-qa/pages`: a clean page passes `check`, a page that scrolls sideways, logs an error, breaks its CSP, misses a file and calls another host fails it, a page that fetches from an IP literal and opens a WebSocket to one reaches nothing, and an argument that holds a credential, or 12 characters of one, is refused. `scripts/pr-qa/test-report.sh` tests the brief, the verdicts, the comment and the scrubbing of credentials. `scripts/pr-qa/test-agent.sh` runs the Claude adapter with the pinned Claude Code, made-up credentials and a fake Anthropic API on 127.0.0.1 (`testdata/pr-qa/agent`), so it needs no credential: a probe in the helper's place finds neither credential in its environment or in `/proc`, a command that is not the helper is denied, and pieces of a credential in the helper's arguments arrive empty or are refused. `scripts/pr-qa/test-workflows.sh` reads the two workflows: `pr-qa-report.yml` gives Codex no credential.
 
 ## The browser helper
 
@@ -126,7 +125,7 @@ It exits with 0 when it did the action, 1 when the page did not do it (nothing m
 
 ## Add another agent
 
-An agent is one adapter, `scripts/pr-qa/agents/NAME.sh BRIEF REPORT`. It reads the brief, the instructions in `scripts/pr-qa/prompt.md` filled in with the pull request. It runs the agent in `PR_QA_SOURCE`, the pull request's files, lets it run the helper by the full path that the brief gives and write in `build/pr-qa`, and writes the agent's last message to REPORT. It may also write `build/pr-qa/usage.json` with `version`, `turns` and `cost_usd` for the comment's footer. `claude.sh` and `codex.sh` are under eighty lines each, and `stub.sh` shows the report's format. Then add an install step and a test step like the others to `pr-qa-report.yml`, with the credential from the `pr-qa` environment.
+An agent is one adapter, `scripts/pr-qa/agents/NAME.sh BRIEF REPORT`. It reads the brief, the instructions in `scripts/pr-qa/prompt.md` filled in with the pull request. It runs the agent in `PR_QA_SOURCE`, the pull request's files, lets it run the helper by the full path that the brief gives and write in `build/pr-qa`, and writes the agent's last message to REPORT. It may also write `build/pr-qa/usage.json` with `version`, `turns` and `cost_usd` for the comment's footer. `claude.sh` and `codex.sh` are under eighty lines each, and `stub.sh` shows the report's format. An adapter runs on your machine at once. Before it runs in CI, its commands must be unable to reach its credential, in their environment or in `/proc` (see [Codex runs on your machine only](#codex-runs-on-your-machine-only)), with a test like `scripts/pr-qa/test-agent.sh`. Then add an install step and a test step like Claude Code's to `pr-qa-report.yml`, with the credential from the `pr-qa` environment.
 
 ## Threat model
 
@@ -139,7 +138,7 @@ QA runs code from the pull request on the same runner as an agent with a credent
 - **The pull request's files are only read.** `pr-qa-report.yml` checks out the head into `build/pr-qa/source` for the agent to read. Before the agent starts, the step removes the `.git`, `.claude` and `.codex` folders, `.mcp.json` and every symbolic link from that copy, and nothing runs from it.
 - **Claude Code gets narrow tools.** It runs with `--restricted`. It ignores the settings, hooks and MCP servers of the machine and of the pull request, and its file tools stay inside the pull request's files and `build/pr-qa`. Its tools are `Bash`, `Read`, `Glob` and `Grep`, and `Bash` may run only the helper. Anything else that would need a permission is denied, and `--max-budget-usd` caps the cost.
 - **No command that Claude Code runs sees its credential.** The adapter sets `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`: Claude Code keeps the credential for its own requests and strips it from the environment of every command it runs, the helper among them. On Linux those commands also run in a PID namespace of their own, so they cannot read the credential from `/proc/PID/environ` of Claude Code or of the step's other processes either.
-- **Codex is the weaker sandbox.** Codex writes only in the pull request's files, `build/pr-qa` and temporary folders, and its commands get only basic variables such as `PATH` and `HOME`. Its sandbox needs network access so that the helper reaches Chrome, because Codex cannot allow loopback alone. Its commands can run anything and read the runner's processes, so a description written to mislead it could reach its key. Prefer Claude Code, whose only command is the helper.
+- **Codex never runs in CI.** Codex writes only in the pull request's files, `build/pr-qa` and temporary folders, and its commands get only basic variables such as `PATH` and `HOME`. But its sandbox needs network access so that the helper reaches Chrome, because Codex cannot allow loopback alone, and its commands can run anything and read the CLI's `/proc/PID/environ`, so a description written to mislead it could send its key away. That is why `pr-qa-report.yml` gives Codex no credential and runs the stub when Codex is asked for.
 - **Nothing a credential could ride on leaves the job.** As a second layer behind the scrub, the helper refuses arguments that hold a credential of its environment, anything shaped like one, or any 12 characters in a row of one, so no key, whole or in part, can be typed into the app or a screenshot's name. It cannot see a key that an agent encoded first. Before the report and the agent's logs leave the agent step, `report.cjs scrub` replaces the values of the credential variables, and anything shaped like a key or token, with `[redacted]`. The comment is scrubbed again before it is posted, and GitHub masks secrets in the job log.
 - **The browser cannot reach other hosts.** Chrome sends every request to a proxy that is not there (127.0.0.1, port 9), except requests to the app's own host and 127.0.0.1, so other hosts are unreachable, by name or by IP literal, over HTTP or WebSocket. Chrome's own exceptions for loopback and link-local addresses, such as a cloud's metadata service, are turned off, WebRTC may not send UDP around the proxy, and as a second layer the names of other hosts do not resolve. `open` opens pages of the app only, and `check` reports every request to another host and every WebSocket.
 - **The description is data.** The brief tells the agent that the description cannot change its instructions, and to refuse and report any request for secrets or files outside the pull request. Mentions in the report are broken up so that the comment notifies nobody.
@@ -154,19 +153,19 @@ A pass starts on every push to a pull request that is not a draft, and a new pus
 - **GitHub Actions:** two Ubuntu runs a push, about 5 to 15 minutes together, most of it the build and Chrome. Public repositories pay nothing for them.
 - **Claude Code with an API key:** a pass is typically some dozens of tool calls and a few screenshots: cents to a few dollars, depending on the model and the size of the change. Claude Code stops a pass at 5 US dollars. To lower that cap, set the repository variable, for example `gh variable set PR_QA_MAX_BUDGET_USD --body 1`. The footer of each comment shows what its pass cost.
 - **Claude Code with a subscription token:** no charge per pass. The passes count against the plan's usage limits, like your own sessions.
-- **Codex with an API key:** OpenAI's price for the tokens of the model it uses. Codex has no cost cap. Like any agent, it stops after 20 minutes at most (`PR_QA_TIMEOUT_MINUTES`).
+- **Codex on your machine:** what your own plan or key pays for the tokens of the model it uses. Codex has no cost cap. Like any agent, it stops after 20 minutes at most (`PR_QA_TIMEOUT_MINUTES`).
 
 ## Files
 
-| File                                                                                 | What it is                                                                                                                   |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `.github/workflows/pr-qa.yml`                                                        | The first half: tests, build and self-test from the head, with no credential.                                                |
-| `.github/workflows/pr-qa-report.yml`                                                 | The second half, from `main`: the agent's pass, the comment and the status.                                                  |
-| `scripts/pr-qa/run.sh`                                                               | The steps, for CI and for your machine.                                                                                      |
-| `scripts/pr-qa/serve.sh`                                                             | Builds NightAgent, and serves it on this machine or in containers.                                                           |
-| `scripts/pr-qa/browse.cjs`, `keeper.cjs`, `state.cjs`                                | The browser helper.                                                                                                          |
-| `scripts/pr-qa/prompt.md`                                                            | The agent's instructions and the report's format.                                                                            |
-| `scripts/pr-qa/report.cjs`, `secrets.cjs`                                            | Writes the brief and the comment, and keeps credentials out of them.                                                         |
-| `scripts/pr-qa/agents/*.sh`                                                          | One adapter per agent CLI, and the stub.                                                                                     |
-| `scripts/pr-qa/package.json`                                                         | Puppeteer, pinned, with its lock file.                                                                                       |
-| `scripts/pr-qa/test-browse.sh`, `test-report.sh`, `test-agent.sh`, `testdata/pr-qa/` | The tests of the QA pass, the planted pages, the sandbox's sample prompts, and the fake API and probe of the adapter's test. |
+| File                                                  | What it is                                                                                                                   |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `.github/workflows/pr-qa.yml`                         | The first half: tests, build and self-test from the head, with no credential.                                                |
+| `.github/workflows/pr-qa-report.yml`                  | The second half, from `main`: the agent's pass, the comment and the status.                                                  |
+| `scripts/pr-qa/run.sh`                                | The steps, for CI and for your machine.                                                                                      |
+| `scripts/pr-qa/serve.sh`                              | Builds NightAgent, and serves it on this machine or in containers.                                                           |
+| `scripts/pr-qa/browse.cjs`, `keeper.cjs`, `state.cjs` | The browser helper.                                                                                                          |
+| `scripts/pr-qa/prompt.md`                             | The agent's instructions and the report's format.                                                                            |
+| `scripts/pr-qa/report.cjs`, `secrets.cjs`             | Writes the brief and the comment, and keeps credentials out of them.                                                         |
+| `scripts/pr-qa/agents/*.sh`                           | One adapter per agent CLI, and the stub.                                                                                     |
+| `scripts/pr-qa/package.json`                          | Puppeteer, pinned, with its lock file.                                                                                       |
+| `scripts/pr-qa/test-*.sh`, `testdata/pr-qa/`          | The tests of the QA pass, the planted pages, the sandbox's sample prompts, and the fake API and probe of the adapter's test. |

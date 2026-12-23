@@ -9,7 +9,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 # The settings of a real pass must not change what these checks see.
-unset PR_QA_SOURCE PR_QA_NOT_ON_MAIN PR_QA_NO_CREDENTIAL PR_QA_OPEN_ENVIRONMENT PR_QA_ARTIFACT_URL
+unset PR_QA_SOURCE PR_QA_NOT_ON_MAIN PR_QA_NO_CREDENTIAL PR_QA_OPEN_ENVIRONMENT PR_QA_CODEX_LOCAL_ONLY PR_QA_ARTIFACT_URL
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/scripts/pr-qa" "$work/build/pr-qa/shots"
@@ -129,6 +129,9 @@ has "before main has QA the comment says only the self-test ran" \
 PR_QA_NO_CREDENTIAL=false PR_QA_OPEN_ENVIRONMENT=true report comment stub >/dev/null
 has "an environment that serves every branch gets no agent" \
   '^QA skipped: the pr-qa environment, which holds the agent credential, must serve the main branch only' "$state/comment.md"
+PR_QA_CODEX_LOCAL_ONLY=true report comment stub >/dev/null
+has "Codex asked for in CI gets no credential, and the comment says why" \
+  "^QA skipped: PR_QA_AGENT asks for Codex, which tests only on a developer's own machine \\(\`make pr-qa AGENT=codex\`\\)\\. In CI a command that Codex runs could read its API key" "$state/comment.md"
 
 node -e 'process.stdout.write("Verdict: PASS\n" + "A long line of findings. ".repeat(4000))' >"$state/report.md"
 report comment claude >/dev/null

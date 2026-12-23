@@ -63,12 +63,14 @@ jobs:
       - name: Install Claude Code
         run: npm install --global --no-audit --no-fund "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
       # The pull request's own changes to the QA scripts: the comment's texts, the helper's checks on
-      # planted pages, and that no credential reaches a command that Claude Code runs.
+      # planted pages, that no credential reaches a command that Claude Code runs, and what the two QA
+      # workflows hand out.
       - name: Test the QA scripts
         run: |
           scripts/pr-qa/test-report.sh
           scripts/pr-qa/test-browse.sh
           scripts/pr-qa/test-agent.sh
+          scripts/pr-qa/test-workflows.sh
 
       - name: Build NightAgent
         run: scripts/pr-qa/run.sh --pr "$PR" --only build

@@ -25,10 +25,9 @@ defaults:
     shell: bash
 
 env:
-  # The agent CLIs, pinned. Update them together, after a run on a pull request, and with the copy of
-  # CLAUDE_CODE_VERSION in pr-qa.yml, which tests the adapter with it.
+  # The agent CLI, pinned. Update it after a run on a pull request, together with its copy in pr-qa.yml,
+  # which tests the adapter with it. Codex runs only on a developer's own machine (docs/PR-QA.md).
   CLAUDE_CODE_VERSION: 2.1.356
-  CODEX_VERSION: 0.179.0
 
 jobs:
   qa:
@@ -78,31 +77,33 @@ jobs:
             -f context="QA in the browser" -f description="A coding agent is testing this commit." \
             -f target_url="$STATUS_URL" >/dev/null
 
-      # Only whether a secret is set reaches this step, never its value.
+      # Only whether a secret is set reaches this step, never its value. Codex gets no credential here:
+      # a command that it runs could read its key from the CLI's /proc/PID/environ (docs/PR-QA.md).
       - name: Choose the agent
         id: agent
         if: steps.pr.outputs.go == 'true'
         env:
           WANTED: ${{ vars.PR_QA_AGENT || 'claude' }}
           HAS_CLAUDE: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
-          HAS_CODEX: ${{ secrets.OPENAI_API_KEY != '' }}
           LIMITED: ${{ steps.pr.outputs.limited }}
         run: |
           case "$WANTED" in
-            claude) configured=$HAS_CLAUDE ;;
-            codex) configured=$HAS_CODEX ;;
+            claude | codex) ;;
             *)
               echo "::error::The variable PR_QA_AGENT must be claude or codex."
               exit 1
               ;;
           esac
-          if [ "$configured" != true ]; then
-            name=stub reason=no-credential
-          elif [ "$LIMITED" != true ]; then
+          if [ "$HAS_CLAUDE" = true ] && [ "$LIMITED" != true ]; then
             echo "::error::The pr-qa environment must serve main only before it holds a credential (docs/PR-QA.md)."
             name=stub reason=open-environment
+          elif [ "$WANTED" = codex ]; then
+            echo "::warning::Codex tests only on a developer's own machine, so the stub runs (docs/PR-QA.md)."
+            name=stub reason=codex-local-only
+          elif [ "$HAS_CLAUDE" != true ]; then
+            name=stub reason=no-credential
           else
-            name=$WANTED reason=none
+            name=claude reason=none
           fi
           echo "name=$name" >>"$GITHUB_OUTPUT"
           echo "reason=$reason" >>"$GITHUB_OUTPUT"
@@ -117,9 +118,6 @@ jobs:
       - name: Install Claude Code
         if: steps.agent.outputs.name == 'claude'
         run: npm install --global --no-audit --no-fund "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
-      - name: Install Codex
-        if: steps.agent.outputs.name == 'codex'
-        run: npm install --global --no-audit --no-fund "@openai/codex@$CODEX_VERSION"
 
       # The pull request's programs, which run only in the container, and its files, which the agent
       # only reads: nothing here runs them on this machine.
@@ -155,7 +153,7 @@ jobs:
         if: steps.pr.outputs.go == 'true'
         run: scripts/pr-qa/run.sh --pr "$PR" --only start
 
-      # The only steps that get a credential, and each only its own.
+      # The only step that gets a credential.
       - name: Test with Claude Code
         if: steps.agent.outputs.name == 'claude'
         env:
@@ -164,12 +162,6 @@ jobs:
           PR_QA_MODEL: ${{ vars.PR_QA_MODEL }}
           PR_QA_MAX_BUDGET_USD: ${{ vars.PR_QA_MAX_BUDGET_USD }}
         run: scripts/pr-qa/run.sh --pr "$PR" --agent claude --only agent
-      - name: Test with Codex
-        if: steps.agent.outputs.name == 'codex'
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          PR_QA_MODEL: ${{ vars.PR_QA_MODEL }}
-        run: scripts/pr-qa/run.sh --pr "$PR" --agent codex --only agent
       # Without a usable credential the stub agent tests the plumbing, and the comment says why.
       - name: Self-test with the stub agent
         if: steps.agent.outputs.name == 'stub'
@@ -195,6 +187,7 @@ jobs:
           AGENT: ${{ steps.agent.outputs.name }}
           PR_QA_NO_CREDENTIAL: ${{ steps.agent.outputs.reason == 'no-credential' }}
           PR_QA_OPEN_ENVIRONMENT: ${{ steps.agent.outputs.reason == 'open-environment' }}
+          PR_QA_CODEX_LOCAL_ONLY: ${{ steps.agent.outputs.reason == 'codex-local-only' }}
           PR_QA_ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
         run: scripts/pr-qa/run.sh --pr "$PR" --agent "$AGENT" --only post
       # The verdict also shows on the pull request as a commit status. It is not a required check.

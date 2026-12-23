@@ -164,6 +164,14 @@ function skipReason(docs) {
       docs +
       '.'
     );
+  if (process.env.PR_QA_CODEX_LOCAL_ONLY === 'true')
+    return (
+      "QA skipped: PR_QA_AGENT asks for Codex, which tests only on a developer's own machine " +
+      '(`make pr-qa AGENT=codex`). In CI a command that Codex runs could read its API key, so it ' +
+      'gets none. Delete the variable to let Claude Code test, see ' +
+      docs +
+      '.'
+    );
   return 'QA skipped: the stub agent ran the self-test of the QA plumbing only.';
 }
 
