@@ -97,6 +97,16 @@ export function parseHash(hash: string): Route {
 
 export type HashRouter = Readable<Route> & { start(): void; stop(): void; navigate(hash: string): void };
 
+export function navigateHash(hash: string, browser: Window = window) {
+  const anchor = browser.document.createElement('a');
+  anchor.href = hash.startsWith('#') ? hash : `#${hash}`;
+  anchor.hidden = true;
+  anchor.tabIndex = -1;
+  browser.document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
 export function createHashRouter(browser: Window = window): HashRouter {
   const initial = parseHash(browser.location.hash);
   const state = writable(initial);
@@ -139,7 +149,7 @@ export function createHashRouter(browser: Window = window): HashRouter {
       browser.removeEventListener('hashchange', change);
     },
     navigate(hash: string) {
-      browser.location.hash = hash.startsWith('#') ? hash : `#${hash}`;
+      navigateHash(hash, browser);
     }
   };
 }

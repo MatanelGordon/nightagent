@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Route } from '../lib/router';
-  import { paletteRoutes } from '../lib/router';
+  import { navigateHash, paletteRoutes } from '../lib/router';
   import { isTerminal, type Run } from '../lib/timeline/run-data';
   import CommandPalette from '../lib/ui/CommandPalette.svelte';
   import Icon from '../lib/ui/Icon.svelte';
@@ -20,7 +20,7 @@
   }
 
   function navigate(href: string) {
-    window.location.hash = href;
+    navigateHash(href);
   }
 </script>
 
@@ -39,7 +39,7 @@
   {/if}
   <div class="flex desk:hidden">
     <IconButton label="Search" icon="search" onclick={() => paletteOpen = true} />
-    <IconButton label="More" icon="more" onclick={() => window.location.hash = '#settings'} />
+    <IconButton label="More" icon="more" onclick={() => navigateHash('#settings')} />
   </div>
 </header>
 

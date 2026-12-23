@@ -15,6 +15,31 @@ const response = (runs: unknown[]) => new Response(JSON.stringify({ runs, health
 afterEach(() => { window.location.hash = ''; vi.unstubAllGlobals(); });
 
 describe('Shell', () => {
+  it.each([
+    ['command palette', async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.keyboard('{Control>}k{/Control}');
+      await user.click(screen.getByRole('option', { name: 'Runs' }));
+    }],
+    ['compact More button', async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(screen.getByRole('button', { name: 'More' }));
+    }]
+  ])('lets dirty editors cancel %s navigation', async (_name, leave) => {
+    const user = userEvent.setup();
+    window.location.hash = '#tonight';
+    const guard = vi.fn((event: MouseEvent) => {
+      const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href^="#"]');
+      if (anchor && anchor.hash !== window.location.hash) event.preventDefault();
+    });
+    document.addEventListener('click', guard, { capture: true });
+    render(Shell, { route });
+
+    await leave(user);
+
+    expect(guard).toHaveBeenCalled();
+    expect(window.location.hash).toBe('#tonight');
+    document.removeEventListener('click', guard, { capture: true });
+  });
+
   it('keeps the current route and focuses main when the skip link is activated', async () => {
     window.location.hash = route.hash;
     render(Shell, { route });
