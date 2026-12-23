@@ -1,0 +1,137 @@
+# Phase 1 progress: p1-files-core
+
+The coordinator moved verification from the Codespace to the Mac after
+the Codespace became unavailable. Use Node 24.3.0 and the worktree Go cache.
+Browser scripts are left to the coordinator. Publishing belongs to the coordinator.
+
+- [x] Event documentation is regenerated from the registry.
+      CHECK: make event-docs
+      EVIDENCE: 2026-12-23, exit 0. Regenerated locally.
+- [ ] Prompt-file and context tests exist and pass.
+      CHECK: make test-only TESTS="TestPromptFiles TestPromptContext"
+      EVIDENCE: 2026-12-23, exit 2. macOS refused the path_length and names fixtures.
+- [ ] Walk, context, and configuration contracts pass.
+      CHECK: make test-only TESTS="TestPromptFilesWalk TestPromptContext TestConfigurationAndEnvironment"
+      EVIDENCE: 2026-12-23, exit 2. The same two fixture setup failures.
+- [x] Queue, take, by-name, clear, and full-night copies pass.
+      CHECK: make test-only TESTS="TestPromptFilesSchedule TestPromptFilesTake TestPromptFilesByName TestPromptFilesClear TestQueue TestFullNight"
+      EVIDENCE: 2026-12-23, exit 0 on direct and checker reruns after an intermittent failure.
+- [x] Harness environment, placeholders, note, flags, presets, and validation pass.
+      CHECK: make test-only TESTS="TestPromptFilesHarness TestHarnessCommand TestHarnessStepEnvironment TestHarnessPresetsMatchDocs TestHarnessValidation TestBranchInPromptAndNightNote"
+      EVIDENCE: 2026-12-23, exit 0. Presets and documentation agree.
+- [x] Enqueue, history, rename/delete, and HTTP regressions pass.
+      CHECK: make test-only TESTS="TestPromptFilesEnqueue TestEnqueuePrompt TestHistory TestHTTPWorkflow"
+      EVIDENCE: 2026-12-23, exit 0. Passed twice on the Mac.
+- [x] Event registry, usage, coverage, and generated documentation pass.
+      CHECK: make test-only TESTS="TestEveryEvent TestEventDocs TestEventsUsed TestEventsCovered TestEventRegistry"
+      EVIDENCE: 2026-12-23, exit 0. Registry, generated file and causes verified.
+- [x] Combined scheduling, harness, enqueue and history regressions pass.
+      CHECK: make test-only TESTS="TestQueue TestFullNight TestHTTPWorkflow TestHarnessCommand TestHarnessStepEnvironment TestHarnessPresetsMatchDocs TestEnqueuePrompt TestHistory"
+      EVIDENCE: 2026-12-23, exit 0. The combined regression command passed.
+- [ ] Prompt files and queue paths are race-clean.
+      CHECK: make test-race TESTS="TestPromptFiles TestQueue"
+      EVIDENCE: 2026-12-23, exit 2. The same two fixtures failed. No race was reported.
+- [ ] The complete repository test suite passes.
+      CHECK: make test
+      EVIDENCE: 2026-12-23, exit 2. The two walker fixtures and TestRecurringFilesPublish failed. 362 top-level tests passed.
+
+## Fail-first evidence
+
+Observed in the Codespace before production edits on 2026-12-23. The feature
+prefix failed to compile on the missing `filesError`, `contextFolder`, and
+`prepareContext` contracts. A per-test loop then ran each name separately and
+observed the expected failure for `TestPromptFilesWalk`,
+`TestPromptFilesSchedule`, `TestPromptFilesTake`, `TestPromptFilesByName`,
+`TestPromptFilesClear`, `TestPromptFilesHarness`, `TestPromptContext`,
+`TestPromptFilesEnqueue`, and `TestPromptFilesAPIStub`.
+
+The local follow-up exposed a parent swapped for a link, a linked archive
+container, an unsafe store name, empty-folder cleanup, incomplete queue
+copies, an orphan rename target, a dry run writing to disk, stale environment
+variables, a literal placeholder in a path, a content-type prefix and two
+settings-save failures. A second review reproduced a symlink replacing a prompt
+at move cleanup, adoption of an orphan folder at reorder and deletion of an
+unrelated ordinary file with the folder name. Each regression test failed before
+its corresponding fix. A separate failure at the archive directory sync showed
+that the original commit test covered a failed queue update after a successful
+run. The run now syncs the files tree before committing and the tests cover both
+failure points.
+
+## Local verification
+
+- `TestPromptFilesWalk/path_length` cannot create a 1024-byte relative
+  path plus the temporary directory prefix on macOS. The filesystem also
+  refuses the invalid UTF-8 fixture in `TestPromptFilesWalk/names`. Both
+  passed in the earlier Linux run. `TestPromptFilesResolve` passes the
+  corresponding 1024/1025-byte and invalid UTF-8 checks without disk I/O.
+- The existing `TestRecurringFilesPublish` expects the replacement directory
+  to keep the setgid bit. macOS returned `drwxrwx---` instead of
+  `dgrwxrwx---`. The existing `TestQueueNamesTable` skipped without
+  `NIGHTAGENT_UNICODE_DATA`. No platform-specific tests were changed.
+- The queue proof intermittently failed with only the end of the log visible
+  in the checker. Both the direct rerun with full output and the final
+  checker rerun passed. No individual failure was reproducible.
+- The earlier Codespace feature and race runs passed. The first full run
+  exposed the two events missing from the night fixture exemptions. The
+  focused fixture and event tests passed after registration. The full
+  Codespace recheck was interrupted before the coordinator moved testing
+  to the Mac.
+- `make test-only TESTS="TestQueue TestFullNight TestHTTPWorkflow TestHarnessCommand TestHarnessStepEnvironment TestHarnessPresetsMatchDocs"` passed. `make test-race TESTS="TestPromptFiles"`
+  had the same two fixture failures as the combined race command.
+- `make test TESTARGS="-coverprofile=build/cover.out"` reached 90.0% in
+  `prompt_files.go`, 93.3% in `prompt_context.go` and 100% in the API
+  stub before the final archive sync change. It failed on the three Mac
+  fixtures above. The Makefile's separate JavaScript syntax checks passed
+  with Node 24.3.0.
+
+- `go test -mod=vendor -count=1 -coverprofile=build/prompt-files.out -run '^(TestPromptFiles|TestPromptContext|TestEveryEvent)' .` failed on the two Mac filename fixtures.
+  The plan's statement counter measured 90.1% in `prompt_files.go`,
+  93.3% in `prompt_context.go` and 100% in `prompt_files_api.go`.
+- `go test -mod=vendor -race -count=1 -run '^(TestPromptFiles|TestQueue)' -skip '^TestPromptFilesWalk$/(path_length|names)$' .` passed. This diagnostic excludes the two unsupported
+  filename fixtures. The required unfiltered race command still failed.
+- `go test -mod=vendor -count=1 -run '^TestPromptFiles(Clear|Enqueue)$/(prompt_replaced_by_link|reorder_into_orphan|delete_beside_ordinary_file)$' .` and `go test -mod=vendor -count=1 -run '^TestPromptFilesTake$/commit_fails' .` each failed before the
+  matching production changes and passed on rerun.
+
+The checker returned 1. It repeated the final three checks while the evidence
+lines above were being recorded. The combined regression command passed both
+times. The race and full commands failed both times. Results above use the
+latest run for each command, including the independent queue rerun.
+
+## Contract reconciliation
+
+- The scheduling worktree supplies the queue, run graph, history and Put back.
+  The Go changes stay in the p1 file map. The three existing test files changed
+  for the new calls or preset comparison are `harness_test.go`,
+  `harnessenv_test.go` and `prompt_enqueue_test.go`.
+- `TestPromptFilesWalk`, `TestPromptFilesResolve` and the store tests exercise
+  path segments, depth, links, special files, file and byte limits, all seven
+  refusal reasons, changing files, access modes and the sorted digest over
+  100 seeded trees. The two Mac fixture failures are tracked above.
+- Schedule, import, take, by-name and clear tests cover independent copies,
+  name collisions, links and copy fallback, missing entries, both commit
+  failures, rollback, changed originals and leftover staging directories.
+  Queue rejection tests verify HTTP 422, `invalid_files`, the path and reason,
+  `prompt.files_refused` and the waiting file. A by-name start uses
+  `invalid_prompt`, as specified.
+- Enqueue tests check the folder-first commit, conflict cleanup, Put back,
+  rename, reorder and delete. History carries the step manifest. Its existing
+  archive sweep removes the files with the run directory.
+- Harness and context tests cover both environment variables, placeholders,
+  the note before a join, opt-in folder flags, presets, live context, overlap
+  on upgrade, explicit validation and retry on settings save.
+- The handlers route prompt, queue and history files before the engine lock.
+  `TestPromptFilesAPIStub` covers the reserved 501 response and the one binary
+  PUT exception. The file endpoints and end-to-end tests belong to phase 2.
+- Event cases use the existing registry and fixture extension points.
+  Only `make event-docs` wrote `docs/EVENTS.md`. Configuration, presets, API,
+  SSH limits, downgrade, decisions, examples, README and the bold upgrade
+  warning in the changelog reflect phase 1.
+
+## Artifact and delivery sweep
+
+Checked the tracked diff and untracked files, callers of `stepEnv` and
+`enqueuePrompt`, harness preset recipes and both configuration examples.
+The distribution already includes the templates directory. No UI, vendor,
+release, dependency, other plan, branch or commit changes. The only new
+conditional skips are for unsupported FIFO and socket fixtures. Both ran
+on this Mac. Browser scripts are left to the coordinator.

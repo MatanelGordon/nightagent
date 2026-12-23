@@ -11,7 +11,7 @@ Every YAML key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`. For example,
 
 The Settings page has a tab for each section of the YAML file, and an "i" next to each setting that explains it. **Save settings** saves the changes in all tabs.
 
-The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. Run now starts immediately and uses the next occurrence of each configured cutoff time. Running processes keep the configuration they started with.
+The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. Run now starts immediately and uses the next occurrence of each configured cutoff time. Running processes keep the configuration they started with.
 
 ## Choose a harness
 
@@ -23,8 +23,10 @@ The harness is the coding agent NightAgent runs. The `harness` section spells ou
 | `extra_args` | Flags added to every run, such as `--dangerously-skip-permissions`. They go where `{extra_args}` stands, or at the end of the command. `model` and the prompt's own `model` and `extra_args` follow them. |
 | `resume_args` | Arguments that continue a saved session, added after the extra flags. With neither these nor a `resume_command`, a waiting prompt starts over in a new session. |
 | `resume_command` | The whole command for a saved session, for a harness that resumes differently. When set, `command` and `resume_args` are not used for saved sessions. |
+| `dir_args` | Arguments repeated once for each available prompt-files or context folder. A non-empty list needs `{dir}` in one argument and must omit `{extra_args}`. The default is empty, so NightAgent widens no harness access unless a configuration or preset asks it to. |
+| `files_note` | A template put before the prompt when files or context are available and the prompt uses neither `{files}` nor `{context}`. Empty disables it. |
 
-Each YAML array entry is one argument, and no shell is involved. `{prompt}`, `{night_note}` and `{session_id}` are replaced inside an argument. `{extra_args}` must be an entry of its own. End a command with `--` and `'{prompt}'` when the harness allows it, so that a prompt starting with a dash, such as a Markdown list, is not read as a flag. Such a command needs `'{extra_args}'` before the `--`, because flags after it are read as text. `nightagent doctor` warns when it is missing.
+Each YAML array entry is one argument, and no shell is involved. `{prompt}`, `{night_note}` and `{session_id}` are replaced inside an argument. The prompt, night note and continue prompt can use `{files}` and `{context}`. `{extra_args}` must be an entry of its own. End a command with `--` and `'{prompt}'` when the harness allows it, so that a prompt starting with a dash, such as a Markdown list, is not read as a flag. Such a command needs `'{extra_args}'` before the `--`, because flags after it are read as text. `nightagent doctor` warns when it is missing.
 
 The flags in the recipes for Claude Code, Codex and Copilot skip permission checks, so the harness can run any command as the service account. Use them on a VM where that is acceptable. Without them, set `extra_args: []`, but nobody is there at night to approve anything, so the harness usually cannot edit, test or commit, and the step can still end as done.
 
@@ -35,8 +37,11 @@ harness:
   command: [claude, -p, --output-format, stream-json, --verbose, --append-system-prompt, '{night_note}', '{extra_args}', --, '{prompt}']
   resume_command: []
   resume_args: [--resume, '{session_id}']
+  dir_args: [--add-dir, '{dir}']
   extra_args: [--dangerously-skip-permissions]  # works without asking
 ```
+
+`--add-dir` also allows edits. Claude Code can load skills, commands and subagents from a `.claude/` folder inside an added directory. Use only trusted folders, or set `dir_args: []` to leave access unchanged.
 
 ### Codex
 
@@ -45,6 +50,7 @@ harness:
   command: [codex, exec, --json, --skip-git-repo-check, '{extra_args}', --, "{night_note}\n\n{prompt}"]
   resume_command: [codex, exec, '{extra_args}', resume, --json, --skip-git-repo-check, --, '{session_id}', '{prompt}']
   resume_args: []
+  dir_args: []
   extra_args: [--dangerously-bypass-approvals-and-sandbox]  # works without asking
 ```
 
@@ -57,6 +63,7 @@ harness:
   command: [copilot, -p, "{night_note}\n\n{prompt}", --output-format, json, --stream, 'off', --no-ask-user, --no-auto-update]
   resume_command: []
   resume_args: ['--resume={session_id}']
+  dir_args: [--add-dir, '{dir}']
   extra_args: [--allow-all]  # works without asking
 ```
 
@@ -67,6 +74,7 @@ harness:
   command: [pi, --print, --mode, json, --append-system-prompt, '{night_note}', '{extra_args}', --, '{prompt}']
   resume_command: []
   resume_args: [--session, '{session_id}']
+  dir_args: []
   extra_args: []
 ```
 
@@ -109,6 +117,33 @@ In `{answers}`, each parent gets a section that names its chain and prompt, in t
 `folders.schedule_by_name` deliberately defaults to true when an existing configuration lacks it, so an upgrade never silently stops running the inbox. The shipped example configurations set it to false for fresh installs. Keep it true until you have a scheduling client you intend to use. Changing it in Settings applies at the next start without a restart. The environment names are `NIGHTAGENT_FOLDERS_SCHEDULE_BY_NAME` and `NIGHTAGENT_HARNESS_JOIN_NOTE`.
 
 When scheduling by name is on, the default name layout is `<step>[chain][-slug].md`. For example, `1a-review.md` and `2a-test.md` run sequentially, while `1b-docs.md` runs in its own chain. Files such as `notes.md` are listed as ignored. A duplicate numeric position in a chain blocks the run. Number exchanges preserve file content, slug, and chain suffix. When scheduling by name is off, any safe name ending in `.md` may wait in the inbox. `folders.snapshot` applies only to sources that schedule by name. Share folders should be on a filesystem that supports advisory locking, atomic rename, hard links (for putting a prompt back), and file synchronization.
+
+### Prompt files
+
+A prompt owns the folder `<stem>.files` beside it. For example, `report.md` owns `report.files/`; no other neighboring folder is taken or removed. Scheduling copies the folder with the prompt, a run keeps it under `archive/<run>/.files/<step>/`, and Put back restores the folder before making the waiting prompt visible. Queue entries, run steps and history details include a `files` manifest with its file count, byte count and content digest.
+
+NightAgent copies regular files, including dot files. Names must be valid UTF-8 without a backslash or NUL. Relative paths can have up to 16 levels and 1024 bytes. A symbolic link anywhere, a FIFO, socket, device or invalid name causes NightAgent to refuse the whole folder. The prompt stays waiting and the log records `prompt.files_refused`. An empty folder counts as no files.
+
+A by-name start copies the files while holding the engine lock. Large folders can delay other requests up to the time it takes to copy the allowed files. Scheduling through the queue copies outside the lock. With `folders.snapshot: move`, the start removes the waiting prompt and its folder together after saving the run. If either changed, both stay and the log records `prompt.kept`. History removes the archived files with the prompt after `history.keep_days`.
+
+| Setting | Default | Allowed | Effect |
+| --- | --- | --- | --- |
+| `files.max_mb` | `64` | 1 to 1024 | Most MiB in one prompt's files. |
+| `files.max_count` | `1000` | 1 to 10000 | Most regular files in one prompt's folder. |
+| `harness.dir_args` | `[]` | A list containing `{dir}`, or empty | Folder-access arguments, repeated once per available folder. Empty passes none. |
+| `harness.files_note` | `templates/files.txt` | A path or empty | Note placed before a prompt that does not use the folder placeholders. |
+
+The harness receives absolute paths as `NIGHTAGENT_FILES_DIR` and `NIGHTAGENT_CONTEXT_DIR`; `{files}` and `{context}` provide the same paths in prompts, notes and continue prompts. If a folder is absent, its placeholder stays literal, its variable and flags are omitted, and the matching line drops out of the files note. The files note precedes a join note. Claude Code and Copilot presets set `dir_args: [--add-dir, '{dir}']`, which permits both reading and editing. The files copied for a run are read-only, but protect the live context folder as operator-owned data. Codex and Pi presets leave `dir_args` empty.
+
+The environment overrides are `NIGHTAGENT_FILES_MAX_MB`, `NIGHTAGENT_FILES_MAX_COUNT`, `NIGHTAGENT_HARNESS_DIR_ARGS` and `NIGHTAGENT_HARNESS_FILES_NOTE`.
+
+### Context folder
+
+`folders.context` accepts an absolute path or a path relative to the share. It defaults to `context` inside the share. NightAgent creates it when possible and reads it live for every attempt. It never copies shared context into a queue entry or run. The prompt file count and size limits do not apply to shared context. An empty folder, or one containing only dot names, is not exposed to a step. Set the path to an empty string to disable it.
+
+Context can contain secrets that every prompt can read. Add content only when every unattended prompt should receive it. An explicitly configured context folder must not overlap the inbox, scheduled, archive, results or responses folders. `NIGHTAGENT_FOLDERS_CONTEXT` overrides the setting. If the default overlaps an older layout, or the folder is unavailable, NightAgent logs `prompt.context_unavailable` and continues without it. A settings save retries creation. Schedule again uses the current contents.
+
+### Front matter
 
 A prompt may start with YAML front matter between two `---` lines.
 

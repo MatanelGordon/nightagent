@@ -7,16 +7,17 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | GET /healthz | Returns `{"status":"ok"}` or HTTP 503 if state could not be persisted. |
 | GET /api/status | Returns `runs`, `next`, `timezone`, `pattern`, `healthy`, a `queue` summary, and a `recurring` summary. Timestamps use RFC 3339. Add `?limit=N` for the newest N runs plus any unfinished one. A step has `after` when it waits for named parents, `entry` when it came from the queue, `page: true` when its answer holds an HTML page, and `report_at` when its report was last written. A step has `output` when its log was cut at `logs.step_max_mb` (`state` `cut`, with `limit_mb`) or removed after `logs.step_keep_days` (`state` `removed`, with `keep_days`), and `at` says when. Send the `ETag` back in `If-None-Match` to get HTTP 304 while nothing changed. |
 | GET /api/runs | Returns `items` and `next_cursor`, newest first. Accepts `limit` (1 to 200, default 50) and `cursor`. |
-| GET /api/runs/{run} | Returns one run. Runs started by a schedule have an `origin`. A run has `trigger` (`schedule`, `manual`, `recurring` or `rerun`; runs of earlier releases have none) and, once `history.keep_days` removed its prompt copies, `archive` (`state` `removed`, with `at` and `keep_days`). A step made from a kept copy of [History](#history) has `rerun_of` (`run`, `step` and `edited`). |
+| GET /api/runs/{run} | Returns one run. Runs started by a schedule have an `origin`. A run has `trigger` (`schedule`, `manual`, `recurring` or `rerun`; runs of earlier releases have none) and, once `history.keep_days` removed its prompt copies, `archive` (`state` `removed`, with `at` and `keep_days`). A step made from a kept copy of [History](#history) has `rerun_of` (`run`, `step` and `edited`). A step with prompt files has `files` (`count`, `bytes`, and SHA-256 `digest`). |
 | POST /api/runs | Send `{}`. Takes the whole queue, adds any inbox files scheduled by name, and starts one run; returns HTTP 201 and run state. |
 | POST /api/runs/{run}/{pause\|resume} | Send `{}`. Controls dispatch for the run. |
 | POST /api/runs/{run}/{prompt}/{cancel\|retry\|rerun\|report} | Send `{}`. Cancels or requeues a step, requeues a chain suffix, or generates a report. Retry and rerun answer HTTP 409 when the run's prompt copies were removed, or a step's copy is missing from the archive, is not a file or cannot be read; nothing of the step is removed then. |
 | GET /api/log/{run}/{prompt}/stream | SSE with byte-offset event IDs and JSON-encoded log chunks. Reconnection accepts `Last-Event-ID`. `?tail=BYTES` starts at the last lines of a long log. |
-| GET /api/prompts | Returns filename, chain, numeric order, validation and metadata. |
+| GET /api/prompts | Returns filename, chain, numeric order, validation and metadata. `has_files` is true when the prompt has a sibling `<stem>.files` directory; listing does not walk it. |
 | GET /api/prompts/{name} | Returns `name` and `content`. |
-| PUT /api/prompts/{name} | Send `{"content":"...","original":"..."}`. Use an empty original for creation; set the old name for an edit or rename. |
-| DELETE /api/prompts/{name} | Send `{}` to remove a prompt. |
-| POST /api/prompts/reorder | Send `{"first":"1a-one.md","second":"2a-two.md"}` to swap order numbers. |
+| PUT /api/prompts/{name} | Send `{"content":"...","original":"..."}`. Use an empty original for creation; set the old name for an edit or rename. Renaming carries its `<stem>.files` folder and returns 409 if the target already has one. |
+| DELETE /api/prompts/{name} | Send `{}` to remove a prompt and its `<stem>.files` folder. |
+| POST /api/prompts/reorder | Send `{"first":"1a-one.md","second":"2a-two.md"}` to swap order numbers and their files folders. |
+| GET, PUT, DELETE /api/prompts/{name}/files/... | Reserved prompt-file routes. This phase returns HTTP 501 `not_implemented`; the file API phase supplies listing, attachment download, upload and deletion. Only PUT on this path may use `application/octet-stream`; every other mutation still requires JSON. |
 | GET /api/settings | Effective saved values, environment override names, restart state, and `harness_presets`. Secrets are masked. The `logs` section and `folders.logs` are the settings of the [log](LOGS.md#settings). |
 | PUT /api/settings | Accepts a partial set of section and key values; returns saved values and `restart_required`. Older `claude.*` names are stored under `harness`; sending both names of one setting is an error. |
 | POST /api/test/harness | Send `{}`. Runs a tiny prompt with the saved settings. Returns the harness name, its answer and latency. `/api/test/claude` still works. |
@@ -36,14 +37,15 @@ The queue is a durable schedule for the next run. Adding an entry copies its exa
 
 | Method and path | Request and response |
 | --- | --- |
-| GET /api/queue | Returns `{revision, chains, entries, by_name, issue}` and an `ETag`. Each entry includes its stable `id`, current `label`, `last`, `title`, origin, links and byte metadata; listing does not read prompt files. |
-| POST /api/queue | Schedules one upload, waiting file, kept history copy, or linked set of history steps. Returns HTTP 201 with `entry`, `queue`, and an `ETag`; `dry_run: true` validates and returns HTTP 200 without writing. |
+| GET /api/queue | Returns `{revision, chains, entries, by_name, issue}` and an `ETag`. Each entry includes its stable `id`, current `label`, `last`, `title`, origin, links, byte metadata and, when present, a prompt-files manifest; listing does not read file content. |
+| POST /api/queue | Schedules one upload, waiting file, kept history copy, or linked set of history steps. A waiting or history source carries its prompt files as `files` (`count`, `bytes`, `digest`). A refused folder answers 422 `invalid_files` and stays waiting. Returns HTTP 201 with `entry`, `queue`, and an `ETag`; `dry_run: true` validates and returns HTTP 200 without writing. |
 | GET /api/queue/{id} | Returns one entry plus `content` (null when not UTF-8 or over 8 MiB), `utf8`, `digest`, and parsed `options`. |
 | GET /api/queue/{id}/raw | Downloads the exact bytes as `text/markdown; charset=utf-8`. |
+| GET /api/queue/{id}/files/... | Reserved read-only entry-file routes. This phase returns HTTP 501 `not_implemented`; the file API phase supplies listing and attachment download. |
 | PUT /api/queue/{id} | Send `{"content":"…","name":"…"}` with either or both fields. The links stay. Returns the changed entry and records `queue.changed`. |
 | DELETE /api/queue/{id} | Send `{}`. Removes the entry and splices its parents into its successor's `after`; returns the queue and records `queue.removed`. |
 | POST /api/queue/import | Send `{"source":""}`. Adds every runnable waiting inbox file by its existing chain and step names, all or nothing, skipping an identical source file already held. Each file is read as `file` reads one, so a file over 8 MiB or saved again while it is read counts as an issue of its chain, as does a name over 200 bytes; `fields` names each file of such a chain, with its own issue where it has one. Returns the entries and records `queue.imported`. |
-| GET /api/queue/waiting | Returns `{source:"", by_name, items}` for waiting inbox files. Each item has `name`, `bytes`, `modified`, `title`, `issue`, and `queued`. |
+| GET /api/queue/waiting | Returns `{source:"", by_name, items}` for waiting inbox files. Each item has `name`, `bytes`, `modified`, `title`, `issue`, `queued`, and a `files` summary (`count`, `bytes`) when present or `files_issue` on refusal. The summary reads metadata only. |
 
 `POST /api/queue` accepts this strict JSON body, at most 8 MiB:
 
@@ -78,6 +80,7 @@ Without `If-Match`, labels resolve against the current queue. With it, an old re
 | 412 | `queue_changed` | `If-Match` names an older revision. Read and merge the current queue. |
 | 413 | `too_large` | The request or prompt is over 8 MiB. |
 | 422 | `invalid_prompt` | The copied prompt would not run; `fields` identifies the problem. |
+| 422 | `invalid_files` | The prompt's folder has a link, special file, invalid path, too many files or too many bytes. `fields.files` names the path and reason; nothing is scheduled. |
 | 500 | `internal_error` | The log has the error and `queue.save_failed`. |
 | 503 | `queue_unavailable` | Saved queue state is unavailable; fix it and restart. |
 
@@ -89,10 +92,11 @@ These endpoints read the prompts that runs took, from the archive and `run.json`
 
 | Method and path | Request and response |
 | --- | --- |
-| GET /api/history | Prompts whose copies are kept, newest run first, the steps of a run in their order. Accepts `limit` (1 to 200, default 50), `cursor`, `q` (run ID, step name, slug, schedule ID or source, any case), `status` (a step state such as `done` or `failed`), `run` (one run ID) and `recurring` (`true` or `false`). Returns `items`, `next_cursor`, `keep_days`, `kept_since` and, when `results/.history-since` cannot be read or written, `retention_issue`, which says why no copies are removed until it can. |
-| GET /api/history/{run}/{step} | One entry, plus `content` (the text, or null when it is not UTF-8 or is over 8 MiB), `utf8`, `too_large`, `digest` (SHA-256 in hex), `options` (its front matter) and `issue` (why it would not run with today's settings, or empty). |
+| GET /api/history | Prompts whose copies are kept, newest run first, the steps of a run in their order. Each includes its `files` manifest when present. Accepts `limit` (1 to 200, default 50), `cursor`, `q` (run ID, step name, slug, schedule ID or source, any case), `status` (a step state such as `done` or `failed`), `run` (one run ID) and `recurring` (`true` or `false`). Returns `items`, `next_cursor`, `keep_days`, `kept_since` and, when `results/.history-since` cannot be read or written, `retention_issue`, which says why no copies are removed until it can. |
+| GET /api/history/{run}/{step} | One entry, plus `content` (the text, or null when it is not UTF-8 or is over 8 MiB), `utf8`, `too_large`, `digest` (SHA-256 in hex), `options` (its front matter), `issue` (why it would not run with today's settings, or empty), and its prompt-files manifest when present. |
 | GET /api/history/{run}/{step}/raw | The original bytes, as `Content-Type: text/markdown; charset=utf-8` with `Content-Disposition: attachment`. |
-| POST /api/history/enqueue | Send `{"items":[{"run":"…","step":"…","content":"…","name":"…","source":"…"}],"on_conflict":"fail"}`. All but `run` and `step` are optional; `on_conflict` is `fail` or `rename`. Puts each prompt into the inbox for the next start and returns `{"items":[{"run","step","name","source","renamed","edited"}],"failed":null}`. |
+| POST /api/history/enqueue | Send `{"items":[{"run":"…","step":"…","content":"…","name":"…","source":"…"}],"on_conflict":"fail"}`. All but `run` and `step` are optional; `on_conflict` is `fail` or `rename`. Puts each prompt and its kept files into the inbox for the next start and returns `{"items":[{"run","step","name","source","renamed","edited"}],"failed":null}`. |
+| GET /api/history/{run}/{step}/files/... | Reserved read-only history-file routes. This phase returns HTTP 501 `not_implemented`; the file API phase supplies listing and attachment download. |
 
 An entry:
 
