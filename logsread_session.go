@@ -182,6 +182,7 @@ func (s *logReadSession) read() error {
 		s.ended = true
 		return nil
 	}
+	s.idsOf().observe(line, at, s.lines.offset, long)
 	if waits, err := s.waits(at, ms, long); err != nil || waits {
 		s.ended, s.failed = true, err != nil
 		return err // the next request reads this line again
