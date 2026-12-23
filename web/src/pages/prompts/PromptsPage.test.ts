@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseHash } from '../../lib/router';
 import { runAgainHash } from '../run/presentation';
 import PromptsPage from './PromptsPage.svelte';
+import '../../lib/flow/FlowCanvas.svelte';
 
 const revision = 'aaaaaaaaaaaaaaaa';
 const entries = [
@@ -146,7 +147,7 @@ describe('PromptsPage', () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
     const canvas = await screen.findByLabelText(/waits for flow canvas/);
-    await waitFor(() => expect(canvas.querySelector('[data-flow-canvas]')).toBeInTheDocument(), { timeout: 4000 });
+    await waitFor(() => expect(canvas.querySelector('[data-flow-canvas]')).toBeInTheDocument());
     await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' })[0]);
     expect(canvas.querySelector('marker')).toBeNull();
     await user.click(screen.getByRole('option', { name: /merge\.md/ }));

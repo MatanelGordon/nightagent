@@ -9,3 +9,7 @@ For example, do not derive editor state with `$: dirty = selected !== '' && cont
 The same rule applies in templates. `{@const value = valueFor(key)}` will not redraw when `valueFor` reads `draft` internally. Make the dependency visible instead: `{@const value = valueIn(draft, key)}`.
 
 Prefer pure helpers whose changing inputs are arguments. If an effect deliberately runs from a trigger, such as `$: if (open) load()`, name the trigger in the reactive statement and keep that intent clear.
+
+## Deterministic tests
+
+Synchronize tests with the completion signal from mocked work instead of polling for call counts. When a component lazy-loads a large module such as Monaco or the flow canvas, import or mock that module at test-module scope so loading finishes before the individual test's timeout starts.
