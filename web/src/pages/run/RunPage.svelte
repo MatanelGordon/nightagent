@@ -66,7 +66,7 @@
 
   async function cancelActive() {
     if (!run) return;
-    const active = run.steps.filter((step) => !isTerminal(step.status));
+    const active = run.steps.filter((step) => !isTerminal(step.status)).reverse();
     await act('cancel', async () => {
       for (const step of active) await controlStep(run!.id, step.name, 'cancel', fetcher);
     });

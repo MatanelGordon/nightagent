@@ -154,6 +154,32 @@ describe('run-flow pages', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
+  it('cancels active run steps from descendants back to their parents', async () => {
+    const liveRun = {
+      ...run,
+      finished: '',
+      steps: [
+        { ...step, name: '1a-parent.md', status: 'running', finished: '' },
+        { ...step, name: '2a-child.md', status: 'queued', finished: '' },
+        { ...step, name: '3a-grandchild.md', status: 'queued', finished: '' }
+      ]
+    };
+    const load = fetcher(liveRun);
+    window.location.hash = `#run/${run.id}`;
+    render(RunPage, { fetcher: load, poll: false });
+    await screen.findByRole('heading', { name: run.id });
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel active steps' }));
+
+    await waitFor(() => expect(load.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(3));
+    expect(load.mock.calls.filter(([, init]) => init?.method === 'POST').map(([input]) => decodeURIComponent(String(input)))).toEqual([
+      expect.stringMatching(/\/3a-grandchild\.md\/cancel$/),
+      expect.stringMatching(/\/2a-child\.md\/cancel$/),
+      expect.stringMatching(/\/1a-parent\.md\/cancel$/)
+    ]);
+  });
+
   it('does not reinterpret a Logs route as a run or step while leaving the page', async () => {
     for (const [kind, route, logsRoute] of [
       ['run', `#run/${run.id}`, `#logs/run/${run.id}`],
