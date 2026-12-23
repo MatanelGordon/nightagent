@@ -113,16 +113,35 @@
   async function save() {
     saving = true;
     error = '';
+    const submitted = clone(draft);
+    const submittedChanged = new Set(changed);
+    const submittedKeys = new Set<string>();
     const body: SettingsValues = {};
     for (const key of changed) {
       if (data?.environment[key] || key === 'recurring.scripts_enabled') continue;
       const [group, name] = key.split('.');
       (body[group] ||= {})[name] = draft[group][name];
+      submittedKeys.add(key);
     }
     try {
       const result = await requestJSON<SettingsResponse>('settings', { method: 'PUT', body });
-      saved = clone(draft);
-      changed = new Set();
+      const live = clone(draft);
+      const nextSaved = clone(result.values);
+      const nextDraft = clone(result.values);
+      const nextChanged = new Set<string>();
+      for (const [group, values] of Object.entries(live)) {
+        for (const [name, value] of Object.entries(values)) {
+          const key = `${group}.${name}`;
+          const changedDuringSave = JSON.stringify(value) !== JSON.stringify(valueIn(submitted, key));
+          const skippedAtSubmit = submittedChanged.has(key) && !submittedKeys.has(key);
+          if (!(changedDuringSave || skippedAtSubmit) || JSON.stringify(value) === JSON.stringify(valueIn(nextSaved, key))) continue;
+          (nextDraft[group] ||= {})[name] = value;
+          nextChanged.add(key);
+        }
+      }
+      saved = nextSaved;
+      draft = nextDraft;
+      changed = nextChanged;
       restartRequired = !!result.restart_required;
       message = 'Settings saved.';
     } catch (reason) {
@@ -138,12 +157,16 @@
   }
 
   function discard() { draft = clone(saved); changed = new Set(); error = ''; message = 'Changes discarded.'; }
+  function applyPresetValue(key: string, value: unknown) {
+    if (data?.environment[key] || key === 'recurring.scripts_enabled') return;
+    setValue(key, value);
+  }
   function applyPreset(preset: Preset) {
-    setValue('harness.command', preset.command);
-    setValue('harness.resume_command', preset.resume_command);
-    setValue('harness.resume_args', preset.resume_args);
-    setValue('harness.extra_args', []);
-    setValue('harness.model', '');
+    applyPresetValue('harness.command', preset.command);
+    applyPresetValue('harness.resume_command', preset.resume_command);
+    applyPresetValue('harness.resume_args', preset.resume_args);
+    applyPresetValue('harness.extra_args', []);
+    applyPresetValue('harness.model', '');
     message = `${preset.name} is filled in. Save before testing it.`;
   }
   async function testConnection(kind: 'harness' | 'vllm') {

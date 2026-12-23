@@ -17,9 +17,12 @@ const values = {
 };
 
 describe('SettingsPage', () => {
-  beforeEach(() => vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(
-    String(input).includes('/api/test/') ? { result: 'Connected', model: 'qwen', latency_ms: 42 } : { values, environment: {}, harness_presets: [], restart_required: false }
-  ), { headers: { 'Content-Type': 'application/json' } }))));
+  beforeEach(() => vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('/api/test/')) return new Response(JSON.stringify({ result: 'Connected', model: 'qwen', latency_ms: 42 }), { headers: { 'Content-Type': 'application/json' } });
+    const body = init?.method === 'PUT' ? JSON.parse(String(init.body)) : {};
+    const resultValues = Object.fromEntries(Object.entries(values).map(([group, entries]) => [group, { ...entries, ...body[group] }]));
+    return new Response(JSON.stringify({ values: resultValues, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
+  })));
   afterEach(() => { vi.unstubAllGlobals(); window.location.hash = ''; });
 
   it('shows loading and error states', async () => {
@@ -72,6 +75,58 @@ describe('SettingsPage', () => {
     expect(bar).toHaveTextContent('2 changes');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({ method: 'PUT' })));
+  });
+
+  it('keeps settings edited while a save is pending against the returned baseline', async () => {
+    const user = userEvent.setup();
+    let releasePut!: (response: Response) => void;
+    let signalPutStarted!: () => void;
+    const putStarted = new Promise<void>((resolve) => { signalPutStarted = resolve; });
+    const putResponse = new Promise<Response>((resolve) => { releasePut = resolve; });
+    vi.mocked(fetch).mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        signalPutStarted();
+        return putResponse;
+      }
+      return new Response(JSON.stringify({ values, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
+    });
+    render(SettingsPage);
+    const start = await screen.findByRole('textbox', { name: 'Start' });
+    await user.clear(start);
+    await user.type(start, '21:30');
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+    await putStarted;
+    await user.clear(start);
+    await user.type(start, '20:30');
+    releasePut(new Response(JSON.stringify({
+      values: { ...values, schedule: { ...values.schedule, start: '21:30' } },
+      environment: {}, harness_presets: [], restart_required: false
+    }), { headers: { 'Content-Type': 'application/json' } }));
+
+    expect(await screen.findByText('Settings saved.')).toBeVisible();
+    const bar = await screen.findByRole('region', { name: 'Unsaved changes' });
+    expect(start).toHaveValue('20:30');
+    expect(bar).toHaveTextContent('1 change');
+    await user.click(within(bar).getByRole('button', { name: 'Discard' }));
+    expect(start).toHaveValue('21:30');
+  });
+
+  it('does not let a preset replace environment-locked harness values', async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({
+      values,
+      environment: { 'harness.command': 'NIGHTAGENT_HARNESS_COMMAND' },
+      harness_presets: [{ name: 'Local agent', command: ['local-agent', 'run'], resume_command: ['local-agent', 'resume'], resume_args: ['{session}'] }],
+      restart_required: false
+    }), { headers: { 'Content-Type': 'application/json' } }));
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await user.click(await screen.findByRole('tab', { name: 'Harness' }));
+    const command = screen.getByRole('textbox', { name: 'Command' });
+    expect(command).toHaveAttribute('readonly');
+    expect(command).toHaveValue('claude -p {prompt}');
+    await user.click(screen.getByRole('button', { name: 'Local agent' }));
+
+    expect(command).toHaveValue('claude -p {prompt}');
   });
 
   it('keeps a numeric setting numeric after it is cleared and retyped', async () => {
