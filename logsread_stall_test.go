@@ -17,6 +17,29 @@ import (
 // four places, nor those of raw: a write waits at most logsWriteWait for its
 // client, and the request then ends and gives its place back.
 
+type logsTestWriteBufferListener struct{ net.Listener }
+
+func (l logsTestWriteBufferListener) Accept() (net.Conn, error) {
+	connection, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	if err := connection.(*net.TCPConn).SetWriteBuffer(32 << 10); err != nil {
+		connection.Close()
+		return nil, err
+	}
+	return connection, nil
+}
+
+func logsTestSmallWriteBufferServer(t *testing.T, handler http.Handler) *httptest.Server {
+	t.Helper()
+	server := httptest.NewUnstartedServer(handler)
+	server.Listener = logsTestWriteBufferListener{server.Listener}
+	server.Start()
+	t.Cleanup(server.Close)
+	return server
+}
+
 // logsTestStall sends each target from a client of its own that never reads
 // the answer, and keeps the connections open until the test ends.
 func logsTestStall(t *testing.T, address string, targets ...string) {
@@ -40,7 +63,7 @@ func logsTestThrough(t *testing.T, address, target string) {
 	if err != nil {
 		t.Fatalf("%s: %v, the places are held by clients that stopped reading", target, err)
 	}
-	response.Body.Close()
+	must(t, response.Body.Close())
 	if response.StatusCode == http.StatusTooManyRequests {
 		t.Fatalf("%s: the places are still held by clients that stopped reading", target)
 	}
@@ -84,11 +107,10 @@ func testLogsAPIStalled(t *testing.T, name string) {
 	place := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
 	e, s := logReadTestEngine(t, logReadTestRun(place.Run, place.Step))
 	record := logReadTestRecord(logReadTestDay, "run.started", where{Run: place.Run}, "record "+strings.Repeat("x", 8<<10), nil)
-	logReadTestFile(t, s, logReadTestDay, strings.Repeat(record, 560)) // over a 4 MiB send buffer
-	logRawTestBig(t, s, place, (4<<20)+(256<<10))
+	logReadTestFile(t, s, logReadTestDay, strings.Repeat(record, 64)) // over the server's fixed 32 KiB write buffer
+	logRawTestBig(t, s, place, 512<<10)
 	t.Cleanup(logRawTestForget)
-	server := httptest.NewServer(e.handler())
-	t.Cleanup(server.Close)
+	server := logsTestSmallWriteBufferServer(t, e.handler())
 	address := strings.TrimPrefix(server.URL, "http://")
 	from := url.QueryEscape(logReadTestDay.Add(-time.Minute).Format(time.RFC3339))
 	ranged := "/api/logs/range?app=1&from=" + from
@@ -145,7 +167,9 @@ func logsTestKeepAlive(t *testing.T, address, target string) {
 		response, err := http.ReadResponse(reader, nil)
 		must(t, err)
 		body, err := io.ReadAll(response.Body)
-		response.Body.Close()
+		if closeErr := response.Body.Close(); err == nil {
+			err = closeErr
+		}
 		if err != nil || response.StatusCode != 200 || !strings.Contains(string(body), `"end":true`) {
 			t.Fatalf("answer %d on one connection: %d, %v, %.200s", i+1, response.StatusCode, err, body)
 		}

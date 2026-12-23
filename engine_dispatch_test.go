@@ -30,7 +30,7 @@ func TestCrashRecovery(t *testing.T) {
 	gate, first, pidFile := filepath.Join(dir, "gate"), filepath.Join(dir, "first"), filepath.Join(dir, "pid")
 	must(t, syscall.Mkfifo(gate, 0600))
 	harness := filepath.Join(dir, "harness")
-	script := "#!/bin/sh\necho $$ > '" + pidFile + "'\nif [ ! -e '" + first + "' ]; then echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"crash-session\"}'; touch '" + first + "'; read value < '" + gate + "'; else case \" $* \" in *' --resume crash-session '*) ;; *) echo 'missing resume arguments' >&2; exit 97;; esac; fi\necho '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"Done\"}'\n"
+	script := "#!/bin/sh\necho $$ > '" + pidFile + "'\nif [ ! -e '" + first + "' ]; then touch '" + first + "'; echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"crash-session\"}'; read value < '" + gate + "'; else case \" $* \" in *' --resume crash-session '*) ;; *) echo 'missing resume arguments' >&2; exit 97;; esac; fi\necho '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"Done\"}'\n"
 	must(t, os.WriteFile(harness, []byte(script), 0700))
 	s := testSettings(t, func(c config) {
 		c["report"]["url"] = ""
