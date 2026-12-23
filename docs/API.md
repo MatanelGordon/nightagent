@@ -42,7 +42,7 @@ The queue is a durable schedule for the next run. Adding an entry copies its exa
 | GET /api/queue/{id}/raw | Downloads the exact bytes as `text/markdown; charset=utf-8`. |
 | PUT /api/queue/{id} | Send `{"content":"…","name":"…"}` with either or both fields. The links stay. Returns the changed entry and records `queue.changed`. |
 | DELETE /api/queue/{id} | Send `{}`. Removes the entry and splices its parents into its successor's `after`; returns the queue and records `queue.removed`. |
-| POST /api/queue/import | Send `{"source":""}`. Adds every runnable waiting inbox file by its existing chain and step names, all or nothing, skipping an identical source file already held. Returns the entries and records `queue.imported`. |
+| POST /api/queue/import | Send `{"source":""}`. Adds every runnable waiting inbox file by its existing chain and step names, all or nothing, skipping an identical source file already held. A file whose name is over 200 bytes counts as an issue of its chain. Returns the entries and records `queue.imported`. |
 | GET /api/queue/waiting | Returns `{source:"", by_name, items}` for waiting inbox files. Each item has `name`, `bytes`, `modified`, `title`, `issue`, and `queued`. |
 
 `POST /api/queue` accepts this strict JSON body, at most 8 MiB:
@@ -73,7 +73,7 @@ Without `If-Match`, labels resolve against the current queue. With it, an old re
 | 409 | `name_taken` | Another queued entry has this name, in any case: `Report.md` and `report.MD` would be one file on a case-insensitive disk and write the same answer. |
 | 409 | `not_last_step` | A named parent already has a successor. |
 | 409 | `unknown_step` | A parent ID or label names no entry. |
-| 409 | `queue_full` | The queue already has 1,000 entries. |
+| 409 | `queue_full` | The queue already has 1,000 entries, or an import would go past them; nothing was added. |
 | 410 | `prompt_removed`, `prompt_missing` | A kept history copy was removed or is missing. |
 | 412 | `queue_changed` | `If-Match` names an older revision. Read and merge the current queue. |
 | 413 | `too_large` | The request or prompt is over 8 MiB. |

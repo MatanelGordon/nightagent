@@ -565,7 +565,7 @@ What to do: Check the permissions and free space of the inbox folder.
 | `why` | upgrade or api. |
 | `entries` | How many entries were added. |
 | `chains` | How many chains were added. |
-| `left` (optional) | Up to 20 waiting files that stayed because their chain has an issue. |
+| `left` (optional) | Up to 20 waiting files that stayed waiting, because their chain has an issue or the queue could not take them all. |
 
 ### `queue.save_failed`
 

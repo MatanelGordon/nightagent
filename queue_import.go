@@ -38,7 +38,8 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 	}
 	badChains := map[string]bool{}
 	for _, item := range items {
-		if !item.Ignored && item.Issue != "" {
+		// By name runs a longer name than the queue keeps, so such a file stays waiting.
+		if !item.Ignored && (item.Issue != "" || !validQueueName(item.Name)) {
 			badChains[item.Chain] = true
 		}
 	}
@@ -77,7 +78,20 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 				pending = append(pending, item)
 			}
 		}
-		next, entries := queueFromNames(e.queue, pending, from)
+		next, entries, err := queueFromNames(e.queue, pending, from)
+		if err != nil {
+			e.mu.Unlock()
+			if why != "upgrade" {
+				return nil, left, err
+			}
+			// An upgrade imports all or nothing. What does not fit stays waiting, and
+			// scheduling by name, which an upgrade keeps on, still runs it.
+			for _, item := range pending {
+				left = append(left, item.Name)
+			}
+			noteImported(why, nil, left, "No waiting prompts were imported, because the queue cannot take them all: "+err.Error())
+			return nil, left, nil
+		}
 		for i := range entries {
 			entries[i].Added = now.UTC()
 			for j := range next.Entries {
@@ -116,21 +130,30 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 			}
 			return nil, left, err
 		}
-		added = entries
-		chains := map[string]bool{}
-		for _, entry := range added {
-			chains[entry.Chain] = true
-		}
-		data := fields{"why": why, "entries": len(added), "chains": len(chains)}
-		if len(left) > 0 {
-			data["left"] = slices.Clone(left[:min(len(left), maxImportedLeft)])
-		}
-		events.emit(queueImported, where{}, fmt.Sprintf("%d waiting prompts were imported into %d queue chains", len(added), len(chains)), data)
-		return added, left, nil
+		noteImported(why, entries, left, "")
+		return entries, left, nil
 	}
 }
 
-func queueFromNames(q *queueState, items []prompt, from string) (*queueState, []queueEntry) {
+// noteImported records queue.imported. An empty message says how many were imported.
+func noteImported(why string, added []queueEntry, left []string, message string) {
+	chains := map[string]bool{}
+	for _, entry := range added {
+		chains[entry.Chain] = true
+	}
+	data := fields{"why": why, "entries": len(added), "chains": len(chains)}
+	if len(left) > 0 {
+		data["left"] = slices.Clone(left[:min(len(left), maxImportedLeft)])
+	}
+	if message == "" {
+		message = fmt.Sprintf("%d waiting prompts were imported into %d queue chains", len(added), len(chains))
+	}
+	events.emit(queueImported, where{}, message, data)
+}
+
+// queueFromNames is q with items added as by-name chains, or the error of the
+// first that does not fit, such as queue_full.
+func queueFromNames(q *queueState, items []prompt, from string) (*queueState, []queueEntry, error) {
 	next := cloneQueue(q)
 	usedNames, usedChains := map[string]bool{}, map[string]bool{}
 	for _, entry := range next.Entries {
@@ -160,12 +183,12 @@ func queueFromNames(q *queueState, items []prompt, from string) (*queueState, []
 		var err error
 		next, err = queueWith(next, entry)
 		if err != nil {
-			panic(err)
+			return nil, nil, err
 		}
 		previous[item.Chain] = entry.ID
 		added = append(added, entry)
 	}
-	return next, added
+	return next, added, nil
 }
 
 func newQueueEntryID(q *queueState) string {

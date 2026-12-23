@@ -2,9 +2,12 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -117,6 +120,73 @@ func TestQueueImport(t *testing.T) {
 		if len(added) != 1 || added[0].Name != "1a-plan-2.md" || added[0].File != "1a-plan.md" {
 			t.Fatalf("import kept a queued name in another case: %+v", added)
 		}
+	})
+
+	t.Run("upgrade over the limit", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		_, err := e.createRun(time.Now().Add(-time.Hour), []prompt{{Name: "old.md", Chain: "a", Raw: []byte("Old")}}, nil, nil, "manual")
+		must(t, err)
+		e.close()
+		for n := 1; n <= queueMaxEntries+1; n++ {
+			scheduleFile(t, s, fmt.Sprintf("%04da-step.md", n), fmt.Sprintf("Step %d", n))
+		}
+		must(t, os.Remove(importedMarker(s)))
+		got := captureEvents(t)
+		e, err = newEngine(s)
+		must(t, err)
+		t.Cleanup(e.close)
+		if len(e.queue.Entries) != 0 || e.queueFault != nil {
+			t.Fatalf("an import past the limit added %d entries (fault %v)", len(e.queue.Entries), e.queueFault)
+		}
+		imports := got.named("queue.imported")
+		if len(imports) != 1 || !is(imports[0], "entries", 0) {
+			t.Fatalf("import events: %+v", imports)
+		}
+		if left, _ := imports[0].Data["left"].([]string); len(left) != maxImportedLeft {
+			t.Fatalf("left: %+v", imports[0])
+		}
+		if _, err := os.Stat(importedMarker(s)); err != nil {
+			t.Fatalf("marker after an import past the limit: %v", err)
+		}
+		e.mu.Lock()
+		r, err := e.snapshotInbox(time.Now(), "manual")
+		e.mu.Unlock()
+		if err != nil || len(r.Steps) != queueMaxEntries+1 {
+			t.Fatalf("scheduling by name did not take the files the import left: %v", err)
+		}
+	})
+
+	t.Run("api over the limit", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		scheduleFile(t, s, "1a-first.md", "First")
+		scheduleFile(t, s, "2a-second.md", "Second")
+		e := idleEngine(t, s)
+		q := &queueState{Revision: newQueueRevision(), Chains: []string{"q"}}
+		for n := 1; n < queueMaxEntries; n++ {
+			q.Entries = append(q.Entries, queueTestEntry(n, fmt.Sprintf("%04d.md", n), "q"))
+		}
+		e.queue = q
+		answer := queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue/import", `{"source":""}`), http.StatusConflict, "queue_full")
+		if len(e.queue.Entries) != queueMaxEntries-1 || e.queue.Revision != q.Revision {
+			t.Fatalf("a refused import changed the queue: %d entries, %v", len(e.queue.Entries), answer)
+		}
+		if staged, _ := filepath.Glob(filepath.Join(queueDir(s), ".staging-*")); len(staged) > 0 {
+			t.Fatalf("a refused import left %v", staged)
+		}
+	})
+
+	t.Run("name too long for the queue", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		long := "1a-" + strings.Repeat("x", 200) + ".md"
+		scheduleFile(t, s, long, "Long")
+		scheduleFile(t, s, "1b-short.md", "Short")
+		e := idleEngine(t, s)
+		added, left, err := e.queueImport("", "upgrade", "upgrade", time.Now())
+		if err != nil || len(added) != 1 || added[0].File != "1b-short.md" || !slices.Equal(left, []string{long}) {
+			t.Fatalf("upgrade: added=%+v left=%v err=%v", added, left, err)
+		}
+		queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue/import", `{"source":""}`), http.StatusUnprocessableEntity, "invalid_prompt")
 	})
 
 	t.Run("invalid api is atomic", func(t *testing.T) {

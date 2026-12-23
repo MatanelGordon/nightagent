@@ -55,7 +55,7 @@ var (
 		Fields:  []fieldDef{field("entry", "The removed queue entry ID"), field("file", "The removed prompt name"), field("spliced", "How many parent links were put on its successor")}})
 	queueImported = define(eventDef{Name: "queue.imported", Level: "info",
 		Meaning: "Waiting files were copied into the queue by an upgrade or an explicit import",
-		Fields:  []fieldDef{field("why", "upgrade or api"), field("entries", "How many entries were added"), field("chains", "How many chains were added"), field("left?", "Up to 20 waiting files that stayed because their chain has an issue")}})
+		Fields:  []fieldDef{field("why", "upgrade or api"), field("entries", "How many entries were added"), field("chains", "How many chains were added"), field("left?", "Up to 20 waiting files that stayed waiting, because their chain has an issue or the queue could not take them all")}})
 	queueSaveFailed = define(eventDef{Name: "queue.save_failed", Level: "error",
 		Meaning: "A queue change could not be saved",
 		Hint:    "Check the permissions and free space of the results folder.",
