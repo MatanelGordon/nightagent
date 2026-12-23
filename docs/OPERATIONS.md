@@ -12,7 +12,7 @@ To move an installed 0.1.1 to this release, follow [Migration](MIGRATION.md), or
 
 ### Go back to an earlier release
 
-Releases before history, such as 0.2.0, refuse a settings file with the section `history`, and saving from Settings writes it. Before you go back, remove that section from the YAML file and `NIGHTAGENT_HISTORY_KEEP_DAYS` from `nightagent.env`. Those releases read the new `run.json` files and ignore `trigger`, `archive`, `source`, `file` and `rerun_of`. They do not know that the copies of a run were removed, so a **Retry** of such a run starts and then fails at its first attempt. `results/.history-since` can stay: when you update again, older runs keep their copies from the first time, not from the new start.
+Releases before history, such as 0.2.0, refuse a settings file with the section `history`, and saving from Settings writes it. Before you go back, remove that section from the YAML file and `NIGHTAGENT_HISTORY_KEEP_DAYS` from `nightagent.env`. Those releases read the new `run.json` files and ignore `trigger`, `archive`, `source`, `file` and `rerun_of`. They do not know that the copies of a run were removed: **Retry** and **Rerun** of such a run first delete the answers and reports of the steps they queue again, and only then fail, because the copy is gone. Do not use them on a run whose `run.json` has `archive`, unless you have put its `archive/<run>/` back from a backup first. `results/.history-since` can stay: when you update again, older runs keep their copies from the first time, not from the new start.
 
 ## Keep Claude working in a closed network
 
