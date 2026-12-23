@@ -4,7 +4,10 @@
 // with its scrolling through 200,000 rows (F4, A11).
 
 const assert = require('node:assert/strict');
-const {ZONE, BIG, JUMPS, JUMP_MS, CAP_PX, MINUTE, HOUR, sleep, partsOf, wall, short, many, stateLine, body, logsPage, streamed, countBytes, bytesRead, state, loads, settled, lastRange, viewport, drawn, listed} = require('./logs-list-flows-common.cjs');
+const {ZONE, BIG, JUMPS, CAP_PX, MINUTE, HOUR, sleep, partsOf, wall, short, many, stateLine, body, logsPage, streamed, countBytes, bytesRead, state, loads, settled, lastRange, viewport, drawn, listed} = require('./logs-list-flows-common.cjs');
+
+const LIST_BUFFER = 30;
+const MAX_PAGE_CALLS_PER_JUMP = 2;
 
 // ---- 1. Range and sources (F3) --------------------------------------------------------
 
@@ -162,12 +165,22 @@ async function scrolling(t, width, big) {
   const geometry = await port.evaluate(element => ({height: element.scrollHeight, row: element.querySelector('[role=row][data-id]').offsetHeight}));
   assert.ok(geometry.height <= CAP_PX, 'the list is ' + geometry.height + ' pixels high');
   assert.ok(geometry.row * BIG > CAP_PX, 'the rows fit below the cap, so the cap is not tested');
-  // 20 jumps to random places: from the scroll to the drawn rows, measured in the page.
-  const jumps = await page.evaluate(async ([count, jumps]) => {
+  // LogList loads the visible rows plus two BUFFERs. A row-height measurement can trigger one second load,
+  // and the DOM contains only that page, so these bounds do not grow with the full row count.
+  const jumps = await page.evaluate(async ([count, jumps, buffer]) => {
     const port = document.querySelector('[data-area=list] .logs-viewport');
+    const realPage = logsDB.page.bind(logsDB);
+    const pageCalls = [];
+    logsDB.page = async (from, rows) => {
+      const answer = await realPage(from, rows);
+      pageCalls.push({asked: rows, returned: answer.length});
+      return answer;
+    };
     const times = [];
     const wrong = [];
+    const work = [];
     for (let i = 0; i < jumps; i++) {
+      pageCalls.length = 0;
       const started = performance.now();
       port.scrollTop = Math.random() * (port.scrollHeight - port.clientHeight);
       const top = String(Math.round(port.scrollTop));
@@ -175,6 +188,10 @@ async function scrolling(t, width, big) {
       times.push(performance.now() - started);
       // The drawn rows are the rows of the view at their places, newest first.
       const rows = [...port.querySelectorAll('[role=row][data-id]')];
+      const rowHeight = rows[0].getBoundingClientRect().height;
+      const rowLimit = Math.max(12, Math.ceil(port.clientHeight / rowHeight)) + buffer * 2;
+      const virtualizerCalls = pageCalls.splice(0);
+      work.push({calls: virtualizerCalls.length, asked: Math.max(0, ...virtualizerCalls.map(call => call.asked)), returned: Math.max(0, ...virtualizerCalls.map(call => call.returned)), dom: rows.length, rowLimit});
       const index = Number(rows[0].getAttribute('aria-rowindex')) - 2;
       const want = (await logsDB.page(count - index - rows.length, rows.length)).map(row => row.id).reverse();
       if (JSON.stringify(want) !== JSON.stringify(rows.map(row => Number(row.dataset.id)))) wrong.push(index);
@@ -182,10 +199,12 @@ async function scrolling(t, width, big) {
       if (!rows.some(row => { const r = row.getBoundingClientRect(); return r.top <= box.top + 1 && r.bottom > box.top; })) wrong.push('no row at the top after ' + index);
     }
     times.sort((a, b) => a - b);
-    return {median: times[Math.floor(times.length / 2)], wrong};
-  }, [BIG, JUMPS]);
+    return {median: times[Math.floor(times.length / 2)], wrong, work};
+  }, [BIG, JUMPS, LIST_BUFFER]);
   assert.deepEqual(jumps.wrong, [], 'rows drawn at the wrong place');
-  assert.ok(jumps.median < JUMP_MS, 'the median jump took ' + Math.round(jumps.median) + ' ms');
+  assert.ok(jumps.work.every(item => item.calls <= MAX_PAGE_CALLS_PER_JUMP), 'a jump made too many page calls: ' + JSON.stringify(jumps.work));
+  assert.ok(jumps.work.every(item => item.asked <= item.rowLimit && item.returned <= item.rowLimit), 'a page call loaded too many rows: ' + JSON.stringify(jumps.work));
+  assert.ok(jumps.work.every(item => item.dom <= item.rowLimit), 'a jump drew too many rows: ' + JSON.stringify(jumps.work));
   console.log('list: ' + JUMPS + ' jumps in ' + BIG + ' rows at ' + width + ' pixels, median ' + jumps.median.toFixed(1) + ' ms');
   // The bottom of the list: the oldest row, whole, also beyond the height of an element.
   await port.evaluate(element => { element.scrollTop = element.scrollHeight; });

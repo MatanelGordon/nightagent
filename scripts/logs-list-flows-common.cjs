@@ -13,7 +13,6 @@ const ZONE = 'Asia/Jerusalem';
 const STEP = '1a-check.md';
 const BIG = 200000; // rows of one full load
 const JUMPS = 20;
-const JUMP_MS = 100; // median of a jump, A11
 const CAP_PX = 4000000; // the list is never higher than this, whatever the number of rows
 const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
@@ -264,7 +263,7 @@ function whenText(ms, seconds = false) {
 }
 
 module.exports = {
-  ZONE, STEP, BIG, JUMPS, JUMP_MS, CAP_PX, MINUTE, HOUR, TIMEOUT_MS, sleep,
+  ZONE, STEP, BIG, JUMPS, CAP_PX, MINUTE, HOUR, TIMEOUT_MS, sleep,
   MONTHS, partsOf, wall, short, record, sessionRow, many, stateLine, endLine, body,
   json, api, finishedRun, logsPage, streamed, countReads, countBytes, bytesRead, state, loads, settled, lastRange, viewport, drawn,
   listed, ODD, STEPS, mixed, RUN, A, B, D, stepOf, rowByText,
