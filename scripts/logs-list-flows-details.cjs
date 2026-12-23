@@ -165,7 +165,18 @@ async function detailsFlow(t, width, real) {
   assert.deepEqual([String(copied.id), copied.event, copied.data.exit_code], [idA, 'step.failed', 1]);
   await details.getByRole('button', {name: 'Ask about this'}).click();
   assert.match(await page.evaluate(() => window.asked.text), new RegExp('#' + idA + '\\b'));
-  await page.locator('[data-log-tab=list]').click();
+  const ask = page.locator('#logs-panel-ask');
+  if (phone) {
+    assert.equal(await page.evaluate(() => {
+      const toggle = document.querySelector('[aria-label="Views of the log"]');
+      const panel = document.querySelector('#logs-panel-ask');
+      const box = toggle.getBoundingClientRect();
+      return panel.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }), true, 'the List/SQL switch shows through phone Ask');
+    await ask.getByRole('button', {name: 'Close Ask'}).click();
+    await ask.waitFor({state: 'hidden'});
+    await page.waitForFunction(() => document.activeElement?.dataset?.log === 'open-ask');
+  } else await page.locator('[data-log-tab=list]').click();
   await list.getByRole('button', {name: 'All times'}).click();
   await list.getByRole('button', {name: 'All times'}).waitFor({state: 'detached'});
   await listed(page, all - 1);
