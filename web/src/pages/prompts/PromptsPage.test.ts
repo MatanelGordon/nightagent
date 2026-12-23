@@ -126,7 +126,7 @@ describe('PromptsPage', () => {
     await user.click(screen.getByRole('option', { name: /merge\.md/ }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule after 2a' })).toBeEnabled());
     // Only dependency arrows use SVG markers. The existing queue has no joins.
-    expect(canvas.querySelector('marker')).toBeInTheDocument();
+    await waitFor(() => expect(canvas.querySelector('marker')).toBeInTheDocument());
   });
 
   it('describes and validates a multi-parent join on the accessible list', async () => {
