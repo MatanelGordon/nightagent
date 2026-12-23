@@ -148,7 +148,7 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
     const canvas = await screen.findByLabelText(/waits for flow canvas/);
     await waitFor(() => expect(canvas.querySelector('[data-flow-canvas]')).toBeInTheDocument());
-    await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' })[0]);
+    await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
     expect(canvas.querySelector('marker')).toBeNull();
     await user.click(screen.getByRole('option', { name: /merge\.md/ }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule after 2a' })).toBeEnabled());
@@ -163,9 +163,9 @@ describe('PromptsPage', () => {
     // jsdom applies no CSS, so the canvas's List view and the phone list are both present: each pick is the same toggle.
     const tailA = () => screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' });
     const tailB = () => screen.getAllByRole('button', { name: 'Run after 1b review.md' });
-    await user.click(tailA()[0]);
+    await user.click(tailA().at(-1)!);
     await waitFor(() => tailA().forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'true')));
-    await user.click(tailB()[0]);
+    await user.click(tailB().at(-1)!);
     await waitFor(() => tailB().forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'true')));
     expect(screen.getAllByRole('button', { name: /cannot be picked: only the last step of a chain can/ })[0]).toBeDisabled();
     const summary = screen.getByRole('status', { name: 'Schedule result' });
@@ -316,9 +316,47 @@ describe('PromptsPage', () => {
     });
     render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
     await screen.findByRole('heading', { name: 'Add a prompt' });
-    await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' })[0]);
+    await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
     expect(await screen.findByRole('alert')).toHaveTextContent('The queue changed while you were choosing');
     await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('Runs after 9a'));
     expect(screen.getByRole('button', { name: /^Schedule after/ })).toHaveTextContent('Schedule after 9a');
+  });
+
+  it('drops a selected parent that is no longer a queue tail after refresh', async () => {
+    const user = userEvent.setup();
+    const normal = mockAPI();
+    const successor = {
+      id: '4444444444444444', name: 'new-tail.md', chain: 'a', label: '3a', title: 'Newest tail',
+      after: ['2222222222222222'], last: true, digest: 'd', bytes: 19,
+      added: '2026-12-22T20:03:00Z', from: 'upload', links: { raw: '/api/queue/4444444444444444/raw' }
+    };
+    const refreshed = {
+      ...queue,
+      revision: 'bbbbbbbbbbbbbbbb',
+      chains: [{ id: 'a', entries: ['1111111111111111', '2222222222222222', successor.id] }, queue.chains[1]],
+      entries: [...queue.entries.map((entry) => entry.id === '2222222222222222' ? { ...entry, last: false } : entry), successor]
+    };
+    let validations = 0;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/api/queue') && method === 'GET' && validations > 0) return json(refreshed);
+      if (url.endsWith('/api/queue') && method === 'POST' && ++validations === 1) {
+        return json({ error: 'The queue changed.', code: 'queue_changed', retryable: false }, 412);
+      }
+      return normal(input, init);
+    });
+
+    render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
+    await screen.findByRole('heading', { name: 'Add a prompt' });
+    await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The queue changed while you were choosing');
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('Pick at least one last step'));
+    expect(screen.getByRole('button', { name: 'Schedule' })).toBeDisabled();
+
+    await user.click(screen.getAllByRole('button', { name: 'Run after 3a new-tail.md' }).at(-1)!);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule after 3a' })).toBeEnabled());
+    const posts = vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).endsWith('/api/queue') && init?.method === 'POST');
+    expect(JSON.parse(String(posts.at(-1)?.[1]?.body)).after).toEqual([successor.id]);
   });
 });

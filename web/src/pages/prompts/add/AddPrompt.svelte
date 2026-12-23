@@ -206,10 +206,16 @@
 
   function errorMessage(caught: unknown) {
     if (!(caught instanceof QueueClientError)) return caught instanceof Error ? caught.message : String(caught);
-    if (caught.code === 'queue_changed' || caught.code === 'not_last_step') return 'The queue changed while you were choosing. Your choice is still here while NightAgent redraws and checks it again.';
+    if (caught.code === 'queue_changed' || caught.code === 'not_last_step') return 'The queue changed while you were choosing. Selections that are no longer last steps were removed while NightAgent redraws and checks again.';
     if (caught.code === 'name_taken') return 'That name is already in the queue. Choose another name.';
     if (caught.status === 503) return `${caught.message} Fix the problem and restart NightAgent.`;
     return caught.message;
+  }
+
+  function prunePickedToTails() {
+    const tails = new Set(queue.entries.filter((entry) => entry.last).map((entry) => entry.id));
+    const next = new Set([...picked].filter((id) => tails.has(id)));
+    if (next.size !== picked.size) picked = next;
   }
 
   async function validateChoice(recheck = true): Promise<boolean> {
@@ -231,6 +237,8 @@
       if (recheck && caught instanceof QueueClientError && (caught.code === 'queue_changed' || caught.code === 'not_last_step')) {
         await onrefresh();
         await tick();
+        prunePickedToTails();
+        error = '';
         return validateChoice(false);
       }
       return false;
@@ -284,6 +292,8 @@
         notice = error;
         await onrefresh();
         await tick();
+        prunePickedToTails();
+        error = '';
         await validateChoice(false);
       }
     } finally { busy = false; }
