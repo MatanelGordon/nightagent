@@ -14,14 +14,16 @@
       EVIDENCE: 2026-12-23, exit 0; TestPromptContext/linked_parent failed first for a linked context parent and a linked archive.
 - [x] Review R1.5: prompts that map to the same files stem cannot mutate one another's attachments.
       CHECK: make test-only TESTS="TestPromptFilesShared TestPromptFilesEnqueue TestPromptFilesClear TestPromptFilesAPI"
-      EVIDENCE: 2026-12-23, exit 0; all eight TestPromptFilesShared cases failed first (delete, files routes, rename, reorder, by-name clear, Put back).
+      EVIDENCE: 2026-12-23, exit 0; all nine TestPromptFilesShared cases failed first (delete, stems that differ in case, files routes, rename, reorder, by-name clear, Put back).
 - [x] Review R1.6: successful prompt-file uploads durably commit the file and newly-created directories.
       CHECK: make test-only TESTS="TestPromptFilesAPI TestPromptFilesStore"
       EVIDENCE: 2026-12-23, exit 0; TestPromptFilesAPI/durable_upload failed first with no folder synced.
-- [ ] Every review finding has an evidence-based reply and a per-finding commit when fixed.
+- [x] Every review finding has an evidence-based reply and a per-finding commit when fixed.
       CHECK: jq -e 'length == 6 and all(.[]; (.id | test("^R1\\.[1-6]$")) and (.outcome | IN("fixed", "not_a_bug", "wont_fix")) and (.reply | length > 0))' ../../.wt-nightagent/.runs/overnight-2026-12-22/reviews/pr16-r1.replies.json
-- [ ] The required critical path passes and the worktree is clean.
+      EVIDENCE: 2026-12-23, exit 0; six findings, all fixed, each in its own commit.
+- [x] The required critical path passes and the worktree is clean.
       CHECK: make test-only TESTS="TestPromptFiles TestPromptContext" && make test-race TESTS="TestPromptFiles TestQueue" && make test-only TESTS="TestEveryEvent TestEventDocs TestEventsUsed TestEventsCovered TestEventRegistry" && make event-docs && git diff --exit-code docs/EVENTS.md && make test && test -z "$(git status --porcelain)"
+      EVIDENCE: 2026-12-23 on 85246e5, every command exit 0 and the tree clean; make test skipped only the documented fixtures. TestQueueJoinEndToEnd/both_parents_finish had failed 13 of 30 race runs because the engine read the dispatch time before its lock; 85246e5 fixed that, 0 of 30 after.
 
 # Phase 2 progress: p2-files-api
 
