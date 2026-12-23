@@ -8,6 +8,10 @@ useDefault = true
 [allowlist]
 description = "Fake keys that the tests use on purpose"
 paths = [
-  # The tests of the log's secret hiding feed it keys that look real, to prove they are hidden.
-  '''(^|/)(eventlog_secrets|logssecrets|logsread_raw_secrets|logsread_keystate|logsdigest_secrets|logsdownload_keys)(_test)?\.go$''',
+  # Tests of the log's secret hiding feed it keys that look real ("-----BEGIN ... PRIVATE KEY-----"
+  # with a made-up body, "ghp_..." tokens spelled out in the test), to prove that they are hidden.
+  # None of them is a real credential.
+  '''(^|/)(scrub|logssecrets|logsdownload|logsdownload_keys|logsread|logsread_follow|logsread_keystate|logsread_raw_secrets)_test\.go$''',
+  # A review that quotes such a marker while describing how the hiding works.
+  '''^\.plan/app-logs/reviews/round2-security\.md$''',
 ]
