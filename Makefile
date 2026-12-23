@@ -6,7 +6,7 @@ export GOPROXY = off
 export GOSUMDB = off
 export GOTOOLCHAIN = local
 
-.PHONY: build node-check ui ui-check ui-test test-node-version-message fixtures test test-only test-race event-docs e2e e2e-logs docker-e2e dist toolchains offline-check
+.PHONY: build node-check ui ui-check ui-test test-node-version-message fixtures test test-only test-race event-docs e2e e2e-schedule e2e-logs docker-e2e dist toolchains offline-check
 
 node-check:
 	@version="$$( $(NODE) --version 2>/dev/null || true )"; \
@@ -67,6 +67,9 @@ event-docs:
 
 e2e: build fixtures
 	$(NODE) scripts/e2e-shell.cjs
+
+e2e-schedule: build fixtures
+	$(NODE) scripts/e2e-schedule.cjs
 
 # The browser parts of the Logs feature, all at once or one: make e2e-logs PART=settings
 e2e-logs: build fixtures
