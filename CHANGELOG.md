@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Builds use Go 1.26.12, which fixes three vulnerabilities of `net/http` that NightAgent's code reaches (GO-2026-7049, GO-2026-7051, GO-2026-7052). The 0.2.0 zip in `release/` still holds binaries built with Go 1.26.11 until it is built again.
 - Every pull request to `main` gets a QA pass: a coding agent (Claude Code, or Codex) reads the description, tests the app in a real browser, function and looks at desktop and phone widths, and posts its verdict with screenshots as one comment. Only workflows from `main` hold its credential, and the pull request's app runs in a container without it. `make pr-qa PR=12` runs the same pass on your machine. See [docs/PR-QA.md](docs/PR-QA.md).
 - Every pull request to `main` now runs a linter per language, a secret scan, a Go vulnerability check and CodeQL, with `make lint`, `make lint-all` and `make fmt` to run them yourself. They fail only on problems beyond a baseline, so old code is fixed when touched. Added `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md` (the guide for any coding agent), issue and pull request templates, Dependabot and an optional pre-commit hook (`make hooks`).
 - The app has a favicon: the moon of its sidebar.
