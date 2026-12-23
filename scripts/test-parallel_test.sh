@@ -45,6 +45,11 @@ func TestSkip(t *testing.T)      { record(t); t.Skip("intentional skip") }
 func TestNoNewline(t *testing.T) { record(t); fmt.Print("partial output") }
 func TestHang(t *testing.T) {
 	record(t)
+	gone, err := os.OpenFile(os.Getenv("HANG_GONE"), os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gone.Close()
 	if err := os.WriteFile(os.Getenv("HANG_PID"), []byte(fmt.Sprint(os.Getpid())), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -111,9 +116,13 @@ grep -q '| Test | Time |' "$summary"
 grep -q 'total wall time' "$summary"
 
 hang_pid=$work/hang-pid
+hang_gone=$work/hang-gone
 hang_output=$work/hang-output
+mkfifo "$hang_gone"
+cat "$hang_gone" >/dev/null &
+gone_reader=$!
 (cd "$work" && exec env RUNNER_LEDGER="$work/hang-ledger" HANG_PID="$hang_pid" \
-  JOBS=1 TEST_FILTER='^(TestPass|TestHang)$' sh scripts/test-parallel.sh) >"$hang_output" 2>&1 &
+  HANG_GONE="$hang_gone" JOBS=1 TEST_FILTER='^(TestPass|TestHang)$' sh scripts/test-parallel.sh) >"$hang_output" 2>&1 &
 runner_pid=$!
 tries=0
 while [ "$tries" -lt 100 ]; do
@@ -127,23 +136,22 @@ if [ ! -s "$hang_pid" ]; then
   echo "hanging test did not start" >&2
   exit 1
 fi
-test_pid=$(sed -n '1p' "$hang_pid")
 kill -TERM "$runner_pid"
 if wait "$runner_pid"; then
   echo "interrupted runner exited successfully" >&2
   exit 1
 fi
-tries=0
-while [ "$tries" -lt 20 ]; do
-  if ! kill -0 "$test_pid" 2>/dev/null; then
-    test_pid=
-    break
-  fi
-  sleep 0.05
-  tries=$((tries + 1))
-done
-if [ -n "$test_pid" ]; then
-  echo "interrupted runner left test process $test_pid" >&2
+gone_timeout=$work/gone-timeout
+(
+  sleep 5
+  if kill -TERM "$gone_reader" 2>/dev/null; then : >"$gone_timeout"; fi
+) &
+gone_watchdog=$!
+wait "$gone_reader" 2>/dev/null || true
+kill -TERM "$gone_watchdog" 2>/dev/null || true
+wait "$gone_watchdog" 2>/dev/null || true
+if [ -e "$gone_timeout" ]; then
+  echo "interrupted runner left the test process alive" >&2
   exit 1
 fi
 grep -q 'parallel test run interrupted' "$hang_output"
@@ -164,3 +172,14 @@ if (cd "$work" && TEST_FILTER='^TestWrongPrintfVerb$' sh scripts/test-parallel.s
   exit 1
 fi
 grep -q 'fmt.Printf format %d has arg.*wrong type' "$work/vet-output"
+rm "$work/vet_test.go"
+
+cat >>"$work/runner_test.go" <<'EOF'
+
+func TestÉchec(t *testing.T) { record(t) }
+EOF
+if (cd "$work" && TEST_FILTER='^TestPass$' sh scripts/test-parallel.sh) >"$work/name-output" 2>&1; then
+  echo "parallel runner silently dropped an unsupported test name" >&2
+  exit 1
+fi
+grep -q 'unsupported characters: TestÉchec' "$work/name-output"

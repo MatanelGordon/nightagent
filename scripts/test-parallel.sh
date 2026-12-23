@@ -109,6 +109,8 @@ trap 'stop_all' HUP INT TERM
 binary=$work/nightagent.test
 listed=$work/listed
 all=$work/all
+top=$work/top
+rejected=$work/rejected
 results=$work/results
 start=$(date +%s)
 
@@ -126,8 +128,13 @@ fi
 $GO test -mod=vendor $TEST_COMPILE_FLAGS -c -o "$binary" .
 
 "$binary" -test.list '^(Test|Example|Fuzz)' >"$all"
-grep -E '^(Test|Example|Fuzz)[A-Za-z0-9_]*$' "$all" |
-  grep -E "$TEST_FILTER" >"$listed" || true
+grep -E '^(Test|Example|Fuzz)' "$all" >"$top" || true
+grep -Ev '^(Test|Example|Fuzz)[A-Za-z0-9_]*$' "$top" >"$rejected" || true
+if [ -s "$rejected" ]; then
+  echo "top-level test names contain unsupported characters: $(tr '\n' ' ' <"$rejected" | sed 's/ $//')" >&2
+  exit 2
+fi
+grep -E "$TEST_FILTER" "$top" >"$listed" || true
 if [ ! -s "$listed" ]; then
   echo "no top-level test matches TEST_FILTER=$TEST_FILTER" >&2
   exit 1
@@ -198,7 +205,9 @@ else
 fi
 
 slowest=$work/slowest
-awk -F '\t' '{ printf "%.6f\t%s\n", $6, $1 }' "$results" | sort -nr | head -20 >"$slowest"
+slowest_all=$work/slowest-all
+awk -F '\t' '{ printf "%.6f\t%s\n", $6, $1 }' "$results" | sort -nr >"$slowest_all"
+sed -n '1,20p' "$slowest_all" >"$slowest"
 echo "slowest tests"
 awk -F '\t' '{ printf "%.2fs %s\n", $1, $2 }' "$slowest"
 end=$(date +%s)

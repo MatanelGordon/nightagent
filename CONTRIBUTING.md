@@ -10,7 +10,7 @@ Builds never use the network: dependencies are vendored (`vendor/`) and the `Mak
 
 ```sh
 make test      # unit and integration tests (about 90 seconds), and a syntax check of the JavaScript
-make test-changed # changed Go tests, 20 times with the race detector
+make test-changed # up to 60 reached Go tests, 20 times with the race detector
 make build     # build/nightagent
 make hooks     # optional: run the linters before every commit in this clone
 ```

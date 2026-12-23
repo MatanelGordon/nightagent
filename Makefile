@@ -35,12 +35,7 @@ test-race: fixtures
 	CGO_ENABLED=1 GO="$(GO)" sh scripts/run-tests.sh -race $(TESTS)
 
 test-changed: fixtures
-	@tests="$$(GO="$(GO)" sh scripts/changed-tests.sh "$(BASE_REF)")"; \
-	if [ -z "$$tests" ]; then echo "no changed Go tests"; exit 0; fi; \
-	if printf '%s\n' "$$tests" | grep -Ev '^[A-Za-z0-9_]+$$'; then echo "changed-tests returned an unsafe name" >&2; exit 2; fi; \
-	pattern="$$(printf '%s\n' "$$tests" | paste -sd '|' -)"; \
-	echo "running changed Go tests 20 times with the race detector: $$(printf '%s' "$$tests" | tr '\n' ' ')"; \
-	CGO_ENABLED=1 GO="$(GO)" TEST_COMPILE_FLAGS=-race TEST_COUNT=20 TEST_FILTER="^($$pattern)$$" sh scripts/test-parallel.sh
+	GO="$(GO)" sh scripts/test-changed.sh "$(BASE_REF)"
 
 # Writes docs/EVENTS.md again from the registry in events.go and eventslogs.go.
 event-docs:

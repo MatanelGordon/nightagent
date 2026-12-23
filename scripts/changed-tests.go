@@ -1,5 +1,6 @@
-// changed-tests prints root-package tests whose body, doc comment, or directly
-// called same-file helper differs from the merge base.
+// changed-tests prints root-package tests reached from declarations that
+// differ from the merge base. References are followed by identifier through
+// all root-package test files; the package is not type-checked.
 package main
 
 import (
@@ -16,11 +17,15 @@ import (
 	"unicode/utf8"
 )
 
-type function struct {
-	name   string
-	file   string
-	source string
-	decl   *ast.FuncDecl
+const testLimit = 60
+
+type declaration struct {
+	identity string
+	source   string
+	names    []string
+	refs     map[string]bool
+	test     string
+	event    bool
 }
 
 func command(name string, args ...string) ([]byte, error) {
@@ -64,32 +69,35 @@ func currentFiles() (map[string][]byte, error) {
 	return files, nil
 }
 
-func functions(files map[string][]byte) (map[string]function, error) {
-	found := map[string]function{}
-	for name, content := range files {
-		set := token.NewFileSet()
-		file, err := parser.ParseFile(set, name, content, parser.ParseComments)
-		if err != nil {
-			return nil, err
-		}
-		if file.Name.Name != "main" {
-			continue
-		}
-		for _, declaration := range file.Decls {
-			decl, ok := declaration.(*ast.FuncDecl)
-			if !ok || decl.Recv != nil || decl.Body == nil {
-				continue
+func receiverName(expr ast.Expr) string {
+	switch value := expr.(type) {
+	case *ast.Ident:
+		return value.Name
+	case *ast.StarExpr:
+		return "*" + receiverName(value.X)
+	case *ast.IndexExpr:
+		return receiverName(value.X)
+	case *ast.IndexListExpr:
+		return receiverName(value.X)
+	case *ast.SelectorExpr:
+		return receiverName(value.X) + "." + value.Sel.Name
+	}
+	return fmt.Sprintf("%T", expr)
+}
+
+func declaredNames(decl *ast.GenDecl) []string {
+	var names []string
+	for _, spec := range decl.Specs {
+		switch value := spec.(type) {
+		case *ast.ValueSpec:
+			for _, name := range value.Names {
+				names = append(names, name.Name)
 			}
-			start := decl.Pos()
-			if decl.Doc != nil {
-				start = decl.Doc.Pos()
-			}
-			from := set.Position(start).Offset
-			to := set.Position(decl.Body.End()).Offset
-			found[decl.Name.Name] = function{name: decl.Name.Name, file: name, source: string(content[from:to]), decl: decl}
+		case *ast.TypeSpec:
+			names = append(names, value.Name.Name)
 		}
 	}
-	return found, nil
+	return names
 }
 
 func isTest(name string) bool {
@@ -100,20 +108,141 @@ func isTest(name string) bool {
 	return !unicode.IsLower(next)
 }
 
-func calls(body *ast.BlockStmt, name string) bool {
-	called := false
-	ast.Inspect(body, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok {
-			return true
+func declarations(files map[string][]byte) ([]declaration, error) {
+	var found []declaration
+	for name, content := range files {
+		set := token.NewFileSet()
+		file, err := parser.ParseFile(set, name, content, parser.ParseComments)
+		if err != nil {
+			return nil, err
 		}
-		ident, ok := call.Fun.(*ast.Ident)
-		if ok && ident.Name == name {
-			called = true
+		if file.Name.Name != "main" {
+			continue
 		}
-		return !called
+		for _, node := range file.Decls {
+			var names []string
+			identity, test := "", ""
+			start := node.Pos()
+			switch decl := node.(type) {
+			case *ast.FuncDecl:
+				if decl.Body == nil {
+					continue
+				}
+				names = []string{decl.Name.Name}
+				identity = "func:" + decl.Name.Name
+				if decl.Recv != nil {
+					identity = "method:" + receiverName(decl.Recv.List[0].Type) + "." + decl.Name.Name
+				} else if isTest(decl.Name.Name) {
+					test = decl.Name.Name
+				}
+				if decl.Doc != nil {
+					start = decl.Doc.Pos()
+				}
+			case *ast.GenDecl:
+				names = declaredNames(decl)
+				if len(names) == 0 {
+					continue
+				}
+				identity = decl.Tok.String() + ":" + strings.Join(names, ",")
+				if decl.Doc != nil {
+					start = decl.Doc.Pos()
+				}
+			default:
+				continue
+			}
+			from, to := set.Position(start).Offset, set.Position(node.End()).Offset
+			refs := map[string]bool{}
+			ast.Inspect(node, func(child ast.Node) bool {
+				if ident, ok := child.(*ast.Ident); ok {
+					refs[ident.Name] = true
+				}
+				return true
+			})
+			found = append(found, declaration{identity: identity, source: string(content[from:to]), names: names, refs: refs, test: test, event: refs["addEventCases"]})
+		}
+	}
+	return found, nil
+}
+
+func changedDeclarations(base, current []declaration) []int {
+	before := map[string]map[string]bool{}
+	for _, decl := range base {
+		if before[decl.identity] == nil {
+			before[decl.identity] = map[string]bool{}
+		}
+		before[decl.identity][decl.source] = true
+	}
+	var changed []int
+	for i, decl := range current {
+		if !before[decl.identity][decl.source] {
+			changed = append(changed, i)
+		}
+	}
+	return changed
+}
+
+type choice struct {
+	name     string
+	distance int
+}
+
+func reachedTests(current []declaration, changed []int) []choice {
+	users := map[string][]int{}
+	var every []string
+	for i, decl := range current {
+		for name := range decl.refs {
+			users[name] = append(users[name], i)
+		}
+		if strings.HasPrefix(decl.test, "TestEveryEvent") {
+			every = append(every, decl.test)
+		}
+	}
+	distance := map[int]int{}
+	queue := append([]int(nil), changed...)
+	for _, id := range changed {
+		distance[id] = 0
+	}
+	tests := map[string]int{}
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		decl, next := current[id], distance[id]+1
+		if decl.test != "" {
+			if old, ok := tests[decl.test]; !ok || distance[id] < old {
+				tests[decl.test] = distance[id]
+			}
+		}
+		if decl.event {
+			for _, name := range every {
+				if old, ok := tests[name]; !ok || next < old {
+					tests[name] = next
+				}
+			}
+		}
+		for _, name := range decl.names {
+			if name == "_" {
+				continue
+			}
+			for _, user := range users[name] {
+				if old, ok := distance[user]; ok && old <= next {
+					continue
+				}
+				distance[user] = next
+				queue = append(queue, user)
+			}
+		}
+	}
+	choices := make([]choice, 0, len(tests))
+	for name, hops := range tests {
+		choices = append(choices, choice{name: name, distance: hops})
+	}
+	sort.Slice(choices, func(i, j int) bool {
+		if choices[i].distance != choices[j].distance {
+			return choices[i].distance < choices[j].distance
+		}
+		return choices[i].name < choices[j].name
 	})
-	return called
+	return choices
 }
 
 func main() {
@@ -131,46 +260,22 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	base, err := functions(baseFiles)
+	base, err := declarations(baseFiles)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	now, err := functions(nowFiles)
+	now, err := declarations(nowFiles)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	changedHelpers := map[string]bool{}
-	for name, current := range now {
-		before, existed := base[name]
-		if !isTest(name) && (!existed || current.source != before.source) {
-			changedHelpers[name] = true
-		}
+	selected := reachedTests(now, changedDeclarations(base, now))
+	if len(selected) > testLimit {
+		fmt.Fprintf(os.Stderr, "changed-tests: omitted %d reachable tests beyond the cap of %d; directly changed tests and shortest reference paths were kept\n", len(selected)-testLimit, testLimit)
+		selected = selected[:testLimit]
 	}
-	changed := map[string]bool{}
-	for name, current := range now {
-		if !isTest(name) {
-			continue
-		}
-		before, existed := base[name]
-		if !existed || current.source != before.source {
-			changed[name] = true
-			continue
-		}
-		for helper := range changedHelpers {
-			if now[helper].file == current.file && calls(current.decl.Body, helper) {
-				changed[name] = true
-				break
-			}
-		}
-	}
-	var names []string
-	for name := range changed {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		fmt.Println(name)
+	for _, test := range selected {
+		fmt.Println(test.name)
 	}
 }

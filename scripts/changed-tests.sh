@@ -1,7 +1,6 @@
 #!/bin/sh
-# Lists changed root-package tests. Direct calls to changed helpers in the same
-# file are followed; transitive calls and helpers shared from another file are
-# intentionally not inferred.
+# Lists changed root-package tests. Identifier references from changed
+# declarations are followed transitively across the package, up to 60 tests.
 set -eu
 
 if [ "$#" -ne 1 ]; then
