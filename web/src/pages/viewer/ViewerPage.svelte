@@ -121,7 +121,10 @@
   $: index = step ? candidates.findIndex((item) => item.name === step!.name) : -1;
   $: previous = index > 0 ? candidates[index - 1] : null;
   $: next = index >= 0 && index < candidates.length - 1 ? candidates[index + 1] : null;
-  $: frameVersion = kind === 'night' ? run?.steps.map((item) => `${item.status}:${item.report}:${item.report_at}`).join('|') : kind === 'report' ? step?.report_at : `${runID}/${stepName}/${kind}`;
+  $: frameVersion = kind === 'night'
+    ? run?.steps.map((item) => `${item.status}:${item.report}:${item.report_at}`).join('|')
+    : kind === 'report' ? step?.report_at
+      : `${runID}/${stepName}/${kind}/${step?.status}/${step?.finished}/${step?.attempts}/${step?.page}/${step?.output?.state}/${step?.output?.at}`;
 </script>
 
 <section bind:this={pageElement} data-route={kind} aria-label={title} aria-busy={loading} class="min-w-0">

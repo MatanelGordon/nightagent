@@ -64,6 +64,30 @@ describe('viewer focus', () => {
     expect(await screen.findByRole('link', { name: label, current: 'page' })).toHaveFocus();
   });
 
+  it.each([
+    ['raw', 'Raw output'],
+    ['page', 'Page']
+  ])('reloads the %s frame when a fast rerun has a newer terminal result', async (kind, label) => {
+    const first = { ...step, page: true };
+    let current = first;
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...status, runs: [{ ...run, steps: [current] }] })));
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.location.hash = `#${kind}/${run.id}/${step.name}`;
+    render(App);
+    const firstFrame = await screen.findByTitle(`${label} for ${step.name}`);
+
+    current = {
+      ...first,
+      attempts: 2,
+      finished: '2026-12-21T22:55:52Z',
+      output: { state: 'cut', at: '2026-12-21T22:55:53Z', limit_mb: 200 }
+    };
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    await waitFor(() => expect(screen.getByTitle(`${label} for ${step.name}`)).not.toBe(firstFrame));
+  });
+
   it.each(['before', 'after'])('keeps Raw output focused and usable %s the Next refresh finishes', async (when) => {
     const second = { ...step, name: '2a-check.md', slug: 'check' };
     const third = { ...step, name: '3a-review.md', slug: 'review' };
