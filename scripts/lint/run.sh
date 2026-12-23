@@ -12,7 +12,7 @@ done
 if [ ${#tools[@]} -eq 0 ]; then
   for script in "$here"/*.sh; do
     name=$(basename "$script" .sh)
-    case "$name" in lib | run) continue ;; esac
+    case "$name" in lib | run | test) continue ;; esac
     tools+=("$name")
   done
 fi

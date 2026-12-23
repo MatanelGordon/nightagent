@@ -26,6 +26,7 @@ Builds are offline: `-mod=vendor`, `GOPROXY=off`, `GOTOOLCHAIN=local`. Run build
 | Lint changed files      | `make lint` (`TOOLS=go` for one tool) |
 | Lint every file         | `make lint-all`                       |
 | Format                  | `make fmt`                            |
+| Test the lint scripts   | `make lint-test`                      |
 | Event docs              | `make event-docs`                     |
 
 Linters exist for Go, shell, Python, Dockerfiles, workflows and JavaScript, plus a secret scan. They work as a ratchet: a change fails only on problems beyond `scripts/lint/baseline/<tool>.tsv`. Do not raise a baseline. Do not reformat files you do not need to change.

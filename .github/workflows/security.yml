@@ -21,21 +21,38 @@ jobs:
     name: Secret scan
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # No cache of the scanner: a pull request could leave a fake one in it. It is downloaded and its
+    # checksum checked on every run.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # A pull request could change the scanner or its allowlist to let its own key through, so the scan
+      # runs the base's copy of both, and a change to them counts once it is merged.
+      - name: Check out the scanner of the base
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: build/lint-tools
-          key: lint-tools-${{ runner.os }}-${{ hashFiles('scripts/lint/**') }}
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .trusted
+          persist-credentials: false
       # A pull request: the commits it adds. Otherwise (weekly, manual, push): the whole history.
       - name: Scan the pull request's commits
         if: github.event_name == 'pull_request'
         env:
           SECRETS_LOG_OPTS: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
-        run: scripts/lint/secrets.sh
+          SECRETS_REPO: ${{ github.workspace }}
+        run: |
+          if [ -f .trusted/scripts/lint/secrets.sh ]; then
+            echo "The base's scanner and .gitleaks.toml scan the pull request's commits."
+            # The scan names its commits, so the base's checkout needs no merge base.
+            cd .trusted
+            LINT_BASE=HEAD scripts/lint/secrets.sh
+          else
+            echo "::warning::The base has no scripts/lint/secrets.sh yet, so the pull request's own scanner and .gitleaks.toml scan its commits."
+            scripts/lint/secrets.sh
+          fi
       - name: Scan the full history
         if: github.event_name != 'pull_request'
         run: scripts/lint/secrets.sh --all

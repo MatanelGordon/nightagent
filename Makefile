@@ -6,7 +6,7 @@ export GOPROXY = off
 export GOSUMDB = off
 export GOTOOLCHAIN = local
 
-.PHONY: build fixtures test test-only test-race event-docs e2e e2e-logs docker-e2e dist toolchains offline-check lint lint-all fmt hooks pr-qa
+.PHONY: build fixtures test test-only test-race event-docs e2e e2e-logs docker-e2e dist toolchains offline-check lint lint-all lint-test fmt hooks pr-qa
 
 build:
 	mkdir -p build
@@ -62,6 +62,10 @@ lint:
 
 lint-all:
 	scripts/lint/run.sh --all $(TOOLS)
+
+# Tests of the lint scripts themselves, in throwaway git repositories.
+lint-test:
+	scripts/lint/test.sh
 
 fmt:
 	scripts/lint/run.sh --fix $(TOOLS)

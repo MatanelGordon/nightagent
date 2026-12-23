@@ -16,7 +16,7 @@ Only the latest release gets security fixes.
 
 ## What is checked here
 
-Every pull request to `main` runs a secret scan (gitleaks), a Go vulnerability check (govulncheck) and CodeQL for Go and JavaScript. Dependabot proposes updates to actions and dependencies every week.
+Every pull request to `main` runs a secret scan (gitleaks, with the scanner and allowlist of `main`, not of the pull request), a Go vulnerability check (govulncheck) and CodeQL for Go and JavaScript. Dependabot proposes updates to actions and dependencies every week.
 
 ## If you find a secret in the repository
 
