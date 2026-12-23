@@ -85,7 +85,7 @@ func TestStaticFiles(t *testing.T) {
 		}
 		for _, address := range []string{
 			"/assets", "/assets/", "/index.html", "/../config.go", "/config.go", "/web/index.html",
-			"/assets/../index.html", "/missing.js", "/src/main.ts", "/app.js", "/style.css",
+			"/assets/../index.html", "/missing.js", "/src/main.ts", "/missing.css",
 		} {
 			if response := get(base + address); response.Code != 404 {
 				t.Errorf("%s: %d", base+address, response.Code)

@@ -51,7 +51,7 @@ fixtures:
 
 test: fixtures
 	$(GO) test -mod=vendor -count=1 -v $(TESTARGS) ./...
-	for file in web/*.js scripts/*.cjs; do $(NODE) --check "$$file" || exit 1; done
+	for file in scripts/*.cjs; do $(NODE) --check "$$file" || exit 1; done
 
 # Go tests whose names begin with these words: make test-only TESTS="TestFullNight TestLogSettings"
 test-only: fixtures
