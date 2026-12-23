@@ -1,6 +1,6 @@
 import type { ChainEdge, ChainLane, ChainLayout, ChainNode, EdgeState } from './types';
+import { CHAIN_NODE_SIZE } from './dimensions';
 
-const NODE_WIDTH = 232;
 const COLUMN_GAP = 72;
 const LANE_HEIGHT = 156;
 const LEFT_GUTTER = 176;
@@ -20,7 +20,7 @@ export function layoutChainGraph(nodes: ChainNode[], lanes: ChainLane[], edges: 
   const positioned = nodes.map((node) => ({
     ...node,
     position: {
-      x: LEFT_GUTTER + node.order * (NODE_WIDTH + COLUMN_GAP),
+      x: LEFT_GUTTER + node.order * (CHAIN_NODE_SIZE.width + COLUMN_GAP),
       y: TOP_GUTTER + (laneIndex.get(node.lane) ?? orderedLanes.length) * LANE_HEIGHT
     }
   }));
@@ -32,7 +32,7 @@ export function layoutChainGraph(nodes: ChainNode[], lanes: ChainLane[], edges: 
       class: edgeClass[edge.state ?? 'queued'],
       animated: edge.state === 'running'
     })),
-    width: Math.max(616, LEFT_GUTTER + columns * (NODE_WIDTH + COLUMN_GAP) + 136),
+    width: Math.max(616, LEFT_GUTTER + columns * (CHAIN_NODE_SIZE.width + COLUMN_GAP) + 136),
     height: Math.max(220, TOP_GUTTER + Math.max(1, orderedLanes.length) * LANE_HEIGHT + 28)
   };
 }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep chain graph cards visible and keyboard focus in place while live run data updates.
 - Show the active choice in the Logs List/SQL switch and the report viewer's view tabs, and keep phone details and Ask panels above the switch.
 - Keep Tonight's graph border inside the page and make its zoom controls visible on the dark background.
 - Fix the new app shell so command-palette navigation respects unsaved drafts, unhealthy services show as offline, status polls cannot overlap, and the active-run shortcut points to the run that owns the execution slot.

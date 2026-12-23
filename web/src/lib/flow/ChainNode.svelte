@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Handle, Position } from '@xyflow/svelte';
+  import { CHAIN_NODE_SIZE } from './dimensions';
   import type { ChainNode } from './types';
 
   export let id: string;
@@ -26,7 +27,7 @@
 </script>
 
 {#if !standalone}<Handle type="target" position={Position.Left} class="!size-1.5 !border-0 !bg-line-strong" />{/if}
-<article class={`relative flex h-[108px] w-[232px] flex-col rounded-panel border border-t-[3px] border-line bg-ink-800 px-3 pb-2.5 pt-3 ${border} ${picked ? 'ring-2 ring-accent' : ''} ${unavailable ? 'opacity-50' : ''}`}>
+<article class={`relative flex flex-col rounded-panel border border-t-[3px] border-line bg-ink-800 px-3 pb-2.5 pt-3 ${border} ${picked ? 'ring-2 ring-accent' : ''} ${unavailable ? 'opacity-50' : ''}`} style={`width:${CHAIN_NODE_SIZE.width}px;height:${CHAIN_NODE_SIZE.height}px;`}>
   <div class="flex items-center justify-between gap-2">
     {#if node.href}
       <a href={node.href} class="min-w-0 truncate font-mono text-[12.5px] font-semibold text-fg hover:text-accent" aria-label={accessible}>{node.label}</a>

@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import ChainGraph from './ChainGraph.svelte';
 import ChainNodeView from './ChainNode.svelte';
+import { CHAIN_NODE_SIZE } from './dimensions';
+import FlowCanvas from './FlowCanvas.svelte';
 import type { ChainNode } from './types';
 
 const nodes: ChainNode[] = [
@@ -12,6 +14,8 @@ const nodes: ChainNode[] = [
   { id: 'two', lane: 'a', order: 1, label: '2a-follow-up.md', state: 'running', summary: 'resumed after a usage limit', attempts: 1, maxAttempts: 3 }
 ];
 const canvasSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/FlowCanvas.svelte'), 'utf8');
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('chain flow components', () => {
   it('keeps the graph border in its container and colors the zoom controls', () => {
@@ -50,6 +54,54 @@ describe('chain flow components', () => {
     expect(list).toHaveFocus();
     expect(list).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('list', { name: 'Run graph as a list' })).toBeVisible();
+  });
+
+  it('keeps a focused node visible across fresh status data', async () => {
+    const observed = new Map<Element, { callback: ResizeObserverCallback; observer: ResizeObserver }>();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) { observed.set(target, { callback: this.callback, observer: this as unknown as ResizeObserver }); }
+      unobserve() {}
+      disconnect() {}
+    });
+    vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1; });
+
+    const view = render(FlowCanvas, {
+      label: 'Live run', nodes, lanes: [{ id: 'a', label: 'Chain a' }],
+      edges: [{ id: 'edge', source: 'one', target: 'two', state: 'running' }]
+    });
+    let nodeElements: Element[] = [];
+    await waitFor(() => {
+      nodeElements = [...document.querySelectorAll('.svelte-flow__node')];
+      expect(nodeElements).toHaveLength(2);
+      expect(nodeElements.every((element) => observed.has(element))).toBe(true);
+    });
+    for (const element of nodeElements) {
+      Object.defineProperties(element, {
+        offsetWidth: { configurable: true, value: CHAIN_NODE_SIZE.width },
+        offsetHeight: { configurable: true, value: CHAIN_NODE_SIZE.height }
+      });
+    }
+    const measurement = observed.get(nodeElements[0])!;
+    measurement.callback(nodeElements.map((target) => ({ target } as ResizeObserverEntry)), measurement.observer);
+    await waitFor(() => expect(document.querySelector('.svelte-flow__edge path')).toBeInTheDocument());
+    const viewport = document.querySelector<HTMLElement>('.svelte-flow__viewport')!;
+    await waitFor(() => expect(viewport.style.transform).not.toBe('translate(0px) scale(1)'));
+
+    const link = document.querySelector<HTMLAnchorElement>('a[href="#step/run/1a-budget.md"]')!;
+    const wrapper = link.closest<HTMLElement>('.svelte-flow__node');
+    await waitFor(() => expect(wrapper).toHaveStyle({ visibility: 'visible' }));
+    link.focus();
+
+    await view.rerender({
+      label: 'Live run', nodes: nodes.map((node) => ({ ...node, summary: 'fresh status' })),
+      lanes: [{ id: 'a', label: 'Chain a' }],
+      edges: [{ id: 'edge', source: 'one', target: 'two', state: 'running' }]
+    });
+
+    expect(document.querySelector<HTMLAnchorElement>('a[href="#step/run/1a-budget.md"]')).toBe(link);
+    expect(wrapper).toHaveStyle({ visibility: 'visible' });
+    expect(link).toHaveFocus();
   });
 
   it('names every dependency of a joined step in the list representation', () => {

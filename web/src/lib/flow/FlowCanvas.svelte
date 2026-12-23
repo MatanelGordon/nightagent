@@ -1,7 +1,9 @@
 <script lang="ts">
   import '@xyflow/svelte/dist/style.css';
   import { Background, BackgroundVariant, Controls, MarkerType, SvelteFlow } from '@xyflow/svelte';
+  import type { NodeChangeset } from '@xyflow/system';
   import ChainNodeView from './ChainNode.svelte';
+  import { CHAIN_NODE_SIZE } from './dimensions';
   import { layoutChainGraph } from './layout';
   import type { ChainEdge, ChainLane, ChainNode } from './types';
 
@@ -13,11 +15,23 @@
   export let onselect: (id: string) => void = () => undefined;
 
   const nodeTypes = { chain: ChainNodeView };
+  let measuredNodeIds = new Set<string>();
+
+  function recordMeasurements(changes: NodeChangeset) {
+    const measured = changes.getByType('dimensions').map((change) => change.id);
+    if (measured.some((id) => !measuredNodeIds.has(id))) {
+      measuredNodeIds = new Set([...measuredNodeIds, ...measured]);
+    }
+  }
+
   $: layout = layoutChainGraph(nodes, lanes, edges);
   $: flowNodes = layout.nodes.map((node) => ({
     id: node.id,
     type: 'chain',
     position: node.position,
+    initialWidth: CHAIN_NODE_SIZE.width,
+    initialHeight: CHAIN_NODE_SIZE.height,
+    measured: measuredNodeIds.has(node.id) ? CHAIN_NODE_SIZE : undefined,
     data: { node, selectable, onselect },
     selected: node.selected,
     draggable: false,
@@ -45,6 +59,7 @@
     id={`chain-${label.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`}
     nodes={flowNodes}
     edges={flowEdges}
+    onnodeschange={recordMeasurements}
     {nodeTypes}
     fitView
     fitViewOptions={{ padding: '8%', maxZoom: 1 }}
