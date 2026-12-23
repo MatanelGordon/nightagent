@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import ChainGraph from '../../../lib/flow/ChainGraph.svelte';
   import type { ChainEdge, ChainLane, ChainNode } from '../../../lib/flow/types';
   import {
@@ -19,8 +20,15 @@
   let detailLoading = false;
   let name = '';
   let content = '';
+  let originalName = '';
+  let originalContent = '';
+  let detailETag = '';
   let saving = false;
   let removeOpen = false;
+  let leaveOpen = false;
+  let pendingLeave: (() => void) | null = null;
+
+  $: dirty = detail !== null && (name !== originalName || content !== originalContent);
 
   $: entryByID = new Map(queue?.entries.map((entry) => [entry.id, entry]) ?? []);
   $: lanes = (queue?.chains ?? []).map((chain, order): ChainLane => ({
@@ -58,17 +66,47 @@
     detailError = '';
     removeOpen = false;
     try {
-      detail = await getQueueEntry(entry.id);
+      const loaded = await getQueueEntry(entry.id);
+      detail = loaded.value;
+      detailETag = loaded.etag || (queue ? `"${queue.revision}"` : '');
       name = detail.name;
       content = detail.content ?? '';
+      originalName = name;
+      originalContent = content;
     } catch (caught) { detailError = messageFor(caught); }
     finally { detailLoading = false; }
   }
 
-  function close() {
+  function finishClose() {
     detail = null;
     detailError = '';
     removeOpen = false;
+  }
+
+  export function requestLeave(action: () => void) {
+    if (!dirty) { action(); return; }
+    pendingLeave = action;
+    leaveOpen = true;
+  }
+
+  function close() { requestLeave(finishClose); }
+  function cancelLeave() { pendingLeave = null; leaveOpen = false; }
+  function leave() {
+    originalName = name;
+    originalContent = content;
+    leaveOpen = false;
+    const action = pendingLeave;
+    pendingLeave = null;
+    action?.();
+  }
+  function beforeUnload(event: BeforeUnloadEvent) { if (dirty) event.preventDefault(); }
+  function interceptNavigation(event: MouseEvent) {
+    if (!dirty || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href^="#"]');
+    if (!anchor || anchor.hash === window.location.hash) return;
+    event.preventDefault();
+    event.stopPropagation();
+    requestLeave(() => { window.location.hash = anchor.hash; });
   }
 
   function dropped(event: DragEvent) {
@@ -81,9 +119,12 @@
     saving = true;
     detailError = '';
     try {
-      await updateQueueEntry(detail.id, { name, ...(detail.content !== null ? { content } : {}) }, queue);
+      const saved = await updateQueueEntry(detail.id, { name, ...(detail.content !== null ? { content } : {}) }, detailETag);
+      detailETag = saved.etag || detailETag;
       await onrefresh();
       detail = { ...detail, name, content };
+      originalName = name;
+      originalContent = content;
     } catch (caught) {
       detailError = messageFor(caught);
       if (caught instanceof QueueClientError && (caught.code === 'queue_changed' || caught.code === 'not_last_step')) await onrefresh();
@@ -95,15 +136,22 @@
     saving = true;
     detailError = '';
     try {
-      await deleteQueueEntry(detail.id, queue);
+      await deleteQueueEntry(detail.id, detailETag);
       await onrefresh();
-      close();
+      finishClose();
     } catch (caught) {
       detailError = messageFor(caught);
       if (caught instanceof QueueClientError && caught.code === 'queue_changed') await onrefresh();
     } finally { saving = false; }
   }
+
+  onMount(() => {
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  });
 </script>
+
+<svelte:window on:click|capture={interceptNavigation} />
 
 <section class="mt-5 min-w-0" aria-labelledby="queue-heading" aria-busy={loading}>
   <div class="flex flex-wrap items-start gap-3">
@@ -160,3 +208,4 @@
     {/if}
   {/if}
 </Sheet>
+{#if leaveOpen}<div class="fixed inset-0 z-[60] grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-queue-title"><h2 id="leave-queue-title" class="text-[15px] font-semibold">Discard unsaved queue changes?</h2><p class="mt-2 text-muted">Your edits to <span class="font-mono text-fg">{detail?.name}</span> have not been saved.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={cancelLeave}>Keep editing</button><button type="button" class="btn-primary" on:click={leave}>Discard and leave</button></div></div></div>{/if}

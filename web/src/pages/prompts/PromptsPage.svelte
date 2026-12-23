@@ -27,6 +27,7 @@
   let explicitParams = Object.keys(params).length > 0;
   let pendingFile: File | null = null;
   let waitingTab: WaitingTab | undefined;
+  let queueTab: QueueTab | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
 
   $: if (params !== receivedParams) { receivedParams = params; explicitParams = Object.keys(params).length > 0; routeParams = { ...params }; }
@@ -61,6 +62,7 @@
       window.location.hash = hash;
     };
     if (tab === 'waiting' && waitingTab) waitingTab.requestLeave(navigate);
+    else if (tab === 'queue' && queueTab) queueTab.requestLeave(navigate);
     else navigate();
   }
 
@@ -112,6 +114,6 @@
   {:else if tab === 'history'}
     <div class="mt-5"><HistoryTab params={routeParams} onschedule={scheduleHistory} /></div>
   {:else}
-    <QueueTab {queue} loading={loading} error={queueError} onadd={openAdd} onrefresh={() => load(true)} />
+    <QueueTab bind:this={queueTab} {queue} loading={loading} error={queueError} onadd={openAdd} onrefresh={() => load(true)} />
   {/if}
 </section>
