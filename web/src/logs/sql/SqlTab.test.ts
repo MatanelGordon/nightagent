@@ -17,7 +17,7 @@ function harness(query = vi.fn<() => Promise<QueryResult>>(async () => ({ column
     export: vi.fn(async () => ({ blob: new Blob(['id\n16\n']), rows: 1, complete: true }))
   } as unknown as LogsDB;
   const page = {
-    register: vi.fn(), on: vi.fn(() => () => undefined), setFilter: vi.fn(async () => ({ count: 1 })), showRow: vi.fn(),
+    register: vi.fn(), part: vi.fn(), on: vi.fn(() => () => undefined), setFilter: vi.fn(async () => ({ count: 1 })), showRow: vi.fn(),
     info: { events: [] }
   } as unknown as LogsPageHooks;
   return { db, page, query };
@@ -26,6 +26,26 @@ function harness(query = vi.fn<() => Promise<QueryResult>>(async () => ({ column
 beforeEach(() => localStorage.clear());
 
 describe('SqlTab', () => {
+  it('restores the full Monaco draft after running a selection and leaving Logs', async () => {
+    const { db, page, query } = harness();
+    const draft = 'select id from logs;\nselect 2;';
+    const editor = {
+      getModel: () => ({ getValue: () => draft, getValueInRange: () => 'select id from logs' }),
+      getSelection: () => ({ isEmpty: () => false }), addCommand: vi.fn(), dispose: vi.fn()
+    };
+    const loadMonaco = async () => ({
+      editor: { create: () => editor }, KeyMod: { CtrlCmd: 1, WinCtrl: 2 }, KeyCode: { Enter: 3 }
+    } as unknown as import('./contracts').Monaco);
+    const first = render(SqlTab, { db, page, active: true, persist: true, loadMonaco });
+    await waitFor(() => expect(screen.getByLabelText('SQL editor')).toHaveAttribute('data-editor', 'monaco'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+    expect(query).toHaveBeenCalledWith('select id from logs', { owner: 'sql' });
+    first.unmount();
+    render(SqlTab, { db, page, active: true, persist: true, compact: true });
+    expect(screen.getByRole('textbox', { name: 'SQL query' })).toHaveValue(draft);
+    expect(screen.getByRole('table', { name: /Result/ })).toBeVisible();
+  });
+
   it('runs selected SQL with Ctrl+Enter and opens linked result rows from the keyboard', async () => {
     const { db, page, query } = harness();
     render(SqlTab, { db, page, active: true, compact: true });
