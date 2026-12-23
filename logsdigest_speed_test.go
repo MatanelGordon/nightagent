@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -45,7 +46,15 @@ func TestLogDigestSpeed(t *testing.T) {
 			t.Fatalf("%d rows of %d lines", len(rows), len(lines))
 		}
 	}
-	if took > logDigestTestSlower*2*time.Second {
+	limit := logDigestTestSlower * 2 * time.Second
+	if os.Getenv("CI") != "" {
+		// GitHub's shared runners read this session at 21 to 39 MB/s, a third of
+		// a Codespace's speed with the same code, and in a busy hour no faster
+		// than 21 MB/s in any of the rounds. CI still fails a read slower than
+		// 10 MB/s.
+		limit *= 2
+	}
+	if took > limit {
 		t.Fatalf("%d MB took %v", size>>20, took)
 	}
 	t.Logf("a session of %.1f MB in %v: %.0f MB/s", float64(size)/(1<<20), took.Round(time.Millisecond), float64(size)/(1<<20)/took.Seconds())
