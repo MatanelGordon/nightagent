@@ -12,7 +12,7 @@ const response = (runs: unknown[], healthy = true) => new Response(JSON.stringif
   headers: { 'Content-Type': 'application/json' }
 });
 
-afterEach(() => { window.location.hash = ''; vi.unstubAllGlobals(); });
+afterEach(() => { window.location.hash = ''; vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('Shell', () => {
   it.each([
@@ -89,5 +89,24 @@ describe('Shell', () => {
     render(Shell, { route });
 
     expect(await screen.findByText('Service offline')).toBeVisible();
+  });
+
+  it('starts the next status poll only after the current request settles', async () => {
+    vi.useFakeTimers();
+    let finish!: (value: Response) => void;
+    const fetcher = vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    vi.stubGlobal('fetch', fetcher);
+    render(Shell, { route });
+    expect(fetcher).toHaveBeenCalledOnce();
+
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(fetcher).toHaveBeenCalledOnce();
+
+    finish(response([]));
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(1_499);
+    expect(fetcher).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });

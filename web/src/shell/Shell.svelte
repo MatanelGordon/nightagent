@@ -21,9 +21,17 @@
   }
 
   onMount(() => {
-    void loadStatus();
-    const timer = window.setInterval(loadStatus, 1_500);
-    return () => window.clearInterval(timer);
+    let stopped = false;
+    let timer: number | undefined;
+    async function poll() {
+      await loadStatus();
+      if (!stopped) timer = window.setTimeout(poll, 1_500);
+    }
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   });
 
   $: activeRun = status?.runs.find((run: Run) => !isTime(run.finished)) ?? null;
