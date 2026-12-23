@@ -96,9 +96,9 @@ async function filters(t, width) {
   // Leaving the page and coming back in the same tab keeps the rows and the filter.
   const kept = await page.evaluate(() => logsDB.state.shown);
   const requests = page.seen.ranges.length;
-  await page.locator('a[href="#runs"]:visible').first().click();
+  await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
-  await page.locator('a[href="#logs"]:visible').first().click();
+  await page.getByRole('link', {name: 'Logs', exact: true}).click();
   await listed(page, kept);
   assert.equal(await list.getByLabel('Step', {exact: true}).inputValue(), runs[1] + '/' + STEPS[2]);
   assert.equal(await list.locator('summary', {hasText: 'Events'}).innerText(), 'Events: 2');
