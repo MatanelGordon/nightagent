@@ -76,7 +76,7 @@
   function runAgain(choice: string) {
     if (!run) return;
     if (choice === 'choose') {
-      window.location.hash = '#prompts/history';
+      window.location.hash = `#prompts/history/${encodeURIComponent(run.id)}`;
       return;
     }
     const steps = choice === 'failed' ? failedAndSkipped : run.steps;

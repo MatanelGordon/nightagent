@@ -135,7 +135,7 @@ async function main() {
     assert.equal(await section('Git').count(), 0);
     const apiValues = (await (await context.request.get(url + '/night/api/settings')).json()).values;
     const shown = [];
-    for (const name of sections.slice(0, 8)) {
+    for (const name of sections.slice(0, 9)) {
       await section(name).click();
       shown.push(...await page.locator('[data-key]:visible').evaluateAll(fields => fields.map(field => field.dataset.key)));
     }

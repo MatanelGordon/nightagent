@@ -12,7 +12,8 @@ const values = {
   logs: { level: 'info', keep_days: 30 },
   recurring: { enabled: true, scripts_enabled: true, scan_interval: '5s' },
   folders: { share: 'share', inbox: 'inbox', scheduled: 'scheduled', results: 'results', responses: 'responses', logs: 'logs', schedule_by_name: true },
-  server: { bind: '127.0.0.1', port: 8080, username: '', password: '', base_path: '/night' }
+  server: { bind: '127.0.0.1', port: 8080, username: '', password: '', base_path: '/night' },
+  history: { keep_days: 7 }
 };
 
 describe('SettingsPage', () => {
@@ -39,7 +40,8 @@ describe('SettingsPage', () => {
     }
     expect(nav).not.toHaveTextContent('Git');
     await userEvent.setup().click(screen.getByRole('tab', { name: 'History' }));
-    expect(screen.getByText('History settings are coming next')).toBeVisible();
+    expect(screen.getByText(/How long the exact prompts of each run are kept/)).toBeVisible();
+    expect(screen.getByLabelText('Keep prompt copies for')).toHaveValue(7);
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Sources' }));
     expect(screen.getByText('No sources configured here yet')).toBeVisible();
   });
