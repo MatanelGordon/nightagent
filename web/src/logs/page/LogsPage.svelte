@@ -165,9 +165,9 @@
     if (!run || stepName && !step) throw new Error(stepName ? 'This step could not be found.' : 'This run could not be found.');
     const subject = step || run;
     const started = Date.parse(subject.started) || Date.parse(run.started) || Date.now();
-    const finished = isTime(subject.finished) ? Date.parse(subject.finished) : Date.now();
+    const finished = isTime(subject.finished) ? Date.parse(subject.finished) : null;
     return {
-      range: { from: started - 60_000, to: finished + 60_000, app: true, allSteps: false, steps: step ? [`${run.id}/${step.name}`] : [], preset: 'custom', zone },
+      range: { from: started - 60_000, to: finished === null ? null : finished + 60_000, app: true, allSteps: false, steps: step ? [`${run.id}/${step.name}`] : [], preset: 'custom', zone },
       filter: step ? { run: run.id, step: step.name } : { run: run.id }
     };
   }

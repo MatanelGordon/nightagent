@@ -95,6 +95,16 @@ describe('Logs range requests', () => {
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ to: null }), expect.any(Function));
   });
 
+  it('can follow an active scoped run after the page has been open for two minutes', async () => {
+    const active = { ...run, finished: '0001-01-01T00:00:00Z' };
+    const { db, load } = frame(undefined, 'run', [active]);
+    const add = vi.spyOn(db, 'add').mockResolvedValue({ rows: 0, damaged: 0, reason: null });
+    await waitFor(() => expect(load).toHaveBeenCalledOnce());
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 120_000);
+    await fireEvent.click(screen.getByRole('button', { name: 'Follow' }));
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ to: null }), expect.any(Function));
+  });
+
   it('disables Follow for a historical custom range', async () => {
     const { page, load } = frame();
     await waitFor(() => expect(load).toHaveBeenCalledOnce());
