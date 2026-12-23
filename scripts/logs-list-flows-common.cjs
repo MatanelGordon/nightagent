@@ -27,12 +27,10 @@ const clock = new Intl.DateTimeFormat('en-US', {timeZone: ZONE, hourCycle: 'h23'
 const partsOf = ms => Object.fromEntries(clock.formatToParts(new Date(ms)).map(({type, value}) => [type, value]));
 // The value of a datetime-local field for a time, in NightAgent's timezone.
 const wall = ms => { const p = partsOf(ms); return p.year + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute; };
-// 02:14 today, 17 Dec 08:00 on another day: how the page names a time in a sentence.
+// 17 Dec 08:00: how the Svelte page names a time in a sentence.
 function short(ms) {
   const p = partsOf(ms);
-  const today = partsOf(Date.now());
-  const hm = p.hour + ':' + p.minute;
-  return p.year + p.month + p.day === today.year + today.month + today.day ? hm : Number(p.day) + ' ' + MONTHS[p.month - 1] + ' ' + hm;
+  return Number(p.day) + ' ' + MONTHS[p.month - 1] + ' ' + p.hour + ':' + p.minute;
 }
 
 // A record of NightAgent, or with ref s:… a session row, with what over says.
@@ -101,7 +99,7 @@ async function finishedRun(t) {
 // A page whose range, size, raw lines and GET api/logs are answered by the test,
 // with every request counted. Handlers that are not set reach the service.
 async function logsPage(t, width, options = {}) {
-  const page = await t.page({width, ...options});
+  const page = await t.page({width, timezoneId: ZONE, ...options});
   const seen = {ranges: [], sizes: [], raws: []};
   const handlers = {};
   const answer = async (route, status, contentType, text) => {
@@ -206,7 +204,7 @@ const bytesRead = (page, bytes) => page.waitForFunction(n => window.bytesRead >=
 const state = page => page.evaluate(() => JSON.parse(JSON.stringify(logsDB.state)));
 const loads = page => page.evaluate(() => logsDB.state.load);
 // Waits until a load after the given one has ended.
-const settled = (page, after = 0) => page.waitForFunction(before => logsDB.state.load > before && !logsDB.state.loading, after, {timeout: TIMEOUT_MS});
+const settled = (page, after = 0) => page.waitForFunction(before => window.logsDB && logsDB.state.load > before && !logsDB.state.loading, after, {timeout: TIMEOUT_MS});
 const lastRange = page => page.seen.ranges.at(-1).searchParams;
 const viewport = page => page.locator('[data-area=list] .logs-viewport');
 // The ids of the drawn rows, from the top.

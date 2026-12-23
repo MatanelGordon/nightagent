@@ -110,13 +110,12 @@ const getQuery = page => page.evaluate(() => logsPage.part('sql').test.getText()
 
 // The test empties the status and the message, so that a run that did not happen shows.
 const clearOutput = page => page.evaluate(() => {
-  document.querySelector('.logs-sql-status').textContent = '';
-  document.querySelector('.logs-sql-message').textContent = '';
+  logsPage.part('sql').test.clearOutput();
 });
 
 const finished = page => page.waitForFunction(() => {
   const root = document.querySelector('.logs-sql');
-  return root.getAttribute('aria-busy') !== 'true' && (root.querySelector('.logs-sql-status').textContent || root.querySelector('.logs-sql-message').textContent);
+  return root.getAttribute('aria-busy') !== 'true' && (root.querySelector('.logs-sql-status')?.textContent || root.querySelector('.logs-sql-message')?.textContent);
 }, undefined, {timeout: TIMEOUT_MS});
 
 // What the tab shows: message, status, the line about more rows, columns, the
@@ -146,7 +145,13 @@ async function runQuery(page, sql, {keys = false, from, to} = {}) {
   await clearOutput(page);
   if (keys) await page.keyboard.press('Control+Enter');
   else await part(page).locator('[data-log=sql-run]').click();
-  await finished(page);
+  try { await finished(page); }
+  catch (error) {
+    const state = await page.evaluate(() => ({active: document.activeElement?.outerHTML?.slice(0, 300), kind: logsPage.part('sql')?.test?.kind,
+      busy: document.querySelector('.logs-sql')?.getAttribute('aria-busy'), status: document.querySelector('.logs-sql-status')?.textContent,
+      message: document.querySelector('.logs-sql-message')?.textContent, text: logsPage.part('sql')?.test?.getText?.()}));
+    throw new Error(error.message + ' SQL state: ' + JSON.stringify(state));
+  }
   return shown(page);
 }
 
@@ -244,7 +249,7 @@ async function examples(t, width, night) {
   const first = await getQuery(page);
   assert.match(first, /from logs/, 'the editor has no example query');
   let result = await runQuery(page, first, {keys: true});
-  assert.deepEqual([result.message, result.count], ['', night.problems]);
+  assert.deepEqual([result.message, result.count], ['', night.problems], 'load state: ' + JSON.stringify(await page.evaluate(() => logsDB.state)) + '; requests: ' + page.requested.join(', '));
   assert.match(result.status, /^\d[\d,]* rows? · \d+ ms$/);
   // Back to the list and again: Monaco is not asked for again.
   const before = monacoRequests(page).length;
@@ -286,9 +291,9 @@ async function examples(t, width, night) {
   // Another page and back in the same tab: the same query and result, and Monaco is not loaded again.
   const query = await getQuery(page);
   const requests = monacoRequests(page).length;
-  await page.locator('a[href="#runs"]').first().click();
+  await page.locator('a[href="#runs"]:visible').first().click();
   await page.waitForFunction(() => location.hash === '#runs');
-  await page.locator('a[href="#logs"]').first().click();
+  await page.locator('a[href="#logs"]:visible').first().click();
   await part(page).waitFor();
   assert.equal(await getQuery(page), query);
   assert.deepEqual((await shown(page)).rows, answers[answers.length - 1].rows);
@@ -383,7 +388,7 @@ async function results(t, width, big) {
   assert.equal(await selectedTab(page), 'list');
   assert.equal(await part(page).isVisible(), false);
   // On a phone the details of the opened row cover the screen (spec section 5).
-  if (width === PHONE) await page.getByRole('button', {name: '← Back'}).click();
+  if (width === PHONE) await page.getByRole('button', {name: 'Back', exact: true}).click();
   // Show in list takes every row of the query, not only the 10,000 shown.
   await page.locator('[data-log-tab=sql]').click();
   const filtered = page.evaluate(() => new Promise(resolve => { const off = logsPage.on('filter', value => { off(); resolve({count: value.count, sql: value.filter.sql}); }); }));

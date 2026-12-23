@@ -117,13 +117,13 @@
           <div class="logs-rows absolute inset-x-0" style={`transform:translateY(${topOf(first)}px)`}>
             {#each rows as row, index (row.id)}
               {@const place = first + index}
-              <div role="row" aria-rowindex={place + 2} aria-selected={selected?.id === row.id} data-id={row.id} data-place={place} tabindex={place === active ? 0 : -1} on:focus={() => active = place} on:click={() => onselect(row)} on:keydown={(event) => keydown(event, place, row)} class="logs-row grid min-h-11 cursor-pointer grid-cols-[60px_48px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:min-h-0 desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)] desk:items-center desk:py-0">
+              <div role="row" aria-rowindex={place + 2} aria-selected={selected?.id === row.id} data-id={row.id} data-place={place} tabindex={place === active ? 0 : -1} on:focus={() => active = place} on:click={() => onselect(row)} on:keydown={(event) => keydown(event, place, row)} class="logs-row grid min-h-11 min-w-0 cursor-pointer grid-cols-[60px_48px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:min-h-0 desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)] desk:items-center desk:py-0">
                 <span role="gridcell" class="logs-time text-faint" title={row.exact === 0 ? 'The time is estimated' : undefined}>{row.exact === 0 ? '≈ ' : ''}{clockTime(row.ts, zone)}<span class="hidden text-faint/70 desk:inline">.{String(new Date(row.ts).getMilliseconds()).padStart(3, '0')}</span></span>
                 <span role="gridcell" class={`logs-level inline-flex items-center gap-1.5 uppercase ${levelClass(row.level)}`}><i class={`dot ${dotClass(row.level)}`} aria-hidden="true"></i>{row.level}</span>
                 <span role="gridcell" class="logs-event truncate text-fg">{row.event}</span>
                 <span role="gridcell" class="logs-step col-span-2 truncate text-muted desk:col-span-1">{String(row.step || row.schedule || '').replace(/\.md$/, '') || '—'}</span>
                 <span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">{row.session ? String(row.session).slice(0, 8) : '—'}</span>
-                <span role="gridcell" class="logs-message truncate text-muted">{row.message}{#if fields(row)} <span class="logs-fields text-faint">{fields(row)}</span>{/if}</span>
+                <span role="gridcell" class="logs-message min-w-0 truncate text-muted">{row.message}{#if fields(row)} <span class="logs-fields hidden text-faint tab:inline"> {fields(row)}</span>{/if}</span>
               </div>
             {/each}
           </div>

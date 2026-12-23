@@ -135,11 +135,24 @@ async function harness(name, browser, ports) {
       page.setDefaultTimeout(TIMEOUT_MS);
       const failed = text => { if (!allowed.some(pattern => pattern.test(text))) errors.push(width + 'px: ' + text); };
       page.on('pageerror', error => failed(String(error)));
-      page.on('console', message => { if (message.type() === 'error') failed(message.text()); });
+      page.on('console', message => {
+        if (message.type() !== 'error') return;
+        const location = message.location().url;
+        failed(message.text() + (location ? ' at ' + location : ''));
+      });
       return page;
     },
     async sideways(page) {
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page scrolls sideways at ' + page.viewportSize().width + ' pixels');
+      const layout = await page.evaluate(() => ({
+        fits: document.documentElement.scrollWidth <= innerWidth,
+        width: document.documentElement.scrollWidth,
+        offenders: [...document.querySelectorAll('body *')].map(element => ({element, rect: element.getBoundingClientRect()}))
+          .filter(({rect}) => rect.right > innerWidth + 1 || rect.left < -1)
+          .sort((a, b) => b.rect.right - a.rect.right)
+          .slice(0, 5)
+          .map(({element, rect}) => ({tag: element.tagName, class: element.className, left: Math.round(rect.left), right: Math.round(rect.right), width: Math.round(rect.width)}))
+      }));
+      assert.ok(layout.fits, 'the page scrolls sideways at ' + page.viewportSize().width + ' pixels: ' + JSON.stringify(layout));
     },
     async shot(page, file) {
       await mkdir(screenshots, {recursive: true});

@@ -23,7 +23,7 @@ async function rangeFlow(t, width, run) {
   let asked = lastRange(page);
   assert.equal(await from.inputValue(), wall(Date.parse(asked.get('from'))), 'the start is not shown in ' + ZONE);
   assert.equal(await to.inputValue(), '', 'an open end is shown as now');
-  await page.getByLabel('Time zone', {selector: 'summary'}).click();
+  await page.locator('summary[aria-label="Time zone"]').click();
   const displayZone = await page.getByRole('combobox', {name: 'Time zone'}).inputValue();
   assert.equal(await page.locator('[data-area=range]').getByText(displayZone, {exact: true}).count() > 0, true);
   await page.keyboard.press('Escape');
@@ -45,8 +45,9 @@ async function rangeFlow(t, width, run) {
   const requests = () => page.seen.ranges.length + page.seen.sizes.length;
   const count = requests();
   await preset.selectOption('custom');
-  await from.fill('2026-12-18T10:00');
+  await from.fill(wall(Date.now() + 2 * HOUR));
   await to.fill('2026-12-18T09:00');
+  await from.fill('2026-12-18T10:00');
   await page.getByText('The start must be before the end.').waitFor();
   assert.equal(await from.getAttribute('aria-invalid'), 'true');
   await from.fill(wall(Date.now() + 2 * HOUR));
@@ -80,7 +81,7 @@ async function rangeFlow(t, width, run) {
   assert.deepEqual([lastRange(page).get('app'), lastRange(page).get('steps')], ['1', null]);
   assert.equal(await system.getAttribute('aria-disabled'), 'true');
   const requestsBeforeLast = page.seen.ranges.length;
-  await system.click();
+  await system.evaluate(button => button.click());
   await sleep(100);
   assert.equal(page.seen.ranges.length, requestsBeforeLast, 'the last source was turned off');
   before = await loads(page);
@@ -154,7 +155,7 @@ async function scrolling(t, width, big) {
   await page.goto(t.url + '#logs');
   await settled(page);
   await listed(page, BIG);
-  const grid = page.getByRole('grid', {name: 'Rows of the log'});
+  const grid = page.getByRole('grid', {name: 'Log rows'});
   assert.equal(await grid.getAttribute('aria-rowcount'), String(BIG + 1));
   assert.equal((await drawn(page))[0], BIG, 'the newest row is not on top');
   const port = viewport(page);
@@ -188,6 +189,10 @@ async function scrolling(t, width, big) {
   console.log('list: ' + JUMPS + ' jumps in ' + BIG + ' rows at ' + width + ' pixels, median ' + jumps.median.toFixed(1) + ' ms');
   // The bottom of the list: the oldest row, whole, also beyond the height of an element.
   await port.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  await page.waitForFunction(() => {
+    const element = document.querySelector('[data-area=list] .logs-viewport');
+    return element?.dataset.drawn === String(Math.round(element.scrollTop));
+  });
   await listed(page, BIG);
   const bottom = await port.evaluate(element => {
     const rows = [...element.querySelectorAll('[role=row][data-id]')];

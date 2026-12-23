@@ -1,2 +1,7 @@
-<script lang="ts">export let title = 'Logs';</script>
-<section data-route="logs-run" aria-label="Logs for run"><h1 class="sr-only">{title}</h1></section>
+<script lang="ts">
+  import LogsPage from '../../logs/page/LogsPage.svelte';
+
+  export let title = 'Logs';
+</script>
+
+<LogsPage {title} route="logs-run" scope="run" />

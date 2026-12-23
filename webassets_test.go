@@ -55,8 +55,12 @@ func TestStaticFiles(t *testing.T) {
 			if got := response.Header().Get("Cache-Control"); got != cache {
 				t.Errorf("%s has the cache policy %q, want %q", address, got, cache)
 			}
-			if policy := response.Header().Get("Content-Security-Policy"); policy != appPolicy {
-				t.Errorf("%s has the policy %q", address, policy)
+			policy := appPolicy
+			if asset, ok := assetFor(rel); ok && asset.Policy != "" {
+				policy = asset.Policy
+			}
+			if got := response.Header().Get("Content-Security-Policy"); got != policy {
+				t.Errorf("%s has the policy %q, want %q", address, got, policy)
 			}
 			if response.Header().Get("X-Content-Type-Options") != "nosniff" {
 				t.Errorf("%s may be sniffed", address)

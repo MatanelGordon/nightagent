@@ -119,7 +119,7 @@ const lastEntry = page => page.evaluate(() => {
   const entry = [...document.querySelectorAll('.chat-entry')].pop();
   if (!entry) return null;
   return {
-    steps: [...entry.querySelectorAll('.chat-step summary')].map(item => item.textContent),
+    steps: [...entry.querySelectorAll('.chat-step summary')].map(item => item.querySelector('span:last-child')?.textContent || ''),
     answer: entry.querySelector('.chat-answer').textContent,
     links: [...entry.querySelectorAll('.chat-answer .chat-row')].map(item => Number(item.dataset.chatRow)),
     unchecked: [...entry.querySelectorAll('.chat-answer .chat-unchecked')].map(item => item.textContent),
@@ -182,7 +182,7 @@ async function why(t, width, night, {run = RUN, step = FAILED, question = WHY} =
   const {entry, calls} = await ask(page, question);
   assert.deepEqual(calls.map(call => call.body.kind), ['action', 'action', 'action', 'action', 'answer'], 'load, sql, read, answer, then the answer');
   assert.match(entry.steps[0], /^Looked over [\d,]+ loaded rows$/);
-  assert.match(entry.steps[1], new RegExp('^Added the session of ' + step.replace(/\.md$/, '') + ': [\\d,]+ rows$'));
+  assert.match(entry.steps[1], new RegExp('^Added the session of ' + step.replace(/\.md$/, '') + ': [\\d,]+ rows, loaded already$'));
   assert.match(entry.steps[2], /^Ran SQL: [\d,]+ rows?$/);
   const id = await firstFailed(page, step);
   assert.equal(entry.steps[3], 'Read row ' + id);
@@ -322,7 +322,7 @@ async function stopping(t, width, night) {
   const failed = [];
   page.on('requestfailed', request => { if (request.url().endsWith('/api/logs/chat')) failed.push(Date.now()); });
   await ask(page, 'SLOW, please', {wait: false});
-  await page.waitForFunction(() => document.querySelector('.chat-step summary')?.textContent.startsWith('Looked over'));
+  await page.waitForFunction(() => document.querySelector('.chat-step summary span:last-child')?.textContent.startsWith('Looked over'));
   await sleep(500);
   // The clock starts when the page gets the click, not when Playwright begins to
   // act: under load its checks before a click can take longer than the page.
