@@ -237,7 +237,7 @@ func TestLogsAPIQuery(t *testing.T) {
 	if !reflect.DeepEqual(q, want) {
 		t.Errorf("the query is\n%+v, want\n%+v", q, want)
 	}
-	if got := query("from=2026-12-18T17:00&app=1"); got.MaxRows != logsMaxRows || got.MaxBytes != logsMaxBytes {
+	if got := query("from=2026-12-18T17:00&app=1"); got.MaxRows != logsMaxRows || got.MaxBytes != int64(logsMaxBytes) {
 		t.Errorf("a range without limits gets %d rows and %d bytes", got.MaxRows, got.MaxBytes)
 	}
 	for _, ref := range []string{"a:20261218T170000.123Z:48211", "a:20261218T170000.123Z-12:0", "s:" + logsTestRun + "/" + logsTestStep + ":0:0", "s:2026-12-18_17:00/0:1a.md:5:12"} {
@@ -328,7 +328,7 @@ func TestLogsAPIInfo(t *testing.T) {
 			info.Chat["limit"] != 11800.0 || info.Chat["rounds"] != 8.0 || info.Chat["calls"] != 16.0 || info.Chat["chars_per_token"] != 3.0) {
 			t.Errorf("%s: the chat is %v", c.name, info.Chat)
 		}
-		if info.Limits["rows"] != logsMaxRows || info.Limits["bytes"] != logsMaxBytes {
+		if info.Limits["rows"] != float64(logsMaxRows) || info.Limits["bytes"] != float64(logsMaxBytes) {
 			t.Errorf("%s: the limits are %v", c.name, info.Limits)
 		}
 	}

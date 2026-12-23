@@ -110,12 +110,26 @@ func TestRecurringScriptTimeout(t *testing.T) {
 	if defaultScriptTimeout != 5*time.Second {
 		t.Fatalf("the product script limit is %s, want 5s", defaultScriptTimeout)
 	}
-	pidFile := filepath.Join(t.TempDir(), "pid")
-	source := `require("node:fs").writeFileSync(` + strconv.Quote(pidFile) + `, String(process.pid)); require("node:child_process").spawn("sh", ["-c", "sleep 30"], {stdio: "inherit"}); for (;;) {}`
-	shortenScriptTimeout(t)
+	dir := t.TempDir()
+	pidFile, ready := filepath.Join(dir, "pid"), filepath.Join(dir, "ready")
+	must(t, syscall.Mkfifo(ready, 0600))
+	previous := scriptTimeoutStarted
+	seamDone := make(chan error, 1)
+	scriptTimeoutStarted = func(cancel context.CancelFunc) {
+		go func() {
+			_, err := os.ReadFile(ready)
+			seamDone <- err
+			cancel()
+		}()
+	}
+	t.Cleanup(func() { scriptTimeoutStarted = previous })
+	source := `const fs = require("node:fs"); require("node:child_process").spawn("sh", ["-c", "sleep 30"], {stdio: "inherit"}); fs.writeFileSync(` + strconv.Quote(pidFile) + `, String(process.pid)); fs.writeFileSync(` + strconv.Quote(ready) + `, "ready"); for (;;) {}`
 	runner, started := newScriptRunner(), time.Now()
 	_, err := runner.next(context.Background(), runner.live, []byte(source), "UTC", started)
-	if issue := wantCode(t, err, "script_timeout"); !strings.Contains(issue.Message, scriptTimeout.String()) {
+	if signalErr := <-seamDone; signalErr != nil {
+		t.Fatalf("timeout event: %v", signalErr)
+	}
+	if issue := wantCode(t, err, "script_timeout"); !strings.Contains(issue.Message, "5s") {
 		t.Fatalf("message: %s", issue.Message)
 	}
 	raw, err := os.ReadFile(pidFile)

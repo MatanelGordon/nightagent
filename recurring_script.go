@@ -21,7 +21,10 @@ const (
 	maxQueuedPreviews    = 32
 )
 
-var scriptTimeout = defaultScriptTimeout
+var (
+	scriptTimeout        = defaultScriptTimeout
+	scriptTimeoutStarted = func(context.CancelFunc) {}
+)
 
 // Node reports an error as "/path/next.js:2", the source line and "TypeError: text".
 // An error with a stack line such as "next.js:2:7", or with no line at all, comes
@@ -147,6 +150,7 @@ func (r *scriptRunner) run(ctx context.Context, slot chan struct{}, source []byt
 	}
 	limited, cancel := context.WithTimeout(ctx, scriptTimeout)
 	defer cancel()
+	scriptTimeoutStarted(cancel)
 	cmd := exec.CommandContext(limited, node, append(flags, fmt.Sprintf("--max-old-space-size=%d", scriptMemoryMB), scheduleScriptFile)...)
 	cmd.Dir, cmd.Env = dir, append(env, "PATH="+os.Getenv("PATH"), "HOME="+os.Getenv("HOME"))
 	killTogether(cmd, time.Second)

@@ -2,7 +2,11 @@ package main
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -129,27 +133,26 @@ func addEventCases(cases ...eventCase) bool {
 	return true
 }
 
+var eventTestAreas = map[string][]string{
+	"system":    {"service", "server", "settings", "login", "request", "harness"},
+	"runs":      {"run", "prompt", "history", "queue"},
+	"steps":     {"step"},
+	"reports":   {"report", "model", "chat"},
+	"schedules": {"schedule"},
+	"logs":      {"log"},
+}
+
 func eventTestArea(event string) string {
 	prefix := event
 	if dot := strings.IndexByte(prefix, '.'); dot >= 0 {
 		prefix = prefix[:dot]
 	}
-	switch prefix {
-	case "service", "server", "settings", "login", "request", "harness":
-		return "system"
-	case "run", "prompt":
-		return "runs"
-	case "step":
-		return "steps"
-	case "report", "model", "chat":
-		return "reports"
-	case "schedule":
-		return "schedules"
-	case "log":
-		return "logs"
-	default:
-		return ""
+	for area, prefixes := range eventTestAreas {
+		if slices.Contains(prefixes, prefix) {
+			return area
+		}
 	}
+	return ""
 }
 
 // TestEveryEventCoverage keeps a registered case from falling outside the
@@ -158,6 +161,21 @@ func TestEveryEventCoverage(t *testing.T) {
 	for _, c := range eventCases {
 		if eventTestArea(c.event) == "" {
 			t.Errorf("the case %s/%s belongs to no TestEveryEvent group", c.event, c.variant)
+		}
+	}
+	set := token.NewFileSet()
+	file, err := parser.ParseFile(set, "eventtest_test.go", nil, 0)
+	must(t, err)
+	top := map[string]bool{}
+	for _, declaration := range file.Decls {
+		if function, ok := declaration.(*ast.FuncDecl); ok && strings.HasPrefix(function.Name.Name, "TestEveryEvent") {
+			top[function.Name.Name] = true
+		}
+	}
+	for area := range eventTestAreas {
+		name := "TestEveryEvent" + strings.ToUpper(area[:1]) + area[1:]
+		if !top[name] {
+			t.Errorf("the area %s has no top-level test %s", area, name)
 		}
 	}
 }

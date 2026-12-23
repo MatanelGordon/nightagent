@@ -7,7 +7,10 @@ import (
 	"time"
 )
 
-const logDigestTestSize = 42 << 20
+const (
+	logDigestReadOnceSize  = 4 << 20
+	logDigestBenchmarkSize = 42 << 20
+)
 
 // logDigestTestLines makes a session like the largest one measured: ordinary
 // harness lines alternate with long tool results.
@@ -33,13 +36,29 @@ func logDigestTestLines(tb testing.TB, target int) ([]string, int) {
 	return lines, size
 }
 
-// TestLogDigestReadsOnce reads a 42 MB session from disk to the rows of a
+// TestLogDigestReadsOnce reads a 4 MB session from disk to the rows of a
 // range. The byte count makes a second pass fail independently of machine
 // speed; the benchmark below retains the throughput measurement.
 func TestLogDigestReadsOnce(t *testing.T) {
+	t.Run("long lines", func(t *testing.T) {
+		lines, size := logDigestTestLines(t, logDigestReadOnceSize)
+		logDigestTestReadsOnce(t, lines, size)
+	})
+	t.Run("many short lines", func(t *testing.T) {
+		lines := []string{logIDsTestFresh, logIDsTestInit("only-id")}
+		size := len(lines[0]) + len(lines[1]) + 2
+		for size < logDigestReadOnceSize {
+			lines = append(lines, logIDsTestSaid)
+			size += len(logIDsTestSaid) + 1
+		}
+		logDigestTestReadsOnce(t, lines, size)
+	})
+}
+
+func logDigestTestReadsOnce(t *testing.T, lines []string, size int) {
+	t.Helper()
 	at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
 	e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step))
-	lines, size := logDigestTestLines(t, logDigestTestSize)
 	times := make([]int64, len(lines))
 	for i := range lines {
 		times[i] = logReadTestDay.Add(time.Duration(i+1) * time.Millisecond).UnixMilli()
@@ -65,7 +84,7 @@ func BenchmarkLogDigest(b *testing.B) {
 	b.StopTimer()
 	at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
 	e, s := logReadTestEngine(b, logReadTestRun(at.Run, at.Step))
-	lines, size := logDigestTestLines(b, logDigestTestSize)
+	lines, size := logDigestTestLines(b, logDigestBenchmarkSize)
 	times := make([]int64, len(lines))
 	for i := range lines {
 		times[i] = logReadTestDay.Add(time.Duration(i+1) * time.Millisecond).UnixMilli()

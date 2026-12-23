@@ -13,10 +13,12 @@ import (
 )
 
 const (
-	sweepBatchSize   = 50
-	sweepMaxBatches  = 10
-	sweepSnapshotAge = 24 * time.Hour
+	defaultSweepBatchSize  = 50
+	defaultSweepMaxBatches = 10
+	sweepSnapshotAge       = 24 * time.Hour
 )
+
+var sweepBatchSize, sweepMaxBatches = defaultSweepBatchSize, defaultSweepMaxBatches
 
 // Hooks let the sweep tests stop at either filesystem commit point.
 var renameArchive = os.Rename

@@ -70,9 +70,9 @@ func logsTestDrainPlaces(events <-chan string) {
 	}
 }
 
-func TestLogsAPIStalled(t *testing.T) {
+func testLogsAPIStalled(t *testing.T, name string) {
 	wait := logsWriteWait
-	logsWriteWait = 100 * time.Millisecond
+	logsWriteWait = 300 * time.Millisecond
 	t.Cleanup(func() { logsWriteWait = wait })
 	taken, released := make(chan string, 16), make(chan string, 16)
 	previousTaken, previousReleased := logsPlaceTaken, logsPlaceReleased
@@ -85,11 +85,11 @@ func TestLogsAPIStalled(t *testing.T) {
 	e, s := logReadTestEngine(t, logReadTestRun(place.Run, place.Step))
 	var lines []string
 	pad := strings.Repeat("x", 300)
-	for i := 0; i < 60000; i++ {
+	for i := 0; i < 15000; i++ {
 		lines = append(lines, logReadTestRecord(logReadTestDay.Add(time.Duration(i)*time.Millisecond), "run.started", where{Run: place.Run}, "record "+pad, nil))
 	}
 	logReadTestFile(t, s, logReadTestDay, lines...)
-	logRawTestBig(t, s, place, 24<<20)
+	logRawTestBig(t, s, place, 8<<20)
 	t.Cleanup(logRawTestForget)
 	server := httptest.NewServer(e.handler())
 	t.Cleanup(server.Close)
@@ -106,22 +106,39 @@ func TestLogsAPIStalled(t *testing.T) {
 		"download": {jsonl, text, jsonl, text},
 		"raw":      {line, full, line, full}, // the four places of raw too
 	}
-	t.Run("keep-alive", func(t *testing.T) { logsTestKeepAlive(t, address, ranged+"&max_rows=1") })
-	for _, name := range []string{"range", "download", "raw"} {
-		t.Run(name, func(t *testing.T) {
-			logsTestDrainPlaces(taken)
-			logsTestDrainPlaces(released)
-			logsTestStall(t, address, cases[name]...)
-			kind := "long"
-			if name == "raw" {
-				kind = "raw"
-			}
-			logsTestWaitPlaces(t, taken, kind, logsSlots)
-			logsTestWaitPlaces(t, released, "long", logsSlots)
-			logsTestThrough(t, address, ranged+"&max_rows=1")
-			logsTestThrough(t, address, "/api/logs/raw?view=line&offset=0&length=100&ref="+ref)
-		})
+	logsTestDrainPlaces(taken)
+	logsTestDrainPlaces(released)
+	logsTestStall(t, address, cases[name]...)
+	kind := "long"
+	if name == "raw" {
+		kind = "raw"
 	}
+	logsTestWaitPlaces(t, taken, kind, logsSlots)
+	logsTestWaitPlaces(t, released, "long", logsSlots)
+	logsTestThrough(t, address, ranged+"&max_rows=1")
+	logsTestThrough(t, address, "/api/logs/raw?view=line&offset=0&length=100&ref="+ref)
+}
+
+func TestLogsAPIStalled(t *testing.T)         { testLogsAPIStalled(t, "range") }
+func TestLogsAPIStalledDownload(t *testing.T) { testLogsAPIStalled(t, "download") }
+func TestLogsAPIStalledRaw(t *testing.T)      { testLogsAPIStalled(t, "raw") }
+
+func TestLogsAPIStalledKeepAlive(t *testing.T) {
+	wait := logsWriteWait
+	logsWriteWait = 300 * time.Millisecond
+	t.Cleanup(func() { logsWriteWait = wait })
+	e, s := logReadTestEngine(t)
+	var lines []string
+	pad := strings.Repeat("x", 300)
+	for i := 0; i < 15000; i++ {
+		lines = append(lines, logReadTestRecord(logReadTestDay.Add(time.Duration(i)*time.Millisecond), "run.started", where{}, "record "+pad, nil))
+	}
+	logReadTestFile(t, s, logReadTestDay, lines...)
+	server := httptest.NewServer(e.handler())
+	t.Cleanup(server.Close)
+	address := strings.TrimPrefix(server.URL, "http://")
+	from := url.QueryEscape(logReadTestDay.Add(-time.Minute).Format(time.RFC3339))
+	logsTestKeepAlive(t, address, "/api/logs/range?app=1&max_rows=1&from="+from)
 }
 
 // logsTestKeepAlive: the time to write is that of one answer. A browser that

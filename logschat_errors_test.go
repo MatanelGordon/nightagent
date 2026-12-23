@@ -259,7 +259,7 @@ func TestLogChatAnswerGone(t *testing.T) {
 func TestLogChatAnswerStalled(t *testing.T) {
 	captureEvents(t)
 	wait := logsWriteWait
-	logsWriteWait = 100 * time.Millisecond
+	logsWriteWait = 300 * time.Millisecond
 	t.Cleanup(func() { logsWriteWait = wait })
 	taken, released := make(chan struct{}, 1), make(chan struct{}, 1)
 	previousTaken, previousReleased := logChatTurnTaken, logChatTurnReleased

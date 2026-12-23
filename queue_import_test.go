@@ -124,6 +124,12 @@ func TestQueueImport(t *testing.T) {
 	})
 
 	t.Run("upgrade over the limit", func(t *testing.T) {
+		if defaultQueueMaxEntries != 1000 {
+			t.Fatalf("the product queue limit is %d", defaultQueueMaxEntries)
+		}
+		previous := queueMaxEntries
+		queueMaxEntries = 20
+		t.Cleanup(func() { queueMaxEntries = previous })
 		s := quietSettings(t, nil)
 		e := idleEngine(t, s)
 		_, err := e.createRun(time.Now().Add(-time.Hour), []prompt{{Name: "old.md", Chain: "a", Raw: []byte("Old")}}, nil, nil, "manual")
