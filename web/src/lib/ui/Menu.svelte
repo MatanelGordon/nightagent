@@ -28,14 +28,15 @@
 
   function keydown(event: KeyboardEvent) {
     if (!open) return;
+    if (event.key === 'Escape') { open = false; return; }
     const enabled = items.map((item, index) => ({ item, index })).filter(({ item }) => !item.disabled);
+    if (enabled.length === 0) return;
     const current = enabled.findIndex(({ index }) => index === active);
     let target = current;
     if (event.key === 'ArrowDown') target = (current + 1) % enabled.length;
     else if (event.key === 'ArrowUp') target = (current - 1 + enabled.length) % enabled.length;
     else if (event.key === 'Home') target = 0;
     else if (event.key === 'End') target = enabled.length - 1;
-    else if (event.key === 'Escape') { open = false; return; }
     else return;
     event.preventDefault();
     active = enabled[target].index;

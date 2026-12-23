@@ -154,6 +154,17 @@ describe('shared UI', () => {
     expect(select).toHaveBeenCalledWith('cancel');
   });
 
+  it('Menu ignores navigation keys when every item is disabled', async () => {
+    const user = userEvent.setup();
+    render(Menu, {
+      label: 'Run again',
+      items: [{ value: 'all', label: 'All prompts', disabled: true }]
+    });
+    await user.click(screen.getByRole('button', { name: 'Run again' }));
+    await user.keyboard('{ArrowDown}{ArrowUp}{Home}{End}');
+    expect(screen.getByRole('menu', { name: 'Run again' })).toBeVisible();
+  });
+
   it('Popover tracks expanded state and closes with Escape', async () => {
     const user = userEvent.setup();
     render(Popover, { label: 'About retries', title: 'Retries', text: 'Ordinary failures may retry.' });

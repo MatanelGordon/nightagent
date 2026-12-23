@@ -51,7 +51,7 @@ A night of ten steps writes about 45 records at `info`. `service.started`, `serv
 
 ## The Logs page
 
-Open **Logs** in the navigation. The page loads NightAgent's records of the last 24 hours. The line under the title says how many rows it has, how much it loaded and the timezone of the times, which is `schedule.timezone`. The **Logs** button of a run or a step opens the same page for it:
+Open **Logs** in the navigation. The page loads NightAgent's records and agent sessions from the last 24 hours. Times use this browser's display zone, saved in the browser after you change it with the clock beside the range; until then it is the browser's current zone. The **Logs** button of a run or a step opens the same page for it:
 
 - **A step**: from a minute before it started to a minute after it ended, or until now, with NightAgent's records and the step's session in one time line, filtered to that step.
 - **A run**: NightAgent's records of that run, filtered to it. Sessions are large, so you add them when you need them.
@@ -69,7 +69,7 @@ From 1,100 pixels wide **Ask** floats at the bottom right: a button until you op
 
 ### Range and sources
 
-Pick **Last hour**, **Last 24 hours**, **Last 7 days**, **Last run**, or **Custom** with a start and an end. Times are in NightAgent's timezone. Then choose the sources: **NightAgent** for its own records, **All sessions in the range** for what the agents did, or single steps.
+Pick **Last hour**, **Last 24 hours**, **Last 7 days**, or **Custom range** with a start and an end. The start and end use the display zone chosen with the clock beside them. Then choose the sources: **System** for NightAgent's own records and **Agent** for every coding-agent session in the range; both are on initially, and at least one stays on.
 
 Before it loads, the page asks the server how much that is. Up to 50,000 rows and 20 MB to read on the server load at once. A larger range shows its size and a **Load** button. While it loads, the count rises, and **Stop** keeps what has arrived.
 
@@ -106,7 +106,7 @@ So the cause of last night's failure is three clicks away: **Problems**, the row
 
 ### Follow
 
-**Follow** adds new rows every two seconds and keeps the list at the newest row. Scrolling away stops the jump, not the loading, and a button says how many rows are newer. Follow is offered for the presets up to now, for **Last run** while that run is active, and for a custom range without an end. It takes the end of the range away and waits while the tab is hidden. After a restart of the service it goes on behind the last row it had. It stops at the limit of the page, and when you choose a range with an end. With **All sessions in the range**, steps that start while it is on are included.
+**Follow** adds new rows every two seconds and keeps the list at the newest row. Scrolling away stops the jump, not the loading, and a button says how many rows are newer. Follow is offered for the presets up to now and for a custom range without an end. It takes the end of the range away and waits while the tab is hidden. After a restart of the service it goes on behind the last row it had. It stops at the limit of the page, and when you choose a range with an end. With **Agent** on, steps that start while it is on are included.
 
 ### Downloads
 
@@ -139,7 +139,7 @@ steps(run, step, chain, status, attempts, waits, started, finished, harness, bra
 events(name, level, area, meaning, hint, fields)
 ```
 
-- `logs` has one row per record and per session row. `id` is the number of the row in this load, as the chat names it (`#1204`). `ts` is the time in Unix milliseconds, and `time` the same time as text in NightAgent's timezone, such as `2026-12-18 21:04:05.123`. `area` is the part of the event before the dot.
+- `logs` has one row per record and per session row. `id` is the number of the row in this load, as the chat names it (`#1204`). `ts` is the time in Unix milliseconds, and `time` the same time as text in the browser's saved display zone, such as `2026-12-18 21:04:05.123`. `area` is the part of the event before the dot.
 - `session` is the agent session that wrote the row, as its harness names it, and NULL on NightAgent's own records. An attempt has one, or two when its saved session was lost and the rest of it started fresh, see [Sessions of the rows](#sessions-of-the-rows). `steps.session` is something else: whether the step's output is `kept`, `cut`, `removed` or `none`.
 - `data` holds the fields as JSON: `data ->> 'exit_code'`. `repeats` counts the further records that a folded one stands for, so `sum(1 + repeats)` counts them all. `exact` is 0 for an estimated time.
 - `runs` and `steps` hold the runs that overlap the range, as they are now. `steps.session` is `kept`, `cut`, `removed` or `none`, and `note` is the text of the step's last state.

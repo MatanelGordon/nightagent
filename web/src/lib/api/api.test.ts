@@ -28,6 +28,16 @@ describe('API client', () => {
     expect(new Headers(options?.headers).get('If-Match')).toBe('"one"');
   });
 
+  it('sends JSON content type on a bodyless DELETE request', async () => {
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 204 }));
+    await requestJSON('queue/waiting-prompt', {
+      method: 'DELETE', fetcher, baseURI: 'https://example.com/night/'
+    });
+    const [, options] = fetcher.mock.calls[0];
+    expect(new Headers(options?.headers).get('Content-Type')).toBe('application/json');
+    expect(options?.body).toBeUndefined();
+  });
+
   it('turns an error response into a useful APIError', async () => {
     const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{"error":"schedule changed"}', {
       status: 412, headers: { 'Content-Type': 'application/json' }

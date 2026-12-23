@@ -43,5 +43,11 @@
 
 <IconSprite />
 <Shell {route}>
-  <svelte:component this={page} title={route.title} />
+  {#if route.id === 'schedule' || route.id === 'schedule-edit'}
+    {#key route.hash}
+      <svelte:component this={page} title={route.title} />
+    {/key}
+  {:else}
+    <svelte:component this={page} title={route.title} />
+  {/if}
 </Shell>
