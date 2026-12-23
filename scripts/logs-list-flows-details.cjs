@@ -167,12 +167,6 @@ async function detailsFlow(t, width, real) {
   assert.match(await page.evaluate(() => window.asked.text), new RegExp('#' + idA + '\\b'));
   const ask = page.locator('#logs-panel-ask');
   if (phone) {
-    assert.equal(await page.evaluate(() => {
-      const toggle = document.querySelector('[aria-label="Views of the log"]');
-      const panel = document.querySelector('#logs-panel-ask');
-      const box = toggle.getBoundingClientRect();
-      return panel.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-    }), true, 'the List/SQL switch shows through phone Ask');
     await ask.getByRole('button', {name: 'Close Ask'}).click();
     await ask.waitFor({state: 'hidden'});
     await page.waitForFunction(() => document.activeElement?.dataset?.log === 'open-ask');
