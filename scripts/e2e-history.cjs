@@ -23,10 +23,14 @@ async function healthy(child, endpoint, output) {
   throw new Error('Service unavailable at ' + endpoint + '\n' + output());
 }
 
+// stop waits until the service has exited, so a restart never meets the old one's lock on the results folder.
 async function stop(child) {
-  if (child.exitCode !== null) return;
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise(resolve => child.once('exit', resolve));
   child.kill();
-  await Promise.race([new Promise(resolve => child.once('exit', resolve)), sleep(3000)]);
+  if (await Promise.race([exited.then(() => true), sleep(10000).then(() => false)])) return;
+  child.kill('SIGKILL');
+  await exited;
 }
 
 async function json(url, method = 'GET', body) {
@@ -108,7 +112,8 @@ async function checkCombination(browser, basePath, width, port) {
     const failures = [];
     page.setDefaultTimeout(timeout);
     page.on('pageerror', error => failures.push('page error: ' + error));
-    page.on('console', message => { if (message.type() === 'error') failures.push('console error: ' + message.text()); });
+    // 410 is the expected answer for a copy that was removed; the page shows it as an alert.
+  page.on('console', message => { if (message.type() === 'error' && !/status of 410/.test(message.text())) failures.push('console error: ' + message.text()); });
     context.on('request', request => {
       if (!request.url().startsWith(origin + '/') && !request.url().startsWith('data:')) failures.push('outside request: ' + request.url());
     });
@@ -147,7 +152,7 @@ async function checkCombination(browser, basePath, width, port) {
     assert.equal(await readFile(path.join(temp, 'share', 'inbox', otherName), 'utf8'), '# A second kept prompt\n');
 
     await stop(child);
-    const runFile = path.join(temp, 'share', 'results', run.id, 'run.json');
+    const runFile = path.join(temp, 'share', 'results', run.id, '.state', 'run.json');
     const state = JSON.parse(await readFile(runFile, 'utf8'));
     state.archive = {state: 'removed', at: new Date().toISOString(), keep_days: 7};
     await writeFile(runFile, JSON.stringify(state));

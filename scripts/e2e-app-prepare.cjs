@@ -87,18 +87,20 @@ async function main() {
     };
     const noOverflow = async name => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + ' overflows');
 
-    // Queue tabs, grouped real inbox data, Markdown editing and live refresh.
+    // Prompts: the three tabs, Add a prompt, and the Waiting tab's editor with live refresh.
+    // Scheduling itself (queue, joins, conflicts) is covered by scripts/e2e-schedule.cjs.
     await goto('prompts');
     await heading('Prompts').waitFor();
-    await page.getByRole('heading', {name:'Chain a'}).waitFor();
-    await page.getByRole('heading', {name:'Chain b'}).waitFor();
     await page.getByRole('tab', {name:/Queue/}).focus();
     await page.keyboard.press('End');
-    assert.equal(await page.getByRole('tab', {name:'History'}).getAttribute('aria-selected'), 'true');
+    assert.equal(await page.getByRole('tab', {name:/History/}).getAttribute('aria-selected'), 'true');
     await page.getByRole('tab', {name:/Queue/}).click();
-    await page.getByRole('button', {name:'Add a prompt'}).click();
-    await page.getByText('Add a prompt is coming next').waitFor();
-    await page.getByRole('button', {name:'Close'}).click();
+    // The page header's button; an empty Queue offers a second one.
+    await page.getByRole('button', {name:'Add a prompt', exact:true}).first().click();
+    await heading('Add a prompt').waitFor();
+    await page.getByRole('button', {name:'Cancel'}).click();
+    await page.getByRole('tab', {name:/Waiting/}).click();
+    await page.getByText('Files here run by their names at each start (Settings › Folders).').waitFor();
     await page.getByRole('button', {name:'Edit 1a-budget.md'}).click();
     assert.equal(await page.getByLabel('Working folder').inputValue(), '/home/night/work');
     await page.getByRole('button', {name:'Preview'}).click();
@@ -116,13 +118,13 @@ async function main() {
     await leavePrompt.waitFor();
     await leavePrompt.getByRole('button', {name:'Keep editing'}).click();
     assert.equal(await prompt.inputValue(), '# Budget\n\nA draft that survives refresh.');
-    await page.getByRole('button', {name:'Save'}).click();
+    await page.getByRole('button', {name:'Save', exact:true}).click();
     await page.getByText('Prompt saved.').waitFor();
     assert.match(await readFile(path.join(inbox, '1a-budget.md'), 'utf8'), /A draft that survives refresh/);
-    await page.getByRole('button', {name:'Delete'}).click();
-    const deletePrompt = page.getByRole('alertdialog', {name:'Delete prompt'});
-    await deletePrompt.getByText(/cannot be undone/).waitFor();
-    await deletePrompt.getByRole('button', {name:'Keep prompt'}).click();
+    await page.getByRole('button', {name:'Delete', exact:true}).click();
+    const deletePrompt = page.getByRole('alertdialog', {name:'Delete waiting file'});
+    await deletePrompt.getByText(/from the inbox/).waitFor();
+    await deletePrompt.getByRole('button', {name:'Keep file'}).click();
     await shot('prompts-desktop');
 
     // Settings retains drafts across sections, exposes every API field, and saves only on request.
@@ -177,10 +179,9 @@ async function main() {
     await page.getByRole('region', {name:'Unsaved changes'}).getByRole('button', {name:'Save'}).click();
     await page.getByText('Settings saved.').waitFor();
     await page.getByRole('button', {name:'Test harness'}).click();
-    const harnessResult = page.locator('section[aria-labelledby="settings-harness"] [role="status"]');
+    // The Harness panel's result line; "Settings saved." is another status in the same panel.
+    const harnessResult = page.locator('#panel-harness [role="status"]').filter({hasText:/fake-claude/});
     await harnessResult.waitFor();
-    await page.waitForFunction(() => !document.querySelector('section[aria-labelledby="settings-harness"] [role="status"]')?.textContent.includes('Testing'));
-    assert.match(await harnessResult.innerText(), /fake-claude/);
     await section('Report model').click();
     await page.getByRole('button', {name:'Test connection'}).click();
     await page.getByRole('status').filter({hasText:/e2e-model/}).waitFor();
