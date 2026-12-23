@@ -19,8 +19,6 @@
   async function load() {
     loading = true;
     try {
-      const listed = await requestJSON<{ items: ScheduleSummary[] }>(`schedules?q=${encodeURIComponent(id)}&limit=1`);
-      if (!listed.items.some((item) => item.id === id)) throw new Error('Schedule not found.');
       const [saved, live, runs] = await Promise.all([
         readSchedule(id),
         requestJSON<ScheduleSummary>(`schedules/${encodeURIComponent(id)}/status`),

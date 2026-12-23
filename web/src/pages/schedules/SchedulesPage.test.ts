@@ -153,4 +153,22 @@ describe('schedule pages', () => {
     expect(await screen.findByRole('heading', { name: 'Build check' })).toBeVisible();
     expect(screen.getAllByText('No runs yet')).toHaveLength(2);
   });
+
+  it.each([
+    ['editor', '#schedules/build-check/edit', () => render(EditSchedulePage), () => screen.findByRole('textbox', { name: 'Name' })],
+    ['details', '#schedules/build-check', () => render(SchedulePage), () => screen.findByRole('heading', { name: 'Build check' })]
+  ])('loads schedule %s directly when fuzzy search returns another item', async (_name, hash, renderPage, loaded) => {
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/api/schedules?')) {
+        return json({ capabilities, items: [{ ...schedule, id: 'build-monitor', name: 'Build monitor' }], next_cursor: '' });
+      }
+      return normal(input, init);
+    });
+    location.hash = hash;
+    renderPage();
+
+    expect(await loaded()).toBeVisible();
+    expect(screen.queryByText('Schedule not found.')).toBeNull();
+  });
 });

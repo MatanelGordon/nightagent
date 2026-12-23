@@ -109,12 +109,11 @@
   async function load() {
     loading = true;
     try {
-      const list = await requestJSON<ScheduleList>(mode === 'edit' ? `schedules?q=${encodeURIComponent(scheduleID)}&limit=1` : 'schedules?limit=1');
+      const list = await requestJSON<ScheduleList>('schedules?limit=1');
       capabilities = list.capabilities;
       timezone = capabilities.service_timezone || 'UTC';
       at = capabilities.default_time?.padStart(5, '0') || '09:00';
       if (mode === 'edit') {
-        if (!list.items.some((item) => item.id === scheduleID)) throw new Error('Schedule not found.');
         const result = await readSchedule(scheduleID);
         etag = result.etag;
         loadedHadScript = typeof result.definition.script === 'string';
