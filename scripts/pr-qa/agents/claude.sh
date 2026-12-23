@@ -43,6 +43,10 @@ done
 # With the scrub Claude Code runs in its default permission mode, which in --print denies, as dontAsk
 # does, every command that the allowed tools below do not name.
 export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1
+# No CLAUDE.md, CLAUDE.local.md, .claude/rules or files they import: instructions in the pull request's
+# files would outrank the brief, which treats its description as data. --restricted keeps them out
+# too, but only this switch documents it. scripts/pr-qa/test-agent.sh plants such files.
+export CLAUDE_CODE_DISABLE_CLAUDE_MDS=1
 
 args=(
   --print

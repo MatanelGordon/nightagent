@@ -140,11 +140,14 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           path: build/pr-qa/source
           persist-credentials: false
-      # Without the settings of agents and links that lead out of the folder.
+      # Without git's folder, links that lead out of the folder, and the instructions and settings of
+      # agents, at any depth: a pull request's CLAUDE.md or AGENTS.md would outrank the brief, which
+      # treats its description as data. The adapter also turns project instructions off.
       - name: Keep the files as data
         if: steps.pr.outputs.go == 'true'
         run: |
-          rm -rf "$PR_QA_SOURCE/.git" "$PR_QA_SOURCE/.claude" "$PR_QA_SOURCE/.codex" "$PR_QA_SOURCE/.mcp.json"
+          find "$PR_QA_SOURCE" -mindepth 1 \( -name .git -o -name .mcp.json -o -iname CLAUDE.md -o -iname CLAUDE.local.md \
+            -o -iname AGENTS.md -o -iname AGENTS.override.md -o -iname '.claude*' -o -iname '.codex*' \) -prune -exec rm -rf {} +
           find "$PR_QA_SOURCE" -type l -delete
 
       - name: Read the pull request
