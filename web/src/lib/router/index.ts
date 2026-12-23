@@ -36,6 +36,8 @@ const definitions: RouteDefinition[] = [
   { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts$/ },
   { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(queue|waiting|history|add)$/, params: ['tab'] },
   { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(waiting)\/([^/]+)$/, params: ['tab', 'source'] },
+  // history/<run> lists only that run's prompts (Choose… under Run again, history U5).
+  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(history)\/([^/]+)$/, params: ['tab', 'run'] },
   { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(history)\/([^/]+)\/([^/]+)$/, params: ['tab', 'run', 'step'] },
   { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(add)\/waiting\/([^/]+)\/([^/]+)$/, params: ['tab', 'source', 'name'] },
   // steps: one step name, or several joined by commas (each encoded on its own), for history_steps.
