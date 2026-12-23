@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 )
@@ -46,4 +48,57 @@ func enqueueEventFailure(t *testing.T, got *capturedEvents) {
 	if record.Run != run || record.Step != p.Name || !is(record, "file", p.Name) || lacks(record, "err") {
 		t.Fatalf("enqueue failed: %+v", record)
 	}
+}
+
+// TestHistoryEnqueueRecords: a put back records prompt.enqueue_failed once,
+// when it ends without a waiting file, and not for each name that rename
+// tries.
+func TestHistoryEnqueueRecords(t *testing.T) {
+	putBack := func(t *testing.T, onConflict string, taken map[string]string) (*capturedEvents, *httptest.ResponseRecorder, map[string]any) {
+		got := captureEvents(t)
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		run := enqueueRun(t, e, s, historyInboxPrompt(s, "1a-again.md", "Again"))
+		prompts(t, s, taken)
+		body := fmt.Sprintf(`{"items":[{"run":%q,"step":"1a-again.md"}],"on_conflict":%q}`, run, onConflict)
+		response, answer := historyCall(t, e, "POST", "/api/history/enqueue", body)
+		return got, response, answer
+	}
+	t.Run("taken", func(t *testing.T) {
+		got, response, answer := putBack(t, "fail", map[string]string{"1a-again.md": "Taken"})
+		if response.Code != http.StatusConflict || answer["code"] != "name_taken" {
+			t.Fatalf("answered %d %s", response.Code, response.Body)
+		}
+		if record := one(t, got, "prompt.enqueue_failed"); !is(record, "file", "1a-again.md") {
+			t.Errorf("enqueue failed: %+v", record)
+		}
+	})
+	t.Run("rename", func(t *testing.T) {
+		got, response, _ := putBack(t, "rename", map[string]string{"1a-again.md": "Taken", "1b-again.md": "Taken"})
+		if response.Code != http.StatusOK {
+			t.Fatalf("answered %d %s", response.Code, response.Body)
+		}
+		if failed := got.named("prompt.enqueue_failed"); len(failed) != 0 {
+			t.Errorf("a rename that found a free name recorded failures: %+v", failed)
+		}
+		if record := one(t, got, "prompt.enqueued"); !is(record, "file", "1c-again.md") || !is(record, "renamed", true) {
+			t.Errorf("enqueued: %+v", record)
+		}
+	})
+	t.Run("no free name", func(t *testing.T) {
+		taken := map[string]string{}
+		for chain := 'a'; chain <= 'z'; chain++ {
+			taken[fmt.Sprintf("1%c-again.md", chain)] = "Taken"
+		}
+		for order := 2; order <= 21; order++ {
+			taken[fmt.Sprintf("%da-again.md", order)] = "Taken"
+		}
+		got, response, answer := putBack(t, "rename", taken)
+		if response.Code != http.StatusConflict || answer["code"] != "no_free_name" {
+			t.Fatalf("answered %d %s", response.Code, response.Body)
+		}
+		if record := one(t, got, "prompt.enqueue_failed"); !is(record, "file", "21a-again.md") {
+			t.Errorf("enqueue failed: %+v", record)
+		}
+	})
 }

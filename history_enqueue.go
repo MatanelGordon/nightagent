@@ -172,12 +172,13 @@ func (e *engine) enqueueItem(req *http.Request, item enqueueRequestItem, onConfl
 			events.emit(enqueueSucceededEvent, where{Run: item.Run, Step: item.Step}, candidate.name+" was put back as a waiting file", data)
 			return enqueueResult{Run: item.Run, Step: item.Step, Name: candidate.name, Source: target, Renamed: candidate.renamed, Edited: edited}, nil
 		}
-		e.enqueueFailure(item, target, candidate.name, err)
 		if onConflict == "rename" && (errors.Is(err, fs.ErrExist) || errors.Is(err, errPositionTaken)) {
-			continue
+			continue // Only a put back that ends without a file is a failure.
 		}
+		e.enqueueFailure(item, target, candidate.name, err)
 		return enqueueResult{}, enqueueStorageIssue(err, index)
 	}
+	e.enqueueFailure(item, target, candidates[len(candidates)-1].name, err)
 	return enqueueResult{}, enqueueFieldError(http.StatusConflict, "no_free_name", enqueueField(index, "name"), "No free prompt name was found.")
 }
 
