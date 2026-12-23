@@ -132,7 +132,7 @@ equals "only secret-scan.yml has a job called Secret scan" "$named" "secret-scan
 # A pull request that commits a key and also turns its scan off: the workflow, the scanner and the
 # allowlist. The base's steps, run as GitHub runs them on pull_request_target, still find the key.
 origin=$work/origin.git
-git init -q --bare "$origin"
+git init -q --bare -b main "$origin"
 git -C "$origin" config uploadpack.allowReachableSHA1InWant true
 author=$work/author
 git init -q -b main "$author"
