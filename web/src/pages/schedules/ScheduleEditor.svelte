@@ -34,6 +34,7 @@
   let preview: Array<{ at: string }> = [];
   let warnings: Array<{ message: string }> = [];
   let previewError = '';
+  let previewRequest = 0;
   let saving = false;
   let dirty = false;
   let leaveOpen = false;
@@ -128,15 +129,22 @@
   }
 
   async function requestPreview(forceScript = false) {
-    if (ruleType === 'script' && !forceScript) { preview = []; previewError = 'Select Preview next five to run the script.'; return; }
+    const request = ++previewRequest;
+    if (ruleType === 'script' && !forceScript) { preview = []; warnings = []; previewError = 'Select Preview next five to run the script.'; return; }
     previewError = '';
     try {
       const result = await requestJSON<{ occurrences: Array<{ at: string }>; warnings: Array<{ message: string }> }>('schedules/preview', {
         method: 'POST', body: { timezone, schedule: buildRule(), ...(ruleType === 'script' ? { script } : {}), count: 5 }
       });
+      if (request !== previewRequest) return;
       preview = result.occurrences;
       warnings = result.warnings;
-    } catch (reason) { preview = []; previewError = reason instanceof Error ? reason.message : String(reason); }
+    } catch (reason) {
+      if (request !== previewRequest) return;
+      preview = [];
+      warnings = [];
+      previewError = reason instanceof Error ? reason.message : String(reason);
+    }
   }
 
   function submit() {

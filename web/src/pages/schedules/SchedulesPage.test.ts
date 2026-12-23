@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import EditSchedulePage from './EditSchedulePage.svelte';
 import NewSchedulePage from './NewSchedulePage.svelte';
@@ -26,7 +27,7 @@ describe('schedule pages', () => {
       return json({}, init?.method === 'POST' ? 201 : 200);
     }));
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
   it('lists real schedules, inline problems, and enabled switches', async () => {
     location.hash = '#schedules';
@@ -57,6 +58,46 @@ describe('schedule pages', () => {
     expect(screen.getByRole('textbox', { name: 'Folder ID' })).toHaveValue('monday-review');
     expect(await screen.findAllByRole('listitem')).toHaveLength(5);
     await fireEvent(window, new Event('beforeunload', { cancelable: true }));
+  });
+
+  it('ignores a preview response that arrives after a newer one', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let releaseOld!: (response: Response) => void;
+    let releaseNew!: (response: Response) => void;
+    let signalOldStarted!: () => void;
+    let signalNewStarted!: () => void;
+    const oldStarted = new Promise<void>((resolve) => { signalOldStarted = resolve; });
+    const newStarted = new Promise<void>((resolve) => { signalNewStarted = resolve; });
+    const oldResponse = new Promise<Response>((resolve) => { releaseOld = resolve; });
+    const newResponse = new Promise<Response>((resolve) => { releaseNew = resolve; });
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    let previews = 0;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).endsWith('/api/schedules/preview')) return normal(input, init);
+      previews += 1;
+      if (previews === 2) { signalOldStarted(); return oldResponse; }
+      if (previews === 3) { signalNewStarted(); return newResponse; }
+      return json({ occurrences: [], warnings: [] });
+    });
+    location.hash = '#schedules/build-check/edit';
+    render(EditSchedulePage);
+    const at = await screen.findByLabelText('At');
+    await fireEvent.change(at, { target: { value: '10:00' } });
+    await oldStarted;
+    await fireEvent.change(at, { target: { value: '11:00' } });
+    await newStarted;
+    releaseNew(json({ occurrences: [], warnings: [{ message: 'new preview' }] }));
+    expect(await screen.findByText('new preview')).toBeVisible();
+
+    releaseOld(json({ occurrences: [], warnings: [{ message: 'old preview' }] }));
+    let signalTurn!: () => void;
+    const nextTurn = new Promise<void>((resolve) => { signalTurn = resolve; });
+    setTimeout(signalTurn, 0);
+    await vi.advanceTimersByTimeAsync(0);
+    await nextTurn;
+    await tick();
+    expect(screen.getByText('new preview')).toBeVisible();
+    expect(screen.queryByText('old preview')).toBeNull();
   });
 
   it('edits with If-Match and shows a conflict without losing the draft', async () => {
