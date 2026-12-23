@@ -126,10 +126,8 @@
       <IconButton label="Next match" icon="chevron" onclick={() => moveMatch(1)} />
     </div>
     {#if attempts > 1}
-      <div class="seg" role="group" aria-label="Attempt">
-        {#each Array.from({ length: attempts }, (_, index) => index + 1) as attempt}
-          <button type="button" class="seg-item" aria-pressed={attempt === currentAttempt}>Attempt {attempt}</button>
-        {/each}
+      <div class="rounded-ctl border border-line px-2 py-1 text-[11px] text-muted" role="group" aria-label="Attempts" title={`Latest attempt ${currentAttempt}`}>
+        Attempts 1–{attempts} · combined log
       </div>
     {/if}
     <div class="ml-auto flex items-center gap-0.5">

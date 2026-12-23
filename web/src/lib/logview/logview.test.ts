@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import LiveLogViewer from './LiveLogViewer.svelte';
@@ -42,6 +42,13 @@ describe('LiveLogViewer', () => {
     expect(screen.getByRole('button', { name: 'Wrap' })).toHaveAttribute('aria-pressed', 'true');
     await fireEvent.keyDown(search, { key: 'Enter' });
     expect(screen.getByText('2 of 2')).toBeVisible();
+  });
+
+  it('labels a combined multi-attempt log without offering inactive controls', () => {
+    render(LiveLogViewer, { run: 'run', step: 'step', attempts: 3, currentAttempt: 3, connect: () => events(), reconnect: false });
+    const attempts = screen.getByRole('group', { name: 'Attempts' });
+    expect(attempts).toHaveTextContent('Attempts 1–3 · combined log');
+    expect(within(attempts).queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('uses alert semantics when the stream fails and announces an empty completed log', async () => {
