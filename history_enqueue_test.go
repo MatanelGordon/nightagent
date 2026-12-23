@@ -315,6 +315,30 @@ func TestHistoryEnqueue(t *testing.T) {
 			t.Fatalf("answered %d %s", response.Code, response.Body)
 		}
 	})
+
+	t.Run("copy read unlocked", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		p := historyInboxPrompt(s, "1a-slow-share.md", "Slow share")
+		run := enqueueRun(t, e, s, p)
+		open := openArchived
+		t.Cleanup(func() { openArchived = open })
+		openArchived = func(s *settings, runID, stepName string) (*os.File, fs.FileInfo, error) {
+			if !e.mu.TryLock() {
+				t.Error("history enqueue read the archived copy while holding e.mu")
+			} else {
+				e.mu.Unlock()
+			}
+			return open(s, runID, stepName)
+		}
+		response, _ := enqueueOne(t, e, run, p.Name, "")
+		if response.Code != http.StatusOK {
+			t.Fatalf("answered %d %s", response.Code, response.Body)
+		}
+		if b, err := os.ReadFile(filepath.Join(s.folder("inbox"), p.Name)); err != nil || string(b) != "Slow share" {
+			t.Fatalf("waiting file is %q (%v)", b, err)
+		}
+	})
 }
 
 type enqueueUnavailableContext struct{ context.Context }

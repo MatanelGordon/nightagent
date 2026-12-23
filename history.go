@@ -123,7 +123,9 @@ func archivedPath(s *settings, runID, step string) string {
 
 // historyItem finds a step and reads its copy. Errors are *scheduleError: 400
 // invalid_request, 404 not_found, 410 prompt_removed or 410 prompt_missing;
-// any other error is the share's.
+// any other error is the share's. It reads the file while the caller holds
+// e.mu; a caller that can let go of the lock first calls historyStep, then
+// historyCopy without the lock, as historyEnqueue does.
 func (e *engine) historyItem(runID, stepName string) (*run, *step, []byte, error) {
 	r, st, err := e.historyStep(runID, stepName)
 	if err != nil {
