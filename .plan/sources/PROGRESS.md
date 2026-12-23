@@ -24,8 +24,9 @@
 - [x] The source route stub, polling, CLI validation, diagnostics, configuration docs and generated event docs are complete.
       CHECK: make event-docs && git diff --exit-code docs/EVENTS.md
       EVIDENCE: 2026-12-23, the exact CHECK passed after staging the generated document.
-- [ ] The complete Phase 1 gate passes and dependency files remain identical to the prompt-files base.
+- [x] The complete Phase 1 gate passes and dependency files remain identical to the prompt-files base.
       CHECK: make test && make test-race TESTS="TestEventLog TestStepLog TestSource" && test -z "$(gofmt -l $(git ls-files '*.go' | grep -v '^vendor/'))" && go vet ./... && make event-docs && git diff --exit-code docs/EVENTS.md && git diff --exit-code origin/feat/prompt-files -- go.mod go.sum vendor
+      EVIDENCE: 2026-12-23, the exact CHECK exited 0; the full suite and selected race suite passed, formatting and vet were clean, generated event docs matched, and dependency files were unchanged.
 
 ## NOTES
 
@@ -33,6 +34,7 @@
 - History already owns `prompt.Source`, `prompt.File`, `step.Source`, `step.File`, `step.sourceFile`, `engine.enqueueMu`, `errSourceUnavailable`, and `registerEventLines`; Phase 1 consumes those definitions and does not duplicate them.
 - Binding decisions X1 and X4.1 override the older redirect prose: an unknown, disabled or read-only source returns `errSourceGone`; there is no `source.redirected` event.
 - Prompt files extend `enqueuePrompt` with its landed `files string` argument. Folder and memory sources implement `promptFilesStore`, so scheduling and put-back keep their files.
+- The original file map predates prompt files. Its landed `folderFiles` implementation in `prompt_files.go` gains only an optional root and limits so configured folder sources can reuse the inbox file-store contract without changing default behavior.
 - The landed `effectiveWith` already has a `contextSet` argument. Its smallest compatible extension adds the source list after that argument instead of removing prompt-files behavior.
 - The final dependency check compares with `origin/feat/prompt-files`, as required by this worker brief rather than the older plan's `main` comparison.
 - The implicit/default waiting-file read keeps scheduling's landed error distinctions for links, folders, pipes, oversized files and in-place edits; configured sources use the new bounded source contract.
