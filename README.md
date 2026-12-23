@@ -308,7 +308,7 @@ make docker-e2e     # the Docker image and SSH wrapper against a throwaway SSH s
 
 Vite writes only `web/dist`; Go embeds that directory when it compiles, so a UI change reaches the program only after `make build` (or `make ui` followed by a Go build). `npm --prefix web run check` is the direct type-check command used by `make ui-check`. In the development zip, `test.sh` and `rebuild.sh` run `npm ci --offline` against the shipped npm cache before checking or building the UI.
 
-Every pull request to `main` runs `make test`, and the tests of the log with the race detector, on GitHub. Run `make e2e` and `make docker-e2e` yourself, they are not part of that check.
+Every pull request to `main` runs `make test`, the log tests with the race detector, and `make e2e` in a separate browser job on GitHub. Run `make docker-e2e` yourself; the Docker and SSH-wrapper check is not part of pull-request CI.
 
 `make test-only TESTS="TestNight TestEventLog"` runs the Go tests whose names begin with those words, and `make test-race` does the same with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
 
