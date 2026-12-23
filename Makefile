@@ -6,7 +6,7 @@ export GOPROXY = off
 export GOSUMDB = off
 export GOTOOLCHAIN = local
 
-.PHONY: build node-check ui ui-check ui-test test-node-version-message fixtures test test-only test-race event-docs e2e e2e-history e2e-schedule e2e-logs docker-e2e dist toolchains offline-check
+.PHONY: build node-check ui ui-check ui-test test-node-version-message test-e2e-target fixtures test test-only test-race event-docs e2e e2e-history e2e-schedule e2e-logs docker-e2e dist toolchains offline-check
 
 node-check:
 	@version="$$( $(NODE) --version 2>/dev/null || true )"; \
@@ -49,7 +49,11 @@ fixtures:
 	CGO_ENABLED=0 $(GO) build -mod=vendor -trimpath -o build/fake-claude ./testdata/fake-claude
 	CGO_ENABLED=0 $(GO) build -mod=vendor -trimpath -o build/fake-vllm ./testdata/fake-vllm
 
-test: fixtures
+test-e2e-target: node-check
+	$(NODE) --test scripts/check-e2e-target.test.cjs
+	$(NODE) scripts/check-e2e-target.cjs
+
+test: fixtures test-e2e-target
 	$(GO) test -mod=vendor -count=1 -v $(TESTARGS) ./...
 	for file in scripts/*.cjs; do $(NODE) --check "$$file" || exit 1; done
 
