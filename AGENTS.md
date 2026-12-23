@@ -9,7 +9,7 @@ NightAgent is a Go service with an embedded web UI. It runs Markdown prompts thr
 - Go code is in the repository root (package `main`): `engine*.go`, `runner*.go`, `server.go`, `eventlog*.go`, and so on. The README's "Project layout" table lists each file group.
 - `web/` is the UI (plain HTML, CSS and JavaScript, embedded in the binary). `web/vendor/` is third-party and untouched.
 - `templates/` holds prompt and report templates; `docs/` the guides; `remote/`, `docker/` and `Dockerfile` the SSH wrapper and image.
-- `scripts/` holds release, test and browser-test scripts. `scripts/lint/` holds the linters, `scripts/git-hooks/` the opt-in pre-commit hook, `scripts/pr-qa/` the QA agent step.
+- `scripts/` holds release, test and browser-test scripts. `scripts/lint/` holds the linters and `scripts/git-hooks/` the opt-in pre-commit hook.
 - `testdata/` holds fakes (`fake-claude`, `fake-vllm`) and recorded output. `vendor/` is vendored Go code: never edit it by hand.
 
 ## Build, test, lint
@@ -49,4 +49,4 @@ Linters exist for Go, shell, Python, Dockerfiles, workflows and JavaScript, plus
 
 ## How a pull request is checked
 
-Every pull request to `main` runs: **Unit tests** (`tests.yml`), one **Lint (language)** job per tool (`lint.yml`), **Secret scan** (gitleaks in `secret-scan.yml`, which GitHub runs from `main`), **Security** (govulncheck and CodeQL in `security.yml`) and **QA** (`pr-qa.yml` builds the app with no credential, then `pr-qa-report.yml` tests it from `main`). The QA agent reads the description, starts the built app in a container and drives it in a real browser, then comments with what it found and screenshots, and sets the commit status **QA in the browser**. So the pull request description needs a **How to test** section with concrete steps and the pages to check. See [docs/PR-QA.md](docs/PR-QA.md).
+Every pull request to `main` runs **Unit tests** (`tests.yml`) and one **Lint** job per tool (`lint.yml`), including **Lint (secrets)**.
