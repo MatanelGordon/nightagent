@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -326,6 +327,32 @@ func testQueueAPISourceChanged(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("while it is read", func(t *testing.T) {
+		s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
+		e := idleEngine(t, s)
+		path := filepath.Join(s.folder("inbox"), "edited.md")
+		scheduleFile(t, s, "edited.md", "First version, the whole of it\n")
+		read := readWaitingFile
+		t.Cleanup(func() { readWaitingFile = read })
+		// An editor writes the same file in place while the first half is read.
+		readWaitingFile = func(r io.Reader) ([]byte, error) {
+			first := make([]byte, 14)
+			if _, err := io.ReadFull(r, first); err != nil {
+				return nil, err
+			}
+			must(t, os.WriteFile(path, []byte("Second version, saved over the first one meanwhile\n"), 0600))
+			rest, err := io.ReadAll(r)
+			return append(first, rest...), err
+		}
+		queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", `{"file":"edited.md","new_chain":true}`), http.StatusBadRequest, "invalid_request")
+		if len(e.queue.Entries) != 0 {
+			t.Fatalf("a torn read was queued: %+v", e.queue.Entries)
+		}
+		readWaitingFile = read
+		response, body := queuePost(t, e, `{"file":"edited.md","new_chain":true}`)
+		queuePostedID(t, response, body)
+	})
 }
 
 func testQueueAPIWaitingFile(t *testing.T) {

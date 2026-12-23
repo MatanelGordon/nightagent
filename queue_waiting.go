@@ -50,15 +50,27 @@ func (e *engine) readWaitingPrompt(source, name string) ([]byte, fs.FileInfo, er
 	if !after.Mode().IsRegular() || !os.SameFile(before, after) {
 		return nil, before, invalidRequest("The waiting file changed while it was being read.")
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, maxRequestBytes+1))
+	raw, err := readWaitingFile(io.LimitReader(f, maxRequestBytes+1))
 	if err != nil {
 		return nil, before, err
 	}
 	if len(raw) > maxRequestBytes {
 		return nil, before, newScheduleError(http.StatusRequestEntityTooLarge, "too_large", "The waiting prompt is over 8 MiB.")
 	}
+	// An editor that saves the file in place during the read can leave a mixture
+	// of two versions, so the bytes count only when the file stayed as it was.
+	done, err := f.Stat()
+	if err != nil {
+		return nil, before, err
+	}
+	if int64(len(raw)) != after.Size() || done.Size() != after.Size() || !done.ModTime().Equal(after.ModTime()) {
+		return nil, before, invalidRequest("The waiting file changed while it was being read.")
+	}
 	return raw, after, nil
 }
+
+// readWaitingFile reads an open waiting file. Tests replace it.
+var readWaitingFile = io.ReadAll
 
 type queueWaitingView struct {
 	Name     string    `json:"name"`

@@ -57,7 +57,7 @@ The queue is a durable schedule for the next run. Adding an entry copies its exa
 Choose exactly one origin:
 
 - `content` uploads bytes and requires `name`; its stored origin is `upload`.
-- `file` reads a regular waiting file from `source` (`""` is the inbox); its stored origin is `source`, and `name` defaults to the file name.
+- `file` reads a regular waiting file from `source` (`""` is the inbox); its stored origin is `source`, and `name` defaults to the file name. A file that is saved again while NightAgent reads it is refused with `invalid_request`, so a mixture of two versions is never queued; send the request again.
 - `history` reads one kept copy; optional `content` is an edited copy and `name` defaults from the step.
 - `history_steps` reads several steps from one run, preserves their links, and requires `new_chain: true`.
 
