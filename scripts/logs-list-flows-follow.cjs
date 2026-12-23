@@ -55,12 +55,10 @@ async function followFlow(t, width, run) {
   await page.evaluate(range => logsPage.load({...range, app: true, steps: [], allSteps: false}), own);
   await settled(page, reloaded);
   assert.deepEqual([await preset.inputValue(), await followButton(page).isEnabled()], ['custom', true]);
-  const sources = page.locator('[data-area=range] summary');
-  for (const all of [true, false]) {
-    await sources.click();
-    await page.getByLabel('All sessions in the range').setChecked(all);
+  const agent = page.locator('[data-source=agent]');
+  for (const all of [false, true]) {
     reloaded = await loads(page);
-    await sources.click();
+    if ((await agent.getAttribute('aria-pressed')) !== String(all)) await agent.click();
     await settled(page, reloaded);
     assert.deepEqual([Date.parse(lastRange(page).get('from')), Date.parse(lastRange(page).get('to'))], [own.from, own.to], 'other sources changed the range');
     assert.equal(await followButton(page).isEnabled(), true, 'Follow is not offered after other sources were chosen');
@@ -68,7 +66,7 @@ async function followFlow(t, width, run) {
   // On: the end goes away, new rows come every two seconds, and the list stays at the newest.
   await followButton(page).click();
   assert.equal(await followButton(page).getAttribute('aria-pressed'), 'true');
-  assert.equal(await page.getByLabel('To', {exact: true}).inputValue(), '');
+  assert.equal(await page.getByLabel('End', {exact: true}).inputValue(), '');
   source.add(3);
   await page.waitForFunction(() => logsDB.state.rows === 43, undefined, {timeout: 6000});
   await listed(page, 43);
@@ -124,11 +122,11 @@ async function followFlow(t, width, run) {
   assert.equal(await followButton(page).getAttribute('aria-pressed'), 'true');
   const fixed = await loads(page);
   await page.getByLabel('Range', {exact: true}).selectOption('custom');
-  await page.getByLabel('From', {exact: true}).fill(wall(Date.now() - 2 * HOUR));
-  await page.getByLabel('To', {exact: true}).fill(wall(Date.now() - HOUR));
+  await page.getByLabel('Start', {exact: true}).fill(wall(Date.now() - 2 * HOUR));
+  await page.getByLabel('End', {exact: true}).fill(wall(Date.now() - HOUR));
   await settled(page, fixed);
   assert.deepEqual([await followButton(page).getAttribute('aria-pressed'), await followButton(page).isEnabled()], ['false', false]);
-  await page.getByLabel('To', {exact: true}).fill('');
+  await page.getByLabel('End', {exact: true}).fill('');
   await settled(page, fixed + 1);
   assert.equal(await followButton(page).isEnabled(), true, 'Follow is not offered for a range without an end');
   await t.sideways(page);
@@ -166,7 +164,7 @@ async function downloads(t, width, run) {
   await page.locator('[data-area=list]').getByLabel('Search the rows').fill('HYPERLINK');
   const wanted = items.filter(item => item.message.includes('HYPERLINK'));
   await listed(page, wanted.length);
-  const menuButton = page.getByRole('button', {name: 'Download ▾'});
+  const menuButton = page.getByLabel('Download this range');
   // The menu opens at once, also while a query holds the database, and fits the
   // screen; the runs as ZIP come when the query has ended.
   await page.evaluate(() => {
@@ -204,12 +202,12 @@ async function downloads(t, width, run) {
   const href = name => page.getByRole('menuitem', {name}).getAttribute('href');
   for (const [name, format] of [['The whole range as JSON lines', 'jsonl'], ['The whole range as plain text', 'text']]) {
     const address = new URL(await href(name), t.url);
-    assert.equal(address.pathname, '/api/logs/download');
+    assert.equal(address.pathname, new URL('api/logs/download', t.url).pathname);
     assert.deepEqual([address.searchParams.get('format'), Date.parse(address.searchParams.get('from')), Date.parse(address.searchParams.get('to')), address.searchParams.get('app')],
       [format, Number(range.from), Number(range.to), '1']);
   }
-  assert.equal(await href('Run ' + run.id + ' as ZIP'), 'api/logs/download?run=' + encodeURIComponent(run.id));
-  assert.equal(await href('Run ' + RUN + ' as ZIP'), 'api/logs/download?run=' + RUN);
+  assert.equal(new URL(await href('Run ' + run.id + ' as ZIP')).searchParams.get('run'), run.id);
+  assert.equal(new URL(await href('Run ' + RUN + ' as ZIP')).searchParams.get('run'), RUN);
   // By keyboard: Down moves, Escape closes and gives the focus back.
   await page.keyboard.press('ArrowDown');
   assert.equal(await page.evaluate(() => document.activeElement.textContent), 'These rows as JSON lines');

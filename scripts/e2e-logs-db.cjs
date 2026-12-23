@@ -69,7 +69,7 @@ async function loadFrom(t) {
   assert.equal(lastRange(page).get('from'), iso(second), 'Load from did not ask from where the rows go on');
   let now = await state(page);
   assert.deepEqual([Number(now.range.from), now.complete, now.rows], [second, false, 20], 'after Load from the range does not start at its rows');
-  assert.equal(await page.getByLabel('From', {exact: true}).inputValue(), wall(second));
+  assert.equal(await page.getByLabel('Start', {exact: true}).inputValue(), wall(second));
   await banner(page).getByText('Loaded ' + short(second) + ' to ' + short(third) + '. The rest of the range is not loaded.').waitFor();
   const head = await overviewHead(page);
   assert.ok(head[0].startsWith('RANGE ' + minuteText.format(second) + ' to ') && head[1] === 'COMPLETE no, loaded only up to ' + minuteText.format(third), head.join('\n'));
@@ -78,7 +78,7 @@ async function loadFrom(t) {
   await settled(page, before);
   now = await state(page);
   assert.deepEqual([Number(now.range.from), now.complete, now.rows], [third, true, 20]);
-  assert.equal(await page.getByLabel('From', {exact: true}).inputValue(), wall(third));
+  assert.equal(await page.getByLabel('Start', {exact: true}).inputValue(), wall(third));
   assert.equal(await banner(page).getByText(/The rest of the range is not loaded/).count(), 0);
   assert.equal((await overviewHead(page))[1], 'COMPLETE yes');
   await page.close();
@@ -249,26 +249,23 @@ async function bytes(t) {
   await page.close();
 }
 
-// page-16: a session that the chat or Failed commands added is named by the Sources
-// control, and stays chosen when the sources change there.
+// page-16: D13's Agent source covers every session and remains selected when
+// System is turned off; addStep does not create a third source control.
 async function sources(t) {
   const start = Date.now() - 50 * MINUTE;
   const page = await opened(t, url => {
-    const lines = [...(url.searchParams.get('app') ? rowsOf(5, start) : []), ...(url.searchParams.getAll('step').length ? [JSON.stringify(sessionRow(RUN, STEP, 1, start + 9000))] : [])];
+    const lines = [...(url.searchParams.get('app') ? rowsOf(5, start) : []), ...(url.searchParams.get('steps') === 'all' || url.searchParams.getAll('step').length ? [JSON.stringify(sessionRow(RUN, STEP, 1, start + 9000))] : [])];
     return body(stateLine(RUN, {started: start, finished: start + HOUR}, [{step: STEP, status: 'failed', session: 'kept'}]), lines);
   });
-  const control = page.locator('[data-area=range] summary');
-  assert.equal(await control.innerText(), 'Sources: NightAgent');
+  const system = page.locator('[data-source=system]');
+  const agent = page.locator('[data-source=agent]');
+  assert.deepEqual([await system.getAttribute('aria-pressed'), await agent.getAttribute('aria-pressed')], ['true', 'true']);
   await page.evaluate(([run, step]) => logsPage.addStep(run, step), [RUN, STEP]);
-  await page.waitForFunction(() => document.querySelector('[data-area=range] summary').textContent === 'Sources: NightAgent, 1 step');
-  await control.click();
-  const box = page.locator('[data-area=range] input[value="' + RUN + '/' + STEP + '"]');
-  assert.equal(await box.isChecked(), true, 'the added session is not chosen in the Sources control');
-  await page.getByLabel('NightAgent', {exact: true}).uncheck();
   const before = await loads(page);
-  await control.click();
+  await system.click();
   await settled(page, before);
-  assert.deepEqual([lastRange(page).get('app'), lastRange(page).getAll('step')], [null, [RUN + '/' + STEP]]);
+  assert.deepEqual([lastRange(page).get('app'), lastRange(page).get('steps')], [null, 'all']);
+  assert.equal(await agent.getAttribute('aria-disabled'), 'true');
   await page.close();
 }
 
