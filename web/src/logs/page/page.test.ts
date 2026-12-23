@@ -159,6 +159,41 @@ describe('Logs filters', () => {
     await vi.advanceTimersByTimeAsync(300);
     expect(change).toHaveBeenCalledTimes(2);
   });
+
+  it('does not restore a pending search after filters are cleared', async () => {
+    vi.useFakeTimers();
+    const counts: CountsResult = { levels: { error: 1 }, events: {}, runs: {}, steps: {}, total: 1 };
+    const change = vi.fn();
+    const view = render(Filters, { counts, value: { levels: ['error'] }, onchange: change });
+    const search = screen.getByRole('searchbox', { name: 'Search the rows' });
+    await fireEvent.focus(search);
+    await fireEvent.input(search, { target: { value: 'failed' } });
+    await fireEvent.blur(search);
+    await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await view.rerender({ counts, value: {}, onchange: change });
+    expect(search).toHaveValue('');
+
+    await vi.advanceTimersByTimeAsync(300);
+    expect(change).toHaveBeenCalledOnce();
+    expect(change).toHaveBeenLastCalledWith({});
+    expect(search).toHaveValue('');
+  });
+
+  it('applies pending search text together with another filter', async () => {
+    vi.useFakeTimers();
+    const counts: CountsResult = { levels: { info: 2 }, events: {}, runs: {}, steps: {}, total: 2 };
+    const change = vi.fn();
+    render(Filters, { counts, value: {}, onchange: change });
+    const search = screen.getByRole('searchbox', { name: 'Search the rows' });
+    await fireEvent.focus(search);
+    await fireEvent.input(search, { target: { value: 'started' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'info 2' }));
+
+    expect(change).toHaveBeenCalledOnce();
+    expect(change).toHaveBeenLastCalledWith({ text: 'started', levels: ['info'] });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(change).toHaveBeenCalledOnce();
+  });
 });
 
 describe('Logs list', () => {

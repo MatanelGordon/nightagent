@@ -14,7 +14,7 @@
   const tidy = (input: LogFilter): LogFilter => Object.fromEntries(Object.entries(input).filter(([, item]) => Array.isArray(item) ? item.length : item !== '' && item !== null && item !== undefined));
   const same = (a: string[] = [], b: string[] = []) => a.length === b.length && a.every((item) => b.includes(item));
   const number = (value = 0) => value.toLocaleString('en-US');
-  const emit = (next: LogFilter) => onchange(tidy(next));
+  const emit = (next: LogFilter) => onchange(withPendingSearch(next));
   const toggleLevel = (level: string) => emit({ ...value, levels: value.levels?.includes(level) ? value.levels.filter((item) => item !== level) : [...(value.levels || []), level] });
   let selectedRun = '';
   let selectedStep = '';
@@ -23,27 +23,42 @@
   let searchText = value.text || '';
   let searchFocused = false;
   let searchTimer: number | undefined;
+  let pendingSearchText: string | undefined;
+  let pendingSearchValue: LogFilter | undefined;
 
-  function applySearch(text: string) {
+  function cancelSearch() {
     if (searchTimer !== undefined) window.clearTimeout(searchTimer);
     searchTimer = undefined;
+    pendingSearchText = undefined;
+    pendingSearchValue = undefined;
+  }
+
+  function withPendingSearch(next: LogFilter, preserve = true) {
+    const text = pendingSearchText;
+    cancelSearch();
+    return tidy(preserve && text !== undefined ? { ...next, text } : next);
+  }
+
+  function applySearch(text: string) {
+    cancelSearch();
     emit({ ...value, text });
   }
 
   function scheduleSearch(text: string) {
-    if (searchTimer !== undefined) window.clearTimeout(searchTimer);
+    cancelSearch();
+    pendingSearchText = text;
+    pendingSearchValue = value;
     searchTimer = window.setTimeout(() => applySearch(text), 300);
   }
 
-  onDestroy(() => {
-    if (searchTimer !== undefined) window.clearTimeout(searchTimer);
-  });
+  onDestroy(cancelSearch);
   $: problems = (counts.levels.error || 0) + (counts.levels.warn || 0);
   $: active = Object.keys(tidy(value)).length > 0;
   $: selectedRun = value.run || '';
   $: selectedStep = value.run && value.step ? `${value.run}/${value.step}` : '';
   $: visibleSteps = Object.entries(counts.steps).filter(([key]) => !value.run || key.startsWith(`${value.run}/`));
   $: eventSelection = new Set(value.events || []);
+  $: if (searchTimer !== undefined && value !== pendingSearchValue) cancelSearch();
   $: if (!searchFocused && searchText !== (value.text || '')) searchText = value.text || '';
 </script>
 
@@ -75,8 +90,8 @@
   </div>
   <div class="flex flex-none items-center gap-1">
     {#if value.from || value.to}<button type="button" class="btn-quiet" on:click={() => emit({ ...value, from: undefined, to: undefined })}><Icon name="clock" />All times</button>{/if}
-    <button type="button" class="btn-quiet" on:click={() => onshowSql(value)}><Icon name="sql" />Show as SQL</button>
-    {#if active}<button type="button" class="btn-quiet" on:click={() => emit({})}><Icon name="x" />Clear filters</button>{/if}
+    <button type="button" class="btn-quiet" on:click={() => onshowSql(withPendingSearch(value))}><Icon name="sql" />Show as SQL</button>
+    {#if active}<button type="button" class="btn-quiet" on:click={() => onchange(withPendingSearch({}, false))}><Icon name="x" />Clear filters</button>{/if}
   </div>
   {#if value.from || value.to}<p class="basis-full text-[12px] text-faint">Rows from {shortTime(value.from, zone, true)} to {shortTime(value.to, zone, true)}.</p>{:else if value.sql}<p class="basis-full text-[12px] text-faint">Only the rows of a query. <button type="button" class="underline" on:click={() => emit({ ...value, sql: undefined })}>All rows</button></p>{/if}
 </div>
