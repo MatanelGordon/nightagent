@@ -129,7 +129,7 @@ Run `doctor` as the same user and with the same environment as the service to te
 
 ## Run artifacts and offline smoke test
 
-- `archive/<run-id>/` contains the exact prompts the run took, byte for byte, until `history.keep_days` after the run ended, 7 days by default. [History](API.md#history) lists them, runs them again as a new run or puts them back in the inbox. `run.json` then says when they were removed.
+- `archive/<run-id>/` contains the exact prompts the run took, byte for byte, until `history.keep_days` after the run ended, 7 days by default. [History](API.md#history) lists them, reads or downloads one, and puts one back in the inbox as a waiting file. `run.json` then says when they were removed.
 - `results/<run-id>/.state/run.json` contains the timestamps, attempts, waits, status changes, sessions, and report queue state.
 - `results/<run-id>/.state/<prompt>.log` contains the stream and diagnostics, and `<prompt>.times` beside it the time of each of its lines. One attempt keeps at most `logs.step_max_mb`, and both files are removed `logs.step_keep_days` after the run, 7 days by default. Answers and reports stay.
 - `logs/nightagent-<time>.jsonl` contains NightAgent's own records, one JSON object per line. See [Logs](LOGS.md).
