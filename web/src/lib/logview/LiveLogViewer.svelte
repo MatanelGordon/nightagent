@@ -51,6 +51,7 @@
             if (logElement) logElement.scrollTop = logElement.scrollHeight;
           }
         }
+        if (!mounted || id !== generation || signal.aborted) return;
         loading = false;
         ended = true;
         if (!reconnect || finished) return;
@@ -77,13 +78,13 @@
 
   onMount(() => {
     mounted = true;
-    signature = `${run}\0${step}\0${finished}\0${String(connect)}`;
+    signature = `${run}\0${step}\0${String(connect)}`;
     restart();
     return () => { mounted = false; generation += 1; controller?.abort(); };
   });
 
   $: {
-    const next = `${run}\0${step}\0${finished}\0${String(connect)}`;
+    const next = `${run}\0${step}\0${String(connect)}`;
     if (mounted && next !== signature) {
       signature = next;
       restart();
@@ -142,10 +143,10 @@
   </div>
   {#if error}
     <p class="p-4 text-bad" role="alert">{error}</p>
-  {:else if finished && !lines.length}
-    <p class="p-4 text-muted" role="status">This step has no log output</p>
   {:else if loading && !lines.length}
-    <p class="p-4 text-muted" role="status">Connecting to the live log</p>
+    <p class="p-4 text-muted" role="status">Connecting to the {finished ? 'completed' : 'live'} log</p>
+  {:else if finished && ended && !lines.length}
+    <p class="p-4 text-muted" role="status">This step has no log output</p>
   {:else if ended && !lines.length}
     <p class="p-4 text-muted" role="status">Waiting for log output</p>
   {/if}

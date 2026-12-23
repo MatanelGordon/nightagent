@@ -44,6 +44,31 @@ describe('LiveLogViewer', () => {
     expect(screen.getByText('2 of 2')).toBeVisible();
   });
 
+  it('preserves log and search state when a live step becomes terminal', async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const signals: AbortSignal[] = [];
+    const connect = vi.fn((_endpoint: string, options: { signal?: AbortSignal }) => {
+      if (options.signal) signals.push(options.signal);
+      return (async function* () {
+        yield { id: '1', event: 'message', data: JSON.stringify('kept line\n') };
+        await pending;
+      })();
+    });
+    const view = render(LiveLogViewer, { run: 'run', step: 'step', connect, reconnect: false });
+    await screen.findByText('kept line');
+    const search = screen.getByRole('searchbox', { name: 'Search the log' });
+    await userEvent.setup().type(search, 'kept');
+
+    await view.rerender({ run: 'run', step: 'step', connect, reconnect: false, finished: true });
+
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(signals[0]?.aborted).toBe(false);
+    expect(screen.getByText('kept line')).toBeVisible();
+    expect(search).toHaveValue('kept');
+    release();
+  });
+
   it('labels a combined multi-attempt log without offering inactive controls', () => {
     render(LiveLogViewer, { run: 'run', step: 'step', attempts: 3, currentAttempt: 3, connect: () => events(), reconnect: false });
     const attempts = screen.getByRole('group', { name: 'Attempts' });
@@ -59,12 +84,16 @@ describe('LiveLogViewer', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('This step has no log output'));
   });
 
-  it('aborts obsolete streams and does not wait for a finished empty stream to close', async () => {
+  it('aborts obsolete streams but waits for a completed tail before declaring it empty', async () => {
     const signals: AbortSignal[] = [];
+    const releases: Array<() => void> = [];
     const connect = vi.fn((_endpoint: string, options: { signal?: AbortSignal }) => {
       if (options.signal) signals.push(options.signal);
       return (async function* () {
-        await new Promise<void>((resolve) => options.signal?.addEventListener('abort', () => resolve(), { once: true }));
+        await new Promise<void>((resolve) => {
+          releases.push(resolve);
+          options.signal?.addEventListener('abort', resolve, { once: true });
+        });
       })();
     });
     const view = render(LiveLogViewer, { run: 'run', step: 'first', connect, reconnect: false });
@@ -75,7 +104,11 @@ describe('LiveLogViewer', () => {
     expect(signals[1]?.aborted).toBe(false);
 
     await view.rerender({ run: 'run', step: 'second', connect, reconnect: false, finished: true });
-    expect(await screen.findByRole('status')).toHaveTextContent('This step has no log output');
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(signals[1]?.aborted).toBe(false);
+    expect(screen.getByRole('status')).toHaveTextContent('Connecting to the completed log');
+    releases[1]();
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('This step has no log output'));
     view.unmount();
     expect(signals.at(-1)?.aborted).toBe(true);
   });
