@@ -147,6 +147,28 @@ describe('schedule pages', () => {
     expect(JSON.parse(String(put?.[1]?.body))).not.toHaveProperty('script');
   });
 
+  it('keeps a custom next.js while malformed settings are repaired', async () => {
+    const user = userEvent.setup();
+    const damaged = {
+      id: 'build-check', prompt: '# Build', script: 'console.log("custom next")', raw_settings: '{"version":', issues: []
+    };
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/schedules/build-check') && (!init?.method || init.method === 'GET')) {
+        return json(damaged, 200, { ETag: '"one"' });
+      }
+      return normal(input, init);
+    });
+    location.hash = '#schedules/build-check/edit';
+    render(EditSchedulePage);
+    const raw = await screen.findByLabelText('settings.json as stored');
+    await fireEvent.input(raw, { target: { value: JSON.stringify({ version: 1, name: 'Build check', enabled: true, timezone: 'UTC', schedule: { type: 'script' } }) } });
+    await user.click(screen.getByRole('button', { name: 'Read into form' }));
+
+    expect(screen.getByRole('textbox', { name: 'next.js' })).toHaveValue('console.log("custom next")');
+  });
+
   it('shows schedule details and empty history', async () => {
     location.hash = '#schedules/build-check';
     render(SchedulePage);

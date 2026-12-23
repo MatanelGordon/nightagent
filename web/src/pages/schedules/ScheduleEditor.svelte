@@ -89,7 +89,7 @@
     id = value.id;
     idEdited = true;
     prompt = value.prompt ?? '';
-    script = value.script ?? exampleScript;
+    if (value.script !== undefined) script = value.script;
     rawSettings = value.raw_settings ?? '';
     const settings = value.settings;
     if (!settings) return;
