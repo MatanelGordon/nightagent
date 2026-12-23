@@ -194,13 +194,12 @@ async function checkCombination(browser, basePath, width, port) {
     const details = page.getByRole('dialog', {name: runName});
     await details.waitFor();
     await details.getByText('Original prompt').waitFor();
-    assert.equal(
-      await details.locator('pre').textContent(),
-      exact.toString('utf8'),
-      'Details rewrote the kept copy',
-    );
-    assert.match(await details.innerText(), /Done/);
-    assert.match(await details.innerText(), /Run now|Nightly/);
+    await page.waitForFunction(({element, expected}) => element.textContent === expected, {
+      element: await details.locator('pre').elementHandle(),
+      expected: exact.toString('utf8'),
+    });
+    await details.getByText(/Done/).waitFor();
+    await details.getByText(/Run now|Nightly/).waitFor();
 
     const [download] = await Promise.all([
       page.waitForEvent('download'),
@@ -237,8 +236,10 @@ async function checkCombination(browser, basePath, width, port) {
       {waitUntil: 'networkidle'},
     );
     const removed = page.getByRole('dialog', {name: runName});
-    await removed.getByRole('alert').waitFor();
-    assert.match(await removed.getByRole('alert').innerText(), /removed 7 days after it ended/);
+    await removed
+      .getByRole('alert')
+      .getByText(/removed 7 days after it ended/)
+      .waitFor();
     assert.equal(await removed.getByRole('button', {name: 'Run again'}).isDisabled(), true);
     assert.deepEqual(await page.evaluate(() => window.__historyCSP), []);
     assert.deepEqual(failures, []);

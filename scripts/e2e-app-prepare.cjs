@@ -107,6 +107,13 @@ async function main() {
     });
     const goto = (hash) => page.goto(url + '/night/' + (hash ? '#' + hash : ''));
     const heading = (title) => page.getByRole('heading', {name: title, exact: true}).first();
+    const waitForValue = async (locator, value) => {
+      const element = await locator.elementHandle();
+      await page.waitForFunction(({input, expected}) => input.value === expected, {
+        input: element,
+        expected: value,
+      });
+    };
     const shot = async (name) => {
       await page.evaluate(async () => {
         await document.fonts.ready;
@@ -153,7 +160,7 @@ async function main() {
       .getByText('Files here run by their names at each start (Settings › Folders).')
       .waitFor();
     await page.getByRole('button', {name: 'Edit 1a-budget.md'}).click();
-    assert.equal(await page.getByLabel('Working folder').inputValue(), '/home/night/work');
+    await waitForValue(page.getByLabel('Working folder'), '/home/night/work');
     await page.getByRole('button', {name: 'Preview'}).click();
     await page
       .getByRole('region', {name: 'Markdown preview'})
@@ -177,12 +184,12 @@ async function main() {
     await historyLeave.waitFor();
     assert.match(page.url(), /#prompts\/waiting$/);
     await historyLeave.getByRole('button', {name: 'Keep editing'}).click();
-    assert.equal(await prompt.inputValue(), '# Budget\n\nA draft that survives refresh.');
+    await waitForValue(prompt, '# Budget\n\nA draft that survives refresh.');
     await page.getByRole('link', {name: 'Runs', exact: true}).click();
     const leavePrompt = page.getByRole('alertdialog', {name: 'Discard unsaved prompt changes?'});
     await leavePrompt.waitFor();
     await leavePrompt.getByRole('button', {name: 'Keep editing'}).click();
-    assert.equal(await prompt.inputValue(), '# Budget\n\nA draft that survives refresh.');
+    await waitForValue(prompt, '# Budget\n\nA draft that survives refresh.');
     await page.getByRole('button', {name: 'Save', exact: true}).click();
     await page.getByText('Prompt saved.').waitFor();
     assert.match(
@@ -335,11 +342,9 @@ async function main() {
     await heading('Reports').waitFor();
     const report = page.locator('section[aria-labelledby="reports-night"] button').first();
     await report.waitFor({timeout: 35000});
-    const reportText = await page.locator('main').innerText();
-    assert.doesNotMatch(
-      reportText,
-      /Loading reports/,
-      'reports stayed loading: ' + JSON.stringify({errors, latestStatus}),
+    await page.waitForFunction(
+      (element) => !element.innerText.includes('Loading reports'),
+      await page.locator('main').elementHandle(),
     );
     await report.click();
     await page.locator('iframe[title$=" report"]').waitFor();

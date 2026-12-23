@@ -419,10 +419,9 @@ const path = require('node:path');
     await rawTab.focus();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => location.hash.startsWith('#raw/'));
-    assert.equal(
-      await page.evaluate(() => document.activeElement?.textContent?.trim()),
-      'Raw output',
-      'a viewer tab lost focus',
+    await page.waitForFunction(
+      () =>
+        document.activeElement === document.querySelector('[data-view="raw"][aria-current="page"]'),
     );
     await frame.getByText('The simulated task completed successfully.').waitFor();
 

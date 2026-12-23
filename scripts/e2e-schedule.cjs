@@ -128,7 +128,7 @@ async function runCase(browser, basePath, port) {
     await page.getByRole('button', {name: /Run after .* second\.md/}).click();
     const joinSummary = page.getByRole('status', {name: 'Schedule result'});
     await joinSummary.getByText(/A join\. It waits for/).waitFor();
-    assert.match(await joinSummary.innerText(), /new session given every one of their answers/);
+    await joinSummary.getByText(/new session given every one of their answers/).waitFor();
     await page.getByRole('button', {name: 'Schedule the join'}).click();
     await page.getByRole('button', {name: /Details .* join\.md/}).waitFor();
     assert.ok(
@@ -163,10 +163,9 @@ async function runCase(browser, basePath, port) {
       .getByRole('alert')
       .getByText(/The queue changed while you were choosing/)
       .waitFor();
-    assert.equal(
-      await detail.getByLabel('Queued file name').inputValue(),
-      'join-renamed.md',
-      'the stale edit was discarded',
+    await page.waitForFunction(
+      (element) => element.value === 'join-renamed.md',
+      await detail.getByLabel('Queued file name').elementHandle(),
     );
     await detail.getByRole('button', {name: 'Save changes'}).click();
     await page.waitForFunction(

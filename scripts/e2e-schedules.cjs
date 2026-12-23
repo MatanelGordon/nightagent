@@ -10,6 +10,13 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   const settingsFile = id => path.join(scheduled, id, 'settings.json');
   const repeats = name => page.getByRole('group', {name:'Repeats'}).getByRole('button', {name, exact:true});
   const preview = () => page.locator('section[aria-labelledby="next-dates"] li');
+  const waitForValue = async (locator, value) => {
+    const element = await locator.elementHandle();
+    await page.waitForFunction(
+      ({input, expected}) => input.value === expected,
+      {input:element, expected:value},
+    );
+  };
 
   await goto('schedules');
   await page.getByText('No scheduled prompts yet').waitFor();
@@ -18,7 +25,7 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await page.getByRole('button', {name:'Create schedule'}).click();
   await page.getByRole('alert').getByText('Name is required.').waitFor();
   await page.getByLabel('Name', {exact:true}).fill('Monday review');
-  assert.equal(await page.getByLabel('Folder ID').inputValue(), 'monday-review');
+  await waitForValue(page.getByLabel('Folder ID'), 'monday-review');
   await page.getByRole('textbox', {name:'Prompt', exact:true}).fill('---\nmodel: sonnet\n---\n## Review\n\nCheck the **open changes**.');
   await repeats('Weekly').click();
   await page.getByRole('button', {name:'Thu'}).click();
@@ -50,7 +57,7 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   const leave = page.getByRole('alertdialog', {name:'Discard unsaved schedule changes?'});
   await leave.waitFor();
   await leave.getByRole('button', {name:'Keep editing'}).click();
-  assert.equal(await page.getByLabel('Name', {exact:true}).inputValue(), 'Team review');
+  await waitForValue(page.getByLabel('Name', {exact:true}), 'Team review');
 
   // If-Match protects a second editor's update and offers a field-by-field merge.
   const current = JSON.parse(await readFile(settingsFile('monday-review'), 'utf8'));
@@ -88,7 +95,7 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await page.getByLabel('settings.json as stored').waitFor();
   await page.getByLabel('settings.json as stored').fill(JSON.stringify({version:1,name:5,enabled:false,timezone:'UTC',schedule:{type:'weekly',days:5,at:'07:30'}}));
   await page.getByRole('button', {name:'Read into form'}).click();
-  assert.equal(await page.getByLabel('Name', {exact:true}).inputValue(), 'release-watch');
+  await waitForValue(page.getByLabel('Name', {exact:true}), 'release-watch');
   await page.getByLabel('Name', {exact:true}).fill('Release watch');
   await repeats('Script').click();
   await page.getByRole('button', {name:'Save', exact:true}).click();
