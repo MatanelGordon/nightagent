@@ -128,7 +128,7 @@ func TestLogDownload(t *testing.T) {
 			}
 		}
 		wantNames := []string{"2026-12-18_1700/README.txt", "2026-12-18_1700/answers/01a-tests.md", "2026-12-18_1700/answers/02a-docs.md", "2026-12-18_1700/records.jsonl", "2026-12-18_1700/run.json",
-			"2026-12-18_1700/sessions/01a-tests.md.log", "2026-12-18_1700/sessions/01a-tests.md.times"}
+			"2026-12-18_1700/sessions.jsonl", "2026-12-18_1700/sessions/01a-tests.md.log", "2026-12-18_1700/sessions/01a-tests.md.times"}
 		if !reflect.DeepEqual(logDownloadTestSorted(names), wantNames) {
 			t.Fatalf("the ZIP has %v", logDownloadTestSorted(names))
 		}

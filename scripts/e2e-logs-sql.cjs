@@ -244,7 +244,7 @@ async function markedAs(page, wanted) {
 // ---- The flows -------------------------------------------------------------------
 
 // Monaco loads only when the SQL tab opens for the first time, and never on a
-// phone. The editor holds an example query, and the eight examples run.
+// phone. The editor holds an example query, and the nine examples run.
 async function examples(t, width, night) {
   const page = await sqlPage(t, width, night.body);
   assert.deepEqual(monacoRequests(page), [], 'Monaco was loaded before the SQL tab opened');
@@ -271,7 +271,7 @@ async function examples(t, width, night) {
   await openSql(page, width);
   assert.equal(monacoRequests(page).length, before);
   const titles = await menu(page, 'examples');
-  assert.equal(titles.length, 8, 'there are not eight examples');
+  assert.equal(titles.length, 9, 'there are not nine examples');
   const answers = [];
   for (let n = 0; n < titles.length; n++) {
     result = await choose(page, 'examples', n);
@@ -288,6 +288,18 @@ async function examples(t, width, night) {
   assert.ok(tokens, 'no example adds up the tokens of the reports');
   assert.equal(column(tokens, 'tokens').reduce((sum, value) => sum + Number(value), 0), night.tokens);
   assert.ok(answers.some(answer => answer.columns.includes('id') && answer.list), 'no example offers Show in list');
+  const sessions = answers.find(answer => answer.columns.includes('session') && answer.columns.includes('errors'));
+  assert.ok(sessions && sessions.rows.length > 0, 'no example groups the rows by agent session');
+  assert.ok(column(sessions, 'session').every(value => value), 'the example of sessions shows a row without one');
+  // D13: every row has its session; NightAgent's own records have none.
+  const grouped = await runQuery(page, "select coalesce(session, '-') as session, count(*) as n from logs group by session order by session", {keys: true});
+  assert.equal(grouped.message, '');
+  const byId = new Map(grouped.rows.map(row => [row[0], Number(row[1])]));
+  assert.ok(byId.get('-') > 0, 'the records of NightAgent have no session');
+  assert.ok(byId.size > 1, 'no row has a session');
+  const wrong = await runQuery(page, "select count(*) as n from logs where session is not null and ref not like 's:%'", {keys: true});
+  assert.equal(Number(wrong.rows[0][0]), 0, 'a record of NightAgent has a session');
+  await choose(page, 'examples', titles.length - 1); // the tab shows the last example again, as the checks below expect
   await t.sideways(page);
   await t.shot(page, 'logs-sql-' + width);
   // Another page and back in the same tab: the same query and result, and Monaco is not loaded again.
