@@ -1,0 +1,80 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import EditSchedulePage from './EditSchedulePage.svelte';
+import NewSchedulePage from './NewSchedulePage.svelte';
+import SchedulePage from './SchedulePage.svelte';
+import SchedulesPage from './SchedulesPage.svelte';
+
+const capabilities = { enabled: true, scripts_enabled: true, service_timezone: 'UTC', default_time: '09:00', scan_issues: [] };
+const schedule = { id: 'build-check', name: 'Build check', revision: 'one', enabled: true, timezone: 'UTC', type: 'weekly', summary: 'Mon at 09:00', state: 'scheduled', next_at: '2026-12-28T09:00:00Z', last_run: null, issue: null };
+const definition = { id: 'build-check', prompt: '# Build', settings: { version: 1, name: 'Build check', enabled: true, timezone: 'UTC', schedule: { type: 'weekly', days: ['Monday'], at: '09:00' } } };
+
+function json(body: unknown, status = 200, headers: Record<string, string> = {}) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
+}
+
+describe('schedule pages', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/schedules?')) return json({ capabilities, items: [schedule], next_cursor: '' });
+      if (url.endsWith('/api/schedules/build-check/status')) return json(schedule);
+      if (url.endsWith('/api/schedules/build-check/runs')) return json({ items: [], next_cursor: '' });
+      if (url.endsWith('/api/schedules/build-check') && (!init?.method || init.method === 'GET')) return json(definition, 200, { ETag: '"one"' });
+      if (url.endsWith('/api/schedules/preview')) return json({ occurrences: ['2026-12-28T09:00:00Z', '2026-12-29T09:00:00Z', '2026-12-30T09:00:00Z', '2026-12-31T09:00:00Z', '2027-01-01T09:00:00Z'].map((at) => ({ at })), warnings: [] });
+      return json({}, init?.method === 'POST' ? 201 : 200);
+    }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lists real schedules, inline problems, and enabled switches', async () => {
+    location.hash = '#schedules';
+    render(SchedulesPage);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading schedules');
+    expect(await screen.findAllByRole('link', { name: /Build check/ })).toHaveLength(2);
+    const toggle = screen.getAllByRole('switch', { name: 'Build check enabled' })[0];
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await userEvent.setup().click(toggle);
+    expect(screen.getByRole('alertdialog', { name: 'Disable schedule' })).toBeVisible();
+  });
+
+  it('renders an empty state and an error state', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(json({ capabilities, items: [], next_cursor: '' }));
+    const view = render(SchedulesPage);
+    expect(await screen.findByText('No scheduled prompts yet')).toBeVisible();
+    view.unmount();
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'));
+    render(SchedulesPage);
+    expect(await screen.findByRole('alert')).toHaveTextContent('offline');
+  });
+
+  it('creates a schedule with accessible rule controls and a five-date preview', async () => {
+    location.hash = '#schedules/new';
+    render(NewSchedulePage);
+    expect(await screen.findByRole('heading', { name: 'New schedule' })).toBeVisible();
+    await userEvent.setup().type(await screen.findByRole('textbox', { name: 'Name' }), 'Monday review');
+    expect(screen.getByRole('textbox', { name: 'Folder ID' })).toHaveValue('monday-review');
+    expect(await screen.findAllByRole('listitem')).toHaveLength(5);
+    await fireEvent(window, new Event('beforeunload', { cancelable: true }));
+  });
+
+  it('edits with If-Match and shows a conflict without losing the draft', async () => {
+    location.hash = '#schedules/build-check/edit';
+    render(EditSchedulePage);
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await userEvent.setup().clear(name);
+    await userEvent.setup().type(name, 'Team check');
+    vi.mocked(fetch).mockResolvedValueOnce(json({ error: 'changed', code: 'revision_changed' }, 409));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/changed/);
+    expect(name).toHaveValue('Team check');
+  });
+
+  it('shows schedule details and empty history', async () => {
+    location.hash = '#schedules/build-check';
+    render(SchedulePage);
+    expect(await screen.findByRole('heading', { name: 'Build check' })).toBeVisible();
+    expect(screen.getAllByText('No runs yet')).toHaveLength(2);
+  });
+});

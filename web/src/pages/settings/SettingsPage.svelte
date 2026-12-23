@@ -1,2 +1,190 @@
-<script lang="ts">export let title = 'Settings';</script>
-<section data-route="settings" aria-label={title}><h1 class="sr-only">{title}</h1></section>
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import { requestJSON } from '../../lib/api';
+  import Empty from '../../lib/ui/Empty.svelte';
+  import Icon from '../../lib/ui/Icon.svelte';
+  import Popover from '../../lib/ui/Popover.svelte';
+  import { helpFor, keysFor, labelFor, sections, type SectionID, type SettingsValues } from './metadata';
+
+  type Preset = { name: string; command: string[]; resume_command: string[]; resume_args: string[]; unattended?: string };
+  type SettingsResponse = { values: SettingsValues; environment: Record<string, string>; harness_presets: Preset[]; restart_required?: boolean };
+  export let title = 'Settings';
+  let data: SettingsResponse | null = null;
+  let draft: SettingsValues = {};
+  let saved: SettingsValues = {};
+  let section: SectionID = 'schedule';
+  let loading = true;
+  let error = '';
+  let changed = new Set<string>();
+  let saving = false;
+  let message = '';
+  let testMessage = '';
+  let restartRequired = false;
+  let leaveOpen = false;
+  let pendingHash = '';
+  $: current = sections.find((item) => item.id === section) ?? sections[0];
+
+  function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)); }
+  function valueFor(key: string) { const [group, name] = key.split('.'); return draft[group]?.[name]; }
+  function setValue(key: string, value: unknown) {
+    const [group, name] = key.split('.');
+    draft = { ...draft, [group]: { ...draft[group], [name]: value } };
+    const next = new Set(changed);
+    if (JSON.stringify(value) === JSON.stringify(saved[group]?.[name])) next.delete(key); else next.add(key);
+    changed = next;
+    message = '';
+  }
+  function isList(key: string, value: unknown) { return Array.isArray(value) || key === 'budget.exit_codes'; }
+  function shown(value: unknown, key: string) {
+    if (isList(key, value)) {
+      const items = Array.isArray(value) ? value : [];
+      return key.startsWith('harness.') ? items.map((item) => /[\s"'\\]/.test(String(item)) ? JSON.stringify(item) : item).join(' ') : JSON.stringify(items);
+    }
+    return String(value ?? '');
+  }
+  function parseWords(text: string) {
+    text = text.trim();
+    if (!text) return [];
+    if (text.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(text);
+        if (!Array.isArray(parsed)) throw new Error('requires a JSON array.');
+        return parsed;
+      } catch {
+        if (!text.endsWith(']')) throw new Error('should be typed without brackets.');
+        text = text.slice(1, -1);
+        const matches = text.match(/(?:[^\s,"']|"[^"]*"|'[^']*')+/g) ?? [];
+        return matches.map((item) => item.replace(/^(?:"([^"]*)"|'([^']*)')$/, (_all, double, single) => double ?? single));
+      }
+    }
+    const matches = text.match(/(?:[^\s"']|"[^"]*"|'[^']*')+/g) ?? [];
+    if ((text.match(/"/g)?.length ?? 0) % 2 || (text.match(/'/g)?.length ?? 0) % 2) throw new Error('has an unclosed quote.');
+    if (/\\["'\s]/.test(text)) throw new Error('does not use backslashes for quoting.');
+    return matches.map((item) => item.replace(/^(["'])(.*)\1$/, '$2'));
+  }
+  function inputValue(key: string, text: string, checked = false) {
+    const current = valueFor(key);
+    try {
+      if (typeof current === 'boolean') setValue(key, checked);
+      else if (typeof current === 'number') setValue(key, text === '' ? '' : Number(text));
+      else if (isList(key, current)) {
+        const parsed = key.startsWith('harness.') ? parseWords(text) : JSON.parse(text);
+        if (!Array.isArray(parsed)) throw new Error('requires a JSON array.');
+        setValue(key, parsed);
+      }
+      else setValue(key, text);
+      error = '';
+    } catch (reason) { error = `${labelFor(key)} ${reason instanceof Error ? reason.message : String(reason)}`; }
+  }
+
+  async function load() {
+    loading = true;
+    try {
+      data = await requestJSON<SettingsResponse>('settings');
+      draft = clone(data.values);
+      saved = clone(data.values);
+      changed = new Set();
+      restartRequired = !!data.restart_required;
+      error = '';
+    } catch (reason) { error = reason instanceof Error ? reason.message : String(reason); }
+    finally { loading = false; }
+  }
+
+  async function save() {
+    saving = true;
+    error = '';
+    const body: SettingsValues = {};
+    for (const key of changed) {
+      if (data?.environment[key] || key === 'recurring.scripts_enabled') continue;
+      const [group, name] = key.split('.');
+      (body[group] ||= {})[name] = draft[group][name];
+    }
+    try {
+      const result = await requestJSON<SettingsResponse>('settings', { method: 'PUT', body });
+      saved = clone(draft);
+      changed = new Set();
+      restartRequired = !!result.restart_required;
+      message = 'Settings saved.';
+    } catch (reason) {
+      error = reason instanceof Error ? reason.message : String(reason);
+      const named = /([a-z]+\.[a-z_]+)/.exec(error)?.[1];
+      if (named) {
+        const target = sections.find((item) => keysFor(draft, item.id).includes(named));
+        if (target) section = target.id;
+        await tick();
+        document.querySelector<HTMLElement>(`[data-key="${named}"]`)?.focus();
+      }
+    } finally { saving = false; }
+  }
+
+  function discard() { draft = clone(saved); changed = new Set(); error = ''; message = 'Changes discarded.'; }
+  function applyPreset(preset: Preset) {
+    setValue('harness.command', preset.command);
+    setValue('harness.resume_command', preset.resume_command);
+    setValue('harness.resume_args', preset.resume_args);
+    setValue('harness.extra_args', []);
+    setValue('harness.model', '');
+    message = `${preset.name} is filled in. Save before testing it.`;
+  }
+  async function testConnection(kind: 'harness' | 'vllm') {
+    if (changed.size) { testMessage = 'Save your changes first. The test uses saved settings.'; return; }
+    testMessage = 'Testing…';
+    try {
+      const result = await requestJSON<{ harness?: string; model?: string; result?: string; latency_ms?: number }>(`test/${kind}`, { method: 'POST', body: {} });
+      testMessage = [result.harness, result.model, result.result, result.latency_ms !== undefined ? `${result.latency_ms} ms` : ''].filter(Boolean).join(' · ');
+    } catch (reason) { testMessage = reason instanceof Error ? reason.message : String(reason); }
+  }
+  function beforeUnload(event: BeforeUnloadEvent) { if (changed.size) event.preventDefault(); }
+  function interceptNavigation(event: MouseEvent) {
+    if (!changed.size || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href^="#"]');
+    if (!anchor || anchor.hash === window.location.hash) return;
+    event.preventDefault();
+    event.stopPropagation();
+    pendingHash = anchor.hash;
+    leaveOpen = true;
+  }
+  function leave() {
+    changed = new Set();
+    leaveOpen = false;
+    window.location.hash = pendingHash;
+  }
+  onMount(() => { window.addEventListener('beforeunload', beforeUnload); load(); return () => window.removeEventListener('beforeunload', beforeUnload); });
+</script>
+
+<svelte:window on:click|capture={interceptNavigation} on:keydown={(event) => event.key === 'Escape' && (leaveOpen = false)} />
+
+<section data-route="settings" aria-label={title} class="min-w-0 overflow-x-hidden px-4 pb-32 pt-5 tab:px-6 tab:py-6">
+  <h1 class="sr-only">{title}</h1>
+  {#if loading}<p class="py-12 text-center text-muted" role="status">Loading settings…</p>
+  {:else if error && !data}<p class="rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>
+  {:else if data}
+    <div class="grid gap-y-6 tab:grid-cols-[184px_minmax(0,1fr)] tab:gap-x-8 desk:grid-cols-[216px_minmax(0,1fr)] desk:gap-x-12">
+      <nav class="min-w-0 tab:sticky tab:top-[76px] tab:self-start" aria-label="Settings sections"><ul class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li class="border-b border-line/60 tab:border-0"><button type="button" aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => section = item.id}><span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">{item.title}</span><span class="block truncate text-[12px] text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => changed.has(key))}<i class="dot bg-accent" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
+      <div class="min-w-0">
+        <section class="max-w-[600px]" aria-labelledby={`settings-${section}`}><h2 id={`settings-${section}`} class="text-[18px] font-semibold tracking-tight">{current.title}</h2><p class="mt-1 text-[13px] text-muted">{current.description}</p>
+          {#if section === 'history'}<Empty title="History settings are coming next" description="Retention and rerun defaults will be configured in this slot." />
+          {:else if section === 'sources'}<Empty title="No sources configured here yet" description="Folder and S3-compatible source cards will be added in this slot." />
+          {:else}
+            {#if section === 'harness' && data.harness_presets.length}<div class="mt-5"><span class="label">Fill in a harness</span><div class="mt-1 flex flex-wrap gap-2">{#each data.harness_presets as preset}<button type="button" class="btn" on:click={() => applyPreset(preset)}>{preset.name}</button>{/each}</div></div>{/if}
+            <div class="mt-6 grid gap-5 desk:grid-cols-2">{#each keysFor(draft, section) as key}
+              {@const value = valueFor(key)}{@const locked = !!data.environment[key] || key === 'recurring.scripts_enabled'}
+              <div class:desk:col-span-2={isList(key, value) || String(key).includes('pattern')} class="min-w-0"><div class="flex min-h-6 items-center gap-1"><label class="label" for={`setting-${key.replace('.', '-')}`}>{labelFor(key)}</label><Popover label={`About ${labelFor(key)}`} title={labelFor(key)} text={helpFor(key)} />{#if locked}<span class="ml-auto text-[11px] text-faint">Locked</span>{/if}</div>
+                {#if typeof value === 'boolean'}<input id={`setting-${key.replace('.', '-')}`} data-key={key} type="checkbox" checked={value} disabled={locked} class="mt-2 size-5" on:change={(event) => inputValue(key, '', event.currentTarget.checked)}>
+                {:else}<input id={`setting-${key.replace('.', '-')}`} data-key={key} class="input mt-1 font-mono" type={key === 'report.token' || key === 'server.password' ? 'password' : typeof value === 'number' ? 'number' : 'text'} value={shown(value, key)} readonly={locked} aria-readonly={locked} on:input={(event) => inputValue(key, event.currentTarget.value)}>{/if}
+                {#if data.environment[key]}<p class="help mt-1">Environment · <span class="font-mono">{data.environment[key]}</span></p>{/if}
+              </div>
+            {/each}</div>
+            {#if section === 'harness'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('harness')}>Test harness</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
+            {#if section === 'report'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('vllm')}>Test connection</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
+          {/if}
+        </section>
+        {#if error}<p class="mt-5 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
+        {#if restartRequired}<p id="restart-note" class="mt-4 text-warn" role="status">Restart NightAgent to apply listener or path changes.</p>{/if}
+        {#if message}<p class="mt-4 text-muted" role="status">{message}</p>{/if}
+      </div>
+    </div>
+    {#if changed.size}<div class="float fixed inset-x-4 bottom-[calc(72px+env(safe-area-inset-bottom))] z-20 flex items-center gap-2 px-2 py-2 pl-4 tab:bottom-6 tab:left-[304px] tab:right-6 tab:max-w-[600px] desk:left-[520px]" role="region" aria-label="Unsaved changes"><p class="min-w-0 flex-1 truncate"><span class="inline-flex items-center gap-2 font-medium"><i class="dot bg-accent"></i>{changed.size} {changed.size === 1 ? 'change' : 'changes'}</span></p><button type="button" class="btn-quiet" on:click={discard}>Discard</button><button type="button" class="btn-primary" disabled={saving} on:click={save}>Save</button></div>{/if}
+    {#if leaveOpen}<div class="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-settings-title"><h2 id="leave-settings-title" class="font-semibold">Discard unsaved settings?</h2><p class="mt-2 text-muted">Changes across the settings sections have not been saved.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={() => leaveOpen = false}>Keep editing</button><button type="button" class="btn-primary" on:click={leave}>Discard and leave</button></div></div></div>{/if}
+  {/if}
+</section>

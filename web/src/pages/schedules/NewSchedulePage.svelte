@@ -1,2 +1,2 @@
-<script lang="ts">export let title = 'New schedule';</script>
-<section data-route="schedule-new" aria-label={title}><h1 class="sr-only">{title}</h1></section>
+<script lang="ts">import ScheduleEditor from './ScheduleEditor.svelte'; export let title = 'New schedule';</script>
+<section data-route="schedule-new" aria-label={title}><ScheduleEditor mode="new" /></section>
