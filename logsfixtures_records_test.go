@@ -27,7 +27,7 @@ func checkNightRecords(t *testing.T, records []nightRecord, runs []nightRun) {
 		for _, problem := range recordProblems(r.record) {
 			t.Errorf("%s: %s", where, problem)
 		}
-		if r.Level != r.def.Level || r.def.Retired {
+		if r.Level != r.def.Level { // the fixture is an older night: it may hold retired events
 			t.Errorf("%s: level %s, registry %s", where, r.Level, r.def.Level)
 		}
 		if r.Level == "warn" || r.Level == "error" {
@@ -64,6 +64,15 @@ func checkNightRecords(t *testing.T, records []nightRecord, runs []nightRun) {
 	}
 }
 
+// newerThanNight lists events added after the fixture night was recorded,
+// which the night cannot hold: history retention and putting a run back.
+var newerThanNight = map[string]bool{
+	"history.removed":       true,
+	"history.remove_failed": true,
+	"prompt.enqueued":       true,
+	"prompt.enqueue_failed": true,
+}
+
 // checkNightEvents wants every event that can be in a file, apart from
 // login.refused, which question 10 needs to be missing.
 func checkNightEvents(t *testing.T, records []nightRecord) {
@@ -72,7 +81,10 @@ func checkNightEvents(t *testing.T, records []nightRecord) {
 		count[r.Event]++
 	}
 	for _, d := range eventList {
-		absent := d.Retired || d.Name == "login.refused" || d.Name == "log.write_failed" || strings.HasPrefix(d.Name, "chat.") || strings.HasPrefix(d.Name, "session.")
+		if d.Retired { // the fixture is an older night: it may hold events that are no longer written
+			continue
+		}
+		absent := d.Name == "settings.key_removed" || d.Name == "login.refused" || d.Name == "log.write_failed" || strings.HasPrefix(d.Name, "chat.") || strings.HasPrefix(d.Name, "session.") || newerThanNight[d.Name]
 		if absent != (count[d.Name] == 0) {
 			t.Errorf("%s is in the night %d times", d.Name, count[d.Name])
 		}

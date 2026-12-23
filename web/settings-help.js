@@ -1,7 +1,7 @@
 'use strict';
 
 // The Settings page: one tab per section, and the text behind the "i" of every setting, in the order shown.
-const settingTabs = {schedule:'Schedule',budget:'Budget & retries',chains:'Chains & Git',harness:'Harness',claude:'Claude setup',report:'Report model',logs:'Logs',recurring:'Recurring prompts',folders:'Folders',server:'Server'};
+const settingTabs = {schedule:'Schedule',budget:'Budget & retries',chains:'Chains',harness:'Harness',claude:'Claude setup',report:'Report model',logs:'Logs',recurring:'Recurring prompts',folders:'Folders',server:'Server'};
 const settingHelp = {
   schedule: {
     days: 'The days a run starts on its own, as a JSON array of English weekday names. With [] runs start only when you press Run now.',
@@ -19,14 +19,9 @@ const settingHelp = {
     lost_session_pattern: 'A regular expression for the error that says a saved session is gone, so the step starts over in a new one. The messages of Claude Code, Codex, Copilot and Pi always count. Do not leave it empty: that matches every error.'
   },
   chains: {
-    max_parallel_chains: 'How many chains work at the same time. A chain that waits for a limit or a retry also counts.',
-    cleanup_days: 'Removes the Git worktrees of runs that finished more than this many days ago, if they have no uncommitted changes. Branches stay. It happens when a scheduled run starts. 0 keeps them all.',
-    repo: 'Optional. Leave it empty if your prompts or CLAUDE.md say where to work: steps then start in the Workdir on the Harness tab. With the folder of a Git repository here, each chain gets its own worktree and branch of it.',
-    base_branch: 'The branch or commit that new chain branches start from. HEAD is whatever the repository has checked out. Do not leave it empty.',
-    git_command: 'The Git program to use. Give a full path if the service does not find git.',
-    never_push: 'Stops an ordinary git push by the harness with a Git hook, so the work waits here for you to check. While the harness works, the other Git hooks of the repository, such as pre-commit, do not run.',
+    max_parallel_chains: 'How many prompts run at the same time. The prompts of one chain run one after the other, so this is also how many chains work at once. A chain that waits for a limit or a retry also counts.',
     pattern: 'A regular expression that reads the step number, the chain letter and the name from a prompt file name. It needs three capture groups. Files that do not match are ignored.',
-    branch_pattern: 'The name of each chain branch. {date} and {run_id} both become the run ID, and {chain} becomes the chain. Keep {chain} and one of the other two, or names repeat and steps fail.'
+    branch_pattern: 'The name that {branch} becomes in a prompt and in the night note. {date} and {run_id} both become the run ID, and {chain} becomes the chain. NightAgent never creates, checks out or pushes a branch: it only passes the name on, for the agent to use.'
   },
   harness: {
     command: 'The command that starts a session. Type words, with quotes around spaces, or a JSON array. No shell runs, so $VARIABLES stay text. {prompt}, {night_note} and {extra_args} are filled in for you.',
@@ -35,7 +30,7 @@ const settingHelp = {
     resume_args: 'What to add to the command to continue a saved session, after the extra args, such as --resume {session_id}. Not used when there is a resume command. If both are empty, the step starts over.',
     model: 'The model to ask for, passed as --model. Leave empty for the default of the harness.',
     timeout: 'The longest one attempt may take, such as 45m or 2h. After that it is stopped and counts as a failure.',
-    workdir: 'The folder the harness works in when there is no Git repository. It must exist. A relative path starts at the folder of the configuration file.',
+    workdir: 'The folder the harness works in. It must exist. A relative path starts at the folder of the configuration file. A prompt can set its own workdir in its front matter.',
     night_note: 'A file with the standing instructions for every session. Its text replaces {night_note} in the command.',
     continue_prompt: 'A file with the message a saved session gets when it continues, in place of your prompt.'
   },
@@ -61,7 +56,7 @@ const settingHelp = {
     html_template: 'A file with the page layout of a report, as a Go HTML template.'
   },
   logs: {
-    level: 'How much is logged. info is right for normal use. debug adds every model call, Git command and request.',
+    level: 'How much is logged. info is right for normal use. debug adds every model call and request.',
     file_mb: 'A new log file starts at this size, and every midnight.',
     keep_days: 'Log files older than this many days are removed. 0 removes them only by total size.',
     total_mb: 'When all log files together are larger, the oldest are removed.',
@@ -83,10 +78,9 @@ const settingHelp = {
     results: 'Where the answers, logs and the state of each run are kept. A name inside the share, or a full path. Restart NightAgent to apply.',
     responses: 'Where the finished reports go. A name inside the share, or a full path. Restart NightAgent to apply.',
     archive: 'Where each run keeps a copy of its prompts. A name inside the share, or a full path. Restart NightAgent to apply.',
-    worktrees: 'Where NightAgent puts the Git worktrees it makes itself. You can ignore this when Repo on the Chains & Git tab is empty and no prompt names a repository. A name inside the share, or a full path. Restart NightAgent to apply.',
     logs: 'Where NightAgent keeps its own log files. A relative path is inside the share. Restart NightAgent to apply.',
     snapshot: 'What happens to prompts in the inbox when a run starts: move takes them out, keep and copy leave them there for the next run.',
-    run_id_format: 'How runs are named, built from 2006 (year), 01 (month), 02 (day), 15 (hour) and 04 (minute), such as 2006-01-02_1504. Folders and branches use it too, so no spaces, colons or slashes.'
+    run_id_format: 'How runs are named, built from 2006 (year), 01 (month), 02 (day), 15 (hour) and 04 (minute), such as 2006-01-02_1504. Folders and the {branch} name use it too, so no spaces, colons or slashes.'
   },
   server: {
     bind: 'The network address to listen on. 0.0.0.0 lets other computers connect. 127.0.0.1 allows only the computer NightAgent runs on. Restart NightAgent to apply.',

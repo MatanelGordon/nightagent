@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -59,6 +58,8 @@ func testSettings(t *testing.T, extra func(config)) *settings {
 	s, err := effective(filepath.Join(dir, "nightagent.yaml"), c)
 	must(t, err)
 	must(t, s.dirs())
+	must(t, os.MkdirAll(queueDir(s), 0700))
+	must(t, atomic(filepath.Join(queueDir(s), "imported"), []byte(time.Now().UTC().Format(time.RFC3339)), 0600))
 	t.Setenv("FAKE_CLAUDE_STATE", dir)
 	return s
 }
@@ -278,30 +279,6 @@ func TestFullNight(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(s.folder("inbox"), budget.Name)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("move mode left prompt in inbox")
-	}
-}
-func TestWorktrees(t *testing.T) {
-	s := testSettings(t, nil)
-	repo := filepath.Join(filepath.Dir(s.file), "repo")
-	must(t, os.Mkdir(repo, 0750))
-	for _, args := range [][]string{{"init"}, {"-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "Initial"}} {
-		command := exec.Command("git", args...)
-		command.Dir = repo
-		if b, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("%s: %v", b, err)
-		}
-	}
-	ctx := context.Background()
-	a, branch, _, err := prepareWorktree(ctx, s, "night", "a", overrides{Repo: repo})
-	must(t, err)
-	b, other, _, err := prepareWorktree(ctx, s, "night", "b", overrides{Repo: repo})
-	must(t, err)
-	again, _, _, err := prepareWorktree(ctx, s, "night", "a", overrides{Repo: repo})
-	must(t, err)
-	current, err := git(ctx, s, a, "branch", "--show-current")
-	must(t, err)
-	if a != again || a == b || branch == other || current != branch {
-		t.Fatalf("worktrees: %s %s %s %s", a, b, branch, current)
 	}
 }
 func TestHTTPWorkflow(t *testing.T) {

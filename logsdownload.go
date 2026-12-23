@@ -179,6 +179,9 @@ func logDownloadText(row logRow, zone *time.Location) string {
 		}
 	}
 	text := stamp + " " + journalLine(record{Level: row.Level, Event: row.Event, Run: row.Run, Step: row.Step, Schedule: row.Schedule, Message: row.Message, Data: row.Data, def: d})
+	if row.Session != "" {
+		text += " session=" + row.Session
+	}
 	if row.Repeats > 0 {
 		text += " repeats=" + strconv.Itoa(row.Repeats)
 	}

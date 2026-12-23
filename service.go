@@ -70,6 +70,7 @@ func serve(ctx context.Context, s *settings, listen func(network, address string
 // recovery, and before any work.
 func (e *engine) started(address, message string) {
 	events.emit(serviceStarted, where{}, message, fields{"version": version, "mode": e.mode, "address": address, "previous_stop": e.previous.Stop, "runs": len(e.runs)})
+	noteRemoved(where{}, e.s.removed)
 }
 
 // startFailed records an error that came before there was an engine. Without

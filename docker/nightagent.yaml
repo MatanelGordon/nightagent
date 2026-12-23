@@ -24,6 +24,7 @@ harness:
   # Tells the harness that its files are copied back.
   night_note: /opt/nightagent/templates/night-note-ssh.txt
   continue_prompt: /opt/nightagent/templates/continue.txt
+  join_note: /opt/nightagent/templates/join.txt
 
 claude:
   settings_wanted: /opt/nightagent/templates/claude-settings.json
@@ -41,6 +42,8 @@ report:
 folders:
   # The share volume.
   share: /share
+  # Files wait until the Prompts page or API schedules them.
+  schedule_by_name: false
 
 server:
   bind: 0.0.0.0

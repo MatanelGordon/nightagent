@@ -39,6 +39,7 @@ type logRow struct {
 	Event    string         `json:"event,omitempty"`
 	Run      string         `json:"run,omitempty"`
 	Step     string         `json:"step,omitempty"`
+	Session  string         `json:"session,omitempty"` // the harness session of the attempt that wrote the line; none on a record
 	Schedule string         `json:"schedule,omitempty"`
 	Message  string         `json:"message,omitempty"`
 	Src      string         `json:"src,omitempty"`
@@ -67,7 +68,7 @@ func (r logRow) MarshalJSON() ([]byte, error) {
 		}
 		b.WriteString(`"` + key + `":` + recordJSON(value))
 	}
-	texts := [][2]string{{"ref", r.Ref}, {"ts", ""}, {"level", r.Level}, {"event", r.Event}, {"run", r.Run}, {"step", r.Step}, {"schedule", r.Schedule}, {"message", r.Message}, {"src", r.Src}}
+	texts := [][2]string{{"ref", r.Ref}, {"ts", ""}, {"level", r.Level}, {"event", r.Event}, {"run", r.Run}, {"step", r.Step}, {"session", r.Session}, {"schedule", r.Schedule}, {"message", r.Message}, {"src", r.Src}}
 	for _, text := range texts {
 		switch {
 		case text[0] == "ts" && r.TS != 0:

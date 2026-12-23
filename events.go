@@ -13,8 +13,9 @@ import (
 // specification: an area below, a name in the past tense, one level and one
 // meaning, a hint for every warn and error, and never a rename.
 
-// eventAreas are the words before the dot.
-var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "worktree", "git", "prompt", "report", "model", "harness", "schedule", "log", "session", "chat"}
+// eventAreas are the words before the dot. The retired events of the Git
+// support keep their old areas, which no new event may use.
+var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "queue", "history", "report", "model", "harness", "schedule", "log", "session", "chat"}
 
 // causeFields name the cause of a repeat. Records of a folding event are only
 // summed up when these, and run, step, schedule and err, are the same.
@@ -177,6 +178,14 @@ var (
 			field("changes", "Each changed setting as key, from and to. Secret values are [hidden]"),
 			field("restart_required", "Whether a changed setting needs a restart"),
 		}})
+	settingsKeyRemoved = define(eventDef{Name: "settings.key_removed", Level: "warn",
+		Meaning: "A setting or a prompt option of an earlier release, such as chains.repo, was found. It is ignored",
+		Hint:    "Remove it from the configuration file, the environment or the prompt. The next save from Settings drops it from the file.",
+		Fields: []fieldDef{
+			field("key", "The removed setting, such as chains.repo, or the prompt option, such as repo"),
+			field("source", "file: the configuration file; environment: an environment variable; prompt: the front matter of a prompt"),
+			field("name?", "The environment variable or the prompt that sets it"),
+		}})
 )
 
 // 2. Runs
@@ -185,15 +194,17 @@ var (
 	runStarted = define(eventDef{Name: "run.started", Level: "info",
 		Meaning: "A run was triggered and its prompts are archived",
 		Fields: []fieldDef{
-			field("trigger", "What started it: schedule, manual or recurring"),
+			field("trigger", "What started it: schedule, manual, recurring, or rerun for prompts that History runs again"),
 			field("steps", "How many prompts it has"),
 			field("chains", "How many chains it has"),
+			field("joins?", "How many steps wait for more than one parent"),
 			field("stop_at?", "When no new attempt starts any more, if a stop time is set"),
 			field("cutoff_at?", "When steps that wait for a usage limit give up, if a cutoff is set"),
+			field("rerun_of?", "For a rerun, the run/step of each prompt it runs again, at most 20"),
 		}})
 	runNothingToStart = define(eventDef{Name: "run.nothing_to_start", Level: "info",
-		Meaning: "A start came due or was asked for, and the inbox had no prompt to run",
-		Fields:  []fieldDef{field("trigger", "schedule or manual")}})
+		Meaning: "A start came due or was asked for, and nothing was scheduled",
+		Fields:  []fieldDef{field("trigger", "schedule or manual"), field("waiting?", "Markdown files still waiting while by-name scheduling is off")}})
 	runNotStarted = define(eventDef{Name: "run.not_started", Level: "warn",
 		Meaning: "A run was triggered and could not start",
 		Hints: map[string]string{
@@ -202,7 +213,7 @@ var (
 			"reason=error":          "Read the error. Check the free space and the permissions of the share.",
 		},
 		Fields: []fieldDef{
-			field("trigger", "What started it: schedule, manual or recurring"),
+			field("trigger", "What started it: schedule, manual, recurring, or rerun for prompts that History runs again"),
 			field("reason", "run_active: another run is working; invalid_prompt: a prompt has a mistake; error: the inbox or the share failed"),
 			field("file?", "The prompt with the mistake, for invalid_prompt"),
 			field("leftover?", "Folders of the failed start that could not be removed"),
@@ -331,7 +342,7 @@ var (
 		Meaning: "The saved session is gone, so the step starts over",
 		Hint:    "Nothing to do. What the earlier session had in mind is gone, its files are still there.",
 		Fields:  []fieldDef{field("harness", "The harness that lost it")}})
-	stepDiffFailed = define(eventDef{Name: "step.diff_failed", Level: "warn",
+	stepDiffFailed = define(eventDef{Name: "step.diff_failed", Level: "warn", Retired: true,
 		Meaning: "The commits or the diff could not be read or saved. The answer is not affected",
 		Hint:    "Look at the branch with Git.",
 		Fields:  []fieldDef{field("command", "The Git command that failed, or save for the patch file")}})
@@ -348,10 +359,10 @@ var (
 		Fields:  []fieldDef{field("limit_mb", "The limit for one attempt, in MB")}})
 )
 
-// 4. Worktrees and Git
+// 4. Worktrees and Git. NightAgent no longer runs Git, so these events are retired. Old logs still hold them.
 
 var (
-	worktreeCreated = define(eventDef{Name: "worktree.created", Level: "info",
+	worktreeCreated = define(eventDef{Name: "worktree.created", Level: "info", Retired: true,
 		Meaning: "A chain got its own worktree and branch",
 		Fields: []fieldDef{
 			field("chain", "The chain"),
@@ -359,17 +370,17 @@ var (
 			field("branch", "The new branch"),
 			field("path", "The new worktree"),
 		}})
-	worktreeCleaned = define(eventDef{Name: "worktree.cleaned", Level: "info",
+	worktreeCleaned = define(eventDef{Name: "worktree.cleaned", Level: "info", Retired: true,
 		Meaning: "Old worktrees were removed, one record per clean-up",
 		Fields:  []fieldDef{field("removed", "How many worktrees were removed")}})
-	worktreeKept = define(eventDef{Name: "worktree.kept", Level: "warn",
+	worktreeKept = define(eventDef{Name: "worktree.kept", Level: "warn", Retired: true,
 		Meaning: "Old worktrees could not be removed, one record per clean-up. err is the first error",
 		Hint:    "They usually hold uncommitted changes. Look at them, then remove them with Git.",
 		Fields: []fieldDef{
 			field("count", "How many worktrees could not be removed"),
 			field("kept", "Each of them as path, git and err, at most 20"),
 		}})
-	gitCommand = define(eventDef{Name: "git.command", Level: "debug",
+	gitCommand = define(eventDef{Name: "git.command", Level: "debug", Retired: true,
 		Meaning: "A Git command ran",
 		Fields: []fieldDef{
 			field("command", "The first word of the command, such as worktree"),

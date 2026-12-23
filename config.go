@@ -26,15 +26,16 @@ func defaults() config {
 	return config{
 		"schedule": {"timezone": "Asia/Jerusalem", "days": []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"}, "start": "17:00", "stop_after": "07:30"},
 		"budget":   {"patterns": []string{`(?i)usage limit|hit your .*limit|rate.?limit|quota|budget|overloaded|\b429\b`}, "exit_codes": []int{}, "retry_minutes": 5.0, "cutoff": "", "max_retries": 3, "backoff": "15s", "lost_session_pattern": `(?i)(session.*(not found|does not exist)|no (conversation|rollout|session)\b.*\b(found|matched))`},
-		"chains":   {"max_parallel_chains": 2, "pattern": `^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$`, "repo": "", "branch_pattern": "night/{date}/chain-{chain}", "base_branch": "HEAD", "git_command": "git", "never_push": true, "cleanup_days": 0},
-		"harness":  {"command": claude.Command, "resume_command": claude.ResumeCommand, "resume_args": claude.ResumeArgs, "extra_args": []string{}, "workdir": ".", "model": "", "timeout": "2h", "night_note": "templates/night-note.txt", "continue_prompt": "templates/continue.txt"},
+		"chains":   {"max_parallel_chains": 2, "pattern": `^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$`, "branch_pattern": "night/{date}/chain-{chain}"},
+		"harness":  {"command": claude.Command, "resume_command": claude.ResumeCommand, "resume_args": claude.ResumeArgs, "extra_args": []string{}, "workdir": ".", "model": "", "timeout": "2h", "night_note": "templates/night-note.txt", "continue_prompt": "templates/continue.txt", "join_note": "templates/join.txt"},
 		"claude":   {"settings_wanted": "templates/claude-settings.json", "settings_prompt": "templates/claude-settings-merge.txt"},
 		"report":   {"url": "", "token": "", "model": "", "context_window": 64000, "reserved_output": 4096, "reasoning_effort": "", "temperature": 0.2, "request_timeout": "2m", "parallel": 1, "chars_per_token": 3.0, "retry_interval": "5m", "map_template": "templates/map.txt", "reduce_template": "templates/reduce.txt", "final_template": "templates/final.txt", "html_template": "templates/report.html"},
-		"folders":  {"share": "share", "inbox": "inbox", "scheduled": "scheduled", "results": "results", "responses": "responses", "archive": "archive", "worktrees": "worktrees", "logs": "logs", "snapshot": "move", "run_id_format": "2006-01-02_1504"},
+		"folders":  {"share": "share", "inbox": "inbox", "scheduled": "scheduled", "results": "results", "responses": "responses", "archive": "archive", "logs": "logs", "snapshot": "move", "run_id_format": "2006-01-02_1504", "schedule_by_name": true},
 		"server":   {"bind": "0.0.0.0", "port": 8080, "base_path": "", "username": "", "password": ""},
 
 		"recurring": {"enabled": false, "scripts_enabled": false, "scan_interval": "5s"},
 		"logs":      {"level": "info", "file_mb": 10, "keep_days": 30, "total_mb": 200, "step_max_mb": 200, "step_keep_days": 7, "chat_context": 16000, "chat_rounds": 8, "chat_template": "templates/logs-chat.txt"},
+		"history":   {"keep_days": 7},
 	}
 }
 
@@ -45,7 +46,7 @@ var weekdays = []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", 
 
 // shareFolders are the directories every run needs. The log folder is not one of
 // them: the logger makes it, and its absence never stops the service.
-var shareFolders = []string{"inbox", "archive", "results", "responses", "worktrees"}
+var shareFolders = []string{"inbox", "archive", "results", "responses"}
 
 type settings struct {
 	file   string
@@ -53,10 +54,13 @@ type settings struct {
 	stored config
 	env    map[string]string
 	zone   *time.Location
+	// removed are the settings of earlier releases that this one ignores.
+	removed []removedKey
 }
 
 func loadSettings(path string) (*settings, error) {
 	values := defaults()
+	var found []removedKey
 	content, err := os.ReadFile(path)
 	if err == nil {
 		var input config
@@ -66,10 +70,16 @@ func loadSettings(path string) (*settings, error) {
 		if err = merge(values, input); err != nil {
 			return nil, err
 		}
+		found = removedInFile(input)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	return effective(path, values)
+	s, err := effective(path, values)
+	if err != nil {
+		return nil, err
+	}
+	s.removed = append(found, removedInEnvironment(os.LookupEnv)...)
+	return s, nil
 }
 
 // currentNames moves settings that earlier releases kept under claude to the
@@ -97,6 +107,9 @@ func merge(values, input config) error {
 	for section, keys := range currentNames(input) {
 		for key, v := range keys {
 			old, ok := values[section][key]
+			if !ok && isRemovedSetting(section, key) {
+				continue
+			}
 			if !ok {
 				return fmt.Errorf("unknown setting %s.%s", section, key)
 			}
@@ -309,7 +322,6 @@ func (s *settings) validate() error {
 		text  string
 	}{
 		{s.integer("chains", "max_parallel_chains") < 1, "chains.max_parallel_chains must be at least 1"},
-		{s.integer("chains", "cleanup_days") < 0, "chains.cleanup_days must be 0 or more"},
 		{s.integer("budget", "max_retries") < 0, "budget.max_retries must be 0 or more"},
 		{s.decimal("budget", "retry_minutes") <= 0, "budget.retry_minutes must be more than 0"},
 		{s.integer("report", "parallel") < 1, "report.parallel must be at least 1"},
@@ -323,6 +335,7 @@ func (s *settings) validate() error {
 		{outside(s.integer("logs", "total_mb"), 2*s.integer("logs", "file_mb"), maxTotalMB), fmt.Sprintf("logs.total_mb must be at least twice logs.file_mb, so at least %d, and at most %d", 2*s.integer("logs", "file_mb"), maxTotalMB)},
 		{outside(s.integer("logs", "step_max_mb"), 0, 10000), "logs.step_max_mb must be from 0 to 10000"},
 		{outside(s.integer("logs", "step_keep_days"), 0, 3650), "logs.step_keep_days must be from 0 to 3650"},
+		{outside(s.integer("history", "keep_days"), 0, 3650), "history.keep_days must be from 0 to 3650"},
 		// The context window is compared when the chat is used, so that no window that was valid before becomes invalid.
 		{outside(s.integer("logs", "chat_context"), 8000, 32000), "logs.chat_context must be from 8000 to 32000"},
 		{outside(s.integer("logs", "chat_rounds"), 1, 12), "logs.chat_rounds must be from 1 to 12"},
@@ -398,12 +411,19 @@ func atomicAs(path string, b []byte, mode os.FileMode, owner *syscall.Stat_t) er
 		return err
 	}
 	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
+	if err == nil {
+		defer dir.Close()
+		err = dir.Sync()
 	}
-	defer dir.Close()
-	return dir.Sync()
+	if err != nil {
+		return fmt.Errorf("%w: %w", errUnsynced, err)
+	}
+	return nil
 }
+
+// errUnsynced is in an error of atomic that came after the rename: readers see
+// the new file, but a power loss may still bring back the old one.
+var errUnsynced = errors.New("the file was replaced, but its folder could not be synced")
 
 func safeName(name string) bool {
 	return name != "" && !strings.HasPrefix(name, ".") && filepath.Base(name) == name && !strings.ContainsAny(name, "/\\\x00")

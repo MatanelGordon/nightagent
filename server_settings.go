@@ -64,7 +64,7 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 	active := cloneConfig(stored)
 	for _, section := range []string{"folders", "server"} {
 		for key, v := range next.values[section] {
-			requiresRestart := section == "folders" && key != "snapshot" && key != "run_id_format" || section == "server" && key != "username" && key != "password"
+			requiresRestart := section == "folders" && key != "snapshot" && key != "run_id_format" && key != "schedule_by_name" || section == "server" && key != "username" && key != "password"
 			if requiresRestart && v != s.values[section][key] {
 				restart = true
 				active[section][key] = s.stored[section][key]
