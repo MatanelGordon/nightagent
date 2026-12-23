@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -80,9 +81,15 @@ type pastPromptDetail struct {
 	Issue    string    `json:"issue"` // why it would not run with today's settings
 }
 
+// historySinceMu lets one look at a time read or write the marker, so that
+// only the first look of this release writes it.
+var historySinceMu sync.Mutex
+
 // historySince reads results/.history-since, and writes now there when it is
-// absent. Only the first look of this release writes it.
+// absent. The marker is on the share, so the caller must not hold e.mu.
 func historySince(s *settings, now time.Time) (time.Time, error) {
+	historySinceMu.Lock()
+	defer historySinceMu.Unlock()
 	path := filepath.Join(s.folder("results"), historySinceFile)
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {

@@ -105,13 +105,13 @@ func (e *engine) removeOldPrompts(now time.Time) {
 	round := sweepNewRound()
 	e.mu.Lock()
 	s := e.s
+	e.mu.Unlock()
 	days := s.integer("history", "keep_days")
 	var since time.Time
 	var err error
 	if days != 0 {
 		since, err = historySince(s, now)
 	}
-	e.mu.Unlock()
 	if err != nil {
 		marker := filepath.Join(s.folder("results"), historySinceFile)
 		round.failed(marker, "", err)
