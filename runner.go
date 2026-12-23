@@ -31,7 +31,6 @@ type outcome struct {
 	hidden          string // the same, with secrets hidden in each whole line before it was cut
 	final           bool   // trying again cannot help
 	started         bool   // the program ran
-	git             string // the Git command that failed, such as worktree
 	code            int
 	err             error
 }

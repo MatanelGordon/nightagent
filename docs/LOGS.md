@@ -45,7 +45,7 @@ One JSON object per line:
 | `error` | Something failed for good, or needs a person. | `step.failed` |
 | `warn` | Something went wrong and NightAgent deals with it, or left something out. | `step.retrying` |
 | `info` | An important moment of normal work. | `run.started` |
-| `debug` | Detail for an investigation: every model call, Git command and request, apart from the polls of the pages, reads of the log, live views and static files. Off by default. | `model.called` |
+| `debug` | Detail for an investigation: every model call and request, apart from the polls of the pages, reads of the log, live views and static files. Off by default. | `model.called` |
 
 A night of ten steps writes about 45 records at `info`. `service.started`, `service.stopped` and `service.failed` are written at every level, because the next start reads how the last one ended from them.
 
@@ -357,7 +357,7 @@ Before a record is written, and before anything leaves the server for the Logs p
 
 A whole line is hidden before it is cut, so a secret across the cut is hidden too. Inside the names of runs, steps and schedules, only values of 8 characters or more and the known kinds of key are hidden, so that a short password does not hide part of a step's name. After a secret is changed in Settings, the old and the new value are hidden until the next start.
 
-Records never hold a prompt, an answer, a request body or a secret on purpose: they hold names, sizes, counts and times. The exception is what a program says about its own failure: the reason the harness, Git or the model server gave, and the last 8 lines of a failed attempt, 300 characters each. Without them an error explains nothing.
+Records never hold a prompt, an answer, a request body or a secret on purpose: they hold names, sizes, counts and times. The exception is what a program says about its own failure: the reason the harness or the model server gave, and the last 8 lines of a failed attempt, 300 characters each. Without them an error explains nothing.
 
 **Hiding cannot be complete.** An agent can print a secret in a form that nobody recognises, a value shorter than the limits above stays as it is, and a secret that was changed before the last start is known only by its form. Treat the log folder, the downloads and the chat like the rest of the share. What NightAgent kept before is not hidden either: the step logs on disk, the answers, the step page and the text that reports send to the model hold whatever the harness printed.
 

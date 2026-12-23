@@ -215,6 +215,9 @@ func (e *engine) createRun(now time.Time, items []prompt, source *origin, audit 
 	}
 	e.runs = append([]*run{r}, e.runs...)
 	noteStarted(r, by)
+	for _, p := range items {
+		noteRemoved(where{Run: r.ID, Step: p.Name}, removedInPrompt(p))
+	}
 	e.updateIndex(r)
 	e.notify()
 	return r, nil
@@ -322,9 +325,7 @@ func (e *engine) dispatchInbox(now time.Time) {
 	e.nightly = key
 	if err = atomic(path, []byte(key), 0600); err != nil {
 		noteNightlyState(path, savedError(path, err))
-		return
 	}
-	e.cleanup(now)
 }
 
 // noteNightlyState writes that the marker of the last nightly start could not

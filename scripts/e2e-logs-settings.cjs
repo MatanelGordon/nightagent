@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const {readFile} = require('node:fs/promises');
 
-const TABS = ['Schedule', 'Budget & retries', 'Chains & Git', 'Harness', 'Claude setup', 'Report model', 'Logs', 'Recurring prompts', 'Folders', 'Server'];
+const TABS = ['Schedule', 'Budget & retries', 'Chains', 'Harness', 'Claude setup', 'Report model', 'Logs', 'Recurring prompts', 'Folders', 'Server'];
 const LOG_KEYS = ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'];
 const SAVED = 'Settings saved.';
 const RESTART = 'Settings saved. Restart NightAgent to apply listener or path changes.';

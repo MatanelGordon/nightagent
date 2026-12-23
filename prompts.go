@@ -9,16 +9,20 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"go.yaml.in/yaml/v4"
 )
 
 type overrides struct {
-	Workdir    string   `yaml:"workdir" json:"workdir,omitempty"`
-	Repo       string   `yaml:"repo" json:"repo,omitempty"`
-	Model      string   `yaml:"model" json:"model,omitempty"`
-	ExtraArgs  []string `yaml:"extra_args" json:"extra_args,omitempty"`
-	Timeout    string   `yaml:"timeout" json:"timeout,omitempty"`
-	MaxRetries *int     `yaml:"max_retries" json:"max_retries,omitempty"`
-	SkipReport bool     `yaml:"skip_report" json:"skip_report,omitempty"`
+	Workdir string `yaml:"workdir" json:"workdir,omitempty"`
+	// Repo is read only to warn that it is gone: NightAgent works for a whole machine.
+	// The node tells an empty value from a missing key.
+	Repo       yaml.Node `yaml:"repo" json:"-"`
+	Model      string    `yaml:"model" json:"model,omitempty"`
+	ExtraArgs  []string  `yaml:"extra_args" json:"extra_args,omitempty"`
+	Timeout    string    `yaml:"timeout" json:"timeout,omitempty"`
+	MaxRetries *int      `yaml:"max_retries" json:"max_retries,omitempty"`
+	SkipReport bool      `yaml:"skip_report" json:"skip_report,omitempty"`
 }
 type prompt struct {
 	Name    string    `json:"name"`
@@ -28,6 +32,8 @@ type prompt struct {
 	Issue   string    `json:"issue,omitempty"`
 	Ignored bool      `json:"ignored,omitempty"`
 	Body    string    `json:"-"`
+	Branch  string    `json:"-"` // what {branch} becomes, set when the step runs
+	InRun   bool      `json:"-"` // the step runs in a run, so {branch} is filled even when Branch is empty
 	Raw     []byte    `json:"-"`
 	Options overrides `json:"options"`
 }
@@ -126,25 +132,6 @@ func scanPrompts(s *settings, dir string) ([]prompt, error) {
 			issue := fmt.Sprintf("Duplicate step %d in chain %s", a.Order, a.Chain)
 			a.Issue = issue
 			b.Issue = issue
-		}
-	}
-	repos := map[string]string{}
-	for i := range items {
-		p := &items[i]
-		if p.Ignored || p.Issue != "" {
-			continue
-		}
-		repo := p.Options.Repo
-		if repo == "" {
-			repo = s.str("chains", "repo")
-		}
-		if repo != "" {
-			repo = s.path(repo)
-		}
-		if previous, ok := repos[p.Chain]; ok && repo != previous {
-			p.Issue = "Each chain must use a single repository"
-		} else {
-			repos[p.Chain] = repo
 		}
 	}
 	return items, nil
