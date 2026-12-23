@@ -4,7 +4,8 @@
 # Runs claude -p on the brief and writes its last message, the report, to REPORT. Claude gets Bash for
 # this checkout's browser helper, by its full path, and nothing else, plus Read, Glob and Grep confined
 # to the pull request's files (PR_QA_SOURCE, default this checkout) and build/pr-qa; it cannot edit
-# files or reach the web, and it is denied whatever would need a permission.
+# files or reach the web, and it is denied whatever would need a permission. No credential reaches the
+# commands it runs.
 # Credentials: ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (CI), or the local login of claude.
 # PR_QA_MODEL picks the model, PR_QA_MAX_BUDGET_USD caps the cost (default 5), PR_QA_CLAUDE is the
 # command (default claude).
@@ -36,6 +37,12 @@ command -v "$claude" >/dev/null || {
 for name in ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN; do
   if [ -z "${!name:-}" ]; then unset "$name"; fi
 done
+# Claude Code keeps the credential for its own requests and strips it from the commands it runs, the
+# helper among them. On Linux those commands also run in their own PID namespace, so they cannot read it
+# from /proc/PID/environ of Claude Code or of this script. scripts/pr-qa/test-agent.sh tests both.
+# With the scrub Claude Code runs in its default permission mode, which in --print denies, as dontAsk
+# does, every command that the allowed tools below do not name.
+export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1
 
 args=(
   --print

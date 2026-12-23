@@ -25,7 +25,8 @@ defaults:
     shell: bash
 
 env:
-  # The agent CLIs, pinned. Update them together, after a run on a pull request.
+  # The agent CLIs, pinned. Update them together, after a run on a pull request, and with the copy of
+  # CLAUDE_CODE_VERSION in pr-qa.yml, which tests the adapter with it.
   CLAUDE_CODE_VERSION: 2.1.356
   CODEX_VERSION: 0.179.0
 
