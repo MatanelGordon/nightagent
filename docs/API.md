@@ -10,7 +10,7 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | GET /api/runs/{run} | Returns one run. Runs started by a schedule have an `origin`. A run has `trigger` (`schedule`, `manual`, `recurring` or `rerun`; runs of earlier releases have none) and, once `history.keep_days` removed its prompt copies, `archive` (`state` `removed`, with `at` and `keep_days`). A step made from a kept copy of [History](#history) has `rerun_of` (`run`, `step` and `edited`). |
 | POST /api/runs | Send `{}`. Snapshots and starts the inbox; returns HTTP 201 and run state. |
 | POST /api/runs/{run}/{pause\|resume} | Send `{}`. Controls dispatch for the run. |
-| POST /api/runs/{run}/{prompt}/{cancel\|retry\|rerun\|report} | Send `{}`. Cancels or requeues a step, requeues a chain suffix, or generates a report. Retry and rerun answer HTTP 409 when the run's prompt copies were removed or a step's copy is missing from the archive. |
+| POST /api/runs/{run}/{prompt}/{cancel\|retry\|rerun\|report} | Send `{}`. Cancels or requeues a step, requeues a chain suffix, or generates a report. Retry and rerun answer HTTP 409 when the run's prompt copies were removed, or a step's copy is missing from the archive, is not a file or cannot be read; nothing of the step is removed then. |
 | GET /api/log/{run}/{prompt}/stream | SSE with byte-offset event IDs and JSON-encoded log chunks. Reconnection accepts `Last-Event-ID`. `?tail=BYTES` starts at the last lines of a long log. |
 | GET /api/prompts | Returns filename, chain, numeric order, validation and metadata. |
 | GET /api/prompts/{name} | Returns `name` and `content`. |
