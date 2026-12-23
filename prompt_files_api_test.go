@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -91,6 +93,7 @@ func TestPromptFilesAPI(t *testing.T) {
 	t.Run("paths", testPromptFilesAPIPaths)
 	t.Run("swapped parent", testPromptFilesAPISwappedParent)
 	t.Run("limits", testPromptFilesAPILimits)
+	t.Run("durable upload", testPromptFilesAPIDurable)
 	t.Run("missing prompt", testPromptFilesAPIMissingPrompt)
 	t.Run("concurrent uploads", testPromptFilesAPIConcurrentUploads)
 	t.Run("request guards", testPromptFilesAPIRequestGuards)
@@ -310,6 +313,37 @@ func testPromptFilesAPILimits(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(s.folder("inbox"), "one.files", "two.txt")); !os.IsNotExist(err) {
 		t.Fatalf("refused upload was committed: %v", err)
+	}
+}
+
+// An upload answers 200 only after the folder of the file and every folder it
+// made are synced, and a folder that cannot be synced fails it.
+func testPromptFilesAPIDurable(t *testing.T) {
+	s := quietSettings(t, nil)
+	scheduleFile(t, s, "one.md", "One")
+	e := idleEngine(t, s)
+	var synced []string
+	failing := false
+	original := syncFilesFolder
+	t.Cleanup(func() { syncFilesFolder = original })
+	syncFilesFolder = func(dir *filesDir) error {
+		synced = append(synced, filepath.Clean(dir.Name()))
+		if failing {
+			return errors.New("injected sync failure")
+		}
+		return original(dir)
+	}
+	filesAnswer(t, filesRequest(e, http.MethodPut, "/api/prompts/one.md/files/nested/deeper/data.txt", strings.NewReader("first")), http.StatusOK, "")
+	inbox := filepath.Clean(s.folder("inbox"))
+	for _, want := range []string{inbox, filepath.Join(inbox, "one.files"), filepath.Join(inbox, "one.files", "nested"), filepath.Join(inbox, "one.files", "nested", "deeper")} {
+		if !slices.Contains(synced, want) {
+			t.Fatalf("upload did not sync %s: %q", want, synced)
+		}
+	}
+	synced, failing = nil, true
+	response := filesRequest(e, http.MethodPut, "/api/prompts/one.md/files/nested/deeper/data.txt", strings.NewReader("second"))
+	if response.Code != http.StatusInternalServerError || !slices.Contains(synced, filepath.Join(inbox, "one.files", "nested", "deeper")) {
+		t.Fatalf("an upload whose folder was not synced answered %d after syncing %q: %s", response.Code, synced, response.Body)
 	}
 }
 

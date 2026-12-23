@@ -11,8 +11,9 @@
       CHECK: make test-only TESTS="TestPromptContext"
 - [ ] Review R1.5: prompts that map to the same files stem cannot mutate one another's attachments.
       CHECK: make test-only TESTS="TestPromptFilesRename TestPromptFilesDelete TestPromptFilesAPI"
-- [ ] Review R1.6: successful prompt-file uploads durably commit the file and newly-created directories.
-      CHECK: make test-only TESTS="TestPromptFilesAPI"
+- [x] Review R1.6: successful prompt-file uploads durably commit the file and newly-created directories.
+      CHECK: make test-only TESTS="TestPromptFilesAPI TestPromptFilesStore"
+      EVIDENCE: 2026-12-23, exit 0; TestPromptFilesAPI/durable_upload failed first with no folder synced.
 - [ ] Every review finding has an evidence-based reply and a per-finding commit when fixed.
       CHECK: jq -e 'length == 6 and all(.[]; (.id | test("^R1\\.[1-6]$")) and (.outcome | IN("fixed", "not_a_bug", "wont_fix")) and (.reply | length > 0))' ../../.wt-nightagent/.runs/overnight-2026-12-22/reviews/pr16-r1.replies.json
 - [ ] The required critical path passes and the worktree is clean.

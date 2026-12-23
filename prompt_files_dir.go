@@ -7,6 +7,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -26,6 +27,19 @@ import (
 type filesDir struct{ r *os.Root }
 
 func (d *filesDir) Close() error { return d.r.Close() }
+
+// Name is the path the folder was opened by.
+func (d *filesDir) Name() string { return d.r.Name() }
+
+// syncFilesFolder makes the names in dir durable. Tests replace it.
+var syncFilesFolder = func(dir *filesDir) error {
+	f, err := dir.r.Open(".")
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Sync()
+}
 
 var (
 	filesRouteResolved = func() {}       // test hook: a route has opened the folder of its file
@@ -80,8 +94,8 @@ func openFilesChild(dir *filesDir, name string, info fs.FileInfo, rel string) (*
 }
 
 // openFilesBelow opens the folder rel below dir ("" is dir itself) as a new
-// handle. With create, a missing folder is made (0750); made lists the folders
-// it made, parents first.
+// handle. With create, a missing folder is made (0750) and synced into its
+// parent; made lists the folders it made, parents first.
 func openFilesBelow(dir *filesDir, rel string, create bool) (*filesDir, []string, error) {
 	self, err := dir.r.OpenRoot(".")
 	if err != nil {
@@ -97,8 +111,11 @@ func openFilesBelow(dir *filesDir, rel string, create bool) (*filesDir, []string
 		name := strings.Join(parts[:i+1], "/")
 		info, err := current.r.Lstat(part)
 		if create && errors.Is(err, fs.ErrNotExist) {
+			// The parent is synced at once, so a folder made here is durable
+			// before anything is put in it.
 			if err = current.r.Mkdir(part, 0750); err == nil {
 				made = append(made, name)
+				err = syncFilesFolder(current)
 			}
 			if err == nil || errors.Is(err, fs.ErrExist) {
 				info, err = current.r.Lstat(part)
@@ -218,7 +235,8 @@ func removeFilesEntry(root *filesDir, rel string, folders bool) error {
 // files folder of a waiting prompt, replacing a file of that name. The folders
 // on the way are opened or made one at a time, never through a link. The
 // rename names its target from the inbox handle, so it cannot leave the inbox,
-// and the file must then be in the folder that was checked.
+// and the file must then be in the folder that was checked. Its folder is
+// synced before success, as atomic does; tmp must be synced already.
 func placeFile(inbox, folder, rel, tmp string) error {
 	box, err := openFilesTop(inbox, "bad_name")
 	if err != nil {
@@ -254,6 +272,9 @@ func placeFile(inbox, folder, rel, tmp string) error {
 	}
 	if after, err := dir.r.Lstat(name); err != nil || !os.SameFile(before, after) {
 		return &filesError{Why: "unreadable", Path: rel}
+	}
+	if err := syncFilesFolder(dir); err != nil {
+		return fmt.Errorf("%w: %w", errUnsynced, err)
 	}
 	return nil
 }

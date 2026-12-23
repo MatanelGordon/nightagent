@@ -394,7 +394,7 @@ func (f folderFiles) PutFile(ctx context.Context, name, rel string, r io.Reader,
 		err = &filesError{Why: "too_large", Path: rel, Limit: max}
 	}
 	if err == nil {
-		err = tmp.Chmod(0640)
+		err = errors.Join(tmp.Chmod(0640), tmp.Sync())
 	}
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
