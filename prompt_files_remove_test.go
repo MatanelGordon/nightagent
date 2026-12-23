@@ -68,7 +68,9 @@ func TestPromptFilesRemoval(t *testing.T) {
 		root := addPromptFiles(t, s, "report.md", map[string]string{"locked/data.txt": "old"})
 		locked := filepath.Join(root, "locked")
 		must(t, os.Chmod(locked, 0500))
-		t.Cleanup(func() { _ = filepath.Walk(s.folder("inbox"), func(path string, info os.FileInfo, err error) error { return os.Chmod(path, 0750) }) })
+		t.Cleanup(func() {
+			_ = filepath.Walk(s.folder("inbox"), func(path string, info os.FileInfo, err error) error { return os.Chmod(path, 0750) })
+		})
 		e := idleEngine(t, s)
 		if reply := send(e, http.MethodDelete, "/api/prompts/report.md", "{}", nil); reply.Code != http.StatusOK || exists(filepath.Join(s.folder("inbox"), "report.md")) {
 			t.Fatalf("delete answered %d: %s", reply.Code, reply.Body)
