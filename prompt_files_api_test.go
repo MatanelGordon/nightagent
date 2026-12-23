@@ -89,6 +89,7 @@ func TestPromptFilesAPI(t *testing.T) {
 	t.Run("queue", testPromptFilesAPIQueue)
 	t.Run("history", testPromptFilesAPIHistory)
 	t.Run("paths", testPromptFilesAPIPaths)
+	t.Run("swapped parent", testPromptFilesAPISwappedParent)
 	t.Run("limits", testPromptFilesAPILimits)
 	t.Run("missing prompt", testPromptFilesAPIMissingPrompt)
 	t.Run("concurrent uploads", testPromptFilesAPIConcurrentUploads)
@@ -229,6 +230,68 @@ func testPromptFilesAPIPaths(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(outside, "secret")); err != nil || string(got) != "secret" {
 		t.Fatalf("root link changed outside file to %q: %v", got, err)
 	}
+}
+
+// swapFilesParent renames nested to checked and links nested to outside the
+// first time a route has opened the folder of its file.
+func swapFilesParent(t *testing.T, root, outside string) {
+	original := filesRouteResolved
+	t.Cleanup(func() { filesRouteResolved = original })
+	filesRouteResolved = func() {
+		filesRouteResolved = func() {}
+		must(t, os.Rename(filepath.Join(root, "nested"), filepath.Join(root, "checked")))
+		must(t, os.Symlink(outside, filepath.Join(root, "nested")))
+	}
+}
+
+func testPromptFilesAPISwappedParent(t *testing.T) {
+	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+		t.Run(method, func(t *testing.T) {
+			s := quietSettings(t, nil)
+			root := filesPrompt(t, s, "one.md", map[string][]byte{"nested/data.txt": []byte("inside")})
+			outside := t.TempDir()
+			write(t, filepath.Join(outside, "data.txt"), "outside")
+			swapFilesParent(t, root, outside)
+			response := filesRequest(idleEngine(t, s), method, "/api/prompts/one.md/files/nested/data.txt", strings.NewReader("new"))
+			if got, err := os.ReadFile(filepath.Join(outside, "data.txt")); err != nil || string(got) != "outside" {
+				t.Fatalf("%s through a replaced parent changed the outside file to %q: %v (answered %d)", method, got, err, response.Code)
+			}
+			checked, err := os.ReadFile(filepath.Join(root, "checked", "data.txt"))
+			switch method {
+			case http.MethodGet:
+				if response.Code != http.StatusOK || response.Body.String() != "inside" {
+					t.Fatalf("download followed a replacement parent: %d %q", response.Code, response.Body.String())
+				}
+			case http.MethodPut:
+				if response.Code == http.StatusOK && string(checked) != "new" || response.Code != http.StatusOK && response.Code != http.StatusBadRequest {
+					t.Fatalf("upload answered %d and left %q: %v", response.Code, checked, err)
+				}
+			case http.MethodDelete:
+				if response.Code != http.StatusOK || !os.IsNotExist(err) {
+					t.Fatalf("delete answered %d and left %q: %v", response.Code, checked, err)
+				}
+			}
+		})
+	}
+	t.Run("walk", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		root := filesPrompt(t, s, "one.md", map[string][]byte{"a/b/data.txt": []byte("inside")})
+		outside := t.TempDir()
+		writeFilesTree(t, outside, map[string][]byte{"b/secret.txt": []byte("outside")})
+		original := filesWalkOpened
+		t.Cleanup(func() { filesWalkOpened = original })
+		filesWalkOpened = func(rel string) {
+			if rel == "a" {
+				filesWalkOpened = original
+				must(t, os.Rename(filepath.Join(root, "a"), filepath.Join(root, "moved")))
+				must(t, os.Symlink(outside, filepath.Join(root, "a")))
+			}
+		}
+		answer := filesAnswer(t, filesRequest(idleEngine(t, s), http.MethodGet, "/api/prompts/one.md/files", nil), http.StatusOK, "")
+		if items := fileItemValues(t, answer); answer["issue"] != nil || len(items) != 1 || items["a/b/data.txt"] != 6 {
+			t.Fatalf("a walk followed a replacement folder: %v", answer)
+		}
+	})
 }
 
 func testPromptFilesAPILimits(t *testing.T) {
