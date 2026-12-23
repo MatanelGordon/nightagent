@@ -67,7 +67,8 @@
     else loadingMore = true;
     try {
       const result = await listHistory({ q: query, status, run: runFilter, cursor: reset ? '' : cursor });
-      merge(result.items, reset);
+      // A reply without items (an older service, a proxy page) lists nothing rather than breaking the tab.
+      merge(Array.isArray(result.items) ? result.items : [], reset);
       cursor = result.next_cursor || '';
       keepDays = result.keep_days;
       retentionIssue = result.retention_issue || '';

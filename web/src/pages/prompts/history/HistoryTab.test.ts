@@ -82,6 +82,13 @@ describe('HistoryTab', () => {
     expect(screen.getByRole('link', { name: 'Show every run' })).toHaveAttribute('href', '#prompts/history');
   });
 
+  it('lists nothing, without breaking, when the reply has no items', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(json({ keep_days: 7 }));
+    render(HistoryTab);
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Prompt history' })).toHaveAttribute('aria-busy', 'false'));
+    expect(screen.queryByRole('table', { name: 'Prompt history' })).toBeNull();
+  });
+
   it('hands selected kept steps from one run to the scheduler', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const onschedule = vi.fn();
