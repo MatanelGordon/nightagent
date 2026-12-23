@@ -6,18 +6,29 @@
 
   export let row: LogRow | null = null;
   export let info: LogsInfo | null = null;
+  export let rawError = '';
+  export let outputNote = '';
+  export let stepStart = 0;
+  export let rangeFrom = 0;
+  export let hidden = false;
   export let open = false;
   export let onclose: () => void = () => undefined;
   export let onnarrow: (filter: LogFilter) => void = () => undefined;
   export let onask: (text: string) => void = () => undefined;
   export let onfailed: (row: LogRow) => void = () => undefined;
   export let onraw: (row: LogRow, view: 'text' | 'line') => void = () => undefined;
+  export let onloadstep: (row: LogRow) => void = () => undefined;
+  export let onclear: () => void = () => undefined;
 
+  const hintFor = (registry: LogEventInfo | undefined, data: Record<string, unknown>) => registry?.hint || Object.entries(registry?.hints || {}).find(([condition]) => {
+    const [key, value] = condition.split('=');
+    return String(data[key]) === value;
+  })?.[1] || '';
   let copied = '';
   let back: HTMLButtonElement;
   $: registry = (info?.events || []).find((item) => item.name === row?.event) as LogEventInfo | undefined;
   $: data = row?.data && typeof row.data === 'object' ? row.data as Record<string, unknown> : {};
-  $: hint = registry?.hint || Object.entries(registry?.hints || {}).find(([condition]) => { const [key, value] = condition.split('='); return String(data[key]) === value; })?.[1] || '';
+  $: hint = hintFor(registry, data);
   $: zone = String(info?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone);
   $: fields = row ? Object.entries({ run: row.run, step: row.step, session: row.session, schedule: row.schedule, src: row.src, ...data }).filter(([, value]) => value !== null && value !== undefined && value !== '' && typeof value !== 'object') : [];
   $: if (open && row && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 619px)').matches) void tick().then(() => back?.focus());
@@ -33,13 +44,17 @@
 <svelte:window on:keydown={keydown} />
 {#if open && row}
   <div role="dialog" aria-modal="true" aria-label={`Details of row ${row.id}`} class="logs-details fixed inset-y-0 right-0 z-40 flex min-h-0 w-full flex-col bg-ink-800 tab:w-[440px] tab:border-l tab:border-line-strong tab:shadow-float desk:static desk:z-auto desk:w-auto desk:rounded-panel desk:border desk:border-line desk:shadow-none">
-    <header class="flex h-12 flex-none items-center gap-2 border-b border-line px-2 desk:px-4"><button bind:this={back} type="button" class="btn-quiet desk:hidden" aria-label="Back" on:click={onclose}><Icon name="back" />Back</button><span class="font-mono text-[12px] text-faint">Row #{row.id}</span><button type="button" class="btn-icon ml-auto hidden desk:inline-grid desk:-mr-2" aria-label="Close details" on:click={onclose}><Icon name="x" /></button></header>
+    <header class="flex h-12 flex-none items-center gap-2 border-b border-line px-2 desk:px-4"><button bind:this={back} type="button" class="btn-quiet desk:hidden" aria-label="Back" on:click={onclose}>← Back</button><span class="font-mono text-[12px] text-faint">Row #{row.id}</span><button type="button" class="btn-icon ml-auto hidden desk:inline-grid desk:-mr-2" aria-label="Close details" on:click={onclose}><Icon name="x" /></button></header>
     <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
       <section><p class="st"><i class={`dot ${row.level === 'error' ? 'bg-bad' : row.level === 'warn' ? 'bg-warn' : 'bg-info'}`}></i><span class:text-bad={row.level === 'error'}>{row.level}</span><span class="text-faint">· {shortTime(row.ts, zone, true)}.{String(new Date(row.ts).getMilliseconds()).padStart(3, '0')}</span></p><h2 class="mt-1.5 font-mono text-[15px] font-semibold text-fg">{row.event}</h2>{#if registry?.meaning}<p class="mt-1 text-[13px] text-muted">{registry.meaning}</p>{/if}</section>
       <p class="rounded-ctl border border-line bg-ink-950 px-3 py-2.5 font-mono text-[12px] leading-relaxed text-fg">{row.message}</p>
       {#if row.event === 'session.tool_failed' && data.input}<p class="text-[13px] text-muted">The command: <code>{String(data.input)}</code></p>{/if}
       {#if row.exact === 0}<p class="text-[12px] text-faint">≈ The time of this row is estimated. Its session line has no time of its own.</p>{/if}
-      {#if hint}<section class="border-l-2 border-accent/70 pl-3" aria-labelledby={`what-to-do-${row.id}`}><h3 id={`what-to-do-${row.id}`} class="text-[11px] font-semibold uppercase tracking-wider text-faint">What to do</h3><p class="mt-1 text-[13px] text-fg">{hint}</p></section>{/if}
+      {#if rawError}<p class="logs-raw text-[13px] text-bad" role="alert">{rawError}</p>{/if}
+      {#if outputNote}<p class="text-[13px] text-muted">{outputNote}</p>{/if}
+      {#if stepStart > 0 && rangeFrom > stepStart}<div class="space-y-2 text-[13px] text-muted"><p>This step began before the range, at {shortTime(stepStart, zone, true)}.</p><button type="button" class="btn" on:click={() => onloadstep(row!)}>Load the whole step</button></div>{/if}
+      {#if hidden}<div class="space-y-2 text-[13px] text-muted"><p>The current filter hides this row.</p><button type="button" class="btn" on:click={onclear}>Clear filters</button></div>{/if}
+      {#if hint}<section class="border-l-2 border-accent/70 pl-3" aria-labelledby={`what-to-do-${row.id}`}><h3 id={`what-to-do-${row.id}`} class="text-[11px] font-semibold uppercase tracking-wider text-faint">What to do</h3><p class="mt-1 text-[13px] text-fg"><span class="sr-only">What to do:</span>{' '}{hint}</p></section>{/if}
       {#if fields.length}<section aria-labelledby={`fields-${row.id}`}><h3 id={`fields-${row.id}`} class="mb-2 text-[11px] font-semibold uppercase tracking-wider text-faint">Fields</h3><dl class="kv gap-x-5 font-mono text-[12px]">{#each fields as [name, value]}<dt>{name}</dt><dd>{String(value)}</dd>{/each}</dl></section>{/if}
       {#if Array.isArray(data.last_lines) || typeof data.last_lines === 'string'}<section aria-labelledby={`last-lines-${row.id}`}><h3 id={`last-lines-${row.id}`} class="mb-2 text-[11px] font-semibold uppercase tracking-wider text-faint">Last lines</h3><pre class="overflow-x-auto rounded-ctl border border-line bg-ink-950 px-3 py-2 font-mono text-[11.5px] leading-[18px] text-muted">{Array.isArray(data.last_lines) ? data.last_lines.join('\n') : data.last_lines}</pre></section>{/if}
     </div>

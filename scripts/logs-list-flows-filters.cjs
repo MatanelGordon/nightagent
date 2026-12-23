@@ -130,8 +130,8 @@ async function filters(t, width) {
   await listed(page, calm.length);
   const newest = Date.now() - 3 * 24 * HOUR;
   page.serve('info', real => ({...real, log: {...real.log, newest: new Date(newest).toISOString()}}));
-  await page.reload();
   page.serve('range', () => body(stateLine(runs[0], times), []));
+  await page.reload();
   await settled(page);
   const range = await state(page);
   await list.getByRole('heading', {name: 'No records between ' + whenText(range.range.from) + ' and ' + whenText(range.range.to) + '.'}).waitFor();

@@ -6,10 +6,15 @@
 
   export let db: LogsDB;
   export let count = 0;
+  export let revision = 0;
   export let loading = false;
   export let error = '';
   export let selected: LogRow | null = null;
   export let onselect: (row: LogRow) => void = () => undefined;
+  export let emptyTitle = 'No records in this range';
+  export let emptyDescription = 'Choose another time or include another source.';
+  export let emptyAction = '';
+  export let onemptyaction: () => void = () => undefined;
 
   const DEFAULT_ROW = 36;
   const CAP = 4_000_000;
@@ -24,13 +29,15 @@
   let ready = false;
   let pendingFocus = false;
   let priorCount = count;
+  let priorRevision = revision;
   let unseen = 0;
 
   $: height = Math.min(CAP, count * rowHeight);
   $: zone = db.state.range?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  $: if (ready && count !== priorCount) {
+  $: if (ready && (count !== priorCount || revision !== priorRevision)) {
     if (count > priorCount && viewport?.scrollTop > rowHeight / 2) unseen += count - priorCount;
     priorCount = count;
+    priorRevision = revision;
     void loadAt(active);
   }
 
@@ -48,8 +55,14 @@
   }
 
   async function loadAt(place: number) {
-    if (!count) { rows = []; first = 0; offset = 0; return; }
     const version = ++request;
+    if (viewport) delete viewport.dataset.drawn;
+    if (!count) {
+      rows = []; first = 0; offset = 0;
+      await tick();
+      if (version === request && viewport) viewport.dataset.drawn = String(Math.round(viewport.scrollTop));
+      return;
+    }
     const visible = Math.max(12, Math.ceil((viewport?.clientHeight || 432) / rowHeight));
     const from = Math.max(0, Math.min(count - 1, place) - BUFFER);
     const to = Math.min(count, from + visible + BUFFER * 2);
@@ -69,6 +82,7 @@
     }
     offset = virtualWindowTop({ count, first, rendered: rows.length, renderedHeight: viewport?.querySelector<HTMLElement>('.logs-rows')?.getBoundingClientRect().height, rowHeight, scrollTop, viewportHeight: viewport?.clientHeight || 432, place: screenPlace(scrollTop) });
     await tick();
+    if (version !== request) return;
     if (viewport) viewport.dataset.drawn = String(Math.round(viewport.scrollTop));
     if (pendingFocus) {
       pendingFocus = false;
@@ -124,15 +138,15 @@
     </div>
     {#if error}<div class="grid flex-1 place-items-center p-6 text-center" role="alert"><div><h2 class="text-[15px] font-semibold text-bad">The log could not be loaded</h2><p class="mt-1 text-muted">{error}</p></div></div>
     {:else if loading && !count}<div class="grid flex-1 place-items-center p-6 text-muted" role="status">Loading log rows</div>
-    {:else if !count}<div class="grid flex-1 place-items-center p-6 text-center" role="status"><div><h2 class="text-[15px] font-semibold text-fg">No records in this range</h2><p class="mt-1 text-muted">Choose another time or include another source.</p></div></div>
     {:else}
-      <div bind:this={viewport} role="rowgroup" class="logs-viewport relative max-h-[60vh] min-h-0 flex-1 overflow-y-auto desk:max-h-none" on:scroll={scroll}>
-        <div class="logs-space relative" style={`height:${height}px`}>
+      <div bind:this={viewport} role="rowgroup" class={`logs-viewport relative max-h-[60vh] min-h-0 flex-1 overflow-y-auto ${selected ? 'desk:max-h-[360px]' : 'desk:max-h-none'}`} on:scroll={scroll}>
+        {#if !count}<div class="grid min-h-[320px] place-items-center p-6 text-center" role="status"><div><h2 class="text-[15px] font-semibold text-fg">{emptyTitle}</h2>{#if emptyDescription}<p class="mt-1 text-muted">{emptyDescription}</p>{/if}{#if emptyAction}<button type="button" class="btn mt-3" on:click={onemptyaction}>{emptyAction}</button>{/if}</div></div>
+        {:else}<div class="logs-space relative" style={`height:${height}px`}>
           <div class="logs-rows absolute inset-x-0" style={`transform:translateY(${offset}px)`}>
             {#each rows as row, index (row.id)}
               {@const place = first + index}
               <div role="row" aria-rowindex={place + 2} aria-selected={selected?.id === row.id} data-id={row.id} data-place={place} tabindex={place === active ? 0 : -1} on:focus={() => active = place} on:click={() => onselect(row)} on:keydown={(event) => keydown(event, place, row)} class="logs-row grid min-h-11 min-w-0 cursor-pointer grid-cols-[60px_48px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:min-h-0 desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)] desk:items-center desk:py-0">
-                <span role="gridcell" class="logs-time text-faint" title={row.exact === 0 ? 'The time is estimated' : undefined}>{row.exact === 0 ? '≈ ' : ''}{clockTime(row.ts, zone)}<span class="hidden text-faint/70 desk:inline">.{String(new Date(row.ts).getMilliseconds()).padStart(3, '0')}</span></span>
+                <span role="gridcell" class="logs-time text-faint" title={row.exact === 0 ? 'The time is estimated' : undefined}>{row.exact === 0 ? '≈ ' : ''}{clockTime(row.ts, zone)}{#if row.exact !== 0}<span class="hidden text-faint/70 desk:inline">.{String(new Date(row.ts).getMilliseconds()).padStart(3, '0')}</span>{/if}</span>
                 <span role="gridcell" class={`logs-level inline-flex items-center gap-1.5 uppercase ${levelClass(row.level)}`}><i class={`dot ${dotClass(row.level)}`} aria-hidden="true"></i>{row.level}</span>
                 <span role="gridcell" class="logs-event truncate text-fg">{row.event}</span>
                 <span role="gridcell" class="logs-step col-span-2 truncate text-muted desk:col-span-1">{String(row.step || row.schedule || '').replace(/\.md$/, '') || '—'}</span>
@@ -141,7 +155,7 @@
               </div>
             {/each}
           </div>
-        </div>
+        </div>{/if}
         {#if unseen}<button type="button" class="logs-newest sticky bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-line-strong bg-ink-700 px-3 py-1.5 text-[12px] text-fg shadow-float" on:click={() => { unseen = 0; void go(0); }}>{unseen} newer {unseen === 1 ? 'row' : 'rows'} ↑</button>{/if}
       </div>
     {/if}

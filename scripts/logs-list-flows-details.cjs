@@ -122,7 +122,7 @@ async function detailsFlow(t, width, real) {
   const all = data.lines.length + data.sessionA.length + data.sessionB.length;
   await listed(page, all);
   // A session that was removed is said with its reason, and nothing is asked for.
-  await page.waitForFunction(id => typeof findRun === 'function' && findRun(id)?.steps[0]?.output, real.id);
+  await page.waitForFunction(([run, step]) => logsPage.info?.step_outputs?.[run + '/' + step], [real.id, STEP]);
   await (await reveal(page, '1a-check will be tried again')).click();
   const gone = 'The session of this step is gone: Removed after 7 days (' + whenText(removedAt) + ').';
   await details.getByText(gone).waitFor();
