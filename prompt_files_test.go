@@ -112,12 +112,27 @@ func TestPromptFilesWalk(t *testing.T) {
 			return strings.Join(append(parts, strings.Repeat("f", length)), "/")
 		}
 		root := filepath.Join(t.TempDir(), "input")
+		writePathFixture := func(name string, content []byte) {
+			path := filepath.Join(root, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(path), 0750); err != nil {
+				if errors.Is(err, syscall.ENAMETOOLONG) {
+					t.Skipf("filesystem refuses the path-length fixture: %v", err)
+				}
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, content, 0600); err != nil {
+				if errors.Is(err, syscall.ENAMETOOLONG) {
+					t.Skipf("filesystem refuses the path-length fixture: %v", err)
+				}
+				t.Fatal(err)
+			}
+		}
 		exact := pathOfLength(filesMaxPath)
-		writeFilesTree(t, root, map[string][]byte{exact: []byte("ok")})
+		writePathFixture(exact, []byte("ok"))
 		if _, err := filesWalk(root, filepath.Join(t.TempDir(), "copy"), filesLimits{MaxCount: 10, MaxBytes: 100}); err != nil {
 			t.Fatalf("%d-byte path: %v", filesMaxPath, err)
 		}
-		writeFilesTree(t, root, map[string][]byte{pathOfLength(filesMaxPath + 1): []byte("bad")})
+		writePathFixture(pathOfLength(filesMaxPath+1), []byte("bad"))
 		wantFilesError(t, func() error {
 			_, err := filesWalk(root, filepath.Join(t.TempDir(), "copy"), filesLimits{MaxCount: 10, MaxBytes: 100})
 			return err
@@ -184,7 +199,12 @@ func TestPromptFilesWalk(t *testing.T) {
 			t.Fatal(err)
 		}
 		bad := string([]byte{'b', 'a', 'd', 0xff})
-		must(t, os.WriteFile(filepath.Join(root, bad), []byte("bad"), 0600))
+		if err := os.WriteFile(filepath.Join(root, bad), []byte("bad"), 0600); err != nil {
+			if errors.Is(err, syscall.EILSEQ) {
+				t.Skipf("filesystem refuses the invalid UTF-8 fixture: %v", err)
+			}
+			t.Fatal(err)
+		}
 		wantFilesError(t, func() error {
 			_, err := filesWalk(root, filepath.Join(t.TempDir(), "copy"), filesLimits{MaxCount: 10, MaxBytes: 100})
 			return err
