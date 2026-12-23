@@ -3,15 +3,18 @@
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
   import Timeline from '../../lib/timeline/Timeline.svelte';
   import {
-    controlRun, controlStep, elapsed, formatInstant, getRoutedRun, graphFor, isTerminal, isTime,
-    maxAttempts, runState, runTrigger, stepState, type Fetcher, type Run
+    controlRun, controlStep, elapsed, formatInstant, getRoutedRun, isTerminal, isTime,
+    maxAttempts, runState, stepState, type Fetcher, type Run
   } from '../../lib/timeline/run-data';
   import { parseHash } from '../../lib/router';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
+  import Menu from '../../lib/ui/Menu.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import Tabs from '../../lib/ui/Tabs.svelte';
+  import { graphForRun } from './graph';
+  import { historyRemovedReason, runAgainHash, runTriggerLabel } from './presentation';
 
   export let title = 'Run';
   export let fetcher: Fetcher | undefined = undefined;
@@ -70,6 +73,16 @@
     confirmingCancel = false;
   }
 
+  function runAgain(choice: string) {
+    if (!run) return;
+    if (choice === 'choose') {
+      window.location.hash = '#prompts/history';
+      return;
+    }
+    const steps = choice === 'failed' ? failedAndSkipped : run.steps;
+    if (steps.length) window.location.hash = runAgainHash(run, steps);
+  }
+
   onMount(() => {
     readRoute();
     const hash = () => readRoute();
@@ -79,8 +92,15 @@
   });
 
   $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; readRoute(); void load(); }
-  $: graph = run ? graphFor(run) : { nodes: [], edges: [], lanes: [] };
+  $: graph = run ? graphForRun(run) : { nodes: [], edges: [], lanes: [] };
   $: failed = run?.steps.find((step) => step.status === 'failed');
+  $: failedAndSkipped = run?.steps.filter((step) => ['failed', 'skipped', 'not_started'].includes(step.status)) ?? [];
+  $: removedReason = run ? historyRemovedReason(run) : '';
+  $: runAgainItems = [
+    { value: 'all', label: 'All prompts', disabled: !!removedReason || !run?.steps.length },
+    { value: 'failed', label: 'Failed and skipped', disabled: !!removedReason || !failedAndSkipped.length },
+    { value: 'choose', label: 'Choose…', disabled: !!removedReason }
+  ];
   $: report = run?.steps.find((step) => step.report === 'ready');
   $: events = run ? run.steps.flatMap((step) => step.events.map((event) => ({ at: event.at, status: stepState(event.status), title: event.status, note: `${step.name}${event.note ? ` · ${event.note}` : ''}` }))).sort((a, b) => new Date(a.at).valueOf() - new Date(b.at).valueOf()) : [];
 </script>
@@ -100,16 +120,18 @@
           <div class="flex gap-1.5"><dt class="text-faint">Started</dt><dd class="text-muted">{formatInstant(run.started)}</dd></div>
           <div class="flex gap-1.5"><dt class="text-faint">Finished</dt><dd class="text-muted">{isTime(run.finished) ? formatInstant(run.finished) : 'not yet'}</dd></div>
           <div class="flex gap-1.5"><dt class="text-faint">Duration</dt><dd class="font-mono text-fg">{elapsed(run.started, run.finished)}</dd></div>
-          <div class="flex gap-1.5"><dt class="text-faint">Trigger</dt><dd class="text-muted">{runTrigger(run)}</dd></div>
+          <div class="flex gap-1.5"><dt class="text-faint">Trigger</dt><dd class="text-muted">{runTriggerLabel(run)}</dd></div>
           <div class="flex gap-1.5"><dt class="text-faint">Steps</dt><dd class="text-muted"><span class="font-mono text-fg">{run.steps.filter((step) => isTerminal(step.status)).length}/{run.steps.length}</span> finished</dd></div>
         </dl>
       </div>
       <div class="flex flex-wrap items-center gap-1">
-        {#if failed}<Button label="Retry failed" variant="primary" disabled={!!busy} onclick={() => act('retry', () => controlStep(run!.id, failed!.name, 'retry', fetcher))}><Icon name="retry" /></Button>{/if}
+        {#if failed}<Button label="Retry failed" variant="primary" disabled={!!busy || !!removedReason} onclick={() => act('retry', () => controlStep(run!.id, failed!.name, 'retry', fetcher))}><Icon name="retry" /></Button>{/if}
+        <Menu label="Run again" items={runAgainItems} onselect={runAgain} />
         {#if report}<a href={`#night/${encodeURIComponent(run.id)}`} class="btn-quiet"><Icon name="reports" />Open report</a>{/if}
         {#if !isTime(run.finished)}<Button label={run.paused ? 'Resume' : 'Pause'} variant="quiet" disabled={!!busy} onclick={() => act('pause', () => controlRun(run!.id, run!.paused ? 'resume' : 'pause', fetcher))}><Icon name={run.paused ? 'play' : 'pause'} /></Button><Button label="Cancel" variant="quiet" disabled={!!busy} onclick={() => confirmingCancel = true}><Icon name="x" /></Button>{/if}
       </div>
     </header>
+    {#if removedReason}<p class="mt-3 text-[12px] text-warn" role="status">{removedReason}</p>{/if}
 
     {#if confirmingCancel}
       <div class="float mt-3 flex flex-wrap items-center gap-3 p-3" role="alertdialog" aria-label="Cancel active steps" aria-describedby="cancel-run-help"><p id="cancel-run-help" class="min-w-0 flex-1 text-muted">Cancel every active step in this run? Finished work is kept.</p><Button label="Keep running" variant="quiet" onclick={() => confirmingCancel = false} /><Button label="Cancel active steps" disabled={busy === 'cancel'} onclick={cancelActive} /></div>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsPage from './SettingsPage.svelte';
@@ -11,7 +11,7 @@ const values = {
   report: { url: '', model: '', token: '••••••••', context_window: 64000, reasoning_effort: '' },
   logs: { level: 'info', keep_days: 30 },
   recurring: { enabled: true, scripts_enabled: true, scan_interval: '5s' },
-  folders: { share: 'share', inbox: 'inbox', scheduled: 'scheduled', results: 'results', responses: 'responses', logs: 'logs' },
+  folders: { share: 'share', inbox: 'inbox', scheduled: 'scheduled', results: 'results', responses: 'responses', logs: 'logs', schedule_by_name: true },
   server: { bind: '127.0.0.1', port: 8080, username: '', password: '', base_path: '/night' }
 };
 
@@ -82,5 +82,20 @@ describe('SettingsPage', () => {
     await user.click(screen.getByRole('tab', { name: 'Report model' }));
     await user.click(screen.getByRole('button', { name: 'Test connection' }));
     expect(await screen.findByRole('status')).toHaveTextContent(/Connected.*42 ms/);
+  });
+
+  it('saves the folder scheduling switch with the approved explanation', async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await user.click(await screen.findByRole('tab', { name: 'Folders' }));
+    const toggle = screen.getByRole('switch', { name: 'Schedule new inbox files by their names' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await user.click(screen.getByRole('button', { name: 'About Schedule new inbox files by their names' }));
+    expect(screen.getByRole('dialog', { name: 'Schedule new inbox files by their names' })).toHaveTextContent("On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you schedule them on the Prompts page or through the API.");
+    await user.click(toggle);
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ folders: { schedule_by_name: false } })
+    }));
   });
 });

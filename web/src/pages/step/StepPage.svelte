@@ -14,6 +14,7 @@
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import Tabs from '../../lib/ui/Tabs.svelte';
+  import { historyRemovedReason, runAgainHash, type HistoryStep } from '../run/presentation';
 
   export let title = 'Step';
   export let fetcher: Fetcher | undefined = undefined;
@@ -103,6 +104,8 @@
   $: finished = !!step && isTerminal(step.status);
   $: reportURL = step ? documentURL(`responses/${encodeURIComponent(runID)}/${encodeURIComponent(stem(step.name))}.html`) : '';
   $: outputNote = step?.output?.state === 'cut' ? `Stored up to ${step.output.limit_mb ?? 0} MB of an attempt.` : step?.output?.state === 'removed' ? `Removed after ${step.output.keep_days ?? 0} days.` : '';
+  $: removedReason = run ? historyRemovedReason(run) : '';
+  $: rerunOf = (step as HistoryStep | null)?.rerun_of;
 </script>
 
 <section data-route="step" aria-label={title} aria-busy={loading} class="min-w-0">
@@ -118,12 +121,15 @@
       <div class="mt-1 flex flex-wrap items-center gap-1 desk:col-start-3 desk:row-span-3 desk:row-start-1 desk:mt-0 desk:ml-5 desk:self-start">
         {#if finished}
           {#if rerunIntent}<Button label="Rerun chain from here" variant="primary" disabled={!!busy} onclick={() => confirmAction = 'rerun'}><Icon name="retry" /></Button>{:else}<Button label="Retry" variant="primary" disabled={!!busy} onclick={() => act('retry')}><Icon name="retry" /></Button>{/if}
+          {#if removedReason}<Button label="Run again" variant="quiet" disabled={true}><Icon name="play" /></Button>{:else}<a class="btn-quiet" href={runAgainHash(run, [step])}><Icon name="play" />Run again</a>{/if}
         {:else}<Button label="Cancel" disabled={!!busy} onclick={() => confirmAction = 'cancel'}><Icon name="x" /></Button>{/if}
         <a class="btn-quiet" href={`#logs/step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}><Icon name="logs" />Open in Logs</a>
       </div>
       {#if finalReason}<p class="mt-1 max-w-[80ch] text-[13px] text-muted desk:col-span-2">{finalReason}</p>{/if}
+      {#if rerunOf}<p class="text-[12px] text-faint desk:col-span-2">Rerun of <a class="font-mono text-muted hover:text-fg" href={`#step/${encodeURIComponent(rerunOf.run)}/${encodeURIComponent(rerunOf.step)}`}>{rerunOf.run}/{rerunOf.step}</a>{rerunOf.edited ? ' · edited' : ''}</p>{/if}
       <p class="text-[12px] text-faint desk:col-span-2">Chain {step.chain || 'default'} · {isTime(step.finished) ? `ended ${formatClock(step.finished)} after ${elapsed(step.started, step.finished)}` : `started ${formatClock(step.started)}`} · run <a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-muted hover:text-fg">{run.id}</a></p>
     </header>
+    {#if removedReason}<p class="mt-3 text-[12px] text-warn" role="status">{removedReason}</p>{/if}
 
     {#if confirmAction}
       <div class="float mt-3 flex flex-wrap items-center gap-3 p-3" role="alertdialog" aria-label={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'}><p class="min-w-0 flex-1 text-muted">{confirmAction === 'cancel' ? 'Cancel this active step? Its log and completed work are kept.' : 'Rerun this step and every following step in its chain? Existing results for those steps are replaced.'}</p><Button label="Go back" variant="quiet" onclick={() => confirmAction = ''} /><Button label={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'} disabled={!!busy} onclick={() => act(confirmAction as 'cancel' | 'rerun')} /></div>

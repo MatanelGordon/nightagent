@@ -24,7 +24,7 @@ const labels: Record<string, string> = {
   'report.url': 'Server URL', 'report.model': 'Model', 'report.token': 'Token', 'report.context_window': 'Context window', 'report.reasoning_effort': 'Reasoning effort', 'report.reserved_output': 'Reserved output', 'report.request_timeout': 'Request timeout', 'report.retry_interval': 'Retry a failed report after', 'report.parallel': 'Reports at the same time', 'report.chars_per_token': 'Characters per token', 'report.map_template': 'Part summary', 'report.reduce_template': 'Shorter summaries', 'report.final_template': 'Final summary', 'report.html_template': 'Report page',
   'logs.level': 'Level', 'logs.file_mb': 'Start a new file at', 'logs.keep_days': 'Keep log files for', 'logs.total_mb': 'All log files up to', 'logs.step_keep_days': 'Keep step output for', 'logs.step_max_mb': 'Output kept per attempt', 'logs.chat_context': 'Tokens per call', 'logs.chat_rounds': 'Lookups per question', 'logs.chat_template': 'Instructions',
   'recurring.enabled': 'Run recurring prompts', 'recurring.scripts_enabled': 'Allow script schedules', 'recurring.scan_interval': 'Look for changes every',
-  'folders.share': 'Share folder', 'folders.inbox': 'Inbox', 'folders.scheduled': 'Recurring prompts', 'folders.results': 'Results', 'folders.responses': 'Reports', 'folders.archive': 'Archive', 'folders.logs': 'NightAgent’s logs', 'folders.snapshot': 'When a run starts, inbox prompts', 'folders.run_id_format': 'Run names',
+  'folders.share': 'Share folder', 'folders.inbox': 'Inbox', 'folders.scheduled': 'Recurring prompts', 'folders.results': 'Results', 'folders.responses': 'Reports', 'folders.archive': 'Archive', 'folders.logs': 'NightAgent’s logs', 'folders.snapshot': 'When a run starts, inbox prompts', 'folders.run_id_format': 'Run names', 'folders.schedule_by_name': 'Schedule new inbox files by their names',
   'server.bind': 'Listen on', 'server.port': 'Port', 'server.username': 'User name', 'server.password': 'Password', 'server.base_path': 'Base path'
 };
 
@@ -39,6 +39,7 @@ const help: Record<string, string> = {
   'harness.extra_args': 'Flags added to every session. Quote words with spaces or use a JSON array.',
   'report.token': 'The bearer token. Leave the masked value unchanged to keep the saved secret.',
   'recurring.scripts_enabled': 'Only the host configuration may allow JavaScript schedules; this page shows its current value.',
+  'folders.schedule_by_name': "On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you schedule them on the Prompts page or through the API.",
   'server.password': 'The login password. Leave the masked value unchanged to keep the saved secret.'
 };
 
@@ -61,7 +62,7 @@ const order: Partial<Record<SectionID, string[]>> = {
   report: ['report.url', 'report.model', 'report.token', 'report.context_window', 'report.reasoning_effort', 'report.reserved_output', 'report.request_timeout', 'report.retry_interval', 'report.parallel', 'report.chars_per_token', 'report.map_template', 'report.reduce_template', 'report.final_template', 'report.html_template'],
   logs: ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'],
   recurring: ['recurring.enabled', 'recurring.scripts_enabled', 'recurring.scan_interval'],
-  folders: ['folders.share', 'folders.inbox', 'folders.scheduled', 'folders.results', 'folders.responses', 'folders.archive', 'folders.logs', 'folders.snapshot', 'folders.run_id_format', 'chains.pattern'],
+  folders: ['folders.share', 'folders.inbox', 'folders.scheduled', 'folders.results', 'folders.responses', 'folders.archive', 'folders.logs', 'folders.snapshot', 'folders.run_id_format', 'chains.pattern', 'folders.schedule_by_name'],
   server: ['server.bind', 'server.port', 'server.username', 'server.password', 'server.base_path']
 };
 

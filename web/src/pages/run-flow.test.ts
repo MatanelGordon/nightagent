@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import RunPage from './run/RunPage.svelte';
+import { graphForRun } from './run/graph';
 import RunsPage from './runs/RunsPage.svelte';
 import StepPage from './step/StepPage.svelte';
 import TonightPage from './tonight/TonightPage.svelte';
@@ -9,6 +10,7 @@ import NightPage from './viewer/NightPage.svelte';
 import PagePage from './viewer/PagePage.svelte';
 import RawPage from './viewer/RawPage.svelte';
 import ReportPage from './viewer/ReportPage.svelte';
+import { layoutChainGraph } from '../lib/flow/layout';
 
 const step = {
   name: '1a-budget.md', chain: 'a', slug: 'budget', status: 'failed', session: 'abc12345', harness: 'claude',
@@ -17,7 +19,7 @@ const step = {
   report: 'ready', report_at: '2026-12-21T22:46:39Z', page: false, options: {}
 };
 const run = { id: '2026-12-21_2239', started: '2026-12-21T22:39:02Z', finished: '2026-12-21T22:46:00Z', stop: '0001-01-01T00:00:00Z', cutoff: '0001-01-01T00:00:00Z', paused: false, steps: [step] };
-const status = { runs: [run], next: '2026-12-22T22:39:00Z', timezone: 'UTC', healthy: true, schedule: { start: '22:39', stop_after: '06:00' }, recurring: { enabled: true, next_at: '2026-12-22T06:30:00Z', waiting_count: 1, problem_count: 0 } };
+const status = { runs: [run], next: '2026-12-22T22:39:00Z', timezone: 'UTC', healthy: true, schedule: { start: '22:39', stop_after: '06:00' }, recurring: { enabled: true, next_at: '2026-12-22T06:30:00Z', waiting_count: 1, problem_count: 0 }, queue: { entries: 5, chains: 2, joins: 1 } };
 
 function fetcher(body: unknown = status, ok = true) {
   return vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(ok ? (
@@ -32,6 +34,43 @@ function fetcher(body: unknown = status, ok = true) {
 afterEach(() => { window.location.hash = ''; vi.restoreAllMocks(); });
 
 describe('run-flow pages', () => {
+  it('lays out joined runs by graph depth and keeps older runs in chain order', () => {
+    const joined = {
+      ...run,
+      steps: [
+        { ...step, name: '1a-plan.md', chain: 'a', status: 'done', after: [] },
+        { ...step, name: '1b-review.md', chain: 'b', status: 'done', after: [] },
+        { ...step, name: '2a-build.md', chain: 'a', status: 'done', after: ['1a-plan.md'] },
+        { ...step, name: '2b-test.md', chain: 'b', status: 'done', after: ['1b-review.md'] },
+        { ...step, name: '3a-join.md', chain: 'a', status: 'queued', after: ['2a-build.md', '2b-test.md'] }
+      ]
+    };
+    const graph = graphForRun(joined);
+    const layout = layoutChainGraph(graph.nodes, graph.lanes, graph.edges);
+    expect(layout.nodes.map(({ id, lane, order, position }) => ({ id, lane, order, position }))).toEqual([
+      { id: '1a-plan.md', lane: 'a', order: 0, position: { x: 176, y: 48 } },
+      { id: '1b-review.md', lane: 'b', order: 0, position: { x: 176, y: 204 } },
+      { id: '2a-build.md', lane: 'a', order: 1, position: { x: 480, y: 48 } },
+      { id: '2b-test.md', lane: 'b', order: 1, position: { x: 480, y: 204 } },
+      { id: '3a-join.md', lane: 'a', order: 2, position: { x: 784, y: 48 } }
+    ]);
+    expect(graph.edges.map(({ source, target }) => [source, target])).toEqual([
+      ['1a-plan.md', '2a-build.md'], ['1b-review.md', '2b-test.md'],
+      ['2a-build.md', '3a-join.md'], ['2b-test.md', '3a-join.md']
+    ]);
+
+    const older = { ...run, steps: [
+      { ...step, name: '1a-old.md', chain: 'a' },
+      { ...step, name: '1b-old.md', chain: 'b' },
+      { ...step, name: '2a-old.md', chain: 'a' }
+    ] };
+    const oldGraph = graphForRun(older);
+    expect(oldGraph.nodes.map(({ id, order }) => [id, order])).toEqual([
+      ['1a-old.md', 0], ['1b-old.md', 0], ['2a-old.md', 1]
+    ]);
+    expect(oldGraph.edges.map(({ source, target }) => [source, target])).toEqual([['1a-old.md', '2a-old.md']]);
+  });
+
   it('Tonight renders loading, empty, error and real run data', async () => {
     const pending = new Promise<Response>(() => undefined);
     const view = render(TonightPage, { fetcher: vi.fn(() => pending), poll: false });
@@ -43,6 +82,7 @@ describe('run-flow pages', () => {
     await view.rerender({ fetcher: fetcher(), poll: false });
     await waitFor(() => expect(screen.getByRole('link', { name: '2026-12-21_2239' })).toBeVisible());
     expect(screen.getByText('Needs attention')).toBeVisible();
+    expect(screen.getByText('5 prompts · 2 chains · 1 join')).toBeVisible();
   });
 
   it('Runs filters failures, opens a row and paginates with the real API shape', async () => {
@@ -52,6 +92,50 @@ describe('run-flow pages', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: /Failed/ }));
     expect(screen.getByRole('link', { name: run.id })).toHaveAttribute('href', `#run/${run.id}`);
     expect(screen.getByRole('button', { name: /Failed/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('link', { name: 'Run again' })).toHaveAttribute('href', `#prompts/add/history/${run.id}/${step.name}`);
+  });
+
+  it('Runs labels old and rerun triggers and disables removed prompt copies', async () => {
+    const archived = { ...run, id: '2026-12-20_2200', trigger: 'rerun', archive: { state: 'removed', at: '2026-12-29T00:00:00Z', keep_days: 7 } };
+    render(RunsPage, { fetcher: fetcher({ items: [run, archived], next_cursor: null }), poll: false });
+    await waitFor(() => expect(screen.getByRole('table', { name: 'Runs, newest first' })).toBeVisible());
+    const rows = screen.getAllByRole('row');
+    const legacyRow = rows.find((row) => within(row).queryByRole('link', { name: run.id }));
+    const archivedRow = rows.find((row) => within(row).queryByRole('link', { name: archived.id }));
+    expect(within(legacyRow!).getByText('Nightly or Run now')).toBeVisible();
+    expect(within(archivedRow!).getByText('Rerun')).toBeVisible();
+    expect(within(archivedRow!).getByRole('button', { name: 'Run again' })).toBeDisabled();
+    expect(within(archivedRow!).getByRole('button', { name: 'Run again' })).toHaveAttribute('title', 'Prompts removed after 7 days.');
+  });
+
+  it('Run again stays distinct from in-place Retry and explains removed prompt copies', async () => {
+    window.location.hash = `#run/${run.id}`;
+    const page = render(RunPage, { fetcher: fetcher(run), poll: false });
+    await waitFor(() => expect(screen.getByRole('heading', { name: run.id })).toBeVisible());
+    expect(screen.getByRole('button', { name: 'Retry failed' })).toBeVisible();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Run again' }));
+    const menu = screen.getByRole('menu', { name: 'Run again' });
+    expect(within(menu).getByRole('menuitem', { name: 'All prompts' })).toBeEnabled();
+    expect(within(menu).getByRole('menuitem', { name: 'Failed and skipped' })).toBeEnabled();
+    expect(within(menu).getByRole('menuitem', { name: 'Choose…' })).toBeEnabled();
+    await userEvent.setup().click(within(menu).getByRole('menuitem', { name: 'Failed and skipped' }));
+    expect(window.location.hash).toBe(`#prompts/add/history/${run.id}/${step.name}`);
+    page.unmount();
+
+    window.location.hash = `#run/${run.id}`;
+    const all = render(RunPage, { fetcher: fetcher(run), poll: false });
+    await waitFor(() => expect(screen.getByRole('heading', { name: run.id })).toBeVisible());
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Run again' }));
+    await userEvent.setup().click(within(screen.getByRole('menu', { name: 'Run again' })).getByRole('menuitem', { name: 'All prompts' }));
+    expect(window.location.hash).toBe(`#prompts/add/history/${run.id}/${step.name}`);
+    all.unmount();
+
+    window.location.hash = `#run/${run.id}`;
+    render(RunPage, { fetcher: fetcher({ ...run, archive: { state: 'removed', at: '2026-12-29T00:00:00Z', keep_days: 7 } }), poll: false });
+    await waitFor(() => expect(screen.getByText('Prompts removed after 7 days.')).toBeVisible());
+    expect(screen.getByRole('button', { name: 'Retry failed' })).toBeDisabled();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Run again' }));
+    expect(within(screen.getByRole('menu', { name: 'Run again' })).getByRole('menuitem', { name: 'All prompts' })).toBeDisabled();
   });
 
   it('Run switches Steps and Events with End/Home and asks before canceling', async () => {
@@ -101,6 +185,21 @@ describe('run-flow pages', () => {
     const details = screen.getByRole('tabpanel', { name: 'Details' });
     expect(within(details).getByText('abc12345')).toBeVisible();
     expect(within(details).getByRole('list', { name: 'Step timeline' })).toBeVisible();
+  });
+
+  it('Step offers Run again beside Retry and disables it when history was removed', async () => {
+    window.location.hash = `#step/${run.id}/${step.name}`;
+    const view = render(StepPage, { fetcher: fetcher(run), poll: false, connect: () => (async function* () {})() });
+    await waitFor(() => expect(screen.getByRole('heading', { name: step.name })).toBeVisible());
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Run again' })).toHaveAttribute('href', `#prompts/add/history/${run.id}/${step.name}`);
+    view.unmount();
+
+    window.location.hash = `#step/${run.id}/${step.name}`;
+    render(StepPage, { fetcher: fetcher({ ...run, archive: { state: 'removed', at: '2026-12-29T00:00:00Z', keep_days: 7 } }), poll: false, connect: () => (async function* () {})() });
+    await waitFor(() => expect(screen.getByRole('heading', { name: step.name })).toBeVisible());
+    expect(screen.getByRole('button', { name: 'Run again' })).toBeDisabled();
+    expect(screen.getByText('Prompts removed after 7 days.')).toBeVisible();
   });
 
   it('Viewer loads reports inside the app and announces an unavailable document', async () => {

@@ -6,15 +6,20 @@
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import {
-    controlRun, controlStep, duration, elapsed, formatClock, formatInstant, getStatus, graphFor, isTime,
-    runState, runTrigger, startRun, stepState, type Fetcher, type Run, type StatusResponse
+    controlRun, controlStep, duration, elapsed, formatClock, formatInstant, getStatus, isTime,
+    runState, startRun, stepState, type Fetcher, type Run, type StatusResponse
   } from '../../lib/timeline/run-data';
+  import { graphForRun } from '../run/graph';
+  import { runTriggerLabel } from '../run/presentation';
+
+  type QueueStatus = { entries: number; chains: number; joins: number };
+  type TonightStatus = StatusResponse & { queue?: QueueStatus };
 
   export let title = 'Tonight';
   export let fetcher: Fetcher | undefined = undefined;
   export let poll = true;
 
-  let status: StatusResponse | null = null;
+  let status: TonightStatus | null = null;
   let loading = true;
   let error = '';
   let busy = '';
@@ -27,7 +32,7 @@
     try {
       const next = await getStatus(fetcher);
       if (version !== loadVersion) return;
-      status = next;
+      status = next as TonightStatus;
       error = '';
     } catch (caught) {
       if (version !== loadVersion) return;
@@ -52,7 +57,7 @@
 
   $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; void load(); }
   $: run = status?.runs.filter((item) => !isTime(item.finished)).at(-1) ?? status?.runs[0] ?? null;
-  $: graph = run ? graphFor(run) : { nodes: [], edges: [], lanes: [] };
+  $: graph = run ? graphForRun(run) : { nodes: [], edges: [], lanes: [] };
   $: attention = run?.steps.filter((step) => ['failed', 'waiting_for_budget', 'canceled', 'not_started'].includes(step.status)) ?? [];
   $: latestEvents = run ? run.steps.flatMap((step) => step.events.map((event) => ({ ...event, step: step.name }))).sort((a, b) => new Date(b.at).valueOf() - new Date(a.at).valueOf()).slice(0, 5) : [];
   $: finished = run?.steps.filter((step) => ['done', 'failed', 'skipped', 'not_started', 'canceled'].includes(step.status)).length ?? 0;
@@ -79,7 +84,7 @@
         <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           <Status state={runState(run)} detail={run.paused ? 'Paused' : ''} />
           <a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-[13px] text-fg underline decoration-line-strong underline-offset-4 hover:decoration-accent">{run.id}</a>
-          <span class="text-[12px] text-faint">{runTrigger(run)} · {run.steps.length} {run.steps.length === 1 ? 'step' : 'steps'} in {graph.lanes.length} {graph.lanes.length === 1 ? 'chain' : 'chains'}</span>
+          <span class="text-[12px] text-faint">{runTriggerLabel(run)} · {run.steps.length} {run.steps.length === 1 ? 'step' : 'steps'} in {graph.lanes.length} {graph.lanes.length === 1 ? 'chain' : 'chains'}</span>
         </div>
         {#if live(run)}
           <Button label={run.paused ? 'Resume' : 'Pause'} disabled={busy === 'pause'} onclick={() => runAction('pause', () => controlRun(run!.id, run!.paused ? 'resume' : 'pause', fetcher))}><Icon name={run.paused ? 'play' : 'pause'} /></Button>
@@ -133,7 +138,7 @@
       <section aria-labelledby="next-heading" class="desk:col-start-2 desk:row-start-3">
         <h2 id="next-heading" class="text-[11px] font-semibold uppercase tracking-wider text-faint">Next</h2>
         <ul class="mt-2 divide-y divide-line/60 border-y border-line/60 text-[12.5px]">
-          <li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#prompts" class="font-medium text-fg hover:text-accent">Inbox run</a><p class="text-faint">nightly</p></div><p class="font-mono text-fg">{formatInstant(status?.next)}</p></li>
+          <li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#prompts" class="font-medium text-fg hover:text-accent">Scheduled prompts</a><p class="text-faint">{status?.queue ? `${status.queue.entries} ${status.queue.entries === 1 ? 'prompt' : 'prompts'} · ${status.queue.chains} ${status.queue.chains === 1 ? 'chain' : 'chains'} · ${status.queue.joins} ${status.queue.joins === 1 ? 'join' : 'joins'}` : 'Queue unavailable'}</p></div><p class="font-mono text-fg">{formatInstant(status?.next)}</p></li>
           {#if status?.recurring?.next_at}<li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#schedules" class="font-medium text-fg hover:text-accent">Recurring prompt</a><p class="text-faint">{status.recurring.waiting_count} waiting</p></div><p class="font-mono text-fg">{formatInstant(status.recurring.next_at)}</p></li>{/if}
         </ul>
       </section>

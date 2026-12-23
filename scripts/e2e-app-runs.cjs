@@ -127,6 +127,14 @@ async function main() {
     const stepRoute = new URL(page.url()).hash.slice(1);
     const runID = stepRoute.split('/')[1];
 
+    // Run again schedules a kept copy through Add; it is separate from Retry in place.
+    const stepRunAgain = page.getByRole('link', {name: 'Run again', exact: true});
+    assert.equal(await stepRunAgain.getAttribute('href'), '#prompts/add/history/' + runID + '/1a-budget.md');
+    await stepRunAgain.click();
+    assert.equal(new URL(page.url()).hash, '#prompts/add/history/' + runID + '/1a-budget.md');
+    await goto(stepRoute);
+    await heading('1a-budget.md').waitFor();
+
     // Leaving while another route loads does not stop the stream, and the tail has no duplicates.
     await page.evaluate(() => { location.hash = '#runs'; });
     await heading('Runs').waitFor();
@@ -140,9 +148,21 @@ async function main() {
     await page.getByRole('link', {name: runID, exact: true}).first().click();
     await heading(runID).waitFor();
     const runRoute = new URL(page.url()).hash.slice(1);
+    await page.getByRole('button', {name: 'Run again', exact: true}).click();
+    const runAgainMenu = page.getByRole('menu', {name: 'Run again'});
+    await runAgainMenu.getByRole('menuitem', {name: 'All prompts'}).click();
+    assert.equal(new URL(page.url()).hash, '#prompts/add/history/' + runID + '/1a-budget.md,2a-local-check.md,3a-follow-up.md,1b-review.md');
+    await goto(runRoute);
+    await heading(runID).waitFor();
     await page.getByRole('button', {name: 'List'}).click();
     await page.getByRole('list', {name: `Run ${runID} as a list`}).waitFor();
     await shot('run-desktop');
+
+    await goto('runs');
+    await heading('Runs').waitFor();
+    const runRow = page.getByRole('row').filter({has: page.getByRole('link', {name: runID, exact: true})});
+    await runRow.getByRole('link', {name: 'Run again', exact: true}).click();
+    assert.equal(new URL(page.url()).hash, '#prompts/add/history/' + runID + '/1a-budget.md,2a-local-check.md,3a-follow-up.md,1b-review.md');
 
     // Old run metadata remains visible after the machine-wide Git removal.
     await page.route('**/api/status*', async request => {

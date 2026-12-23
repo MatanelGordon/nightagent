@@ -46,8 +46,14 @@ async function checkBase(browser, temp, port, basePath) {
   const origin = 'http://127.0.0.1:' + port;
   const address = origin + (basePath ? basePath + '/' : '/');
   const config = path.join(temp, `nightagent-${port}.yaml`);
+  const share = path.join(temp, `share-${port}`);
+  await mkdir(path.join(share, 'inbox'), {recursive: true});
+  await writeFile(path.join(share, 'inbox', '1a-shell.md'), 'Exercise Run again in the browser suite.');
   await writeFile(config, JSON.stringify({
     schedule: {days: [], stop_after: ''},
+    budget: {max_retries: 0},
+    folders: {share},
+    harness: {command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}']},
     server: {bind: '127.0.0.1', port, base_path: basePath}
   }));
   let text = '';
@@ -99,6 +105,49 @@ async function checkBase(browser, temp, port, basePath) {
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${basePath || '/'} ${hash || '(empty)'} overflows at 390px`);
         }
       }
+    }
+
+    const started = await context.request.post(address + 'api/runs', {data: {}});
+    assert.ok(started.ok(), `${basePath || '/'} could not start the browser-test run`);
+    const runID = (await started.json()).id;
+    let run;
+    for (let end = Date.now() + timeout; Date.now() < end;) {
+      const status = await (await context.request.get(address + 'api/status')).json();
+      run = status.runs.find(item => item.id === runID);
+      if (run?.finished && !run.finished.startsWith('0001-')) break;
+      await sleep(100);
+    }
+    assert.ok(run?.finished && !run.finished.startsWith('0001-'), `${basePath || '/'} browser-test run did not finish`);
+
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({width, height: width === 390 ? 844 : 900});
+      const expected = `#prompts/add/history/${runID}/1a-shell.md`;
+
+      await page.goto(address + `#run/${runID}`);
+      await page.getByRole('heading', {name: runID, exact: true}).waitFor();
+      await page.getByRole('button', {name: 'Run again', exact: true}).click();
+      await page.getByRole('menu', {name: 'Run again'}).getByRole('menuitem', {name: 'All prompts'}).click();
+      assert.equal(new URL(page.url()).hash, expected, `${basePath || '/'} Run page did not open Add`);
+
+      await page.goto(address + `#step/${runID}/1a-shell.md`);
+      await page.getByRole('heading', {name: '1a-shell.md', exact: true}).waitFor();
+      assert.equal(await page.getByRole('link', {name: 'Run again', exact: true}).getAttribute('href'), expected, `${basePath || '/'} Step page has the wrong Run again target`);
+
+      await page.goto(address + '#runs');
+      const runRow = page.getByRole('row').filter({has: page.getByRole('link', {name: runID, exact: true})});
+      await runRow.getByRole('link', {name: 'Run again', exact: true}).click();
+      assert.equal(new URL(page.url()).hash, expected, `${basePath || '/'} Runs page did not open Add`);
+
+      await page.goto(address + '#settings');
+      await page.getByRole('tab', {name: 'Folders', exact: true}).click();
+      const byName = page.getByRole('switch', {name: 'Schedule new inbox files by their names'});
+      const before = await byName.getAttribute('aria-checked');
+      await byName.click();
+      await page.getByRole('region', {name: 'Unsaved changes'}).getByRole('button', {name: 'Save'}).click();
+      await page.getByText('Settings saved.', {exact: true}).waitFor();
+      const settings = await (await context.request.get(address + 'api/settings')).json();
+      assert.equal(String(settings.values.folders.schedule_by_name), String(before !== 'true'), `${basePath || '/'} folder scheduling switch was not saved`);
+      if (width === 390) assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${basePath || '/'} Settings switch overflows at 390px`);
     }
     assert.ok(await page.evaluate(() => document.fonts.check('13px Inter')), 'the local UI font did not load');
     await context.close();
