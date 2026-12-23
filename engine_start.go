@@ -174,7 +174,7 @@ func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, ski
 			return nil, &startError{Reason: "invalid_prompt", File: p.Name, Err: fmt.Errorf("%s: %s", p.Name, p.Issue)}
 		}
 	}
-	runnable := mergeQueuePrompts(queued, named)
+	runnable := mergeSourcePrompts(queued, named)
 	runnable, err = orderPrompts(runnable)
 	if err != nil {
 		return nil, &startError{Reason: "error", Err: err}

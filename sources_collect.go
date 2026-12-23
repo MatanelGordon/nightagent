@@ -198,6 +198,11 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 			p.Name = sourceID + "." + p.Name
 			p.Chain = sourceID + "." + p.Chain
 		}
+		if len([]byte(p.Name)) > 200 {
+			item.release()
+			item.skip("invalid_prompt", p.File, fmt.Errorf("%s: its source-prefixed name is longer than 200 bytes", p.File))
+			return item
+		}
 		item.prompts = append(item.prompts, *p)
 		item.taken = append(item.taken, entry)
 		item.chains = append(item.chains, p.Chain)
