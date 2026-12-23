@@ -1,8 +1,8 @@
 # golangci-lint v2 (pinned in scripts/lint/go.sh). Run it with `make lint TOOLS=go`.
-version: "2"
+version: '2'
 
 run:
-  go: "1.21"
+  go: '1.21'
   modules-download-mode: vendor
   tests: true
 

@@ -14,7 +14,10 @@ case "$(lint_platform)" in
   linux_arm64) SUM=528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066 ;;
   darwin_amd64) SUM=7710ab59de86192b35ec8426689c2f872a76ee4bd9bb32d1b5250a46bcdbe073 ;;
   darwin_arm64) SUM=8f3104e0d219eab74e020263cc3b7a19f5b8868bbf4778ccce2eaaa86bfe5bcf ;;
-  *) echo "lint go: no pinned golangci-lint for $(lint_platform)" >&2; exit 2 ;;
+  *)
+    echo "lint go: no pinned golangci-lint for $(lint_platform)" >&2
+    exit 2
+    ;;
 esac
 ARCHIVE="golangci-lint-$VERSION-$(lint_platform | tr _ -)"
 BIN=$(lint_fetch golangci-lint "$VERSION" "$BASE_URL/$ARCHIVE.tar.gz" "$SUM" "$ARCHIVE/golangci-lint")
@@ -24,7 +27,10 @@ export GOTOOLCHAIN=local GOFLAGS=-mod=vendor
 
 files=()
 while IFS= read -r file; do files+=("$file"); done < <(lint_files '\.go$')
-if [ ${#files[@]} -eq 0 ]; then lint_report go 0; exit; fi
+if [ ${#files[@]} -eq 0 ]; then
+  lint_report go 0
+  exit
+fi
 
 if [ "$LINT_FIX" = 1 ]; then
   fixable=()

@@ -16,17 +16,17 @@ NightAgent is a Go service with an embedded web UI. It runs Markdown prompts thr
 
 Builds are offline: `-mod=vendor`, `GOPROXY=off`, `GOTOOLCHAIN=local`. Run builds and tests in a Codespace or another machine with Go and Node 24, not on a small laptop disk.
 
-| Task | Command |
-| --- | --- |
-| Build | `make build` |
-| All tests (about 2 min) | `make test` |
-| Some Go tests | `make test-only TESTS="TestA TestB"` |
-| Race detector | `make test-race TESTS="TestEventLog"` |
-| Browser tests | `make e2e` |
-| Lint changed files | `make lint` (`TOOLS=go` for one tool) |
-| Lint every file | `make lint-all` |
-| Format | `make fmt` |
-| Event docs | `make event-docs` |
+| Task                    | Command                               |
+| ----------------------- | ------------------------------------- |
+| Build                   | `make build`                          |
+| All tests (about 2 min) | `make test`                           |
+| Some Go tests           | `make test-only TESTS="TestA TestB"`  |
+| Race detector           | `make test-race TESTS="TestEventLog"` |
+| Browser tests           | `make e2e`                            |
+| Lint changed files      | `make lint` (`TOOLS=go` for one tool) |
+| Lint every file         | `make lint-all`                       |
+| Format                  | `make fmt`                            |
+| Event docs              | `make event-docs`                     |
 
 Linters exist for Go, shell, Python, Dockerfiles, workflows and JavaScript, plus a secret scan. They work as a ratchet: a change fails only on problems beyond `scripts/lint/baseline/<tool>.tsv`. Do not raise a baseline. Do not reformat files you do not need to change.
 
