@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -132,7 +133,18 @@ func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
 	byName := e.s.flag("folders", "schedule_by_name")
 	var named []prompt
 	if byName {
-		items, err := scanPrompts(e.s, e.s.folder("inbox"))
+		src, ok := e.sourceNamed(defaultSourceID)
+		if !ok {
+			return nil, &startError{Reason: "error", Err: errSourceGone}
+		}
+		entries, err := src.List(context.Background())
+		if err != nil {
+			return nil, &startError{Reason: "error", Err: err}
+		}
+		items, err := checkPrompts(e.s, entries, func(entry sourceEntry) ([]byte, error) {
+			raw, _, err := src.Read(context.Background(), entry)
+			return raw, err
+		}, src)
 		if err != nil {
 			return nil, &startError{Reason: "error", Err: err}
 		}
@@ -227,8 +239,12 @@ func (e *engine) stageByNameFiles(items []prompt) (string, error) {
 		if file == "" {
 			file = item.Name
 		}
-		from := filepath.Join(e.s.folder("inbox"), filesFolder(file))
-		manifest, err := filesWalk(from, filepath.Join(staging, item.Name), limitsOf(e.s))
+		src, ok := e.sourceNamed(item.Source)
+		if !ok {
+			_ = os.RemoveAll(staging)
+			return "", &startError{Reason: "error", File: file, Err: errSourceGone}
+		}
+		manifest, err := src.CopyFiles(context.Background(), file, filepath.Join(staging, item.Name), limitsOf(e.s))
 		if err != nil {
 			_ = os.RemoveAll(staging)
 			var issue *filesError
@@ -251,12 +267,20 @@ var removeInboxPrompt = os.Remove
 // changed meanwhile, or that cannot be read or removed, stays and runs again
 // next time. One that is gone already is normal.
 func (e *engine) clearInbox(id string, items []prompt) {
+	src, ok := e.sourceNamed(defaultSourceID)
+	if !ok {
+		return
+	}
+	dir, ok := folderInbox(src.Config(), e.s)
+	if !ok {
+		return
+	}
 	for _, p := range items {
 		name := p.Name
 		if p.File != "" {
 			name = p.File
 		}
-		path := filepath.Join(e.s.folder("inbox"), name)
+		path := filepath.Join(dir, name)
 		current, err := readInboxPrompt(path)
 		why := "unreadable"
 		switch {
@@ -266,7 +290,7 @@ func (e *engine) clearInbox(id string, items []prompt) {
 		case !bytes.Equal(current, p.Raw):
 			why, err = "changed", errors.New("the prompt changed after the run took it")
 		default:
-			folder := filepath.Join(e.s.folder("inbox"), filesFolder(name))
+			folder := filepath.Join(dir, filesFolder(name))
 			_, folderErr := os.Lstat(folder)
 			folderPresent := folderErr == nil
 			if folderErr != nil && !errors.Is(folderErr, os.ErrNotExist) {
@@ -284,7 +308,7 @@ func (e *engine) clearInbox(id string, items []prompt) {
 			}
 			removing := ""
 			if folderPresent {
-				removing, err = os.MkdirTemp(e.s.folder("inbox"), ".nightagent-removing-"+promptStem(name)+"-*")
+				removing, err = os.MkdirTemp(dir, ".nightagent-removing-"+promptStem(name)+"-*")
 				if err == nil {
 					err = os.Remove(removing)
 				}
@@ -432,7 +456,7 @@ func (e *engine) discardRun(id string) []string {
 // it, as createRun says. The archive keeps each prompt's bytes exactly, and the
 // steps of recurring runs and reruns pin them with their digest.
 func (e *engine) writeRun(id string, now time.Time, items []prompt, source *origin, audit map[string][]byte, by string) (*run, error) {
-	r := &run{ID: id, Origin: source, Trigger: by, Started: now, Stop: e.s.deadline(now, e.s.str("schedule", "stop_after")), Cutoff: e.s.deadline(now, e.s.str("budget", "cutoff"))}
+	r := &run{ID: id, Origin: source, Trigger: by, Token: e.startToken, Started: now, Stop: e.s.deadline(now, e.s.str("schedule", "stop_after")), Cutoff: e.s.deadline(now, e.s.str("budget", "cutoff"))}
 	tmp, err := os.MkdirTemp(e.s.folder("archive"), ".snapshot-*")
 	if err != nil {
 		return nil, err

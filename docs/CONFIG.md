@@ -13,6 +13,44 @@ The Settings page has a tab for each section of the YAML file, and an "i" next t
 
 The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. Run now starts immediately and uses the next occurrence of each configured cutoff time. Running processes keep the configuration they started with.
 
+## Sources
+
+The optional top-level `sources` list describes places whose Markdown prompts can be scheduled. When the list is absent, NightAgent uses `folders.inbox` exactly as before. That implicit source has the ID `default`. You may include `default` in the list to set its display name, enabled state, priority or timeout, but its folder and scheduling behavior continue to come from `folders`.
+
+```yaml
+sources:
+  - id: default
+    name: Main inbox
+    priority: 50
+  - id: team
+    kind: folder
+    name: Team share
+    path: /mnt/team
+    inbox: waiting
+    outputs: outputs
+    schedule_by_name: false
+    snapshot: move
+    timeout: 30s
+```
+
+IDs begin with a lowercase letter, contain only lowercase letters, digits and hyphens, and are at most 32 bytes. `default` is reserved for `folders.inbox`. Other entries need a `kind`. Every source accepts these common keys:
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `name` | The source ID | Display name. |
+| `enabled` | `true` | Whether the source can be listed or scheduled. |
+| `priority` | `50` | Display order, from 0 to 100. |
+| `schedule_by_name` | `false` | Whether starts collect its prompt names automatically. The default source uses `folders.schedule_by_name`. |
+| `snapshot` | empty | `move`, `keep` or `copy`; empty uses `folders.snapshot`. Read-only sources always keep prompts. |
+| `read_only` | `false` | Never change this source. |
+| `timeout` | `30s` | Limit for one source operation, from 5 seconds to 5 minutes. |
+
+The `folder` kind adds `path`, a required root path; `inbox`, a relative folder below it (default `inbox`); and `outputs`, a separate relative folder for published copies (default `outputs`, empty to disable copies). NightAgent does not create a configured source root or inbox, so a missing mount stays visible as an error. Source folders cannot overlap one another or NightAgent's own share folders.
+
+Override a source key with `NIGHTAGENT_SOURCE_<ID>_<KEY>`, replacing hyphens in the ID with underscores. For example, `NIGHTAGENT_SOURCE_TEAM_ENABLED=false` and `NIGHTAGENT_SOURCE_TEAM_TIMEOUT=45s` override the example above. `nightagent validate` reports source environment names that match no configured source or field, which catches misspellings.
+
+Kinds may declare additional fields and mark some as secrets. Secret source values are omitted from diagnostics, hidden in logs and never returned in clear text by settings surfaces. Put secrets in the service environment when practical; their environment names use the same source-key rule.
+
 ## Choose a harness
 
 The harness is the coding agent NightAgent runs. The `harness` section spells out its command, so switching means changing the command, not learning a new set of options. On the Settings page, **Fill in a harness** writes any of the recipes below into the form. Save, then press **Test harness**, or run `nightagent doctor`, which prints the exact commands for new and saved sessions. In a YAML file, replace these keys in the `harness` section you already have, and clear `model` if it names another harness's model.

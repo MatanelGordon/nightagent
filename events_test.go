@@ -50,11 +50,11 @@ worktree.created info chain repo branch path
 worktree.cleaned info removed
 worktree.kept warn count kept
 git.command debug command duration_ms ok
-prompt.saved info file was? created bytes
-prompt.deleted info file
-prompt.reordered info first second
-prompt.save_failed error file action
-prompt.kept warn file why
+prompt.saved info file source? was? created bytes
+prompt.deleted info file source?
+prompt.reordered info first second source?
+prompt.save_failed error file action source?
+prompt.kept warn file why source?
 report.ready info duration_s calls prompt_tokens? completion_tokens? model estimated_tokens
 report.failed warn folds retry_at calls status?
 report.incomplete warn missing

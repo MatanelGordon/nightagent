@@ -477,6 +477,7 @@ What to do: Check folders.context and its permissions.
 | Field | Meaning |
 |---|---|
 | `file` | The name of the prompt. |
+| `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `was` (optional) | Its old name, after a rename. |
 | `created` | Whether the prompt is new. |
 | `bytes` | Its size. |
@@ -488,6 +489,7 @@ What to do: Check folders.context and its permissions.
 | Field | Meaning |
 |---|---|
 | `file` | The name of the prompt. |
+| `source` (optional) | The waiting-file source; absent for folders.inbox. |
 
 ### `prompt.reordered`
 
@@ -497,6 +499,7 @@ What to do: Check folders.context and its permissions.
 |---|---|
 | `first` | The first prompt, by its name before. |
 | `second` | The second prompt, by its name before. |
+| `source` (optional) | The waiting-file source; absent for folders.inbox. |
 
 ### `prompt.save_failed`
 
@@ -508,6 +511,7 @@ What to do: Check the permissions and free space of the inbox folder.
 |---|---|
 | `file` | The name of the prompt. |
 | `action` | save, rename, delete, reorder or files. |
+| `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `prompt.kept`
@@ -520,6 +524,7 @@ What to do: If it should not run again, remove it from the inbox.
 |---|---|
 | `file` | The name of the prompt. |
 | `why` | changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed. |
+| `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `prompt.enqueued`

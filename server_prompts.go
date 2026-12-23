@@ -13,6 +13,34 @@ import (
 // The prompt API: one prompt read, saved, renamed or deleted, and two prompts
 // swapped in their chain order.
 
+func (e *engine) promptListAPI(w http.ResponseWriter, r *http.Request, s *settings) {
+	list, err := scanPrompts(s, s.folder("inbox"))
+	if err != nil {
+		failedRequest(r, 500, err)
+		apiError(w, 500, err)
+		return
+	}
+	respond(w, list)
+}
+
+func (e *engine) promptReorderAPI(w http.ResponseWriter, r *http.Request, s *settings) {
+	var input struct{ First, Second string }
+	if err := readJSON(w, r, &input); err != nil {
+		apiError(w, 400, err)
+		return
+	}
+	if err := swapPrompts(s, input.First, input.Second); err != nil {
+		var wrong wrongInput
+		if !errors.As(err, &wrong) {
+			promptFailed(input.First, "reorder", err)
+		}
+		apiError(w, 409, err)
+		return
+	}
+	events.emit(promptReordered, where{}, fmt.Sprintf("The prompts %s and %s changed places", input.First, input.Second), fields{"first": input.First, "second": input.Second})
+	respond(w, map[string]bool{"ok": true})
+}
+
 func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) {
 	if !safeName(name) {
 		apiError(w, 400, errors.New("invalid prompt filename"))

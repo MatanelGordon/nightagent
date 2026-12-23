@@ -1,10 +1,10 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -130,7 +130,21 @@ func readInboxPrompt(path string) ([]byte, error) {
 }
 
 func scanPrompts(s *settings, dir string) ([]prompt, error) {
-	return scanPromptsWith(s, dir, func(name string) ([]byte, error) { return readInboxPrompt(filepath.Join(dir, name)) })
+	config := s.defaultSource()
+	src, err := openFolderSource(config, sourceEnv{Settings: s})
+	if err != nil {
+		return nil, err
+	}
+	folder := src.(*folderSource)
+	folder.inbox = dir
+	entries, err := folder.List(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	return checkPrompts(s, entries, func(entry sourceEntry) ([]byte, error) {
+		raw, _, err := folder.Read(context.Background(), entry)
+		return raw, err
+	}, folder)
 }
 
 // scanPromptsWith is scanPrompts with read giving the bytes of each file whose
@@ -140,24 +154,40 @@ func scanPromptsWith(s *settings, dir string, read func(name string) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	items := make([]prompt, 0, len(entries))
-	pattern := regexp.MustCompile(s.str("chains", "pattern"))
-	files := filesFromListing(s, entries)
+	listed := make([]sourceEntry, 0, len(entries))
 	for _, entry := range entries {
 		if !safeName(entry.Name()) || !entry.Type().IsRegular() {
 			continue
 		}
-		if !pattern.MatchString(entry.Name()) {
-			item := parsePrompt(pattern, entry.Name(), nil)
+		info, infoErr := entry.Info()
+		if infoErr != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		listed = append(listed, sourceEntry{Name: entry.Name(), Version: folderVersion(info), Size: info.Size(), Changed: info.ModTime()})
+	}
+	return checkPrompts(s, listed, func(entry sourceEntry) ([]byte, error) { return read(entry.Name) }, filesFromListing(s, entries))
+}
+
+// checkPrompts parses and orders a source listing. read is called only for
+// names that match chains.pattern; ignored regular files keep their old shape.
+func checkPrompts(s *settings, entries []sourceEntry, read func(sourceEntry) ([]byte, error), files promptFilesStore) ([]prompt, error) {
+	items := make([]prompt, 0, len(entries))
+	pattern := regexp.MustCompile(s.str("chains", "pattern"))
+	for _, entry := range entries {
+		if !safeName(entry.Name) {
+			continue
+		}
+		if !pattern.MatchString(entry.Name) {
+			item := parsePrompt(pattern, entry.Name, nil)
 			item.HasFiles = files.HasFiles(item.Name)
 			items = append(items, item)
 			continue
 		}
-		b, err := read(entry.Name())
+		b, err := read(entry)
 		if err != nil {
 			return nil, err
 		}
-		item := parsePrompt(pattern, entry.Name(), b)
+		item := parsePrompt(pattern, entry.Name, b)
 		item.HasFiles = files.HasFiles(item.Name)
 		items = append(items, item)
 	}
