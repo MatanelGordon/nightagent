@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -52,7 +53,7 @@ func enqueueEventFailure(t *testing.T, got *capturedEvents) {
 
 // TestHistoryEnqueueRecords: a put back records prompt.enqueue_failed once,
 // when it ends without a waiting file, and not for each name that rename
-// tries.
+// tries. A copy that cannot be read is in the log as request.failed.
 func TestHistoryEnqueueRecords(t *testing.T) {
 	putBack := func(t *testing.T, onConflict string, taken map[string]string) (*capturedEvents, *httptest.ResponseRecorder, map[string]any) {
 		got := captureEvents(t)
@@ -99,6 +100,25 @@ func TestHistoryEnqueueRecords(t *testing.T) {
 		}
 		if record := one(t, got, "prompt.enqueue_failed"); !is(record, "file", "21a-again.md") {
 			t.Errorf("enqueue failed: %+v", record)
+		}
+	})
+	t.Run("copy unreadable", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root ignores file permissions")
+		}
+		got := captureEvents(t)
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		run := enqueueRun(t, e, s, historyInboxPrompt(s, "1a-locked.md", "Locked"))
+		must(t, os.Chmod(archivedPath(s, run, "1a-locked.md"), 0))
+		response, answer := enqueueOne(t, e, run, "1a-locked.md", "")
+		if response.Code != http.StatusInternalServerError || answer["code"] != "internal_error" {
+			t.Fatalf("answered %d %s", response.Code, response.Body)
+		}
+		failed := got.named("request.failed")
+		wantRequestFailed(t, failed, "POST", "/api/history/enqueue", http.StatusInternalServerError)
+		if len(failed) != 1 || !strings.Contains(fieldText(failed[0].Data["err"]), "1a-locked.md") {
+			t.Errorf("request.failed: %+v", failed)
 		}
 	})
 }

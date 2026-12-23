@@ -125,11 +125,11 @@ func (e *engine) enqueueItem(req *http.Request, item enqueueRequestItem, onConfl
 	}
 	e.mu.Unlock()
 	if err != nil {
-		return enqueueResult{}, enqueueIssue(err)
+		return enqueueResult{}, enqueueIssue(req, err)
 	}
 	raw, _, err := historyCopy(s, item.Run, item.Step, 0)
 	if err != nil {
-		return enqueueResult{}, enqueueIssue(err)
+		return enqueueResult{}, enqueueIssue(req, err)
 	}
 	if item.Content != nil {
 		raw = []byte(*item.Content)
@@ -271,11 +271,14 @@ func enqueueStorageIssue(err error, index int) *scheduleError {
 	return enqueueFieldError(http.StatusInternalServerError, "internal_error", field, "The prompt could not be put back as a waiting file. See the service log.")
 }
 
-func enqueueIssue(err error) *scheduleError {
+// enqueueIssue is the answer to an item whose copy could not be found or read.
+// An error of the share is written as request.failed, which the answer points to.
+func enqueueIssue(req *http.Request, err error) *scheduleError {
 	var issue *scheduleError
 	if errors.As(err, &issue) {
 		return issue
 	}
+	failedRequest(req, http.StatusInternalServerError, err)
 	return newScheduleError(http.StatusInternalServerError, "internal_error", "The history copy could not be read. See the service log.")
 }
 
