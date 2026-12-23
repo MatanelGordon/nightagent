@@ -9,7 +9,7 @@ Runs already copy each prompt into `archive/<run>/`, byte for byte. Nothing list
 ## What changes
 - `history.keep_days` (default 7, 0 keeps forever) removes old copies; answers and reports stay.
 - `GET /api/history` lists kept prompts; `/raw` returns the exact original bytes.
-- `POST /api/history/run` starts a new run from them, same or edited text. The old run stays untouched.
+- Run again is scheduling's Add dialog (`POST /api/queue` with `history`); History has no run route.
 - `POST /api/history/enqueue` puts them back through `enqueuePrompt`, never overwriting a prompt.
 - In-place Retry of a run whose copies are gone answers 409 with the reason.
 - A rerun that is still working no longer blocks the nightly start; the night waits behind it.

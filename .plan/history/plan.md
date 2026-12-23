@@ -57,8 +57,8 @@ Today a run copies every prompt it takes into `archive/<run>/` and, in the defau
 
 **Success signal**
 - A night with three prompts in move mode finishes. `GET /api/history` lists the three with `prompt: "kept"`. `GET /api/history/{run}/{step}/raw` returns bytes equal to the original files (`cmp`).
-- `POST /api/history/run` with two of them answers 201; the new run has `trigger: "rerun"`, each step has `rerun_of`, and it finishes with the fake harness. The old run's answers are untouched.
-- `POST /api/history/enqueue` with one of them puts a file with the same bytes into the inbox, and the next nightly start runs it.
+- Run again schedules the kept copy; the next start runs it (scheduling's plan).
+- `POST /api/history/enqueue` with one of them makes a waiting file again, with the same bytes, in its source (or the inbox). The next nightly start runs it only when the inbox schedules by name; otherwise it waits. The UI wording is "Put back as a waiting file".
 - With `history.keep_days: 1`, the copies of a run that ended two days ago are gone after the next sweep, `history.removed` is in the log, its run page still has answers and reports, and an in-place Retry of it answers 409 with a clear reason.
 - `make test` passes in a Codespace after each work package merges into `feat/history`, and the "Unit tests" check is green on the PR's exact head before it merges to `main`.
 
@@ -75,7 +75,7 @@ Today a run copies every prompt it takes into `archive/<run>/` and, in the defau
 
 ## Background
 
-Read at `a6d8764` (PR #6 head) and checked against `main` at `1513fe5`. Since then `server.go` gained `serveFavicon`, and `runner_attempt.go` passes `stepEnv` to the harness (Docker PR #9). No seam used here changed.
+H1 is committed (`a4b024c`). Read at `a6d8764` (PR #6 head) and checked against `main` at `1513fe5`. Since then `server.go` gained `serveFavicon`, and `runner_attempt.go` passes `stepEnv` to the harness (Docker PR #9). No seam used here changed.
 
 **The lifecycle today**
 - `engine_start.go`: `dispatchInbox` → `trigger("schedule")` → `snapshotInbox` → `scanPrompts(inbox)` → `createRun(now, items, nil, nil, by)` → `writeRun`.
@@ -703,3 +703,4 @@ The repository has no `.adr/`; its decision log is `docs/DECISIONS.md`. H1 adds 
   - Coverage measured per file with `awk`.
   - The EndToEnd tests are named in the phase steps.
 - 2026-12-23: delivery is one PR, `feat/history`, built by four work packages, because the owner prefers fewer PRs, each a whole feature. The four-PR split stays possible.
+- 2026-12-23: H3 "Run again" is replaced by scheduling's Add dialog (`POST /api/queue` with `history` or `history_steps`, `.plan/scheduling/plan.md`); `POST /api/history/run`, `history_rerun.go` and `TestHistoryRunStub` were removed before merge. H4 Put back keeps its contract and now means "make a waiting file again"; the UI says "Put back as a waiting file". `Trigger: "rerun"` stays defined and unused; `RerunOf` stays.

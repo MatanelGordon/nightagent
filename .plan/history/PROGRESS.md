@@ -1,6 +1,6 @@
 # Progress: history
 
-**Status:** phase 1 (H1) done on `feat/history`; phase 2 (H2, H3, H4) not started
+**Status:** H1, H2 and H4 merged into `feat/history`; H3 replaced by scheduling's Add dialog (stub removed)
 **Branch:** `feat/history`, from `643adaf` (D11 `feat/machine-wide` plus the two plans)
 
 ## Baseline at 643adaf (before any change)
@@ -12,9 +12,9 @@
 | Package | Worker | State |
 |---|---|---|
 | H1 record | p1-h1-record | **done**: records, settings, read API, `enqueuePrompt` (inbox body), stubs, the in-place refusal (X3), events, docs. `make test` green in the Codespace. |
-| H2 retention | p2-h2-retention | waiting: fills `history_sweep.go` |
-| H3 run again | p2-h3-run-again | waiting: fills `history_rerun.go` |
-| H4 put back | p2-h4-enqueue | waiting: fills `history_enqueue.go` |
+| H2 retention | p2-h2-retention | **merged** into `feat/history` |
+| H3 run again | p2-h3-run-again | **replaced** by scheduling's Add dialog (`POST /api/queue` with `history`); stub, route and test removed |
+| H4 put back | p2-h4-enqueue | **merged** into `feat/history`: makes a waiting file again |
 
 ## What phase 2 gets from H1 (do not edit; report a wrong one)
 - Types: `rerunOf`; `prompt.Source`, `prompt.File`, `prompt.RerunOf`; `step.Source`, `step.File`, `step.RerunOf`, `step.sourceFile()`; `run.Trigger`, `run.Archive` (`*outputState`); `e.enqueueMu`.
@@ -25,7 +25,7 @@
 - `prompt_enqueue.go`: `enqueuePrompt(ctx, sourceID, name, raw)` with `errPositionTaken`, `errSourceGone`, `errSourceUnavailable`, `fs.ErrExist`, `wrongInput`. The caller must not hold `e.mu`. It records no event: H4 writes `prompt.enqueued` and `prompt.enqueue_failed`.
 - `engine_control.go` already refuses in-place retry and rerun of a run with `Archive` set, and of a step whose copy is missing (`TestHistoryRetryInPlace`). H2 does not edit that file.
 - Tests: `history_fixtures_test.go` has `historyInboxPrompt`, `finishedHistoryRun`, `historyCall`, `archiveBytes`, `countArchiveOpens`. Event lines go through `registerEventLines` in each package's own `*_events_test.go`.
-- Stubs to replace: `removeOldPrompts` (does nothing), `historyRun` and `historyEnqueue` (501 `not_implemented`, tested by `TestHistoryRunStub` and `TestHistoryEnqueueStub`, which H3 and H4 replace).
+- Stubs to replace: none left: H2 filled `removeOldPrompts`, H4 filled `historyEnqueue`, and the `historyRun` stub with `TestHistoryRunStub` is removed.
 
 ## Notes for the seam with the sources plan
 - `TestEnqueuePromptInbox` is the contract test every body must pass. Its subtest `unlocked` holds the first use of `ctx` and takes `e.mu` there, so a body must copy the settings before it looks at `ctx`.
