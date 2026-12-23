@@ -282,6 +282,86 @@ describe('run-flow pages', () => {
   });
 
   it.each([
+    ['Run', RunPage],
+    ['Step', StepPage],
+    ['Viewer', ReportPage]
+  ] as const)('%s keeps the newest same-route poll response', async (name, component) => {
+    const runningStep = { ...step, slug: 'running snapshot', status: 'running', finished: '' };
+    const runningRun = { ...run, finished: '', steps: [runningStep] };
+    const doneStep = { ...step, slug: 'done snapshot', status: 'done' };
+    const doneRun = { ...run, steps: [doneStep] };
+    const pollers: Array<() => void> = [];
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
+      pollers.push(handler as () => void);
+      return pollers.length as never;
+    });
+    let polling = false;
+    let resolveOlder!: (response: Response) => void;
+    let resolveNewer!: (response: Response) => void;
+    const older = new Promise<Response>((resolve) => { resolveOlder = resolve; });
+    const newer = new Promise<Response>((resolve) => { resolveNewer = resolve; });
+    let pollCall = 0;
+    const load = vi.fn(() => polling ? (++pollCall === 1 ? older : newer) : Promise.resolve(Response.json({ ...status, runs: [runningRun] })));
+    window.location.hash = name === 'Run'
+      ? `#run/${run.id}`
+      : name === 'Step' ? `#step/${run.id}/${step.name}` : `#report/${run.id}/${step.name}`;
+    const view = name === 'Run'
+      ? render(RunPage, { fetcher: load, poll: true })
+      : name === 'Step'
+        ? render(StepPage, { fetcher: load, poll: true, connect: () => (async function* () {})() })
+        : render(component, { fetcher: load, poll: true });
+    await screen.findByRole('heading', { name: name === 'Viewer' ? 'running snapshot' : name === 'Run' ? run.id : step.name });
+
+    polling = true;
+    pollers[0]();
+    pollers[0]();
+    await waitFor(() => expect(pollCall).toBe(2));
+    resolveNewer(Response.json({ ...status, runs: [doneRun] }));
+    if (name === 'Viewer') await screen.findByRole('heading', { name: 'done snapshot' });
+    else if (name === 'Step') await screen.findByRole('button', { name: 'Retry' });
+    else await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument());
+    resolveOlder(Response.json({ ...status, runs: [runningRun] }));
+    await older;
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+
+    if (name === 'Viewer') expect(screen.getByRole('heading', { name: 'done snapshot' })).toBeVisible();
+    else expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    view.unmount();
+  });
+
+  it('Runs keeps the newest same-route poll response', async () => {
+    const running = { ...run, finished: '', steps: [{ ...step, status: 'running', finished: '' }] };
+    const done = { ...run, steps: [{ ...step, status: 'done' }] };
+    const pollers: Array<() => void> = [];
+    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
+      pollers.push(handler as () => void);
+      return pollers.length as never;
+    });
+    let resolveOlder!: (response: Response) => void;
+    let resolveNewer!: (response: Response) => void;
+    const older = new Promise<Response>((resolve) => { resolveOlder = resolve; });
+    const newer = new Promise<Response>((resolve) => { resolveNewer = resolve; });
+    let pollCall = 0;
+    const load = vi.fn((input: RequestInfo | URL) => String(input).includes('/api/runs?')
+      ? Promise.resolve(Response.json({ items: [running], next_cursor: null }))
+      : ++pollCall === 1 ? older : newer);
+    render(RunsPage, { fetcher: load, poll: true });
+    await screen.findByRole('table', { name: 'Runs, newest first' });
+
+    pollers[0]();
+    pollers[0]();
+    await waitFor(() => expect(pollCall).toBe(2));
+    resolveNewer(Response.json({ ...status, runs: [done] }));
+    await screen.findByRole('img', { name: 'done' });
+    resolveOlder(Response.json({ ...status, runs: [running] }));
+    await older;
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+
+    expect(screen.getByRole('img', { name: 'done' })).toBeVisible();
+  });
+
+  it.each([
     [{ state: 'cut', limit_mb: 200 }, 'Stored up to 200 MB of an attempt, cut on '],
     [{ state: 'removed', keep_days: 7 }, 'Removed after 7 days, on ']
   ] as const)('shows the timestamp of %s output before opening Details', async (output, prefix) => {

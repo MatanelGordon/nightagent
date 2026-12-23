@@ -73,7 +73,7 @@
   }
 
   async function refresh() {
-    const request = version;
+    const request = ++version;
     const id = runID;
     const name = stepName;
     try {

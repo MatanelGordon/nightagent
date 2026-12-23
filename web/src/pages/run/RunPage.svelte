@@ -54,7 +54,7 @@
   }
 
   async function refresh() {
-    const request = version;
+    const request = ++version;
     const id = runID;
     try {
       const next = await getRoutedRun(id, fetcher);

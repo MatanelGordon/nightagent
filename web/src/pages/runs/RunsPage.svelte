@@ -20,6 +20,7 @@
   let filter: 'all' | 'failed' | 'week' = 'all';
   let activeFetcher: Fetcher | null = null;
   let version = 0;
+  let refreshVersion = 0;
 
   const merge = (incoming: Run[]) => {
     const map = new Map(runs.map((run) => [run.id, run]));
@@ -42,8 +43,13 @@
   }
 
   async function refresh() {
-    try { merge((await getStatus(fetcher)).runs); error = ''; }
-    catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+    const request = ++refreshVersion;
+    try {
+      const next = await getStatus(fetcher);
+      if (request === refreshVersion) { merge(next.runs); error = ''; }
+    } catch (caught) {
+      if (request === refreshVersion) error = caught instanceof Error ? caught.message : String(caught);
+    }
   }
 
   async function more() {
@@ -63,10 +69,10 @@
 
   onMount(() => {
     const timer = poll ? window.setInterval(refresh, 1_500) : undefined;
-    return () => { if (timer !== undefined) window.clearInterval(timer); };
+    return () => { refreshVersion++; if (timer !== undefined) window.clearInterval(timer); };
   });
 
-  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; void load(true); }
+  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; refreshVersion++; void load(true); }
   $: failedCount = runs.filter((run) => run.steps.some((step) => step.status === 'failed')).length;
   $: weekCount = runs.filter((run) => Date.now() - new Date(run.started).valueOf() < 7 * 24 * 60 * 60 * 1000).length;
   $: visible = runs.filter((run) => filter === 'all' || (filter === 'failed' ? run.steps.some((step) => step.status === 'failed') : Date.now() - new Date(run.started).valueOf() < 7 * 24 * 60 * 60 * 1000));
