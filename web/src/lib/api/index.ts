@@ -57,8 +57,8 @@ export async function requestJSON<T>(endpoint: string, options: JSONOptions = {}
   const { body, etag, headers: provided, method = 'GET', ...rest } = options;
   const headers = new Headers(provided);
   let encoded: BodyInit | undefined;
+  if (method.toUpperCase() !== 'GET') headers.set('Content-Type', 'application/json');
   if (body !== undefined) {
-    headers.set('Content-Type', 'application/json');
     encoded = JSON.stringify(body);
   }
   if (etag) headers.set('If-Match', etag);
