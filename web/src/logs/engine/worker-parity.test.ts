@@ -1,0 +1,94 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import vm from 'node:vm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { createWorkerEngine, type SQLModule } from './worker-engine';
+import type { WorkerAction, WorkerInput } from './types';
+
+type InitSqlJs = (options: Record<string, unknown>) => Promise<SQLModule>;
+
+function sqlInitializer(): InitSqlJs {
+  const module = { exports: {} as InitSqlJs };
+  const script = resolve(process.cwd(), 'vendor/sqljs-1.17.0/sql-wasm.js');
+  const source = readFileSync(script, 'utf8');
+  const require = createRequire(import.meta.url);
+  Function('module', 'exports', 'require', '__dirname', source)(module, module.exports, require, dirname(script));
+  return module.exports;
+}
+
+function fixture() {
+  return readFileSync(resolve(process.cwd(), '../testdata/logs/range.jsonl'), 'utf8');
+}
+
+async function legacyHarness(initSqlJs: InitSqlJs, wasm: Uint8Array) {
+  let answer: ((value: unknown) => void) | null = null;
+  const context = vm.createContext({
+    initSqlJs, Blob, Intl, WebAssembly, Uint8Array, JSON, RegExp, Error, Number, String, Object, Array, Math, Promise,
+    fetch: async () => new Response(Uint8Array.from(wasm).buffer, { headers: { 'Content-Type': 'application/wasm' } }),
+    importScripts: () => undefined,
+    postMessage: (message: unknown) => { answer?.(message); },
+    onmessage: undefined
+  });
+  vm.runInContext(readFileSync(resolve(process.cwd(), 'logs-worker.js'), 'utf8').replace(/^importScripts\([^\n]+\);/m, ''), context);
+  let call = 0;
+  return (action: WorkerAction, input: WorkerInput = {}) => new Promise((resolve, reject) => {
+    answer = (message: unknown) => {
+      const response = message as { value?: unknown; error?: string };
+      answer = null;
+      if (response.error) reject(new Error(response.error)); else resolve(response.value);
+    };
+    void (context.onmessage as (event: unknown) => Promise<void>)({ data: { call: ++call, action, input } });
+  });
+}
+
+describe('worker parity on the Logs fixture', () => {
+  let oldAction: Awaited<ReturnType<typeof legacyHarness>>;
+  let action: (name: WorkerAction, input?: WorkerInput) => Promise<unknown>;
+
+  beforeAll(async () => {
+    const initSqlJs = sqlInitializer();
+    const wasm = readFileSync(resolve(process.cwd(), 'vendor/sqljs-1.17.0/sql-wasm.wasm'));
+    const sqlite = await initSqlJs({ wasmBinary: wasm, useOldExtensionFunctions: false });
+    action = createWorkerEngine(sqlite).act;
+    oldAction = await legacyHarness(initSqlJs, wasm);
+    const open = { zone: 'UTC', events: [{ name: 'step.failed', level: 'error', area: 'step', meaning: 'failed', fields: [] }] };
+    await Promise.all([action('open', open), oldAction('open', open)]);
+    const blob = new Blob([fixture()]);
+    const [inserted, oldInserted] = await Promise.all([action('insert', { blob }), oldAction('insert', { blob })]);
+    expect(inserted).toEqual(oldInserted);
+    await Promise.all([action('index'), oldAction('index')]);
+  }, 30_000);
+
+  it.each([
+    'select count(*), min(id), max(id), count(distinct ref) from logs',
+    'select level, count(*) from logs group by level order by level',
+    'select run, count(*) from logs where run is not null group by run order by run',
+    'select session, count(*) from logs group by session order by session',
+    "select name from sqlite_master where type = 'index' and name = 'logs_session'",
+    "select name from pragma_table_info('logs') where name = 'session'",
+    "select count(*) from logs where session is not null and event like 'session.%'"
+  ])('matches legacy query results: %s', async sql => {
+    expect(await action('query', { sql, limit: 10_000 })).toEqual(await oldAction('query', { sql, limit: 10_000 }));
+  });
+
+  it('matches the legacy view, page, row, place, counts, and memory semantics', async () => {
+    const filter = { where: "level in ('error', 'warn')", sql: '' };
+    expect(await action('view', filter)).toEqual(await oldAction('view', filter));
+    for (const [name, input] of [['page', { from: 0, count: 15 }], ['place', { id: 7 }], ['row', { id: 7 }], ['counts', filter]] as const) {
+      expect(await action(name, input)).toEqual(await oldAction(name, input));
+    }
+    expect(await action('memory')).toEqual(expect.any(Number));
+  });
+
+  it('matches guarded SQL and safe CSV/JSONL exports', async () => {
+    await expect(action('query', { sql: 'delete from logs', limit: 1 })).rejects.toThrow('Only SELECT, WITH and EXPLAIN work here.');
+    const sql = "select '=1+1' formula, id, session from logs where id <= 3 order by id";
+    for (const kind of ['csv', 'jsonl'] as const) {
+      const current = await action('export', { sql, kind }) as { blob: Blob; rows: number; complete: boolean };
+      const previous = await oldAction('export', { sql, kind }) as { blob: Blob; rows: number; complete: boolean };
+      expect({ rows: current.rows, complete: current.complete, text: await current.blob.text() })
+        .toEqual({ rows: previous.rows, complete: previous.complete, text: await previous.blob.text() });
+    }
+  });
+});
