@@ -26,9 +26,16 @@ describe('chain flow components', () => {
   it('ChainNode exposes a full link label and selection control', async () => {
     const select = vi.fn();
     render(ChainNodeView, { id: 'one', data: { node: nodes[0], selectable: true, onselect: select }, selected: false, standalone: true });
-    expect(screen.getByRole('link', { name: /1a-budget.md, chain a, done, attempt 1 of 3/i })).toHaveAttribute('href', '#step/run/1a-budget.md');
-    expect(screen.getByRole('link', { name: 'Log' })).toHaveAttribute('href', '#step/run/1a-budget.md');
-    expect(screen.getByRole('link', { name: 'Report' })).toHaveAttribute('href', '#report/run/1a-budget.md');
+    const controls = [
+      screen.getByRole('link', { name: /1a-budget.md, chain a, done, attempt 1 of 3/i }),
+      screen.getByRole('link', { name: 'Log' }),
+      screen.getByRole('link', { name: 'Report' }),
+      screen.getByRole('button', { name: /select 1a-budget.md/i })
+    ];
+    expect(controls[0]).toHaveAttribute('href', '#step/run/1a-budget.md');
+    expect(controls[1]).toHaveAttribute('href', '#step/run/1a-budget.md');
+    expect(controls[2]).toHaveAttribute('href', '#report/run/1a-budget.md');
+    for (const control of controls) expect(control).toHaveClass('nodrag', 'nopan');
     await userEvent.setup().click(screen.getByRole('button', { name: /select 1a-budget.md/i }));
     expect(select).toHaveBeenCalledWith('one');
   });
@@ -41,6 +48,7 @@ describe('chain flow components', () => {
     unmount();
     const { container } = render(ChainNodeView, { id: 'two', data: { node: { ...nodes[0], selectable: false }, selectable: true }, selected: false, standalone: true });
     expect(screen.queryByRole('button', { name: /select|run after/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /cannot be picked: only the last step of a chain can/ })).toHaveClass('nodrag', 'nopan');
     expect(screen.getByRole('button', { name: /cannot be picked: only the last step of a chain can/ })).toBeDisabled();
     expect(container.querySelector('article')).toHaveClass('opacity-50');
   });

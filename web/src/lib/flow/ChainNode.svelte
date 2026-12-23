@@ -30,7 +30,7 @@
 <article class={`relative flex flex-col rounded-panel border border-t-[3px] border-line bg-ink-800 px-3 pb-2.5 pt-3 ${border} ${picked ? 'ring-2 ring-accent' : ''} ${unavailable ? 'opacity-50' : ''}`} style={`width:${CHAIN_NODE_SIZE.width}px;height:${CHAIN_NODE_SIZE.height}px;`}>
   <div class="flex items-center justify-between gap-2">
     {#if node.href}
-      <a href={node.href} class="min-w-0 truncate font-mono text-[12.5px] font-semibold text-fg hover:text-accent" aria-label={accessible}>{node.label}</a>
+      <a href={node.href} class="nodrag nopan min-w-0 truncate font-mono text-[12.5px] font-semibold text-fg hover:text-accent" aria-label={accessible}>{node.label}</a>
     {:else}
       <span class="min-w-0 truncate font-mono text-[12.5px] font-semibold text-fg" aria-label={accessible}>{node.label}</span>
     {/if}
@@ -39,12 +39,12 @@
   <p class={`mt-1 truncate text-[12px] ${node.state === 'waiting' ? 'font-mono text-warn' : 'text-faint'}`}>{node.summary ?? '—'}</p>
   <div class="mt-auto flex items-center justify-between gap-2 font-mono text-[11.5px] text-faint">
     <span class="flex min-w-0 items-center gap-2">{#if node.attempts !== undefined}<span>{node.attempts}{#if node.maxAttempts !== undefined}/{node.maxAttempts}{/if}</span>{/if}{#if node.chip}<span class="min-w-0 truncate rounded-full border border-line px-1.5 font-sans text-[11px] text-muted">{node.chip}</span>{/if}</span>
-    <span class="flex items-center gap-2">{#if node.logHref}<a href={node.logHref} class="relative z-10 text-muted hover:text-fg">Log</a>{/if}{#if node.reportHref}<a href={node.reportHref} class="relative z-10 text-info hover:underline">Report</a>{/if}<span>{node.duration ?? ''}{#if node.wait}<span title="Budget wait"> · {node.wait}</span>{/if}</span></span>
+    <span class="flex items-center gap-2">{#if node.logHref}<a href={node.logHref} class="nodrag nopan relative z-10 text-muted hover:text-fg">Log</a>{/if}{#if node.reportHref}<a href={node.reportHref} class="nodrag nopan relative z-10 text-info hover:underline">Report</a>{/if}<span>{node.duration ?? ''}{#if node.wait}<span title="Budget wait"> · {node.wait}</span>{/if}</span></span>
   </div>
   {#if pickable}
-    <button type="button" class={`relative z-10 mt-1 inline-flex min-h-7 items-center gap-1.5 self-start rounded-ctl px-1.5 text-[11px] ${picked ? 'bg-accent/15 text-accent' : 'text-muted hover:text-fg'}`} aria-pressed={picked} aria-label={node.pickLabel ?? `Select ${node.label}`} on:click={() => data.onselect?.(id)}>{picked ? 'Picked' : 'Pick'}</button>
+    <button type="button" class={`nodrag nopan relative z-10 mt-1 inline-flex min-h-7 items-center gap-1.5 self-start rounded-ctl px-1.5 text-[11px] ${picked ? 'bg-accent/15 text-accent' : 'text-muted hover:text-fg'}`} aria-pressed={picked} aria-label={node.pickLabel ?? `Select ${node.label}`} on:click={() => data.onselect?.(id)}>{picked ? 'Picked' : 'Pick'}</button>
   {:else if unavailable}
-    <button type="button" disabled class="relative z-10 mt-1 inline-flex min-h-7 items-center self-start px-1.5 text-[11px] text-faint" aria-label={`${node.label} cannot be picked: only the last step of a chain can`}>Pick</button>
+    <button type="button" disabled class="nodrag nopan relative z-10 mt-1 inline-flex min-h-7 items-center self-start px-1.5 text-[11px] text-faint" aria-label={`${node.label} cannot be picked: only the last step of a chain can`}>Pick</button>
   {/if}
 </article>
 {#if !standalone}<Handle type="source" position={Position.Right} class="!size-1.5 !border-0 !bg-line-strong" />{/if}
