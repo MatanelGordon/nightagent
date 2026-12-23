@@ -4,10 +4,11 @@
   import type { LogConnector } from '../../lib/logview/types';
   import Timeline from '../../lib/timeline/Timeline.svelte';
   import {
-    controlStep, documentURL, elapsed, formatClock, getRoutedRun, hashParts, isTerminal, isTime,
+    controlStep, documentURL, elapsed, formatClock, getRoutedRun, isTerminal, isTime,
     maxAttempts, stem, stepState, type Fetcher, type Run, type RunStep
   } from '../../lib/timeline/run-data';
   import { streamSSE } from '../../lib/api';
+  import { parseHash } from '../../lib/router';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -37,12 +38,13 @@
   let version = 0;
 
   function readRoute() {
-    const parts = hashParts();
-    const nextRun = parts[1] ?? '';
-    const nextStep = parts[2] ?? '';
+    const route = parseHash(window.location.hash);
+    if (route.id !== 'step') return;
+    const nextRun = route.params.run ?? '';
+    const nextStep = route.params.step ?? '';
     if (nextRun !== runID || nextStep !== stepName) {
-      runID = nextRun; stepName = nextStep; rerunIntent = parts[3] === 'rerun'; run = null; step = null; answer = ''; answerFor = ''; void load();
-    } else rerunIntent = parts[3] === 'rerun';
+      runID = nextRun; stepName = nextStep; rerunIntent = route.params.rerun === 'rerun'; run = null; step = null; answer = ''; answerFor = ''; void load();
+    } else rerunIntent = route.params.rerun === 'rerun';
   }
 
   async function load() {
@@ -91,10 +93,10 @@
     const hash = () => readRoute();
     window.addEventListener('hashchange', hash);
     const timer = poll ? window.setInterval(refresh, 1_500) : undefined;
-    return () => { window.removeEventListener('hashchange', hash); if (timer !== undefined) window.clearInterval(timer); };
+    return () => { version++; window.removeEventListener('hashchange', hash); if (timer !== undefined) window.clearInterval(timer); };
   });
 
-  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; const parts = hashParts(); runID = parts[1] ?? runID; stepName = parts[2] ?? stepName; rerunIntent = parts[3] === 'rerun'; void load(); }
+  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; readRoute(); void load(); }
   $: if (tab === 'answer' && step) void loadAnswer();
   $: timeline = step?.events.map((event) => ({ at: event.at, status: stepState(event.status), title: event.status.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase()), note: event.note })) ?? [];
   $: finalReason = step?.events.at(-1)?.note ?? '';

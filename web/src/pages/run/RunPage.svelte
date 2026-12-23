@@ -3,9 +3,10 @@
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
   import Timeline from '../../lib/timeline/Timeline.svelte';
   import {
-    controlRun, controlStep, elapsed, formatInstant, getRoutedRun, graphFor, hashParts, isTerminal, isTime,
+    controlRun, controlStep, elapsed, formatInstant, getRoutedRun, graphFor, isTerminal, isTime,
     maxAttempts, runState, runTrigger, stepState, type Fetcher, type Run
   } from '../../lib/timeline/run-data';
+  import { parseHash } from '../../lib/router';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -27,7 +28,9 @@
   let activeFetcher: Fetcher | null = null;
 
   function readRoute() {
-    const next = hashParts()[1] ?? '';
+    const route = parseHash(window.location.hash);
+    if (route.id !== 'run') return;
+    const next = route.params.run ?? '';
     if (next !== runID) { runID = next; run = null; void load(); }
   }
 
@@ -72,10 +75,10 @@
     const hash = () => readRoute();
     window.addEventListener('hashchange', hash);
     const timer = poll ? window.setInterval(refresh, 1_500) : undefined;
-    return () => { window.removeEventListener('hashchange', hash); if (timer !== undefined) window.clearInterval(timer); };
+    return () => { version++; window.removeEventListener('hashchange', hash); if (timer !== undefined) window.clearInterval(timer); };
   });
 
-  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; runID = hashParts()[1] ?? runID; void load(); }
+  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; readRoute(); void load(); }
   $: graph = run ? graphFor(run) : { nodes: [], edges: [], lanes: [] };
   $: failed = run?.steps.find((step) => step.status === 'failed');
   $: report = run?.steps.find((step) => step.report === 'ready');

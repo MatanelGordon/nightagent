@@ -70,6 +70,28 @@ describe('run-flow pages', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
+  it('does not reinterpret a Logs route as a run or step while leaving the page', async () => {
+    for (const [kind, route, logsRoute] of [
+      ['run', `#run/${run.id}`, `#logs/run/${run.id}`],
+      ['step', `#step/${run.id}/${step.name}`, `#logs/step/${run.id}/${step.name}`]
+    ] as const) {
+      window.location.hash = route;
+      const load = fetcher(run);
+      const view = kind === 'run'
+        ? render(RunPage, { fetcher: load, poll: false })
+        : render(StepPage, { fetcher: load, poll: false, connect: () => (async function* () {})() });
+      await waitFor(() => expect(load).toHaveBeenCalled());
+      load.mockClear();
+      window.location.hash = logsRoute;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await new Promise((resolve) => window.setTimeout(resolve, 20));
+      expect(load.mock.calls.map(([input]) => String(input))).not.toEqual(expect.arrayContaining([
+        expect.stringMatching(/\/api\/runs\/(?:run|step)(?:$|[/?#])/)
+      ]));
+      view.unmount();
+    }
+  });
+
   it('Step exposes Log, Answer, Report and Details and preserves legacy facts', async () => {
     window.location.hash = `#step/${run.id}/${step.name}`;
     render(StepPage, { fetcher: fetcher(run), poll: false, connect: () => (async function* () {})() });
