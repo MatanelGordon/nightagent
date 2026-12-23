@@ -1,0 +1,16 @@
+name: S3 live
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  minio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run live MinIO contract
+        run: sh testdata/s3/e2e.sh

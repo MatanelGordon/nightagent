@@ -43,3 +43,37 @@
 ## QUESTION
 
 - Confirm after review that Phase 2 should keep the prompt-files-compatible `effectiveWith(path, stored, contextSet, sources)` signature introduced here.
+
+# Gates: sources phase 2, p2-s3
+
+- [x] SigV4 matches AWS's four published single-chunk examples and byte-encodes object names.
+      CHECK: `make test-only TESTS="TestS3Sign"`
+      EVIDENCE: 2026-12-23, the exact CHECK passed.
+- [x] The standard-library client and fake cover list pages, encoded names, conditional operations, retries, region hints, and secret-free errors.
+      CHECK: `make test-only TESTS="TestS3Client"`
+      EVIDENCE: 2026-12-23, the exact CHECK passed.
+- [x] The S3 kind passes `runSourceContract` with conditional writes enforced and ignored, and two instances claim each object exactly once.
+      CHECK: `make test-only TESTS="TestSourceContract TestS3Source TestS3TwoInstances"`
+      EVIDENCE: 2026-12-23, the exact CHECK passed.
+- [x] The live contract passes against MinIO and cleans its container and volume.
+      CHECK: `sh testdata/s3/e2e.sh`
+      EVIDENCE: 2026-12-23, `TestS3Live` passed against source commit `0d7408fc9969caf07de6a8c3a84f9fbb10a6739e`.
+- [x] Dependencies and licences are unchanged; the binary is under the 1 MiB growth budget.
+      CHECK: `sh testdata/s3/size-check.sh`
+      EVIDENCE: 2026-12-23, 24,793,650 bytes versus 24,499,570 on `origin/feat/sources`, +294,080 bytes.
+- [x] The package gate passes.
+      CHECK: `make test`
+      EVIDENCE: 2026-12-23, the final complete suite passed in 388.604 seconds; the eight-check forgotten-work sweep also passed.
+
+## p2-s3 NOTES
+
+- Phase 1's prompt-files-compatible `effectiveWith(path, stored, contextSet, sources)` and every other shared surface remain unchanged.
+- `runSourceContract` is called from `TestS3Source` rather than adding an S3 subtest to the shared `source_contract_test.go`, which p2-s3 does not own.
+- Quay returned 401 for manifest inspection and for the permitted pull of the last community tag. The allowed fallback builds that release's verified source commit in Docker; the optional workflow uses the same commit.
+- MinIO confirmed that missing-key DELETE is idempotent. `s3Source.Remove` performs HEAD before conditional DELETE to preserve the shared `errPromptGone` contract.
+- The size and dependency comparison uses `origin/feat/sources`, as required by this worker brief.
+- The plan's coverage command reports 85.8% (584/681 statements) for the p2-s3-owned `source_s3*.go` and `s3*.go` files; the complete selected-file percentage remains an integration gate because the p2-engine and p2-api tests are on sibling branches.
+
+## p2-s3 QUESTION
+
+- Confirm the source-build fallback should remain now that Quay no longer permits pulling the planned image.
