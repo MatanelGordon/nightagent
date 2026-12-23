@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -59,6 +60,24 @@ func TestPromptFilesRemoval(t *testing.T) {
 		_ = idleEngine(t, s)
 		if !exists(filepath.Join(removing, "data.txt")) || !exists(filepath.Join(root, "new.txt")) || exists(filepath.Join(root, "data.txt")) {
 			t.Fatal("startup replaced a folder or deleted files a prompt may still own")
+		}
+	})
+	t.Run("delete whose files cannot all be removed", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		scheduleFile(t, s, "report.md", "Report")
+		root := addPromptFiles(t, s, "report.md", map[string]string{"locked/data.txt": "old"})
+		locked := filepath.Join(root, "locked")
+		must(t, os.Chmod(locked, 0500))
+		t.Cleanup(func() { _ = filepath.Walk(s.folder("inbox"), func(path string, info os.FileInfo, err error) error { return os.Chmod(path, 0750) }) })
+		e := idleEngine(t, s)
+		if reply := send(e, http.MethodDelete, "/api/prompts/report.md", "{}", nil); reply.Code != http.StatusOK || exists(filepath.Join(s.folder("inbox"), "report.md")) {
+			t.Fatalf("delete answered %d: %s", reply.Code, reply.Body)
+		}
+		if reply := send(e, http.MethodPut, "/api/prompts/report.md", `{"content":"New"}`, nil); reply.Code != http.StatusOK {
+			t.Fatalf("create answered %d: %s", reply.Code, reply.Body)
+		}
+		if exists(root) {
+			t.Fatal("a new prompt of the deleted name took its old files")
 		}
 	})
 }
