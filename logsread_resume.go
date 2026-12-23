@@ -66,7 +66,7 @@ func (s *logReadSession) attemptOfAfter() (int, error) {
 	for {
 		line, _, long, err := lines.next()
 		if errors.Is(err, io.EOF) {
-			return max(0, s.attempts-later), nil
+			return max(0, s.step.attempts-later), nil
 		}
 		if err != nil {
 			return 0, err
@@ -85,6 +85,7 @@ func (s *logReadSession) goOn(r logReadResume) error {
 		return err
 	}
 	times.goOn(r.times)
+	s.ids = r.ids
 	for i, row := range r.rows {
 		if !s.q.To.IsZero() && row.TS >= s.q.To.UnixMilli() {
 			s.ended = true
@@ -117,5 +118,5 @@ func (s *logReadSession) resumeHere() *logReadResume {
 		return nil
 	}
 	rows := append(append([]logRow(nil), s.rows...), s.held...)
-	return &logReadResume{sent: s.sent, secrets: s.secrets, end: s.end, rows: rows, digest: st, times: s.timed}
+	return &logReadResume{sent: s.sent, secrets: s.secrets, end: s.end, rows: rows, digest: st, times: s.timed, ids: s.ids}
 }
