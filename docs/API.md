@@ -34,8 +34,6 @@ Encode each filename or run ID separately in URL paths. API errors return JSON w
 
 The queue is a durable schedule for the next run. Adding an entry copies its exact prompt bytes under `results/.queue`; changing or deleting the waiting source afterwards does not change the queued copy. A start takes the whole queue into one run. The queue's `revision` is also its `ETag`; send it in `If-Match` when labels or a previously displayed queue are involved.
 
-Phase 1 reserves these routes and fixes their contract. Until the queue API package lands, every `/api/queue` route answers HTTP 501 with code `not_implemented`; runs and the queue store already use the contract below.
-
 | Method and path | Request and response |
 | --- | --- |
 | GET /api/queue | Returns `{revision, chains, entries, by_name, issue}` and an `ETag`. Each entry includes its stable `id`, current `label`, `last`, `title`, origin, links and byte metadata; listing does not read prompt files. |
@@ -81,7 +79,6 @@ Without `If-Match`, labels resolve against the current queue. With it, an old re
 | 413 | `too_large` | The request or prompt is over 8 MiB. |
 | 422 | `invalid_prompt` | The copied prompt would not run; `fields` identifies the problem. |
 | 500 | `internal_error` | The log has the error and `queue.save_failed`. |
-| 501 | `not_implemented` | The phase-1 route stub is present but the queue API package is not in this build. |
 | 503 | `queue_unavailable` | Saved queue state is unavailable; fix it and restart. |
 
 Queue mutations also have the API's ordinary authentication and same-origin checks: wrong credentials answer 401, a cross-site request answers 403, and a method not listed above answers 405. Every error reached by the queue handler has `error`, stable `code`, `retryable`, and optional `fields`.
