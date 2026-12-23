@@ -635,6 +635,46 @@ describe('Logs page frame', () => {
     expect(page.setFilter).toHaveBeenLastCalledWith(expected);
   });
 
+  it('does not let a disposed Logs page change the next run page', async () => {
+    const db = database([]);
+    Object.assign(db.state, { load: 0, range: null, rows: 0, shown: 0 });
+    const page = hooks(db);
+    const engine = { db, page, chat: chat as never };
+    let finishLeft!: (result: { rows: number; damaged: number; reason: null }) => void;
+    const leftLoad = new Promise<{ rows: number; damaged: number; reason: null }>((resolve) => { finishLeft = resolve; });
+    vi.mocked(page.load).mockReturnValueOnce(leftLoad);
+    let releaseRunInfo!: () => void;
+    const runInfo = new Promise<void>((resolve) => { releaseRunInfo = resolve; });
+    let holdRunInfo = false;
+    const run = { id: 'r1', started: '2026-12-21T22:00:00Z', finished: '2026-12-21T23:00:00Z', steps: [] };
+    const fetcher = vi.fn(async () => {
+      if (holdRunInfo) await runInfo;
+      return Response.json({ rows: 0, bytes: 0, events: [], runs: [run] });
+    });
+    window.history.replaceState(null, '', '#logs');
+    const left = render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
+    await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
+    left.unmount();
+    holdRunInfo = true;
+
+    window.history.replaceState(null, '', '#logs/run/r1');
+    render(LogsPage, { scope: 'run', engineFactory: () => engine, fetcher, poll: false });
+    finishLeft({ rows: 0, damaged: 0, reason: null });
+    await leftLoad;
+    await Promise.resolve();
+    expect(window.location.hash).toBe('#logs/run/r1');
+
+    releaseRunInfo();
+    await waitFor(() => expect(page.load).toHaveBeenCalledTimes(2));
+    expect(page.load).toHaveBeenLastCalledWith(expect.objectContaining({
+      from: Date.parse(run.started) - 60_000,
+      to: Date.parse(run.finished) + 60_000
+    }));
+    expect(window.location.hash).toBe('#logs/run/r1');
+    await page.setFilter({});
+    expect(window.location.hash).toBe('#logs');
+  });
+
   it('ignores a late load failure from the previous run', async () => {
     const db = database([]);
     const page = hooks(db);

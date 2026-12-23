@@ -87,6 +87,7 @@
   let hiddenSelected = false;
   let requestedRange: LogRange | null = null;
   let rangeRequest = 0;
+  let scopeLoaded = false;
 
   $: zone = dbState.range?.zone || localStorage.getItem('nightagent.logs.zone') || Intl.DateTimeFormat().resolvedOptions().timeZone;
   $: range = dbState.range || ({ from: openedAt - DAY, to: openedAt, app: true, allSteps: true, steps: [], preset: 'day', zone } satisfies LogRange);
@@ -108,6 +109,7 @@
 
   const options = () => ({ fetcher, baseURI: window.location.href });
   const isTime = (value?: string) => Boolean(value && !value.startsWith('0001-') && Number.isFinite(Date.parse(value)));
+  const isActive = (origin: typeof logRoute) => !disposed && origin === logRoute;
   const sync = () => dbState = { ...db.state };
 
   function sameRange(left: LogRange | null | undefined, right: LogRange): boolean {
@@ -132,6 +134,7 @@
     // The shell remounts other pages, but reuses this one between runs or steps.
     if (next.id !== `logs-${scope}` || next.hash === logRoute.hash) return;
     logRoute = next;
+    scopeLoaded = false;
     requestedRange = null;
     pending = null;
     error = '';
@@ -178,9 +181,12 @@
     };
   }
 
-  async function refreshCounts() {
-    counts = await db.counts({}).catch(() => counts);
+  async function refreshCounts(origin = logRoute): Promise<boolean> {
+    const next = await db.counts({}).catch(() => counts);
+    if (!isActive(origin)) return false;
+    counts = next;
     sync();
+    return true;
   }
 
   function rangeQuery(next: LogRange): string {
@@ -228,9 +234,9 @@
     let outcome: Awaited<ReturnType<typeof page.load>> | undefined;
     try {
       const result = outcome = await page.load(next);
+      if (!isActive(origin) || request !== rangeRequest) return result;
       if (result.reason === 'replaced') return result;
       rememberLoaded(origin.hash, next);
-      if (origin !== logRoute) return result;
       if (result.reason) {
         const until = result.moreFrom || db.state.moreFrom;
         if (result.reason === 'stopped') note = `Stopped.${until ? ` Loaded up to ${shortTime(until, String(next.zone || zone))}.` : ''}`;
@@ -239,13 +245,14 @@
         else error = result.message || `The range stopped: ${result.reason}.`;
       }
       await page.setFilter(filter);
-      await refreshCounts();
-      if (origin !== logRoute) return result;
+      if (!isActive(origin) || request !== rangeRequest) return result;
+      scopeLoaded = true;
+      if (!await refreshCounts(origin) || request !== rangeRequest) return result;
       if (result.note) note = [note, result.note].filter(Boolean).join(' ');
       if (result.damaged) note = [note, `${result.damaged.toLocaleString('en-US')} damaged ${result.damaged === 1 ? 'line was' : 'lines were'} skipped.`].filter(Boolean).join(' ');
     } catch (caught) {
-      if (origin === logRoute) error = caught instanceof Error ? caught.message : String(caught);
-    } finally { loading = db.state.loading; sync(); }
+      if (isActive(origin)) error = caught instanceof Error ? caught.message : String(caught);
+    } finally { if (isActive(origin)) { loading = db.state.loading; sync(); } }
     return outcome;
   }
 
@@ -255,7 +262,7 @@
     try {
       const loaded = loadedTargets.get(engine);
       if (db.state.load && (address === '#logs' || loaded?.address === address && sameRange(db.state.range, loaded.range))) {
-        await refreshCounts();
+        if (await refreshCounts(origin)) scopeLoaded = true;
         return;
       }
       const target = await routedRange(origin.params);
@@ -267,11 +274,13 @@
   }
 
   async function applyFilter(next: LogFilter, keepSelected = false) {
+    const origin = logRoute;
+    if (!isActive(origin)) return;
     filter = next;
     if (!keepSelected) selected = null;
     actionNote = '';
-    try { await page.setFilter(filter); }
-    catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+    try { await page.setFilter(filter); if (!isActive(origin)) return; }
+    catch (caught) { if (isActive(origin)) error = caught instanceof Error ? caught.message : String(caught); }
   }
 
   function narrow(next: LogFilter) {
@@ -331,6 +340,7 @@
     if (!logRoute.params.run) return;
     window.history.replaceState(null, '', '#logs');
     logRoute = parseHash('#logs');
+    scopeLoaded = false;
     loadedTargets.delete(engine);
   }
 
@@ -341,10 +351,12 @@
   }
 
   async function continueRange(kind: 'continue' | 'from') {
+    const origin = logRoute;
     loading = true;
     note = '';
     try {
       const result = await page.more(kind);
+      if (!isActive(origin)) return;
       sync();
       if (result.reason) {
         const until = result.moreFrom || db.state.moreFrom;
@@ -352,9 +364,9 @@
           ? `Stopped.${until ? ` Loaded up to ${shortTime(until, zone)}.` : ''}`
           : until ? `Loaded up to ${shortTime(until, zone)}.` : result.message || `The range stopped: ${result.reason}.`;
       }
-      await refreshCounts();
-    } catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
-    finally { loading = false; sync(); }
+      await refreshCounts(origin);
+    } catch (caught) { if (isActive(origin)) error = caught instanceof Error ? caught.message : String(caught); }
+    finally { if (isActive(origin)) { loading = false; sync(); } }
   }
 
   function showSQL(wanted: LogFilter) {
@@ -376,19 +388,21 @@
   }
 
   async function tickFollow() {
+    const origin = logRoute;
     if (!following) return;
     if (document.hidden) { followTimer = window.setTimeout(tickFollow, 2_000); return; }
     try {
       const result = await page.more('follow');
+      if (!isActive(origin)) return;
       sync();
       if (result.reason === 'limit') {
         following = false;
         const until = result.moreFrom || db.state.moreFrom;
         note = `Loaded ${shortTime(range.from, zone)} to ${shortTime(until, zone)}. The rest of the range is not loaded.`;
       }
-      await refreshCounts();
-    } catch (caught) { note = caught instanceof Error ? caught.message : String(caught); }
-    if (following) followTimer = window.setTimeout(tickFollow, 2_000);
+      if (!await refreshCounts(origin)) return;
+    } catch (caught) { if (isActive(origin)) note = caught instanceof Error ? caught.message : String(caught); }
+    if (isActive(origin) && following) followTimer = window.setTimeout(tickFollow, 2_000);
   }
 
   function canFollow({ preset, to }: LogRange) {
@@ -418,12 +432,14 @@
   }
 
   async function failedCommands(row: LogRow) {
+    const origin = logRoute;
     actionNote = '';
     let partialSession = '';
     const run = String(row.run || '');
     const step = String(row.step || '');
     if (!run || !step) return;
     const metadata = await stepMetadata(row);
+    if (!isActive(origin)) return;
     const outputKey = `${run}/${step}`;
     const output = outputStatus(row, stepOutputs, outputKey, String(metadata?.[2] || ''), zone);
     selected = null;
@@ -431,9 +447,11 @@
     if (output.state === 'cut') partialSession = stepOutputs[outputKey] ? output.message : 'it reached its limit.';
     const hasSession = await db.query(`select count(*) from logs where run = '${run.replaceAll("'", "''")}' and step = '${step.replaceAll("'", "''")}' and ref like 's:%'`, { owner: 'page', limit: 1 })
       .then((answer) => Number(answer.rows[0]?.[0]) > 0, () => false);
+    if (!isActive(origin)) return;
     if (!hasSession || db.state.partial.includes(`${run}/${step}`)) {
       try {
         const added = await page.addStep(run, step);
+        if (!isActive(origin)) return;
         if (added.reason && !added.added) {
           if (hasSession && db.state.partial.includes(`${run}/${step}`)) partialSession = added.message || added.reason;
           else {
@@ -444,15 +462,18 @@
         if (added.reason && added.added) partialSession = added.message || added.reason;
         if (added.session === 'cut' && !partialSession) partialSession = 'it reached its limit.';
       } catch (caught) {
+        if (!isActive(origin)) return;
         actionNote = `The session of ${step.replace(/\.md$/, '')} could not be added: ${caught instanceof Error ? caught.message : String(caught)}`;
         return;
       }
     }
     let answer = await page.setFilter({ run, step, events: ['session.tool_failed'] });
+    if (!isActive(origin)) return;
     filter = { run, step, events: ['session.tool_failed'] };
     if (!answer.count) {
       filter = { run, step, sql: `select id from logs where run = '${run.replaceAll("'", "''")}' and step = '${step.replaceAll("'", "''")}' and area = 'session' order by ts desc, id desc limit 20` };
       answer = await page.setFilter(filter);
+      if (!isActive(origin)) return;
       actionNote = partialSession
         ? `No command failed in the part of this session that could be loaded. Its last 20 rows are shown instead. Only part of the session could be added: ${partialSession}`
         : 'No command failed in this session. Its last 20 rows are shown instead.';
@@ -460,8 +481,9 @@
       actionNote = `${answer.count === 1 ? 'The command' : `The ${answer.count} commands`} that failed in the session of ${step.replace(/\.md$/, '')}.`;
       if (partialSession) actionNote += ` The session of this step was cut: ${partialSession}`;
     }
-    await refreshCounts();
+    if (!await refreshCounts(origin)) return;
     await tick();
+    if (!isActive(origin)) return;
     frame.querySelector<HTMLElement>('[data-area=list] [role=row][data-id]')?.focus();
   }
 
@@ -552,7 +574,7 @@
       page.on('filter', (event) => {
         filter = (event as { filter: LogFilter }).filter;
         const { run, step } = logRoute.params;
-        if (run && (filter.run !== run || step && filter.step !== step)) leaveScope();
+        if (scopeLoaded && run && (filter.run !== run || step && filter.step !== step)) leaveScope();
         actionNote = '';
         listRevision++;
         sync();
