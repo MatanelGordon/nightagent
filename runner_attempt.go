@@ -104,7 +104,9 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	if err != nil {
 		return outcome{err: err}, end
 	}
-	input.FilesPath = availablePromptFiles(s, j, in.files)
+	if input.FilesPath, err = availablePromptFiles(s, j, in.files); err != nil {
+		return outcome{err: err}, end
+	}
 	input.ContextPath = availableContext(s)
 	if in.session == "" {
 		if input.Preamble, err = joinPreamble(s, j, in); err != nil {
@@ -132,23 +134,25 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	return o, end
 }
 
-func availablePromptFiles(s *settings, j job, manifest *filesManifest) string {
+// availablePromptFiles is the archived folder of a step whose run copied its
+// files, or "" for a step without files. A copy that is missing, replaced or
+// no longer matches the step's manifest fails the attempt: the step never runs
+// without the files it was given.
+func availablePromptFiles(s *settings, j job, manifest *filesManifest) (string, error) {
 	if manifest == nil {
-		return ""
+		return "", nil
 	}
 	dir, err := archivedFilesDir(s, j.run, j.step)
+	if err == nil {
+		dir, err = filepath.Abs(dir)
+	}
+	if err == nil {
+		err = checkFilesShape(dir, manifest)
+	}
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("the archived files of this step cannot be used: %w", err)
 	}
-	path, err := filepath.Abs(dir)
-	if err != nil {
-		return ""
-	}
-	info, err := os.Lstat(path)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return ""
-	}
-	return path
+	return dir, nil
 }
 
 // joinPreamble is the join note of a new session of a join, and "" for any

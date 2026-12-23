@@ -28,7 +28,7 @@ var linkPrompt = os.Link
 // enqueuePrompt puts raw, unchanged, into a source under name, for its next
 // start. files is a local folder copied beside it, or empty. The caller must
 // NOT hold e.mu (binding decision X1). The bounded copy is staged first; the
-// folder rename and prompt link are committed under e.mu after enqueueMu. It
+// folder rename and prompt link are committed while enqueueMu is held. It
 // never replaces a prompt or a files folder. Errors:
 //   - errors.Is(err, fs.ErrExist) when the name is taken;
 //   - errors.Is(err, errPositionTaken) when another prompt has the same chain and number;
@@ -76,7 +76,7 @@ func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw [
 	defer e.enqueueMu.Unlock()
 	entries, err := src.List(ctx)
 	if err == nil {
-		err = sourceFree(src, entries, pattern, name, chain, order, byName)
+		err = sourceFree(src, entries, pattern, name, chain, order, byName, files != "")
 	}
 	if err == nil {
 		if folder, ok := src.(*folderSource); ok {
@@ -88,13 +88,16 @@ func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw [
 	return sourceStorageError(requestCtx, src, err)
 }
 
-func sourceFree(src source, entries []sourceEntry, pattern *regexp.Regexp, name, chain string, order int, byName bool) error {
+func sourceFree(src source, entries []sourceEntry, pattern *regexp.Regexp, name, chain string, order int, byName, withFiles bool) error {
 	if src.HasFiles(name) {
 		return &fs.PathError{Op: "enqueue", Path: name, Err: fs.ErrExist}
 	}
 	for _, entry := range entries {
 		if entry.Name == name {
 			return &fs.PathError{Op: "enqueue", Path: name, Err: fs.ErrExist}
+		}
+		if withFiles && foldedName(filesFolder(entry.Name)) == foldedName(filesFolder(name)) {
+			return &fs.PathError{Op: "enqueue", Path: filesFolder(name), Err: fs.ErrExist}
 		}
 		if !byName {
 			continue

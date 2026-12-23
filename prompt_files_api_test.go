@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -89,7 +91,9 @@ func TestPromptFilesAPI(t *testing.T) {
 	t.Run("queue", testPromptFilesAPIQueue)
 	t.Run("history", testPromptFilesAPIHistory)
 	t.Run("paths", testPromptFilesAPIPaths)
+	t.Run("swapped parent", testPromptFilesAPISwappedParent)
 	t.Run("limits", testPromptFilesAPILimits)
+	t.Run("durable upload", testPromptFilesAPIDurable)
 	t.Run("missing prompt", testPromptFilesAPIMissingPrompt)
 	t.Run("concurrent uploads", testPromptFilesAPIConcurrentUploads)
 	t.Run("request guards", testPromptFilesAPIRequestGuards)
@@ -231,6 +235,68 @@ func testPromptFilesAPIPaths(t *testing.T) {
 	}
 }
 
+// swapFilesParent renames nested to checked and links nested to outside the
+// first time a route has opened the folder of its file.
+func swapFilesParent(t *testing.T, root, outside string) {
+	original := filesRouteResolved
+	t.Cleanup(func() { filesRouteResolved = original })
+	filesRouteResolved = func() {
+		filesRouteResolved = func() {}
+		must(t, os.Rename(filepath.Join(root, "nested"), filepath.Join(root, "checked")))
+		must(t, os.Symlink(outside, filepath.Join(root, "nested")))
+	}
+}
+
+func testPromptFilesAPISwappedParent(t *testing.T) {
+	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+		t.Run(method, func(t *testing.T) {
+			s := quietSettings(t, nil)
+			root := filesPrompt(t, s, "one.md", map[string][]byte{"nested/data.txt": []byte("inside")})
+			outside := t.TempDir()
+			write(t, filepath.Join(outside, "data.txt"), "outside")
+			swapFilesParent(t, root, outside)
+			response := filesRequest(idleEngine(t, s), method, "/api/prompts/one.md/files/nested/data.txt", strings.NewReader("new"))
+			if got, err := os.ReadFile(filepath.Join(outside, "data.txt")); err != nil || string(got) != "outside" {
+				t.Fatalf("%s through a replaced parent changed the outside file to %q: %v (answered %d)", method, got, err, response.Code)
+			}
+			checked, err := os.ReadFile(filepath.Join(root, "checked", "data.txt"))
+			switch method {
+			case http.MethodGet:
+				if response.Code != http.StatusOK || response.Body.String() != "inside" {
+					t.Fatalf("download followed a replacement parent: %d %q", response.Code, response.Body.String())
+				}
+			case http.MethodPut:
+				if response.Code == http.StatusOK && string(checked) != "new" || response.Code != http.StatusOK && response.Code != http.StatusBadRequest {
+					t.Fatalf("upload answered %d and left %q: %v", response.Code, checked, err)
+				}
+			case http.MethodDelete:
+				if response.Code != http.StatusOK || !os.IsNotExist(err) {
+					t.Fatalf("delete answered %d and left %q: %v", response.Code, checked, err)
+				}
+			}
+		})
+	}
+	t.Run("walk", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		root := filesPrompt(t, s, "one.md", map[string][]byte{"a/b/data.txt": []byte("inside")})
+		outside := t.TempDir()
+		writeFilesTree(t, outside, map[string][]byte{"b/secret.txt": []byte("outside")})
+		original := filesWalkOpened
+		t.Cleanup(func() { filesWalkOpened = original })
+		filesWalkOpened = func(rel string) {
+			if rel == "a" {
+				filesWalkOpened = original
+				must(t, os.Rename(filepath.Join(root, "a"), filepath.Join(root, "moved")))
+				must(t, os.Symlink(outside, filepath.Join(root, "a")))
+			}
+		}
+		answer := filesAnswer(t, filesRequest(idleEngine(t, s), http.MethodGet, "/api/prompts/one.md/files", nil), http.StatusOK, "")
+		if items := fileItemValues(t, answer); answer["issue"] != nil || len(items) != 1 || items["a/b/data.txt"] != 6 {
+			t.Fatalf("a walk followed a replacement folder: %v", answer)
+		}
+	})
+}
+
 func testPromptFilesAPILimits(t *testing.T) {
 	s := quietSettings(t, func(c config) {
 		c["files"]["max_mb"] = 1
@@ -247,6 +313,37 @@ func testPromptFilesAPILimits(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(s.folder("inbox"), "one.files", "two.txt")); !os.IsNotExist(err) {
 		t.Fatalf("refused upload was committed: %v", err)
+	}
+}
+
+// An upload answers 200 only after the folder of the file and every folder it
+// made are synced, and a folder that cannot be synced fails it.
+func testPromptFilesAPIDurable(t *testing.T) {
+	s := quietSettings(t, nil)
+	scheduleFile(t, s, "one.md", "One")
+	e := idleEngine(t, s)
+	var synced []string
+	failing := false
+	original := syncFilesFolder
+	t.Cleanup(func() { syncFilesFolder = original })
+	syncFilesFolder = func(dir *filesDir) error {
+		synced = append(synced, filepath.Clean(dir.Name()))
+		if failing {
+			return errors.New("injected sync failure")
+		}
+		return original(dir)
+	}
+	filesAnswer(t, filesRequest(e, http.MethodPut, "/api/prompts/one.md/files/nested/deeper/data.txt", strings.NewReader("first")), http.StatusOK, "")
+	inbox := filepath.Clean(s.folder("inbox"))
+	for _, want := range []string{inbox, filepath.Join(inbox, "one.files"), filepath.Join(inbox, "one.files", "nested"), filepath.Join(inbox, "one.files", "nested", "deeper")} {
+		if !slices.Contains(synced, want) {
+			t.Fatalf("upload did not sync %s: %q", want, synced)
+		}
+	}
+	synced, failing = nil, true
+	response := filesRequest(e, http.MethodPut, "/api/prompts/one.md/files/nested/deeper/data.txt", strings.NewReader("second"))
+	if response.Code != http.StatusInternalServerError || !slices.Contains(synced, filepath.Join(inbox, "one.files", "nested", "deeper")) {
+		t.Fatalf("an upload whose folder was not synced answered %d after syncing %q: %s", response.Code, synced, response.Body)
 	}
 }
 

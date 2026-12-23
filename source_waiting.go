@@ -142,6 +142,12 @@ func (e *engine) readWaiting(ctx context.Context, sourceID, file string) ([]byte
 	if err != nil {
 		return nil, sourceEntry{}, err
 	}
+	return readSourceWaiting(ctx, src, file)
+}
+
+// readSourceWaiting reads the prompt through the same immutable source value
+// that will copy its files, so a settings reload cannot mix two source states.
+func readSourceWaiting(ctx context.Context, src source, file string) ([]byte, sourceEntry, error) {
 	ctx, cancel := sourceTimeout(ctx, src.Config().Timeout)
 	defer cancel()
 	entries, err := src.List(ctx)

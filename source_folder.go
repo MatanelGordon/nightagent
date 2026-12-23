@@ -258,12 +258,18 @@ func (f *folderSource) removePromptAndFiles(ctx context.Context, name string) er
 	files := filepath.Join(f.inbox, filesFolder(name))
 	removing := ""
 	if _, err := os.Lstat(files); err == nil {
-		removing, err = os.MkdirTemp(f.inbox, ".nightagent-removing-"+promptStem(name)+"-*")
-		if err == nil {
-			err = os.Remove(removing)
+		other, shareErr := filesSharer(f.inbox, name)
+		if shareErr != nil {
+			return shareErr
 		}
-		if err == nil {
-			err = os.Rename(files, removing)
+		if other == "" {
+			removing, err = os.MkdirTemp(f.inbox, ".nightagent-removing-"+promptStem(name)+"-*")
+			if err == nil {
+				err = os.Remove(removing)
+			}
+			if err == nil {
+				err = os.Rename(files, removing)
+			}
 		}
 		if err != nil {
 			return err
@@ -339,6 +345,15 @@ func (f *folderSource) putPrompt(ctx context.Context, name string, raw []byte, f
 		return &fs.PathError{Op: "enqueue", Path: targetFiles, Err: fs.ErrExist}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
+	}
+	if stagedFiles != "" {
+		other, err := filesSharer(f.inbox, name)
+		if err != nil {
+			return err
+		}
+		if other != "" {
+			return &fs.PathError{Op: "enqueue", Path: targetFiles, Err: fs.ErrExist}
+		}
 	}
 	tmp, err := stageInboxPrompt(f.inbox, raw)
 	if err != nil {

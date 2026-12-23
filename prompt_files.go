@@ -94,73 +94,43 @@ type scannedFile struct {
 
 // Read in batches so a very large directory cannot fill memory before the
 // first limit check. The same checks apply to listing, copying and cleanup.
+// Each folder is opened from the handle of its parent, so a folder swapped
+// for a link during the walk is never followed.
 func walkFiles(root string, visit func(string, fs.FileInfo) error) error {
-	var walk func(string, fs.FileInfo) error
-	walk = func(parent string, before fs.FileInfo) error {
-		dir, err := os.OpenFile(filepath.Join(root, parent), os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
-		if err != nil {
-			return &filesError{Why: "unreadable", Path: parent}
-		}
-		defer dir.Close()
-		if now, err := dir.Stat(); err != nil || !os.SameFile(before, now) {
-			return &filesError{Why: "unreadable", Path: parent}
-		}
-		for {
-			names, err := dir.Readdirnames(64)
-			if err == io.EOF {
-				return nil
-			}
-			if err != nil {
-				return &filesError{Why: "unreadable", Path: parent}
-			}
-			for _, name := range names {
-				rel := name
-				if parent != "" {
-					rel = parent + "/" + name
-				}
-				if issue := checkFilesName(rel); issue != nil {
-					return issue
-				}
-				info, err := os.Lstat(filepath.Join(root, rel))
-				if err != nil {
-					return &filesError{Why: "unreadable", Path: rel}
-				}
-				switch {
-				case info.Mode()&os.ModeSymlink != 0:
-					return &filesError{Why: "link", Path: rel}
-				case info.IsDir():
-					if err := walk(rel, info); err != nil {
-						return err
-					}
-				case !info.Mode().IsRegular():
-					return &filesError{Why: "special", Path: rel}
-				}
-				if err := visit(rel, info); err != nil {
-					return err
-				}
-			}
-		}
+	top, err := openWalkTop(root)
+	if err != nil || top == nil {
+		return err
 	}
-	info, err := os.Lstat(root)
+	defer top.Close()
+	return walkFilesIn(top, visit)
+}
+
+// openWalkTop opens the root of a walk, nil when it does not exist.
+func openWalkTop(root string) (*filesDir, error) {
+	top, err := openFilesTop(root, "special")
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return nil, nil
 	}
-	if err != nil {
-		return &filesError{Why: "unreadable", Path: filepath.Base(root)}
+	var issue *filesError
+	if err != nil && !errors.As(err, &issue) {
+		return nil, &filesError{Why: "unreadable", Path: filepath.Base(root)}
 	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return &filesError{Why: "link", Path: filepath.Base(root)}
-	}
-	if !info.IsDir() {
-		return &filesError{Why: "special", Path: filepath.Base(root)}
-	}
-	return walk("", info)
+	return top, err
 }
 
 func scanFiles(root string, lim filesLimits) ([]scannedFile, *filesManifest, error) {
+	top, err := openWalkTop(root)
+	if err != nil || top == nil {
+		return nil, nil, err
+	}
+	defer top.Close()
+	return scanFilesIn(top, lim)
+}
+
+func scanFilesIn(top *filesDir, lim filesLimits) ([]scannedFile, *filesManifest, error) {
 	var files []scannedFile
 	m := &filesManifest{}
-	err := walkFiles(root, func(rel string, info fs.FileInfo) error {
+	err := walkFilesIn(top, func(rel string, info fs.FileInfo) error {
 		if info.IsDir() {
 			return nil
 		}
@@ -328,7 +298,20 @@ func copyRegular(item scannedFile, path, target string) (string, error) {
 }
 
 func filesList(root string, lim filesLimits) ([]fileItem, *filesManifest, error) {
-	files, manifest, err := scanFiles(root, lim)
+	top, err := openWalkTop(root)
+	if err != nil || top == nil {
+		return nil, nil, err
+	}
+	defer top.Close()
+	return filesListIn(top, lim)
+}
+
+// filesListIn lists an opened files folder; nil is a folder that does not exist.
+func filesListIn(top *filesDir, lim filesLimits) ([]fileItem, *filesManifest, error) {
+	if top == nil {
+		return nil, nil, nil
+	}
+	files, manifest, err := scanFilesIn(top, lim)
 	if err != nil || manifest == nil {
 		return nil, manifest, err
 	}
@@ -337,6 +320,19 @@ func filesList(root string, lim filesLimits) ([]fileItem, *filesManifest, error)
 		items = append(items, fileItem{Path: file.rel, Bytes: file.info.Size()})
 	}
 	return items, manifest, nil
+}
+
+// checkFilesShape compares a clean copy with its manifest by count and size,
+// without reading or hashing the files.
+func checkFilesShape(dir string, want *filesManifest) error {
+	_, got, err := filesList(dir, filesLimits{MaxCount: want.Count, MaxBytes: max(1, want.Bytes)})
+	if err != nil {
+		return err
+	}
+	if got == nil || got.Count != want.Count || got.Bytes != want.Bytes {
+		return errors.New("the files do not match their manifest")
+	}
+	return nil
 }
 
 func sameFilesManifest(a, b *filesManifest) bool {
@@ -411,8 +407,7 @@ func (f folderFiles) CopyFiles(ctx context.Context, name, to string, lim filesLi
 }
 
 func (f folderFiles) PutFile(ctx context.Context, name, rel string, r io.Reader, max int64) error {
-	root, err := f.root(ctx, name)
-	if err != nil {
+	if _, err := f.root(ctx, name); err != nil {
 		return err
 	}
 	if issue := checkFilesName(rel); issue != nil {
@@ -428,7 +423,7 @@ func (f folderFiles) PutFile(ctx context.Context, name, rel string, r io.Reader,
 		err = &filesError{Why: "too_large", Path: rel, Limit: max}
 	}
 	if err == nil {
-		err = tmp.Chmod(0640)
+		err = errors.Join(tmp.Chmod(0640), tmp.Sync())
 	}
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
@@ -436,11 +431,7 @@ func (f folderFiles) PutFile(ctx context.Context, name, rel string, r io.Reader,
 	if err != nil {
 		return err
 	}
-	target, err := resolveFiles(root, rel, true)
-	if err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), target)
+	return placeFile(f.base(), filesFolder(name), rel, tmp.Name())
 }
 
 func (f folderFiles) RemoveFiles(ctx context.Context, name, rel string) error {
@@ -449,22 +440,34 @@ func (f folderFiles) RemoveFiles(ctx context.Context, name, rel string) error {
 		return err
 	}
 	if rel != "" {
-		path, err := filesResolve(root, rel)
+		top, err := openFilesTop(root, "bad_name")
 		if err != nil {
 			return err
 		}
-		return os.Remove(path)
+		defer top.Close()
+		return removeFilesEntry(top, rel, true)
 	}
+	top, err := openWalkTop(root)
+	if err != nil {
+		return err
+	}
+	if top == nil {
+		return os.Remove(root)
+	}
+	defer top.Close()
 	// Validate the whole tree first. walkFiles visits children before parents.
 	var paths []string
-	if err := walkFiles(root, func(path string, _ fs.FileInfo) error {
+	if err := walkFilesIn(top, func(path string, _ fs.FileInfo) error {
 		paths = append(paths, path)
 		return nil
 	}); err != nil {
 		return err
 	}
 	for _, path := range paths {
-		if err := f.RemoveFiles(ctx, name, path); err != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := removeFilesEntry(top, path, true); err != nil {
 			return err
 		}
 	}
@@ -491,13 +494,10 @@ func (f folderFiles) MoveFiles(ctx context.Context, from, to string) error {
 	return os.Rename(source, target)
 }
 
+// filesResolve joins rel to root after checking the root and each part below
+// it with Lstat. It only checks: an operation that must stay inside the folder
+// goes through the handles of prompt_files_dir.go instead.
 func filesResolve(root, rel string) (string, error) {
-	return resolveFiles(root, rel, false)
-}
-
-// Check the root as well as each child. On upload only, create missing
-// directories one at a time so MkdirAll cannot follow a link on the way.
-func resolveFiles(root, rel string, create bool) (string, error) {
 	if issue := checkFilesName(rel); issue != nil {
 		return "", issue
 	}
@@ -506,14 +506,7 @@ func resolveFiles(root, rel string, create bool) (string, error) {
 	for i := 0; ; i++ {
 		last := i == len(parts)
 		info, err := os.Lstat(current)
-		if create && errors.Is(err, fs.ErrNotExist) {
-			if last {
-				return current, nil
-			}
-			if err = os.Mkdir(current, 0750); err != nil {
-				return "", err
-			}
-		} else if err != nil {
+		if err != nil {
 			return "", err
 		} else if info.Mode()&os.ModeSymlink != 0 {
 			return "", &filesError{Why: "link", Path: part}

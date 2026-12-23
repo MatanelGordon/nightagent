@@ -80,17 +80,16 @@ func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) 
 			apiError(w, 400, err)
 			return
 		}
+		// A folder that another waiting file maps to as well stays with it.
 		files := filepath.Join(dir, filesFolder(name))
-		if info, filesErr := os.Lstat(files); filesErr == nil {
-			if info.IsDir() {
+		other, filesErr := filesSharer(dir, name)
+		if filesErr == nil && other == "" {
+			var info fs.FileInfo
+			if info, filesErr = os.Lstat(files); filesErr == nil && info.IsDir() {
 				filesErr = os.RemoveAll(files)
 			}
-			if filesErr != nil {
-				promptFailed(name, "files", filesErr)
-				apiError(w, 400, filesErr)
-				return
-			}
-		} else if !errors.Is(filesErr, fs.ErrNotExist) {
+		}
+		if filesErr != nil && !errors.Is(filesErr, fs.ErrNotExist) {
 			promptFailed(name, "files", filesErr)
 			apiError(w, 400, filesErr)
 			return
@@ -129,6 +128,18 @@ func (e *engine) putPrompt(w http.ResponseWriter, r *http.Request, dir, name str
 			return
 		}
 		oldFiles, newFiles := filepath.Join(dir, filesFolder(input.Original)), filepath.Join(dir, filesFolder(name))
+		// A folder moves only with its only owner, and never onto a stem that
+		// another waiting file has.
+		keepOld, err := filesSharer(dir, input.Original, name)
+		var takenNew string
+		if err == nil {
+			takenNew, err = filesSharer(dir, name, input.Original)
+		}
+		if err != nil {
+			failedRequest(r, 500, err)
+			apiError(w, 500, err)
+			return
+		}
 		if oldFiles != newFiles {
 			if _, targetErr := os.Lstat(newFiles); targetErr == nil {
 				apiError(w, 409, errors.New("the target prompt files folder already exists"))
@@ -139,20 +150,25 @@ func (e *engine) putPrompt(w http.ResponseWriter, r *http.Request, dir, name str
 			}
 		}
 		movedFiles := false
-		if info, filesErr := os.Lstat(oldFiles); filesErr == nil {
-			if !info.IsDir() {
-				apiError(w, 409, errors.New("prompt files must be a real folder"))
-				return
-			}
+		info, filesErr := os.Lstat(oldFiles)
+		switch {
+		case keepOld != "" || errors.Is(filesErr, fs.ErrNotExist):
+		case filesErr != nil:
+			apiError(w, 400, filesErr)
+			return
+		case !info.IsDir():
+			apiError(w, 409, errors.New("prompt files must be a real folder"))
+			return
+		case oldFiles != newFiles && takenNew != "":
+			apiError(w, 409, fmt.Errorf("%s would share the files folder %s", takenNew, filesFolder(name)))
+			return
+		default:
 			if filesErr = os.Rename(oldFiles, newFiles); filesErr != nil {
 				promptFailed(input.Original, "files", filesErr)
 				apiError(w, 400, filesErr)
 				return
 			}
 			movedFiles = true
-		} else if !errors.Is(filesErr, fs.ErrNotExist) {
-			apiError(w, 400, filesErr)
-			return
 		}
 		if err := renamePrompt(oldPath, filepath.Join(dir, name), input.Content); err != nil {
 			if movedFiles {
@@ -253,9 +269,10 @@ func swapFiles(dir, firstPath, secondPath, newFirst, newSecond string) error {
 	defer os.Remove(tmp)
 	type move struct{ from, staged, to string }
 	moves := []move{{firstPath, filepath.Join(tmp, "first"), newFirst}, {secondPath, filepath.Join(tmp, "second"), newSecond}}
-	for _, item := range []struct{ from, to, staged string }{
-		{filepath.Join(dir, filesFolder(filepath.Base(firstPath))), filepath.Join(dir, filesFolder(filepath.Base(newFirst))), filepath.Join(tmp, "first.files")},
-		{filepath.Join(dir, filesFolder(filepath.Base(secondPath))), filepath.Join(dir, filesFolder(filepath.Base(newSecond))), filepath.Join(tmp, "second.files")},
+	first, second := filepath.Base(firstPath), filepath.Base(secondPath)
+	for _, item := range []struct{ from, to, staged, name, renamed string }{
+		{filepath.Join(dir, filesFolder(first)), filepath.Join(dir, filesFolder(filepath.Base(newFirst))), filepath.Join(tmp, "first.files"), first, filepath.Base(newFirst)},
+		{filepath.Join(dir, filesFolder(second)), filepath.Join(dir, filesFolder(filepath.Base(newSecond))), filepath.Join(tmp, "second.files"), second, filepath.Base(newSecond)},
 	} {
 		if item.to != item.from && item.to != filepath.Join(dir, filesFolder(filepath.Base(firstPath))) && item.to != filepath.Join(dir, filesFolder(filepath.Base(secondPath))) {
 			if _, targetErr := os.Lstat(item.to); !errors.Is(targetErr, fs.ErrNotExist) {
@@ -268,6 +285,20 @@ func swapFiles(dir, firstPath, secondPath, newFirst, newSecond string) error {
 			return statErr
 		} else if !info.IsDir() {
 			return wrongInput{errors.New("prompt files must be a real folder")}
+		}
+		// A folder moves only with its only owner, and never onto a stem
+		// that another waiting file has.
+		if other, err := filesSharer(dir, item.name, first, second); err != nil || other != "" {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		if other, err := filesSharer(dir, item.renamed, first, second); err != nil || other != "" {
+			if err != nil {
+				return err
+			}
+			return wrongInput{fmt.Errorf("%s would share the files folder %s", other, filesFolder(item.renamed))}
 		}
 		moves = append(moves, move{item.from, item.staged, item.to})
 	}

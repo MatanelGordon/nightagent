@@ -306,6 +306,14 @@ func (e *engine) clearInbox(id string, items []prompt) {
 				why, err = "changed", errors.New("the prompt's files changed after the run took them")
 				break
 			}
+			// A folder that another waiting file maps to as well stays with it.
+			if folderPresent {
+				var other string
+				if other, err = filesSharer(e.s.folder("inbox"), name); err != nil {
+					break
+				}
+				folderPresent = other == ""
+			}
 			removing := ""
 			if folderPresent {
 				removing, err = os.MkdirTemp(dir, ".nightagent-removing-"+promptStem(name)+"-*")

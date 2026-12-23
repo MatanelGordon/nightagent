@@ -1,3 +1,30 @@
+# Review round 1 gates: fix16-r1
+
+- [x] Review R1.1: prompt-file routes and walks act on the folder that was checked, even when a parent is swapped for a link.
+      CHECK: make test-only TESTS="TestPromptFilesResolve TestPromptFilesAPI TestPromptFilesStore TestPromptFilesWalk"
+      EVIDENCE: 2026-12-23, exit 0; TestPromptFilesAPI/swapped_parent failed first on GET, PUT, DELETE and the walk.
+- [x] Review R1.2: a queued prompt and its files come from one coherent source state during a concurrent rename.
+      CHECK: make test-race TESTS="TestPromptFilesSchedule TestQueue"
+      EVIDENCE: 2026-12-23, exit 0; TestPromptFilesSchedule/renamed_while_scheduling failed first (201 without files).
+- [x] Review R1.3: a non-null archived files manifest cannot silently run without its directory.
+      CHECK: make test-only TESTS="TestPromptFilesHarness TestPromptFilesArchiveLink"
+      EVIDENCE: 2026-12-23, exit 0; TestPromptFilesHarness/archived_files_gone failed first for a missing, thinned and replaced copy.
+- [x] Review R1.4: context validation compares the folders after resolving links, so a linked parent cannot hide an overlap.
+      CHECK: make test-only TESTS="TestPromptContext"
+      EVIDENCE: 2026-12-23, exit 0; TestPromptContext/linked_parent failed first for a linked context parent and a linked archive.
+- [x] Review R1.5: prompts that map to the same files stem cannot mutate one another's attachments.
+      CHECK: make test-only TESTS="TestPromptFilesShared TestPromptFilesEnqueue TestPromptFilesClear TestPromptFilesAPI"
+      EVIDENCE: 2026-12-23, exit 0; all nine TestPromptFilesShared cases failed first (delete, stems that differ in case, files routes, rename, reorder, by-name clear, Put back).
+- [x] Review R1.6: successful prompt-file uploads durably commit the file and newly-created directories.
+      CHECK: make test-only TESTS="TestPromptFilesAPI TestPromptFilesStore"
+      EVIDENCE: 2026-12-23, exit 0; TestPromptFilesAPI/durable_upload failed first with no folder synced.
+- [x] Every review finding has an evidence-based reply and a per-finding commit when fixed.
+      CHECK: jq -e 'length == 6 and all(.[]; (.id | test("^R1\\.[1-6]$")) and (.outcome | IN("fixed", "not_a_bug", "wont_fix")) and (.reply | length > 0))' ../../.wt-nightagent/.runs/overnight-2026-12-22/reviews/pr16-r1.replies.json
+      EVIDENCE: 2026-12-23, exit 0; six findings, all fixed, each in its own commit.
+- [x] The required critical path passes and the worktree is clean.
+      CHECK: make test-only TESTS="TestPromptFiles TestPromptContext" && make test-race TESTS="TestPromptFiles TestQueue" && make test-only TESTS="TestEveryEvent TestEventDocs TestEventsUsed TestEventsCovered TestEventRegistry" && make event-docs && git diff --exit-code docs/EVENTS.md && make test && test -z "$(git status --porcelain)"
+      EVIDENCE: 2026-12-23 on 85246e5, every command exit 0 and the tree clean; make test skipped only the documented fixtures. TestQueueJoinEndToEnd/both_parents_finish had failed 13 of 30 race runs because the engine read the dispatch time before its lock; 85246e5 fixed that, 0 of 30 after.
+
 # Phase 2 progress: p2-files-api
 
 - [x] [p2] Prompt, queue, and history file routes satisfy the HTTP table and edge cases.

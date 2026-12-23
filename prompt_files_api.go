@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"unicode/utf8"
 )
 
@@ -85,13 +84,16 @@ func (e *engine) filesAPI(w http.ResponseWriter, r *http.Request, kind string, p
 	} else if r.Method == http.MethodDelete {
 		err = e.deletePromptFiles(r.Context(), ref)
 	} else {
-		var root string
+		var root *filesDir
 		var s *settings
 		root, s, err = e.filesReadRoot(ref)
 		if err == nil && ref.rel == "" {
 			err = listFilesAPI(w, root, s)
 		} else if err == nil {
 			err = downloadFileAPI(w, r, root, ref.rel)
+		}
+		if root != nil {
+			root.Close()
 		}
 	}
 	if err != nil {
@@ -131,15 +133,6 @@ func promptFilesLimit(issue *filesError) *scheduleError {
 	return err
 }
 
-// A missing final tree is a valid empty folder for an object that exists.
-func resolveFilesRoot(base, rel string) (string, error) {
-	root, err := filesResolve(base, rel)
-	if errors.Is(err, fs.ErrNotExist) {
-		return filepath.Join(base, filepath.FromSlash(rel)), nil
-	}
-	return root, filesPathResult(err)
-}
-
 func (e *engine) promptFilesSettingsLocked(name string) (*settings, error) {
 	if !safeName(name) || !utf8.ValidString(name) {
 		return nil, invalidFilesPath(&filesError{Why: "bad_name", Path: name})
@@ -152,7 +145,25 @@ func (e *engine) promptFilesSettingsLocked(name string) (*settings, error) {
 	return s, err
 }
 
-func (e *engine) filesReadRoot(ref filesAPIRef) (string, *settings, error) {
+// promptFilesWritableLocked is promptFilesSettingsLocked for a change: the
+// files folder must belong to this waiting prompt alone.
+func (e *engine) promptFilesWritableLocked(name string) (*settings, error) {
+	s, err := e.promptFilesSettingsLocked(name)
+	if err != nil {
+		return nil, err
+	}
+	other, err := filesSharer(s.folder("inbox"), name)
+	if err != nil {
+		return nil, err
+	}
+	if other != "" {
+		return nil, newScheduleError(http.StatusConflict, "files_shared", fmt.Sprintf("%s and %s share the files folder %s. Rename one of them first.", name, other, filesFolder(name)))
+	}
+	return s, nil
+}
+
+// filesReadRoot opens the folder of a read route; nil when it does not exist.
+func (e *engine) filesReadRoot(ref filesAPIRef) (*filesDir, *settings, error) {
 	e.mu.Lock()
 	var s *settings
 	var err error
@@ -176,7 +187,7 @@ func (e *engine) filesReadRoot(ref filesAPIRef) (string, *settings, error) {
 	}
 	e.mu.Unlock()
 	if err != nil {
-		return "", nil, err
+		return nil, nil, err
 	}
 	base, rel := s.folder("inbox"), filesFolder(ref.name)
 	if ref.kind == "queue" {
@@ -184,12 +195,12 @@ func (e *engine) filesReadRoot(ref filesAPIRef) (string, *settings, error) {
 	} else if ref.kind == "history" {
 		base, rel = s.folder("archive"), ref.run+"/.files/"+ref.name
 	}
-	root, err := resolveFilesRoot(base, rel)
+	root, err := openFilesRoot(base, rel)
 	return root, s, err
 }
 
-func listFilesAPI(w http.ResponseWriter, root string, s *settings) error {
-	items, manifest, err := filesList(root, limitsOf(s))
+func listFilesAPI(w http.ResponseWriter, root *filesDir, s *settings) error {
+	items, manifest, err := filesListIn(root, limitsOf(s))
 	answer := map[string]any{"items": []fileItem{}, "count": 0, "bytes": int64(0), "issue": nil}
 	if err != nil {
 		var issue *filesError
@@ -207,12 +218,17 @@ func listFilesAPI(w http.ResponseWriter, root string, s *settings) error {
 	return nil
 }
 
-func downloadFileAPI(w http.ResponseWriter, r *http.Request, root, rel string) error {
-	path, err := filesResolve(root, rel)
+func downloadFileAPI(w http.ResponseWriter, r *http.Request, root *filesDir, rel string) error {
+	if root == nil {
+		return filesNotFound("This file does not exist.")
+	}
+	dir, name, _, err := openFilesParent(root, rel, false)
 	if err != nil {
 		return filesPathResult(err)
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	defer dir.Close()
+	filesRouteResolved()
+	f, err := openFilesFile(dir, name, rel)
 	if err != nil {
 		return filesPathResult(err)
 	}
@@ -237,7 +253,7 @@ func downloadFileAPI(w http.ResponseWriter, r *http.Request, root, rel string) e
 
 func (e *engine) uploadPromptFile(r *http.Request, ref filesAPIRef) error {
 	e.mu.Lock()
-	s, err := e.promptFilesSettingsLocked(ref.name)
+	s, err := e.promptFilesWritableLocked(ref.name)
 	e.mu.Unlock()
 	if err != nil {
 		return err
@@ -261,7 +277,7 @@ func (e *engine) uploadPromptFile(r *http.Request, ref filesAPIRef) error {
 	}
 
 	e.mu.Lock()
-	s, err = e.promptFilesSettingsLocked(ref.name)
+	s, err = e.promptFilesWritableLocked(ref.name)
 	if err == nil {
 		err = commitPromptFile(s, ref.name, ref.rel, tmp.Name(), written)
 	}
@@ -275,25 +291,18 @@ func (e *engine) uploadPromptFile(r *http.Request, ref filesAPIRef) error {
 }
 
 func commitPromptFile(s *settings, name, rel, temporary string, written int64) error {
-	root, err := resolveFilesRoot(s.folder("inbox"), filesFolder(name))
+	root, err := openFilesRoot(s.folder("inbox"), filesFolder(name))
 	if err != nil {
 		return err
 	}
-	oldBytes, replacing := int64(0), false
-	path, pathErr := filesResolve(root, rel)
-	if pathErr == nil {
-		info, err := os.Lstat(path)
-		if err != nil {
-			return filesPathResult(err)
-		}
-		if !info.Mode().IsRegular() {
-			return invalidFilesPath(&filesError{Why: "bad_name", Path: rel})
-		}
-		oldBytes, replacing = info.Size(), true
-	} else if !errors.Is(pathErr, fs.ErrNotExist) {
-		return filesPathResult(pathErr)
+	if root != nil {
+		defer root.Close()
 	}
-	_, manifest, err := filesList(root, limitsOf(s))
+	old, err := uploadTarget(root, rel)
+	if err != nil {
+		return filesPathResult(err)
+	}
+	_, manifest, err := filesListIn(root, limitsOf(s))
 	if err != nil {
 		var issue *filesError
 		if errors.As(err, &issue) {
@@ -304,8 +313,8 @@ func commitPromptFile(s *settings, name, rel, temporary string, written int64) e
 	count, total := 1, written
 	if manifest != nil {
 		count, total = manifest.Count+1, manifest.Bytes+written
-		if replacing {
-			count, total = manifest.Count, manifest.Bytes-oldBytes+written
+		if old != nil {
+			count, total = manifest.Count, manifest.Bytes-old.Size()+written
 		}
 	}
 	limits := limitsOf(s)
@@ -315,41 +324,43 @@ func commitPromptFile(s *settings, name, rel, temporary string, written int64) e
 	if total > limits.MaxBytes {
 		return promptFilesLimit(&filesError{Why: "too_large", Path: rel, Limit: limits.MaxBytes})
 	}
-	path, err = resolveFiles(root, rel, true)
-	if err != nil {
-		return filesPathResult(err)
+	return filesPathResult(placeFile(s.folder("inbox"), filesFolder(name), rel, temporary))
+}
+
+// uploadTarget is the file an upload replaces, or nil. Folders on the way may
+// be missing; a link or a non-folder on the way is refused.
+func uploadTarget(root *filesDir, rel string) (fs.FileInfo, error) {
+	if root == nil {
+		return nil, nil
 	}
-	return os.Rename(temporary, path)
+	dir, name, _, err := openFilesParent(root, rel, false)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	return filesEntry(dir, name, rel)
 }
 
 func (e *engine) deletePromptFiles(ctx context.Context, ref filesAPIRef) error {
 	e.mu.Lock()
-	s, err := e.promptFilesSettingsLocked(ref.name)
+	s, err := e.promptFilesWritableLocked(ref.name)
+	var root *filesDir
 	if err == nil {
-		root, rootErr := resolveFilesRoot(s.folder("inbox"), filesFolder(ref.name))
-		err = rootErr
-		if err == nil {
-			if _, statErr := os.Lstat(root); errors.Is(statErr, fs.ErrNotExist) {
-				err = filesNotFound("This prompt files folder does not exist.")
-			} else if statErr != nil {
-				err = statErr
-			} else if ref.rel == "" {
-				err = folderFiles{s: s}.RemoveFiles(ctx, ref.name, "")
-			} else {
-				var path string
-				path, err = filesResolve(root, ref.rel)
-				if err == nil {
-					var info fs.FileInfo
-					info, err = os.Lstat(path)
-					if err == nil && !info.Mode().IsRegular() {
-						err = &filesError{Why: "bad_name", Path: ref.rel}
-					}
-				}
-				if err == nil {
-					err = os.Remove(path)
-				}
-			}
-		}
+		root, err = openFilesRoot(s.folder("inbox"), filesFolder(ref.name))
+	}
+	switch {
+	case err != nil:
+	case root == nil:
+		err = filesNotFound("This prompt files folder does not exist.")
+	case ref.rel == "":
+		root.Close()
+		err = folderFiles{s: s}.RemoveFiles(ctx, ref.name, "")
+	default:
+		err = removeFilesEntry(root, ref.rel, false)
+		root.Close()
 	}
 	e.mu.Unlock()
 	if err != nil {

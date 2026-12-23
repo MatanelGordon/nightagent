@@ -123,6 +123,24 @@ func TestPromptContext(t *testing.T) {
 		}
 	})
 
+	t.Run("linked parent", func(t *testing.T) {
+		for name, test := range map[string]struct{ link, target, yaml string }{
+			"context through a link": {"alias", "archive", "folders:\n  share: .\n  context: alias/run\n"},
+			"archive through a link": {"stored", "data/archive", "folders:\n  share: .\n  archive: stored\n  context: data/archive/run\n"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				root := t.TempDir()
+				must(t, os.MkdirAll(filepath.Join(root, test.target), 0750))
+				must(t, os.Symlink(filepath.Join(root, test.target), filepath.Join(root, test.link)))
+				file := filepath.Join(root, "nightagent.yaml")
+				write(t, file, test.yaml)
+				if _, err := loadSettings(file); err == nil || !strings.Contains(err.Error(), "folders.context must be separate from folders.archive") {
+					t.Fatalf("a linked parent hid the overlap: %v", err)
+				}
+			})
+		}
+	})
+
 	t.Run("root link", func(t *testing.T) {
 		s := quietSettings(t, nil)
 		path, real := contextFolder(s), filepath.Join(t.TempDir(), "real")

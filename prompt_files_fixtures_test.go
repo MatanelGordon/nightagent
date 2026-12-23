@@ -107,6 +107,28 @@ func TestPromptFilesSchedule(t *testing.T) {
 		}
 	})
 
+	t.Run("renamed while scheduling", func(t *testing.T) {
+		s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
+		scheduleFile(t, s, "old.md", "Use the files")
+		addPromptFiles(t, s, "old.md", map[string]string{"data.csv": "data"})
+		e := idleEngine(t, s)
+		original := queueSourceRead
+		t.Cleanup(func() { queueSourceRead = original })
+		queueSourceRead = func() {
+			queueSourceRead = original
+			if reply := send(e, http.MethodPut, "/api/prompts/new.md", `{"content":"Use the files","original":"old.md"}`, nil); reply.Code != http.StatusOK {
+				t.Errorf("rename answered %d: %s", reply.Code, reply.Body)
+			}
+		}
+		reply, answer := queuePost(t, e, `{"file":"old.md","new_chain":true}`)
+		// Either side of the rename is fine: the prompt with its files, or no old.md at all.
+		if reply.Code == http.StatusCreated {
+			wantManifest(t, answer["entry"].(map[string]any)["files"], 1, 4)
+		} else if reply.Code != http.StatusNotFound || len(e.queue.Entries) != 0 {
+			t.Fatalf("scheduling during a rename answered %d with %d entries: %v", reply.Code, len(e.queue.Entries), answer)
+		}
+	})
+
 	t.Run("history copy", func(t *testing.T) {
 		s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
 		e := idleEngine(t, s)
@@ -129,8 +151,8 @@ func TestPromptFilesArchiveLink(t *testing.T) {
 	root := filepath.Join(s.folder("archive"), run, ".files")
 	must(t, os.Rename(root, root+"-moved"))
 	must(t, os.Symlink(root+"-moved", root))
-	if path := availablePromptFiles(s, job{run: run, step: p.Name}, p.Files); path != "" {
-		t.Error("the harness received a linked archive")
+	if path, err := availablePromptFiles(s, job{run: run, step: p.Name}, p.Files); path != "" || err == nil {
+		t.Errorf("the harness received a linked archive: %q, %v", path, err)
 	}
 	ref := fmt.Sprintf(`{"run":%q,"step":%q}`, run, p.Name)
 	reply, answer := queuePost(t, e, `{"history":`+ref+`,"new_chain":true}`)
