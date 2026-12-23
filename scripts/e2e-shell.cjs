@@ -32,8 +32,8 @@ const routes = [
   ['#prompts', 'prompts', 'Prompts'],
   ['#schedules', 'schedules', 'Schedules'],
   ['#schedules/new', 'schedule-new', 'New schedule'],
-  ['#schedules/release-watch', 'schedule', 'Schedule'],
-  ['#schedules/release-watch/edit', 'schedule-edit', 'Edit schedule'],
+  ['#schedules/shell', 'schedule', 'Schedule', 'Shell browser check'],
+  ['#schedules/shell/edit', 'schedule-edit', 'Edit schedule', 'Edit Shell browser check'],
   ['#settings', 'settings', 'Settings'],
   ['#logs', 'logs', 'Logs'],
   ['#logs/run/2026-12-21_2239', 'logs-run', 'Logs'],
@@ -99,6 +99,27 @@ async function checkBase(browser, temp, port, basePath) {
   const output = () => text;
   try {
     await healthy(child, origin + '/healthz', output);
+    const created = await fetch(address + 'api/schedules', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        id: 'shell',
+        prompt: 'Exercise the schedule pages without starting a run.',
+        settings: {
+          version: 1,
+          name: 'Shell browser check',
+          enabled: false,
+          timezone: 'UTC',
+          schedule: {type: 'daily', at: '09:00'},
+        },
+      }),
+    });
+    assert.equal(created.status, 201, `${basePath || '/'} could not create the shell schedule`);
+    assert.equal(
+      (await created.json()).id,
+      'shell',
+      `${basePath || '/'} created the wrong schedule`,
+    );
     const response = await fetch(address);
     assert.equal(response.status, 200, address + ' did not serve the shell');
     assert.equal(
@@ -134,9 +155,10 @@ async function checkBase(browser, temp, port, basePath) {
 
     for (const width of [1440, 390]) {
       await page.setViewportSize({width, height: width === 390 ? 844 : 900});
-      for (const [hash, route, title] of routes) {
+      for (const [hash, route, title, heading] of routes) {
         await page.goto(address + hash, {waitUntil: 'networkidle'});
         await page.locator(`[data-route="${route}"]`).waitFor({state: 'attached'});
+        if (heading) await page.getByRole('heading', {name: heading, exact: true}).waitFor();
         assert.equal(
           await page.locator('[data-page-title]').innerText(),
           title,
@@ -157,8 +179,9 @@ async function checkBase(browser, temp, port, basePath) {
     assert.ok(started.ok(), `${basePath || '/'} could not start the browser-test run`);
     const runID = (await started.json()).id;
     let run;
+    let status;
     for (let end = Date.now() + timeout; Date.now() < end;) {
-      const status = await (await context.request.get(address + 'api/status')).json();
+      status = await (await context.request.get(address + 'api/status')).json();
       run = status.runs.find((item) => item.id === runID);
       if (run?.finished && !run.finished.startsWith('0001-')) break;
       await sleep(100);
@@ -171,6 +194,12 @@ async function checkBase(browser, temp, port, basePath) {
         `last run: ${JSON.stringify(run ?? null)}\nservice output:\n${output() || '(none)'}`,
       ),
     );
+    assert.deepEqual(
+      status.runs.map((item) => item.id),
+      [runID],
+      `${basePath || '/'} the disabled shell schedule changed the manual run list`,
+    );
+    assert.equal(run.trigger, 'manual', `${basePath || '/'} the browser-test run was not manual`);
 
     for (const width of [1440, 390]) {
       await page.setViewportSize({width, height: width === 390 ? 844 : 900});
