@@ -23,7 +23,8 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    assetsDir: 'assets'
+    assetsDir: 'assets',
+    assetsInlineLimit: file => file.endsWith('/codicon.ttf') || undefined
   },
   worker: {
     format: 'es',
