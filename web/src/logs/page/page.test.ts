@@ -210,6 +210,19 @@ describe('Log details', () => {
 });
 
 describe('Logs page frame', () => {
+  it('renders list and details in the saved Logs zone after the range arrives', async () => {
+    localStorage.setItem('nightagent.logs.zone', 'Asia/Tokyo');
+    const db = database([row(1)], { query: vi.fn(async () => ({ columns: [], rows: [], more: false, ms: 0 })) });
+    db.state.range = null;
+    const page = hooks(db);
+    const fetcher = async () => Response.json({ rows: 1, bytes: 100, timezone: 'UTC', events: [], runs: [] });
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await waitFor(() => expect(page.setFilter).toHaveBeenCalled());
+    await fireEvent.click(await screen.findByText('message 1'));
+    expect.soft(document.querySelector('.logs-time')).toHaveTextContent('07:39:01');
+    expect(screen.getByRole('dialog')).toHaveTextContent('22 Dec 07:39:01');
+  });
+
   it('installs the shared engine hooks before Logs navigation', () => {
     expect(window.logsDB).toBeDefined();
     expect(window.logsPage).toBeDefined();

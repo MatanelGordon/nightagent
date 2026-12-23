@@ -5,6 +5,7 @@
   import { virtualWindowTop } from './virtualizer';
 
   export let db: LogsDB;
+  export let zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   export let count = 0;
   export let revision = 0;
   export let loading = false;
@@ -33,7 +34,6 @@
   let unseen = 0;
 
   $: height = Math.min(CAP, count * rowHeight);
-  $: zone = db.state.range?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   $: if (ready && (count !== priorCount || revision !== priorRevision)) {
     if (count > priorCount && viewport?.scrollTop > rowHeight / 2) unseen += count - priorCount;
     priorCount = count;
