@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import ChainGraph from '../../../lib/flow/ChainGraph.svelte';
   import type { ChainEdge, ChainLane, ChainNode } from '../../../lib/flow/types';
   import {
@@ -114,6 +114,12 @@
     if (file) onadd(file);
   }
 
+  async function refreshConflictRevision() {
+    await onrefresh();
+    await tick();
+    if (queue) detailETag = `"${queue.revision}"`;
+  }
+
   async function save() {
     if (!detail || !queue) return;
     saving = true;
@@ -127,7 +133,7 @@
       originalContent = content;
     } catch (caught) {
       detailError = messageFor(caught);
-      if (caught instanceof QueueClientError && (caught.code === 'queue_changed' || caught.code === 'not_last_step')) await onrefresh();
+      if (caught instanceof QueueClientError && (caught.code === 'queue_changed' || caught.code === 'not_last_step')) await refreshConflictRevision();
     } finally { saving = false; }
   }
 
@@ -141,7 +147,7 @@
       finishClose();
     } catch (caught) {
       detailError = messageFor(caught);
-      if (caught instanceof QueueClientError && caught.code === 'queue_changed') await onrefresh();
+      if (caught instanceof QueueClientError && caught.code === 'queue_changed') await refreshConflictRevision();
     } finally { saving = false; }
   }
 

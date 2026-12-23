@@ -45,6 +45,39 @@ describe('QueueTab', () => {
     expect(new Headers(put?.[1]?.headers).get('If-Match')).toBe('"aaaaaaaaaaaaaaaa"');
   });
 
+  it('uses the refreshed queue revision when the user retries a rejected save', async () => {
+    const user = userEvent.setup();
+    let writes = 0;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith(`/api/queue/${entry.id}`) && (!init?.method || init.method === 'GET')) {
+        return json({ ...entry, content: '# Follow up', utf8: true, too_large: false, options: {} });
+      }
+      if (init?.method === 'PUT' && ++writes === 1) {
+        return new Response(JSON.stringify({ error: 'The queue changed.', code: 'queue_changed' }), {
+          status: 412, headers: { 'Content-Type': 'application/json' }
+        });
+      }
+      return json({ ...entry, name: 'renamed.md' }, '"cccccccccccccccc"');
+    });
+    let view: ReturnType<typeof render>;
+    const refreshed = { ...queue, revision: 'bbbbbbbbbbbbbbbb' };
+    const onrefresh = async () => { await view.rerender({ queue: refreshed, onrefresh }); };
+    view = render(QueueTab, { props: { queue, onrefresh } });
+    await user.click(screen.getByRole('button', { name: 'Details 2a follow-up.md' }));
+    const dialog = await screen.findByRole('dialog', { name: '2a follow-up.md' });
+    await user.clear(within(dialog).getByLabelText('Queued file name'));
+    await user.type(within(dialog).getByLabelText('Queued file name'), 'renamed.md');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('queue changed');
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(writes).toBe(2));
+
+    const puts = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PUT');
+    expect(new Headers(puts[0][1]?.headers).get('If-Match')).toBe('"aaaaaaaaaaaaaaaa"');
+    expect(new Headers(puts[1][1]?.headers).get('If-Match')).toBe('"bbbbbbbbbbbbbbbb"');
+  });
+
   it('asks before Close, Escape, or hash navigation discards queue edits', async () => {
     const user = userEvent.setup();
     render(QueueTab, { props: { queue } });
