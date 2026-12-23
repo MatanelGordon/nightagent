@@ -33,6 +33,7 @@ describe('parseHash', () => {
     ['#prompts/waiting', { tab: 'waiting' }],
     ['#prompts/waiting/inbox', { tab: 'waiting', source: 'inbox' }],
     ['#prompts/history', { tab: 'history' }],
+    ['#prompts/history/2026-12-21_2239', { tab: 'history', run: '2026-12-21_2239' }],
     ['#prompts/history/2026-12-21_2239/1a-budget.md', { tab: 'history', run: '2026-12-21_2239', step: '1a-budget.md' }],
     ['#prompts/add', { tab: 'add' }],
     ['#prompts/add/waiting/team%20share/notes%2Fa.md', { tab: 'add', source: 'team share', name: 'notes/a.md' }],
