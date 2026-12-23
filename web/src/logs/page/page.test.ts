@@ -396,6 +396,26 @@ describe('Logs page frame', () => {
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('This step has no saved session output.'));
   });
 
+  it('offers the newest run ZIP when the browser cannot open Logs', async () => {
+    window.history.replaceState(null, '', '#logs');
+    const db = database([], { supported: false });
+    const page = hooks(db);
+    const runs = [
+      { id: 'older', started: '2026-12-20T22:00:00Z', finished: '2026-12-20T23:00:00Z', steps: [] },
+      { id: 'newest', started: '2026-12-21T22:00:00Z', finished: '2026-12-21T23:00:00Z', steps: [] }
+    ];
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/status?')) return Response.json({ runs });
+      return Response.json(url.includes('/events') ? { events: [] } : { timezone: 'UTC' });
+    });
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    const panel = (await screen.findByRole('heading', { name: 'This browser cannot show the log' })).closest('section')!;
+    const zip = within(panel).getByRole('link', { name: 'Run newest as ZIP' });
+    expect(zip).toHaveAttribute('href', expect.stringContaining('api/logs/download?run=newest'));
+    expect(within(panel).getAllByRole('link')).toHaveLength(3);
+  });
+
   it('announces metadata failures without hiding the usable frame', async () => {
     const db = database([]);
     const page = hooks(db);

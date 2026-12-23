@@ -78,6 +78,7 @@
   let compact = window.innerWidth < 620;
   let listRevision = 0;
   let lastRun: { from: number; to: number | null } | undefined;
+  let lastRunID = '';
   let stepOutputs: Record<string, OutputState> = {};
   let selectedStepStart = 0;
   let selectedStepEnd: number | null = null;
@@ -147,6 +148,7 @@
       if (status?.runs) {
         const latest = status.runs.filter(run => isTime(run.started)).sort((a, b) => Date.parse(b.started) - Date.parse(a.started))[0];
         lastRun = latest ? { from: Date.parse(latest.started) - 60_000, to: isTime(latest.finished) ? Date.parse(latest.finished) + 60_000 : null } : undefined;
+        lastRunID = latest?.id || '';
       }
       stepOutputs = Object.fromEntries((status?.runs || []).flatMap((run) => run.steps.filter((step) => step.output).map((step) => [`${run.id}/${step.name}`, step.output!] as const)));
       info = { ...answer, events: registry.events, step_outputs: stepOutputs };
@@ -574,7 +576,7 @@
     <TimeBar value={displayedRange} {lastRun} {loading} onstop={() => db.stopLoad()} onchange={changeRange} />
   </div>
 
-  {#if info && !db.supported}<section class="panel mb-3 p-5"><h2 class="text-[15px] font-semibold">This browser cannot show the log</h2><p class="mt-1 text-muted">It has no WebAssembly or no web workers. NightAgent can still make files for you.</p><div class="mt-3 flex flex-wrap gap-2" data-log-downloads><a class="btn" download href={apiURL(`logs/download?format=jsonl&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1`)}>The last 24 hours as JSON lines</a><a class="btn" download href={apiURL(`logs/download?format=text&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1`)}>The last 24 hours as plain text</a></div></section>{/if}
+  {#if info && !db.supported}<section class="panel mb-3 p-5"><h2 class="text-[15px] font-semibold">This browser cannot show the log</h2><p class="mt-1 text-muted">It has no WebAssembly or no web workers. NightAgent can still make files for you.</p><div class="mt-3 flex flex-wrap gap-2" data-log-downloads><a class="btn" download href={apiURL(`logs/download?format=jsonl&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1`)}>The last 24 hours as JSON lines</a><a class="btn" download href={apiURL(`logs/download?format=text&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1`)}>The last 24 hours as plain text</a>{#if lastRunID}<a class="btn" download href={apiURL(`logs/download?run=${encodeURIComponent(lastRunID)}`)}>Run {lastRunID} as ZIP</a>{/if}</div></section>{/if}
   <div data-area="banner" class="mb-3 space-y-2 [overflow-wrap:anywhere]" aria-live="polite">
     {#if infoError}<p class="rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2 text-bad" role="alert">{infoError}</p>{/if}
     {#if error}<p class="rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2 text-bad" role="alert">{error}</p>{/if}{#if note}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-warn/30 bg-warn/10 px-3 py-2 text-warn" role="status"><span>{note}</span>{#if pending}<button type="button" class="btn ml-auto" on:click={() => load(pending!.range, pending!.filter, true)}>Load</button>{:else if dbState.reason === 'stopped' || dbState.reason === 'cut'}<button type="button" class="btn ml-auto" on:click={() => continueRange('continue')}>Continue</button>{:else if dbState.reason === 'limit' && dbState.moreFrom}<button type="button" class="btn ml-auto" on:click={() => continueRange('from')}>Load from {shortTime(dbState.moreFrom, zone)}</button><button type="button" class="btn-quiet" on:click={() => document.querySelector<HTMLInputElement>('[data-log=from]')?.focus()}>Choose a shorter range</button>{/if}</div>{/if}</div>

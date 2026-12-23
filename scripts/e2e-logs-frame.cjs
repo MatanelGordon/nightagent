@@ -456,16 +456,18 @@ async function based(t, width, run) {
 }
 
 // 9. A browser without WebAssembly gets the text of section 5 and the downloads of the server.
-async function oldBrowser(t, width) {
+async function oldBrowser(t, width, run) {
   const page = await t.page({width});
   await page.addInitScript(() => { delete window.WebAssembly; });
   await page.goto(t.url + '#logs');
   await page.getByRole('heading', {name: 'This browser cannot show the log'}).waitFor();
   const links = page.locator('[data-log-downloads] a');
-  await page.waitForFunction(() => document.querySelectorAll('[data-log-downloads] a').length === 2);
+  await page.waitForFunction(() => document.querySelectorAll('[data-log-downloads] a').length === 3);
   const downloads = (await links.evaluateAll(items => items.map(item => item.getAttribute('href')))).map(href => new URL(href, t.url));
-  assert.ok(downloads.every(url => url.href.startsWith(t.url + 'api/logs/download?') && url.searchParams.has('from')), 'an unsupported-browser download left the base path');
-  assert.deepEqual(downloads.map(url => url.searchParams.get('format')).sort(), ['jsonl', 'text']);
+  assert.ok(downloads.every(url => url.href.startsWith(t.url + 'api/logs/download?')), 'an unsupported-browser download left the base path');
+  const ranges = downloads.filter(url => url.searchParams.has('from'));
+  assert.deepEqual(ranges.map(url => url.searchParams.get('format')).sort(), ['jsonl', 'text']);
+  assert.equal(downloads.find(url => url.searchParams.has('run'))?.searchParams.get('run'), run.id);
   assert.equal(await page.locator('[data-area=list]').isVisible(), false);
   await t.sideways(page);
   await page.close();
@@ -503,7 +505,7 @@ module.exports = {
       await contract(t, page, run, width);
       await page.close();
       await keyboard(t, width, run);
-      await oldBrowser(t, width);
+      await oldBrowser(t, width, run);
       await based(t, width, run);
     }
   }
