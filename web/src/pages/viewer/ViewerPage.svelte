@@ -92,7 +92,10 @@
       const match = /\/(responses|pages|results)\/([^/]+)\/([^/]+)\.(html|md)$/.exec(target.pathname);
       if (match) {
         const view = { responses: 'report', pages: 'page', results: 'raw' }[match[1]];
-        anchor.href = `${location.pathname}${location.search}#${view}/${encodeURIComponent(decodeURIComponent(match[2]))}/${encodeURIComponent(decodeURIComponent(match[3] + '.md'))}`;
+        const linkedRun = decodeURIComponent(match[2]);
+        const linkedStem = decodeURIComponent(match[3]);
+        const linkedStep = linkedRun === run?.id ? run.steps.find((item) => stem(item.name) === linkedStem) : undefined;
+        anchor.href = `${location.pathname}${location.search}#${view}/${encodeURIComponent(linkedRun)}/${encodeURIComponent(linkedStep?.name ?? linkedStem + '.md')}`;
         anchor.target = '_top';
       } else if (target.origin !== location.origin) { anchor.target = '_blank'; anchor.rel = 'noopener'; }
       else { anchor.target = '_top'; }

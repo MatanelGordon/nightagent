@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.svelte';
@@ -24,6 +24,27 @@ afterEach(() => {
 });
 
 describe('viewer focus', () => {
+  it('adopts generated-document links with the actual prompt extension', async () => {
+    const textStep = { ...step, name: '1a-budget.txt' };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...status, runs: [{ ...run, steps: [textStep] }] })));
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.location.hash = `#report/${run.id}/${textStep.name}`;
+    render(App);
+    const frame = await screen.findByTitle(`Report for ${textStep.name}`) as HTMLIFrameElement;
+    const frameDocument = frame.contentDocument!;
+    frameDocument.append(frameDocument.createElement('html'));
+    const body = frameDocument.createElement('body');
+    frameDocument.documentElement!.append(body);
+    const link = frameDocument.createElement('a');
+    link.href = `https://example.test/responses/${run.id}/1a-budget.html`;
+    body.append(link);
+
+    await fireEvent.load(frame);
+
+    expect(link.href).toContain(`#report/${run.id}/${textStep.name}`);
+    expect(link.target).toBe('_top');
+  });
+
   it.each([
     ['report', 'raw', 'Raw output'],
     ['raw', 'report', 'Report']
