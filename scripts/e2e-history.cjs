@@ -157,6 +157,7 @@ async function checkCombination(browser, basePath, width, port) {
     assert.equal(await toast.getByRole('link', {name: 'Open waiting prompts'}).getAttribute('href'), '#prompts');
     assert.equal(await readFile(path.join(temp, 'share', 'inbox', otherName), 'utf8'), '# A second kept prompt\n');
 
+    await page.goto('about:blank');
     await stop(child);
     const runFile = path.join(temp, 'share', 'results', run.id, '.state', 'run.json');
     const state = JSON.parse(await readFile(runFile, 'utf8'));
