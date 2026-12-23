@@ -76,6 +76,12 @@ describe('HistoryTab', () => {
     expect(await screen.findByText('1c-old.md')).toBeVisible();
   });
 
+  it('lists only one run from #prompts/history/<run> and links back to every run', async () => {
+    render(HistoryTab, { params: { tab: 'history', run: kept[0].run } });
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`history\\?.*run=${kept[0].run}`)), expect.anything()));
+    expect(screen.getByRole('link', { name: 'Show every run' })).toHaveAttribute('href', '#prompts/history');
+  });
+
   it('hands selected kept steps from one run to the scheduler', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const onschedule = vi.fn();

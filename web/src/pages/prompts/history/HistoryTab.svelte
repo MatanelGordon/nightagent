@@ -36,11 +36,16 @@
   let retryRefs: HistoryRef[] = [];
   let rename = '';
   let toast: { names: string[] } | null = null;
+  // runFilter: #prompts/history/<run> lists only that run (Choose… under Run again). A details
+  // route (run and step) keeps the filter it was opened from.
+  let runFilter = '';
 
   $: selectedEntries = items.filter((entry) => selected.has(historyKey(entry)));
   $: selectedRuns = new Set(selectedEntries.map((entry) => entry.run));
   $: routeKey = params.run && params.step ? historyKey({ run: params.run, step: params.step }) : '';
   $: if (mounted && routeKey !== loadedRoute) syncRoute();
+  $: routeRun = params.run && params.step ? null : params.run || '';
+  $: if (mounted && routeRun !== null && routeRun !== runFilter) { runFilter = routeRun; void load(true); }
 
   function merge(next: HistoryEntry[], reset: boolean) {
     if (reset) items = next;
@@ -55,7 +60,7 @@
     if (reset) loading = true;
     else loadingMore = true;
     try {
-      const result = await listHistory({ q: query, status, cursor: reset ? '' : cursor });
+      const result = await listHistory({ q: query, status, run: runFilter, cursor: reset ? '' : cursor });
       merge(result.items, reset);
       cursor = result.next_cursor || '';
       keepDays = result.keep_days;
@@ -107,7 +112,7 @@
     detail = null;
     detailProblem = null;
     loadedRoute = routeKey;
-    location.hash = '#prompts/history';
+    location.hash = runFilter ? `#prompts/history/${encodeURIComponent(runFilter)}` : '#prompts/history';
   }
 
   function syncRoute() {
@@ -154,6 +159,7 @@
   }
 
   onMount(() => {
+    runFilter = routeRun ?? '';
     mounted = true;
     void load(true);
     syncRoute();
@@ -173,6 +179,9 @@
       <button type="button" class="chip" aria-pressed={status === 'failed'} on:click={() => setStatus('failed')}><i class="dot bg-bad"></i>Failed</button>
       <button type="button" class="chip" aria-pressed={status === 'done'} on:click={() => setStatus('done')}><i class="dot bg-ok"></i>Done</button>
     </div>
+    {#if runFilter}
+      <span class="chip" aria-pressed="true">Run <span class="font-mono">{runFilter}</span><a class="-mr-1 grid place-items-center text-faint hover:text-fg" href="#prompts/history" aria-label="Show every run"><Icon name="x" /></a></span>
+    {/if}
   </form>
 
   {#if retentionIssue}<p class="mt-3 rounded-ctl border border-warn/30 bg-warn/10 p-3 text-warn" role="alert">Prompt retention is paused: {retentionIssue}</p>{/if}

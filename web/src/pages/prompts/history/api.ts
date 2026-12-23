@@ -56,8 +56,9 @@ export function historyPath(ref: Pick<HistoryRef, 'run' | 'step'>, suffix = '') 
   return suffix ? `${base}/${suffix}` : base;
 }
 
-export async function listHistory(input: { q: string; status: string; cursor?: string }): Promise<HistoryList> {
+export async function listHistory(input: { q: string; status: string; run?: string; cursor?: string }): Promise<HistoryList> {
   const query = new URLSearchParams({ limit: '50' });
+  if (input.run) query.set('run', input.run);
   if (input.q) query.set('q', input.q);
   if (input.status) query.set('status', input.status);
   if (input.cursor) query.set('cursor', input.cursor);
