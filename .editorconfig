@@ -1,0 +1,37 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{js,cjs,mjs,json,css,html,svg,yml,yaml,md,toml}]
+indent_style = space
+indent_size = 2
+
+[*.go]
+indent_style = tab
+
+[go.mod]
+indent_style = tab
+
+[Makefile]
+indent_style = tab
+
+[*.py]
+indent_style = space
+indent_size = 4
+
+# Shell scripts here use both tabs and two spaces: keep each file's own style.
+
+[*.md]
+trim_trailing_whitespace = false
+
+[vendor/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+indent_style = unset
+indent_size = unset

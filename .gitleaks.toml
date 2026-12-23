@@ -1,0 +1,13 @@
+# gitleaks configuration: the default rules, plus an allowlist for test fixtures
+# that hold fake keys on purpose. Add a path here only with a comment saying why.
+title = "NightAgent gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake keys that the tests use on purpose"
+paths = [
+  # The tests of the log's secret hiding feed it keys that look real, to prove they are hidden.
+  '''(^|/)(eventlog_secrets|logssecrets|logsread_raw_secrets|logsread_keystate|logsdigest_secrets|logsdownload_keys)(_test)?\.go$''',
+]

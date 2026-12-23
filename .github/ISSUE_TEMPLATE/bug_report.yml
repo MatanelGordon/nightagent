@@ -1,0 +1,52 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste tokens, passwords, keys or private prompts. Hide them first.
+        For a security problem, use the private report link on the issue page instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Put this prompt in the inbox...
+        2. Start the run...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: NightAgent version
+      description: The output of `nightagent version`, or the version of the release zip.
+    validations:
+      required: true
+  - type: dropdown
+    id: harness
+    attributes:
+      label: Harness
+      options: [Claude Code, Codex, Copilot, Pi, Custom command, Not related]
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How it runs
+      options: [systemd service, Docker, From source]
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: The ERROR records around the problem, from `share/logs`. Remove secrets first.
+      render: shell
