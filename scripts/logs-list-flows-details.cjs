@@ -153,7 +153,7 @@ async function detailsFlow(t, width, real) {
   await failedA.click();
   await details.getByRole('button', {name: 'Around this moment'}).click();
   const ts = start + 300 * 1000;
-  const around = await page.evaluate(([from, to]) => logsDB.query('select count(*) from logs where ts >= ' + from + ' and ts < ' + to).then(answer => answer.rows[0][0]), [ts - 2 * MINUTE, ts + 2 * MINUTE + 1]);
+  const around = await page.evaluate(([run, from, to]) => logsDB.query("select count(*) from logs where run = '" + run + "' and ts >= " + from + ' and ts < ' + to).then(answer => answer.rows[0][0]), [RUN, ts - 2 * MINUTE, ts + 2 * MINUTE + 1]);
   assert.ok(around > 1 && around < all, 'the moment covers ' + around + ' of ' + all + ' rows');
   await listed(page, around);
   await list.getByText('Rows from ' + whenText(ts - 2 * MINUTE, true) + ' to ' + whenText(ts + 2 * MINUTE + 1, true) + '.').waitFor();
@@ -168,6 +168,8 @@ async function detailsFlow(t, width, real) {
   await page.locator('[data-log-tab=list]').click();
   await list.getByRole('button', {name: 'All times'}).click();
   await list.getByRole('button', {name: 'All times'}).waitFor({state: 'detached'});
+  await listed(page, all - 1);
+  await list.getByRole('button', {name: 'Clear filters'}).click();
   await listed(page, all);
   assert.equal(await list.getByRole('button', {name: 'Clear filters'}).isVisible(), false, 'an empty filter offers Clear filters');
   // A row without its own time; its full text and raw line as text.
