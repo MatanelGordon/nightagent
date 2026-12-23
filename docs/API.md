@@ -5,10 +5,10 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | Method and path | Request and response |
 | --- | --- |
 | GET /healthz | Returns `{"status":"ok"}` or HTTP 503 if state could not be persisted. |
-| GET /api/status | Returns `runs`, `next`, `timezone`, `pattern`, `healthy`, and a `recurring` summary. Timestamps use RFC 3339. Add `?limit=N` for the newest N runs plus any unfinished one. A step has `page: true` when the harness's answer holds an HTML page, and `report_at` is when its report was last written. A step has `output` when its log was cut at `logs.step_max_mb` (`state` `cut`, with `limit_mb`) or removed after `logs.step_keep_days` (`state` `removed`, with `keep_days`), and `at` says when. Send the `ETag` back in `If-None-Match` to get HTTP 304 while nothing changed. |
+| GET /api/status | Returns `runs`, `next`, `timezone`, `pattern`, `healthy`, a `queue` summary, and a `recurring` summary. Timestamps use RFC 3339. Add `?limit=N` for the newest N runs plus any unfinished one. A step has `after` when it waits for named parents, `entry` when it came from the queue, `page: true` when its answer holds an HTML page, and `report_at` when its report was last written. A step has `output` when its log was cut at `logs.step_max_mb` (`state` `cut`, with `limit_mb`) or removed after `logs.step_keep_days` (`state` `removed`, with `keep_days`), and `at` says when. Send the `ETag` back in `If-None-Match` to get HTTP 304 while nothing changed. |
 | GET /api/runs | Returns `items` and `next_cursor`, newest first. Accepts `limit` (1 to 200, default 50) and `cursor`. |
 | GET /api/runs/{run} | Returns one run. Runs started by a schedule have an `origin`. A run has `trigger` (`schedule`, `manual`, `recurring` or `rerun`; runs of earlier releases have none) and, once `history.keep_days` removed its prompt copies, `archive` (`state` `removed`, with `at` and `keep_days`). A step that [History](#history) ran again has `rerun_of` (`run`, `step` and `edited`). |
-| POST /api/runs | Send `{}`. Snapshots and starts the inbox; returns HTTP 201 and run state. |
+| POST /api/runs | Send `{}`. Takes the whole queue, adds any inbox files scheduled by name, and starts one run; returns HTTP 201 and run state. |
 | POST /api/runs/{run}/{pause\|resume} | Send `{}`. Controls dispatch for the run. |
 | POST /api/runs/{run}/{prompt}/{cancel\|retry\|rerun\|report} | Send `{}`. Cancels or requeues a step, requeues a chain suffix, or generates a report. Retry and rerun answer HTTP 409 when the run's prompt copies were removed or a step's copy is missing from the archive. |
 | GET /api/log/{run}/{prompt}/stream | SSE with byte-offset event IDs and JSON-encoded log chunks. Reconnection accepts `Last-Event-ID`. `?tail=BYTES` starts at the last lines of a long log. |
@@ -30,9 +30,65 @@ A page from `/pages` runs in a sandbox with its own origin. Its inline scripts a
 
 Encode each filename or run ID separately in URL paths. API errors return JSON with an `error` string. A failure of NightAgent or the share, such as a status 500, also writes a `request.failed` record to the [log](LOGS.md); a wrong name or password writes `login.refused`, without the name that was typed.
 
+## Queue
+
+The queue is a durable schedule for the next run. Adding an entry copies its exact prompt bytes under `results/.queue`; changing or deleting the waiting source afterwards does not change the queued copy. A start takes the whole queue into one run. The queue's `revision` is also its `ETag`; send it in `If-Match` when labels or a previously displayed queue are involved.
+
+Phase 1 reserves these routes and fixes their contract. Until the queue API package lands, every `/api/queue` route answers HTTP 501 with code `not_implemented`; runs and the queue store already use the contract below.
+
+| Method and path | Request and response |
+| --- | --- |
+| GET /api/queue | Returns `{revision, chains, entries, by_name, issue}` and an `ETag`. Each entry includes its stable `id`, current `label`, `last`, `title`, origin, links and byte metadata; listing does not read prompt files. |
+| POST /api/queue | Schedules one upload, waiting file, kept history copy, or linked set of history steps. Returns HTTP 201 with `entry`, `queue`, and an `ETag`; `dry_run: true` validates and returns HTTP 200 without writing. |
+| GET /api/queue/{id} | Returns one entry plus `content` (null when not UTF-8 or over 8 MiB), `utf8`, `digest`, and parsed `options`. |
+| GET /api/queue/{id}/raw | Downloads the exact bytes as `text/markdown; charset=utf-8`. |
+| PUT /api/queue/{id} | Send `{"content":"…","name":"…"}` with either or both fields. The links stay. Returns the changed entry and records `queue.changed`. |
+| DELETE /api/queue/{id} | Send `{}`. Removes the entry and splices its parents into its successor's `after`; returns the queue and records `queue.removed`. |
+| POST /api/queue/import | Send `{"source":""}`. Adds every runnable waiting inbox file by its existing chain and step names, all or nothing, skipping an identical source file already held. Returns the entries and records `queue.imported`. |
+| GET /api/queue/waiting | Returns `{source:"", by_name, items}` for waiting inbox files. Each item has `name`, `bytes`, `modified`, `title`, `issue`, and `queued`. |
+
+`POST /api/queue` accepts this strict JSON body, at most 8 MiB:
+
+```json
+{"name":"merge-report.md","content":"…","source":"","file":"merge-report.md",
+ "history":{"run":"2026-12-18_1700","step":"2a-x.md","content":"…"},
+ "history_steps":{"run":"2026-12-18_1700","steps":["1a-x.md","2a-y.md"]},
+ "after":["2a","2b"],"new_chain":false,"dry_run":false}
+```
+
+Choose exactly one origin:
+
+- `content` uploads bytes and requires `name`; its stored origin is `upload`.
+- `file` reads a regular waiting file from `source` (`""` is the inbox); its stored origin is `source`, and `name` defaults to the file name.
+- `history` reads one kept copy; optional `content` is an edited copy and `name` defaults from the step.
+- `history_steps` reads several steps from one run, preserves their links, and requires `new_chain: true`.
+
+Choose either `new_chain: true` or `after`, with 1 to 26 stable IDs or current labels of last entries. A join waits for every entry in `after`, runs once in a fresh session, and continues along one of its parent lanes. `history`, `import`, and the one-time `upgrade` import are the other stored origins. `from` is therefore one of `upload`, `source`, `history`, `import`, or `upgrade`.
+
+Without `If-Match`, labels resolve against the current queue. With it, an old revision is refused. An add or multi-step history add is all or nothing. The queue holds at most 1,000 entries. A queue state that cannot be loaded or saved stops starts and answers `queue_unavailable` until NightAgent is restarted after the problem is fixed.
+
+| HTTP | `code` | Meaning |
+| --- | --- | --- |
+| 400 | `invalid_request` | Bad JSON, an unknown field, a bad name, wrong origin or link choice, more than 26 parents, or a duplicate parent. |
+| 404 | `not_found` | No such waiting file, queue entry, run, or step. |
+| 405 | `method_not_allowed` | See the `Allow` header. |
+| 409 | `name_taken` | Another queued entry has this name. |
+| 409 | `not_last_step` | A named parent already has a successor. |
+| 409 | `unknown_step` | A parent ID or label names no entry. |
+| 409 | `queue_full` | The queue already has 1,000 entries. |
+| 410 | `prompt_removed`, `prompt_missing` | A kept history copy was removed or is missing. |
+| 412 | `queue_changed` | `If-Match` names an older revision. Read and merge the current queue. |
+| 413 | `too_large` | The request or prompt is over 8 MiB. |
+| 422 | `invalid_prompt` | The copied prompt would not run; `fields` identifies the problem. |
+| 500 | `internal_error` | The log has the error and `queue.save_failed`. |
+| 501 | `not_implemented` | The phase-1 route stub is present but the queue API package is not in this build. |
+| 503 | `queue_unavailable` | Saved queue state is unavailable; fix it and restart. |
+
+Queue mutations also have the API's ordinary authentication and same-origin checks: wrong credentials answer 401, a cross-site request answers 403, and a method not listed above answers 405. Every error reached by the queue handler has `error`, stable `code`, `retryable`, and optional `fields`.
+
 ## History
 
-These endpoints read the prompts that runs took, from the archive and `run.json`. A run keeps its copies for [`history.keep_days`](CONFIG.md#history) after it ended. `POST /api/runs/{run}/{prompt}/rerun` runs a chain again inside the same run and replaces its answers. Running a kept copy again is part of the Prompts page's scheduling, not of these endpoints.
+These endpoints read the prompts that runs took, from the archive and `run.json`. A run keeps its copies for [`history.keep_days`](CONFIG.md#history) after it ended. `POST /api/runs/{run}/{prompt}/rerun` runs a chain again inside the same run and replaces its answers. Running a kept copy again schedules it through the [queue](#queue); it does not create an immediate history run.
 
 | Method and path | Request and response |
 | --- | --- |

@@ -14,6 +14,8 @@ To move an installed 0.1.1 to this release, follow [Migration](MIGRATION.md), or
 
 Releases before history, such as 0.2.0, refuse a settings file with the section `history`, and saving from Settings writes it. Before you go back, remove that section from the YAML file and `NIGHTAGENT_HISTORY_KEEP_DAYS` from `nightagent.env`. Those releases read the new `run.json` files and ignore `trigger`, `archive`, `source`, `file` and `rerun_of`. They do not know that the copies of a run were removed, so a **Retry** of such a run starts and then fails at its first attempt. `results/.history-since` can stay: when you update again, older runs keep their copies from the first time, not from the new start.
 
+Releases before the scheduling queue ignore `results/.queue` and the `after` and `entry` fields of a run. Queued entries therefore do not run while the older release is installed, but their copied bytes stay in `.queue`. Before going back, remove `folders.schedule_by_name` and `harness.join_note` from YAML and their `NIGHTAGENT_*` overrides because an older release refuses unknown settings. If scheduling by name had been turned off, restore the earlier inbox behavior before the downgrade or explicitly put the prompts you need in the inbox. After updating forward again, NightAgent reads the preserved queue and drops any entry already committed into a run.
+
 ## Keep Claude working in a closed network
 
 systemd starts Claude as the service account, with that account's home and only the variables in the unit and in `nightagent.env`. It does not read your `~/.claude/settings.json` or your shell profile. A gateway URL, token, proxy or certificate that you set there is missing, and Claude tries the public API.
@@ -129,7 +131,7 @@ Run `doctor` as the same user and with the same environment as the service to te
 
 ## Run artifacts and offline smoke test
 
-- `archive/<run-id>/` contains the exact prompts the run took, byte for byte, until `history.keep_days` after the run ended, 7 days by default. [History](API.md#history) lists them, runs them again as a new run or puts them back in the inbox. `run.json` then says when they were removed.
+- `archive/<run-id>/` contains the exact prompts the run took, byte for byte, until `history.keep_days` after the run ended, 7 days by default. [History](API.md#history) lists them, schedules a kept copy through the queue, or puts one back in the inbox. `run.json` then says when they were removed.
 - `results/<run-id>/.state/run.json` contains the timestamps, attempts, waits, status changes, sessions, and report queue state.
 - `results/<run-id>/.state/<prompt>.log` contains the stream and diagnostics, and `<prompt>.times` beside it the time of each of its lines. One attempt keeps at most `logs.step_max_mb`, and both files are removed `logs.step_keep_days` after the run, 7 days by default. Answers and reports stay.
 - `logs/nightagent-<time>.jsonl` contains NightAgent's own records, one JSON object per line. See [Logs](LOGS.md).

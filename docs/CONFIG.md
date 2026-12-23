@@ -93,9 +93,20 @@ You can switch while a run is active. Attempts already running finish with the o
 
 Earlier releases kept these settings under `claude`. `claude.command`, `NIGHTAGENT_CLAUDE_COMMAND` and the others still work, and saving from the Settings page moves them to `harness`. If both are set in YAML, `harness` wins; the API refuses a request that sends both. `GET /api/settings` returns them under `harness` only.
 
-## Prompts
+## Writing prompts
 
-The default name layout is `<step>[chain][-slug].md`. For example, `1a-review.md` and `2a-test.md` run sequentially, while `1b-docs.md` runs in its own chain. Files such as `notes.md` are listed as ignored. A duplicate numeric position in a chain blocks the run. Number exchanges preserve file content, slug, and chain suffix. Share folders should be on a filesystem that supports advisory locking, atomic rename, and file synchronization.
+Markdown files in `folders.inbox` are waiting files. Scheduling a file copies its exact bytes into the durable queue under `results/.queue`; editing or deleting the waiting file afterwards does not change that queued copy. A start takes the whole queue into one run. The queue API can upload text, schedule a waiting file, schedule a kept history copy, or import the runnable waiting files. The current embedded UI does not expose scheduling; its replacement Prompts page will use the same API.
+
+Two settings control the compatibility and join behavior:
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `folders.schedule_by_name` | `true` | At each start, also schedule the inbox files by their names, as releases before the queue did. When false, inbox files only wait until they are scheduled or imported. |
+| `harness.join_note` | `templates/join.txt` | Text put before a join's prompt, with `{count}` and `{answers}`. An empty path adds no join note. |
+
+`folders.schedule_by_name` deliberately defaults to true when an existing configuration lacks it, so an upgrade never silently stops running the inbox. The shipped example configurations set it to false for fresh installs. Keep it true until you have a scheduling client you intend to use. Changing it in Settings applies at the next start without a restart. The environment names are `NIGHTAGENT_FOLDERS_SCHEDULE_BY_NAME` and `NIGHTAGENT_HARNESS_JOIN_NOTE`.
+
+When scheduling by name is on, the default name layout is `<step>[chain][-slug].md`. For example, `1a-review.md` and `2a-test.md` run sequentially, while `1b-docs.md` runs in its own chain. Files such as `notes.md` are listed as ignored. A duplicate numeric position in a chain blocks the run. Number exchanges preserve file content, slug, and chain suffix. When scheduling by name is off, any safe name ending in `.md` may wait in the inbox. `folders.snapshot` applies only to sources that schedule by name. Share folders should be on a filesystem that supports advisory locking, atomic rename, and file synchronization.
 
 A prompt may start with YAML front matter between two `---` lines.
 
@@ -110,9 +121,11 @@ A prompt may start with YAML front matter between two `---` lines.
 
 A front matter `repo` from an earlier release still loads. NightAgent ignores it and logs `settings.key_removed` once for the prompt in each run.
 
-### Chains, the machine and `{branch}`
+### Chains, joins, the machine and `{branch}`
 
 NightAgent works for a whole machine, not for one Git repository. It never runs Git: it does not create worktrees, check out or push a branch, or read commits. What the harness does with Git is up to the harness and the prompt.
+
+A queued step waits only for the steps named in its `after`. A new chain has no parent; a normal next step has one; a join has two or more. The queue accepts only current last steps as parents, so one step cannot lead to two successors and removing a step can splice the path safely. A join starts only after every parent finishes, runs once in a fresh harness session with their answers in its join note, holds one parallel slot, and continues in one parent chain. If a parent fails, is canceled, or is skipped, the join and its descendants are skipped. Runs made before this feature and recurring one-prompt runs have no `after`; they retain the old previous-step-per-chain rule.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
