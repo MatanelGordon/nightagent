@@ -148,13 +148,6 @@ function footer(agent, pr, run, docs, job) {
 
 // skipReason says why no agent tested the pull request when the stub ran in its place.
 function skipReason(docs) {
-  if (process.env.PR_QA_NOT_ON_MAIN === 'true')
-    return (
-      'QA ran its self-test: the QA scripts are not on main yet. An agent tests the pull requests ' +
-      'that come after this one is merged, see ' +
-      docs +
-      '.'
-    );
   if (process.env.PR_QA_NO_CREDENTIAL === 'true')
     return 'QA skipped: no agent credential is configured, see ' + docs + '.';
   if (process.env.PR_QA_OPEN_ENVIRONMENT === 'true')

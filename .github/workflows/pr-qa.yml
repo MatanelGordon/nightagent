@@ -2,10 +2,10 @@ name: PR QA
 
 # Each pull request to main gets a QA pass: a coding agent tests NightAgent from the pull request's head in
 # a real browser, function and looks, and posts what it found as one comment (docs/PR-QA.md).
-# This workflow is the first half. It runs the pull request's own code, so it gets no credential: it tests
-# the QA scripts, builds the app, runs the QA plumbing once with the stub agent, and hands the app to
-# pr-qa-report.yml. That workflow always runs from main, holds the agent's credential, and runs the app
-# in a container.
+# This workflow is the first half. It runs the pull request's own code, so it gets no credential and no
+# token beyond reading the contents: it tests the QA scripts, builds the app, runs the QA plumbing once
+# with the stub agent, and hands the app to pr-qa-report.yml. That workflow always runs from main, holds
+# the agent's credential, runs the app in a container, and writes every comment and status.
 
 on:
   pull_request:
@@ -34,7 +34,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      pull-requests: write # the self-test's comment, until main has the QA pass
     env:
       PR: ${{ github.event.pull_request.number }}
       # The Claude Code that pr-qa-report.yml pins, for the test of its adapter. Update them together.
@@ -84,9 +83,10 @@ jobs:
           retention-days: 1
 
       # The plumbing end to end with this pull request's scripts: build, serve, browser, report, comment.
+      # The pull request comes from the event, so its code gets no token.
       - name: Read the pull request
         env:
-          GH_TOKEN: ${{ github.token }}
+          PR_QA_EVENT: ${{ github.event_path }}
         run: scripts/pr-qa/run.sh --pr "$PR" --only fetch
       - name: Self-test with the stub agent
         run: |
@@ -95,42 +95,18 @@ jobs:
       - name: Stop NightAgent and the browser
         if: always()
         run: scripts/pr-qa/run.sh --pr "$PR" --only stop
-
-      # pr-qa-report.yml runs only once it is on main. Until then the self-test is the pass.
-      - name: Look for the QA pass on main
-        id: main
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if found=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/pr-qa-report.yml?ref=$BASE_SHA" --jq .path 2>&1); then
-            on_main=true
-          elif [[ $found == *"HTTP 404"* ]]; then
-            on_main=false
-          else
-            echo "::error::Cannot tell whether main has the QA pass: $found"
-            exit 1
-          fi
-          echo "on_main=$on_main" >>"$GITHUB_OUTPUT"
-          echo "The QA pass is on main: $on_main."
       - name: Upload the screenshots
         id: upload
-        if: steps.main.outputs.on_main == 'false'
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pr-qa-screenshots
           path: build/pr-qa/shots/
           if-no-files-found: ignore
           retention-days: 14
-      # Fails the job when the self-test broke. Until main has the QA pass, it is also the comment.
+      # Prints the comment that the self-test would make, and fails the job when the self-test broke.
+      # pr-qa-report.yml posts the real comment, so the pull request that adds QA gets none.
       - name: Check the self-test
         env:
-          GH_TOKEN: ${{ github.token }}
-          ON_MAIN: ${{ steps.main.outputs.on_main }}
           PR_QA_ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
-        run: |
-          if [ "$ON_MAIN" = true ]; then
-            scripts/pr-qa/run.sh --pr "$PR" --agent stub --only post --dry-run
-          else
-            PR_QA_NOT_ON_MAIN=true scripts/pr-qa/run.sh --pr "$PR" --agent stub --only post
-          fi
+        run: scripts/pr-qa/run.sh --pr "$PR" --agent stub --only post --dry-run

@@ -4,7 +4,8 @@
 #   scripts/pr-qa/run.sh --pr N [--agent claude|codex|stub] [--repo OWNER/NAME] [--dry-run] [--only STEP]
 # The steps, in order:
 #   setup  install the browser helper and its Chrome
-#   fetch  read the pull request's title, description, files and diff with gh
+#   fetch  read the pull request's title, description, files and diff with gh, or with PR_QA_EVENT
+#          set, its title and description from that pull_request event, with no gh and no token
 #   build  build this checkout into build/pr-qa/app
 #   start  serve build/pr-qa/app (PR_QA_SANDBOX=docker: in containers), launch the browser
 #   agent  write the brief, run agents/AGENT.sh, scrub the report
@@ -13,7 +14,8 @@
 # Without --only it runs them all and stops the app and the browser whatever happens. It tests the
 # checkout it runs in, so check out the pull request first (gh pr checkout N).
 # CI runs the steps one by one, and splits them: the pull request's own workflow builds the app with no
-# credential, and a workflow from main tests that build with these scripts (.github/workflows/pr-qa*.yml).
+# credential and no token, and a workflow from main tests that build with these scripts and posts the
+# comment (.github/workflows/pr-qa*.yml).
 # There, --only check prints go=true when the pull request gets a pass, and limited=true when the
 # environment that holds the credential serves main only.
 # Exit status: 0 for PASS, UNSURE or skipped; 1 for FAIL or a pass that did not finish; 2 for wrong use.
@@ -92,7 +94,7 @@ repository() {
   printf '%s\n' "$repo"
 }
 
-step_fetch() {
+fetch_github() {
   need gh
   local name
   name=$(repository)
@@ -104,13 +106,33 @@ step_fetch() {
     echo "GitHub did not send the diff, which happens when it is very large. Read the changed files instead." >"$state/pr.diff"
   fi
   rm -f "$state/pr.diff.tmp"
+  echo "pr-qa: read pull request #$pr of $name"
+}
+
+# fetch_event reads the pull request from the pull_request event in PR_QA_EVENT, for a workflow that
+# holds no token (pr-qa.yml): the title, the description and the commits, but not the files or the diff.
+fetch_event() {
+  need node
+  node -e '
+    const {pull_request: pr} = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    if (!pr?.head?.sha) throw new Error("the event holds no pull request");
+    const fields = {number: pr.number, title: pr.title, body: pr.body || "", url: pr.html_url,
+      headRefOid: pr.head.sha, baseRefName: pr.base.ref, files: []};
+    process.stdout.write(JSON.stringify(fields, null, 2) + "\n");
+  ' "$PR_QA_EVENT" >"$state/pr.json.tmp"
+  mv "$state/pr.json.tmp" "$state/pr.json"
+  echo "The diff is not here: this run read the pull request from its event, with no token to ask GitHub for it. Read the changed files instead." >"$state/pr.diff"
+  echo "pr-qa: read pull request #$pr from its event"
+}
+
+step_fetch() {
+  if [ -n "${PR_QA_EVENT:-}" ]; then fetch_event; else fetch_github; fi
   local head tested
   head=$(node -p 'require(process.argv[1]).headRefOid' "$state/pr.json")
   tested=${PR_QA_HEAD_SHA:-$(git -C "$source_dir" rev-parse HEAD 2>/dev/null || echo unknown)}
   if [ "$tested" != unknown ] && [ "$tested" != "$head" ]; then
     echo "pr-qa: warning: this tests ${tested:0:7}, the pull request's head is ${head:0:7} (gh pr checkout $pr)" >&2
   fi
-  echo "pr-qa: read pull request #$pr of $name"
 }
 
 # step_check decides in CI whether the pull request gets a QA pass, and prints the answers for

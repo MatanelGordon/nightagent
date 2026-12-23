@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Tests the texts of the QA pass (docs/PR-QA.md) in a temporary copy, so a pass in build/pr-qa is left
 # alone: the brief, the verdict of a report, the comment when there is no report or no credential, the
-# exit status of the post step, and that no credential and no mention reaches a comment. With a fake gh
-# it tests which branch policies of the pr-qa environment the check step counts as main only.
+# exit status of the post step, and that no credential and no mention reaches a comment. It reads a pull
+# request from its event, with no gh. With a fake gh it tests which branch policies of the pr-qa
+# environment the check step counts as main only.
 #   scripts/pr-qa/test-report.sh
 # The patterns below are regular expressions, so $ and backticks in them stay as they are.
 # shellcheck disable=SC2016
@@ -14,7 +15,7 @@ command -v jq >/dev/null || {
   exit 2
 }
 # The settings of a real pass must not change what these checks see.
-unset PR_QA_SOURCE PR_QA_NOT_ON_MAIN PR_QA_NO_CREDENTIAL PR_QA_OPEN_ENVIRONMENT PR_QA_CODEX_LOCAL_ONLY PR_QA_ARTIFACT_URL
+unset PR_QA_SOURCE PR_QA_EVENT PR_QA_NO_CREDENTIAL PR_QA_OPEN_ENVIRONMENT PR_QA_CODEX_LOCAL_ONLY PR_QA_ARTIFACT_URL
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/scripts/pr-qa" "$work/build/pr-qa/shots"
@@ -128,9 +129,6 @@ equals "the stub's verdict counts" "$(PR_QA_NO_CREDENTIAL=true report comment st
 has "without a credential the comment says QA was skipped" \
   '^QA skipped: no agent credential is configured, see \[docs/PR-QA.md\]\(https://github.com/example/nightagent/blob/' "$state/comment.md"
 has "the self-test is folded away" '<summary>Self-test of the QA plumbing: PASS</summary>' "$state/comment.md"
-PR_QA_NOT_ON_MAIN=true report comment stub >/dev/null
-has "before main has QA the comment says only the self-test ran" \
-  '^QA ran its self-test: the QA scripts are not on main yet\.' "$state/comment.md"
 PR_QA_NO_CREDENTIAL=false PR_QA_OPEN_ENVIRONMENT=true report comment stub >/dev/null
 has "an environment that serves every branch gets no agent" \
   '^QA skipped: the pr-qa environment, which holds the agent credential, must serve the main branch only' "$state/comment.md"
@@ -143,6 +141,26 @@ report comment claude >/dev/null
 size=$(wc -c <"$state/comment.md" | tr -d ' ')
 if [ "$size" -lt 65536 ]; then pass "a long report still fits in a comment ($size bytes)"; else fail "the comment has $size bytes"; fi
 has "a long report says where it was cut" 'The report is cut here' "$state/comment.md"
+
+# The first workflow holds no token, so the fetch step reads the pull request from its event.
+mkdir -p "$work/nogh"
+printf '#!/bin/sh\necho "gh was called" >&2\nexit 1\n' >"$work/nogh/gh"
+chmod +x "$work/nogh/gh"
+cat >"$work/event.json" <<'JSON'
+{"number": 9, "pull_request": {"number": 9, "title": "fix: from the event", "body": "## How to test\n\nOpen Settings.",
+ "html_url": "https://github.com/example/nightagent/pull/9", "head": {"sha": "89abcdef0123456789abcdef0123456789abcdef"},
+ "base": {"ref": "main", "sha": "fedcba9876543210fedcba9876543210fedcba98"}}}
+JSON
+rm -f "$state/pr.json" "$state/pr.diff"
+status=0
+PATH="$work/nogh:$PATH" PR_QA_EVENT=$work/event.json PR_QA_HEAD_SHA=89abcdef0123456789abcdef0123456789abcdef \
+  "$work/scripts/pr-qa/run.sh" --pr 9 --only fetch >"$work/fetch.log" 2>&1 || status=$?
+equals "the fetch step reads an event without gh" "$status" 0
+lacks "the fetch step does not call gh for an event" "gh was called" "$work/fetch.log"
+equals "the pull request from the event" "$(jq -c '[.number, .title, .url, .headRefOid, .baseRefName, .files]' "$state/pr.json" 2>/dev/null)" \
+  '[9,"fix: from the event","https://github.com/example/nightagent/pull/9","89abcdef0123456789abcdef0123456789abcdef","main",[]]'
+has "the description comes from the event" 'How to test' "$state/pr.json"
+has "the diff says why it is missing" 'no token' "$state/pr.diff"
 
 # A fake gh for the check step: it answers from the files in $work/gh, and its --jq goes through jq.
 mkdir -p "$work/bin" "$work/gh"
