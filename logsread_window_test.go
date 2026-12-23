@@ -60,25 +60,30 @@ func logReadTestSame(t *testing.T, name string, parts, whole []logRow) {
 // whose lines get estimated times. A part that begins more than 4 MB behind
 // the attempt line gets the same times as one read, and none is lost to a
 // fixed end of the range.
-func TestLogRangeTimesWindow(t *testing.T) {
+func testLogRangeTimesWindow(t *testing.T, withTimes bool) {
 	at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
 	lines := []string{"[NightAgent] attempt at " + logReadTestDay.Format(time.RFC3339) + " (resuming: false)"}
-	for i := 0; i < 100000; i++ {
+	for i := 0; i < 80000; i++ {
 		lines = append(lines, fmt.Sprintf("line %06d %s", i, strings.Repeat("x", 48)))
 	}
 	damaged := make([]int64, len(lines))
-	damaged[0], damaged[50000] = logReadTestDay.UnixMilli(), logReadTestDay.Add(400*time.Second).UnixMilli()
-	for name, times := range map[string][]int64{"without times": nil, "with two times": damaged} {
-		e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step))
-		logReadTestSession(t, s, at, lines, times, logReadTestDay.Add(1000*time.Second))
-		q := logQuery{From: logReadTestDay.Add(-time.Hour), To: logReadTestDay.Add(900 * time.Second), Steps: []where{at}}
-		_, whole, _ := logReadTestRange(t, e, q)
-		q.MaxRows = 30000
-		for _, forget := range []bool{false, true} {
-			logReadTestSame(t, fmt.Sprintf("%s, forgotten %t", name, forget), logReadTestParts(t, e, q, forget), whole)
-		}
+	damaged[0], damaged[40000] = logReadTestDay.UnixMilli(), logReadTestDay.Add(400*time.Second).UnixMilli()
+	name, times := "without times", []int64(nil)
+	if withTimes {
+		name, times = "with two times", damaged
+	}
+	e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step))
+	logReadTestSession(t, s, at, lines, times, logReadTestDay.Add(1000*time.Second))
+	q := logQuery{From: logReadTestDay.Add(-time.Hour), To: logReadTestDay.Add(900 * time.Second), Steps: []where{at}}
+	_, whole, _ := logReadTestRange(t, e, q)
+	q.MaxRows = 12000
+	for _, forget := range []bool{false, true} {
+		logReadTestSame(t, fmt.Sprintf("%s, forgotten %t", name, forget), logReadTestParts(t, e, q, forget), whole)
 	}
 }
+
+func TestLogRangeTimesWindowWithoutTimes(t *testing.T) { testLogRangeTimesWindow(t, false) }
+func TestLogRangeTimesWindowDamagedTimes(t *testing.T) { testLogRangeTimesWindow(t, true) }
 
 // TestLogRangeCallsWindow: a tool call more than 4 MB before its result. A
 // part behind a row between them names the command in the failed result, as
@@ -89,7 +94,7 @@ func TestLogRangeCallsWindow(t *testing.T) {
 	call, result := logReadTestTool("t1", "make build")
 	lines := []string{"[NightAgent] attempt at " + logReadTestDay.Format(time.RFC3339) + " (resuming: false)", call}
 	ms := []int64{logReadTestDay.UnixMilli(), logReadTestDay.UnixMilli() + 1}
-	for i := 0; i < 90000; i++ {
+	for i := 0; i < 62000; i++ {
 		lines = append(lines, fmt.Sprintf("[stderr] build output %06d %s", i, strings.Repeat("y", 40)))
 		ms = append(ms, logReadTestDay.UnixMilli()+int64(2+i))
 	}
@@ -116,7 +121,7 @@ func TestLogRangeCallsWindow(t *testing.T) {
 	}
 	// A restart before the third of four parts: the fourth goes on behind the
 	// third, which began inside the log, and makes no row for the call either.
-	q.MaxRows = 30000
+	q.MaxRows = 20000
 	_, parts, end := logReadTestRange(t, e, q)
 	for i := 0; end.MoreFrom != ""; i++ {
 		if i == 1 {

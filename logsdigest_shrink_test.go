@@ -71,28 +71,41 @@ func logDigestTestCopies(t *testing.T, token string, pad int, sep string) map[st
 	return lines
 }
 
-func TestLogDigestSecretsRepeated(t *testing.T) {
-	for _, c := range []struct {
-		size, step int
-	}{{153, 1}, {800, 7}} {
-		token := logDigestTestToken(c.size)
-		for _, sep := range []string{"", " ", "\n"} {
-			for pad := 0; pad <= c.size; pad += c.step * logDigestTestSlower { // every distance, or a tenth of them under the race detector
-				for name, lines := range logDigestTestCopies(t, token, pad, sep) {
-					d := logDigestOpen(0, newScrubber([]string{token}))
-					for _, line := range lines {
-						for _, part := range d.line([]byte(line), nil) {
-							shown, err := json.Marshal(map[string]any{"message": part.message, "data": part.data})
-							must(t, err)
-							if piece := logDigestTestPiece(token, string(shown)); piece != "" {
-								t.Fatalf("a token of %d characters, %d before it, %q between copies, %s: the row %s shows %q: %s", c.size, pad, sep, name, part.event.Name, piece, shown)
-							}
-						}
+func testLogDigestSecretsRepeated(t *testing.T, size, step int, sep string) {
+	token := logDigestTestToken(size)
+	for pad := 0; pad <= size; pad += step * logDigestTestSlower { // every distance, or a tenth of them under the race detector
+		for name, lines := range logDigestTestCopies(t, token, pad, sep) {
+			d := logDigestOpen(0, newScrubber([]string{token}))
+			for _, line := range lines {
+				for _, part := range d.line([]byte(line), nil) {
+					shown, err := json.Marshal(map[string]any{"message": part.message, "data": part.data})
+					must(t, err)
+					if piece := logDigestTestPiece(token, string(shown)); piece != "" {
+						t.Fatalf("a token of %d characters, %d before it, %q between copies, %s: the row %s shows %q: %s", size, pad, sep, name, part.event.Name, piece, shown)
 					}
 				}
 			}
 		}
 	}
+}
+
+func TestLogDigestSecretsRepeatedShortJoined(t *testing.T) {
+	testLogDigestSecretsRepeated(t, 153, 1, "")
+}
+func TestLogDigestSecretsRepeatedShortSpaced(t *testing.T) {
+	testLogDigestSecretsRepeated(t, 153, 1, " ")
+}
+func TestLogDigestSecretsRepeatedShortLines(t *testing.T) {
+	testLogDigestSecretsRepeated(t, 153, 1, "\n")
+}
+func TestLogDigestSecretsRepeatedLongJoined(t *testing.T) {
+	testLogDigestSecretsRepeated(t, 800, 7, "")
+}
+func TestLogDigestSecretsRepeatedLongSpaced(t *testing.T) {
+	testLogDigestSecretsRepeated(t, 800, 7, " ")
+}
+func TestLogDigestSecretsRepeatedLongLines(t *testing.T) {
+	testLogDigestSecretsRepeated(t, 800, 7, "\n")
 }
 
 // TestLogRangeSecretsRepeated: the cases of the reviewers through a range,
@@ -126,24 +139,22 @@ func TestLogRangeSecretsRepeated(t *testing.T) {
 // TestLogDigestSecretsLong: a known secret longer than the window of a row,
 // even than twice the window, at the start of a text or across the window's
 // edge, is hidden whole.
-func TestLogDigestSecretsLong(t *testing.T) {
+func testLogDigestSecretsLong(t *testing.T, size int) {
 	pads := []int{0, 100, 299, 4395, 4396, 4397, 8792}
 	if logDigestTestSlower > 1 {
 		pads = []int{0, 4396} // the race detector is slow
 	}
-	for _, size := range []int{9 << 10, 20 << 10, 100 << 10} {
-		token := logDigestTestToken(size)
-		for _, sep := range []string{"", " ", "\n"} {
-			for _, pad := range pads {
-				for name, lines := range logDigestTestCopies(t, token, pad, sep) {
-					d := logDigestOpen(0, newScrubber([]string{token}))
-					for _, line := range lines {
-						for _, part := range d.line([]byte(line), nil) {
-							shown, err := json.Marshal(map[string]any{"message": part.message, "data": part.data})
-							must(t, err)
-							if piece := logDigestTestPiece(token, string(shown)); piece != "" {
-								t.Fatalf("a token of %d characters, %d before it, %q between copies, %s: the row %s shows %q: %.200s", size, pad, sep, name, part.event.Name, piece, shown)
-							}
+	token := logDigestTestToken(size)
+	for _, sep := range []string{"", " ", "\n"} {
+		for _, pad := range pads {
+			for name, lines := range logDigestTestCopies(t, token, pad, sep) {
+				d := logDigestOpen(0, newScrubber([]string{token}))
+				for _, line := range lines {
+					for _, part := range d.line([]byte(line), nil) {
+						shown, err := json.Marshal(map[string]any{"message": part.message, "data": part.data})
+						must(t, err)
+						if piece := logDigestTestPiece(token, string(shown)); piece != "" {
+							t.Fatalf("a token of %d characters, %d before it, %q between copies, %s: the row %s shows %q: %.200s", size, pad, sep, name, part.event.Name, piece, shown)
 						}
 					}
 				}
@@ -151,6 +162,10 @@ func TestLogDigestSecretsLong(t *testing.T) {
 		}
 	}
 }
+
+func TestLogDigestSecretsLong9K(t *testing.T)   { testLogDigestSecretsLong(t, 9<<10) }
+func TestLogDigestSecretsLong20K(t *testing.T)  { testLogDigestSecretsLong(t, 20<<10) }
+func TestLogDigestSecretsLong100K(t *testing.T) { testLogDigestSecretsLong(t, 100<<10) }
 
 // TestLogRangeSecretsLong: the same through a range, with tokens of the
 // environment of 9, 20 and 100 KB, on standard error and in an answer.

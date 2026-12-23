@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -57,16 +58,18 @@ func hasKey(literal *ast.CompositeLit, key string) bool {
 	return false
 }
 
-// slowAnswer is a harness that names its session and answers 1.5 s later.
-const slowAnswer = "#!/bin/sh\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"slow-session\"}'\nsleep 1.5\necho '{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"slow-session\",\"result\":\"Done\"}'\n"
-
 // TestSavedBeforeDone: an attempt that ends while run.json cannot be saved
 // writes run.state_failed and no step.done. After the restart the step runs
 // again and is done once.
 func TestSavedBeforeDone(t *testing.T) {
 	got := captureEvents(t)
-	script := filepath.Join(t.TempDir(), "slow")
-	must(t, os.WriteFile(script, []byte(slowAnswer), 0700))
+	dir := t.TempDir()
+	gate := filepath.Join(dir, "finish")
+	must(t, syscall.Mkfifo(gate, 0600))
+	script := filepath.Join(dir, "held")
+	first := filepath.Join(dir, "first")
+	heldAnswer := "#!/bin/sh\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"slow-session\"}'\nif [ ! -e '" + first + "' ]; then touch '" + first + "'; read value < '" + gate + "'; fi\necho '{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"slow-session\",\"result\":\"Done\"}'\n"
+	must(t, os.WriteFile(script, []byte(heldAnswer), 0700))
 	s := quietSettings(t, func(c config) { c["harness"]["command"] = []string{script, "{prompt}"} })
 	prompts(t, s, map[string]string{"1a-work.md": "Work"})
 	e := engineFor(t, s)
@@ -75,6 +78,7 @@ func TestSavedBeforeDone(t *testing.T) {
 	saved, err := os.ReadFile(e.statePath(id))
 	must(t, err)
 	folderInPlace(t, e, id)
+	must(t, os.WriteFile(gate, []byte("finish\n"), 0600))
 	if _, ok := got.waitFor("run.state_failed", 10*time.Second); !ok {
 		t.Fatalf("no run.state_failed: %v", eventNames(got.all()))
 	}

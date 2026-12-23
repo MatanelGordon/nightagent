@@ -259,8 +259,15 @@ func TestLogChatAnswerGone(t *testing.T) {
 func TestLogChatAnswerStalled(t *testing.T) {
 	captureEvents(t)
 	wait := logsWriteWait
-	logsWriteWait = 300 * time.Millisecond
+	logsWriteWait = 100 * time.Millisecond
 	t.Cleanup(func() { logsWriteWait = wait })
+	taken, released := make(chan struct{}, 1), make(chan struct{}, 1)
+	previousTaken, previousReleased := logChatTurnTaken, logChatTurnReleased
+	logChatTurnTaken = func() { taken <- struct{}{} }
+	logChatTurnReleased = func() { released <- struct{}{} }
+	t.Cleanup(func() {
+		logChatTurnTaken, logChatTurnReleased = previousTaken, previousReleased
+	})
 	part := strings.Repeat("x", 32<<10)
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/tokenize" {
@@ -288,18 +295,22 @@ func TestLogChatAnswerStalled(t *testing.T) {
 	}
 	_, err = fmt.Fprintf(c, "POST /api/logs/chat HTTP/1.1\r\nHost: nightagent\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
 	must(t, err)
-	time.Sleep(time.Second) // the answer is sent until the buffers are full
+	waitFor := func(name string, event <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-event:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("timed out waiting for %s", name)
+		}
+	}
+	waitFor("the chat place", taken)
+	waitFor("the stalled answer", released)
 	notes, err := json.Marshal(chatTestAsk("notes", nil))
 	must(t, err)
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
-		response, err := http.Post(server.URL+"/api/logs/chat", "application/json", bytes.NewReader(notes))
-		must(t, err)
-		response.Body.Close()
-		if response.StatusCode != http.StatusConflict {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("still 409 after 10 s: a browser that stopped reading holds the chat")
-		}
+	response, err := http.Post(server.URL+"/api/logs/chat", "application/json", bytes.NewReader(notes))
+	must(t, err)
+	response.Body.Close()
+	if response.StatusCode == http.StatusConflict {
+		t.Fatal("a browser that stopped reading still holds the chat")
 	}
 }

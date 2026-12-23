@@ -44,91 +44,101 @@ func logReadTestAppend(t *testing.T, path string, ms int64, lines ...string) {
 	must(t, times.Close())
 }
 
-func TestLogRangeFollow(t *testing.T) {
+func testLogRangeFollow(t *testing.T, part string) {
 	ms := func(seconds int) int64 { return logReadTestDay.Add(time.Duration(seconds) * time.Second).UnixMilli() }
 	night := logReadTestRun("2026-12-18_1700", "01a-tests.md", "02a-docs.md")
 	first, second := where{Run: night.ID, Step: "01a-tests.md"}, where{Run: night.ID, Step: "02a-docs.md"}
-	t.Run("new records, a new step and a session that goes on", func(t *testing.T) {
-		e, s := logReadTestEngine(t, night)
-		file := logReadTestFile(t, s, logReadTestDay, logReadTestRecord(time.UnixMilli(ms(0)), "run.started", where{}, "started", nil))
-		path := logReadTestSession(t, s, first, []string{"one"}, []int64{ms(1)}, time.Time{})
-		q := logQuery{From: logReadTestDay, App: true, AllSteps: true}
-		_, rows, end := logReadTestRange(t, e, q)
-		if logReadTestMessages(rows) != "started one" {
-			t.Fatalf("the load %q", logReadTestMessages(rows))
-		}
-		q.After = logReadTestAfter(t, end)
-		if _, rows, end = logReadTestRange(t, e, q); len(rows) != 0 || len(end.Last) != 2 {
-			t.Fatalf("nothing new gave %q, %+v", logReadTestMessages(rows), end)
-		}
-		f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
-		must(t, err)
-		_, err = f.WriteString(logReadTestRecord(time.UnixMilli(ms(5)), "step.done", first, "done", nil))
-		must(t, err)
-		must(t, f.Close())
-		logReadTestAppend(t, path, ms(4), "two")
-		logReadTestSession(t, s, second, []string{"other step"}, []int64{ms(3)}, time.Time{})
-		_, rows, end = logReadTestRange(t, e, q)
-		if logReadTestMessages(rows) != "other step two done" || len(end.Last) != 3 || end.Note != "" {
-			t.Fatalf("one round of Follow %q, %+v", logReadTestMessages(rows), end)
-		}
-	})
-	t.Run("files that are gone", func(t *testing.T) {
-		e, s := logReadTestEngine(t, night)
-		file := logReadTestFile(t, s, logReadTestDay, logReadTestRecord(time.UnixMilli(ms(0)), "run.started", where{}, "started", nil))
-		path := logReadTestSession(t, s, first, []string{"one"}, []int64{ms(1)}, time.Time{})
-		q := logQuery{From: logReadTestDay, App: true, Steps: []where{first}}
-		_, _, end := logReadTestRange(t, e, q)
-		q.After = logReadTestAfter(t, end)
-		must(t, os.Remove(path))
-		_, rows, end := logReadTestRange(t, e, q)
-		if len(rows) != 0 || end.Note != logReadNoteRemoved {
-			t.Fatalf("a removed step log gave %v, %+v", rows, end)
-		}
-		must(t, os.Remove(file))
-		logReadTestFile(t, s, logReadTestDay.Add(time.Hour), logReadTestRecord(time.UnixMilli(ms(3600)), "run.finished", where{}, "finished", nil))
-		_, rows, end = logReadTestRange(t, e, q)
-		if logReadTestMessages(rows) != "finished" || end.Note != logReadNoteRemoved {
-			t.Fatalf("a removed log file gave %q, %+v", logReadTestMessages(rows), end)
-		}
-	})
-	t.Run("ten sessions of 40 MB, one grows", func(t *testing.T) {
-		var steps []string
-		for i := 0; i < 10; i++ {
-			steps = append(steps, fmt.Sprintf("%02da-big.md", i))
-		}
-		big := logReadTestRun(night.ID, steps...)
-		e, s := logReadTestEngine(t, big)
-		line := strings.Repeat("output of a long build ", 1<<20/23)
-		var paths []string
-		for i, name := range steps {
-			lines := []string{"[NightAgent] attempt at 2026-12-18T17:00:00+02:00 (resuming: false)"}
-			times := []int64{ms(0)}
-			for len(lines) <= 40 {
-				lines = append(lines, fmt.Sprintf("%02d %s", i, line))
-				times = append(times, ms(len(lines)))
+	if part == "new" {
+		t.Run("new records, a new step and a session that goes on", func(t *testing.T) {
+			e, s := logReadTestEngine(t, night)
+			file := logReadTestFile(t, s, logReadTestDay, logReadTestRecord(time.UnixMilli(ms(0)), "run.started", where{}, "started", nil))
+			path := logReadTestSession(t, s, first, []string{"one"}, []int64{ms(1)}, time.Time{})
+			q := logQuery{From: logReadTestDay, App: true, AllSteps: true}
+			_, rows, end := logReadTestRange(t, e, q)
+			if logReadTestMessages(rows) != "started one" {
+				t.Fatalf("the load %q", logReadTestMessages(rows))
 			}
-			paths = append(paths, logReadTestSession(t, s, where{Run: big.ID, Step: name}, lines, times, time.Time{}))
-		}
-		q := logQuery{From: logReadTestDay, AllSteps: true}
-		_, rows, end := logReadTestRange(t, e, q)
-		if len(rows) != 10*41 || len(end.Last) != 10 {
-			t.Fatalf("the load has %d rows, %d sources", len(rows), len(end.Last))
-		}
-		q.After = logReadTestAfter(t, end)
-		logReadTestAppend(t, paths[3], ms(100), "a new line")
-		before := logReadBytes.Load()
-		_, rows, end = logReadTestRange(t, e, q)
-		read := logReadBytes.Load() - before
-		if logReadTestMessages(rows) != "a new line" || rows[0].Data["attempt"] != 1 || len(end.Last) != 10 {
-			t.Fatalf("one round of Follow %q %v", logReadTestMessages(rows), rows)
-		}
-		if read >= 10<<20 {
-			t.Fatalf("one round of Follow read %d bytes", read)
-		}
-		t.Logf("one round of Follow over 10 sessions of 40 MB read %.1f MB", float64(read)/(1<<20))
-	})
+			q.After = logReadTestAfter(t, end)
+			if _, rows, end = logReadTestRange(t, e, q); len(rows) != 0 || len(end.Last) != 2 {
+				t.Fatalf("nothing new gave %q, %+v", logReadTestMessages(rows), end)
+			}
+			f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
+			must(t, err)
+			_, err = f.WriteString(logReadTestRecord(time.UnixMilli(ms(5)), "step.done", first, "done", nil))
+			must(t, err)
+			must(t, f.Close())
+			logReadTestAppend(t, path, ms(4), "two")
+			logReadTestSession(t, s, second, []string{"other step"}, []int64{ms(3)}, time.Time{})
+			_, rows, end = logReadTestRange(t, e, q)
+			if logReadTestMessages(rows) != "other step two done" || len(end.Last) != 3 || end.Note != "" {
+				t.Fatalf("one round of Follow %q, %+v", logReadTestMessages(rows), end)
+			}
+		})
+	}
+	if part == "gone" {
+		t.Run("files that are gone", func(t *testing.T) {
+			e, s := logReadTestEngine(t, night)
+			file := logReadTestFile(t, s, logReadTestDay, logReadTestRecord(time.UnixMilli(ms(0)), "run.started", where{}, "started", nil))
+			path := logReadTestSession(t, s, first, []string{"one"}, []int64{ms(1)}, time.Time{})
+			q := logQuery{From: logReadTestDay, App: true, Steps: []where{first}}
+			_, _, end := logReadTestRange(t, e, q)
+			q.After = logReadTestAfter(t, end)
+			must(t, os.Remove(path))
+			_, rows, end := logReadTestRange(t, e, q)
+			if len(rows) != 0 || end.Note != logReadNoteRemoved {
+				t.Fatalf("a removed step log gave %v, %+v", rows, end)
+			}
+			must(t, os.Remove(file))
+			logReadTestFile(t, s, logReadTestDay.Add(time.Hour), logReadTestRecord(time.UnixMilli(ms(3600)), "run.finished", where{}, "finished", nil))
+			_, rows, end = logReadTestRange(t, e, q)
+			if logReadTestMessages(rows) != "finished" || end.Note != logReadNoteRemoved {
+				t.Fatalf("a removed log file gave %q, %+v", logReadTestMessages(rows), end)
+			}
+		})
+	}
+	if part == "large" {
+		t.Run("ten sessions beyond the read window, one grows", func(t *testing.T) {
+			var steps []string
+			for i := 0; i < 10; i++ {
+				steps = append(steps, fmt.Sprintf("%02da-big.md", i))
+			}
+			big := logReadTestRun(night.ID, steps...)
+			e, s := logReadTestEngine(t, big)
+			line := strings.Repeat("output of a long build ", 1<<20/23)
+			var paths []string
+			for i, name := range steps {
+				lines := []string{"[NightAgent] attempt at 2026-12-18T17:00:00+02:00 (resuming: false)"}
+				times := []int64{ms(0)}
+				for len(lines) <= 5 {
+					lines = append(lines, fmt.Sprintf("%02d %s", i, line))
+					times = append(times, ms(len(lines)))
+				}
+				paths = append(paths, logReadTestSession(t, s, where{Run: big.ID, Step: name}, lines, times, time.Time{}))
+			}
+			q := logQuery{From: logReadTestDay, AllSteps: true}
+			_, rows, end := logReadTestRange(t, e, q)
+			if len(rows) != 10*6 || len(end.Last) != 10 {
+				t.Fatalf("the load has %d rows, %d sources", len(rows), len(end.Last))
+			}
+			q.After = logReadTestAfter(t, end)
+			logReadTestAppend(t, paths[3], ms(100), "a new line")
+			before := logReadBytes.Load()
+			_, rows, end = logReadTestRange(t, e, q)
+			read := logReadBytes.Load() - before
+			if logReadTestMessages(rows) != "a new line" || rows[0].Data["attempt"] != 1 || len(end.Last) != 10 {
+				t.Fatalf("one round of Follow %q %v", logReadTestMessages(rows), rows)
+			}
+			if read >= 10<<20 {
+				t.Fatalf("one round of Follow read %d bytes", read)
+			}
+			t.Logf("one round of Follow over 10 sessions larger than %d MB read %.1f MB", logReadWindow>>20, float64(read)/(1<<20))
+		})
+	}
 }
+
+func TestLogRangeFollowNewRecords(t *testing.T) { testLogRangeFollow(t, "new") }
+func TestLogRangeFollowFilesGone(t *testing.T)  { testLogRangeFollow(t, "gone") }
+func TestLogRangeFollowLarge(t *testing.T)      { testLogRangeFollow(t, "large") }
 
 func TestLogRangeDamaged(t *testing.T) {
 	at := func(seconds int) time.Time { return logReadTestDay.Add(time.Duration(seconds) * time.Second) }

@@ -62,22 +62,23 @@ func TestLogDigestReadsOnce(t *testing.T) {
 }
 
 func BenchmarkLogDigest(b *testing.B) {
+	b.StopTimer()
+	at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
+	e, s := logReadTestEngine(b, logReadTestRun(at.Run, at.Step))
 	lines, size := logDigestTestLines(b, logDigestTestSize)
+	times := make([]int64, len(lines))
+	for i := range lines {
+		times[i] = logReadTestDay.Add(time.Duration(i+1) * time.Millisecond).UnixMilli()
+	}
+	logReadTestSession(b, s, at, lines, times, time.Time{})
 	b.SetBytes(int64(size))
 	b.ReportAllocs()
 	b.ResetTimer()
+	b.StartTimer()
 	for i := 0; i < b.N; i++ {
-		d := logDigestOpen(0, newScrubber(nil))
-		rows := 0
-		for i, line := range lines {
-			var next []byte
-			if i+1 < len(lines) {
-				next = []byte(lines[i+1])
-			}
-			rows += len(d.line([]byte(line), next))
-		}
-		if rows < len(lines) {
-			b.Fatalf("%d rows of %d lines", rows, len(lines))
+		_, rows, _ := logReadTestRange(b, e, logQuery{From: logReadTestDay, Steps: []where{at}})
+		if len(rows) < len(lines) {
+			b.Fatalf("%d rows of %d lines", len(rows), len(lines))
 		}
 	}
 }

@@ -297,7 +297,7 @@ func TestLogsAPIInfo(t *testing.T) {
 		})
 		before := time.Now().UTC().Truncate(time.Millisecond)
 		response := ask("GET", "/api/logs")
-		after := time.Now()
+		after := time.Now().UTC().Truncate(time.Millisecond)
 		var info struct {
 			Now, Timezone, Level string
 			Log                  map[string]any

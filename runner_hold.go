@@ -14,9 +14,11 @@ import (
 // follow the key into the step log.
 
 const (
-	keyHoldWait  = 2 * time.Second // a key arrives in one go; one that does not end lets the output through
-	keyHoldLines = 256             // and so do more lines than a key has
+	defaultKeyHoldWait = 2 * time.Second
+	keyHoldLines       = 256 // and so do more lines than a key has
 )
+
+var keyHoldWait = defaultKeyHoldWait // a key arrives in one go; one that does not end lets the output through
 
 // stdoutHold keeps lines of standard output back from the step log while a key
 // is open on standard error. Every method but the timer's runs under mu.

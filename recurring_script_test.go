@@ -5,7 +5,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -13,6 +15,21 @@ import (
 const fridayScript = `const after = Date.parse(process.env.AFTER)
 const hours = new Date(after).getDay() === 5 ? 3 : 1.5
 console.log(new Date(after + hours * 3600000).toISOString())`
+
+func shortenScriptTimeout(t *testing.T) func() {
+	t.Helper()
+	previous := scriptTimeout
+	scriptTimeout = 250 * time.Millisecond
+	restored := false
+	restore := func() {
+		if !restored {
+			scriptTimeout = previous
+			restored = true
+		}
+	}
+	t.Cleanup(restore)
+	return restore
+}
 
 func TestRecurringScriptResults(t *testing.T) {
 	t.Setenv("NIGHTAGENT_SERVER_PASSWORD", "secret")
@@ -90,16 +107,23 @@ func TestRecurringScriptPrintsForever(t *testing.T) {
 
 // The time limit also ends what the script has started.
 func TestRecurringScriptTimeout(t *testing.T) {
-	marker := filepath.Join(t.TempDir(), "alive")
-	source := `require("node:child_process").spawn("sh", ["-c", "sleep 5.5; touch '` + marker + `'"], {stdio: "inherit"}); for (;;) {}`
+	if defaultScriptTimeout != 5*time.Second {
+		t.Fatalf("the product script limit is %s, want 5s", defaultScriptTimeout)
+	}
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	source := `require("node:fs").writeFileSync(` + strconv.Quote(pidFile) + `, String(process.pid)); require("node:child_process").spawn("sh", ["-c", "sleep 30"], {stdio: "inherit"}); for (;;) {}`
+	shortenScriptTimeout(t)
 	runner, started := newScriptRunner(), time.Now()
 	_, err := runner.next(context.Background(), runner.live, []byte(source), "UTC", started)
-	if issue := wantCode(t, err, "script_timeout"); !strings.Contains(issue.Message, "5s") {
+	if issue := wantCode(t, err, "script_timeout"); !strings.Contains(issue.Message, scriptTimeout.String()) {
 		t.Fatalf("message: %s", issue.Message)
 	}
-	time.Sleep(time.Until(started.Add(6500 * time.Millisecond)))
-	if _, err := os.Stat(marker); err == nil {
-		t.Fatal("a program of the script outlived it")
+	raw, err := os.ReadFile(pidFile)
+	must(t, err)
+	pid, err := strconv.Atoi(string(raw))
+	must(t, err)
+	if err := syscall.Kill(-pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("the script process group %d outlived the timeout: %v", pid, err)
 	}
 }
 

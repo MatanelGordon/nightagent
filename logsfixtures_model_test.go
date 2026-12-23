@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestFakeModel(t *testing.T) {
@@ -182,9 +183,9 @@ func TestFakeModel(t *testing.T) {
 	})
 
 	t.Run("SLOW stream", func(t *testing.T) {
-		words := standinHangUp(t, url, standinChat(standinPrompt("SLOW", nil, "", standinAnswerTask), standinStream), 2)
-		if words[0] != "I " || words[1] != "could " {
-			t.Fatalf("words %q", words)
+		words, arrived := standinHangUp(t, url, standinChat(standinPrompt("SLOW", nil, "", standinAnswerTask), standinStream), 2)
+		if words[0] != "I " || words[1] != "could " || arrived[0] < 400*time.Millisecond || arrived[1] < 900*time.Millisecond {
+			t.Fatalf("words %q at %v, want one every 500 ms", words, arrived)
 		}
 	})
 

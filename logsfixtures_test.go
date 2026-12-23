@@ -253,14 +253,16 @@ func standinStreamCall(t *testing.T, url string, body map[string]any) standinStr
 }
 
 // standinHangUp sends body on a connection of its own and reads the first n
-// words of the stream. Then it closes its side, as a client that goes away: a
-// handler that does not stop keeps the connection open until the read deadline.
-func standinHangUp(t *testing.T, url string, body map[string]any, n int) (words []string) {
+// words of the stream, with the time each came. Then it closes its side, as a
+// client that goes away: a handler that does not stop keeps the connection open
+// until the read deadline.
+func standinHangUp(t *testing.T, url string, body map[string]any, n int) (words []string, arrived []time.Duration) {
 	t.Helper()
 	conn, err := net.Dial("tcp", strings.TrimPrefix(url, "http://"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	start := time.Now()
 	defer conn.Close()
 	encoded, err := json.Marshal(body)
 	if err != nil {
@@ -276,6 +278,7 @@ func standinHangUp(t *testing.T, url string, body map[string]any, n int) (words 
 		if data, found := strings.CutPrefix(strings.TrimSpace(line), "data: "); found {
 			contents, _ := standinWords(t, []string{data})
 			words = append(words, contents...)
+			arrived = append(arrived, time.Since(start))
 		}
 	}
 	time.Sleep(300 * time.Millisecond)
@@ -286,7 +289,7 @@ func standinHangUp(t *testing.T, url string, body map[string]any, n int) (words 
 	if _, err := io.Copy(io.Discard, reader); err != nil {
 		t.Fatalf("the response did not end: %v", err)
 	}
-	return words
+	return words, arrived
 }
 
 type standinChunk struct {

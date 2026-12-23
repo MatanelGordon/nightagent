@@ -33,32 +33,54 @@ func logsTestStall(t *testing.T, address string, targets ...string) {
 	}
 }
 
-// logsTestThrough asks for target until the answer is not 429, and fails when
-// that takes longer than within.
-func logsTestThrough(t *testing.T, address, target string, within time.Duration) {
+func logsTestThrough(t *testing.T, address, target string) {
 	t.Helper()
-	deadline := time.Now().Add(within)
-	client := &http.Client{Timeout: within} // a raw part waits for a place
-	for {
-		response, err := client.Get("http://" + address + target)
-		if err != nil {
-			t.Fatalf("%s: %v, the places are held by clients that stopped reading", target, err)
+	client := &http.Client{Timeout: 10 * time.Second} // a raw part waits for a place
+	response, err := client.Get("http://" + address + target)
+	if err != nil {
+		t.Fatalf("%s: %v, the places are held by clients that stopped reading", target, err)
+	}
+	response.Body.Close()
+	if response.StatusCode == http.StatusTooManyRequests {
+		t.Fatalf("%s: the places are still held by clients that stopped reading", target)
+	}
+}
+
+func logsTestWaitPlaces(t *testing.T, events <-chan string, kind string, count int) {
+	t.Helper()
+	for count > 0 {
+		select {
+		case got := <-events:
+			if got == kind {
+				count--
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("timed out waiting for %s request places", kind)
 		}
-		response.Body.Close()
-		if response.StatusCode != http.StatusTooManyRequests {
+	}
+}
+
+func logsTestDrainPlaces(events <-chan string) {
+	for {
+		select {
+		case <-events:
+		default:
 			return
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%s: still 429 after %v, the places are held by clients that stopped reading", target, within)
-		}
-		time.Sleep(100 * time.Millisecond)
 	}
 }
 
 func TestLogsAPIStalled(t *testing.T) {
 	wait := logsWriteWait
-	logsWriteWait = 300 * time.Millisecond
+	logsWriteWait = 100 * time.Millisecond
 	t.Cleanup(func() { logsWriteWait = wait })
+	taken, released := make(chan string, 16), make(chan string, 16)
+	previousTaken, previousReleased := logsPlaceTaken, logsPlaceReleased
+	logsPlaceTaken = func(kind string) { taken <- kind }
+	logsPlaceReleased = func(kind string) { released <- kind }
+	t.Cleanup(func() {
+		logsPlaceTaken, logsPlaceReleased = previousTaken, previousReleased
+	})
 	place := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
 	e, s := logReadTestEngine(t, logReadTestRun(place.Run, place.Step))
 	var lines []string
@@ -87,10 +109,17 @@ func TestLogsAPIStalled(t *testing.T) {
 	t.Run("keep-alive", func(t *testing.T) { logsTestKeepAlive(t, address, ranged+"&max_rows=1") })
 	for _, name := range []string{"range", "download", "raw"} {
 		t.Run(name, func(t *testing.T) {
+			logsTestDrainPlaces(taken)
+			logsTestDrainPlaces(released)
 			logsTestStall(t, address, cases[name]...)
-			time.Sleep(time.Second) // they are answered until their buffers are full
-			logsTestThrough(t, address, ranged+"&max_rows=1", 10*time.Second)
-			logsTestThrough(t, address, "/api/logs/raw?view=line&offset=0&length=100&ref="+ref, 10*time.Second)
+			kind := "long"
+			if name == "raw" {
+				kind = "raw"
+			}
+			logsTestWaitPlaces(t, taken, kind, logsSlots)
+			logsTestWaitPlaces(t, released, "long", logsSlots)
+			logsTestThrough(t, address, ranged+"&max_rows=1")
+			logsTestThrough(t, address, "/api/logs/raw?view=line&offset=0&length=100&ref="+ref)
 		})
 	}
 }

@@ -15,11 +15,13 @@ import (
 )
 
 const (
-	scriptTimeout     = 5 * time.Second
-	scriptMemoryMB    = 64
-	scriptOutputBytes = 64 << 10
-	maxQueuedPreviews = 32
+	defaultScriptTimeout = 5 * time.Second
+	scriptMemoryMB       = 64
+	scriptOutputBytes    = 64 << 10
+	maxQueuedPreviews    = 32
 )
+
+var scriptTimeout = defaultScriptTimeout
 
 // Node reports an error as "/path/next.js:2", the source line and "TypeError: text".
 // An error with a stack line such as "next.js:2:7", or with no line at all, comes

@@ -5,6 +5,7 @@
 set -eu
 
 GO=${GO:-go}
+TESTARGS=${TESTARGS:-}
 race=
 if [ "${1:-}" = "-race" ]; then
 	race=-race
@@ -34,6 +35,6 @@ for word in "$@"; do
 done
 
 if [ -n "$benchmarks" ]; then
-	exec $GO test -mod=vendor -count=1 -v $race -run "^($pattern)" -bench "^($pattern)" .
+	exec $GO test -mod=vendor -count=1 -v $race $TESTARGS -run "^($pattern)" -bench "^($pattern)" .
 fi
-exec $GO test -mod=vendor -count=1 -v $race -run "^($pattern)" .
+exec $GO test -mod=vendor -count=1 -v $race $TESTARGS -run "^($pattern)" .

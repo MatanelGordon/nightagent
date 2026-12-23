@@ -18,16 +18,17 @@ fixtures:
 	CGO_ENABLED=0 $(GO) build -mod=vendor -trimpath -o build/fake-vllm ./testdata/fake-vllm
 
 test: fixtures
-	$(GO) test -mod=vendor -count=1 -v $(TESTARGS) ./...
+	GO="$(GO)" TESTARGS="$(TESTARGS)" sh scripts/test-parallel.sh
+	sh scripts/test-parallel_test.sh
 	for file in web/*.js scripts/*.cjs; do $(NODE) --check "$$file" || exit 1; done
 
 # Go tests whose names begin with these words: make test-only TESTS="TestFullNight TestLogSettings"
 test-only: fixtures
-	GO="$(GO)" sh scripts/run-tests.sh $(TESTS)
+	GO="$(GO)" TESTARGS="$(TESTARGS)" sh scripts/run-tests.sh $(TESTS)
 
 # The same with the race detector, which needs a C compiler.
 test-race: fixtures
-	CGO_ENABLED=1 GO="$(GO)" sh scripts/run-tests.sh -race $(TESTS)
+	CGO_ENABLED=1 GO="$(GO)" TESTARGS="$(TESTARGS)" sh scripts/run-tests.sh -race $(TESTS)
 
 # Writes docs/EVENTS.md again from the registry in events.go and eventslogs.go.
 event-docs:

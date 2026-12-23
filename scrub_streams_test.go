@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
-	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -169,20 +170,53 @@ func TestScrubStreamsWritten(t *testing.T) {
 	}
 }
 
-// TestScrubStreamsWrittenLate: when the wait for a key on standard error
-// expires, held and later standard output pass through.
+// TestScrubStreamsWrittenLate proves through execute that its stdoutHold timer
+// lets held output through before the child ends.
 func TestScrubStreamsWrittenLate(t *testing.T) {
-	var mu sync.Mutex
+	previous := keyHoldWait
+	keyHoldWait = 100 * time.Millisecond
+	t.Cleanup(func() { keyHoldWait = previous })
+	dir := t.TempDir()
+	continuePipe, exitPipe := filepath.Join(dir, "continue"), filepath.Join(dir, "exit")
+	must(t, syscall.Mkfifo(continuePipe, 0600))
+	must(t, syscall.Mkfifo(exitPipe, 0600))
+	script := fmt.Sprintf("printf '%%s\\n' '%s' >&2; read value < %q; echo held; read value < %q; echo late", streamKeyBegin, continuePipe, exitPipe)
+	begun, held := make(chan struct{}, 1), make(chan struct{}, 1)
 	var written []string
-	h := stdoutHold{mu: &mu, write: func(line string) { written = append(written, line) }}
-	h.key(true)
-	h.out("held")
-	if len(written) != 0 {
-		t.Fatalf("written before the wait expired: %q", written)
+	done := make(chan outcome, 1)
+	go func() {
+		done <- execute(context.Background(), []string{"sh", "-c", script}, dir, os.Environ(), func(line string) {
+			written = append(written, line)
+			switch line {
+			case stderrMark + streamKeyBegin:
+				begun <- struct{}{}
+			case "held":
+				held <- struct{}{}
+			}
+		}, func(string) {})
+	}()
+	wait := func(name string, event <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-event:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timed out waiting for %s", name)
+		}
 	}
-	h.expire()
-	h.out("late")
-	if !reflect.DeepEqual(written, []string{"held", "late"}) {
-		t.Errorf("written after the wait expired: %q", written)
+	wait("the private key", begun)
+	must(t, os.WriteFile(continuePipe, []byte("go\n"), 0600))
+	wait("held output", held)
+	select {
+	case result := <-done:
+		t.Fatalf("held output appeared only after the child ended: %+v", result)
+	default:
+	}
+	must(t, os.WriteFile(exitPipe, []byte("go\n"), 0600))
+	result := <-done
+	if result.err != nil || !result.started {
+		t.Fatalf("execute: %+v", result)
+	}
+	if !reflect.DeepEqual(written, []string{stderrMark + streamKeyBegin, "held", "late"}) {
+		t.Errorf("written: %q", written)
 	}
 }

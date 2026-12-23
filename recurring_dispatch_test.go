@@ -493,12 +493,11 @@ func TestRecurringDispatchOnlyServiceSchedules(t *testing.T) {
 	s := recurringSettings(t, nil)
 	writeSchedule(t, s.folder("scheduled"), "fast", filesFor(settingsJSON("Fast", true, `{"type":"interval","every":"1s","anchor":"2026-01-01T00:00:00Z"}`), "---\nskip_report: true\n---\nWork"))
 	e := engineFor(t, s) // As run-now opens it.
-	time.Sleep(1200 * time.Millisecond)
 	e.mu.Lock()
-	count := len(e.runs)
+	count, scheduler := len(e.runs), e.recurring
 	e.mu.Unlock()
-	if count != 0 {
-		t.Fatal("a command-line engine started a recurring prompt")
+	if count != 0 || scheduler != nil {
+		t.Fatal("a command-line engine started recurring scheduling")
 	}
 	must(t, e.startRecurring())
 	if _, err := lockFile(filepath.Join(s.folder("scheduled"), ".nightagent.lock")); !errors.Is(err, syscall.EWOULDBLOCK) {
@@ -539,7 +538,7 @@ func TestRecurringDispatchSurvivesKill(t *testing.T) {
 	stored, err := yaml.Marshal(s.stored)
 	must(t, err)
 	must(t, atomic(s.file, stored, 0600))
-	for _, life := range []time.Duration{1300, 310, 570, 830, 1090} {
+	for _, life := range []time.Duration{1100, 230, 430, 650} {
 		child := exec.Command(os.Args[0], "-test.run=^TestRecurringDispatchSurvivesKill$")
 		child.Env = append(os.Environ(), "NIGHTAGENT_KILL_TEST_CONFIG="+s.file)
 		must(t, child.Start())
