@@ -4,7 +4,7 @@
 #
 #   docker build -t nightagent .
 
-FROM golang:1.26.11-alpine3.24 AS build
+FROM golang:1.26.12-alpine3.24 AS build
 WORKDIR /src
 # Dependencies are vendored, so the build never downloads anything.
 ENV GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local

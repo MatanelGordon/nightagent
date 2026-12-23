@@ -1,0 +1,28 @@
+{
+  // Structural rules only. The docs are written one sentence or paragraph per line, so no line length.
+  "config": {
+    "default": false,
+    "MD001": true,
+    "MD003": {"style": "atx"},
+    "MD004": {"style": "dash"},
+    "MD009": true,
+    "MD010": true,
+    "MD012": true,
+    "MD018": true,
+    "MD019": true,
+    "MD022": true,
+    "MD023": true,
+    "MD025": true,
+    "MD027": true,
+    "MD031": true,
+    "MD032": true,
+    "MD037": true,
+    "MD038": true,
+    "MD039": true,
+    "MD040": true,
+    "MD042": true,
+    "MD045": true,
+    "MD047": true
+  },
+  "ignores": ["**/node_modules/**", "vendor/**", "web/vendor/**", ".plan/**", "testdata/**", "build/**"]
+}

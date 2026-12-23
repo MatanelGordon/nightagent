@@ -16,7 +16,7 @@ importScripts('vendor/sqljs-1.17.0/sql-wasm.js');
 const SCHEMA = `
 create table logs (
   id integer primary key, ts integer not null, time text not null, level text not null, event text not null,
-  area text not null, run text, step text, schedule text, message text not null, src text,
+  area text not null, run text, step text, session text, schedule text, message text not null, src text,
   repeats integer not null default 0, data text not null default '{}', exact integer not null default 1,
   bytes integer, ref text not null unique);
 create table runs (run text primary key, schedule text, started integer, finished integer,
@@ -29,10 +29,11 @@ const INDEXES = `
 create index if not exists logs_ts on logs(ts, id);
 create index if not exists logs_event on logs(event, ts);
 create index if not exists logs_level on logs(level, ts);
-create index if not exists logs_step on logs(run, step, ts);`;
+create index if not exists logs_step on logs(run, step, ts);
+create index if not exists logs_session on logs(session, ts);`;
 const RUN_COLUMNS = ['run', 'schedule', 'started', 'finished', 'paused', 'steps', 'done', 'failed', 'other'];
 const STEP_COLUMNS = ['run', 'step', 'chain', 'status', 'attempts', 'waits', 'started', 'finished', 'harness', 'branch', 'report', 'note', 'session'];
-const ROW_COLUMNS = ['ts', 'time', 'level', 'event', 'area', 'run', 'step', 'schedule', 'message', 'src', 'repeats', 'data', 'exact', 'bytes', 'ref'];
+const ROW_COLUMNS = ['ts', 'time', 'level', 'event', 'area', 'run', 'step', 'session', 'schedule', 'message', 'src', 'repeats', 'data', 'exact', 'bytes', 'ref'];
 const CELL_CHARACTERS = 2000; // of one cell of a result, section 13
 const EXPORT_CHARACTERS = 200 * 1024 * 1024; // of a download
 const REFUSED = 'Only SELECT, WITH and EXPLAIN work here.';
@@ -149,7 +150,7 @@ function addLine(line, insert, answer) {
   }
   if (item?.end) { answer.end = item; return; }
   if (typeof item?.ref !== 'string' || !Number.isFinite(item.ts) || typeof item.event !== 'string') { answer.damaged++; return; }
-  insert.run([item.ts, localTime(item.ts), item.level || 'info', item.event, item.event.split('.')[0], item.run ?? null, item.step ?? null, item.schedule ?? null,
+  insert.run([item.ts, localTime(item.ts), item.level || 'info', item.event, item.event.split('.')[0], item.run ?? null, item.step ?? null, item.session ?? null, item.schedule ?? null,
     item.message ?? '', item.src ?? null, item.repeats ?? 0, JSON.stringify(item.data ?? {}), item.exact === false ? 0 : 1, item.bytes ?? null, item.ref]);
   if (!db.getRowsModified()) { answer.twice++; return; }
   answer.rows++;

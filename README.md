@@ -293,7 +293,12 @@ Run any of them as `nightagent -config PATH COMMAND`. Add `-environment PATH` be
 
 ## Development
 
-You need Go 1.25 or later; releases are built with Go 1.26.11. Builds never touch the network: dependencies are vendored and `GOPROXY` is off.
+[![Unit tests](https://github.com/MatanelGordon/nightagent/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/MatanelGordon/nightagent/actions/workflows/tests.yml)
+[![Lint](https://github.com/MatanelGordon/nightagent/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/MatanelGordon/nightagent/actions/workflows/lint.yml)
+
+Every pull request to `main` runs the unit tests and a linter per language. `make lint` checks your changes, `make fmt` fixes formatting, and [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the checks and how to open a pull request.
+
+You need Go 1.25 or later; releases are built with Go 1.26.12 (the 0.2.0 zip in `release/` was built with Go 1.26.11). Builds never touch the network: dependencies are vendored and `GOPROXY` is off.
 
 ```sh
 make build          # build/nightagent for this machine
@@ -305,7 +310,7 @@ make offline-check  # verify the zip and run its packaged smoke test (Linux)
 make docker-e2e     # the Docker image and SSH wrapper against a throwaway SSH server (needs Docker)
 ```
 
-Every pull request to `main` runs `make test`, and the tests of the log with the race detector, on GitHub. Run `make e2e` and `make docker-e2e` yourself, they are not part of that check.
+The unit-test check runs `make test`, and the tests of the log with the race detector, on GitHub. Run `make e2e` and `make docker-e2e` yourself, they are not part of that check.
 
 `make test-only TESTS="TestNight TestEventLog"` runs the Go tests whose names begin with those words, and `make test-race` does the same with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
 
