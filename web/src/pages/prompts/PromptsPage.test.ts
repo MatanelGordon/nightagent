@@ -124,6 +124,47 @@ describe('PromptsPage', () => {
     expect(JSON.parse(String(post?.[1]?.body)).history_steps).toEqual({ run: '2026-12-21_2239', steps: names });
   });
 
+  it('opens kept text for editing and sends it only after it changes', async () => {
+    const user = userEvent.setup();
+    const normal = mockAPI();
+    const historical = {
+      run: '2026-12-21_2239', step: '1a-archived.md', chain: 'a', slug: 'archived', trigger: 'manual', schedule: '', source: '',
+      rerun_of: null, status: 'done', attempts: 1, started: '2026-12-21T22:39:00Z', finished: '2026-12-21T22:40:00Z',
+      run_finished: '2026-12-21T22:40:00Z', prompt: 'kept', removes_at: '2026-12-28T22:40:00Z', title: 'Archived prompt',
+      bytes: 11, report: '', page: false, output: null, links: {}, content: '# Archived', utf8: true, too_large: false,
+      digest: '1234567890abcdef', options: {}, issue: ''
+    };
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith(`/api/history/${historical.run}/${historical.step}`)) return json(historical);
+      return normal(input, init);
+    });
+    render(PromptsPage, { props: { params: { tab: 'history', run: historical.run, step: historical.step }, poll: false } });
+    const dialog = await screen.findByRole('dialog', { name: historical.step });
+    await user.click(await within(dialog).findByRole('button', { name: 'Edit, then run' }));
+
+    expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
+    const editor = screen.getByLabelText('Prompt text');
+    expect(editor).toHaveValue('# Archived');
+    await user.click(screen.getByRole('switch', { name: 'New chain' }));
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+    let post = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').at(-1);
+    expect(JSON.parse(String(post?.[1]?.body)).history).toEqual({ run: historical.run, step: historical.step });
+
+    await user.type(editor, '\nChanged');
+    await waitFor(() => {
+      post = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').at(-1);
+      expect(JSON.parse(String(post?.[1]?.body)).history.content).toBe('# Archived\nChanged');
+    });
+    await user.click(screen.getByRole('button', { name: 'Schedule as a new chain' }));
+    await waitFor(() => {
+      const final = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').at(-1);
+      const body = JSON.parse(String(final?.[1]?.body));
+      expect(body.dry_run).toBe(false);
+      expect(body.history.content).toBe('# Archived\nChanged');
+    });
+  });
+
   it('carries a file dropped on the Queue tab into the Add flow', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });

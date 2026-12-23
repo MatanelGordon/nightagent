@@ -26,6 +26,7 @@
   let receivedParams = params;
   let explicitParams = Object.keys(params).length > 0;
   let pendingFile: File | null = null;
+  let initialHistoryContent: string | null = null;
   let waitingTab: WaitingTab | undefined;
   let queueTab: QueueTab | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -79,18 +80,20 @@
   }
 
   function selectTab(next: string) {
+    initialHistoryContent = null;
     if (next === 'waiting') go('#prompts/waiting', { tab: 'waiting' });
     else if (next === 'history') go('#prompts/history', { tab: 'history' });
     else go('#prompts', {});
   }
 
-  function openAdd(file?: File) { pendingFile = file ?? null; go('#prompts/add', { tab: 'add' }); }
+  function openAdd(file?: File) { pendingFile = file ?? null; initialHistoryContent = null; go('#prompts/add', { tab: 'add' }); }
   function scheduleWaiting(item: WaitingItem) {
     const source = waiting?.source || 'inbox';
     go(`#prompts/add/waiting/${encodeURIComponent(source)}/${encodeURIComponent(item.name)}`, { tab: 'add', source, name: item.name });
   }
-  function scheduleHistory(pick: { run: string; steps: string[] }) {
+  function scheduleHistory(pick: { run: string; steps: string[]; content?: string }) {
     const encoded = pick.steps.map(encodeURIComponent).join(',');
+    initialHistoryContent = pick.content ?? null;
     go(`#prompts/add/history/${encodeURIComponent(pick.run)}/${encoded}`, { tab: 'add', run: pick.run, steps: pick.steps.join(',') });
   }
 
@@ -145,7 +148,7 @@
   </div>
 
   {#if tab === 'add' && queue && waiting}
-    <AddPrompt {queue} {waiting} params={routeParams} initialFile={pendingFile} {nextStart} onrefresh={async () => { await load(true); }} oncancel={() => { pendingFile = null; selectTab('queue'); }} ondone={(next) => { pendingFile = null; selectTab(next ?? 'queue'); }} />
+    <AddPrompt {queue} {waiting} params={routeParams} initialFile={pendingFile} {initialHistoryContent} {nextStart} onrefresh={async () => { await load(true); }} oncancel={() => { pendingFile = null; selectTab('queue'); }} ondone={(next) => { pendingFile = null; selectTab(next ?? 'queue'); }} />
   {:else if tab === 'waiting'}
     <WaitingTab bind:this={waitingTab} {waiting} loading={loading} error={waitingError} source={routeParams.source === 'inbox' ? '' : routeParams.source ?? ''} onschedule={scheduleWaiting} onimport={importByName} onrefresh={async () => { await load(true); }} />
   {:else if tab === 'history'}

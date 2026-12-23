@@ -117,6 +117,18 @@ describe('HistoryTab', () => {
     expect(location.hash).toBe('#prompts/history');
   });
 
+  it('distinguishes editing a kept prompt from running its archived bytes', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const onschedule = vi.fn();
+    render(HistoryTab, { props: { params: { run: kept[0].run, step: kept[0].step }, onschedule } });
+    const dialog = await screen.findByRole('dialog', { name: kept[0].step });
+
+    await user.click(await within(dialog).findByRole('button', { name: 'Edit, then run' }));
+    expect(onschedule).toHaveBeenLastCalledWith({ run: kept[0].run, steps: [kept[0].step], content: exact });
+    await user.click(within(dialog).getByRole('button', { name: 'Run again' }));
+    expect(onschedule).toHaveBeenLastCalledWith({ run: kept[0].run, steps: [kept[0].step] });
+  });
+
   it('puts exact archived bytes back by omitting content and links the toast to Prompts', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(HistoryTab);

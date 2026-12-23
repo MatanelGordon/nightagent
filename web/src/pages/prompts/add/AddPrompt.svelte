@@ -13,6 +13,7 @@
   export let waiting: WaitingList;
   export let params: Record<string, string> = {};
   export let initialFile: File | null = null;
+  export let initialHistoryContent: string | null = null;
   export let nextStart = '';
   export let onrefresh: () => Promise<void> = async () => undefined;
   export let ondone: (tab?: 'queue' | 'waiting') => void = () => undefined;
@@ -26,6 +27,9 @@
   let origin: 'waiting' | 'upload' | 'history' | 'history_steps' | '' = '';
   let historyRun = '';
   let historySteps: string[] = [];
+  let editingHistory = false;
+  let historyOriginalContent = '';
+  let historyContent = '';
   let filter = '';
   let scheduling = true;
   let newChain = false;
@@ -64,6 +68,9 @@
     uploadContent = '';
     historyRun = route.run ?? '';
     historySteps = historyStepNames(route.steps ?? '', route.history === 'history-list');
+    editingHistory = initialHistoryContent !== null && historySteps.length === 1;
+    historyOriginalContent = initialHistoryContent ?? '';
+    historyContent = historyOriginalContent;
     picked = new Set();
     scheduling = true;
     error = '';
@@ -150,7 +157,14 @@
     let input: QueueAddInput;
     if (origin === 'upload' || uploadAsContent) input = { name, content: uploadContent };
     else if (origin === 'waiting') input = { name: name === file ? undefined : name, source, file };
-    else if (origin === 'history') input = { name: name === file ? undefined : name, history: { run: historyRun, step: historySteps[0] } };
+    else if (origin === 'history') input = {
+      name: name === file ? undefined : name,
+      history: {
+        run: historyRun,
+        step: historySteps[0],
+        ...(editingHistory && historyContent !== historyOriginalContent ? { content: historyContent } : {})
+      }
+    };
     else if (origin === 'history_steps') input = { history_steps: { run: historyRun, steps: historySteps } };
     else return null;
     return { ...input, ...(newChain ? { new_chain: true } : { after: [...picked] }) };
@@ -307,7 +321,7 @@
   {#if showRename}<label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={name} on:input={() => { showRename = false; error = ''; valid = false; if (scheduling) void validateChoice(); }}></label>{/if}
 
   <section class="panel mt-5" aria-labelledby="add-file"><header class="flex items-center gap-2 border-b border-line px-4 py-3"><span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-[11px]">1</span><h3 id="add-file" class="text-[13px] font-semibold">The file</h3><span class="ml-auto text-[12px] text-faint">Drop one, or pick a waiting file</span></header>
-    {#if origin === 'history' || origin === 'history_steps'}<div class="p-4"><p class="font-mono text-[13px]">{historySteps.join(', ')}</p><p class="mt-1 text-[12px] text-muted">Kept {historySteps.length === 1 ? 'copy' : 'copies'} from run <span class="font-mono">{historyRun}</span>. NightAgent reads the exact archived bytes.</p></div>
+    {#if origin === 'history' || origin === 'history_steps'}<div class="p-4"><p class="font-mono text-[13px]">{historySteps.join(', ')}</p><p class="mt-1 text-[12px] text-muted">Kept {historySteps.length === 1 ? 'copy' : 'copies'} from run <span class="font-mono">{historyRun}</span>. {editingHistory ? 'Change the text below, or leave it untouched to use the exact archived bytes.' : 'NightAgent reads the exact archived bytes.'}</p>{#if editingHistory}<label class="mt-4 block"><span class="label">Prompt text</span><textarea class="input mt-1 min-h-[300px] resize-y bg-ink-950 py-3 font-mono text-[12px] leading-[1.65]" bind:value={historyContent} on:input={() => { valid = false; if (newChain || picked.size) void validateChoice(); }}></textarea></label>{/if}</div>
     {:else}<div class="grid gap-4 p-4 desk:grid-cols-[minmax(0,320px)_minmax(0,1fr)]"><label class="flex min-h-[190px] cursor-pointer flex-col items-center justify-center gap-2 rounded-panel border border-dashed border-line-strong bg-ink-950/40 px-4 py-6 text-center" on:dragover|preventDefault on:drop|preventDefault={(event) => chooseUpload(event.dataTransfer?.files?.[0])}><span class="text-2xl text-muted">↑</span><span class="text-[13px] font-medium">Drop a Markdown file here</span><span class="help max-w-[30ch]">NightAgent saves it as a waiting file first, then copies it into the queue.</span><span class="btn mt-1">Choose a file…</span><input class="sr-only" type="file" accept=".md,text/markdown" aria-label="Choose a Markdown file" on:change={(event) => chooseUpload(event.currentTarget.files?.[0])}></label>
       <div class="min-w-0"><div class="flex flex-wrap items-center gap-2"><Segmented label="Source" value="inbox" options={[{ value: 'inbox', label: 'inbox' }]} /><label class="min-w-[160px] flex-1"><span class="sr-only">Filter waiting files</span><input class="input" bind:value={filter} placeholder="Filter by name or first line"></label></div><p class="help mt-2">Inbox · {waiting.items.length} waiting</p><ul class="mt-2 max-h-[250px] divide-y divide-line/60 overflow-y-auto rounded-panel border border-line" role="listbox" aria-label="Waiting files">{#each shownWaiting as item}<li><button type="button" role="option" aria-selected={origin === 'waiting' && file === item.name} aria-label={`${item.name}, ${item.title || 'no first line'}`} class:shadow-[inset_2px_0_0_var(--color-accent)]={origin === 'waiting' && file === item.name} class:bg-ink-700={origin === 'waiting' && file === item.name} class="flex w-full items-start gap-3 px-3 py-2.5 text-left hover:bg-ink-700" on:click={() => chooseWaiting(item)}><span class="mt-0.5 grid size-4 flex-none place-items-center rounded-full border border-line-strong">{origin === 'waiting' && file === item.name ? '✓' : ''}</span><span class="min-w-0 flex-1"><span class="flex gap-2"><span class="truncate font-mono text-[13px]">{item.name}</span><span class="ml-auto font-mono text-[11px] text-faint">{item.bytes.toLocaleString()} B</span></span><span class:text-bad={item.issue} class="mt-0.5 block truncate text-[12px] text-muted">{item.issue || item.title || 'No first line'}</span></span></button></li>{/each}</ul></div>
     </div>{/if}

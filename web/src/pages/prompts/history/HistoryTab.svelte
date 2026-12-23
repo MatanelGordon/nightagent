@@ -18,7 +18,7 @@
   import { origin, relative, removesIn } from './format';
 
   export let params: Record<string, string> = {};
-  export let onschedule: (pick: { run: string; steps: string[] }) => void = () => {};
+  export let onschedule: (pick: { run: string; steps: string[]; content?: string }) => void = () => {};
 
   let items: HistoryEntry[] = [];
   let cursor = '';
@@ -128,14 +128,14 @@
     else if (detailRef) { detailRef = null; detail = null; detailProblem = null; }
   }
 
-  function schedule(refs: HistoryRef[]) {
+  function schedule(refs: HistoryRef[], content?: string) {
     if (!refs.length) return;
     const runs = new Set(refs.map((ref) => ref.run));
     if (runs.size !== 1) {
       actionProblem = { message: 'Run again can combine steps from one run. Keep one run selected.', code: 'different_runs', status: 0, fields: {} };
       return;
     }
-    onschedule({ run: refs[0].run, steps: refs.map((ref) => ref.step) });
+    onschedule({ run: refs[0].run, steps: refs.map((ref) => ref.step), ...(content !== undefined ? { content } : {}) });
   }
 
   async function putBack(refs: HistoryRef[], onConflict: 'fail' | 'rename' = 'fail') {
@@ -246,7 +246,7 @@
 
 <HistoryDetails
   ref={detailRef} {detail} problem={detailProblem} loading={detailLoading} {busy}
-  onclose={closeDetails} onschedule={(ref) => schedule([ref])} onputback={(ref) => putBack([ref])}
+  onclose={closeDetails} onschedule={(ref, content) => schedule([ref], content)} onputback={(ref) => putBack([ref])}
 />
 
 {#if toast}

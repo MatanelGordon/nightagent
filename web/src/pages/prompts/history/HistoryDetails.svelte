@@ -14,7 +14,7 @@
   export let loading = false;
   export let busy = false;
   export let onclose: () => void = () => {};
-  export let onschedule: (ref: HistoryRef) => void = () => {};
+  export let onschedule: (ref: HistoryRef, content?: string) => void = () => {};
   export let onputback: (ref: HistoryRef) => void = () => {};
 
   $: unavailable = !detail || detail.prompt !== 'kept';
@@ -64,7 +64,7 @@
       <div class="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
         <Button label="Run again" variant="primary" disabled={cannotSchedule || busy} onclick={() => onschedule(ref)}><Icon name="play" /></Button>
         <Button label="Put back as a waiting file" disabled={unavailable || busy} onclick={() => onputback(ref)}><Icon name="copy" /></Button>
-        <Button label="Edit, then run" variant="quiet" disabled={cannotSchedule || !detail.utf8 || detail.too_large || busy} onclick={() => onschedule(ref)}><Icon name="edit" /></Button>
+        <Button label="Edit, then run" variant="quiet" disabled={cannotSchedule || !detail.utf8 || detail.too_large || busy} onclick={() => onschedule(ref, detail.content ?? undefined)}><Icon name="edit" /></Button>
         <a class="btn-quiet" download href={apiURL(historyPath(ref, 'raw'))}><Icon name="download" />Download original</a>
       </div>
     </div>
