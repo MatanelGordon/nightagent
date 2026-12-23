@@ -120,7 +120,7 @@ func availableContext(s *settings) string {
 	if err != nil {
 		return ""
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }()
 	for {
 		names, err := dir.Readdirnames(64)
 		for _, name := range names {

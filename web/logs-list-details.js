@@ -64,7 +64,7 @@
       const data = row.data && typeof row.data === 'object' ? row.data : {};
       const session = String(row.ref || '').startsWith('s:');
       const meanings = new Map((event?.fields || []).map(field => [field.name, field.meaning]));
-      const facts = [['Time', row.time + (row.exact === 0 ? ' (estimated)' : '')], ['Level', row.level], ['Event', row.event], ['Run', row.run], ['Step', row.step],
+      const facts = [['Time', row.time + (row.exact === 0 ? ' (estimated)' : '')], ['Level', row.level], ['Event', row.event], ['Run', row.run], ['Step', row.step], ['Session', row.session],
         ['Schedule', row.schedule], ['Written by', row.src], ['Repeats', row.repeats ? number(1 + row.repeats) + ' times' : ''], ['Row', '#' + row.id]];
       const table = el('dl', {class: 'meta'});
       for (const [name, value] of facts) if (value) table.append(el('dt', {}, name), el('dd', {}, String(value)));
@@ -240,7 +240,7 @@
     }
 
     async function copy(row, source) {
-      const text = JSON.stringify({id: row.id, ts: row.ts, time: row.time, level: row.level, event: row.event, run: row.run, step: row.step, schedule: row.schedule,
+      const text = JSON.stringify({id: row.id, ts: row.ts, time: row.time, level: row.level, event: row.event, run: row.run, step: row.step, session: row.session, schedule: row.schedule,
         message: row.message, src: row.src, repeats: row.repeats, data: row.data, exact: row.exact, bytes: row.bytes, ref: row.ref}, null, 2);
       const line = section.querySelector('.logs-copied');
       try {

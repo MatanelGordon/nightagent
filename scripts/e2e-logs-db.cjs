@@ -290,7 +290,27 @@ async function memory(t) {
   await page.close();
 }
 
-const FLOWS = {loadFrom, race, newRange, refill, wasm, trailing, bytes, sources, memory};
+// D13: the session of each row is a column of the table, with an index, and
+// records of NightAgent have none.
+async function sessions(t) {
+  const start = Date.now() - 50 * MINUTE;
+  const lines = [...rowsOf(5, start), ...[1, 2, 3, 4].map(i => JSON.stringify(sessionRow(RUN, STEP, i, start + 9000 + i * 1000, {session: i < 4 ? 'sess-a' : 'sess-b'})))];
+  const page = await opened(t, () => body(stateLine(RUN, {started: start, finished: start + HOUR}), lines));
+  const out = await page.evaluate(async () => ({
+    groups: (await logsDB.query('select session, count(*) from logs group by session order by session')).rows,
+    index: (await logsDB.query("select name from sqlite_master where type = 'index' and name = 'logs_session'")).rows,
+    columns: (await logsDB.query("select name from pragma_table_info('logs') where name = 'session'")).rows,
+    // the lookup that Ask makes to follow one session
+    asked: (await logsDB.query("select count(*) from logs where session = 'sess-a' and step is not null", {owner: 'chat'})).rows
+  }));
+  assert.deepEqual(out.groups, [[null, 5], ['sess-a', 3], ['sess-b', 1]]);
+  assert.deepEqual(out.index, [['logs_session']]);
+  assert.deepEqual(out.columns, [['session']]);
+  assert.deepEqual(out.asked, [[3]]);
+  await page.close();
+}
+
+const FLOWS = {loadFrom, race, newRange, refill, wasm, trailing, bytes, sources, memory, sessions};
 
 module.exports = {
   settings: {schedule: {timezone: ZONE}},

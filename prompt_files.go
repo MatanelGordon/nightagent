@@ -92,19 +92,6 @@ type scannedFile struct {
 	info fs.FileInfo
 }
 
-// Read in batches so a very large directory cannot fill memory before the
-// first limit check. The same checks apply to listing, copying and cleanup.
-// Each folder is opened from the handle of its parent, so a folder swapped
-// for a link during the walk is never followed.
-func walkFiles(root string, visit func(string, fs.FileInfo) error) error {
-	top, err := openWalkTop(root)
-	if err != nil || top == nil {
-		return err
-	}
-	defer top.Close()
-	return walkFilesIn(top, visit)
-}
-
 // openWalkTop opens the root of a walk, nil when it does not exist.
 func openWalkTop(root string) (*filesDir, error) {
 	top, err := openFilesTop(root, "special")
@@ -123,7 +110,7 @@ func scanFiles(root string, lim filesLimits) ([]scannedFile, *filesManifest, err
 	if err != nil || top == nil {
 		return nil, nil, err
 	}
-	defer top.Close()
+	defer func() { _ = top.Close() }()
 	return scanFilesIn(top, lim)
 }
 
@@ -246,7 +233,7 @@ func transferFiles(from, to string, lim filesLimits, link bool) (*filesManifest,
 		if err != nil {
 			return nil, err
 		}
-		fmt.Fprintf(hash, "%s\t%d\t%s\n", item.rel, item.info.Size(), sum)
+		_, _ = fmt.Fprintf(hash, "%s\t%d\t%s\n", item.rel, item.info.Size(), sum)
 	}
 	paths := make([]string, 0, len(dirs))
 	for dir := range dirs {
@@ -269,7 +256,7 @@ func copyRegular(item scannedFile, path, target string) (string, error) {
 	if err != nil {
 		return "", unreadable
 	}
-	defer source.Close()
+	defer func() { _ = source.Close() }()
 	before, err := source.Stat()
 	if err != nil || !before.Mode().IsRegular() || !os.SameFile(item.info, before) {
 		return "", unreadable
@@ -302,7 +289,7 @@ func filesList(root string, lim filesLimits) ([]fileItem, *filesManifest, error)
 	if err != nil || top == nil {
 		return nil, nil, err
 	}
-	defer top.Close()
+	defer func() { _ = top.Close() }()
 	return filesListIn(top, lim)
 }
 
@@ -417,7 +404,7 @@ func (f folderFiles) PutFile(ctx context.Context, name, rel string, r io.Reader,
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	written, err := io.Copy(tmp, io.LimitReader(r, max+1))
 	if err == nil && written > max {
 		err = &filesError{Why: "too_large", Path: rel, Limit: max}
@@ -444,7 +431,7 @@ func (f folderFiles) RemoveFiles(ctx context.Context, name, rel string) error {
 		if err != nil {
 			return err
 		}
-		defer top.Close()
+		defer func() { _ = top.Close() }()
 		return removeFilesEntry(top, rel, true)
 	}
 	top, err := openWalkTop(root)
@@ -454,8 +441,8 @@ func (f folderFiles) RemoveFiles(ctx context.Context, name, rel string) error {
 	if top == nil {
 		return os.Remove(root)
 	}
-	defer top.Close()
-	// Validate the whole tree first. walkFiles visits children before parents.
+	defer func() { _ = top.Close() }()
+	// Validate the whole tree first. walkFilesIn visits children before parents.
 	var paths []string
 	if err := walkFilesIn(top, func(path string, _ fs.FileInfo) error {
 		paths = append(paths, path)

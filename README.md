@@ -6,7 +6,7 @@
 <br>
 
 [![Version](https://img.shields.io/badge/version-0.2.0-f2b84b?style=flat-square&labelColor=161936)](CHANGELOG.md)
-[![Go](https://img.shields.io/badge/go-1.21%2B-00ADD8?style=flat-square&logo=go&logoColor=white&labelColor=161936)](go.mod)
+[![Go](https://img.shields.io/badge/go-1.25%2B-00ADD8?style=flat-square&logo=go&logoColor=white&labelColor=161936)](go.mod)
 ![Linux amd64 and arm64](https://img.shields.io/badge/linux-amd64%20%7C%20arm64-9b9fff?style=flat-square&logo=linux&logoColor=white&labelColor=161936)
 ![Runs fully offline](https://img.shields.io/badge/runtime-fully%20offline-4fd18b?style=flat-square&labelColor=161936)
 ![Runs Claude Code, Codex, Copilot and Pi](https://img.shields.io/badge/runs-Claude%20Code%20%7C%20Codex%20%7C%20Copilot%20%7C%20Pi-d97757?style=flat-square&labelColor=161936)
@@ -293,7 +293,12 @@ Run any of them as `nightagent -config PATH COMMAND`. Add `-environment PATH` be
 
 ## Development
 
-You need Go 1.21 or later; releases are built with Go 1.26.11. Builds never touch the network: dependencies are vendored and `GOPROXY` is off.
+[![Unit tests](https://github.com/MatanelGordon/nightagent/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/MatanelGordon/nightagent/actions/workflows/tests.yml)
+[![Lint](https://github.com/MatanelGordon/nightagent/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/MatanelGordon/nightagent/actions/workflows/lint.yml)
+
+Every pull request to `main` runs the unit tests and a linter per language. `make lint` checks your changes, `make fmt` fixes formatting, and [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the checks and how to open a pull request.
+
+You need Go 1.25 or later; releases are built with Go 1.26.12 (the 0.2.0 zip in `release/` was built with Go 1.26.11). Builds never touch the network: dependencies are vendored and `GOPROXY` is off.
 
 ```sh
 make build          # build/nightagent for this machine
@@ -305,7 +310,7 @@ make offline-check  # verify the zip and run its packaged smoke test (Linux)
 make docker-e2e     # the Docker image and SSH wrapper against a throwaway SSH server (needs Docker)
 ```
 
-Every pull request to `main` runs `make test`, and the tests of the log with the race detector, on GitHub. Run `make e2e` and `make docker-e2e` yourself, they are not part of that check.
+The unit-test check runs `make test`, and the tests of the log with the race detector, on GitHub. Run `make e2e` and `make docker-e2e` yourself, they are not part of that check.
 
 `make test-only TESTS="TestNight TestEventLog"` runs the Go tests whose names begin with those words, and `make test-race` does the same with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
 

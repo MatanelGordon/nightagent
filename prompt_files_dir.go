@@ -1,8 +1,3 @@
-//go:build go1.25
-
-// The module's go line is older, so this build line lets the file use os.Root,
-// which every supported toolchain has. Only this file touches it.
-
 package main
 
 import (
@@ -37,7 +32,7 @@ var syncFilesFolder = func(dir *filesDir) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	return f.Sync()
 }
 
@@ -78,7 +73,7 @@ func checkFilesFolder(info fs.FileInfo, rel, notDir string) *filesError {
 func sameFilesFolder(dir *os.Root, info fs.FileInfo, rel string) (*filesDir, error) {
 	now, err := dir.Stat(".")
 	if err != nil || !os.SameFile(info, now) {
-		dir.Close()
+		_ = dir.Close()
 		return nil, &filesError{Why: "unreadable", Path: rel}
 	}
 	return &filesDir{dir}, nil
@@ -129,7 +124,7 @@ func openFilesBelow(dir *filesDir, rel string, create bool) (*filesDir, []string
 				next, err = openFilesChild(current, part, info, name)
 			}
 		}
-		current.Close()
+		_ = current.Close()
 		if err != nil {
 			return nil, made, err
 		}
@@ -144,7 +139,7 @@ func openFilesDir(base, rel string, create bool) (*filesDir, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	defer top.Close()
+	defer func() { _ = top.Close() }()
 	return openFilesBelow(top, rel, create)
 }
 
@@ -203,7 +198,7 @@ func openFilesFile(dir *filesDir, name, rel string) (*os.File, error) {
 		return nil, err
 	}
 	if now, err := f.Stat(); err != nil || !os.SameFile(info, now) {
-		f.Close()
+		_ = f.Close()
 		return nil, &filesError{Why: "unreadable", Path: rel}
 	}
 	return f, nil
@@ -217,14 +212,14 @@ func removeFilesEntry(root *filesDir, rel string, folders bool) error {
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }()
 	info, err := dir.r.Lstat(name)
 	switch {
 	case err != nil:
 		return err
 	case info.Mode()&os.ModeSymlink != 0:
 		return &filesError{Why: "link", Path: rel}
-	case !info.Mode().IsRegular() && !(folders && info.IsDir()):
+	case !info.Mode().IsRegular() && (!folders || !info.IsDir()):
 		return &filesError{Why: "bad_name", Path: rel}
 	}
 	filesRouteResolved()
@@ -242,17 +237,17 @@ func placeFile(inbox, folder, rel, tmp string) error {
 	if err != nil {
 		return err
 	}
-	defer box.Close()
+	defer func() { _ = box.Close() }()
 	root, _, err := openFilesBelow(box, folder, true)
 	if err != nil {
 		return err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	dir, name, _, err := openFilesParent(root, rel, true)
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }()
 	if _, err := filesEntry(dir, name, rel); err != nil {
 		return err
 	}
@@ -288,7 +283,7 @@ func walkFilesIn(top *filesDir, visit func(string, fs.FileInfo) error) error {
 		if err != nil {
 			return &filesError{Why: "unreadable", Path: parent}
 		}
-		defer list.Close()
+		defer func() { _ = list.Close() }()
 		filesWalkOpened(parent)
 		for {
 			names, err := list.Readdirnames(64)
@@ -319,7 +314,7 @@ func walkFilesIn(top *filesDir, visit func(string, fs.FileInfo) error) error {
 						return err
 					}
 					err = walk(child, rel)
-					child.Close()
+					_ = child.Close()
 					if err != nil {
 						return err
 					}

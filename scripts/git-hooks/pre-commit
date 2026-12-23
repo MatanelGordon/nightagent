@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Runs the linters on the files of this commit. Opt in with `make hooks`.
+# It checks changed files only, so it is quick. To skip it once: git commit --no-verify
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+# The ratchet compares with the merge base; fall back to HEAD when origin/main is missing.
+if ! git rev-parse --verify --quiet origin/main >/dev/null; then
+  export LINT_BASE=HEAD
+fi
+
+if ! scripts/lint/run.sh; then
+  echo >&2
+  echo "pre-commit: lint found problems. Fix them with 'make fmt' (formatters) or by hand," >&2
+  echo "or skip the check once with 'git commit --no-verify'." >&2
+  exit 1
+fi

@@ -1,0 +1,2 @@
+# Read by scripts/lint/docker.sh. Findings below this severity are not reported.
+failure-threshold: warning

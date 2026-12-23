@@ -79,11 +79,12 @@ func (e *engine) filesAPI(w http.ResponseWriter, r *http.Request, kind string, p
 		respondError(w, r, err)
 		return
 	}
-	if r.Method == http.MethodPut {
+	switch r.Method {
+	case http.MethodPut:
 		err = e.uploadPromptFile(r, ref)
-	} else if r.Method == http.MethodDelete {
+	case http.MethodDelete:
 		err = e.deletePromptFiles(r.Context(), ref)
-	} else {
+	default:
 		var root *filesDir
 		var s *settings
 		root, s, err = e.filesReadRoot(ref)
@@ -93,7 +94,7 @@ func (e *engine) filesAPI(w http.ResponseWriter, r *http.Request, kind string, p
 			err = downloadFileAPI(w, r, root, ref.rel)
 		}
 		if root != nil {
-			root.Close()
+			_ = root.Close()
 		}
 	}
 	if err != nil {
@@ -190,9 +191,10 @@ func (e *engine) filesReadRoot(ref filesAPIRef) (*filesDir, *settings, error) {
 		return nil, nil, err
 	}
 	base, rel := s.folder("inbox"), filesFolder(ref.name)
-	if ref.kind == "queue" {
+	switch ref.kind {
+	case "queue":
 		base, rel = queueDir(s), ref.name+"/files"
-	} else if ref.kind == "history" {
+	case "history":
 		base, rel = s.folder("archive"), ref.run+"/.files/"+ref.name
 	}
 	root, err := openFilesRoot(base, rel)
@@ -226,13 +228,13 @@ func downloadFileAPI(w http.ResponseWriter, r *http.Request, root *filesDir, rel
 	if err != nil {
 		return filesPathResult(err)
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }()
 	filesRouteResolved()
 	f, err := openFilesFile(dir, name, rel)
 	if err != nil {
 		return filesPathResult(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil {
 		return err
@@ -263,7 +265,7 @@ func (e *engine) uploadPromptFile(r *http.Request, ref filesAPIRef) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	written, readErr := io.Copy(tmp, io.LimitReader(r.Body, limit+1))
 	if readErr == nil && written <= limit {
 		readErr = errors.Join(tmp.Chmod(0640), tmp.Sync())
@@ -296,7 +298,7 @@ func commitPromptFile(s *settings, name, rel, temporary string, written int64) e
 		return err
 	}
 	if root != nil {
-		defer root.Close()
+		defer func() { _ = root.Close() }()
 	}
 	old, err := uploadTarget(root, rel)
 	if err != nil {
@@ -340,7 +342,7 @@ func uploadTarget(root *filesDir, rel string) (fs.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }()
 	return filesEntry(dir, name, rel)
 }
 
@@ -356,11 +358,11 @@ func (e *engine) deletePromptFiles(ctx context.Context, ref filesAPIRef) error {
 	case root == nil:
 		err = filesNotFound("This prompt files folder does not exist.")
 	case ref.rel == "":
-		root.Close()
+		_ = root.Close()
 		err = folderFiles{s: s}.RemoveFiles(ctx, ref.name, "")
 	default:
 		err = removeFilesEntry(root, ref.rel, false)
-		root.Close()
+		_ = root.Close()
 	}
 	e.mu.Unlock()
 	if err != nil {
