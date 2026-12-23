@@ -82,28 +82,36 @@ func (e *engine) control(r *run, p *step, action string) error {
 		if p == nil || !terminal(p.Status) {
 			return errors.New("select a finished step")
 		}
+		if r.Archive != nil {
+			return fmt.Errorf("the prompts of run %s were removed %d days after it ended (history.keep_days), so it cannot run again", r.ID, r.Archive.KeepDays)
+		}
 		for _, other := range e.runs {
 			if other != r && other.Finished.IsZero() {
 				return errors.New("another run is active")
 			}
 		}
-		affected := []*step{p}
-		after := false
-		for _, q := range r.Steps {
+		at := 0
+		for i, q := range r.Steps {
 			if q == p {
-				after = true
-				continue
+				at = i
+				break
 			}
-			if q.Chain != p.Chain {
-				continue
+		}
+		for _, i := range runAncestors(r, at) {
+			if r.Steps[i].Status != "done" {
+				return errors.New("requeue the first unfinished step before it")
 			}
-			if !terminal(q.Status) {
-				return errors.New("wait for the chain to finish")
+		}
+		descendants := runDescendants(r, at)
+		for _, i := range descendants {
+			if !terminal(r.Steps[i].Status) {
+				return errors.New("wait for the steps after it to finish")
 			}
-			if !after && q.Status != "done" {
-				return errors.New("requeue the first unfinished step in this chain")
-			}
-			if after && (action == "rerun" || q.Status == "skipped" || q.Status == "not_started") {
+		}
+		affected := []*step{p}
+		for _, i := range descendants {
+			q := r.Steps[i]
+			if action == "rerun" || q.Status == "skipped" || q.Status == "not_started" {
 				affected = append(affected, q)
 			}
 		}
@@ -111,6 +119,9 @@ func (e *engine) control(r *run, p *step, action string) error {
 			j := job{r.ID, q.Name}
 			if e.workers[j] != nil || e.reports[j] {
 				return errors.New("wait for the step worker or report to finish")
+			}
+			if err := e.archivedCopy(r, q); err != nil {
+				return err
 			}
 		}
 		r.Finished = time.Time{}
@@ -149,6 +160,29 @@ func (e *engine) control(r *run, p *step, action string) error {
 	}
 	e.updateIndex(r)
 	e.notify()
+	return nil
+}
+
+// archivedCopy refuses a step whose prompt copy is not a file in the archive
+// that opens, because every attempt reads it, before anything of the step is
+// removed.
+func (e *engine) archivedCopy(r *run, p *step) error {
+	path, err := regularFile(e.s.folder("archive"), r.ID, p.Name)
+	if err == nil {
+		var f *os.File
+		if f, err = os.Open(path); err == nil {
+			f.Close()
+		}
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("the copy of %s is missing from the archive, so it cannot run again", p.Name)
+	}
+	if errors.Is(err, errRefused) {
+		return fmt.Errorf("the copy of %s in the archive is not a file, so it cannot run again", p.Name)
+	}
+	if err != nil {
+		return fmt.Errorf("the copy of %s cannot be read, so it cannot run again: %w", p.Name, err)
+	}
 	return nil
 }
 

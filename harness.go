@@ -146,7 +146,11 @@ func commandArgs(s *settings, p prompt, session string) ([]string, error) {
 			return nil, err
 		}
 	}
-	return harnessArgs(template, withBranch(body, p.Branch, p.InRun), withBranch(note, p.Branch, p.InRun), session), nil
+	body = withBranch(body, p.Branch, p.InRun)
+	if session == "" && p.Preamble != "" {
+		body = p.Preamble + "\n\n" + body
+	}
+	return harnessArgs(template, body, withBranch(note, p.Branch, p.InRun), session), nil
 }
 
 // branchName is the chains.branch_pattern of a chain in a run. {date} and

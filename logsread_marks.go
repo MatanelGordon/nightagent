@@ -43,6 +43,7 @@ type logReadResume struct {
 	rows    []logRow
 	digest  logDigestState
 	times   logReadTimesState
+	ids     *logIDs // the sessions of the lines, nil when none was looked up
 }
 
 var logReadMarked = struct {

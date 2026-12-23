@@ -46,11 +46,11 @@ waits out usage limits, resumes the same session, and has a report ready by morn
   <tr>
     <td width="50%" valign="top">
       <h3>🌙 Queue it, then leave</h3>
-      Drop Markdown prompts into a shared inbox, or write them in the browser. At the scheduled time NightAgent snapshots the inbox and runs the snapshot, so you can keep editing tomorrow's prompts.
+      Schedule an upload, a waiting inbox file or a kept history copy. NightAgent copies its exact bytes into a durable queue and takes the whole queue into the next run, so later edits cannot change tonight's work.
     </td>
     <td width="50%" valign="top">
       <h3>⛓️ Chains, in order and in parallel</h3>
-      <code>1a</code>, <code>2a</code> and <code>3a</code> run one after another. <code>1b</code> runs at the same time in its own chain. You choose how many chains run at once.
+      Link a step after one parent, or join several chains after all their last steps finish. Independent chains run in parallel, and you choose how many lanes run at once.
     </td>
   </tr>
   <tr>
@@ -109,7 +109,8 @@ waits out usage limits, resumes the same session, and has a report ready by morn
 
 ```mermaid
 flowchart TD
-    inbox["📥 inbox/*.md"] -- "snapshot at 17:00" --> chains{{"chains run in parallel<br/>steps run in order"}}
+    inbox["📥 waiting prompts"] -- "schedule exact bytes" --> queue["🗓️ next-run queue"]
+    queue -- "take at 17:00" --> chains{{"linked steps and joins<br/>run in parallel lanes"}}
     chains --> claude["Claude Code<br/>or another harness"]
     claude -- "usage limit" --> wait["⏳ wait and retry"]
     wait -- "resume the same session" --> claude
@@ -128,7 +129,7 @@ Everything a run produces lands in the shared folder, so you can read it from Wi
 share/
 ├── inbox/                 you drop prompts here
 ├── scheduled/<name>/      recurring prompts, one folder each
-├── archive/<run-id>/      the exact prompts that ran
+├── archive/<run-id>/      the exact prompts that ran, kept 7 days after the run (history.keep_days)
 ├── results/<run-id>/      the final answers, plus .state/ with logs and run.json
 ├── responses/<run-id>/    one HTML report per prompt and an index for the night
 └── logs/                  NightAgent's own log: one JSON record per moment and error
@@ -174,7 +175,11 @@ docker compose up -d --build
 
 ## Writing prompts
 
-A prompt is a Markdown file named `<step><chain>-<slug>.md`. The number is the step and the letter is the chain:
+A prompt is Markdown. The queue may receive uploaded text, a waiting inbox file, or a kept history copy. Scheduling copies the exact bytes into `results/.queue`, so a later edit or deletion of the waiting file does not change the queued prompt. The next manual or nightly start takes the whole queue into one run.
+
+For compatibility, an upgraded configuration without `folders.schedule_by_name` keeps the earlier behavior: runnable inbox files are also added at every start. Fresh example configurations set it to `false`, so inbox files only wait until scheduled. Keep it on until you have the replacement Prompts page or another scheduling client. The current embedded UI has no scheduling screen yet; schedule through the [Queue API](docs/API.md#queue).
+
+Files scheduled by name use `<step><chain>-<slug>.md`. The number is the step and the letter is the chain:
 
 ```text
 inbox/
@@ -183,7 +188,9 @@ inbox/
 └── 1b-docs.md     chain b, step 1: runs alongside chain a
 ```
 
-Files that don't match, such as `notes.md`, are listed as ignored. A duplicate step in a chain blocks the run, so you notice before night falls. The pattern itself is configurable.
+Files that don't match, such as `notes.md`, are listed as ignored while scheduling by name is on. A duplicate step in a chain blocks the run, so you notice before night falls. With scheduling by name off, any safe `.md` file may wait in the inbox. The pattern itself is configurable.
+
+Queued entries use explicit links instead of their file names. A new chain has no parent; a next step follows one last entry; a join follows two or more last entries. The join starts after all parents finish, in a fresh session whose preamble includes their answers. A failed, canceled or skipped parent skips the join and everything after it. Runs saved before this feature still use the file-name chain order exactly as before.
 
 A prompt can start with optional YAML front matter:
 
@@ -205,6 +212,8 @@ Review the project and write a short implementation plan.
 | `max_retries` | Retries after an ordinary failure. `0` turns them off. |
 | `extra_args` | Extra arguments for this prompt's command. |
 | `skip_report` | Skip the automatic report. You can still ask for one later. |
+
+NightAgent keeps an exact copy of every prompt a run took for `history.keep_days`, 7 days by default, so you can put any of them back as a waiting file in the inbox or schedule a copy through the queue. Put back does not schedule or start it. See [History](docs/API.md#history).
 
 ### Recurring prompts
 
@@ -281,7 +290,12 @@ Run any of them as `nightagent -config PATH COMMAND`. Add `-environment PATH` be
 
 ## Development
 
-You need Go 1.21 or later; releases are built with Go 1.26.11. Builds never touch the network: dependencies are vendored and `GOPROXY` is off.
+[![Unit tests](https://github.com/MatanelGordon/nightagent/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/MatanelGordon/nightagent/actions/workflows/tests.yml)
+[![Lint](https://github.com/MatanelGordon/nightagent/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/MatanelGordon/nightagent/actions/workflows/lint.yml)
+
+Every pull request to `main` runs the unit tests and a linter per language. `make lint` checks your changes, `make fmt` fixes formatting, and [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the checks and how to open a pull request.
+
+You need Go 1.21 or later; releases are built with Go 1.26.12 (the 0.2.0 zip in `release/` was built with Go 1.26.11). Builds never touch the network: dependencies are vendored and `GOPROXY` is off.
 
 ```sh
 make build          # build/nightagent for this machine
@@ -293,7 +307,7 @@ make offline-check  # verify the zip and run its packaged smoke test (Linux)
 make docker-e2e     # the Docker image and SSH wrapper against a throwaway SSH server (needs Docker)
 ```
 
-Every pull request to `main` runs `make test`, and the tests of the log with the race detector, on GitHub. Run `make e2e` and `make docker-e2e` yourself, they are not part of that check.
+The unit-test check runs `make test`, and the tests of the log with the race detector, on GitHub. Run `make e2e` and `make docker-e2e` yourself, they are not part of that check.
 
 `make test-only TESTS="TestNight TestEventLog"` runs the Go tests whose names begin with those words, and `make test-race` does the same with the race detector. `make test` runs top-level tests in separate processes, using one process per CPU by default; set `JOBS=1` to run them one at a time or `TEST_FILTER` to select top-level names with a regular expression. Its `TESTARGS` are passed to the compiled test processes and therefore use compiled-test flag names such as `-test.short`; `test-only` and `test-race` accept ordinary `go test` arguments. Test selection uses `TEST_FILTER`, and each process keeps the 10-minute limit. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
 

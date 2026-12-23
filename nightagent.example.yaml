@@ -68,6 +68,8 @@ harness:
   night_note: templates/night-note.txt
   # Editable prompt that replaces yours when a saved session resumes.
   continue_prompt: templates/continue.txt
+  # Text placed before a join prompt, with {count} and {answers}. Empty disables it.
+  join_note: templates/join.txt
 
 claude:
   # JSON file with the Claude Code settings NightAgent wants. `nightagent claude-setup`
@@ -129,6 +131,12 @@ logs:
   # The instructions for the chat. Keep the words in braces.
   chat_template: templates/logs-chat.txt
 
+history:
+  # The exact copy of every prompt a run took stays in folders.archive, so it can run again.
+  # Copies go this many days after their run ends. Answers and reports stay. 0 keeps them
+  # forever. From 0 to 3650. Applies without a restart.
+  keep_days: 7
+
 folders:
   # Root of the share. Relative paths start at the config directory.
   share: share
@@ -143,6 +151,9 @@ folders:
   logs: logs
   # move removes matching prompt originals. keep and copy retain them.
   snapshot: move
+  # Fresh installs keep inbox files waiting until the Prompts page or API schedules them.
+  # Earlier configuration files omit this key and keep the old by-name behavior.
+  schedule_by_name: false
   # Go time layout used for run directories.
   run_id_format: '2006-01-02_1504'
 

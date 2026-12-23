@@ -1,0 +1,8 @@
+# Read by scripts/lint/python.sh. The Python here is test-data generators and
+# plan gates, run with the system Python 3.
+target-version = "py310"
+line-length = 120
+
+[lint]
+# E: pycodestyle, F: pyflakes, B: bugbear, I: import order.
+select = ["E", "F", "B", "I"]

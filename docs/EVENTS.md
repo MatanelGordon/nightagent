@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-72 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+82 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -129,19 +129,22 @@ What to do: Remove it from the configuration file, the environment or the prompt
 
 | Field | Meaning |
 |---|---|
-| `trigger` | What started it: schedule, manual or recurring. |
+| `trigger` | What started it: schedule, manual, recurring, or rerun for prompts that History runs again. |
 | `steps` | How many prompts it has. |
 | `chains` | How many chains it has. |
+| `joins` (optional) | How many steps wait for more than one parent. |
 | `stop_at` (optional) | When no new attempt starts any more, if a stop time is set. |
 | `cutoff_at` (optional) | When steps that wait for a usage limit give up, if a cutoff is set. |
+| `rerun_of` (optional) | For a rerun, the run/step of each prompt it runs again, at most 20. |
 
 ### `run.nothing_to_start`
 
-**info**. A start came due or was asked for, and the inbox had no prompt to run.
+**info**. A start came due or was asked for, and nothing was scheduled.
 
 | Field | Meaning |
 |---|---|
 | `trigger` | schedule or manual. |
+| `waiting` (optional) | Markdown files still waiting while by-name scheduling is off. |
 
 ### `run.not_started`
 
@@ -155,7 +158,7 @@ What to do:
 
 | Field | Meaning |
 |---|---|
-| `trigger` | What started it: schedule, manual or recurring. |
+| `trigger` | What started it: schedule, manual, recurring, or rerun for prompts that History runs again. |
 | `reason` | run_active: another run is working; invalid_prompt: a prompt has a mistake; error: the inbox or the share failed. |
 | `file` (optional) | The prompt with the mistake, for invalid_prompt. |
 | `leftover` (optional) | Folders of the failed start that could not be removed. |
@@ -491,6 +494,125 @@ What to do: If it should not run again, remove it from the inbox.
 |---|---|
 | `file` | The name of the prompt. |
 | `why` | changed: it changed after the run took it; unreadable: it could not be read again; not_removed: it could not be removed. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `prompt.enqueued`
+
+**info**. A past prompt was put back as a waiting file in its source.
+
+| Field | Meaning |
+|---|---|
+| `file` | The name of the waiting file. |
+| `source` (optional) | The source that now holds the waiting file; absent for folders.inbox. |
+| `renamed` | Whether conflict handling changed the file name. |
+| `edited` | Whether the operator changed the prompt text. |
+
+### `prompt.enqueue_failed`
+
+**error**. A past prompt could not be put back as a waiting file.
+
+What to do: Check the permissions and free space of the inbox folder.
+
+| Field | Meaning |
+|---|---|
+| `file` | The file name NightAgent tried. |
+| `source` (optional) | The source that was meant to hold the waiting file; absent for folders.inbox. |
+| `err` | The full error text, at most 2,000 characters. |
+
+## Queue
+
+### `queue.added`
+
+**info**. A prompt was copied into the queue for the next run.
+
+| Field | Meaning |
+|---|---|
+| `entry` | The stable queue entry ID. |
+| `file` | The prompt name in the queue. |
+| `chain` | The queue chain. |
+| `after` (optional) | The labels of the entries it waits for. |
+| `from` | upload, source, history, import, or upgrade. |
+| `source` (optional) | The waiting-file source; absent for folders.inbox. |
+| `join` | Whether the entry waits for several parents. |
+
+### `queue.changed`
+
+**info**. The name or copied text of a queued prompt changed.
+
+| Field | Meaning |
+|---|---|
+| `entry` | The queue entry ID. |
+| `file` | The current prompt name. |
+| `bytes` | The current prompt size. |
+| `was` (optional) | The earlier name, when it changed. |
+
+### `queue.removed`
+
+**info**. A prompt was removed from the queue and its successor was spliced to its parents.
+
+| Field | Meaning |
+|---|---|
+| `entry` | The removed queue entry ID. |
+| `file` | The removed prompt name. |
+| `spliced` | How many parent links were put on its successor. |
+
+### `queue.imported`
+
+**info**. Waiting files were copied into the queue by an upgrade or an explicit import.
+
+| Field | Meaning |
+|---|---|
+| `why` | upgrade or api. |
+| `entries` | How many entries were added. |
+| `chains` | How many chains were added. |
+| `left` (optional) | Up to 20 waiting files that stayed waiting, because their chain has an issue or the queue could not take them all. |
+
+### `queue.save_failed`
+
+**error**. A queue change could not be saved.
+
+What to do: Check the permissions and free space of the results folder.
+
+| Field | Meaning |
+|---|---|
+| `file` | The queue.json file. |
+| `action` | add, change, remove, take, or import. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `queue.state_failed`
+
+**error**. The saved queue could not be loaded or was invalid, so no run starts.
+
+What to do: Fix or remove the file and restart NightAgent; until then nothing starts.
+
+| Field | Meaning |
+|---|---|
+| `file` | The queue.json file. |
+| `err` | The full error text, at most 2,000 characters. |
+
+## History
+
+### `history.removed`
+
+**info**. The prompt copies of old runs were removed, one record per retention round.
+
+| Field | Meaning |
+|---|---|
+| `runs` | How many runs lost their prompt copies. |
+| `files` | How many prompt files were removed. |
+| `bytes` | Their size together. |
+| `keep_days` | The history.keep_days value for this round. |
+
+### `history.remove_failed`
+
+**warn**. Prompt copies or retention leftovers could not be removed. err is the first error.
+
+What to do: Check the permissions and free space of the archive folder.
+
+| Field | Meaning |
+|---|---|
+| `runs` | How many runs had a removal failure. |
+| `paths` | At most 5 paths that could not be read, marked, moved or removed. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ## Reports, the model and the tests

@@ -15,11 +15,15 @@ import (
 // last request ended, or else from a window before it, seeded with what the
 // reader knows of the lines before that window.
 
-// logReadTestForget forgets what the reader keeps of step logs, as a restart does.
+// logReadTestForget forgets what the reader keeps of step logs, as a restart
+// does: their marks and the sessions of their lines.
 func logReadTestForget() {
 	logReadMarked.Lock()
 	logReadMarked.logs = map[string]logReadMarks{}
 	logReadMarked.Unlock()
+	logIDsKept.Lock()
+	logIDsKept.logs = map[string]*logIDs{}
+	logIDsKept.Unlock()
 }
 
 // logReadTestParts reads a range in parts behind last, as Continue does.

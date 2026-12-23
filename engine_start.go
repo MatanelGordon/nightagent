@@ -24,9 +24,11 @@ func (e *engine) slotOwner() *run {
 }
 
 // unfinishedInbox returns the inbox run that is active or waiting for the slot.
+// A run of a schedule is not one, and neither is a run that History started
+// again: the nightly snapshot waits behind those.
 func (e *engine) unfinishedInbox() *run {
 	for _, r := range e.runs {
-		if r.Finished.IsZero() && r.Origin == nil {
+		if r.Finished.IsZero() && r.Origin == nil && r.Trigger != "rerun" {
 			return r
 		}
 	}
@@ -38,6 +40,7 @@ type startError struct {
 	Reason   string   // run_active, nothing, invalid_prompt or error
 	File     string   // the prompt with the mistake, for invalid_prompt
 	Leftover []string // folders of the failed start that could not be removed
+	Waiting  int      // waiting Markdown files, when by-name scheduling is off
 	Err      error
 }
 
@@ -46,7 +49,8 @@ func (e *startError) Unwrap() error { return e.Err }
 
 // trigger starts the inbox, by the schedule or by hand. It is the one way to do
 // it: the nightly start, POST runs and run-now call it. Any unfinished run
-// blocks a manual start. The nightly snapshot waits behind a recurring run.
+// blocks a manual start. The nightly snapshot waits behind a recurring run and
+// behind a rerun.
 func (e *engine) trigger(by string, now time.Time) (*run, error) {
 	active := e.slotOwner()
 	if by == "schedule" {
@@ -69,7 +73,11 @@ func (e *engine) noteStartError(by string, err error) {
 	failed := &startError{Reason: "error", Err: err}
 	errors.As(err, &failed)
 	if failed.Reason == "nothing" {
-		events.emit(runNothingToStart, where{}, "Nothing was started, because the inbox has no prompt to run", fields{"trigger": by})
+		data := fields{"trigger": by}
+		if failed.Waiting > 0 {
+			data["waiting"] = failed.Waiting
+		}
+		events.emit(runNothingToStart, where{}, "Nothing was started, because nothing is scheduled", data)
 		return
 	}
 	refused := fields{"trigger": by, "reason": failed.Reason, "err": err}
@@ -118,29 +126,78 @@ func (e *engine) lastNightly(now time.Time) time.Time {
 }
 
 func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
-	items, err := scanPrompts(e.s, e.s.folder("inbox"))
+	if e.queueFault != nil {
+		return nil, &startError{Reason: "error", Err: fmt.Errorf("queue state %s is unavailable: %w", queuePath(e.s), e.queueFault)}
+	}
+	byName := e.s.flag("folders", "schedule_by_name")
+	var named []prompt
+	if byName {
+		items, err := scanPrompts(e.s, e.s.folder("inbox"))
+		if err != nil {
+			return nil, &startError{Reason: "error", Err: err}
+		}
+		for _, p := range items {
+			if p.Ignored {
+				continue
+			}
+			if p.Issue != "" {
+				return nil, &startError{Reason: "invalid_prompt", File: p.Name, Err: fmt.Errorf("%s: %s", p.Name, p.Issue)}
+			}
+			p.File = p.Name
+			if !e.queueHolds("", p.File, digest(p.Raw)) {
+				named = append(named, p)
+			}
+		}
+	}
+	queued, err := e.queuePrompts()
 	if err != nil {
 		return nil, &startError{Reason: "error", Err: err}
 	}
-	var runnable []prompt
-	for _, p := range items {
-		if p.Ignored {
-			continue
-		}
+	for _, p := range queued {
 		if p.Issue != "" {
 			return nil, &startError{Reason: "invalid_prompt", File: p.Name, Err: fmt.Errorf("%s: %s", p.Name, p.Issue)}
 		}
-		runnable = append(runnable, p)
+	}
+	runnable := mergeQueuePrompts(queued, named)
+	runnable, err = orderPrompts(runnable)
+	if err != nil {
+		return nil, &startError{Reason: "error", Err: err}
 	}
 	if len(runnable) == 0 {
-		return nil, &startError{Reason: "nothing", Err: errors.New("no runnable prompts in inbox")}
+		waiting := 0
+		if !byName {
+			waiting = waitingPromptCount(e.s.folder("inbox"))
+		}
+		return nil, &startError{Reason: "nothing", Waiting: waiting, Err: errors.New("no runnable prompts: nothing is scheduled")}
+	}
+	from := map[string]string{}
+	for _, entry := range e.queue.Entries {
+		from[entry.ID] = entry.From
 	}
 	r, err := e.createRun(now, runnable, nil, nil, by)
 	if err != nil {
 		return nil, err
 	}
-	if e.s.str("folders", "snapshot") == "move" {
-		e.clearInbox(r.ID, runnable)
+	var ids []string
+	for _, p := range runnable {
+		if p.Entry != "" {
+			ids = append(ids, p.Entry)
+		}
+	}
+	if folders, takeErr := e.queueTake(ids); takeErr == nil {
+		for _, folder := range folders {
+			_ = removeFolder(folder)
+		}
+	}
+	if byName && e.s.str("folders", "snapshot") == "move" {
+		var clear []prompt
+		for _, p := range runnable {
+			origin := from[p.Entry]
+			if p.Entry == "" || origin == "source" || origin == "import" || origin == "upgrade" {
+				clear = append(clear, p)
+			}
+		}
+		e.clearInbox(r.ID, clear)
 	}
 	return r, nil
 }
@@ -150,7 +207,11 @@ func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
 // next time. One that is gone already is normal.
 func (e *engine) clearInbox(id string, items []prompt) {
 	for _, p := range items {
-		path := filepath.Join(e.s.folder("inbox"), p.Name)
+		name := p.Name
+		if p.File != "" {
+			name = p.File
+		}
+		path := filepath.Join(e.s.folder("inbox"), name)
 		current, err := os.ReadFile(path)
 		why := "unreadable"
 		switch {
@@ -165,7 +226,7 @@ func (e *engine) clearInbox(id string, items []prompt) {
 			}
 			why = "not_removed"
 		}
-		events.emit(promptKept, where{Run: id}, fmt.Sprintf("%s stayed in the inbox, so it runs again next time", p.Name), fields{"file": p.Name, "why": why, "err": err})
+		events.emit(promptKept, where{Run: id}, fmt.Sprintf("%s stayed in the inbox, so it runs again next time", name), fields{"file": name, "why": why, "err": err})
 	}
 }
 
@@ -196,7 +257,7 @@ func (e *engine) newRunID(now time.Time) (string, error) {
 
 // createRun archives the prompts and commits run.json, which is the moment the
 // run exists. audit holds extra private files to keep beside run.json. by is
-// what started it: schedule, manual or recurring.
+// what started it: schedule, manual, recurring or rerun.
 func (e *engine) createRun(now time.Time, items []prompt, source *origin, audit map[string][]byte, by string) (*run, error) {
 	if e.fault != nil {
 		return nil, &startError{Reason: "error", Err: e.fault}
@@ -205,7 +266,7 @@ func (e *engine) createRun(now time.Time, items []prompt, source *origin, audit 
 	if err != nil {
 		return nil, &startError{Reason: "error", Err: err}
 	}
-	r, err := e.writeRun(id, now, items, source, audit)
+	r, err := e.writeRun(id, now, items, source, audit, by)
 	if err != nil {
 		failed := &startError{Reason: "error", Err: err}
 		if _, statErr := os.Stat(e.statePath(id)); errors.Is(statErr, os.ErrNotExist) { // The run was not committed. Leave nothing behind.
@@ -226,10 +287,20 @@ func (e *engine) createRun(now time.Time, items []prompt, source *origin, audit 
 // noteStarted writes run.started for a run that now exists.
 func noteStarted(r *run, by string) {
 	chains := map[string]bool{}
+	joins := 0
 	for _, p := range r.Steps {
 		chains[p.Chain] = true
+		if len(p.After) > 1 {
+			joins++
+		}
 	}
 	started := fields{"trigger": by, "steps": len(r.Steps), "chains": len(chains)}
+	if joins > 0 {
+		started["joins"] = joins
+	}
+	if again := rerunNames(r); len(again) > 0 {
+		started["rerun_of"] = again
+	}
 	if !r.Stop.IsZero() {
 		started["stop_at"] = r.Stop.UTC()
 	}
@@ -243,8 +314,25 @@ func noteStarted(r *run, by string) {
 	events.emit(runStarted, at, fmt.Sprintf("Run %s started (%s) with %d steps in %d chains", r.ID, by, len(r.Steps), len(chains)), started)
 }
 
+// maxRerunNames is the most steps that run.started names in rerun_of.
+const maxRerunNames = 20
+
+// rerunNames are the run/step of each prompt that a run takes again, at most maxRerunNames.
+func rerunNames(r *run) []string {
+	var names []string
+	for _, p := range r.Steps {
+		if p.RerunOf != nil && len(names) < maxRerunNames {
+			names = append(names, p.RerunOf.Run+"/"+p.RerunOf.Step)
+		}
+	}
+	return names
+}
+
 // removeFolder removes a folder of a failed start. Tests replace it.
 var removeFolder = os.RemoveAll
+
+// syncRunFolder makes the new names of a run durable. Tests replace it.
+var syncRunFolder = syncFolder
 
 // discardRun removes the folders of a start that failed before its run.json was
 // written, and returns those that stayed.
@@ -259,9 +347,11 @@ func (e *engine) discardRun(id string) []string {
 	return leftover
 }
 
-// writeRun writes the folders and the state of a new run.
-func (e *engine) writeRun(id string, now time.Time, items []prompt, source *origin, audit map[string][]byte) (*run, error) {
-	r := &run{ID: id, Origin: source, Started: now, Stop: e.s.deadline(now, e.s.str("schedule", "stop_after")), Cutoff: e.s.deadline(now, e.s.str("budget", "cutoff"))}
+// writeRun writes the folders and the state of a new run. by is what started
+// it, as createRun says. The archive keeps each prompt's bytes exactly, and the
+// steps of recurring runs and reruns pin them with their digest.
+func (e *engine) writeRun(id string, now time.Time, items []prompt, source *origin, audit map[string][]byte, by string) (*run, error) {
+	r := &run{ID: id, Origin: source, Trigger: by, Started: now, Stop: e.s.deadline(now, e.s.str("schedule", "stop_after")), Cutoff: e.s.deadline(now, e.s.str("budget", "cutoff"))}
 	tmp, err := os.MkdirTemp(e.s.folder("archive"), ".snapshot-*")
 	if err != nil {
 		return nil, err
@@ -271,8 +361,8 @@ func (e *engine) writeRun(id string, now time.Time, items []prompt, source *orig
 		if err = atomic(filepath.Join(tmp, p.Name), p.Raw, 0600); err != nil {
 			return nil, err
 		}
-		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Status: "queued", Events: []event{{At: now, Status: "queued"}}}
-		if source != nil {
+		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, After: slices.Clone(p.After), Entry: p.Entry, Status: "queued", Events: []event{{At: now, Status: "queued"}}}
+		if source != nil || p.RerunOf != nil {
 			s.Digest = digest(p.Raw)
 		}
 		r.Steps = append(r.Steps, s)
@@ -283,6 +373,13 @@ func (e *engine) writeRun(id string, now time.Time, items []prompt, source *orig
 	state := filepath.Dir(e.statePath(id))
 	for _, dir := range []string{state, filepath.Join(e.s.folder("responses"), id)} {
 		if err = os.MkdirAll(dir, 0750); err != nil {
+			return nil, err
+		}
+	}
+	// Once run.json exists the queue and the inbox let go of their prompts, so the
+	// archive and the run's folders must outlast a power loss before it is written.
+	for _, dir := range []string{e.s.folder("archive"), e.s.folder("results"), filepath.Dir(state), e.s.folder("responses")} {
+		if err = syncRunFolder(dir); err != nil {
 			return nil, err
 		}
 	}

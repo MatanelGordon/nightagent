@@ -42,11 +42,39 @@ type step struct {
 	ReportAt    time.Time `json:"report_at"`      // when the report was last written
 	Page        bool      `json:"page,omitempty"` // the answer holds an HTML page
 	Options     overrides `json:"options"`
-	// Digest pins the archived prompt of a recurring run.
+	// Digest pins the archived prompt of a recurring run or of a rerun.
 	Digest string `json:"digest,omitempty"`
 	// Output says that the step log was cut at its limit or removed by age.
 	Output *outputState `json:"output,omitempty"`
+	// Source is the source ID the prompt came from; "" for folders.inbox,
+	// recurring runs and runs from before sources.
+	Source string `json:"source,omitempty"`
+	// File is the prompt's name in its source; "" means the same as Name.
+	File string `json:"file,omitempty"`
+	// RerunOf is the step that History ran again as this one.
+	RerunOf *rerunOf `json:"rerun_of,omitempty"`
+	// After names the steps this one waits for. Runs from earlier releases have none.
+	After []string `json:"after,omitempty"`
+	// Entry is the queue entry this step consumed.
+	Entry string `json:"entry,omitempty"`
 }
+
+// rerunOf names the step of an earlier run whose archived prompt a step runs
+// again. Edited says the operator changed the text first.
+type rerunOf struct {
+	Run    string `json:"run"`
+	Step   string `json:"step"`
+	Edited bool   `json:"edited,omitempty"`
+}
+
+// sourceFile is the prompt's name in its source: File, or Name when File is "".
+func (p *step) sourceFile() string {
+	if p.File != "" {
+		return p.File
+	}
+	return p.Name
+}
+
 type run struct {
 	ID       string    `json:"id"`
 	Started  time.Time `json:"started"`
@@ -57,6 +85,11 @@ type run struct {
 	Steps    []*step   `json:"steps"`
 	// Origin is set on runs started by a recurring prompt.
 	Origin *origin `json:"origin,omitempty"`
+	// Trigger is what started the run: schedule, manual, recurring or rerun.
+	// Runs from before this release have none.
+	Trigger string `json:"trigger,omitempty"`
+	// Archive is set once history.keep_days removed the run's prompt copies.
+	Archive *outputState `json:"archive,omitempty"`
 }
 type job struct{ run, step string }
 type engine struct {
@@ -73,6 +106,16 @@ type engine struct {
 	stop    chan struct{}
 	tasks   sync.WaitGroup
 	fault   error
+	// queue and queueFault are protected by mu. A queue fault prevents starts
+	// while the service and its history remain available.
+	queue      *queueState
+	queueFault error
+	// queueStaging counts the queue changes that are staging prompts outside
+	// the lock; under mu.
+	queueStaging int
+	// enqueueMu orders the check and the write of enqueuePrompt. It is never
+	// taken while mu is held, and mu is never taken while it is held.
+	enqueueMu sync.Mutex
 	// recurring is nil unless this process schedules recurring prompts.
 	recurring *recurring
 	// For the records of the start and the stop: serve or run-now, when the log
@@ -120,6 +163,8 @@ func newEngine(s *settings) (*engine, error) {
 		lock.Close()
 		return nil, err
 	}
+	_ = e.loadQueue()
+	e.queueImportOnce(e.opened)
 	e.noteMissedNight(e.previous.At, e.opened)
 	return e, nil
 }
@@ -273,10 +318,10 @@ func (e *engine) loop() {
 		case <-ticks.C:
 		case <-e.wake:
 		}
-		now := time.Now()
 		e.mu.Lock()
+		now := time.Now()
 		e.dispatch(now)
-		// Old step logs go at the start, once an hour and after a save of the settings.
+		// Old step logs and prompt copies go at the start, once an hour and after a save of the settings.
 		removing := e.s != e.removedFor || now.Sub(e.removedAt) >= time.Hour
 		if removing {
 			e.removedFor, e.removedAt = e.s, now
@@ -284,6 +329,8 @@ func (e *engine) loop() {
 		e.mu.Unlock()
 		if removing {
 			e.removeStepLogs(now)
+			e.removeOldPrompts(now)
+			e.queueSweep()
 		}
 	}
 }

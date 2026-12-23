@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 296" role="img" aria-labelledby="t d">
+  <title id="t">One pull request: H1 first, then H2, H3 and H4 at once</title>
+  <desc id="d">All work lands on the branch feat/history. H1 adds the records, the read API and the enqueuePrompt seam, and hands prompt_enqueue.go to the sources plan. Then H2 retention, H3 run again and H4 enqueue are built at the same time in separate files and worktrees and merged into feat/history. One pull request takes feat/history to main, only with a green head.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .zone { fill: none; stroke: #d1d9e0; stroke-dasharray: 4 4; }
+    .card { fill: #f6f8fa; stroke: #d1d9e0; }
+    .new { fill: #ddf4ff; stroke: #0969da; }
+    .gone { fill: none; stroke: #818b98; stroke-dasharray: 6 4; }
+    .ask { fill: #fff8c5; stroke: #9a6700; }
+    .ink { fill: #1f2328; }
+    .muted { fill: #59636e; }
+    .wire { fill: none; stroke: #818b98; stroke-width: 1.5; }
+    .tip { fill: #818b98; }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; font-size: 14px; }
+    .small { font-size: 12px; }
+    .caps { font-size: 11px; font-weight: 600; letter-spacing: .08em; }
+    .strong { font-weight: 600; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .zone { stroke: #3d444d; }
+      .card { fill: #151b23; stroke: #3d444d; }
+      .new { fill: #121d2f; stroke: #4493f8; }
+      .gone { stroke: #656c76; }
+      .ask { fill: #272115; stroke: #d29922; }
+      .ink { fill: #f0f6fc; }
+      .muted { fill: #9198a1; }
+      .wire { stroke: #656c76; }
+      .tip { fill: #656c76; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="tip" d="M0 0 L8 4 L0 8 Z"/>
+    </marker>
+  </defs>
+  <rect class="bg" width="720" height="296" rx="8"/>
+
+  <text class="muted caps" x="24" y="108">PHASE 1, ON FEAT/HISTORY</text>
+  <text class="muted caps" x="288" y="28">PHASE 2, AT ONCE, MERGED IN</text>
+
+  <rect class="card" x="24" y="120" width="184" height="48" rx="8"/>
+  <text class="ink strong" x="116" y="141" text-anchor="middle">H1 record</text>
+  <text class="muted small" x="116" y="158" text-anchor="middle">fields, list, seam</text>
+
+  <path class="wire" d="M208 144 H284" marker-end="url(#arrow)"/>
+  <path class="wire" d="M248 144 V64 H284" marker-end="url(#arrow)"/>
+  <path class="wire" d="M248 144 V224 H284" marker-end="url(#arrow)"/>
+
+  <rect class="card" x="288" y="40" width="184" height="48" rx="8"/>
+  <text class="ink strong" x="380" y="61" text-anchor="middle">H2 retention</text>
+  <text class="muted small" x="380" y="78" text-anchor="middle">sweep, Retry guard</text>
+
+  <rect class="card" x="288" y="120" width="184" height="48" rx="8"/>
+  <text class="ink strong" x="380" y="141" text-anchor="middle">H3 run again</text>
+  <text class="muted small" x="380" y="158" text-anchor="middle">POST history/run</text>
+
+  <rect class="card" x="288" y="200" width="184" height="48" rx="8"/>
+  <text class="ink strong" x="380" y="221" text-anchor="middle">H4 enqueue</text>
+  <text class="muted small" x="380" y="238" text-anchor="middle">POST history/enqueue</text>
+
+  <path class="wire" d="M472 64 H512 V144"/>
+  <path class="wire" d="M472 224 H512 V144"/>
+  <path class="wire" d="M472 144 H548" marker-end="url(#arrow)"/>
+
+  <text class="muted caps" x="552" y="108">FEAT/HISTORY</text>
+  <rect class="new" x="552" y="120" width="144" height="48" rx="8"/>
+  <text class="ink strong" x="624" y="141" text-anchor="middle">one PR to main</text>
+  <text class="muted small" x="624" y="158" text-anchor="middle">green head only</text>
+
+  <path class="wire" d="M116 168 V228" marker-end="url(#arrow)"/>
+  <text class="muted small" x="124" y="204">hands over</text>
+
+  <rect class="card" x="24" y="232" width="184" height="48" rx="8"/>
+  <text class="ink strong" x="116" y="253" text-anchor="middle">Sources plan</text>
+  <text class="muted small" x="116" y="270" text-anchor="middle">owns enqueuePrompt</text>
+</svg>
