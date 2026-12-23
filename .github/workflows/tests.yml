@@ -66,3 +66,5 @@ jobs:
           npm install --prefix ../tools --save-exact playwright-core@1.65.2
           node ../tools/node_modules/playwright-core/cli.js install --with-deps chromium
       - run: make e2e
+        env:
+          NIGHTAGENT_PLAYWRIGHT: ${{ github.workspace }}/../tools/node_modules/playwright-core
