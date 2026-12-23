@@ -5,8 +5,10 @@ import LogsPage from './LogsPage.svelte';
 
 const small = () => Response.json({ rows: 50_000, bytes: 20 * 1_048_576 });
 
-function frame(size: () => Promise<Response> = async () => small()) {
-  window.history.replaceState(null, '', '#logs');
+const run = { id: 'r1', started: '2026-12-21T22:00:00Z', finished: '2026-12-21T23:00:00Z', steps: [{ name: 'test.md', started: '2026-12-21T22:00:00Z' }] };
+
+function frame(size: () => Promise<Response> = async () => small(), scope: 'all' | 'run' | 'step' = 'all') {
+  window.history.replaceState(null, '', scope === 'all' ? '#logs' : scope === 'run' ? '#logs/run/r1' : '#logs/step/r1/test.md');
   const db = createLogsDatabase({ supported: true });
   const page = createLogsPageHooks(db);
   const chat = { stop: vi.fn(async () => undefined) };
@@ -17,8 +19,8 @@ function frame(size: () => Promise<Response> = async () => small()) {
   });
   vi.spyOn(db, 'counts').mockResolvedValue({ total: 0, levels: {}, events: {}, runs: {}, steps: {} });
   vi.spyOn(db, 'view').mockResolvedValue({ count: 0 });
-  const fetcher = async (input: RequestInfo | URL) => String(input).includes('/logs/size?') ? size() : Response.json({ events: [], runs: [] });
-  render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+  const fetcher = async (input: RequestInfo | URL) => String(input).includes('/logs/size?') ? size() : Response.json({ events: [], runs: [run] });
+  render(LogsPage, { scope, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
   return { db, page, load };
 }
 
@@ -29,6 +31,17 @@ afterEach(() => {
 });
 
 describe('Logs range requests', () => {
+  it.each(['run', 'step'] as const)('clears the %s scope in the address, selectors and query together', async scope => {
+    const { db, load } = frame(undefined, scope);
+    await waitFor(() => expect(db.view).toHaveBeenCalledWith(expect.objectContaining({ run: 'r1' })));
+    await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(db.view).toHaveBeenLastCalledWith({});
+    expect(window.location.hash).toBe('#logs');
+    expect(screen.getByRole('combobox', { name: 'Run' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Step' })).toHaveValue('');
+    expect(load).toHaveBeenCalledOnce();
+  });
+
   it.each(['small', 'large', 'failed'])('ignores a late %s estimate after a newer range loads', async (kind) => {
     let resolve!: (value: Response) => void;
     const slow = new Promise<Response>(done => { resolve = done; });

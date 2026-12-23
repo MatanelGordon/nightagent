@@ -303,11 +303,15 @@
     void load({ ...range, from: newest - 3_600_000, to: newest + 3_600_000, preset: 'custom' });
   }
 
+  function leaveScope() {
+    if (!logRoute.params.run) return;
+    window.history.replaceState(null, '', '#logs');
+    logRoute = parseHash('#logs');
+    loadedTargets.delete(engine);
+  }
+
   function changeRange(next: LogRange) {
-    if (logRoute.params.run) {
-      window.history.replaceState(null, '', '#logs');
-      logRoute = parseHash('#logs');
-    }
+    leaveScope();
     const requested = requestedRange = next;
     void load(requested).finally(() => { if (requestedRange === requested) requestedRange = null; });
   }
@@ -498,6 +502,8 @@
       page.on('rows', () => { loading = false; sync(); void refreshCounts(); }),
       page.on('filter', (event) => {
         filter = (event as { filter: LogFilter }).filter;
+        const { run, step } = logRoute.params;
+        if (run && (filter.run !== run || step && filter.step !== step)) leaveScope();
         actionNote = '';
         listRevision++;
         sync();
