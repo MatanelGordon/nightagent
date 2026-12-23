@@ -139,15 +139,20 @@
 
   async function save() {
     if (!detail || !queue) return;
+    const id = detail.id;
+    const submittedName = name;
+    const submittedContent = content;
+    const includesContent = detail.content !== null;
     saving = true;
     detailError = '';
     try {
-      const saved = await updateQueueEntry(detail.id, { name, ...(detail.content !== null ? { content } : {}) }, detailETag);
+      const saved = await updateQueueEntry(id, { name: submittedName, ...(includesContent ? { content: submittedContent } : {}) }, detailETag);
       detailETag = saved.etag || detailETag;
       await onrefresh();
-      detail = { ...detail, name, content };
-      originalName = name;
-      originalContent = content;
+      if (detail?.id !== id) return;
+      detail = { ...detail, name: submittedName, content: submittedContent };
+      originalName = submittedName;
+      originalContent = submittedContent;
     } catch (caught) {
       detailError = messageFor(caught);
       if (caught instanceof QueueClientError && (caught.code === 'queue_changed' || caught.code === 'not_last_step')) {

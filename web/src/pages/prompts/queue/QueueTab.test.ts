@@ -85,6 +85,38 @@ describe('QueueTab', () => {
     expect(JSON.parse(String(puts[1][1]?.body))).toEqual({ name: 'other-tab.md', content: '# Other tab updated' });
   });
 
+  it('keeps edits typed during a save dirty after the request succeeds', async () => {
+    const user = userEvent.setup();
+    let releasePut!: (response: Response) => void;
+    let signalPutStarted!: () => void;
+    const putStarted = new Promise<void>((resolve) => { signalPutStarted = resolve; });
+    const putResponse = new Promise<Response>((resolve) => { releasePut = resolve; });
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith(`/api/queue/${entry.id}`) && (!init?.method || init.method === 'GET')) {
+        return json({ ...entry, content: '# Follow up', utf8: true, too_large: false, options: {} });
+      }
+      if (init?.method === 'PUT') {
+        signalPutStarted();
+        return putResponse;
+      }
+      return json(queue);
+    });
+    render(QueueTab, { props: { queue } });
+    await user.click(screen.getByRole('button', { name: 'Details 2a follow-up.md' }));
+    const dialog = await screen.findByRole('dialog', { name: '2a follow-up.md' });
+    const text = within(dialog).getByLabelText('Prompt text');
+    await user.type(text, ' submitted');
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await putStarted;
+    await user.type(text, ' later');
+    releasePut(json({ ...entry, content: '# Follow up submitted' }, '"bbbbbbbbbbbbbbbb"'));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Save changes' })).toBeEnabled());
+
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved queue changes?' })).toBeVisible();
+    expect(text).toHaveValue('# Follow up submitted later');
+  });
+
   it('asks before Close, Escape, or hash navigation discards queue edits', async () => {
     const user = userEvent.setup();
     render(QueueTab, { props: { queue } });
