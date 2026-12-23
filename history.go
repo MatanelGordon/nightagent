@@ -87,13 +87,17 @@ type pastPromptDetail struct {
 // only the first look of this release writes it.
 var historySinceMu sync.Mutex
 
+// readHistorySince is replaceable so tests can stop a marker read without a
+// platform FIFO standing in for the file.
+var readHistorySince = os.ReadFile
+
 // historySince reads results/.history-since, and writes now there when it is
 // absent. The marker is on the share, so the caller must not hold e.mu.
 func historySince(s *settings, now time.Time) (time.Time, error) {
 	historySinceMu.Lock()
 	defer historySinceMu.Unlock()
 	path := filepath.Join(s.folder("results"), historySinceFile)
-	b, err := os.ReadFile(path)
+	b, err := readHistorySince(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		b = []byte(now.UTC().Format(time.RFC3339))
 		if err = atomic(path, b, 0600); err != nil {
