@@ -125,7 +125,7 @@ async function addresses(t, width, run) {
   assert.equal(Date.parse(asked.get('from')), times.started - 60000, 'the range of a run begins a minute before it');
   assert.equal(Date.parse(asked.get('to')), times.finished + 60000, 'the range of a run ends a minute after it');
   await page.waitForFunction(() => /^40 rows · loaded 0\.0 MB$/.test(document.querySelector('#logs-summary').textContent));
-  assert.equal(await page.locator('a[href="#logs"]:visible').first().getAttribute('aria-current'), 'page');
+  assert.equal(await page.getByRole('link', {name: 'Logs', exact: true}).getAttribute('aria-current'), 'page');
   assert.equal(await page.locator('header').first().getByText('Logs', {exact: true}).innerText(), 'Logs');
   await page.waitForFunction(() => logsDB.state.shown === 40, undefined, {timeout: 5000}); // filtered to the run
   await t.sideways(page);
@@ -148,11 +148,11 @@ async function addresses(t, width, run) {
   await page.goForward();
   await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
   await sleep(300);
-  await page.locator('a[href="#logs"]:visible').first().click();
+  await page.getByRole('link', {name: 'Logs', exact: true}).click();
   await page.waitForFunction(() => location.hash === '#logs');
   await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
-  await page.locator('a[href="#logs"]:visible').first().click();
+  await page.getByRole('link', {name: 'Logs', exact: true}).click();
   await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
   await sleep(300);
   assert.equal(page.seen.ranges.length, requests, 'coming back loaded the range again');

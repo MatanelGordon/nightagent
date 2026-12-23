@@ -291,9 +291,9 @@ async function examples(t, width, night) {
   // Another page and back in the same tab: the same query and result, and Monaco is not loaded again.
   const query = await getQuery(page);
   const requests = monacoRequests(page).length;
-  await page.locator('a[href="#runs"]:visible').first().click();
+  await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.waitForFunction(() => location.hash === '#runs');
-  await page.locator('a[href="#logs"]:visible').first().click();
+  await page.getByRole('link', {name: 'Logs', exact: true}).click();
   await part(page).waitFor();
   assert.equal(await getQuery(page), query);
   assert.deepEqual((await shown(page)).rows, answers[answers.length - 1].rows);

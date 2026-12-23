@@ -318,7 +318,7 @@ async function comeBack(t) {
   await listed(page, 3); // 1, 10 and 11
   assert.equal(await page.evaluate(() => location.hash), '#logs', 'the address still names the run after a new range');
   const kept = {load: await loads(page), ranges: page.seen.ranges.length};
-  await page.locator('a[href="#runs"]:visible').first().click();
+  await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
   await page.goBack();
   await page.waitForFunction(() => document.querySelector('[data-log-page]')?.isConnected);
