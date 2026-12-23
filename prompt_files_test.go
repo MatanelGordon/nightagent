@@ -80,7 +80,7 @@ func TestPromptFilesWalk(t *testing.T) {
 		writeFilesTree(t, root, map[string][]byte{"over.bin": {1}})
 		to := filepath.Join(t.TempDir(), "copy")
 		_, err = filesWalk(root, to, lim)
-		wantFilesError(t, err, "too_large")
+		_ = wantFilesError(t, err, "too_large")
 		if exists(to) {
 			t.Fatal("an oversized folder left a copy")
 		}
@@ -97,7 +97,7 @@ func TestPromptFilesWalk(t *testing.T) {
 			t.Fatalf("depth %d: %v", filesMaxDepth, err)
 		}
 		writeFilesTree(t, filepath.Join(at, "one-more"), map[string][]byte{"deep.txt": []byte("deep")})
-		wantFilesError(t, func() error {
+		_ = wantFilesError(t, func() error {
 			_, err := filesWalk(root, filepath.Join(t.TempDir(), "copy"), filesLimits{MaxCount: 10, MaxBytes: 100})
 			return err
 		}(), "too_deep")
@@ -134,7 +134,7 @@ func TestPromptFilesWalk(t *testing.T) {
 			t.Fatalf("%d-byte path: %v", filesMaxPath, err)
 		}
 		writePathFixture(pathOfLength(filesMaxPath+1), []byte("bad"))
-		wantFilesError(t, func() error {
+		_ = wantFilesError(t, func() error {
 			_, err := filesWalk(root, filepath.Join(t.TempDir(), "copy"), filesLimits{MaxCount: 10, MaxBytes: 100})
 			return err
 		}(), "bad_name")
@@ -155,7 +155,7 @@ func TestPromptFilesWalk(t *testing.T) {
 				}
 				must(t, os.Symlink(target.target, filepath.Join(root, "link")))
 				to := filepath.Join(t.TempDir(), "copy")
-				wantFilesError(t, func() error { _, err := filesWalk(root, to, filesLimits{MaxCount: 10, MaxBytes: 100}); return err }(), "link")
+				_ = wantFilesError(t, func() error { _, err := filesWalk(root, to, filesLimits{MaxCount: 10, MaxBytes: 100}); return err }(), "link")
 				if exists(to) {
 					t.Fatal("a linked tree left a copy")
 				}
@@ -164,7 +164,7 @@ func TestPromptFilesWalk(t *testing.T) {
 		root, actual := filepath.Join(t.TempDir(), "link"), filepath.Join(t.TempDir(), "actual")
 		must(t, os.Mkdir(actual, 0750))
 		must(t, os.Symlink(actual, root))
-		wantFilesError(t, func() error {
+		_ = wantFilesError(t, func() error {
 			_, err := filesWalk(root, filepath.Join(t.TempDir(), "copy"), filesLimits{MaxCount: 10, MaxBytes: 100})
 			return err
 		}(), "link")
@@ -177,7 +177,7 @@ func TestPromptFilesWalk(t *testing.T) {
 		if err := syscall.Mkfifo(fifo, 0600); err != nil {
 			t.Skipf("FIFO unsupported: %v", err)
 		}
-		wantFilesError(t, func() error {
+		_ = wantFilesError(t, func() error {
 			_, err := filesWalk(root, filepath.Join(t.TempDir(), "copy"), filesLimits{MaxCount: 10, MaxBytes: 100})
 			return err
 		}(), "special")
@@ -186,8 +186,8 @@ func TestPromptFilesWalk(t *testing.T) {
 		if err != nil {
 			t.Skipf("Unix socket unsupported: %v", err)
 		}
-		defer listener.Close()
-		wantFilesError(t, func() error {
+		defer func() { _ = listener.Close() }()
+		_ = wantFilesError(t, func() error {
 			_, err := filesWalk(root, filepath.Join(t.TempDir(), "copy"), filesLimits{MaxCount: 10, MaxBytes: 100})
 			return err
 		}(), "special")
@@ -206,7 +206,7 @@ func TestPromptFilesWalk(t *testing.T) {
 			}
 			t.Fatal(err)
 		}
-		wantFilesError(t, func() error {
+		_ = wantFilesError(t, func() error {
 			_, err := filesWalk(root, filepath.Join(t.TempDir(), "copy"), filesLimits{MaxCount: 10, MaxBytes: 100})
 			return err
 		}(), "bad_name")
@@ -257,7 +257,7 @@ func TestPromptFilesWalk(t *testing.T) {
 			return n, err
 		}
 		to := filepath.Join(t.TempDir(), "copy")
-		wantFilesError(t, func() error { _, err := filesWalk(root, to, filesLimits{MaxCount: 10, MaxBytes: 100}); return err }(), "unreadable")
+		_ = wantFilesError(t, func() error { _, err := filesWalk(root, to, filesLimits{MaxCount: 10, MaxBytes: 100}); return err }(), "unreadable")
 		if exists(to) {
 			t.Fatal("a changing file left a copy")
 		}
@@ -276,7 +276,7 @@ func TestPromptFilesWalk(t *testing.T) {
 			return original(dst, src)
 		}
 		_, err := filesWalk(root, to, filesLimits{MaxCount: 2, MaxBytes: 2})
-		wantFilesError(t, err, "link")
+		_ = wantFilesError(t, err, "link")
 		if exists(to) {
 			t.Fatal("copied through a link")
 		}
@@ -302,7 +302,7 @@ func TestPromptFilesResolve(t *testing.T) {
 		}
 	}
 	must(t, os.Symlink("/", filepath.Join(root, "nested", "link")))
-	wantFilesError(t, func() error { _, err := filesResolve(root, "nested/link/etc/passwd"); return err }(), "link")
+	_ = wantFilesError(t, func() error { _, err := filesResolve(root, "nested/link/etc/passwd"); return err }(), "link")
 }
 
 func TestPromptFilesStore(t *testing.T) {
@@ -317,7 +317,7 @@ func TestPromptFilesStore(t *testing.T) {
 	}
 	must(t, put("dir/a", "abcd"))
 	must(t, put("b", "xyz"))
-	wantFilesError(t, put("dir/a", "larger"), "too_large")
+	_ = wantFilesError(t, put("dir/a", "larger"), "too_large")
 	list, err := store.ListFiles(ctx, name)
 	must(t, err)
 	if !inboxFiles(s).HasFiles(name) || !slices.Equal(list, []fileItem{{"b", 3}, {"dir/a", 4}}) {
@@ -361,11 +361,11 @@ func TestPromptFilesStorePaths(t *testing.T) {
 		{name, "link/file", "link"}, {name, "link", "link"}, {"linked.md", "file", "link"},
 		{"../escape.md", "file", "bad_name"},
 	} {
-		wantFilesError(t, store.PutFile(ctx, tc.name, tc.rel, strings.NewReader("new"), 4), tc.why)
-		wantFilesError(t, store.RemoveFiles(ctx, tc.name, tc.rel), tc.why)
+		_ = wantFilesError(t, store.PutFile(ctx, tc.name, tc.rel, strings.NewReader("new"), 4), tc.why)
+		_ = wantFilesError(t, store.RemoveFiles(ctx, tc.name, tc.rel), tc.why)
 	}
-	wantFilesError(t, store.MoveFiles(ctx, name, "other.md"), "link")
-	wantFilesError(t, store.RemoveFiles(ctx, name, ""), "link")
+	_ = wantFilesError(t, store.MoveFiles(ctx, name, "other.md"), "link")
+	_ = wantFilesError(t, store.RemoveFiles(ctx, name, ""), "link")
 	if data, err := os.ReadFile(filepath.Join(outside, "file")); err != nil || string(data) != "keep" {
 		t.Fatalf("outside file changed: %q, %v", data, err)
 	}

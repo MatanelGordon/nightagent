@@ -87,7 +87,7 @@ func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw [
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp)
+	defer func() { _ = os.Remove(tmp) }()
 	if err = ctx.Err(); err != nil {
 		return err
 	}

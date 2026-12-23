@@ -175,7 +175,7 @@ func openQueueAPIPrompt(s *settings, id string) (*os.File, fs.FileInfo, error) {
 	}
 	after, err := f.Stat()
 	if err != nil || !after.Mode().IsRegular() || !os.SameFile(before, after) {
-		f.Close()
+		_ = f.Close()
 		if err == nil {
 			err = errRefused
 		}
@@ -189,7 +189,7 @@ func readQueueAPIPrompt(s *settings, entry queueEntry) ([]byte, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if info.Size() > maxRequestBytes {
 		return nil, true, nil
 	}
