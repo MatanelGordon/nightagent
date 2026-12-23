@@ -391,14 +391,8 @@ module.exports = {
     const night = madeNight();
     const flows = [...Object.entries(FLOWS).map(([name, flow]) => [name, () => flow(t, night)]),
       ...[1440, 390].flatMap(width => Object.entries(AT_BOTH_WIDTHS).map(([name, flow]) => [name, () => flow(t, width, night), width]))];
-    for (const [name, flow, width] of flows) {
-      if (only.size && !only.has(name)) continue;
-      try {
-        await flow();
-      } catch (error) {
-        error.message = name + (width ? ' at ' + width + ' pixels' : '') + ': ' + error.message;
-        throw error;
-      }
-    }
+    await t.runFlows(flows
+      .filter(([name]) => !only.size || only.has(name))
+      .map(([name, flow, width]) => ({name: name + (width ? ' at ' + width + ' pixels' : ''), run: flow})));
   }
 };

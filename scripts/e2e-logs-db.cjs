@@ -314,14 +314,9 @@ const FLOWS = {loadFrom, race, newRange, refill, wasm, trailing, bytes, sources,
 module.exports = {
   settings: {schedule: {timezone: ZONE}},
   async run(t) {
-    for (const [name, flow] of Object.entries(FLOWS)) {
-      if (only.size && !only.has(name)) continue;
-      try {
-        await flow(t);
-      } catch (error) {
-        error.message = name + ': ' + error.message;
-        throw error;
-      }
-    }
+    const flows = Object.entries(FLOWS)
+      .filter(([name]) => !only.size || only.has(name))
+      .map(([name, flow]) => ({name, run: () => flow(t)}));
+    await t.runFlows(flows);
   }
 };

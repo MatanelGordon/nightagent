@@ -16,6 +16,7 @@
 //     page({width, ...}) a new page, 1440 or 390 pixels wide, in a context of its own (the rest goes to
 //                        browser.newContext). Its console errors fail the part, except those of allow()
 //     allow(pattern)     accepts console errors that match from now on, such as a refusal the test provokes
+//     runFlows(flows)    runs independent {name, run} flows, reporting all failures and closing their pages
 //     sideways(page)     fails if the page can be scrolled sideways
 //     shot(page, name)   a screenshot in NIGHTAGENT_SCREENSHOTS, or else docs/screenshots
 
@@ -144,6 +145,23 @@ async function harness(name, browser, ports) {
       });
       return page;
     },
+    async runFlows(flows) {
+      const failures = [];
+      for (const flow of flows) {
+        try {
+          await flow.run();
+        } catch (caught) {
+          const error = caught instanceof Error ? caught : new Error(String(caught));
+          error.message = flow.name + ': ' + error.message;
+          console.error('FAIL ' + (error.stack || error));
+          failures.push(flow.name);
+        } finally {
+          const open = contexts.splice(0);
+          for (const context of open) await context.close().catch(() => {});
+        }
+      }
+      if (failures.length) throw new Error('Failed flows:\n' + failures.map(name => '- ' + name).join('\n'));
+    },
     async sideways(page) {
       const layout = await page.evaluate(() => ({
         fits: document.documentElement.scrollWidth <= innerWidth,
@@ -163,7 +181,7 @@ async function harness(name, browser, ports) {
     }
   };
   t.finish = async () => {
-    for (const context of contexts) await context.close().catch(() => {});
+    for (const context of contexts.splice(0)) await context.close().catch(() => {});
     await end(service?.child);
     await end(model.child);
     await rm(dir, {recursive: true, force: true});
