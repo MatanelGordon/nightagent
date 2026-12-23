@@ -194,6 +194,21 @@ describe('Logs filters', () => {
     await vi.advanceTimersByTimeAsync(300);
     expect(change).toHaveBeenCalledOnce();
   });
+
+  it('shows pending search text as SQL without canceling the list update', async () => {
+    vi.useFakeTimers();
+    const change = vi.fn();
+    const showSql = vi.fn();
+    render(Filters, { value: {}, onchange: change, onshowSql: showSql });
+    const search = screen.getByRole('searchbox', { name: 'Search the rows' });
+    await fireEvent.input(search, { target: { value: 'failed' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Show as SQL' }));
+
+    expect(showSql).toHaveBeenCalledWith({ text: 'failed' });
+    expect(change).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(change).toHaveBeenCalledWith({ text: 'failed' });
+  });
 });
 
 describe('Logs list', () => {
