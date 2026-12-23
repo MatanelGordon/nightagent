@@ -43,3 +43,30 @@
 ## QUESTION
 
 - Confirm after review that Phase 2 should keep the prompt-files-compatible `effectiveWith(path, stored, contextSet, sources)` signature introduced here.
+
+# Gates: sources phase 2, p2-api
+
+- [x] Source CRUD enforces `If-Match`, masks secrets, respects environment locks, and records redacted `settings.changed` fields.
+      CHECK: make test-only TESTS="TestSourcesAPI"
+      EVIDENCE: 2026-12-23, the new test first failed on the Phase 1 route stub, then the exact CHECK passed.
+- [x] Draft source tests do not hold the engine lock, so a slow memory source does not delay status requests.
+      CHECK: make test-only TESTS="TestSourcesAPITest"
+      EVIDENCE: 2026-12-23, the new test first timed out waiting for the unimplemented check, then the exact CHECK passed.
+- [x] Per-source prompt APIs use the listing cache while the default `/api/prompts` workflow remains unchanged.
+      CHECK: make test-only TESTS="TestSourcesAPIPrompts TestHTTPWorkflow"
+      EVIDENCE: 2026-12-23, the new source prompt test first received 404 from the absent route; after implementation the exact CHECK passed on its first post-change run.
+- [ ] Doctor checks enabled sources and the sources HTTP API is documented, with the complete repository suite green.
+      CHECK: make test
+
+## NOTES (p2-api)
+
+- Phase 2 keeps the landed prompt-files-compatible `effectiveWith(path, stored, contextSet, sources)` signature.
+- Source mutations preserve stored values for environment-locked keys; API reads show the effective value and the locking variable.
+- Draft tests copy settings under the lock, then open and check the source after releasing it; masked saved secrets are filled before the check.
+- Remote prompt listings share the cache in `source_waiting.go`; source mutations and settings changes invalidate it, and `default` delegates to the original prompt handlers.
+- `doctor` and `docs/API.md` are complete, but their gate cannot be checked because the Phase 1 `TestSourceIntegration/route_stub_and_polls` still requires the replaced 404 stub. That test is outside p2-api's file-map rows.
+- The first critical `make test` also reached the package's 10-minute timeout under concurrent CPU-pressure runs. It timed out in `TestRecurringDispatchSkipsOverlap/end_of_the_run_recorded_after_a_restart`; the stack was in `File.Sync` from `engine.persist`, outside p2-api's area.
+
+## BLOCKED (p2-api)
+
+- `source_integration_test.go:20` must stop expecting `/api/sources` and `/api/sources/default/prompts` to return the Phase 1 stub's 404. The p2 API correctly returns 200, but this worker cannot edit that Phase 1 test under the exact file-map allowlist.
