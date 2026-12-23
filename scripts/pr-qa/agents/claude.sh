@@ -47,16 +47,17 @@ cd "$root"
 status=0
 "$claude" "${args[@]}" <"$brief" >"$state/agent.jsonl" 2>"$state/agent.log" || status=$?
 
-# The stream ends with a result message: the report, the turns and the cost.
-node - "$state/agent.jsonl" "$report" "$state/usage.json" "$("$claude" --version 2>/dev/null || true)" <<'JS'
-const {readFileSync, writeFileSync} = require('node:fs');
-const [log, report, usage, version] = process.argv.slice(2);
+# The stream ends with a result message: the report, the turns and the cost. Why there is no report
+# goes to agent.log, which run.sh scrubs before it shows any of it.
+node - "$state/agent.jsonl" "$report" "$state/usage.json" "$("$claude" --version 2>/dev/null || true)" "$state/agent.log" <<'JS'
+const {appendFileSync, readFileSync, writeFileSync} = require('node:fs');
+const [log, report, usage, version, errors] = process.argv.slice(2);
 const messages = readFileSync(log, 'utf8').split('\n').filter(Boolean).flatMap(line => {
   try { return [JSON.parse(line)]; } catch { return []; }
 });
 const result = messages.findLast(message => message.type === 'result');
 writeFileSync(usage, JSON.stringify({version: 'Claude Code ' + version.split(' ')[0], turns: result?.num_turns, cost_usd: result?.total_cost_usd}) + '\n');
 if (result && !result.is_error && result.result) writeFileSync(report, result.result.trim() + '\n');
-else console.error('pr-qa: Claude Code ended without a report: ' + String(result?.result || result?.subtype || 'no result message').slice(0, 300));
+else appendFileSync(errors, 'pr-qa: Claude Code ended without a report: ' + String(result?.result || result?.subtype || 'no result message').slice(0, 300) + '\n');
 JS
 exit "$status"
