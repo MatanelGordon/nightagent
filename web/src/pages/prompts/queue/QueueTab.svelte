@@ -23,6 +23,8 @@
   let originalName = '';
   let originalContent = '';
   let detailETag = '';
+  let conflict: { current: QueueEntryDetail; etag: string } | null = null;
+  let entryUnavailable = false;
   let saving = false;
   let removeOpen = false;
   let leaveOpen = false;
@@ -64,6 +66,8 @@
   async function open(entry: QueueEntry) {
     detailLoading = true;
     detailError = '';
+    conflict = null;
+    entryUnavailable = false;
     removeOpen = false;
     try {
       const loaded = await getQueueEntry(entry.id);
@@ -80,6 +84,8 @@
   function finishClose() {
     detail = null;
     detailError = '';
+    conflict = null;
+    entryUnavailable = false;
     removeOpen = false;
   }
 
@@ -123,22 +129,61 @@
     }
   }
 
-  async function reloadConflictDetail() {
-    if (!detail) return;
+  async function reloadConflictDetail(): Promise<'unchanged' | 'changed' | 'unavailable'> {
+    if (!detail) return 'unavailable';
     const id = detail.id;
-    await onrefresh();
-    const loaded = await getQueueEntry(id);
-    if (detail?.id !== id) return;
-    detail = loaded.value;
-    detailETag = loaded.etag || detailETag;
-    name = detail.name;
-    content = detail.content ?? '';
+    const startedName = originalName;
+    const startedContent = originalContent;
+    const refreshed = await onrefresh();
+    try {
+      const loaded = await getQueueEntry(id);
+      if (detail?.id !== id) return 'unavailable';
+      const latestName = loaded.value.name;
+      const latestContent = loaded.value.content ?? '';
+      detailETag = loaded.etag || (refreshed ? `"${refreshed.revision}"` : detailETag);
+      if (latestName === startedName && latestContent === startedContent) {
+        detail = loaded.value;
+        return 'unchanged';
+      }
+      if (name === startedName) name = latestName;
+      if (content === startedContent) content = latestContent;
+      originalName = latestName;
+      originalContent = latestContent;
+      conflict = { current: loaded.value, etag: detailETag };
+      detail = { ...loaded.value, content: detail.content };
+      return 'changed';
+    } catch (caught) {
+      if (caught instanceof QueueClientError && caught.status === 404 && detail?.id === id) {
+        conflict = null;
+        entryUnavailable = true;
+        return 'unavailable';
+      }
+      throw caught;
+    }
+  }
+
+  function useLatestConflict() {
+    if (!conflict) return;
+    detail = conflict.current;
+    detailETag = conflict.etag;
+    name = conflict.current.name;
+    content = conflict.current.content ?? '';
     originalName = name;
     originalContent = content;
+    conflict = null;
+    detailError = '';
+  }
+
+  function keepConflictDraft() {
+    if (!conflict || !detail) return;
+    detail = { ...conflict.current, content: detail.content };
+    detailETag = conflict.etag;
+    conflict = null;
+    detailError = '';
   }
 
   async function save() {
-    if (!detail || !queue) return;
+    if (!detail || !queue || conflict || entryUnavailable) return;
     const id = detail.id;
     const submittedName = name;
     const submittedContent = content;
@@ -157,15 +202,17 @@
       detailError = messageFor(caught);
       if (caught instanceof QueueClientError && (caught.code === 'queue_changed' || caught.code === 'not_last_step')) {
         try {
-          await reloadConflictDetail();
-          detailError = 'The queue changed in another tab. The latest saved prompt is shown; reapply your changes before saving.';
+          const result = await reloadConflictDetail();
+          if (result === 'unchanged') detailError = messageFor(caught);
+          else if (result === 'changed') detailError = 'This prompt changed while you were editing. Choose which version to keep.';
+          else detailError = 'This queued prompt is no longer in the queue. It may have started or been removed. Your draft is still shown.';
         } catch (reloadCaught) { detailError = messageFor(reloadCaught); }
       }
     } finally { saving = false; }
   }
 
   async function remove() {
-    if (!detail || !queue) return;
+    if (!detail || !queue || conflict || entryUnavailable) return;
     saving = true;
     detailError = '';
     try {
@@ -231,7 +278,15 @@
     {#if detail.content !== null}
       <label class="field mt-3 block"><span class="label">Prompt text</span><textarea class="input mt-1 min-h-[300px] resize-y bg-ink-950 py-3 font-mono text-[12px] leading-[1.65]" bind:value={content}></textarea></label>
     {:else}<p class="mt-3 text-muted">This prompt is not UTF-8 or is over 8 MiB, so it can be downloaded but not edited here.</p>{/if}
-    <div class="mt-4 flex flex-wrap gap-2"><button type="button" class="btn-primary" disabled={saving} on:click={save}>Save changes</button><a class="btn" href={detail.links.raw} download>Download original</a><button type="button" class="btn-quiet text-bad" disabled={saving} on:click={() => removeOpen = true}>Remove from queue</button></div>
+    {#if conflict}
+      <section class="panel mt-4 p-4" aria-labelledby="queue-conflict-title">
+        <h3 id="queue-conflict-title" class="font-semibold">This prompt changed while you were editing</h3>
+        <p class="mt-1 text-muted">Another tab saved this version. Choose which version to keep.</p>
+        <dl class="kv mt-3"><dt>Queued file name</dt><dd class="break-all font-mono">{conflict.current.name}</dd><dt>Prompt text</dt><dd><pre class="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px]">{conflict.current.content ?? 'Not editable'}</pre></dd></dl>
+        <div class="mt-4 flex flex-wrap gap-2"><button type="button" class="btn" on:click={useLatestConflict}>Use latest version</button><button type="button" class="btn" on:click={keepConflictDraft}>Keep mine</button></div>
+      </section>
+    {/if}
+    <div class="mt-4 flex flex-wrap gap-2"><button type="button" class="btn-primary" disabled={saving || conflict !== null || entryUnavailable} on:click={save}>Save changes</button><a class="btn" href={detail.links.raw} download>Download original</a><button type="button" class="btn-quiet text-bad" disabled={saving || conflict !== null || entryUnavailable} on:click={() => removeOpen = true}>Remove from queue</button></div>
     {#if removeOpen}
       <div class="float mt-4 p-4" role="alertdialog" aria-label="Remove queued prompt">
         <h3 class="font-semibold">Remove {detail.name}?</h3>

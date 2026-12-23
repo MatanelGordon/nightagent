@@ -68,6 +68,7 @@
 - A long log opens at its end. Characters are no longer cut in half between updates.
 - A slow browser can no longer hold up the runs, and one unanswered request no longer stops the updates.
 - Text typed while a prompt is being saved is no longer lost.
+- A queue edit conflict keeps the draft. If that prompt also changed, the editor shows the saved version and asks whether to use it or keep the draft before another save.
 - Choose the harness. The new `harness` section holds the whole command, so NightAgent can run Claude Code, Codex, Copilot, Pi or your own script. Settings has a button that fills in each one.
 - `harness.extra_args` adds flags such as `--dangerously-skip-permissions` to every run. In Settings you type them as words, with quotes around spaces. `{extra_args}` picks their place in the command.
 - `harness.resume_command` sets the whole command for a saved session. Codex needs this.
