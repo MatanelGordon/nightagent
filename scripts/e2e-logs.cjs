@@ -26,6 +26,7 @@ const net = require('node:net');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
 
 const root = path.resolve(__dirname, '..');
 const screenshots = process.env.NIGHTAGENT_SCREENSHOTS || path.join(root, 'docs', 'screenshots');
@@ -158,7 +159,7 @@ async function harness(name, browser, ports) {
     async shot(page, file) {
       await mkdir(screenshots, {recursive: true});
       await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0, 0); });
-      await page.screenshot({path: path.join(screenshots, file + '.png'), fullPage: true, animations: 'disabled'});
+      await page.screenshot({path: path.join(screenshots, file + '.png'), fullPage: true, animations: 'disabled', style: DOCUMENTATION_SCREENSHOT_STYLE});
     }
   };
   t.finish = async () => {

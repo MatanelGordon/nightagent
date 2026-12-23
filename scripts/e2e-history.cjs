@@ -6,6 +6,7 @@ const {mkdir, mkdtemp, readFile, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
 
 const root = path.resolve(__dirname, '..');
 const startPort = Number(process.env.NIGHTAGENT_E2E_HISTORY_PORT || 18120);
@@ -185,6 +186,7 @@ async function checkCombination(browser, basePath, width, port) {
         path: path.join(screenshots, 'history-desktop.png'),
         fullPage: true,
         animations: 'disabled',
+        style: DOCUMENTATION_SCREENSHOT_STYLE,
       });
     }
 

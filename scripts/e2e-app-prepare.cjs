@@ -7,6 +7,7 @@ const {homedir, tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
 const {desktopSchedules, phoneSchedules} = require('./e2e-schedules.cjs');
+const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
 
 const root = path.resolve(__dirname, '..');
 const port = process.env.NIGHTAGENT_E2E_PORT || '18080';
@@ -123,6 +124,7 @@ async function main() {
         path: path.join(screenshots, name + '.png'),
         fullPage: true,
         animations: 'disabled',
+        style: DOCUMENTATION_SCREENSHOT_STYLE,
       });
     };
     const noOverflow = async (name) =>
