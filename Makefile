@@ -1,12 +1,13 @@
 GO ?= go
 NODE ?= node
+BASE_REF ?= origin/main
 GOCACHE ?= $(CURDIR)/build/go-cache
 export GOCACHE
 export GOPROXY = off
 export GOSUMDB = off
 export GOTOOLCHAIN = local
 
-.PHONY: build fixtures test test-only test-race event-docs e2e e2e-logs docker-e2e dist toolchains offline-check lint lint-all lint-test fmt hooks
+.PHONY: build fixtures test test-scripts test-only test-race test-changed event-docs e2e e2e-logs docker-e2e dist toolchains offline-check lint lint-all lint-test fmt hooks
 
 build:
 	mkdir -p build
@@ -19,16 +20,27 @@ fixtures:
 
 test: fixtures
 	GO="$(GO)" TESTARGS="$(TESTARGS)" sh scripts/test-parallel.sh
-	sh scripts/test-parallel_test.sh
 	for file in web/*.js scripts/*.cjs; do $(NODE) --check "$$file" || exit 1; done
+
+test-scripts:
+	GO="$(GO)" sh scripts/test-parallel_test.sh
+	GO="$(GO)" sh scripts/changed-tests_test.sh
 
 # Go tests whose names begin with these words: make test-only TESTS="TestFullNight TestLogSettings"
 test-only: fixtures
-	GO="$(GO)" TESTARGS="$(TESTARGS)" sh scripts/run-tests.sh $(TESTS)
+	GO="$(GO)" sh scripts/run-tests.sh $(TESTS)
 
 # The same with the race detector, which needs a C compiler.
 test-race: fixtures
-	CGO_ENABLED=1 GO="$(GO)" TESTARGS="$(TESTARGS)" sh scripts/run-tests.sh -race $(TESTS)
+	CGO_ENABLED=1 GO="$(GO)" sh scripts/run-tests.sh -race $(TESTS)
+
+test-changed: fixtures
+	@tests="$$(GO="$(GO)" sh scripts/changed-tests.sh "$(BASE_REF)")"; \
+	if [ -z "$$tests" ]; then echo "no changed Go tests"; exit 0; fi; \
+	if printf '%s\n' "$$tests" | grep -Ev '^[A-Za-z0-9_]+$$'; then echo "changed-tests returned an unsafe name" >&2; exit 2; fi; \
+	pattern="$$(printf '%s\n' "$$tests" | paste -sd '|' -)"; \
+	echo "running changed Go tests 20 times with the race detector: $$(printf '%s' "$$tests" | tr '\n' ' ')"; \
+	CGO_ENABLED=1 GO="$(GO)" TEST_COMPILE_FLAGS=-race TEST_COUNT=20 TEST_FILTER="^($$pattern)$$" sh scripts/test-parallel.sh
 
 # Writes docs/EVENTS.md again from the registry in events.go and eventslogs.go.
 event-docs:

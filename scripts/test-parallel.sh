@@ -1,120 +1,229 @@
 #!/bin/sh
 # Compiles this package's tests once, then runs each top-level test in the next
-# available worker. A process per test isolates the package globals.
+# available process. A process per test isolates the package globals.
 set -eu
+# Trap handlers are called indirectly by the shell.
+# shellcheck disable=SC2317
+
+if [ "${1:-}" = "--single-test" ]; then
+  name=$2
+  index=$3
+  out=$TEST_PARALLEL_WORK/output.$index
+  meta=$TEST_PARALLEL_WORK/meta.$index
+  pidfile=$TEST_PARALLEL_WORK/pid.$index
+  stop_single() {
+    trap - HUP INT TERM
+    if [ -f "$pidfile" ]; then
+      pid=$(sed -n '1p' "$pidfile")
+      kill -TERM "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+    fi
+    exit 130
+  }
+  trap 'stop_single' HUP INT TERM
+  set +e
+  # TESTARGS accepts compiled-test flags such as -test.short. Selection and
+  # the process time limit remain owned by this runner.
+  # shellcheck disable=SC2086
+  "$TEST_PARALLEL_BINARY" $TESTARGS -test.v -test.run "^${name}\$" \
+    -test.count="$TEST_COUNT" -test.timeout="$TEST_TIMEOUT" >"$out" 2>&1 &
+  pid=$!
+  printf '%s\n' "$pid" >"$pidfile"
+  wait "$pid"
+  rc=$?
+  set -e
+  rm -f "$pidfile"
+  stats=$(awk -v name="$name" '
+		function verdict(kind, prefix, at, rest) {
+			prefix = "--- " kind ": " name
+			at = index($0, prefix)
+			if (!at) return 0
+			rest = substr($0, at + length(prefix))
+			if (rest != "" && substr(rest, 1, 1) != " ") return 0
+			count++
+			if (kind == "FAIL") failed++
+			if (kind == "SKIP") skipped++
+			if (match(rest, /\([0-9.]+s\)/)) {
+				seconds = substr(rest, RSTART + 1, RLENGTH - 3)
+				total += seconds
+			}
+			return 1
+		}
+		{ if (!verdict("PASS") && !verdict("FAIL")) verdict("SKIP") }
+		END { printf "%d\t%d\t%d\t%.6f", count + 0, failed + 0, skipped + 0, total + 0 }
+	' "$out")
+  printf '%s\t%s\t%s\n' "$name" "$rc" "$stats" >"$meta"
+  progress=$(awk -F '\t' -v count="$TEST_COUNT" '
+	{
+		state = "ok"
+		if ($2 != 0 || $3 != count || $4 != 0) state = "FAIL"
+		else if ($5 == count) state = "skip"
+		printf "%s %s %.2fs", $1, state, $6
+	}
+  ' "$meta")
+  printf '%s\n' "$progress"
+  exit 0
+fi
 
 GO=${GO:-go}
 JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)}
 TEST_FILTER=${TEST_FILTER:-.*}
 TEST_TIMEOUT=${TEST_TIMEOUT:-10m}
+TEST_COUNT=${TEST_COUNT:-1}
 TESTARGS=${TESTARGS:-}
+TEST_COMPILE_FLAGS=${TEST_COMPILE_FLAGS:-}
 
-case $JOBS in
-	''|*[!0-9]*|0)
-		echo "JOBS must be a positive integer" >&2
-		exit 2
-		;;
+case $JOBS:$TEST_COUNT in
+  *[!0-9:]* | 0:* | *:0 | :* | *:)
+    echo "JOBS and TEST_COUNT must be positive integers" >&2
+    exit 2
+    ;;
 esac
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/nightagent-tests.XXXXXX")
-trap 'rm -rf "$work"' EXIT HUP INT TERM
+xargs_pid=
+# Called by the EXIT trap.
+# shellcheck disable=SC2317
+cleanup() { rm -rf "$work"; }
+# Called by the signal traps.
+# shellcheck disable=SC2317
+stop_all() {
+  trap - HUP INT TERM
+  echo "parallel test run interrupted" >&2
+  if [ -n "$xargs_pid" ]; then
+    kill -TERM "$xargs_pid" 2>/dev/null || true
+  fi
+  for pidfile in "$work"/pid.*; do
+    [ -f "$pidfile" ] || continue
+    pid=$(sed -n '1p' "$pidfile")
+    kill -TERM "$pid" 2>/dev/null || true
+  done
+  if [ -n "$xargs_pid" ]; then
+    wait "$xargs_pid" 2>/dev/null || true
+  fi
+  exit 130
+}
+trap 'cleanup' EXIT
+trap 'stop_all' HUP INT TERM
+
 binary=$work/nightagent.test
 listed=$work/listed
 all=$work/all
-queue=$work/queue
-next=$work/next
 results=$work/results
-queue_lock=$work/queue.lock
-output_lock=$work/output.lock
+start=$(date +%s)
 
 # Test any non-root packages normally. The root package is compiled below, with
 # the vet checks that go test enables by default, without compiling it twice.
 root_package=$($GO list -mod=vendor .)
 other_packages=$($GO list -mod=vendor ./... | awk -v root="$root_package" '$0 != root')
 if [ -n "$other_packages" ]; then
-	$GO test -mod=vendor -count=1 -v $other_packages
+  # Package paths are newline-separated Go import paths without spaces.
+  # shellcheck disable=SC2086
+  $GO test -mod=vendor -count=1 -v $other_packages
 fi
-$GO test -mod=vendor -c -o "$binary" .
+# TEST_COMPILE_FLAGS is a list of go test flags, currently -race or empty.
+# shellcheck disable=SC2086
+$GO test -mod=vendor $TEST_COMPILE_FLAGS -c -o "$binary" .
 
 "$binary" -test.list '^(Test|Example|Fuzz)' >"$all"
 grep -E '^(Test|Example|Fuzz)[A-Za-z0-9_]*$' "$all" |
-	grep -E "$TEST_FILTER" >"$listed" || true
+  grep -E "$TEST_FILTER" >"$listed" || true
 if [ ! -s "$listed" ]; then
-	echo "no top-level test matches TEST_FILTER=$TEST_FILTER" >&2
-	exit 1
+  echo "no top-level test matches TEST_FILTER=$TEST_FILTER" >&2
+  exit 1
 fi
-cp "$listed" "$queue"
-printf '%s\n' 1 >"$next"
-: >"$results"
-
-lock() {
-	lock_dir=$1
-	while ! mkdir "$lock_dir" 2>/dev/null; do
-		:
-	done
-}
-
-unlock() {
-	rmdir "$1"
-}
-
-worker() {
-	while :; do
-		lock "$queue_lock"
-		line=$(sed -n '1p' "$next")
-		name=$(sed -n "${line}p" "$queue")
-		if [ -n "$name" ]; then
-			printf '%s\n' "$((line + 1))" >"$next"
-		fi
-		unlock "$queue_lock"
-		[ -n "$name" ] || return 0
-
-		out=$work/output.$line
-		set +e
-		# TESTARGS accepts compiled-test flags such as -test.short. Selection and
-		# the ten-minute process limit remain owned by this runner.
-		"$binary" $TESTARGS -test.v -test.run "^${name}\$" -test.timeout="$TEST_TIMEOUT" >"$out" 2>&1
-		rc=$?
-		set -e
-		verdicts=$(grep -Ec "^--- (PASS|FAIL): ${name}( |$)" "$out" || true)
-		verdict=$(sed -n "s/^--- \(PASS\|FAIL\): ${name}\( .*\)\{0,1\}$/\1/p" "$out")
-		[ "$verdicts" -eq 1 ] || verdict=MISSING
-
-		lock "$output_lock"
-		cat "$out"
-		printf '%s\t%s\t%s\t%s\n' "$name" "$rc" "$verdicts" "$verdict" >>"$results"
-		unlock "$output_lock"
-	done
-}
-
-workers=0
-pids=
-while [ "$workers" -lt "$JOBS" ]; do
-	worker &
-	pids="$pids $!"
-	workers=$((workers + 1))
-done
-
-worker_failed=0
-for pid in $pids; do
-	if ! wait "$pid"; then
-		worker_failed=1
-	fi
-done
-
 expected=$(wc -l <"$listed" | tr -d ' ')
+echo "running $expected top-level tests in $JOBS processes"
+
+TEST_PARALLEL_WORK=$work
+TEST_PARALLEL_BINARY=$binary
+export TEST_PARALLEL_WORK TEST_PARALLEL_BINARY TESTARGS TEST_COUNT TEST_TIMEOUT
+script=$0
+set +e
+awk '{ print $0, NR }' "$listed" | xargs -P "$JOBS" -n 2 sh "$script" --single-test &
+xargs_pid=$!
+wait "$xargs_pid"
+xargs_rc=$?
+xargs_pid=
+set -e
+
+: >"$results"
+passed_order=$work/passed-order
+failed_order=$work/failed-order
+missing=$work/missing
+: >"$passed_order"
+: >"$failed_order"
+: >"$missing"
+line=1
+while IFS= read -r name; do
+  if [ -f "$work/meta.$line" ]; then
+    cat "$work/meta.$line" >>"$results"
+    if awk -F '\t' -v count="$TEST_COUNT" '$2 != 0 || $3 != count || $4 != 0 { exit 0 } { exit 1 }' "$work/meta.$line"; then
+      printf '%s\n' "$line" >>"$failed_order"
+    else
+      printf '%s\n' "$line" >>"$passed_order"
+    fi
+  else
+    printf '%s\n' "$line" >>"$failed_order"
+    printf '%s\n' "$name" >>"$missing"
+  fi
+  line=$((line + 1))
+done <"$listed"
+
+# Keep each test's full output together. Passing and skipped output comes first,
+# with failures last so the useful diagnostics remain close to the summary.
+for order in "$passed_order" "$failed_order"; do
+  while IFS= read -r index; do
+    if [ -f "$work/output.$index" ]; then
+      cat "$work/output.$index"
+    fi
+  done <"$order"
+done
+
 completed=$(wc -l <"$results" | tr -d ' ')
 verdicts=$(awk -F '\t' '{ total += $3 } END { print total + 0 }' "$results")
+expected_verdicts=$((expected * TEST_COUNT))
 failed=$work/failed
-awk -F '\t' '$2 != 0 || $3 != 1 || $4 != "PASS" { print $1 }' "$results" >"$failed"
+awk -F '\t' -v count="$TEST_COUNT" '$2 != 0 || $3 != count || $4 != 0 { print $1 }' "$results" >"$failed"
+cat "$missing" >>"$failed"
+skipped=$work/skipped
+awk -F '\t' '$5 != 0 { print $1 }' "$results" >"$skipped"
+skipped_count=$(wc -l <"$skipped" | tr -d ' ')
 
-echo "$completed tests run"
-if [ "$worker_failed" -ne 0 ] || [ "$completed" -ne "$expected" ] || [ "$verdicts" -ne "$expected" ] || [ -s "$failed" ]; then
-	if [ -s "$failed" ]; then
-		echo "failed tests: $(tr '\n' ' ' <"$failed" | sed 's/ $//')" >&2
-	fi
-	if [ "$completed" -ne "$expected" ] || [ "$verdicts" -ne "$expected" ]; then
-		echo "expected $expected tests and verdicts, got $completed completed and $verdicts verdicts" >&2
-	fi
-	exit 1
+echo "$completed tests run, $verdicts verdicts"
+if [ "$skipped_count" -eq 0 ]; then
+  echo "0 tests skipped"
+else
+  echo "$skipped_count tests skipped: $(tr '\n' ' ' <"$skipped" | sed 's/ $//')"
 fi
+
+slowest=$work/slowest
+awk -F '\t' '{ printf "%.6f\t%s\n", $6, $1 }' "$results" | sort -nr | head -20 >"$slowest"
+echo "slowest tests"
+awk -F '\t' '{ printf "%.2fs %s\n", $1, $2 }' "$slowest"
+end=$(date +%s)
+wall=$((end - start))
+
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  {
+    echo "## slowest tests"
+    echo
+    echo "| Test | Time |"
+    echo "| --- | ---: |"
+    awk -F '\t' '{ printf "| %s | %.2fs |\n", $2, $1 }' "$slowest"
+    echo
+    echo "$expected top-level tests, $TEST_COUNT run(s) each; total wall time ${wall}s."
+  } >>"$GITHUB_STEP_SUMMARY"
+fi
+
+status=0
+if [ "$xargs_rc" -ne 0 ] || [ "$completed" -ne "$expected" ] || [ "$verdicts" -ne "$expected_verdicts" ] || [ -s "$failed" ]; then
+  status=1
+  if [ -s "$failed" ]; then
+    echo "failed tests: $(tr '\n' ' ' <"$failed" | sed 's/ $//')" >&2
+  fi
+  if [ "$completed" -ne "$expected" ] || [ "$verdicts" -ne "$expected_verdicts" ]; then
+    echo "expected $expected tests and $expected_verdicts verdicts, got $completed completed and $verdicts verdicts" >&2
+  fi
+fi
+exit "$status"
