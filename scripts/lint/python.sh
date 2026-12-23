@@ -3,6 +3,7 @@
 #   scripts/lint/python.sh [--fix] [--all]
 # See scripts/lint/lib.sh for the contract and the ratchet.
 set -euo pipefail
+# shellcheck source=scripts/lint/lib.sh
 . "$(dirname "$0")/lib.sh"
 
 RUFF_VERSION=0.11.0

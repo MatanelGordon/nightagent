@@ -3,6 +3,7 @@
 #   scripts/lint/shell.sh [--fix] [--all]
 # See scripts/lint/lib.sh for the contract and the ratchet.
 set -euo pipefail
+# shellcheck source=scripts/lint/lib.sh
 . "$(dirname "$0")/lib.sh"
 
 SHELLCHECK_VERSION=0.10.0
@@ -74,7 +75,7 @@ fi
 
 findings() {
   local file
-  # shellcheck's gcc format: path:line:col: severity: message [SCnnnn]
+  # gcc format of the checker: path:line:col: severity: message [SCnnnn]
   "$shellcheck" --format=gcc --external-sources "${files[@]}" 2>&1 | sed -nE 's/^([^:]+):[0-9]+:[0-9]+: [a-z]+: (.*) \[(SC[0-9]+)\]$/\1\t\3\t\2/p' || true
   "$shfmt" -l "${SHFMT_OPTS[@]}" "${files[@]}" | while IFS= read -r file; do
     printf '%s\tformat\tnot formatted by shfmt (make fmt)\n' "$file"

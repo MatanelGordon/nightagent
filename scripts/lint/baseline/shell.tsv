@@ -37,15 +37,9 @@
 1	remote/testdata/fake-claude	format
 1	scripts/check-dist.sh	format
 1	scripts/dist.sh	format
-1	scripts/lint/actions.sh	SC1091
-1	scripts/lint/docker.sh	SC1091
 1	scripts/lint/lib.sh	SC2034
 1	scripts/lint/lib.sh	format
-1	scripts/lint/python.sh	SC1091
 1	scripts/lint/run.sh	format
-1	scripts/lint/shell.sh	SC1009
-1	scripts/lint/shell.sh	SC1072
-1	scripts/lint/shell.sh	SC1073
 1	scripts/run-tests.sh	format
 1	testdata/offline-check.sh	SC2015
 1	testdata/offline-check.sh	format

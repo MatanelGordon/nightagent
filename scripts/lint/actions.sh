@@ -4,6 +4,7 @@
 #   scripts/lint/actions.sh [--all]
 # actionlint has no formatter, so --fix changes nothing here.
 set -euo pipefail
+# shellcheck source=scripts/lint/lib.sh
 . "$(dirname "$0")/lib.sh"
 
 ACTIONLINT_VERSION=1.7.7

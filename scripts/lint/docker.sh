@@ -3,6 +3,7 @@
 #   scripts/lint/docker.sh [--all]
 # hadolint has no formatter, so --fix changes nothing here.
 set -euo pipefail
+# shellcheck source=scripts/lint/lib.sh
 . "$(dirname "$0")/lib.sh"
 
 HADOLINT_VERSION=2.12.0
