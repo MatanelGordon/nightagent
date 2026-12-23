@@ -18,7 +18,11 @@ if [ ${#tools[@]} -eq 0 ]; then
 fi
 failed=()
 for name in "${tools[@]}"; do
-  if [ ! -f "$here/$name.sh" ]; then echo "lint: no linter called $name" >&2; failed+=("$name"); continue; fi
+  if [ ! -f "$here/$name.sh" ]; then
+    echo "lint: no linter called $name" >&2
+    failed+=("$name")
+    continue
+  fi
   bash "$here/$name.sh" "${opts[@]+"${opts[@]}"}" || failed+=("$name")
 done
 if [ ${#failed[@]} -gt 0 ]; then

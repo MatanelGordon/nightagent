@@ -6,6 +6,8 @@
 # LINT_BASE (origin/main unless set) and the untracked ones, so old code is
 # fixed when it is touched. --all checks every tracked file. --fix rewrites
 # files where the tool can (formatters), then reports what is left.
+# LINT_FIX and LINT_ALL are set here and read by the tool scripts that source this file.
+# shellcheck disable=SC2034
 set -euo pipefail
 
 LINT_ROOT=$(git rev-parse --show-toplevel)
@@ -16,7 +18,10 @@ for lint_arg in "$@"; do
   case "$lint_arg" in
     --fix) LINT_FIX=1 ;;
     --all) LINT_ALL=1 ;;
-    *) echo "lint: unknown option $lint_arg (use --fix and --all)" >&2; exit 2 ;;
+    *)
+      echo "lint: unknown option $lint_arg (use --fix and --all)" >&2
+      exit 2
+      ;;
   esac
 done
 cd "$LINT_ROOT"
@@ -45,7 +50,7 @@ lint_files() {
       git diff --name-only --diff-filter=ACMR "$LINT_MERGE_BASE"
       git ls-files --others --exclude-standard
     fi
-  } | grep -E -- "$pattern" | grep -vE -- "$LINT_SKIP" | sort -u | while IFS= read -r file; do
+  } | { grep -E -- "$pattern" || true; } | { grep -vE -- "$LINT_SKIP" || true; } | sort -u | while IFS= read -r file; do
     if [ -f "$file" ]; then printf '%s\n' "$file"; fi
   done
 }
@@ -67,22 +72,32 @@ lint_platform() {
 lint_fetch() {
   local name=$1 version=$2 url=$3 sum=$4 member=${5:-$1}
   if [ "${LINT_USE_PATH:-0}" = 1 ]; then
-    command -v "$name" || { echo "lint: $name is not on PATH" >&2; exit 2; }
+    command -v "$name" || {
+      echo "lint: $name is not on PATH" >&2
+      exit 2
+    }
     return
   fi
   local dir="$LINT_TOOLS/$name-$version" bin
   bin="$dir/$(basename "$member")"
-  if [ -x "$bin" ]; then printf '%s\n' "$bin"; return; fi
+  if [ -x "$bin" ]; then
+    printf '%s\n' "$bin"
+    return
+  fi
   mkdir -p "$dir"
   local tmp
   tmp=$(mktemp -d)
   if ! curl -fsSL --retry 3 -o "$tmp/download" "$url"; then
-    rm -rf "$tmp"; echo "lint: could not download $name $version from $url" >&2; exit 2
+    rm -rf "$tmp"
+    echo "lint: could not download $name $version from $url" >&2
+    exit 2
   fi
   local got
   got=$( (sha256sum "$tmp/download" 2>/dev/null || shasum -a 256 "$tmp/download") | cut -d' ' -f1)
   if [ "$got" != "$sum" ]; then
-    rm -rf "$tmp"; echo "lint: $name $version has SHA-256 $got, expected $sum" >&2; exit 2
+    rm -rf "$tmp"
+    echo "lint: $name $version has SHA-256 $got, expected $sum" >&2
+    exit 2
   fi
   case "$url" in
     *.tar.gz | *.tgz) tar -xzf "$tmp/download" -C "$tmp" && cp "$tmp/$member" "$bin" ;;
