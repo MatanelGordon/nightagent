@@ -4,7 +4,7 @@
 //   node scripts/e2e-logs.cjs         every part
 //   node scripts/e2e-logs.cjs list    one part (make e2e-logs PART=list)
 // Each part gets its own folder, share, service and free ports. NIGHTAGENT_E2E_LOGS_PORT gives a first
-// port instead, from which each part takes two. A part file exports:
+// app port. NIGHTAGENT_E2E_LOGS_MODEL_PORT defaults to the following port. A part file exports:
 //   settings  optional: what its service starts with, merged section by section into the settings below
 //   run(t)    the test. t has
 //     name, root, dir, share, config, port, modelPort
@@ -30,6 +30,7 @@ const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core
 const root = path.resolve(__dirname, '..');
 const screenshots = process.env.NIGHTAGENT_SCREENSHOTS || path.join(root, 'docs', 'screenshots');
 const firstPort = Number(process.env.NIGHTAGENT_E2E_LOGS_PORT || 0);
+const firstModelPort = Number(process.env.NIGHTAGENT_E2E_LOGS_MODEL_PORT || firstPort + 1);
 const PART_FILE = /^e2e-logs-([a-z0-9-]+)\.cjs$/;
 const HEIGHTS = {390: 844, 1440: 1000};
 const READY_MS = 8000;
@@ -193,7 +194,7 @@ async function main() {
   const chosen = wanted ? [wanted] : parts;
   const ports = [];
   for (let i = 0; i < chosen.length; i++) {
-    ports.push(firstPort ? [firstPort + 2 * i, firstPort + 2 * i + 1] : [await freePort(), await freePort()]);
+    ports.push(firstPort ? [firstPort + 2 * i, firstModelPort + 2 * i] : [await freePort(), await freePort()]);
   }
   const browser = await chromium.launch(process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {});
   try {

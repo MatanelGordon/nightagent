@@ -14,8 +14,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { apiURL, requestJSON } from '../../lib/api';
-  import type { Run, StatusResponse } from '../../lib/timeline/run-data';
-  import Empty from '../../lib/ui/Empty.svelte';
+  import type { OutputState, Run, StatusResponse } from '../../lib/timeline/run-data';
   import Icon from '../../lib/ui/Icon.svelte';
   import AskPanel from '../ask/AskPanel.svelte';
   import type { ChatLoop } from '../ask';
@@ -44,12 +43,14 @@
   const { db, page, chat } = engine;
   const EMPTY_COUNTS: CountsResult = { levels: {}, events: {}, runs: {}, steps: {}, total: 0 };
   const DAY = 86_400_000;
+  const openedAt = Date.now();
   let info: Info | null = null;
   let dbState = { ...db.state };
   let counts = EMPTY_COUNTS;
   let filter: LogFilter = sharesEngine ? sharedState.filter : scopedFilter();
   let selected: LogRow | null = null;
   let loading = false;
+  let infoError = '';
   let error = '';
   let note = '';
   let actionNote = '';
@@ -58,9 +59,11 @@
   let following = false;
   let followTimer: number | undefined;
   let infoTimer: number | undefined;
+  let disposed = false;
   let frame: HTMLElement;
   let sqlSlot: HTMLElement;
   let askSlot: HTMLElement;
+  let rawError = '';
   let rawText = '';
   let rawTitle = '';
   let rawRow: LogRow | null = null;
@@ -69,13 +72,26 @@
   let pending: { range: LogRange; filter: LogFilter } | null = null;
   let downloadOpen = false;
   let compact = window.innerWidth < 620;
+  let listRevision = 0;
+  let stepOutputs: Record<string, OutputState> = {};
+  let selectedStepStart = 0;
+  let hiddenSelected = false;
+  let requestedRange: LogRange | null = null;
 
   $: zone = dbState.range?.zone || localStorage.getItem('nightagent.logs.zone') || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  $: range = dbState.range || ({ from: Date.now() - DAY, to: null, app: true, allSteps: true, steps: [], preset: 'day', zone } satisfies LogRange);
+  $: range = dbState.range || ({ from: openedAt - DAY, to: openedAt, app: true, allSteps: true, steps: [], preset: 'day', zone } satisfies LogRange);
+  $: controlRange = requestedRange || pending?.range || range;
+  $: displayedRange = { ...controlRange, ...(following ? { to: null } : {}) };
   $: summary = dbState.load ? `${dbState.rows.toLocaleString('en-US')} ${dbState.rows === 1 ? 'row' : 'rows'} · loaded ${(dbState.bytes / 1_048_576).toFixed(1)} MB` : 'Nothing is loaded yet.';
   $: routeFilter = scope === 'all' ? {} : scopedFilter();
   $: shownFilter = Object.keys(routeFilter).length ? { ...filter, ...routeFilter } : filter;
-  $: if (downloadOpen) void downloadToggle();
+  $: problemsOnly = shownFilter.levels?.length === 2 && shownFilter.levels.includes('error') && shownFilter.levels.includes('warn') && Object.keys(shownFilter).every((key) => key === 'levels');
+  $: newest = Date.parse(String(info?.log?.newest || ''));
+  $: emptyTitle = dbState.rows
+    ? problemsOnly ? 'No problems in this range' : 'No rows match'
+    : `No records between ${shortTime(range.from, zone)} and ${shortTime(range.to ?? Date.now(), zone)}.`;
+  $: emptyDescription = !dbState.rows && Number.isFinite(newest) ? `The newest record is from ${shortTime(newest, zone, true)}.` : '';
+  $: emptyAction = dbState.rows ? problemsOnly ? 'Show everything' : 'Clear filters' : Number.isFinite(newest) ? 'Load around it' : '';
   $: if (sharesEngine) sharedState.view = view;
   $: if (sharesEngine) sharedState.filter = filter;
 
@@ -97,22 +113,24 @@
 
   async function readInfo() {
     try {
-      const [answer, registry] = await Promise.all([
-        requestJSON<Info>('logs', options()), requestJSON<{ events: NonNullable<LogsInfo['events']> }>('logs/events', options())
+      const [answer, registry, status] = await Promise.all([
+        requestJSON<Info>('logs', options()), requestJSON<{ events: NonNullable<LogsInfo['events']> }>('logs/events', options()),
+        requestJSON<StatusResponse>('status?limit=20', options()).catch(() => null)
       ]);
-      info = { ...answer, events: registry.events };
+      stepOutputs = Object.fromEntries((status?.runs || []).flatMap((run) => run.steps.filter((step) => step.output).map((step) => [`${run.id}/${step.name}`, step.output!] as const)));
+      info = { ...answer, events: registry.events, step_outputs: stepOutputs };
       page.setInfo(info);
-      if (info.log?.writable === false) error = `NightAgent cannot write its log${info.log.since ? ` since ${shortTime(info.log.since, answer.timezone || zone)}` : ''}: ${info.log.error || 'unknown error'}`;
+      infoError = info.log?.writable === false ? `NightAgent cannot write its log${info.log.since ? ` since ${shortTime(info.log.since, answer.timezone || zone)}` : ''}: ${info.log.error || 'unknown error'}` : '';
     } catch (caught) {
-      error = caught instanceof Error ? caught.message : String(caught);
+      infoError = caught instanceof Error ? caught.message : String(caught);
     } finally {
-      if (poll) infoTimer = window.setTimeout(readInfo, error ? 5_000 : 60_000);
+      if (poll && !disposed) infoTimer = window.setTimeout(readInfo, infoError ? 5_000 : 60_000);
     }
   }
 
   async function routedRange(): Promise<{ range: LogRange; filter: LogFilter }> {
     const parts = routeParts();
-    const fallback = { range: { from: Date.now() - DAY, to: null, app: true, allSteps: true, steps: [], preset: 'day', zone } as LogRange, filter: {} };
+    const fallback = { range: { from: openedAt - DAY, to: openedAt, app: true, allSteps: true, steps: [], preset: 'day', zone } as LogRange, filter: {} };
     const scoped = parts[0] === 'run' ? parts.length === 2 : parts[0] === 'step' ? parts.length === 3 : false;
     if (!scoped || !parts[1]) return fallback;
     const status = await requestJSON<StatusResponse>('status?limit=20', options());
@@ -130,7 +148,7 @@
   }
 
   async function refreshCounts() {
-    counts = await db.counts(filter).catch(() => EMPTY_COUNTS);
+    counts = await db.counts({}).catch(() => counts);
     sync();
   }
 
@@ -148,6 +166,7 @@
       try {
         const estimate = await requestJSON<{ rows: number; bytes: number }>(`logs/size?${rangeQuery(next)}`, options());
         if (estimate.rows > 100_000 || estimate.bytes > 100 * 1_048_576) {
+          if (requestedRange && requestedRange !== next) return;
           const rows = Math.round(estimate.rows / 1000) * 1000;
           note = `About ${rows.toLocaleString('en-US')} rows, ${Math.round(estimate.bytes / 1_048_576).toLocaleString('en-US')} MB to read on the server.`;
           pending = { range: next, filter: nextFilter };
@@ -169,7 +188,8 @@
     let outcome: Awaited<ReturnType<typeof page.load>> | undefined;
     try {
       const result = outcome = await page.load(next);
-      if (result.reason && result.reason !== 'replaced') {
+      if (result.reason === 'replaced') return result;
+      if (result.reason) {
         const until = result.moreFrom || db.state.moreFrom;
         if (result.reason === 'stopped') note = `Stopped.${until ? ` Loaded up to ${shortTime(until, String(next.zone || zone))}.` : ''}`;
         else if (result.reason === 'cut') note = until ? `Loaded up to ${shortTime(until, String(next.zone || zone))}.` : 'The connection broke off.';
@@ -200,17 +220,59 @@
     } catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
   }
 
-  async function applyFilter(next: LogFilter) {
+  async function applyFilter(next: LogFilter, keepSelected = false) {
     filter = next;
-    selected = null;
-    try { await page.setFilter(filter); await refreshCounts(); }
+    if (!keepSelected) selected = null;
+    actionNote = '';
+    try { await page.setFilter(filter); }
     catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+  }
+
+  function narrow(next: LogFilter) {
+    const events = (next.run || next.session) && filter.events?.length ? { events: filter.events } : {};
+    void applyFilter({ ...events, ...next }, Boolean(next.from || next.to) && !compact);
+  }
+
+  async function selectRow(row: LogRow, hidden = false) {
+    rawError = '';
+    selected = row;
+    hiddenSelected = hidden;
+    selectedStepStart = 0;
+    if (!row.run || !row.step) return;
+    const run = String(row.run).replaceAll("'", "''");
+    const step = String(row.step).replaceAll("'", "''");
+    const answer = await db.query(`select started from steps where run = '${run}' and step = '${step}'`, { owner: 'page', limit: 1 }).catch(() => null);
+    if (selected?.id === row.id) selectedStepStart = Number(answer?.rows[0]?.[0]) || 0;
+  }
+
+  function loadWholeStep(row: LogRow) {
+    if (!row.run || !row.step || !selectedStepStart) return;
+    const run = String(row.run);
+    const step = String(row.step);
+    void load({ ...range, from: selectedStepStart - 60_000, app: true, allSteps: false, steps: [`${run}/${step}`], preset: 'custom' }, { run, step });
+  }
+
+  function clearHidden() {
+    hiddenSelected = false;
+    void applyFilter({}, true);
+  }
+
+  function closeDetails() {
+    const id = selected?.id;
+    selected = null;
+    if (id !== undefined) void tick().then(() => frame.querySelector<HTMLElement>(`[data-area=list] [role=row][data-id="${id}"]`)?.focus());
+  }
+
+  function emptyAct() {
+    if (dbState.rows || !Number.isFinite(newest)) { void applyFilter({}); return; }
+    void load({ ...range, from: newest - 3_600_000, to: newest + 3_600_000, preset: 'custom' });
   }
 
   function changeRange(next: LogRange) {
     const parts = routeParts();
     if (parts[0] === 'run' || parts[0] === 'step') window.history.replaceState(null, '', '#logs');
-    void load(next);
+    const requested = requestedRange = next;
+    void load(requested).finally(() => { if (requestedRange === requested) requestedRange = null; });
   }
 
   async function continueRange(kind: 'continue' | 'from') {
@@ -235,6 +297,12 @@
     page.openSql(db.sqlOf(wanted));
   }
 
+  function showList() {
+    view = 'list';
+    askOpen = false;
+    selected = null;
+  }
+
   function tabKey(event: KeyboardEvent, current: 'list' | 'sql') {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
@@ -243,7 +311,8 @@
   }
 
   async function tickFollow() {
-    if (!following || document.hidden) return;
+    if (!following) return;
+    if (document.hidden) { followTimer = window.setTimeout(tickFollow, 2_000); return; }
     try {
       const result = await page.more('follow');
       sync();
@@ -261,12 +330,7 @@
     if (range.to !== null && range.to !== undefined && range.to !== '' && Math.abs(Date.now() - Number(range.to)) > 60_000) return;
     following = !following;
     if (followTimer) window.clearTimeout(followTimer);
-    if (following) {
-      void load({ ...range, to: null }).then((result) => {
-        if (result?.reason === 'limit') following = false;
-        else if (following) void tickFollow();
-      });
-    }
+    if (following) void tickFollow();
   }
 
   async function saveRows(kind: 'csv' | 'jsonl') {
@@ -289,6 +353,8 @@
     const run = String(row.run || '');
     const step = String(row.step || '');
     if (!run || !step) return;
+    const gone = outputMessage(row);
+    if (gone) { note = gone; return; }
     const hasSession = await db.query(`select count(*) from logs where run = '${run.replaceAll("'", "''")}' and step = '${step.replaceAll("'", "''")}' and ref like 's:%'`, { owner: 'page', limit: 1 })
       .then((answer) => Number(answer.rows[0]?.[0]) > 0, () => false);
     if (!hasSession || db.state.partial.includes(`${run}/${step}`)) {
@@ -302,6 +368,7 @@
           }
         }
         if (added.reason && added.added) partialSession = added.message || added.reason;
+        if (added.session === 'cut' && !partialSession) partialSession = 'it reached its limit.';
       } catch (caught) {
         actionNote = `The session of ${step.replace(/\.md$/, '')} could not be added: ${caught instanceof Error ? caught.message : String(caught)}`;
         return;
@@ -315,7 +382,10 @@
       actionNote = partialSession
         ? `No command failed in the part of this session that could be loaded. Its last 20 rows are shown instead. Only part of the session could be added: ${partialSession}`
         : 'No command failed in this session. Its last 20 rows are shown instead.';
-    } else actionNote = `${answer.count === 1 ? 'The command' : `The ${answer.count} commands`} that failed in the session of ${step.replace(/\.md$/, '')}.`;
+    } else {
+      actionNote = `${answer.count === 1 ? 'The command' : `The ${answer.count} commands`} that failed in the session of ${step.replace(/\.md$/, '')}.`;
+      if (partialSession) actionNote += ` The session of this step was cut: ${partialSession}`;
+    }
     await refreshCounts();
     await tick();
     frame.querySelector<HTMLElement>('[data-area=list] [role=row][data-id]')?.focus();
@@ -323,13 +393,22 @@
 
   async function raw(row: LogRow, kind: 'text' | 'line') {
     try {
+      rawError = '';
       const result = await db.raw({ ref: row.ref, view: kind, offset: 0, length: 262_144 });
+      if (selected !== row) return;
       rawTitle = kind === 'text' ? 'Full text' : 'Raw line';
       rawText = result.text;
       rawRow = row;
       rawView = kind;
       rawNext = result.next;
-    } catch (caught) { rawTitle = 'Raw text unavailable'; rawText = caught instanceof Error ? caught.message : String(caught); }
+    } catch (caught) { if (selected === row) rawError = caught instanceof Error ? caught.message : String(caught); }
+  }
+
+  function outputMessage(row: LogRow | null): string {
+    const output = row?.run && row.step ? stepOutputs[`${row.run}/${row.step}`] : undefined;
+    if (output?.state !== 'removed') return '';
+    const retention = output.keep_days ? ` after ${output.keep_days} days` : '';
+    return `The session of this step is gone: Removed${retention} (${shortTime(output.at, zone)}).`;
   }
 
   async function moreRaw() {
@@ -352,22 +431,27 @@
   }
 
   function downloadKey(event: KeyboardEvent) {
-    if (!downloadOpen) return;
-    const items = [...frame.querySelectorAll<HTMLElement>('[role=menuitem]')];
+    const menu = frame.querySelector<HTMLElement>('details[open] [aria-label="Download"]');
+    if (!menu) return;
+    const items = [...menu.querySelectorAll<HTMLElement>('[role=menuitem]')];
     const current = items.indexOf(document.activeElement as HTMLElement);
-    const target = ({ ArrowDown: (current + 1) % items.length, ArrowUp: (current - 1 + items.length) % items.length, Home: 0, End: items.length - 1 } as Record<string, number>)[event.key];
+    const target = ({ ArrowDown: current < 0 ? Math.min(1, items.length - 1) : (current + 1) % items.length, ArrowUp: (current - 1 + items.length) % items.length, Home: 0, End: items.length - 1 } as Record<string, number>)[event.key];
     if (target !== undefined) { event.preventDefault(); items[target]?.focus(); return; }
     if (event.key === ' ' && document.activeElement?.tagName === 'A') { event.preventDefault(); (document.activeElement as HTMLElement).click(); return; }
     if (event.key !== 'Escape' && event.key !== 'Tab') return;
     if (event.key === 'Escape') event.preventDefault();
+    const disclosure = menu.closest('details');
+    if (disclosure) disclosure.open = false;
     downloadOpen = false;
     if (event.key === 'Escape') frame.querySelector<HTMLElement>('[data-log=download]')?.focus();
   }
 
-  async function downloadToggle() {
-    if (!downloadOpen) return;
-    await tick();
-    frame.querySelector<HTMLElement>('[role=menuitem]')?.focus();
+  function downloadToggled(event: Event & { currentTarget: HTMLDetailsElement }) {
+    const disclosure = event.currentTarget;
+    const menu = disclosure.querySelector<HTMLElement>('[role=menu]');
+    if (disclosure.open && !menu?.contains(document.activeElement)) {
+      menu?.querySelector<HTMLElement>('[role=menuitem]')?.focus();
+    }
   }
 
   onMount(() => {
@@ -375,19 +459,25 @@
       page.on('load', () => { loading = true; if (filter.sql) filter = { ...filter, sql: undefined }; sync(); }),
       page.on('progress', () => sync()), page.on('reading', () => { sync(); loading = db.state.loading; }),
       page.on('rows', () => { loading = false; sync(); void refreshCounts(); }),
-      page.on('filter', (event) => { const value = event as { filter: LogFilter }; filter = value.filter; actionNote = ''; sync(); })
+      page.on('filter', (event) => {
+        filter = (event as { filter: LogFilter }).filter;
+        actionNote = '';
+        listRevision++;
+        sync();
+      })
     ];
-    page.register('list', { show(input) { const id = Number((input as { id?: number })?.id); if (Number.isFinite(id)) void db.row(id).then((row) => { if (row) selected = row; }); } });
+    page.register('list', { show(input) { const id = Number((input as { id?: number })?.id); if (Number.isFinite(id)) void Promise.all([db.row(id), db.place(id)]).then(([row, place]) => { if (row) void selectRow(row, place < 0); }); } });
     page.mount('sql', sqlSlot, frame);
     page.mount('ask', askSlot, frame);
     page.enter();
-    void readInfo();
-    void initial();
+    void readInfo().then(() => { if (!disposed) void initial(); });
     return () => {
       off.forEach((stop) => stop());
       page.leave();
       if (followTimer) window.clearTimeout(followTimer);
       if (infoTimer) window.clearTimeout(infoTimer);
+      disposed = true;
+      following = false;
     };
   });
 </script>
@@ -396,20 +486,21 @@
 <section bind:this={frame} data-route={route} data-log-page aria-label={title} aria-busy={loading} class="min-w-0">
   <h1 class="sr-only">{title}</h1>
   <div class="mb-3 flex flex-wrap items-center gap-2">
-    <div class="seg" role="tablist" aria-label="Views of the log"><button type="button" role="tab" id="logs-tab-list" data-log-tab="list" class="seg-item max-tab:h-9" aria-selected={view === 'list'} tabindex={view === 'list' ? 0 : -1} on:click={() => view = 'list'} on:keydown={(event) => tabKey(event, 'list')}><Icon name="list" />List</button><button type="button" role="tab" id="logs-tab-sql" data-log-tab="sql" class="seg-item max-tab:h-9" aria-selected={view === 'sql'} tabindex={view === 'sql' ? 0 : -1} on:click={() => view = 'sql'} on:keydown={(event) => tabKey(event, 'sql')}><Icon name="sql" />SQL</button></div>
-    <div class="ml-auto flex items-center gap-1 desk:order-last"><button type="button" data-log="open-ask" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-label="Ask about these rows" aria-expanded={askOpen} on:click={() => { askOpen = !askOpen; if (askOpen) page.ask(''); }}><Icon name="ask" size="text-accent" /><span class="sr-only tab:not-sr-only">Ask</span></button><button type="button" data-log="follow" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-pressed={following} disabled={range.to !== null && range.to !== undefined && range.to !== '' && Math.abs(Date.now() - Number(range.to)) > 60_000} on:click={follow}><Icon name="follow" /><span class="sr-only tab:not-sr-only">Follow</span></button><details class="relative" bind:open={downloadOpen}><summary data-log="download" class="btn-icon max-tab:size-10 cursor-pointer list-none [&::-webkit-details-marker]:hidden" aria-label="Download this range"><Icon name="download" /></summary><div class="float absolute right-0 z-30 mt-1 w-64 p-1.5" role="menu" aria-label="Download"><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('csv')}>These rows as CSV</button><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('jsonl')}>These rows as JSON lines</button><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=jsonl&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as JSON lines</a><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=text&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as plain text</a>{#each Object.keys(counts.runs) as run}<a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?run=${encodeURIComponent(run)}`)} on:click={() => downloadOpen = false}>Run {run} as ZIP</a>{/each}</div></details></div>
-    <TimeBar value={range} {loading} onstop={() => db.stopLoad()} onchange={changeRange} />
+    <div class="seg relative z-[60]" role="tablist" aria-label="Views of the log"><button type="button" role="tab" id="logs-tab-list" data-log-tab="list" class="seg-item max-tab:h-9" aria-selected={view === 'list'} tabindex={view === 'list' ? 0 : -1} on:click={showList} on:keydown={(event) => tabKey(event, 'list')}><Icon name="list" />List</button><button type="button" role="tab" id="logs-tab-sql" data-log-tab="sql" class="seg-item max-tab:h-9" aria-selected={view === 'sql'} tabindex={view === 'sql' ? 0 : -1} on:click={() => view = 'sql'} on:keydown={(event) => tabKey(event, 'sql')}><Icon name="sql" />SQL</button></div>
+    <div class="ml-auto flex items-center gap-1 desk:order-last"><button type="button" data-log="open-ask" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-label="Ask about these rows" aria-expanded={askOpen} on:click={() => { askOpen = !askOpen; if (askOpen) page.ask(''); }}><Icon name="ask" size="text-accent" /><span class="sr-only tab:not-sr-only">Ask</span></button><button type="button" data-log="follow" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-pressed={following} disabled={controlRange.to !== null && controlRange.to !== undefined && controlRange.to !== '' && Math.abs(Date.now() - Number(controlRange.to)) > 60_000} on:click={follow}><Icon name="follow" /><span class="sr-only tab:not-sr-only">Follow</span></button><details class="relative" bind:open={downloadOpen} on:toggle={downloadToggled}><summary data-log="download" class="btn-icon max-tab:size-10 cursor-pointer list-none [&::-webkit-details-marker]:hidden" aria-label="Download this range"><Icon name="download" /></summary><div class="float absolute right-0 z-30 mt-1 w-64 p-1.5" role="menu" aria-label="Download" tabindex="-1" on:keydown={(event) => { event.stopPropagation(); downloadKey(event); }}><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('csv')}>These rows as CSV</button><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('jsonl')}>These rows as JSON lines</button><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=jsonl&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as JSON lines</a><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=text&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as plain text</a>{#each Object.keys(counts.runs) as run}<a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?run=${encodeURIComponent(run)}`)} on:click={() => downloadOpen = false}>Run {run} as ZIP</a>{/each}</div></details></div>
+    <TimeBar value={displayedRange} {loading} onstop={() => db.stopLoad()} onchange={changeRange} />
   </div>
 
   {#if info && !db.supported}<section class="panel mb-3 p-5"><h2 class="text-[15px] font-semibold">This browser cannot show the log</h2><p class="mt-1 text-muted">It has no WebAssembly or no web workers. NightAgent can still make files for you.</p><div class="mt-3 flex flex-wrap gap-2" data-log-downloads><a class="btn" download href={apiURL(`logs/download?format=jsonl&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1`)}>The last 24 hours as JSON lines</a><a class="btn" download href={apiURL(`logs/download?format=text&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1`)}>The last 24 hours as plain text</a></div></section>{/if}
-  <div data-area="banner" class="mb-3 space-y-2" aria-live="polite">{#if error}<p class="rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2 text-bad" role="alert">{error}</p>{/if}{#if note}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-warn/30 bg-warn/10 px-3 py-2 text-warn" role="status"><span>{note}</span>{#if pending}<button type="button" class="btn ml-auto" on:click={() => load(pending!.range, pending!.filter, true)}>Load</button>{:else if dbState.reason === 'stopped' || dbState.reason === 'cut'}<button type="button" class="btn ml-auto" on:click={() => continueRange('continue')}>Continue</button>{:else if dbState.reason === 'limit' && dbState.moreFrom}<button type="button" class="btn ml-auto" on:click={() => continueRange('from')}>Load from {shortTime(dbState.moreFrom, zone)}</button><button type="button" class="btn-quiet" on:click={() => document.querySelector<HTMLInputElement>('[data-log=from]')?.focus()}>Choose a shorter range</button>{/if}</div>{/if}</div>
-  {#if actionNote}<p data-log="said" class="mb-3 text-[12px] text-muted" role="status" aria-live="polite">{actionNote}</p>{/if}
-
+  <div data-area="banner" class="mb-3 space-y-2 [overflow-wrap:anywhere]" aria-live="polite">
+    {#if infoError}<p class="rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2 text-bad" role="alert">{infoError}</p>{/if}
+    {#if error}<p class="rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2 text-bad" role="alert">{error}</p>{/if}{#if note}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-warn/30 bg-warn/10 px-3 py-2 text-warn" role="status"><span>{note}</span>{#if pending}<button type="button" class="btn ml-auto" on:click={() => load(pending!.range, pending!.filter, true)}>Load</button>{:else if dbState.reason === 'stopped' || dbState.reason === 'cut'}<button type="button" class="btn ml-auto" on:click={() => continueRange('continue')}>Continue</button>{:else if dbState.reason === 'limit' && dbState.moreFrom}<button type="button" class="btn ml-auto" on:click={() => continueRange('from')}>Load from {shortTime(dbState.moreFrom, zone)}</button><button type="button" class="btn-quiet" on:click={() => document.querySelector<HTMLInputElement>('[data-log=from]')?.focus()}>Choose a shorter range</button>{/if}</div>{/if}</div>
   <div data-area="list" role="tabpanel" aria-labelledby="logs-tab-list" hidden={Boolean(info && !db.supported) || view !== 'list'} class="space-y-3">
+    {#if actionNote}<p data-log="said" class="text-[12px] text-muted" role="status" aria-live="polite">{actionNote}</p>{/if}
     <Filters {counts} value={shownFilter} {zone} onchange={applyFilter} onshowSql={showSQL} />
     <div class={`desk:grid desk:h-[calc(100dvh-196px)] desk:min-h-[440px] desk:gap-4 ${selected ? 'desk:grid-cols-[minmax(0,1fr)_408px]' : 'desk:grid-cols-1'}`}>
-      <LogList {db} count={dbState.shown} {loading} error="" {selected} onselect={(row) => selected = row} />
-      <Details row={selected} {info} open={Boolean(selected)} onclose={() => selected = null} onnarrow={applyFilter} onask={(text) => { askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} />
+      <LogList {db} count={dbState.shown} revision={listRevision} {loading} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
+      <Details {rawError} row={selected} {info} outputNote={outputMessage(selected)} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />
     </div>
   </div>
 

@@ -445,7 +445,8 @@ async function following(t, pages) {
   // Nothing twice and nothing missing: the page holds what the server has for the same range.
   for (const page of pages) {
     const {range} = await state(page);
-    const query = new URLSearchParams({from: new Date(range.from).toISOString(), app: '1'});
+    assert.deepEqual([range.app, range.allSteps], [true, true]);
+    const query = new URLSearchParams({from: new Date(range.from).toISOString(), app: '1', steps: 'all'});
     const server = (await (await fetch(t.url + 'api/logs/range?' + query)).text()).trimEnd().split('\n').map(line => JSON.parse(line)).filter(item => item.ref).map(item => item.ref);
     const mine = await page.evaluate(() => logsDB.query('select ref from logs order by ts, id', {owner: 'page', limit: 100000}).then(answer => answer.rows.map(row => row[0])));
     assert.deepEqual(mine, server.slice(0, mine.length), 'Follow lost or repeated a row');

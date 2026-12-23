@@ -282,7 +282,7 @@ async function readGone(t, night) {
 // model, and the next load asks for the rest behind it instead of saying
 // "loaded already".
 async function loadPart(t, night) {
-  const page = await chatPage(t, 1440, night);
+  const page = await chatPage(t, 1440, night, {systemOnly: true});
   const source = RUN + '/' + FAILED;
   const session = night.rows.filter(row => row.ref.startsWith('s:' + source + ':'));
   const asked = [];
@@ -316,7 +316,7 @@ async function loadPart(t, night) {
 // reason, never "0 rows", and is not counted as loaded.
 async function loadFails(t, night) {
   t.allow(/status of 429/);
-  const page = await chatPage(t, 1440, night);
+  const page = await chatPage(t, 1440, night, {systemOnly: true});
   const refused = 'More than four range, download or ZIP requests run at once.';
   await page.route(url => url.pathname.endsWith('/api/logs/range') && url.searchParams.getAll('step').length > 0, route => route.fulfill({status: 429, json: {error: refused}}));
   const bodies = [];

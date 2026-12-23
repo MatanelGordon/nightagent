@@ -75,6 +75,12 @@ describe('Logs time bar', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Time zone' }), 'Europe/London');
     expect(localStorage.getItem('nightagent.logs.zone')).toBe('Europe/London');
   });
+
+  it('recognizes an external last-24-hours range with clock drift', async () => {
+    const now = Date.now();
+    render(TimeBar, { value: { from: now - 86_400_037, to: now, app: true, allSteps: false, steps: [], zone: 'UTC' } });
+    expect(screen.getByRole('combobox', { name: 'Range' })).toHaveValue('day');
+  });
 });
 
 describe('Logs filters', () => {
@@ -91,6 +97,28 @@ describe('Logs filters', () => {
     await view.rerender({ counts, value: { text: 'failed' }, onchange: change });
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(change).toHaveBeenLastCalledWith({});
+  });
+
+  it('refreshes step choices when counts and the selected run arrive', async () => {
+    const empty: CountsResult = { levels: {}, events: {}, runs: {}, steps: {}, total: 0 };
+    const counts: CountsResult = { ...empty, runs: { r1: 2 }, steps: { 'r1/a.md': 2 }, total: 2 };
+    const view = render(Filters, { counts: empty, value: {}, onchange: vi.fn() });
+    expect(screen.getByRole('combobox', { name: 'Step' })).not.toHaveDisplayValue('a (2)');
+    await view.rerender({ counts, value: { run: 'r1' }, onchange: vi.fn() });
+    expect(screen.getByRole('option', { name: 'a (2)' })).toBeInTheDocument();
+  });
+
+  it('does not replace active search input with a stale filter result', async () => {
+    const counts: CountsResult = { levels: {}, events: {}, runs: {}, steps: {}, total: 0 };
+    const change = vi.fn();
+    const view = render(Filters, { counts, value: {}, onchange: change });
+    const search = screen.getByRole('searchbox', { name: 'Search the rows' });
+    await fireEvent.focus(search);
+    await fireEvent.input(search, { target: { value: 'number' } });
+    await view.rerender({ counts, value: { text: 'num' }, onchange: change });
+    expect(search).toHaveValue('number');
+    await fireEvent.input(search, { target: { value: 'number 1' } });
+    expect(change).toHaveBeenLastCalledWith({ text: 'number 1' });
   });
 });
 
@@ -117,8 +145,22 @@ describe('Logs list', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading log rows');
     await view.rerender({ db, count: 0, loading: false, error: '', selected: null, onselect: vi.fn() });
     expect(screen.getByText('No records in this range')).toBeVisible();
+    await waitFor(() => expect(document.querySelector('.logs-viewport')).toHaveAttribute('data-drawn', '0'));
+    await view.rerender({ db, count: 0, loading: false, error: '', selected: null, onselect: vi.fn(), emptyTitle: 'No rows match', emptyAction: 'Clear filters' });
+    expect(screen.getByRole('heading', { name: 'No rows match' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeVisible();
     await view.rerender({ db, count: 0, loading: false, error: 'The stream stopped.', selected: null, onselect: vi.fn() });
     expect(screen.getByRole('alert')).toHaveTextContent('The stream stopped.');
+  });
+
+  it('redraws rows when a filter revision keeps the same count', async () => {
+    let rows = [row(1), row(2)];
+    const db = database(rows, { page: vi.fn(async (from: number, count: number) => rows.slice(from, from + count)) });
+    const view = render(LogList, { db, count: 2, revision: 0, selected: null, onselect: vi.fn() });
+    await waitFor(() => expect(screen.getAllByRole('row').find((item) => item.dataset.id)?.dataset.id).toBe('2'));
+    rows = [row(7), row(8)];
+    await view.rerender({ db, count: 2, revision: 1, selected: null, onselect: vi.fn() });
+    await waitFor(() => expect(screen.getAllByRole('row').find((item) => item.dataset.id)?.dataset.id).toBe('8'));
   });
 });
 
@@ -139,9 +181,36 @@ describe('Log details', () => {
     await fireEvent.keyDown(window, { key: 'Escape' });
     expect(close).toHaveBeenCalledOnce();
   });
+
+  it('updates a conditional hint when a row is selected after metadata loads', async () => {
+    const view = render(Details, { row: null, info, open: false });
+    await view.rerender({ row: row(2), info, open: true });
+    expect(screen.getByText((_, element) => element?.tagName === 'P' && element.textContent === 'What to do: Read the failed command.')).toBeVisible();
+  });
+
+  it('keeps the step controls usable when full text cannot be read', () => {
+    render(Details, { row: row(2), info, open: true, rawError: 'Session unavailable.', stepStart: 1000, rangeFrom: 2000 });
+    const details = screen.getByRole('dialog', { name: 'Details of row 2' });
+    expect(within(details).getByRole('alert')).toHaveTextContent('Session unavailable.');
+    expect(within(details).getByRole('button', { name: 'Load the whole step' })).toBeEnabled();
+  });
 });
 
 describe('Logs page frame', () => {
+  it('does not reset keyboard navigation when the download toggle arrives late', async () => {
+    const db = database([]);
+    const page = hooks(db);
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ events: [] })), poll: false });
+    const summary = screen.getByLabelText('Download this range');
+    const disclosure = summary.closest('details')!;
+    disclosure.open = true;
+    const second = screen.getByRole('menuitem', { name: 'These rows as JSON lines' });
+    second.focus();
+    await fireEvent(disclosure, new Event('toggle'));
+    await new Promise(resolve => window.setTimeout(resolve, 0));
+    expect(second).toHaveFocus();
+  });
+
   it('loads real API metadata and wires SQL and Ask to the page engine', async () => {
     const db = database([]);
     const page = hooks(db);
@@ -153,7 +222,7 @@ describe('Logs page frame', () => {
     expect(screen.getByTestId('logs-ask-slot')).toBeInTheDocument();
     expect(page.register).toHaveBeenCalledWith('sql', expect.any(Object));
     expect(page.register).toHaveBeenCalledWith('ask', expect.any(Object));
-    expect(screen.getByText('No records in this range')).toBeVisible();
+    expect(screen.getByRole('heading', { name: /No records between/ })).toBeVisible();
   });
 
   it('announces metadata failures without hiding the usable frame', async () => {
@@ -162,5 +231,34 @@ describe('Logs page frame', () => {
     render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => new Response(JSON.stringify({ error: 'offline' }), { status: 503, headers: { 'Content-Type': 'application/json' } })), poll: false });
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('offline'));
     expect(screen.getByRole('grid', { name: 'Log rows' })).toBeInTheDocument();
+  });
+
+  it('keeps the log health warning visible when the range succeeds', async () => {
+    const db = database([]);
+    const page = hooks(db);
+    const fetcher = vi.fn(async () => Response.json({ events: [], log: { writable: false, error: 'disk full' } }));
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await waitFor(() => expect(page.setFilter).toHaveBeenCalled());
+    expect(screen.getByRole('alert')).toHaveTextContent('NightAgent cannot write its log: disk full');
+  });
+
+  it('follows the same System and Agent range that opened the page', async () => {
+    const db = database([]);
+    const page = hooks(db);
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ events: [] })), poll: false });
+    await waitFor(() => expect(page.load).toHaveBeenCalled());
+    expect(page.load).toHaveBeenCalledWith(expect.objectContaining({ app: true, allSteps: true, steps: [], to: expect.any(Number) }));
+  });
+
+  it('allows Ask to load an individual session after switching to System only', async () => {
+    const db = database([]);
+    const page = hooks(db);
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ events: [] })), poll: false });
+    await waitFor(() => expect(page.load).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: /Agent/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(page.load).toHaveBeenCalledWith(expect.objectContaining({ app: true, allSteps: true }));
+    await userEvent.setup().click(screen.getByRole('button', { name: /Agent/ }));
+    await waitFor(() => expect(page.load).toHaveBeenLastCalledWith(expect.objectContaining({ app: true, allSteps: false, steps: [] })));
+    expect(db.state.sources).not.toContain('2026-12-21_2239/1a-check.md');
   });
 });

@@ -52,7 +52,7 @@ async function followFlow(t, width, run) {
   // keeps its start and end to the millisecond, so Follow stays offered.
   const own = {from: Date.now() - 2 * HOUR - 12345, to: Date.now() - 1234};
   reloaded = await loads(page);
-  await page.evaluate(range => logsPage.load({...range, app: true, steps: [], allSteps: false}), own);
+  await page.evaluate(range => logsPage.load({...range, app: true, steps: [], allSteps: true}), own);
   await settled(page, reloaded);
   assert.deepEqual([await preset.inputValue(), await followButton(page).isEnabled()], ['custom', true]);
   const agent = page.locator('[data-source=agent]');
