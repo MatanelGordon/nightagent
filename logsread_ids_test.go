@@ -3,10 +3,12 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -78,9 +80,7 @@ func TestLogRowSessions(t *testing.T) {
 		check(t, rows)
 	})
 	t.Run("a range inside the logs, after a restart", func(t *testing.T) {
-		logIDsKept.Lock()
-		logIDsKept.logs = map[string]*logIDs{}
-		logIDsKept.Unlock()
+		logReadTestForget()
 		inside := q
 		inside.From = logReadTestDay.Add(21 * time.Second)
 		_, rows, _ := logReadTestRange(t, e, inside)
@@ -152,8 +152,44 @@ func TestLogDownloadSessions(t *testing.T) {
 	if got := files["2026-12-18_1700/sessions.jsonl"]; got != want {
 		t.Errorf("sessions.jsonl\n%s\nwant\n%s", got, want)
 	}
-	if !strings.Contains(files["2026-12-18_1700/README.txt"], "sessions.jsonl") {
+	if !strings.Contains(files["2026-12-18_1700/README.txt"], "sessions.jsonl  the harness session of each attempt of each step, two for an attempt that lost its saved session") {
 		t.Errorf("README.txt: %s", files["2026-12-18_1700/README.txt"])
+	}
+}
+
+// TestLogRowSessionSecret: the harness names its session itself, so a session
+// id that holds a secret is hidden as the line it came from is: in the rows of
+// a range, in both downloads and in sessions.jsonl of the ZIP.
+func TestLogRowSessionSecret(t *testing.T) {
+	const secret = "sess-secret-12345678"
+	t.Setenv("NIGHTAGENT_TEST_SESSION_TOKEN", secret)
+	night := logReadTestRun("2026-12-18_1700", "01a-secret.md")
+	e, s := logReadTestEngine(t, night)
+	at := where{Run: night.ID, Step: "01a-secret.md"}
+	ms := func(seconds int) int64 { return logReadTestDay.Add(time.Duration(seconds) * time.Second).UnixMilli() }
+	logReadTestFile(t, s, logReadTestDay, logReadTestRecord(logReadTestDay.Add(time.Second), "run.started", where{Run: night.ID}, "the night began", nil))
+	logReadTestSession(t, s, at, []string{logIDsTestFresh, logIDsTestInit("th-" + secret), logIDsTestSaid}, []int64{ms(2), ms(3), ms(4)}, time.Time{})
+	q := logQuery{From: logReadTestDay, To: logReadTestDay.Add(time.Minute), Steps: []where{at}}
+	_, rows, _ := logReadTestRange(t, e, q)
+	encoded, err := json.Marshal(rows)
+	must(t, err)
+	if got := strings.Join(logIDsTestSessions(rows), " "); len(rows) != 3 || strings.Count(got, "/th-[hidden]") != 3 || strings.Contains(string(encoded), secret) {
+		t.Errorf("the range: %s\n%s", got, encoded)
+	}
+	for _, format := range []string{"jsonl", "text"} {
+		q.Format = format
+		if body := logDownloadTestGet(t, e, q).Body.String(); strings.Contains(body, secret) || strings.Count(body, "th-[hidden]") != 3 {
+			t.Errorf("format=%s: %s", format, body)
+		}
+	}
+	files := logDownloadTestUnzip(t, logDownloadTestGet(t, e, logQuery{Run: night.ID}).Body.Bytes())
+	for name, text := range files {
+		if strings.Contains(text, secret) {
+			t.Errorf("the ZIP shows the secret in %s: %s", name, text)
+		}
+	}
+	if got, want := files[night.ID+"/sessions.jsonl"], `{"step":"01a-secret.md","attempt":1,"resuming":false,"session":"th-[hidden]"}`+"\n"; got != want {
+		t.Errorf("sessions.jsonl\n%s\nwant\n%s", got, want)
 	}
 }
 
@@ -193,15 +229,59 @@ func TestLogIDsReach(t *testing.T) {
 	}
 }
 
+// Requests at the same time share what was scanned of a step log, such as two
+// ranges, or a range and the ZIP of its run: one scans while another looks the
+// log up, without a data race (make test-race).
+func TestLogIDsConcurrent(t *testing.T) {
+	night := logReadTestRun("2026-12-18_1700", "01a-busy.md")
+	_, s := logReadTestEngine(t, night)
+	lines := []string{logIDsTestFresh, logIDsTestInit("sess-C")}
+	for len(lines) < 400 {
+		lines = append(lines, logIDsTestSaid)
+	}
+	path := logReadTestSession(t, s, where{Run: night.ID, Step: "01a-busy.md"}, lines, nil, time.Time{})
+	f, err := logReadOpen(path)
+	must(t, err)
+	defer f.Close()
+	var offsets []int64
+	for at, i := int64(0), 0; i < len(lines); i++ {
+		offsets = append(offsets, at)
+		at += int64(len(lines[i]) + 1)
+	}
+	var wg sync.WaitGroup
+	failed := make(chan string, 4)
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for _, off := range offsets {
+				if id, err := logIDsOf(path, f).session(f, off, ""); err != nil || id != "sess-C" {
+					failed <- fmt.Sprintf("at %d: %q %v", off, id, err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(failed)
+	for problem := range failed {
+		t.Error(problem)
+	}
+}
+
 // Ask is told about the column: the table line, what it holds, and a lookup
 // that follows one session.
 func TestLogChatPromptNamesSession(t *testing.T) {
 	e, _ := chatTestEngine(t, "http://127.0.0.1:9", nil)
 	prompt, err := logChatPrompt(e.s, logChatAsk{Kind: "action", Question: "What did session sess-a do?", LookupsLeft: 3})
 	must(t, err)
-	for _, want := range []string{"run, step, session, schedule, message", "session is the agent session that wrote the row", "NULL on NightAgent's own records", "where session = '"} {
+	for _, want := range []string{"run, step, session, schedule, message", "session is the agent session that wrote the row", "NULL on NightAgent's own records", "where session = '",
+		"one attempt can have two sessions"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
+	}
+	if strings.Contains(prompt, "every row of one attempt has the same one") {
+		t.Error("the prompt says that an attempt has one session") // an attempt that lost its saved session has two
 	}
 }

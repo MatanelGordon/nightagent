@@ -33,7 +33,7 @@
       area: 'The part of the event before the dot, such as step',
       run: 'The run, such as 2026-12-18_1700',
       step: 'The step, such as 02a-refactor.md',
-      session: 'The agent session of the attempt that wrote the row, as its harness names it. Empty on NightAgent\'s own records. A resumed attempt has the session it resumed. Not the same as steps.session',
+      session: 'The agent session that wrote the row, as its harness names it. Empty on NightAgent\'s own records. A resumed attempt has the session it resumed; an attempt whose saved session was lost goes on in a new one. Not the same as steps.session',
       schedule: 'The recurring schedule',
       message: 'One sentence that says what happened',
       src: 'File and line of NightAgent that wrote the record',

@@ -116,7 +116,7 @@ So the cause of last night's failure is three clicks away: **Problems**, the row
 | --- | --- |
 | **These rows as CSV**, **These rows as JSON lines** | The rows of the current filter, made in the browser. A CSV cell that begins with `=`, `+`, `-`, `@`, a tab or a return gets a `'` in front, so a spreadsheet does not run it. |
 | **The whole range as JSON lines**, **The whole range as plain text** | The range with its sources, made by the server, without the limit of the page. The first line says that the file is complete only when its last line gives the number of rows. |
-| **Run … as ZIP** | One run: `records.jsonl` with NightAgent's records of the run, `run.json` with its state, `sessions.jsonl` with the session of each attempt of each step, `sessions/` with what the harness of each step printed and the time of each line, and `answers/`. `README.txt` says what is missing or was cut, such as a session removed after `logs.step_keep_days`. |
+| **Run … as ZIP** | One run: `records.jsonl` with NightAgent's records of the run, `run.json` with its state, `sessions.jsonl` with the session of each attempt of each step (two for an attempt that lost its saved session), `sessions/` with what the harness of each step printed and the time of each line, and `answers/`. `README.txt` says what is missing or was cut, such as a session removed after `logs.step_keep_days`. |
 
 A browser without WebAssembly or web workers cannot show the log. The page then says so and offers the last 24 hours as JSON lines and the last run as ZIP, which the server makes.
 
@@ -140,7 +140,7 @@ events(name, level, area, meaning, hint, fields)
 ```
 
 - `logs` has one row per record and per session row. `id` is the number of the row in this load, as the chat names it (`#1204`). `ts` is the time in Unix milliseconds, and `time` the same time as text in NightAgent's timezone, such as `2026-12-18 21:04:05.123`. `area` is the part of the event before the dot.
-- `session` is the agent session that wrote the row, as its harness names it, and NULL on NightAgent's own records. Every row of one attempt has the same one, see [Sessions of the rows](#sessions-of-the-rows). `steps.session` is something else: whether the step's output is `kept`, `cut`, `removed` or `none`.
+- `session` is the agent session that wrote the row, as its harness names it, and NULL on NightAgent's own records. An attempt has one, or two when its saved session was lost and the rest of it started fresh, see [Sessions of the rows](#sessions-of-the-rows). `steps.session` is something else: whether the step's output is `kept`, `cut`, `removed` or `none`.
 - `data` holds the fields as JSON: `data ->> 'exit_code'`. `repeats` counts the further records that a folded one stands for, so `sum(1 + repeats)` counts them all. `exact` is 0 for an estimated time.
 - `runs` and `steps` hold the runs that overlap the range, as they are now. `steps.session` is `kept`, `cut`, `removed` or `none`, and `note` is the text of the step's last state.
 - `events` is the list of [EVENTS.md](EVENTS.md).
@@ -163,11 +163,12 @@ How the session of a row is found, from the step log:
 
 - A step log is cut at each line `[NightAgent] attempt at … (resuming: …)` and at the line that says the saved session was lost. Each part has one session.
 - A part that **continues** a session (`resuming: true`) has the session of the part before it. A part that **starts fresh**, also after a lost session, has the first id its harness reports, so a lost session gives the rest of that attempt a new one.
-- The lines of a part before the harness reports its id belong to it too, such as the line that says the attempt began.
+- The lines of a part before the harness reports its id belong to it too, such as the line that says the attempt began. While a step runs, the page gets the rows of an attempt that began less than 30 seconds ago only once its harness has reported its id, so that they come with it: Follow sends no row twice. After 30 seconds without an id they come without one. A download does not wait.
 - If the harness reports no id within the first 512 KB of a part, or prints plain text without any, the rows of that part have no session. A resumed part that reports no id keeps the one it resumed.
-- The same row has the same session in every request, also when a range begins in the middle of a step log or after a restart of the service.
+- The same row has the same session in every request, also when a range begins in the middle of a step log.
+- After a restart of the service, Follow behind a row reads only the 4 MB before that row, as it does for the open tool calls. A part that began before them then has the first id its harness reports in those 4 MB, or, while it is the last part of the step log, the session that `run.json` saved for the step.
 
-The JSON lines of a range and of a download, the text download and the details of a row carry it. The ZIP of a run has `sessions.jsonl`, with one line for each attempt of each step: `{"step":"02a-refactor.md","attempt":2,"resuming":true,"session":"…"}`.
+The JSON lines of a range and of a download, the text download and the details of a row carry it. The harness chooses the id, so a known secret in it is replaced by `[hidden]`, as in the line it came from (see [What is hidden](#what-is-hidden-and-what-cannot-be)). The ZIP of a run has `sessions.jsonl`, with one line for each part: one for each attempt of each step, and a second one for an attempt that lost its saved session: `{"step":"02a-refactor.md","attempt":2,"resuming":true,"session":"…"}`.
 
 ### Examples
 

@@ -25,33 +25,33 @@ var logReadNotExact = false
 
 // logReadSession reads the rows of one step log.
 type logReadSession struct {
-	at       where
-	attempts int // of the step, as run.json says
-	attempt  int // the attempt before the line of the after's row, given to the digest there; -1 when it knows
-	q        logQuery
-	after    *logRef
-	stats    *logReadStats
-	path     string
-	file     *logReadFile
-	lines    *logReadLines
-	times    *logReadTimes
-	digest   *logDigest
-	ids      *logIDs // the sessions of the lines, read as far as a row needs
-	marks    logReadMarks
-	rows     []logRow // of the current line, still to send
-	held     []logRow // rows of the last request at or after to, kept for the next one
-	sent     string
-	secrets  string // logReadSecretsKey before the rows were made
-	ended    bool
-	begin    int64             // where this request began to read the log
-	end      int64             // where the line after the last one digested begins
-	timed    logReadTimesState // the times there
-	whole    bool              // read from the start of the log to its end, without a limit or a failure
-	failed   bool              // reading failed, so what it read is not kept
+	at      where
+	step    logReadStep // as run.json says
+	attempt int         // the attempt before the line of the after's row, given to the digest there; -1 when it knows
+	q       logQuery
+	after   *logRef
+	stats   *logReadStats
+	path    string
+	file    *logReadFile
+	lines   *logReadLines
+	times   *logReadTimes
+	digest  *logDigest
+	ids     *logIDs // the sessions of the lines, read as far as a row needs
+	marks   logReadMarks
+	rows    []logRow // of the current line, still to send
+	held    []logRow // rows of the last request at or after to, kept for the next one
+	sent    string
+	secrets string // logReadSecretsKey before the rows were made
+	ended   bool
+	begin   int64             // where this request began to read the log
+	end     int64             // where the line after the last one digested begins
+	timed   logReadTimesState // the times there
+	whole   bool              // read from the start of the log to its end, without a limit or a failure
+	failed  bool              // reading failed, so what it read is not kept
 }
 
-func logReadSessionOpen(path string, at where, attempts int, q logQuery, after *logRef, stats *logReadStats) (*logReadSession, error) {
-	s := &logReadSession{at: at, attempts: attempts, attempt: -1, q: q, after: after, stats: stats, path: path}
+func logReadSessionOpen(path string, at where, step logReadStep, q logQuery, after *logRef, stats *logReadStats) (*logReadSession, error) {
+	s := &logReadSession{at: at, step: step, attempt: -1, q: q, after: after, stats: stats, path: path}
 	if after != nil {
 		s.sent = after.String()
 	}
@@ -182,6 +182,10 @@ func (s *logReadSession) read() error {
 		s.ended = true
 		return nil
 	}
+	if waits, err := s.waits(at, ms, long); err != nil || waits {
+		s.ended, s.failed = true, err != nil
+		return err // the next request reads this line again
+	}
 	if long {
 		if s.inRange(at, ms) {
 			s.stats.damaged++ // above what execute itself reads
@@ -203,13 +207,11 @@ func (s *logReadSession) read() error {
 	}
 	session := ""
 	if len(parts) > 0 {
-		if s.ids == nil {
-			s.ids = logIDsOf(s.path, s.file)
-		}
-		if session, err = s.ids.session(s.file, at); err != nil {
+		if session, err = s.idsOf().session(s.file, at, s.step.session); err != nil {
 			s.failed = true
 			return err
 		}
+		session = s.digest.scrub.fresh().text(session) // the harness names it, so it is hidden as its line is
 	}
 	for _, part := range parts {
 		row := logRow{Ref: logRef{Run: s.at.Run, Step: s.at.Step, Offset: at, Part: part.part}.String(), TS: ms, Level: part.event.Level, Event: part.event.Name,
@@ -223,6 +225,31 @@ func (s *logReadSession) read() error {
 		s.rows = append(s.rows, row)
 	}
 	return nil
+}
+
+// waits says whether the line at at, of time ms, and the rest wait for the next
+// request, as the lines at or after to do: its rows are sent, its step is
+// running, and its attempt began less than logIDsWait ago without its harness
+// having said its session yet. A download does not wait.
+func (s *logReadSession) waits(at, ms int64, long bool) (bool, error) {
+	if long || !s.step.running || s.q.Format != "" || !s.inRange(at, ms) {
+		return false, nil
+	}
+	return s.idsOf().waits(s.file, at, s.step.session, time.Now())
+}
+
+// idsOf are the sessions of the lines that this request reads: those of every
+// request, when what they scanned reaches as far as logReadWindow before where
+// it began to read, or else, after a restart, its own from there on. The next
+// request behind its last row goes on with the same ones.
+func (s *logReadSession) idsOf() *logIDs {
+	if s.ids == nil {
+		s.ids = logIDsOf(s.path, s.file)
+		if s.begin-s.ids.scanned.Load() > logReadWindow {
+			s.ids = logIDsFrom(s.file, s.begin)
+		}
+	}
+	return s.ids
 }
 
 // inRange says whether the line at at, of time ms, is sent: from from on, or
