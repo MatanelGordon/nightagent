@@ -45,12 +45,16 @@ describe('QueueTab', () => {
     expect(new Headers(put?.[1]?.headers).get('If-Match')).toBe('"aaaaaaaaaaaaaaaa"');
   });
 
-  it('uses the refreshed queue revision when the user retries a rejected save', async () => {
+  it('reloads a queue entry before retrying a rejected save', async () => {
     const user = userEvent.setup();
     let writes = 0;
+    let reads = 0;
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input).endsWith(`/api/queue/${entry.id}`) && (!init?.method || init.method === 'GET')) {
-        return json({ ...entry, content: '# Follow up', utf8: true, too_large: false, options: {} });
+        reads += 1;
+        return reads === 1
+          ? json({ ...entry, content: '# Follow up', utf8: true, too_large: false, options: {} })
+          : json({ ...entry, name: 'other-tab.md', content: '# Other tab', utf8: true, too_large: false, options: {} }, '"bbbbbbbbbbbbbbbb"');
       }
       if (init?.method === 'PUT' && ++writes === 1) {
         return new Response(JSON.stringify({ error: 'The queue changed.', code: 'queue_changed' }), {
@@ -69,12 +73,16 @@ describe('QueueTab', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('queue changed');
+    await waitFor(() => expect(within(dialog).getByLabelText('Queued file name')).toHaveValue('other-tab.md'));
+    expect(within(dialog).getByLabelText('Prompt text')).toHaveValue('# Other tab');
+    await user.type(within(dialog).getByLabelText('Prompt text'), ' updated');
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(writes).toBe(2));
 
     const puts = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PUT');
     expect(new Headers(puts[0][1]?.headers).get('If-Match')).toBe('"aaaaaaaaaaaaaaaa"');
     expect(new Headers(puts[1][1]?.headers).get('If-Match')).toBe('"bbbbbbbbbbbbbbbb"');
+    expect(JSON.parse(String(puts[1][1]?.body))).toEqual({ name: 'other-tab.md', content: '# Other tab updated' });
   });
 
   it('asks before Close, Escape, or hash navigation discards queue edits', async () => {

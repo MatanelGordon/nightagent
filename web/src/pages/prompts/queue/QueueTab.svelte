@@ -123,6 +123,20 @@
     }
   }
 
+  async function reloadConflictDetail() {
+    if (!detail) return;
+    const id = detail.id;
+    await onrefresh();
+    const loaded = await getQueueEntry(id);
+    if (detail?.id !== id) return;
+    detail = loaded.value;
+    detailETag = loaded.etag || detailETag;
+    name = detail.name;
+    content = detail.content ?? '';
+    originalName = name;
+    originalContent = content;
+  }
+
   async function save() {
     if (!detail || !queue) return;
     saving = true;
@@ -136,7 +150,12 @@
       originalContent = content;
     } catch (caught) {
       detailError = messageFor(caught);
-      if (caught instanceof QueueClientError && (caught.code === 'queue_changed' || caught.code === 'not_last_step')) await refreshConflictRevision();
+      if (caught instanceof QueueClientError && (caught.code === 'queue_changed' || caught.code === 'not_last_step')) {
+        try {
+          await reloadConflictDetail();
+          detailError = 'The queue changed in another tab. The latest saved prompt is shown; reapply your changes before saving.';
+        } catch (reloadCaught) { detailError = messageFor(reloadCaught); }
+      }
     } finally { saving = false; }
   }
 
