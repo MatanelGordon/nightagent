@@ -32,7 +32,14 @@ const definitions: RouteDefinition[] = [
   { id: 'raw', title: 'Raw output', section: 'responses', pattern: /^raw\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
   { id: 'night', title: 'Night report', section: 'responses', pattern: /^night\/([^/]+)$/, params: ['run'] },
   { id: 'responses', title: 'Reports', section: 'responses', pattern: /^responses$/ },
+  // The Prompts page's tabs and its Add a prompt flow (.plan/scheduling/plan.md S1, S3, S10, S13).
   { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts$/ },
+  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(queue|waiting|history|add)$/, params: ['tab'] },
+  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(waiting)\/([^/]+)$/, params: ['tab', 'source'] },
+  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(history)\/([^/]+)\/([^/]+)$/, params: ['tab', 'run', 'step'] },
+  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(add)\/waiting\/([^/]+)\/([^/]+)$/, params: ['tab', 'source', 'name'] },
+  // steps: one step name, or several joined by commas (each encoded on its own), for history_steps.
+  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(add)\/history\/([^/]+)\/([^/]+)$/, params: ['tab', 'run', 'steps'] },
   { id: 'schedules', title: 'Schedules', section: 'schedules', pattern: /^schedules$/ },
   { id: 'schedule-new', title: 'New schedule', section: 'schedules', pattern: /^schedules\/new$/ },
   { id: 'schedule-edit', title: 'Edit schedule', section: 'schedules', pattern: /^schedules\/([^/]+)\/edit$/, params: ['schedule'] },

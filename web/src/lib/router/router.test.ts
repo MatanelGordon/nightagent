@@ -27,6 +27,24 @@ describe('parseHash', () => {
     expect(parseHash(hash)).toMatchObject({ id, title, unknown: false });
   });
 
+  it.each([
+    ['#prompts', {}],
+    ['#prompts/queue', { tab: 'queue' }],
+    ['#prompts/waiting', { tab: 'waiting' }],
+    ['#prompts/waiting/inbox', { tab: 'waiting', source: 'inbox' }],
+    ['#prompts/history', { tab: 'history' }],
+    ['#prompts/history/2026-12-21_2239/1a-budget.md', { tab: 'history', run: '2026-12-21_2239', step: '1a-budget.md' }],
+    ['#prompts/add', { tab: 'add' }],
+    ['#prompts/add/waiting/team%20share/notes%2Fa.md', { tab: 'add', source: 'team share', name: 'notes/a.md' }],
+    ['#prompts/add/history/2026-12-21_2239/1a.md,2a.md', { tab: 'add', run: '2026-12-21_2239', steps: '1a.md,2a.md' }]
+  ])('maps %s to the Prompts page with %o', (hash, params) => {
+    expect(parseHash(hash)).toMatchObject({ id: 'prompts', section: 'prompts', unknown: false, params });
+  });
+
+  it('sends an unknown Prompts tab to Tonight', () => {
+    expect(parseHash('#prompts/nope')).toMatchObject({ id: 'tonight', unknown: true });
+  });
+
   it('falls back to Tonight for malformed encodings and unknown routes', () => {
     expect(parseHash('#nope')).toMatchObject({ id: 'tonight', unknown: true });
     expect(parseHash('#run/%E0%A4%A')).toMatchObject({ id: 'tonight', unknown: true });
