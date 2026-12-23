@@ -38,6 +38,9 @@
   let dirty = false;
   let leaveOpen = false;
   let pendingHash = '';
+  let loadedHadScript = false;
+  let scriptRemovalConfirmed = false;
+  let removeScriptOpen = false;
   let conflict: { current: ScheduleDefinition; etag: string; fields: string[] } | null = null;
 
   $: {
@@ -72,6 +75,16 @@
   function definition(): ScheduleDefinition {
     return { id, prompt, settings: { version: 1, name: name.trim(), enabled, timezone, schedule: buildRule() }, ...(ruleType === 'script' ? { script } : {}) };
   }
+  function applyRule(schedule: Rule) {
+    ruleType = ['daily', 'weekly', 'cron', 'interval', 'script'].includes(schedule.type) ? schedule.type : 'daily';
+    at = typeof schedule.at === 'string' ? schedule.at : at;
+    days = Array.isArray(schedule.days) ? schedule.days.filter((day): day is string => typeof day === 'string') : days;
+    expression = typeof schedule.expression === 'string' ? schedule.expression : expression;
+    const interval = /^(\d+)([smhdw])?$/.exec(typeof schedule.every === 'string' ? schedule.every : '');
+    everyCount = interval?.[1] ?? everyCount;
+    everyUnit = interval?.[2] ?? 'm';
+    anchor = typeof schedule.anchor === 'string' ? schedule.anchor : anchor;
+  }
   function applyDefinition(value: ScheduleDefinition) {
     id = value.id;
     idEdited = true;
@@ -84,14 +97,7 @@
     enabled = typeof settings.enabled === 'boolean' ? settings.enabled : false;
     timezone = typeof settings.timezone === 'string' ? settings.timezone : timezone;
     const schedule = settings.schedule && typeof settings.schedule === 'object' ? settings.schedule : { type: 'daily' };
-    ruleType = ['daily', 'weekly', 'cron', 'interval', 'script'].includes(schedule.type) ? schedule.type : 'daily';
-    at = typeof schedule.at === 'string' ? schedule.at : at;
-    days = Array.isArray(schedule.days) ? schedule.days.filter((day): day is string => typeof day === 'string') : days;
-    expression = typeof schedule.expression === 'string' ? schedule.expression : expression;
-    const interval = /^(\d+)([smhdw])?$/.exec(typeof schedule.every === 'string' ? schedule.every : '');
-    everyCount = interval?.[1] ?? everyCount;
-    everyUnit = interval?.[2] ?? 'm';
-    anchor = typeof schedule.anchor === 'string' ? schedule.anchor : anchor;
+    applyRule(schedule);
   }
   function slug(value: string) { return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63); }
   function nameInput(value: string) {
@@ -111,6 +117,7 @@
         if (!list.items.some((item) => item.id === scheduleID)) throw new Error('Schedule not found.');
         const result = await readSchedule(scheduleID);
         etag = result.etag;
+        loadedHadScript = typeof result.definition.script === 'string';
         applyDefinition(result.definition);
       }
       original = snapshot();
@@ -133,10 +140,18 @@
     } catch (reason) { preview = []; previewError = reason instanceof Error ? reason.message : String(reason); }
   }
 
-  async function save() {
+  function submit() {
     error = '';
     conflict = null;
     if (!name.trim()) { error = 'Name is required.'; return; }
+    if (mode === 'edit' && loadedHadScript && ruleType !== 'script' && !scriptRemovalConfirmed) {
+      removeScriptOpen = true;
+      return;
+    }
+    void save();
+  }
+
+  async function save() {
     saving = true;
     try {
       await saveDefinition(definition(), etag);
@@ -149,8 +164,10 @@
           const mine = definition();
           const fields = [
             current.definition.settings?.name !== mine.settings?.name && 'Name',
+            current.definition.settings?.enabled !== mine.settings?.enabled && 'Enabled',
             current.definition.settings?.timezone !== mine.settings?.timezone && 'Time zone',
             JSON.stringify(current.definition.settings?.schedule) !== JSON.stringify(mine.settings?.schedule) && 'Timing',
+            current.definition.script !== mine.script && 'Script',
             current.definition.prompt !== mine.prompt && 'Prompt'
           ].filter(Boolean) as string[];
           conflict = { current: current.definition, etag: current.etag, fields };
@@ -167,8 +184,10 @@
       const choice = document.querySelector<HTMLInputElement>(`input[name="conflict-${field}"]:checked`)?.value;
       if (choice !== 'saved') continue;
       if (field === 'Name') name = saved.settings?.name ?? name;
+      if (field === 'Enabled') enabled = saved.settings?.enabled ?? enabled;
       if (field === 'Time zone') timezone = saved.settings?.timezone ?? timezone;
-      if (field === 'Timing' && saved.settings) applyDefinition({ ...definition(), settings: { ...definition().settings!, schedule: saved.settings.schedule } });
+      if (field === 'Timing' && saved.settings) applyRule(saved.settings.schedule);
+      if (field === 'Script') script = saved.script ?? '';
       if (field === 'Prompt') prompt = saved.prompt;
     }
     etag = conflict.etag;
@@ -208,10 +227,10 @@
   });
 </script>
 
-<svelte:window on:click|capture={interceptNavigation} on:keydown={(event) => event.key === 'Escape' && (leaveOpen = false)} />
+<svelte:window on:click|capture={interceptNavigation} on:keydown={(event) => { if (event.key === 'Escape') { leaveOpen = false; removeScriptOpen = false; } }} />
 
 <section class="fixed inset-0 z-40 flex justify-end bg-ink-950/70 [&_button]:min-h-11 [&_input]:min-h-11 [&_select]:min-h-11 [&_summary]:min-h-11 tab:[&_button]:min-h-8 tab:[&_input]:min-h-8 tab:[&_select]:min-h-8 tab:[&_summary]:min-h-8" aria-label={mode === 'new' ? 'New schedule' : 'Edit schedule'}>
-  <form class="flex h-full w-full flex-col bg-ink-900 tab:w-[560px] tab:border-l tab:border-line-strong tab:bg-ink-800" on:submit|preventDefault={save}>
+  <form class="flex h-full w-full flex-col bg-ink-900 tab:w-[560px] tab:border-l tab:border-line-strong tab:bg-ink-800" on:submit|preventDefault={submit}>
     <header class="flex min-h-14 items-center gap-2 border-b border-line px-4 tab:px-5">
       <a href={mode === 'edit' ? `#schedules/${encodeURIComponent(scheduleID)}` : '#schedules'} class="btn-icon" aria-label="Close"><Icon name="back" /></a>
       <div class="min-w-0 flex-1"><h1 class="truncate text-[15px] font-semibold">{mode === 'new' ? 'New schedule' : `Edit ${name || scheduleID}`}</h1><p class="truncate font-mono text-[11px] text-faint">scheduled/{id || 'new'}</p></div>
@@ -251,4 +270,5 @@
     <footer class="flex shrink-0 items-center justify-end gap-2 border-t border-line px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 tab:px-5"><a class="btn" href={mode === 'edit' ? `#schedules/${encodeURIComponent(scheduleID)}` : '#schedules'}>Cancel</a><button class="btn-primary" type="submit" disabled={loading || saving}>{mode === 'new' ? 'Create schedule' : 'Save'}</button></footer>
   </form>
   {#if leaveOpen}<div class="absolute inset-0 z-50 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-schedule-title"><h2 id="leave-schedule-title" class="font-semibold">Discard unsaved schedule changes?</h2><p class="mt-2 text-muted">The schedule draft has not been saved.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={() => leaveOpen = false}>Keep editing</button><button type="button" class="btn-primary" on:click={leave}>Discard and leave</button></div></div></div>{/if}
+  {#if removeScriptOpen}<div class="absolute inset-0 z-50 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="remove-script-title"><h2 id="remove-script-title" class="font-semibold">Remove next.js?</h2><p class="mt-2 text-muted">Changing this script schedule to {ruleType} deletes its saved next.js file.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={() => removeScriptOpen = false}>Keep editing</button><button type="button" class="btn-primary" on:click={() => { removeScriptOpen = false; scriptRemovalConfirmed = true; void save(); }}>Remove script and save</button></div></div></div>{/if}
 </section>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import EditSchedulePage from './EditSchedulePage.svelte';
@@ -69,6 +69,82 @@ describe('schedule pages', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/changed/);
     expect(name).toHaveValue('Team check');
+  });
+
+  it('merges concurrent enabled and script changes before retrying a save', async () => {
+    const user = userEvent.setup();
+    const first = {
+      id: 'build-check', prompt: '# Build', script: 'console.log("first")',
+      settings: { version: 1, name: 'Build check', enabled: true, timezone: 'UTC', schedule: { type: 'script' } }
+    };
+    const concurrent = {
+      ...first, script: 'console.log("concurrent")',
+      settings: { ...first.settings, enabled: false }
+    };
+    let reads = 0;
+    let writes = 0;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/schedules?')) return json({ capabilities, items: [schedule], next_cursor: '' });
+      if (url.endsWith('/api/schedules/build-check') && (!init?.method || init.method === 'GET')) {
+        reads++;
+        return json(reads === 1 ? first : concurrent, 200, { ETag: reads === 1 ? '"one"' : '"two"' });
+      }
+      if (url.endsWith('/api/schedules/build-check') && init?.method === 'PUT' && ++writes === 1) {
+        return json({ error: 'changed', code: 'revision_changed' }, 412);
+      }
+      return json({});
+    });
+    location.hash = '#schedules/build-check/edit';
+    render(EditSchedulePage);
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.type(name, 'My build check');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    const enabledConflict = await screen.findByRole('group', { name: 'Enabled' });
+    const scriptConflict = screen.getByRole('group', { name: 'Script' });
+    await user.click(within(enabledConflict).getByRole('radio', { name: 'Saved version' }));
+    await user.click(within(scriptConflict).getByRole('radio', { name: 'Saved version' }));
+    await user.click(screen.getByRole('button', { name: 'Apply selected changes' }));
+    expect(screen.getByRole('switch', { name: 'Enabled' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('textbox', { name: 'next.js' })).toHaveValue('console.log("concurrent")');
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toBe(2));
+    const puts = vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).endsWith('/api/schedules/build-check') && init?.method === 'PUT');
+    expect(JSON.parse(String(puts[1][1]?.body))).toMatchObject({
+      script: 'console.log("concurrent")',
+      settings: { name: 'My build check', enabled: false, schedule: { type: 'script' } }
+    });
+  });
+
+  it('confirms before changing a loaded script rule deletes next.js', async () => {
+    const user = userEvent.setup();
+    const scripted = {
+      id: 'build-check', prompt: '# Build', script: 'console.log("next")',
+      settings: { version: 1, name: 'Build check', enabled: true, timezone: 'UTC', schedule: { type: 'script' } }
+    };
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/schedules?')) return json({ capabilities, items: [schedule], next_cursor: '' });
+      if (url.endsWith('/api/schedules/build-check') && (!init?.method || init.method === 'GET')) return json(scripted, 200, { ETag: '"one"' });
+      if (url.endsWith('/api/schedules/preview')) return json({ occurrences: [], warnings: [] });
+      return json({});
+    });
+    location.hash = '#schedules/build-check/edit';
+    render(EditSchedulePage);
+    await screen.findByRole('textbox', { name: 'next.js' });
+    await user.click(screen.getByRole('button', { name: 'Daily' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(screen.getByRole('alertdialog', { name: 'Remove next.js?' })).toBeVisible();
+    expect(vi.mocked(fetch).mock.calls.some(([url, init]) => String(url).endsWith('/api/schedules/build-check') && init?.method === 'PUT')).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Remove script and save' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/schedules/build-check'), expect.objectContaining({ method: 'PUT' })));
+    const put = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/api/schedules/build-check') && init?.method === 'PUT');
+    expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({ settings: { schedule: { type: 'daily' } } });
+    expect(JSON.parse(String(put?.[1]?.body))).not.toHaveProperty('script');
   });
 
   it('shows schedule details and empty history', async () => {

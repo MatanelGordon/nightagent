@@ -35,7 +35,17 @@ async function call<T>(endpoint: string, options: Parameters<typeof requestJSON<
   catch (error) { return queueError(error); }
 }
 
-function etag(queue: QueueState) { return `"${queue.revision}"`; }
+async function callWithETag<T>(endpoint: string, options: Parameters<typeof requestJSON<T>>[1], fetcher: Fetcher) {
+  let etag = '';
+  const capture: Fetcher = async (input, init) => {
+    const response = await fetcher(input, init);
+    etag = response.headers.get('ETag') ?? '';
+    return response;
+  };
+  return { value: await call<T>(endpoint, { ...options, fetcher: capture }), etag };
+}
+
+function etag(queue: QueueState | string) { return typeof queue === 'string' ? queue : `"${queue.revision}"`; }
 
 export function getQueue(fetcher?: Fetcher) {
   return call<QueueState>('queue', { fetcher });
@@ -46,8 +56,8 @@ export function getWaiting(source = '', fetcher?: Fetcher) {
   return call<WaitingList>(`queue/waiting${suffix}`, { fetcher });
 }
 
-export function getQueueEntry(id: string, fetcher?: Fetcher) {
-  return call<QueueEntryDetail>(`queue/${encodeURIComponent(id)}`, { fetcher });
+export function getQueueEntry(id: string, fetcher: Fetcher = fetch) {
+  return callWithETag<QueueEntryDetail>(`queue/${encodeURIComponent(id)}`, {}, fetcher);
 }
 
 export function addQueueEntry(input: QueueAddInput, queue: QueueState, dryRun: boolean, fetcher?: Fetcher) {
@@ -56,13 +66,13 @@ export function addQueueEntry(input: QueueAddInput, queue: QueueState, dryRun: b
   });
 }
 
-export function updateQueueEntry(id: string, input: { name?: string; content?: string }, queue: QueueState, fetcher?: Fetcher) {
-  return call<QueueEntry>(`queue/${encodeURIComponent(id)}`, {
-    method: 'PUT', body: input, etag: etag(queue), fetcher
-  });
+export function updateQueueEntry(id: string, input: { name?: string; content?: string }, queue: QueueState | string, fetcher: Fetcher = fetch) {
+  return callWithETag<QueueEntry>(`queue/${encodeURIComponent(id)}`, {
+    method: 'PUT', body: input, etag: etag(queue)
+  }, fetcher);
 }
 
-export function deleteQueueEntry(id: string, queue: QueueState, fetcher?: Fetcher) {
+export function deleteQueueEntry(id: string, queue: QueueState | string, fetcher?: Fetcher) {
   return call<QueueState>(`queue/${encodeURIComponent(id)}`, {
     method: 'DELETE', body: {}, etag: etag(queue), fetcher
   });

@@ -147,6 +147,29 @@ describe('PromptsPage', () => {
     expect(screen.getByRole('button', { name: 'Schedule the join' })).toBeEnabled();
   });
 
+  it('offers only true queue tails in the phone parent picker after a join', async () => {
+    const joined = {
+      id: '4444444444444444', name: 'merge.md', chain: 'a', label: '3a', title: 'Merge both answers',
+      after: ['2222222222222222', '3333333333333333'], last: true, digest: 'd', bytes: 42,
+      added: '2026-12-22T20:03:00Z', from: 'source', file: 'merge.md', links: { raw: '/api/queue/4444444444444444/raw' }
+    };
+    const joinedQueue = {
+      ...queue,
+      chains: [{ id: 'a', entries: ['1111111111111111', '2222222222222222', joined.id] }, { id: 'b', entries: ['3333333333333333'] }],
+      entries: [...entries.map((entry) => ({ ...entry, last: false })), joined]
+    };
+    const normal = mockAPI();
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/api/queue') && (!init?.method || init.method === 'GET')) return json(joinedQueue);
+      return normal(input, init);
+    });
+
+    render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'budget.md' }, poll: false } });
+    await screen.findByRole('heading', { name: 'Add a prompt' });
+    expect(screen.queryByRole('button', { name: 'Run after 1b review.md' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Run after 3a merge.md' })).toHaveLength(2);
+  });
+
   it('asks before leaving a waiting prompt with unsaved edits', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { params: { tab: 'waiting' }, poll: false } });
@@ -160,6 +183,53 @@ describe('PromptsPage', () => {
     await user.click(away);
     expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
     away.remove();
+  });
+
+  it('guards tab, add, and phone-back buttons while a waiting prompt is dirty', async () => {
+    const user = userEvent.setup();
+    location.hash = '#prompts/waiting';
+    render(PromptsPage, { props: { params: { tab: 'waiting' }, poll: false } });
+    await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
+    await user.type(await screen.findByLabelText('Prompt text'), ' and more');
+
+    await user.click(screen.getByRole('tab', { name: /Queue/ }));
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    expect(screen.getByLabelText('Prompt text')).toHaveValue('# Merge both answers and more');
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+
+    await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+
+    await user.click(screen.getByRole('button', { name: 'Back to waiting files' }));
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
+    expect(screen.queryByLabelText('Prompt text')).not.toBeInTheDocument();
+    expect(location.hash).toBe('#prompts/waiting');
+  });
+
+  it('preserves supported front matter when editing a waiting prompt body', async () => {
+    const user = userEvent.setup();
+    const normal = mockAPI();
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/api/prompts/merge.md') && (!init?.method || init.method === 'GET')) {
+        return json({
+          name: 'merge.md',
+          content: '---\nmodel: sonnet\nextra_args: [--safe, "two words"]\nskip_report: true\n---\n# Merge both answers'
+        });
+      }
+      return normal(input, init);
+    });
+    render(PromptsPage, { props: { params: { tab: 'waiting' }, poll: false } });
+    await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
+    await user.type(await screen.findByLabelText('Prompt text'), '\nKeep the evidence.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/prompts/merge.md'), expect.objectContaining({ method: 'PUT' })));
+    const put = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/api/prompts/merge.md') && init?.method === 'PUT');
+    expect(JSON.parse(String(put?.[1]?.body)).content).toBe(
+      '---\nmodel: sonnet\nextra_args: [--safe, "two words"]\nskip_report: true\n---\n# Merge both answers\nKeep the evidence.'
+    );
   });
 
   it('edits and removes a queue entry with revision protection and an in-page confirmation', async () => {

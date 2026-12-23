@@ -26,6 +26,8 @@
   let receivedParams = params;
   let explicitParams = Object.keys(params).length > 0;
   let pendingFile: File | null = null;
+  let waitingTab: WaitingTab | undefined;
+  let queueTab: QueueTab | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
 
   $: if (params !== receivedParams) { receivedParams = params; explicitParams = Object.keys(params).length > 0; routeParams = { ...params }; }
@@ -47,6 +49,7 @@
     else waitingError = friendlyError(waitingResult.reason);
     if (statusResult.status === 'fulfilled') nextStart = statusResult.value.next ?? '';
     loading = false;
+    return queueResult.status === 'fulfilled' ? queueResult.value : undefined;
   }
 
   function readRoute() {
@@ -55,8 +58,13 @@
   }
 
   function go(hash: string, next: Record<string, string>) {
-    routeParams = next;
-    window.location.hash = hash;
+    const navigate = () => {
+      routeParams = next;
+      window.location.hash = hash;
+    };
+    if (tab === 'waiting' && waitingTab) waitingTab.requestLeave(navigate);
+    else if (tab === 'queue' && queueTab) queueTab.requestLeave(navigate);
+    else navigate();
   }
 
   function selectTab(next: string) {
@@ -101,12 +109,12 @@
   </div>
 
   {#if tab === 'add' && queue && waiting}
-    <AddPrompt {queue} {waiting} params={routeParams} initialFile={pendingFile} {nextStart} onrefresh={() => load(true)} oncancel={() => { pendingFile = null; selectTab('queue'); }} ondone={(next) => { pendingFile = null; selectTab(next ?? 'queue'); }} />
+    <AddPrompt {queue} {waiting} params={routeParams} initialFile={pendingFile} {nextStart} onrefresh={async () => { await load(true); }} oncancel={() => { pendingFile = null; selectTab('queue'); }} ondone={(next) => { pendingFile = null; selectTab(next ?? 'queue'); }} />
   {:else if tab === 'waiting'}
-    <WaitingTab {waiting} loading={loading} error={waitingError} source={routeParams.source === 'inbox' ? '' : routeParams.source ?? ''} onschedule={scheduleWaiting} onimport={importByName} onrefresh={() => load(true)} />
+    <WaitingTab bind:this={waitingTab} {waiting} loading={loading} error={waitingError} source={routeParams.source === 'inbox' ? '' : routeParams.source ?? ''} onschedule={scheduleWaiting} onimport={importByName} onrefresh={async () => { await load(true); }} />
   {:else if tab === 'history'}
     <div class="mt-5"><HistoryTab params={routeParams} onschedule={scheduleHistory} /></div>
   {:else}
-    <QueueTab {queue} loading={loading} error={queueError} onadd={openAdd} onrefresh={() => load(true)} />
+    <QueueTab bind:this={queueTab} {queue} loading={loading} error={queueError} onadd={openAdd} onrefresh={() => load(true)} />
   {/if}
 </section>
