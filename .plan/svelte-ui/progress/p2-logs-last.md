@@ -25,3 +25,18 @@ Local verification on 2026-12-23 used Node 24.3.0, Go 1.27.5 and the installed C
 - Filter changes invalidate the virtual grid even if the count stays constant. Search retains the focused draft while earlier queries return. Step output notices include the cut or removal time, and the Logs details flow waits for the matching output metadata.
 - The model port hook defaults to the next port when unspecified. The local matrix ran sequentially on app port 18880 and model port 18891.
 - No service API, settings, events or dependencies changed. Suggested release note for the integration owner at `CHANGELOG.md:3` — Logs refreshes equal-sized filter results and follows both sources. Step shows when output was cut or removed.
+
+## Reactivity follow-up
+
+- [x] Reactivity audit covers same-scope navigation, step options and external event selections with passing type checks and Vitest.
+      CHECK: npm --prefix web run check && npm --prefix web test
+      EVIDENCE: 2026-12-23, 597 files, zero errors and warnings, 167 tests passed in 25 files.
+- [x] Reactivity audit changes fit the UI entry budget.
+      CHECK: make ui && make ui-check
+      EVIDENCE: 2026-12-23, compressed entry 131,126 of 204,800 bytes. Vite warned about chunks larger than 500 kB.
+
+Browser checks for this follow-up are left to the coordinator. The browser results above describe the earlier changes.
+
+- Before the route fix, both navigation tests kept the first run selected. A separate test reproduced a late error from a previous run. The page now uses the shared hash parser for the displayed filter and range lookup, ignores stale responses, and clears the scoped address when the user chooses a general range.
+- The step and event fixes had already landed in `51e7ba9`. Both new regression tests failed against the preceding version of `Filters.svelte` and passed with the merged version. They change the run and counts independently and replace and clear the event filter through the page engine.
+- Suggested release note for `CHANGELOG.md:3` — Following a link between runs or steps in Logs updates the filters and time range without a page refresh.

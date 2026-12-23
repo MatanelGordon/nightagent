@@ -14,6 +14,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { apiURL, requestJSON } from '../../lib/api';
+  import { parseHash } from '../../lib/router';
   import type { OutputState, Run, StatusResponse } from '../../lib/timeline/run-data';
   import Icon from '../../lib/ui/Icon.svelte';
   import AskPanel from '../ask/AskPanel.svelte';
@@ -47,7 +48,8 @@
   let info: Info | null = null;
   let dbState = { ...db.state };
   let counts = EMPTY_COUNTS;
-  let filter: LogFilter = sharesEngine ? sharedState.filter : scopedFilter();
+  let logRoute = parseHash(window.location.hash);
+  let filter: LogFilter = sharesEngine ? sharedState.filter : {};
   let selected: LogRow | null = null;
   let loading = false;
   let infoError = '';
@@ -83,7 +85,7 @@
   $: controlRange = requestedRange || pending?.range || range;
   $: displayedRange = { ...controlRange, ...(following ? { to: null } : {}) };
   $: summary = dbState.load ? `${dbState.rows.toLocaleString('en-US')} ${dbState.rows === 1 ? 'row' : 'rows'} · loaded ${(dbState.bytes / 1_048_576).toFixed(1)} MB` : 'Nothing is loaded yet.';
-  $: routeFilter = scope === 'all' ? {} : scopedFilter();
+  $: routeFilter = scope === 'all' ? {} : logRoute.params;
   $: shownFilter = Object.keys(routeFilter).length ? { ...filter, ...routeFilter } : filter;
   $: problemsOnly = shownFilter.levels?.length === 2 && shownFilter.levels.includes('error') && shownFilter.levels.includes('warn') && Object.keys(shownFilter).every((key) => key === 'levels');
   $: newest = Date.parse(String(info?.log?.newest || ''));
@@ -99,16 +101,16 @@
   const isTime = (value?: string) => Boolean(value && !value.startsWith('0001-') && Number.isFinite(Date.parse(value)));
   const sync = () => dbState = { ...db.state };
 
-  function routeParts(): string[] {
-    try { return window.location.hash.replace(/^#\/?logs\/?/, '').split('/').filter(Boolean).map(decodeURIComponent); }
-    catch { return []; }
-  }
-
-  function scopedFilter(): LogFilter {
-    const parts = routeParts();
-    if (parts[0] === 'step' && parts[1] && parts[2]) return { run: parts[1], step: parts[2] };
-    if (parts[0] === 'run' && parts[1]) return { run: parts[1] };
-    return {};
+  function hashChanged() {
+    const next = parseHash(window.location.hash);
+    // The shell remounts other pages, but reuses this one between runs or steps.
+    if (next.id !== `logs-${scope}` || next.hash === logRoute.hash) return;
+    logRoute = next;
+    requestedRange = null;
+    pending = null;
+    error = '';
+    note = '';
+    void initial();
   }
 
   async function readInfo() {
@@ -128,16 +130,14 @@
     }
   }
 
-  async function routedRange(): Promise<{ range: LogRange; filter: LogFilter }> {
-    const parts = routeParts();
+  async function routedRange({ run: runID, step: stepName }: LogFilter): Promise<{ range: LogRange; filter: LogFilter }> {
     const fallback = { range: { from: openedAt - DAY, to: openedAt, app: true, allSteps: true, steps: [], preset: 'day', zone } as LogRange, filter: {} };
-    const scoped = parts[0] === 'run' ? parts.length === 2 : parts[0] === 'step' ? parts.length === 3 : false;
-    if (!scoped || !parts[1]) return fallback;
+    if (!runID) return fallback;
     const status = await requestJSON<StatusResponse>('status?limit=20', options());
-    let run = status.runs.find((item) => item.id === parts[1]);
-    if (!run && status.runs.length) run = await requestJSON<Run>(`runs/${encodeURIComponent(parts[1])}`, options()).catch(() => undefined);
-    const step = parts[0] === 'step' ? run?.steps.find((item) => item.name === parts[2]) : undefined;
-    if (!run || parts[0] === 'step' && !step) throw new Error(parts[0] === 'step' ? 'This step could not be found.' : 'This run could not be found.');
+    let run = status.runs.find((item) => item.id === runID);
+    if (!run && status.runs.length) run = await requestJSON<Run>(`runs/${encodeURIComponent(runID)}`, options()).catch(() => undefined);
+    const step = stepName ? run?.steps.find((item) => item.name === stepName) : undefined;
+    if (!run || stepName && !step) throw new Error(stepName ? 'This step could not be found.' : 'This run could not be found.');
     const subject = step || run;
     const started = Date.parse(subject.started) || Date.parse(run.started) || Date.now();
     const finished = isTime(subject.finished) ? Date.parse(subject.finished) : Date.now();
@@ -162,17 +162,20 @@
   }
 
   async function load(next: LogRange, nextFilter: LogFilter = {}, confirmed = false) {
+    const origin = logRoute;
+    let estimate: { rows: number; bytes: number } | undefined;
     if (!confirmed) {
       try {
-        const estimate = await requestJSON<{ rows: number; bytes: number }>(`logs/size?${rangeQuery(next)}`, options());
-        if (estimate.rows > 100_000 || estimate.bytes > 100 * 1_048_576) {
-          if (requestedRange && requestedRange !== next) return;
-          const rows = Math.round(estimate.rows / 1000) * 1000;
-          note = `About ${rows.toLocaleString('en-US')} rows, ${Math.round(estimate.bytes / 1_048_576).toLocaleString('en-US')} MB to read on the server.`;
-          pending = { range: next, filter: nextFilter };
-          return;
-        }
+        estimate = await requestJSON(`logs/size?${rangeQuery(next)}`, options());
       } catch { /* the range request gives the authoritative error */ }
+    }
+    if (disposed || origin !== logRoute) return;
+    if (estimate && (estimate.rows > 100_000 || estimate.bytes > 100 * 1_048_576)) {
+      if (requestedRange && requestedRange !== next) return;
+      const rows = Math.round(estimate.rows / 1000) * 1000;
+      note = `About ${rows.toLocaleString('en-US')} rows, ${Math.round(estimate.bytes / 1_048_576).toLocaleString('en-US')} MB to read on the server.`;
+      pending = { range: next, filter: nextFilter };
+      return;
     }
     pending = null;
     if (next.to !== null && next.to !== undefined && next.to !== '' && Math.abs(Date.now() - Number(next.to)) > 60_000) {
@@ -184,11 +187,12 @@
     note = '';
     selected = null;
     filter = nextFilter;
+    if (sharesEngine) sharedAddress = '';
     sync();
     let outcome: Awaited<ReturnType<typeof page.load>> | undefined;
     try {
       const result = outcome = await page.load(next);
-      if (result.reason === 'replaced') return result;
+      if (result.reason === 'replaced' || origin !== logRoute) return result;
       if (result.reason) {
         const until = result.moreFrom || db.state.moreFrom;
         if (result.reason === 'stopped') note = `Stopped.${until ? ` Loaded up to ${shortTime(until, String(next.zone || zone))}.` : ''}`;
@@ -198,26 +202,31 @@
       }
       await page.setFilter(filter);
       await refreshCounts();
+      if (origin !== logRoute) return result;
+      if (sharesEngine && !disposed) sharedAddress = origin.hash;
       if (result.note) note = [note, result.note].filter(Boolean).join(' ');
       if (result.damaged) note = [note, `${result.damaged.toLocaleString('en-US')} damaged ${result.damaged === 1 ? 'line was' : 'lines were'} skipped.`].filter(Boolean).join(' ');
     } catch (caught) {
-      error = caught instanceof Error ? caught.message : String(caught);
-    } finally { loading = false; sync(); }
+      if (origin === logRoute) error = caught instanceof Error ? caught.message : String(caught);
+    } finally { loading = db.state.loading; sync(); }
     return outcome;
   }
 
   async function initial() {
-    const address = window.location.hash;
+    const origin = logRoute;
+    const address = origin.hash;
     try {
       if (db.state.load && (address === '#logs' || sharesEngine && address === sharedAddress)) {
         if (sharesEngine) sharedAddress = address;
         await refreshCounts();
         return;
       }
-      const target = await routedRange();
+      const target = await routedRange(origin.params);
+      if (disposed || origin !== logRoute) return;
       await load(target.range, target.filter);
-      if (sharesEngine) sharedAddress = address;
-    } catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+    } catch (caught) {
+      if (origin === logRoute) error = caught instanceof Error ? caught.message : String(caught);
+    }
   }
 
   async function applyFilter(next: LogFilter, keepSelected = false) {
@@ -269,8 +278,11 @@
   }
 
   function changeRange(next: LogRange) {
-    const parts = routeParts();
-    if (parts[0] === 'run' || parts[0] === 'step') window.history.replaceState(null, '', '#logs');
+    if (logRoute.params.run) {
+      window.history.replaceState(null, '', '#logs');
+      logRoute = parseHash('#logs');
+      if (sharesEngine) sharedAddress = logRoute.hash;
+    }
     const requested = requestedRange = next;
     void load(requested).finally(() => { if (requestedRange === requested) requestedRange = null; });
   }
@@ -470,7 +482,8 @@
     page.mount('sql', sqlSlot, frame);
     page.mount('ask', askSlot, frame);
     page.enter();
-    void readInfo().then(() => { if (!disposed) void initial(); });
+    const mountedRoute = logRoute;
+    void readInfo().then(() => { if (!disposed && mountedRoute === logRoute) void initial(); });
     return () => {
       off.forEach((stop) => stop());
       page.leave();
@@ -482,7 +495,7 @@
   });
 </script>
 
-<svelte:window on:keydown={windowKey} on:resize={() => compact = window.innerWidth < 620} />
+<svelte:window on:hashchange={hashChanged} on:keydown={windowKey} on:resize={() => compact = window.innerWidth < 620} />
 <section bind:this={frame} data-route={route} data-log-page aria-label={title} aria-busy={loading} class="min-w-0">
   <h1 class="sr-only">{title}</h1>
   <div class="mb-3 flex flex-wrap items-center gap-2">
