@@ -51,4 +51,25 @@ describe('LiveLogViewer', () => {
     await view.rerender({ run: 'run', step: 'step', connect: () => events(), reconnect: false, finished: true });
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('This step has no log output'));
   });
+
+  it('aborts obsolete streams and does not wait for a finished empty stream to close', async () => {
+    const signals: AbortSignal[] = [];
+    const connect = vi.fn((_endpoint: string, options: { signal?: AbortSignal }) => {
+      if (options.signal) signals.push(options.signal);
+      return (async function* () {
+        await new Promise<void>((resolve) => options.signal?.addEventListener('abort', () => resolve(), { once: true }));
+      })();
+    });
+    const view = render(LiveLogViewer, { run: 'run', step: 'first', connect, reconnect: false });
+    await waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
+
+    await view.rerender({ run: 'run', step: 'second', connect, reconnect: false });
+    await waitFor(() => expect(signals[0]?.aborted).toBe(true));
+    expect(signals[1]?.aborted).toBe(false);
+
+    await view.rerender({ run: 'run', step: 'second', connect, reconnect: false, finished: true });
+    expect(await screen.findByRole('status')).toHaveTextContent('This step has no log output');
+    view.unmount();
+    expect(signals.at(-1)?.aborted).toBe(true);
+  });
 });
