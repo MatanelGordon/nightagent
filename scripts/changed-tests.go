@@ -22,10 +22,14 @@ const testLimit = 60
 type declaration struct {
 	identity string
 	source   string
+	file     string
 	names    []string
 	refs     map[string]bool
+	writes   map[string]bool
 	test     string
 	event    bool
+	blank    bool
+	tagged   bool
 }
 
 func command(name string, args ...string) ([]byte, error) {
@@ -108,6 +112,31 @@ func isTest(name string) bool {
 	return !unicode.IsLower(next)
 }
 
+func buildTagged(content []byte) bool {
+	before, _, _ := strings.Cut(string(content), "package ")
+	return strings.Contains(before, "//go:build ")
+}
+
+func assignedNames(node ast.Node) map[string]bool {
+	writes := map[string]bool{}
+	ast.Inspect(node, func(child ast.Node) bool {
+		var expressions []ast.Expr
+		switch value := child.(type) {
+		case *ast.AssignStmt:
+			expressions = value.Lhs
+		case *ast.IncDecStmt:
+			expressions = []ast.Expr{value.X}
+		}
+		for _, expression := range expressions {
+			if ident, ok := expression.(*ast.Ident); ok {
+				writes[ident.Name] = true
+			}
+		}
+		return true
+	})
+	return writes
+}
+
 func declarations(files map[string][]byte) ([]declaration, error) {
 	var found []declaration
 	for name, content := range files {
@@ -131,7 +160,9 @@ func declarations(files map[string][]byte) ([]declaration, error) {
 				names = []string{decl.Name.Name}
 				identity = "func:" + decl.Name.Name
 				if decl.Recv != nil {
-					identity = "method:" + receiverName(decl.Recv.List[0].Type) + "." + decl.Name.Name
+					receiver := strings.TrimPrefix(receiverName(decl.Recv.List[0].Type), "*")
+					identity = "method:" + receiver + "." + decl.Name.Name
+					names = append(names, receiver)
 				} else if isTest(decl.Name.Name) {
 					test = decl.Name.Name
 				}
@@ -158,7 +189,15 @@ func declarations(files map[string][]byte) ([]declaration, error) {
 				}
 				return true
 			})
-			found = append(found, declaration{identity: identity, source: string(content[from:to]), names: names, refs: refs, test: test, event: refs["addEventCases"]})
+			blank := len(names) != 0
+			for _, declared := range names {
+				blank = blank && declared == "_"
+			}
+			found = append(found, declaration{
+				identity: identity, source: string(content[from:to]), file: name,
+				names: names, refs: refs, writes: assignedNames(node), test: test,
+				event: refs["addEventCases"], blank: blank, tagged: buildTagged(content),
+			})
 		}
 	}
 	return found, nil
@@ -186,23 +225,19 @@ type choice struct {
 	distance int
 }
 
-func reachedTests(current []declaration, changed []int) []choice {
-	users := map[string][]int{}
-	var every []string
-	for i, decl := range current {
-		for name := range decl.refs {
-			users[name] = append(users[name], i)
-		}
-		if strings.HasPrefix(decl.test, "TestEveryEvent") {
-			every = append(every, decl.test)
-		}
-	}
-	distance := map[int]int{}
-	queue := append([]int(nil), changed...)
-	for _, id := range changed {
-		distance[id] = 0
-	}
+func reachedFrom(current []declaration, start int, users, named map[string][]int, every []string) map[string]int {
+	distance := map[int]int{start: 0}
+	queue := []int{start}
 	tests := map[string]int{}
+	enqueue := func(name string, next int) {
+		for _, user := range users[name] {
+			if old, ok := distance[user]; ok && old <= next {
+				continue
+			}
+			distance[user] = next
+			queue = append(queue, user)
+		}
+	}
 	for len(queue) > 0 {
 		id := queue[0]
 		queue = queue[1:]
@@ -220,15 +255,65 @@ func reachedTests(current []declaration, changed []int) []choice {
 			}
 		}
 		for _, name := range decl.names {
-			if name == "_" {
-				continue
+			if name != "_" {
+				enqueue(name, next)
 			}
-			for _, user := range users[name] {
-				if old, ok := distance[user]; ok && old <= next {
+		}
+		if decl.blank {
+			for ref := range decl.refs {
+				for _, definition := range named[ref] {
+					for written := range current[definition].writes {
+						enqueue(written, next)
+					}
+				}
+			}
+		}
+	}
+	return tests
+}
+
+func reachedTests(current []declaration, changed []int) ([]choice, error) {
+	users := map[string][]int{}
+	named := map[string][]int{}
+	fileTests := map[string][]string{}
+	var every []string
+	for i, decl := range current {
+		for name := range decl.refs {
+			users[name] = append(users[name], i)
+		}
+		for _, name := range decl.names {
+			if name != "_" {
+				named[name] = append(named[name], i)
+			}
+		}
+		if decl.test != "" {
+			fileTests[decl.file] = append(fileTests[decl.file], decl.test)
+		}
+		if strings.HasPrefix(decl.test, "TestEveryEvent") {
+			every = append(every, decl.test)
+		}
+	}
+	tests := map[string]int{}
+	for _, id := range changed {
+		reached := reachedFrom(current, id, users, named, every)
+		if len(reached) == 0 {
+			decl := current[id]
+			fallback := fileTests[decl.file]
+			if len(fallback) == 0 {
+				if decl.tagged {
+					fmt.Fprintf(os.Stderr, "changed-tests: fallback for %s in %s: build-tagged variant has no top-level tests\n", decl.identity, decl.file)
 					continue
 				}
-				distance[user] = next
-				queue = append(queue, user)
+				return nil, fmt.Errorf("changed-tests: declaration %s in %s reaches no test and the file has no top-level tests", decl.identity, decl.file)
+			}
+			fmt.Fprintf(os.Stderr, "changed-tests: fallback for %s in %s: selecting every test in the file\n", decl.identity, decl.file)
+			for _, name := range fallback {
+				reached[name] = 1
+			}
+		}
+		for name, hops := range reached {
+			if old, ok := tests[name]; !ok || hops < old {
+				tests[name] = hops
 			}
 		}
 	}
@@ -242,7 +327,7 @@ func reachedTests(current []declaration, changed []int) []choice {
 		}
 		return choices[i].name < choices[j].name
 	})
-	return choices
+	return choices, nil
 }
 
 func main() {
@@ -270,7 +355,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	selected := reachedTests(now, changedDeclarations(base, now))
+	selected, err := reachedTests(now, changedDeclarations(base, now))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	if len(selected) > testLimit {
 		fmt.Fprintf(os.Stderr, "changed-tests: omitted %d reachable tests beyond the cap of %d; directly changed tests and shortest reference paths were kept\n", len(selected)-testLimit, testLimit)
 		selected = selected[:testLimit]

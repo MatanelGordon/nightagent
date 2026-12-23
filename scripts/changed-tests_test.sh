@@ -12,7 +12,7 @@ cp "$root/scripts/changed-tests.sh" "$root/scripts/changed-tests.go" "$root/scri
 cat >"$work/go.mod" <<'EOF'
 module changedcheck
 
-go 1.26
+go 1.21
 EOF
 cat >"$work/sample_test.go" <<'EOF'
 package main
@@ -24,11 +24,17 @@ type helperType struct{ value int }
 var packageValue = helper()
 type client struct{}
 func (*client) send() int { return 1 }
+type roundTripper interface{ RoundTrip() int }
+type transportFunc func() int
+func (f transportFunc) RoundTrip() int { return 1 }
 func helper() int { return 1 }
 func middle() int { return helper() }
 func eventHelper() int { return 1 }
 func addEventCases(...int) bool { return true }
 var _ = addEventCases(eventHelper())
+var registered []string
+func register(lines ...string) bool { registered = append(registered, lines...); return true }
+var _ = register("one")
 
 // TestChanged checks its original behavior.
 func TestChanged(t *testing.T) { if helper() != 1 { t.Fatal("changed") } }
@@ -38,6 +44,8 @@ func TestConst(t *testing.T) { _ = testLimit }
 func TestType(t *testing.T) { _ = helperType{} }
 func TestVar(t *testing.T) { _ = packageValue }
 func TestMethod(t *testing.T) { var c client; _ = c.send() }
+func TestTransport(t *testing.T) { var r roundTripper = transportFunc(nil); _ = r }
+func TestRegistry(t *testing.T) { _ = registered }
 func TestEveryEventOne(t *testing.T) { t.Log("events") }
 func TestEveryEventTwo(t *testing.T) { t.Log("events") }
 func TestUnchanged(t *testing.T) { t.Log("same") }
@@ -70,6 +78,12 @@ if (cd "$work" && sh scripts/test-changed.sh missing-ref) >"$work/failure" 2>&1;
 fi
 
 mv "$work/sample_test.go" "$work/renamed_test.go"
+cat >"$work/fallback_test.go" <<'EOF'
+package main
+import "testing"
+func unreachable() int { return 2 }
+func TestFallback(t *testing.T) { t.Log("fallback") }
+EOF
 cat >"$work/renamed_test.go" <<'EOF'
 package main
 
@@ -80,11 +94,17 @@ type helperType struct{ value string }
 var packageValue = helper() + 1
 type client struct{}
 func (*client) send() int { return 2 }
+type roundTripper interface{ RoundTrip() int }
+type transportFunc func() int
+func (f transportFunc) RoundTrip() int { return 2 }
 func helper() int { return 2 }
 func middle() int { return helper() }
 func eventHelper() int { return 2 }
 func addEventCases(...int) bool { return true }
 var _ = addEventCases(eventHelper(), 2)
+var registered []string
+func register(lines ...string) bool { registered = append(registered, lines...); return true }
+var _ = register("two")
 
 // TestChanged checks its changed behavior.
 func TestChanged(t *testing.T) { if helper() != 2 { t.Fatal("changed") } }
@@ -93,25 +113,62 @@ func TestConst(t *testing.T) { _ = testLimit }
 func TestType(t *testing.T) { _ = helperType{} }
 func TestVar(t *testing.T) { _ = packageValue }
 func TestMethod(t *testing.T) { var c client; _ = c.send() }
+func TestTransport(t *testing.T) { var r roundTripper = transportFunc(nil); _ = r }
+func TestRegistry(t *testing.T) { _ = registered }
 func TestEveryEventOne(t *testing.T) { t.Log("events") }
 func TestEveryEventTwo(t *testing.T) { t.Log("events") }
 func TestUnchanged(t *testing.T) { t.Log("same") }
 func TestAdded(t *testing.T) { t.Log("added") }
 EOF
-(cd "$work" && sh scripts/changed-tests.sh HEAD) >"$work/got"
+(cd "$work" && sh scripts/changed-tests.sh HEAD) >"$work/got" 2>"$work/got-error"
 cat >"$work/want" <<'EOF'
 TestAdded
 TestChanged
+TestFallback
 TestConst
 TestEveryEventOne
 TestEveryEventTwo
 TestMethod
+TestRegistry
+TestTransport
 TestType
 TestVar
 TestHelper
 EOF
 if ! diff -u "$work/want" "$work/got"; then
   echo "changed tests missed a declaration kind, transitive reference, event initializer, deletion, or rename" >&2
+  exit 1
+fi
+grep -q 'fallback for func:unreachable in fallback_test.go' "$work/got-error"
+
+commit_repo selector-cases
+cat >"$work/orphan_test.go" <<'EOF'
+package main
+func orphan() int { return 1 }
+EOF
+commit_repo orphan-base
+sed 's/return 1/return 2/' "$work/orphan_test.go" >"$work/orphan-changed"
+mv "$work/orphan-changed" "$work/orphan_test.go"
+if (cd "$work" && sh scripts/changed-tests.sh HEAD) >"$work/orphan-output" 2>"$work/orphan-error"; then
+  echo "changed-tests accepted an unreachable declaration in a file without tests" >&2
+  exit 1
+fi
+grep -q 'func:orphan in orphan_test.go reaches no test' "$work/orphan-error"
+sed 's/return 2/return 1/' "$work/orphan_test.go" >"$work/orphan-restored"
+mv "$work/orphan-restored" "$work/orphan_test.go"
+
+cat >"$work/variant_race_test.go" <<'EOF'
+//go:build race
+
+package main
+var raceOnly = 1
+EOF
+commit_repo variant-base
+sed 's/raceOnly = 1/raceOnly = 2/' "$work/variant_race_test.go" >"$work/variant-changed"
+mv "$work/variant-changed" "$work/variant_race_test.go"
+(cd "$work" && sh scripts/changed-tests.sh HEAD) >"$work/variant-output" 2>"$work/variant-error"
+if [ -s "$work/variant-output" ] || ! grep -q 'build-tagged variant has no top-level tests' "$work/variant-error"; then
+  echo "changed-tests mishandled an unreachable build-tagged declaration" >&2
   exit 1
 fi
 

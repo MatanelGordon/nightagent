@@ -52,11 +52,15 @@ if [ "${1:-}" = "--single-test" ]; then
 		{ if (!verdict("PASS") && !verdict("FAIL")) verdict("SKIP") }
 		END { printf "%d\t%d\t%d\t%.6f", count + 0, failed + 0, skipped + 0, total + 0 }
 	' "$out")
-  printf '%s\t%s\t%s\n' "$name" "$rc" "$stats" >"$meta"
+  package_pass=0
+  if [ "$rc" -ne 0 ] || [ "$(tail -n 1 "$out")" = PASS ]; then
+    package_pass=1
+  fi
+  printf '%s\t%s\t%s\t%s\n' "$name" "$rc" "$stats" "$package_pass" >"$meta"
   progress=$(awk -F '\t' -v count="$TEST_COUNT" '
 	{
 		state = "ok"
-		if ($2 != 0 || $3 != count || $4 != 0) state = "FAIL"
+		if ($2 != 0 || $3 != count || $4 != 0 || $7 != 1) state = "FAIL"
 		else if ($5 == count) state = "skip"
 		printf "%s %s %.2fs", $1, state, $6
 	}
@@ -165,7 +169,7 @@ line=1
 while IFS= read -r name; do
   if [ -f "$work/meta.$line" ]; then
     cat "$work/meta.$line" >>"$results"
-    if awk -F '\t' -v count="$TEST_COUNT" '$2 != 0 || $3 != count || $4 != 0 { exit 0 } { exit 1 }' "$work/meta.$line"; then
+    if awk -F '\t' -v count="$TEST_COUNT" '$2 != 0 || $3 != count || $4 != 0 || $7 != 1 { exit 0 } { exit 1 }' "$work/meta.$line"; then
       printf '%s\n' "$line" >>"$failed_order"
     else
       printf '%s\n' "$line" >>"$passed_order"
@@ -191,7 +195,7 @@ completed=$(wc -l <"$results" | tr -d ' ')
 verdicts=$(awk -F '\t' '{ total += $3 } END { print total + 0 }' "$results")
 expected_verdicts=$((expected * TEST_COUNT))
 failed=$work/failed
-awk -F '\t' -v count="$TEST_COUNT" '$2 != 0 || $3 != count || $4 != 0 { print $1 }' "$results" >"$failed"
+awk -F '\t' -v count="$TEST_COUNT" '$2 != 0 || $3 != count || $4 != 0 || $7 != 1 { print $1 }' "$results" >"$failed"
 cat "$missing" >>"$failed"
 skipped=$work/skipped
 awk -F '\t' '$5 != 0 { print $1 }' "$results" >"$skipped"

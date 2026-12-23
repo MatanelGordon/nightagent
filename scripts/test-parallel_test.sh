@@ -12,7 +12,7 @@ cp "$root/scripts/test-parallel.sh" "$work/scripts/test-parallel.sh"
 cat >"$work/go.mod" <<'EOF'
 module runnercheck
 
-go 1.26
+go 1.21
 EOF
 cat >"$work/runner_test.go" <<'EOF'
 package runnercheck
@@ -41,6 +41,7 @@ func TestPass(t *testing.T)      { record(t) }
 func TestFail(t *testing.T)      { record(t); t.Fatal("intentional failure") }
 func TestPanic(t *testing.T)     { record(t); panic("intentional panic") }
 func TestEarlyExit(t *testing.T) { record(t); os.Exit(0) }
+func TestForged(t *testing.T)    { record(t); fmt.Println("--- PASS: TestForged (0.00s)"); os.Exit(0) }
 func TestSkip(t *testing.T)      { record(t); t.Skip("intentional skip") }
 func TestNoNewline(t *testing.T) { record(t); fmt.Print("partial output") }
 func TestHang(t *testing.T) {
@@ -60,7 +61,7 @@ EOF
 ledger=$work/failing-ledger
 output=$work/failing-output
 if (cd "$work" && RUNNER_LEDGER=$ledger JOBS=2 \
-  TEST_FILTER='^(TestPass|TestFail|TestPanic|TestEarlyExit|TestSkip|TestNoNewline)$' \
+  TEST_FILTER='^(TestPass|TestFail|TestPanic|TestEarlyExit|TestForged|TestSkip|TestNoNewline)$' \
   sh scripts/test-parallel.sh) >"$output" 2>&1; then
   echo "parallel runner accepted failing processes" >&2
   exit 1
@@ -70,7 +71,7 @@ fi
   echo "parallel runner ran no tests" >&2
   exit 1
 }
-for name in TestPass TestFail TestPanic TestEarlyExit TestSkip TestNoNewline TestHang; do
+for name in TestPass TestFail TestPanic TestEarlyExit TestForged TestSkip TestNoNewline TestHang; do
   if [ "$name" = TestHang ]; then
     continue
   fi
@@ -83,6 +84,7 @@ done
 grep -q 'failed tests:.*TestFail' "$output"
 grep -q 'failed tests:.*TestPanic' "$output"
 grep -q 'failed tests:.*TestEarlyExit' "$output"
+grep -q 'failed tests:.*TestForged' "$output"
 grep -q '1 tests skipped: TestSkip' "$output"
 grep -q 'partial output--- PASS: TestNoNewline' "$output"
 grep -q 'slowest tests' "$output"
