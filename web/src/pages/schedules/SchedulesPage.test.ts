@@ -119,6 +119,44 @@ describe('schedule pages', () => {
     });
   });
 
+  it('confirms removal after adopting a script from a conflict', async () => {
+    const user = userEvent.setup();
+    const concurrent = {
+      ...definition,
+      script: 'console.log("concurrent")',
+      settings: { ...definition.settings, schedule: { type: 'script' } }
+    };
+    let reads = 0;
+    let writes = 0;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/schedules?')) return json({ capabilities, items: [schedule], next_cursor: '' });
+      if (url.endsWith('/api/schedules/build-check') && (!init?.method || init.method === 'GET')) {
+        reads += 1;
+        return json(reads === 1 ? definition : concurrent, 200, { ETag: reads === 1 ? '"one"' : '"two"' });
+      }
+      if (url.endsWith('/api/schedules/build-check') && init?.method === 'PUT' && ++writes === 1) {
+        return json({ error: 'changed', code: 'revision_changed' }, 412);
+      }
+      if (url.endsWith('/api/schedules/preview')) return json({ occurrences: [], warnings: [] });
+      return json({});
+    });
+    location.hash = '#schedules/build-check/edit';
+    render(EditSchedulePage);
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await user.type(name, ' changed');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(within(await screen.findByRole('group', { name: 'Timing' })).getByRole('radio', { name: 'Saved version' }));
+    await user.click(within(screen.getByRole('group', { name: 'Script' })).getByRole('radio', { name: 'Saved version' }));
+    await user.click(screen.getByRole('button', { name: 'Apply selected changes' }));
+    expect(screen.getByRole('textbox', { name: 'next.js' })).toHaveValue('console.log("concurrent")');
+
+    await user.click(screen.getByRole('button', { name: 'Daily' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alertdialog', { name: 'Remove next.js?' })).toBeVisible();
+    expect(writes).toBe(1);
+  });
+
   it('confirms before changing a loaded script rule deletes next.js', async () => {
     const user = userEvent.setup();
     const scripted = {

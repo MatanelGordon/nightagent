@@ -179,6 +179,7 @@
   function applyConflict() {
     if (!conflict) return;
     const saved = conflict.current;
+    loadedHadScript = typeof saved.script === 'string';
     for (const field of conflict.fields) {
       const choice = document.querySelector<HTMLInputElement>(`input[name="conflict-${field}"]:checked`)?.value;
       if (choice !== 'saved') continue;
