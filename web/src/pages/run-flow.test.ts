@@ -22,7 +22,7 @@ const run = { id: '2026-12-21_2239', started: '2026-12-21T22:39:02Z', finished: 
 const status = { runs: [run], next: '2026-12-22T22:39:00Z', timezone: 'UTC', healthy: true, schedule: { start: '22:39', stop_after: '06:00' }, recurring: { enabled: true, next_at: '2026-12-22T06:30:00Z', waiting_count: 1, problem_count: 0 }, queue: { entries: 5, chains: 2, joins: 1 } };
 
 function fetcher(body: unknown = status, ok = true) {
-  return vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(ok ? (
+  return vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify(ok ? (
     body && typeof body === 'object' && 'id' in body && String(input).includes('/api/status')
       ? { ...status, runs: [body] }
       : body
@@ -238,14 +238,14 @@ describe('run-flow pages', () => {
     ['Run', RunPage, (candidate: typeof run) => `#run/${candidate.id}`, (candidate: typeof run) => candidate.id],
     ['Step', StepPage, (candidate: typeof run) => `#step/${candidate.id}/${candidate.steps[0].name}`, (candidate: typeof run) => candidate.steps[0].name],
     ['Viewer', ReportPage, (candidate: typeof run) => `#report/${candidate.id}/${candidate.steps[0].name}`, (candidate: typeof run) => candidate.steps[0].slug]
-  ] as const)('%s ignores a poll response from the previous route', async (_name, component, routeFor, headingFor) => {
+  ] as const)('%s ignores a poll response from the previous route', async (_name, _component, routeFor, headingFor) => {
     const older = { ...run, id: 'run-a', steps: [{ ...step, name: '1a-old.md', slug: 'old step' }] };
     const current = { ...run, id: 'run-b', steps: [{ ...step, name: '1a-current.md', slug: 'current step' }] };
     const pollers: Array<() => void> = [];
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
       pollers.push(handler as () => void);
-      return pollers.length;
+      return pollers.length as never;
     });
     let stalled = false;
     let finishPoll!: (response: Response) => void;
@@ -256,9 +256,11 @@ describe('run-flow pages', () => {
       return Promise.resolve(Response.json({ ...status, runs: [candidate] }));
     });
     window.location.hash = routeFor(older);
-    const view = component === StepPage
-      ? render(component, { fetcher: load, poll: true, connect: () => (async function* () {})() })
-      : render(component, { fetcher: load, poll: true });
+    const view = _name === 'Step'
+      ? render(StepPage, { fetcher: load, poll: true, connect: () => (async function* () {})() })
+      : _name === 'Run'
+        ? render(RunPage, { fetcher: load, poll: true })
+        : render(ReportPage, { fetcher: load, poll: true });
     await screen.findByRole('heading', { name: headingFor(older) });
 
     const callsBeforePoll = load.mock.calls.length;

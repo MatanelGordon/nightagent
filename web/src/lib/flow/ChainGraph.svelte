@@ -85,7 +85,7 @@
                 </div>
                 <p class="mt-1 truncate text-[12px] text-faint">{node.summary ?? '—'}</p>
                 {#if dependencyText(node)}<p class="mt-1 text-[12px] text-faint">{dependencyText(node)}</p>{/if}
-                <p class="mt-1 font-mono text-[11.5px] text-faint">{#if node.attempts !== undefined}{node.attempts}/{node.maxAttempts ?? node.attempts}{/if}{#if node.duration} · {node.duration}{/if}{#if node.wait} · waited {node.wait}{/if}</p>
+                <p class="mt-1 font-mono text-[11.5px] text-faint">{#if node.attempts !== undefined}{node.attempts}{#if node.maxAttempts !== undefined}/{node.maxAttempts}{/if}{/if}{#if node.duration} · {node.duration}{/if}{#if node.wait} · waited {node.wait}{/if}</p>
                 {#if selectable && node.selectable === true}<button type="button" class={`relative z-10 mt-2 inline-flex min-h-7 items-center rounded-ctl px-1.5 text-[11px] ${node.selected ? 'bg-accent/15 text-accent' : 'text-muted hover:text-fg'}`} aria-pressed={!!node.selected} aria-label={node.pickLabel ?? `Select ${node.label}`} on:click={() => onselect(node.id)}>{node.selected ? 'Picked' : 'Pick'}</button>{:else if selectable && node.selectable === false}<button type="button" disabled class="relative z-10 mt-2 inline-flex min-h-7 items-center px-1.5 text-[11px] text-faint" aria-label={`${node.label} cannot be picked: only the last step of a chain can`}>Pick</button>{/if}
               </li>
             {/each}

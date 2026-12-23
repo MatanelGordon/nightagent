@@ -129,8 +129,9 @@ export function runTrigger(run: Run): string {
   return run.origin?.name || run.origin?.schedule_id || 'nightly';
 }
 
-export function maxAttempts(step: RunStep): number {
-  return Math.max(step.attempts, (step.options?.max_retries ?? 2) + 1);
+export function maxAttempts(step: RunStep): number | undefined {
+  const retries = step.options?.max_retries;
+  return retries === undefined ? undefined : Math.max(step.attempts, retries + 1);
 }
 
 export function graphFor(run: Run): { nodes: ChainNode[]; edges: ChainEdge[]; lanes: ChainLane[] } {

@@ -12,7 +12,7 @@
   $: pickable = !!data.selectable && node.selectable === true;
   $: unavailable = !!data.selectable && node.selectable === false;
   $: picked = selected || !!node.selected;
-  $: attempts = node.attempts === undefined ? '' : `, attempt ${node.attempts} of ${node.maxAttempts ?? node.attempts}`;
+  $: attempts = node.attempts === undefined ? '' : `, attempt ${node.attempts}${node.maxAttempts === undefined ? '' : ` of ${node.maxAttempts}`}`;
   $: accessible = `${node.label}, chain ${node.lane}, ${node.state}${attempts}`;
   $: border = {
     done: 'border-t-ok', running: 'border-t-info ring-[3px] ring-info/15', waiting: 'border-t-warn',
@@ -37,7 +37,7 @@
   </div>
   <p class={`mt-1 truncate text-[12px] ${node.state === 'waiting' ? 'font-mono text-warn' : 'text-faint'}`}>{node.summary ?? '—'}</p>
   <div class="mt-auto flex items-center justify-between gap-2 font-mono text-[11.5px] text-faint">
-    <span class="flex min-w-0 items-center gap-2">{#if node.attempts !== undefined}<span>{node.attempts}/{node.maxAttempts ?? node.attempts}</span>{/if}{#if node.chip}<span class="min-w-0 truncate rounded-full border border-line px-1.5 font-sans text-[11px] text-muted">{node.chip}</span>{/if}</span>
+    <span class="flex min-w-0 items-center gap-2">{#if node.attempts !== undefined}<span>{node.attempts}{#if node.maxAttempts !== undefined}/{node.maxAttempts}{/if}</span>{/if}{#if node.chip}<span class="min-w-0 truncate rounded-full border border-line px-1.5 font-sans text-[11px] text-muted">{node.chip}</span>{/if}</span>
     <span class="flex items-center gap-2">{#if node.logHref}<a href={node.logHref} class="relative z-10 text-muted hover:text-fg">Log</a>{/if}{#if node.reportHref}<a href={node.reportHref} class="relative z-10 text-info hover:underline">Report</a>{/if}<span>{node.duration ?? ''}{#if node.wait}<span title="Budget wait"> · {node.wait}</span>{/if}</span></span>
   </div>
   {#if pickable}
