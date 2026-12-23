@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep keyboard focus on the selected viewer tab when a faster background refresh finishes before the view first loads.
 - Keep the Logs **Failed commands of this step** result consistent while the step's saved-session state is still loading.
 - Keep the Logs list and **Show as SQL** on the same text search when the button is pressed before the search delay ends.
 - Green browser-test runs publish the documentation screenshots as a seven-day CI artifact.

@@ -66,6 +66,38 @@ describe('viewer focus', () => {
   });
 
   it.each([
+    ['restores the new tab', false],
+    ['keeps focus moved elsewhere', true]
+  ])('when a poll answers before the view load, %s', async (_label, moveFocus) => {
+    const replies: Array<(response: Response) => void> = [];
+    let controlResponses = false;
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.stubGlobal('fetch', vi.fn(() => controlResponses
+      ? new Promise<Response>((resolve) => replies.push(resolve))
+      : Promise.resolve(Response.json(status))));
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.location.hash = `#report/${run.id}/${step.name}`;
+    render(App);
+    const user = userEvent.setup();
+    const raw = await screen.findByRole('link', { name: 'Raw output' });
+
+    controlResponses = true;
+    raw.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(replies).toHaveLength(1));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(replies).toHaveLength(2));
+
+    const other = screen.getByRole('link', { name: 'NightAgent' });
+    if (moveFocus) other.focus();
+    replies[1](Response.json(status));
+
+    const current = await screen.findByRole('link', { name: 'Raw output', current: 'page' });
+    await waitFor(() => expect(moveFocus ? other : current).toHaveFocus());
+    replies[0](Response.json(status));
+  });
+
+  it.each([
     ['raw', 'Raw output'],
     ['page', 'Page']
   ])('reloads the %s frame when a fast rerun has a newer terminal result', async (kind, label) => {

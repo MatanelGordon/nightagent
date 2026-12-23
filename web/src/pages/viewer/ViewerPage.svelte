@@ -62,6 +62,7 @@
     } catch (caught) {
       if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
       appliedVersion = request; error = caught instanceof Error ? caught.message : String(caught); loading = false;
+      await restoreViewFocus();
     }
   }
 
@@ -75,8 +76,11 @@
     if (pendingViewFocus !== kind) return;
     await tick();
     if (pendingViewFocus !== kind) return;
+    const target = pageElement?.querySelector<HTMLAnchorElement>(`[data-view="${kind}"]`);
+    if (!target) return;
     pendingViewFocus = null;
-    pageElement?.querySelector<HTMLAnchorElement>(`[data-view="${kind}"]`)?.focus();
+    if (document.activeElement && document.activeElement !== document.body) return;
+    target.focus();
   }
 
   async function refresh() {
@@ -87,9 +91,11 @@
       const next = await getRoutedRun(id, fetcher);
       if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
       appliedVersion = request; run = next; step = kind === 'night' ? null : next?.steps.find((item) => item.name === name) ?? null; error = ''; loading = false;
+      await restoreViewFocus();
     } catch (caught) {
       if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
       appliedVersion = request; error = caught instanceof Error ? caught.message : String(caught); loading = false;
+      await restoreViewFocus();
     }
   }
 
