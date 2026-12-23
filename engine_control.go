@@ -90,23 +90,28 @@ func (e *engine) control(r *run, p *step, action string) error {
 				return errors.New("another run is active")
 			}
 		}
-		affected := []*step{p}
-		after := false
-		for _, q := range r.Steps {
+		at := 0
+		for i, q := range r.Steps {
 			if q == p {
-				after = true
-				continue
+				at = i
+				break
 			}
-			if q.Chain != p.Chain {
-				continue
+		}
+		for _, i := range runAncestors(r, at) {
+			if r.Steps[i].Status != "done" {
+				return errors.New("requeue the first unfinished step before it")
 			}
-			if !terminal(q.Status) {
-				return errors.New("wait for the chain to finish")
+		}
+		descendants := runDescendants(r, at)
+		for _, i := range descendants {
+			if !terminal(r.Steps[i].Status) {
+				return errors.New("wait for the steps after it to finish")
 			}
-			if !after && q.Status != "done" {
-				return errors.New("requeue the first unfinished step in this chain")
-			}
-			if after && (action == "rerun" || q.Status == "skipped" || q.Status == "not_started") {
+		}
+		affected := []*step{p}
+		for _, i := range descendants {
+			q := r.Steps[i]
+			if action == "rerun" || q.Status == "skipped" || q.Status == "not_started" {
 				affected = append(affected, q)
 			}
 		}

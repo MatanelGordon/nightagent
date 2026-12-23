@@ -1,0 +1,366 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const queueVersion = 1
+
+type queueDisk struct {
+	Version  int          `json:"version"`
+	Revision string       `json:"revision"`
+	Chains   []string     `json:"chains"`
+	Entries  []queueEntry `json:"entries"`
+}
+
+var (
+	renameQueue = os.Rename
+	writeQueue  = saveQueue
+)
+
+func queuePath(s *settings) string { return filepath.Join(queueDir(s), "queue.json") }
+
+func saveQueue(s *settings, q *queueState) error {
+	if err := queueCheck(q); err != nil {
+		return err
+	}
+	disk := queueDisk{Version: queueVersion, Revision: q.Revision, Chains: q.Chains, Entries: q.Entries}
+	b, err := json.MarshalIndent(disk, "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomic(queuePath(s), b, 0600)
+}
+
+func (e *engine) loadQueue() error {
+	dir := queueDir(e.s)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		e.failQueueState(err)
+		return err
+	}
+	b, err := os.ReadFile(queuePath(e.s))
+	if errors.Is(err, os.ErrNotExist) {
+		entries, readErr := os.ReadDir(dir)
+		if readErr != nil {
+			err = readErr
+		} else {
+			for _, entry := range entries {
+				if entry.IsDir() && queueIDPattern.MatchString(entry.Name()) {
+					err = fmt.Errorf("queue.json is missing while queued prompt folder %s exists", entry.Name())
+					break
+				}
+			}
+		}
+		if errors.Is(err, os.ErrNotExist) {
+			q := &queueState{Revision: newQueueRevision(), Chains: []string{}, Entries: []queueEntry{}}
+			if err = writeQueue(e.s, q); err == nil {
+				e.queue = q
+				queueSweepNow(e.s, q)
+				return nil
+			}
+		}
+	}
+	if err == nil {
+		var disk queueDisk
+		dec := json.NewDecoder(bytes.NewReader(b))
+		dec.DisallowUnknownFields()
+		err = dec.Decode(&disk)
+		if err == nil && disk.Version != queueVersion {
+			err = fmt.Errorf("unsupported queue version %d", disk.Version)
+		}
+		q := &queueState{Revision: disk.Revision, Chains: disk.Chains, Entries: disk.Entries}
+		if err == nil {
+			err = queueCheck(q)
+		}
+		if err == nil {
+			e.queue = q
+			err = e.dropTakenQueueEntries()
+			if err == nil {
+				queueSweepNow(e.s, e.queue)
+				return nil
+			}
+		}
+	}
+	e.failQueueState(err)
+	return err
+}
+
+func (e *engine) failQueueState(err error) {
+	e.queueFault = err
+	path := queuePath(e.s)
+	e.queue = &queueState{Revision: newQueueRevision(), Chains: []string{}, Entries: []queueEntry{}}
+	events.emit(queueStateFailed, where{}, "The queue state could not be loaded, so no run starts until NightAgent is restarted", fields{"file": path, "err": savedError(path, err)})
+}
+
+func (e *engine) dropTakenQueueEntries() error {
+	taken := map[string]bool{}
+	for _, r := range e.runs {
+		for _, step := range r.Steps {
+			if step.Entry != "" {
+				taken[step.Entry] = true
+			}
+		}
+	}
+	next := e.queue
+	var ids []string
+	for _, entry := range e.queue.Entries {
+		if taken[entry.ID] {
+			next = queueWithout(next, entry.ID)
+			ids = append(ids, entry.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	if err := writeQueue(e.s, next); err != nil {
+		return err
+	}
+	e.queue = next
+	for _, id := range ids {
+		_ = os.RemoveAll(filepath.Join(queueDir(e.s), id))
+	}
+	return nil
+}
+
+func queueStage(s *settings, raw []byte) (string, error) {
+	if err := os.MkdirAll(queueDir(s), 0700); err != nil {
+		return "", err
+	}
+	staged, err := os.MkdirTemp(queueDir(s), ".staging-*")
+	if err != nil {
+		return "", err
+	}
+	if err = os.Chmod(staged, 0700); err == nil {
+		err = atomic(filepath.Join(staged, "prompt.md"), raw, 0600)
+	}
+	if err == nil {
+		err = syncFolder(queueDir(s))
+	}
+	if err != nil {
+		_ = os.RemoveAll(staged)
+		return "", err
+	}
+	return staged, nil
+}
+
+func (e *engine) queueCommit(next *queueState, staged map[string]string) error {
+	if err := queueCheck(next); err != nil {
+		return err
+	}
+	old := map[string]bool{}
+	for _, entry := range e.queue.Entries {
+		old[entry.ID] = true
+	}
+	var added []queueEntry
+	for _, entry := range next.Entries {
+		if !old[entry.ID] {
+			added = append(added, entry)
+			if staged[entry.ID] == "" {
+				return fmt.Errorf("entry %s has no staged prompt", entry.ID)
+			}
+		}
+	}
+	moved := make([]queueEntry, 0, len(added))
+	for _, entry := range added {
+		if err := renameQueue(staged[entry.ID], filepath.Join(queueDir(e.s), entry.ID)); err != nil {
+			e.restoreQueueStages(moved, staged)
+			return err
+		}
+		moved = append(moved, entry)
+	}
+	if err := writeQueue(e.s, next); err != nil {
+		e.restoreQueueStages(moved, staged)
+		e.noteQueueSave(queueAction(added, "add"), err)
+		return err
+	}
+	e.queue = next
+	labels := queueLabels(next)
+	for _, entry := range added {
+		data := fields{"entry": entry.ID, "file": entry.Name, "chain": entry.Chain, "from": entry.From, "join": len(entry.After) > 1}
+		if entry.Source != "" {
+			data["source"] = entry.Source
+		}
+		for _, parent := range entry.After {
+			data["after"] = appendField(data["after"], labels[parent])
+		}
+		events.emit(queueAdded, where{}, entry.Name+" was added to the queue", data)
+	}
+	return nil
+}
+
+func appendField(value any, item string) []string {
+	items, _ := value.([]string)
+	return append(items, item)
+}
+
+func queueAction(entries []queueEntry, fallback string) string {
+	for _, entry := range entries {
+		if entry.From == "import" || entry.From == "upgrade" {
+			return "import"
+		}
+	}
+	return fallback
+}
+
+func (e *engine) restoreQueueStages(moved []queueEntry, staged map[string]string) {
+	for i := len(moved) - 1; i >= 0; i-- {
+		entry := moved[i]
+		_ = renameQueue(filepath.Join(queueDir(e.s), entry.ID), staged[entry.ID])
+	}
+}
+
+func (e *engine) queueReplace(next *queueState, id, staged string) error {
+	if err := queueCheck(next); err != nil {
+		return err
+	}
+	var before, after *queueEntry
+	for i := range e.queue.Entries {
+		if e.queue.Entries[i].ID == id {
+			before = &e.queue.Entries[i]
+		}
+	}
+	for i := range next.Entries {
+		if next.Entries[i].ID == id {
+			after = &next.Entries[i]
+		}
+	}
+	if before == nil || after == nil {
+		return errors.New("queue entry not found")
+	}
+	live := filepath.Join(queueDir(e.s), id)
+	removing, err := queueTemporary(e.s, ".removing-"+id+"-*")
+	if err != nil {
+		return err
+	}
+	if err = renameQueue(live, removing); err == nil {
+		err = renameQueue(staged, live)
+	}
+	if err != nil {
+		_ = renameQueue(removing, live)
+		return err
+	}
+	if err = writeQueue(e.s, next); err != nil {
+		_ = renameQueue(live, staged)
+		_ = renameQueue(removing, live)
+		e.noteQueueSave("change", err)
+		return err
+	}
+	e.queue = next
+	_ = os.RemoveAll(removing)
+	data := fields{"entry": id, "file": after.Name, "bytes": after.Bytes}
+	if before.Name != after.Name {
+		data["was"] = before.Name
+	}
+	events.emit(queueChanged, where{}, after.Name+" changed in the queue", data)
+	return nil
+}
+
+func queueTemporary(s *settings, pattern string) (string, error) {
+	path, err := os.MkdirTemp(queueDir(s), pattern)
+	if err != nil {
+		return "", err
+	}
+	if err = os.Remove(path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func (e *engine) queueDrop(ids []string) ([]string, error) { return e.queueRemove(ids, false) }
+func (e *engine) queueTake(ids []string) ([]string, error) { return e.queueRemove(ids, true) }
+
+func (e *engine) queueRemove(ids []string, take bool) ([]string, error) {
+	next := e.queue
+	removed := map[string]queueEntry{}
+	for _, id := range ids {
+		for _, entry := range next.Entries {
+			if entry.ID == id {
+				removed[id] = entry
+				break
+			}
+		}
+		if _, ok := removed[id]; !ok {
+			return nil, fmt.Errorf("queue entry %s not found", id)
+		}
+		next = queueWithout(next, id)
+	}
+	action := "remove"
+	if take {
+		action = "take"
+	}
+	if err := writeQueue(e.s, next); err != nil {
+		e.noteQueueSave(action, err)
+		if take {
+			e.queueFault = err
+		}
+		return nil, err
+	}
+	e.queue = next
+	var folders []string
+	for _, id := range ids {
+		live := filepath.Join(queueDir(e.s), id)
+		removing, err := queueTemporary(e.s, ".removing-"+id+"-*")
+		if err == nil {
+			err = renameQueue(live, removing)
+		}
+		if err != nil {
+			folders = append(folders, live)
+		} else {
+			folders = append(folders, removing)
+		}
+		if !take {
+			entry := removed[id]
+			events.emit(queueRemoved, where{}, entry.Name+" was removed from the queue", fields{"entry": id, "file": entry.Name, "spliced": len(entry.After)})
+		}
+	}
+	return folders, nil
+}
+
+func (e *engine) noteQueueSave(action string, err error) {
+	path := queuePath(e.s)
+	events.emit(queueSaveFailed, where{}, "The queue could not be saved", fields{"file": path, "action": action, "err": savedError(path, err)})
+}
+
+func queueSweep(s *settings, q *queueState) {
+	queueSweepBefore(s, q, time.Now().Add(-time.Hour))
+}
+
+func queueSweepNow(s *settings, q *queueState) {
+	queueSweepBefore(s, q, time.Time{})
+}
+
+func queueSweepBefore(s *settings, q *queueState, before time.Time) {
+	entries, err := os.ReadDir(queueDir(s))
+	if err != nil {
+		return
+	}
+	keep := map[string]bool{}
+	if q != nil {
+		for _, entry := range q.Entries {
+			keep[entry.ID] = true
+		}
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		transient := strings.HasPrefix(name, ".staging-") || strings.HasPrefix(name, ".removing-")
+		remove := queueIDPattern.MatchString(name) && !keep[name]
+		if transient {
+			remove = before.IsZero()
+			if !remove {
+				info, infoErr := entry.Info()
+				remove = infoErr == nil && info.ModTime().Before(before)
+			}
+		}
+		if remove {
+			_ = os.RemoveAll(filepath.Join(queueDir(s), name))
+		}
+	}
+	_ = syncFolder(queueDir(s))
+}

@@ -226,7 +226,13 @@ func (e *engine) statusView(r *http.Request) (any, error) {
 		return nil, err
 	}
 	s, now := e.s, time.Now()
-	return map[string]any{"runs": runs, "next": s.next(now), "timezone": s.str("schedule", "timezone"), "pattern": s.str("chains", "pattern"), "healthy": e.fault == nil, "schedule": s.values["schedule"], "recurring": e.recurringOverview(now)}, nil
+	queue := map[string]int{"entries": len(e.queue.Entries), "chains": len(e.queue.Chains), "joins": 0}
+	for _, entry := range e.queue.Entries {
+		if len(entry.After) > 1 {
+			queue["joins"]++
+		}
+	}
+	return map[string]any{"runs": runs, "next": s.next(now), "timezone": s.str("schedule", "timezone"), "pattern": s.str("chains", "pattern"), "healthy": e.fault == nil, "schedule": s.values["schedule"], "recurring": e.recurringOverview(now), "queue": queue}, nil
 }
 
 func (e *engine) runsView(r *http.Request) (any, error) {

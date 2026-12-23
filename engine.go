@@ -53,6 +53,10 @@ type step struct {
 	File string `json:"file,omitempty"`
 	// RerunOf is the step that History ran again as this one.
 	RerunOf *rerunOf `json:"rerun_of,omitempty"`
+	// After names the steps this one waits for. Runs from earlier releases have none.
+	After []string `json:"after,omitempty"`
+	// Entry is the queue entry this step consumed.
+	Entry string `json:"entry,omitempty"`
 }
 
 // rerunOf names the step of an earlier run whose archived prompt a step runs
@@ -102,6 +106,10 @@ type engine struct {
 	stop    chan struct{}
 	tasks   sync.WaitGroup
 	fault   error
+	// queue and queueFault are protected by mu. A queue fault prevents starts
+	// while the service and its history remain available.
+	queue      *queueState
+	queueFault error
 	// enqueueMu orders the check and the write of enqueuePrompt. It is never
 	// taken while mu is held, and mu is never taken while it is held.
 	enqueueMu sync.Mutex
@@ -152,6 +160,8 @@ func newEngine(s *settings) (*engine, error) {
 		lock.Close()
 		return nil, err
 	}
+	_ = e.loadQueue()
+	e.queueImportOnce(e.opened)
 	e.noteMissedNight(e.previous.At, e.opened)
 	return e, nil
 }
@@ -317,6 +327,10 @@ func (e *engine) loop() {
 		if removing {
 			e.removeStepLogs(now)
 			e.removeOldPrompts(now)
+			e.mu.Lock()
+			s, q := e.s, cloneQueue(e.queue)
+			e.mu.Unlock()
+			queueSweep(s, q)
 		}
 	}
 }

@@ -49,7 +49,21 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		cancel()
 		return
 	}
-	in := attemptInput{session: session, chain: p.Chain, digest: p.Digest, options: p.Options, at: now, cancel: stop}
+	var parents []string
+	lanes := map[string]string{}
+	for _, step := range r.Steps {
+		lanes[step.Name] = step.Chain
+	}
+	for i, step := range r.Steps {
+		if step != p {
+			continue
+		}
+		for _, parent := range runParents(r)[i] {
+			parents = append(parents, r.Steps[parent].Name)
+		}
+		break
+	}
+	in := attemptInput{session: session, chain: p.Chain, digest: p.Digest, options: p.Options, parents: parents, lanes: lanes, at: now, cancel: stop}
 	s := e.s
 	e.tasks.Add(1)
 	go func() {
@@ -65,9 +79,13 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 type attemptInput struct {
 	session, chain, digest string
 	options                overrides
+	parents                []string
+	lanes                  map[string]string
 	at                     time.Time
 	cancel                 context.CancelCauseFunc
 }
+
+var makeJoinNote = joinNote
 
 // attempt runs the harness once for a step, outside the lock, with the output
 // in the step log, and closes that log before the attempt ends.
@@ -83,6 +101,12 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	input, err := archivedPrompt(s, j, in)
 	if err != nil {
 		return outcome{err: err}, end
+	}
+	if in.session == "" && len(in.parents) > 1 {
+		input.Preamble, err = makeJoinNote(s, j.run, in.parents, in.lanes)
+		if err != nil {
+			return outcome{err: err}, end
+		}
 	}
 	timeout := s.duration("harness", "timeout")
 	if in.options.Timeout != "" {

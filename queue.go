@@ -1,0 +1,340 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+const queueMaxEntries = 1000
+
+var queueIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+type queueEntry struct {
+	ID      string    `json:"id"`
+	Name    string    `json:"name"`
+	Chain   string    `json:"chain"`
+	Title   string    `json:"title,omitempty"`
+	After   []string  `json:"after,omitempty"`
+	Digest  string    `json:"digest"`
+	Bytes   int64     `json:"bytes"`
+	Added   time.Time `json:"added"`
+	From    string    `json:"from"`
+	Source  string    `json:"source,omitempty"`
+	File    string    `json:"file,omitempty"`
+	RerunOf *rerunOf  `json:"rerun_of,omitempty"`
+}
+
+type queueState struct {
+	Revision string       `json:"revision"`
+	Chains   []string     `json:"chains"`
+	Entries  []queueEntry `json:"entries"`
+}
+
+var (
+	queueAdded = define(eventDef{Name: "queue.added", Level: "info",
+		Meaning: "A prompt was copied into the queue for the next run",
+		Fields: []fieldDef{
+			field("entry", "The stable queue entry ID"), field("file", "The prompt name in the queue"),
+			field("chain", "The queue chain"), field("after?", "The labels of the entries it waits for"),
+			field("from", "upload, source, history, import, or upgrade"),
+			field("source?", "The waiting-file source; absent for folders.inbox"), field("join", "Whether the entry waits for several parents"),
+		}})
+	queueChanged = define(eventDef{Name: "queue.changed", Level: "info",
+		Meaning: "The name or copied text of a queued prompt changed",
+		Fields:  []fieldDef{field("entry", "The queue entry ID"), field("file", "The current prompt name"), field("bytes", "The current prompt size"), field("was?", "The earlier name, when it changed")}})
+	queueRemoved = define(eventDef{Name: "queue.removed", Level: "info",
+		Meaning: "A prompt was removed from the queue and its successor was spliced to its parents",
+		Fields:  []fieldDef{field("entry", "The removed queue entry ID"), field("file", "The removed prompt name"), field("spliced", "How many parent links were put on its successor")}})
+	queueImported = define(eventDef{Name: "queue.imported", Level: "info",
+		Meaning: "Waiting files were copied into the queue by an upgrade or an explicit import",
+		Fields:  []fieldDef{field("why", "upgrade or api"), field("entries", "How many entries were added"), field("chains", "How many chains were added"), field("left?", "Up to 20 waiting files that stayed because their chain has an issue")}})
+	queueSaveFailed = define(eventDef{Name: "queue.save_failed", Level: "error",
+		Meaning: "A queue change could not be saved",
+		Hint:    "Check the permissions and free space of the results folder.",
+		Fields:  []fieldDef{field("file", "The queue.json file"), field("action", "add, change, remove, take, or import")}})
+	queueStateFailed = define(eventDef{Name: "queue.state_failed", Level: "error",
+		Meaning: "The saved queue could not be loaded or was invalid, so no run starts",
+		Hint:    "Fix or remove the file and restart NightAgent; until then nothing starts.",
+		Fields:  []fieldDef{field("file", "The queue.json file")}})
+)
+
+func queueDir(s *settings) string { return filepath.Join(s.folder("results"), ".queue") }
+
+func cloneQueue(q *queueState) *queueState {
+	if q == nil {
+		return nil
+	}
+	next := *q
+	next.Chains = slices.Clone(q.Chains)
+	next.Entries = slices.Clone(q.Entries)
+	for i := range next.Entries {
+		next.Entries[i].After = slices.Clone(next.Entries[i].After)
+		if next.Entries[i].RerunOf != nil {
+			again := *next.Entries[i].RerunOf
+			next.Entries[i].RerunOf = &again
+		}
+	}
+	return &next
+}
+
+func queueCheck(q *queueState) error {
+	if q == nil || !queueIDPattern.MatchString(q.Revision) {
+		return errors.New("queue revision must be 16 lower-case hexadecimal characters")
+	}
+	if len(q.Entries) > queueMaxEntries {
+		return fmt.Errorf("queue has %d entries, at most %d are allowed", len(q.Entries), queueMaxEntries)
+	}
+	chains, ids, names := map[string]bool{}, map[string]int{}, map[string]bool{}
+	for _, chain := range q.Chains {
+		if chain == "" || chains[chain] {
+			return fmt.Errorf("invalid or duplicate queue chain %q", chain)
+		}
+		chains[chain] = true
+	}
+	for i, entry := range q.Entries {
+		if !queueIDPattern.MatchString(entry.ID) || ids[entry.ID] != 0 {
+			return fmt.Errorf("entry %q has an invalid or duplicate id", entry.Name)
+		}
+		ids[entry.ID] = i + 1
+		if !safeName(entry.Name) || !strings.HasSuffix(strings.ToLower(entry.Name), ".md") || len(entry.Name) > 200 || names[entry.Name] {
+			return fmt.Errorf("entry id %s has an invalid or duplicate name %q", entry.ID, entry.Name)
+		}
+		names[entry.Name] = true
+		if !chains[entry.Chain] {
+			return fmt.Errorf("entry %s has unknown chain %q", entry.ID, entry.Chain)
+		}
+	}
+	successor := map[string]string{}
+	for _, entry := range q.Entries {
+		seen := map[string]bool{}
+		parentChains := map[string]bool{}
+		for _, parent := range entry.After {
+			position := ids[parent]
+			if position == 0 || parent == entry.ID || seen[parent] {
+				return fmt.Errorf("entry %s has an invalid parent %q", entry.ID, parent)
+			}
+			seen[parent] = true
+			if successor[parent] != "" {
+				return fmt.Errorf("entries %s and %s both follow %s", successor[parent], entry.ID, parent)
+			}
+			successor[parent] = entry.ID
+			parentChains[q.Entries[position-1].Chain] = true
+		}
+		if len(entry.After) == 1 && !parentChains[entry.Chain] || len(entry.After) > 1 && !parentChains[entry.Chain] {
+			return fmt.Errorf("entry %s is on a chain none of its parents uses", entry.ID)
+		}
+	}
+	visiting, visited := map[string]bool{}, map[string]bool{}
+	var visit func(string) error
+	visit = func(id string) error {
+		if visiting[id] {
+			return fmt.Errorf("queue graph has a cycle at %s", id)
+		}
+		if visited[id] {
+			return nil
+		}
+		visiting[id] = true
+		entry := q.Entries[ids[id]-1]
+		for _, parent := range entry.After {
+			if err := visit(parent); err != nil {
+				return err
+			}
+		}
+		delete(visiting, id)
+		visited[id] = true
+		return nil
+	}
+	for id := range ids {
+		if err := visit(id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func queueLabels(q *queueState) map[string]string {
+	labels, positions := map[string]string{}, map[string]int{}
+	for _, entry := range q.Entries {
+		positions[entry.Chain]++
+		labels[entry.ID] = fmt.Sprintf("%d%s", positions[entry.Chain], entry.Chain)
+	}
+	return labels
+}
+
+func queueLast(q *queueState) map[string]bool {
+	last := map[string]bool{}
+	for _, entry := range q.Entries {
+		last[entry.ID] = true
+	}
+	for _, entry := range q.Entries {
+		for _, parent := range entry.After {
+			last[parent] = false
+		}
+	}
+	return last
+}
+
+func queueResolve(q *queueState, refs []string) ([]string, error) {
+	labels, ids := queueLabels(q), map[string]bool{}
+	byLabel := map[string]string{}
+	for id, label := range labels {
+		ids[id], byLabel[label] = true, id
+	}
+	result, seen := make([]string, 0, len(refs)), map[string]bool{}
+	for i, ref := range refs {
+		id := ref
+		if !ids[id] {
+			id = byLabel[ref]
+		}
+		if id == "" {
+			issue := newScheduleError(http.StatusConflict, "unknown_step", fmt.Sprintf("after[%d] names no queued step", i))
+			issue.Fields = map[string]string{fmt.Sprintf("after[%d]", i): issue.Message}
+			return nil, issue
+		}
+		if seen[id] {
+			return nil, invalidRequest("after names the same step more than once")
+		}
+		seen[id] = true
+		result = append(result, id)
+	}
+	return result, nil
+}
+
+func queueWith(q *queueState, add queueEntry) (*queueState, error) {
+	if len(q.Entries) >= queueMaxEntries {
+		return nil, newScheduleError(http.StatusConflict, "queue_full", "The queue already has 1000 entries.")
+	}
+	last := queueLast(q)
+	for _, entry := range q.Entries {
+		if entry.Name == add.Name {
+			issue := newScheduleError(http.StatusConflict, "name_taken", "Another queued prompt has this name.")
+			issue.Fields = map[string]string{"name": issue.Message}
+			return nil, issue
+		}
+	}
+	for i, parent := range add.After {
+		if !last[parent] {
+			issue := newScheduleError(http.StatusConflict, "not_last_step", fmt.Sprintf("after[%d] is not a last step", i))
+			issue.Fields = map[string]string{fmt.Sprintf("after[%d]", i): issue.Message}
+			return nil, issue
+		}
+	}
+	next := cloneQueue(q)
+	if !slices.Contains(next.Chains, add.Chain) {
+		next.Chains = append(next.Chains, add.Chain)
+	}
+	next.Entries = append(next.Entries, add)
+	next.Revision = newQueueRevision()
+	if err := queueCheck(next); err != nil {
+		return nil, err
+	}
+	return next, nil
+}
+
+func queueWithout(q *queueState, id string) *queueState {
+	next := cloneQueue(q)
+	removed := -1
+	var parents []string
+	for i, entry := range next.Entries {
+		if entry.ID == id {
+			removed, parents = i, slices.Clone(entry.After)
+			break
+		}
+	}
+	if removed < 0 {
+		return next
+	}
+	next.Entries = slices.Delete(next.Entries, removed, removed+1)
+	for i := range next.Entries {
+		at := slices.Index(next.Entries[i].After, id)
+		if at >= 0 {
+			after := slices.Clone(next.Entries[i].After)
+			after = slices.Replace(after, at, at+1, parents...)
+			next.Entries[i].After = after
+		}
+	}
+	byID := map[string]int{}
+	for i, entry := range next.Entries {
+		byID[entry.ID] = i
+	}
+	resolved := map[string]string{}
+	var resolveChain func(string) string
+	resolveChain = func(id string) string {
+		if chain := resolved[id]; chain != "" {
+			return chain
+		}
+		entry := &next.Entries[byID[id]]
+		chain := entry.Chain
+		if len(entry.After) == 1 {
+			chain = resolveChain(entry.After[0])
+		} else if len(entry.After) > 1 {
+			parentChains := map[string]bool{}
+			for _, parent := range entry.After {
+				parentChains[resolveChain(parent)] = true
+			}
+			if !parentChains[chain] {
+				chain = resolveChain(entry.After[0])
+			}
+		}
+		resolved[id] = chain
+		return chain
+	}
+	for i := range next.Entries {
+		next.Entries[i].Chain = resolveChain(next.Entries[i].ID)
+	}
+	used := map[string]bool{}
+	for _, entry := range next.Entries {
+		used[entry.Chain] = true
+	}
+	next.Chains = slices.DeleteFunc(next.Chains, func(chain string) bool { return !used[chain] })
+	next.Revision = newQueueRevision()
+	return next
+}
+
+func (e *engine) queueHolds(source, file, sum string) bool {
+	if e.queue == nil {
+		return false
+	}
+	for _, entry := range e.queue.Entries {
+		if entry.Source == source && entry.File == file && entry.Digest == sum {
+			return true
+		}
+	}
+	return false
+}
+
+func queueNewChain(q *queueState) string {
+	used := map[string]bool{}
+	for _, chain := range q.Chains {
+		used[chain] = true
+	}
+	for n := 1; ; n++ {
+		value, name := n, ""
+		for value > 0 {
+			value--
+			name = string(rune('a'+value%26)) + name
+			value /= 26
+		}
+		if !used[name] {
+			return name
+		}
+	}
+}
+
+func promptTitle(raw []byte) string { return historyTitle(raw, false) }
+
+func newQueueRevision() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b[:])
+}

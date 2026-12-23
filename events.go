@@ -15,7 +15,7 @@ import (
 
 // eventAreas are the words before the dot. The retired events of the Git
 // support keep their old areas, which no new event may use.
-var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "history", "report", "model", "harness", "schedule", "log", "session", "chat"}
+var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "queue", "history", "report", "model", "harness", "schedule", "log", "session", "chat"}
 
 // causeFields name the cause of a repeat. Records of a folding event are only
 // summed up when these, and run, step, schedule and err, are the same.
@@ -197,13 +197,14 @@ var (
 			field("trigger", "What started it: schedule, manual, recurring, or rerun for prompts that History runs again"),
 			field("steps", "How many prompts it has"),
 			field("chains", "How many chains it has"),
+			field("joins?", "How many steps wait for more than one parent"),
 			field("stop_at?", "When no new attempt starts any more, if a stop time is set"),
 			field("cutoff_at?", "When steps that wait for a usage limit give up, if a cutoff is set"),
 			field("rerun_of?", "For a rerun, the run/step of each prompt it runs again, at most 20"),
 		}})
 	runNothingToStart = define(eventDef{Name: "run.nothing_to_start", Level: "info",
-		Meaning: "A start came due or was asked for, and the inbox had no prompt to run",
-		Fields:  []fieldDef{field("trigger", "schedule or manual")}})
+		Meaning: "A start came due or was asked for, and nothing was scheduled",
+		Fields:  []fieldDef{field("trigger", "schedule or manual"), field("waiting?", "Markdown files still waiting while by-name scheduling is off")}})
 	runNotStarted = define(eventDef{Name: "run.not_started", Level: "warn",
 		Meaning: "A run was triggered and could not start",
 		Hints: map[string]string{

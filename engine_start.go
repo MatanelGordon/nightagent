@@ -40,6 +40,7 @@ type startError struct {
 	Reason   string   // run_active, nothing, invalid_prompt or error
 	File     string   // the prompt with the mistake, for invalid_prompt
 	Leftover []string // folders of the failed start that could not be removed
+	Waiting  int      // waiting Markdown files, when by-name scheduling is off
 	Err      error
 }
 
@@ -72,7 +73,11 @@ func (e *engine) noteStartError(by string, err error) {
 	failed := &startError{Reason: "error", Err: err}
 	errors.As(err, &failed)
 	if failed.Reason == "nothing" {
-		events.emit(runNothingToStart, where{}, "Nothing was started, because the inbox has no prompt to run", fields{"trigger": by})
+		data := fields{"trigger": by}
+		if failed.Waiting > 0 {
+			data["waiting"] = failed.Waiting
+		}
+		events.emit(runNothingToStart, where{}, "Nothing was started, because nothing is scheduled", data)
 		return
 	}
 	refused := fields{"trigger": by, "reason": failed.Reason, "err": err}
@@ -121,29 +126,78 @@ func (e *engine) lastNightly(now time.Time) time.Time {
 }
 
 func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
-	items, err := scanPrompts(e.s, e.s.folder("inbox"))
+	if e.queueFault != nil {
+		return nil, &startError{Reason: "error", Err: fmt.Errorf("queue state %s is unavailable: %w", queuePath(e.s), e.queueFault)}
+	}
+	byName := e.s.flag("folders", "schedule_by_name")
+	var named []prompt
+	if byName {
+		items, err := scanPrompts(e.s, e.s.folder("inbox"))
+		if err != nil {
+			return nil, &startError{Reason: "error", Err: err}
+		}
+		for _, p := range items {
+			if p.Ignored {
+				continue
+			}
+			if p.Issue != "" {
+				return nil, &startError{Reason: "invalid_prompt", File: p.Name, Err: fmt.Errorf("%s: %s", p.Name, p.Issue)}
+			}
+			p.File = p.Name
+			if !e.queueHolds("", p.File, digest(p.Raw)) {
+				named = append(named, p)
+			}
+		}
+	}
+	queued, err := e.queuePrompts()
 	if err != nil {
 		return nil, &startError{Reason: "error", Err: err}
 	}
-	var runnable []prompt
-	for _, p := range items {
-		if p.Ignored {
-			continue
-		}
+	for _, p := range queued {
 		if p.Issue != "" {
 			return nil, &startError{Reason: "invalid_prompt", File: p.Name, Err: fmt.Errorf("%s: %s", p.Name, p.Issue)}
 		}
-		runnable = append(runnable, p)
+	}
+	runnable := mergeQueuePrompts(queued, named)
+	runnable, err = orderPrompts(runnable)
+	if err != nil {
+		return nil, &startError{Reason: "error", Err: err}
 	}
 	if len(runnable) == 0 {
-		return nil, &startError{Reason: "nothing", Err: errors.New("no runnable prompts in inbox")}
+		waiting := 0
+		if !byName {
+			waiting = waitingPromptCount(e.s.folder("inbox"))
+		}
+		return nil, &startError{Reason: "nothing", Waiting: waiting, Err: errors.New("no runnable prompts: nothing is scheduled")}
+	}
+	from := map[string]string{}
+	for _, entry := range e.queue.Entries {
+		from[entry.ID] = entry.From
 	}
 	r, err := e.createRun(now, runnable, nil, nil, by)
 	if err != nil {
 		return nil, err
 	}
-	if e.s.str("folders", "snapshot") == "move" {
-		e.clearInbox(r.ID, runnable)
+	var ids []string
+	for _, p := range runnable {
+		if p.Entry != "" {
+			ids = append(ids, p.Entry)
+		}
+	}
+	if folders, takeErr := e.queueTake(ids); takeErr == nil {
+		for _, folder := range folders {
+			_ = removeFolder(folder)
+		}
+	}
+	if byName && e.s.str("folders", "snapshot") == "move" {
+		var clear []prompt
+		for _, p := range runnable {
+			origin := from[p.Entry]
+			if p.Entry == "" || origin == "source" || origin == "import" || origin == "upgrade" {
+				clear = append(clear, p)
+			}
+		}
+		e.clearInbox(r.ID, clear)
 	}
 	return r, nil
 }
@@ -153,7 +207,11 @@ func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
 // next time. One that is gone already is normal.
 func (e *engine) clearInbox(id string, items []prompt) {
 	for _, p := range items {
-		path := filepath.Join(e.s.folder("inbox"), p.Name)
+		name := p.Name
+		if p.File != "" {
+			name = p.File
+		}
+		path := filepath.Join(e.s.folder("inbox"), name)
 		current, err := os.ReadFile(path)
 		why := "unreadable"
 		switch {
@@ -168,7 +226,7 @@ func (e *engine) clearInbox(id string, items []prompt) {
 			}
 			why = "not_removed"
 		}
-		events.emit(promptKept, where{Run: id}, fmt.Sprintf("%s stayed in the inbox, so it runs again next time", p.Name), fields{"file": p.Name, "why": why, "err": err})
+		events.emit(promptKept, where{Run: id}, fmt.Sprintf("%s stayed in the inbox, so it runs again next time", name), fields{"file": name, "why": why, "err": err})
 	}
 }
 
@@ -229,10 +287,17 @@ func (e *engine) createRun(now time.Time, items []prompt, source *origin, audit 
 // noteStarted writes run.started for a run that now exists.
 func noteStarted(r *run, by string) {
 	chains := map[string]bool{}
+	joins := 0
 	for _, p := range r.Steps {
 		chains[p.Chain] = true
+		if len(p.After) > 1 {
+			joins++
+		}
 	}
 	started := fields{"trigger": by, "steps": len(r.Steps), "chains": len(chains)}
+	if joins > 0 {
+		started["joins"] = joins
+	}
 	if again := rerunNames(r); len(again) > 0 {
 		started["rerun_of"] = again
 	}
@@ -293,7 +358,7 @@ func (e *engine) writeRun(id string, now time.Time, items []prompt, source *orig
 		if err = atomic(filepath.Join(tmp, p.Name), p.Raw, 0600); err != nil {
 			return nil, err
 		}
-		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, Status: "queued", Events: []event{{At: now, Status: "queued"}}}
+		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, After: slices.Clone(p.After), Entry: p.Entry, Status: "queued", Events: []event{{At: now, Status: "queued"}}}
 		if source != nil || p.RerunOf != nil {
 			s.Digest = digest(p.Raw)
 		}

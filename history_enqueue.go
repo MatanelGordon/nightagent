@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 var (
@@ -135,15 +137,16 @@ func (e *engine) enqueueItem(req *http.Request, item enqueueRequestItem, onConfl
 		target = *item.Source
 	}
 	pattern := regexp.MustCompile(s.str("chains", "pattern"))
-	base, issue := enqueueBase(pattern, st, item.Name, index)
+	byName := s.flag("folders", "schedule_by_name")
+	base, issue := enqueueBase(pattern, st, item.Name, index, byName)
 	if issue != nil {
 		return enqueueResult{}, issue
 	}
-	baseChain, _, err := inboxPosition(pattern, base)
+	baseChain, _, err := inboxPosition(pattern, base, byName)
 	if err != nil {
 		return enqueueResult{}, enqueueFieldError(http.StatusUnprocessableEntity, "invalid_name", enqueueField(index, "name"), err.Error())
 	}
-	candidates, err := enqueueCandidates(pattern, base, onConflict, chosenChains[baseChain])
+	candidates, err := enqueueCandidates(pattern, base, onConflict, chosenChains[baseChain], byName)
 	if err != nil {
 		return enqueueResult{}, enqueueFieldError(http.StatusUnprocessableEntity, "invalid_name", enqueueField(index, "name"), err.Error())
 	}
@@ -177,31 +180,39 @@ func (e *engine) enqueueItem(req *http.Request, item enqueueRequestItem, onConfl
 	return enqueueResult{}, enqueueFieldError(http.StatusConflict, "no_free_name", enqueueField(index, "name"), "No free prompt name was found.")
 }
 
-func enqueueBase(pattern *regexp.Regexp, st step, given *string, index int) (string, *scheduleError) {
+func enqueueBase(pattern *regexp.Regexp, st step, given *string, index int, byName bool) (string, *scheduleError) {
 	if given != nil {
-		if _, _, err := inboxPosition(pattern, *given); err != nil {
+		if _, _, err := inboxPosition(pattern, *given, byName); err != nil {
 			return "", enqueueFieldError(http.StatusUnprocessableEntity, "invalid_name", enqueueField(index, "name"), err.Error())
 		}
 		return *given, nil
 	}
 	base := st.sourceFile()
-	if _, _, err := inboxPosition(pattern, base); err == nil {
+	if _, _, err := inboxPosition(pattern, base, byName); err == nil {
 		return base, nil
 	}
 	base = "1" + st.Chain + "-" + st.Slug + ".md"
-	if _, _, err := inboxPosition(pattern, base); err != nil {
+	if _, _, err := inboxPosition(pattern, base, byName); err != nil {
 		return "", enqueueFieldError(http.StatusUnprocessableEntity, "name_required", enqueueField(index, "name"), "Give this prompt a name that matches chains.pattern.")
 	}
 	return base, nil
 }
 
-func enqueueCandidates(pattern *regexp.Regexp, base, onConflict, preferred string) ([]enqueueCandidate, error) {
-	chain, order, err := inboxPosition(pattern, base)
+func enqueueCandidates(pattern *regexp.Regexp, base, onConflict, preferred string, byName bool) ([]enqueueCandidate, error) {
+	chain, order, err := inboxPosition(pattern, base, byName)
 	if err != nil {
 		return nil, err
 	}
 	result := []enqueueCandidate{{name: base, chain: chain}}
 	if onConflict != "rename" {
+		return result, nil
+	}
+	if !byName {
+		ext := filepath.Ext(base)
+		stem := strings.TrimSuffix(base, ext)
+		for n := 2; n <= 21; n++ {
+			result = append(result, enqueueCandidate{name: fmt.Sprintf("%s-%d%s", stem, n, ext), renamed: true})
+		}
 		return result, nil
 	}
 	match := pattern.FindStringSubmatchIndex(base)
@@ -213,7 +224,7 @@ func enqueueCandidates(pattern *regexp.Regexp, base, onConflict, preferred strin
 		if seen[name] {
 			return
 		}
-		gotChain, gotOrder, err := inboxPosition(pattern, name)
+		gotChain, gotOrder, err := inboxPosition(pattern, name, true)
 		if err != nil || gotChain != wantChain || gotOrder != wantOrder {
 			return
 		}

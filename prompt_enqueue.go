@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 // Putting a prompt into a source for its next start. History writes through
@@ -48,7 +49,8 @@ func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw [
 	s := e.s
 	e.mu.Unlock()
 	pattern := regexp.MustCompile(s.str("chains", "pattern"))
-	chain, order, err := inboxPosition(pattern, name)
+	byName := s.flag("folders", "schedule_by_name")
+	chain, order, err := inboxPosition(pattern, name, byName)
 	if err != nil {
 		return err
 	}
@@ -58,7 +60,7 @@ func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw [
 		return err
 	}
 	dir := s.folder("inbox")
-	if err = inboxFree(dir, pattern, name, chain, order); err != nil {
+	if err = inboxFree(dir, pattern, name, chain, order, byName); err != nil {
 		return err
 	}
 	if err = ctx.Err(); err != nil {
@@ -69,9 +71,12 @@ func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw [
 
 // inboxPosition is the chain and number that a prompt name gives, or a
 // wrongInput when the name cannot be a prompt.
-func inboxPosition(pattern *regexp.Regexp, name string) (string, int, error) {
-	if !safeName(name) {
+func inboxPosition(pattern *regexp.Regexp, name string, byName bool) (string, int, error) {
+	if !safeName(name) || !strings.HasSuffix(strings.ToLower(name), ".md") {
 		return "", 0, wrongInput{fmt.Errorf("%q is not a file name for the inbox", name)}
+	}
+	if !byName {
+		return "", 0, nil
 	}
 	m := pattern.FindStringSubmatch(name)
 	if m == nil {
@@ -90,7 +95,7 @@ func inboxPosition(pattern *regexp.Regexp, name string) (string, int, error) {
 
 // inboxFree checks that no file has the name and no prompt has its chain and
 // number, as scanPrompts would find them.
-func inboxFree(dir string, pattern *regexp.Regexp, name, chain string, order int) error {
+func inboxFree(dir string, pattern *regexp.Regexp, name, chain string, order int, byName bool) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
@@ -100,10 +105,13 @@ func inboxFree(dir string, pattern *regexp.Regexp, name, chain string, order int
 		if other == name {
 			return &fs.PathError{Op: "enqueue", Path: filepath.Join(dir, name), Err: fs.ErrExist}
 		}
+		if !byName {
+			continue
+		}
 		if !safeName(other) || !entry.Type().IsRegular() {
 			continue
 		}
-		if otherChain, otherOrder, err := inboxPosition(pattern, other); err == nil && otherChain == chain && otherOrder == order {
+		if otherChain, otherOrder, err := inboxPosition(pattern, other, true); err == nil && otherChain == chain && otherOrder == order {
 			return fmt.Errorf("%w: %s is step %d of chain %s", errPositionTaken, other, order, chain)
 		}
 	}

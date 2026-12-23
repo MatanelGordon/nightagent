@@ -25,20 +25,23 @@ type overrides struct {
 	SkipReport bool      `yaml:"skip_report" json:"skip_report,omitempty"`
 }
 type prompt struct {
-	Name    string    `json:"name"`
-	Chain   string    `json:"chain"`
-	Order   int       `json:"order"`
-	Slug    string    `json:"slug"`
-	Issue   string    `json:"issue,omitempty"`
-	Ignored bool      `json:"ignored,omitempty"`
-	Body    string    `json:"-"`
-	Branch  string    `json:"-"` // what {branch} becomes, set when the step runs
-	InRun   bool      `json:"-"` // the step runs in a run, so {branch} is filled even when Branch is empty
-	Raw     []byte    `json:"-"`
-	Options overrides `json:"options"`
-	Source  string    `json:"source,omitempty"` // source ID the prompt was read from; "" = folders.inbox
-	File    string    `json:"file,omitempty"`   // the file name inside that source; "" when it equals Name (always for folders.inbox)
-	RerunOf *rerunOf  `json:"-"`                // set only on prompts that History runs again
+	Name     string    `json:"name"`
+	Chain    string    `json:"chain"`
+	Order    int       `json:"order"`
+	Slug     string    `json:"slug"`
+	Issue    string    `json:"issue,omitempty"`
+	Ignored  bool      `json:"ignored,omitempty"`
+	Body     string    `json:"-"`
+	Branch   string    `json:"-"` // what {branch} becomes, set when the step runs
+	InRun    bool      `json:"-"` // the step runs in a run, so {branch} is filled even when Branch is empty
+	Raw      []byte    `json:"-"`
+	Options  overrides `json:"options"`
+	Source   string    `json:"source,omitempty"` // source ID the prompt was read from; "" = folders.inbox
+	File     string    `json:"file,omitempty"`   // the file name inside that source; "" when it equals Name (always for folders.inbox)
+	RerunOf  *rerunOf  `json:"-"`                // set only on prompts that History runs again
+	After    []string  `json:"after,omitempty"`  // names of the prompts this one waits for in its run
+	Entry    string    `json:"-"`                // queue entry this prompt came from
+	Preamble string    `json:"-"`                // text before the body of a new session
 }
 
 func parsePrompt(pattern *regexp.Regexp, name string, raw []byte) prompt {
