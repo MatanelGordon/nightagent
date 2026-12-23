@@ -57,12 +57,16 @@ func (e *engine) trigger(by string, now time.Time) (*run, error) {
 	if by == "schedule" {
 		active = e.unfinishedInbox()
 	}
-	if active != nil {
-		err := &startError{Reason: "run_active", Err: errors.New("a run is already active")}
+	if active != nil || e.startToken != "" {
+		message := "a run is already active"
+		if active == nil {
+			message = "a start is already collecting prompts"
+		}
+		err := &startError{Reason: "run_active", Err: errors.New(message)}
 		e.noteStartError(by, err)
 		return nil, err
 	}
-	r, err := e.snapshotInbox(now, by)
+	r, err := e.startInbox(now, by, true, true)
 	if err != nil {
 		e.noteStartError(by, err)
 	}
@@ -127,39 +131,58 @@ func (e *engine) lastNightly(now time.Time) time.Time {
 }
 
 func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
+	return e.startInbox(now, by, false, false)
+}
+
+func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot bool) (*run, error) {
+	collected, err := e.collectStart(by, releaseLock)
+	if err != nil {
+		return nil, &startError{Reason: "error", Err: err}
+	}
+	defer func() { e.startToken = "" }()
+	if recheckSlot {
+		active := e.slotOwner()
+		if by == "schedule" {
+			active = e.unfinishedInbox()
+		}
+		if active != nil {
+			e.finishStart(collected, false, releaseLock)
+			return nil, &startError{Reason: "run_active", Err: errors.New("a run became active while prompts were being collected")}
+		}
+	}
+	var named []prompt
+	for _, item := range collected.items {
+		if item != nil && item.reason == "" {
+			named = append(named, item.prompts...)
+		}
+	}
+	r, err := e.snapshotCollected(now, by, named, collected.firstSkipped)
+	left := e.finishStart(collected, err == nil, releaseLock)
+	if err == nil {
+		noteSourceLeft(r.ID, left)
+	}
+	return r, err
+}
+
+func noteSourceLeft(id string, sources map[string][]sourceLeft) {
+	for source, entries := range sources {
+		for _, entry := range entries {
+			message := fmt.Sprintf("%s stayed in its source and will not run again; removal will be retried", entry.Name)
+			if entry.Why == "changed" {
+				message = fmt.Sprintf("%s changed after the run took it, so the changed prompt runs next time", entry.Name)
+			}
+			data := fields{"file": entry.Name, "why": entry.Why, "err": entry.Err}
+			if source != defaultSourceID {
+				data["source"] = source
+			}
+			events.emit(promptKept, where{Run: id}, message, data)
+		}
+	}
+}
+
+func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, skipped *startError) (*run, error) {
 	if e.queueFault != nil {
 		return nil, &startError{Reason: "error", Err: fmt.Errorf("queue state %s is unavailable: %w", queuePath(e.s), e.queueFault)}
-	}
-	byName := e.s.flag("folders", "schedule_by_name")
-	var named []prompt
-	if byName {
-		src, ok := e.sourceNamed(defaultSourceID)
-		if !ok {
-			return nil, &startError{Reason: "error", Err: errSourceGone}
-		}
-		entries, err := src.List(context.Background())
-		if err != nil {
-			return nil, &startError{Reason: "error", Err: err}
-		}
-		items, err := checkPrompts(e.s, entries, func(entry sourceEntry) ([]byte, error) {
-			raw, _, err := src.Read(context.Background(), entry)
-			return raw, err
-		}, src)
-		if err != nil {
-			return nil, &startError{Reason: "error", Err: err}
-		}
-		for _, p := range items {
-			if p.Ignored {
-				continue
-			}
-			if p.Issue != "" {
-				return nil, &startError{Reason: "invalid_prompt", File: p.Name, Err: fmt.Errorf("%s: %s", p.Name, p.Issue)}
-			}
-			p.File = p.Name
-			if !e.queueHolds("", p.File, digest(p.Raw)) {
-				named = append(named, p)
-			}
-		}
 	}
 	queued, err := e.queuePrompts()
 	if err != nil {
@@ -170,14 +193,17 @@ func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
 			return nil, &startError{Reason: "invalid_prompt", File: p.Name, Err: fmt.Errorf("%s: %s", p.Name, p.Issue)}
 		}
 	}
-	runnable := mergeQueuePrompts(queued, named)
+	runnable := mergeSourcePrompts(queued, named)
 	runnable, err = orderPrompts(runnable)
 	if err != nil {
 		return nil, &startError{Reason: "error", Err: err}
 	}
 	if len(runnable) == 0 {
+		if skipped != nil {
+			return nil, skipped
+		}
 		waiting := 0
-		if !byName {
+		if !e.s.flag("folders", "schedule_by_name") {
 			waiting = waitingPromptCount(e.s.folder("inbox"))
 		}
 		return nil, &startError{Reason: "nothing", Waiting: waiting, Err: errors.New("no runnable prompts: nothing is scheduled")}
@@ -188,10 +214,6 @@ func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
 	}
 	if filesStaging != "" {
 		defer os.RemoveAll(filesStaging)
-	}
-	from := map[string]string{}
-	for _, entry := range e.queue.Entries {
-		from[entry.ID] = entry.From
 	}
 	r, err := e.createRun(now, runnable, nil, nil, by)
 	if err != nil {
@@ -208,16 +230,6 @@ func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
 			_ = removeFolder(folder)
 		}
 	}
-	if byName && e.s.str("folders", "snapshot") == "move" {
-		var clear []prompt
-		for _, p := range runnable {
-			origin := from[p.Entry]
-			if p.Entry == "" || origin == "source" || origin == "import" || origin == "upgrade" {
-				clear = append(clear, p)
-			}
-		}
-		e.clearInbox(r.ID, clear)
-	}
 	return r, nil
 }
 
@@ -225,7 +237,7 @@ func (e *engine) stageByNameFiles(items []prompt) (string, error) {
 	staging := ""
 	for i := range items {
 		item := &items[i]
-		if item.Entry != "" {
+		if item.Entry != "" || item.FilesDir != "" {
 			continue
 		}
 		if staging == "" {
