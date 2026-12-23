@@ -341,7 +341,9 @@ func (e *engine) loop() {
 }
 
 // sweepPromptFileLeftovers removes only transaction names owned by prompt
-// files. At startup none can be active; hourly, a new one gets an hour.
+// files, and gives a folder set aside for removal back to a prompt that still
+// waits (settleFilesAside). At startup none can be active; hourly, a new one
+// gets an hour.
 func (e *engine) sweepPromptFileLeftovers(now time.Time, startup bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -353,7 +355,7 @@ func (e *engine) sweepPromptFileLeftovers(now time.Time, startup bool) {
 		}
 		for _, entry := range entries {
 			name := entry.Name()
-			allowed := root == inbox && (strings.HasPrefix(name, ".nightagent-removing-") || strings.HasPrefix(name, ".nightagent-upload-")) ||
+			allowed := root == inbox && (strings.HasPrefix(name, filesRemovingPrefix) || strings.HasPrefix(name, filesRemovedPrefix) || strings.HasPrefix(name, ".nightagent-upload-")) ||
 				root == archive && strings.HasPrefix(name, ".files-staging-")
 			if !allowed {
 				continue
@@ -363,6 +365,9 @@ func (e *engine) sweepPromptFileLeftovers(now time.Time, startup bool) {
 				continue
 			}
 			path := filepath.Join(root, name)
+			if root == inbox && info.IsDir() && settleFilesAside(inbox, path) {
+				continue
+			}
 			if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 				_ = os.Remove(path)
 			} else {
