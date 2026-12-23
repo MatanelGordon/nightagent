@@ -469,6 +469,69 @@ describe('Logs page frame', () => {
     await waitFor(() => expect(screen.getByText(/The session of this step was cut: Stored up to 20 MB/)).toBeVisible());
   });
 
+  async function cutFallback(when: 'before' | 'after') {
+    window.history.replaceState(null, '', '#logs');
+    let answerStep!: (answer: { columns: string[]; rows: (string | number)[][]; more: boolean; ms: number }) => void;
+    const step = new Promise<{ columns: string[]; rows: (string | number)[][]; more: boolean; ms: number }>((resolve) => { answerStep = resolve; });
+    const db = database([row(2)], {
+      query: vi.fn(async (sql: string) => sql.includes('from steps') ? step : { columns: ['count(*)'], rows: [[1]], more: false, ms: 0 }),
+      view: vi.fn(async () => ({ count: 1 }))
+    });
+    const page = hooks(db);
+    const fetcher = vi.fn(async () => Response.json({ events: [], runs: [] }));
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await fireEvent.click(await screen.findByText('message 2'));
+    const failed = await screen.findByRole('button', { name: 'Failed commands of this step' });
+    if (when === 'after') {
+      answerStep({ columns: ['started', 'finished', 'session'], rows: [[1, 2, 'cut']], more: false, ms: 0 });
+      await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Only part of this step\'s session was stored.'));
+      await fireEvent.click(failed);
+    } else {
+      await fireEvent.click(failed);
+      answerStep({ columns: ['started', 'finished', 'session'], rows: [[1, 2, 'cut']], more: false, ms: 0 });
+    }
+    const note = await screen.findByText(/The command that failed in the session/);
+    return note.textContent;
+  }
+
+  it('uses the cut fallback in failed commands when pressed before the step query answers', async () => {
+    expect(await cutFallback('before')).toMatchInlineSnapshot('"The command that failed in the session of 1a-check. The session of this step was cut: it reached its limit."');
+  });
+
+  it('uses the cut fallback in failed commands when pressed after the step query answers', async () => {
+    expect(await cutFallback('after')).toMatchInlineSnapshot('"The command that failed in the session of 1a-check. The session of this step was cut: it reached its limit."');
+  });
+
+  it('uses the removed fallback in failed commands when pressed before the step query answers', async () => {
+    window.history.replaceState(null, '', '#logs');
+    let answerStep!: (answer: { columns: string[]; rows: (string | number)[][]; more: boolean; ms: number }) => void;
+    const step = new Promise<{ columns: string[]; rows: (string | number)[][]; more: boolean; ms: number }>((resolve) => { answerStep = resolve; });
+    const db = database([row(2)], { query: vi.fn(async () => step) });
+    const page = hooks(db);
+    const fetcher = vi.fn(async () => Response.json({ events: [], runs: [] }));
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await fireEvent.click(await screen.findByText('message 2'));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Failed commands of this step' }));
+    answerStep({ columns: ['started', 'finished', 'session'], rows: [[1, 2, 'removed']], more: false, ms: 0 });
+    const note = await screen.findByText(/The session of this step is gone/);
+    expect(note.textContent).toMatchInlineSnapshot('"The session of this step is gone: Removed."');
+  });
+
+  it('uses the no-output fallback in failed commands when pressed before the step query answers', async () => {
+    window.history.replaceState(null, '', '#logs');
+    let answerStep!: (answer: { columns: string[]; rows: (string | number)[][]; more: boolean; ms: number }) => void;
+    const step = new Promise<{ columns: string[]; rows: (string | number)[][]; more: boolean; ms: number }>((resolve) => { answerStep = resolve; });
+    const db = database([row(2)], { query: vi.fn(async () => step) });
+    const page = hooks(db);
+    const fetcher = vi.fn(async () => Response.json({ events: [], runs: [] }));
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await fireEvent.click(await screen.findByText('message 2'));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Failed commands of this step' }));
+    answerStep({ columns: ['started', 'finished', 'session'], rows: [[1, 2, 'none']], more: false, ms: 0 });
+    const note = await screen.findByText(/This step has no saved session output/);
+    expect(note.textContent).toMatchInlineSnapshot('"This step has no saved session output."');
+  });
+
   it('uses the loaded step metadata when no saved session exists', async () => {
     window.history.replaceState(null, '', '#logs');
     const db = database([row(2)], { query: vi.fn(async () => ({ columns: ['started', 'finished', 'session'], rows: [[1, 2, 'none']], more: false, ms: 0 })) });

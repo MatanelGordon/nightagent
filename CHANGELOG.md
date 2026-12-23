@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep the Logs **Failed commands of this step** result consistent while the step's saved-session state is still loading.
 - Keep the Logs list and **Show as SQL** on the same text search when the button is pressed before the search delay ends.
 - Green browser-test runs publish the documentation screenshots as a seven-day CI artifact.
 - Keep chain graph cards visible and keyboard focus in place while live run data updates, and keep their links and buttons from dragging or panning the graph.

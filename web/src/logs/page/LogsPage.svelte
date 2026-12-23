@@ -278,6 +278,14 @@
     void applyFilter(next, Boolean(next.from || next.to) && !compact);
   }
 
+  async function stepMetadata(row: LogRow) {
+    if (!row.run || !row.step) return null;
+    const run = String(row.run).replaceAll("'", "''");
+    const step = String(row.step).replaceAll("'", "''");
+    const answer = await db.query(`select started, finished, session from steps where run = '${run}' and step = '${step}'`, { owner: 'page', limit: 1 }).catch(() => null);
+    return answer?.rows[0] || null;
+  }
+
   async function selectRow(row: LogRow, hidden = false) {
     rawError = '';
     selected = row;
@@ -287,14 +295,12 @@
     selectedStepKey = '';
     selectedStepSession = '';
     if (!row.run || !row.step) return;
-    const run = String(row.run).replaceAll("'", "''");
-    const step = String(row.step).replaceAll("'", "''");
-    const answer = await db.query(`select started, finished, session from steps where run = '${run}' and step = '${step}'`, { owner: 'page', limit: 1 }).catch(() => null);
+    const metadata = await stepMetadata(row);
     if (selected?.id === row.id) {
-      selectedStepStart = Number(answer?.rows[0]?.[0]) || 0;
-      selectedStepEnd = Number(answer?.rows[0]?.[1]) || null;
+      selectedStepStart = Number(metadata?.[0]) || 0;
+      selectedStepEnd = Number(metadata?.[1]) || null;
       selectedStepKey = `${row.run}/${row.step}`;
-      selectedStepSession = String(answer?.rows[0]?.[2] || '');
+      selectedStepSession = String(metadata?.[2] || '');
     }
   }
 
@@ -417,10 +423,12 @@
     const run = String(row.run || '');
     const step = String(row.step || '');
     if (!run || !step) return;
-    const output = outputStatus(row, stepOutputs, selectedStepKey, selectedStepSession, zone);
+    const metadata = await stepMetadata(row);
+    const outputKey = `${run}/${step}`;
+    const output = outputStatus(row, stepOutputs, outputKey, String(metadata?.[2] || ''), zone);
     selected = null;
     if (output.state === 'removed' || output.state === 'none') { note = output.message; return; }
-    if (output.state === 'cut') partialSession = output.message;
+    if (output.state === 'cut') partialSession = stepOutputs[outputKey] ? output.message : 'it reached its limit.';
     const hasSession = await db.query(`select count(*) from logs where run = '${run.replaceAll("'", "''")}' and step = '${step.replaceAll("'", "''")}' and ref like 's:%'`, { owner: 'page', limit: 1 })
       .then((answer) => Number(answer.rows[0]?.[0]) > 0, () => false);
     if (!hasSession || db.state.partial.includes(`${run}/${step}`)) {
