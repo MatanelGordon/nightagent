@@ -8,6 +8,10 @@
   export let standalone = false;
 
   $: node = data.node;
+  // In a pickable graph a step is a pick (selectable true), dimmed (false) or neither (unset, such as the new prompt).
+  $: pickable = !!data.selectable && node.selectable === true;
+  $: unavailable = !!data.selectable && node.selectable === false;
+  $: picked = selected || !!node.selected;
   $: attempts = node.attempts === undefined ? '' : `, attempt ${node.attempts} of ${node.maxAttempts ?? node.attempts}`;
   $: accessible = `${node.label}, chain ${node.lane}, ${node.state}${attempts}`;
   $: border = {
@@ -22,7 +26,7 @@
 </script>
 
 {#if !standalone}<Handle type="target" position={Position.Left} class="!size-1.5 !border-0 !bg-line-strong" />{/if}
-<article class={`relative flex h-[108px] w-[232px] flex-col rounded-panel border border-t-[3px] border-line bg-ink-800 px-3 pb-2.5 pt-3 ${border} ${selected ? 'ring-2 ring-accent' : ''}`}>
+<article class={`relative flex h-[108px] w-[232px] flex-col rounded-panel border border-t-[3px] border-line bg-ink-800 px-3 pb-2.5 pt-3 ${border} ${picked ? 'ring-2 ring-accent' : ''} ${unavailable ? 'opacity-50' : ''}`}>
   <div class="flex items-center justify-between gap-2">
     {#if node.href}
       <a href={node.href} class="min-w-0 truncate font-mono text-[12.5px] font-semibold text-fg hover:text-accent" aria-label={accessible}>{node.label}</a>
@@ -33,13 +37,13 @@
   </div>
   <p class={`mt-1 truncate text-[12px] ${node.state === 'waiting' ? 'font-mono text-warn' : 'text-faint'}`}>{node.summary ?? '—'}</p>
   <div class="mt-auto flex items-center justify-between gap-2 font-mono text-[11.5px] text-faint">
-    <span>{#if node.attempts !== undefined}{node.attempts}/{node.maxAttempts ?? node.attempts}{/if}</span>
+    <span class="flex min-w-0 items-center gap-2">{#if node.attempts !== undefined}<span>{node.attempts}/{node.maxAttempts ?? node.attempts}</span>{/if}{#if node.chip}<span class="min-w-0 truncate rounded-full border border-line px-1.5 font-sans text-[11px] text-muted">{node.chip}</span>{/if}</span>
     <span class="flex items-center gap-2">{#if node.logHref}<a href={node.logHref} class="relative z-10 text-muted hover:text-fg">Log</a>{/if}{#if node.reportHref}<a href={node.reportHref} class="relative z-10 text-info hover:underline">Report</a>{/if}<span>{node.duration ?? ''}{#if node.wait}<span title="Budget wait"> · {node.wait}</span>{/if}</span></span>
   </div>
-  {#if data.selectable && node.selectable !== false}
-    <label class="relative z-10 mt-1 inline-flex min-h-7 items-center gap-2 text-[11px] text-muted">
-      <input type="checkbox" checked={selected || node.selected} aria-label={`Select ${node.label}`} on:change={() => data.onselect?.(id)} /> Select
-    </label>
+  {#if pickable}
+    <button type="button" class={`relative z-10 mt-1 inline-flex min-h-7 items-center gap-1.5 self-start rounded-ctl px-1.5 text-[11px] ${picked ? 'bg-accent/15 text-accent' : 'text-muted hover:text-fg'}`} aria-pressed={picked} aria-label={node.pickLabel ?? `Select ${node.label}`} on:click={() => data.onselect?.(id)}>{picked ? 'Picked' : 'Pick'}</button>
+  {:else if unavailable}
+    <button type="button" disabled class="relative z-10 mt-1 inline-flex min-h-7 items-center self-start px-1.5 text-[11px] text-faint" aria-label={`${node.label} cannot be picked: only the last step of a chain can`}>Pick</button>
   {/if}
 </article>
 {#if !standalone}<Handle type="source" position={Position.Right} class="!size-1.5 !border-0 !bg-line-strong" />{/if}

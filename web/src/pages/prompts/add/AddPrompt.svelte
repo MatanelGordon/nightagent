@@ -98,7 +98,7 @@
       const entry = state.entries.find((item) => item.id === id);
       return entry ? {
         id, lane: entry.chain, order, label: `${entry.label} ${entry.name}`, state: 'queued', summary: entry.last ? 'last step · can be picked' : `runs before ${nextLabel(state, entry)}`,
-        selectable: entry.last, selected: selected.has(entry.id)
+        selectable: entry.last, selected: selected.has(entry.id), pickLabel: `Run after ${entry.label} ${entry.name}`
       } : null;
     })).filter((node): node is ChainNode => node !== null);
     if (!origin) return existing;

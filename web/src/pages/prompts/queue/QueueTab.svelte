@@ -30,7 +30,7 @@
     const entry = entryByID.get(id);
     return entry ? {
       id: entry.id, lane: entry.chain, order, label: `${entry.label} ${entry.name}`, state: 'queued',
-      summary: [entry.title, origin(entry)].filter(Boolean).join(' · ')
+      summary: entry.title || entry.name, chip: origin(entry)
     } : null;
   })).filter((node): node is ChainNode => node !== null);
   $: edges = (queue?.entries ?? []).flatMap((entry): ChainEdge[] => (entry.after ?? []).map((parent) => ({

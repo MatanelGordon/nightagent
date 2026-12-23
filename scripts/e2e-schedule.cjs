@@ -87,7 +87,9 @@ async function runCase(browser, basePath, port) {
     await page.getByRole('button', {name: /Details .* first\.md/}).waitFor();
 
     await openUpload('second.md', '# Second\n\nContinue first.');
-    await page.locator('input[type="checkbox"][aria-label$=" first.md"]:visible').click();
+    const pickFirst = page.getByRole('button', {name: /^Run after .* first\.md$/});
+    await pickFirst.click();
+    assert.equal(await pickFirst.getAttribute('aria-pressed'), 'true');
     await page.getByRole('button', {name: /Schedule after/}).click();
     await page.getByRole('button', {name: /Details .* second\.md/}).waitFor();
 

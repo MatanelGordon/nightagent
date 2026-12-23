@@ -110,12 +110,14 @@ describe('PromptsPage', () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
     await screen.findByRole('heading', { name: 'Add a prompt' });
-    const tailA = screen.getByRole('checkbox', { name: 'Select 2a follow-up.md' });
-    const tailB = screen.getByRole('checkbox', { name: 'Select 1b review.md' });
-    await user.click(tailA);
-    expect(tailA).toBeChecked();
-    await user.click(tailB);
-    expect(tailB).toBeChecked();
+    // jsdom applies no CSS, so the canvas's List view and the phone list are both present: each pick is the same toggle.
+    const tailA = () => screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' });
+    const tailB = () => screen.getAllByRole('button', { name: 'Run after 1b review.md' });
+    await user.click(tailA()[0]);
+    await waitFor(() => tailA().forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'true')));
+    await user.click(tailB()[0]);
+    await waitFor(() => tailB().forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'true')));
+    expect(screen.getAllByRole('button', { name: /cannot be picked: only the last step of a chain can/ })[0]).toBeDisabled();
     const summary = screen.getByRole('status', { name: 'Schedule result' });
     await waitFor(() => expect(summary).toHaveTextContent('A join. It waits for 2a and 1b'));
     expect(summary).toHaveTextContent('new session given every one of their answers');

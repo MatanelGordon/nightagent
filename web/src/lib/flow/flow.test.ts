@@ -17,8 +17,20 @@ describe('chain flow components', () => {
     expect(screen.getByRole('link', { name: /1a-budget.md, chain a, done, attempt 1 of 3/i })).toHaveAttribute('href', '#step/run/1a-budget.md');
     expect(screen.getByRole('link', { name: 'Log' })).toHaveAttribute('href', '#step/run/1a-budget.md');
     expect(screen.getByRole('link', { name: 'Report' })).toHaveAttribute('href', '#report/run/1a-budget.md');
-    await userEvent.setup().click(screen.getByRole('checkbox', { name: /select 1a-budget.md/i }));
+    await userEvent.setup().click(screen.getByRole('button', { name: /select 1a-budget.md/i }));
     expect(select).toHaveBeenCalledWith('one');
+  });
+
+  it('ChainNode makes only pickable steps buttons, dims the rest, and shows its chip', () => {
+    const pick = { ...nodes[0], pickLabel: 'Run after 1a budget.md', selected: true, chip: 'Inbox' };
+    const { unmount } = render(ChainNodeView, { id: 'one', data: { node: pick, selectable: true }, selected: false, standalone: true });
+    expect(screen.getByRole('button', { name: 'Run after 1a budget.md' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Inbox')).toBeVisible();
+    unmount();
+    const { container } = render(ChainNodeView, { id: 'two', data: { node: { ...nodes[0], selectable: false }, selectable: true }, selected: false, standalone: true });
+    expect(screen.queryByRole('button', { name: /select|run after/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /cannot be picked: only the last step of a chain can/ })).toBeDisabled();
+    expect(container.querySelector('article')).toHaveClass('opacity-50');
   });
 
   it('switches to the screen-reader List view with the keyboard', async () => {
