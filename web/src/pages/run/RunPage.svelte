@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { APIError } from '../../lib/api';
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
   import Timeline from '../../lib/timeline/Timeline.svelte';
   import {
@@ -75,7 +76,10 @@
     if (!run) return;
     const active = run.steps.filter((step) => !isTerminal(step.status)).reverse();
     await act('cancel', async () => {
-      for (const step of active) await controlStep(run!.id, step.name, 'cancel', fetcher);
+      for (const step of active) {
+        try { await controlStep(run!.id, step.name, 'cancel', fetcher); }
+        catch (caught) { if (!(caught instanceof APIError && caught.status === 409)) throw caught; }
+      }
     });
     confirmingCancel = false;
   }

@@ -212,6 +212,39 @@ describe('run-flow pages', () => {
     ]);
   });
 
+  it('continues canceling active branches when a captured step has already finished', async () => {
+    const liveRun = {
+      ...run,
+      finished: '',
+      steps: [
+        { ...step, name: '1a-still-running.md', chain: 'a', status: 'running', finished: '' },
+        { ...step, name: '1b-now-finished.md', chain: 'b', status: 'running', finished: '' },
+        { ...step, name: '2b-child.md', chain: 'b', status: 'running', finished: '' }
+      ]
+    };
+    const load = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST' && decodeURIComponent(String(input)).includes('1b-now-finished.md')) {
+        return Response.json({ error: 'step is already finished' }, { status: 409 });
+      }
+      return Response.json({ ...status, runs: [liveRun] });
+    });
+    window.location.hash = `#run/${run.id}`;
+    render(RunPage, { fetcher: load, poll: false });
+    await screen.findByRole('heading', { name: run.id });
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel active steps' }));
+
+    await waitFor(() => expect(load.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(3));
+    expect(load.mock.calls.filter(([, init]) => init?.method === 'POST').map(([input]) => decodeURIComponent(String(input)))).toEqual([
+      expect.stringMatching(/\/2b-child\.md\/cancel$/),
+      expect.stringMatching(/\/1b-now-finished\.md\/cancel$/),
+      expect.stringMatching(/\/1a-still-running\.md\/cancel$/)
+    ]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
   it('does not reinterpret a Logs route as a run or step while leaving the page', async () => {
     for (const [kind, route, logsRoute] of [
       ['run', `#run/${run.id}`, `#logs/run/${run.id}`],
