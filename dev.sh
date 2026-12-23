@@ -27,11 +27,18 @@ export GOMODCACHE="$PWD/build/go-modcache"
 export GOTMPDIR="$PWD/build/tmp" TMPDIR="$PWD/build/tmp"
 # The complete Node archive supplies both node and npm. It is installed beside
 # the Go toolchain once, after its upstream checksum has been verified.
-case "$GOARCH" in amd64) node_arch=x64 ;; arm64) node_arch=arm64 ;; *) echo "No Node archive for $GOARCH." >&2; exit 1 ;; esac
+case "$GOARCH" in amd64) node_arch=x64 ;; arm64) node_arch=arm64 ;; *)
+  echo "No Node archive for $GOARCH." >&2
+  exit 1
+  ;;
+esac
 entry=$(awk -v suffix="-linux-$node_arch.tar.gz" '
   NF == 2 && substr($2, length($2) - length(suffix) + 1) == suffix { print }
 ' "$release/toolchain/NODE-SHA256SUMS")
-[ -n "$entry" ] || { printf 'No Node toolchain was bundled for %s.\n' "$GOARCH" >&2; exit 1; }
+[ -n "$entry" ] || {
+  printf 'No Node toolchain was bundled for %s.\n' "$GOARCH" >&2
+  exit 1
+}
 node_archive=${entry##* }
 node_folder=${node_archive%.tar.gz}
 node_parent=$release/toolchain/installed-node
@@ -40,9 +47,15 @@ node=$node_root/bin/node
 (
   cd "$release/toolchain"
   printf '%s\n' "$entry" | sha256sum --check --status -
-) || { printf 'Node archive checksum verification failed for %s.\n' "$node_archive" >&2; exit 1; }
+) || {
+  printf 'Node archive checksum verification failed for %s.\n' "$node_archive" >&2
+  exit 1
+}
 if [ ! -x "$node" ]; then
-  [ ! -e "$node_root" ] || { printf 'Node installation target is incomplete: %s\n' "$node_root" >&2; exit 1; }
+  [ ! -e "$node_root" ] || {
+    printf 'Node installation target is incomplete: %s\n' "$node_root" >&2
+    exit 1
+  }
   mkdir -p "$node_parent"
   staging=$(mktemp -d "$node_parent/.node-install.XXXXXX")
   trap 'rm -rf "$staging"' EXIT HUP INT TERM
@@ -50,7 +63,10 @@ if [ ! -x "$node" ]; then
   mv "$staging/$node_folder" "$node_root"
 fi
 expected=v$(printf '%s' "$node_folder" | sed 's/^node-v\([^-]*\)-.*/\1/')
-[ "$("$node" --version)" = "$expected" ] || { printf 'The bundled Node did not report %s.\n' "$expected" >&2; exit 1; }
+[ "$("$node" --version)" = "$expected" ] || {
+  printf 'The bundled Node did not report %s.\n' "$expected" >&2
+  exit 1
+}
 ln -sf "$node" "$tools/node"
 
 export NPM_CONFIG_CACHE="$release/npm-cache"

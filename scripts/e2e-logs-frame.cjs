@@ -313,8 +313,8 @@ async function broken(t, page, run, big) {
 // The rest of the browser contract that the parts build on: the view and its
 // Show as SQL, a page, a place, a row, counts, a download, Stop of one owner, a
 // session added, and how the frame talks to a part.
-async function contract(t, page, run, width) {
-  const answers = await page.evaluate(async ([run, step]) => {
+async function contract(t, page, run) {
+  const answers = await page.evaluate(async run => {
     const ids = rows => rows.map(row => row[0]);
     const filter = {levels: ['info', 'error'], events: ['step.done', 'session.tool_called', 'step.started'], text: 'NUMBER 1', run};
     const {count} = await logsDB.view(filter);
@@ -342,7 +342,7 @@ async function contract(t, page, run, width) {
       counts: await logsDB.counts({}), csv, jsonl: {rows: jsonl.rows, complete: jsonl.complete, text: await jsonl.blob.text()},
       stop, stopMs, after: (await logsDB.query('select count(*) from logs')).rows[0][0], shownAfter: logsDB.state.shown
     };
-  }, [run.id, STEP]);
+  }, run.id);
   assert.ok(answers.count > 0 && answers.count < 1000, 'the filter shows ' + answers.count + ' rows');
   assert.deepEqual([answers.same, answers.sorted, answers.matches, answers.data], [true, true, true, 'object'], 'the view and its Show as SQL differ');
   assert.deepEqual([answers.oddCount, answers.oddSql], [0, 0]);
@@ -502,7 +502,7 @@ module.exports = {
       await guard(page);
       await replaced(t, page, run, big);
       await broken(t, page, run, big);
-      await contract(t, page, run, width);
+      await contract(t, page, run);
       await page.close();
       await keyboard(t, width, run);
       await oldBrowser(t, width, run);

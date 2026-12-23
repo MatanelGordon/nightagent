@@ -22,7 +22,6 @@ const COMMAND = 'npm test';
 const PROMPTS = {[DONE]: '[TOOL:npm run lint] Write the missing tests of the cart.', [FAILED]: '[TOOL:git status] [TOOLFAIL:' + COMMAND + '] [FAIL] Refactor the cart.'};
 const WIDTHS = [1440, 390];
 const PHONE = 621; // below this the details cover the list
-const WIDE = 1100; // from this on the chat is a column
 const MINUTE = 60000;
 const FOLLOW_MS = 3000; // A21: a new record is on the page within this time
 const TIMEOUT_MS = 30000;
@@ -219,14 +218,14 @@ async function bySql(t, page, width, run, id) {
 }
 
 // Ask is a tab on a narrow screen. On a wide one it floats, starts closed, and its launcher opens it.
-async function openAsk(page, width) {
+async function openAsk(page) {
   const launcher = page.locator('[data-log="open-ask"]');
   if (await launcher.isVisible()) await launcher.click();
 }
 
 async function byChat(t, page, width, id) {
   await closeDetails(page, width);
-  await openAsk(page, width);
+  await openAsk(page);
   const question = 'Why did ' + stepName(FAILED) + ' fail?';
   await page.locator('.chat-host').getByText('report model at 127.0.0.1:' + t.modelPort, {exact: false}).waitFor();
   await page.locator('.chat-suggestion', {hasText: question}).click();
@@ -362,8 +361,8 @@ async function settingsLevel(page, level) {
   await page.locator('[data-area=list]').waitFor();
 }
 
-async function askAnything(page, width) {
-  await openAsk(page, width);
+async function askAnything(page) {
+  await openAsk(page);
   const before = await page.locator('.chat-entry').count();
   await page.locator('#chat-question').fill('What happened tonight?');
   await page.locator('[data-chat="ask"]').click();
@@ -382,14 +381,14 @@ async function levels(t, [wide, phone]) {
   for (const page of [wide, phone]) assert.equal(await modelCalled(page, 0), 0, 'model.called at the level info');
   let since = Date.now();
   await settingsLevel(wide, 'debug');
-  await askAnything(wide, 1440);
+  await askAnything(wide);
   await reload(wide);
   const debug = await modelCalled(wide, since);
   assert.ok(debug >= 2, 'debug added ' + debug + ' model.called');
   assert.ok(await one(wide, "select count(*) from logs where event = 'model.called' and data ->> 'purpose' = 'chat' and ts >= " + since) >= 2);
   since = Date.now();
   await settingsLevel(phone, 'info');
-  await askAnything(phone, 390);
+  await askAnything(phone);
   await reload(phone);
   assert.equal(await modelCalled(phone, since), 0, 'model.called after the level went back to info');
   assert.equal(t.output().match(/INFO service\.started/g).length, starts, 'the service was restarted');

@@ -12,7 +12,11 @@ test('shell E2E timeout is CI-appropriate and configurable', () => {
 });
 
 test('shell E2E timeout diagnostics name the wait and last observed state', () => {
-  const message = timeoutMessage('run abc to finish', 30000, 'run: {"id":"abc","finished":""}\nservice output: queued');
+  const message = timeoutMessage(
+    'run abc to finish',
+    30000,
+    'run: {"id":"abc","finished":""}\nservice output: queued',
+  );
   assert.match(message, /Timed out after 30000 ms waiting for run abc to finish/);
   assert.match(message, /"finished":""/);
   assert.match(message, /service output: queued/);

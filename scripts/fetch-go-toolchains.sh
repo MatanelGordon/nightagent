@@ -33,7 +33,10 @@ done
 node_version=$(node --version 2>/dev/null || :)
 case "$node_version" in
   v24.*) ;;
-  *) echo 'Node.js 24 is required to fill the release npm cache.' >&2; exit 1 ;;
+  *)
+    echo 'Node.js 24 is required to fill the release npm cache.' >&2
+    exit 1
+    ;;
 esac
 
 npm_cache="$destination/npm-cache"
