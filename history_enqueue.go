@@ -73,9 +73,9 @@ type enqueueCandidate struct {
 }
 
 // historyEnqueue puts archived prompts back as waiting files. It holds e.mu
-// only while historyItem reads the run and while it copies the step and
-// settings. enqueuePrompt owns the check and write, and is always called after
-// e.mu is released.
+// only to find the run and copy the step and settings; it reads the archived
+// copy after e.mu is released. enqueuePrompt owns the check and write, and is
+// always called after e.mu is released.
 func (e *engine) historyEnqueue(w http.ResponseWriter, req *http.Request, _ historyRef) (any, error) {
 	var input enqueueRequest
 	if err := readScheduleBody(w, req, &input); err != nil {
@@ -118,7 +118,7 @@ func (e *engine) historyEnqueue(w http.ResponseWriter, req *http.Request, _ hist
 
 func (e *engine) enqueueItem(req *http.Request, item enqueueRequestItem, onConflict string, chosenChains map[string]string, index int) (enqueueResult, *scheduleError) {
 	e.mu.Lock()
-	_, found, raw, err := e.historyItem(item.Run, item.Step)
+	_, found, err := e.historyStep(item.Run, item.Step)
 	var st step
 	var s *settings
 	if err == nil {
@@ -126,6 +126,10 @@ func (e *engine) enqueueItem(req *http.Request, item enqueueRequestItem, onConfl
 		s = e.s
 	}
 	e.mu.Unlock()
+	if err != nil {
+		return enqueueResult{}, enqueueIssue(err)
+	}
+	raw, _, err := historyCopy(s, item.Run, item.Step, 0)
 	if err != nil {
 		return enqueueResult{}, enqueueIssue(err)
 	}

@@ -106,7 +106,7 @@ Two settings control the compatibility and join behavior:
 
 `folders.schedule_by_name` deliberately defaults to true when an existing configuration lacks it, so an upgrade never silently stops running the inbox. The shipped example configurations set it to false for fresh installs. Keep it true until you have a scheduling client you intend to use. Changing it in Settings applies at the next start without a restart. The environment names are `NIGHTAGENT_FOLDERS_SCHEDULE_BY_NAME` and `NIGHTAGENT_HARNESS_JOIN_NOTE`.
 
-When scheduling by name is on, the default name layout is `<step>[chain][-slug].md`. For example, `1a-review.md` and `2a-test.md` run sequentially, while `1b-docs.md` runs in its own chain. Files such as `notes.md` are listed as ignored. A duplicate numeric position in a chain blocks the run. Number exchanges preserve file content, slug, and chain suffix. When scheduling by name is off, any safe name ending in `.md` may wait in the inbox. `folders.snapshot` applies only to sources that schedule by name. Share folders should be on a filesystem that supports advisory locking, atomic rename, and file synchronization.
+When scheduling by name is on, the default name layout is `<step>[chain][-slug].md`. For example, `1a-review.md` and `2a-test.md` run sequentially, while `1b-docs.md` runs in its own chain. Files such as `notes.md` are listed as ignored. A duplicate numeric position in a chain blocks the run. Number exchanges preserve file content, slug, and chain suffix. When scheduling by name is off, any safe name ending in `.md` may wait in the inbox. `folders.snapshot` applies only to sources that schedule by name. Share folders should be on a filesystem that supports advisory locking, atomic rename, hard links (for putting a prompt back), and file synchronization.
 
 A prompt may start with YAML front matter between two `---` lines.
 
@@ -237,7 +237,7 @@ Releases before the log, such as 0.1.1, do not know the section `logs` or the se
 
 ## History
 
-Every run copies the prompts it takes into `folders.archive`, as `archive/<run>/<prompt>`, byte for byte: front matter, line endings, a BOM and any encoding stay as they were. With `folders.snapshot: move`, the default, that copy is the only one left, because the original leaves the inbox. The copies are the history of your prompts. The [HTTP API](API.md#history) lists them, runs any of them again as a new run, with the same or edited text, and puts one back into the inbox for the next night. Running a prompt again never changes the run it came from.
+Every run copies the prompts it takes into `folders.archive`, as `archive/<run>/<prompt>`, byte for byte: front matter, line endings, a BOM and any encoding stay as they were. With `folders.snapshot: move`, the default, that copy is the only one left, because the original leaves the inbox. The copies are the history of your prompts. The [HTTP API](API.md#history) lists them, reads or downloads one, and puts one back into the inbox as a waiting file for the next night, with the same or edited text. Putting a prompt back starts no run and never changes the run it came from.
 
 | Setting | Default | Allowed | Effect |
 | --- | --- | --- | --- |

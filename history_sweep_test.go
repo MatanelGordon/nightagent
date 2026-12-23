@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	stdatomic "sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -287,6 +288,37 @@ func TestHistorySweep(t *testing.T) {
 		}
 	})
 
+	t.Run("retry refuses a copy that is not a file", func(t *testing.T) {
+		now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+		s := sweepSettings(t, 1, "UTC")
+		e := idleEngine(t, s)
+		writeHistorySince(t, s, "2020-01-01T00:00:00Z")
+		elsewhere := filepath.Join(t.TempDir(), "elsewhere.md")
+		write(t, elsewhere, "Not the archived prompt")
+		for kind, replace := range map[string]func(path string) error{
+			"folder": func(path string) error { return os.Mkdir(path, 0700) },
+			"link":   func(path string) error { return os.Symlink(elsewhere, path) },
+			"fifo":   func(path string) error { return syscall.Mkfifo(path, 0600) },
+		} {
+			r := sweepSeedRun(t, e, "not-a-file-"+kind, now)
+			copied := archivedPath(s, r.ID, r.Steps[0].Name)
+			must(t, os.Remove(copied))
+			must(t, replace(copied))
+			response := send(e, "POST", "/api/runs/"+r.ID+"/1a-work.md/retry", "{}", nil)
+			if response.Code != 409 || !strings.Contains(response.Body.String(), "is not a file") {
+				t.Errorf("a copy that is a %s answered %d %s", kind, response.Code, response.Body)
+			}
+			for _, path := range []string{
+				filepath.Join(s.folder("results"), r.ID, "1a-work.md"),
+				filepath.Join(s.folder("responses"), r.ID, "1a-work.html"),
+			} {
+				if _, err := os.Stat(path); err != nil {
+					t.Errorf("a refused retry of a %s copy removed %s: %v", kind, path, err)
+				}
+			}
+		}
+	})
+
 	t.Run("race", func(t *testing.T) {
 		now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 		s := sweepSettings(t, 1, "UTC")
@@ -526,6 +558,44 @@ func TestHistorySweep(t *testing.T) {
 		e.removeOldPrompts(now)
 		if renamed.Load() != 1000 {
 			t.Fatalf("the next round did not resume at 500: %d total", renamed.Load())
+		}
+	})
+
+	t.Run("settings saved meanwhile", func(t *testing.T) {
+		now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+		s := sweepSettings(t, 1, "UTC")
+		e := idleEngine(t, s)
+		writeHistorySince(t, s, "2020-01-01T00:00:00Z")
+		for i := 0; i < 2*sweepBatchSize; i++ {
+			sweepSeedRun(t, e, fmt.Sprintf("saved-%03d", i), now.AddDate(0, 0, -2))
+		}
+		forever := *s
+		forever.values = cloneConfig(s.values)
+		forever.values["history"]["keep_days"] = 0
+		previous := removeArchive
+		var saved stdatomic.Bool
+		removeArchive = func(path string) error {
+			// The operator saves keep_days 0 while the first batch is deleted outside the lock.
+			if saved.CompareAndSwap(false, true) {
+				e.mu.Lock()
+				e.s = &forever
+				e.mu.Unlock()
+			}
+			return previous(path)
+		}
+		t.Cleanup(func() { removeArchive = previous })
+		e.removeOldPrompts(now)
+		e.removeOldPrompts(now)
+		marked := 0
+		for _, r := range e.runs {
+			if r.Archive != nil {
+				marked++
+			} else if !sweepKept(s, r.ID) {
+				t.Fatalf("run %s lost its copies without a mark", r.ID)
+			}
+		}
+		if marked != sweepBatchSize {
+			t.Fatalf("%d runs lost their copies, want only the %d marked before keep_days became 0", marked, sweepBatchSize)
 		}
 	})
 

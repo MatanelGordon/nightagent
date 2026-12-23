@@ -120,8 +120,8 @@ func inboxFree(dir string, pattern *regexp.Regexp, name, chain string, order int
 
 // putInboxPrompt writes raw into dir as name and never replaces a file. It
 // links a synced temporary file to the name, so a start that lists the inbox
-// meanwhile sees the whole prompt or none. On a share without hard links it
-// checks the name and renames, which leaves a short window.
+// meanwhile sees the whole prompt or none. A share without hard links refuses
+// the write: checking the name and renaming could replace a file made between.
 func putInboxPrompt(dir, name string, raw []byte) error {
 	f, err := os.CreateTemp(dir, ".nightagent-enqueue-*.tmp")
 	if err != nil {
@@ -141,26 +141,14 @@ func putInboxPrompt(dir, name string, raw []byte) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, name)
-	if err = linkPrompt(f.Name(), path); err != nil && !errors.Is(err, fs.ErrExist) {
-		err = renameFree(f.Name(), path)
+	err = linkPrompt(f.Name(), filepath.Join(dir, name))
+	if errors.Is(err, fs.ErrExist) {
+		return err
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("%w; the inbox folder must support hard links, so that a prompt put back never replaces a file", err)
 	}
 	return syncFolder(dir)
-}
-
-// renameFree renames from to path unless path exists.
-func renameFree(from, path string) error {
-	_, err := os.Lstat(path)
-	if err == nil {
-		return &fs.PathError{Op: "enqueue", Path: path, Err: fs.ErrExist}
-	}
-	if !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return os.Rename(from, path)
 }
 
 // syncFolder makes a new name in dir durable.

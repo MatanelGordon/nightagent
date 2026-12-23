@@ -163,12 +163,15 @@ func (e *engine) control(r *run, p *step, action string) error {
 	return nil
 }
 
-// archivedCopy refuses a step whose prompt copy is not in the archive, because
-// every attempt reads it.
+// archivedCopy refuses a step whose prompt copy is not a file in the archive,
+// because every attempt reads it, before anything of the step is removed.
 func (e *engine) archivedCopy(r *run, p *step) error {
-	_, err := os.Lstat(archivedPath(e.s, r.ID, p.Name))
+	_, err := regularFile(e.s.folder("archive"), r.ID, p.Name)
 	if errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("the copy of %s is missing from the archive, so it cannot run again", p.Name)
+	}
+	if errors.Is(err, errRefused) {
+		return fmt.Errorf("the copy of %s in the archive is not a file, so it cannot run again", p.Name)
 	}
 	if err != nil {
 		return fmt.Errorf("the copy of %s cannot be read, so it cannot run again: %w", p.Name, err)

@@ -145,8 +145,8 @@ func TestEnqueuePromptInbox(t *testing.T) {
 }
 
 // TestEnqueuePromptFolder: how this body writes into a folder. A start that
-// lists the inbox while the prompt is written sees none of it, and a share
-// without hard links still never has a prompt replaced.
+// lists the inbox while the prompt is written sees none of it, and a prompt is
+// never replaced: a share without hard links refuses the write instead.
 func TestEnqueuePromptFolder(t *testing.T) {
 	s := quietSettings(t, nil)
 	e := idleEngine(t, s)
@@ -160,21 +160,26 @@ func TestEnqueuePromptFolder(t *testing.T) {
 		return link(from, to)
 	}
 	must(t, e.enqueuePrompt(context.Background(), "", "1a-linked.md", []byte("Linked")))
-	noLinks := &os.LinkError{Op: "link", Err: syscall.EPERM}
-	linkPrompt = func(from, to string) error { return noLinks }
-	must(t, e.enqueuePrompt(context.Background(), "", "1b-renamed.md", []byte("Renamed")))
 	linkPrompt = func(from, to string) error {
 		write(t, to, "Written by hand meanwhile")
-		return noLinks
+		return link(from, to)
 	}
 	if err := e.enqueuePrompt(context.Background(), "", "1c-raced.md", []byte("Raced")); !errors.Is(err, fs.ErrExist) {
 		t.Errorf("a name taken during the write gave %v", err)
 	}
+	noLinks := &os.LinkError{Op: "link", Err: syscall.EPERM}
+	linkPrompt = func(from, to string) error { return noLinks }
+	if err := e.enqueuePrompt(context.Background(), "", "1b-unlinked.md", []byte("Unlinked")); err == nil || errors.Is(err, fs.ErrExist) || !strings.Contains(err.Error(), "hard links") {
+		t.Errorf("a share without hard links gave %v", err)
+	}
 	linkPrompt = link
-	for name, want := range map[string]string{"1a-linked.md": "Linked", "1b-renamed.md": "Renamed", "1c-raced.md": "Written by hand meanwhile"} {
+	for name, want := range map[string]string{"1a-linked.md": "Linked", "1c-raced.md": "Written by hand meanwhile"} {
 		if b, err := os.ReadFile(filepath.Join(inbox, name)); err != nil || string(b) != want {
 			t.Errorf("%s holds %q (%v), want %q", name, b, err, want)
 		}
+	}
+	if _, err := os.Lstat(filepath.Join(inbox, "1b-unlinked.md")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a share without hard links got the prompt another way: %v", err)
 	}
 	entries, err := os.ReadDir(inbox)
 	must(t, err)
