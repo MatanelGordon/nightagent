@@ -239,7 +239,9 @@ const path = require('node:path');
     await shot('viewer-desktop');
     await shot('report-desktop');
     await page.evaluate(() => { const node = document.querySelector('iframe'); let loads = 0; node.addEventListener('load', () => loads++); window.frameLoads = () => loads + (node.isConnected ? 0 : 100); });
-    await page.waitForResponse(response => response.ok() && response.url().includes('/api/status'));
+    for (let count = 0; count < 2; count++) {
+      await page.waitForResponse(response => response.ok() && response.url().includes('/api/status'));
+    }
     assert.equal(await page.evaluate(() => window.frameLoads()), 0, 'polling reloaded an unchanged report');
 
     // Keyboard focus follows the equivalent control between documents and views.
@@ -270,7 +272,9 @@ const path = require('node:path');
     await goto('raw/' + runID + '/1b-review.md');
     await frame.getByText('does not exist').waitFor();
     await page.evaluate(() => { const node = document.querySelector('iframe'); let loads = 0; node.addEventListener('load', () => loads++); window.frameLoads = () => loads + (node.isConnected ? 0 : 100); });
-    await page.waitForResponse(response => response.ok() && response.url().includes('/api/status'));
+    for (let count = 0; count < 2; count++) {
+      await page.waitForResponse(response => response.ok() && response.url().includes('/api/status'));
+    }
     assert.equal(await page.evaluate(() => window.frameLoads()), 0, 'a missing output reloads forever');
     errors.splice(0, errors.length, ...errors.filter(text => !/status of 404/.test(text)));
 
