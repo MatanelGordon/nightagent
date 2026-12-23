@@ -70,7 +70,7 @@ Without `If-Match`, labels resolve against the current queue. With it, an old re
 | 400 | `invalid_request` | Bad JSON, an unknown field, a bad name, wrong origin or link choice, more than 26 parents, or a duplicate parent. |
 | 404 | `not_found` | No such waiting file, queue entry, run, or step. |
 | 405 | `method_not_allowed` | See the `Allow` header. |
-| 409 | `name_taken` | Another queued entry has this name, in any case: `Report.md` and `report.MD` would be one file on a case-insensitive disk and write the same answer. |
+| 409 | `name_taken` | Another queued entry has this name, in any case or Unicode form: `Report.md` and `report.MD` would be one file on a case-insensitive disk, as would `é.md` written with one character and with `e` and a combining accent on a disk that ignores Unicode normalization, such as macOS's, and both would write the same answer. |
 | 409 | `not_last_step` | A named parent already has a successor. |
 | 409 | `unknown_step` | A parent ID or label names no entry. |
 | 409 | `queue_full` | The queue already has 1,000 entries, or an import would go past them; nothing was added. |

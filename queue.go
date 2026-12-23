@@ -299,11 +299,6 @@ func queueWithout(q *queueState, id string) *queueState {
 	return next
 }
 
-// foldedName is the key under which two step names are one: a case-insensitive
-// file system keeps foo.md and FOO.MD as one archived file, and both answers
-// would be foo.md. Names in the queue and in a run are unique by it.
-func foldedName(name string) string { return strings.ToLower(strings.ToUpper(name)) }
-
 func (e *engine) queueHolds(source, file, sum string) bool {
 	if e.queue == nil {
 		return false
