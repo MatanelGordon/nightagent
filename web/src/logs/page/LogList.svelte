@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import type { LogRow, LogsDB } from '../engine';
   import { clockTime } from './time';
+  import { virtualWindowTop } from './virtualizer';
 
   export let db: LogsDB;
   export let count = 0;
@@ -10,12 +11,14 @@
   export let selected: LogRow | null = null;
   export let onselect: (row: LogRow) => void = () => undefined;
 
-  const ROW = 36;
+  const DEFAULT_ROW = 36;
   const CAP = 4_000_000;
   const BUFFER = 30;
   let viewport: HTMLDivElement;
   let rows: LogRow[] = [];
   let first = 0;
+  let offset = 0;
+  let rowHeight = DEFAULT_ROW;
   let active = 0;
   let request = 0;
   let ready = false;
@@ -23,37 +26,48 @@
   let priorCount = count;
   let unseen = 0;
 
-  $: height = Math.min(CAP, count * ROW);
+  $: height = Math.min(CAP, count * rowHeight);
   $: zone = db.state.range?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   $: if (ready && count !== priorCount) {
-    if (count > priorCount && viewport?.scrollTop > ROW / 2) unseen += count - priorCount;
+    if (count > priorCount && viewport?.scrollTop > rowHeight / 2) unseen += count - priorCount;
     priorCount = count;
     void loadAt(active);
   }
 
   function screenPlace(top: number): number {
     const visible = viewport?.clientHeight || 432;
-    const virtual = count * ROW;
+    const virtual = count * rowHeight;
     const scroll = height - visible;
-    return scroll > 0 ? top * (virtual - visible) / scroll / ROW : 0;
+    return scroll > 0 ? top * (virtual - visible) / scroll / rowHeight : 0;
   }
 
   function topOf(place: number): number {
     const visible = viewport?.clientHeight || 432;
-    const virtual = count * ROW;
-    return virtual > visible ? Math.max(0, Math.min(height - visible, place * ROW * (height - visible) / (virtual - visible))) : 0;
+    const virtual = count * rowHeight;
+    return virtual > visible ? Math.max(0, Math.min(height - visible, place * rowHeight * (height - visible) / (virtual - visible))) : 0;
   }
 
   async function loadAt(place: number) {
-    if (!count) { rows = []; first = 0; return; }
+    if (!count) { rows = []; first = 0; offset = 0; return; }
     const version = ++request;
-    const visible = Math.max(12, Math.ceil((viewport?.clientHeight || 432) / ROW));
+    const visible = Math.max(12, Math.ceil((viewport?.clientHeight || 432) / rowHeight));
     const from = Math.max(0, Math.min(count - 1, place) - BUFFER);
     const to = Math.min(count, from + visible + BUFFER * 2);
     const answer = await db.page(count - to, to - from).catch(() => []);
     if (version !== request) return;
     first = from;
+    const scrollTop = viewport?.scrollTop || 0;
+    offset = virtualWindowTop({ count, first, rendered: answer.length, rowHeight, scrollTop, viewportHeight: viewport?.clientHeight || 432, place: screenPlace(scrollTop) });
     rows = [...answer].reverse();
+    await tick();
+    const measured = viewport?.querySelector<HTMLElement>('[role="row"][data-id]')?.getBoundingClientRect().height || rowHeight;
+    if (Math.abs(measured - rowHeight) > 0.5) {
+      rowHeight = measured;
+      await tick();
+      void loadAt(Math.floor(screenPlace(viewport?.scrollTop || 0)));
+      return;
+    }
+    offset = virtualWindowTop({ count, first, rendered: rows.length, renderedHeight: viewport?.querySelector<HTMLElement>('.logs-rows')?.getBoundingClientRect().height, rowHeight, scrollTop, viewportHeight: viewport?.clientHeight || 432, place: screenPlace(scrollTop) });
     await tick();
     if (viewport) viewport.dataset.drawn = String(Math.round(viewport.scrollTop));
     if (pendingFocus) {
@@ -63,7 +77,7 @@
   }
 
   function scroll() {
-    if (viewport.scrollTop < ROW / 2) unseen = 0;
+    if (viewport.scrollTop < rowHeight / 2) unseen = 0;
     const place = Math.max(0, Math.min(count - 1, Math.floor(screenPlace(viewport.scrollTop))));
     if (place < first + 5 || place > first + rows.length - 8) void loadAt(place);
     else viewport.dataset.drawn = String(Math.round(viewport.scrollTop));
@@ -72,7 +86,7 @@
   async function go(place: number, focus = true) {
     if (!count) return;
     active = Math.max(0, Math.min(count - 1, place));
-    const visible = Math.max(1, Math.floor((viewport?.clientHeight || 432) / ROW));
+    const visible = Math.max(1, Math.floor((viewport?.clientHeight || 432) / rowHeight));
     const current = screenPlace(viewport?.scrollTop || 0);
     if (active < current || active >= current + visible) viewport.scrollTop = topOf(active < current ? active : active - visible + 1);
     pendingFocus = focus;
@@ -90,7 +104,7 @@
 
   function keydown(event: KeyboardEvent, place: number, row: LogRow) {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const page = Math.max(1, Math.floor((viewport?.clientHeight || 432) / ROW) - 1);
+    const page = Math.max(1, Math.floor((viewport?.clientHeight || 432) / rowHeight) - 1);
     const target = ({ ArrowDown: place + 1, ArrowUp: place - 1, Home: 0, End: count - 1, PageDown: place + page, PageUp: place - page } as Record<string, number>)[event.key];
     if (target !== undefined) { event.preventDefault(); void go(target); }
     else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onselect(row); }
@@ -112,9 +126,9 @@
     {:else if loading && !count}<div class="grid flex-1 place-items-center p-6 text-muted" role="status">Loading log rows</div>
     {:else if !count}<div class="grid flex-1 place-items-center p-6 text-center" role="status"><div><h2 class="text-[15px] font-semibold text-fg">No records in this range</h2><p class="mt-1 text-muted">Choose another time or include another source.</p></div></div>
     {:else}
-      <div bind:this={viewport} role="rowgroup" class="logs-viewport relative min-h-0 flex-1 overflow-y-auto" on:scroll={scroll}>
+      <div bind:this={viewport} role="rowgroup" class="logs-viewport relative max-h-[60vh] min-h-0 flex-1 overflow-y-auto desk:max-h-none" on:scroll={scroll}>
         <div class="logs-space relative" style={`height:${height}px`}>
-          <div class="logs-rows absolute inset-x-0" style={`transform:translateY(${topOf(first)}px)`}>
+          <div class="logs-rows absolute inset-x-0" style={`transform:translateY(${offset}px)`}>
             {#each rows as row, index (row.id)}
               {@const place = first + index}
               <div role="row" aria-rowindex={place + 2} aria-selected={selected?.id === row.id} data-id={row.id} data-place={place} tabindex={place === active ? 0 : -1} on:focus={() => active = place} on:click={() => onselect(row)} on:keydown={(event) => keydown(event, place, row)} class="logs-row grid min-h-11 min-w-0 cursor-pointer grid-cols-[60px_48px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:min-h-0 desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)] desk:items-center desk:py-0">

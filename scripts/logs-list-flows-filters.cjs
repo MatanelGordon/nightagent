@@ -52,7 +52,7 @@ async function filters(t, width) {
   await list.getByRole('button', {name: 'Problems'}).click();
   await listed(page, where(item => ['error', 'warn'].includes(item.level)));
   assert.equal(await list.getByRole('button', {name: 'Problems'}).getAttribute('aria-pressed'), 'true');
-  assert.deepEqual(await list.locator('[role=row][data-id] .logs-level').evaluateAll(cells => [...new Set(cells.map(cell => cell.textContent))].sort()), ['ERROR', 'WARN']);
+  assert.deepEqual(await list.locator('[role=row][data-id] .logs-level').evaluateAll(cells => [...new Set(cells.map(cell => cell.innerText))].sort()), ['ERROR', 'WARN']);
   await sameAsSql(page, 'Problems');
   await list.getByRole('button', {name: 'Problems'}).click();
   await list.getByRole('button', {name: /^debug \d+$/}).click();
