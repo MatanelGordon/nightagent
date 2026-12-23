@@ -35,16 +35,35 @@
 
   $: height = Math.min(CAP, count * rowHeight);
   $: if (ready && (count !== priorCount || revision !== priorRevision)) {
-    if (count > priorCount && viewport?.scrollTop > rowHeight / 2) unseen += count - priorCount;
+    if (revision === priorRevision && count > priorCount && viewport?.scrollTop > rowHeight / 2) {
+      void keepPosition(priorCount);
+    } else {
+      unseen = 0;
+      void loadAt(active);
+    }
     priorCount = count;
     priorRevision = revision;
-    void loadAt(active);
   }
 
-  function screenPlace(top: number): number {
+  async function keepPosition(previous: number) {
+    const version = ++request;
+    const top = viewport.scrollTop;
+    const place = screenPlace(top, previous);
+    const anchor = rows[Math.floor(place) - first];
+    const index = anchor ? await db.place(anchor.id).catch(() => -1) : -1;
+    await tick();
+    if (version !== request || !viewport || viewport.scrollTop !== top) return;
+    const added = index < 0 ? count - previous : count - 1 - index - Math.floor(place);
+    unseen += Math.max(0, added);
+    active += added;
+    viewport.scrollTop = topOf(place + added);
+    await loadAt(Math.floor(place + added));
+  }
+
+  function screenPlace(top: number, total = count): number {
     const visible = viewport?.clientHeight || 432;
-    const virtual = count * rowHeight;
-    const scroll = height - visible;
+    const virtual = total * rowHeight;
+    const scroll = Math.min(CAP, virtual) - visible;
     return scroll > 0 ? top * (virtual - visible) / scroll / rowHeight : 0;
   }
 
@@ -139,7 +158,7 @@
     {#if error}<div class="grid flex-1 place-items-center p-6 text-center" role="alert"><div><h2 class="text-[15px] font-semibold text-bad">The log could not be loaded</h2><p class="mt-1 text-muted">{error}</p></div></div>
     {:else if loading && !count}<div class="grid flex-1 place-items-center p-6 text-muted" role="status">Loading log rows</div>
     {:else}
-      <div bind:this={viewport} role="rowgroup" class={`logs-viewport relative max-h-[60vh] min-h-0 flex-1 overflow-y-auto ${selected ? 'desk:max-h-[360px]' : 'desk:max-h-none'}`} on:scroll={scroll}>
+      <div bind:this={viewport} role="rowgroup" class={`logs-viewport [overflow-anchor:none] relative max-h-[60vh] min-h-0 flex-1 overflow-y-auto ${selected ? 'desk:max-h-[360px]' : 'desk:max-h-none'}`} on:scroll={scroll}>
         {#if !count}<div class="grid min-h-[320px] place-items-center p-6 text-center" role="status"><div><h2 class="text-[15px] font-semibold text-fg">{emptyTitle}</h2>{#if emptyDescription}<p class="mt-1 text-muted">{emptyDescription}</p>{/if}{#if emptyAction}<button type="button" class="btn mt-3" on:click={onemptyaction}>{emptyAction}</button>{/if}</div></div>
         {:else}<div class="logs-space relative" style={`height:${height}px`}>
           <div class="logs-rows absolute inset-x-0" style={`transform:translateY(${offset}px)`}>

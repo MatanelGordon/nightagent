@@ -136,6 +136,22 @@ describe('Logs filters', () => {
 });
 
 describe('Logs list', () => {
+  it('keeps the visible row and partial offset when newer rows arrive without keyboard focus', async () => {
+    const rows = Array.from({ length: 200 }, (_, i) => row(1, { id: i + 1 }));
+    const db = database(rows);
+    const view = render(LogList, { db, count: 200 });
+    const port = document.querySelector<HTMLElement>('.logs-viewport')!;
+    await waitFor(() => expect(port.dataset.drawn).toBe('0'));
+    port.scrollTop = 100 * 36 + 7;
+    await fireEvent.scroll(port);
+    await waitFor(() => expect(port.querySelector('[data-place="100"]')).toHaveAttribute('data-id', '100'));
+    rows.push(...Array.from({ length: 5 }, (_, i) => row(1, { id: 201 + i })));
+    await view.rerender({ count: 205 });
+    await waitFor(() => expect(port.scrollTop).toBe(105 * 36 + 7));
+    expect(port.querySelector('[data-place="105"]')).toHaveAttribute('data-id', '100');
+    expect(screen.getByRole('button', { name: /5 newer rows/ })).toBeVisible();
+  });
+
   it('is a virtual grid with the complete keyboard contract and selection', async () => {
     const db = database();
     const select = vi.fn();
