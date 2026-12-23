@@ -55,7 +55,7 @@ function hooks(db: LogsDB): LogsPageHooks {
 
 const chat = { start: vi.fn(), stop: vi.fn(async () => undefined) };
 
-afterEach(() => { window.location.hash = ''; localStorage.clear(); vi.restoreAllMocks(); });
+afterEach(() => { window.location.hash = ''; localStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('Logs time bar', () => {
   it('keeps one source on, exposes labels, and loads a chosen range', async () => {
@@ -93,7 +93,8 @@ describe('Logs filters', () => {
     await user.click(screen.getByRole('button', { name: 'Problems 1' }));
     expect(change).toHaveBeenCalledWith({ levels: ['error', 'warn'] });
     await user.type(screen.getByRole('searchbox', { name: 'Search the rows' }), 'failed');
-    await waitFor(() => expect(change).toHaveBeenLastCalledWith({ text: 'failed' }));
+    await user.keyboard('{Enter}');
+    expect(change).toHaveBeenLastCalledWith({ text: 'failed' });
     await view.rerender({ counts, value: { text: 'failed' }, onchange: change });
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(change).toHaveBeenLastCalledWith({});
@@ -131,7 +132,32 @@ describe('Logs filters', () => {
     await view.rerender({ counts, value: { text: 'num' }, onchange: change });
     expect(search).toHaveValue('number');
     await fireEvent.input(search, { target: { value: 'number 1' } });
+    await fireEvent.keyDown(search, { key: 'Enter' });
     expect(change).toHaveBeenLastCalledWith({ text: 'number 1' });
+  });
+
+  it('debounces search changes and applies the latest text immediately on Enter', async () => {
+    vi.useFakeTimers();
+    const counts: CountsResult = { levels: {}, events: {}, runs: {}, steps: {}, total: 0 };
+    const change = vi.fn();
+    render(Filters, { counts, value: {}, onchange: change });
+    const search = screen.getByRole('searchbox', { name: 'Search the rows' });
+    await fireEvent.focus(search);
+    await fireEvent.input(search, { target: { value: 'f' } });
+    await fireEvent.input(search, { target: { value: 'failed' } });
+    expect(change).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(299);
+    expect(change).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(change).toHaveBeenCalledOnce();
+    expect(change).toHaveBeenLastCalledWith({ text: 'failed' });
+
+    await fireEvent.input(search, { target: { value: 'failed command' } });
+    await fireEvent.keyDown(search, { key: 'Enter' });
+    expect(change).toHaveBeenCalledTimes(2);
+    expect(change).toHaveBeenLastCalledWith({ text: 'failed command' });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(change).toHaveBeenCalledTimes(2);
   });
 });
 

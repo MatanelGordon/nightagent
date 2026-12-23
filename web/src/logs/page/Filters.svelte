@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import type { CountsResult, LogFilter } from '../engine';
   import { shortTime } from './time';
@@ -21,6 +22,22 @@
   let eventSelection = new Set<string>();
   let searchText = value.text || '';
   let searchFocused = false;
+  let searchTimer: number | undefined;
+
+  function applySearch(text: string) {
+    if (searchTimer !== undefined) window.clearTimeout(searchTimer);
+    searchTimer = undefined;
+    emit({ ...value, text });
+  }
+
+  function scheduleSearch(text: string) {
+    if (searchTimer !== undefined) window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => applySearch(text), 300);
+  }
+
+  onDestroy(() => {
+    if (searchTimer !== undefined) window.clearTimeout(searchTimer);
+  });
   $: problems = (counts.levels.error || 0) + (counts.levels.warn || 0);
   $: active = Object.keys(tidy(value)).length > 0;
   $: selectedRun = value.run || '';
@@ -54,7 +71,7 @@
   </div>
   <div class="relative tab:basis-full desk:min-w-[13rem] desk:flex-1 desk:basis-0">
     <label for="log-search" class="sr-only">Search the rows</label><Icon name="search" size="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
-    <input id="log-search" data-log="search" type="search" class="input h-10 pl-8 tab:h-9" aria-label="Search the rows" placeholder="Search messages and fields" value={searchText} on:focus={() => searchFocused = true} on:blur={() => searchFocused = false} on:input={(event) => { searchText = event.currentTarget.value; emit({ ...value, text: searchText }); }} />
+    <input id="log-search" data-log="search" type="search" class="input h-10 pl-8 tab:h-9" aria-label="Search the rows" placeholder="Search messages and fields" value={searchText} on:focus={() => searchFocused = true} on:blur={() => searchFocused = false} on:input={(event) => { searchText = event.currentTarget.value; scheduleSearch(searchText); }} on:keydown={(event) => { if (event.key === 'Enter') applySearch(searchText); }} />
   </div>
   <div class="flex flex-none items-center gap-1">
     {#if value.from || value.to}<button type="button" class="btn-quiet" on:click={() => emit({ ...value, from: undefined, to: undefined })}><Icon name="clock" />All times</button>{/if}
