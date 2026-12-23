@@ -76,7 +76,7 @@
   $: failedCount = runs.filter((run) => run.steps.some((step) => step.status === 'failed')).length;
   $: weekCount = runs.filter((run) => Date.now() - new Date(run.started).valueOf() < 7 * 24 * 60 * 60 * 1000).length;
   $: visible = runs.filter((run) => filter === 'all' || (filter === 'failed' ? run.steps.some((step) => step.status === 'failed') : Date.now() - new Date(run.started).valueOf() < 7 * 24 * 60 * 60 * 1000));
-  const color: Record<string, string> = { done: 'bg-ok', failed: 'bg-bad', skipped: 'bg-faint/60', not_started: 'bg-faint/60', running: 'bg-info', waiting_for_budget: 'bg-warn', canceled: 'bg-muted/60', queued: 'border border-faint' };
+  const color: Record<string, string> = { done: 'bg-ok', failed: 'bg-bad', skipped: 'bg-faint/60', not_started: 'bg-faint/60', running: 'bg-info', waiting_for_budget: 'bg-warn', retrying: 'bg-warn', canceled: 'bg-muted/60', queued: 'border border-faint' };
 </script>
 
 <section data-route="runs" aria-label={title} aria-busy={loading} class="min-w-0">

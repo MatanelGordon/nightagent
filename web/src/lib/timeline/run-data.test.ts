@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getRoutedRun, graphFor, maxAttempts, type Run } from './run-data';
+import { getRoutedRun, graphFor, maxAttempts, runState, stepState, type Run } from './run-data';
 
 const run: Run = {
   id: 'night', started: '2026-12-21T22:39:02Z', finished: '', stop: '', cutoff: '', paused: false,
@@ -25,5 +25,16 @@ describe('run graph data', () => {
   it('only reports a maximum attempt count when the step exposes its retry override', () => {
     expect(maxAttempts(run.steps[0])).toBeUndefined();
     expect(maxAttempts({ ...run.steps[0], attempts: 2, options: { max_retries: 4 } })).toBe(5);
+  });
+
+  it('presents retry backoff as waiting with its next retry countdown', () => {
+    const retrying = {
+      ...run,
+      steps: [{ ...run.steps[0], status: 'retrying', finished: '', next: new Date(Date.now() + 60_000).toISOString() }]
+    };
+
+    expect(stepState('retrying')).toBe('waiting');
+    expect(runState(retrying)).toBe('waiting');
+    expect(graphFor(retrying).nodes[0].summary).toMatch(/^retries in /);
   });
 });

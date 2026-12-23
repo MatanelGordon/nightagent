@@ -73,7 +73,7 @@ export const isTime = (value?: string | null) => !!value && !value.startsWith('0
 export const isTerminal = (status: string) => ['done', 'failed', 'skipped', 'not_started', 'canceled'].includes(status);
 
 export function stepState(status: string): FlowState {
-  if (status === 'waiting_for_budget' || status === 'waiting') return 'waiting';
+  if (status === 'waiting_for_budget' || status === 'waiting' || status === 'retrying') return 'waiting';
   if (status === 'not_started') return 'skipped';
   if (status === 'running' || status === 'queued' || status === 'done' || status === 'failed' || status === 'skipped' || status === 'canceled') return status;
   return 'queued';
@@ -82,7 +82,7 @@ export function stepState(status: string): FlowState {
 export function runState(run: Run): FlowState {
   if (!isTime(run.finished)) {
     if (run.steps.some((step) => step.status === 'running')) return 'running';
-    if (run.steps.some((step) => step.status === 'waiting_for_budget')) return 'waiting';
+    if (run.steps.some((step) => step.status === 'waiting_for_budget' || step.status === 'retrying')) return 'waiting';
     return 'queued';
   }
   if (run.steps.some((step) => step.status === 'failed')) return 'failed';

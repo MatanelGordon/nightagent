@@ -93,6 +93,19 @@ describe('run-flow pages', () => {
     expect(screen.getByText('5 prompts · 2 chains · 1 join')).toBeVisible();
   });
 
+  it('Tonight includes retry backoff in attention and waiting counts', async () => {
+    const retrying = {
+      ...run,
+      finished: '',
+      steps: [{ ...step, status: 'retrying', finished: '', next: new Date(Date.now() + 60_000).toISOString() }]
+    };
+    render(TonightPage, { fetcher: fetcher({ ...status, runs: [retrying] }), poll: false });
+
+    await screen.findAllByRole('link', { name: step.name });
+    expect(screen.getAllByText(/retries in/)).toHaveLength(2);
+    expect(screen.getByRole('img', { name: '1 retrying' })).toBeVisible();
+  });
+
   it('Runs filters failures, opens a row and paginates with the real API shape', async () => {
     const load = fetcher({ items: [run], next_cursor: 'older' });
     render(RunsPage, { fetcher: load, poll: false });

@@ -58,12 +58,12 @@
   $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; void load(); }
   $: run = status?.runs.filter((item) => !isTime(item.finished)).at(-1) ?? status?.runs[0] ?? null;
   $: graph = run ? graphForRun(run) : { nodes: [], edges: [], lanes: [] };
-  $: attention = run?.steps.filter((step) => ['failed', 'waiting_for_budget', 'canceled', 'not_started'].includes(step.status)) ?? [];
+  $: attention = run?.steps.filter((step) => ['failed', 'waiting_for_budget', 'retrying', 'canceled', 'not_started'].includes(step.status)) ?? [];
   $: latestEvents = run ? run.steps.flatMap((step) => step.events.map((event) => ({ ...event, step: step.name }))).sort((a, b) => new Date(b.at).valueOf() - new Date(a.at).valueOf()).slice(0, 5) : [];
   $: finished = run?.steps.filter((step) => ['done', 'failed', 'skipped', 'not_started', 'canceled'].includes(step.status)).length ?? 0;
-  $: statusCounts = run ? ['done', 'failed', 'skipped', 'running', 'waiting_for_budget'].map((state) => ({ state, count: run!.steps.filter((step) => step.status === state || (state === 'skipped' && step.status === 'not_started')).length })) : [];
+  $: statusCounts = run ? ['done', 'failed', 'skipped', 'running', 'waiting_for_budget', 'retrying'].map((state) => ({ state, count: run!.steps.filter((step) => step.status === state || (state === 'skipped' && step.status === 'not_started')).length })) : [];
 
-  const stateColor = (state: string) => ({ done: 'bg-ok', failed: 'bg-bad', skipped: 'bg-faint/60', running: 'bg-info', waiting_for_budget: 'bg-warn' })[state] ?? 'bg-line-strong';
+  const stateColor = (state: string) => ({ done: 'bg-ok', failed: 'bg-bad', skipped: 'bg-faint/60', running: 'bg-info', waiting_for_budget: 'bg-warn', retrying: 'bg-warn' })[state] ?? 'bg-line-strong';
   const describe = (state: string) => state === 'waiting_for_budget' ? 'waiting' : state;
   const live = (run: Run) => !isTime(run.finished);
 </script>
@@ -121,7 +121,7 @@
           <ul class="mt-2 divide-y divide-line/60 border-y border-line/60">
             {#each attention as step (step.name)}
               <li class="py-3">
-                <div class="flex items-center justify-between gap-3"><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="min-w-0 truncate font-mono text-fg hover:text-accent">{step.name}</a><Status state={stepState(step.status)} detail={step.status === 'waiting_for_budget' && isTime(step.next) ? `retries in ${duration(new Date(step.next).valueOf() - Date.now())}` : ''} /></div>
+                <div class="flex items-center justify-between gap-3"><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="min-w-0 truncate font-mono text-fg hover:text-accent">{step.name}</a><Status state={stepState(step.status)} detail={['waiting_for_budget', 'retrying'].includes(step.status) && isTime(step.next) ? `retries in ${duration(new Date(step.next).valueOf() - Date.now())}` : ''} /></div>
                 <p class="mt-1 text-[12.5px] text-muted">{step.events.at(-1)?.note ?? 'Open the step to see what happened.'}</p>
                 <div class="mt-1 -ml-2.5 flex flex-wrap"><a class="btn-quiet" href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>Log</a>{#if step.report === 'ready'}<a class="btn-quiet" href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>Report</a>{/if}{#if ['failed', 'skipped', 'not_started', 'canceled'].includes(step.status)}<Button label="Retry" variant="quiet" disabled={busy === step.name} onclick={() => runAction(step.name, () => controlStep(run!.id, step.name, 'retry', fetcher))}><Icon name="retry" /></Button>{/if}</div>
               </li>
