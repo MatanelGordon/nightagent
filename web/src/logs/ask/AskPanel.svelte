@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
-  import { NEW_RANGE, QUESTION_CHARS, type ChatView } from '../engine';
+  import { NEW_RANGE, QUESTION_CHARS, overviewText, type ChatView } from '../engine';
   import type { ChatQuestion } from '../engine/chat-loop';
   import type { ChatHistory } from '../engine/chat-budget';
   import AskEntry from './AskEntry.svelte';
@@ -143,7 +143,9 @@
   }
 
   onMount(() => {
-    page.register('ask', { show(input: unknown = {}) { open = true; question = String((input as { text?: string }).text || '').slice(0, QUESTION_CHARS); void tick().then(() => field?.focus()); }, stop: () => chat.stop(current, NEW_RANGE) });
+    page.register('ask', { show(input: unknown = {}) { open = true; question = String((input as { text?: string }).text || '').slice(0, QUESTION_CHARS); void tick().then(() => field?.focus()); }, stop: () => chat.stop(current, NEW_RANGE),
+      test: { overviewText }
+    } as Parameters<typeof page.register>[1]);
     offs = [page.on('load', earlierRange), page.on('rows', () => { void suggest(); }), page.on('info', value => { infoValue = (value as { chat?: ChatInfo } | null)?.chat; })];
     void suggest();
   });
@@ -152,12 +154,12 @@
 
 <svelte:window on:keydown={keydown} />
 {#if open}
-  <div id="ask" role="dialog" aria-modal="false" aria-labelledby="ask-title" aria-busy={current !== null} class="chat fixed inset-0 z-50 flex min-w-0 flex-col bg-ink-800 pb-[env(safe-area-inset-bottom)] tab:inset-auto tab:bottom-6 tab:right-6 tab:max-h-[min(700px,calc(100dvh-96px))] tab:w-[440px] tab:rounded-float tab:border tab:border-line-strong tab:pb-0 tab:shadow-float">
+  <div id="logs-panel-ask" role="dialog" aria-modal="false" aria-labelledby="ask-title" aria-busy={current !== null} class="chat fixed inset-x-3 bottom-5 top-5 z-50 flex min-w-0 flex-col rounded-float border border-line-strong bg-ink-800 pb-[env(safe-area-inset-bottom)] shadow-float tab:inset-auto tab:bottom-6 tab:right-6 tab:max-h-[min(700px,calc(100dvh-96px))] tab:w-[440px] tab:pb-0">
     <header class="flex h-12 flex-none items-center gap-2 border-b border-line pl-4 pr-2">
       <span class="text-accent" aria-hidden="true">✦</span><h2 id="ask-title" class="text-[14px] font-semibold">Ask</h2>
       {#if info.model}<span class="truncate font-mono text-[11px] text-faint">{info.model}</span>{/if}
       <button type="button" class="btn-quiet ml-auto px-2" aria-label="Clear the conversation" data-chat="new" on:click={clear}>Clear</button>
-      <button type="button" class="btn-icon" aria-label="Close Ask" on:click={close}>×</button>
+      <button type="button" class="btn-icon" data-log="close-ask" aria-label="Close Ask" on:click={close}>×</button>
     </header>
     <div class="chat-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4" data-chat-scroll use:follow>
       {#if unavailable}

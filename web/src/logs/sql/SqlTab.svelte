@@ -1,3 +1,9 @@
+<script context="module" lang="ts">
+  import type { QueryResult as KeptQueryResult } from '../engine';
+
+  const kept = { value: undefined as string | undefined, result: null as KeptQueryResult | null, resultSQL: '', status: '', message: '' };
+</script>
+
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import type { QueryResult } from '../engine';
@@ -10,6 +16,7 @@
   export let page: SqlTabProps['page'];
   export let active = false;
   export let compact = false;
+  export let persist = false;
   export let loadMonaco: MonacoLoader = async () => { throw new Error('monaco-editor@0.58.0 is not installed'); };
   export let onshowlist: SqlTabProps['onshowlist'] = undefined;
   export let onopenrow: SqlTabProps['onopenrow'] = undefined;
@@ -18,7 +25,7 @@
   let root: HTMLElement;
   let plain: HTMLTextAreaElement;
   let monacoBox: HTMLDivElement;
-  let value = DEFAULT_SQL;
+  let value = persist ? kept.value ?? DEFAULT_SQL : DEFAULT_SQL;
   let editorKind: 'plain' | 'loading' | 'monaco' = 'plain';
   let monaco: Monaco | null = null;
   let editor: MonacoEditor | null = null;
@@ -26,15 +33,17 @@
   let started = false;
   let busy = false;
   let owner = '';
-  let status = '';
-  let message = '';
+  let status = persist ? kept.status : '';
+  let message = persist ? kept.message : '';
   let note = '';
-  let result: QueryResult | null = null;
-  let resultSQL = '';
+  let result: QueryResult | null = persist ? kept.result : null;
+  let resultSQL = persist ? kept.resultSQL : '';
   let recent = recentQueries();
   let offLoad: () => void = () => undefined;
+  let offKey: () => void = () => undefined;
 
   $: if (active && !started) startEditor();
+  $: if (persist) Object.assign(kept, { value, result, resultSQL, status, message });
 
   function selectedSQL(): string {
     if (editor) {
@@ -95,19 +104,22 @@
     return problem.message || String(error);
   }
 
-  async function run(sql = selectedSQL()) {
+  async function run(sql?: string) {
     if (busy) return;
-    if (!sql.trim()) { message = 'Write a query first.'; return; }
+    let statement = sql;
+    try { statement ??= selectedSQL(); }
+    catch (error) { message = errorText(error); return; }
+    if (!statement.trim()) { message = 'Write a query first.'; return; }
     busy = true;
     owner = 'sql';
     message = '';
     status = 'Running…';
     try {
-      const answer = await db.query(sql, { owner: 'sql' });
-      rememberQuery(sql);
+      const answer = await db.query(statement, { owner: 'sql' });
+      rememberQuery(statement);
       recent = recentQueries();
       result = answer;
-      resultSQL = sql.trim();
+      resultSQL = statement.trim();
       status = `${answer.more ? 'The first ' : ''}${answer.rows.length.toLocaleString('en-US')} ${answer.rows.length === 1 ? 'row' : 'rows'} · ${answer.ms} ms`;
     } catch (error) {
       message = errorText(error);
@@ -156,7 +168,13 @@
   }
 
   function keydown(event: KeyboardEvent) {
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && event.currentTarget === plain) { event.preventDefault(); void run(); }
+    const focused = document.activeElement as HTMLElement | null;
+    const editing = focused === plain || focused?.matches('.native-edit-context') || Boolean(focused?.closest('.monaco-editor'));
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && active && editing) {
+      event.preventDefault();
+      editor?.trigger('logs-sql', 'hideSuggestWidget', {});
+      void run().catch(error => { message = errorText(error); });
+    }
   }
 
   function openRow(id: number) { onopenrow?.(id); page.showRow(id); }
@@ -166,7 +184,14 @@
     void navigator.clipboard?.writeText([result.columns, ...result.rows].map(row => row.join('\t')).join('\n'));
   }
 
+  const recentItem = (sql: string) => {
+    const label = sql.split('\n')[0];
+    return { label, detail: sql === label ? '' : sql, value: sql };
+  };
+
   onMount(() => {
+    window.addEventListener('keydown', keydown, true);
+    offKey = () => window.removeEventListener('keydown', keydown, true);
     page.register('sql', { show(input: unknown = {}) {
       const next = input as { sql?: string; run?: boolean };
       onactivate?.();
@@ -178,6 +203,7 @@
       get monaco() { return monaco; },
       get editor() { return editor; },
       getText: () => editor?.getModel().getValue() ?? value,
+      clearOutput() { status = ''; message = ''; },
       setText(sql: string, from = sql.length, to = from) {
         setSQL(sql);
         if (editor && monaco) {
@@ -193,7 +219,7 @@
     offLoad = page.on('load', clearResult);
   });
 
-  onDestroy(() => { offLoad(); languageWatch?.dispose(); editor?.dispose(); });
+  onDestroy(() => { offKey(); offLoad(); languageWatch?.dispose(); editor?.dispose(); });
 </script>
 
 <section bind:this={root} class="logs-sql min-w-0" class:hidden={!active} data-area="sql" aria-label="SQL editor" aria-busy={busy} data-editor={editorKind}>
@@ -202,11 +228,11 @@
       <button type="button" class="btn-primary" data-log="sql-run" aria-keyshortcuts="Control+Enter Meta+Enter" disabled={busy} on:click={() => run()}>Run <span class="hidden rounded border border-accent-ink/25 px-1 font-mono text-[11px] text-accent-ink/70 tab:inline" aria-hidden="true">⌘↵</span></button>
       <button type="button" class="btn" data-log="sql-stop" disabled={!owner} on:click={stop}>Stop</button>
       <SqlMenu name="examples" label="Examples" items={SQL_EXAMPLES.map(example => ({ label: example.title, detail: example.sql.split('\n')[0], value: example.sql }))} onselect={(sql) => { setSQL(sql); void run(sql); }} />
-      <SqlMenu name="recent" label="Recent" items={recent.map(sql => ({ label: sql.split('\n')[0], detail: sql, value: sql }))} empty="No queries yet. The last 20 that ran are kept in this browser." onselect={(sql) => { setSQL(sql); void run(sql); }} />
+      <SqlMenu name="recent" label="Recent" items={recent.map(recentItem)} empty="No queries yet. The last 20 that ran are kept in this browser." onselect={(sql) => { setSQL(sql); void run(sql); }} />
       <span class="ml-auto hidden pr-2 text-[12px] text-faint tab:inline">Read only · over the {db.state.rows.toLocaleString('en-US')} loaded rows</span>
     </div>
     <label class="sr-only" for="logs-sql-text">SQL query</label>
-    <textarea bind:this={plain} bind:value id="logs-sql-text" class="logs-sql-plain min-h-[170px] w-full resize-y bg-ink-950 px-3 py-2 font-mono text-[13px] leading-relaxed text-fg focus:outline-none" class:hidden={editorKind === 'monaco'} rows="7" spellcheck="false" autocapitalize="off" autocomplete="off" on:keydown={keydown}></textarea>
+    <textarea bind:this={plain} bind:value id="logs-sql-text" class="logs-sql-plain min-h-[170px] w-full resize-y bg-ink-950 px-3 py-2 font-mono text-[13px] leading-relaxed text-fg focus:outline-none" class:hidden={editorKind === 'monaco'} rows="7" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
     <div bind:this={monacoBox} class="logs-sql-monaco h-[250px] bg-ink-950" class:hidden={editorKind !== 'monaco'}></div>
     {#if note}<p class="logs-sql-note m-0 border-t border-line px-3 py-2 text-[12px] text-faint">{note}</p>{/if}
   </div>

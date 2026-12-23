@@ -53,6 +53,8 @@ function hooks(db: LogsDB): LogsPageHooks {
   } as unknown as LogsPageHooks;
 }
 
+const chat = { start: vi.fn(), stop: vi.fn(async () => undefined) };
+
 afterEach(() => { window.location.hash = ''; localStorage.clear(); vi.restoreAllMocks(); });
 
 describe('Logs time bar', () => {
@@ -114,7 +116,7 @@ describe('Logs list', () => {
     const view = render(LogList, { db, count: 0, loading: true, error: '', selected: null, onselect: vi.fn() });
     expect(screen.getByRole('status')).toHaveTextContent('Loading log rows');
     await view.rerender({ db, count: 0, loading: false, error: '', selected: null, onselect: vi.fn() });
-    expect(screen.getByRole('status')).toHaveTextContent('No records in this range');
+    expect(screen.getByText('No records in this range')).toBeVisible();
     await view.rerender({ db, count: 0, loading: false, error: 'The stream stopped.', selected: null, onselect: vi.fn() });
     expect(screen.getByRole('alert')).toHaveTextContent('The stream stopped.');
   });
@@ -140,22 +142,24 @@ describe('Log details', () => {
 });
 
 describe('Logs page frame', () => {
-  it('loads real API metadata, installs the engine, and exposes SQL and Ask slots', async () => {
+  it('loads real API metadata and wires SQL and Ask to the page engine', async () => {
     const db = database([]);
     const page = hooks(db);
     const fetcher = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(String(input).includes('/events') ? { events: info.events } : { timezone: 'UTC', log: { writable: true }, chat: { ready: true } }), { headers: { 'Content-Type': 'application/json' } }));
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: {} as never }), fetcher, poll: false });
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.setInfo).toHaveBeenCalledWith(expect.objectContaining({ timezone: 'UTC' })));
     expect(screen.getByRole('heading', { name: 'Logs' })).toBeVisible();
     expect(screen.getByTestId('logs-sql-slot')).toBeInTheDocument();
     expect(screen.getByTestId('logs-ask-slot')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('No records in this range');
+    expect(page.register).toHaveBeenCalledWith('sql', expect.any(Object));
+    expect(page.register).toHaveBeenCalledWith('ask', expect.any(Object));
+    expect(screen.getByText('No records in this range')).toBeVisible();
   });
 
   it('announces metadata failures without hiding the usable frame', async () => {
     const db = database([]);
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: {} as never }), fetcher: vi.fn(async () => new Response(JSON.stringify({ error: 'offline' }), { status: 503, headers: { 'Content-Type': 'application/json' } })), poll: false });
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => new Response(JSON.stringify({ error: 'offline' }), { status: 503, headers: { 'Content-Type': 'application/json' } })), poll: false });
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('offline'));
     expect(screen.getByRole('grid', { name: 'Log rows' })).toBeInTheDocument();
   });

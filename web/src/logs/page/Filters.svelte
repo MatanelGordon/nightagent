@@ -17,12 +17,16 @@
   const toggleLevel = (level: string) => emit({ ...value, levels: value.levels?.includes(level) ? value.levels.filter((item) => item !== level) : [...(value.levels || []), level] });
   const stepEntries = () => Object.entries(counts.steps).filter(([key]) => !value.run || key.startsWith(`${value.run}/`));
   const selectedEvents = () => new Set(value.events || []);
+  let selectedRun = '';
+  let selectedStep = '';
   $: problems = (counts.levels.error || 0) + (counts.levels.warn || 0);
   $: active = Object.keys(tidy(value)).length > 0;
+  $: selectedRun = value.run || '';
+  $: selectedStep = value.run && value.step ? `${value.run}/${value.step}` : '';
 </script>
 
 <div data-filters class="flex min-w-0 flex-col gap-2 tab:flex-row tab:flex-wrap tab:items-center">
-  <div class="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] tab:contents">
+  <div class="-mx-4 w-[calc(100%+2rem)] max-w-[calc(100%+2rem)] overflow-x-auto px-4 [contain:paint] [scrollbar-width:none] tab:contents">
     <div class="flex w-max items-center gap-2 tab:contents">
       <div class="seg flex-none" role="group" aria-label="Level">
         <button type="button" class="seg-item gap-1 max-tab:h-9 tab:h-[30px] tab:px-[7px]" aria-pressed={!value.levels?.length} on:click={() => emit({ ...value, levels: [] })}>All <span class="font-mono text-[10.5px] text-faint">{number(counts.total)}</span></button>
@@ -31,9 +35,9 @@
       </div>
       <div class="flex flex-none items-center gap-2">
         <label class="sr-only" for="logs-run-filter">Run</label>
-        <select id="logs-run-filter" data-log="run" aria-label="Run" value={value.run || ''} on:change={(event) => emit({ ...value, run: event.currentTarget.value, step: '' })} class="chip h-9 max-w-[210px] bg-ink-900"><option value="">Run</option>{#each Object.entries(counts.runs) as [run, count]}<option value={run}>{run} ({number(count)})</option>{/each}</select>
+        <select id="logs-run-filter" data-log="run" aria-label="Run" bind:value={selectedRun} on:change={(event) => emit({ ...value, run: event.currentTarget.value, step: '' })} class="chip h-9 max-w-[210px] bg-ink-900"><option value="">Run</option>{#if value.run}<option value={value.run}>{value.run}{#if counts.runs[value.run] !== undefined} ({number(counts.runs[value.run])}){/if}</option>{/if}{#each Object.entries(counts.runs).filter(([run]) => run !== value.run) as [run, count]}<option value={run}>{run} ({number(count)})</option>{/each}</select>
         <label class="sr-only" for="logs-step-filter">Step</label>
-        <select id="logs-step-filter" data-log="step" aria-label="Step" value={value.run && value.step ? `${value.run}/${value.step}` : ''} on:change={(event) => { const [run, ...step] = event.currentTarget.value.split('/'); emit({ ...value, run, step: step.join('/') }); }} class="chip h-9 max-w-[190px] bg-ink-900"><option value="">Step</option>{#each stepEntries() as [key, count]}<option value={key}>{key.split('/').at(-1)?.replace(/\.md$/, '')} ({number(count)})</option>{/each}</select>
+        <select id="logs-step-filter" data-log="step" aria-label="Step" bind:value={selectedStep} on:change={(event) => { const [run, ...step] = event.currentTarget.value.split('/'); emit({ ...value, run, step: step.join('/') }); }} class="chip h-9 max-w-[190px] bg-ink-900"><option value="">Step</option>{#if value.run && value.step}{@const key = `${value.run}/${value.step}`}<option value={key}>{value.step.replace(/\.md$/, '')}{#if counts.steps[key] !== undefined} ({number(counts.steps[key])}){/if}</option>{/if}{#each stepEntries().filter(([key]) => key !== selectedStep) as [key, count]}<option value={key}>{key.split('/').at(-1)?.replace(/\.md$/, '')} ({number(count)})</option>{/each}</select>
         <details class="relative">
           <summary class="chip h-9 cursor-pointer list-none [&::-webkit-details-marker]:hidden">Events{value.events?.length ? `: ${value.events.length}` : ''}<Icon name="chevron" size="size-3.5 text-faint" /></summary>
           <div class="float absolute right-0 z-30 mt-1 max-h-72 w-72 overflow-y-auto p-2" role="group" aria-label="Events">

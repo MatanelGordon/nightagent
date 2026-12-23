@@ -40,6 +40,7 @@ export type SqlTabProps = {
   page: LogsPageHooks;
   active?: boolean;
   compact?: boolean;
+  persist?: boolean;
   loadMonaco?: MonacoLoader;
   onshowlist?: (sql: string) => void;
   onopenrow?: (id: number) => void;
