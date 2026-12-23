@@ -60,6 +60,7 @@ func (e *engine) dispatch(now time.Time) {
 			}
 		}
 	}
+	e.dispatchPublish(now)
 	e.dispatchInbox(now)
 	if e.recurring != nil {
 		e.recurring.dispatch(now)

@@ -232,6 +232,7 @@ func (e *engine) recover() error {
 			return fmt.Errorf("invalid run ID in %s", entry.Name())
 		}
 		var steps, reports []string
+		publishes := 0
 		for _, p := range r.Steps {
 			if !safeName(p.Name) { // A step name becomes a path, as in the API.
 				return fmt.Errorf("invalid step name %q in %s", p.Name, entry.Name())
@@ -244,13 +245,20 @@ func (e *engine) recover() error {
 				p.Report = "queued"
 				reports = append(reports, p.Name)
 			}
+			if p.Publish != nil && p.Publish.State == "publishing" {
+				p.Publish.State = "queued"
+				p.Publish.Next = time.Now()
+				publishes++
+			}
 			if terminal(p.Status) {
 				p.Page = e.answerHasPage(&r, p)
 			}
 		}
 		e.runs = append(e.runs, &r)
-		if len(steps)+len(reports) > 0 { // Writing every old run again would slow down each start.
-			noteRecovered(&r, steps, reports)
+		if len(steps)+len(reports)+publishes > 0 { // Writing every old run again would slow down each start.
+			if len(steps)+len(reports) > 0 {
+				noteRecovered(&r, steps, reports)
+			}
 			if err = e.persist(&r); err != nil {
 				return err
 			}

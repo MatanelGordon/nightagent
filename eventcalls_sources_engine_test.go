@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -8,11 +9,15 @@ import (
 var _ = registerEventLines(
 	"source.collected info source taken held duration_ms",
 	"source.skipped warn source reason file? duration_ms",
+	"source.publish_failed warn folds source retry_at tries duration_ms",
+	"source.published debug source files duration_ms",
 )
 
 func init() {
 	newerThanNight["source.collected"] = true
 	newerThanNight["source.skipped"] = true
+	newerThanNight["source.publish_failed"] = true
+	newerThanNight["source.published"] = true
 }
 
 var _ = addEventCases(
@@ -32,5 +37,16 @@ var _ = addEventCases(
 		if _, err := triggered(e, "manual"); err == nil {
 			t.Fatal("down source started a run")
 		}
+	}},
+	eventCase{event: "source.publish_failed", cause: func(t *testing.T, got *capturedEvents) {
+		e, src, r, p := publishTestRun(t, "failed-publish")
+		src.publishErr = errors.New("publish failed")
+		dispatchPublishTest(e, time.Now())
+		waitPublishState(t, e, r.ID, p.Name, "queued")
+	}},
+	eventCase{event: "source.published", cause: func(t *testing.T, got *capturedEvents) {
+		e, _, r, p := publishTestRun(t, "published")
+		dispatchPublishTest(e, time.Now())
+		waitPublishState(t, e, r.ID, p.Name, "done")
 	}},
 )

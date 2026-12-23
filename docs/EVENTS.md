@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-87 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+89 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -1047,6 +1047,32 @@ What to do: Check the source status and its waiting prompt, then start another r
 | `file` (optional) | The invalid prompt, when one caused the skip. |
 | `duration_ms` | Milliseconds spent before the source was skipped. |
 | `err` | The full error text, at most 2,000 characters. |
+
+### `source.publish_failed`
+
+**warn**, folds. A step's outputs could not be copied to its source and are queued for another try.
+
+Repeats fold when `run`, `step`, `schedule`, `err` and `source` are the same.
+
+What to do: Check the source's output access and free space; NightAgent retries automatically.
+
+| Field | Meaning |
+|---|---|
+| `source` | The source ID. |
+| `retry_at` | When the next copy is due. |
+| `tries` | Failed copy attempts. |
+| `duration_ms` | Milliseconds spent copying outputs. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `source.published`
+
+**debug**. A step's outputs were copied to its source.
+
+| Field | Meaning |
+|---|---|
+| `source` | The source ID. |
+| `files` | Regular files copied. |
+| `duration_ms` | Milliseconds spent copying outputs. |
 
 ## Rows of a step's session
 

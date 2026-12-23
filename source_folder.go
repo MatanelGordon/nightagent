@@ -385,7 +385,12 @@ func (f *folderSource) Remove(ctx context.Context, name string) error {
 	return err
 }
 
-func (f *folderSource) Publish(context.Context, outputSet) error { return nil }
+func (f *folderSource) Publish(ctx context.Context, out outputSet) error {
+	if f.outputs == "" {
+		return nil
+	}
+	return publishFolderOutputs(ctx, f.outputs, out)
+}
 
 func (f *folderSource) Check(ctx context.Context) sourceHealth {
 	start := time.Now()
