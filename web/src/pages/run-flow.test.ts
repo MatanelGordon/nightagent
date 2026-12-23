@@ -269,6 +269,35 @@ describe('run-flow pages', () => {
     expect(within(details).getByRole('list', { name: 'Step timeline' })).toBeVisible();
   });
 
+  it('Step retries a missing answer and reloads it for a newer attempt', async () => {
+    window.location.hash = `#step/${run.id}/${step.name}`;
+    let currentStep = { ...step, status: 'running', attempts: 1, finished: '' };
+    let storedAnswer = '';
+    const nextFetcher = () => vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/results/')) {
+        return storedAnswer
+          ? new Response(storedAnswer)
+          : new Response('answer not written yet', { status: 404 });
+      }
+      return Response.json({ ...status, runs: [{ ...run, finished: currentStep.finished, steps: [currentStep] }] });
+    });
+    const view = render(StepPage, { fetcher: nextFetcher(), poll: false, connect: () => (async function* () {})() });
+    await screen.findByRole('heading', { name: step.name });
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Answer' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('answer not written yet');
+
+    currentStep = { ...currentStep, status: 'done', finished: '2026-12-21T22:45:52Z' };
+    storedAnswer = 'first answer';
+    await view.rerender({ fetcher: nextFetcher(), poll: false, connect: () => (async function* () {})() });
+    expect(await screen.findByText('first answer')).toBeVisible();
+
+    currentStep = { ...currentStep, attempts: 2, finished: '2026-12-21T22:55:52Z' };
+    storedAnswer = 'second answer';
+    await view.rerender({ fetcher: nextFetcher(), poll: false, connect: () => (async function* () {})() });
+    expect(await screen.findByText('second answer')).toBeVisible();
+    expect(screen.queryByText('first answer')).not.toBeInTheDocument();
+  });
+
   it('Step offers Run again beside Retry and disables it when history was removed', async () => {
     window.location.hash = `#step/${run.id}/${step.name}`;
     const view = render(StepPage, { fetcher: fetcher(run), poll: false, connect: () => (async function* () {})() });

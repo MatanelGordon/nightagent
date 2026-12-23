@@ -35,6 +35,7 @@
   let answerError = '';
   let answerLoading = false;
   let answerFor = '';
+  let answerVersion = 0;
   let activeFetcher: Fetcher | null = null;
   let version = 0;
 
@@ -44,7 +45,7 @@
     const nextRun = route.params.run ?? '';
     const nextStep = route.params.step ?? '';
     if (nextRun !== runID || nextStep !== stepName) {
-      runID = nextRun; stepName = nextStep; rerunIntent = route.params.rerun === 'rerun'; run = null; step = null; answer = ''; answerFor = ''; void load();
+      runID = nextRun; stepName = nextStep; rerunIntent = route.params.rerun === 'rerun'; run = null; step = null; answer = ''; answerFor = ''; answerVersion++; void load();
     } else rerunIntent = route.params.rerun === 'rerun';
   }
 
@@ -83,14 +84,18 @@
   }
 
   async function loadAnswer() {
-    if (!step || answerFor === `${runID}/${step.name}`) return;
-    answerFor = `${runID}/${step.name}`; answerLoading = true; answerError = '';
+    if (!step) return;
+    const key = `${runID}/${step.name}/${step.attempts}/${step.status}/${step.finished}/${step.output?.state ?? ''}/${step.output?.at ?? ''}`;
+    if (answerFor === key) return;
+    const request = ++answerVersion;
+    answerLoading = true; answerError = ''; answer = '';
     try {
       const response = await (fetcher ?? fetch)(documentURL(`results/${encodeURIComponent(runID)}/${encodeURIComponent(stem(step.name))}.md`));
       if (!response.ok) throw new Error((await response.text()).trim() || `Answer unavailable (${response.status})`);
-      answer = await response.text();
-    } catch (caught) { answerError = caught instanceof Error ? caught.message : String(caught); }
-    finally { answerLoading = false; }
+      const text = await response.text();
+      if (request === answerVersion) { answer = text; answerFor = key; }
+    } catch (caught) { if (request === answerVersion) answerError = caught instanceof Error ? caught.message : String(caught); }
+    finally { if (request === answerVersion) answerLoading = false; }
   }
 
   onMount(() => {
