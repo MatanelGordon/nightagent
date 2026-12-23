@@ -10,9 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -436,51 +434,6 @@ func removeQueueAPIPath(s *settings, path, id string) bool {
 	}
 	return allowed && os.RemoveAll(clean) == nil
 }
-func (e *engine) readWaitingPrompt(source, name string) ([]byte, fs.FileInfo, error) {
-	if source != "" {
-		return nil, nil, newScheduleError(http.StatusNotFound, "not_found", "This source does not exist.")
-	}
-	if err := queueNameError(name); err != nil {
-		return nil, nil, err
-	}
-	e.mu.Lock()
-	root := e.s.folder("inbox")
-	e.mu.Unlock()
-	path := filepath.Join(root, name)
-	before, err := os.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, newScheduleError(http.StatusNotFound, "not_found", "This waiting file does not exist.")
-	}
-	if err != nil {
-		return nil, nil, err
-	}
-	if !before.Mode().IsRegular() {
-		return nil, nil, invalidRequest("The waiting file must be a regular file, not a link, folder, or pipe.")
-	}
-	if before.Size() > maxRequestBytes {
-		return nil, before, newScheduleError(http.StatusRequestEntityTooLarge, "too_large", "The waiting prompt is over 8 MiB.")
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, before, err
-	}
-	defer f.Close()
-	after, err := f.Stat()
-	if err != nil {
-		return nil, before, err
-	}
-	if !after.Mode().IsRegular() || !os.SameFile(before, after) {
-		return nil, before, invalidRequest("The waiting file changed while it was being read.")
-	}
-	raw, err := io.ReadAll(io.LimitReader(f, maxRequestBytes+1))
-	if err != nil {
-		return nil, before, err
-	}
-	if len(raw) > maxRequestBytes {
-		return nil, before, newScheduleError(http.StatusRequestEntityTooLarge, "too_large", "The waiting prompt is over 8 MiB.")
-	}
-	return raw, after, nil
-}
 func openQueueAPIPrompt(s *settings, id string) (*os.File, fs.FileInfo, error) {
 	folder := filepath.Join(queueDir(s), id)
 	dirInfo, err := os.Lstat(folder)
@@ -737,62 +690,4 @@ func (e *engine) queueImportAPI(w http.ResponseWriter, r *http.Request, _ string
 	}
 	queueSetTag(w, q)
 	return map[string]any{"entries": views, "queue": queueView(s, q)}, 0, nil
-}
-type queueWaitingView struct { Name string `json:"name"`; Bytes int64 `json:"bytes"`; Modified time.Time `json:"modified"`; Title string `json:"title"`; Issue string `json:"issue"`; Queued bool `json:"queued"`; parsed prompt }
-func (e *engine) queueWaiting(_ http.ResponseWriter, _ *http.Request, _ string) (any, int, error) {
-	e.mu.Lock()
-	q, s := cloneQueue(e.queue), e.s
-	e.mu.Unlock()
-	entries, err := os.ReadDir(s.folder("inbox"))
-	if err != nil {
-		return nil, 0, err
-	}
-	byName := s.flag("folders", "schedule_by_name")
-	pattern := regexp.MustCompile(s.str("chains", "pattern"))
-	items := make([]queueWaitingView, 0, len(entries))
-	for _, entry := range entries {
-		name := entry.Name()
-		info, infoErr := entry.Info()
-		if infoErr != nil || !safeName(name) || !strings.HasSuffix(strings.ToLower(name), ".md") || !info.Mode().IsRegular() {
-			continue
-		}
-		item := queueWaitingView{Name: name, Bytes: info.Size(), Modified: info.ModTime()}
-		raw, _, readErr := e.readWaitingPrompt("", name)
-		if readErr != nil {
-			item.Issue = oneLine(readErr.Error())
-			items = append(items, item)
-			continue
-		}
-		item.Title = promptTitle(raw)
-		if byName {
-			item.parsed = parsePrompt(pattern, name, raw)
-		} else {
-			item.parsed = parsePrompt(snapshotPattern, "0"+name, raw)
-		}
-		item.Issue = item.parsed.Issue
-		for _, queued := range q.Entries {
-			if queued.Source == "" && queued.File == name && queued.Digest == digest(raw) {
-				item.Queued = true
-			}
-		}
-		items = append(items, item)
-	}
-	if byName {
-		groups := map[string][]int{}
-		for i, item := range items {
-			if !item.parsed.Ignored {
-				key := fmt.Sprintf("%s/%d", item.parsed.Chain, item.parsed.Order)
-				groups[key] = append(groups[key], i)
-			}
-		}
-		for _, indexes := range groups {
-			if len(indexes) > 1 {
-				for _, i := range indexes {
-					items[i].Issue = fmt.Sprintf("Duplicate step %d in chain %s", items[i].parsed.Order, items[i].parsed.Chain)
-				}
-			}
-		}
-	}
-	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
-	return map[string]any{"source": "", "by_name": byName, "items": items}, 0, nil
 }
