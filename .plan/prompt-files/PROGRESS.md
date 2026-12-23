@@ -5,8 +5,9 @@
       EVIDENCE: 2026-12-23, exit 0; TestPromptFilesAPI/swapped_parent failed first on GET, PUT, DELETE and the walk.
 - [ ] Review R1.2: a queued prompt and its files come from one coherent source state during a concurrent rename.
       CHECK: make test-race TESTS="TestPromptFilesSchedule TestQueue"
-- [ ] Review R1.3: a non-null archived files manifest cannot silently run without its directory.
-      CHECK: make test-only TESTS="TestPromptFilesHarness"
+- [x] Review R1.3: a non-null archived files manifest cannot silently run without its directory.
+      CHECK: make test-only TESTS="TestPromptFilesHarness TestPromptFilesArchiveLink"
+      EVIDENCE: 2026-12-23, exit 0; TestPromptFilesHarness/archived_files_gone failed first for a missing, thinned and replaced copy.
 - [ ] Review R1.4: context validation rejects symlinked parents and actual overlap with managed folders.
       CHECK: make test-only TESTS="TestPromptContext"
 - [ ] Review R1.5: prompts that map to the same files stem cannot mutate one another's attachments.

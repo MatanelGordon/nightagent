@@ -227,12 +227,11 @@ func queuedFilesDir(s *settings, entry queueEntry) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	want := entry.Files
-	_, got, err := filesList(dir, filesLimits{MaxCount: want.Count, MaxBytes: max(1, want.Bytes)})
-	if err != nil {
-		return "", err
-	}
-	if got == nil || got.Count != want.Count || got.Bytes != want.Bytes {
+	if err := checkFilesShape(dir, entry.Files); err != nil {
+		var issue *filesError
+		if errors.As(err, &issue) {
+			return "", err
+		}
 		return "", fmt.Errorf("queued files for %s do not match queue.json", entry.Name)
 	}
 	return dir, nil

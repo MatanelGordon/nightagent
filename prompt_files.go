@@ -322,6 +322,19 @@ func filesListIn(top *filesDir, lim filesLimits) ([]fileItem, *filesManifest, er
 	return items, manifest, nil
 }
 
+// checkFilesShape compares a clean copy with its manifest by count and size,
+// without reading or hashing the files.
+func checkFilesShape(dir string, want *filesManifest) error {
+	_, got, err := filesList(dir, filesLimits{MaxCount: want.Count, MaxBytes: max(1, want.Bytes)})
+	if err != nil {
+		return err
+	}
+	if got == nil || got.Count != want.Count || got.Bytes != want.Bytes {
+		return errors.New("the files do not match their manifest")
+	}
+	return nil
+}
+
 func sameFilesManifest(a, b *filesManifest) bool {
 	return a == nil && b == nil || a != nil && b != nil && a.Count == b.Count && a.Bytes == b.Bytes && a.Digest == b.Digest
 }

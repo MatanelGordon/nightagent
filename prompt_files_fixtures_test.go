@@ -129,8 +129,8 @@ func TestPromptFilesArchiveLink(t *testing.T) {
 	root := filepath.Join(s.folder("archive"), run, ".files")
 	must(t, os.Rename(root, root+"-moved"))
 	must(t, os.Symlink(root+"-moved", root))
-	if path := availablePromptFiles(s, job{run: run, step: p.Name}, p.Files); path != "" {
-		t.Error("the harness received a linked archive")
+	if path, err := availablePromptFiles(s, job{run: run, step: p.Name}, p.Files); path != "" || err == nil {
+		t.Errorf("the harness received a linked archive: %q, %v", path, err)
 	}
 	ref := fmt.Sprintf(`{"run":%q,"step":%q}`, run, p.Name)
 	reply, answer := queuePost(t, e, `{"history":`+ref+`,"new_chain":true}`)

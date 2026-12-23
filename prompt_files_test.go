@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func writeFilesTree(t *testing.T, root string, files map[string][]byte) {
@@ -380,6 +381,27 @@ func TestPromptFilesStorePaths(t *testing.T) {
 }
 
 func TestPromptFilesHarness(t *testing.T) {
+	t.Run("archived files gone", func(t *testing.T) {
+		for name, change := range map[string]func(dir string) error{
+			"missing": os.RemoveAll,
+			"partly":  func(dir string) error { return os.Remove(filepath.Join(dir, "b.txt")) },
+			"file":    func(dir string) error { return errors.Join(os.RemoveAll(dir), os.WriteFile(dir, nil, 0600)) },
+		} {
+			t.Run(name, func(t *testing.T) {
+				s := quietSettings(t, func(c config) {
+					c["harness"]["command"] = []string{"sh", "-c", `touch invoked && printf '%s' "$1"`, "sh", "{prompt}"}
+				})
+				e := idleEngine(t, s)
+				p := historyPromptWithFiles(t, s, "1a-files.md", "Use the files", map[string][]byte{"a.txt": []byte("a"), "b.txt": []byte("b")})
+				run := finishedHistoryRun(t, e, time.Now().Add(-time.Hour), "manual", p)
+				must(t, change(filepath.Join(s.folder("archive"), run, ".files", p.Name)))
+				o, _ := e.attempt(context.Background(), job{run, p.Name}, s, attemptInput{files: p.Files, at: time.Now(), cancel: func(error) {}})
+				if o.err == nil || exists(filepath.Join(s.str("harness", "workdir"), "invoked")) {
+					t.Fatalf("an attempt ran without its archived files: %v", o.err)
+				}
+			})
+		}
+	})
 	t.Run("inherited folders", func(t *testing.T) {
 		t.Setenv("NIGHTAGENT_FILES_DIR", "stale")
 		t.Setenv("NIGHTAGENT_CONTEXT_DIR", "stale")
