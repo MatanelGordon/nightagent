@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
   import Timeline from '../../lib/timeline/Timeline.svelte';
   import {
@@ -29,12 +29,15 @@
   let confirmingCancel = false;
   let version = 0;
   let activeFetcher: Fetcher | null = null;
+  let headingElement: HTMLHeadingElement;
+  let actionsElement: HTMLDivElement;
+  let previousFinished: boolean | undefined;
 
   function readRoute() {
     const route = parseHash(window.location.hash);
     if (route.id !== 'run') return;
     const next = route.params.run ?? '';
-    if (next !== runID) { runID = next; run = null; void load(); }
+    if (next !== runID) { runID = next; run = null; previousFinished = undefined; void load(); }
   }
 
   async function load() {
@@ -87,6 +90,12 @@
     if (steps.length) window.location.hash = runAgainHash(run, steps);
   }
 
+  async function moveFocusOnFinish(finished: boolean) {
+    const shouldMove = previousFinished === false && finished && actionsElement?.contains(document.activeElement);
+    previousFinished = finished;
+    if (shouldMove) { await tick(); headingElement?.focus(); }
+  }
+
   onMount(() => {
     readRoute();
     const hash = () => readRoute();
@@ -96,6 +105,7 @@
   });
 
   $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; readRoute(); void load(); }
+  $: if (run) void moveFocusOnFinish(isTime(run.finished));
   $: graph = run ? graphForRun(run) : { nodes: [], edges: [], lanes: [] };
   $: failed = run?.steps.find((step) => step.status === 'failed');
   $: failedAndSkipped = run?.steps.filter((step) => ['failed', 'skipped', 'not_started'].includes(step.status)) ?? [];
@@ -119,7 +129,7 @@
     {#if error}<p class="mb-4 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">{error}</p>{/if}
     <header class="flex flex-wrap items-start gap-x-8 gap-y-4 border-b border-line pb-5">
       <div class="min-w-0 flex-1">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><h1 class="font-mono text-[18px] font-medium tracking-tight">{run.id}</h1><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /></div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><h1 bind:this={headingElement} tabindex="-1" class="font-mono text-[18px] font-medium tracking-tight">{run.id}</h1><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /></div>
         <dl class="mt-2.5 flex flex-wrap gap-x-6 gap-y-1.5 text-[12px]">
           <div class="flex gap-1.5"><dt class="text-faint">Started</dt><dd class="text-muted">{formatInstant(run.started)}</dd></div>
           <div class="flex gap-1.5"><dt class="text-faint">Finished</dt><dd class="text-muted">{isTime(run.finished) ? formatInstant(run.finished) : 'not yet'}</dd></div>
@@ -128,7 +138,7 @@
           <div class="flex gap-1.5"><dt class="text-faint">Steps</dt><dd class="text-muted"><span class="font-mono text-fg">{run.steps.filter((step) => isTerminal(step.status)).length}/{run.steps.length}</span> finished</dd></div>
         </dl>
       </div>
-      <div class="flex flex-wrap items-center gap-1">
+      <div bind:this={actionsElement} class="flex flex-wrap items-center gap-1">
         {#if failed}<Button label="Retry failed" variant="primary" disabled={!!busy || !!removedReason} onclick={() => act('retry', () => controlStep(run!.id, failed!.name, 'retry', fetcher))}><Icon name="retry" /></Button>{/if}
         <Menu label="Run again" items={runAgainItems} onselect={runAgain} />
         {#if report}<a href={`#night/${encodeURIComponent(run.id)}`} class="btn-quiet"><Icon name="reports" />Open report</a>{/if}

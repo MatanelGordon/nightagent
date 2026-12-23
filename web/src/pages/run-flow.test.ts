@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import RunPage from './run/RunPage.svelte';
 import { graphForRun } from './run/graph';
 import RunsPage from './runs/RunsPage.svelte';
@@ -31,7 +31,15 @@ function fetcher(body: unknown = status, ok = true) {
   }));
 }
 
-afterEach(() => { window.location.hash = ''; vi.restoreAllMocks(); });
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+});
+
+afterEach(() => { window.location.hash = ''; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('run-flow pages', () => {
   it('lays out joined runs by graph depth and keeps older runs in chain order', () => {
@@ -152,6 +160,30 @@ describe('run-flow pages', () => {
     expect(screen.getByRole('alertdialog', { name: 'Cancel active steps' })).toBeVisible();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Keep running' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('moves focus when live Run and Step controls disappear on completion', async () => {
+    const liveStep = { ...step, status: 'running', finished: '' };
+    const liveRun = { ...run, finished: '', steps: [liveStep] };
+    const doneStep = { ...liveStep, status: 'done', finished: '2026-12-21T22:45:52Z' };
+    const doneRun = { ...run, steps: [doneStep] };
+
+    window.location.hash = `#run/${run.id}`;
+    const runView = render(RunPage, { fetcher: fetcher(liveRun), poll: false });
+    const runCancel = await screen.findByRole('button', { name: 'Cancel' });
+    runCancel.focus();
+    expect(runCancel).toHaveFocus();
+    await runView.rerender({ fetcher: fetcher(doneRun), poll: false });
+    await waitFor(() => expect(screen.getByRole('heading', { name: run.id })).toHaveFocus());
+    runView.unmount();
+
+    window.location.hash = `#step/${run.id}/${step.name}`;
+    const stepView = render(StepPage, { fetcher: fetcher(liveRun), poll: false, connect: () => (async function* () {})() });
+    const stepCancel = await screen.findByRole('button', { name: 'Cancel' });
+    stepCancel.focus();
+    expect(stepCancel).toHaveFocus();
+    await stepView.rerender({ fetcher: fetcher(doneRun), poll: false, connect: () => (async function* () {})() });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus());
   });
 
   it('cancels active run steps from descendants back to their parents', async () => {

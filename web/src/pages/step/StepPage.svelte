@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import LiveLogViewer from '../../lib/logview/LiveLogViewer.svelte';
   import type { LogConnector } from '../../lib/logview/types';
   import Timeline from '../../lib/timeline/Timeline.svelte';
@@ -38,6 +38,8 @@
   let answerVersion = 0;
   let activeFetcher: Fetcher | null = null;
   let version = 0;
+  let actionsElement: HTMLDivElement;
+  let previousFinished: boolean | undefined;
 
   function readRoute() {
     const route = parseHash(window.location.hash);
@@ -45,7 +47,7 @@
     const nextRun = route.params.run ?? '';
     const nextStep = route.params.step ?? '';
     if (nextRun !== runID || nextStep !== stepName) {
-      runID = nextRun; stepName = nextStep; rerunIntent = route.params.rerun === 'rerun'; run = null; step = null; answer = ''; answerFor = ''; answerVersion++; void load();
+      runID = nextRun; stepName = nextStep; rerunIntent = route.params.rerun === 'rerun'; run = null; step = null; answer = ''; answerFor = ''; answerVersion++; previousFinished = undefined; void load();
     } else rerunIntent = route.params.rerun === 'rerun';
   }
 
@@ -98,6 +100,15 @@
     finally { if (request === answerVersion) answerLoading = false; }
   }
 
+  async function moveFocusOnFinish(nextFinished: boolean) {
+    const shouldMove = previousFinished === false && nextFinished && actionsElement?.contains(document.activeElement);
+    previousFinished = nextFinished;
+    if (shouldMove) {
+      await tick();
+      actionsElement?.querySelector<HTMLElement>('button:not([disabled]), a[href]')?.focus();
+    }
+  }
+
   onMount(() => {
     readRoute();
     const hash = () => readRoute();
@@ -111,6 +122,7 @@
   $: timeline = step?.events.map((event) => ({ at: event.at, status: stepState(event.status), title: event.status.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase()), note: event.note })) ?? [];
   $: finalReason = step?.events.at(-1)?.note ?? '';
   $: finished = !!step && isTerminal(step.status);
+  $: if (step) void moveFocusOnFinish(finished);
   $: reportURL = step ? documentURL(`responses/${encodeURIComponent(runID)}/${encodeURIComponent(stem(step.name))}.html`) : '';
   $: output = step?.output;
   $: when = isTime(output?.at) ? formatInstant(output?.at) : '';
@@ -131,7 +143,7 @@
     <header class="grid gap-y-2 border-b border-line pb-5 desk:grid-cols-[minmax(0,max-content)_minmax(0,1fr)_auto] desk:items-center desk:gap-x-3">
       <h1 class="min-w-0 break-all font-mono text-[18px] font-medium tracking-tight" title={step.name}>{step.name}</h1>
       <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><Status state={stepState(step.status)} /><span class="text-[12px] text-faint">Attempt <span class="font-mono text-muted">{step.attempts}</span> of <span class="font-mono text-muted">{maxAttempts(step)}</span></span></p>
-      <div class="mt-1 flex flex-wrap items-center gap-1 desk:col-start-3 desk:row-span-3 desk:row-start-1 desk:mt-0 desk:ml-5 desk:self-start">
+      <div bind:this={actionsElement} class="mt-1 flex flex-wrap items-center gap-1 desk:col-start-3 desk:row-span-3 desk:row-start-1 desk:mt-0 desk:ml-5 desk:self-start">
         {#if finished}
           {#if rerunIntent}<Button label="Rerun chain from here" variant="primary" disabled={!!busy} onclick={() => confirmAction = 'rerun'}><Icon name="retry" /></Button>{:else}<Button label="Retry" variant="primary" disabled={!!busy} onclick={() => act('retry')}><Icon name="retry" /></Button>{/if}
           {#if removedReason}<Button label="Run again" variant="quiet" disabled={true}><Icon name="play" /></Button>{:else}<a class="btn-quiet" href={runAgainHash(run, [step])}><Icon name="play" />Run again</a>{/if}
