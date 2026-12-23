@@ -71,6 +71,39 @@ describe('schedule pages', () => {
     expect(name).toHaveValue('Team check');
   });
 
+  it('keeps edits typed while a schedule save is pending', async () => {
+    const user = userEvent.setup();
+    let releasePut!: (response: Response) => void;
+    let signalPutStarted!: () => void;
+    const putStarted = new Promise<void>((resolve) => { signalPutStarted = resolve; });
+    const putResponse = new Promise<Response>((resolve) => { releasePut = resolve; });
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/api/schedules/build-check') && init?.method === 'PUT') {
+        signalPutStarted();
+        return putResponse;
+      }
+      return normal(input, init);
+    });
+    location.hash = '#schedules/build-check/edit';
+    render(EditSchedulePage);
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.type(name, 'Submitted name');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await putStarted;
+    await user.type(name, ' later');
+    releasePut(json({}));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+
+    const put = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/api/schedules/build-check') && init?.method === 'PUT');
+    expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({ settings: { name: 'Submitted name' } });
+    expect(name).toHaveValue('Submitted name later');
+    expect(location.hash).toBe('#schedules/build-check/edit');
+    await user.click(screen.getByRole('link', { name: 'Cancel' }));
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved schedule changes?' })).toBeVisible();
+  });
+
   it('merges concurrent enabled and script changes before retrying a save', async () => {
     const user = userEvent.setup();
     const first = {

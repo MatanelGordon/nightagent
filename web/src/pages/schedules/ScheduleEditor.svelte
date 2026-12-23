@@ -151,11 +151,13 @@
   }
 
   async function save() {
+    const submitted = definition();
+    const submittedSnapshot = snapshot();
     saving = true;
     try {
-      await saveDefinition(definition(), etag);
-      original = snapshot();
-      window.location.hash = `#schedules/${encodeURIComponent(id)}`;
+      await saveDefinition(submitted, etag);
+      original = submittedSnapshot;
+      if (snapshot() === submittedSnapshot) window.location.hash = `#schedules/${encodeURIComponent(id)}`;
     } catch (reason) {
       if (reason instanceof APIError && (reason.status === 409 || reason.status === 412) && mode === 'edit') {
         try {
