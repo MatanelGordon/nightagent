@@ -52,7 +52,7 @@ An entry:
 ```
 
 - `trigger` is empty for runs of earlier releases that the inbox started. `schedule` names the schedule of a recurring run. `source` is empty for the inbox.
-- `prompt` is `kept`, or `missing` when the run still has its copies but this file is not in the archive. Copies that `history.keep_days` removed are not listed.
+- `prompt` is `kept`, or `missing` when the run still has its copies but this file is not in the archive. Copies that `history.keep_days` removed are not listed. A copy that is there but cannot be read, for example while the share is away, fails the list with 500 `internal_error`, and `request.failed` in the log names it.
 - `removes_at` is when the copy goes, or null while the run works, with `keep_days: 0`, or when `retention_issue` is set. Runs that ended before this release first looked at history count from `kept_since`.
 - `title` is the first line of the text that is not empty, after any front matter, without its leading `#`, at most 120 characters.
 - `links` have `server.base_path` in front: `answer` once the step ended after at least one attempt, `report` when `report` is `ready`, and `page` when `page` is true.

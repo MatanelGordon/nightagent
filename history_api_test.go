@@ -243,6 +243,29 @@ func TestHistoryList(t *testing.T) {
 			t.Errorf("a second look wrote the marker again: %s", again)
 		}
 	})
+	t.Run("unreadable", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root ignores file permissions")
+		}
+		got := captureEvents(t)
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		id := finishedHistoryRun(t, e, time.Now(), "manual", historyInboxPrompt(s, "1a-locked.md", "Locked"), historyInboxPrompt(s, "2a-gone.md", "Gone"))
+		must(t, os.Remove(archivedPath(s, id, "2a-gone.md")))
+		if _, items := listed(t, e, ""); len(items) != 2 || items[1]["prompt"] != "missing" || len(got.named("request.failed")) != 0 {
+			t.Fatalf("a missing copy is listed as %v", items)
+		}
+		must(t, os.Chmod(archivedPath(s, id, "1a-locked.md"), 0))
+		response, answer := historyCall(t, e, "GET", "/api/history", "")
+		if response.Code != 500 || answer["code"] != "internal_error" {
+			t.Errorf("a copy that cannot be read answered %d %s", response.Code, response.Body)
+		}
+		failed := got.named("request.failed")
+		wantRequestFailed(t, failed, "GET", "/api/history", 500)
+		if len(failed) != 1 || !strings.Contains(fieldText(failed[0].Data["err"]), "1a-locked.md") {
+			t.Errorf("request.failed: %+v", failed)
+		}
+	})
 	t.Run("many", func(t *testing.T) {
 		s := quietSettings(t, nil)
 		e := idleEngine(t, s)

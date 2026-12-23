@@ -259,15 +259,20 @@ func historyLinks(s *settings, r *run, st *step) pastLinks {
 }
 
 // historyFill adds what the copy says to an entry: kept or missing, its size
-// and its title. It reads at most historyTitleBytes, without the lock.
-func historyFill(s *settings, entry pastPrompt) pastPrompt {
+// and its title. It reads at most historyTitleBytes, without the lock. Any
+// other error is the share's, and the caller answers it as one.
+func historyFill(s *settings, entry pastPrompt) (pastPrompt, error) {
 	head, size, err := historyCopy(s, entry.Run, entry.Step, historyTitleBytes)
-	if err != nil {
+	var issue *scheduleError
+	if errors.As(err, &issue) && issue.Code == "prompt_missing" {
 		entry.Prompt = "missing"
-		return entry
+		return entry, nil
+	}
+	if err != nil {
+		return entry, err
 	}
 	entry.Prompt, entry.Bytes, entry.Title = "kept", size, historyTitle(head, size > int64(len(head)))
-	return entry
+	return entry, nil
 }
 
 // historyTitle is the first line of the body that is not empty, after any

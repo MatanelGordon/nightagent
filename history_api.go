@@ -139,7 +139,11 @@ func (e *engine) historyList(_ http.ResponseWriter, req *http.Request, _ history
 	}
 	items := make([]pastPrompt, 0, len(entries))
 	for _, entry := range entries {
-		items = append(items, historyFill(s, entry))
+		item, err := historyFill(s, entry)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
 	}
 	list := map[string]any{"items": items, "next_cursor": next, "keep_days": s.integer("history", "keep_days"), "kept_since": optionalTime(since)}
 	if sinceErr != nil {
