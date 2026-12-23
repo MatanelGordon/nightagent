@@ -155,6 +155,23 @@ var _ = addEventCases(
 	}},
 )
 
+// An empty or null repo is still a use of the removed option (Review R2.1).
+func TestEmptyRepoIsWarned(t *testing.T) {
+	for _, front := range []string{"repo: \"\"", "repo:", "repo: null"} {
+		_, options, issue := parseMarkdown([]byte("---\n" + front + "\n---\nWork"))
+		if issue != "" {
+			t.Fatalf("%s: %q", front, issue)
+		}
+		if found := removedInPrompt(prompt{Name: "1a-x.md", Options: options}); len(found) != 1 {
+			t.Errorf("%s: removed %+v", front, found)
+		}
+	}
+	_, options, _ := parseMarkdown([]byte("---\nmodel: m\n---\nWork"))
+	if found := removedInPrompt(prompt{Options: options}); len(found) != 0 {
+		t.Errorf("no repo, yet removed %+v", found)
+	}
+}
+
 func TestPromptWithRepoIsValid(t *testing.T) {
 	_, options, issue := parseMarkdown([]byte("---\nrepo: /srv/app\nmodel: m\n---\nWork"))
 	if issue != "" || options.Model != "m" {
@@ -234,12 +251,14 @@ func TestBranchInPromptAndNightNote(t *testing.T) {
 func TestNoGitIsNeeded(t *testing.T) {
 	s := testSettings(t, func(c config) { c["report"]["url"] = "" }) // no model to reach
 	t.Setenv("PATH", t.TempDir())                                    // there is no git, and no other program either
+	claudeDir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", claudeDir) // not the settings of whoever runs the test
 	var failed error
 	output := captureOutput(t, func() { failed = doctor(context.Background(), s) })
 	if failed != nil {
 		t.Errorf("doctor fails without Git: %v\n%s", failed, output)
 	}
-	if strings.Contains(strings.ToLower(output), "git") {
+	if strings.Contains(strings.ToLower(strings.ReplaceAll(output, claudeDir, "")), "git") {
 		t.Errorf("doctor talks about Git:\n%s", output)
 	}
 	diagnosed := captureOutput(t, func() { must(t, diagnostics(s)) })
