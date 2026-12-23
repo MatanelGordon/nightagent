@@ -1,0 +1,136 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import type { LogRow, LogsDB } from '../engine';
+  import { clockTime } from './time';
+
+  export let db: LogsDB;
+  export let count = 0;
+  export let loading = false;
+  export let error = '';
+  export let selected: LogRow | null = null;
+  export let onselect: (row: LogRow) => void = () => undefined;
+
+  const ROW = 36;
+  const CAP = 4_000_000;
+  const BUFFER = 30;
+  let viewport: HTMLDivElement;
+  let rows: LogRow[] = [];
+  let first = 0;
+  let active = 0;
+  let request = 0;
+  let ready = false;
+  let pendingFocus = false;
+  let priorCount = count;
+  let unseen = 0;
+
+  $: height = Math.min(CAP, count * ROW);
+  $: zone = db.state.range?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  $: if (ready && count !== priorCount) {
+    if (count > priorCount && viewport?.scrollTop > ROW / 2) unseen += count - priorCount;
+    priorCount = count;
+    void loadAt(active);
+  }
+
+  function screenPlace(top: number): number {
+    const visible = viewport?.clientHeight || 432;
+    const virtual = count * ROW;
+    const scroll = height - visible;
+    return scroll > 0 ? top * (virtual - visible) / scroll / ROW : 0;
+  }
+
+  function topOf(place: number): number {
+    const visible = viewport?.clientHeight || 432;
+    const virtual = count * ROW;
+    return virtual > visible ? Math.max(0, Math.min(height - visible, place * ROW * (height - visible) / (virtual - visible))) : 0;
+  }
+
+  async function loadAt(place: number) {
+    if (!count) { rows = []; first = 0; return; }
+    const version = ++request;
+    const visible = Math.max(12, Math.ceil((viewport?.clientHeight || 432) / ROW));
+    const from = Math.max(0, Math.min(count - 1, place) - BUFFER);
+    const to = Math.min(count, from + visible + BUFFER * 2);
+    const answer = await db.page(count - to, to - from).catch(() => []);
+    if (version !== request) return;
+    first = from;
+    rows = [...answer].reverse();
+    await tick();
+    if (viewport) viewport.dataset.drawn = String(Math.round(viewport.scrollTop));
+    if (pendingFocus) {
+      pendingFocus = false;
+      viewport?.querySelector<HTMLElement>(`[data-place="${active}"]`)?.focus({ preventScroll: true });
+    }
+  }
+
+  function scroll() {
+    if (viewport.scrollTop < ROW / 2) unseen = 0;
+    const place = Math.max(0, Math.min(count - 1, Math.floor(screenPlace(viewport.scrollTop))));
+    if (place < first + 5 || place > first + rows.length - 8) void loadAt(place);
+    else viewport.dataset.drawn = String(Math.round(viewport.scrollTop));
+  }
+
+  async function go(place: number, focus = true) {
+    if (!count) return;
+    active = Math.max(0, Math.min(count - 1, place));
+    const visible = Math.max(1, Math.floor((viewport?.clientHeight || 432) / ROW));
+    const current = screenPlace(viewport?.scrollTop || 0);
+    if (active < current || active >= current + visible) viewport.scrollTop = topOf(active < current ? active : active - visible + 1);
+    pendingFocus = focus;
+    if (active < first || active >= first + rows.length) await loadAt(active);
+    else {
+      await tick();
+      pendingFocus = false;
+      viewport?.querySelector<HTMLElement>(`[data-place="${active}"]`)?.focus({ preventScroll: true });
+    }
+    if (selected) {
+      const row = rows[active - first];
+      if (row) onselect(row);
+    }
+  }
+
+  function keydown(event: KeyboardEvent, place: number, row: LogRow) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const page = Math.max(1, Math.floor((viewport?.clientHeight || 432) / ROW) - 1);
+    const target = ({ ArrowDown: place + 1, ArrowUp: place - 1, Home: 0, End: count - 1, PageDown: place + page, PageUp: place - page } as Record<string, number>)[event.key];
+    if (target !== undefined) { event.preventDefault(); void go(target); }
+    else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onselect(row); }
+  }
+
+  const levelClass = (level: string) => level === 'error' ? 'text-bad' : level === 'warn' ? 'text-warn' : level === 'info' ? 'text-info' : 'text-faint';
+  const dotClass = (level: string) => level === 'error' ? 'bg-bad' : level === 'warn' ? 'bg-warn' : level === 'info' ? 'bg-info' : 'bg-faint';
+  const fields = (row: LogRow) => Object.entries(row.data && typeof row.data === 'object' ? row.data as Record<string, unknown> : {}).filter(([key, value]) => !['last_lines', 'err', 'message'].includes(key) && value !== null && typeof value !== 'object').slice(0, 4).map(([key, value]) => `${key}=${String(value).slice(0, 80)}`).join(' ');
+
+  onMount(() => { ready = true; void loadAt(0); });
+</script>
+
+<div class="-mx-4 flex min-h-[360px] flex-col overflow-hidden border-y border-line bg-ink-950 tab:mx-0 tab:rounded-panel tab:border desk:min-h-0">
+  <div role="grid" aria-readonly="true" aria-label="Log rows" aria-rowcount={count + 1} class="flex min-h-0 flex-1 flex-col">
+    <div role="rowgroup" class="sr-only desk:not-sr-only">
+      <div role="row" aria-rowindex="1" class="grid h-8 grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)] items-center gap-x-3 border-b border-line px-3 text-[11px] font-semibold uppercase tracking-wider text-faint"><span role="columnheader">Time</span><span role="columnheader">Level</span><span role="columnheader">Event</span><span role="columnheader">Step</span><span role="columnheader">Session</span><span role="columnheader">Message</span></div>
+    </div>
+    {#if error}<div class="grid flex-1 place-items-center p-6 text-center" role="alert"><div><h2 class="text-[15px] font-semibold text-bad">The log could not be loaded</h2><p class="mt-1 text-muted">{error}</p></div></div>
+    {:else if loading && !count}<div class="grid flex-1 place-items-center p-6 text-muted" role="status">Loading log rows</div>
+    {:else if !count}<div class="grid flex-1 place-items-center p-6 text-center" role="status"><div><h2 class="text-[15px] font-semibold text-fg">No records in this range</h2><p class="mt-1 text-muted">Choose another time or include another source.</p></div></div>
+    {:else}
+      <div bind:this={viewport} role="rowgroup" class="logs-viewport relative min-h-0 flex-1 overflow-y-auto" on:scroll={scroll}>
+        <div class="logs-space relative" style={`height:${height}px`}>
+          <div class="logs-rows absolute inset-x-0" style={`transform:translateY(${topOf(first)}px)`}>
+            {#each rows as row, index (row.id)}
+              {@const place = first + index}
+              <div role="row" aria-rowindex={place + 2} aria-selected={selected?.id === row.id} data-id={row.id} data-place={place} tabindex={place === active ? 0 : -1} on:focus={() => active = place} on:click={() => onselect(row)} on:keydown={(event) => keydown(event, place, row)} class="logs-row grid min-h-11 cursor-pointer grid-cols-[60px_48px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:min-h-0 desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)] desk:items-center desk:py-0">
+                <span role="gridcell" class="logs-time text-faint" title={row.exact === 0 ? 'The time is estimated' : undefined}>{row.exact === 0 ? '≈ ' : ''}{clockTime(row.ts, zone)}<span class="hidden text-faint/70 desk:inline">.{String(new Date(row.ts).getMilliseconds()).padStart(3, '0')}</span></span>
+                <span role="gridcell" class={`logs-level inline-flex items-center gap-1.5 uppercase ${levelClass(row.level)}`}><i class={`dot ${dotClass(row.level)}`} aria-hidden="true"></i>{row.level}</span>
+                <span role="gridcell" class="logs-event truncate text-fg">{row.event}</span>
+                <span role="gridcell" class="logs-step col-span-2 truncate text-muted desk:col-span-1">{String(row.step || row.schedule || '').replace(/\.md$/, '') || '—'}</span>
+                <span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">{row.session ? String(row.session).slice(0, 8) : '—'}</span>
+                <span role="gridcell" class="logs-message truncate text-muted">{row.message}{#if fields(row)} <span class="logs-fields text-faint">{fields(row)}</span>{/if}</span>
+              </div>
+            {/each}
+          </div>
+        </div>
+        {#if unseen}<button type="button" class="logs-newest sticky bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-line-strong bg-ink-700 px-3 py-1.5 text-[12px] text-fg shadow-float" on:click={() => { unseen = 0; void go(0); }}>{unseen} newer {unseen === 1 ? 'row' : 'rows'} ↑</button>{/if}
+      </div>
+    {/if}
+  </div>
+  <p class="flex h-10 flex-none items-center gap-2 border-t border-line px-4 text-[12px] text-faint tab:px-3 desk:h-8"><span><span class="font-mono text-muted">{count.toLocaleString('en-US')}</span> of {db.state.rows.toLocaleString('en-US')} rows</span>{#if db.state.range}<span aria-hidden="true">·</span><span class="truncate">{db.state.complete ? 'range loaded' : 'partial range'}</span>{/if}</p>
+</div>
