@@ -50,7 +50,7 @@ type logReadWork struct {
 type logReadStep struct {
 	attempts int    // its attempts
 	session  string // the harness session it saved last
-	running  bool   // an attempt of it is on, so its step log grows
+	running  bool   // an attempt of it is on, so its step log grows; looked at again once the log is open
 }
 
 // logRange gives the state line, then every row of the range in time order, and
@@ -70,7 +70,29 @@ func (e *engine) logRange(ctx context.Context, q logQuery, each func(logRow) err
 	if err != nil {
 		return logEnd{}, err
 	}
+	e.logReadRunning(sources)
 	return logReadMerge(ctx, q, sources, stats, each)
+}
+
+// logReadRunning looks again which steps run, now that their step logs are
+// open. A step that began an attempt after logReadPlan may have written the
+// first lines of it already, and their rows wait for its session as well. A
+// step that does not run now wrote every line that its log had when it was
+// opened, as an attempt writes to it only while its step runs.
+func (e *engine) logReadRunning(sources []logReadSource) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, source := range sources {
+		s, ok := source.(*logReadSession)
+		if !ok {
+			continue
+		}
+		var p *step
+		if r := e.getRun(s.at.Run); r != nil {
+			p = r.getStep(s.at.Step)
+		}
+		s.step.running = p != nil && p.Status == "running"
+	}
 }
 
 // logReadMerge always sends the earliest next row of all sources, up to the limits.

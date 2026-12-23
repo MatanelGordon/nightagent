@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"strings"
@@ -117,5 +118,50 @@ func TestLogIDsFollowWaits(t *testing.T) {
 		if _, rows, _ := logReadTestRange(t, e, logQuery{From: q.From, Steps: []where{plain}}); len(rows) != c.rows || c.rows > 0 && rows[1].Session != "" {
 			t.Errorf("an attempt that began %d s ago: %v", c.began, logIDsTestSessions(rows))
 		}
+	}
+}
+
+// TestLogIDsFollowLaunch: a step that begins an attempt after the range took
+// the state of the steps, and writes its first lines before the range opens
+// its step log, holds the rows of that attempt as a running step does. The
+// state line is sent between the two, so the test launches the attempt there.
+func TestLogIDsFollowLaunch(t *testing.T) {
+	now := time.Now()
+	ms := func(seconds int) int64 { return now.Add(time.Duration(seconds) * time.Second).UnixMilli() }
+	attempt := func(seconds int) string {
+		return "[NightAgent] attempt at " + now.Add(time.Duration(seconds)*time.Second).Format(time.RFC3339) + " (resuming: false)"
+	}
+	night := logReadTestRun("2026-12-18_1700", "01a-next.md")
+	p := night.Steps[0]
+	p.Status = "retrying"
+	e, s := logReadTestEngine(t, night)
+	at := where{Run: night.ID, Step: p.Name}
+	path := logReadTestSession(t, s, at, []string{attempt(-600), logIDsTestInit("sess-1"), logIDsTestSaid}, []int64{ms(-600), ms(-599), ms(-598)}, time.Time{})
+	q := logQuery{From: now.Add(-time.Hour), Steps: []where{at}}
+	_, _, end := logReadTestRange(t, e, q)
+	q.After = logReadTestAfter(t, end)
+	launch := func() { // as engine.launch, then engine.attempt outside the lock
+		e.mu.Lock()
+		p.Status, p.Attempts = "running", p.Attempts+1
+		e.mu.Unlock()
+		logReadTestAppend(t, path, ms(-1), attempt(-1), stderrMark+"warming up")
+	}
+	var rows []logRow
+	next, err := e.logRange(context.Background(), q, func(row logRow) error {
+		if row.State != nil {
+			launch()
+			return nil
+		}
+		rows = append(rows, row)
+		return nil
+	})
+	must(t, err)
+	if len(rows) != 0 || !reflect.DeepEqual(next.Last, end.Last) {
+		t.Fatalf("an attempt that began while the range opened: %v, last %v", logIDsTestSessions(rows), next.Last)
+	}
+	logReadTestAppend(t, path, ms(0), logIDsTestInit("sess-2"), logIDsTestSaid)
+	_, rows, _ = logReadTestRange(t, e, q)
+	if got := strings.Join(logIDsTestSessions(rows), " "); len(rows) != 4 || strings.Count(got, "/sess-2") != 4 {
+		t.Fatalf("with the id: %s", got)
 	}
 }
