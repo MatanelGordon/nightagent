@@ -9,7 +9,7 @@
 - [ ] The active-run chip selects the oldest unfinished run (R2.33)
       CHECK: flock /tmp/nightagent-heavy.lock npm --prefix web test -- --run --coverage.enabled=false src/shell/Shell.test.ts
 - [ ] Shell E2E deadlines are configurable, CI-appropriate, and diagnose timeouts (R2.34)
-      CHECK: node --check scripts/e2e-shell.cjs
+      CHECK: node --test scripts/e2e-shell.test.cjs && node --check scripts/e2e-shell.cjs && node --check scripts/e2e-shell-support.cjs
 - [ ] The automated test path verifies all six browser entry points remain in `make e2e` (R2.35)
       CHECK: flock /tmp/nightagent-heavy.lock make test-e2e-target
 - [ ] Contributor documentation says pull-request CI runs browser tests (R2.36)

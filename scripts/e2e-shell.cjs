@@ -5,13 +5,14 @@ const {spawn} = require('node:child_process');
 const {mkdir, mkdtemp, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
+const {timeoutFrom, timeoutMessage} = require('./e2e-shell-support.cjs');
 
 const root = path.resolve(__dirname, '..');
 const playwrightPath = process.env.NIGHTAGENT_PLAYWRIGHT || require.resolve('playwright-core', {
   paths: [path.resolve(root, '..', 'tools'), path.join(root, 'web')]
 });
 const {chromium} = require(playwrightPath);
-const timeout = 15000;
+const timeout = timeoutFrom(process.env.NIGHTAGENT_E2E_TIMEOUT_MS);
 const appPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 const routes = [
   ['', 'tonight', 'Tonight'], ['#tonight', 'tonight', 'Tonight'], ['#runs', 'runs', 'Runs'],
@@ -33,13 +34,20 @@ const routes = [
 const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 
 async function healthy(child, endpoint, output) {
-  const deadline = Date.now() + 8000;
+  const deadline = Date.now() + timeout;
+  let last = 'no response received';
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(output());
-    try { if ((await fetch(endpoint)).ok) return; } catch {}
+    try {
+      const response = await fetch(endpoint);
+      if (response.ok) return;
+      last = `last health response: ${response.status} ${response.statusText}`;
+    } catch (error) {
+      last = `last health error: ${error instanceof Error ? error.message : String(error)}`;
+    }
     await sleep(100);
   }
-  throw new Error('Service unavailable at ' + endpoint + '\n' + output());
+  throw new Error(timeoutMessage(`the service at ${endpoint}`, timeout, `${last}\nservice output:\n${output() || '(none)'}`));
 }
 
 async function checkBase(browser, temp, port, basePath) {
@@ -117,7 +125,14 @@ async function checkBase(browser, temp, port, basePath) {
       if (run?.finished && !run.finished.startsWith('0001-')) break;
       await sleep(100);
     }
-    assert.ok(run?.finished && !run.finished.startsWith('0001-'), `${basePath || '/'} browser-test run did not finish`);
+    assert.ok(
+      run?.finished && !run.finished.startsWith('0001-'),
+      timeoutMessage(
+        `browser-test run ${runID} under ${basePath || '/'} to finish`,
+        timeout,
+        `last run: ${JSON.stringify(run ?? null)}\nservice output:\n${output() || '(none)'}`
+      )
+    );
 
     for (const width of [1440, 390]) {
       await page.setViewportSize({width, height: width === 390 ? 844 : 900});
