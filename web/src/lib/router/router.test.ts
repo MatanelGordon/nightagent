@@ -1,5 +1,8 @@
+import { render } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { createHashRouter, parseHash } from './index';
+import RouterHarness from './RouterHarness.svelte';
 
 describe('parseHash', () => {
   it.each([
@@ -53,7 +56,7 @@ describe('parseHash', () => {
 });
 
 describe('createHashRouter', () => {
-  it('normalizes an unknown address and publishes hash changes', () => {
+  it('normalizes an unknown address and publishes hash changes', async () => {
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     window.history.replaceState(null, '', '/night/#unknown');
     const router = createHashRouter(window);
@@ -64,23 +67,32 @@ describe('createHashRouter', () => {
     window.history.replaceState(null, '', '/night/#runs');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     expect(seen.at(-1)).toBe('runs');
+    await tick();
     router.stop();
     stop();
     scrollTo.mockRestore();
   });
 
-  it('restores scroll for an address when navigating back', () => {
-    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+  it('restores scroll after the destination DOM is rendered', async () => {
+    let position = 0;
+    vi.spyOn(window, 'scrollTo').mockImplementation((options?: ScrollToOptions | number, y?: number) => {
+      const top = typeof options === 'number' ? (y ?? 0) : (options?.top ?? 0);
+      position = document.querySelector('[data-page="long"]') ? top : Math.min(top, 0);
+    });
+    Object.defineProperty(window, 'scrollY', { configurable: true, get: () => position });
     window.history.replaceState(null, '', '/#runs');
     const router = createHashRouter(window);
+    render(RouterHarness, { router });
     router.start();
-    Object.defineProperty(window, 'scrollY', { configurable: true, value: 240 });
+    await tick();
+    position = 240;
     window.history.replaceState(null, '', '/#settings');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await tick();
     window.history.replaceState(null, '', '/#runs');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 240, behavior: 'instant' });
+    await tick();
+    expect(position).toBe(240);
     router.stop();
-    scrollTo.mockRestore();
   });
 });

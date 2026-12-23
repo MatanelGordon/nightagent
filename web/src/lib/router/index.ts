@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import { writable, type Readable } from 'svelte/store';
 
 export type RouteID =
@@ -100,6 +101,7 @@ export function createHashRouter(browser: Window = window): HashRouter {
   const positions = new Map<string, number>();
   let previous = initial.hash;
   let started = false;
+  let changeVersion = 0;
 
   function normalize(route: Route) {
     if (!route.unknown) return route;
@@ -107,11 +109,14 @@ export function createHashRouter(browser: Window = window): HashRouter {
     return parseHash('#tonight');
   }
 
-  function change() {
+  async function change() {
+    const version = ++changeVersion;
     positions.set(previous, browser.scrollY);
     const route = normalize(parseHash(browser.location.hash));
     previous = route.hash;
     state.set(route);
+    await tick();
+    if (version !== changeVersion) return;
     browser.scrollTo({ top: positions.get(route.hash) ?? 0, behavior: 'instant' });
   }
 
@@ -128,6 +133,7 @@ export function createHashRouter(browser: Window = window): HashRouter {
     stop() {
       if (!started) return;
       started = false;
+      changeVersion++;
       browser.removeEventListener('hashchange', change);
     },
     navigate(hash: string) {
