@@ -146,16 +146,18 @@ step_check() {
   echo "limited=$(environment_limited "$name")"
 }
 
-# environment_limited prints true when only main can use the environment that holds the credential.
-# Otherwise any pull request could change its own workflow to use the environment and read it.
+# environment_limited prints true when only main can use the environment that holds the credential:
+# a custom branch policy whose one entry is the branch main. Otherwise any pull request could change its
+# own workflow to use the environment and read it. "Protected branches" is not enough: it admits every
+# protected branch, and every branch while none is protected.
 environment_limited() {
   local name=$1 policy
   policy=$(gh api "repos/$name/environments/$ENVIRONMENT" --jq '
-    if .deployment_branch_policy == null then "none"
-    elif .deployment_branch_policy.protected_branches then "protected"
-    else "custom" end' 2>/dev/null) || policy=unknown
+    .deployment_branch_policy |
+    if . == null then "none"
+    elif .custom_branch_policies == true and .protected_branches != true then "custom"
+    else "protected" end' 2>/dev/null) || policy=unknown
   case $policy in
-    protected) echo true ;;
     custom)
       gh api "repos/$name/environments/$ENVIRONMENT/deployment-branch-policies" \
         --jq '[.branch_policies[] | "\(.type // "branch"):\(.name)"] == ["branch:main"]' 2>/dev/null || echo false

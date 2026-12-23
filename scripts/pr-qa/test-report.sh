@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # Tests the texts of the QA pass (docs/PR-QA.md) in a temporary copy, so a pass in build/pr-qa is left
 # alone: the brief, the verdict of a report, the comment when there is no report or no credential, the
-# exit status of the post step, and that no credential and no mention reaches a comment.
+# exit status of the post step, and that no credential and no mention reaches a comment. With a fake gh
+# it tests which branch policies of the pr-qa environment the check step counts as main only.
 #   scripts/pr-qa/test-report.sh
 # The patterns below are regular expressions, so $ and backticks in them stay as they are.
 # shellcheck disable=SC2016
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+command -v jq >/dev/null || {
+  echo "test-report: jq stands in for the --jq of gh; install it" >&2
+  exit 2
+}
 # The settings of a real pass must not change what these checks see.
 unset PR_QA_SOURCE PR_QA_NOT_ON_MAIN PR_QA_NO_CREDENTIAL PR_QA_OPEN_ENVIRONMENT PR_QA_CODEX_LOCAL_ONLY PR_QA_ARTIFACT_URL
 work=$(mktemp -d)
@@ -138,6 +143,60 @@ report comment claude >/dev/null
 size=$(wc -c <"$state/comment.md" | tr -d ' ')
 if [ "$size" -lt 65536 ]; then pass "a long report still fits in a comment ($size bytes)"; else fail "the comment has $size bytes"; fi
 has "a long report says where it was cut" 'The report is cut here' "$state/comment.md"
+
+# A fake gh for the check step: it answers from the files in $work/gh, and its --jq goes through jq.
+mkdir -p "$work/bin" "$work/gh"
+cat >"$work/bin/gh" <<'GH'
+#!/usr/bin/env bash
+set -euo pipefail
+name=""
+case "$1 ${2:-}" in
+  "pr view") name=pr ;;
+  "api "*/artifacts) name=artifacts ;;
+  "api "*/deployment-branch-policies) name=policies ;;
+  "api "*/environments/*) name=environment ;;
+esac
+filter=.
+while [ $# -gt 0 ]; do
+  if [ "$1" = --jq ]; then
+    filter=$2
+    shift
+  fi
+  shift
+done
+if [ -z "$name" ] || [ ! -f "$FAKE_GH/$name.json" ]; then
+  echo "gh: Not Found (HTTP 404)" >&2
+  exit 1
+fi
+jq -r "$filter" "$FAKE_GH/$name.json"
+GH
+chmod +x "$work/bin/gh"
+head_sha=0123456789abcdef0123456789abcdef01234567
+printf '{"state": "OPEN", "isDraft": false, "isCrossRepository": false, "headRefOid": "%s"}\n' "$head_sha" >"$work/gh/pr.json"
+printf '{"artifacts": [{"name": "pr-qa-app", "expired": false}]}\n' >"$work/gh/artifacts.json"
+
+# limited NAME WANT ENVIRONMENT [POLICIES] runs the check step with the environment's settings and its
+# branch policies as GitHub returns them, and checks whether it counts them as main only.
+limited() {
+  local output
+  rm -f "$work/gh/environment.json" "$work/gh/policies.json"
+  if [ -n "$3" ]; then printf '%s\n' "$3" >"$work/gh/environment.json"; fi
+  if [ -n "${4:-}" ]; then printf '{"total_count": 1, "branch_policies": %s}\n' "$4" >"$work/gh/policies.json"; fi
+  output=$(PATH="$work/bin:$PATH" FAKE_GH=$work/gh PR_QA_HEAD_SHA=$head_sha PR_QA_RUN_ID=1 \
+    "$work/scripts/pr-qa/run.sh" --pr 7 --repo example/nightagent --only check 2>&1)
+  equals "$1" "$(grep -E '^(go|limited)=' <<<"$output" | tr '\n' ' ')" "go=true limited=$2 "
+}
+custom='{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}'
+limited "a custom policy of the branch main alone is main only" true "$custom" '[{"name": "main", "type": "branch"}]'
+limited "the protected branches are not main only" false \
+  '{"deployment_branch_policy": {"protected_branches": true, "custom_branch_policies": false}}'
+limited "a custom policy with another branch is not main only" false "$custom" \
+  '[{"name": "main", "type": "branch"}, {"name": "release", "type": "branch"}]'
+limited "a pattern that matches main is not main only" false "$custom" '[{"name": "mai*", "type": "branch"}]'
+limited "a tag called main is not the branch main" false "$custom" '[{"name": "main", "type": "tag"}]'
+limited "a custom policy without branches is not main only" false "$custom"
+limited "an environment that serves every branch is not main only" false '{"deployment_branch_policy": null}'
+limited "an environment that cannot be read is not main only" false ""
 
 if [ "$failures" -gt 0 ]; then
   echo "test-report: $failures check(s) failed" >&2
