@@ -38,6 +38,8 @@
   let answerVersion = 0;
   let activeFetcher: Fetcher | null = null;
   let version = 0;
+  let appliedVersion = 0;
+  let active = true;
   let actionsElement: HTMLDivElement;
   let previousFinished: boolean | undefined;
 
@@ -55,15 +57,20 @@
     if (!runID || !stepName) readRoute();
     if (!runID || !stepName) return;
     const request = ++version;
+    const id = runID;
+    const name = stepName;
     if (!run) loading = true;
     try {
-      const next = await getRoutedRun(runID, fetcher);
-      if (request !== version) return;
+      const next = await getRoutedRun(id, fetcher);
+      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+      appliedVersion = request;
       run = next;
-      step = next?.steps.find((item) => item.name === stepName) ?? null;
-      error = '';
-    } catch (caught) { if (request === version) error = caught instanceof Error ? caught.message : String(caught); }
-    finally { if (request === version) loading = false; }
+      step = next?.steps.find((item) => item.name === name) ?? null;
+      error = ''; loading = false;
+    } catch (caught) {
+      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+      appliedVersion = request; error = caught instanceof Error ? caught.message : String(caught); loading = false;
+    }
   }
 
   async function refresh() {
@@ -72,9 +79,12 @@
     const name = stepName;
     try {
       const latest = await getRoutedRun(id, fetcher);
-      if (request !== version || id !== runID || name !== stepName) return;
-      run = latest; step = latest?.steps.find((item) => item.name === name) ?? null; error = '';
-    } catch (caught) { if (request === version && id === runID && name === stepName) error = caught instanceof Error ? caught.message : String(caught); }
+      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+      appliedVersion = request; run = latest; step = latest?.steps.find((item) => item.name === name) ?? null; error = ''; loading = false;
+    } catch (caught) {
+      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+      appliedVersion = request; error = caught instanceof Error ? caught.message : String(caught); loading = false;
+    }
   }
 
   async function act(action: 'cancel' | 'retry' | 'rerun' | 'report') {
@@ -112,11 +122,12 @@
   }
 
   onMount(() => {
+    active = true;
     readRoute();
     const hash = () => readRoute();
     window.addEventListener('hashchange', hash);
     const timer = poll ? window.setInterval(refresh, 1_500) : undefined;
-    return () => { version++; window.removeEventListener('hashchange', hash); if (timer !== undefined) window.clearInterval(timer); };
+    return () => { active = false; window.removeEventListener('hashchange', hash); if (timer !== undefined) window.clearInterval(timer); };
   });
 
   $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; readRoute(); void load(); }

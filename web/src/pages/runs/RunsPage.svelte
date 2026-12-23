@@ -21,6 +21,8 @@
   let activeFetcher: Fetcher | null = null;
   let version = 0;
   let refreshVersion = 0;
+  let appliedRefreshVersion = 0;
+  let active = true;
 
   const merge = (incoming: Run[]) => {
     const map = new Map(runs.map((run) => [run.id, run]));
@@ -46,9 +48,11 @@
     const request = ++refreshVersion;
     try {
       const next = await getStatus(fetcher);
-      if (request === refreshVersion) { merge(next.runs); error = ''; }
+      if (!active || request <= appliedRefreshVersion) return;
+      appliedRefreshVersion = request; merge(next.runs); error = '';
     } catch (caught) {
-      if (request === refreshVersion) error = caught instanceof Error ? caught.message : String(caught);
+      if (!active || request <= appliedRefreshVersion) return;
+      appliedRefreshVersion = request; error = caught instanceof Error ? caught.message : String(caught);
     }
   }
 
@@ -68,8 +72,9 @@
   }
 
   onMount(() => {
+    active = true;
     const timer = poll ? window.setInterval(refresh, 1_500) : undefined;
-    return () => { refreshVersion++; if (timer !== undefined) window.clearInterval(timer); };
+    return () => { active = false; if (timer !== undefined) window.clearInterval(timer); };
   });
 
   $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; refreshVersion++; void load(true); }

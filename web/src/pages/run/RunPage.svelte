@@ -29,6 +29,8 @@
   let tab: 'steps' | 'events' = 'steps';
   let confirmingCancel = false;
   let version = 0;
+  let appliedVersion = 0;
+  let active = true;
   let activeFetcher: Fetcher | null = null;
   let headingElement: HTMLHeadingElement;
   let actionsElement: HTMLDivElement;
@@ -45,13 +47,16 @@
     if (!runID) readRoute();
     if (!runID) return;
     const request = ++version;
+    const id = runID;
     if (!run) loading = true;
     try {
-      const next = await getRoutedRun(runID, fetcher);
-      if (request === version) { run = next; error = ''; }
+      const next = await getRoutedRun(id, fetcher);
+      if (!active || request <= appliedVersion || id !== runID) return;
+      appliedVersion = request; run = next; error = ''; loading = false;
     } catch (caught) {
-      if (request === version) error = caught instanceof Error ? caught.message : String(caught);
-    } finally { if (request === version) loading = false; }
+      if (!active || request <= appliedVersion || id !== runID) return;
+      appliedVersion = request; error = caught instanceof Error ? caught.message : String(caught); loading = false;
+    }
   }
 
   async function refresh() {
@@ -59,10 +64,12 @@
     const id = runID;
     try {
       const next = await getRoutedRun(id, fetcher);
-      if (request !== version || id !== runID) return;
-      run = next;
-      error = '';
-    } catch (caught) { if (request === version && id === runID) error = caught instanceof Error ? caught.message : String(caught); }
+      if (!active || request <= appliedVersion || id !== runID) return;
+      appliedVersion = request; run = next; error = ''; loading = false;
+    } catch (caught) {
+      if (!active || request <= appliedVersion || id !== runID) return;
+      appliedVersion = request; error = caught instanceof Error ? caught.message : String(caught); loading = false;
+    }
   }
 
   async function act(key: string, action: () => Promise<unknown>) {
@@ -106,11 +113,12 @@
   }
 
   onMount(() => {
+    active = true;
     readRoute();
     const hash = () => readRoute();
     window.addEventListener('hashchange', hash);
     const timer = poll ? window.setInterval(refresh, 1_500) : undefined;
-    return () => { version++; window.removeEventListener('hashchange', hash); if (timer !== undefined) window.clearInterval(timer); };
+    return () => { active = false; window.removeEventListener('hashchange', hash); if (timer !== undefined) window.clearInterval(timer); };
   });
 
   $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; readRoute(); void load(); }

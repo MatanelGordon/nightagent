@@ -418,6 +418,103 @@ describe('run-flow pages', () => {
   });
 
   it.each([
+    ['Run', RunPage],
+    ['Step', StepPage],
+    ['Viewer', ReportPage],
+    ['Runs', RunsPage]
+  ] as const)('%s applies same-route poll responses in completion order', async (name, component) => {
+    const initialStep = { ...step, slug: 'initial snapshot', status: 'queued', finished: '' };
+    const initialRun = { ...run, finished: '', steps: [initialStep] };
+    const runningStep = { ...step, slug: 'running snapshot', status: 'running', finished: '' };
+    const runningRun = { ...run, finished: '', steps: [runningStep] };
+    const doneStep = { ...step, slug: 'done snapshot', status: 'done' };
+    const doneRun = { ...run, steps: [doneStep] };
+    const pollers: Array<() => Promise<void>> = [];
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
+      pollers.push(handler as () => Promise<void>);
+      return pollers.length as never;
+    });
+    let polling = false;
+    let resolveFirst!: (response: Response) => void;
+    let resolveSecond!: (response: Response) => void;
+    const first = new Promise<Response>((resolve) => { resolveFirst = resolve; });
+    const second = new Promise<Response>((resolve) => { resolveSecond = resolve; });
+    let pollCall = 0;
+    const load = vi.fn((input: RequestInfo | URL) => {
+      if (!polling) {
+        return Promise.resolve(Response.json(name === 'Runs'
+          ? { items: [initialRun], next_cursor: null }
+          : { ...status, runs: [initialRun] }));
+      }
+      if (name === 'Runs' && String(input).includes('/api/runs?')) {
+        return Promise.resolve(Response.json({ items: [initialRun], next_cursor: null }));
+      }
+      return ++pollCall === 1 ? first : second;
+    });
+    window.location.hash = name === 'Run'
+      ? `#run/${run.id}`
+      : name === 'Step' ? `#step/${run.id}/${step.name}` : `#report/${run.id}/${step.name}`;
+    const view = name === 'Run'
+      ? render(RunPage, { fetcher: load, poll: true })
+      : name === 'Step'
+        ? render(StepPage, { fetcher: load, poll: true, connect: () => (async function* () {})() })
+        : render(component, { fetcher: load, poll: true });
+    await screen.findByText(name === 'Viewer' ? 'initial snapshot' : name === 'Runs' ? run.id : name === 'Run' ? run.id : step.name);
+
+    polling = true;
+    const firstPoll = pollers[0]();
+    const secondPoll = pollers[0]();
+    await waitFor(() => expect(pollCall).toBe(2));
+    resolveFirst(Response.json({ ...status, runs: [runningRun] }));
+    await firstPoll;
+    if (name === 'Viewer') await screen.findByRole('heading', { name: 'running snapshot' });
+    else if (name === 'Runs') await screen.findByRole('img', { name: 'running' });
+    else await waitFor(() => expect(view.container.querySelector('header [role="status"]')).toHaveTextContent('Running'));
+
+    resolveSecond(Response.json({ ...status, runs: [doneRun] }));
+    await secondPoll;
+    if (name === 'Viewer') await screen.findByRole('heading', { name: 'done snapshot' });
+    else if (name === 'Runs') await screen.findByRole('img', { name: 'done' });
+    else await waitFor(() => expect(view.container.querySelector('header [role="status"]')).toHaveTextContent('Done'));
+    view.unmount();
+  });
+
+  it.each([
+    ['Run', RunPage],
+    ['Step', StepPage],
+    ['Viewer', ReportPage]
+  ] as const)('%s ends loading when its initial load is slower than the first poll', async (name, component) => {
+    const pollers: Array<() => Promise<void>> = [];
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
+      pollers.push(handler as () => Promise<void>);
+      return pollers.length as never;
+    });
+    let finishInitial!: (response: Response) => void;
+    const initial = new Promise<Response>((resolve) => { finishInitial = resolve; });
+    let polling = false;
+    const load = vi.fn(() => polling ? Promise.resolve(Response.json({ ...status, runs: [run] })) : initial);
+    window.location.hash = name === 'Run'
+      ? `#run/${run.id}`
+      : name === 'Step' ? `#step/${run.id}/${step.name}` : `#report/${run.id}/${step.name}`;
+    const view = name === 'Run'
+      ? render(RunPage, { fetcher: load, poll: true })
+      : name === 'Step'
+        ? render(StepPage, { fetcher: load, poll: true, connect: () => (async function* () {})() })
+        : render(component, { fetcher: load, poll: true });
+    await waitFor(() => expect(load).toHaveBeenCalled());
+
+    polling = true;
+    await pollers[0]();
+    finishInitial(Response.json({ ...status, runs: [run] }));
+    await initial;
+
+    await waitFor(() => expect(view.container.querySelector('[data-route]')).toHaveAttribute('aria-busy', 'false'));
+    view.unmount();
+  });
+
+  it.each([
     [{ state: 'cut', limit_mb: 200 }, 'Stored up to 200 MB of an attempt, cut on '],
     [{ state: 'removed', keep_days: 7 }, 'Removed after 7 days, on ']
   ] as const)('shows the timestamp of %s output before opening Details', async (output, prefix) => {

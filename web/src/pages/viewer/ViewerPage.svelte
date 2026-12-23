@@ -23,6 +23,8 @@
   let loading = true;
   let error = '';
   let version = 0;
+  let appliedVersion = 0;
+  let active = true;
   let activeFetcher = fetcher;
   let pageElement: HTMLElement;
 
@@ -46,16 +48,21 @@
     if (!runID) readRoute();
     if (!runID) return;
     const request = ++version;
+    const id = runID;
+    const name = stepName;
     if (!run) loading = true;
     try {
-      const next = await getRoutedRun(runID, fetcher);
-      if (request !== version) return;
+      const next = await getRoutedRun(id, fetcher);
+      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+      appliedVersion = request;
       run = next;
-      step = kind === 'night' ? null : next?.steps.find((item) => item.name === stepName) ?? null;
-      error = '';
-    } catch (caught) { if (request === version) error = caught instanceof Error ? caught.message : String(caught); }
-    finally { if (request === version) loading = false; }
-    if (request === version) await restoreViewFocus();
+      step = kind === 'night' ? null : next?.steps.find((item) => item.name === name) ?? null;
+      error = ''; loading = false;
+      await restoreViewFocus();
+    } catch (caught) {
+      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+      appliedVersion = request; error = caught instanceof Error ? caught.message : String(caught); loading = false;
+    }
   }
 
   function rememberViewFocus(event: MouseEvent, view: StepView) {
@@ -78,9 +85,12 @@
     const name = stepName;
     try {
       const next = await getRoutedRun(id, fetcher);
-      if (request !== version || id !== runID || name !== stepName) return;
-      run = next; step = kind === 'night' ? null : next?.steps.find((item) => item.name === name) ?? null; error = '';
-    } catch (caught) { if (request === version && id === runID && name === stepName) error = caught instanceof Error ? caught.message : String(caught); }
+      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+      appliedVersion = request; run = next; step = kind === 'night' ? null : next?.steps.find((item) => item.name === name) ?? null; error = ''; loading = false;
+    } catch (caught) {
+      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+      appliedVersion = request; error = caught instanceof Error ? caught.message : String(caught); loading = false;
+    }
   }
 
   function adoptLinks(event: Event) {
@@ -103,6 +113,7 @@
   }
 
   onMount(() => {
+    active = true;
     document.body.classList.add('viewing');
     readRoute();
     const hash = () => readRoute();
@@ -110,7 +121,7 @@
     window.addEventListener('hashchange', hash);
     document.addEventListener('visibilitychange', visible);
     const timer = poll ? window.setInterval(visible, 1_500) : undefined;
-    return () => { version++; document.body.classList.remove('viewing'); window.removeEventListener('hashchange', hash); document.removeEventListener('visibilitychange', visible); if (timer !== undefined) window.clearInterval(timer); };
+    return () => { active = false; document.body.classList.remove('viewing'); window.removeEventListener('hashchange', hash); document.removeEventListener('visibilitychange', visible); if (timer !== undefined) window.clearInterval(timer); };
   });
 
   $: if (fetcher !== activeFetcher) { activeFetcher = fetcher; void load(); }
