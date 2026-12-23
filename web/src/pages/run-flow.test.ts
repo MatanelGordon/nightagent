@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import RunPage from './run/RunPage.svelte';
 import { graphForRun } from './run/graph';
 import RunsPage from './runs/RunsPage.svelte';
@@ -22,7 +22,7 @@ const run = { id: '2026-12-21_2239', started: '2026-12-21T22:39:02Z', finished: 
 const status = { runs: [run], next: '2026-12-22T22:39:00Z', timezone: 'UTC', healthy: true, schedule: { start: '22:39', stop_after: '06:00' }, recurring: { enabled: true, next_at: '2026-12-22T06:30:00Z', waiting_count: 1, problem_count: 0 }, queue: { entries: 5, chains: 2, joins: 1 } };
 
 function fetcher(body: unknown = status, ok = true) {
-  return vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(ok ? (
+  return vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify(ok ? (
     body && typeof body === 'object' && 'id' in body && String(input).includes('/api/status')
       ? { ...status, runs: [body] }
       : body
@@ -31,7 +31,15 @@ function fetcher(body: unknown = status, ok = true) {
   }));
 }
 
-afterEach(() => { window.location.hash = ''; vi.restoreAllMocks(); });
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+});
+
+afterEach(() => { window.location.hash = ''; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('run-flow pages', () => {
   it('lays out joined runs by graph depth and keeps older runs in chain order', () => {
@@ -154,6 +162,56 @@ describe('run-flow pages', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
+  it('moves focus when live Run and Step controls disappear on completion', async () => {
+    const liveStep = { ...step, status: 'running', finished: '' };
+    const liveRun = { ...run, finished: '', steps: [liveStep] };
+    const doneStep = { ...liveStep, status: 'done', finished: '2026-12-21T22:45:52Z' };
+    const doneRun = { ...run, steps: [doneStep] };
+
+    window.location.hash = `#run/${run.id}`;
+    const runView = render(RunPage, { fetcher: fetcher(liveRun), poll: false });
+    const runCancel = await screen.findByRole('button', { name: 'Cancel' });
+    runCancel.focus();
+    expect(runCancel).toHaveFocus();
+    await runView.rerender({ fetcher: fetcher(doneRun), poll: false });
+    await waitFor(() => expect(screen.getByRole('heading', { name: run.id })).toHaveFocus());
+    runView.unmount();
+
+    window.location.hash = `#step/${run.id}/${step.name}`;
+    const stepView = render(StepPage, { fetcher: fetcher(liveRun), poll: false, connect: () => (async function* () {})() });
+    const stepCancel = await screen.findByRole('button', { name: 'Cancel' });
+    stepCancel.focus();
+    expect(stepCancel).toHaveFocus();
+    await stepView.rerender({ fetcher: fetcher(doneRun), poll: false, connect: () => (async function* () {})() });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus());
+  });
+
+  it('cancels active run steps from descendants back to their parents', async () => {
+    const liveRun = {
+      ...run,
+      finished: '',
+      steps: [
+        { ...step, name: '1a-parent.md', status: 'running', finished: '' },
+        { ...step, name: '2a-child.md', status: 'queued', finished: '' },
+        { ...step, name: '3a-grandchild.md', status: 'queued', finished: '' }
+      ]
+    };
+    const load = fetcher(liveRun);
+    window.location.hash = `#run/${run.id}`;
+    render(RunPage, { fetcher: load, poll: false });
+    await screen.findByRole('heading', { name: run.id });
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel active steps' }));
+
+    await waitFor(() => expect(load.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(3));
+    expect(load.mock.calls.filter(([, init]) => init?.method === 'POST').map(([input]) => decodeURIComponent(String(input)))).toEqual([
+      expect.stringMatching(/\/3a-grandchild\.md\/cancel$/),
+      expect.stringMatching(/\/2a-child\.md\/cancel$/),
+      expect.stringMatching(/\/1a-parent\.md\/cancel$/)
+    ]);
+  });
+
   it('does not reinterpret a Logs route as a run or step while leaving the page', async () => {
     for (const [kind, route, logsRoute] of [
       ['run', `#run/${run.id}`, `#logs/run/${run.id}`],
@@ -177,6 +235,53 @@ describe('run-flow pages', () => {
   });
 
   it.each([
+    ['Run', RunPage, (candidate: typeof run) => `#run/${candidate.id}`, (candidate: typeof run) => candidate.id],
+    ['Step', StepPage, (candidate: typeof run) => `#step/${candidate.id}/${candidate.steps[0].name}`, (candidate: typeof run) => candidate.steps[0].name],
+    ['Viewer', ReportPage, (candidate: typeof run) => `#report/${candidate.id}/${candidate.steps[0].name}`, (candidate: typeof run) => candidate.steps[0].slug]
+  ] as const)('%s ignores a poll response from the previous route', async (_name, _component, routeFor, headingFor) => {
+    const older = { ...run, id: 'run-a', steps: [{ ...step, name: '1a-old.md', slug: 'old step' }] };
+    const current = { ...run, id: 'run-b', steps: [{ ...step, name: '1a-current.md', slug: 'current step' }] };
+    const pollers: Array<() => void> = [];
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
+      pollers.push(handler as () => void);
+      return pollers.length as never;
+    });
+    let stalled = false;
+    let finishPoll!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finishPoll = resolve; });
+    const load = vi.fn(() => {
+      if (stalled) return pending;
+      const candidate = window.location.hash.includes(current.id) ? current : older;
+      return Promise.resolve(Response.json({ ...status, runs: [candidate] }));
+    });
+    window.location.hash = routeFor(older);
+    const view = _name === 'Step'
+      ? render(StepPage, { fetcher: load, poll: true, connect: () => (async function* () {})() })
+      : _name === 'Run'
+        ? render(RunPage, { fetcher: load, poll: true })
+        : render(ReportPage, { fetcher: load, poll: true });
+    await screen.findByRole('heading', { name: headingFor(older) });
+
+    const callsBeforePoll = load.mock.calls.length;
+    stalled = true;
+    if (_name === 'Viewer') document.dispatchEvent(new Event('visibilitychange'));
+    else pollers.forEach((poller) => poller());
+    await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(callsBeforePoll));
+    stalled = false;
+    window.location.hash = routeFor(current);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await screen.findByRole('heading', { name: headingFor(current) });
+    finishPoll(Response.json({ ...status, runs: [older] }));
+    await pending;
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+
+    expect(screen.getByRole('heading', { name: headingFor(current) })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: headingFor(older) })).not.toBeInTheDocument();
+    view.unmount();
+  });
+
+  it.each([
     [{ state: 'cut', limit_mb: 200 }, 'Stored up to 200 MB of an attempt, cut on '],
     [{ state: 'removed', keep_days: 7 }, 'Removed after 7 days, on ']
   ] as const)('shows the timestamp of %s output before opening Details', async (output, prefix) => {
@@ -196,6 +301,35 @@ describe('run-flow pages', () => {
     const details = screen.getByRole('tabpanel', { name: 'Details' });
     expect(within(details).getByText('abc12345')).toBeVisible();
     expect(within(details).getByRole('list', { name: 'Step timeline' })).toBeVisible();
+  });
+
+  it('Step retries a missing answer and reloads it for a newer attempt', async () => {
+    window.location.hash = `#step/${run.id}/${step.name}`;
+    let currentStep = { ...step, status: 'running', attempts: 1, finished: '' };
+    let storedAnswer = '';
+    const nextFetcher = () => vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/results/')) {
+        return storedAnswer
+          ? new Response(storedAnswer)
+          : new Response('answer not written yet', { status: 404 });
+      }
+      return Response.json({ ...status, runs: [{ ...run, finished: currentStep.finished, steps: [currentStep] }] });
+    });
+    const view = render(StepPage, { fetcher: nextFetcher(), poll: false, connect: () => (async function* () {})() });
+    await screen.findByRole('heading', { name: step.name });
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Answer' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('answer not written yet');
+
+    currentStep = { ...currentStep, status: 'done', finished: '2026-12-21T22:45:52Z' };
+    storedAnswer = 'first answer';
+    await view.rerender({ fetcher: nextFetcher(), poll: false, connect: () => (async function* () {})() });
+    expect(await screen.findByText('first answer')).toBeVisible();
+
+    currentStep = { ...currentStep, attempts: 2, finished: '2026-12-21T22:55:52Z' };
+    storedAnswer = 'second answer';
+    await view.rerender({ fetcher: nextFetcher(), poll: false, connect: () => (async function* () {})() });
+    expect(await screen.findByText('second answer')).toBeVisible();
+    expect(screen.queryByText('first answer')).not.toBeInTheDocument();
   });
 
   it('Step offers Run again beside Retry and disables it when history was removed', async () => {

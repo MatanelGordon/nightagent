@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import LiveLogViewer from './LiveLogViewer.svelte';
@@ -44,11 +44,39 @@ describe('LiveLogViewer', () => {
     expect(screen.getByText('2 of 2')).toBeVisible();
   });
 
+  it('labels a combined multi-attempt log without offering inactive controls', () => {
+    render(LiveLogViewer, { run: 'run', step: 'step', attempts: 3, currentAttempt: 3, connect: () => events(), reconnect: false });
+    const attempts = screen.getByRole('group', { name: 'Attempts' });
+    expect(attempts).toHaveTextContent('Attempts 1–3 · combined log');
+    expect(within(attempts).queryByRole('button')).not.toBeInTheDocument();
+  });
+
   it('uses alert semantics when the stream fails and announces an empty completed log', async () => {
     async function* failed(): AsyncGenerator<SSEEvent> { throw new Error('stream unavailable'); }
     const view = render(LiveLogViewer, { run: 'run', step: 'step', connect: failed, reconnect: false });
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('stream unavailable'));
     await view.rerender({ run: 'run', step: 'step', connect: () => events(), reconnect: false, finished: true });
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('This step has no log output'));
+  });
+
+  it('aborts obsolete streams and does not wait for a finished empty stream to close', async () => {
+    const signals: AbortSignal[] = [];
+    const connect = vi.fn((_endpoint: string, options: { signal?: AbortSignal }) => {
+      if (options.signal) signals.push(options.signal);
+      return (async function* () {
+        await new Promise<void>((resolve) => options.signal?.addEventListener('abort', () => resolve(), { once: true }));
+      })();
+    });
+    const view = render(LiveLogViewer, { run: 'run', step: 'first', connect, reconnect: false });
+    await waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
+
+    await view.rerender({ run: 'run', step: 'second', connect, reconnect: false });
+    await waitFor(() => expect(signals[0]?.aborted).toBe(true));
+    expect(signals[1]?.aborted).toBe(false);
+
+    await view.rerender({ run: 'run', step: 'second', connect, reconnect: false, finished: true });
+    expect(await screen.findByRole('status')).toHaveTextContent('This step has no log output');
+    view.unmount();
+    expect(signals.at(-1)?.aborted).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getRoutedRun, graphFor, type Run } from './run-data';
+import { getRoutedRun, graphFor, maxAttempts, type Run } from './run-data';
 
 const run: Run = {
   id: 'night', started: '2026-12-21T22:39:02Z', finished: '', stop: '', cutoff: '', paused: false,
@@ -20,5 +20,10 @@ describe('run graph data', () => {
   it('does not request a detail that cannot exist on an empty service', async () => {
     const fetcher = async () => new Response(JSON.stringify({ runs: [], next: '', timezone: 'UTC', healthy: true }));
     await expect(getRoutedRun('missing', fetcher)).resolves.toBeNull();
+  });
+
+  it('only reports a maximum attempt count when the step exposes its retry override', () => {
+    expect(maxAttempts(run.steps[0])).toBeUndefined();
+    expect(maxAttempts({ ...run.steps[0], attempts: 2, options: { max_retries: 4 } })).toBe(5);
   });
 });

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
   import Timeline from '../../lib/timeline/Timeline.svelte';
   import {
@@ -29,12 +29,15 @@
   let confirmingCancel = false;
   let version = 0;
   let activeFetcher: Fetcher | null = null;
+  let headingElement: HTMLHeadingElement;
+  let actionsElement: HTMLDivElement;
+  let previousFinished: boolean | undefined;
 
   function readRoute() {
     const route = parseHash(window.location.hash);
     if (route.id !== 'run') return;
     const next = route.params.run ?? '';
-    if (next !== runID) { runID = next; run = null; void load(); }
+    if (next !== runID) { runID = next; run = null; previousFinished = undefined; void load(); }
   }
 
   async function load() {
@@ -51,10 +54,14 @@
   }
 
   async function refresh() {
+    const request = version;
+    const id = runID;
     try {
-      run = await getRoutedRun(runID, fetcher);
+      const next = await getRoutedRun(id, fetcher);
+      if (request !== version || id !== runID) return;
+      run = next;
       error = '';
-    } catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+    } catch (caught) { if (request === version && id === runID) error = caught instanceof Error ? caught.message : String(caught); }
   }
 
   async function act(key: string, action: () => Promise<unknown>) {
@@ -66,7 +73,7 @@
 
   async function cancelActive() {
     if (!run) return;
-    const active = run.steps.filter((step) => !isTerminal(step.status));
+    const active = run.steps.filter((step) => !isTerminal(step.status)).reverse();
     await act('cancel', async () => {
       for (const step of active) await controlStep(run!.id, step.name, 'cancel', fetcher);
     });
@@ -83,6 +90,12 @@
     if (steps.length) window.location.hash = runAgainHash(run, steps);
   }
 
+  async function moveFocusOnFinish(finished: boolean) {
+    const shouldMove = previousFinished === false && finished && actionsElement?.contains(document.activeElement);
+    previousFinished = finished;
+    if (shouldMove) { await tick(); headingElement?.focus(); }
+  }
+
   onMount(() => {
     readRoute();
     const hash = () => readRoute();
@@ -92,6 +105,7 @@
   });
 
   $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; readRoute(); void load(); }
+  $: if (run) void moveFocusOnFinish(isTime(run.finished));
   $: graph = run ? graphForRun(run) : { nodes: [], edges: [], lanes: [] };
   $: failed = run?.steps.find((step) => step.status === 'failed');
   $: failedAndSkipped = run?.steps.filter((step) => ['failed', 'skipped', 'not_started'].includes(step.status)) ?? [];
@@ -115,7 +129,7 @@
     {#if error}<p class="mb-4 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">{error}</p>{/if}
     <header class="flex flex-wrap items-start gap-x-8 gap-y-4 border-b border-line pb-5">
       <div class="min-w-0 flex-1">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><h1 class="font-mono text-[18px] font-medium tracking-tight">{run.id}</h1><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /></div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><h1 bind:this={headingElement} tabindex="-1" class="font-mono text-[18px] font-medium tracking-tight">{run.id}</h1><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /></div>
         <dl class="mt-2.5 flex flex-wrap gap-x-6 gap-y-1.5 text-[12px]">
           <div class="flex gap-1.5"><dt class="text-faint">Started</dt><dd class="text-muted">{formatInstant(run.started)}</dd></div>
           <div class="flex gap-1.5"><dt class="text-faint">Finished</dt><dd class="text-muted">{isTime(run.finished) ? formatInstant(run.finished) : 'not yet'}</dd></div>
@@ -124,7 +138,7 @@
           <div class="flex gap-1.5"><dt class="text-faint">Steps</dt><dd class="text-muted"><span class="font-mono text-fg">{run.steps.filter((step) => isTerminal(step.status)).length}/{run.steps.length}</span> finished</dd></div>
         </dl>
       </div>
-      <div class="flex flex-wrap items-center gap-1">
+      <div bind:this={actionsElement} class="flex flex-wrap items-center gap-1">
         {#if failed}<Button label="Retry failed" variant="primary" disabled={!!busy || !!removedReason} onclick={() => act('retry', () => controlStep(run!.id, failed!.name, 'retry', fetcher))}><Icon name="retry" /></Button>{/if}
         <Menu label="Run again" items={runAgainItems} onselect={runAgain} />
         {#if report}<a href={`#night/${encodeURIComponent(run.id)}`} class="btn-quiet"><Icon name="reports" />Open report</a>{/if}
@@ -147,7 +161,7 @@
       <Tabs label="Run details" value={tab} tabs={[{ value: 'steps', label: 'Steps', count: run.steps.length }, { value: 'events', label: 'Events', count: events.length }]} onchange={(next) => tab = next as 'steps' | 'events'} />
       {#if tab === 'steps'}
         <div role="tabpanel" aria-label="Steps" tabindex="0" class="min-w-0"><p class="py-2.5 text-[12px] text-faint">Duration is running time; waits are usage-limit pauses</p><div class="max-w-full overflow-x-auto"><table class="tbl"><caption class="sr-only">Steps of run {run.id}. Each row opens the step.</caption><thead><tr><th scope="col">Step</th><th scope="col" class="hidden tab:table-cell">Chain</th><th scope="col">State</th><th scope="col" class="text-right">Attempts</th><th scope="col" class="hidden text-right tab:table-cell">Waits</th><th scope="col" class="hidden text-right tab:table-cell">Duration</th><th scope="col"><span class="sr-only">Report</span></th></tr></thead><tbody>
-          {#each run.steps as step (step.name)}<tr class="relative"><td><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="font-mono whitespace-nowrap text-fg after:absolute after:inset-0 hover:text-accent">{step.name}</a></td><td class="hidden font-mono text-muted tab:table-cell">{step.chain || 'default'}</td><td><Status state={stepState(step.status)} /></td><td class="text-right font-mono text-muted">{step.attempts}/{maxAttempts(step)}</td><td class="hidden text-right font-mono text-muted tab:table-cell">{step.waits || '—'}</td><td class="hidden text-right font-mono tab:table-cell">{elapsed(step.started, step.finished)}</td><td class="text-right">{#if step.report === 'ready'}<a href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="relative z-10 text-[12px] text-info hover:underline">Report</a>{:else}<span class="text-faint">—</span>{/if}</td></tr>{/each}
+          {#each run.steps as step (step.name)}<tr class="relative"><td><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="font-mono whitespace-nowrap text-fg after:absolute after:inset-0 hover:text-accent">{step.name}</a></td><td class="hidden font-mono text-muted tab:table-cell">{step.chain || 'default'}</td><td><Status state={stepState(step.status)} /></td><td class="text-right font-mono text-muted">{step.attempts}{#if maxAttempts(step) !== undefined}/{maxAttempts(step)}{/if}</td><td class="hidden text-right font-mono text-muted tab:table-cell">{step.waits || '—'}</td><td class="hidden text-right font-mono tab:table-cell">{elapsed(step.started, step.finished)}</td><td class="text-right">{#if step.report === 'ready'}<a href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="relative z-10 text-[12px] text-info hover:underline">Report</a>{:else}<span class="text-faint">—</span>{/if}</td></tr>{/each}
         </tbody></table></div></div>
       {:else}
         <div role="tabpanel" aria-label="Events" tabindex="0" class="pt-4"><div class="mb-2 flex justify-end"><a class="btn-quiet" href={`#logs/run/${encodeURIComponent(run.id)}`}>Open in Logs<Icon name="arrow" /></a></div><Timeline label={`Events of run ${run.id}`} {events} /></div>

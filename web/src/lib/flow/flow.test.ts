@@ -44,6 +44,26 @@ describe('chain flow components', () => {
     expect(screen.getByRole('list', { name: 'Run graph as a list' })).toBeVisible();
   });
 
+  it('names every dependency of a joined step in the list representation', () => {
+    const joined = [
+      { ...nodes[0], id: 'parent-one', label: 'Parent one' },
+      { ...nodes[0], id: 'parent-two', order: 1, label: 'Parent two' },
+      { ...nodes[1], id: 'join', order: 2, label: 'Join results' }
+    ];
+    render(ChainGraph, {
+      label: 'Joined run',
+      nodes: joined,
+      lanes: [{ id: 'a', label: 'Chain a' }],
+      edges: [
+        { id: 'one-join', source: 'parent-one', target: 'join' },
+        { id: 'two-join', source: 'parent-two', target: 'join' }
+      ],
+      initialView: 'list'
+    });
+    const join = screen.getByRole('listitem', { name: /join results.*after parent one and parent two/i });
+    expect(within(join).getByText('After Parent one and Parent two')).toBeVisible();
+  });
+
   it('announces an empty graph and renders the lazy canvas when populated', async () => {
     const view = render(ChainGraph, { label: 'Empty run', nodes: [], lanes: [], edges: [] });
     expect(screen.getByRole('status')).toHaveTextContent('No steps in this run');

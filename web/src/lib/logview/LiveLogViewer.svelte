@@ -26,17 +26,18 @@
   let mounted = false;
   let generation = 0;
   let signature = '';
+  let controller: AbortController | null = null;
 
   const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
   const endpoint = () => `log/${encodeURIComponent(run)}/${encodeURIComponent(step)}/stream?tail=350000`;
 
-  async function read(id: number) {
+  async function read(id: number, signal: AbortSignal) {
     loading = true;
     ended = false;
     error = '';
     do {
       try {
-        for await (const event of connect(endpoint(), { lastEventID })) {
+        for await (const event of connect(endpoint(), { lastEventID, signal })) {
           if (!mounted || id !== generation) return;
           if (event.id && event.id === lastEventID) continue;
           if (event.id) lastEventID = event.id;
@@ -54,7 +55,7 @@
         ended = true;
         if (!reconnect || finished) return;
       } catch (caught) {
-        if (!mounted || id !== generation) return;
+        if (!mounted || id !== generation || signal.aborted) return;
         loading = false;
         error = caught instanceof Error ? caught.message : String(caught);
         if (!reconnect) return;
@@ -64,19 +65,21 @@
   }
 
   function restart() {
+    controller?.abort();
+    controller = new AbortController();
     generation += 1;
     fullText = '';
     lastEventID = undefined;
     query = '';
     match = 0;
-    void read(generation);
+    void read(generation, controller.signal);
   }
 
   onMount(() => {
     mounted = true;
     signature = `${run}\0${step}\0${finished}\0${String(connect)}`;
     restart();
-    return () => { mounted = false; generation += 1; };
+    return () => { mounted = false; generation += 1; controller?.abort(); };
   });
 
   $: {
@@ -123,10 +126,8 @@
       <IconButton label="Next match" icon="chevron" onclick={() => moveMatch(1)} />
     </div>
     {#if attempts > 1}
-      <div class="seg" role="group" aria-label="Attempt">
-        {#each Array.from({ length: attempts }, (_, index) => index + 1) as attempt}
-          <button type="button" class="seg-item" aria-pressed={attempt === currentAttempt}>Attempt {attempt}</button>
-        {/each}
+      <div class="rounded-ctl border border-line px-2 py-1 text-[11px] text-muted" role="group" aria-label="Attempts" title={`Latest attempt ${currentAttempt}`}>
+        Attempts 1–{attempts} · combined log
       </div>
     {/if}
     <div class="ml-auto flex items-center gap-0.5">
@@ -141,10 +142,10 @@
   </div>
   {#if error}
     <p class="p-4 text-bad" role="alert">{error}</p>
+  {:else if finished && !lines.length}
+    <p class="p-4 text-muted" role="status">This step has no log output</p>
   {:else if loading && !lines.length}
     <p class="p-4 text-muted" role="status">Connecting to the live log</p>
-  {:else if ended && finished && !lines.length}
-    <p class="p-4 text-muted" role="status">This step has no log output</p>
   {:else if ended && !lines.length}
     <p class="p-4 text-muted" role="status">Waiting for log output</p>
   {/if}
