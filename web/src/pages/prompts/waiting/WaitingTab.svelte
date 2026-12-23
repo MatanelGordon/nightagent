@@ -18,6 +18,7 @@
   let filter = '';
   let selected = '';
   let originalContent = '';
+  let frontMatter = '';
   let body = '';
   let model = '';
   let maxRetries = '';
@@ -29,15 +30,16 @@
   let editorError = '';
   let deleteOpen = false;
   let leaveOpen = false;
-  let pendingHash = '';
+  let pendingLeave: (() => void) | null = null;
 
   // Every field is named here, so a legacy-mode $: reruns on each keystroke (a call to content() would hide them).
-  $: dirty = selected !== '' && compose(model, maxRetries, timeout, workdir, body) !== originalContent;
+  $: dirty = selected !== '' && compose(frontMatter, model, maxRetries, timeout, workdir, body) !== originalContent;
   $: visible = (waiting?.items ?? []).filter((item) => `${item.name}\n${item.title}`.toLowerCase().includes(filter.trim().toLowerCase()));
 
   function splitContent(value: string) {
     const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(value);
     const front = match?.[1] ?? '';
+    frontMatter = front;
     body = match?.[2] ?? value;
     model = /^model:\s*(.*)$/m.exec(front)?.[1]?.trim() ?? '';
     maxRetries = /^max_retries:\s*(.*)$/m.exec(front)?.[1]?.trim() ?? '';
@@ -45,16 +47,25 @@
     workdir = /^workdir:\s*(.*)$/m.exec(front)?.[1]?.trim() ?? '';
   }
 
-  function compose(model: string, maxRetries: string, timeout: string, workdir: string, body: string) {
-    const front = [
-      model && `model: ${model}`,
-      maxRetries !== '' && `max_retries: ${maxRetries}`,
-      timeout && `timeout: ${timeout}`,
-      workdir && `workdir: ${workdir}`
-    ].filter(Boolean);
-    return front.length ? `---\n${front.join('\n')}\n---\n${body}` : body;
+  function setFrontMatterField(front: string, key: string, value: string) {
+    const lines = front ? front.split(/\r?\n/) : [];
+    const index = lines.findIndex((line) => new RegExp(`^${key}:\\s*`).test(line));
+    const current = index === -1 ? '' : lines[index].replace(new RegExp(`^${key}:\\s*`), '').trim();
+    if (current === value) return front;
+    if (index !== -1) {
+      if (value === '') lines.splice(index, 1);
+      else lines[index] = `${key}: ${value}`;
+    } else if (value !== '') lines.push(`${key}: ${value}`);
+    return lines.join('\n');
   }
-  function content() { return compose(model, maxRetries, timeout, workdir, body); }
+  function compose(front: string, model: string, maxRetries: string, timeout: string, workdir: string, body: string) {
+    front = setFrontMatterField(front, 'model', model);
+    front = setFrontMatterField(front, 'max_retries', maxRetries);
+    front = setFrontMatterField(front, 'timeout', timeout);
+    front = setFrontMatterField(front, 'workdir', workdir);
+    return front ? `---\n${front}\n---\n${body}` : body;
+  }
+  function content() { return compose(frontMatter, model, maxRetries, timeout, workdir, body); }
 
   function markdown(value: string) {
     const inline = (line: string) => line
@@ -118,16 +129,27 @@
 
   function discard() { splitContent(originalContent); message = 'Draft discarded.'; }
   function beforeUnload(event: BeforeUnloadEvent) { if (dirty) event.preventDefault(); }
+  export function requestLeave(action: () => void) {
+    if (!dirty) { action(); return; }
+    pendingLeave = action;
+    leaveOpen = true;
+  }
   function interceptNavigation(event: MouseEvent) {
     if (!dirty || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href^="#"]');
     if (!anchor || anchor.hash === window.location.hash) return;
     event.preventDefault();
     event.stopPropagation();
-    pendingHash = anchor.hash;
-    leaveOpen = true;
+    requestLeave(() => { window.location.hash = anchor.hash; });
   }
-  function leave() { originalContent = content(); leaveOpen = false; window.location.hash = pendingHash; }
+  function cancelLeave() { pendingLeave = null; leaveOpen = false; }
+  function leave() {
+    originalContent = content();
+    leaveOpen = false;
+    const action = pendingLeave;
+    pendingLeave = null;
+    action?.();
+  }
 
   onMount(() => {
     window.addEventListener('beforeunload', beforeUnload);
@@ -135,7 +157,7 @@
   });
 </script>
 
-<svelte:window on:click|capture={interceptNavigation} on:keydown={(event) => { if (event.key === 'Escape') { deleteOpen = false; leaveOpen = false; } }} />
+<svelte:window on:click|capture={interceptNavigation} on:keydown={(event) => { if (event.key === 'Escape') { deleteOpen = false; cancelLeave(); } }} />
 
 <section class="mt-5" aria-labelledby="waiting-heading" aria-busy={loading}>
   <div class="flex flex-wrap items-start gap-3">
@@ -169,7 +191,7 @@
 
       {#if selected}
         <section class="flex min-w-0 flex-col desk:min-h-0" aria-labelledby="prompt-editor-title">
-          <header class="flex min-h-14 items-center gap-2 border-b border-line px-4 py-2 tab:px-6"><button type="button" class="btn-icon desk:hidden" aria-label="Back to waiting files" on:click={() => selected = ''}>←</button><div class="min-w-0 flex-1"><h3 id="prompt-editor-title" class="truncate font-mono text-[14px] font-medium">{selected}</h3><p class="st"><i class={`dot ${dirty ? 'bg-accent' : 'bg-ok'}`}></i>{dirty ? 'Unsaved changes' : 'Saved'}</p></div><button type="button" class="btn-quiet" on:click={() => deleteOpen = true}>Delete</button><button type="button" class="btn-primary" disabled={!dirty || saving} on:click={save}>Save</button></header>
+          <header class="flex min-h-14 items-center gap-2 border-b border-line px-4 py-2 tab:px-6"><button type="button" class="btn-icon desk:hidden" aria-label="Back to waiting files" on:click={() => requestLeave(() => selected = '')}>←</button><div class="min-w-0 flex-1"><h3 id="prompt-editor-title" class="truncate font-mono text-[14px] font-medium">{selected}</h3><p class="st"><i class={`dot ${dirty ? 'bg-accent' : 'bg-ok'}`}></i>{dirty ? 'Unsaved changes' : 'Saved'}</p></div><button type="button" class="btn-quiet" on:click={() => deleteOpen = true}>Delete</button><button type="button" class="btn-primary" disabled={!dirty || saving} on:click={save}>Save</button></header>
           <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 tab:px-6">
             <div class="grid gap-3 tab:grid-cols-2 desk:max-w-[680px] desk:grid-cols-4"><label class="field"><span class="label">Model</span><input class="input mt-1 font-mono" bind:value={model} placeholder="Harness default"></label><label class="field"><span class="label">Max retries</span><input class="input mt-1 font-mono" type="number" min="0" bind:value={maxRetries}></label><label class="field"><span class="label">Timeout</span><input class="input mt-1 font-mono" bind:value={timeout} placeholder="Harness default"></label><label class="field"><span class="label">Working folder</span><input class="input mt-1 font-mono" bind:value={workdir} placeholder="Harness default"></label></div>
             <div class="flex items-center justify-between gap-3"><Segmented label="Editor view" value={view} options={[{ value: 'write', label: 'Write' }, { value: 'preview', label: 'Preview' }]} onchange={(next) => view = next as typeof view} /><span class="font-mono text-[11px] text-faint">Markdown · {body.split(/\r?\n/).length} lines</span></div>
@@ -183,4 +205,4 @@
 </section>
 
 {#if deleteOpen}<div class="fixed inset-0 z-40 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title" class="text-[15px] font-semibold">Delete waiting file</h2><p class="mt-2 text-muted">Delete <span class="font-mono text-fg">{selected}</span> from the inbox? A queued copy, if any, is unchanged.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={() => deleteOpen = false}>Keep file</button><button type="button" class="btn-primary" disabled={saving} on:click={remove}>Delete</button></div></div></div>{/if}
-{#if leaveOpen}<div class="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-prompt-title"><h2 id="leave-prompt-title" class="text-[15px] font-semibold">Discard unsaved prompt changes?</h2><p class="mt-2 text-muted">Your edits to <span class="font-mono text-fg">{selected}</span> have not been saved.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={() => leaveOpen = false}>Keep editing</button><button type="button" class="btn-primary" on:click={leave}>Discard and leave</button></div></div></div>{/if}
+{#if leaveOpen}<div class="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-prompt-title"><h2 id="leave-prompt-title" class="text-[15px] font-semibold">Discard unsaved prompt changes?</h2><p class="mt-2 text-muted">Your edits to <span class="font-mono text-fg">{selected}</span> have not been saved.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={cancelLeave}>Keep editing</button><button type="button" class="btn-primary" on:click={leave}>Discard and leave</button></div></div></div>{/if}

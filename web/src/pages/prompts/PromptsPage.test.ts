@@ -162,6 +162,53 @@ describe('PromptsPage', () => {
     away.remove();
   });
 
+  it('guards tab, add, and phone-back buttons while a waiting prompt is dirty', async () => {
+    const user = userEvent.setup();
+    location.hash = '#prompts/waiting';
+    render(PromptsPage, { props: { params: { tab: 'waiting' }, poll: false } });
+    await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
+    await user.type(await screen.findByLabelText('Prompt text'), ' and more');
+
+    await user.click(screen.getByRole('tab', { name: /Queue/ }));
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    expect(screen.getByLabelText('Prompt text')).toHaveValue('# Merge both answers and more');
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+
+    await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+
+    await user.click(screen.getByRole('button', { name: 'Back to waiting files' }));
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
+    expect(screen.queryByLabelText('Prompt text')).not.toBeInTheDocument();
+    expect(location.hash).toBe('#prompts/waiting');
+  });
+
+  it('preserves supported front matter when editing a waiting prompt body', async () => {
+    const user = userEvent.setup();
+    const normal = mockAPI();
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/api/prompts/merge.md') && (!init?.method || init.method === 'GET')) {
+        return json({
+          name: 'merge.md',
+          content: '---\nmodel: sonnet\nextra_args: [--safe, "two words"]\nskip_report: true\n---\n# Merge both answers'
+        });
+      }
+      return normal(input, init);
+    });
+    render(PromptsPage, { props: { params: { tab: 'waiting' }, poll: false } });
+    await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
+    await user.type(await screen.findByLabelText('Prompt text'), '\nKeep the evidence.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/prompts/merge.md'), expect.objectContaining({ method: 'PUT' })));
+    const put = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/api/prompts/merge.md') && init?.method === 'PUT');
+    expect(JSON.parse(String(put?.[1]?.body)).content).toBe(
+      '---\nmodel: sonnet\nextra_args: [--safe, "two words"]\nskip_report: true\n---\n# Merge both answers\nKeep the evidence.'
+    );
+  });
+
   it('edits and removes a queue entry with revision protection and an in-page confirmation', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
