@@ -76,6 +76,9 @@ func runSourceContract(t *testing.T, src source) {
 	must(t, src.PutFile(ctx, "files.md", "data.txt", stringsReader("data"), 10))
 	entries, err = src.List(ctx)
 	must(t, err)
+	if len(entries) != 3 || entries[0].Name != "a.md" || entries[1].Name != "b.md" || entries[2].Name != "files.md" {
+		t.Fatalf("List after PutFile = %+v", entries)
+	}
 	if !src.HasFiles("files.md") {
 		t.Fatal("HasFiles is false after a fresh listing")
 	}

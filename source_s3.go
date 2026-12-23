@@ -117,7 +117,7 @@ func checkS3Source(config sourceConfig, _ *settings) error {
 
 func normalizeS3Prefix(value string) (string, error) {
 	if strings.HasPrefix(value, "/") || strings.Contains(value, "\\") {
-		return "", errors.New("must be a relative prefix without ..")
+		return "", errors.New("must be a relative prefix without .. segments")
 	}
 	parts := strings.Split(strings.TrimSuffix(value, "/"), "/")
 	for _, part := range parts {
@@ -420,7 +420,7 @@ func (s *s3Source) CopyFiles(ctx context.Context, name, to string, limits filesL
 		if err := os.WriteFile(target, body, 0640); err != nil {
 			return nil, err
 		}
-		fmt.Fprintf(hash, "%s\t%d\t%s\n", rel, len(body), digest(body))
+		_, _ = fmt.Fprintf(hash, "%s\t%d\t%s\n", rel, len(body), digest(body))
 		manifest.Count++
 		manifest.Bytes += int64(len(body))
 	}

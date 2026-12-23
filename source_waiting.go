@@ -192,7 +192,7 @@ func queueStageSource(ctx context.Context, s *settings, candidate queueCandidate
 		if err != nil {
 			return "", nil, err
 		}
-		defer os.RemoveAll(staging)
+		defer func() { _ = os.RemoveAll(staging) }()
 		manifest, err := candidate.files.CopyFiles(ctx, candidate.file, filepath.Join(staging, "files"), limitsOf(s))
 		return "", manifest, err
 	}

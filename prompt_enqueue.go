@@ -195,31 +195,6 @@ func inboxPosition(pattern *regexp.Regexp, name string, byName bool) (string, in
 	return chain, order, nil
 }
 
-// inboxFree checks that no file has the name and no prompt has its chain and
-// number, as scanPrompts would find them.
-func inboxFree(dir string, pattern *regexp.Regexp, name, chain string, order int, byName bool) error {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		other := entry.Name()
-		if other == name {
-			return &fs.PathError{Op: "enqueue", Path: filepath.Join(dir, name), Err: fs.ErrExist}
-		}
-		if !byName {
-			continue
-		}
-		if !safeName(other) || !entry.Type().IsRegular() {
-			continue
-		}
-		if otherChain, otherOrder, err := inboxPosition(pattern, other, true); err == nil && otherChain == chain && otherOrder == order {
-			return fmt.Errorf("%w: %s is step %d of chain %s", errPositionTaken, other, order, chain)
-		}
-	}
-	return nil
-}
-
 // stageInboxPrompt writes and syncs the bytes before the short commit.
 func stageInboxPrompt(dir string, raw []byte) (string, error) {
 	f, err := os.CreateTemp(dir, ".nightagent-enqueue-*.tmp")

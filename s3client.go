@@ -163,7 +163,7 @@ func (c *s3Client) Get(ctx context.Context, key string, limit int64) ([]byte, s3
 	if err != nil {
 		return nil, s3Object{}, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil {
 		return nil, s3Object{}, err
@@ -179,7 +179,7 @@ func (c *s3Client) Head(ctx context.Context, key string) (s3Object, error) {
 	if err != nil {
 		return s3Object{}, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	return objectFromResponse(key, response, response.ContentLength), nil
 }
 
@@ -195,7 +195,7 @@ func (c *s3Client) Put(ctx context.Context, key string, body []byte, options s3P
 	if err != nil {
 		return s3Object{}, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	object := objectFromResponse(key, response, int64(len(body)))
 	if object.ETag == "" {
 		object.ETag = s3SHA256(body)
@@ -218,7 +218,7 @@ func (c *s3Client) PutReader(ctx context.Context, key string, body io.ReadSeeker
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return s3Object{}, c.responseError(response)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	return objectFromResponse(key, response, size), nil
 }
 
@@ -229,7 +229,7 @@ func (c *s3Client) Delete(ctx context.Context, key, ifMatch string) error {
 	}
 	response, err := c.do(ctx, http.MethodDelete, key, nil, nil, headers, true, false)
 	if response != nil {
-		response.Body.Close()
+		_ = response.Body.Close()
 	}
 	return err
 }
@@ -315,7 +315,7 @@ func (c *s3Client) virtualHosted() bool {
 }
 
 func (c *s3Client) responseError(response *http.Response) error {
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	var document s3ErrorDocument
 	_ = xml.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&document)
 	if document.Message == "" {
@@ -345,7 +345,7 @@ func s3Retryable(err error, transport, conditional bool) bool {
 }
 
 func decodeS3XML(response *http.Response, target any) error {
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	return xml.NewDecoder(io.LimitReader(response.Body, s3MaxXMLBytes)).Decode(target)
 }
 

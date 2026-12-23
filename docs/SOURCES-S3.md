@@ -33,20 +33,20 @@ Set the secret outside YAML when possible:
 NIGHTAGENT_SOURCE_LAB_MINIO_SECRET_ACCESS_KEY='replace-me'
 ```
 
-| Field | Default | Meaning |
-| --- | --- | --- |
-| `endpoint` | AWS for the selected region | `http` or `https` origin, with no path, query, user information or fragment. |
-| `region` | `us-east-1` | SigV4 region. Use `auto` where the provider requires it, including R2. |
-| `bucket` | required | DNS-style S3 bucket name. |
-| `addressing` | `auto` | `path`, `virtual`, or `auto`. Auto uses virtual-host style for AWS and path style elsewhere. |
-| `prefix` | empty | Root for this source. Relative, with no `..`; normalized to end in `/`. |
-| `inbox` | `inbox/` | Prompt-object prefix below `prefix`. |
-| `outputs` | `outputs/` | Published-copy prefix below `prefix`; empty disables copies. It cannot overlap `inbox`. |
-| `access_key_id` | empty | Access key. An empty key and secret are allowed only for a read-only source. |
-| `secret_access_key` | empty | Secret value; masked and scrubbed. |
-| `session_token` | empty | Optional temporary-credential token; also treated as a secret. |
-| `ca_file` | empty | PEM certificate authorities added to the system roots. |
-| `refresh_interval` | `1m` | Waiting-list cache duration, from 10 seconds to 1 hour. |
+| Field               | Default                     | Meaning                                                                                      |
+| ------------------- | --------------------------- | -------------------------------------------------------------------------------------------- |
+| `endpoint`          | AWS for the selected region | `http` or `https` origin, with no path, query, user information or fragment.                 |
+| `region`            | `us-east-1`                 | SigV4 region. Use `auto` where the provider requires it, including R2.                       |
+| `bucket`            | required                    | DNS-style S3 bucket name.                                                                    |
+| `addressing`        | `auto`                      | `path`, `virtual`, or `auto`. Auto uses virtual-host style for AWS and path style elsewhere. |
+| `prefix`            | empty                       | Root for this source. Relative, with no `..`; normalized to end in `/`.                      |
+| `inbox`             | `inbox/`                    | Prompt-object prefix below `prefix`.                                                         |
+| `outputs`           | `outputs/`                  | Published-copy prefix below `prefix`; empty disables copies. It cannot overlap `inbox`.      |
+| `access_key_id`     | empty                       | Access key. An empty key and secret are allowed only for a read-only source.                 |
+| `secret_access_key` | empty                       | Secret value; masked and scrubbed.                                                           |
+| `session_token`     | empty                       | Optional temporary-credential token; also treated as a secret.                               |
+| `ca_file`           | empty                       | PEM certificate authorities added to the system roots.                                       |
+| `refresh_interval`  | `1m`                        | Waiting-list cache duration, from 10 seconds to 1 hour.                                      |
 
 For AWS, leave `endpoint` empty. For MinIO, normally set an explicit endpoint and `addressing: path`. An R2 endpoint looks like `https://ACCOUNT_ID.r2.cloudflarestorage.com` and uses `region: auto` with path addressing.
 

@@ -26,7 +26,7 @@ func TestS3Live(t *testing.T) {
 		t.Fatalf("create bucket: %v", err)
 	}
 	if response != nil {
-		response.Body.Close()
+		_ = response.Body.Close()
 	}
 	prefix := "nightagent-live/"
 	defer func() {

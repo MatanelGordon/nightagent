@@ -86,7 +86,7 @@ func checkFolderSource(config sourceConfig, s *settings) error {
 			continue
 		}
 		if value == "" || filepath.IsAbs(value) || filepath.Clean(value) == "." || filepath.Clean(value) == ".." || strings.HasPrefix(filepath.ToSlash(filepath.Clean(value)), "../") {
-			return fmt.Errorf("sources.%s.%s must be a relative folder without ..", config.ID, key)
+			return fmt.Errorf("sources.%s.%s must be a relative folder without .. segments", config.ID, key)
 		}
 	}
 	inbox, _ := folderInbox(config, s)
@@ -198,7 +198,7 @@ func (f *folderSource) Read(ctx context.Context, entry sourceEntry) ([]byte, sou
 		}
 		return nil, sourceEntry{}, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	after, err := file.Stat()
 	if err != nil || !after.Mode().IsRegular() || !os.SameFile(before, after) {
 		if err == nil {
@@ -311,7 +311,7 @@ func (f *folderSource) Put(ctx context.Context, name string, raw []byte, replace
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp)
+	defer func() { _ = os.Remove(tmp) }()
 	if err = ctx.Err(); err == nil {
 		err = linkPrompt(tmp, path)
 	}
@@ -330,7 +330,7 @@ func (f *folderSource) putPrompt(ctx context.Context, name string, raw []byte, f
 		if err != nil {
 			return err
 		}
-		defer os.RemoveAll(staging)
+		defer func() { _ = os.RemoveAll(staging) }()
 		stagedFiles = filepath.Join(staging, "files")
 		manifest, err := filesWalk(files, stagedFiles, f.limits)
 		if err != nil {
@@ -359,7 +359,7 @@ func (f *folderSource) putPrompt(ctx context.Context, name string, raw []byte, f
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp)
+	defer func() { _ = os.Remove(tmp) }()
 	if err = ctx.Err(); err != nil {
 		return err
 	}

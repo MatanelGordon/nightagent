@@ -5,9 +5,9 @@ base_ref=origin/feat/sources
 base_dir=build/.s3-size-base
 
 cleanup() {
-	if test -d "${base_dir}"; then
-		find "${base_dir}" -depth -delete
-	fi
+  if test -d "${base_dir}"; then
+    find "${base_dir}" -depth -delete
+  fi
 }
 trap cleanup EXIT HUP INT TERM
 cleanup
