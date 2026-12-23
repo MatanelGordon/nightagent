@@ -239,6 +239,23 @@ describe('Logs page frame', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('22 Dec 07:39:01');
   });
 
+  it('loads through the end of a step that extends beyond the current range', async () => {
+    window.history.replaceState(null, '', '#logs');
+    const started = Date.parse('2026-12-21T21:00:00Z');
+    const finished = Date.parse('2026-12-21T23:30:00Z');
+    const db = database([row(2)], { query: vi.fn(async () => ({ columns: ['started', 'finished'], rows: [[started, finished]], more: false, ms: 0 })) });
+    const page = hooks(db);
+    const fetcher = vi.fn(async () => Response.json({ rows: 1, bytes: 100, events: [], runs: [] }));
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await fireEvent.click(await screen.findByText('message 2'));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Load the whole step' }));
+    await waitFor(() => expect(page.load).toHaveBeenCalledWith(expect.objectContaining({
+      from: started - 60_000,
+      to: finished + 60_000,
+      steps: ['2026-12-21_2239/1a-check.md']
+    })));
+  });
+
   it('installs the shared engine hooks before Logs navigation', () => {
     expect(window.logsDB).toBeDefined();
     expect(window.logsPage).toBeDefined();

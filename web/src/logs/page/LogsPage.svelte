@@ -80,6 +80,7 @@
   let lastRun: { from: number; to: number | null } | undefined;
   let stepOutputs: Record<string, OutputState> = {};
   let selectedStepStart = 0;
+  let selectedStepEnd: number | null = null;
   let hiddenSelected = false;
   let requestedRange: LogRange | null = null;
   let rangeRequest = 0;
@@ -278,18 +279,22 @@
     selected = row;
     hiddenSelected = hidden;
     selectedStepStart = 0;
+    selectedStepEnd = null;
     if (!row.run || !row.step) return;
     const run = String(row.run).replaceAll("'", "''");
     const step = String(row.step).replaceAll("'", "''");
-    const answer = await db.query(`select started from steps where run = '${run}' and step = '${step}'`, { owner: 'page', limit: 1 }).catch(() => null);
-    if (selected?.id === row.id) selectedStepStart = Number(answer?.rows[0]?.[0]) || 0;
+    const answer = await db.query(`select started, finished from steps where run = '${run}' and step = '${step}'`, { owner: 'page', limit: 1 }).catch(() => null);
+    if (selected?.id === row.id) {
+      selectedStepStart = Number(answer?.rows[0]?.[0]) || 0;
+      selectedStepEnd = Number(answer?.rows[0]?.[1]) || null;
+    }
   }
 
   function loadWholeStep(row: LogRow) {
     if (!row.run || !row.step || !selectedStepStart) return;
     const run = String(row.run);
     const step = String(row.step);
-    void load({ ...range, from: selectedStepStart - 60_000, app: true, allSteps: false, steps: [`${run}/${step}`], preset: 'custom' }, { run, step });
+    void load({ ...range, from: selectedStepStart - 60_000, to: selectedStepEnd === null ? null : selectedStepEnd + 60_000, app: true, allSteps: false, steps: [`${run}/${step}`], preset: 'custom' }, { run, step });
   }
 
   function clearHidden() {
