@@ -10,8 +10,8 @@ const {createReadStream} = require('node:fs');
 const {readFile} = require('node:fs/promises');
 const path = require('node:path');
 
-const MONACO = /\/vendor\/monaco-0\.58\.0\//;
-const MONACO_FILES = ['vs/loader.js', 'vs/editor.js', 'vs/editor-CG9c2pE-.js', 'vs/toggleHighContrast-CmI6H2gJ.js', 'vs/editor/editor.main.css'];
+// Monaco is now an ESM lazy chunk emitted by Vite, with its module worker beside it.
+const MONACO = /\/assets\/(?:monaco|editor(?:\.api|\.worker)?)-[^/]+\.(?:js|css)$/;
 const PHONE = 390;
 const RESULT_ROWS = 10000; // shown of one result
 const BIG = 25000; // rows of the load that has more than that
@@ -102,31 +102,11 @@ async function openSql(page, width, wanted = width === PHONE ? 'plain' : 'monaco
 }
 
 // Puts text into the editor and selects from..to of it (both default to its end).
-const setQuery = (page, text, from = text.length, to = from) => page.evaluate(([text, from, to]) => new Promise((resolve, reject) => {
-  if (document.querySelector('.logs-sql').dataset.editor !== 'monaco') {
-    const plain = document.querySelector('.logs-sql-plain');
-    plain.value = text;
-    plain.focus();
-    plain.setSelectionRange(from, to);
-    resolve();
-    return;
-  }
-  require(['vs/editor'], monaco => {
-    const editor = monaco.editor.getEditors()[0];
-    editor.setValue(text);
-    const model = editor.getModel();
-    const start = model.getPositionAt(from);
-    const end = model.getPositionAt(to);
-    editor.setSelection(new monaco.Selection(start.lineNumber, start.column, end.lineNumber, end.column));
-    editor.focus();
-    resolve();
-  }, reject);
-}), [text, from, to]);
+const setQuery = (page, text, from = text.length, to = from) => page.evaluate(([text, from, to]) => {
+  logsPage.part('sql').test.setText(text, from, to);
+}, [text, from, to]);
 
-const getQuery = page => page.evaluate(() => new Promise((resolve, reject) => {
-  if (document.querySelector('.logs-sql').dataset.editor !== 'monaco') resolve(document.querySelector('.logs-sql-plain').value);
-  else require(['vs/editor'], monaco => resolve(monaco.editor.getEditors()[0].getValue()), reject);
-}));
+const getQuery = page => page.evaluate(() => logsPage.part('sql').test.getText());
 
 // The test empties the status and the message, so that a run that did not happen shows.
 const clearOutput = page => page.evaluate(() => {
@@ -227,8 +207,8 @@ async function suggestions(page) {
   return rows.evaluateAll(items => items.map(item => (item.querySelector('.label-name') || item).textContent.trim()));
 }
 
-const markers = page => page.evaluate(() => new Promise((resolve, reject) => require(['vs/editor'], monaco => resolve(monaco.editor.getModelMarkers({owner: 'sqlite'})
-  .map(({message, startLineNumber, startColumn, endLineNumber, endColumn}) => ({message, startLineNumber, startColumn, endLineNumber, endColumn}))), reject)));
+const markers = page => page.evaluate(() => logsPage.part('sql').test.markers()
+  .map(({message, startLineNumber, startColumn, endLineNumber, endColumn}) => ({message, startLineNumber, startColumn, endLineNumber, endColumn})));
 
 async function markedAs(page, wanted) {
   const deadline = Date.now() + 5000;
@@ -256,8 +236,9 @@ async function examples(t, width, night) {
     assert.equal(await part(page).locator('.logs-sql-plain').isVisible(), true);
     assert.equal(await part(page).locator('.monaco-editor').count(), 0);
   } else {
-    for (const file of MONACO_FILES) assert.ok(asked.some(address => address.endsWith('/vendor/monaco-0.58.0/' + file)), file + ' was not loaded');
-    assert.ok(asked.every(address => address.startsWith(new URL(t.url).pathname + 'vendor/')), 'an address of Monaco is not relative to the page');
+    assert.ok(asked.some(address => /editor\.worker-/.test(address)), 'the Monaco ESM worker was not loaded');
+    assert.ok(asked.some(address => !/editor\.worker-/.test(address)), 'the Monaco ESM editor chunk was not loaded');
+    assert.ok(asked.every(address => address.startsWith(new URL(t.url).pathname + 'assets/')), 'a Monaco asset is not relative to the base path');
     assert.equal(await part(page).locator('.logs-sql-plain').isVisible(), false);
   }
   const first = await getQuery(page);
@@ -305,9 +286,9 @@ async function examples(t, width, night) {
   // Another page and back in the same tab: the same query and result, and Monaco is not loaded again.
   const query = await getQuery(page);
   const requests = monacoRequests(page).length;
-  await page.locator('.sidebar a[href="#runs"]').click();
+  await page.locator('a[href="#runs"]').first().click();
   await page.waitForFunction(() => location.hash === '#runs');
-  await page.locator('.sidebar a[data-page=logs]').click();
+  await page.locator('a[href="#logs"]').first().click();
   await part(page).waitFor();
   assert.equal(await getQuery(page), query);
   assert.deepEqual((await shown(page)).rows, answers[answers.length - 1].rows);
@@ -556,7 +537,7 @@ async function editing(t, night) {
   await setQuery(page, 'delete from logs');
   await markedAs(page, [{message: REFUSED, startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 17}]);
   // Monaco's helper runs from its own file under the policy, not from a blob: address.
-  assert.ok(page.requested.some(url => url.endsWith('/vendor/monaco-0.58.0/vs/assets/editor.worker-Dpo8bqBT.js')), 'Monaco did not start its helper');
+  assert.ok(page.requested.some(url => /\/assets\/editor\.worker-[^/]+\.js$/.test(new URL(url).pathname)), 'Monaco did not start its ESM helper');
   assert.deepEqual(page.warnings.filter(text => /worker|Content Security Policy|blob:/i.test(text)), []);
   await t.sideways(page);
   await page.close();
