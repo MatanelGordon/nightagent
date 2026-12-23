@@ -584,13 +584,13 @@
     {#if actionNote}<p data-log="said" class="text-[12px] text-muted" role="status" aria-live="polite">{actionNote}</p>{/if}
     <Filters {counts} value={shownFilter} {zone} onchange={applyFilter} onshowSql={showSQL} />
     <div class={`desk:grid desk:h-[calc(100dvh-196px)] desk:min-h-[440px] desk:gap-4 ${selected ? 'desk:grid-cols-[minmax(0,1fr)_408px]' : 'desk:grid-cols-1'}`}>
-      <LogList {db} {zone} count={dbState.shown} revision={listRevision} {loading} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
+      <LogList {db} {zone} count={dbState.shown} total={dbState.rows} rangeLoaded={dbState.range ? dbState.complete : null} revision={listRevision} {loading} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
       <Details {zone} {rawError} row={selected} {info} filter={shownFilter} outputNote={selectedOutputNote} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />
     </div>
   </div>
 
   <div bind:this={sqlSlot} data-testid="logs-sql-slot" data-slot="sql">
-    <SqlTab {db} {page} {compact} persist={sharesEngine} active={view === 'sql'} {loadMonaco} onactivate={() => view = 'sql'} onshowlist={() => view = 'list'} onopenrow={() => view = 'list'} />
+    <SqlTab {db} {page} {compact} loadedRows={dbState.rows} persist={sharesEngine} active={view === 'sql'} {loadMonaco} onactivate={() => view = 'sql'} onshowlist={() => view = 'list'} onopenrow={() => view = 'list'} />
   </div>
   <div bind:this={askSlot} data-testid="logs-ask-slot" data-slot="ask" data-area="ask">
     <AskPanel {db} {page} {chat} open={askOpen} onclose={closeAsk} onopenrow={() => view = 'list'} onshowlist={() => view = 'list'} onopensql={() => view = 'sql'} />

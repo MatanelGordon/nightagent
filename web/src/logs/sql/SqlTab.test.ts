@@ -108,4 +108,13 @@ describe('SqlTab', () => {
     expect(screen.getByRole('textbox', { name: 'SQL query' })).toBeVisible();
     expect(screen.getByLabelText('SQL editor')).toHaveAttribute('data-editor', 'plain');
   });
+
+  it('updates the loaded-row total supplied by the page', async () => {
+    const { db, page } = harness();
+    const view = render(SqlTab, { db, page, active: true, compact: true, loadedRows: 446 });
+    expect(screen.getByText(/over the 446 loaded rows/)).toBeInTheDocument();
+    db.state.rows = 500;
+    await view.rerender({ loadedRows: 500 });
+    expect(screen.getByText(/over the 500 loaded rows/)).toBeInTheDocument();
+  });
 });

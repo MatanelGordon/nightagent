@@ -217,6 +217,7 @@ describe('Logs list', () => {
     await view.rerender({ db, count: 2, revision: 1, selected: null, onselect: vi.fn() });
     await waitFor(() => expect(screen.getAllByRole('row').find((item) => item.dataset.id)?.dataset.id).toBe('8'));
   });
+
 });
 
 describe('Log details', () => {
@@ -281,6 +282,29 @@ describe('Log details', () => {
 });
 
 describe('Logs page frame', () => {
+  it('updates the list footer when rows and range completeness change after mount', async () => {
+    window.history.replaceState(null, '', '#logs');
+    const db = database([]);
+    Object.assign(db.state, { load: 0, range: null, rows: 0, shown: 0 });
+    let loads = 0;
+    vi.mocked(db.load).mockImplementation(async (range: LogRange) => {
+      loads++;
+      Object.assign(db.state, { load: loads, range, rows: 1, shown: 1, complete: loads > 1 });
+      return { rows: 1, damaged: 0, reason: null };
+    });
+    vi.mocked(db.view).mockImplementation(async () => { db.state.shown = 1; return { count: 1 }; });
+    const page = hooks(db);
+    const fetcher = vi.fn(async () => Response.json({ rows: 1, bytes: 100, events: [], runs: [] }));
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
+    const footer = document.querySelector('[data-area="list"] .logs-viewport')!.closest('[role="grid"]')!.nextElementSibling;
+    expect(footer).toHaveTextContent('1 of 1 rows');
+    expect(footer).toHaveTextContent('partial range');
+
+    await page.load(db.state.range!);
+    await waitFor(() => expect(footer).toHaveTextContent('range loaded'));
+  });
+
   it('renders list and details in the saved Logs zone after the range arrives', async () => {
     localStorage.setItem('nightagent.logs.zone', 'Asia/Tokyo');
     const db = database([row(1)], { query: vi.fn(async () => ({ columns: [], rows: [], more: false, ms: 0 })) });

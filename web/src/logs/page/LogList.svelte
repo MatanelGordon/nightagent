@@ -7,6 +7,8 @@
   export let db: LogsDB;
   export let zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   export let count = 0;
+  export let total = 0;
+  export let rangeLoaded: boolean | null = null;
   export let revision = 0;
   export let loading = false;
   export let error = '';
@@ -179,5 +181,5 @@
       </div>
     {/if}
   </div>
-  <p class="flex h-10 flex-none items-center gap-2 border-t border-line px-4 text-[12px] text-faint tab:px-3 desk:h-8"><span><span class="font-mono text-muted">{count.toLocaleString('en-US')}</span> of {db.state.rows.toLocaleString('en-US')} rows</span>{#if db.state.range}<span aria-hidden="true">·</span><span class="truncate">{db.state.complete ? 'range loaded' : 'partial range'}</span>{/if}</p>
+  <p class="flex h-10 flex-none items-center gap-2 border-t border-line px-4 text-[12px] text-faint tab:px-3 desk:h-8"><span><span class="font-mono text-muted">{count.toLocaleString('en-US')}</span> of {total.toLocaleString('en-US')} rows</span>{#if rangeLoaded !== null}<span aria-hidden="true">·</span><span class="truncate">{rangeLoaded ? 'range loaded' : 'partial range'}</span>{/if}</p>
 </div>
