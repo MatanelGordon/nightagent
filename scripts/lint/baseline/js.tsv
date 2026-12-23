@@ -6,6 +6,7 @@
 1	docker/nightagent.yaml	format
 1	docs/API.md	format
 1	docs/CONFIG.md	format
+1	docs/CONFIG.md	markdownlint/MD022
 1	docs/DOCKER.md	format
 1	docs/EVENTS.md	format
 1	docs/LOGS.md	format

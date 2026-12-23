@@ -4,6 +4,7 @@
 2	config.go	errcheck
 1	diagnostics.go	errcheck
 1	engine.go	errcheck
+1	engine_control.go	errcheck
 1	engine_dispatch.go	errcheck
 2	engine_dispatch_test.go	errcheck
 2	engine_start.go	errcheck
@@ -20,7 +21,14 @@
 1	eventlog_remove_test.go	staticcheck
 1	eventlog_test.go	errcheck
 5	eventnight_test.go	errcheck
+3	events.go	unused
+1	events_test.go	staticcheck
 1	harnessoutput.go	errcheck
+1	history.go	errcheck
+1	history.go	unused
+1	history_api.go	errcheck
+1	history_sweep_test.go	errcheck
+1	join_note.go	errcheck
 2	logschat.go	staticcheck
 9	logschat_errors_test.go	errcheck
 4	logschat_test.go	errcheck
@@ -38,6 +46,7 @@
 1	logsread_files.go	errcheck
 1	logsread_follow_test.go	errcheck
 1	logsread_http_test.go	errcheck
+1	logsread_ids_test.go	errcheck
 1	logsread_raw.go	errcheck
 2	logsread_session.go	errcheck
 1	logsread_size.go	errcheck
@@ -50,6 +59,12 @@
 1	nightagent_test.go	staticcheck
 2	pages.go	errcheck
 1	pages_test.go	staticcheck
+2	prompt_enqueue.go	errcheck
+1	queue_api.go	errcheck
+1	queue_api.go	format
+1	queue_fixtures_test.go	unused
+1	queue_names_table_test.go	errcheck
+1	queue_waiting.go	errcheck
 1	recurring.go	errcheck
 1	recurring_api.go	errcheck
 1	recurring_api_test.go	errcheck
@@ -65,11 +80,12 @@
 1	recurring_files_test.go	errcheck
 1	recurring_script.go	errcheck
 1	recurring_script_test.go	errcheck
+1	removed.go	unused
 2	report_make.go	errcheck
 1	report_model.go	errcheck
 3	report_model_test.go	errcheck
 3	runner.go	errcheck
-2	runner_attempt.go	errcheck
+1	runner_attempt.go	errcheck
 1	runner_complete.go	errcheck
 2	server.go	errcheck
 1	server.go	staticcheck
