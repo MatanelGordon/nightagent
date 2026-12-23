@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -32,10 +33,11 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 	e.mu.Lock()
 	s := e.s
 	e.mu.Unlock()
-	items, err := e.scanWaitingPrompts(s)
+	items, read, err := e.scanWaitingPrompts(s)
 	if err != nil {
 		return nil, nil, err
 	}
+	queueSourceRead()
 	badChains := map[string]bool{}
 	for _, item := range items {
 		// By name runs a longer name than the queue keeps, so such a file stays waiting.
@@ -127,6 +129,7 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 				}
 			}
 		}
+		queueFilesStaged()
 		e.mu.Lock()
 		if e.queue.Revision != revision {
 			e.mu.Unlock()
@@ -134,6 +137,19 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 				_ = os.RemoveAll(path)
 			}
 			continue
+		}
+		// As for scheduling one waiting file: the prompts and files that were
+		// copied must still be the ones in the inbox when the import commits.
+		sources := make([]queueCandidate, len(pending))
+		for i, item := range pending {
+			sources[i] = queueCandidate{file: item.File, waiting: read[item.Name]}
+		}
+		if err = waitingSourcesKept(s.folder("inbox"), sources, entries, limitsOf(s)); err != nil {
+			e.mu.Unlock()
+			for _, path := range staged {
+				_ = os.RemoveAll(path)
+			}
+			return nil, left, err
 		}
 		err = e.queueCommit(next, staged)
 		e.mu.Unlock()
@@ -151,13 +167,16 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 // scanWaitingPrompts scans the inbox for an import. It reads each file as a
 // waiting file is read for scheduling: at most 8 MiB, and only while the file
 // stays as it was, so an edit during the import is never copied half done. A
-// file that cannot be read so is an issue of its chain.
-func (e *engine) scanWaitingPrompts(s *settings) ([]prompt, error) {
-	unreadable := map[string]string{}
-	items, err := scanPromptsWith(s, s.folder("inbox"), func(name string) ([]byte, error) {
-		raw, _, err := e.readWaitingPrompt("", name)
+// file that cannot be read so is an issue of its chain. read has each file
+// that was read as it was then.
+func (e *engine) scanWaitingPrompts(s *settings) (items []prompt, read map[string]fs.FileInfo, err error) {
+	unreadable, read := map[string]string{}, map[string]fs.FileInfo{}
+	items, err = scanPromptsWith(s, s.folder("inbox"), func(name string) ([]byte, error) {
+		raw, info, err := e.readWaitingPrompt("", name)
 		if err != nil {
 			unreadable[name] = oneLine(err.Error())
+		} else {
+			read[name] = info
 		}
 		return raw, nil
 	})
@@ -168,7 +187,7 @@ func (e *engine) scanWaitingPrompts(s *settings) ([]prompt, error) {
 		// Probe even non-directories: a link or special file refuses import.
 		items[i].FilesDir = filepath.Join(s.folder("inbox"), filesFolder(items[i].Name))
 	}
-	return items, err
+	return items, read, err
 }
 
 // noteImported records queue.imported. An empty message says how many were imported.

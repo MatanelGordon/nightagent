@@ -309,35 +309,26 @@ func (e *engine) clearInbox(id string, items []prompt) {
 			// A folder that another waiting file maps to as well stays with it.
 			if folderPresent {
 				var other string
-				if other, err = filesSharer(e.s.folder("inbox"), name); err != nil {
+				if other, err = filesSharer(dir, name); err != nil {
 					break
 				}
 				folderPresent = other == ""
 			}
 			removing := ""
 			if folderPresent {
-				removing, err = os.MkdirTemp(dir, ".nightagent-removing-"+promptStem(name)+"-*")
-				if err == nil {
-					err = os.Remove(removing)
-				}
-				if err == nil {
-					err = os.Rename(folder, removing)
-				}
-				if err != nil {
+				if removing, err = setFilesAside(dir, name); err != nil {
 					why = "not_removed"
 					break
 				}
 			}
 			if err = removeInboxPrompt(path); err == nil {
-				if removing != "" {
-					_ = os.RemoveAll(removing)
-				}
+				// The run has its own copy; a failed delete leaves only a
+				// name that the next sweep deletes.
+				_ = dropFilesAside(removing)
 				continue
 			}
 			why = "not_removed"
-			if removing != "" {
-				err = errors.Join(err, os.Rename(removing, folder))
-			}
+			err = errors.Join(err, putFilesBack(dir, name, removing))
 		}
 		events.emit(promptKept, where{Run: id}, fmt.Sprintf("%s stayed in the inbox, so it runs again next time", name), fields{"file": name, "why": why, "err": err})
 	}

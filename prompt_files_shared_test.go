@@ -42,12 +42,20 @@ func TestPromptFilesShared(t *testing.T) {
 	})
 	t.Run("stems that differ in case", func(t *testing.T) {
 		// One folder on a disk that ignores case, as macOS's does by default.
+		// Each check below fails without case folding on any disk: the
+		// lowercase owner's delete reaches report.files by its exact name.
 		s := quietSettings(t, nil)
 		scheduleFile(t, s, "report.md", "Report")
 		scheduleFile(t, s, "Report.txt", "Notes")
 		root := addPromptFiles(t, s, "report.md", map[string]string{"data.csv": "data"})
+		for name, want := range map[string]string{"report.md": "Report.txt", "Report.txt": "report.md"} {
+			if other, err := filesSharer(s.folder("inbox"), name); err != nil || other != want {
+				t.Fatalf("filesSharer(%s) = %q, %v; want %s", name, other, err, want)
+			}
+		}
 		e := idleEngine(t, s)
-		if reply := send(e, http.MethodDelete, "/api/prompts/Report.txt", "{}", nil); reply.Code != http.StatusOK {
+		filesAnswer(t, filesRequest(e, http.MethodPut, "/api/prompts/report.md/files/new.txt", strings.NewReader("new")), http.StatusConflict, "files_shared")
+		if reply := send(e, http.MethodDelete, "/api/prompts/report.md", "{}", nil); reply.Code != http.StatusOK || exists(filepath.Join(s.folder("inbox"), "report.md")) {
 			t.Fatalf("delete answered %d: %s", reply.Code, reply.Body)
 		}
 		wantSharedKept(t, root)

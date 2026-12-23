@@ -353,8 +353,16 @@ func TestHistorySweep(t *testing.T) {
 		previous := renameArchive
 		entered, release := make(chan struct{}, 1), make(chan struct{})
 		renameArchive = func(old, new string) error {
-			entered <- struct{}{}
-			<-release
+			select {
+			case entered <- struct{}{}:
+			case <-time.After(5 * time.Second):
+				return errors.New("test timed out reporting the archive rename")
+			}
+			select {
+			case <-release:
+			case <-time.After(5 * time.Second):
+				return errors.New("test timed out waiting to release the archive rename")
+			}
 			return previous(old, new)
 		}
 		t.Cleanup(func() { renameArchive = previous })
@@ -380,8 +388,17 @@ func TestHistorySweep(t *testing.T) {
 		case <-time.After(50 * time.Millisecond):
 		}
 		close(release)
-		<-swept
-		answer := <-retried
+		select {
+		case <-swept:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the retention round did not finish after the archive rename")
+		}
+		var answer reply
+		select {
+		case answer = <-retried:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the retry did not answer after the archive rename")
+		}
 		if answer.code != 409 || !strings.Contains(answer.body, "were removed") {
 			t.Fatalf("serialized retry: %+v", answer)
 		}

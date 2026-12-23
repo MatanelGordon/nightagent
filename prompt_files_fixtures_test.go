@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,6 +130,39 @@ func TestPromptFilesSchedule(t *testing.T) {
 		}
 	})
 
+	t.Run("files changed while scheduling", func(t *testing.T) {
+		for _, test := range []struct {
+			name, method, target string
+			files                map[string]string
+		}{
+			{"upload", http.MethodPut, "/api/prompts/old.md/files/new.txt", map[string]string{"data.csv": "data"}},
+			{"delete", http.MethodDelete, "/api/prompts/old.md/files/data.csv", map[string]string{"data.csv": "data", "kept.csv": "kept"}},
+			{"first file", http.MethodPut, "/api/prompts/old.md/files/new.txt", nil},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
+				scheduleFile(t, s, "old.md", "Use the files")
+				if test.files != nil {
+					addPromptFiles(t, s, "old.md", test.files)
+				}
+				e := idleEngine(t, s)
+				original := queueFilesStaged
+				t.Cleanup(func() { queueFilesStaged = original })
+				queueFilesStaged = func() {
+					queueFilesStaged = original
+					if reply := filesRequest(e, test.method, test.target, strings.NewReader("new")); reply.Code != http.StatusOK {
+						t.Errorf("%s answered %d: %s", test.name, reply.Code, reply.Body)
+					}
+				}
+				reply, answer := queuePost(t, e, `{"file":"old.md","new_chain":true}`)
+				// The change committed first, so the copy made before it is stale.
+				if reply.Code != http.StatusBadRequest || len(e.queue.Entries) != 0 {
+					t.Fatalf("scheduling over a %s answered %d with %d entries: %v", test.name, reply.Code, len(e.queue.Entries), answer)
+				}
+			})
+		}
+	})
+
 	t.Run("history copy", func(t *testing.T) {
 		s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
 		e := idleEngine(t, s)
@@ -193,6 +227,41 @@ func TestPromptFilesWaitingImport(t *testing.T) {
 	reply = queueCall(t, e, "PUT", "/api/queue/"+added[0].ID, `{"content":"Updated"}`)
 	if reply.Code != 200 || !exists(filepath.Join(queueDir(s), added[0].ID, "files", "a")) {
 		t.Fatalf("queue edit lost files: %d %s", reply.Code, reply.Body)
+	}
+}
+
+func TestPromptFilesImportRace(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		hook *func()
+		act  func(*engine) *httptest.ResponseRecorder
+	}{
+		{"renamed before the copy", &queueSourceRead, func(e *engine) *httptest.ResponseRecorder {
+			return send(e, http.MethodPut, "/api/prompts/1a-new.md", `{"content":"One","original":"1a-one.md"}`, nil)
+		}},
+		{"upload after the copy", &queueFilesStaged, func(e *engine) *httptest.ResponseRecorder {
+			return filesRequest(e, http.MethodPut, "/api/prompts/1a-one.md/files/new.txt", strings.NewReader("new"))
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := quietSettings(t, nil)
+			scheduleFile(t, s, "1a-one.md", "One")
+			addPromptFiles(t, s, "1a-one.md", map[string]string{"a": "one"})
+			e := idleEngine(t, s)
+			original := *test.hook
+			t.Cleanup(func() { *test.hook = original })
+			*test.hook = func() {
+				*test.hook = original
+				if reply := test.act(e); reply.Code != http.StatusOK {
+					t.Errorf("%s answered %d: %s", test.name, reply.Code, reply.Body)
+				}
+			}
+			added, _, err := e.queueImport("", "import", "api", time.Now())
+			// The change committed first, so the prompt and files read before it are stale.
+			if err == nil || len(added) != 0 || len(e.queue.Entries) != 0 {
+				t.Fatalf("import over a change: %v, %+v", err, added)
+			}
+		})
 	}
 }
 

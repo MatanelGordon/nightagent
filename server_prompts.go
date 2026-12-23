@@ -73,26 +73,30 @@ func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) 
 	case "PUT":
 		e.putPrompt(w, r, dir, name, exists)
 	case "DELETE":
+		// The files folder is set aside before the prompt goes and put back if
+		// it cannot go (prompt_files_remove.go). A folder that another waiting
+		// file maps to as well stays with it.
+		other, err := filesSharer(dir, name)
+		removing := ""
+		if err == nil && other == "" {
+			removing, err = setFilesAside(dir, name)
+		}
+		if err != nil {
+			promptFailed(name, "files", err)
+			apiError(w, 400, err)
+			return
+		}
 		if err := os.Remove(path); err != nil {
 			if !errors.Is(err, fs.ErrNotExist) { // Otherwise the name was wrong.
 				promptFailed(name, "delete", err)
 			}
-			apiError(w, 400, err)
+			apiError(w, 400, errors.Join(err, putFilesBack(dir, name, removing)))
 			return
 		}
-		// A folder that another waiting file maps to as well stays with it.
-		files := filepath.Join(dir, filesFolder(name))
-		other, filesErr := filesSharer(dir, name)
-		if filesErr == nil && other == "" {
-			var info fs.FileInfo
-			if info, filesErr = os.Lstat(files); filesErr == nil && info.IsDir() {
-				filesErr = os.RemoveAll(files)
-			}
-		}
-		if filesErr != nil && !errors.Is(filesErr, fs.ErrNotExist) {
-			promptFailed(name, "files", filesErr)
-			apiError(w, 400, filesErr)
-			return
+		// The prompt is deleted. Files that cannot all be deleted yet belong
+		// to no prompt; the next sweep deletes them.
+		if err := dropFilesAside(removing); err != nil {
+			promptFailed(name, "files", err)
 		}
 		events.emit(promptDeleted, where{}, "The prompt "+name+" was deleted", fields{"file": name})
 		respond(w, map[string]bool{"ok": true})

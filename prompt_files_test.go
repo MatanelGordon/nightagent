@@ -386,6 +386,10 @@ func TestPromptFilesHarness(t *testing.T) {
 			"missing": os.RemoveAll,
 			"partly":  func(dir string) error { return os.Remove(filepath.Join(dir, "b.txt")) },
 			"file":    func(dir string) error { return errors.Join(os.RemoveAll(dir), os.WriteFile(dir, nil, 0600)) },
+			"same size": func(dir string) error {
+				path := filepath.Join(dir, "b.txt")
+				return errors.Join(os.Chmod(path, 0640), os.WriteFile(path, []byte("c"), 0640))
+			},
 		} {
 			t.Run(name, func(t *testing.T) {
 				s := quietSettings(t, func(c config) {
@@ -400,6 +404,25 @@ func TestPromptFilesHarness(t *testing.T) {
 					t.Fatalf("an attempt ran without its archived files: %v", o.err)
 				}
 			})
+		}
+	})
+	t.Run("harness edits its files", func(t *testing.T) {
+		// What a harness with an edit-capable --add-dir could do to the folder it is given.
+		s := quietSettings(t, func(c config) {
+			c["harness"]["command"] = []string{"sh", "-c", `cat "$NIGHTAGENT_FILES_DIR/a.txt" >> seen.txt && chmod -R u+w "$NIGHTAGENT_FILES_DIR" && printf z > "$NIGHTAGENT_FILES_DIR/a.txt" && printf '%s' "$1"`, "sh", "{prompt}"}
+		})
+		e := idleEngine(t, s)
+		p := historyPromptWithFiles(t, s, "1a-files.md", "Use the files", map[string][]byte{"a.txt": []byte("a")})
+		run := finishedHistoryRun(t, e, time.Now().Add(-time.Hour), "manual", p)
+		for i := 0; i < 2; i++ {
+			if o, _ := e.attempt(context.Background(), job{run, p.Name}, s, attemptInput{files: p.Files, at: time.Now(), cancel: func(error) {}}); o.err != nil {
+				t.Fatal(o.err)
+			}
+		}
+		archived, err := filesManifestAt(filepath.Join(s.folder("archive"), run, ".files", p.Name), limitsOf(s))
+		seen, _ := os.ReadFile(filepath.Join(s.str("harness", "workdir"), "seen.txt"))
+		if err != nil || !sameFilesManifest(archived, p.Files) || string(seen) != "aa" {
+			t.Fatalf("the harness changed the archived files: %v, %+v, attempts saw %q", err, archived, seen)
 		}
 	})
 	t.Run("inherited folders", func(t *testing.T) {

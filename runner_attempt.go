@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -107,6 +108,9 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	if input.FilesPath, err = availablePromptFiles(s, j, in.files); err != nil {
 		return outcome{err: err}, end
 	}
+	if input.FilesPath != "" {
+		defer func() { _ = removeAttemptFiles(input.FilesPath) }()
+	}
 	input.ContextPath = availableContext(s)
 	if in.session == "" {
 		if input.Preamble, err = joinPreamble(s, j, in); err != nil {
@@ -134,25 +138,54 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	return o, end
 }
 
-// availablePromptFiles is the archived folder of a step whose run copied its
-// files, or "" for a step without files. A copy that is missing, replaced or
-// no longer matches the step's manifest fails the attempt: the step never runs
-// without the files it was given.
+// availablePromptFiles gives the harness its own copy of the files of a step
+// whose run copied them, never the archived folder: a harness may edit the
+// folders it is given. The copy is made again before each attempt, at the same
+// path so that a resumed session finds it, and must match the recorded
+// manifest byte for byte; otherwise the attempt fails before the harness
+// starts. The attempt removes it when it ends.
 func availablePromptFiles(s *settings, j job, manifest *filesManifest) (string, error) {
 	if manifest == nil {
 		return "", nil
 	}
-	dir, err := archivedFilesDir(s, j.run, j.step)
+	work, err := filepath.Abs(filepath.Join(s.folder("results"), j.run, ".state", "files", j.step))
 	if err == nil {
-		dir, err = filepath.Abs(dir)
+		err = removeAttemptFiles(work)
 	}
 	if err == nil {
-		err = checkFilesShape(dir, manifest)
+		err = os.MkdirAll(filepath.Dir(work), 0750)
+	}
+	var archived string
+	if err == nil {
+		archived, err = archivedFilesDir(s, j.run, j.step)
+	}
+	var copied *filesManifest
+	if err == nil {
+		// The copy can hold no more than the manifest says, whatever the limits are now.
+		copied, err = filesWalk(archived, work, filesLimits{MaxCount: manifest.Count, MaxBytes: manifest.Bytes})
+	}
+	if err == nil && !sameFilesManifest(copied, manifest) {
+		err = errors.Join(errors.New("the files do not match their manifest"), removeAttemptFiles(work))
 	}
 	if err != nil {
 		return "", fmt.Errorf("the archived files of this step cannot be used: %w", err)
 	}
-	return dir, nil
+	return work, nil
+}
+
+// removeAttemptFiles removes the copy an attempt had, also when the harness
+// made folders in it read-only. Links are removed, never followed.
+func removeAttemptFiles(path string) error {
+	if os.RemoveAll(path) == nil {
+		return nil
+	}
+	_ = filepath.WalkDir(path, func(name string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			_ = os.Chmod(name, 0750)
+		}
+		return nil
+	})
+	return os.RemoveAll(path)
 }
 
 // joinPreamble is the join note of a new session of a join, and "" for any

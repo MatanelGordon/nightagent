@@ -336,8 +336,6 @@ func (e *engine) loop() {
 		case <-ticks.C:
 		case <-e.wake:
 		}
-		// The time is read under the lock, after any step that finished
-		// meanwhile, so a step it starts never starts before its parents end.
 		e.mu.Lock()
 		now := time.Now()
 		e.dispatch(now)
@@ -357,19 +355,28 @@ func (e *engine) loop() {
 }
 
 // sweepPromptFileLeftovers removes only transaction names owned by prompt
-// files. At startup none can be active; hourly, a new one gets an hour.
+// files, and gives a folder set aside for removal back to a prompt that still
+// waits (settleFilesAside). At startup none can be active; hourly, a new one
+// gets an hour.
 func (e *engine) sweepPromptFileLeftovers(now time.Time, startup bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	inbox, archive := e.s.folder("inbox"), e.s.folder("archive")
+	inbox := ""
+	if src, ok := e.sourceNamed(defaultSourceID); ok {
+		inbox, _ = folderInbox(src.Config(), e.s)
+	}
+	archive := e.s.folder("archive")
 	for _, root := range []string{inbox, archive} {
+		if root == "" {
+			continue
+		}
 		entries, err := os.ReadDir(root)
 		if err != nil {
 			continue
 		}
 		for _, entry := range entries {
 			name := entry.Name()
-			allowed := root == inbox && (strings.HasPrefix(name, ".nightagent-removing-") || strings.HasPrefix(name, ".nightagent-upload-")) ||
+			allowed := root == inbox && (strings.HasPrefix(name, filesRemovingPrefix) || strings.HasPrefix(name, filesRemovedPrefix) || strings.HasPrefix(name, ".nightagent-upload-")) ||
 				root == archive && strings.HasPrefix(name, ".files-staging-")
 			if !allowed {
 				continue
@@ -379,6 +386,9 @@ func (e *engine) sweepPromptFileLeftovers(now time.Time, startup bool) {
 				continue
 			}
 			path := filepath.Join(root, name)
+			if root == inbox && info.IsDir() && settleFilesAside(inbox, path) {
+				continue
+			}
 			if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 				_ = os.Remove(path)
 			} else {

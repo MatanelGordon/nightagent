@@ -24,7 +24,7 @@ func TestPromptFilesEndToEnd(t *testing.T) {
 	must(t, err)
 	capture := t.TempDir()
 	wrapper := filepath.Join(t.TempDir(), "capture-files")
-	script := "#!/bin/sh\nprintf '%s' \"$NIGHTAGENT_FILES_DIR\" > \"$PROMPT_FILES_CAPTURE/files-dir\"\nexec \"$@\"\n"
+	script := "#!/bin/sh\nprintf '%s' \"$NIGHTAGENT_FILES_DIR\" > \"$PROMPT_FILES_CAPTURE/files-dir\"\ncat \"$NIGHTAGENT_FILES_DIR/data.csv\" > \"$PROMPT_FILES_CAPTURE/data.csv\"\nexec \"$@\"\n"
 	must(t, os.WriteFile(wrapper, []byte(script), 0700))
 	t.Setenv("PROMPT_FILES_CAPTURE", capture)
 	s := quietSettings(t, func(c config) {
@@ -58,13 +58,22 @@ func TestPromptFilesEndToEnd(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(archive, "img", "a.png")); err != nil || string(got) != string([]byte{0x89, 'P', 'N', 'G'}) {
 		t.Fatalf("archived image = %v: %v", got, err)
 	}
-	if got, err := os.ReadFile(filepath.Join(capture, "files-dir")); err != nil || string(got) != archive {
-		t.Fatalf("harness files dir = %q: %v, want %q", got, err, archive)
+	// The harness gets a copy of the archived files for the attempt, never
+	// the archive, and the copy is gone once the attempt ends.
+	copied := filepath.Join(s.folder("results"), runID, ".state", "files", "report.md")
+	if got, err := os.ReadFile(filepath.Join(capture, "files-dir")); err != nil || string(got) != copied {
+		t.Fatalf("harness files dir = %q: %v, want %q", got, err, copied)
+	}
+	if got, err := os.ReadFile(filepath.Join(capture, "data.csv")); err != nil || string(got) != "name,total\nAda,3\n" {
+		t.Fatalf("harness saw data = %q: %v", got, err)
+	}
+	if exists(copied) {
+		t.Fatal("the copy for the attempt outlived it")
 	}
 	given, err := os.ReadFile(filepath.Join(os.Getenv("FAKE_CLAUDE_STATE"), filepath.Base(step.Session)))
 	must(t, err)
-	if !strings.Contains(string(given), archive) || strings.Contains(string(given), "{files}") {
-		t.Fatalf("harness prompt did not fill files path: %q", given)
+	if !strings.Contains(string(given), copied) || strings.Contains(string(given), archive) || strings.Contains(string(given), "{files}") {
+		t.Fatalf("harness prompt did not fill the files path of the attempt: %q", given)
 	}
 }
 

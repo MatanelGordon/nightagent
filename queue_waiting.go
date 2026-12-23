@@ -18,22 +18,17 @@ import (
 // copied their files yet.
 var queueSourceRead = func() {}
 
-// waitingFolder is the files folder of a waiting prompt before scheduling
-// copies it, nil when there is none.
-func waitingFolder(path string) fs.FileInfo {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil
-	}
-	return info
-}
+// queueFilesStaged is a test hook: scheduling has copied the files of its
+// prompts and has not taken e.mu to commit them yet.
+var queueFilesStaged = func() {}
 
 // waitingSourcesKept checks under e.mu, just before the queue commit, that
 // each scheduled waiting file is still the unchanged file that was read and
-// that the files folder copied with it, if it had one, is still in place. A
-// rename, delete or upload of a waiting prompt holds e.mu too, so the commit
-// is on one side of it: otherwise the prompt is gone (404) or changed (400).
-func waitingSourcesKept(inbox string, candidates []queueCandidate, folders []fs.FileInfo) error {
+// that its files folder still has exactly the files that were copied: none
+// when entries[i] has no files. A rename, delete or upload of a waiting prompt
+// holds e.mu too, so the commit is on one side of it: otherwise the prompt is
+// gone (404) or it or its files changed (400).
+func waitingSourcesKept(inbox string, candidates []queueCandidate, entries []queueEntry, lim filesLimits) error {
 	for i, c := range candidates {
 		if c.waiting == nil {
 			continue
@@ -43,9 +38,9 @@ func waitingSourcesKept(inbox string, candidates []queueCandidate, folders []fs.
 			return newScheduleError(http.StatusNotFound, "not_found", "This waiting file does not exist.")
 		}
 		same := err == nil && os.SameFile(c.waiting, now) && now.Size() == c.waiting.Size() && now.ModTime().Equal(c.waiting.ModTime())
-		if same && folders[i] != nil {
-			current, err := os.Lstat(filepath.Join(inbox, filesFolder(c.file)))
-			same = err == nil && os.SameFile(folders[i], current)
+		if same {
+			current, err := filesManifestAt(filepath.Join(inbox, filesFolder(c.file)), lim)
+			same = err == nil && sameFilesManifest(current, entries[i].Files)
 		}
 		if !same {
 			return invalidRequest("The waiting file or its files changed while they were being scheduled. Try again.")

@@ -1,3 +1,30 @@
+# Review round 2 gates: fix16-r2
+
+- [x] Review R2.2: scheduling never queues a copy that an upload, delete or new folder made stale before the commit.
+      CHECK: make test-only TESTS="TestPromptFilesSchedule"
+      EVIDENCE: 2026-12-23, exit 0; files_changed_while_scheduling (upload, delete, first file) answered 201 with the stale copy first.
+- [x] Review R2.3: an import never commits a prompt apart from its files or with a stale copy.
+      CHECK: make test-only TESTS="TestPromptFilesImportRace TestPromptFilesWaitingImport TestQueueImport"
+      EVIDENCE: 2026-12-23, exit 0; TestPromptFilesImportRace imported 1a-one.md without files (rename) and a stale copy (upload) first.
+- [x] Review R2.4 and R2.5: a removal cut off at any step, or a delete whose files cannot all go, never separates a waiting prompt from its files or gives old files to a new prompt of that name.
+      CHECK: make test-only TESTS="TestPromptFilesRemoval TestPromptFilesClear"
+      EVIDENCE: 2026-12-23, exit 0; four TestPromptFilesRemoval cases failed first (start deleted a folder its prompt still owned; DELETE answered 400 with the prompt gone).
+- [x] Review R2.6: the harness gets a checked copy of the archived files, never the archive, and a same-size change of the archive fails the attempt.
+      CHECK: make test-only TESTS="TestPromptFilesHarness TestPromptFilesEndToEnd"
+      EVIDENCE: 2026-12-23, exit 0; harness_edits_its_files saw "az" and archived_files_gone/same_size ran the harness first.
+- [x] Review R2.7: the case-folding test fails without folding on every disk.
+      CHECK: make test-only TESTS="TestPromptFilesShared"
+      EVIDENCE: 2026-12-23, exit 0; with exact stems it failed at the filesSharer check, which does not depend on the disk.
+- [x] Review R2.8: a test fails every time the dispatch loop reads the time before the lock.
+      CHECK: make test-race TESTS="TestDispatchTimeUnderLock TestQueueJoinEndToEnd"
+      EVIDENCE: 2026-12-23; 10 of 10 failed with the old read, 20 of 20 passed with the fix and 10 of 10 with -race.
+- [x] Every round 2 finding has a reply; R2.1 stays open for the owner's choice of Go version.
+      CHECK: jq -e 'length == 8 and all(.[]; (.id | test("^R2\\.[1-8]$")) and (.outcome | IN("fixed", "not_a_bug", "wont_fix")) and (.reply | length > 0))' ../../.wt-nightagent/.runs/overnight-2026-12-22/reviews/pr16-r2.replies.json
+      EVIDENCE: 2026-12-23, exit 0.
+- [x] The required critical path passes and the worktree is clean.
+      CHECK: make test-only TESTS="TestPromptFiles TestPromptContext" && make test-race TESTS="TestPromptFiles TestQueue" && make test-only TESTS="TestEveryEvent TestEventDocs TestEventsUsed TestEventsCovered TestEventRegistry" && make event-docs && git diff --exit-code docs/EVENTS.md && make test && test -z "$(git status --porcelain)"
+      EVIDENCE: 2026-12-23 on c1079ed, the first four exit 0. The first make test failed: the whole suite hit go test's default 10-minute timeout while the Mac's load average reached 44 (every test about 1.46 times slower, none stuck; it was 4 s into TestRunGraphOldRuns). The rerun passed in 469 s with only the documented skips, and the tree was clean.
+
 # Review round 1 gates: fix16-r1
 
 - [x] Review R1.1: prompt-file routes and walks act on the folder that was checked, even when a parent is swapped for a link.
