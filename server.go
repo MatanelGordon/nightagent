@@ -176,9 +176,9 @@ func polled(method string, parts []string, status int) bool {
 	}
 	switch {
 	case len(parts) == 2:
-		return parts[1] == "status" || parts[1] == "prompts" || parts[1] == "schedules"
+		return parts[1] == "status" || parts[1] == "prompts" || parts[1] == "schedules" || parts[1] == "queue"
 	case len(parts) == 3:
-		return parts[1] == "runs" && status == http.StatusOK
+		return parts[1] == "runs" && status == http.StatusOK || parts[1] == "queue" && parts[2] == "waiting"
 	case len(parts) == 4 && parts[1] == "schedules":
 		return parts[3] == "status" || parts[3] == "runs"
 	}
@@ -222,6 +222,14 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 	}
 	if parts[0] == "schedules" { // These handlers take the engine lock only briefly.
 		e.scheduleAPI(w, r, parts[1:])
+		return
+	}
+	if parts[0] == "history" { // These read the archive outside the engine lock.
+		e.historyAPI(w, r, parts[1:])
+		return
+	}
+	if parts[0] == "queue" { // Queue handlers take the engine lock only for state changes.
+		e.queueAPI(w, r, parts[1:])
 		return
 	}
 	e.mu.Lock()

@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 320" role="img" aria-labelledby="t d">
+  <title id="t">Where a prompt's files go</title>
+  <desc id="d">Today a folder beside a prompt is ignored. After this plan the folder named after the prompt is copied into its queue entry, then kept beside the prompt in the run's archive, and the harness is told where it is; the shared context folder is read live.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .zone { fill: none; stroke: #d1d9e0; stroke-dasharray: 4 4; }
+    .card { fill: #f6f8fa; stroke: #d1d9e0; }
+    .new { fill: #ddf4ff; stroke: #0969da; }
+    .gone { fill: none; stroke: #818b98; stroke-dasharray: 6 4; }
+    .ask { fill: #fff8c5; stroke: #9a6700; }
+    .ink { fill: #1f2328; }
+    .muted { fill: #59636e; }
+    .wire { fill: none; stroke: #818b98; stroke-width: 1.5; }
+    .tip { fill: #818b98; }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; font-size: 14px; }
+    .small { font-size: 12px; }
+    .caps { font-size: 11px; font-weight: 600; letter-spacing: .08em; }
+    .strong { font-weight: 600; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .zone { stroke: #3d444d; }
+      .card { fill: #151b23; stroke: #3d444d; }
+      .new { fill: #121d2f; stroke: #4493f8; }
+      .gone { stroke: #656c76; }
+      .ask { fill: #272115; stroke: #d29922; }
+      .ink { fill: #f0f6fc; }
+      .muted { fill: #9198a1; }
+      .wire { stroke: #656c76; }
+      .tip { fill: #656c76; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="tip" d="M0 0 L8 4 L0 8 Z"/>
+    </marker>
+  </defs>
+  <rect class="bg" width="720" height="320" rx="8"/>
+
+  <text class="muted caps" x="24" y="36">TODAY</text>
+  <rect class="card" x="24" y="48" width="152" height="48" rx="8"/>
+  <text class="ink" x="100" y="69" text-anchor="middle">report.md</text>
+  <text class="muted small" x="100" y="86" text-anchor="middle">folders ignored</text>
+  <path class="wire" d="M176 72 H532" marker-end="url(#arrow)"/>
+  <rect class="card" x="536" y="48" width="160" height="48" rx="8"/>
+  <text class="ink" x="616" y="77" text-anchor="middle">Harness</text>
+
+  <text class="muted caps" x="24" y="140">AFTER THIS PLAN</text>
+  <rect class="new" x="24" y="152" width="152" height="48" rx="8"/>
+  <text class="ink strong" x="100" y="173" text-anchor="middle">report.md</text>
+  <text class="muted small" x="100" y="190" text-anchor="middle">+ report.files/ folder</text>
+  <path class="wire" d="M176 176 H196" marker-end="url(#arrow)"/>
+  <rect class="new" x="200" y="152" width="136" height="48" rx="8"/>
+  <text class="ink strong" x="268" y="173" text-anchor="middle">Queue entry</text>
+  <text class="muted small" x="268" y="190" text-anchor="middle">files/</text>
+  <path class="wire" d="M336 176 H356" marker-end="url(#arrow)"/>
+  <rect class="new" x="360" y="152" width="152" height="48" rx="8"/>
+  <text class="ink strong" x="436" y="173" text-anchor="middle">Run archive</text>
+  <text class="muted small" x="436" y="190" text-anchor="middle">.files/report.md/</text>
+  <path class="wire" d="M512 176 H532" marker-end="url(#arrow)"/>
+  <rect class="card" x="536" y="152" width="160" height="48" rx="8"/>
+  <text class="ink" x="616" y="173" text-anchor="middle">Harness</text>
+  <text class="muted small" x="616" y="190" text-anchor="middle">env, note, flags</text>
+
+  <rect class="new" x="536" y="232" width="160" height="48" rx="8"/>
+  <text class="ink strong" x="616" y="253" text-anchor="middle">context/</text>
+  <text class="muted small" x="616" y="270" text-anchor="middle">shared, read live</text>
+  <path class="wire" d="M616 232 V204" marker-end="url(#arrow)"/>
+
+  <rect class="new" x="24" y="292" width="12" height="12" rx="3"/>
+  <text class="muted small" x="44" y="303">new in this plan</text>
+</svg>

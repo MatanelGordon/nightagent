@@ -60,6 +60,8 @@ func testSettings(t *testing.T, extra func(config)) *settings {
 	s, err := effective(filepath.Join(dir, "nightagent.yaml"), c)
 	must(t, err)
 	must(t, s.dirs())
+	must(t, os.MkdirAll(queueDir(s), 0700))
+	must(t, atomic(filepath.Join(queueDir(s), "imported"), []byte(time.Now().UTC().Format(time.RFC3339)), 0600))
 	t.Setenv("FAKE_CLAUDE_STATE", dir)
 	return s
 }

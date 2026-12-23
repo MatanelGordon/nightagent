@@ -27,14 +27,15 @@ func defaults() config {
 		"schedule": {"timezone": "Asia/Jerusalem", "days": []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"}, "start": "17:00", "stop_after": "07:30"},
 		"budget":   {"patterns": []string{`(?i)usage limit|hit your .*limit|rate.?limit|quota|budget|overloaded|\b429\b`}, "exit_codes": []int{}, "retry_minutes": 5.0, "cutoff": "", "max_retries": 3, "backoff": "15s", "lost_session_pattern": `(?i)(session.*(not found|does not exist)|no (conversation|rollout|session)\b.*\b(found|matched))`},
 		"chains":   {"max_parallel_chains": 2, "pattern": `^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$`, "branch_pattern": "night/{date}/chain-{chain}"},
-		"harness":  {"command": claude.Command, "resume_command": claude.ResumeCommand, "resume_args": claude.ResumeArgs, "extra_args": []string{}, "workdir": ".", "model": "", "timeout": "2h", "night_note": "templates/night-note.txt", "continue_prompt": "templates/continue.txt"},
+		"harness":  {"command": claude.Command, "resume_command": claude.ResumeCommand, "resume_args": claude.ResumeArgs, "extra_args": []string{}, "workdir": ".", "model": "", "timeout": "2h", "night_note": "templates/night-note.txt", "continue_prompt": "templates/continue.txt", "join_note": "templates/join.txt"},
 		"claude":   {"settings_wanted": "templates/claude-settings.json", "settings_prompt": "templates/claude-settings-merge.txt"},
 		"report":   {"url": "", "token": "", "model": "", "context_window": 64000, "reserved_output": 4096, "reasoning_effort": "", "temperature": 0.2, "request_timeout": "2m", "parallel": 1, "chars_per_token": 3.0, "retry_interval": "5m", "map_template": "templates/map.txt", "reduce_template": "templates/reduce.txt", "final_template": "templates/final.txt", "html_template": "templates/report.html"},
-		"folders":  {"share": "share", "inbox": "inbox", "scheduled": "scheduled", "results": "results", "responses": "responses", "archive": "archive", "logs": "logs", "snapshot": "move", "run_id_format": "2006-01-02_1504"},
+		"folders":  {"share": "share", "inbox": "inbox", "scheduled": "scheduled", "results": "results", "responses": "responses", "archive": "archive", "logs": "logs", "snapshot": "move", "run_id_format": "2006-01-02_1504", "schedule_by_name": true},
 		"server":   {"bind": "0.0.0.0", "port": 8080, "base_path": "", "username": "", "password": ""},
 
 		"recurring": {"enabled": false, "scripts_enabled": false, "scan_interval": "5s"},
 		"logs":      {"level": "info", "file_mb": 10, "keep_days": 30, "total_mb": 200, "step_max_mb": 200, "step_keep_days": 7, "chat_context": 16000, "chat_rounds": 8, "chat_template": "templates/logs-chat.txt"},
+		"history":   {"keep_days": 7},
 	}
 }
 
@@ -334,6 +335,7 @@ func (s *settings) validate() error {
 		{outside(s.integer("logs", "total_mb"), 2*s.integer("logs", "file_mb"), maxTotalMB), fmt.Sprintf("logs.total_mb must be at least twice logs.file_mb, so at least %d, and at most %d", 2*s.integer("logs", "file_mb"), maxTotalMB)},
 		{outside(s.integer("logs", "step_max_mb"), 0, 10000), "logs.step_max_mb must be from 0 to 10000"},
 		{outside(s.integer("logs", "step_keep_days"), 0, 3650), "logs.step_keep_days must be from 0 to 3650"},
+		{outside(s.integer("history", "keep_days"), 0, 3650), "history.keep_days must be from 0 to 3650"},
 		// The context window is compared when the chat is used, so that no window that was valid before becomes invalid.
 		{outside(s.integer("logs", "chat_context"), 8000, 32000), "logs.chat_context must be from 8000 to 32000"},
 		{outside(s.integer("logs", "chat_rounds"), 1, 12), "logs.chat_rounds must be from 1 to 12"},
@@ -409,12 +411,19 @@ func atomicAs(path string, b []byte, mode os.FileMode, owner *syscall.Stat_t) er
 		return err
 	}
 	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
+	if err == nil {
+		defer dir.Close()
+		err = dir.Sync()
 	}
-	defer dir.Close()
-	return dir.Sync()
+	if err != nil {
+		return fmt.Errorf("%w: %w", errUnsynced, err)
+	}
+	return nil
 }
+
+// errUnsynced is in an error of atomic that came after the rename: readers see
+// the new file, but a power loss may still bring back the old one.
+var errUnsynced = errors.New("the file was replaced, but its folder could not be synced")
 
 func safeName(name string) bool {
 	return name != "" && !strings.HasPrefix(name, ".") && filepath.Base(name) == name && !strings.ContainsAny(name, "/\\\x00")
