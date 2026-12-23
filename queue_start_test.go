@@ -321,6 +321,28 @@ func TestQueueSettings(t *testing.T) {
 	})
 }
 
+func TestQueueJoinHookLostSession(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	r := persistedGraphRun(t, e, s)
+	join := r.Steps[2]
+	make := makeJoinNote
+	t.Cleanup(func() { makeJoinNote = make })
+	makeJoinNote = func(*settings, string, []string, map[string]string) (string, error) { return "Parent answers", nil }
+	// A retried join whose saved session the harness no longer has.
+	input := attemptInput{session: "gone", parents: []string{r.Steps[0].Name, r.Steps[1].Name}, lanes: map[string]string{r.Steps[0].Name: "a", r.Steps[1].Name: "b"}, at: time.Now(), cancel: func(error) {}}
+	o, _ := e.attempt(context.Background(), job{r.ID, join.Name}, s, input)
+	if o.err != nil || o.session == "" || o.session == "gone" {
+		t.Fatalf("the join did not start over: session %q, %v", o.session, o.err)
+	}
+	// The fake harness keeps the prompt of each new session in a file named after it.
+	given, err := os.ReadFile(filepath.Join(os.Getenv("FAKE_CLAUDE_STATE"), o.session))
+	must(t, err)
+	if !strings.HasPrefix(string(given), "Parent answers\n\nJoin") {
+		t.Fatalf("the new session of a join was given %q, without its parents' answers", given)
+	}
+}
+
 func TestQueueJoinHook(t *testing.T) {
 	s := quietSettings(t, func(c config) { c["report"]["url"] = "" })
 	e := idleEngine(t, s)
@@ -348,6 +370,8 @@ func TestQueueJoinHook(t *testing.T) {
 		t.Fatal("join note hook was not called")
 	}
 
+	// The harness still has the saved session; TestQueueJoinHookLostSession is the one it lost.
+	write(t, filepath.Join(os.Getenv("FAKE_CLAUDE_STATE"), "saved"), "Parent answers\n\nJoin")
 	input.session = "saved"
 	_, _ = e.attempt(context.Background(), job{r.ID, join.Name}, s, input)
 	select {

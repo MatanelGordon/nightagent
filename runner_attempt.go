@@ -102,9 +102,8 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	if err != nil {
 		return outcome{err: err}, end
 	}
-	if in.session == "" && len(in.parents) > 1 {
-		input.Preamble, err = makeJoinNote(s, j.run, in.parents, in.lanes)
-		if err != nil {
+	if in.session == "" {
+		if input.Preamble, err = joinPreamble(s, j, in); err != nil {
 			return outcome{err: err}, end
 		}
 	}
@@ -120,6 +119,15 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 		steps.write("[NightAgent] " + o.err.Error())
 	}
 	return o, end
+}
+
+// joinPreamble is the join note of a new session of a join, and "" for any
+// other step. A resumed session already has it.
+func joinPreamble(s *settings, j job, in attemptInput) (string, error) {
+	if len(in.parents) < 2 {
+		return "", nil
+	}
+	return makeJoinNote(s, j.run, in.parents, in.lanes)
 }
 
 // stepWorkdir is the folder the harness works in: the workdir of the prompt, or
@@ -171,6 +179,12 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 		write("[NightAgent] Previous session is unavailable. Starting fresh.")
 		events.emit(stepSessionLost, where{Run: j.run, Step: j.step}, outputName(j.step, "")+" lost its saved session and starts over", fields{"harness": harnessName(s), "err": attemptError(o)})
 		save("")
+		// The fresh session of a join must be given its parents' answers too.
+		preamble, err := joinPreamble(s, j, in)
+		if err != nil {
+			return outcome{err: err}
+		}
+		input.Preamble = preamble
 		o = run("")
 	}
 	return o
