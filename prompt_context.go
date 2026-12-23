@@ -13,6 +13,25 @@ import (
 
 func filesFolder(name string) string { return promptStem(name) + ".files" }
 
+// filesSharer names another waiting file whose files folder is the same as
+// that of name, such as report.txt beside report.md, or "". Such a folder
+// belongs to neither: nothing moves, removes or changes it on behalf of one of
+// them, and no folder moves onto it. Files named in except are left out.
+func filesSharer(inbox, name string, except ...string) (string, error) {
+	entries, err := os.ReadDir(inbox)
+	if err != nil {
+		return "", err
+	}
+	folder := filesFolder(name)
+	for _, entry := range entries {
+		other := entry.Name()
+		if other != name && !slices.Contains(except, other) && entry.Type().IsRegular() && safeName(other) && filesFolder(other) == folder {
+			return other, nil
+		}
+	}
+	return "", nil
+}
+
 func contextFolder(s *settings) string {
 	path, _ := checkedContextFolder(s)
 	return path

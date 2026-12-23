@@ -103,6 +103,15 @@ func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw [
 	} else if !errors.Is(statErr, fs.ErrNotExist) {
 		return statErr
 	}
+	// Files never go to a folder that another waiting file maps to as well.
+	if stagedFiles != "" {
+		if other, err := filesSharer(dir, name); err != nil || other != "" {
+			if err != nil {
+				return err
+			}
+			return &fs.PathError{Op: "enqueue", Path: targetFiles, Err: fs.ErrExist}
+		}
+	}
 	if stagedFiles != "" {
 		if err = os.Rename(stagedFiles, targetFiles); err != nil {
 			return err

@@ -145,6 +145,23 @@ func (e *engine) promptFilesSettingsLocked(name string) (*settings, error) {
 	return s, err
 }
 
+// promptFilesWritableLocked is promptFilesSettingsLocked for a change: the
+// files folder must belong to this waiting prompt alone.
+func (e *engine) promptFilesWritableLocked(name string) (*settings, error) {
+	s, err := e.promptFilesSettingsLocked(name)
+	if err != nil {
+		return nil, err
+	}
+	other, err := filesSharer(s.folder("inbox"), name)
+	if err != nil {
+		return nil, err
+	}
+	if other != "" {
+		return nil, newScheduleError(http.StatusConflict, "files_shared", fmt.Sprintf("%s and %s share the files folder %s. Rename one of them first.", name, other, filesFolder(name)))
+	}
+	return s, nil
+}
+
 // filesReadRoot opens the folder of a read route; nil when it does not exist.
 func (e *engine) filesReadRoot(ref filesAPIRef) (*filesDir, *settings, error) {
 	e.mu.Lock()
@@ -236,7 +253,7 @@ func downloadFileAPI(w http.ResponseWriter, r *http.Request, root *filesDir, rel
 
 func (e *engine) uploadPromptFile(r *http.Request, ref filesAPIRef) error {
 	e.mu.Lock()
-	s, err := e.promptFilesSettingsLocked(ref.name)
+	s, err := e.promptFilesWritableLocked(ref.name)
 	e.mu.Unlock()
 	if err != nil {
 		return err
@@ -260,7 +277,7 @@ func (e *engine) uploadPromptFile(r *http.Request, ref filesAPIRef) error {
 	}
 
 	e.mu.Lock()
-	s, err = e.promptFilesSettingsLocked(ref.name)
+	s, err = e.promptFilesWritableLocked(ref.name)
 	if err == nil {
 		err = commitPromptFile(s, ref.name, ref.rel, tmp.Name(), written)
 	}
@@ -329,7 +346,7 @@ func uploadTarget(root *filesDir, rel string) (fs.FileInfo, error) {
 
 func (e *engine) deletePromptFiles(ctx context.Context, ref filesAPIRef) error {
 	e.mu.Lock()
-	s, err := e.promptFilesSettingsLocked(ref.name)
+	s, err := e.promptFilesWritableLocked(ref.name)
 	var root *filesDir
 	if err == nil {
 		root, err = openFilesRoot(s.folder("inbox"), filesFolder(ref.name))
