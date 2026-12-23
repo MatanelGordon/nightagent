@@ -24,7 +24,7 @@ const only = new Set((process.env.NIGHTAGENT_E2E_LOADS_ONLY || '').split(',').fi
 const tsOf = line => JSON.parse(line).ts;
 const iso = ms => new Date(ms).toISOString();
 const banner = page => page.locator('[data-area=banner]');
-const note = page => page.locator('[data-area=list] .logs-note');
+const note = page => page.locator('[data-area=banner]');
 const asksStep = url => url.searchParams.getAll('step').length > 0;
 
 // Ten records of a run and its failed step, and five rows of the step's session
@@ -102,7 +102,7 @@ async function failedAdd(t) {
   assert.equal(await note(page).innerText(), 'The session of 02a-refactor could not be added: ' + BUSY);
   assert.equal(await banner(page).innerText(), '', 'the yellow line speaks of the range when only the session failed');
   assert.deepEqual((await state(page)).sources, ['app'], 'a session that could not be added counts as loaded');
-  assert.equal(await page.locator('[data-area=range] summary').innerText(), 'Sources: NightAgent');
+  assert.deepEqual(await page.locator('[data-source]').evaluateAll(buttons => buttons.map(button => [button.dataset.source, button.getAttribute('aria-pressed')])), [['system', 'true'], ['agent', 'true']]);
   await listed(page, d.lines.length); // no filter of failed commands
   refuse = false;
   await failedCommands(page);
@@ -318,7 +318,7 @@ async function comeBack(t) {
   await listed(page, 3); // 1, 10 and 11
   assert.equal(await page.evaluate(() => location.hash), '#logs', 'the address still names the run after a new range');
   const kept = {load: await loads(page), ranges: page.seen.ranges.length};
-  await page.locator('.sidebar a[data-page=runs]').click();
+  await page.locator('a[href="#runs"]:visible').first().click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
   await page.goBack();
   await page.waitForFunction(() => document.querySelector('[data-log-page]')?.isConnected);

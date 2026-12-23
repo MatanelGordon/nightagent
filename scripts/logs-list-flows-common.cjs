@@ -161,7 +161,7 @@ function countReads() {
   const real = window.fetch;
   window.rangeReads = {open: 0, most: 0, urls: []};
   window.fetch = async function (input, init) {
-    if (!String(input).startsWith('api/logs/range')) return real.call(this, input, init);
+    if (!new URL(String(input), location.href).pathname.endsWith('/api/logs/range')) return real.call(this, input, init);
     const reads = window.rangeReads;
     let closed = false;
     const close = () => { if (!closed) { closed = true; reads.open--; } };

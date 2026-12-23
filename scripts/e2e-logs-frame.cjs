@@ -113,18 +113,18 @@ async function addresses(t, width, run) {
   page.setServe(() => body(run.id, times, rows(run.id, 40, {start: times.started})));
   await page.goto(t.url + '#run/' + run.id);
   await page.getByRole('heading', {name: run.id}).waitFor();
-  await page.locator('#page').getByRole('link', {name: 'Logs', exact: true}).click();
+  await page.getByRole('tab', {name: /^Events/}).click();
+  await page.locator('main').getByRole('link', {name: 'Open in Logs', exact: true}).click();
   await page.waitForFunction(id => location.hash === '#logs/run/' + id, run.id);
   await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
   await settled(page);
   let asked = page.seen.ranges.at(-1).searchParams;
-  assert.equal(asked.get('app'), '1');
-  assert.deepEqual(asked.getAll('step'), []);
+  assert.deepEqual([asked.get('app'), asked.get('steps')], ['1', 'all']);
   assert.equal(Date.parse(asked.get('from')), times.started - 60000, 'the range of a run begins a minute before it');
   assert.equal(Date.parse(asked.get('to')), times.finished + 60000, 'the range of a run ends a minute after it');
-  await page.waitForFunction(() => /^40 rows · loaded 0\.0 MB · times in \S+$/.test(document.querySelector('#logs-summary').textContent));
-  assert.equal(await page.locator('.sidebar a[data-page=logs]').getAttribute('aria-current'), 'page');
-  assert.equal(await page.locator('#crumb').innerText(), 'Logs');
+  await page.waitForFunction(() => /^40 rows · loaded 0\.0 MB$/.test(document.querySelector('#logs-summary').textContent));
+  assert.equal(await page.locator('a[href="#logs"]:visible').first().getAttribute('aria-current'), 'page');
+  assert.equal(await page.locator('header').first().getByText('Logs', {exact: true}).innerText(), 'Logs');
   await page.waitForFunction(() => logsDB.state.shown === 40, undefined, {timeout: 5000}); // filtered to the run
   await t.sideways(page);
   await page.goBack();
@@ -134,7 +134,7 @@ async function addresses(t, width, run) {
   await page.getByRole('heading', {name: 'check', exact: true}).waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
   const before = await loads(page);
-  await page.locator('#page').getByRole('link', {name: 'Logs', exact: true}).click();
+  await page.locator('main').getByRole('link', {name: 'Open in Logs', exact: true}).click();
   await page.waitForFunction(address => location.hash === address, '#logs/step/' + run.id + '/' + STEP);
   await settled(page, before);
   asked = page.seen.ranges.at(-1).searchParams;
@@ -146,23 +146,23 @@ async function addresses(t, width, run) {
   await page.goForward();
   await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
   await sleep(300);
-  await page.locator('.sidebar a[data-page=logs]').click();
+  await page.locator('a[href="#logs"]:visible').first().click();
   await page.waitForFunction(() => location.hash === '#logs');
   await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
-  await page.locator('.sidebar a[data-page=logs]').click();
+  await page.locator('a[href="#logs"]:visible').first().click();
   await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
   await sleep(300);
   assert.equal(page.seen.ranges.length, requests, 'coming back loaded the range again');
   assert.equal((await state(page)).rows, 40);
-  // A bare #logs in a new tab loads the last 24 hours of NightAgent's own records.
+  // A bare #logs in a new tab loads the last 24 hours from both D13 sources.
   const fresh = await logsPage(t, width);
   fresh.setServe(() => body(run.id, times, []));
   await fresh.goto(t.url + '#logs');
   await settled(fresh);
   const day = fresh.seen.ranges.at(-1).searchParams;
   assert.equal(Date.parse(day.get('to')) - Date.parse(day.get('from')), 24 * 3600 * 1000);
-  assert.deepEqual([day.get('app'), day.getAll('step'), day.get('steps')], ['1', [], null]);
+  assert.deepEqual([day.get('app'), day.getAll('step'), day.get('steps')], ['1', [], 'all']);
   await fresh.getByText(/^0 rows · loaded/).waitFor();
   await t.sideways(fresh);
   await t.shot(fresh, 'logs-frame-' + width);
@@ -191,7 +191,7 @@ async function many(t, width, run, big) {
   assert.ok(await one(page, "select count(*) from events where name = 'step.failed' and hint like '%cause=attempt%'") === 1, 'the registry is not in the table events');
   const memory = await page.evaluate(() => logsDB.memory());
   assert.ok(memory > 10e6 && memory < MEMORY_BYTES, 'SQLite holds ' + Math.round(memory / 1e6) + ' MB');
-  await page.getByText(/^200,000 rows · loaded \d+\.\d MB · times in /).waitFor();
+  await page.getByText(/^200,000 rows · loaded \d+\.\d MB$/).waitFor();
   await t.sideways(page);
   return page;
 }
@@ -365,7 +365,7 @@ async function contract(t, page, run, width) {
   assert.deepEqual([frame.added.rows, frame.added.events, frame.added.session], [10, {'session.tool_called': 10}, 'kept']);
   assert.deepEqual(frame.calls, ['open ask', 'stop', 'show {"text":"Why did it fail?"}']);
   assert.deepEqual(frame.events, ['filter', 'load', 'progress', 'rows']);
-  assert.deepEqual([frame.tab, frame.ask], [width < 1100 ? 'ask' : 'list', true]);
+  assert.deepEqual([frame.tab, frame.ask], ['list', true]);
 }
 
 // One flow by keyboard alone: from the run to its Logs, and through the tabs.
@@ -382,7 +382,7 @@ async function keyboard(t, width, run) {
     }
     assert.fail('the keyboard did not get there at ' + width + ' pixels');
   };
-  await press('Tab', async () => (await focused()).text === 'Logs' && await page.evaluate(() => !!document.activeElement.closest('#page')));
+  await press('Tab', async () => (await focused()).text === 'Logs' && await page.evaluate(() => !!document.activeElement.closest('main')));
   await page.keyboard.press('Enter');
   await page.waitForFunction(id => location.hash === '#logs/run/' + id, run.id);
   await settled(page);
@@ -392,32 +392,24 @@ async function keyboard(t, width, run) {
   assert.equal(await selected(), 'SQL');
   assert.deepEqual([await page.locator('[data-area=sql]').isVisible(), await page.locator('[data-area=list]').isVisible()], [true, false]);
   await page.keyboard.press('ArrowRight');
-  if (width < 1100) {
-    assert.equal(await selected(), 'Ask', 'a narrow screen has no tab Ask');
-    assert.equal(await page.locator('#logs-panel-ask').isVisible(), true);
-    assert.equal(await page.locator('[data-area=sql]').isVisible(), false);
-    await page.keyboard.press('Home');
-    assert.equal(await selected(), 'List');
-  } else {
-    assert.equal(await selected(), 'List', 'the tabs do not go round');
-    // Ask floats over the page, starts closed, and closes with its × or Escape.
-    assert.equal(await page.locator('#logs-panel-ask').isVisible(), false, 'Ask covers the page before anyone asked for it');
-    await press('Tab', async () => (await focused()).log === 'open-ask');
-    await page.keyboard.press('Enter');
-    assert.equal(await page.locator('#logs-panel-ask').isVisible(), true);
-    const panel = await page.locator('#logs-panel-ask').boundingBox();
-    assert.ok(panel.height <= page.viewportSize().height - 40, 'Ask is taller than the screen');
-    await page.keyboard.press('Escape');
-    assert.equal(await page.locator('#logs-panel-ask').isVisible(), false, 'Escape did not close Ask');
-    assert.equal((await focused()).log, 'open-ask');
-    await page.keyboard.press('Enter');
-    await press('Tab', async () => (await focused()).log === 'close-ask');
-    await page.keyboard.press('Enter');
-    assert.equal(await page.locator('#logs-panel-ask').isVisible(), false);
-    assert.equal((await focused()).log, 'open-ask');
-    await page.keyboard.press('Enter');
-    assert.equal(await page.locator('#logs-panel-ask').isVisible(), true);
-  }
+  assert.equal(await selected(), 'SQL', 'the two view tabs do not stop at the end');
+  await page.keyboard.press('Home');
+  assert.equal(await selected(), 'List');
+  // The sketch makes Ask a floating panel at every width.
+  assert.equal(await page.locator('#logs-panel-ask').isVisible(), false, 'Ask covers the page before anyone asked for it');
+  await press('Tab', async () => (await focused()).log === 'open-ask');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#logs-panel-ask').isVisible(), true);
+  const panel = await page.locator('#logs-panel-ask').boundingBox();
+  assert.ok(panel.height <= page.viewportSize().height - 40, 'Ask is taller than the screen');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#logs-panel-ask').isVisible(), false, 'Escape did not close Ask');
+  assert.equal((await focused()).log, 'open-ask');
+  await page.keyboard.press('Enter');
+  await press('Tab', async () => (await focused()).log === 'close-ask');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#logs-panel-ask').isVisible(), false);
+  assert.equal((await focused()).log, 'open-ask');
   await t.sideways(page);
   await page.close();
 }
@@ -431,7 +423,7 @@ async function based(t, width, run) {
   await page.goto(t.url + '#logs/run/' + run.id);
   await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
   await settled(page);
-  await page.getByText(/^[\d,]+ rows? · loaded [\d.]+ MB · times in /).waitFor(); // the service's own records of this run
+  await page.getByText(/^[\d,]+ rows? · loaded [\d.]+ MB$/).waitFor();
   assert.ok(await one(page, 'select count(*) from events') > 80, 'the registry did not arrive');
   await page.waitForFunction(() => logsPage.info?.timezone && logsPage.info.chat);
   for (const file of ['logs-worker.js', 'vendor/sqljs-1.17.0/sql-wasm.js', 'vendor/sqljs-1.17.0/sql-wasm.wasm', 'api/logs/range?', 'api/logs/events', 'api/logs']) {

@@ -97,7 +97,7 @@ async function revisit(page) {
     window.infoCounted = true;
     location.hash = '#runs';
   });
-  await page.locator('#page h1').first().waitFor();
+  await page.locator('main h1').first().waitFor();
   await page.evaluate(() => { location.hash = '#logs'; });
   await page.waitForFunction(() => window.infoReads > 0);
 }
@@ -151,7 +151,7 @@ async function threeClicks(t, width, run) {
   const failed = rowOf(page, 'step.failed', slug(FAILED));
   await click(failed);
   const details = detailsOf(page);
-  await details.getByRole('heading', {name: /^step\.failed · /}).waitFor();
+  await details.getByRole('heading', {name: 'step.failed', exact: true}).waitFor();
   await details.getByText('What to do: ', {exact: false}).waitFor();
   await looseText(details, 'the details of step.failed');
   await t.sideways(page);
@@ -175,7 +175,7 @@ async function byKeyboard(t, width, run) {
   const wanted = String(await one(page, "select id from logs where event = 'step.failed' and step = " + literal(FAILED)));
   await tabTo(page, focus => focus.id === wanted, 'the failed step', 'ArrowDown');
   await page.keyboard.press('Enter');
-  await detailsOf(page).getByRole('heading', {name: /^step\.failed · /}).waitFor();
+  await detailsOf(page).getByRole('heading', {name: 'step.failed', exact: true}).waitFor();
   await tabTo(page, focus => focus.text === 'Failed commands of this step', 'Failed commands of this step');
   await page.keyboard.press('Enter');
   await atFailingCommand(page, run);
@@ -230,7 +230,6 @@ async function bySql(t, page, width, run, id) {
 
 // Ask is a tab on a narrow screen. On a wide one it floats, starts closed, and its launcher opens it.
 async function openAsk(page, width) {
-  if (width < WIDE) return page.locator('[data-log-tab=ask]').click();
   const launcher = page.locator('[data-log="open-ask"]');
   if (await launcher.isVisible()) await launcher.click();
 }
@@ -266,7 +265,7 @@ async function fromStepAndRun(t, width, run) {
   const step = run.steps.find(item => item.name === FAILED);
   await page.goto(t.url + '#step/' + run.id + '/' + FAILED);
   await page.getByRole('heading', {name: slug(FAILED), exact: true}).waitFor();
-  await page.locator('#page').getByRole('link', {name: 'Logs', exact: true}).click();
+  await page.locator('main').getByRole('link', {name: 'Open in Logs', exact: true}).click();
   await page.waitForFunction(address => location.hash === address, '#logs/step/' + run.id + '/' + FAILED);
   await settled(page);
   let asked = page.ranges.at(-1);
@@ -281,8 +280,9 @@ async function fromStepAndRun(t, width, run) {
   assert.ok(times.every((ts, i) => i === 0 || ts <= times[i - 1]) || times.every((ts, i) => i === 0 || ts >= times[i - 1]), 'the time line is out of order');
   await t.sideways(page);
   await page.evaluate(address => { location.hash = address; }, '#run/' + run.id);
+  await page.getByRole('tab', {name: /^Events/}).click();
   const before = await loads(page);
-  await page.locator('#page').getByRole('link', {name: 'Logs', exact: true}).click();
+  await page.locator('main').getByRole('link', {name: 'Open in Logs', exact: true}).click();
   await page.waitForFunction(address => location.hash === address, '#logs/run/' + run.id);
   await settled(page, before);
   await page.waitForFunction(value => document.querySelector('[data-area=list] [data-log=run]')?.value === value && !document.querySelector('[data-area=list] [data-log=step]').value, run.id);
@@ -320,7 +320,7 @@ function unzip(buffer) {
 
 async function downloads(t, page, width, run, id) {
   await closeDetails(page, width);
-  const menu = page.getByRole('button', {name: 'Download ▾'});
+  const menu = page.getByLabel('Download this range');
   const save = async name => {
     await menu.click();
     const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', {name}).click()]);
