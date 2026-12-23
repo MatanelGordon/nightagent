@@ -13,6 +13,8 @@
 # - the ratchet counts the baseline of the merge base, and a change that adds or raises an entry of a
 #   baseline fails even with no problem behind it, so it cannot bank an allowance for a later change,
 #   while lowering or removing an entry passes;
+# - lint_fetch checks the cached download of a tool against its checksum on every call and takes the
+#   tool out of it again, so an executable or a link that something left at the cache path never runs;
 # - a linter that cannot run, as with a config it cannot read, makes its script exit 2, not clean.
 # The keys it plants are random and made here, and it prints none of them: gitleaks runs with --redact.
 # run.sh does not run this file as a linter.
@@ -40,6 +42,11 @@ equals() {
 # has NAME PATTERN FILE checks that a line of FILE matches the extended regular expression.
 has() {
   if grep -qE -- "$2" "$3"; then pass "$1"; else fail "$1: $(basename "$3") does not match /$2/"; fi
+}
+
+# lacks NAME TEXT FILE checks that FILE does not hold TEXT.
+lacks() {
+  if grep -qF -- "$2" "$3"; then fail "$1: $(basename "$3") holds \"$2\""; else pass "$1"; fi
 }
 
 # commit DIR MESSAGE commits everything in the repository DIR.
@@ -282,6 +289,59 @@ printf 'ok\nBAD\nBAD\nok\n' >"$ratchet/old.txt"
 printf '2\told.txt\tbad\n' >"$baseline"
 ratcheted "the change that adds the lint scripts counts its own baseline" 0
 has "the ratchet says why it counts this checkout's baseline" 'has no lint scripts' "$work/ratchet.log"
+
+# --- lint_fetch checks the cached download on every call
+# A pinned tool served from a file, so no network is needed, and a repository whose tool script runs it.
+# plant FILE writes an executable there that says it is the planted tool.
+plant() {
+  printf '#!/bin/sh\necho "a planted tool"\n' >"$1"
+  chmod +x "$1"
+}
+dist=$work/dist
+mkdir -p "$dist/good/fake-1.0" "$dist/bad/fake-1.0"
+printf '#!/bin/sh\necho "the verified tool"\n' >"$dist/good/fake-1.0/fake"
+chmod +x "$dist/good/fake-1.0/fake"
+tar -czf "$dist/fake.tar.gz" -C "$dist/good" fake-1.0
+plant "$dist/bad/fake-1.0/fake"
+tar -czf "$dist/bad.tar.gz" -C "$dist/bad" fake-1.0
+fake_sum=$( (sha256sum "$dist/fake.tar.gz" 2>/dev/null || shasum -a 256 "$dist/fake.tar.gz") | cut -d' ' -f1)
+fetch=$work/fetch
+mkdir -p "$fetch/scripts/lint"
+git init -q "$fetch"
+cp "$here/lib.sh" "$fetch/scripts/lint/"
+cat >"$fetch/scripts/lint/fake.sh" <<'TOOL'
+#!/usr/bin/env bash
+. "$(dirname "$0")/lib.sh"
+tool=$(lint_fetch fake 1.0 "$FAKE_URL" "$FAKE_SUM" fake-1.0/fake)
+"$tool"
+TOOL
+chmod +x "$fetch/scripts/lint/fake.sh"
+commit "$fetch" 'a tool'
+cached=$fetch/build/lint-tools/fake-1.0
+# fetched NAME WANT [ARCHIVE] runs the tool script, serving ARCHIVE (default the pinned one), and checks
+# its exit status, that it ran the verified tool when it ran any, and that the planted one never ran.
+fetched() {
+  local status=0
+  (cd "$fetch" && FAKE_URL="file://${3:-$dist/fake.tar.gz}" FAKE_SUM=$fake_sum scripts/lint/fake.sh --all) \
+    >"$work/fetch.log" 2>&1 || status=$?
+  equals "$1" "$status" "$2"
+  if [ "$2" = 0 ]; then has "$1: the verified tool runs" '^the verified tool$' "$work/fetch.log"; fi
+  lacks "$1: no planted tool runs" 'a planted tool' "$work/fetch.log"
+  if [ "$status" != "$2" ]; then show "$work/fetch.log"; fi
+}
+fetched "lint_fetch downloads a pinned tool and checks it" 0
+plant "$cached/fake"
+fetched "lint_fetch replaces an executable that something left at the cache path" 0
+cp "$dist/bad.tar.gz" "$cached/download"
+plant "$cached/fake"
+fetched "lint_fetch downloads again when the cached download does not match its checksum" 0
+plant "$work/outside"
+ln -sf "$work/outside" "$cached/fake"
+fetched "lint_fetch replaces a link at the cache path" 0
+has "lint_fetch leaves the file that the link led to alone" 'a planted tool' "$work/outside"
+rm -rf "$cached"
+fetched "lint_fetch refuses a download that does not match its checksum" 2 "$dist/bad.tar.gz"
+has "lint_fetch says which checksum it expected" "expected $fake_sum" "$work/fetch.log"
 
 # --- a linter that cannot run is an error, not a clean run
 # A copy of four lint scripts and their configs, with clean files, that shares this checkout's tools.

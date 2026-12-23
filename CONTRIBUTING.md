@@ -28,7 +28,7 @@ make lint TOOLS=go   # one tool: go, shell, python, docker, actions, js, secrets
 make lint-test       # the tests of the lint scripts themselves (scripts/lint/test.sh)
 ```
 
-The tools are pinned to exact versions with checksums and download into `build/lint-tools` on first use. Without a network, put the tools on your `PATH` and set `LINT_USE_PATH=1`.
+The tools are pinned to exact versions with checksums and download into `build/lint-tools` on first use. Every run checks the kept download against its checksum again and takes the tool out of it afresh, so a file that something else left in `build/lint-tools` never runs. Without a network, put the tools on your `PATH` and set `LINT_USE_PATH=1`.
 
 A tool script exits 0 when its files are clean, 1 when it found problems and 2 when the tool could not check them, as with a config that it cannot read. Then it prints the tool's own message: a linter that did not run never counts as clean.
 

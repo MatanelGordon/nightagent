@@ -64,11 +64,31 @@ lint_platform() {
   printf '%s_%s\n' "$os" "$arch"
 }
 
-# lint_fetch NAME VERSION URL SHA256 [MEMBER] downloads a pinned tool once into
-# build/lint-tools, checks its SHA-256, and prints the path of its binary.
-# URL may be a bare binary, a .tar.gz or a .zip; MEMBER is the binary's path
-# inside the archive (default NAME). LINT_USE_PATH=1 uses NAME from PATH
-# instead, for machines with no network.
+# lint_sha256 FILE prints the SHA-256 of FILE.
+lint_sha256() {
+  (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1") | cut -d' ' -f1
+}
+
+# lint_unpack URL FILE DIR MEMBER takes the files out of FILE, downloaded from
+# URL, into DIR; a bare binary becomes DIR/MEMBER.
+lint_unpack() {
+  case "$1" in
+    *.tar.gz | *.tgz) tar -xzf "$2" -C "$3" ;;
+    *.tar.xz) tar -xJf "$2" -C "$3" ;;
+    *.zip) unzip -q "$2" -d "$3" ;;
+    *) cp "$2" "$3/$4" ;;
+  esac
+}
+
+# lint_fetch NAME VERSION URL SHA256 [MEMBER] prints the path of a pinned tool's
+# binary in build/lint-tools/NAME-VERSION. URL may be a bare binary, a .tar.gz,
+# .tar.xz or .zip; MEMBER is the binary's path inside the archive (default
+# NAME). The download stays there as "download", and every call checks it
+# against SHA256, downloads it again when it is missing or does not match, and
+# takes the binary out of it afresh: an executable or a link that a pull request
+# or a cache left at the binary's path never runs. Tools call it in $(…), where
+# bash ignores set -e, so each step checks its own status.
+# LINT_USE_PATH=1 uses NAME from PATH instead, for machines with no network.
 lint_fetch() {
   local name=$1 version=$2 url=$3 sum=$4 member=${5:-$1}
   if [ "${LINT_USE_PATH:-0}" = 1 ]; then
@@ -78,34 +98,35 @@ lint_fetch() {
     }
     return
   fi
-  local dir="$LINT_TOOLS/$name-$version" bin
+  local dir="$LINT_TOOLS/$name-$version" bin download got tmp
   bin="$dir/$(basename "$member")"
-  if [ -x "$bin" ]; then
-    printf '%s\n' "$bin"
-    return
+  download="$dir/download"
+  # A link would lead the files below out of the cache.
+  if [ -L "$dir" ]; then rm -f "$dir"; fi
+  mkdir -p "$dir" || exit 2
+  if [ -L "$download" ] || [ ! -f "$download" ] || [ "$(lint_sha256 "$download")" != "$sum" ]; then
+    rm -rf "$download" "$download.part"
+    if ! curl -fsSL --retry 3 -o "$download.part" "$url"; then
+      rm -f "$download.part"
+      echo "lint: could not download $name $version from $url" >&2
+      exit 2
+    fi
+    got=$(lint_sha256 "$download.part")
+    if [ "$got" != "$sum" ]; then
+      rm -f "$download.part"
+      echo "lint: $name $version has SHA-256 $got, expected $sum" >&2
+      exit 2
+    fi
+    mv -f "$download.part" "$download" || exit 2
   fi
-  mkdir -p "$dir"
-  local tmp
-  tmp=$(mktemp -d)
-  if ! curl -fsSL --retry 3 -o "$tmp/download" "$url"; then
+  # Beside the binary, so that the move replaces whatever is at its path, a link included.
+  tmp=$(mktemp -d "$dir/.unpack.XXXXXX") || exit 2
+  if ! lint_unpack "$url" "$download" "$tmp" "$member" || [ ! -f "$tmp/$member" ] ||
+    ! chmod +x "$tmp/$member" || ! rm -rf "$bin" || ! mv "$tmp/$member" "$bin"; then
     rm -rf "$tmp"
-    echo "lint: could not download $name $version from $url" >&2
+    echo "lint: could not take $member out of the download of $name $version" >&2
     exit 2
   fi
-  local got
-  got=$( (sha256sum "$tmp/download" 2>/dev/null || shasum -a 256 "$tmp/download") | cut -d' ' -f1)
-  if [ "$got" != "$sum" ]; then
-    rm -rf "$tmp"
-    echo "lint: $name $version has SHA-256 $got, expected $sum" >&2
-    exit 2
-  fi
-  case "$url" in
-    *.tar.gz | *.tgz) tar -xzf "$tmp/download" -C "$tmp" && cp "$tmp/$member" "$bin" ;;
-    *.tar.xz) tar -xJf "$tmp/download" -C "$tmp" && cp "$tmp/$member" "$bin" ;;
-    *.zip) (cd "$tmp" && unzip -q download) && cp "$tmp/$member" "$bin" ;;
-    *) cp "$tmp/download" "$bin" ;;
-  esac
-  chmod +x "$bin"
   rm -rf "$tmp"
   printf '%s\n' "$bin"
 }
