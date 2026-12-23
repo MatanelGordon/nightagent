@@ -6,7 +6,7 @@ NightAgent is a systemd service that runs Markdown prompts overnight through a c
 
 **The goal:** the new binary is running, every setting, prompt, run and report is still there, and the harness answers a test prompt.
 
-**The name trap:** three zips are called `nightagent-0.1.1.zip` and their binaries print `NightAgent 0.1.1`: the old one (saves its command under `claude:`), the middle one (has `harness:`, but its installer is the old one) and the last one (has the new installer, but not the log). The new release is `nightagent-0.2.0.zip`, and its binary prints `NightAgent 0.2.0`. A file can be renamed, so never tell the zips apart by their name. Step 1 has a command that tells them apart by content, and step 3 tells which release is installed.
+**The name trap:** three zips are called `nightagent-0.1.1.zip` and their binaries print `NightAgent 0.1.1`: the old one (saves its command under `claude:`), the middle one (has `harness:`, but its installer is the old one) and the last one (has the new installer, but not the log). The new production release is `nightagent-0.2.0.zip`, and its binary prints `NightAgent 0.2.0`. `nightagent-0.2.0-dev.zip` is the larger offline development archive; do not use it for this migration. A file can be renamed, so never tell the zips apart by their name. Step 1 has a command that tells them apart by content, and step 3 tells which release is installed.
 
 ## Rules
 
@@ -66,11 +66,11 @@ for path in sys.argv[1:]:
         known = 'nightagent.example.yaml' in names and 'install.sh' in names
         text = bundle.read('nightagent.example.yaml') if known else b''
         installer = bundle.read('install.sh') if known else b''
-    print('NEW' if b'\nlogs:' in text else 'last' if b'--import-claude' in installer else 'middle' if b'\nharness:' in text else 'old' if known else 'not NightAgent', path)
+    print('DEV' if 'src/web/package.json' in names else 'NEW' if b'\nlogs:' in text else 'last' if b'--import-claude' in installer else 'middle' if b'\nharness:' in text else 'old' if known else 'not NightAgent', path)
 EOF
 ```
 
-`NEW` is 0.2.0, the release to install. Its example settings have the `logs:` section. `old`, `middle` and `last` are the three 0.1.1 zips. `middle` has the `harness:` section but the old installer. `last` is the 0.1.1 that `main` ships in `release/`: it has the new installer, but not the log. Do not install any of these three. If there is no `NEW` zip, ask the user to copy `nightagent-0.2.0.zip` to the VM. On RHEL without `python3`, use `/usr/libexec/platform-python`.
+`NEW` is the 0.2.0 production release to install. Its example settings have the `logs:` section. `DEV` is the development archive; keep it for source work, not this migration. `old`, `middle` and `last` are the three 0.1.1 zips. `middle` has the `harness:` section but the old installer. `last` is the 0.1.1 that `main` ships in `release/`: it has the new installer, but not the log. Do not install any of these four. If there is no `NEW` zip, ask the user to copy `nightagent-0.2.0.zip` to the VM. On RHEL without `python3`, use `/usr/libexec/platform-python`.
 
 ### 2. Create three helpers
 
@@ -697,7 +697,7 @@ EOF
 
 **`exec: "claude": executable file not found in $PATH`**. The service only searches `/usr/local/bin`, `/usr/bin` and `/bin`, or the `PATH` in `nightagent.env` if there is one. It does not use yours. Put the full path in `harness.command`, or link the program into `/usr/local/bin`. A Node program that cannot find `node` fails the same way.
 
-**`stat /home/someone/.local/bin/claude: permission denied`**. The program is in a person's home folder, which the `nightagent` user cannot enter. Install it somewhere shared, such as `/usr/local` or `/opt`. Do not open up the home folder.
+**`stat /home/night/.local/bin/claude: permission denied`**. The program is in a person's home folder, which the `nightagent` user cannot enter. Install it somewhere shared, such as `/usr/local` or `/opt`. Do not open up the home folder.
 
 **`Not logged in · Please run /login`**. The `nightagent` user is not signed in. Your own sign-in does not count. Either the provider variables are missing from `nightagent.env`, or the user has to sign in as that account in their own terminal: `sudo -u nightagent -H claude`, with the full path if needed. Test with `as-service` or the `api` helper, never from your own account.
 

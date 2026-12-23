@@ -317,7 +317,7 @@ func TestHTTPWorkflow(t *testing.T) {
 		{"/healthz", false, 200}, {"/night/", false, 401}, {"/night/", true, 200},
 		{"/night/" + strings.TrimPrefix(styles[0], "web/dist/"), true, 200},
 		{"/night/" + strings.TrimPrefix(scripts[0], "web/dist/"), true, 200},
-		{"/night/favicon.svg", false, 200}, {"/night/app.js", true, 404}, {"/outside", true, 404},
+		{"/night/favicon.svg", false, 200}, {"/night/missing.js", true, 404}, {"/outside", true, 404},
 	} {
 		if response := request("GET", test.path, "", test.auth); response.Code != test.code {
 			t.Fatalf("%s returned %d", test.path, response.Code)

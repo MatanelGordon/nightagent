@@ -15,10 +15,11 @@ import (
 // which type, cache and policy, is decided here, so a new file needs no change
 // to the routes.
 
-// The source fonts stay embedded for generated reports until their phase-three
-// cleanup; the app itself is served only from Vite's production directory.
+// The app is served only from Vite's production directory. The favicon stays
+// separately embedded for the unauthenticated icon route, and Inter because
+// generated reports include it as a data URL.
 //
-//go:embed web/dist web/favicon.svg web/fonts/*.woff2
+//go:embed web/dist web/favicon.svg web/fonts/inter.woff2
 var assets embed.FS
 
 // webAsset says how a file of web/ is served. An empty Cache sends no
