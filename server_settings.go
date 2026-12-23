@@ -9,8 +9,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"go.yaml.in/yaml/v4"
 )
 
 // The settings API: saving what the browser sent, and the settings.changed record.
@@ -33,7 +31,7 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 	stored := cloneConfig(e.pending.stored)
 	for section, keys := range input {
 		for key, v := range keys {
-			if s.env[section+"."+key] != "" || isSecretSetting(section, key) && v == "••••••••" {
+			if s.env[section+"."+key] != "" || isSecretSetting(section, key) && v == maskedSecret {
 				delete(keys, key)
 			}
 		}
@@ -46,41 +44,51 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 		apiError(w, 400, err)
 		return
 	}
-	next, err := effective(s.file, stored)
+	_, supplied := input["folders"]["context"]
+	contextSet := e.pending.contextSet || supplied
+	next, err := effectiveWith(s.file, stored, contextSet, e.pending.storedSources)
 	if err != nil {
 		apiError(w, 400, err)
-		return
-	}
-	b, err := yaml.Marshal(stored)
-	if err == nil {
-		err = atomic(s.file, b, 0600)
-	}
-	if err != nil {
-		failedRequest(r, 500, err)
-		apiError(w, 500, err)
 		return
 	}
 	restart := false
 	active := cloneConfig(stored)
 	for _, section := range []string{"folders", "server"} {
 		for key, v := range next.values[section] {
-			requiresRestart := section == "folders" && key != "snapshot" && key != "run_id_format" && key != "schedule_by_name" || section == "server" && key != "username" && key != "password"
+			requiresRestart := section == "folders" && key != "snapshot" && key != "run_id_format" && key != "schedule_by_name" && key != "context" || section == "server" && key != "username" && key != "password"
 			if requiresRestart && v != s.values[section][key] {
 				restart = true
 				active[section][key] = s.stored[section][key]
 			}
 		}
 	}
-	runtime, err := effective(s.file, active)
+	runtime, err := effectiveWith(s.file, active, contextSet, e.pending.storedSources)
+	if err != nil {
+		apiError(w, 400, err)
+		return
+	}
+	// Saving an unrelated setting must not opt an upgraded layout into context.
+	disk := cloneConfig(stored)
+	if !contextSet {
+		delete(disk["folders"], "context")
+	}
+	err = writeSettingsFile(s.file, disk, e.pending.storedSources)
 	if err != nil {
 		failedRequest(r, 500, err)
 		apiError(w, 500, err)
 		return
 	}
+	if err = e.reopenSources(runtime); err != nil {
+		failedRequest(r, 500, err)
+		apiError(w, 500, err)
+		return
+	}
 	changes := settingChanges(e.pending, next)
+	contextChanged := s.str("folders", "context") != runtime.str("folders", "context")
 	e.s = runtime
 	e.pending = next
 	events.configure(runtime)
+	e.ensureContext(contextChanged)
 	if len(changes) > 0 {
 		events.emit(settingsChanged, where{}, settingsMessage(changes, restart), fields{"changes": changes, "restart_required": restart})
 	}
@@ -173,7 +181,7 @@ func settingsView(s *settings) map[string]any {
 	values := cloneConfig(s.values)
 	for _, key := range secretSettings {
 		if values[key[0]][key[1]] != "" {
-			values[key[0]][key[1]] = "••••••••"
+			values[key[0]][key[1]] = maskedSecret
 		}
 	}
 	return map[string]any{"values": values, "environment": s.env, "harness_presets": harnessPresets()}

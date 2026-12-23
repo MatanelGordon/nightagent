@@ -33,6 +33,7 @@ func usePreset(t *testing.T, c config, name string) {
 	c["harness"]["command"] = preset.Command
 	c["harness"]["resume_command"] = preset.ResumeCommand
 	c["harness"]["resume_args"] = preset.ResumeArgs
+	c["harness"]["dir_args"] = preset.DirArgs
 }
 
 func TestHarnessCommand(t *testing.T) {
@@ -294,6 +295,8 @@ func TestHarnessValidation(t *testing.T) {
 		{"flags as the executable", "command", []string{"{extra_args}", "{prompt}"}, "harness.command"},
 		{"prompt as the executable", "resume_command", []string{"{prompt}", "{session_id}"}, "harness.resume_command"},
 		{"flags inside flags", "extra_args", []string{"{extra_args}"}, "{extra_args}"},
+		{"dir args without dir", "dir_args", []string{"--add-dir"}, "{dir}"},
+		{"dir args with extra slot", "dir_args", []string{"{dir}", "{extra_args}"}, "{extra_args}"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			c := defaults()
@@ -326,7 +329,7 @@ func TestHarnessPresetsMatchDocs(t *testing.T) {
 		write(t, file, recipes[preset.Name])
 		s, err := loadSettings(file)
 		must(t, err)
-		if recipes[preset.Name] == "" || !slices.Equal(s.list("harness", "command"), preset.Command) || !slices.Equal(s.list("harness", "resume_command"), preset.ResumeCommand) || !slices.Equal(s.list("harness", "resume_args"), preset.ResumeArgs) {
+		if recipes[preset.Name] == "" || !slices.Equal(s.list("harness", "command"), preset.Command) || !slices.Equal(s.list("harness", "resume_command"), preset.ResumeCommand) || !slices.Equal(s.list("harness", "resume_args"), preset.ResumeArgs) || !slices.Equal(s.list("harness", "dir_args"), preset.DirArgs) {
 			t.Errorf("docs/CONFIG.md and the %s preset differ:\n%s", preset.Name, recipes[preset.Name])
 		}
 		if preset.Unattended != "" && !slices.Contains(s.list("harness", "extra_args"), preset.Unattended) {

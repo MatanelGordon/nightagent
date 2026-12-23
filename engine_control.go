@@ -30,6 +30,7 @@ func (e *engine) queueReport(p *step) {
 		p.Report = "queued"
 		p.ReportNext = time.Time{}
 	}
+	e.queuePublish(p)
 }
 func resetStep(p *step, now time.Time) {
 	p.Session = ""

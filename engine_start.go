@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -56,12 +57,16 @@ func (e *engine) trigger(by string, now time.Time) (*run, error) {
 	if by == "schedule" {
 		active = e.unfinishedInbox()
 	}
-	if active != nil {
-		err := &startError{Reason: "run_active", Err: errors.New("a run is already active")}
+	if active != nil || e.startToken != "" {
+		message := "a run is already active"
+		if active == nil {
+			message = "a start is already collecting prompts"
+		}
+		err := &startError{Reason: "run_active", Err: errors.New(message)}
 		e.noteStartError(by, err)
 		return nil, err
 	}
-	r, err := e.snapshotInbox(now, by)
+	r, err := e.startInbox(now, by, true, true)
 	if err != nil {
 		e.noteStartError(by, err)
 	}
@@ -126,28 +131,58 @@ func (e *engine) lastNightly(now time.Time) time.Time {
 }
 
 func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
+	return e.startInbox(now, by, false, false)
+}
+
+func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot bool) (*run, error) {
+	collected, err := e.collectStart(by, releaseLock)
+	if err != nil {
+		return nil, &startError{Reason: "error", Err: err}
+	}
+	defer func() { e.startToken = "" }()
+	if recheckSlot {
+		active := e.slotOwner()
+		if by == "schedule" {
+			active = e.unfinishedInbox()
+		}
+		if active != nil {
+			e.finishStart(collected, false, releaseLock)
+			return nil, &startError{Reason: "run_active", Err: errors.New("a run became active while prompts were being collected")}
+		}
+	}
+	var named []prompt
+	for _, item := range collected.items {
+		if item != nil && item.reason == "" {
+			named = append(named, item.prompts...)
+		}
+	}
+	r, err := e.snapshotCollected(now, by, named, collected.firstSkipped)
+	left := e.finishStart(collected, err == nil, releaseLock)
+	if err == nil {
+		noteSourceLeft(r.ID, left)
+	}
+	return r, err
+}
+
+func noteSourceLeft(id string, sources map[string][]sourceLeft) {
+	for source, entries := range sources {
+		for _, entry := range entries {
+			message := fmt.Sprintf("%s stayed in its source and will not run again; removal will be retried", entry.Name)
+			if entry.Why == "changed" {
+				message = fmt.Sprintf("%s changed after the run took it, so the changed prompt runs next time", entry.Name)
+			}
+			data := fields{"file": entry.Name, "why": entry.Why, "err": entry.Err}
+			if source != defaultSourceID {
+				data["source"] = source
+			}
+			events.emit(promptKept, where{Run: id}, message, data)
+		}
+	}
+}
+
+func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, skipped *startError) (*run, error) {
 	if e.queueFault != nil {
 		return nil, &startError{Reason: "error", Err: fmt.Errorf("queue state %s is unavailable: %w", queuePath(e.s), e.queueFault)}
-	}
-	byName := e.s.flag("folders", "schedule_by_name")
-	var named []prompt
-	if byName {
-		items, err := scanPrompts(e.s, e.s.folder("inbox"))
-		if err != nil {
-			return nil, &startError{Reason: "error", Err: err}
-		}
-		for _, p := range items {
-			if p.Ignored {
-				continue
-			}
-			if p.Issue != "" {
-				return nil, &startError{Reason: "invalid_prompt", File: p.Name, Err: fmt.Errorf("%s: %s", p.Name, p.Issue)}
-			}
-			p.File = p.Name
-			if !e.queueHolds("", p.File, digest(p.Raw)) {
-				named = append(named, p)
-			}
-		}
 	}
 	queued, err := e.queuePrompts()
 	if err != nil {
@@ -158,21 +193,27 @@ func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
 			return nil, &startError{Reason: "invalid_prompt", File: p.Name, Err: fmt.Errorf("%s: %s", p.Name, p.Issue)}
 		}
 	}
-	runnable := mergeQueuePrompts(queued, named)
+	runnable := mergeSourcePrompts(queued, named)
 	runnable, err = orderPrompts(runnable)
 	if err != nil {
 		return nil, &startError{Reason: "error", Err: err}
 	}
 	if len(runnable) == 0 {
+		if skipped != nil {
+			return nil, skipped
+		}
 		waiting := 0
-		if !byName {
+		if !e.s.flag("folders", "schedule_by_name") {
 			waiting = waitingPromptCount(e.s.folder("inbox"))
 		}
 		return nil, &startError{Reason: "nothing", Waiting: waiting, Err: errors.New("no runnable prompts: nothing is scheduled")}
 	}
-	from := map[string]string{}
-	for _, entry := range e.queue.Entries {
-		from[entry.ID] = entry.From
+	filesStaging, err := e.stageByNameFiles(runnable)
+	if err != nil {
+		return nil, err
+	}
+	if filesStaging != "" {
+		defer os.RemoveAll(filesStaging)
 	}
 	r, err := e.createRun(now, runnable, nil, nil, by)
 	if err != nil {
@@ -189,30 +230,70 @@ func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
 			_ = removeFolder(folder)
 		}
 	}
-	if byName && e.s.str("folders", "snapshot") == "move" {
-		var clear []prompt
-		for _, p := range runnable {
-			origin := from[p.Entry]
-			if p.Entry == "" || origin == "source" || origin == "import" || origin == "upgrade" {
-				clear = append(clear, p)
-			}
-		}
-		e.clearInbox(r.ID, clear)
-	}
 	return r, nil
 }
+
+func (e *engine) stageByNameFiles(items []prompt) (string, error) {
+	staging := ""
+	for i := range items {
+		item := &items[i]
+		if item.Entry != "" || item.FilesDir != "" {
+			continue
+		}
+		if staging == "" {
+			var err error
+			staging, err = os.MkdirTemp(e.s.folder("archive"), ".files-staging-*")
+			if err != nil {
+				return "", &startError{Reason: "error", Err: err}
+			}
+		}
+		file := item.File
+		if file == "" {
+			file = item.Name
+		}
+		src, ok := e.sourceNamed(item.Source)
+		if !ok {
+			_ = os.RemoveAll(staging)
+			return "", &startError{Reason: "error", File: file, Err: errSourceGone}
+		}
+		manifest, err := src.CopyFiles(context.Background(), file, filepath.Join(staging, item.Name), limitsOf(e.s))
+		if err != nil {
+			_ = os.RemoveAll(staging)
+			var issue *filesError
+			if errors.As(err, &issue) {
+				noteFilesRefused(file, item.Source, issue)
+				return "", &startError{Reason: "invalid_prompt", File: file, Err: fmt.Errorf("%s: its files were refused: %w", file, issue)}
+			}
+			return "", &startError{Reason: "error", File: file, Err: err}
+		}
+		if manifest != nil {
+			item.Files, item.FilesDir = manifest, filepath.Join(staging, item.Name)
+		}
+	}
+	return staging, nil
+}
+
+var removeInboxPrompt = os.Remove
 
 // clearInbox removes the prompts that a run took from the inbox. One that
 // changed meanwhile, or that cannot be read or removed, stays and runs again
 // next time. One that is gone already is normal.
 func (e *engine) clearInbox(id string, items []prompt) {
+	src, ok := e.sourceNamed(defaultSourceID)
+	if !ok {
+		return
+	}
+	dir, ok := folderInbox(src.Config(), e.s)
+	if !ok {
+		return
+	}
 	for _, p := range items {
 		name := p.Name
 		if p.File != "" {
 			name = p.File
 		}
-		path := filepath.Join(e.s.folder("inbox"), name)
-		current, err := os.ReadFile(path)
+		path := filepath.Join(dir, name)
+		current, err := readInboxPrompt(path)
 		why := "unreadable"
 		switch {
 		case errors.Is(err, os.ErrNotExist):
@@ -221,10 +302,45 @@ func (e *engine) clearInbox(id string, items []prompt) {
 		case !bytes.Equal(current, p.Raw):
 			why, err = "changed", errors.New("the prompt changed after the run took it")
 		default:
-			if err = os.Remove(path); err == nil {
+			folder := filepath.Join(dir, filesFolder(name))
+			_, folderErr := os.Lstat(folder)
+			folderPresent := folderErr == nil
+			if folderErr != nil && !errors.Is(folderErr, os.ErrNotExist) {
+				err = folderErr
+				break
+			}
+			manifest, manifestErr := filesManifestAt(folder, limitsOf(e.s))
+			if manifestErr != nil {
+				err = manifestErr
+				break
+			}
+			if !sameFilesManifest(manifest, p.Files) {
+				why, err = "changed", errors.New("the prompt's files changed after the run took them")
+				break
+			}
+			// A folder that another waiting file maps to as well stays with it.
+			if folderPresent {
+				var other string
+				if other, err = filesSharer(dir, name); err != nil {
+					break
+				}
+				folderPresent = other == ""
+			}
+			removing := ""
+			if folderPresent {
+				if removing, err = setFilesAside(dir, name); err != nil {
+					why = "not_removed"
+					break
+				}
+			}
+			if err = removeInboxPrompt(path); err == nil {
+				// The run has its own copy; a failed delete leaves only a
+				// name that the next sweep deletes.
+				_ = dropFilesAside(removing)
 				continue
 			}
 			why = "not_removed"
+			err = errors.Join(err, putFilesBack(dir, name, removing))
 		}
 		events.emit(promptKept, where{Run: id}, fmt.Sprintf("%s stayed in the inbox, so it runs again next time", name), fields{"file": name, "why": why, "err": err})
 	}
@@ -351,21 +467,41 @@ func (e *engine) discardRun(id string) []string {
 // it, as createRun says. The archive keeps each prompt's bytes exactly, and the
 // steps of recurring runs and reruns pin them with their digest.
 func (e *engine) writeRun(id string, now time.Time, items []prompt, source *origin, audit map[string][]byte, by string) (*run, error) {
-	r := &run{ID: id, Origin: source, Trigger: by, Started: now, Stop: e.s.deadline(now, e.s.str("schedule", "stop_after")), Cutoff: e.s.deadline(now, e.s.str("budget", "cutoff"))}
+	r := &run{ID: id, Origin: source, Trigger: by, Token: e.startToken, Started: now, Stop: e.s.deadline(now, e.s.str("schedule", "stop_after")), Cutoff: e.s.deadline(now, e.s.str("budget", "cutoff"))}
 	tmp, err := os.MkdirTemp(e.s.folder("archive"), ".snapshot-*")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(tmp)
+	filesRoot := ""
 	for _, p := range items {
 		if err = atomic(filepath.Join(tmp, p.Name), p.Raw, 0600); err != nil {
 			return nil, err
 		}
-		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, After: slices.Clone(p.After), Entry: p.Entry, Status: "queued", Events: []event{{At: now, Status: "queued"}}}
+		if p.Files != nil {
+			if filesRoot == "" {
+				filesRoot = filepath.Join(tmp, ".files")
+				if err = os.Mkdir(filesRoot, 0750); err != nil {
+					return nil, err
+				}
+			}
+			if err = filesLink(p.FilesDir, filepath.Join(filesRoot, p.Name)); err != nil {
+				return nil, err
+			}
+		}
+		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, After: slices.Clone(p.After), Entry: p.Entry, Files: p.Files, Status: "queued", Events: []event{{At: now, Status: "queued"}}}
 		if source != nil || p.RerunOf != nil {
 			s.Digest = digest(p.Raw)
 		}
 		r.Steps = append(r.Steps, s)
+	}
+	if filesRoot != "" {
+		if err = syncRunFolder(filesRoot); err != nil {
+			return nil, err
+		}
+		if err = syncRunFolder(tmp); err != nil {
+			return nil, err
+		}
 	}
 	if err = os.Rename(tmp, filepath.Join(e.s.folder("archive"), id)); err != nil {
 		return nil, err

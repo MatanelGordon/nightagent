@@ -15,7 +15,7 @@ import (
 
 // eventAreas are the words before the dot. The retired events of the Git
 // support keep their old areas, which no new event may use.
-var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "queue", "history", "report", "model", "harness", "schedule", "log", "session", "chat"}
+var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "source", "queue", "history", "report", "model", "harness", "schedule", "log", "session", "chat"}
 
 // causeFields name the cause of a repeat. Records of a folding event are only
 // summed up when these, and run, step, schedule and err, are the same.
@@ -392,36 +392,52 @@ var (
 // 5. Prompts
 
 var (
+	promptFilesRefused = define(eventDef{Name: "prompt.files_refused", Level: "warn",
+		Meaning: "A prompt's files were refused, so the prompt stayed waiting",
+		Hint:    "Remove the link or the extra files, or raise files.max_mb or files.max_count.",
+		Fields: []fieldDef{
+			field("file", "The prompt whose files were refused"), field("why", "too_large, too_many, too_deep, bad_name, link, special, or unreadable"),
+			field("path?", "The path inside the prompt's files"), field("limit?", "The limit that was crossed"), field("source?", "The waiting-file source; absent for folders.inbox"),
+		}})
+	promptContextUnavailable = define(eventDef{Name: "prompt.context_unavailable", Level: "warn",
+		Meaning: "The shared context folder is unavailable, so prompts start without it",
+		Hint:    "Check folders.context and its permissions.",
+		Fields:  []fieldDef{field("file", "The configured context folder")},
+	})
 	promptSaved = define(eventDef{Name: "prompt.saved", Level: "info",
 		Meaning: "A prompt was created, changed or renamed in the app",
 		Fields: []fieldDef{
 			field("file", "The name of the prompt"),
+			field("source?", "The waiting-file source; absent for folders.inbox"),
 			field("was?", "Its old name, after a rename"),
 			field("created", "Whether the prompt is new"),
 			field("bytes", "Its size"),
 		}})
 	promptDeleted = define(eventDef{Name: "prompt.deleted", Level: "info",
 		Meaning: "A prompt was deleted in the app",
-		Fields:  []fieldDef{field("file", "The name of the prompt")}})
+		Fields:  []fieldDef{field("file", "The name of the prompt"), field("source?", "The waiting-file source; absent for folders.inbox")}})
 	promptReordered = define(eventDef{Name: "prompt.reordered", Level: "info",
 		Meaning: "Two prompts changed places",
 		Fields: []fieldDef{
 			field("first", "The first prompt, by its name before"),
 			field("second", "The second prompt, by its name before"),
+			field("source?", "The waiting-file source; absent for folders.inbox"),
 		}})
 	promptSaveFailed = define(eventDef{Name: "prompt.save_failed", Level: "error",
-		Meaning: "A prompt could not be written, renamed or removed",
+		Meaning: "A prompt or its files could not be written, renamed or removed",
 		Hint:    "Check the permissions and free space of the inbox folder.",
 		Fields: []fieldDef{
 			field("file", "The name of the prompt"),
-			field("action", "save, rename, delete or reorder"),
+			field("action", "save, rename, delete, reorder or files"),
+			field("source?", "The waiting-file source; absent for folders.inbox"),
 		}})
 	promptKept = define(eventDef{Name: "prompt.kept", Level: "warn",
-		Meaning: "A started prompt stayed in the inbox, so it will run again next time",
-		Hint:    "If it should not run again, remove it from the inbox.",
+		Meaning: "A taken prompt stayed in its source; a changed prompt runs next time, while another exact object is held and its removal is retried",
+		Hint:    "For a changed prompt, check whether the edit should run. For another cause, check source access; NightAgent will not run that exact object twice.",
 		Fields: []fieldDef{
 			field("file", "The name of the prompt"),
-			field("why", "changed: it changed after the run took it; unreadable: it could not be read again; not_removed: it could not be removed"),
+			field("why", "changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released"),
+			field("source?", "The waiting-file source; absent for folders.inbox"),
 		}})
 )
 

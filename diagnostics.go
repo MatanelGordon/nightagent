@@ -34,6 +34,7 @@ func diagnostics(s *settings) error {
 		"config_file": s.file, "env_overrides": s.env, "executables": executables, "folders": folders,
 		"timezone": s.zone.String(), "next_run": s.next(time.Now()), "recurring": recurringDiagnostics(s, time.Now()),
 		"listener": map[string]any{"bind": s.str("server", "bind"), "port": s.integer("server", "port"), "base_path": s.str("server", "base_path"), "basic_auth": s.str("server", "username") != ""},
+		"sources":  diagnosticSources(s),
 	}
 	if parsed, err := url.Parse(s.str("report", "url")); err == nil && parsed.Host != "" {
 		result["report_model"] = map[string]string{"host": parsed.Host, "model": s.str("report", "model")}
@@ -76,4 +77,28 @@ func diagnostics(s *settings) error {
 		return fmt.Errorf("write diagnostics: %w", err)
 	}
 	return nil
+}
+
+func diagnosticSources(s *settings) []map[string]any {
+	result := make([]map[string]any, 0, len(s.sources))
+	for _, config := range s.sourceList() {
+		item := map[string]any{
+			"id": config.ID, "kind": config.Kind, "name": config.Name, "enabled": config.Enabled,
+			"priority": config.Priority, "schedule_by_name": config.ScheduleByName, "snapshot": config.Snapshot,
+			"read_only": config.ReadOnly, "timeout": config.Timeout.String(),
+		}
+		fields := cloneSourceMap(config.Fields)
+		if kind, ok := sourceKindNamed(config.Kind); ok {
+			for _, field := range kind.Fields {
+				if field.Secret {
+					delete(fields, field.Key)
+				}
+			}
+		}
+		if len(fields) > 0 {
+			item["fields"] = fields
+		}
+		result = append(result, item)
+	}
+	return result
 }
