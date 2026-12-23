@@ -95,9 +95,14 @@
   }
 
   async function moveFocusOnFinish(finished: boolean) {
-    const shouldMove = previousFinished === false && finished && actionsElement?.contains(document.activeElement);
+    const focused = previousFinished !== undefined && previousFinished !== finished && actionsElement?.contains(document.activeElement)
+      ? document.activeElement as HTMLElement
+      : null;
     previousFinished = finished;
-    if (shouldMove) { await tick(); headingElement?.focus(); }
+    if (focused) {
+      await tick();
+      if (!focused.isConnected) headingElement?.focus();
+    }
   }
 
   onMount(() => {

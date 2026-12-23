@@ -101,11 +101,13 @@
   }
 
   async function moveFocusOnFinish(nextFinished: boolean) {
-    const shouldMove = previousFinished === false && nextFinished && actionsElement?.contains(document.activeElement);
+    const focused = previousFinished !== undefined && previousFinished !== nextFinished && actionsElement?.contains(document.activeElement)
+      ? document.activeElement as HTMLElement
+      : null;
     previousFinished = nextFinished;
-    if (shouldMove) {
+    if (focused) {
       await tick();
-      actionsElement?.querySelector<HTMLElement>('button:not([disabled]), a[href]')?.focus();
+      if (!focused.isConnected) actionsElement?.querySelector<HTMLElement>('button:not([disabled]), a[href]')?.focus();
     }
   }
 
