@@ -13,7 +13,7 @@
   export let loading = false;
   export let error = '';
   export let onadd: (file?: File) => void = () => undefined;
-  export let onrefresh: () => Promise<void> = async () => undefined;
+  export let onrefresh: () => Promise<QueueState | void> = async () => undefined;
 
   let detail: QueueEntryDetail | null = null;
   let detailError = '';
@@ -115,9 +115,12 @@
   }
 
   async function refreshConflictRevision() {
-    await onrefresh();
-    await tick();
-    if (queue) detailETag = `"${queue.revision}"`;
+    const refreshed = await onrefresh();
+    if (refreshed) detailETag = `"${refreshed.revision}"`;
+    else {
+      await tick();
+      if (queue) detailETag = `"${queue.revision}"`;
+    }
   }
 
   async function save() {

@@ -59,10 +59,9 @@ describe('QueueTab', () => {
       }
       return json({ ...entry, name: 'renamed.md' }, '"cccccccccccccccc"');
     });
-    let view: ReturnType<typeof render>;
     const refreshed = { ...queue, revision: 'bbbbbbbbbbbbbbbb' };
-    const onrefresh = async () => { await view.rerender({ queue: refreshed, onrefresh }); };
-    view = render(QueueTab, { props: { queue, onrefresh } });
+    const onrefresh = async () => refreshed;
+    render(QueueTab, { props: { queue, onrefresh } });
     await user.click(screen.getByRole('button', { name: 'Details 2a follow-up.md' }));
     const dialog = await screen.findByRole('dialog', { name: '2a follow-up.md' });
     await user.clear(within(dialog).getByLabelText('Queued file name'));

@@ -49,6 +49,7 @@
     else waitingError = friendlyError(waitingResult.reason);
     if (statusResult.status === 'fulfilled') nextStart = statusResult.value.next ?? '';
     loading = false;
+    return queueResult.status === 'fulfilled' ? queueResult.value : undefined;
   }
 
   function readRoute() {
@@ -108,9 +109,9 @@
   </div>
 
   {#if tab === 'add' && queue && waiting}
-    <AddPrompt {queue} {waiting} params={routeParams} initialFile={pendingFile} {nextStart} onrefresh={() => load(true)} oncancel={() => { pendingFile = null; selectTab('queue'); }} ondone={(next) => { pendingFile = null; selectTab(next ?? 'queue'); }} />
+    <AddPrompt {queue} {waiting} params={routeParams} initialFile={pendingFile} {nextStart} onrefresh={async () => { await load(true); }} oncancel={() => { pendingFile = null; selectTab('queue'); }} ondone={(next) => { pendingFile = null; selectTab(next ?? 'queue'); }} />
   {:else if tab === 'waiting'}
-    <WaitingTab bind:this={waitingTab} {waiting} loading={loading} error={waitingError} source={routeParams.source === 'inbox' ? '' : routeParams.source ?? ''} onschedule={scheduleWaiting} onimport={importByName} onrefresh={() => load(true)} />
+    <WaitingTab bind:this={waitingTab} {waiting} loading={loading} error={waitingError} source={routeParams.source === 'inbox' ? '' : routeParams.source ?? ''} onschedule={scheduleWaiting} onimport={importByName} onrefresh={async () => { await load(true); }} />
   {:else if tab === 'history'}
     <div class="mt-5"><HistoryTab params={routeParams} onschedule={scheduleHistory} /></div>
   {:else}
