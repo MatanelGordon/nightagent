@@ -67,6 +67,11 @@ event-docs:
 
 e2e: build fixtures
 	$(NODE) scripts/e2e-shell.cjs
+	$(NODE) scripts/e2e-app-runs.cjs
+	$(NODE) scripts/e2e-app-prepare.cjs
+	$(NODE) scripts/e2e-history.cjs
+	$(NODE) scripts/e2e-schedule.cjs
+	$(NODE) scripts/e2e-logs.cjs
 
 e2e-history: build fixtures
 	$(NODE) scripts/e2e-history.cjs
