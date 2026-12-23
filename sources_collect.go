@@ -98,10 +98,22 @@ func (e *engine) collectStart(by string, releaseLock bool) (*collectedStart, err
 		config := item.source.Config()
 		state := e.sourceStates[config.ID]
 		state.LastStart = &sourceStartResult{
-			At: time.Now(), Trigger: by, Taken: len(item.taken), Held: item.held,
+			At: time.Now(), Trigger: by, Taken: len(item.prompts), Held: item.held,
 			Skipped: item.reason, Error: fieldText(item.err),
 		}
 		e.sourceStates[config.ID] = state
+		elapsed := time.Since(item.started).Milliseconds()
+		if item.reason == "" {
+			events.emit(sourceCollected, where{}, fmt.Sprintf("Source %s supplied %d prompts for this start", config.ID, len(item.prompts)), fields{
+				"source": config.ID, "taken": len(item.prompts), "held": item.held, "duration_ms": elapsed,
+			})
+		} else {
+			data := fields{"source": config.ID, "reason": item.reason, "duration_ms": elapsed, "err": item.err}
+			if item.file != "" {
+				data["file"] = item.file
+			}
+			events.emit(sourceSkipped, where{}, fmt.Sprintf("Source %s was skipped for this start: %s", config.ID, item.reason), data)
+		}
 		if item.reason != "" && result.firstSkipped == nil {
 			reason := "error"
 			if item.reason == "invalid_prompt" {

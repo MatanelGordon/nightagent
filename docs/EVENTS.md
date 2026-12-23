@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-85 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+87 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -1019,6 +1019,33 @@ What to do: The missing records are in the system journal.
 |---|---|
 | `missed` | Records that went to the journal only. |
 | `since_at` | When writing began to fail. |
+| `err` | The full error text, at most 2,000 characters. |
+
+## source
+
+### `source.collected`
+
+**info**. A by-name source was read and its runnable prompts were taken for this start.
+
+| Field | Meaning |
+|---|---|
+| `source` | The source ID. |
+| `taken` | The runnable prompts taken. |
+| `held` | The prompts held by another NightAgent. |
+| `duration_ms` | Milliseconds spent collecting the source. |
+
+### `source.skipped`
+
+**warn**. A by-name source was skipped, while the start continued with other sources.
+
+What to do: Check the source status and its waiting prompt, then start another run.
+
+| Field | Meaning |
+|---|---|
+| `source` | The source ID. |
+| `reason` | unavailable, timeout, invalid_prompt, too_many, or name_clash. |
+| `file` (optional) | The invalid prompt, when one caused the skip. |
+| `duration_ms` | Milliseconds spent before the source was skipped. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ## Rows of a step's session
