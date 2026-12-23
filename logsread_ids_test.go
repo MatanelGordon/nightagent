@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"reflect"
@@ -153,6 +154,42 @@ func TestLogDownloadSessions(t *testing.T) {
 	}
 	if !strings.Contains(files["2026-12-18_1700/README.txt"], "sessions.jsonl  the harness session of each attempt of each step, two for an attempt that lost its saved session") {
 		t.Errorf("README.txt: %s", files["2026-12-18_1700/README.txt"])
+	}
+}
+
+// TestLogRowSessionSecret: the harness names its session itself, so a session
+// id that holds a secret is hidden as the line it came from is: in the rows of
+// a range, in both downloads and in sessions.jsonl of the ZIP.
+func TestLogRowSessionSecret(t *testing.T) {
+	const secret = "sess-secret-12345678"
+	t.Setenv("NIGHTAGENT_TEST_SESSION_TOKEN", secret)
+	night := logReadTestRun("2026-12-18_1700", "01a-secret.md")
+	e, s := logReadTestEngine(t, night)
+	at := where{Run: night.ID, Step: "01a-secret.md"}
+	ms := func(seconds int) int64 { return logReadTestDay.Add(time.Duration(seconds) * time.Second).UnixMilli() }
+	logReadTestFile(t, s, logReadTestDay, logReadTestRecord(logReadTestDay.Add(time.Second), "run.started", where{Run: night.ID}, "the night began", nil))
+	logReadTestSession(t, s, at, []string{logIDsTestFresh, logIDsTestInit("th-" + secret), logIDsTestSaid}, []int64{ms(2), ms(3), ms(4)}, time.Time{})
+	q := logQuery{From: logReadTestDay, To: logReadTestDay.Add(time.Minute), Steps: []where{at}}
+	_, rows, _ := logReadTestRange(t, e, q)
+	encoded, err := json.Marshal(rows)
+	must(t, err)
+	if got := strings.Join(logIDsTestSessions(rows), " "); len(rows) != 3 || strings.Count(got, "/th-[hidden]") != 3 || strings.Contains(string(encoded), secret) {
+		t.Errorf("the range: %s\n%s", got, encoded)
+	}
+	for _, format := range []string{"jsonl", "text"} {
+		q.Format = format
+		if body := logDownloadTestGet(t, e, q).Body.String(); strings.Contains(body, secret) || strings.Count(body, "th-[hidden]") != 3 {
+			t.Errorf("format=%s: %s", format, body)
+		}
+	}
+	files := logDownloadTestUnzip(t, logDownloadTestGet(t, e, logQuery{Run: night.ID}).Body.Bytes())
+	for name, text := range files {
+		if strings.Contains(text, secret) {
+			t.Errorf("the ZIP shows the secret in %s: %s", name, text)
+		}
+	}
+	if got, want := files[night.ID+"/sessions.jsonl"], `{"step":"01a-secret.md","attempt":1,"resuming":false,"session":"th-[hidden]"}`+"\n"; got != want {
+		t.Errorf("sessions.jsonl\n%s\nwant\n%s", got, want)
 	}
 }
 

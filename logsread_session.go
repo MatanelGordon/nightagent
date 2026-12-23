@@ -211,6 +211,7 @@ func (s *logReadSession) read() error {
 			s.failed = true
 			return err
 		}
+		session = s.digest.scrub.fresh().text(session) // the harness names it, so it is hidden as its line is
 	}
 	for _, part := range parts {
 		row := logRow{Ref: logRef{Run: s.at.Run, Step: s.at.Step, Offset: at, Part: part.part}.String(), TS: ms, Level: part.event.Level, Event: part.event.Name,

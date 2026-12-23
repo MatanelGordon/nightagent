@@ -168,7 +168,7 @@ How the session of a row is found, from the step log:
 - The same row has the same session in every request, also when a range begins in the middle of a step log.
 - After a restart of the service, Follow behind a row reads only the 4 MB before that row, as it does for the open tool calls. A part that began before them then has the first id its harness reports in those 4 MB, or, while it is the last part of the step log, the session that `run.json` saved for the step.
 
-The JSON lines of a range and of a download, the text download and the details of a row carry it. The ZIP of a run has `sessions.jsonl`, with one line for each part: one for each attempt of each step, and a second one for an attempt that lost its saved session: `{"step":"02a-refactor.md","attempt":2,"resuming":true,"session":"…"}`.
+The JSON lines of a range and of a download, the text download and the details of a row carry it. The harness chooses the id, so a known secret in it is replaced by `[hidden]`, as in the line it came from (see [What is hidden](#what-is-hidden-and-what-cannot-be)). The ZIP of a run has `sessions.jsonl`, with one line for each part: one for each attempt of each step, and a second one for an attempt that lost its saved session: `{"step":"02a-refactor.md","attempt":2,"resuming":true,"session":"…"}`.
 
 ### Examples
 

@@ -272,15 +272,17 @@ func (j *logDownloadZip) session(step logDownloadStep) error {
 	return err
 }
 
-// keepIDs notes the sessions of a step log for sessions.jsonl.
+// keepIDs notes the sessions of a step log for sessions.jsonl, with their
+// secrets hidden as in the copy of the log.
 func (j *logDownloadZip) keepIDs(path string, f *logReadFile, name string) error {
 	pieces, err := logIDsOf(path, f).all(f)
 	if err != nil {
 		return err
 	}
+	hide := events.scrubber()
 	for _, piece := range pieces {
 		if piece.Attempt > 0 {
-			j.ids = append(j.ids, logDownloadSession{Step: name, Attempt: piece.Attempt, Resuming: piece.Resuming, Session: piece.ID})
+			j.ids = append(j.ids, logDownloadSession{Step: name, Attempt: piece.Attempt, Resuming: piece.Resuming, Session: hide.fresh().text(piece.ID)})
 		}
 	}
 	return nil
