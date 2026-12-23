@@ -81,6 +81,8 @@
   let stepOutputs: Record<string, OutputState> = {};
   let selectedStepStart = 0;
   let selectedStepEnd: number | null = null;
+  let selectedStepKey = '';
+  let selectedStepSession = '';
   let hiddenSelected = false;
   let requestedRange: LogRange | null = null;
   let rangeRequest = 0;
@@ -99,6 +101,7 @@
     : `No records between ${shortTime(range.from, zone)} and ${shortTime(range.to ?? Date.now(), zone)}.`;
   $: emptyDescription = !dbState.rows && Number.isFinite(newest) ? `The newest record is from ${shortTime(newest, zone, true)}.` : '';
   $: emptyAction = dbState.rows ? problemsOnly ? 'Show everything' : 'Clear filters' : Number.isFinite(newest) ? 'Load around it' : '';
+  $: selectedOutputNote = outputStatus(selected, stepOutputs, selectedStepKey, selectedStepSession, zone).message;
   $: if (sharesEngine) sharedState.view = view;
   $: if (sharesEngine) sharedState.filter = filter;
 
@@ -279,13 +282,17 @@
     hiddenSelected = hidden;
     selectedStepStart = 0;
     selectedStepEnd = null;
+    selectedStepKey = '';
+    selectedStepSession = '';
     if (!row.run || !row.step) return;
     const run = String(row.run).replaceAll("'", "''");
     const step = String(row.step).replaceAll("'", "''");
-    const answer = await db.query(`select started, finished from steps where run = '${run}' and step = '${step}'`, { owner: 'page', limit: 1 }).catch(() => null);
+    const answer = await db.query(`select started, finished, session from steps where run = '${run}' and step = '${step}'`, { owner: 'page', limit: 1 }).catch(() => null);
     if (selected?.id === row.id) {
       selectedStepStart = Number(answer?.rows[0]?.[0]) || 0;
       selectedStepEnd = Number(answer?.rows[0]?.[1]) || null;
+      selectedStepKey = `${row.run}/${row.step}`;
+      selectedStepSession = String(answer?.rows[0]?.[2] || '');
     }
   }
 
@@ -403,14 +410,15 @@
   }
 
   async function failedCommands(row: LogRow) {
-    selected = null;
     actionNote = '';
     let partialSession = '';
     const run = String(row.run || '');
     const step = String(row.step || '');
     if (!run || !step) return;
-    const gone = outputMessage(row);
-    if (gone) { note = gone; return; }
+    const output = outputStatus(row, stepOutputs, selectedStepKey, selectedStepSession, zone);
+    selected = null;
+    if (output.state === 'removed' || output.state === 'none') { note = output.message; return; }
+    if (output.state === 'cut') partialSession = output.message;
     const hasSession = await db.query(`select count(*) from logs where run = '${run.replaceAll("'", "''")}' and step = '${step.replaceAll("'", "''")}' and ref like 's:%'`, { owner: 'page', limit: 1 })
       .then((answer) => Number(answer.rows[0]?.[0]) > 0, () => false);
     if (!hasSession || db.state.partial.includes(`${run}/${step}`)) {
@@ -460,11 +468,22 @@
     } catch (caught) { if (selected === row) rawError = caught instanceof Error ? caught.message : String(caught); }
   }
 
-  function outputMessage(row: LogRow | null): string {
-    const output = row?.run && row.step ? stepOutputs[`${row.run}/${row.step}`] : undefined;
-    if (output?.state !== 'removed') return '';
-    const retention = output.keep_days ? ` after ${output.keep_days} days` : '';
-    return `The session of this step is gone: Removed${retention} (${shortTime(output.at, zone)}).`;
+  function outputStatus(row: LogRow | null, outputs: Record<string, OutputState>, fallbackKey: string, fallbackState: string, displayZone: string): { state: string; message: string } {
+    const key = row?.run && row.step ? `${row.run}/${row.step}` : '';
+    const output = key ? outputs[key] : undefined;
+    const state = output?.state || (key && key === fallbackKey ? fallbackState : '');
+    if (state === 'cut') {
+      if (!output) return { state, message: 'Only part of this step\'s session was stored.' };
+      const when = isTime(output.at) ? `, cut on ${shortTime(output.at, displayZone)}` : '';
+      return { state, message: `Stored up to ${output.limit_mb ?? 0} MB of an attempt${when}.` };
+    }
+    if (state === 'removed') {
+      if (!output) return { state, message: 'The session of this step is gone: Removed.' };
+      const retention = output.keep_days ? ` after ${output.keep_days} days` : '';
+      return { state, message: `The session of this step is gone: Removed${retention} (${shortTime(output.at, displayZone)}).` };
+    }
+    if (state === 'none') return { state, message: 'This step has no saved session output.' };
+    return { state, message: '' };
   }
 
   async function moreRaw() {
@@ -564,7 +583,7 @@
     <Filters {counts} value={shownFilter} {zone} onchange={applyFilter} onshowSql={showSQL} />
     <div class={`desk:grid desk:h-[calc(100dvh-196px)] desk:min-h-[440px] desk:gap-4 ${selected ? 'desk:grid-cols-[minmax(0,1fr)_408px]' : 'desk:grid-cols-1'}`}>
       <LogList {db} {zone} count={dbState.shown} revision={listRevision} {loading} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
-      <Details {zone} {rawError} row={selected} {info} filter={shownFilter} outputNote={outputMessage(selected)} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />
+      <Details {zone} {rawError} row={selected} {info} filter={shownFilter} outputNote={selectedOutputNote} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />
     </div>
   </div>
 

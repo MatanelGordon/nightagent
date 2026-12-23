@@ -361,6 +361,41 @@ describe('Logs page frame', () => {
     expect(screen.getByRole('heading', { name: /No records between/ })).toBeVisible();
   });
 
+  it('updates open details when a status poll reports cut step output', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    window.history.replaceState(null, '', '#logs');
+    const db = database([row(2)], { query: vi.fn(async () => ({ columns: ['started', 'finished', 'session'], rows: [[1, 2, 'kept']], more: false, ms: 0 })) });
+    const page = hooks(db);
+    let statusCalls = 0;
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/status?')) {
+        statusCalls++;
+        const output = statusCalls > 1 ? { state: 'cut', at: '2026-12-22T15:30:00Z', limit_mb: 20 } : undefined;
+        return Response.json({ runs: [{ id: '2026-12-21_2239', started: '2026-12-21T22:00:00Z', steps: [{ name: '1a-check.md', output }] }] });
+      }
+      return Response.json(url.includes('/events') ? { events: info.events } : { timezone: 'UTC' });
+    });
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: true });
+    await waitFor(() => expect(page.setInfo).toHaveBeenCalledOnce());
+    await fireEvent.click(await screen.findByText('message 2'));
+    expect(screen.queryByText(/Stored up to 20 MB/)).toBeNull();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Stored up to 20 MB of an attempt'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Failed commands of this step' }));
+    await waitFor(() => expect(screen.getByText(/The session of this step was cut: Stored up to 20 MB/)).toBeVisible());
+  });
+
+  it('uses the loaded step metadata when no saved session exists', async () => {
+    window.history.replaceState(null, '', '#logs');
+    const db = database([row(2)], { query: vi.fn(async () => ({ columns: ['started', 'finished', 'session'], rows: [[1, 2, 'none']], more: false, ms: 0 })) });
+    const page = hooks(db);
+    const fetcher = vi.fn(async () => Response.json({ events: [], runs: [] }));
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await fireEvent.click(await screen.findByText('message 2'));
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('This step has no saved session output.'));
+  });
+
   it('announces metadata failures without hiding the usable frame', async () => {
     const db = database([]);
     const page = hooks(db);
