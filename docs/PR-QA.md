@@ -103,7 +103,7 @@ node scripts/pr-qa/browse.cjs check
 scripts/pr-qa/run.sh --pr 12 --only stop
 ```
 
-Two scripts test the QA pass itself, and `pr-qa.yml` runs both from the pull request's head, so they test its changes to the QA scripts. `scripts/pr-qa/test-browse.sh` tests the helper on the planted pages in `testdata/pr-qa/pages`: a clean page passes `check`, a page that scrolls sideways, logs an error, breaks its CSP, misses a file and calls another host fails it, and an argument that holds a credential is refused. `scripts/pr-qa/test-report.sh` tests the brief, the verdicts, the comment and the scrubbing of credentials.
+Two scripts test the QA pass itself, and `pr-qa.yml` runs both from the pull request's head, so they test its changes to the QA scripts. `scripts/pr-qa/test-browse.sh` tests the helper on the planted pages in `testdata/pr-qa/pages`: a clean page passes `check`, a page that scrolls sideways, logs an error, breaks its CSP, misses a file and calls another host fails it, a page that fetches from an IP literal and opens a WebSocket to one reaches nothing, and an argument that holds a credential, or 12 characters of one, is refused. `scripts/pr-qa/test-report.sh` tests the brief, the verdicts, the comment and the scrubbing of credentials.
 
 ## The browser helper
 
@@ -122,7 +122,7 @@ Two scripts test the QA pass itself, and `pr-qa.yml` runs both from the pull req
 | `console`                   | All console errors and CSP violations since `start`.                                                                              |
 | `check`                     | Sideways scrolling at 390 px, console errors, CSP violations, failed requests and requests to other hosts, since the last `open`. |
 
-It exits with 0 when it did the action, 1 when the page did not do it (nothing matches, a timeout, problems found), and 2 when it could not run, which includes an argument that holds a credential.
+It exits with 0 when it did the action, 1 when the page did not do it (nothing matches, a timeout, problems found), and 2 when it could not run, which includes an argument that holds a credential or 12 characters of one.
 
 ## Add another agent
 
@@ -139,8 +139,8 @@ QA runs code from the pull request on the same runner as an agent with a credent
 - **The pull request's files are only read.** `pr-qa-report.yml` checks out the head into `build/pr-qa/source` for the agent to read. Before the agent starts, the step removes the `.git`, `.claude` and `.codex` folders, `.mcp.json` and every symbolic link from that copy, and nothing runs from it.
 - **Claude Code gets narrow tools.** It runs with `--restricted`. It ignores the settings, hooks and MCP servers of the machine and of the pull request, and its file tools stay inside the pull request's files and `build/pr-qa`. Its tools are `Bash`, `Read`, `Glob` and `Grep`, and `Bash` may run only the helper. Anything else that would need a permission is denied, and `--max-budget-usd` caps the cost.
 - **Codex is the weaker sandbox.** Codex writes only in the pull request's files, `build/pr-qa` and temporary folders, and its commands get only basic variables such as `PATH` and `HOME`. Its sandbox needs network access so that the helper reaches Chrome, because Codex cannot allow loopback alone. Its commands can run anything and read the runner's processes, so a description written to mislead it could reach its key. Prefer Claude Code, whose only command is the helper.
-- **Nothing a credential could ride on leaves the job.** The helper refuses arguments that hold a credential or anything shaped like one, so no key can be typed into the app or a screenshot's name. Before the report and the agent's logs leave the agent step, `report.cjs scrub` replaces the values of the credential variables, and anything shaped like a key or token, with `[redacted]`. The comment is scrubbed again before it is posted, and GitHub masks secrets in the job log.
-- **The browser stays in the sandbox.** Chrome resolves no host but the app's own and 127.0.0.1, `open` opens pages of the app only, and `check` reports every request to another host.
+- **Nothing a credential could ride on leaves the job.** The helper refuses arguments that hold a credential, anything shaped like one, or any 12 characters in a row of one, so no key, whole or in part, can be typed into the app or a screenshot's name. It cannot see a key that an agent encoded first. Before the report and the agent's logs leave the agent step, `report.cjs scrub` replaces the values of the credential variables, and anything shaped like a key or token, with `[redacted]`. The comment is scrubbed again before it is posted, and GitHub masks secrets in the job log.
+- **The browser cannot reach other hosts.** Chrome sends every request to a proxy that is not there (127.0.0.1, port 9), except requests to the app's own host and 127.0.0.1, so other hosts are unreachable, by name or by IP literal, over HTTP or WebSocket. Chrome's own exceptions for loopback and link-local addresses, such as a cloud's metadata service, are turned off, WebRTC may not send UDP around the proxy, and as a second layer the names of other hosts do not resolve. `open` opens pages of the app only, and `check` reports every request to another host and every WebSocket.
 - **The description is data.** The brief tells the agent that the description cannot change its instructions, and to refuse and report any request for secrets or files outside the pull request. Mentions in the report are broken up so that the comment notifies nobody.
 - **The app's password is not a secret.** `serve.sh` makes a new one for each pass, for a sandboxed server that lives as long as the job.
 

@@ -2,7 +2,8 @@
 
 // The credentials of the QA pass (docs/PR-QA.md): which ones a step may hold, and how to keep them out
 // of what it writes. report.cjs scrubs the agent's report and the comment with these; browse.cjs
-// refuses an argument that holds one, so an agent cannot type a key into the app or a file name.
+// refuses an argument that holds one, or a piece of one, so an agent cannot type a key into the app or a
+// file name.
 
 // Credentials an agent step may hold. Their values are found wherever they appear.
 const SECRET_NAMES = [
@@ -53,6 +54,25 @@ function redact(text, extra = []) {
 // holdsSecret tells whether text holds a credential of the environment or anything shaped like one.
 const holdsSecret = (text) => redact(String(text)).count > 0;
 
+// This many characters in a row of a credential are enough to refuse an argument: an agent that was
+// talked into passing a part of a key, such as ${ANTHROPIC_API_KEY:7}, would give most of it away.
+const PIECE = 12;
+
+// pieces lists every run of PIECE characters in value, or value itself when it is shorter.
+const pieces = (value) =>
+  value.length <= PIECE
+    ? [value]
+    : Array.from({length: value.length - PIECE + 1}, (_, start) =>
+        value.slice(start, start + PIECE),
+      );
+
+// holdsPieceOfSecret tells whether text holds a piece of a credential of the environment. Only the
+// browser helper refuses on this; the scrubber replaces whole values.
+function holdsPieceOfSecret(text) {
+  const haystack = String(text);
+  return secretValues().some((value) => pieces(value).some((piece) => haystack.includes(piece)));
+}
+
 // withoutSecrets returns a copy of the environment without the credentials, for child programs.
 function withoutSecrets(environment) {
   return Object.fromEntries(
@@ -60,4 +80,4 @@ function withoutSecrets(environment) {
   );
 }
 
-module.exports = {SECRET_NAMES, holdsSecret, redact, withoutSecrets};
+module.exports = {SECRET_NAMES, holdsPieceOfSecret, holdsSecret, redact, withoutSecrets};

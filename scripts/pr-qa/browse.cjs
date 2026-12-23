@@ -15,8 +15,8 @@
 //   node scripts/pr-qa/browse.cjs stop                      close Chrome
 // check reports sideways scrolling at 390 pixels, and the console errors, CSP violations, failed requests
 // and requests to other hosts since the last open.
-// It refuses arguments that hold a credential, so an agent that was talked into it cannot type a key
-// into the app or a screenshot's name.
+// It refuses arguments that hold a credential or 12 characters of one, so an agent that was talked into
+// it cannot type a key into the app or a screenshot's name.
 // Exit status: 0 done; 1 the page did not do it (nothing matches, a timeout, check found problems);
 // 2 the helper could not run (wrong arguments, no browser, a credential in an argument).
 
@@ -35,7 +35,7 @@ const {
 } = require('node:fs');
 const path = require('node:path');
 const {FILES, ROOT, readJson} = require('./state.cjs');
-const {holdsSecret, withoutSecrets} = require('./secrets.cjs');
+const {holdsPieceOfSecret, holdsSecret, withoutSecrets} = require('./secrets.cjs');
 
 const TIMEOUT_MS = 10000;
 const MAX_WAIT_S = 300;
@@ -511,7 +511,7 @@ const PAGE_COMMANDS = {
 
 async function main() {
   const [command, ...args] = process.argv.slice(2);
-  if (args.some(holdsSecret))
+  if (args.some((arg) => holdsSecret(arg) || holdsPieceOfSecret(arg)))
     throw fail(2, 'Refused: an argument holds a credential, which must not reach the page.');
   if (command === 'start') return start();
   if (command === 'stop') return stop();
