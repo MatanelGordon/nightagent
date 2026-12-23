@@ -65,6 +65,10 @@ From 1,100 pixels wide **Ask** floats at the bottom right: a button until you op
     <td width="70%"><img src="screenshots/logs-list-desktop.png" alt="The Logs page: the time bar, the failed step and its details, with the narrowing group and the actions under them"></td>
     <td width="30%"><img src="screenshots/logs-list-phone.png" alt="The details of a failed step on a phone"></td>
   </tr>
+  <tr>
+    <td align="center"><sub><b>Logs</b> · filter a timeline, inspect a problem and jump to the failed command</sub></td>
+    <td align="center"><sub><b>Phone</b> · the same event details in a focused full-screen view</sub></td>
+  </tr>
 </table>
 
 ### Range and sources

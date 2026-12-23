@@ -43,6 +43,8 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
 
   // A draft blocks hash navigation without using the browser's confirm().
   await page.getByRole('link', {name:'Edit', exact:true}).click();
+  await page.getByLabel('Name', {exact:true}).waitFor();
+  await shot('schedule-edit-desktop');
   await page.getByLabel('Name', {exact:true}).fill('Team review');
   await page.getByRole('link', {name:'Cancel', exact:true}).click();
   const leave = page.getByRole('alertdialog', {name:'Discard unsaved schedule changes?'});
@@ -94,6 +96,7 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
 
   await goto('schedules');
   await page.getByRole('link', {name:/Team review/}).waitFor();
+  await shot('schedules-desktop');
   await page.getByRole('switch', {name:'Team review enabled'}).click();
   const disable = page.getByRole('alertdialog', {name:'Disable schedule'});
   await disable.getByText(/Future runs will stop/).waitFor();
