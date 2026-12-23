@@ -31,6 +31,22 @@ afterEach(() => {
 });
 
 describe('Logs range requests', () => {
+  it('drops the moment and query restrictions on Load from but keeps the level', async () => {
+    const { db, page, load } = frame();
+    await waitFor(() => expect(load).toHaveBeenCalledOnce());
+    vi.spyOn(db, 'loadFrom').mockResolvedValue({ rows: 1, damaged: 0, reason: null });
+    await page.setFilter({ from: 100, to: 200, sql: 'select id from logs', levels: ['error'] });
+    expect(screen.getByRole('button', { name: 'All times' })).toBeVisible();
+    db.state.moreFrom = '2026-12-21T22:00:00Z';
+    await page.more('from');
+    expect(db.loadFrom).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'All times' })).toBeNull();
+    expect(screen.queryByText(/Only the rows of a query/)).toBeNull();
+    const sql = vi.spyOn(db, 'sqlOf');
+    await fireEvent.click(screen.getByRole('button', { name: 'Show as SQL' }));
+    expect(sql).toHaveBeenCalledWith({ levels: ['error'] });
+  });
+
   it.each(['hour', 'week', 'day'])('can still follow the %s preset two minutes later', async preset => {
     const { db, load } = frame();
     const add = vi.spyOn(db, 'add').mockResolvedValue({ rows: 0, damaged: 0, reason: null });

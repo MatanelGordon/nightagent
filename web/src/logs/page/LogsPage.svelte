@@ -502,7 +502,12 @@
 
   onMount(() => {
     const off = [
-      page.on('load', () => { loading = true; if (filter.sql) filter = { ...filter, sql: undefined }; sync(); }),
+      page.on('load', () => {
+        loading = true;
+        const { sql, from, to, ...persistent } = filter;
+        filter = persistent;
+        sync();
+      }),
       page.on('progress', () => sync()), page.on('reading', () => { sync(); loading = db.state.loading; }),
       page.on('rows', () => { loading = false; sync(); void refreshCounts(); }),
       page.on('filter', (event) => {
