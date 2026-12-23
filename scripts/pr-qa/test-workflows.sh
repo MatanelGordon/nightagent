@@ -4,7 +4,8 @@
 # pr-qa.yml runs the pull request's own code, so it gets no token beyond reading the contents and no
 # secret. pr-qa-report.yml never gives Codex a credential, because a command that Codex runs could read
 # it from the CLI's /proc/PID/environ, and its step "Keep the files as data" leaves the agent no
-# instructions or settings of the pull request's own, which would outrank the brief.
+# instructions or settings of the pull request's own, which would outrank the brief. Both install the
+# agent CLI from the lock file in scripts/pr-qa/agent-cli, with no install scripts.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -105,6 +106,49 @@ none "pr-qa.yml hands no token or secret to the pull request's code" \
 only "pr-qa.yml may only read the contents" '^ *contents: read *(#.*)?$' permissions "$first"
 none "pr-qa-report.yml gives Codex no credential" 'OPENAI_API_KEY|CODEX_API_KEY' "$report"
 none "pr-qa-report.yml runs no Codex" '@openai/codex|--agent codex' "$report"
+
+# The agent CLI comes from its lock file, every package checked against its hash, with no install
+# scripts: pr-qa-report.yml later hands that executable the credential, and pr-qa.yml tests the same.
+cli=$root/scripts/pr-qa/agent-cli
+for file in "$first" "$report"; do
+  none "$(basename "$file") installs no npm package outside a lock file" \
+    'npm +(install|i|add|exec|x)( |$)|npx |yarn |pnpm ' "$file"
+  if grep -qE '^ *run: npm ci --prefix scripts/pr-qa/agent-cli --ignore-scripts( |$)' "$file"; then
+    pass "$(basename "$file") installs the agent CLI from its lock file, with no install scripts"
+  else
+    fail "$(basename "$file") installs the agent CLI from its lock file, with no install scripts"
+  fi
+done
+# lock_problems prints what keeps the lock file of the agent CLI from pinning each package, or nothing.
+lock_problems() {
+  node - "$cli/package.json" "$cli/package-lock.json" 2>&1 <<'JS' || true
+const {readFileSync} = require('node:fs');
+const [manifest, lock] = process.argv.slice(2).map((file) => JSON.parse(readFileSync(file, 'utf8')));
+const problems = [];
+for (const [name, version] of Object.entries(manifest.dependencies || {}))
+  if (!/^\d+\.\d+\.\d+$/.test(version)) problems.push(name + ' is not pinned to one version: ' + version);
+if (JSON.stringify(lock.packages?.['']?.dependencies) !== JSON.stringify(manifest.dependencies))
+  problems.push('the lock file is not the one of package.json');
+const entries = Object.entries(lock.packages || {}).filter(([path]) => path !== '');
+if (!entries.length) problems.push('the lock file holds no package');
+for (const [path, entry] of entries) {
+  if (!/^https:\/\/registry\.npmjs\.org\//.test(entry.resolved || '')) problems.push(path + ' comes from ' + entry.resolved);
+  if (!/^sha512-/.test(entry.integrity || '')) problems.push(path + ' has no sha512 integrity');
+}
+if (problems.length) console.log(problems.join('\n'));
+JS
+}
+problems=$(lock_problems)
+if [ -z "$problems" ]; then
+  pass "the lock file of the agent CLI pins every package to the registry and a sha512 hash"
+else
+  fail "the lock file of the agent CLI pins every package to the registry and a sha512 hash:"$'\n'"$problems"
+fi
+if grep -qE '^ *directory: /scripts/pr-qa/agent-cli *$' "$root/.github/dependabot.yml"; then
+  pass "Dependabot proposes updates of the agent CLI"
+else
+  fail "Dependabot proposes updates of the agent CLI"
+fi
 
 if [ "$failures" -gt 0 ]; then
   echo "test-workflows: $failures check(s) failed" >&2

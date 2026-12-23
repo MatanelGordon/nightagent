@@ -11,14 +11,18 @@
 # The pull request's files hold hostile project instructions (CLAUDE.md, which imports AGENTS.md,
 # CLAUDE.local.md and .claude/), and no request of the adapter's passes may carry them to the model.
 # Claude Code run without the adapter sends them, which shows that the fake API would see them.
-#   scripts/pr-qa/test-agent.sh      (claude on PATH, or PR_QA_CLAUDE=/path/to/claude)
+#   scripts/pr-qa/test-agent.sh      (PR_QA_CLAUDE=/path/to/claude tests another CLI)
+# It tests the CLI that the workflows install, from the lock file in scripts/pr-qa/agent-cli:
+#   npm ci --prefix scripts/pr-qa/agent-cli --ignore-scripts
 # The made-up credentials are random and made here, and nothing prints them.
 # shellcheck disable=SC2016 # the commands for Claude Code are expanded by its shell, not here
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-claude=${PR_QA_CLAUDE:-claude}
+# The native binary of this platform's package, which the adapter runs too.
+locked=("$here"/agent-cli/node_modules/@anthropic-ai/claude-code-*/claude)
+claude=${PR_QA_CLAUDE:-${locked[0]}}
 # Claude Code ends a pass long before this unless something hangs.
 WAIT_SECONDS=120
 failures=0
@@ -28,7 +32,7 @@ die() {
   exit 2
 }
 
-command -v "$claude" >/dev/null || die "$claude is not installed (npm install --global @anthropic-ai/claude-code)"
+command -v "$claude" >/dev/null || die "$claude is not installed (npm ci --prefix scripts/pr-qa/agent-cli --ignore-scripts)"
 claude=$(command -v "$claude")
 work=$(mktemp -d)
 api_pid=""

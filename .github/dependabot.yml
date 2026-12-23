@@ -33,3 +33,12 @@ updates:
     open-pull-requests-limit: 3
     commit-message:
       prefix: chore
+
+  # The agent CLI of the QA pass, which its workflows install from this lock file (docs/PR-QA.md).
+  - package-ecosystem: npm
+    directory: /scripts/pr-qa/agent-cli
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore

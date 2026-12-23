@@ -8,7 +8,8 @@
 # commands it runs.
 # Credentials: ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (CI), or the local login of claude.
 # PR_QA_MODEL picks the model, PR_QA_MAX_BUDGET_USD caps the cost (default 5), PR_QA_CLAUDE is the
-# command (default claude).
+# command: by default the CLI that scripts/pr-qa/agent-cli locks, once installed as CI installs it
+# (npm ci --prefix scripts/pr-qa/agent-cli --ignore-scripts), else claude on PATH.
 set -euo pipefail
 
 [ $# -eq 2 ] || {
@@ -21,7 +22,16 @@ scripts=$(cd "$(dirname "$0")/.." && pwd)
 root=$(cd "$scripts/../.." && pwd)
 state=$root/build/pr-qa
 source_dir=${PR_QA_SOURCE:-$root}
-claude=${PR_QA_CLAUDE:-claude}
+# Without its install script the CLI's own bin/claude.exe stays a stub, so the native binary of this
+# platform's package runs, as it came in the package that the lock file checked against its hash.
+locked=("$scripts"/agent-cli/node_modules/@anthropic-ai/claude-code-*/claude)
+if [ -n "${PR_QA_CLAUDE:-}" ]; then
+  claude=$PR_QA_CLAUDE
+elif [ ${#locked[@]} = 1 ] && [ -x "${locked[0]}" ]; then
+  claude=${locked[0]}
+else
+  claude=claude
+fi
 # A permission rule cannot hold a path with spaces.
 case $scripts in *[[:space:]]*)
   echo "pr-qa: the path of the checkout holds a space, which the permission rule for the helper cannot" >&2
@@ -29,7 +39,7 @@ case $scripts in *[[:space:]]*)
   ;;
 esac
 command -v "$claude" >/dev/null || {
-  echo "pr-qa: $claude is not installed (npm install --global @anthropic-ai/claude-code)" >&2
+  echo "pr-qa: $claude is not installed (npm ci --prefix scripts/pr-qa/agent-cli --ignore-scripts)" >&2
   exit 2
 }
 

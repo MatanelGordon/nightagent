@@ -72,7 +72,7 @@ These repository variables tune a pass in CI, and all of them are optional:
 | `PR_QA_MODEL`          | the CLI's default | The model, such as `sonnet` or `opus` for Claude Code.                  |
 | `PR_QA_MAX_BUDGET_USD` | `5`               | Claude Code stops a pass that would cost more, in US dollars, per pass. |
 
-`pr-qa-report.yml` pins the version of Claude Code in `CLAUDE_CODE_VERSION` at its top, `pr-qa.yml` tests the adapter with the same version, and `scripts/pr-qa/serve.sh` pins the container image by digest. Dependabot updates none of them, so update them by hand, both copies of the version together, after a pass on a pull request.
+`scripts/pr-qa/agent-cli/package.json` pins the version of Claude Code, and its lock file holds the registry address and the sha512 hash of every package. Both workflows install it from there with `npm ci --ignore-scripts`, before any credential is in the job, so `pr-qa.yml` tests the adapter with the very CLI that `pr-qa-report.yml` hands the credential to, and Dependabot proposes its updates. Claude Code's only install script copies the native binary of the platform's package over a stub, so the scripts stay off and the adapter runs that binary from `node_modules/@anthropic-ai/claude-code-<platform>/claude` itself. `scripts/pr-qa/serve.sh` pins the container image by digest, which Dependabot does not update, so update it by hand after a pass on a pull request.
 
 ## Run it on your machine
 
@@ -125,7 +125,7 @@ It exits with 0 when it did the action, 1 when the page did not do it (nothing m
 
 ## Add another agent
 
-An agent is one adapter, `scripts/pr-qa/agents/NAME.sh BRIEF REPORT`. It reads the brief, the instructions in `scripts/pr-qa/prompt.md` filled in with the pull request. It runs the agent in `PR_QA_SOURCE`, the pull request's files, lets it run the helper by the full path that the brief gives and write in `build/pr-qa`, and writes the agent's last message to REPORT. It may also write `build/pr-qa/usage.json` with `version`, `turns` and `cost_usd` for the comment's footer. `claude.sh` and `codex.sh` are under eighty lines each, and `stub.sh` shows the report's format. An adapter runs on your machine at once. Before it runs in CI, its commands must be unable to reach its credential, in their environment or in `/proc` (see [Codex runs on your machine only](#codex-runs-on-your-machine-only)), with a test like `scripts/pr-qa/test-agent.sh`. Then add an install step and a test step like Claude Code's to `pr-qa-report.yml`, with the credential from the `pr-qa` environment.
+An agent is one adapter, `scripts/pr-qa/agents/NAME.sh BRIEF REPORT`. It reads the brief, the instructions in `scripts/pr-qa/prompt.md` filled in with the pull request. It runs the agent in `PR_QA_SOURCE`, the pull request's files, lets it run the helper by the full path that the brief gives and write in `build/pr-qa`, and writes the agent's last message to REPORT. It may also write `build/pr-qa/usage.json` with `version`, `turns` and `cost_usd` for the comment's footer. `claude.sh` and `codex.sh` are under a hundred lines each, and `stub.sh` shows the report's format. An adapter runs on your machine at once. Before it runs in CI, its commands must be unable to reach its credential, in their environment or in `/proc` (see [Codex runs on your machine only](#codex-runs-on-your-machine-only)), with a test like `scripts/pr-qa/test-agent.sh`. Then pin its CLI with a lock file in `scripts/pr-qa/agent-cli` (or a folder like it, which Dependabot watches), install it with `npm ci --ignore-scripts` as Claude Code's step does, and add a test step like Claude Code's to `pr-qa-report.yml`, with the credential from the `pr-qa` environment.
 
 ## Threat model
 
@@ -168,4 +168,5 @@ A pass starts on every push to a pull request that is not a draft, and a new pus
 | `scripts/pr-qa/report.cjs`, `secrets.cjs`             | Writes the brief and the comment, and keeps credentials out of them.                                                         |
 | `scripts/pr-qa/agents/*.sh`                           | One adapter per agent CLI, and the stub.                                                                                     |
 | `scripts/pr-qa/package.json`                          | Puppeteer, pinned, with its lock file.                                                                                       |
+| `scripts/pr-qa/agent-cli/package.json`                | Claude Code, pinned, with its lock file.                                                                                     |
 | `scripts/pr-qa/test-*.sh`, `testdata/pr-qa/`          | The tests of the QA pass, the planted pages, the sandbox's sample prompts, and the fake API and probe of the adapter's test. |

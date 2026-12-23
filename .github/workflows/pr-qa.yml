@@ -36,8 +36,6 @@ jobs:
       contents: read
     env:
       PR: ${{ github.event.pull_request.number }}
-      # The Claude Code that pr-qa-report.yml pins, for the test of its adapter. Update them together.
-      CLAUDE_CODE_VERSION: 2.1.356
     steps:
       # The pull request's head, not the merge commit: the agent tests what the author wrote.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,9 +60,10 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends bubblewrap socat
       - name: Install the browser helper
         run: scripts/pr-qa/run.sh --pr "$PR" --only setup
-      # For the test of the Claude adapter, which talks to a fake API and needs no credential.
+      # For the test of the Claude adapter, which talks to a fake API and needs no credential: the same
+      # locked CLI that pr-qa-report.yml installs, with no install scripts.
       - name: Install Claude Code
-        run: npm install --global --no-audit --no-fund "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+        run: npm ci --prefix scripts/pr-qa/agent-cli --ignore-scripts --no-audit --no-fund --loglevel=error
       # The pull request's own changes to the QA scripts: the comment's texts, the helper's checks on
       # planted pages, that no credential reaches a command that Claude Code runs, and what the two QA
       # workflows hand out.

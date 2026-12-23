@@ -24,11 +24,6 @@ defaults:
   run:
     shell: bash
 
-env:
-  # The agent CLI, pinned. Update it after a run on a pull request, together with its copy in pr-qa.yml,
-  # which tests the adapter with it. Codex runs only on a developer's own machine (docs/PR-QA.md).
-  CLAUDE_CODE_VERSION: 2.1.356
-
 jobs:
   qa:
     name: QA in the browser
@@ -119,9 +114,13 @@ jobs:
       - name: Install the browser helper
         if: steps.pr.outputs.go == 'true'
         run: scripts/pr-qa/run.sh --pr "$PR" --only setup
+      # From the lock file of scripts/pr-qa/agent-cli, which checks every package against its hash, and
+      # with no install scripts, before any credential is in the job. The adapter runs the native binary
+      # of the platform's package, which the CLI's install script would only copy. Codex runs only on a
+      # developer's own machine (docs/PR-QA.md).
       - name: Install Claude Code
         if: steps.agent.outputs.name == 'claude'
-        run: npm install --global --no-audit --no-fund "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+        run: npm ci --prefix scripts/pr-qa/agent-cli --ignore-scripts --no-audit --no-fund --loglevel=error
 
       # The pull request's programs, which run only in the container, and its files, which the agent
       # only reads: nothing here runs them on this machine.
