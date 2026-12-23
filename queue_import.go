@@ -134,7 +134,7 @@ func queueFromNames(q *queueState, items []prompt, from string) (*queueState, []
 	next := cloneQueue(q)
 	usedNames, usedChains := map[string]bool{}, map[string]bool{}
 	for _, entry := range next.Entries {
-		usedNames[entry.Name], usedChains[entry.Chain] = true, true
+		usedNames[foldedName(entry.Name)], usedChains[entry.Chain] = true, true
 	}
 	chains, previous := map[string]string{}, map[string]string{}
 	var added []queueEntry
@@ -148,7 +148,7 @@ func queueFromNames(q *queueState, items []prompt, from string) (*queueState, []
 			chains[item.Chain], usedChains[chain] = chain, true
 		}
 		name := freePromptName(item.Name, usedNames)
-		usedNames[name] = true
+		usedNames[foldedName(name)] = true
 		entry := queueEntry{
 			ID: newQueueEntryID(next), Name: name, Chain: chain, Title: promptTitle(item.Raw),
 			Digest: digest(item.Raw), Bytes: int64(len(item.Raw)), Added: time.Now().UTC(),

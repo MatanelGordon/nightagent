@@ -651,7 +651,7 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 		next := cloneQueue(e.queue)
 		for i := range next.Entries {
 			if next.Entries[i].ID != id {
-				if next.Entries[i].Name == name {
+				if foldedName(next.Entries[i].Name) == foldedName(name) {
 					e.mu.Unlock()
 					removeQueueAPIPath(s, staged, "")
 					issue := newScheduleError(http.StatusConflict, "name_taken", "Another queued prompt has this name.")

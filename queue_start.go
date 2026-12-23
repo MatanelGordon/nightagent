@@ -50,7 +50,7 @@ func byNamePrompts(items []prompt) []prompt {
 func mergeQueuePrompts(queued, named []prompt) []prompt {
 	usedNames, usedChains := map[string]bool{}, map[string]bool{}
 	for _, item := range queued {
-		usedNames[item.Name], usedChains[item.Chain] = true, true
+		usedNames[foldedName(item.Name)], usedChains[item.Chain] = true, true
 	}
 	chainMap := map[string]string{}
 	for i := range named {
@@ -67,7 +67,7 @@ func mergeQueuePrompts(queued, named []prompt) []prompt {
 		}
 		item.Chain = chain
 		item.Name = freePromptName(item.Name, usedNames)
-		usedNames[item.Name] = true
+		usedNames[foldedName(item.Name)] = true
 	}
 	named = byNamePrompts(named)
 	return append(slices.Clone(queued), named...)
@@ -88,15 +88,17 @@ func mapKeysInOrder(values map[string]bool) []string {
 	return result
 }
 
+// freePromptName is name, or name with -2, -3 and so on, whose folded name is
+// not in used.
 func freePromptName(name string, used map[string]bool) string {
-	if !used[name] {
+	if !used[foldedName(name)] {
 		return name
 	}
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
 	for n := 2; ; n++ {
 		candidate := fmt.Sprintf("%s-%d%s", stem, n, ext)
-		if !used[candidate] {
+		if !used[foldedName(candidate)] {
 			return candidate
 		}
 	}

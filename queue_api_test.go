@@ -361,6 +361,14 @@ func testQueueAPINames(t *testing.T) {
 	if issue["fields"].(map[string]any)["name"] == nil {
 		t.Fatalf("name_taken has no name field: %v", issue)
 	}
+	// A case-insensitive file system keeps these as one file, and their answers would all be same.md.
+	for _, variant := range []string{"SAME.MD", "Same.md", "same.MD"} {
+		queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", queueUpload(variant, "Variant", `"new_chain":true`)), http.StatusConflict, "name_taken")
+	}
+	other, otherBody := queuePost(t, e, queueUpload("other.md", "Other", `"new_chain":true`))
+	otherID := queuePostedID(t, other, otherBody)
+	queueWant(t, queueCall(t, e, http.MethodPut, "/api/queue/"+otherID, `{"name":"Same.md"}`), http.StatusConflict, "name_taken")
+	queueWant(t, queueCall(t, e, http.MethodPut, "/api/queue/"+otherID, `{"name":"Other.md"}`), http.StatusOK, "")
 }
 
 func testQueueAPIInvalid(t *testing.T) {

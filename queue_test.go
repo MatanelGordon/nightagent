@@ -54,6 +54,9 @@ func TestQueueCheck(t *testing.T) {
 		"extension":      func(q *queueState) { q.Entries[0].Name = "bad.txt" },
 		"long name":      func(q *queueState) { q.Entries[0].Name = strings.Repeat("x", 198) + ".md" },
 		"duplicate name": func(q *queueState) { q.Entries[1].Name = q.Entries[0].Name },
+		"name in another case": func(q *queueState) {
+			q.Entries[1].Name = strings.ToUpper(q.Entries[0].Name)
+		},
 		"unknown parent": func(q *queueState) { q.Entries[1].After = []string{"ffffffffffffffff"} },
 		"self":           func(q *queueState) { q.Entries[1].After = []string{q.Entries[1].ID} },
 		"same parent":    func(q *queueState) { q.Entries[3].After = append(q.Entries[3].After, q.Entries[3].After[0]) },

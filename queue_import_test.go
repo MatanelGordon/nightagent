@@ -107,6 +107,18 @@ func TestQueueImport(t *testing.T) {
 		}
 	})
 
+	t.Run("names in another case", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		scheduleFile(t, s, "1a-plan.md", "Plan")
+		e := idleEngine(t, s)
+		withQueue(t, e, queuedPrompt(31, "1A-PLAN.md", "a", "upload", "", "Uploaded"))
+		added, _, err := e.queueImport("", "import", "api", time.Now())
+		must(t, err)
+		if len(added) != 1 || added[0].Name != "1a-plan-2.md" || added[0].File != "1a-plan.md" {
+			t.Fatalf("import kept a queued name in another case: %+v", added)
+		}
+	})
+
 	t.Run("invalid api is atomic", func(t *testing.T) {
 		s := quietSettings(t, nil)
 		scheduleFile(t, s, "1a-good.md", "Good")

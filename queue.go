@@ -104,10 +104,10 @@ func queueCheck(q *queueState) error {
 			return fmt.Errorf("entry %q has an invalid or duplicate id", entry.Name)
 		}
 		ids[entry.ID] = i + 1
-		if !safeName(entry.Name) || !strings.HasSuffix(strings.ToLower(entry.Name), ".md") || len(entry.Name) > 200 || names[entry.Name] {
+		if !safeName(entry.Name) || !strings.HasSuffix(strings.ToLower(entry.Name), ".md") || len(entry.Name) > 200 || names[foldedName(entry.Name)] {
 			return fmt.Errorf("entry id %s has an invalid or duplicate name %q", entry.ID, entry.Name)
 		}
-		names[entry.Name] = true
+		names[foldedName(entry.Name)] = true
 		if !chains[entry.Chain] {
 			return fmt.Errorf("entry %s has unknown chain %q", entry.ID, entry.Chain)
 		}
@@ -214,7 +214,7 @@ func queueWith(q *queueState, add queueEntry) (*queueState, error) {
 	}
 	last := queueLast(q)
 	for _, entry := range q.Entries {
-		if entry.Name == add.Name {
+		if foldedName(entry.Name) == foldedName(add.Name) {
 			issue := newScheduleError(http.StatusConflict, "name_taken", "Another queued prompt has this name.")
 			issue.Fields = map[string]string{"name": issue.Message}
 			return nil, issue
@@ -298,6 +298,11 @@ func queueWithout(q *queueState, id string) *queueState {
 	next.Revision = newQueueRevision()
 	return next
 }
+
+// foldedName is the key under which two step names are one: a case-insensitive
+// file system keeps foo.md and FOO.MD as one archived file, and both answers
+// would be foo.md. Names in the queue and in a run are unique by it.
+func foldedName(name string) string { return strings.ToLower(strings.ToUpper(name)) }
 
 func (e *engine) queueHolds(source, file, sum string) bool {
 	if e.queue == nil {

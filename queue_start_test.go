@@ -130,6 +130,23 @@ func TestQueueStart(t *testing.T) {
 		}
 	})
 
+	t.Run("names in another case", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		scheduleFile(t, s, "1a-report.md", "Waiting")
+		e := idleEngine(t, s)
+		withQueue(t, e, queuedPrompt(39, "1a-Report.MD", "a", "upload", "", "Queued"))
+		e.mu.Lock()
+		r, err := e.snapshotInbox(time.Now(), "manual")
+		e.mu.Unlock()
+		must(t, err)
+		if len(r.Steps) != 2 || r.Steps[1].Name != "1a-report-2.md" || r.Steps[1].File != "1a-report.md" {
+			t.Fatalf("a by-name step kept a queued name in another case: %+v", r.Steps)
+		}
+		if outputName(r.Steps[0].Name, ".md") == outputName(r.Steps[1].Name, ".md") {
+			t.Fatalf("both steps answer into %s", outputName(r.Steps[0].Name, ".md"))
+		}
+	})
+
 	t.Run("lanes", func(t *testing.T) {
 		s := quietSettings(t, nil)
 		scheduleFile(t, s, "1a-first.md", "First")
