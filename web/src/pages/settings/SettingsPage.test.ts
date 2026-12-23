@@ -1,0 +1,72 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import SettingsPage from './SettingsPage.svelte';
+
+const values = {
+  schedule: { days: ['Monday'], start: '22:30', stop_after: '06:00', timezone: 'UTC' },
+  budget: { max_retries: 3, retry_minutes: 5 },
+  chains: { max_parallel_chains: 2, pattern: '^(\\d+)([a-z])(.+)$', branch_pattern: 'night/{date}/chain-{chain}' },
+  harness: { command: ['claude', '-p', '{prompt}'], extra_args: [], model: '', timeout: '2h', workdir: '/home/night/work' },
+  report: { url: '', model: '', token: '••••••••', context_window: 64000, reasoning_effort: '' },
+  logs: { level: 'info', keep_days: 30 },
+  recurring: { enabled: true, scripts_enabled: true, scan_interval: '5s' },
+  folders: { share: 'share', inbox: 'inbox', scheduled: 'scheduled', results: 'results', responses: 'responses', logs: 'logs' },
+  server: { bind: '127.0.0.1', port: 8080, username: '', password: '', base_path: '/night' }
+};
+
+describe('SettingsPage', () => {
+  beforeEach(() => vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(
+    String(input).includes('/api/test/') ? { result: 'Connected', model: 'qwen', latency_ms: 42 } : { values, environment: {}, harness_presets: [], restart_required: false }
+  ), { headers: { 'Content-Type': 'application/json' } }))));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows loading and error states', async () => {
+    let reject!: (reason: Error) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((_resolve, no) => { reject = no; }));
+    render(SettingsPage);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading settings');
+    reject(new Error('offline'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('offline');
+  });
+
+  it('lists every approved section, including History and Sources slots, with no Git section', async () => {
+    render(SettingsPage);
+    expect(await screen.findByRole('heading', { name: 'Schedule' })).toBeVisible();
+    const nav = screen.getByRole('navigation', { name: 'Settings sections' });
+    for (const section of ['Schedule', 'Budget & retries', 'Harness', 'Report model', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources']) {
+      expect(nav).toHaveTextContent(section);
+    }
+    expect(nav).not.toHaveTextContent('Git');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'History' }));
+    expect(screen.getByText('History settings are coming next')).toBeVisible();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Sources' }));
+    expect(screen.getByText('No sources configured here yet')).toBeVisible();
+  });
+
+  it('keeps changes across sections and saves them together from the floating bar', async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await user.clear(await screen.findByRole('textbox', { name: 'Start' }));
+    await user.type(screen.getByRole('textbox', { name: 'Start' }), '21:30');
+    await user.click(screen.getByRole('button', { name: 'Harness' }));
+    const model = screen.getByRole('textbox', { name: 'Model' });
+    await user.type(model, 'sonnet');
+    const bar = screen.getByRole('region', { name: 'Unsaved changes' });
+    expect(bar).toHaveTextContent('2 changes');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({ method: 'PUT' })));
+  });
+
+  it('opens help with ARIA, closes it on Escape, and tests saved model settings', async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await user.click(await screen.findByRole('button', { name: 'About Start' }));
+    expect(screen.getByRole('dialog', { name: 'Start' })).toBeVisible();
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Start' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Report model' }));
+    await user.click(screen.getByRole('button', { name: 'Test connection' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(/Connected.*42 ms/);
+  });
+});
