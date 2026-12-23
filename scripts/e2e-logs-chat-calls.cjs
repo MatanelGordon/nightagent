@@ -340,7 +340,7 @@ async function twoTabs(t, width, night) {
   const first = await chatPage(t, width, night);
   const second = await chatPage(t, width, night);
   await ask(first, 'SLOW, take your time', {wait: false});
-  await first.waitForFunction(() => document.querySelector('.chat-step summary')?.textContent.startsWith('Looked over'));
+  await first.waitForFunction(() => document.querySelector('.chat-step summary span:last-child')?.textContent.startsWith('Looked over'));
   await sleep(300);
   const {entry} = await ask(second, WHY);
   assert.equal(entry.problem, 'Another question is being answered. Try again in a moment.');

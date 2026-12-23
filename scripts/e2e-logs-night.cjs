@@ -132,7 +132,7 @@ async function looseText(details, where) {
 // The list after Failed commands of this step: the step's session is loaded and
 // only its failed command is shown.
 async function atFailingCommand(page, run) {
-  await list(page).getByText('The command that failed in the session of ' + stepName(FAILED) + '.', {exact: false}).waitFor();
+  await page.locator('[data-log=said]').getByText('The command that failed in the session of ' + stepName(FAILED) + '.', {exact: false}).waitFor();
   await listed(page, 1);
   const row = rowOf(page, 'session.tool_failed', COMMAND);
   await row.waitFor();
@@ -152,7 +152,7 @@ async function threeClicks(t, width, run) {
   await click(failed);
   const details = detailsOf(page);
   await details.getByRole('heading', {name: 'step.failed', exact: true}).waitFor();
-  await details.getByText('What to do: ', {exact: false}).waitFor();
+  await details.getByRole('heading', {name: 'What to do', exact: true}).waitFor();
   await looseText(details, 'the details of step.failed');
   await t.sideways(page);
   await t.shot(page, 'logs-list-' + (width < PHONE ? 'phone' : 'desktop'));
@@ -168,7 +168,7 @@ async function threeClicks(t, width, run) {
 
 async function byKeyboard(t, width, run) {
   const page = await logsPage(t, width);
-  await tabTo(page, focus => focus.text === 'Problems', 'Problems');
+  await tabTo(page, focus => focus.text.startsWith('Problems'), 'Problems');
   await page.keyboard.press('Enter');
   await listed(page, await one(page, "select count(*) from logs where level in ('error', 'warn')"));
   await tabTo(page, focus => !!focus.id, 'a row');
@@ -176,7 +176,7 @@ async function byKeyboard(t, width, run) {
   await tabTo(page, focus => focus.id === wanted, 'the failed step', 'ArrowDown');
   await page.keyboard.press('Enter');
   await detailsOf(page).getByRole('heading', {name: 'step.failed', exact: true}).waitFor();
-  await tabTo(page, focus => focus.text === 'Failed commands of this step', 'Failed commands of this step');
+  await tabTo(page, focus => focus.text.startsWith('Failed commands'), 'Failed commands of this step');
   await page.keyboard.press('Enter');
   await atFailingCommand(page, run);
   await page.waitForFunction(() => document.activeElement?.closest?.('[role=row]'));
@@ -186,26 +186,16 @@ async function byKeyboard(t, width, run) {
 // ---- The same row by SQL, and the chat's link to it ---------------------------------
 
 // Puts text into the editor: Monaco on a desktop, the plain field on a phone.
-const setQuery = (page, text) => page.evaluate(text => new Promise((resolve, reject) => {
-  if (document.querySelector('.logs-sql').dataset.editor !== 'monaco') {
-    const plain = document.querySelector('.logs-sql-plain');
-    plain.value = text;
-    plain.focus();
-    resolve();
-    return;
-  }
-  require(['vs/editor'], monaco => {
-    const editor = monaco.editor.getEditors()[0];
-    editor.setValue(text);
-    editor.focus();
-    resolve();
-  }, reject);
-}), text);
+const setQuery = (page, text) => page.evaluate(text => {
+  logsPage.part('sql').test.setText(text);
+}, text);
 
 // On a phone the details cover the screen until Back.
 async function closeDetails(page, width) {
   if (width >= PHONE || await detailsOf(page).isHidden()) return;
-  await detailsOf(page).getByRole('button', {name: '← Back'}).click();
+  const closeAsk = page.locator('[data-log=close-ask]');
+  if (await closeAsk.isVisible()) await closeAsk.click();
+  await detailsOf(page).getByRole('button', {name: 'Back', exact: true}).click();
   await detailsOf(page).waitFor({state: 'hidden'});
 }
 
@@ -238,7 +228,7 @@ async function byChat(t, page, width, id) {
   await closeDetails(page, width);
   await openAsk(page, width);
   const question = 'Why did ' + stepName(FAILED) + ' fail?';
-  await page.locator('.chat-host').getByText('Questions and excerpts of the log go to 127.0.0.1:' + t.modelPort, {exact: false}).waitFor();
+  await page.locator('.chat-host').getByText('report model at 127.0.0.1:' + t.modelPort, {exact: false}).waitFor();
   await page.locator('.chat-suggestion', {hasText: question}).click();
   await page.waitForFunction(() => {
     const entry = [...document.querySelectorAll('.chat-entry')].pop();
@@ -264,14 +254,15 @@ async function fromStepAndRun(t, width, run) {
   });
   const step = run.steps.find(item => item.name === FAILED);
   await page.goto(t.url + '#step/' + run.id + '/' + FAILED);
-  await page.getByRole('heading', {name: slug(FAILED), exact: true}).waitFor();
+  await page.getByRole('heading', {name: FAILED, exact: true}).waitFor();
   await page.locator('main').getByRole('link', {name: 'Open in Logs', exact: true}).click();
   await page.waitForFunction(address => location.hash === address, '#logs/step/' + run.id + '/' + FAILED);
   await settled(page);
   let asked = page.ranges.at(-1);
   assert.deepEqual([Date.parse(asked.get('from')), Date.parse(asked.get('to')), asked.get('app'), asked.getAll('step')],
     [Date.parse(step.started) - MINUTE, Date.parse(step.finished) + MINUTE, '1', [run.id + '/' + FAILED]]);
-  await page.waitForFunction(value => document.querySelector('[data-area=list] [data-log=step]')?.value === value, run.id + '/' + FAILED);
+  const stepFilter = page.locator('[data-area=list] [data-log=step]');
+  assert.equal(await stepFilter.inputValue(), run.id + '/' + FAILED, JSON.stringify(await stepFilter.locator('option').evaluateAll(items => items.map(item => [item.value, item.textContent]))));
   const timeline = await shown(page);
   const events = timeline.map(row => row.event);
   assert.ok(events.includes('step.failed') && events.includes('session.tool_failed'), 'the records and the session are not in one time line: ' + events.join(', '));
