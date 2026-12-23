@@ -40,7 +40,7 @@ describe('SettingsPage', () => {
     }
     expect(nav).not.toHaveTextContent('Git');
     await userEvent.setup().click(screen.getByRole('tab', { name: 'History' }));
-    expect(screen.getByText(/How long the exact prompts of each run are kept/)).toBeVisible();
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('How long the exact prompts of each run are kept');
     expect(screen.getByLabelText('Keep prompt copies for')).toHaveValue(7);
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Sources' }));
     expect(screen.getByText('No sources configured here yet')).toBeVisible();
@@ -98,6 +98,14 @@ describe('SettingsPage', () => {
     await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
       method: 'PUT', body: JSON.stringify({ folders: { schedule_by_name: false } })
+    }));
+    expect(await screen.findByText('Settings saved.')).toBeVisible();
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+    expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ folders: { schedule_by_name: true } })
     }));
   });
 });
