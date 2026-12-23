@@ -80,7 +80,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     </td>
     <td valign="top">
       <h3>🔌 Made for air-gapped networks</h3>
-      One static Go binary with the UI and fonts embedded: no CDNs, no telemetry. The release zip also carries the full vendored source, Go and Node, so you can test, change and rebuild it with no network.
+      One static Go binary with the UI and fonts embedded: no CDNs, no telemetry. The development zip also carries the full vendored source, Go, Node and an npm cache, so you can test, change and rebuild it with no network.
     </td>
   </tr>
   <tr>
@@ -137,7 +137,7 @@ share/
 
 ## Quick start
 
-NightAgent ships as a single offline zip for a Linux VM (x86-64 or ARM64, systemd). Download the built zip from [release/](release/) (stored with Git LFS), or build it on a connected machine with `make toolchains dist`. Copy `nightagent-0.2.0.zip` to the VM, then:
+NightAgent ships an offline production zip for a Linux VM (x86-64 or ARM64, systemd), plus a `-dev.zip` with source and offline build tools. Download the built production zip from [release/](release/) (stored with Git LFS), or build both archives on a connected machine with `make toolchains dist`. Copy `nightagent-0.2.0.zip` to the VM, then:
 
 ```sh
 # 1. Install: a systemd service and a "nightagent" user, files under /opt/nightagent.
@@ -177,7 +177,7 @@ docker compose up -d --build
 
 A prompt is Markdown. The queue may receive uploaded text, a waiting inbox file, or a kept history copy. Scheduling copies the exact bytes into `results/.queue`, so a later edit or deletion of the waiting file does not change the queued prompt. The next manual or nightly start takes the whole queue into one run.
 
-For compatibility, an upgraded configuration without `folders.schedule_by_name` keeps the earlier behavior: runnable inbox files are also added at every start. Fresh example configurations set it to `false`, so inbox files only wait until scheduled. Keep it on until you have the replacement Prompts page or another scheduling client. The current embedded UI has no scheduling screen yet; schedule through the [Queue API](docs/API.md#queue).
+For compatibility, an upgraded configuration without `folders.schedule_by_name` keeps the earlier behavior: runnable inbox files are also added at every start. Fresh example configurations set it to `false`, so inbox files only wait until scheduled. Use the Queue and Waiting tabs on the Prompts page, or the [Queue API](docs/API.md#queue), to choose when a waiting file runs; turn `folders.schedule_by_name` off after that workflow is in use.
 
 Files scheduled by name use `<step><chain>-<slug>.md`. The number is the step and the letter is the chain:
 
@@ -290,17 +290,23 @@ Run any of them as `nightagent -config PATH COMMAND`. Add `-environment PATH` be
 
 ## Development
 
-You need Go 1.21 or later; releases are built with Go 1.26.11. Builds never touch the network: dependencies are vendored and `GOPROXY` is off.
+You need Go 1.21 or later and Node 24; releases are built with Go 1.26.11 and Node 24.24. Install the locked UI dependencies once with `npm --prefix web ci`. Go dependencies are vendored and `GOPROXY` is off; npm uses the cache you configure, and the development zip ships the cache needed for an offline install.
 
 ```sh
-make build          # build/nightagent for this machine
-make test           # unit and integration tests against a fake Claude and a fake vLLM (needs Node)
-make e2e            # browser run with desktop and phone screenshots (Node 20+)
+npm --prefix web ci # install the locked UI dependencies
+make ui             # build the Svelte UI into web/dist
+make ui-test        # run the UI unit tests with coverage
+make ui-check       # rebuild, type-check, and enforce the entry-bundle size limit
+make build          # rebuild the UI, then embed it in build/nightagent for this machine
+make test           # unit and integration tests against a fake Claude and a fake vLLM
+make e2e            # browser run with desktop and phone screenshots (Node 24)
 make toolchains     # download the Go toolchains and Node for the zip (needs network)
-make dist           # dist/nightagent-<version>.zip with Linux amd64 and arm64 binaries
-make offline-check  # verify the zip and run its packaged smoke test (Linux)
+make dist           # production and -dev zips with Linux amd64 and arm64 binaries
+make offline-check  # verify both zips and run the packaged smoke test (Linux)
 make docker-e2e     # the Docker image and SSH wrapper against a throwaway SSH server (needs Docker)
 ```
+
+Vite writes only `web/dist`; Go embeds that directory when it compiles, so a UI change reaches the program only after `make build` (or `make ui` followed by a Go build). `npm --prefix web run check` is the direct type-check command used by `make ui-check`. In the development zip, `test.sh` and `rebuild.sh` run `npm ci --offline` against the shipped npm cache before checking or building the UI.
 
 Every pull request to `main` runs `make test`, and the tests of the log with the race detector, on GitHub. Run `make e2e` and `make docker-e2e` yourself, they are not part of that check.
 
@@ -332,8 +338,8 @@ Every pull request to `main` runs `make test`, and the tests of the log with the
 | `pages.go` | Reports, Claude's HTML pages, raw output and the status poll |
 | `claudesetup.go`, `settingsmerge.go` | `claude-setup` |
 | `claudeimport.go`, `claudesources.go` | `claude-import` and the Claude settings check in `doctor` |
-| `web/` | The UI: HTML, CSS, JavaScript and fonts, embedded in the binary. `web/logs*.js` is the Logs page |
-| `web/vendor/` | SQLite (`sql.js` 1.17.0) and the Monaco editor 0.58.0, unchanged, with their checksums. Their licences are in `LICENSES/` |
+| `web/` | The Svelte 5 and Tailwind CSS v4 UI. Vite builds `web/src/` into `web/dist/`, which Go embeds in the binary |
+| `web/vendor/sqljs-1.17.0/` | The still-vendored SQLite source and WebAssembly for the Logs worker. Monaco 0.58.0 is a locked npm dependency; their licences are in `LICENSES/` |
 | `templates/` | Night note, continue prompt, Claude settings, summary prompts, report template and the instructions of the chat (`logs-chat.txt`) |
 | `scripts/` | Release, toolchain and browser-test scripts |
 | `testdata/` | Fake Claude, fake vLLM, recorded harness output, the offline smoke test, and the night that the tests of the Logs page read (`testdata/logs`, see `make-night.py` there) |
