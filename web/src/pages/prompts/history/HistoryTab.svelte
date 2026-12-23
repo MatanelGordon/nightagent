@@ -35,6 +35,7 @@
   let detail: HistoryDetail | null = null;
   let detailProblem: HistoryProblem | null = null;
   let detailLoading = false;
+  let detailRequest = 0;
   let loadedRoute = '';
   let mounted = false;
   let busy = false;
@@ -101,6 +102,8 @@
   }
 
   async function openDetails(ref: HistoryRef, updateRoute = true) {
+    const request = ++detailRequest;
+    const key = historyKey(ref);
     detailRef = ref;
     detail = null;
     detailProblem = null;
@@ -109,12 +112,19 @@
       loadedRoute = historyKey(ref);
       location.hash = `#prompts/history/${encodeURIComponent(ref.run)}/${encodeURIComponent(ref.step)}`;
     }
-    try { detail = await readHistory(ref); }
-    catch (reason) { detailProblem = await historyProblem(reason); }
-    finally { detailLoading = false; }
+    try {
+      const loaded = await readHistory(ref);
+      if (request === detailRequest && detailRef && historyKey(detailRef) === key) detail = loaded;
+    } catch (reason) {
+      const problem = await historyProblem(reason);
+      if (request === detailRequest && detailRef && historyKey(detailRef) === key) detailProblem = problem;
+    } finally {
+      if (request === detailRequest && detailRef && historyKey(detailRef) === key) detailLoading = false;
+    }
   }
 
   function closeDetails() {
+    detailRequest += 1;
     detailRef = null;
     detail = null;
     detailProblem = null;
@@ -125,7 +135,7 @@
   function syncRoute() {
     loadedRoute = routeKey;
     if (params.run && params.step) void openDetails({ run: params.run, step: params.step }, false);
-    else if (detailRef) { detailRef = null; detail = null; detailProblem = null; }
+    else if (detailRef) { detailRequest += 1; detailRef = null; detail = null; detailProblem = null; detailLoading = false; }
   }
 
   function schedule(refs: HistoryRef[], content?: string) {

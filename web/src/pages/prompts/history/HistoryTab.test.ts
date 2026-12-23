@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import HistoryTab from './HistoryTab.svelte';
 
@@ -127,6 +128,51 @@ describe('HistoryTab', () => {
     expect(onschedule).toHaveBeenLastCalledWith({ run: kept[0].run, steps: [kept[0].step], content: exact });
     await user.click(within(dialog).getByRole('button', { name: 'Run again' }));
     expect(onschedule).toHaveBeenLastCalledWith({ run: kept[0].run, steps: [kept[0].step] });
+  });
+
+  it('ignores a late detail response after another prompt is opened', async () => {
+    let releaseFirst!: (response: Response) => void;
+    let releaseSecond!: (response: Response) => void;
+    let signalFirst!: () => void;
+    let signalSecond!: () => void;
+    const firstStarted = new Promise<void>((resolve) => { signalFirst = resolve; });
+    const secondStarted = new Promise<void>((resolve) => { signalSecond = resolve; });
+    const firstResponse = new Promise<Response>((resolve) => { releaseFirst = resolve; });
+    const secondResponse = new Promise<Response>((resolve) => { releaseSecond = resolve; });
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/api/history')) return json(list([kept[0], kept[1]], ''));
+      if (url.pathname.endsWith(`/api/history/${kept[0].run}/${kept[0].step}`)) {
+        signalFirst();
+        return firstResponse;
+      }
+      if (url.pathname.endsWith(`/api/history/${kept[1].run}/${kept[1].step}`)) {
+        signalSecond();
+        return secondResponse;
+      }
+      return json({}, 404);
+    });
+    const view = render(HistoryTab, { props: { params: { run: kept[0].run, step: kept[0].step } } });
+    await firstStarted;
+    const firstDialog = await screen.findByRole('dialog', { name: kept[0].step });
+    await view.rerender({ params: {} });
+    await waitFor(() => expect(firstDialog).not.toBeInTheDocument());
+    await view.rerender({ params: { run: kept[1].run, step: kept[1].step } });
+    await secondStarted;
+
+    releaseFirst(json(detail()));
+    let signalTurn!: () => void;
+    const nextTurn = new Promise<void>((resolve) => { signalTurn = resolve; });
+    setTimeout(signalTurn, 0);
+    await vi.advanceTimersByTimeAsync(0);
+    await nextTurn;
+    await tick();
+    const secondDialog = screen.getByRole('dialog', { name: kept[1].step });
+    expect(await within(secondDialog).findByText('Loading kept prompt…')).toBeVisible();
+    expect(within(secondDialog).queryByText(exact)).toBeNull();
+
+    releaseSecond(json({ ...detail(), ...kept[1], content: '# Follow up' }));
+    expect(await within(secondDialog).findByText('# Follow up')).toBeVisible();
   });
 
   it('puts exact archived bytes back by omitting content and links the toast to Prompts', async () => {
