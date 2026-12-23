@@ -1,5 +1,11 @@
+<script context="module" lang="ts">
+  type StepView = 'report' | 'page' | 'raw';
+
+  let pendingViewFocus: StepView | null = null;
+</script>
+
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { documentURL, getRoutedRun, hashParts, isTerminal, stem, type Fetcher, type Run, type RunStep } from '../../lib/timeline/run-data';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
@@ -17,7 +23,8 @@
   let loading = true;
   let error = '';
   let version = 0;
-  let activeFetcher: Fetcher | null = null;
+  let activeFetcher = fetcher;
+  let pageElement: HTMLElement;
 
   const ready = (candidate: RunStep, view = kind) => view === 'report' ? candidate.report === 'ready' : view === 'page' ? !!candidate.page : view === 'raw' ? isTerminal(candidate.status) || candidate.report === 'ready' : true;
   const viewHash = (view: string, candidate: RunStep) => `#${view}/${encodeURIComponent(runID)}/${encodeURIComponent(candidate.name)}`;
@@ -26,7 +33,13 @@
     const parts = hashParts();
     const nextRun = parts[1] ?? '';
     const nextStep = parts[2] ?? '';
-    if (nextRun !== runID || nextStep !== stepName) { runID = nextRun; stepName = nextStep; run = null; step = null; void load(); }
+    if (nextRun === runID && nextStep === stepName) return;
+    // Next and Previous already have the destination step. Keep the header mounted while it refreshes.
+    step = nextRun === runID ? run?.steps.find((item) => item.name === nextStep) ?? null : null;
+    if (!step || !ready(step)) run = null;
+    runID = nextRun;
+    stepName = nextStep;
+    void load();
   }
 
   async function load() {
@@ -42,6 +55,21 @@
       error = '';
     } catch (caught) { if (request === version) error = caught instanceof Error ? caught.message : String(caught); }
     finally { if (request === version) loading = false; }
+    if (request === version) await restoreViewFocus();
+  }
+
+  function rememberViewFocus(event: MouseEvent, view: StepView) {
+    if (view === kind) return;
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (document.activeElement === event.currentTarget) pendingViewFocus = view;
+  }
+
+  async function restoreViewFocus() {
+    if (pendingViewFocus !== kind) return;
+    await tick();
+    if (pendingViewFocus !== kind) return;
+    pendingViewFocus = null;
+    pageElement?.querySelector<HTMLAnchorElement>(`[data-view="${kind}"]`)?.focus();
   }
 
   async function refresh() {
@@ -78,7 +106,7 @@
     return () => { document.body.classList.remove('viewing'); window.removeEventListener('hashchange', hash); document.removeEventListener('visibilitychange', visible); if (timer !== undefined) window.clearInterval(timer); };
   });
 
-  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; const parts = hashParts(); runID = parts[1] ?? runID; stepName = parts[2] ?? stepName; void load(); }
+  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher; void load(); }
   $: available = !!run && (kind === 'night' || !!step && ready(step));
   $: documentTitle = kind === 'night' ? 'Night report' : step?.slug || step?.name || title;
   $: url = !run ? '' : kind === 'night' ? documentURL(`responses/${encodeURIComponent(run.id)}/`) : !step ? '' : kind === 'report' ? documentURL(`responses/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.html`) : kind === 'page' ? documentURL(`pages/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.html`) : documentURL(`results/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.md`);
@@ -89,7 +117,7 @@
   $: frameVersion = kind === 'night' ? run?.steps.map((item) => `${item.status}:${item.report}:${item.report_at}`).join('|') : kind === 'report' ? step?.report_at : `${runID}/${stepName}/${kind}`;
 </script>
 
-<section data-route={kind} aria-label={title} aria-busy={loading} class="min-w-0">
+<section bind:this={pageElement} data-route={kind} aria-label={title} aria-busy={loading} class="min-w-0">
   {#if loading && !run}
     <h1 class="sr-only">{title}</h1><p class="py-12 text-center text-muted" role="status">Loading {title.toLocaleLowerCase()}</p>
   {:else if error && !run}
@@ -101,7 +129,7 @@
       {#if error}<p class="mb-3 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">{error}</p>{/if}
       <header class="flex flex-wrap items-center gap-3 border-b border-line pb-3">
         <div class="min-w-0 flex-1"><h1 class="truncate text-[15px] font-semibold">{documentTitle}</h1><p class="font-mono text-[11px] text-faint">{run?.id}</p></div>
-        {#if step}<nav class="tabs order-3 w-full overflow-x-auto tab:order-none tab:w-auto" aria-label="Views of this step">{#each ['report', 'page', 'raw'] as view}{#if ready(step, view as typeof kind)}<a class="tab" aria-current={kind === view ? 'page' : undefined} href={viewHash(view, step)}>{view === 'raw' ? 'Raw output' : view[0].toUpperCase() + view.slice(1)}</a>{/if}{/each}</nav>{/if}
+        {#if step}<nav class="tabs order-3 w-full overflow-x-auto tab:order-none tab:w-auto" aria-label="Views of this step">{#each ['report', 'page', 'raw'] as view}{#if ready(step, view as typeof kind)}<a class="tab" data-view={view} aria-current={kind === view ? 'page' : undefined} href={viewHash(view, step)} on:click={(event) => rememberViewFocus(event, view as StepView)}>{view === 'raw' ? 'Raw output' : view[0].toUpperCase() + view.slice(1)}</a>{/if}{/each}</nav>{/if}
         <div class="flex flex-wrap items-center gap-1">{#if previous}<a class="btn-quiet" data-key="Previous" href={viewHash(kind, previous)}>Previous</a>{/if}{#if next}<a class="btn-quiet" data-key="Next" href={viewHash(kind, next)}>Next</a>{/if}{#if step}<a class="btn-quiet" href={`#step/${encodeURIComponent(run!.id)}/${encodeURIComponent(step.name)}`}>Step details</a>{/if}{#if kind !== 'night'}<a class="btn-quiet" href={`#night/${encodeURIComponent(run!.id)}`}>Night overview</a>{/if}<a class="btn-quiet" href={url} target="_blank" rel="noopener"><Icon name="open" />Open in new tab</a></div>
       </header>
       {#key frameVersion}
