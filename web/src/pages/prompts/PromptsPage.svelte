@@ -67,8 +67,12 @@
   }
 
   function navigateAfterState(hash: string) {
-    permittedHash = hash;
-    void tick().then(() => navigateHash(hash));
+    void tick().then(() => {
+      if (window.location.hash === hash) { permittedHash = ''; return; }
+      permittedHash = hash;
+      navigateHash(hash);
+      if (window.location.hash !== hash) permittedHash = '';
+    });
   }
 
   function go(hash: string, next: Record<string, string>) {
@@ -110,7 +114,7 @@
     void load();
     const hash = (event: HashChangeEvent) => {
       const target = window.location.hash;
-      if (target === acceptedHash) { if (!explicitParams) readRoute(); void load(true); return; }
+      if (target === acceptedHash) { permittedHash = ''; if (!explicitParams) readRoute(); void load(true); return; }
       if (target === permittedHash) {
         permittedHash = '';
         acceptedHash = target;
@@ -118,6 +122,7 @@
         void load(true);
         return;
       }
+      permittedHash = '';
       let acceptedImmediately = false;
       let checking = true;
       requestCurrentLeave(() => {

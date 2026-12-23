@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseHash } from '../../lib/router';
 import { runAgainHash } from '../run/presentation';
@@ -292,6 +293,60 @@ describe('PromptsPage', () => {
     expect(location.hash).toBe('#prompts/waiting');
     await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
     await waitFor(() => expect(location.hash).toBe('#runs'));
+  });
+
+  it('does not reuse permission from navigation to the current hash', async () => {
+    const user = userEvent.setup();
+    location.hash = '#prompts/waiting';
+    render(PromptsPage, { props: { poll: false } });
+    await screen.findByRole('heading', { name: 'Waiting files' });
+    await user.click(screen.getByRole('tab', { name: /Waiting/ }));
+    await tick();
+
+    history.replaceState(history.state, '', '#runs');
+    window.dispatchEvent(new HashChangeEvent('hashchange', {
+      oldURL: 'http://localhost/#prompts/waiting', newURL: 'http://localhost/#runs'
+    }));
+    await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
+    await user.type(await screen.findByLabelText('Prompt text'), ' and more');
+
+    history.replaceState(history.state, '', '#prompts/waiting');
+    window.dispatchEvent(new HashChangeEvent('hashchange', {
+      oldURL: 'http://localhost/#runs', newURL: 'http://localhost/#prompts/waiting'
+    }));
+
+    expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    expect(location.hash).toBe('#runs');
+  });
+
+  it('does not reuse permission from a cancelled navigation', async () => {
+    const user = userEvent.setup();
+    const cancelNavigation = (event: MouseEvent) => {
+      if ((event.target as HTMLAnchorElement | null)?.hidden) event.preventDefault();
+    };
+    window.addEventListener('click', cancelNavigation, { capture: true });
+    render(PromptsPage, { props: { poll: false } });
+    await screen.findByRole('heading', { name: 'Next run queue' });
+    await user.click(screen.getByRole('tab', { name: /Waiting/ }));
+    await tick();
+    window.removeEventListener('click', cancelNavigation, { capture: true });
+    expect(location.hash).toBe('#prompts');
+    await screen.findByRole('heading', { name: 'Waiting files' });
+
+    history.replaceState(history.state, '', '#runs');
+    window.dispatchEvent(new HashChangeEvent('hashchange', {
+      oldURL: 'http://localhost/#prompts', newURL: 'http://localhost/#runs'
+    }));
+    await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
+    await user.type(await screen.findByLabelText('Prompt text'), ' and more');
+
+    history.replaceState(history.state, '', '#prompts/waiting');
+    window.dispatchEvent(new HashChangeEvent('hashchange', {
+      oldURL: 'http://localhost/#runs', newURL: 'http://localhost/#prompts/waiting'
+    }));
+
+    expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    expect(location.hash).toBe('#runs');
   });
 
   it('preserves supported front matter when editing a waiting prompt body', async () => {
