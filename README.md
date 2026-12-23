@@ -177,7 +177,7 @@ docker compose up -d --build
 
 A prompt is Markdown. The queue may receive uploaded text, a waiting inbox file, or a kept history copy. Scheduling copies the exact bytes into `results/.queue`, so a later edit or deletion of the waiting file does not change the queued prompt. The next manual or nightly start takes the whole queue into one run.
 
-For compatibility, an upgraded configuration without `folders.schedule_by_name` keeps the earlier behavior: runnable inbox files are also added at every start. Fresh example configurations set it to `false`, so inbox files only wait until scheduled. Keep it on until you have the replacement Prompts page or another scheduling client. The current embedded UI has no scheduling screen; the [Queue API](docs/API.md#queue) is reserved in phase 1 and answers 501 until its package lands.
+For compatibility, an upgraded configuration without `folders.schedule_by_name` keeps the earlier behavior: runnable inbox files are also added at every start. Fresh example configurations set it to `false`, so inbox files only wait until scheduled. Keep it on until you have the replacement Prompts page or another scheduling client. The current embedded UI has no scheduling screen yet; schedule through the [Queue API](docs/API.md#queue).
 
 Files scheduled by name use `<step><chain>-<slug>.md`. The number is the step and the letter is the chain:
 
