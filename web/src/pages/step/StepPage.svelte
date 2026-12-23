@@ -4,7 +4,7 @@
   import type { LogConnector } from '../../lib/logview/types';
   import Timeline from '../../lib/timeline/Timeline.svelte';
   import {
-    controlStep, documentURL, elapsed, formatClock, getRoutedRun, isTerminal, isTime,
+    controlStep, documentURL, elapsed, formatClock, formatInstant, getRoutedRun, isTerminal, isTime,
     maxAttempts, stem, stepState, type Fetcher, type Run, type RunStep
   } from '../../lib/timeline/run-data';
   import { streamSSE } from '../../lib/api';
@@ -102,7 +102,11 @@
   $: finalReason = step?.events.at(-1)?.note ?? '';
   $: finished = !!step && isTerminal(step.status);
   $: reportURL = step ? documentURL(`responses/${encodeURIComponent(runID)}/${encodeURIComponent(stem(step.name))}.html`) : '';
-  $: outputNote = step?.output?.state === 'cut' ? `Stored up to ${step.output.limit_mb ?? 0} MB of an attempt.` : step?.output?.state === 'removed' ? `Removed after ${step.output.keep_days ?? 0} days.` : '';
+  $: output = step?.output;
+  $: when = isTime(output?.at) ? formatInstant(output?.at) : '';
+  $: outputNote = output?.state === 'cut'
+    ? `Stored up to ${output.limit_mb ?? 0} MB of an attempt${when ? ', cut on ' + when : '.'}`
+    : output?.state === 'removed' ? `Removed after ${output.keep_days ?? 0} days${when ? ', on ' + when : '.'}` : '';
 </script>
 
 <section data-route="step" aria-label={title} aria-busy={loading} class="min-w-0">
@@ -123,6 +127,7 @@
       </div>
       {#if finalReason}<p class="mt-1 max-w-[80ch] text-[13px] text-muted desk:col-span-2">{finalReason}</p>{/if}
       <p class="text-[12px] text-faint desk:col-span-2">Chain {step.chain || 'default'} · {isTime(step.finished) ? `ended ${formatClock(step.finished)} after ${elapsed(step.started, step.finished)}` : `started ${formatClock(step.started)}`} · run <a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-muted hover:text-fg">{run.id}</a></p>
+      <div id="detail-facts" class="text-[12px] text-warn desk:col-span-2 empty:hidden">{#if outputNote}<p>{outputNote}</p>{/if}</div>
     </header>
 
     {#if confirmAction}

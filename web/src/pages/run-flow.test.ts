@@ -92,6 +92,17 @@ describe('run-flow pages', () => {
     }
   });
 
+  it.each([
+    [{ state: 'cut', limit_mb: 200 }, 'Stored up to 200 MB of an attempt, cut on '],
+    [{ state: 'removed', keep_days: 7 }, 'Removed after 7 days, on ']
+  ] as const)('shows the timestamp of %s output before opening Details', async (output, prefix) => {
+    window.location.hash = `#step/${run.id}/${step.name}`;
+    const at = '2026-12-22T15:30:00Z';
+    const when = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(at));
+    render(StepPage, { fetcher: fetcher({ ...run, steps: [{ ...step, output: { ...output, at } }] }), poll: false, connect: () => (async function* () {})() });
+    expect(await screen.findByText(prefix + when)).toBeVisible();
+  });
+
   it('Step exposes Log, Answer, Report and Details and preserves legacy facts', async () => {
     window.location.hash = `#step/${run.id}/${step.name}`;
     render(StepPage, { fetcher: fetcher(run), poll: false, connect: () => (async function* () {})() });
