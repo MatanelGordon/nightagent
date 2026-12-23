@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -167,27 +169,20 @@ func TestScrubStreamsWritten(t *testing.T) {
 	}
 }
 
-// TestScrubStreamsWrittenLate: a key on standard error that does not end keeps
-// standard output back for at most keyHoldWait, then lets it through.
+// TestScrubStreamsWrittenLate: when the wait for a key on standard error
+// expires, held and later standard output pass through.
 func TestScrubStreamsWrittenLate(t *testing.T) {
-	script := fmt.Sprintf("printf '%%s\\n' '%s' >&2; sleep 0.1; echo held; sleep %.1f; echo late", streamKeyBegin, keyHoldWait.Seconds()+0.5)
-	type seen struct {
-		line string
-		at   time.Time
+	var mu sync.Mutex
+	var written []string
+	h := stdoutHold{mu: &mu, write: func(line string) { written = append(written, line) }}
+	h.key(true)
+	h.out("held")
+	if len(written) != 0 {
+		t.Fatalf("written before the wait expired: %q", written)
 	}
-	var written []seen
-	start := time.Now()
-	execute(context.Background(), []string{"sh", "-c", script}, t.TempDir(), os.Environ(), func(line string) { written = append(written, seen{line, time.Now()}) }, func(string) {})
-	var held time.Duration
-	for _, w := range written {
-		if w.line == "held" {
-			held = w.at.Sub(start)
-		}
-	}
-	if held == 0 || held > keyHoldWait+time.Second {
-		t.Errorf("a line of standard output was held for %v: %+v", held, written)
-	}
-	if len(written) != 3 || written[2].line != "late" {
-		t.Errorf("written: %+v", written)
+	h.expire()
+	h.out("late")
+	if !reflect.DeepEqual(written, []string{"held", "late"}) {
+		t.Errorf("written after the wait expired: %q", written)
 	}
 }

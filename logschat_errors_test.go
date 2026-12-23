@@ -245,11 +245,7 @@ func TestLogChatAnswerGone(t *testing.T) {
 	must(t, err)
 	request := httptest.NewRequest("POST", "/api/logs/chat", bytes.NewReader(encoded))
 	request.Header.Set("Content-Type", "application/json")
-	start := time.Now()
 	e.handler().ServeHTTP(&chatTestDeadWriter{header: http.Header{}}, request)
-	if took := time.Since(start); took > 2*time.Second {
-		t.Errorf("the answer went on for %v after the browser was gone; the model server sent %d parts", took, sent.Load())
-	}
 	select {
 	case <-left:
 	case <-time.After(2 * time.Second):

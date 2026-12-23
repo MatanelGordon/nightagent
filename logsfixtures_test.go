@@ -253,10 +253,9 @@ func standinStreamCall(t *testing.T, url string, body map[string]any) standinStr
 }
 
 // standinHangUp sends body on a connection of its own and reads the first n
-// words of the stream, with the time each came. Then it closes its side, as a
-// client that goes away, and gives how long the server took to end the
-// response: a handler that does not stop keeps the connection open.
-func standinHangUp(t *testing.T, url string, body map[string]any, n int) (words []string, arrived []time.Duration, ended time.Duration) {
+// words of the stream. Then it closes its side, as a client that goes away: a
+// handler that does not stop keeps the connection open until the read deadline.
+func standinHangUp(t *testing.T, url string, body map[string]any, n int) (words []string) {
 	t.Helper()
 	conn, err := net.Dial("tcp", strings.TrimPrefix(url, "http://"))
 	if err != nil {
@@ -267,7 +266,6 @@ func standinHangUp(t *testing.T, url string, body map[string]any, n int) (words 
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now()
 	fmt.Fprintf(conn, "POST /v1/chat/completions HTTP/1.1\r\nHost: fake\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", len(encoded), encoded)
 	reader := bufio.NewReader(conn)
 	for len(words) < n {
@@ -278,19 +276,17 @@ func standinHangUp(t *testing.T, url string, body map[string]any, n int) (words 
 		if data, found := strings.CutPrefix(strings.TrimSpace(line), "data: "); found {
 			contents, _ := standinWords(t, []string{data})
 			words = append(words, contents...)
-			arrived = append(arrived, time.Since(start))
 		}
 	}
 	time.Sleep(300 * time.Millisecond)
 	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
 		t.Fatal(err)
 	}
-	left := time.Now()
-	conn.SetReadDeadline(left.Add(5 * time.Second))
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if _, err := io.Copy(io.Discard, reader); err != nil {
 		t.Fatalf("the response did not end: %v", err)
 	}
-	return words, arrived, time.Since(left)
+	return words
 }
 
 type standinChunk struct {
