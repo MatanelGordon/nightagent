@@ -333,15 +333,14 @@ async function main() {
     assert.ok(reportReady, 'no report became ready: ' + JSON.stringify(latestStatus));
     await page.getByRole('link', {name: 'Reports', exact: true}).click();
     await heading('Reports').waitFor();
-    await sleep(2000);
+    const report = page.locator('section[aria-labelledby="reports-night"] button').first();
+    await report.waitFor({timeout: 35000});
     const reportText = await page.locator('main').innerText();
     assert.doesNotMatch(
       reportText,
       /Loading reports/,
       'reports stayed loading: ' + JSON.stringify({errors, latestStatus}),
     );
-    const report = page.locator('section[aria-labelledby="reports-night"] button').first();
-    await report.waitFor({timeout: 35000});
     await report.click();
     await page.locator('iframe[title$=" report"]').waitFor();
     await shot('responses-desktop');
