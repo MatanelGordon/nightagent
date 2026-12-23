@@ -99,7 +99,8 @@ func (round *sweepRound) emit(days int) {
 // removeOldPrompts removes only prompt copies of finished runs after the
 // history.keep_days grace and retention periods. It marks each run durably and
 // moves its archive while holding e.mu, then deletes the staged folder without
-// the lock. A round handles at most 500 runs.
+// the lock. A round handles at most 500 runs, and a save of the settings ends
+// it at the next batch, so that the loop starts the next round with them.
 func (e *engine) removeOldPrompts(now time.Time) {
 	round := sweepNewRound()
 	e.mu.Lock()
@@ -135,6 +136,9 @@ func (e *engine) removeOldPrompts(now time.Time) {
 func (e *engine) sweepBatch(s *settings, since time.Time, days int, now time.Time, round *sweepRound) (staged []sweepStaged, full, stop bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.s != s {
+		return nil, false, true
+	}
 	var due []*run
 	for _, r := range e.runs {
 		if r.Archive != nil || round.failedRuns[r.ID] || sweepWorking(e, r.ID) {

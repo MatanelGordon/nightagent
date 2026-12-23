@@ -529,6 +529,44 @@ func TestHistorySweep(t *testing.T) {
 		}
 	})
 
+	t.Run("settings saved meanwhile", func(t *testing.T) {
+		now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+		s := sweepSettings(t, 1, "UTC")
+		e := idleEngine(t, s)
+		writeHistorySince(t, s, "2020-01-01T00:00:00Z")
+		for i := 0; i < 2*sweepBatchSize; i++ {
+			sweepSeedRun(t, e, fmt.Sprintf("saved-%03d", i), now.AddDate(0, 0, -2))
+		}
+		forever := *s
+		forever.values = cloneConfig(s.values)
+		forever.values["history"]["keep_days"] = 0
+		previous := removeArchive
+		var saved stdatomic.Bool
+		removeArchive = func(path string) error {
+			// The operator saves keep_days 0 while the first batch is deleted outside the lock.
+			if saved.CompareAndSwap(false, true) {
+				e.mu.Lock()
+				e.s = &forever
+				e.mu.Unlock()
+			}
+			return previous(path)
+		}
+		t.Cleanup(func() { removeArchive = previous })
+		e.removeOldPrompts(now)
+		e.removeOldPrompts(now)
+		marked := 0
+		for _, r := range e.runs {
+			if r.Archive != nil {
+				marked++
+			} else if !sweepKept(s, r.ID) {
+				t.Fatalf("run %s lost its copies without a mark", r.ID)
+			}
+		}
+		if marked != sweepBatchSize {
+			t.Fatalf("%d runs lost their copies, want only the %d marked before keep_days became 0", marked, sweepBatchSize)
+		}
+	})
+
 	t.Run("unreadable state", func(t *testing.T) {
 		got := captureEvents(t)
 		now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
