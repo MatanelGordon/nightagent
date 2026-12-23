@@ -210,6 +210,11 @@ describe('Log details', () => {
 });
 
 describe('Logs page frame', () => {
+  it('installs the shared engine hooks before Logs navigation', () => {
+    expect(window.logsDB).toBeDefined();
+    expect(window.logsPage).toBeDefined();
+  });
+
   it('updates event checkboxes for engine filters without refreshing counts', async () => {
     const db = database();
     const page = hooks(db);
@@ -301,6 +306,31 @@ describe('Logs page frame', () => {
     expect(window.location.hash).toBe('#logs');
     expect(run).toHaveValue('');
     expect(screen.getByRole('combobox', { name: 'Step' })).toHaveValue('');
+  });
+
+  it.each(['run', 'step'] as const)('does not reload an already loaded %s scope when coming back', async (scope) => {
+    const db = database([]);
+    const page = hooks(db);
+    const engine = { db, page, chat: chat as never };
+    const run = { id: 'r1', started: '2026-12-21T22:00:00Z', finished: '2026-12-21T23:00:00Z', steps: [
+      { name: 'check.md', started: '2026-12-21T22:10:00Z', finished: '2026-12-21T22:20:00Z' }
+    ] };
+    const address = scope === 'step' ? '#logs/step/r1/check.md' : '#logs/run/r1';
+    const expected = scope === 'step' ? { run: 'r1', step: 'check.md' } : { run: 'r1' };
+    const fetcher = vi.fn(async () => Response.json({ events: [], runs: [run] }));
+    window.history.replaceState(null, '', address);
+    const first = render(LogsPage, { scope, engineFactory: () => engine, fetcher, poll: false });
+    await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith(expected));
+    expect(page.load).toHaveBeenCalledOnce();
+    first.unmount();
+
+    window.history.replaceState(null, '', '#runs');
+    window.history.replaceState(null, '', address);
+    render(LogsPage, { scope, engineFactory: () => engine, fetcher, poll: false });
+    await waitFor(() => expect(page.setInfo).toHaveBeenCalledTimes(2));
+    await new Promise(resolve => window.setTimeout(resolve, 0));
+    expect(page.load).toHaveBeenCalledOnce();
+    expect(page.setFilter).toHaveBeenLastCalledWith(expected);
   });
 
   it('ignores a late load failure from the previous run', async () => {

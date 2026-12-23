@@ -1,12 +1,14 @@
 <script context="module" lang="ts">
   import { createLogsEngine } from '../engine';
 
-  let sharedEngine: ReturnType<typeof createLogsEngine> | undefined;
-  let sharedAddress = '';
+  const sharedEngine = createLogsEngine({ fetcher: window.fetch.bind(window), baseURI: window.location.href });
+  const loadedTargets = new WeakMap<object, {
+    address: string;
+    range: import('../engine').LogRange;
+  }>();
   const sharedState = { view: 'list' as 'list' | 'sql', filter: {} as import('../engine').LogFilter };
 
-  function sharedEngineFactory(options?: Parameters<typeof createLogsEngine>[0]) {
-    sharedEngine ??= createLogsEngine(options);
+  function sharedEngineFactory(_options?: Parameters<typeof createLogsEngine>[0]) {
     return sharedEngine;
   }
 </script>
@@ -101,6 +103,23 @@
   const isTime = (value?: string) => Boolean(value && !value.startsWith('0001-') && Number.isFinite(Date.parse(value)));
   const sync = () => dbState = { ...db.state };
 
+  function sameRange(left: LogRange | null | undefined, right: LogRange): boolean {
+    return Boolean(left
+      && Number(left.from) === Number(right.from)
+      && String(left.to ?? '') === String(right.to ?? '')
+      && Boolean(left.app) === Boolean(right.app)
+      && Boolean(left.allSteps) === Boolean(right.allSteps)
+      && String(left.zone || '') === String(right.zone || '')
+      && (left.steps || []).join('\n') === (right.steps || []).join('\n'));
+  }
+
+  function rememberLoaded(address: string, loadedRange: LogRange) {
+    loadedTargets.set(engine, {
+      address,
+      range: { ...loadedRange, steps: [...(loadedRange.steps || [])] }
+    });
+  }
+
   function hashChanged() {
     const next = parseHash(window.location.hash);
     // The shell remounts other pages, but reuses this one between runs or steps.
@@ -187,12 +206,13 @@
     note = '';
     selected = null;
     filter = nextFilter;
-    if (sharesEngine) sharedAddress = '';
     sync();
     let outcome: Awaited<ReturnType<typeof page.load>> | undefined;
     try {
       const result = outcome = await page.load(next);
-      if (result.reason === 'replaced' || origin !== logRoute) return result;
+      if (result.reason === 'replaced') return result;
+      rememberLoaded(origin.hash, next);
+      if (origin !== logRoute) return result;
       if (result.reason) {
         const until = result.moreFrom || db.state.moreFrom;
         if (result.reason === 'stopped') note = `Stopped.${until ? ` Loaded up to ${shortTime(until, String(next.zone || zone))}.` : ''}`;
@@ -203,7 +223,6 @@
       await page.setFilter(filter);
       await refreshCounts();
       if (origin !== logRoute) return result;
-      if (sharesEngine && !disposed) sharedAddress = origin.hash;
       if (result.note) note = [note, result.note].filter(Boolean).join(' ');
       if (result.damaged) note = [note, `${result.damaged.toLocaleString('en-US')} damaged ${result.damaged === 1 ? 'line was' : 'lines were'} skipped.`].filter(Boolean).join(' ');
     } catch (caught) {
@@ -216,8 +235,8 @@
     const origin = logRoute;
     const address = origin.hash;
     try {
-      if (db.state.load && (address === '#logs' || sharesEngine && address === sharedAddress)) {
-        if (sharesEngine) sharedAddress = address;
+      const loaded = loadedTargets.get(engine);
+      if (db.state.load && (address === '#logs' || loaded?.address === address && sameRange(db.state.range, loaded.range))) {
         await refreshCounts();
         return;
       }
@@ -281,7 +300,6 @@
     if (logRoute.params.run) {
       window.history.replaceState(null, '', '#logs');
       logRoute = parseHash('#logs');
-      if (sharesEngine) sharedAddress = logRoute.hash;
     }
     const requested = requestedRange = next;
     void load(requested).finally(() => { if (requestedRange === requested) requestedRange = null; });
