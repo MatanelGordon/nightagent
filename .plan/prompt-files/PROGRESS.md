@@ -3,8 +3,9 @@
 - [x] Review R1.1: prompt-file routes and walks act on the folder that was checked, even when a parent is swapped for a link.
       CHECK: make test-only TESTS="TestPromptFilesResolve TestPromptFilesAPI TestPromptFilesStore TestPromptFilesWalk"
       EVIDENCE: 2026-12-23, exit 0; TestPromptFilesAPI/swapped_parent failed first on GET, PUT, DELETE and the walk.
-- [ ] Review R1.2: a queued prompt and its files come from one coherent source state during a concurrent rename.
+- [x] Review R1.2: a queued prompt and its files come from one coherent source state during a concurrent rename.
       CHECK: make test-race TESTS="TestPromptFilesSchedule TestQueue"
+      EVIDENCE: 2026-12-23, exit 0; TestPromptFilesSchedule/renamed_while_scheduling failed first (201 without files).
 - [x] Review R1.3: a non-null archived files manifest cannot silently run without its directory.
       CHECK: make test-only TESTS="TestPromptFilesHarness TestPromptFilesArchiveLink"
       EVIDENCE: 2026-12-23, exit 0; TestPromptFilesHarness/archived_files_gone failed first for a missing, thinned and replaced copy.

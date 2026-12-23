@@ -14,6 +14,46 @@ import (
 	"time"
 )
 
+// queueSourceRead is a test hook: scheduling has read its prompts and has not
+// copied their files yet.
+var queueSourceRead = func() {}
+
+// waitingFolder is the files folder of a waiting prompt before scheduling
+// copies it, nil when there is none.
+func waitingFolder(path string) fs.FileInfo {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil
+	}
+	return info
+}
+
+// waitingSourcesKept checks under e.mu, just before the queue commit, that
+// each scheduled waiting file is still the unchanged file that was read and
+// that the files folder copied with it, if it had one, is still in place. A
+// rename, delete or upload of a waiting prompt holds e.mu too, so the commit
+// is on one side of it: otherwise the prompt is gone (404) or changed (400).
+func waitingSourcesKept(inbox string, candidates []queueCandidate, folders []fs.FileInfo) error {
+	for i, c := range candidates {
+		if c.waiting == nil {
+			continue
+		}
+		now, err := os.Lstat(filepath.Join(inbox, c.file))
+		if errors.Is(err, fs.ErrNotExist) {
+			return newScheduleError(http.StatusNotFound, "not_found", "This waiting file does not exist.")
+		}
+		same := err == nil && os.SameFile(c.waiting, now) && now.Size() == c.waiting.Size() && now.ModTime().Equal(c.waiting.ModTime())
+		if same && folders[i] != nil {
+			current, err := os.Lstat(filepath.Join(inbox, filesFolder(c.file)))
+			same = err == nil && os.SameFile(folders[i], current)
+		}
+		if !same {
+			return invalidRequest("The waiting file or its files changed while they were being scheduled. Try again.")
+		}
+	}
+	return nil
+}
+
 func (e *engine) readWaitingPrompt(source, name string) ([]byte, fs.FileInfo, error) {
 	if source != "" {
 		return nil, nil, newScheduleError(http.StatusNotFound, "not_found", "This source does not exist.")

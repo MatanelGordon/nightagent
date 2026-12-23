@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"mime"
 	"net/http"
 	"path/filepath"
@@ -40,6 +41,7 @@ type queueCandidate struct {
 	parents                                []string
 	raw                                    []byte
 	rerun                                  *rerunOf
+	waiting                                fs.FileInfo // the waiting file as it was read
 }
 type queueBuild struct {
 	next    *queueState
@@ -227,7 +229,7 @@ func (e *engine) prepareQueuePost(input queuePostInput) ([]queueCandidate, error
 		}
 		return []queueCandidate{candidate}, validateQueuePrompt(candidate)
 	case input.File != "":
-		raw, _, err := e.readWaitingPrompt(input.Source, input.File)
+		raw, info, err := e.readWaitingPrompt(input.Source, input.File)
 		if err != nil {
 			return nil, err
 		}
@@ -235,7 +237,7 @@ func (e *engine) prepareQueuePost(input queuePostInput) ([]queueCandidate, error
 		if name == "" {
 			name = input.File
 		}
-		candidate := queueCandidate{name: name, from: "source", source: input.Source, file: input.File, raw: raw, field: "file"}
+		candidate := queueCandidate{name: name, from: "source", source: input.Source, file: input.File, raw: raw, field: "file", waiting: info}
 		return []queueCandidate{candidate}, validateQueuePrompt(candidate)
 	case input.History != nil:
 		return e.prepareHistoryCandidate(input.Name, *input.History)
@@ -429,6 +431,7 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 	if err != nil {
 		return nil, 0, err
 	}
+	queueSourceRead()
 	defer e.queueStagingBegin()()
 	for {
 		e.mu.Lock()
@@ -447,13 +450,14 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 		if buildErr != nil {
 			return nil, 0, buildErr
 		}
-		staged := map[string]string{}
+		staged, folders := map[string]string{}, make([]fs.FileInfo, len(build.entries))
 		for i, entry := range build.entries {
 			candidate := candidates[i]
 			var path string
 			switch {
 			case entry.From == "source":
 				path = filepath.Join(s.folder("inbox"), filesFolder(entry.File))
+				folders[i] = waitingFolder(path)
 			case candidate.historyFiles:
 				path, err = archivedFilesDir(s, entry.RerunOf.Run, entry.RerunOf.Step)
 			}
@@ -499,6 +503,11 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 				return nil, 0, queueCheckTag(&queueState{Revision: current}, tag)
 			}
 			continue
+		}
+		if err = waitingSourcesKept(s.folder("inbox"), candidates, folders); err != nil {
+			e.mu.Unlock()
+			removeQueueAPIStages(s, staged)
+			return nil, 0, err
 		}
 		err = e.queueCommit(build.next, staged)
 		q := cloneQueue(e.queue)
