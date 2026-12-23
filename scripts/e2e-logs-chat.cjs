@@ -129,9 +129,8 @@ const lastEntry = page => page.evaluate(() => {
   };
 });
 
-// Ask is a tab on a narrow screen. On a wide one it floats, starts closed, and its launcher opens it.
-async function openAsk(page, width) {
-  if (width < 1100) return page.locator('[data-log-tab="ask"]').click();
+// Ask opens from the Logs header at every width; it is a full-screen sheet on a phone.
+async function openAsk(page) {
   const launcher = page.locator('[data-log="open-ask"]');
   if (await launcher.isVisible()) await launcher.click();
 }
@@ -219,15 +218,8 @@ async function keyboard(t, width, night) {
     }
     assert.fail('the keyboard did not get there at ' + width + ' pixels');
   };
-  if (width < 1100) {
-    await press('Tab', item => item.tab === 'list');
-    await page.keyboard.press('ArrowRight');
-    await page.keyboard.press('ArrowRight');
-    assert.equal((await focused()).tab, 'ask');
-  } else {
-    await press('Tab', item => item.log === 'open-ask'); // Ask floats, closed, on a wide screen
-    await page.keyboard.press('Enter');
-  }
+  await press('Tab', item => item.log === 'open-ask');
+  await page.keyboard.press('Enter');
   await press('Tab', item => item.id === 'chat-question');
   await page.keyboard.type(WHY);
   await page.keyboard.press('Enter');
