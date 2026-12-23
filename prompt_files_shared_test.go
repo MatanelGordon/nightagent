@@ -40,6 +40,18 @@ func TestPromptFilesShared(t *testing.T) {
 			t.Fatalf("the last owner's delete left its folder: %d", reply.Code)
 		}
 	})
+	t.Run("stems that differ in case", func(t *testing.T) {
+		// One folder on a disk that ignores case, as macOS's does by default.
+		s := quietSettings(t, nil)
+		scheduleFile(t, s, "report.md", "Report")
+		scheduleFile(t, s, "Report.txt", "Notes")
+		root := addPromptFiles(t, s, "report.md", map[string]string{"data.csv": "data"})
+		e := idleEngine(t, s)
+		if reply := send(e, http.MethodDelete, "/api/prompts/Report.txt", "{}", nil); reply.Code != http.StatusOK {
+			t.Fatalf("delete answered %d: %s", reply.Code, reply.Body)
+		}
+		wantSharedKept(t, root)
+	})
 	t.Run("files routes refuse changes", func(t *testing.T) {
 		_, e, root := sharedFiles(t)
 		for _, test := range []struct{ method, target string }{

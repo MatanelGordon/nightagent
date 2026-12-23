@@ -77,7 +77,7 @@ Without `If-Match`, labels resolve against the current queue. With it, an old re
 | 405 | `method_not_allowed` | See the `Allow` header. |
 | 409 | `name_taken` | Another queued entry has this name, in any case or Unicode form: `Report.md` and `report.MD` would be one file on a case-insensitive disk, as would `é.md` written with one character and with `e` and a combining accent on a disk that ignores Unicode normalization, such as macOS's, and both would write the same answer. |
 | 409 | `not_last_step` | A named parent already has a successor. |
-| 409 | `files_shared` | Another waiting file has the same stem, such as `report.txt` beside `report.md`, so their files folder belongs to neither and cannot be changed through either. Rename one of them. |
+| 409 | `files_shared` | Another waiting file has the same stem, such as `report.txt` or `Report.txt` beside `report.md` (stems are compared in any case or Unicode form, as for `name_taken`), so their files folder belongs to neither and cannot be changed through either. Rename one of them. |
 | 409 | `unknown_step` | A parent ID or label names no entry. |
 | 409 | `queue_full` | The queue already has 1,000 entries, or an import would go past them; nothing was added. |
 | 410 | `prompt_removed`, `prompt_missing` | A kept history copy was removed or is missing. |
