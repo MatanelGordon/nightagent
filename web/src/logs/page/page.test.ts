@@ -136,6 +136,22 @@ describe('Logs filters', () => {
 });
 
 describe('Logs list', () => {
+  it('keeps the visible row and partial offset when newer rows arrive without keyboard focus', async () => {
+    const rows = Array.from({ length: 200 }, (_, i) => row(1, { id: i + 1 }));
+    const db = database(rows);
+    const view = render(LogList, { db, count: 200 });
+    const port = document.querySelector<HTMLElement>('.logs-viewport')!;
+    await waitFor(() => expect(port.dataset.drawn).toBe('0'));
+    port.scrollTop = 100 * 36 + 7;
+    await fireEvent.scroll(port);
+    await waitFor(() => expect(port.querySelector('[data-place="100"]')).toHaveAttribute('data-id', '100'));
+    rows.push(...Array.from({ length: 5 }, (_, i) => row(1, { id: 201 + i })));
+    await view.rerender({ count: 205 });
+    await waitFor(() => expect(port.scrollTop).toBe(105 * 36 + 7));
+    expect(port.querySelector('[data-place="105"]')).toHaveAttribute('data-id', '100');
+    expect(screen.getByRole('button', { name: /5 newer rows/ })).toBeVisible();
+  });
+
   it('is a virtual grid with the complete keyboard contract and selection', async () => {
     const db = database();
     const select = vi.fn();
@@ -210,10 +226,28 @@ describe('Log details', () => {
 });
 
 describe('Logs page frame', () => {
+  it('renders list and details in the saved Logs zone after the range arrives', async () => {
+    localStorage.setItem('nightagent.logs.zone', 'Asia/Tokyo');
+    const db = database([row(1)], { query: vi.fn(async () => ({ columns: [], rows: [], more: false, ms: 0 })) });
+    db.state.range = null;
+    const page = hooks(db);
+    const fetcher = async () => Response.json({ rows: 1, bytes: 100, timezone: 'UTC', events: [], runs: [] });
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await waitFor(() => expect(page.setFilter).toHaveBeenCalled());
+    await fireEvent.click(await screen.findByText('message 1'));
+    expect.soft(document.querySelector('.logs-time')).toHaveTextContent('07:39:01');
+    expect(screen.getByRole('dialog')).toHaveTextContent('22 Dec 07:39:01');
+  });
+
+  it('installs the shared engine hooks before Logs navigation', () => {
+    expect(window.logsDB).toBeDefined();
+    expect(window.logsPage).toBeDefined();
+  });
+
   it('updates event checkboxes for engine filters without refreshing counts', async () => {
     const db = database();
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ events: [] })), poll: false });
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
     const started = await screen.findByLabelText('step.started 2');
     const failed = screen.getByLabelText('step.failed 1');
     const user = userEvent.setup();
@@ -230,7 +264,7 @@ describe('Logs page frame', () => {
   it('does not reset keyboard navigation when the download toggle arrives late', async () => {
     const db = database([]);
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ events: [] })), poll: false });
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
     const summary = screen.getByLabelText('Download this range');
     const disclosure = summary.closest('details')!;
     disclosure.open = true;
@@ -266,7 +300,7 @@ describe('Logs page frame', () => {
   it('keeps the log health warning visible when the range succeeds', async () => {
     const db = database([]);
     const page = hooks(db);
-    const fetcher = vi.fn(async () => Response.json({ events: [], log: { writable: false, error: 'disk full' } }));
+    const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], log: { writable: false, error: 'disk full' } }));
     render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.setFilter).toHaveBeenCalled());
     expect(screen.getByRole('alert')).toHaveTextContent('NightAgent cannot write its log: disk full');
@@ -280,7 +314,7 @@ describe('Logs page frame', () => {
       const finished = `2026-12-2${index}T23:00:00Z`;
       return { id, started, finished, steps: [{ name: `${id}.md`, started, finished }] };
     });
-    const fetcher = vi.fn(async () => Response.json({ events: [], runs }));
+    const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs }));
     const hash = (run: string) => scope === 'step' ? `#logs/step/${run}/${run}.md` : `#logs/run/${run}`;
     const filter = (run: string) => scope === 'step' ? { run, step: `${run}.md` } : { run };
     window.history.replaceState(null, '', hash('r1'));
@@ -303,6 +337,31 @@ describe('Logs page frame', () => {
     expect(screen.getByRole('combobox', { name: 'Step' })).toHaveValue('');
   });
 
+  it.each(['run', 'step'] as const)('does not reload an already loaded %s scope when coming back', async (scope) => {
+    const db = database([]);
+    const page = hooks(db);
+    const engine = { db, page, chat: chat as never };
+    const run = { id: 'r1', started: '2026-12-21T22:00:00Z', finished: '2026-12-21T23:00:00Z', steps: [
+      { name: 'check.md', started: '2026-12-21T22:10:00Z', finished: '2026-12-21T22:20:00Z' }
+    ] };
+    const address = scope === 'step' ? '#logs/step/r1/check.md' : '#logs/run/r1';
+    const expected = scope === 'step' ? { run: 'r1', step: 'check.md' } : { run: 'r1' };
+    const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs: [run] }));
+    window.history.replaceState(null, '', address);
+    const first = render(LogsPage, { scope, engineFactory: () => engine, fetcher, poll: false });
+    await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith(expected));
+    expect(page.load).toHaveBeenCalledOnce();
+    first.unmount();
+
+    window.history.replaceState(null, '', '#runs');
+    window.history.replaceState(null, '', address);
+    render(LogsPage, { scope, engineFactory: () => engine, fetcher, poll: false });
+    await waitFor(() => expect(page.setInfo).toHaveBeenCalledTimes(2));
+    await new Promise(resolve => window.setTimeout(resolve, 0));
+    expect(page.load).toHaveBeenCalledOnce();
+    expect(page.setFilter).toHaveBeenLastCalledWith(expected);
+  });
+
   it('ignores a late load failure from the previous run', async () => {
     const db = database([]);
     const page = hooks(db);
@@ -310,7 +369,7 @@ describe('Logs page frame', () => {
     const first = new Promise<never>((_, reject) => { fail = reject; });
     vi.mocked(page.load).mockReturnValueOnce(first);
     const runs = ['r1', 'r2'].map(id => ({ id, started: '2026-12-21T22:00:00Z', steps: [] }));
-    const fetcher = vi.fn(async () => Response.json({ events: [], runs }));
+    const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs }));
     window.history.replaceState(null, '', '#logs/run/r1');
     render(LogsPage, { scope: 'run', engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
@@ -324,7 +383,7 @@ describe('Logs page frame', () => {
   it('follows the same System and Agent range that opened the page', async () => {
     const db = database([]);
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ events: [] })), poll: false });
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
     await waitFor(() => expect(page.load).toHaveBeenCalled());
     expect(page.load).toHaveBeenCalledWith(expect.objectContaining({ app: true, allSteps: true, steps: [], to: expect.any(Number) }));
   });
@@ -332,7 +391,7 @@ describe('Logs page frame', () => {
   it('allows Ask to load an individual session after switching to System only', async () => {
     const db = database([]);
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ events: [] })), poll: false });
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
     await waitFor(() => expect(page.load).toHaveBeenCalled());
     expect(screen.getByRole('button', { name: /Agent/ })).toHaveAttribute('aria-pressed', 'true');
     expect(page.load).toHaveBeenCalledWith(expect.objectContaining({ app: true, allSteps: true }));

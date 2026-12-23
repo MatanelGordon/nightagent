@@ -219,7 +219,10 @@
     offLoad = page.on('load', clearResult);
   });
 
-  onDestroy(() => { offKey(); offLoad(); languageWatch?.dispose(); editor?.dispose(); });
+  onDestroy(() => {
+    if (persist && editor) kept.value = editor.getModel().getValue();
+    offKey(); offLoad(); languageWatch?.dispose(); editor?.dispose();
+  });
 </script>
 
 <section bind:this={root} class="logs-sql min-w-0" class:hidden={!active} data-area="sql" aria-label="SQL editor" aria-busy={busy} data-editor={editorKind}>

@@ -1,12 +1,14 @@
 <script context="module" lang="ts">
   import { createLogsEngine } from '../engine';
 
-  let sharedEngine: ReturnType<typeof createLogsEngine> | undefined;
-  let sharedAddress = '';
+  const sharedEngine = createLogsEngine({ fetcher: window.fetch.bind(window), baseURI: window.location.href });
+  const loadedTargets = new WeakMap<object, {
+    address: string;
+    range: import('../engine').LogRange;
+  }>();
   const sharedState = { view: 'list' as 'list' | 'sql', filter: {} as import('../engine').LogFilter };
 
-  function sharedEngineFactory(options?: Parameters<typeof createLogsEngine>[0]) {
-    sharedEngine ??= createLogsEngine(options);
+  function sharedEngineFactory(_options?: Parameters<typeof createLogsEngine>[0]) {
     return sharedEngine;
   }
 </script>
@@ -75,10 +77,12 @@
   let downloadOpen = false;
   let compact = window.innerWidth < 620;
   let listRevision = 0;
+  let lastRun: { from: number; to: number | null } | undefined;
   let stepOutputs: Record<string, OutputState> = {};
   let selectedStepStart = 0;
   let hiddenSelected = false;
   let requestedRange: LogRange | null = null;
+  let rangeRequest = 0;
 
   $: zone = dbState.range?.zone || localStorage.getItem('nightagent.logs.zone') || Intl.DateTimeFormat().resolvedOptions().timeZone;
   $: range = dbState.range || ({ from: openedAt - DAY, to: openedAt, app: true, allSteps: true, steps: [], preset: 'day', zone } satisfies LogRange);
@@ -101,6 +105,23 @@
   const isTime = (value?: string) => Boolean(value && !value.startsWith('0001-') && Number.isFinite(Date.parse(value)));
   const sync = () => dbState = { ...db.state };
 
+  function sameRange(left: LogRange | null | undefined, right: LogRange): boolean {
+    return Boolean(left
+      && Number(left.from) === Number(right.from)
+      && String(left.to ?? '') === String(right.to ?? '')
+      && Boolean(left.app) === Boolean(right.app)
+      && Boolean(left.allSteps) === Boolean(right.allSteps)
+      && String(left.zone || '') === String(right.zone || '')
+      && (left.steps || []).join('\n') === (right.steps || []).join('\n'));
+  }
+
+  function rememberLoaded(address: string, loadedRange: LogRange) {
+    loadedTargets.set(engine, {
+      address,
+      range: { ...loadedRange, steps: [...(loadedRange.steps || [])] }
+    });
+  }
+
   function hashChanged() {
     const next = parseHash(window.location.hash);
     // The shell remounts other pages, but reuses this one between runs or steps.
@@ -119,6 +140,10 @@
         requestJSON<Info>('logs', options()), requestJSON<{ events: NonNullable<LogsInfo['events']> }>('logs/events', options()),
         requestJSON<StatusResponse>('status?limit=20', options()).catch(() => null)
       ]);
+      if (status?.runs) {
+        const latest = status.runs.filter(run => isTime(run.started)).sort((a, b) => Date.parse(b.started) - Date.parse(a.started))[0];
+        lastRun = latest ? { from: Date.parse(latest.started) - 60_000, to: isTime(latest.finished) ? Date.parse(latest.finished) + 60_000 : null } : undefined;
+      }
       stepOutputs = Object.fromEntries((status?.runs || []).flatMap((run) => run.steps.filter((step) => step.output).map((step) => [`${run.id}/${step.name}`, step.output!] as const)));
       info = { ...answer, events: registry.events, step_outputs: stepOutputs };
       page.setInfo(info);
@@ -163,22 +188,28 @@
 
   async function load(next: LogRange, nextFilter: LogFilter = {}, confirmed = false) {
     const origin = logRoute;
+    const request = ++rangeRequest;
+    if (pending) { pending = null; note = ''; }
     let estimate: { rows: number; bytes: number } | undefined;
     if (!confirmed) {
       try {
         estimate = await requestJSON(`logs/size?${rangeQuery(next)}`, options());
-      } catch { /* the range request gives the authoritative error */ }
+      } catch { /* Ask before loading an unknown amount of data. */ }
     }
-    if (disposed || origin !== logRoute) return;
-    if (estimate && (estimate.rows > 100_000 || estimate.bytes > 100 * 1_048_576)) {
-      if (requestedRange && requestedRange !== next) return;
+    if (disposed || origin !== logRoute || request !== rangeRequest) return;
+    if (!confirmed && (!estimate || !Number.isFinite(estimate.rows) || !Number.isFinite(estimate.bytes))) {
+      note = 'The size of this range could not be estimated. Load it anyway?';
+      pending = { range: next, filter: nextFilter };
+      return;
+    }
+    if (estimate && (estimate.rows > 50_000 || estimate.bytes > 20 * 1_048_576)) {
       const rows = Math.round(estimate.rows / 1000) * 1000;
       note = `About ${rows.toLocaleString('en-US')} rows, ${Math.round(estimate.bytes / 1_048_576).toLocaleString('en-US')} MB to read on the server.`;
       pending = { range: next, filter: nextFilter };
       return;
     }
     pending = null;
-    if (next.to !== null && next.to !== undefined && next.to !== '' && Math.abs(Date.now() - Number(next.to)) > 60_000) {
+    if (!canFollow(next)) {
       following = false;
       if (followTimer) window.clearTimeout(followTimer);
     }
@@ -187,12 +218,13 @@
     note = '';
     selected = null;
     filter = nextFilter;
-    if (sharesEngine) sharedAddress = '';
     sync();
     let outcome: Awaited<ReturnType<typeof page.load>> | undefined;
     try {
       const result = outcome = await page.load(next);
-      if (result.reason === 'replaced' || origin !== logRoute) return result;
+      if (result.reason === 'replaced') return result;
+      rememberLoaded(origin.hash, next);
+      if (origin !== logRoute) return result;
       if (result.reason) {
         const until = result.moreFrom || db.state.moreFrom;
         if (result.reason === 'stopped') note = `Stopped.${until ? ` Loaded up to ${shortTime(until, String(next.zone || zone))}.` : ''}`;
@@ -203,7 +235,6 @@
       await page.setFilter(filter);
       await refreshCounts();
       if (origin !== logRoute) return result;
-      if (sharesEngine && !disposed) sharedAddress = origin.hash;
       if (result.note) note = [note, result.note].filter(Boolean).join(' ');
       if (result.damaged) note = [note, `${result.damaged.toLocaleString('en-US')} damaged ${result.damaged === 1 ? 'line was' : 'lines were'} skipped.`].filter(Boolean).join(' ');
     } catch (caught) {
@@ -216,8 +247,8 @@
     const origin = logRoute;
     const address = origin.hash;
     try {
-      if (db.state.load && (address === '#logs' || sharesEngine && address === sharedAddress)) {
-        if (sharesEngine) sharedAddress = address;
+      const loaded = loadedTargets.get(engine);
+      if (db.state.load && (address === '#logs' || loaded?.address === address && sameRange(db.state.range, loaded.range))) {
         await refreshCounts();
         return;
       }
@@ -277,12 +308,15 @@
     void load({ ...range, from: newest - 3_600_000, to: newest + 3_600_000, preset: 'custom' });
   }
 
+  function leaveScope() {
+    if (!logRoute.params.run) return;
+    window.history.replaceState(null, '', '#logs');
+    logRoute = parseHash('#logs');
+    loadedTargets.delete(engine);
+  }
+
   function changeRange(next: LogRange) {
-    if (logRoute.params.run) {
-      window.history.replaceState(null, '', '#logs');
-      logRoute = parseHash('#logs');
-      if (sharesEngine) sharedAddress = logRoute.hash;
-    }
+    leaveScope();
     const requested = requestedRange = next;
     void load(requested).finally(() => { if (requestedRange === requested) requestedRange = null; });
   }
@@ -338,8 +372,14 @@
     if (following) followTimer = window.setTimeout(tickFollow, 2_000);
   }
 
+  function canFollow({ preset, to }: LogRange) {
+    if (preset === 'run') return to === null;
+    return preset === 'hour' || preset === 'day' || preset === 'week'
+      || to === null || to === undefined || to === '' || Math.abs(Date.now() - Number(to)) <= 60_000;
+  }
+
   function follow() {
-    if (range.to !== null && range.to !== undefined && range.to !== '' && Math.abs(Date.now() - Number(range.to)) > 60_000) return;
+    if (!canFollow(range)) return;
     following = !following;
     if (followTimer) window.clearTimeout(followTimer);
     if (following) void tickFollow();
@@ -468,11 +508,18 @@
 
   onMount(() => {
     const off = [
-      page.on('load', () => { loading = true; if (filter.sql) filter = { ...filter, sql: undefined }; sync(); }),
+      page.on('load', () => {
+        loading = true;
+        const { sql, from, to, ...persistent } = filter;
+        filter = persistent;
+        sync();
+      }),
       page.on('progress', () => sync()), page.on('reading', () => { sync(); loading = db.state.loading; }),
       page.on('rows', () => { loading = false; sync(); void refreshCounts(); }),
       page.on('filter', (event) => {
         filter = (event as { filter: LogFilter }).filter;
+        const { run, step } = logRoute.params;
+        if (run && (filter.run !== run || step && filter.step !== step)) leaveScope();
         actionNote = '';
         listRevision++;
         sync();
@@ -500,8 +547,8 @@
   <h1 class="sr-only">{title}</h1>
   <div class="mb-3 flex flex-wrap items-center gap-2">
     <div class="seg relative z-[60]" role="tablist" aria-label="Views of the log"><button type="button" role="tab" id="logs-tab-list" data-log-tab="list" class="seg-item max-tab:h-9" aria-selected={view === 'list'} tabindex={view === 'list' ? 0 : -1} on:click={showList} on:keydown={(event) => tabKey(event, 'list')}><Icon name="list" />List</button><button type="button" role="tab" id="logs-tab-sql" data-log-tab="sql" class="seg-item max-tab:h-9" aria-selected={view === 'sql'} tabindex={view === 'sql' ? 0 : -1} on:click={() => view = 'sql'} on:keydown={(event) => tabKey(event, 'sql')}><Icon name="sql" />SQL</button></div>
-    <div class="ml-auto flex items-center gap-1 desk:order-last"><button type="button" data-log="open-ask" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-label="Ask about these rows" aria-expanded={askOpen} on:click={() => { askOpen = !askOpen; if (askOpen) page.ask(''); }}><Icon name="ask" size="text-accent" /><span class="sr-only tab:not-sr-only">Ask</span></button><button type="button" data-log="follow" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-pressed={following} disabled={controlRange.to !== null && controlRange.to !== undefined && controlRange.to !== '' && Math.abs(Date.now() - Number(controlRange.to)) > 60_000} on:click={follow}><Icon name="follow" /><span class="sr-only tab:not-sr-only">Follow</span></button><details class="relative" bind:open={downloadOpen} on:toggle={downloadToggled}><summary data-log="download" class="btn-icon max-tab:size-10 cursor-pointer list-none [&::-webkit-details-marker]:hidden" aria-label="Download this range"><Icon name="download" /></summary><div class="float absolute right-0 z-30 mt-1 w-64 p-1.5" role="menu" aria-label="Download" tabindex="-1" on:keydown={(event) => { event.stopPropagation(); downloadKey(event); }}><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('csv')}>These rows as CSV</button><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('jsonl')}>These rows as JSON lines</button><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=jsonl&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as JSON lines</a><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=text&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as plain text</a>{#each Object.keys(counts.runs) as run}<a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?run=${encodeURIComponent(run)}`)} on:click={() => downloadOpen = false}>Run {run} as ZIP</a>{/each}</div></details></div>
-    <TimeBar value={displayedRange} {loading} onstop={() => db.stopLoad()} onchange={changeRange} />
+    <div class="ml-auto flex items-center gap-1 desk:order-last"><button type="button" data-log="open-ask" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-label="Ask about these rows" aria-expanded={askOpen} on:click={() => { askOpen = !askOpen; if (askOpen) page.ask(''); }}><Icon name="ask" size="text-accent" /><span class="sr-only tab:not-sr-only">Ask</span></button><button type="button" data-log="follow" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-pressed={following} disabled={!canFollow(controlRange)} on:click={follow}><Icon name="follow" /><span class="sr-only tab:not-sr-only">Follow</span></button><details class="relative" bind:open={downloadOpen} on:toggle={downloadToggled}><summary data-log="download" class="btn-icon max-tab:size-10 cursor-pointer list-none [&::-webkit-details-marker]:hidden" aria-label="Download this range"><Icon name="download" /></summary><div class="float absolute right-0 z-30 mt-1 w-64 p-1.5" role="menu" aria-label="Download" tabindex="-1" on:keydown={(event) => { event.stopPropagation(); downloadKey(event); }}><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('csv')}>These rows as CSV</button><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('jsonl')}>These rows as JSON lines</button><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=jsonl&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as JSON lines</a><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=text&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as plain text</a>{#each Object.keys(counts.runs) as run}<a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?run=${encodeURIComponent(run)}`)} on:click={() => downloadOpen = false}>Run {run} as ZIP</a>{/each}</div></details></div>
+    <TimeBar value={displayedRange} {lastRun} {loading} onstop={() => db.stopLoad()} onchange={changeRange} />
   </div>
 
   {#if info && !db.supported}<section class="panel mb-3 p-5"><h2 class="text-[15px] font-semibold">This browser cannot show the log</h2><p class="mt-1 text-muted">It has no WebAssembly or no web workers. NightAgent can still make files for you.</p><div class="mt-3 flex flex-wrap gap-2" data-log-downloads><a class="btn" download href={apiURL(`logs/download?format=jsonl&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1`)}>The last 24 hours as JSON lines</a><a class="btn" download href={apiURL(`logs/download?format=text&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1`)}>The last 24 hours as plain text</a></div></section>{/if}
@@ -512,8 +559,8 @@
     {#if actionNote}<p data-log="said" class="text-[12px] text-muted" role="status" aria-live="polite">{actionNote}</p>{/if}
     <Filters {counts} value={shownFilter} {zone} onchange={applyFilter} onshowSql={showSQL} />
     <div class={`desk:grid desk:h-[calc(100dvh-196px)] desk:min-h-[440px] desk:gap-4 ${selected ? 'desk:grid-cols-[minmax(0,1fr)_408px]' : 'desk:grid-cols-1'}`}>
-      <LogList {db} count={dbState.shown} revision={listRevision} {loading} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
-      <Details {rawError} row={selected} {info} outputNote={outputMessage(selected)} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />
+      <LogList {db} {zone} count={dbState.shown} revision={listRevision} {loading} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
+      <Details {zone} {rawError} row={selected} {info} outputNote={outputMessage(selected)} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />
     </div>
   </div>
 

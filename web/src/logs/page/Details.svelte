@@ -6,6 +6,7 @@
 
   export let row: LogRow | null = null;
   export let info: LogsInfo | null = null;
+  export let zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   export let rawError = '';
   export let outputNote = '';
   export let stepStart = 0;
@@ -29,7 +30,6 @@
   $: registry = (info?.events || []).find((item) => item.name === row?.event) as LogEventInfo | undefined;
   $: data = row?.data && typeof row.data === 'object' ? row.data as Record<string, unknown> : {};
   $: hint = hintFor(registry, data);
-  $: zone = String(info?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone);
   $: fields = row ? Object.entries({ run: row.run, step: row.step, session: row.session, schedule: row.schedule, src: row.src, ...data }).filter(([, value]) => value !== null && value !== undefined && value !== '' && typeof value !== 'object') : [];
   $: if (open && row && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 619px)').matches) void tick().then(() => back?.focus());
 
