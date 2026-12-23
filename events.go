@@ -15,7 +15,7 @@ import (
 
 // eventAreas are the words before the dot. The retired events of the Git
 // support keep their old areas, which no new event may use.
-var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "queue", "history", "report", "model", "harness", "schedule", "log", "session", "chat"}
+var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "source", "queue", "history", "report", "model", "harness", "schedule", "log", "session", "chat"}
 
 // causeFields name the cause of a repeat. Records of a folding event are only
 // summed up when these, and run, step, schedule and err, are the same.
@@ -408,18 +408,20 @@ var (
 		Meaning: "A prompt was created, changed or renamed in the app",
 		Fields: []fieldDef{
 			field("file", "The name of the prompt"),
+			field("source?", "The waiting-file source; absent for folders.inbox"),
 			field("was?", "Its old name, after a rename"),
 			field("created", "Whether the prompt is new"),
 			field("bytes", "Its size"),
 		}})
 	promptDeleted = define(eventDef{Name: "prompt.deleted", Level: "info",
 		Meaning: "A prompt was deleted in the app",
-		Fields:  []fieldDef{field("file", "The name of the prompt")}})
+		Fields:  []fieldDef{field("file", "The name of the prompt"), field("source?", "The waiting-file source; absent for folders.inbox")}})
 	promptReordered = define(eventDef{Name: "prompt.reordered", Level: "info",
 		Meaning: "Two prompts changed places",
 		Fields: []fieldDef{
 			field("first", "The first prompt, by its name before"),
 			field("second", "The second prompt, by its name before"),
+			field("source?", "The waiting-file source; absent for folders.inbox"),
 		}})
 	promptSaveFailed = define(eventDef{Name: "prompt.save_failed", Level: "error",
 		Meaning: "A prompt or its files could not be written, renamed or removed",
@@ -427,6 +429,7 @@ var (
 		Fields: []fieldDef{
 			field("file", "The name of the prompt"),
 			field("action", "save, rename, delete, reorder or files"),
+			field("source?", "The waiting-file source; absent for folders.inbox"),
 		}})
 	promptKept = define(eventDef{Name: "prompt.kept", Level: "warn",
 		Meaning: "A started prompt stayed in the inbox, so it will run again next time",
@@ -434,6 +437,7 @@ var (
 		Fields: []fieldDef{
 			field("file", "The name of the prompt"),
 			field("why", "changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed"),
+			field("source?", "The waiting-file source; absent for folders.inbox"),
 		}})
 )
 

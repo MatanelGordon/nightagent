@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	syncatomic "sync/atomic"
 	"syscall"
 	"time"
 )
@@ -59,6 +60,8 @@ type step struct {
 	Entry string `json:"entry,omitempty"`
 	// Files is the manifest of the archived folder that travels with this step.
 	Files *filesManifest `json:"files,omitempty"`
+	// Publish is the state of copying this step's outputs back to its source.
+	Publish *publishState `json:"publish,omitempty"`
 }
 
 // rerunOf names the step of an earlier run whose archived prompt a step runs
@@ -92,6 +95,8 @@ type run struct {
 	Trigger string `json:"trigger,omitempty"`
 	// Archive is set once history.keep_days removed the run's prompt copies.
 	Archive *outputState `json:"archive,omitempty"`
+	// Token identifies the source claims made for this start.
+	Token string `json:"token,omitempty"`
 }
 type job struct{ run, step string }
 type engine struct {
@@ -118,6 +123,11 @@ type engine struct {
 	// enqueueMu orders the check and write of enqueuePrompt. Callers never hold
 	// mu; enqueuePrompt takes enqueueMu before its short commit under mu.
 	enqueueMu sync.Mutex
+	// sources is an immutable snapshot. sourceStates is protected by mu.
+	sources      syncatomic.Pointer[sourceSet]
+	sourceStates map[string]sourceState
+	// startToken is copied into the first run.json written for a collected start.
+	startToken string
 	// recurring is nil unless this process schedules recurring prompts.
 	recurring *recurring
 	// For the records of the start and the stop: serve or run-now, when the log
@@ -158,7 +168,11 @@ func newEngine(s *settings) (*engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &engine{s: s, pending: s, model: newReportModel, lock: lock, workers: map[job]context.CancelFunc{}, reports: map[job]bool{}, wake: make(chan struct{}, 1), done: make(chan struct{}), stop: make(chan struct{}), mode: "run-now", opened: time.Now()}
+	e := &engine{s: s, pending: s, model: newReportModel, lock: lock, workers: map[job]context.CancelFunc{}, reports: map[job]bool{}, sourceStates: map[string]sourceState{}, wake: make(chan struct{}, 1), done: make(chan struct{}), stop: make(chan struct{}), mode: "run-now", opened: time.Now()}
+	if err = e.reopenSources(s); err != nil {
+		lock.Close()
+		return nil, err
+	}
 	e.previous = events.open(s)
 	e.prepareContext()
 	e.sweepPromptFileLeftovers(e.opened, true)

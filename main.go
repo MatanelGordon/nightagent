@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -73,21 +74,18 @@ func cli() error {
 	case "run-now":
 		return runNow(ctx, s)
 	case "validate":
+		if err = validateSourceEnvironment(s); err != nil {
+			return err
+		}
 		if err = s.dirs(); err != nil {
 			return err
 		}
-		list, err := scanPrompts(s, s.folder("inbox"))
+		issues, failures, err := validateSourcePrompts(ctx, s)
 		if err != nil {
 			return err
 		}
-		failures := 0
-		for _, p := range list {
-			if p.Issue != "" {
-				fmt.Printf("%s: %s\n", p.Name, p.Issue)
-				if !p.Ignored {
-					failures++
-				}
-			}
+		for _, issue := range issues {
+			fmt.Println(issue)
 		}
 		invalid, err := validateSchedules(ctx, s)
 		if err != nil {
@@ -96,7 +94,11 @@ func cli() error {
 		if failures += invalid; failures != 0 {
 			return fmt.Errorf("%d invalid prompts", failures)
 		}
-		fmt.Println("Configuration and inbox valid")
+		if len(s.storedSources) == 0 {
+			fmt.Println("Configuration and inbox valid")
+		} else {
+			fmt.Println("Configuration and sources valid")
+		}
 		return nil
 	case "doctor":
 		return doctor(ctx, s)
@@ -110,6 +112,52 @@ func cli() error {
 		flags.Usage()
 		return fmt.Errorf("unknown command %q", command)
 	}
+}
+
+func validateSourceEnvironment(s *settings) error {
+	if len(s.unknownSourceEnv) == 0 {
+		return nil
+	}
+	return fmt.Errorf("source environment variables do not match configured sources: %s", strings.Join(s.unknownSourceEnv, ", "))
+}
+
+func validateSourcePrompts(ctx context.Context, s *settings) ([]string, int, error) {
+	var issues []string
+	failures := 0
+	for _, config := range s.sourceList() {
+		if !config.Enabled || config.Kind != "folder" {
+			continue
+		}
+		src, err := openFolderSource(config, sourceEnv{Settings: s})
+		if err != nil {
+			return nil, failures, err
+		}
+		entries, err := src.List(ctx)
+		if err != nil {
+			return nil, failures, fmt.Errorf("source %s: %w", config.ID, err)
+		}
+		list, err := checkPrompts(s, entries, func(entry sourceEntry) ([]byte, error) {
+			raw, _, err := src.Read(ctx, entry)
+			return raw, err
+		}, src)
+		if err != nil {
+			return nil, failures, fmt.Errorf("source %s: %w", config.ID, err)
+		}
+		for _, p := range list {
+			if p.Issue == "" {
+				continue
+			}
+			name := p.Name
+			if config.ID != defaultSourceID {
+				name = config.ID + "/" + name
+			}
+			issues = append(issues, fmt.Sprintf("%s: %s", name, p.Issue))
+			if !p.Ignored {
+				failures++
+			}
+		}
+	}
+	return issues, failures, nil
 }
 
 // beforeStart is an error before the settings are known. For the service and
