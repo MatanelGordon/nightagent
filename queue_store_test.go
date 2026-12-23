@@ -147,6 +147,39 @@ func TestQueueStore(t *testing.T) {
 		}
 	})
 
+	t.Run("hourly sweep keeps a new entry", func(t *testing.T) {
+		stale := cloneQueueForTest(e.queue)
+		raw := []byte("Committed while the sweep ran")
+		entry := addedQueueEntry(6, "sixth.md", "f", raw)
+		staged, err := queueStage(s, raw)
+		must(t, err)
+		next, err := queueWith(e.queue, entry)
+		must(t, err)
+		must(t, e.queueCommit(next, map[string]string{entry.ID: staged}))
+		queueSweep(s, stale)
+		if _, err := os.Stat(filepath.Join(queueDir(s), entry.ID, "prompt.md")); err != nil {
+			t.Fatalf("the hourly sweep removed an entry committed after it read the queue: %v", err)
+		}
+	})
+
+	t.Run("hourly sweep keeps an earlier copy of a queued entry", func(t *testing.T) {
+		old := time.Now().Add(-2 * time.Hour)
+		earlier := filepath.Join(queueDir(s), ".removing-"+e.queue.Entries[0].ID+"-1")
+		orphan := filepath.Join(queueDir(s), "00000000000000ff")
+		for _, folder := range []string{earlier, orphan} {
+			must(t, os.MkdirAll(folder, 0700))
+			must(t, os.Chtimes(folder, old, old))
+		}
+		queueSweep(s, e.queue)
+		if _, err := os.Stat(earlier); err != nil {
+			t.Fatalf("the hourly sweep removed an earlier copy of a queued entry: %v", err)
+		}
+		if _, err := os.Stat(orphan); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("an old folder of no entry stayed: %v", err)
+		}
+		must(t, os.RemoveAll(earlier))
+	})
+
 	t.Run("crash", func(t *testing.T) {
 		t.Run("after staging", func(t *testing.T) {
 			s := quietSettings(t, nil)
@@ -195,6 +228,39 @@ func TestQueueStore(t *testing.T) {
 			}
 		})
 
+		t.Run("during replace", func(t *testing.T) {
+			old, replacement := []byte("Old text\n"), []byte("New text\n")
+			for _, point := range []string{"after the old copy moved", "after the new copy moved", "after queue.json"} {
+				t.Run(point, func(t *testing.T) {
+					s := quietSettings(t, nil)
+					e := idleEngine(t, s)
+					item := queuedPrompt(93, "replace.md", "a", "upload", "", string(old))
+					withQueue(t, e, item)
+					staged, err := queueStage(s, replacement)
+					must(t, err)
+					next := cloneQueueForTest(e.queue)
+					next.Entries[0].Digest, next.Entries[0].Bytes = digest(replacement), int64(len(replacement))
+					next.Revision = newQueueRevision()
+					crashQueueReplace(t, point, func() { _ = e.queueReplace(next, item.entry.ID, staged) })
+					e.close()
+					e, err = newEngine(s)
+					must(t, err)
+					t.Cleanup(e.close)
+					want := old
+					if point == "after queue.json" {
+						want = replacement
+					}
+					items, err := e.queuePrompts()
+					if err != nil || len(items) != 1 || !bytes.Equal(items[0].Raw, want) {
+						t.Fatalf("after a crash %s the queue runs %v (%v), want %q", point, items, err, want)
+					}
+					if left, _ := filepath.Glob(filepath.Join(queueDir(s), ".removing-*")); len(left) > 0 {
+						t.Fatalf("transaction folders stayed: %v", left)
+					}
+				})
+			}
+		})
+
 		t.Run("committed state survives", func(t *testing.T) {
 			s := quietSettings(t, nil)
 			e := idleEngine(t, s)
@@ -214,6 +280,40 @@ func TestQueueStore(t *testing.T) {
 			}
 		})
 	})
+}
+
+// errQueueCrash stands for the process dying at one step of a queue change.
+var errQueueCrash = errors.New("crash")
+
+// crashQueueReplace runs change and stops it at point, as a crash would: the step
+// itself is done, and nothing after it runs, not even the rollback.
+func crashQueueReplace(t *testing.T, point string, change func()) {
+	t.Helper()
+	rename, save := renameQueue, writeQueue
+	t.Cleanup(func() { renameQueue, writeQueue = rename, save })
+	renames := 0
+	renameQueue = func(from, to string) error {
+		err := os.Rename(from, to)
+		renames++
+		if renames == 1 && point == "after the old copy moved" || renames == 2 && point == "after the new copy moved" {
+			panic(errQueueCrash)
+		}
+		return err
+	}
+	writeQueue = func(s *settings, q *queueState) error {
+		err := saveQueue(s, q)
+		if point == "after queue.json" {
+			panic(errQueueCrash)
+		}
+		return err
+	}
+	defer func() {
+		renameQueue, writeQueue = rename, save
+		if recovered := recover(); recovered != errQueueCrash {
+			t.Fatalf("the change did not reach %s: %v", point, recovered)
+		}
+	}()
+	change()
 }
 
 func TestQueueLoad(t *testing.T) {

@@ -83,6 +83,9 @@ func (e *engine) loadQueue() error {
 			e.queue = q
 			err = e.dropTakenQueueEntries()
 			if err == nil {
+				err = recoverQueueCopies(e.s, e.queue)
+			}
+			if err == nil {
 				queueSweepNow(e.s, e.queue)
 				return nil
 			}
@@ -127,6 +130,68 @@ func (e *engine) dropTakenQueueEntries() error {
 		_ = os.RemoveAll(filepath.Join(queueDir(e.s), id))
 	}
 	return nil
+}
+
+// recoverQueueCopies finishes or undoes a replace that a crash cut off between
+// its renames. queue.json is the commit point, so the copy whose bytes match its
+// entry goes back to the entry's folder, wherever it was left. The sweep then
+// removes the other copy. Nothing is removed here.
+func recoverQueueCopies(s *settings, q *queueState) error {
+	dir := queueDir(s)
+	names, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	earlier := map[string][]string{} // entry id → its .removing- folders
+	for _, name := range names {
+		if id := queueTransactionID(name.Name()); id != "" {
+			earlier[id] = append(earlier[id], filepath.Join(dir, name.Name()))
+		}
+	}
+	recovered := false
+	for _, entry := range q.Entries {
+		live := filepath.Join(dir, entry.ID)
+		if len(earlier[entry.ID]) == 0 && exists(live) || queueCopyMatches(live, entry) {
+			continue
+		}
+		for _, found := range earlier[entry.ID] {
+			if !queueCopyMatches(found, entry) {
+				continue
+			}
+			if exists(live) {
+				aside, err := queueTemporary(s, ".removing-"+entry.ID+"-*")
+				if err == nil {
+					err = os.Rename(live, aside)
+				}
+				if err != nil {
+					return fmt.Errorf("recover queued prompt %s: %w", entry.ID, err)
+				}
+			}
+			if err := os.Rename(found, live); err != nil {
+				return fmt.Errorf("recover queued prompt %s: %w", entry.ID, err)
+			}
+			recovered = true
+			break
+		}
+	}
+	if recovered {
+		return syncFolder(dir)
+	}
+	return nil
+}
+
+// queueTransactionID is the entry id of a .removing- folder, or "".
+func queueTransactionID(name string) string {
+	rest, ok := strings.CutPrefix(name, ".removing-")
+	if !ok || len(rest) < 17 || rest[16] != '-' || !queueIDPattern.MatchString(rest[:16]) {
+		return ""
+	}
+	return rest[:16]
+}
+
+func queueCopyMatches(folder string, entry queueEntry) bool {
+	raw, err := os.ReadFile(filepath.Join(folder, "prompt.md"))
+	return err == nil && int64(len(raw)) == entry.Bytes && digest(raw) == entry.Digest
 }
 
 func queueStage(s *settings, raw []byte) (string, error) {
@@ -350,17 +415,21 @@ func queueSweepBefore(s *settings, q *queueState, before time.Time) {
 	for _, entry := range entries {
 		name := entry.Name()
 		transient := strings.HasPrefix(name, ".staging-") || strings.HasPrefix(name, ".removing-")
-		remove := queueIDPattern.MatchString(name) && !keep[name]
-		if transient {
-			remove = before.IsZero()
-			if !remove {
-				info, infoErr := entry.Info()
-				remove = infoErr == nil && info.ModTime().Before(before)
+		orphan := queueIDPattern.MatchString(name) && !keep[name]
+		if !transient && !orphan {
+			continue
+		}
+		// The hourly sweep runs beside queue changes and sees the queue as it was a
+		// moment ago. It spares what a change may still use: a folder from the last
+		// hour, and an earlier copy of a queued entry, which only the recovery at
+		// the next start settles.
+		if !before.IsZero() {
+			info, err := entry.Info()
+			if err != nil || !info.ModTime().Before(before) || keep[queueTransactionID(name)] {
+				continue
 			}
 		}
-		if remove {
-			_ = os.RemoveAll(filepath.Join(queueDir(s), name))
-		}
+		_ = os.RemoveAll(filepath.Join(queueDir(s), name))
 	}
 	_ = syncFolder(queueDir(s))
 }
