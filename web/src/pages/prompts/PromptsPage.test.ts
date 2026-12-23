@@ -75,7 +75,7 @@ describe('PromptsPage', () => {
     waitingTab.focus();
     await fireEvent.keyDown(waitingTab, { key: 'End' });
     expect(screen.getByRole('tab', { name: 'History' })).toHaveFocus();
-    expect(location.hash).toBe('#prompts/history');
+    await waitFor(() => expect(location.hash).toBe('#prompts/history'));
   });
 
   it('dry-runs every chain choice before scheduling a waiting file', async () => {
@@ -233,6 +233,24 @@ describe('PromptsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
     expect(screen.queryByLabelText('Prompt text')).not.toBeInTheDocument();
     expect(location.hash).toBe('#prompts/waiting');
+  });
+
+  it('guards a browser-history hash change while a waiting prompt is dirty', async () => {
+    const user = userEvent.setup();
+    location.hash = '#prompts/waiting';
+    render(PromptsPage, { props: { poll: false } });
+    await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
+    await user.type(await screen.findByLabelText('Prompt text'), ' and more');
+
+    history.replaceState(history.state, '', '#runs');
+    window.dispatchEvent(new HashChangeEvent('hashchange', {
+      oldURL: 'http://localhost/#prompts/waiting', newURL: 'http://localhost/#runs'
+    }));
+
+    expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    expect(location.hash).toBe('#prompts/waiting');
+    await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
+    await waitFor(() => expect(location.hash).toBe('#runs'));
   });
 
   it('preserves supported front matter when editing a waiting prompt body', async () => {

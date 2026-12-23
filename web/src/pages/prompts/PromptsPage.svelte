@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { requestJSON } from '../../lib/api';
-  import { parseHash } from '../../lib/router';
+  import { navigateHash, parseHash } from '../../lib/router';
   import {
     getQueue, getWaiting, importWaiting, QueueClientError,
     type QueueState, type WaitingItem, type WaitingList
@@ -29,6 +29,8 @@
   let waitingTab: WaitingTab | undefined;
   let queueTab: QueueTab | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let acceptedHash = window.location.hash;
+  let permittedHash = '';
 
   $: if (params !== receivedParams) { receivedParams = params; explicitParams = Object.keys(params).length > 0; routeParams = { ...params }; }
   $: tab = routeParams.tab === 'waiting' || routeParams.tab === 'history' || routeParams.tab === 'add' ? routeParams.tab : 'queue';
@@ -57,14 +59,23 @@
     if (route.id === 'prompts') routeParams = route.params;
   }
 
+  function requestCurrentLeave(action: () => void) {
+    if (tab === 'waiting' && waitingTab) waitingTab.requestLeave(action);
+    else if (tab === 'queue' && queueTab) queueTab.requestLeave(action);
+    else action();
+  }
+
+  function navigateAfterState(hash: string) {
+    permittedHash = hash;
+    void tick().then(() => navigateHash(hash));
+  }
+
   function go(hash: string, next: Record<string, string>) {
     const navigate = () => {
       routeParams = next;
-      window.location.hash = hash;
+      navigateAfterState(hash);
     };
-    if (tab === 'waiting' && waitingTab) waitingTab.requestLeave(navigate);
-    else if (tab === 'queue' && queueTab) queueTab.requestLeave(navigate);
-    else navigate();
+    requestCurrentLeave(navigate);
   }
 
   function selectTab(next: string) {
@@ -94,10 +105,35 @@
   onMount(() => {
     if (!explicitParams) readRoute();
     void load();
-    const hash = () => { if (!explicitParams) readRoute(); void load(true); };
-    window.addEventListener('hashchange', hash);
+    const hash = (event: HashChangeEvent) => {
+      const target = window.location.hash;
+      if (target === acceptedHash) { if (!explicitParams) readRoute(); void load(true); return; }
+      if (target === permittedHash) {
+        permittedHash = '';
+        acceptedHash = target;
+        if (!explicitParams) readRoute();
+        void load(true);
+        return;
+      }
+      let acceptedImmediately = false;
+      let checking = true;
+      requestCurrentLeave(() => {
+        if (checking) acceptedImmediately = true;
+        else navigateAfterState(target);
+      });
+      checking = false;
+      if (acceptedImmediately) {
+        acceptedHash = target;
+        if (!explicitParams) readRoute();
+        void load(true);
+      } else {
+        event.stopImmediatePropagation();
+        window.location.hash = acceptedHash;
+      }
+    };
+    window.addEventListener('hashchange', hash, { capture: true });
     if (poll) timer = setInterval(() => void load(true), 6000);
-    return () => { window.removeEventListener('hashchange', hash); if (timer) clearInterval(timer); };
+    return () => { window.removeEventListener('hashchange', hash, { capture: true }); if (timer) clearInterval(timer); };
   });
 </script>
 

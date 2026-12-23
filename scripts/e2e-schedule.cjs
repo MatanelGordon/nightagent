@@ -161,13 +161,15 @@ async function runCase(browser, basePath, port) {
     await detail.getByRole('button', {name: 'Save changes'}).click();
     await detail
       .getByRole('alert')
-      .getByText(/The queue changed while you were choosing/)
+      .getByText(/The latest saved prompt is shown/)
       .waitFor();
     assert.equal(
       await detail.getByLabel('Queued file name').inputValue(),
-      'join-renamed.md',
-      'the stale edit was discarded',
+      'join.md',
+      'the latest queue entry was not reloaded after the conflict',
     );
+    await detail.getByLabel('Prompt text').fill('# Join edited\n\nCombine the answers carefully.');
+    await detail.getByLabel('Queued file name').fill('join-renamed.md');
     await detail.getByRole('button', {name: 'Save changes'}).click();
     await page.waitForFunction(
       async (endpoint) =>

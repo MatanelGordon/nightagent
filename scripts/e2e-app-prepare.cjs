@@ -170,6 +170,14 @@ async function main() {
       await prompt.evaluate((element) => element === document.activeElement),
       'prompt polling dropped focus',
     );
+    await page.goBack();
+    const historyLeave = page.getByRole('alertdialog', {
+      name: 'Discard unsaved prompt changes?',
+    });
+    await historyLeave.waitFor();
+    assert.match(page.url(), /#prompts\/waiting$/);
+    await historyLeave.getByRole('button', {name: 'Keep editing'}).click();
+    assert.equal(await prompt.inputValue(), '# Budget\n\nA draft that survives refresh.');
     await page.getByRole('link', {name: 'Runs', exact: true}).click();
     const leavePrompt = page.getByRole('alertdialog', {name: 'Discard unsaved prompt changes?'});
     await leavePrompt.waitFor();
