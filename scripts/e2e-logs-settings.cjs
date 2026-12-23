@@ -18,7 +18,7 @@ async function settingsPage(t, width) {
   const page = await t.page({width});
   await page.goto(t.url + '#settings');
   await page.getByRole('heading', {name:'Settings', exact:true}).waitFor();
-  const section = name => page.getByRole('navigation', {name:'Settings sections'}).getByRole('button', {name, exact:true});
+  const section = name => page.getByRole('navigation', {name:'Settings sections'}).getByRole('tab', {name, exact:true});
   const opened = async name => {
     assert.equal(await section(name).getAttribute('aria-current'), 'true');
     await page.getByRole('heading', {name, exact:true}).last().waitFor();
@@ -34,8 +34,8 @@ async function settingsPage(t, width) {
 async function sectionsAndLogs(t, width) {
   const {page, section, opened, field} = await settingsPage(t, width);
   const nav = page.getByRole('navigation', {name:'Settings sections'});
-  assert.deepEqual(await nav.getByRole('button').allInnerTexts().then(items => items.map(item => item.split('\n')[0])), SECTIONS);
-  assert.equal(await nav.getByRole('button', {name:'Git', exact:true}).count(), 0);
+  assert.deepEqual(await nav.getByRole('tab').allInnerTexts().then(items => items.map(item => item.split('\n')[0])), SECTIONS);
+  assert.equal(await nav.getByRole('tab', {name:'Git', exact:true}).count(), 0);
   for (const name of SECTIONS) {
     await section(name).click();
     await opened(name);
@@ -84,7 +84,7 @@ async function saves(t, width) {
 async function keyboard(t, width) {
   const {page, section, opened, field} = await settingsPage(t, width);
   await section('Schedule').focus();
-  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
   assert.ok(await section('Logs').evaluate(element => element === document.activeElement), 'the keyboard does not reach Logs');
   await page.keyboard.press('Enter');
   await opened('Logs');

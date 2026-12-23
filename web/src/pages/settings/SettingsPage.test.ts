@@ -19,7 +19,7 @@ describe('SettingsPage', () => {
   beforeEach(() => vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(
     String(input).includes('/api/test/') ? { result: 'Connected', model: 'qwen', latency_ms: 42 } : { values, environment: {}, harness_presets: [], restart_required: false }
   ), { headers: { 'Content-Type': 'application/json' } }))));
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => { vi.unstubAllGlobals(); window.location.hash = ''; });
 
   it('shows loading and error states', async () => {
     let reject!: (reason: Error) => void;
@@ -38,10 +38,24 @@ describe('SettingsPage', () => {
       expect(nav).toHaveTextContent(section);
     }
     expect(nav).not.toHaveTextContent('Git');
-    await userEvent.setup().click(screen.getByRole('button', { name: 'History' }));
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'History' }));
     expect(screen.getByText('History settings are coming next')).toBeVisible();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Sources' }));
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Sources' }));
     expect(screen.getByText('No sources configured here yet')).toBeVisible();
+  });
+
+  it('opens the Report model tab from the Logs Ask settings link', async () => {
+    const link = document.createElement('a');
+    link.href = '#settings';
+    link.className = 'chat-off';
+    link.textContent = 'Open the Report model settings';
+    document.body.append(link);
+    link.click();
+    render(SettingsPage);
+    const report = await screen.findByRole('tab', { name: 'Report model' });
+    expect(report).toHaveAttribute('id', 'tab-report');
+    expect(report).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel', { name: 'Report model' })).toBeVisible();
   });
 
   it('keeps changes across sections and saves them together from the floating bar', async () => {
@@ -49,7 +63,7 @@ describe('SettingsPage', () => {
     render(SettingsPage);
     await user.clear(await screen.findByRole('textbox', { name: 'Start' }));
     await user.type(screen.getByRole('textbox', { name: 'Start' }), '21:30');
-    await user.click(screen.getByRole('button', { name: 'Harness' }));
+    await user.click(screen.getByRole('tab', { name: 'Harness' }));
     const model = screen.getByRole('textbox', { name: 'Model' });
     await user.type(model, 'sonnet');
     const bar = screen.getByRole('region', { name: 'Unsaved changes' });
@@ -65,7 +79,7 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('dialog', { name: 'Start' })).toBeVisible();
     await fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Start' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Report model' }));
+    await user.click(screen.getByRole('tab', { name: 'Report model' }));
     await user.click(screen.getByRole('button', { name: 'Test connection' }));
     expect(await screen.findByRole('status')).toHaveTextContent(/Connected.*42 ms/);
   });

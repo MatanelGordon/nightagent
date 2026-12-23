@@ -1,3 +1,19 @@
+<script context="module" lang="ts">
+  let requestedSection = '';
+
+  if (typeof document !== 'undefined') document.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const anchor = target?.closest<HTMLAnchorElement>('a[href="#settings"]');
+    if (anchor && (anchor.closest('.chat-off') || /Report model settings/i.test(anchor.textContent ?? ''))) requestedSection = 'report';
+  });
+
+  function takeRequestedSection() {
+    const requested = requestedSection;
+    requestedSection = '';
+    return requested;
+  }
+</script>
+
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { requestJSON } from '../../lib/api';
@@ -12,7 +28,7 @@
   let data: SettingsResponse | null = null;
   let draft: SettingsValues = {};
   let saved: SettingsValues = {};
-  let section: SectionID = 'schedule';
+  let section: SectionID = takeRequestedSection() === 'report' ? 'report' : 'schedule';
   let loading = true;
   let error = '';
   let changed = new Set<string>();
@@ -149,6 +165,16 @@
     leaveOpen = false;
     window.location.hash = pendingHash;
   }
+  async function sectionKey(event: KeyboardEvent, id: SectionID) {
+    const index = sections.findIndex((item) => item.id === id);
+    const target = ({ ArrowDown: index + 1, ArrowRight: index + 1, ArrowUp: index - 1, ArrowLeft: index - 1, Home: 0, End: sections.length - 1 } as Record<string, number>)[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    const next = sections[Math.max(0, Math.min(sections.length - 1, target))];
+    section = next.id;
+    await tick();
+    document.getElementById(`tab-${next.id}`)?.focus();
+  }
   onMount(() => { window.addEventListener('beforeunload', beforeUnload); load(); return () => window.removeEventListener('beforeunload', beforeUnload); });
 </script>
 
@@ -160,9 +186,9 @@
   {:else if error && !data}<p class="rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>
   {:else if data}
     <div class="grid gap-y-6 tab:grid-cols-[184px_minmax(0,1fr)] tab:gap-x-8 desk:grid-cols-[216px_minmax(0,1fr)] desk:gap-x-12">
-      <nav class="min-w-0 tab:sticky tab:top-[76px] tab:self-start" aria-label="Settings sections"><ul class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li class="border-b border-line/60 tab:border-0"><button type="button" aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => section = item.id}><span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">{item.title}</span><span class="block truncate text-[12px] text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => changed.has(key))}<i class="dot bg-accent" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
+      <nav class="min-w-0 tab:sticky tab:top-[76px] tab:self-start" aria-label="Settings sections"><ul role="tablist" aria-label="Settings" class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li role="presentation" class="border-b border-line/60 tab:border-0"><button type="button" role="tab" id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={section === item.id} tabindex={section === item.id ? 0 : -1} aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => section = item.id} on:keydown={(event) => sectionKey(event, item.id)}><span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">{item.title}</span><span class="block truncate text-[12px] text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => changed.has(key))}<i class="dot bg-accent" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
       <div class="min-w-0">
-        <section class="max-w-[600px]" aria-labelledby={`settings-${section}`}><h2 id={`settings-${section}`} class="text-[18px] font-semibold tracking-tight">{current.title}</h2><p class="mt-1 text-[13px] text-muted">{current.description}</p>
+        <div role="tabpanel" id={`panel-${section}`} class="max-w-[600px]" aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="text-[18px] font-semibold tracking-tight">{current.title}</h2><p class="mt-1 text-[13px] text-muted">{current.description}</p>
           {#if section === 'history'}<Empty title="History settings are coming next" description="Retention and rerun defaults will be configured in this slot." />
           {:else if section === 'sources'}<Empty title="No sources configured here yet" description="Folder and S3-compatible source cards will be added in this slot." />
           {:else}
@@ -178,7 +204,7 @@
             {#if section === 'harness'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('harness')}>Test harness</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
             {#if section === 'report'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('vllm')}>Test connection</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
           {/if}
-        </section>
+        </div>
         {#if error}<p class="mt-5 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
         {#if restartRequired}<p id="restart-note" class="mt-4 text-warn" role="status">Restart NightAgent to apply listener or path changes.</p>{/if}
         {#if message}<p class="mt-4 text-muted" role="status">{message}</p>{/if}

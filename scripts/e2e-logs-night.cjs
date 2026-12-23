@@ -355,8 +355,8 @@ async function settingsLevel(page, level) {
   await page.evaluate(() => { location.hash = '#settings'; });
   await page.getByRole('tab', {name: 'Logs', exact: true}).click();
   await page.locator('[data-key="logs.level"]').fill(level);
-  await page.getByRole('button', {name: 'Save settings'}).click();
-  await page.locator('#notice').getByText('Settings saved.', {exact: true}).waitFor();
+  await page.getByRole('region', {name: 'Unsaved changes'}).getByRole('button', {name: 'Save', exact: true}).click();
+  await page.getByText('Settings saved.', {exact: true}).waitFor();
   assert.equal(await page.locator('#restart-note').count(), 0, 'the level asks for a restart');
   await page.evaluate(() => { location.hash = '#logs'; });
   await page.locator('[data-area=list]').waitFor();
@@ -371,7 +371,7 @@ async function askAnything(page, width) {
     const entries = document.querySelectorAll('.chat-entry');
     return entries.length > n && entries[entries.length - 1].querySelector('.chat-usage').textContent !== '' && document.querySelector('[data-chat="stop"]').hidden;
   }, before, {timeout: 2 * TIMEOUT_MS});
-  await page.locator('[data-log-tab=list]').click();
+  await page.locator('[data-log="close-ask"]').click();
 }
 
 const modelCalled = (page, since) => one(page, "select count(*) from logs where event = 'model.called' and ts >= " + since);
