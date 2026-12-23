@@ -206,7 +206,7 @@ Review the project and write a short implementation plan.
 | `extra_args` | Extra arguments for this prompt's command. |
 | `skip_report` | Skip the automatic report. You can still ask for one later. |
 
-NightAgent keeps an exact copy of every prompt a run took for `history.keep_days`, 7 days by default, so you can run any of them again as a new run, with the same or edited text, or put one back in the inbox for the next night. See [History](docs/API.md#history).
+NightAgent keeps an exact copy of every prompt a run took for `history.keep_days`, 7 days by default, so you can put any of them back as a waiting file in the inbox. Running a kept copy again comes with the Prompts page's scheduling. See [History](docs/API.md#history).
 
 ### Recurring prompts
 

@@ -32,14 +32,13 @@ Encode each filename or run ID separately in URL paths. API errors return JSON w
 
 ## History
 
-These endpoints read the prompts that runs took, from the archive and `run.json`. A run keeps its copies for [`history.keep_days`](CONFIG.md#history) after it ended. `POST /api/runs/{run}/{prompt}/rerun` runs a chain again inside the same run and replaces its answers; History runs prompts again as a new run and keeps the old one as it was.
+These endpoints read the prompts that runs took, from the archive and `run.json`. A run keeps its copies for [`history.keep_days`](CONFIG.md#history) after it ended. `POST /api/runs/{run}/{prompt}/rerun` runs a chain again inside the same run and replaces its answers. Running a kept copy again is part of the Prompts page's scheduling, not of these endpoints.
 
 | Method and path | Request and response |
 | --- | --- |
 | GET /api/history | Prompts whose copies are kept, newest run first, the steps of a run in their order. Accepts `limit` (1 to 200, default 50), `cursor`, `q` (run ID, step name, slug, schedule ID or source, any case), `status` (a step state such as `done` or `failed`), `run` (one run ID) and `recurring` (`true` or `false`). Returns `items`, `next_cursor`, `keep_days`, `kept_since` and, when `results/.history-since` cannot be read or written, `retention_issue`, which says why no copies are removed until it can. |
 | GET /api/history/{run}/{step} | One entry, plus `content` (the text, or null when it is not UTF-8 or is over 8 MiB), `utf8`, `too_large`, `digest` (SHA-256 in hex), `options` (its front matter) and `issue` (why it would not run with today's settings, or empty). |
 | GET /api/history/{run}/{step}/raw | The original bytes, as `Content-Type: text/markdown; charset=utf-8` with `Content-Disposition: attachment`. |
-| POST /api/history/run | Send `{"items":[{"run":"…","step":"…","content":"…"}]}` with 1 to 200 items; `content` is optional edited text. Starts one new run now with `trigger: "rerun"`, each step with `rerun_of`, and returns HTTP 201 with the run, as `POST /api/runs` does. |
 | POST /api/history/enqueue | Send `{"items":[{"run":"…","step":"…","content":"…","name":"…","source":"…"}],"on_conflict":"fail"}`. All but `run` and `step` are optional; `on_conflict` is `fail` or `rename`. Puts each prompt into the inbox for the next start and returns `{"items":[{"run","step","name","source","renamed","edited"}],"failed":null}`. |
 
 An entry:
@@ -58,9 +57,7 @@ An entry:
 - `title` is the first line of the text that is not empty, after any front matter, without its leading `#`, at most 120 characters.
 - `links` have `server.base_path` in front: `answer` once the step ended after at least one attempt, `report` when `report` is `ready`, and `page` when `page` is true.
 
-**Run again** reads the archived bytes, or `content` when you send it, and checks them with today's settings. The new run sorts the items by chain, then step. A recurring prompt runs again as a manual run with one step, `prompt.md`; schedules do not count it as theirs. A run started this way does not stop the nightly start, which waits behind it, but **Run now** and Run again are refused while any run has not ended.
-
-**Put back** writes the archived bytes, or `content`, into the inbox and never replaces a file there. The name is `name`, or the step's name in its source when it fits `chains.pattern`, or `1<chain>-<schedule>.md` for a recurring `prompt.md`. With `on_conflict: "rename"`, a taken name or step number moves the prompt to the first free chain letter, or else to the next free step numbers of its chain. Items go in order, and the first that fails stops the rest: with nothing put back yet the answer is that error, otherwise HTTP 200 lists what was put back in `items` and the failure in `failed`, with `index`, `run`, `step`, `code`, `error` and `fields`. The prompt is then an ordinary prompt of the inbox; NightAgent keeps no note in it of where it came from.
+**Put back** makes a waiting file again, and does not start a run. It writes the archived bytes, or `content`, into the inbox and never replaces a file there. The name is `name`, or the step's name in its source when it fits `chains.pattern`, or `1<chain>-<schedule>.md` for a recurring `prompt.md`. With `on_conflict: "rename"`, a taken name or step number moves the prompt to the first free chain letter, or else to the next free step numbers of its chain. Items go in order, and the first that fails stops the rest: with nothing put back yet the answer is that error, otherwise HTTP 200 lists what was put back in `items` and the failure in `failed`, with `index`, `run`, `step`, `code`, `error` and `fields`. The prompt is then an ordinary prompt of the inbox; NightAgent keeps no note in it of where it came from.
 
 Send `content` only when the text was changed: a browser's text field turns CRLF into LF. Errors use the shape of the [schedule errors](#schedules): `error`, a stable `code`, `retryable` and `fields`, which name the item, such as `items[1].content`. Requests refused before these endpoints (wrong credentials, another site, or a content type other than JSON) only have `error`.
 
@@ -69,8 +66,6 @@ Send `content` only when the text was changed: a browser's text field turns CRLF
 | 400 | `invalid_request` | Bad JSON, an unknown field, no items or more than 200, an item twice, a bad run or step name, or a bad query or cursor. |
 | 404 | `not_found` | No such run or step. |
 | 405 | `method_not_allowed` | See the `Allow` header. |
-| 409 | `run_active` | Run again while a run has not ended. Put the prompt back in the inbox instead. |
-| 409 | `duplicate_step` | Run again with two prompts of the same name. |
 | 409 | `name_taken`, `position_taken`, `no_free_name`, `source_gone` | Put back could not place the prompt: the name or its step number is taken, no free name was found, or its source is no longer set up (send `"source":""` for the inbox). |
 | 409 | `list_changed` | The entry of the cursor went. Load the list from the start. |
 | 410 | `prompt_removed`, `prompt_missing` | The copy went after `history.keep_days`, or is not in the archive. |
