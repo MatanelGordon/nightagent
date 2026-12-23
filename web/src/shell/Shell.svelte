@@ -34,7 +34,7 @@
     };
   });
 
-  $: activeRun = status?.runs.find((run: Run) => !isTime(run.finished)) ?? null;
+  $: activeRun = status?.runs.filter((run: Run) => !isTime(run.finished)).at(-1) ?? null;
 
   function skip(event: MouseEvent) {
     event.preventDefault();

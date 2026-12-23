@@ -76,6 +76,22 @@ describe('Shell', () => {
     expect(chip).toHaveTextContent('2/4');
   });
 
+  it('shows the oldest unfinished run that owns the execution slot', async () => {
+    const queued = {
+      id: '2026-12-23_2300', started: '2026-12-23T23:00:00Z', finished: '', paused: false,
+      steps: [{ status: 'queued' }]
+    };
+    const owner = {
+      id: '2026-12-23_2200', started: '2026-12-23T22:00:00Z', finished: '', paused: false,
+      steps: [{ status: 'running' }, { status: 'queued' }]
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => response([queued, owner])));
+    render(Shell, { route });
+
+    const chip = await screen.findByRole('link', { name: /Open active run/ });
+    expect(chip).toHaveAttribute('href', '#run/2026-12-23_2200');
+  });
+
   it('marks the service offline when the status poll fails', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
     render(Shell, { route });
