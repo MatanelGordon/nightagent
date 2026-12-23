@@ -43,6 +43,16 @@
     return tidy(pendingSearchText === undefined ? next : { ...next, text: pendingSearchText });
   }
 
+  function showSql() {
+    const pending = pendingSearchText !== undefined;
+    const next = searchFilter(value);
+    if (pending) {
+      cancelSearch();
+      onchange(next);
+    }
+    onshowSql(next);
+  }
+
   function applySearch(text: string) {
     cancelSearch();
     emit({ ...value, text });
@@ -94,7 +104,7 @@
   </div>
   <div class="flex flex-none items-center gap-1">
     {#if value.from || value.to}<button type="button" class="btn-quiet" on:click={() => emit({ ...value, from: undefined, to: undefined })}><Icon name="clock" />All times</button>{/if}
-    <button type="button" class="btn-quiet" on:click={() => onshowSql(searchFilter(value))}><Icon name="sql" />Show as SQL</button>
+    <button type="button" class="btn-quiet" on:click={showSql}><Icon name="sql" />Show as SQL</button>
     {#if active}<button type="button" class="btn-quiet" on:click={() => onchange(withPendingSearch({}, false))}><Icon name="x" />Clear filters</button>{/if}
   </div>
   {#if value.from || value.to}<p class="basis-full text-[12px] text-faint">Rows from {shortTime(value.from, zone, true)} to {shortTime(value.to, zone, true)}.</p>{:else if value.sql}<p class="basis-full text-[12px] text-faint">Only the rows of a query. <button type="button" class="underline" on:click={() => emit({ ...value, sql: undefined })}>All rows</button></p>{/if}

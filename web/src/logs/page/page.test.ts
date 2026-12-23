@@ -195,19 +195,28 @@ describe('Logs filters', () => {
     expect(change).toHaveBeenCalledOnce();
   });
 
-  it('shows pending search text as SQL without canceling the list update', async () => {
+  it('applies pending search once before showing the same filter as SQL', async () => {
     vi.useFakeTimers();
     const change = vi.fn();
     const showSql = vi.fn();
     render(Filters, { value: {}, onchange: change, onshowSql: showSql });
+    const button = screen.getByRole('button', { name: 'Show as SQL' });
+    await fireEvent.click(button);
+    expect(change).not.toHaveBeenCalled();
+    expect(showSql).toHaveBeenCalledWith({});
+    showSql.mockClear();
+
     const search = screen.getByRole('searchbox', { name: 'Search the rows' });
     await fireEvent.input(search, { target: { value: 'failed' } });
-    await fireEvent.click(screen.getByRole('button', { name: 'Show as SQL' }));
+    await fireEvent.click(button);
 
-    expect(showSql).toHaveBeenCalledWith({ text: 'failed' });
-    expect(change).not.toHaveBeenCalled();
+    expect(change).toHaveBeenCalledOnce();
+    const applied = change.mock.calls[0][0];
+    expect(applied).toEqual({ text: 'failed' });
+    expect(showSql).toHaveBeenCalledWith(applied);
+    expect(change.mock.invocationCallOrder[0]).toBeLessThan(showSql.mock.invocationCallOrder[0]);
     await vi.advanceTimersByTimeAsync(300);
-    expect(change).toHaveBeenCalledWith({ text: 'failed' });
+    expect(change).toHaveBeenCalledOnce();
   });
 });
 

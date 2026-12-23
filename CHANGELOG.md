@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep the Logs list and **Show as SQL** on the same text search when the button is pressed before the search delay ends.
 - Green browser-test runs publish the documentation screenshots as a seven-day CI artifact.
 - Keep chain graph cards visible and keyboard focus in place while live run data updates, and keep their links and buttons from dragging or panning the graph.
 - Show the active choice in the Logs List/SQL switch and the report viewer's view tabs, and keep phone details and Ask panels above the switch.

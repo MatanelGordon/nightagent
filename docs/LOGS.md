@@ -87,7 +87,7 @@ The yellow lines above the list also say when NightAgent cannot write its log, s
 
 The list scrolls without pages, newest first. Each row has the time, the level, the event, the step and the message, then its most useful fields as `name=value`. A time with `≈` in front is estimated: its session line has no time of its own, because it was written before NightAgent kept times, or the `.times` file is missing.
 
-Above the list are a text search, the chip **Problems** (errors and warnings), a chip for each level with its count, a menu of events with their counts and meanings, and menus of runs and steps. **Show as SQL** opens the SQL tab with the query behind the current filters, and **Clear filters** shows everything again.
+Above the list are a text search, the chip **Problems** (errors and warnings), a chip for each level with its count, a menu of events with their counts and meanings, and menus of runs and steps. **Show as SQL** applies text that is still waiting for the search delay, then opens the SQL tab with the query behind the same filters. **Clear filters** shows everything again.
 
 Click a row, or press Enter on it, for its details. Up and Down move through the rows, Home and End go to the ends, and Escape closes the details and returns to the row.
 
