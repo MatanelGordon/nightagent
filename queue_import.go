@@ -64,6 +64,7 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 		return nil, left, issue
 	}
 
+	defer e.queueStagingBegin()()
 	for {
 		e.mu.Lock()
 		if e.queueFault != nil {

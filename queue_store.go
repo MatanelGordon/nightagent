@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 const queueVersion = 1
@@ -410,49 +409,4 @@ func (e *engine) queueUnsettled(next *queueState, err error) bool {
 func (e *engine) noteQueueSave(action string, err error) {
 	path := queuePath(e.s)
 	events.emit(queueSaveFailed, where{}, "The queue could not be saved", fields{"file": path, "action": action, "err": savedError(path, err)})
-}
-
-func queueSweep(s *settings, q *queueState) {
-	queueSweepBefore(s, q, time.Now().Add(-time.Hour))
-}
-
-func queueSweepNow(s *settings, q *queueState) {
-	queueSweepBefore(s, q, time.Time{})
-}
-
-func queueSweepBefore(s *settings, q *queueState, before time.Time) {
-	// A copy goes only once the queue that does not name it is sure to last.
-	if syncQueueFolder(queueDir(s)) != nil {
-		return
-	}
-	entries, err := os.ReadDir(queueDir(s))
-	if err != nil {
-		return
-	}
-	keep := map[string]bool{}
-	if q != nil {
-		for _, entry := range q.Entries {
-			keep[entry.ID] = true
-		}
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		transient := strings.HasPrefix(name, ".staging-") || strings.HasPrefix(name, ".removing-")
-		orphan := queueIDPattern.MatchString(name) && !keep[name]
-		if !transient && !orphan {
-			continue
-		}
-		// The hourly sweep runs beside queue changes and sees the queue as it was a
-		// moment ago. It spares what a change may still use: a folder from the last
-		// hour, and an earlier copy of a queued entry, which only the recovery at
-		// the next start settles.
-		if !before.IsZero() {
-			info, err := entry.Info()
-			if err != nil || !info.ModTime().Before(before) || keep[queueTransactionID(name)] {
-				continue
-			}
-		}
-		_ = os.RemoveAll(filepath.Join(queueDir(s), name))
-	}
-	_ = syncFolder(queueDir(s))
 }

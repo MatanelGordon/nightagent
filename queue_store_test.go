@@ -135,30 +135,97 @@ func TestQueueStore(t *testing.T) {
 	t.Run("hourly sweep keeps active staging", func(t *testing.T) {
 		staged, err := queueStage(s, []byte("Still being staged"))
 		must(t, err)
-		queueSweep(s, e.queue)
+		e.queueSweep()
 		if _, err := os.Stat(staged); err != nil {
 			t.Fatalf("active staging was removed: %v", err)
 		}
 		old := time.Now().Add(-2 * time.Hour)
 		must(t, os.Chtimes(staged, old, old))
-		queueSweep(s, e.queue)
+		e.queueSweep()
 		if _, err := os.Stat(staged); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("old staging stayed: %v", err)
 		}
 	})
 
 	t.Run("hourly sweep keeps a new entry", func(t *testing.T) {
-		stale := cloneQueueForTest(e.queue)
 		raw := []byte("Committed while the sweep ran")
 		entry := addedQueueEntry(6, "sixth.md", "f", raw)
 		staged, err := queueStage(s, raw)
 		must(t, err)
+		// A long import staged it more than an hour before it committed, and the
+		// folder keeps that time through the rename.
+		old := time.Now().Add(-2 * time.Hour)
+		must(t, os.Chtimes(staged, old, old))
 		next, err := queueWith(e.queue, entry)
 		must(t, err)
 		must(t, e.queueCommit(next, map[string]string{entry.ID: staged}))
-		queueSweep(s, stale)
+		e.queueSweep()
 		if _, err := os.Stat(filepath.Join(queueDir(s), entry.ID, "prompt.md")); err != nil {
 			t.Fatalf("the hourly sweep removed an entry committed after it read the queue: %v", err)
+		}
+	})
+
+	t.Run("hourly sweep beside a long import", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		stop, swept := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(swept)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					e.queueSweep()
+				}
+			}
+		}()
+		end := e.queueStagingBegin()
+		next, staged := cloneQueueForTest(e.queue), map[string]string{}
+		for n := 1; n <= 20; n++ {
+			raw := []byte(fmt.Sprintf("Imported %d", n))
+			entry := addedQueueEntry(100+n, fmt.Sprintf("import-%d.md", n), "a", raw)
+			if n > 1 {
+				entry.After = []string{next.Entries[len(next.Entries)-1].ID}
+			}
+			var err error
+			next, err = queueWith(next, entry)
+			must(t, err)
+			staged[entry.ID], err = queueStage(s, raw)
+			must(t, err)
+			// The first prompts of a long import were staged over an hour ago.
+			old := time.Now().Add(-2 * time.Hour)
+			must(t, os.Chtimes(staged[entry.ID], old, old))
+		}
+		e.mu.Lock()
+		err := e.queueCommit(next, staged)
+		e.mu.Unlock()
+		end()
+		close(stop)
+		<-swept
+		if err != nil {
+			t.Fatalf("the sweep broke a long import: %v", err)
+		}
+		e.queueSweep()
+		if _, err := e.queuePrompts(); err != nil {
+			t.Fatalf("the sweep removed what a long import committed: %v", err)
+		}
+	})
+
+	t.Run("hourly sweep keeps a faulted queue", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		item := queuedPrompt(7, "kept.md", "a", "upload", "", "Kept")
+		withQueue(t, e, item)
+		live := filepath.Join(queueDir(s), item.entry.ID)
+		old := time.Now().Add(-2 * time.Hour)
+		must(t, os.Chtimes(live, old, old))
+		e.mu.Lock()
+		e.failQueueState(errors.New("queue.json cannot be read"))
+		e.mu.Unlock()
+		e.queueSweep()
+		if _, err := os.Stat(filepath.Join(live, "prompt.md")); err != nil {
+			t.Fatalf("the hourly sweep removed a prompt of a queue that could not be loaded: %v", err)
 		}
 	})
 
@@ -170,7 +237,7 @@ func TestQueueStore(t *testing.T) {
 			must(t, os.MkdirAll(folder, 0700))
 			must(t, os.Chtimes(folder, old, old))
 		}
-		queueSweep(s, e.queue)
+		e.queueSweep()
 		if _, err := os.Stat(earlier); err != nil {
 			t.Fatalf("the hourly sweep removed an earlier copy of a queued entry: %v", err)
 		}

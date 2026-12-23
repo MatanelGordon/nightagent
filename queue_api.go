@@ -347,6 +347,7 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 	if err != nil {
 		return nil, 0, err
 	}
+	defer e.queueStagingBegin()()
 	for {
 		e.mu.Lock()
 		if e.queueFault != nil {
@@ -544,6 +545,7 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 	if err != nil {
 		return nil, 0, err
 	}
+	defer e.queueStagingBegin()()
 	for {
 		e.mu.Lock()
 		if e.queueFault != nil {

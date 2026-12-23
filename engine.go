@@ -110,6 +110,9 @@ type engine struct {
 	// while the service and its history remain available.
 	queue      *queueState
 	queueFault error
+	// queueStaging counts the queue changes that are staging prompts outside
+	// the lock; under mu.
+	queueStaging int
 	// enqueueMu orders the check and the write of enqueuePrompt. It is never
 	// taken while mu is held, and mu is never taken while it is held.
 	enqueueMu sync.Mutex
@@ -327,10 +330,7 @@ func (e *engine) loop() {
 		if removing {
 			e.removeStepLogs(now)
 			e.removeOldPrompts(now)
-			e.mu.Lock()
-			s, q := e.s, cloneQueue(e.queue)
-			e.mu.Unlock()
-			queueSweep(s, q)
+			e.queueSweep()
 		}
 	}
 }
