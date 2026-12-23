@@ -57,10 +57,10 @@
   .btn-icon { @apply inline-grid size-8 place-items-center rounded-ctl text-muted hover:bg-ink-700 hover:text-fg; }
   .seg { @apply inline-flex items-stretch rounded-ctl border border-line bg-ink-950/50 p-0.5; }
   .seg-item { @apply inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[12.5px] font-medium text-muted hover:text-fg; }
-  .seg-item[aria-pressed="true"] { @apply bg-ink-700 text-fg; }
+  .seg-item[aria-pressed="true"], .seg-item[aria-selected="true"] { @apply bg-ink-700 text-fg; }
   .tabs { @apply flex gap-1 border-b border-line; }
   .tab { @apply -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-3 text-[13px] font-medium text-muted hover:text-fg; }
-  .tab[aria-selected="true"] { @apply border-accent text-fg; }
+  .tab[aria-selected="true"], .tab[aria-current="page"] { @apply border-accent text-fg; }
   .chip { @apply inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] text-muted hover:border-line-strong hover:text-fg; }
   .chip[aria-pressed="true"] { @apply border-accent/50 bg-accent/10 text-fg; }
   .st { @apply inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-muted; }
