@@ -1,2 +1,132 @@
-<script lang="ts">export let title = 'Run';</script>
-<section data-route="run" aria-label={title}><h1 class="sr-only">{title}</h1></section>
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import ChainGraph from '../../lib/flow/ChainGraph.svelte';
+  import Timeline from '../../lib/timeline/Timeline.svelte';
+  import {
+    controlRun, controlStep, elapsed, formatInstant, getRoutedRun, graphFor, hashParts, isTerminal, isTime,
+    maxAttempts, runState, runTrigger, stepState, type Fetcher, type Run
+  } from '../../lib/timeline/run-data';
+  import Button from '../../lib/ui/Button.svelte';
+  import Empty from '../../lib/ui/Empty.svelte';
+  import Icon from '../../lib/ui/Icon.svelte';
+  import Status from '../../lib/ui/Status.svelte';
+  import Tabs from '../../lib/ui/Tabs.svelte';
+
+  export let title = 'Run';
+  export let fetcher: Fetcher | undefined = undefined;
+  export let poll = true;
+
+  let run: Run | null = null;
+  let runID = '';
+  let loading = true;
+  let error = '';
+  let busy = '';
+  let tab: 'steps' | 'events' = 'steps';
+  let confirmingCancel = false;
+  let version = 0;
+  let activeFetcher: Fetcher | null = null;
+
+  function readRoute() {
+    const next = hashParts()[1] ?? '';
+    if (next !== runID) { runID = next; run = null; void load(); }
+  }
+
+  async function load() {
+    if (!runID) readRoute();
+    if (!runID) return;
+    const request = ++version;
+    if (!run) loading = true;
+    try {
+      const next = await getRoutedRun(runID, fetcher);
+      if (request === version) { run = next; error = ''; }
+    } catch (caught) {
+      if (request === version) error = caught instanceof Error ? caught.message : String(caught);
+    } finally { if (request === version) loading = false; }
+  }
+
+  async function refresh() {
+    try {
+      run = await getRoutedRun(runID, fetcher);
+      error = '';
+    } catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+  }
+
+  async function act(key: string, action: () => Promise<unknown>) {
+    busy = key; error = '';
+    try { await action(); await refresh(); }
+    catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+    finally { busy = ''; }
+  }
+
+  async function cancelActive() {
+    if (!run) return;
+    const active = run.steps.filter((step) => !isTerminal(step.status));
+    await act('cancel', async () => {
+      for (const step of active) await controlStep(run!.id, step.name, 'cancel', fetcher);
+    });
+    confirmingCancel = false;
+  }
+
+  onMount(() => {
+    readRoute();
+    const hash = () => readRoute();
+    window.addEventListener('hashchange', hash);
+    const timer = poll ? window.setInterval(refresh, 1_500) : undefined;
+    return () => { window.removeEventListener('hashchange', hash); if (timer !== undefined) window.clearInterval(timer); };
+  });
+
+  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; runID = hashParts()[1] ?? runID; void load(); }
+  $: graph = run ? graphFor(run) : { nodes: [], edges: [], lanes: [] };
+  $: failed = run?.steps.find((step) => step.status === 'failed');
+  $: report = run?.steps.find((step) => step.report === 'ready');
+  $: events = run ? run.steps.flatMap((step) => step.events.map((event) => ({ at: event.at, status: stepState(event.status), title: event.status, note: `${step.name}${event.note ? ` · ${event.note}` : ''}` }))).sort((a, b) => new Date(a.at).valueOf() - new Date(b.at).valueOf()) : [];
+</script>
+
+<section data-route="run" aria-label={title} aria-busy={loading} class="min-w-0">
+  {#if loading && !run}
+    <h1 class="sr-only">{title}</h1><p class="py-12 text-center text-muted" role="status">Loading run</p>
+  {:else if !run}
+    <h1 class="sr-only">{title}</h1>
+    {#if error}<div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>{:else}<Empty title="Run unavailable" description="This run could not be found."><a class="btn-quiet" href="#runs">View runs</a></Empty>{/if}
+  {:else}
+    {#if error}<p class="mb-4 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">{error}</p>{/if}
+    <header class="flex flex-wrap items-start gap-x-8 gap-y-4 border-b border-line pb-5">
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><h1 class="font-mono text-[18px] font-medium tracking-tight">{run.id}</h1><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /></div>
+        <dl class="mt-2.5 flex flex-wrap gap-x-6 gap-y-1.5 text-[12px]">
+          <div class="flex gap-1.5"><dt class="text-faint">Started</dt><dd class="text-muted">{formatInstant(run.started)}</dd></div>
+          <div class="flex gap-1.5"><dt class="text-faint">Finished</dt><dd class="text-muted">{isTime(run.finished) ? formatInstant(run.finished) : 'not yet'}</dd></div>
+          <div class="flex gap-1.5"><dt class="text-faint">Duration</dt><dd class="font-mono text-fg">{elapsed(run.started, run.finished)}</dd></div>
+          <div class="flex gap-1.5"><dt class="text-faint">Trigger</dt><dd class="text-muted">{runTrigger(run)}</dd></div>
+          <div class="flex gap-1.5"><dt class="text-faint">Steps</dt><dd class="text-muted"><span class="font-mono text-fg">{run.steps.filter((step) => isTerminal(step.status)).length}/{run.steps.length}</span> finished</dd></div>
+        </dl>
+      </div>
+      <div class="flex flex-wrap items-center gap-1">
+        {#if failed}<Button label="Retry failed" variant="primary" disabled={!!busy} onclick={() => act('retry', () => controlStep(run!.id, failed!.name, 'retry', fetcher))}><Icon name="retry" /></Button>{/if}
+        {#if report}<a href={`#night/${encodeURIComponent(run.id)}`} class="btn-quiet"><Icon name="reports" />Open report</a>{/if}
+        {#if !isTime(run.finished)}<Button label={run.paused ? 'Resume' : 'Pause'} variant="quiet" disabled={!!busy} onclick={() => act('pause', () => controlRun(run!.id, run!.paused ? 'resume' : 'pause', fetcher))}><Icon name={run.paused ? 'play' : 'pause'} /></Button><Button label="Cancel" variant="quiet" disabled={!!busy} onclick={() => confirmingCancel = true}><Icon name="x" /></Button>{/if}
+      </div>
+    </header>
+
+    {#if confirmingCancel}
+      <div class="float mt-3 flex flex-wrap items-center gap-3 p-3" role="alertdialog" aria-label="Cancel active steps" aria-describedby="cancel-run-help"><p id="cancel-run-help" class="min-w-0 flex-1 text-muted">Cancel every active step in this run? Finished work is kept.</p><Button label="Keep running" variant="quiet" onclick={() => confirmingCancel = false} /><Button label="Cancel active steps" disabled={busy === 'cancel'} onclick={cancelActive} /></div>
+    {/if}
+
+    <section aria-labelledby="run-chains" class="mt-6 min-w-0">
+      <div class="mb-2 flex flex-wrap items-baseline gap-x-3"><h2 id="run-chains" class="text-[11px] font-semibold uppercase tracking-wider text-faint">Chains</h2><p class="text-[12px] text-faint">Steps run in order</p></div>
+      <ChainGraph label={`Run ${run.id}`} nodes={graph.nodes} edges={graph.edges} lanes={graph.lanes} />
+      <ul class="mt-2.5 flex flex-wrap gap-x-5 gap-y-1 text-[12px] text-faint" aria-label="Legend"><li><i class="dot bg-ok"></i> Done</li><li><i class="dot bg-info"></i> Running</li><li><i class="dot bg-bad"></i> Blocked</li><li><i class="dot border border-info"></i> Dependency</li></ul>
+    </section>
+
+    <div class="mt-10 min-w-0">
+      <Tabs label="Run details" value={tab} tabs={[{ value: 'steps', label: 'Steps', count: run.steps.length }, { value: 'events', label: 'Events', count: events.length }]} onchange={(next) => tab = next as 'steps' | 'events'} />
+      {#if tab === 'steps'}
+        <div role="tabpanel" aria-label="Steps" tabindex="0" class="min-w-0"><p class="py-2.5 text-[12px] text-faint">Duration is running time; waits are usage-limit pauses</p><div class="max-w-full overflow-x-auto"><table class="tbl"><caption class="sr-only">Steps of run {run.id}. Each row opens the step.</caption><thead><tr><th scope="col">Step</th><th scope="col" class="hidden tab:table-cell">Chain</th><th scope="col">State</th><th scope="col" class="text-right">Attempts</th><th scope="col" class="hidden text-right tab:table-cell">Waits</th><th scope="col" class="hidden text-right tab:table-cell">Duration</th><th scope="col"><span class="sr-only">Report</span></th></tr></thead><tbody>
+          {#each run.steps as step (step.name)}<tr class="relative"><td><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="font-mono whitespace-nowrap text-fg after:absolute after:inset-0 hover:text-accent">{step.name}</a></td><td class="hidden font-mono text-muted tab:table-cell">{step.chain || 'default'}</td><td><Status state={stepState(step.status)} /></td><td class="text-right font-mono text-muted">{step.attempts}/{maxAttempts(step)}</td><td class="hidden text-right font-mono text-muted tab:table-cell">{step.waits || '—'}</td><td class="hidden text-right font-mono tab:table-cell">{elapsed(step.started, step.finished)}</td><td class="text-right">{#if step.report === 'ready'}<a href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="relative z-10 text-[12px] text-info hover:underline">Report</a>{:else}<span class="text-faint">—</span>{/if}</td></tr>{/each}
+        </tbody></table></div></div>
+      {:else}
+        <div role="tabpanel" aria-label="Events" tabindex="0" class="pt-4"><div class="mb-2 flex justify-end"><a class="btn-quiet" href={`#logs/run/${encodeURIComponent(run.id)}`}>Open in Logs<Icon name="arrow" /></a></div><Timeline label={`Events of run ${run.id}`} {events} /></div>
+      {/if}
+    </div>
+  {/if}
+</section>

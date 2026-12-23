@@ -1,0 +1,54 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import LiveLogViewer from './LiveLogViewer.svelte';
+import type { SSEEvent } from '../api';
+
+async function* events(...items: SSEEvent[]) {
+  for (const item of items) yield item;
+}
+
+describe('LiveLogViewer', () => {
+  it('shows loading, streams lines and sends Last-Event-ID on reconnect', async () => {
+    const connect = vi.fn((_endpoint: string, options: { lastEventID?: string }) => options.lastEventID
+      ? events()
+      : events({ id: '17', event: 'message', data: JSON.stringify('first line\nsecond line\n') }));
+    render(LiveLogViewer, { run: 'run-one', step: '1a.md', connect, reconnect: false });
+    expect(screen.getByRole('status')).toHaveTextContent('Connecting to the live log');
+    await waitFor(() => expect(screen.getByText('first line')).toBeVisible());
+    expect(connect).toHaveBeenCalledWith(expect.stringContaining('run-one/1a.md/stream'), expect.objectContaining({ lastEventID: undefined }));
+    expect(screen.getByLabelText('Log lines')).toHaveAttribute('tabindex', '0');
+  });
+
+  it('does not repeat an event replayed at a stream boundary', async () => {
+    const connect = () => events(
+      { id: '17', event: 'message', data: JSON.stringify('only once\n') },
+      { id: '17', event: 'message', data: JSON.stringify('only once\n') }
+    );
+    render(LiveLogViewer, { run: 'run', step: 'step', connect, reconnect: false });
+    await waitFor(() => expect(screen.getByText('only once')).toBeVisible());
+    expect(screen.getAllByText('only once')).toHaveLength(1);
+  });
+
+  it('supports search, wrap and follow without stealing focus', async () => {
+    const connect = () => events({ id: '1', event: 'message', data: JSON.stringify('alpha\nbeta alpha\n') });
+    render(LiveLogViewer, { run: 'run', step: 'step', connect, reconnect: false });
+    const search = screen.getByRole('searchbox', { name: 'Search the log' });
+    await waitFor(() => expect(screen.getByText('beta alpha')).toBeVisible());
+    await userEvent.setup().type(search, 'alpha');
+    expect(search).toHaveFocus();
+    expect(screen.getByText('1 of 2')).toBeVisible();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Wrap' }));
+    expect(screen.getByRole('button', { name: 'Wrap' })).toHaveAttribute('aria-pressed', 'true');
+    await fireEvent.keyDown(search, { key: 'Enter' });
+    expect(screen.getByText('2 of 2')).toBeVisible();
+  });
+
+  it('uses alert semantics when the stream fails and announces an empty completed log', async () => {
+    async function* failed(): AsyncGenerator<SSEEvent> { throw new Error('stream unavailable'); }
+    const view = render(LiveLogViewer, { run: 'run', step: 'step', connect: failed, reconnect: false });
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('stream unavailable'));
+    await view.rerender({ run: 'run', step: 'step', connect: () => events(), reconnect: false, finished: true });
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('This step has no log output'));
+  });
+});
