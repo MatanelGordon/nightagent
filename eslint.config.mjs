@@ -105,6 +105,11 @@ export default [
     languageOptions: {globals: {...globals.node, ...globals.browser, ...webShared}},
   },
   {
+    // The planted pages of the QA pass's browser test (scripts/pr-qa/test-browse.sh) run in Chrome.
+    files: ['testdata/pr-qa/pages/**/*.js'],
+    languageOptions: {sourceType: 'script', globals: {...globals.browser}},
+  },
+  {
     // Scripts that a schedule runs with Node (examples/scheduled).
     files: ['examples/**/*.js'],
     languageOptions: {sourceType: 'commonjs', globals: {...globals.node}},
