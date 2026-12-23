@@ -1,8 +1,11 @@
 name: PR QA
 
-# A coding agent reads each pull request to main, tests NightAgent from its head in a real browser
-# (function and looks) and posts what it found as one comment, which each push updates.
-# How it works, how to give it a credential and what it costs: docs/PR-QA.md.
+# Each pull request to main gets a QA pass: a coding agent tests NightAgent from the pull request's head in
+# a real browser, function and looks, and posts what it found as one comment (docs/PR-QA.md).
+# This workflow is the first half. It runs the pull request's own code, so it gets no credential: it tests
+# the QA scripts, builds the app, runs the QA plumbing once with the stub agent, and hands the app to
+# pr-qa-report.yml. That workflow always runs from main, holds the agent's credential, and runs the app
+# in a container.
 
 on:
   pull_request:
@@ -11,26 +14,27 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
 
-# A new push to a pull request replaces its running QA pass.
+# A new push to a pull request replaces its running pass.
 concurrency:
   group: pr-qa-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
-env:
-  # The agent CLIs, pinned. Update them together, after a run on a pull request.
-  CLAUDE_CODE_VERSION: 2.1.356
-  CODEX_VERSION: 0.179.0
+# bash with pipefail, so that a failing command in a pipe fails its step.
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  qa:
-    name: QA in the browser
-    # The agent step holds a secret, which a pull request from a fork must never reach.
-    # Drafts are tested when they are marked ready.
+  build:
+    name: Build and self-test
+    # No pass for forks. Drafts get theirs when they are marked ready.
     if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write # the self-test's comment, until main has the QA pass
     env:
       PR: ${{ github.event.pull_request.number }}
     steps:
@@ -47,91 +51,78 @@ jobs:
         with:
           node-version: '24'
 
-      # Only whether a secret is set reaches this step, never its value.
-      - name: Choose the agent
-        id: agent
-        env:
-          WANTED: ${{ vars.PR_QA_AGENT || 'claude' }}
-          HAS_CLAUDE: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
-          HAS_CODEX: ${{ secrets.OPENAI_API_KEY != '' }}
-        run: |
-          case "$WANTED" in
-            claude) configured=$HAS_CLAUDE ;;
-            codex) configured=$HAS_CODEX ;;
-            *)
-              echo "::error::The variable PR_QA_AGENT must be claude or codex."
-              exit 1
-              ;;
-          esac
-          if [ "$configured" = true ]; then name=$WANTED; else name=stub; fi
-          echo "name=$name" >>"$GITHUB_OUTPUT"
-          echo "The QA agent is $name."
-
       # Ubuntu 24.04 keeps unprivileged user namespaces, which Chrome's sandbox needs, from programs
       # without an AppArmor profile. This runner is thrown away after the job.
       - name: Let Chrome use its sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
       - name: Install the browser helper
         run: scripts/pr-qa/run.sh --pr "$PR" --only setup
-      # Before the app starts: the comment's texts, and the helper's checks on planted pages.
+      # The pull request's own changes to the QA scripts: the comment's texts, and the helper's checks
+      # on planted pages.
       - name: Test the QA scripts
         run: |
           scripts/pr-qa/test-report.sh
           scripts/pr-qa/test-browse.sh
-      - name: Install Claude Code
-        if: steps.agent.outputs.name == 'claude'
-        run: npm install --global --no-audit --no-fund "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
-      - name: Install Codex
-        if: steps.agent.outputs.name == 'codex'
-        run: npm install --global --no-audit --no-fund "@openai/codex@$CODEX_VERSION"
 
+      - name: Build NightAgent
+        run: scripts/pr-qa/run.sh --pr "$PR" --only build
+      # Data for pr-qa-report.yml, which runs these programs only in a container.
+      - name: Hand the app to the QA pass
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pr-qa-app
+          path: build/pr-qa/app/
+          if-no-files-found: error
+          retention-days: 1
+
+      # The plumbing end to end with this pull request's scripts: build, serve, browser, report, comment.
       - name: Read the pull request
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/pr-qa/run.sh --pr "$PR" --only fetch
-      # The app and the browser start here, so they never see the agent's credential.
-      - name: Start NightAgent and the browser
-        run: scripts/pr-qa/run.sh --pr "$PR" --only start
-
-      # The only steps that get a credential, and each only its own.
-      - name: Test with Claude Code
-        if: steps.agent.outputs.name == 'claude'
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          PR_QA_MODEL: ${{ vars.PR_QA_MODEL }}
-          PR_QA_MAX_BUDGET_USD: ${{ vars.PR_QA_MAX_BUDGET_USD }}
-        run: scripts/pr-qa/run.sh --pr "$PR" --agent claude --only agent
-      - name: Test with Codex
-        if: steps.agent.outputs.name == 'codex'
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          PR_QA_MODEL: ${{ vars.PR_QA_MODEL }}
-        run: scripts/pr-qa/run.sh --pr "$PR" --agent codex --only agent
-      # Without a credential the stub agent tests the plumbing, and the comment says QA was skipped.
       - name: Self-test with the stub agent
-        if: steps.agent.outputs.name == 'stub'
-        run: scripts/pr-qa/run.sh --pr "$PR" --agent stub --only agent
-
+        run: |
+          scripts/pr-qa/run.sh --pr "$PR" --only start
+          scripts/pr-qa/run.sh --pr "$PR" --agent stub --only agent
       - name: Stop NightAgent and the browser
         if: always()
         run: scripts/pr-qa/run.sh --pr "$PR" --only stop
+
+      # pr-qa-report.yml runs only once it is on main. Until then the self-test is the pass.
+      - name: Look for the QA pass on main
+        id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if found=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/pr-qa-report.yml?ref=$BASE_SHA" --jq .path 2>&1); then
+            on_main=true
+          elif [[ $found == *"HTTP 404"* ]]; then
+            on_main=false
+          else
+            echo "::error::Cannot tell whether main has the QA pass: $found"
+            exit 1
+          fi
+          echo "on_main=$on_main" >>"$GITHUB_OUTPUT"
+          echo "The QA pass is on main: $on_main."
       - name: Upload the screenshots
         id: upload
-        if: ${{ !cancelled() }}
+        if: steps.main.outputs.on_main == 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pr-qa-screenshots
           path: build/pr-qa/shots/
           if-no-files-found: ignore
           retention-days: 14
-      # Posts the report, or the notice that QA was skipped, and fails the job on a FAIL verdict.
-      - name: Post the report
-        if: ${{ !cancelled() && steps.agent.outputs.name != '' }}
+      # Fails the job when the self-test broke. Until main has the QA pass, it is also the comment.
+      - name: Check the self-test
         env:
           GH_TOKEN: ${{ github.token }}
-          AGENT: ${{ steps.agent.outputs.name }}
-          PR_QA_NO_CREDENTIAL: ${{ steps.agent.outputs.name == 'stub' }}
+          ON_MAIN: ${{ steps.main.outputs.on_main }}
           PR_QA_ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
-        run: scripts/pr-qa/run.sh --pr "$PR" --agent "$AGENT" --only post
+        run: |
+          if [ "$ON_MAIN" = true ]; then
+            scripts/pr-qa/run.sh --pr "$PR" --agent stub --only post --dry-run
+          else
+            PR_QA_NOT_ON_MAIN=true scripts/pr-qa/run.sh --pr "$PR" --agent stub --only post
+          fi

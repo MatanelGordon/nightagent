@@ -5,20 +5,27 @@
 # The steps, in order:
 #   setup  install the browser helper and its Chrome
 #   fetch  read the pull request's title, description, files and diff with gh
-#   start  build and serve this checkout, launch the browser
+#   build  build this checkout into build/pr-qa/app
+#   start  serve build/pr-qa/app (PR_QA_SANDBOX=docker: in containers), launch the browser
 #   agent  write the brief, run agents/AGENT.sh, scrub the report
 #   stop   stop the app and the browser
 #   post   write the comment and post it, or print it with --dry-run
-# Without --only it runs them all and stops the app and the browser whatever happens. CI runs them one
-# by one, so that the agent's credential reaches the agent step only. It tests the checkout it runs in,
-# so check out the pull request first (gh pr checkout N).
+# Without --only it runs them all and stops the app and the browser whatever happens. It tests the
+# checkout it runs in, so check out the pull request first (gh pr checkout N).
+# CI runs the steps one by one, and splits them: the pull request's own workflow builds the app with no
+# credential, and a workflow from main tests that build with these scripts (.github/workflows/pr-qa*.yml).
+# There, --only check prints go=true when the pull request gets a pass, and limited=true when the
+# environment that holds the credential serves main only.
 # Exit status: 0 for PASS, UNSURE or skipped; 1 for FAIL or a pass that did not finish; 2 for wrong use.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 state=$root/build/pr-qa
-STEPS=(setup fetch start agent stop post)
+source_dir=${PR_QA_SOURCE:-$root}
+STEPS=(setup check fetch build start agent stop post)
+ENVIRONMENT='pr-qa'
+APP_ARTIFACT='pr-qa-app'
 MARKER='<!-- nightagent-pr-qa -->'
 TIMEOUT_MINUTES=${PR_QA_TIMEOUT_MINUTES:-20}
 MAX_DIFF_BYTES=2000000
@@ -97,13 +104,68 @@ step_fetch() {
     echo "GitHub did not send the diff, which happens when it is very large. Read the changed files instead." >"$state/pr.diff"
   fi
   rm -f "$state/pr.diff.tmp"
-  local head here_head
+  local head tested
   head=$(node -p 'require(process.argv[1]).headRefOid' "$state/pr.json")
-  here_head=$(git -C "$root" rev-parse HEAD 2>/dev/null || echo unknown)
-  if [ "$here_head" != unknown ] && [ "$here_head" != "$head" ]; then
-    echo "pr-qa: warning: this checkout is at ${here_head:0:7}, the pull request's head is ${head:0:7} (gh pr checkout $pr)" >&2
+  tested=${PR_QA_HEAD_SHA:-$(git -C "$source_dir" rev-parse HEAD 2>/dev/null || echo unknown)}
+  if [ "$tested" != unknown ] && [ "$tested" != "$head" ]; then
+    echo "pr-qa: warning: this tests ${tested:0:7}, the pull request's head is ${head:0:7} (gh pr checkout $pr)" >&2
   fi
   echo "pr-qa: read pull request #$pr of $name"
+}
+
+# step_check decides in CI whether the pull request gets a QA pass, and prints the answers for
+# GITHUB_OUTPUT. A pass needs an open pull request from this repository, not a draft, still at the
+# commit that its workflow built (PR_QA_HEAD_SHA), and the app that the build left (PR_QA_RUN_ID).
+step_check() {
+  need gh
+  local name why count
+  name=$(repository)
+  [[ ${PR_QA_HEAD_SHA:-} =~ ^[0-9a-f]{40}$ ]] || die "PR_QA_HEAD_SHA needs the commit that was built"
+  [[ ${PR_QA_RUN_ID:-} =~ ^[0-9]+$ ]] || die "PR_QA_RUN_ID needs the run that built it"
+  if [ "$pr" = 0 ]; then
+    why="no pull request of this repository belongs to the run"
+  else
+    why=$(gh pr view "$pr" --repo "$name" --json state,isDraft,isCrossRepository,headRefOid --jq "
+      if .state != \"OPEN\" then \"the pull request is not open\"
+      elif .isDraft then \"the pull request is a draft\"
+      elif .isCrossRepository then \"the pull request comes from a fork\"
+      elif .headRefOid != \"$PR_QA_HEAD_SHA\" then \"the pull request has newer commits, which their own run tests\"
+      else \"\" end")
+  fi
+  if [ -z "$why" ]; then
+    count=$(gh api "repos/$name/actions/runs/$PR_QA_RUN_ID/artifacts" \
+      --jq "[.artifacts[] | select(.name == \"$APP_ARTIFACT\" and (.expired | not))] | length")
+    [ "$count" != 0 ] || why="the run of the pull request left no app; its build failed"
+  fi
+  if [ -n "$why" ]; then
+    echo "pr-qa: no QA pass for #$pr: $why" >&2
+    echo "go=false"
+    return 0
+  fi
+  echo "go=true"
+  echo "limited=$(environment_limited "$name")"
+}
+
+# environment_limited prints true when only main can use the environment that holds the credential.
+# Otherwise any pull request could change its own workflow to use the environment and read it.
+environment_limited() {
+  local name=$1 policy
+  policy=$(gh api "repos/$name/environments/$ENVIRONMENT" --jq '
+    if .deployment_branch_policy == null then "none"
+    elif .deployment_branch_policy.protected_branches then "protected"
+    else "custom" end' 2>/dev/null) || policy=unknown
+  case $policy in
+    protected) echo true ;;
+    custom)
+      gh api "repos/$name/environments/$ENVIRONMENT/deployment-branch-policies" \
+        --jq '[.branch_policies[] | "\(.type // "branch"):\(.name)"] == ["branch:main"]' 2>/dev/null || echo false
+      ;;
+    *) echo false ;;
+  esac
+}
+
+step_build() {
+  "$here/serve.sh" build
 }
 
 step_start() {
@@ -124,10 +186,10 @@ step_agent() {
   [ -f "$state/pr.json" ] || die "run the fetch step first"
   [ -f "$state/server.json" ] || die "run the start step first"
   rm -f "$state/report.md" "$state/agent.json" "$state/usage.json"
-  node "$here/report.cjs" brief "$agent" >"$state/brief.md"
+  PR_QA_SOURCE=$source_dir node "$here/report.cjs" brief "$agent" >"$state/brief.md"
   echo "pr-qa: the $agent agent is testing pull request #$pr"
   local status=0 began=$SECONDS
-  bounded "$here/agents/$agent.sh" "$state/brief.md" "$state/report.md" || status=$?
+  PR_QA_SOURCE=$source_dir bounded "$here/agents/$agent.sh" "$state/brief.md" "$state/report.md" || status=$?
   local seconds=$((SECONDS - began))
   printf '{"agent": "%s", "status": %d, "seconds": %d}\n' "$agent" "$status" "$seconds" >"$state/agent.json"
   # Before anything leaves this step: no credential in the report or the agent's own log.
@@ -172,6 +234,7 @@ post_comment() {
 step_post() {
   local verdict
   verdict=$(node "$here/report.cjs" comment "$agent")
+  echo "$verdict" >"$state/verdict"
   if [ "$dry_run" = 1 ]; then
     echo "pr-qa: --dry-run, so this comment is not posted:"
     cat "$state/comment.md"
@@ -192,6 +255,7 @@ fi
 trap step_stop EXIT
 step_setup
 step_fetch
+step_build
 step_start
 step_agent
 trap - EXIT

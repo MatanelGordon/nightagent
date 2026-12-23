@@ -1,6 +1,6 @@
 'use strict';
 
-// Where the QA pass keeps its state (docs/PR-QA.md), shared by browse.cjs and keeper.cjs.
+// Where the QA pass keeps its state (docs/PR-QA.md), shared by browse.cjs, keeper.cjs and report.cjs.
 // All of it is build output under build/pr-qa, which git ignores.
 
 const {readFileSync, renameSync, writeFileSync} = require('node:fs');
@@ -8,6 +8,9 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const STATE = path.join(ROOT, 'build', 'pr-qa');
+// The pull request's files, which the agent reads: this checkout, or in CI a copy of the head that
+// nothing runs (see pr-qa-report.yml).
+const SOURCE = path.resolve(process.env.PR_QA_SOURCE || ROOT);
 const FILES = {
   // The keeper's WebSocket endpoint and process id, written by "browse.cjs start".
   browser: path.join(STATE, 'browser.json'),
@@ -38,4 +41,4 @@ function writeJson(file, value) {
   renameSync(temporary, file);
 }
 
-module.exports = {CHROME_CACHE, FILES, ROOT, STATE, readJson, writeJson};
+module.exports = {CHROME_CACHE, FILES, ROOT, SOURCE, STATE, readJson, writeJson};

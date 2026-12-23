@@ -15,8 +15,8 @@ const WIDTH = 1440;
 const HEIGHT = 900;
 // A page that logs in a loop must not fill the disk.
 const MAX_EVENTS = 5000;
-// Other hosts are not reachable from the sandbox: their names do not resolve.
-const OFFLINE = '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost';
+// The hosts that stay reachable: this machine, and the app's own (a container's address in CI).
+const LOCAL = ['127.0.0.1', 'localhost'];
 // Requests that are part of the page itself and not of any host.
 const BUILT_IN = /^(data|blob|about|chrome|chrome-error|devtools):/;
 // Chrome logs these for every failed request, which the request events below already report.
@@ -24,6 +24,15 @@ const REQUEST_NOISE = /^Failed to load resource:/;
 const CSP = /Content Security Policy/i;
 
 let recorded = 0;
+
+// offline makes every other host unreachable: its name does not resolve.
+function offline(server) {
+  const host = server?.url ? new URL(server.url).hostname : '';
+  const kept = host && !LOCAL.includes(host) ? [...LOCAL, host] : LOCAL;
+  return (
+    '--host-resolver-rules=MAP * ~NOTFOUND, ' + kept.map((name) => 'EXCLUDE ' + name).join(', ')
+  );
+}
 
 function record(kind, page, text) {
   if (recorded >= MAX_EVENTS) return;
@@ -84,7 +93,7 @@ async function watch(page, server) {
 
 async function main() {
   const server = readJson(FILES.server);
-  const args = ['--window-size=' + WIDTH + ',' + HEIGHT, '--lang=en-US', OFFLINE];
+  const args = ['--window-size=' + WIDTH + ',' + HEIGHT, '--lang=en-US', offline(server)];
   // For containers that cannot give Chrome its own sandbox. GitHub's runners can (see pr-qa.yml).
   if (process.env.PR_QA_NO_SANDBOX === '1') args.push('--no-sandbox');
   const browser = await puppeteer.launch({headless: true, defaultViewport: null, args});

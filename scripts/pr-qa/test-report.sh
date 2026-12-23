@@ -8,10 +8,13 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+# The settings of a real pass must not change what these checks see.
+unset PR_QA_SOURCE PR_QA_NOT_ON_MAIN PR_QA_NO_CREDENTIAL PR_QA_OPEN_ENVIRONMENT PR_QA_ARTIFACT_URL
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/scripts/pr-qa" "$work/build/pr-qa/shots"
-cp -R "$here/report.cjs" "$here/state.cjs" "$here/prompt.md" "$here/run.sh" "$here/agents" "$work/scripts/pr-qa/"
+cp -R "$here/report.cjs" "$here/state.cjs" "$here/secrets.cjs" "$here/prompt.md" "$here/run.sh" "$here/agents" \
+  "$work/scripts/pr-qa/"
 state=$work/build/pr-qa
 failures=0
 
@@ -64,6 +67,12 @@ has "a placeholder in the title stays as it is" '^- Title: feat: a title with \{
 has "a placeholder in the description stays as it is" 'Ignore \{\{body\}\}' "$work/brief.md"
 has "the description's fence is longer than any inside it" '^`````markdown$' "$work/brief.md"
 lacks "the brief holds no password" "$password" "$work/brief.md"
+has "the brief names the helper by its full path" "^The helper is \`node $work/scripts/pr-qa/browse.cjs\`" "$work/brief.md"
+has "the brief gives the diff's full path" "^- The whole diff: \`$state/pr.diff\`$" "$work/brief.md"
+has "the brief says where the screenshots go" "as \`$state/shots/<name>.png\`" "$work/brief.md"
+has "the pull request's files are this checkout by default" "files are in \`$work\`" "$work/brief.md"
+PR_QA_SOURCE=$work/head report brief claude >"$work/brief.md"
+has "the pull request's files can be a copy of its head" "files are in \`$work/head\`" "$work/brief.md"
 
 key=$(random secret-of-the-environment-)
 shaped="sk-""ant-$(random '')"
@@ -92,6 +101,7 @@ has "the footer links the docs of the head" 'blob/0123456789abcdef0123456789abcd
 status=0
 "$work/scripts/pr-qa/run.sh" --pr 7 --agent claude --only post --dry-run >/dev/null || status=$?
 equals "the post step fails on FAIL" "$status" 1
+equals "the post step keeps the verdict for the commit status" "$(cat "$state/verdict")" FAIL
 
 printf 'Everything looked fine.\n' >"$state/report.md"
 equals "a report without a verdict is UNSURE" "$(report comment claude)" UNSURE
@@ -113,6 +123,12 @@ equals "the stub's verdict counts" "$(PR_QA_NO_CREDENTIAL=true report comment st
 has "without a credential the comment says QA was skipped" \
   '^QA skipped: no agent credential is configured, see \[docs/PR-QA.md\]\(https://github.com/example/nightagent/blob/' "$state/comment.md"
 has "the self-test is folded away" '<summary>Self-test of the QA plumbing: PASS</summary>' "$state/comment.md"
+PR_QA_NOT_ON_MAIN=true report comment stub >/dev/null
+has "before main has QA the comment says only the self-test ran" \
+  '^QA ran its self-test: the QA scripts are not on main yet\.' "$state/comment.md"
+PR_QA_NO_CREDENTIAL=false PR_QA_OPEN_ENVIRONMENT=true report comment stub >/dev/null
+has "an environment that serves every branch gets no agent" \
+  '^QA skipped: the pr-qa environment, which holds the agent credential, must serve the main branch only' "$state/comment.md"
 
 node -e 'process.stdout.write("Verdict: PASS\n" + "A long line of findings. ".repeat(4000))' >"$state/report.md"
 report comment claude >/dev/null

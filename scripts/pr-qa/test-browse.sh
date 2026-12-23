@@ -92,6 +92,23 @@ expect 2 'pages of the app only' open https://example.com/
 expect 1 'did not show within 1 s' wait 'Never shown' --timeout 1
 expect 2 'Say which key' press
 
+# refuses NAME ENV... checks that browse type refuses an argument that holds a credential, without
+# printing the value, which is random and made here.
+refuses() {
+  local name=$1 value=$2 status=0 output
+  shift 2
+  output=$(env "$@" node "$here/browse.cjs" type 'Your name' "x $value" 2>&1) || status=$?
+  if [ "$status" = 2 ] && grep -q 'holds a credential' <<<"$output"; then
+    echo "ok   browse refuses $name"
+  else
+    echo "FAIL browse took $name: exit status $status" >&2
+    failures=$((failures + 1))
+  fi
+}
+fake=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+refuses "the value of a credential variable" "$fake" ANTHROPIC_API_KEY="$fake"
+refuses "a value shaped like a key" "sk-""ant-$fake" -u ANTHROPIC_API_KEY
+
 for name in selftest-phone:390 selftest-desktop:1440; do
   file=$state/shots/${name%:*}.png
   if [ -f "$file" ] && [ "$(png_width "$file")" = "${name#*:}" ]; then

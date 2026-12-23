@@ -8,7 +8,8 @@
 
 const {existsSync, readFileSync, readdirSync, writeFileSync} = require('node:fs');
 const path = require('node:path');
-const {FILES, STATE, readJson} = require('./state.cjs');
+const {FILES, SOURCE, STATE, readJson} = require('./state.cjs');
+const {redact: redactSecrets} = require('./secrets.cjs');
 
 const MARKER = '<!-- nightagent-pr-qa -->';
 // GitHub takes comments of up to 65536 characters.
@@ -19,31 +20,12 @@ const TIMED_OUT = 124; // the exit status of timeout(1)
 const PATHS = {
   prompt: path.join(__dirname, 'prompt.md'),
   pr: path.join(STATE, 'pr.json'),
+  diff: path.join(STATE, 'pr.diff'),
   report: path.join(STATE, 'report.md'),
   run: path.join(STATE, 'agent.json'),
   usage: path.join(STATE, 'usage.json'),
   comment: path.join(STATE, 'comment.md'),
 };
-// Credentials an agent step may hold. Their values are redacted wherever they appear.
-const SECRET_NAMES = [
-  'ANTHROPIC_API_KEY',
-  'CLAUDE_CODE_OAUTH_TOKEN',
-  'OPENAI_API_KEY',
-  'CODEX_API_KEY',
-  'GH_TOKEN',
-  'GITHUB_TOKEN',
-];
-const MIN_SECRET = 8;
-// And anything shaped like one.
-const SECRET_SHAPES = [
-  /sk-ant-[A-Za-z0-9_-]{16,}/g,
-  /sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}/g,
-  /gh[pousr]_[A-Za-z0-9]{30,}/g,
-  /github_pat_[A-Za-z0-9_]{30,}/g,
-  /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
-  /\b(Bearer|Basic) [A-Za-z0-9._~+/=-]{16,}/g,
-];
-
 function die(message) {
   console.error('pr-qa report: ' + message);
   process.exit(2);
@@ -84,6 +66,11 @@ function brief(agent) {
     files: fileList(pr.files),
     body: fenced((pr.body || '').trim() || '(The description is empty.)'),
     app: server.url,
+    // The helper of this checkout, by its full path: the only command the agent may run.
+    browse: 'node ' + path.join(__dirname, 'browse.cjs'),
+    diff: PATHS.diff,
+    shots: FILES.shots,
+    source: SOURCE,
   };
   // One pass, so a {{name}} inside the description stays as it is.
   const text = readFileSync(PATHS.prompt, 'utf8').replace(
@@ -93,32 +80,8 @@ function brief(agent) {
   process.stdout.write(text);
 }
 
-function secretValues() {
-  const values = SECRET_NAMES.map((name) => process.env[name]).filter(
-    (value) => value && value.length >= MIN_SECRET,
-  );
-  const password = readJson(FILES.server)?.password;
-  if (password) values.push(password);
-  return values;
-}
-
-// redact replaces every credential in text and counts them, without ever printing one.
-function redact(text) {
-  let count = 0;
-  let clean = text;
-  for (const value of secretValues()) {
-    const parts = clean.split(value);
-    count += parts.length - 1;
-    clean = parts.join('[redacted]');
-  }
-  for (const shape of SECRET_SHAPES) {
-    clean = clean.replace(shape, () => {
-      count++;
-      return '[redacted]';
-    });
-  }
-  return {clean, count};
-}
+// redact replaces every credential in text, the throwaway login of the app included.
+const redact = (text) => redactSecrets(text, [readJson(FILES.server)?.password]);
 
 function scrub(files) {
   for (const file of files) {
@@ -183,6 +146,27 @@ function footer(agent, pr, run, docs, job) {
   return '---\n<sub>' + parts.join(' · ') + '</sub>' + listed;
 }
 
+// skipReason says why no agent tested the pull request when the stub ran in its place.
+function skipReason(docs) {
+  if (process.env.PR_QA_NOT_ON_MAIN === 'true')
+    return (
+      'QA ran its self-test: the QA scripts are not on main yet. An agent tests the pull requests ' +
+      'that come after this one is merged, see ' +
+      docs +
+      '.'
+    );
+  if (process.env.PR_QA_NO_CREDENTIAL === 'true')
+    return 'QA skipped: no agent credential is configured, see ' + docs + '.';
+  if (process.env.PR_QA_OPEN_ENVIRONMENT === 'true')
+    return (
+      'QA skipped: the pr-qa environment, which holds the agent credential, must serve the main ' +
+      'branch only, or any pull request could read it. See ' +
+      docs +
+      '.'
+    );
+  return 'QA skipped: the stub agent ran the self-test of the QA plumbing only.';
+}
+
 function comment(agent) {
   const pr = readJson(PATHS.pr) || {};
   const run = readJson(PATHS.run);
@@ -191,12 +175,7 @@ function comment(agent) {
   const {docs, job} = links(pr);
   let body;
   if (agent === 'stub') {
-    const why =
-      process.env.PR_QA_NO_CREDENTIAL === 'true'
-        ? 'QA skipped: no agent credential is configured, see ' +
-          (docs ? '[docs/PR-QA.md](' + docs + ')' : 'docs/PR-QA.md') +
-          '.'
-        : 'QA skipped: the stub agent ran the self-test of the QA plumbing only.';
+    const why = skipReason(docs ? '[docs/PR-QA.md](' + docs + ')' : 'docs/PR-QA.md');
     const details = report || failure(run);
     body =
       '### QA in the browser: skipped\n\n' +

@@ -1,7 +1,7 @@
 'use strict';
 
 // The browser helper of the QA pass on pull requests (docs/PR-QA.md). An agent calls it once per action,
-// from the repository root, and one Chrome stays open between the calls:
+// from any folder, and one Chrome stays open between the calls:
 //   node scripts/pr-qa/browse.cjs start                     launch Chrome (serve.sh gives it the app)
 //   node scripts/pr-qa/browse.cjs open [path]               open a page of the app: #settings, /night/#logs
 //   node scripts/pr-qa/browse.cjs click <selector-or-text>  a CSS selector, else an accessible name, else text
@@ -15,8 +15,10 @@
 //   node scripts/pr-qa/browse.cjs stop                      close Chrome
 // check reports sideways scrolling at 390 pixels, and the console errors, CSP violations, failed requests
 // and requests to other hosts since the last open.
+// It refuses arguments that hold a credential, so an agent that was talked into it cannot type a key
+// into the app or a screenshot's name.
 // Exit status: 0 done; 1 the page did not do it (nothing matches, a timeout, check found problems);
-// 2 the helper could not run (wrong arguments, no browser).
+// 2 the helper could not run (wrong arguments, no browser, a credential in an argument).
 
 // The functions given to page.evaluate run in the page, where these exist.
 /* global document, window, requestAnimationFrame */
@@ -33,6 +35,7 @@ const {
 } = require('node:fs');
 const path = require('node:path');
 const {FILES, ROOT, readJson} = require('./state.cjs');
+const {holdsSecret, withoutSecrets} = require('./secrets.cjs');
 
 const TIMEOUT_MS = 10000;
 const MAX_WAIT_S = 300;
@@ -224,6 +227,7 @@ async function start() {
   const log = openSync(FILES.log, 'w');
   const keeper = spawn(process.execPath, [path.join(__dirname, 'keeper.cjs')], {
     cwd: ROOT,
+    env: withoutSecrets(process.env),
     detached: true,
     stdio: ['ignore', log, log],
   });
@@ -507,6 +511,8 @@ const PAGE_COMMANDS = {
 
 async function main() {
   const [command, ...args] = process.argv.slice(2);
+  if (args.some(holdsSecret))
+    throw fail(2, 'Refused: an argument holds a credential, which must not reach the page.');
   if (command === 'start') return start();
   if (command === 'stop') return stop();
   if (command === 'console') return showConsole();

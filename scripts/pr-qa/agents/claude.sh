@@ -2,8 +2,9 @@
 # The Claude Code adapter of the QA pass (docs/PR-QA.md):
 #   scripts/pr-qa/agents/claude.sh BRIEF REPORT
 # Runs claude -p on the brief and writes its last message, the report, to REPORT. Claude gets Bash for
-# the browser helper and nothing else, plus Read, Glob and Grep confined to the repository; it cannot
-# edit files or reach the web, and it is denied whatever would need a permission.
+# this checkout's browser helper, by its full path, and nothing else, plus Read, Glob and Grep confined
+# to the pull request's files (PR_QA_SOURCE, default this checkout) and build/pr-qa; it cannot edit
+# files or reach the web, and it is denied whatever would need a permission.
 # Credentials: ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (CI), or the local login of claude.
 # PR_QA_MODEL picks the model, PR_QA_MAX_BUDGET_USD caps the cost (default 5), PR_QA_CLAUDE is the
 # command (default claude).
@@ -15,9 +16,17 @@ set -euo pipefail
 }
 brief=$1
 report=$2
-root=$(cd "$(dirname "$0")/../../.." && pwd)
+scripts=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$scripts/../.." && pwd)
 state=$root/build/pr-qa
+source_dir=${PR_QA_SOURCE:-$root}
 claude=${PR_QA_CLAUDE:-claude}
+# A permission rule cannot hold a path with spaces.
+case $scripts in *[[:space:]]*)
+  echo "pr-qa: the path of the checkout holds a space, which the permission rule for the helper cannot" >&2
+  exit 2
+  ;;
+esac
 command -v "$claude" >/dev/null || {
   echo "pr-qa: $claude is not installed (npm install --global @anthropic-ai/claude-code)" >&2
   exit 2
@@ -32,18 +41,20 @@ args=(
   --print
   --output-format stream-json
   --verbose
-  # No settings, hooks or MCP servers of the machine or the checkout; file tools stay in the repository.
+  # No settings, hooks or MCP servers of the machine or the pull request; the file tools stay in the
+  # working folders: the pull request's files and the QA state with the diff and the screenshots.
   --restricted
   --strict-mcp-config
   --no-session-persistence
+  --add-dir "$state"
   --tools 'Bash,Read,Glob,Grep'
-  --allowedTools 'Bash(node scripts/pr-qa/browse.cjs *)' Read Glob Grep
+  --allowedTools "Bash(node $scripts/browse.cjs *)" Read Glob Grep
   --permission-mode dontAsk
   --max-budget-usd "${PR_QA_MAX_BUDGET_USD:-5}"
 )
 if [ -n "${PR_QA_MODEL:-}" ]; then args+=(--model "$PR_QA_MODEL"); fi
 
-cd "$root"
+cd "$source_dir"
 status=0
 "$claude" "${args[@]}" <"$brief" >"$state/agent.jsonl" 2>"$state/agent.log" || status=$?
 
