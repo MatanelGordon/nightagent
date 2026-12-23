@@ -31,6 +31,26 @@ afterEach(() => {
 });
 
 describe('Logs range requests', () => {
+  it.each(['hour', 'week', 'day'])('can still follow the %s preset two minutes later', async preset => {
+    const { db, load } = frame();
+    const add = vi.spyOn(db, 'add').mockResolvedValue({ rows: 0, damaged: 0, reason: null });
+    await waitFor(() => expect(load).toHaveBeenCalledOnce());
+    if (preset !== 'day') {
+      await fireEvent.change(screen.getByRole('combobox', { name: 'Range' }), { target: { value: preset } });
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    }
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 120_000);
+    await fireEvent.click(screen.getByRole('button', { name: 'Follow' }));
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ to: null }), expect.any(Function));
+  });
+
+  it('disables Follow for a historical custom range', async () => {
+    const { page, load } = frame();
+    await waitFor(() => expect(load).toHaveBeenCalledOnce());
+    await page.load({ from: 1, to: 1000, preset: 'custom' });
+    expect(screen.getByRole('button', { name: 'Follow' })).toBeDisabled();
+  });
+
   it.each(['run', 'step'] as const)('clears the %s scope in the address, selectors and query together', async scope => {
     const { db, load } = frame(undefined, scope);
     await waitFor(() => expect(db.view).toHaveBeenCalledWith(expect.objectContaining({ run: 'r1' })));
