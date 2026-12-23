@@ -51,3 +51,6 @@ The QA step is agent-neutral. Claude Code runs it today, and any other CLI agent
 - **Actions are pinned** to full commit SHAs, with the version in a comment (`uses: actions/checkout@<sha> # v4.2.2`). Each workflow sets `permissions:` to the minimum it needs.
 - **Tools are pinned** to exact versions with checksums. Use no `latest` and no unpinned `curl | sh`.
 - The neutral author goes on every commit. There is no AI attribution anywhere. Use no personal names, emails or home paths.
+
+## Amendments
+- **2026-12-23, review R2.3.** The secret scan of a pull request moved from `security.yml` to its own `secret-scan.yml`, which starts on `pull_request_target`, so GitHub runs it as `main` has it and a pull request cannot rewrite its own scan. It has no secret and may only read, checks out only the base, fetches the pull request's commits as git objects and runs no file of the pull request. The job keeps the name `Secret scan`; `push` to `main`, the weekly run and a manual run scan the whole history. The pull request that adds the file gets no run of it, because `main` has none yet.

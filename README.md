@@ -285,6 +285,7 @@ Run any of them as `nightagent -config PATH COMMAND`. Add `-environment PATH` be
 [![Unit tests](https://github.com/MatanelGordon/nightagent/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/MatanelGordon/nightagent/actions/workflows/tests.yml)
 [![Lint](https://github.com/MatanelGordon/nightagent/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/MatanelGordon/nightagent/actions/workflows/lint.yml)
 [![Security](https://github.com/MatanelGordon/nightagent/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/MatanelGordon/nightagent/actions/workflows/security.yml)
+[![Secret scan](https://github.com/MatanelGordon/nightagent/actions/workflows/secret-scan.yml/badge.svg?branch=main)](https://github.com/MatanelGordon/nightagent/actions/workflows/secret-scan.yml)
 [![QA](https://github.com/MatanelGordon/nightagent/actions/workflows/pr-qa.yml/badge.svg?branch=main)](https://github.com/MatanelGordon/nightagent/actions/workflows/pr-qa.yml)
 
 Every pull request to `main` runs the unit tests, a linter per language, security scans and a QA agent that tries the change in a browser ([docs/PR-QA.md](docs/PR-QA.md)). `make lint` checks your changes, `make fmt` fixes formatting, and [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the checks and how to open a pull request.

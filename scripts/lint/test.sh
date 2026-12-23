@@ -5,6 +5,9 @@
 # - secrets.sh scans the commits of another repository with this checkout's .gitleaks.toml, and the
 #   scanned repository's own .gitleaks.toml, .gitleaksignore and gitleaks:allow comments hide nothing;
 #   commits that the repository does not have are an error, not a clean scan;
+# - the Secret scan of a pull request starts on pull_request_target, so GitHub runs the base's
+#   secret-scan.yml: a pull request that commits a key and changes the workflow, the scanner and the
+#   allowlist to let it through still has the key found by the base's steps, run here as GitHub would;
 # - the allowlist of .gitleaks.toml lets the made-up keys of the tests through, and a real-shaped key in
 #   the same files is found;
 # - the ratchet counts the baseline of the merge base, so a change cannot add or raise its own
@@ -83,6 +86,86 @@ status=0
   LINT_BASE=HEAD "$here/secrets.sh") >"$work/secrets.log" 2>&1 || status=$?
 equals "secrets.sh cannot run on commits that the repository does not have" "$status" 2
 has "secrets.sh says which commits it could not read" 'cannot read the commits' "$work/secrets.log"
+
+# --- the Secret scan of a pull request runs the base's workflow, scanner and allowlist
+scan=$root/.github/workflows/secret-scan.yml
+# step_script NAME FILE prints the "run: |" or "run:" block of the step called NAME in FILE, unindented.
+step_script() {
+  awk -v name="$1" '
+    !found && $0 ~ "^ *- name: " name " *$" { found = 1; next }
+    found && inside {
+      if ($0 ~ /^ *$/) { print ""; next }
+      if (match($0, /[^ ]/) - 1 <= depth) exit
+      if (!indent) indent = match($0, /[^ ]/) - 1
+      print substr($0, indent + 1)
+      next
+    }
+    found && /^ *run: *\|/ { depth = match($0, /[^ ]/) - 1; inside = 1; next }
+    found && /^ *run: / { sub(/^ *run: */, ""); print; exit }
+    found && /^ *- / { exit }' "$2"
+}
+if [ -f "$scan" ]; then
+  has "the Secret scan of a pull request starts on pull_request_target, from the base's copy" '^  pull_request_target:' "$scan"
+  if grep -qE '^  pull_request:' "$scan"; then
+    fail "the Secret scan does not also start on pull_request"
+  else
+    pass "the Secret scan does not also start on pull_request"
+  fi
+  if grep -nE '\$\{\{ *secrets\.|ref:|path:|persist-credentials: true|(write|write-all|read-all) *$' "$scan" >&2; then
+    fail "the Secret scan holds no secret, may only read, and checks out nothing but the base"
+  else
+    pass "the Secret scan holds no secret, may only read, and checks out nothing but the base"
+  fi
+else
+  fail "the Secret scan has its own workflow, .github/workflows/secret-scan.yml"
+fi
+named=$(grep -lE '^    name: Secret scan *$' "$root"/.github/workflows/*.yml | xargs -n1 basename | tr '\n' ' ')
+equals "only secret-scan.yml has a job called Secret scan" "$named" "secret-scan.yml "
+# A pull request that commits a key and also turns its scan off: the workflow, the scanner and the
+# allowlist. The base's steps, run as GitHub runs them on pull_request_target, still find the key.
+origin=$work/origin.git
+git init -q --bare "$origin"
+git -C "$origin" config uploadpack.allowReachableSHA1InWant true
+author=$work/author
+git init -q -b main "$author"
+mkdir -p "$author/scripts/lint" "$author/.github/workflows"
+cp "$here/lib.sh" "$here/secrets.sh" "$author/scripts/lint/"
+cp "$root/.gitleaks.toml" "$author/"
+if [ -f "$scan" ]; then cp "$scan" "$author/.github/workflows/"; fi
+commit "$author" base
+git -C "$author" push -q "$origin" main
+pr_base=$(git -C "$author" rev-parse HEAD)
+git -C "$author" checkout -q -b change
+printf 'key = "%s"\n' "$(token)" >"$author/leak.txt"
+printf 'on: pull_request_target\njobs:\n  gitleaks:\n    name: Secret scan\n    runs-on: ubuntu-24.04\n    steps:\n      - run: "true"\n' \
+  >"$author/.github/workflows/secret-scan.yml"
+printf '#!/usr/bin/env bash\necho "lint secrets: clean"\n' >"$author/scripts/lint/secrets.sh"
+printf '[extend]\nuseDefault = true\n\n[allowlist]\npaths = [%s]\n' "'''.*'''" >"$author/.gitleaks.toml"
+commit "$author" 'a key, and no scan of it'
+pr_head=$(git -C "$author" rev-parse HEAD)
+git -C "$author" push -q "$origin" "change:refs/pull/1/head"
+# The runner: the base with its history, as the workflow's checkout leaves it, and this checkout's tools.
+runner=$work/runner
+git clone -q "$origin" "$runner"
+mkdir -p "$runner/build"
+ln -s "$root/build/lint-tools" "$runner/build/lint-tools"
+workflow=$runner/.github/workflows/secret-scan.yml
+status=0
+(
+  cd "$runner" &&
+    export GH_TOKEN=not-a-token GITHUB_SERVER_URL=https://github.invalid HEAD_SHA=$pr_head \
+      SECRETS_LOG_OPTS="$pr_base..$pr_head" LINT_BASE=HEAD &&
+    bash -euo pipefail -c "$(step_script "Fetch the pull request's commits, as git objects only" "$workflow")" &&
+    bash -euo pipefail -c "$(step_script "Scan the pull request's commits" "$workflow")"
+) >"$work/scan.log" 2>&1 || status=$?
+equals "the base's Secret scan finds the key of a pull request that turns its own scan off" "$status" 1
+has "the base's Secret scan counts the key" 'leaks found: 1([^0-9]|$)' "$work/scan.log"
+if [ "$status" != 1 ]; then show "$work/scan.log"; fi
+if [ -e "$runner/leak.txt" ] || ! cmp -s "$runner/scripts/lint/secrets.sh" "$here/secrets.sh"; then
+  fail "the Secret scan leaves the pull request's files out of the runner's checkout"
+else
+  pass "the Secret scan leaves the pull request's files out of the runner's checkout"
+fi
 
 # --- the allowlist of .gitleaks.toml: the planted values only
 # FAKES lists the files that plant made-up keys on purpose, as .gitleaks.toml says.
