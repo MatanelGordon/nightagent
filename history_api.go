@@ -12,7 +12,8 @@ import (
 // /api/history: the prompts that runs took, read from run.json and the
 // archive. Like /api/schedules it is dispatched before the engine lock is
 // taken. Each handler holds the lock only to look at the runs, and reads the
-// copies after it, so a slow share never holds up the runs.
+// marker before it and the copies after it, so a slow share never holds up
+// the runs.
 
 // historyRef names one entry in a route; it is empty for the list and the actions.
 type historyRef struct{ Run, Step string }
@@ -117,9 +118,8 @@ func (e *engine) historyList(_ http.ResponseWriter, req *http.Request, _ history
 	if err != nil {
 		return nil, err
 	}
+	s, since, sinceErr := e.historyMarker()
 	e.mu.Lock()
-	s := e.s
-	since, sinceErr := historySince(s, time.Now())
 	var picks []historyPick
 	for _, r := range e.runs {
 		for _, st := range r.Steps {
@@ -139,7 +139,11 @@ func (e *engine) historyList(_ http.ResponseWriter, req *http.Request, _ history
 	}
 	items := make([]pastPrompt, 0, len(entries))
 	for _, entry := range entries {
-		items = append(items, historyFill(s, entry))
+		item, err := historyFill(s, entry)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
 	}
 	list := map[string]any{"items": items, "next_cursor": next, "keep_days": s.integer("history", "keep_days"), "kept_since": optionalTime(since)}
 	if sinceErr != nil {
@@ -148,17 +152,27 @@ func (e *engine) historyList(_ http.ResponseWriter, req *http.Request, _ history
 	return list, nil
 }
 
+// historyMarker copies the settings under the lock and reads the marker after
+// it, so that a slow share holds up only this request.
+func (e *engine) historyMarker() (*settings, time.Time, error) {
+	e.mu.Lock()
+	s := e.s
+	e.mu.Unlock()
+	since, err := historySince(s, time.Now())
+	return s, since, err
+}
+
 // historyEntryOf finds a step under the lock and gives its entry, a copy of the
 // step and the settings, so that its copy can be read after the lock.
 func (e *engine) historyEntryOf(ref historyRef) (pastPrompt, step, *settings, error) {
+	s, since, sinceErr := e.historyMarker()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	r, st, err := e.historyStep(ref.Run, ref.Step)
 	if err != nil {
 		return pastPrompt{}, step{}, nil, err
 	}
-	since, sinceErr := historySince(e.s, time.Now())
-	return historyView(e.s, r, st, since, sinceErr == nil), *st, e.s, nil
+	return historyView(s, r, st, since, sinceErr == nil), *st, s, nil
 }
 
 // historyRead answers one entry with the text of its copy.
@@ -174,9 +188,13 @@ func (e *engine) historyRead(_ http.ResponseWriter, _ *http.Request, ref history
 	return historyDetail(s, entry, &st, raw, size), nil
 }
 
-// historyRaw sends the original bytes of a copy as a download.
+// historyRaw sends the original bytes of a copy as a download. It needs no
+// entry, so it does not read the marker.
 func (e *engine) historyRaw(w http.ResponseWriter, req *http.Request, ref historyRef) (any, error) {
-	_, _, s, err := e.historyEntryOf(ref)
+	e.mu.Lock()
+	_, _, err := e.historyStep(ref.Run, ref.Step)
+	s := e.s
+	e.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}

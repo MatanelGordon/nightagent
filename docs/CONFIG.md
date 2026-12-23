@@ -245,7 +245,7 @@ Every run copies the prompts it takes into `folders.archive`, as `archive/<run>/
 
 `NIGHTAGENT_HISTORY_KEEP_DAYS` overrides it. The copies of a run go at the first check after `keep_days` calendar days in `schedule.timezone` have passed since the run ended: a run that ended at 17:30 loses them at 17:30 local time, also across a change of the clock. NightAgent checks at its start, once an hour and right after you save the settings, so a lower value applies at once. It never removes the copies of a run that has not ended: one that runs, waits, is paused, or was recovered after a restart.
 
-Once the copies of a run are gone, **Retry** and **Rerun** on its run page answer that its prompts were removed, because every attempt reads its copy. They also refuse a step whose copy is missing from the archive.
+Once the copies of a run are gone, **Retry** and **Rerun** on its run page answer that its prompts were removed, because every attempt reads its copy. They also refuse a step whose copy is missing from the archive, is not a file or cannot be read, and keep its answer and report.
 
 The first time this release looks at the copies, at its first start, it writes that moment to `results/.history-since`. A run that ended before it keeps its copies for `keep_days` from then, so the update removes nothing at once. To keep every copy, set `keep_days: 0`, or add `NIGHTAGENT_HISTORY_KEEP_DAYS=0` to `nightagent.env` before you update.
 

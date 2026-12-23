@@ -10,7 +10,7 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | GET /api/runs/{run} | Returns one run. Runs started by a schedule have an `origin`. A run has `trigger` (`schedule`, `manual`, `recurring` or `rerun`; runs of earlier releases have none) and, once `history.keep_days` removed its prompt copies, `archive` (`state` `removed`, with `at` and `keep_days`). A step made from a kept copy of [History](#history) has `rerun_of` (`run`, `step` and `edited`). |
 | POST /api/runs | Send `{}`. Takes the whole queue, adds any inbox files scheduled by name, and starts one run; returns HTTP 201 and run state. |
 | POST /api/runs/{run}/{pause\|resume} | Send `{}`. Controls dispatch for the run. |
-| POST /api/runs/{run}/{prompt}/{cancel\|retry\|rerun\|report} | Send `{}`. Cancels or requeues a step, requeues a chain suffix, or generates a report. Retry and rerun answer HTTP 409 when the run's prompt copies were removed or a step's copy is missing from the archive. |
+| POST /api/runs/{run}/{prompt}/{cancel\|retry\|rerun\|report} | Send `{}`. Cancels or requeues a step, requeues a chain suffix, or generates a report. Retry and rerun answer HTTP 409 when the run's prompt copies were removed, or a step's copy is missing from the archive, is not a file or cannot be read; nothing of the step is removed then. |
 | GET /api/log/{run}/{prompt}/stream | SSE with byte-offset event IDs and JSON-encoded log chunks. Reconnection accepts `Last-Event-ID`. `?tail=BYTES` starts at the last lines of a long log. |
 | GET /api/prompts | Returns filename, chain, numeric order, validation and metadata. |
 | GET /api/prompts/{name} | Returns `name` and `content`. |
@@ -108,7 +108,7 @@ An entry:
 ```
 
 - `trigger` is empty for runs of earlier releases that the inbox started. `schedule` names the schedule of a recurring run. `source` is empty for the inbox.
-- `prompt` is `kept`, or `missing` when the run still has its copies but this file is not in the archive. Copies that `history.keep_days` removed are not listed.
+- `prompt` is `kept`, or `missing` when the run still has its copies but this file is not in the archive. Copies that `history.keep_days` removed are not listed. A copy that is there but cannot be read, for example while the share is away, fails the list with 500 `internal_error`, and `request.failed` in the log names it.
 - `removes_at` is when the copy goes, or null while the run works, with `keep_days: 0`, or when `retention_issue` is set. Runs that ended before this release first looked at history count from `kept_since`.
 - `title` is the first line of the text that is not empty, after any front matter, without its leading `#`, at most 120 characters.
 - `links` have `server.base_path` in front: `answer` once the step ended after at least one attempt, `report` when `report` is `ready`, and `page` when `page` is true.

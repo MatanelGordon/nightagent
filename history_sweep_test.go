@@ -319,6 +319,31 @@ func TestHistorySweep(t *testing.T) {
 		}
 	})
 
+	t.Run("retry refuses a copy it cannot open", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root ignores file permissions")
+		}
+		now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+		s := sweepSettings(t, 1, "UTC")
+		e := idleEngine(t, s)
+		r := sweepSeedRun(t, e, "unreadable-copy", now)
+		must(t, os.Chmod(archivedPath(s, r.ID, r.Steps[0].Name), 0))
+		for _, action := range []string{"retry", "rerun"} {
+			response := send(e, "POST", "/api/runs/"+r.ID+"/1a-work.md/"+action, "{}", nil)
+			if response.Code != 409 || !strings.Contains(response.Body.String(), "the copy of 1a-work.md cannot be read") {
+				t.Errorf("%s of an unreadable copy answered %d %s", action, response.Code, response.Body)
+			}
+		}
+		for _, path := range []string{
+			filepath.Join(s.folder("results"), r.ID, "1a-work.md"),
+			filepath.Join(s.folder("responses"), r.ID, "1a-work.html"),
+		} {
+			if _, err := os.Stat(path); err != nil {
+				t.Errorf("a refused retry of an unreadable copy removed %s: %v", path, err)
+			}
+		}
+	})
+
 	t.Run("race", func(t *testing.T) {
 		now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 		s := sweepSettings(t, 1, "UTC")
