@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest';
+import { getRoutedRun, graphFor, type Run } from './run-data';
+
+const run: Run = {
+  id: 'night', started: '2026-12-21T22:39:02Z', finished: '', stop: '', cutoff: '', paused: false,
+  steps: ['done', 'failed', 'not_started', 'not_started'].map((status, index) => ({
+    name: `${index + 1}a-step.md`, chain: 'a', slug: `step-${index + 1}`, status,
+    attempts: 1, failures: status === 'failed' ? 1 : 0, waits: 0,
+    started: '2026-12-21T22:39:02Z', finished: status === 'done' || status === 'failed' ? '2026-12-21T22:40:02Z' : '', next: '', events: []
+  }))
+};
+
+describe('run graph data', () => {
+  it('keeps every edge after a failure blocked and exposes local actions', () => {
+    const graph = graphFor(run);
+    expect(graph.edges.map((edge) => edge.state)).toEqual(['done', 'blocked', 'blocked']);
+    expect(graph.nodes[0]).toMatchObject({ logHref: '#step/night/1a-step.md' });
+  });
+
+  it('does not request a detail that cannot exist on an empty service', async () => {
+    const fetcher = async () => new Response(JSON.stringify({ runs: [], next: '', timezone: 'UTC', healthy: true }));
+    await expect(getRoutedRun('missing', fetcher)).resolves.toBeNull();
+  });
+});

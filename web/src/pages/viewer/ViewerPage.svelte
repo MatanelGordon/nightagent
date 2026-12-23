@@ -1,0 +1,112 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { documentURL, getRoutedRun, hashParts, isTerminal, stem, type Fetcher, type Run, type RunStep } from '../../lib/timeline/run-data';
+  import Button from '../../lib/ui/Button.svelte';
+  import Empty from '../../lib/ui/Empty.svelte';
+  import Icon from '../../lib/ui/Icon.svelte';
+
+  export let kind: 'report' | 'page' | 'raw' | 'night';
+  export let title: string;
+  export let fetcher: Fetcher | undefined = undefined;
+  export let poll = true;
+
+  let run: Run | null = null;
+  let step: RunStep | null = null;
+  let runID = '';
+  let stepName = '';
+  let loading = true;
+  let error = '';
+  let version = 0;
+  let activeFetcher: Fetcher | null = null;
+
+  const ready = (candidate: RunStep, view = kind) => view === 'report' ? candidate.report === 'ready' : view === 'page' ? !!candidate.page : view === 'raw' ? isTerminal(candidate.status) || candidate.report === 'ready' : true;
+  const viewHash = (view: string, candidate: RunStep) => `#${view}/${encodeURIComponent(runID)}/${encodeURIComponent(candidate.name)}`;
+
+  function readRoute() {
+    const parts = hashParts();
+    const nextRun = parts[1] ?? '';
+    const nextStep = parts[2] ?? '';
+    if (nextRun !== runID || nextStep !== stepName) { runID = nextRun; stepName = nextStep; run = null; step = null; void load(); }
+  }
+
+  async function load() {
+    if (!runID) readRoute();
+    if (!runID) return;
+    const request = ++version;
+    if (!run) loading = true;
+    try {
+      const next = await getRoutedRun(runID, fetcher);
+      if (request !== version) return;
+      run = next;
+      step = kind === 'night' ? null : next?.steps.find((item) => item.name === stepName) ?? null;
+      error = '';
+    } catch (caught) { if (request === version) error = caught instanceof Error ? caught.message : String(caught); }
+    finally { if (request === version) loading = false; }
+  }
+
+  async function refresh() {
+    try {
+      const next = await getRoutedRun(runID, fetcher);
+      run = next; step = kind === 'night' ? null : next?.steps.find((item) => item.name === stepName) ?? null; error = '';
+    } catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+  }
+
+  function adoptLinks(event: Event) {
+    const frame = event.currentTarget as HTMLIFrameElement;
+    let links: NodeListOf<HTMLAnchorElement>;
+    try { if (!frame.contentDocument) return; links = frame.contentDocument.querySelectorAll<HTMLAnchorElement>('a[href]'); } catch { return; }
+    for (const anchor of links) {
+      const target = new URL(anchor.href);
+      const match = /\/(responses|pages|results)\/([^/]+)\/([^/]+)\.(html|md)$/.exec(target.pathname);
+      if (match) {
+        const view = { responses: 'report', pages: 'page', results: 'raw' }[match[1]];
+        anchor.href = `${location.pathname}${location.search}#${view}/${encodeURIComponent(decodeURIComponent(match[2]))}/${encodeURIComponent(decodeURIComponent(match[3] + '.md'))}`;
+        anchor.target = '_top';
+      } else if (target.origin !== location.origin) { anchor.target = '_blank'; anchor.rel = 'noopener'; }
+      else { anchor.target = '_top'; }
+    }
+  }
+
+  onMount(() => {
+    document.body.classList.add('viewing');
+    readRoute();
+    const hash = () => readRoute();
+    const visible = () => { if (!document.hidden) void refresh(); };
+    window.addEventListener('hashchange', hash);
+    document.addEventListener('visibilitychange', visible);
+    const timer = poll ? window.setInterval(visible, 1_500) : undefined;
+    return () => { document.body.classList.remove('viewing'); window.removeEventListener('hashchange', hash); document.removeEventListener('visibilitychange', visible); if (timer !== undefined) window.clearInterval(timer); };
+  });
+
+  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; const parts = hashParts(); runID = parts[1] ?? runID; stepName = parts[2] ?? stepName; void load(); }
+  $: available = !!run && (kind === 'night' || !!step && ready(step));
+  $: documentTitle = kind === 'night' ? 'Night report' : step?.slug || step?.name || title;
+  $: url = !run ? '' : kind === 'night' ? documentURL(`responses/${encodeURIComponent(run.id)}/`) : !step ? '' : kind === 'report' ? documentURL(`responses/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.html`) : kind === 'page' ? documentURL(`pages/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.html`) : documentURL(`results/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.md`);
+  $: candidates = run && kind !== 'night' ? run.steps.filter((item) => ready(item)) : [];
+  $: index = step ? candidates.findIndex((item) => item.name === step!.name) : -1;
+  $: previous = index > 0 ? candidates[index - 1] : null;
+  $: next = index >= 0 && index < candidates.length - 1 ? candidates[index + 1] : null;
+  $: frameVersion = kind === 'night' ? run?.steps.map((item) => `${item.status}:${item.report}:${item.report_at}`).join('|') : kind === 'report' ? step?.report_at : `${runID}/${stepName}/${kind}`;
+</script>
+
+<section data-route={kind} aria-label={title} aria-busy={loading} class="min-w-0">
+  {#if loading && !run}
+    <h1 class="sr-only">{title}</h1><p class="py-12 text-center text-muted" role="status">Loading {title.toLocaleLowerCase()}</p>
+  {:else if error && !run}
+    <h1 class="sr-only">{title}</h1><div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>
+  {:else if !available}
+    <h1 class="sr-only">{title}</h1><Empty title={step && ['queued', 'generating'].includes(step.report ?? '') ? 'The report is being written' : 'Nothing to show here'} description="This view opens by itself as soon as it is ready."><a class="btn-quiet mt-3" href="#responses">Back to Reports</a></Empty>
+  {:else}
+    <div class="viewer min-w-0">
+      {#if error}<p class="mb-3 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">{error}</p>{/if}
+      <header class="flex flex-wrap items-center gap-3 border-b border-line pb-3">
+        <div class="min-w-0 flex-1"><h1 class="truncate text-[15px] font-semibold">{documentTitle}</h1><p class="font-mono text-[11px] text-faint">{run?.id}</p></div>
+        {#if step}<nav class="tabs order-3 w-full overflow-x-auto tab:order-none tab:w-auto" aria-label="Views of this step">{#each ['report', 'page', 'raw'] as view}{#if ready(step, view as typeof kind)}<a class="tab" aria-current={kind === view ? 'page' : undefined} href={viewHash(view, step)}>{view === 'raw' ? 'Raw output' : view[0].toUpperCase() + view.slice(1)}</a>{/if}{/each}</nav>{/if}
+        <div class="flex flex-wrap items-center gap-1">{#if previous}<a class="btn-quiet" data-key="Previous" href={viewHash(kind, previous)}>Previous</a>{/if}{#if next}<a class="btn-quiet" data-key="Next" href={viewHash(kind, next)}>Next</a>{/if}{#if step}<a class="btn-quiet" href={`#step/${encodeURIComponent(run!.id)}/${encodeURIComponent(step.name)}`}>Step details</a>{/if}{#if kind !== 'night'}<a class="btn-quiet" href={`#night/${encodeURIComponent(run!.id)}`}>Night overview</a>{/if}<a class="btn-quiet" href={url} target="_blank" rel="noopener"><Icon name="open" />Open in new tab</a></div>
+      </header>
+      {#key frameVersion}
+        <iframe class="document mt-3 block h-[calc(100vh-12rem)] min-h-[480px] w-full rounded-panel border border-line bg-ink-950" src={url} title={`${title} for ${step?.name ?? run?.id}`} on:load={adoptLinks}></iframe>
+      {/key}
+    </div>
+  {/if}
+</section>

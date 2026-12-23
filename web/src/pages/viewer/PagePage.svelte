@@ -1,2 +1,8 @@
-<script lang="ts">export let title = 'Page';</script>
-<section data-route="page" aria-label={title}><h1 class="sr-only">{title}</h1></section>
+<script lang="ts">
+  import ViewerPage from './ViewerPage.svelte';
+  import type { Fetcher } from '../../lib/timeline/run-data';
+  export let title = 'Page';
+  export let fetcher: Fetcher | undefined = undefined;
+  export let poll = true;
+</script>
+<ViewerPage kind="page" {title} {fetcher} {poll} />
