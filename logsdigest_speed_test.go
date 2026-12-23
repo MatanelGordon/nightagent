@@ -1,40 +1,83 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
 )
 
-// TestLogDigestSpeed reads a session of 42 MB, the largest one measured, with
-// its times, from the disk to the rows of a range. The target is 40 MB/s, about
-// 1 s; the test allows twice that, 21 MB/s, for a machine that is busy with
-// other work. It measured 55 to 75 MB/s.
-func TestLogDigestSpeed(t *testing.T) {
-	at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
-	e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step))
-	block := strings.Split(strings.TrimSuffix(recorded(t, "claude-tools.jsonl"), "\n"), "\n")
+const logDigestTestSize = 42 << 20
+
+// logDigestTestLines makes a session like the largest one measured: ordinary
+// harness lines alternate with long tool results.
+func logDigestTestLines(tb testing.TB, target int) ([]string, int) {
+	tb.Helper()
+	recorded, err := os.ReadFile("testdata/harness/claude-tools.jsonl")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	block := strings.Split(strings.TrimSuffix(string(recorded), "\n"), "\n")
 	output := strings.Repeat(`ok   \tnightagent/internal/package\t0.512s\n`, 12000)
 	big := `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"call-1","content":"` + output + `","is_error":false}]}}`
 	var lines []string
-	var times []int64
 	size := 0
-	for size < 42<<20 {
-		for _, line := range append(block, big) {
+	for size < target {
+		for _, line := range block {
 			lines = append(lines, line)
-			times = append(times, logReadTestDay.Add(time.Duration(len(lines))*time.Millisecond).UnixMilli())
 			size += len(line) + 1
 		}
+		lines = append(lines, big)
+		size += len(big) + 1
 	}
-	logReadTestSession(t, s, at, lines, times, time.Time{})
-	started := time.Now()
+	return lines, size
+}
+
+// TestLogDigestReadsOnce reads a 42 MB session from disk to the rows of a
+// range. The byte count makes a second pass fail independently of machine
+// speed; the benchmark below retains the throughput measurement.
+func TestLogDigestReadsOnce(t *testing.T) {
+	at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
+	e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step))
+	lines, size := logDigestTestLines(t, logDigestTestSize)
+	times := make([]int64, len(lines))
+	for i := range lines {
+		times[i] = logReadTestDay.Add(time.Duration(i+1) * time.Millisecond).UnixMilli()
+	}
+	path := logReadTestSession(t, s, at, lines, times, time.Time{})
+	logInfo, err := os.Stat(path)
+	must(t, err)
+	timesInfo, err := os.Stat(timesPath(path))
+	must(t, err)
+
+	before := logReadBytes.Load()
 	_, rows, _ := logReadTestRange(t, e, logQuery{From: logReadTestDay, Steps: []where{at}})
-	took := time.Since(started)
+	read := logReadBytes.Load() - before
 	if len(rows) < len(lines) {
 		t.Fatalf("%d rows of %d lines", len(rows), len(lines))
 	}
-	if took > logDigestTestSlower*2*time.Second {
-		t.Fatalf("%d MB took %v", size>>20, took)
+	if limit := logInfo.Size() + timesInfo.Size() + 2*logReadChunk; read > limit {
+		t.Fatalf("a session of %d bytes was read more than once: read %d bytes (limit %d)", size, read, limit)
 	}
-	t.Logf("a session of %.1f MB in %v: %.0f MB/s", float64(size)/(1<<20), took.Round(time.Millisecond), float64(size)/(1<<20)/took.Seconds())
+}
+
+func BenchmarkLogDigest(b *testing.B) {
+	lines, size := logDigestTestLines(b, logDigestTestSize)
+	b.SetBytes(int64(size))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		d := logDigestOpen(0, newScrubber(nil))
+		rows := 0
+		for i, line := range lines {
+			var next []byte
+			if i+1 < len(lines) {
+				next = []byte(lines[i+1])
+			}
+			rows += len(d.line([]byte(line), next))
+		}
+		if rows < len(lines) {
+			b.Fatalf("%d rows of %d lines", rows, len(lines))
+		}
+	}
 }

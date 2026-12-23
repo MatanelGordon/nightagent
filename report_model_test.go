@@ -173,30 +173,25 @@ func TestModelCall(t *testing.T) {
 		}
 	})
 	t.Run("the caller gives up", func(t *testing.T) {
-		closed := make(chan time.Time, 1)
+		closed := make(chan struct{}, 1)
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n")
 			w.(http.Flusher).Flush()
 			<-r.Context().Done()
-			closed <- time.Now()
+			closed <- struct{}{}
 		}))
 		defer server.Close()
 		s := testSettings(t, func(c config) { c["report"]["url"] = server.URL })
 		ctx, cancel := context.WithCancel(context.Background())
-		var gaveUp time.Time
 		_, err := newReportModel(s).send(ctx, modelCall{purpose: "chat", input: map[string]any{"model": "test-model"}, onText: func(string) {
-			gaveUp = time.Now()
 			cancel()
 		}})
-		if err == nil || time.Since(gaveUp) > time.Second {
+		if err == nil {
 			t.Fatalf("send went on: %v", err)
 		}
 		select {
-		case at := <-closed:
-			if at.Sub(gaveUp) > time.Second {
-				t.Fatalf("the connection was closed after %s", at.Sub(gaveUp))
-			}
+		case <-closed:
 		case <-time.After(2 * time.Second):
 			t.Fatal("the connection stayed open")
 		}

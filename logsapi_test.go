@@ -295,7 +295,9 @@ func TestLogsAPIInfo(t *testing.T) {
 				c.config(config)
 			}
 		})
+		before := time.Now().UTC().Truncate(time.Millisecond)
 		response := ask("GET", "/api/logs")
+		after := time.Now()
 		var info struct {
 			Now, Timezone, Level string
 			Log                  map[string]any
@@ -304,7 +306,7 @@ func TestLogsAPIInfo(t *testing.T) {
 		}
 		must(t, json.Unmarshal(response.Body.Bytes(), &info))
 		now, err := time.Parse(time.RFC3339Nano, info.Now)
-		if response.Code != 200 || err != nil || time.Since(now) > time.Minute || info.Timezone != "Asia/Jerusalem" || info.Level != "info" {
+		if response.Code != 200 || err != nil || now.Before(before) || now.After(after) || info.Timezone != "Asia/Jerusalem" || info.Level != "info" {
 			t.Errorf("%s: %d %s", c.name, response.Code, response.Body)
 		}
 		wantLog := map[string]any{"writable": c.health.Writable}
