@@ -21,7 +21,8 @@
     data: { node, selectable, onselect },
     selected: node.selected,
     draggable: false,
-    selectable: selectable && node.selectable !== false,
+    // Picking goes through each node's own button; xyflow's click-to-select would drift from it.
+    selectable: false,
     ariaLabel: `${node.label}, chain ${node.lane}, ${node.state}`
   }));
   $: flowEdges = layout.edges.map((edge) => ({
@@ -49,7 +50,7 @@
     fitViewOptions={{ padding: '8%', maxZoom: 1 }}
     nodesDraggable={false}
     nodesConnectable={false}
-    elementsSelectable={selectable}
+    elementsSelectable={false}
     panOnDrag
     zoomOnDoubleClick={false}
     minZoom={0.35}

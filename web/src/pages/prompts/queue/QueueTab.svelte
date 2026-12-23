@@ -1,0 +1,162 @@
+<script lang="ts">
+  import ChainGraph from '../../../lib/flow/ChainGraph.svelte';
+  import type { ChainEdge, ChainLane, ChainNode } from '../../../lib/flow/types';
+  import {
+    deleteQueueEntry, getQueueEntry, QueueClientError, updateQueueEntry,
+    type QueueEntry, type QueueEntryDetail, type QueueState
+  } from '../../../lib/queue';
+  import Empty from '../../../lib/ui/Empty.svelte';
+  import Sheet from '../../../lib/ui/Sheet.svelte';
+
+  export let queue: QueueState | null = null;
+  export let loading = false;
+  export let error = '';
+  export let onadd: (file?: File) => void = () => undefined;
+  export let onrefresh: () => Promise<void> = async () => undefined;
+
+  let detail: QueueEntryDetail | null = null;
+  let detailError = '';
+  let detailLoading = false;
+  let name = '';
+  let content = '';
+  let saving = false;
+  let removeOpen = false;
+
+  $: entryByID = new Map(queue?.entries.map((entry) => [entry.id, entry]) ?? []);
+  $: lanes = (queue?.chains ?? []).map((chain, order): ChainLane => ({
+    id: chain.id, label: `Chain ${chain.id}`, summary: `${chain.entries.length} ${chain.entries.length === 1 ? 'step' : 'steps'}`, order
+  }));
+  $: nodes = (queue?.chains ?? []).flatMap((chain) => chain.entries.map((id, order): ChainNode | null => {
+    const entry = entryByID.get(id);
+    return entry ? {
+      id: entry.id, lane: entry.chain, order, label: `${entry.label} ${entry.name}`, state: 'queued',
+      summary: entry.title || entry.name, chip: origin(entry)
+    } : null;
+  })).filter((node): node is ChainNode => node !== null);
+  $: edges = (queue?.entries ?? []).flatMap((entry): ChainEdge[] => (entry.after ?? []).map((parent) => ({
+    id: `${parent}-${entry.id}`, source: parent, target: entry.id, state: entry.after && entry.after.length > 1 ? 'dependency' : 'queued'
+  })));
+
+  function origin(entry: QueueEntry) {
+    if (entry.from === 'history' && entry.rerun_of) return `History · ${entry.rerun_of.run}/${entry.rerun_of.step}`;
+    if (entry.from === 'source') return entry.source ? `Source ${entry.source}` : 'Inbox';
+    if (entry.from === 'upload') return 'Uploaded';
+    if (entry.from === 'upgrade') return 'Imported on upgrade';
+    return 'Imported';
+  }
+
+  function messageFor(caught: unknown) {
+    if (!(caught instanceof QueueClientError)) return caught instanceof Error ? caught.message : String(caught);
+    if (caught.code === 'queue_changed' || caught.code === 'not_last_step') return 'The queue changed while you were choosing. Your changes are still here; review the current queue and try again.';
+    if (caught.code === 'name_taken') return 'That name is already in the queue. Choose another file name.';
+    if (caught.status === 503) return `${caught.message} Fix the problem and restart NightAgent.`;
+    return caught.message;
+  }
+
+  async function open(entry: QueueEntry) {
+    detailLoading = true;
+    detailError = '';
+    removeOpen = false;
+    try {
+      detail = await getQueueEntry(entry.id);
+      name = detail.name;
+      content = detail.content ?? '';
+    } catch (caught) { detailError = messageFor(caught); }
+    finally { detailLoading = false; }
+  }
+
+  function close() {
+    detail = null;
+    detailError = '';
+    removeOpen = false;
+  }
+
+  function dropped(event: DragEvent) {
+    const file = event.dataTransfer?.files?.[0];
+    if (file) onadd(file);
+  }
+
+  async function save() {
+    if (!detail || !queue) return;
+    saving = true;
+    detailError = '';
+    try {
+      await updateQueueEntry(detail.id, { name, ...(detail.content !== null ? { content } : {}) }, queue);
+      await onrefresh();
+      detail = { ...detail, name, content };
+    } catch (caught) {
+      detailError = messageFor(caught);
+      if (caught instanceof QueueClientError && (caught.code === 'queue_changed' || caught.code === 'not_last_step')) await onrefresh();
+    } finally { saving = false; }
+  }
+
+  async function remove() {
+    if (!detail || !queue) return;
+    saving = true;
+    detailError = '';
+    try {
+      await deleteQueueEntry(detail.id, queue);
+      await onrefresh();
+      close();
+    } catch (caught) {
+      detailError = messageFor(caught);
+      if (caught instanceof QueueClientError && caught.code === 'queue_changed') await onrefresh();
+    } finally { saving = false; }
+  }
+</script>
+
+<section class="mt-5 min-w-0" aria-labelledby="queue-heading" aria-busy={loading}>
+  <div class="flex flex-wrap items-start gap-3">
+    <div class="min-w-0 flex-1">
+      <h2 id="queue-heading" class="font-display text-[20px] font-bold tracking-tight">Next run queue</h2>
+      <p class="mt-1 text-[13px] text-muted">The next start takes this whole graph. A join waits for every line entering it.</p>
+    </div>
+  </div>
+
+  <label class="mt-4 flex min-h-16 cursor-pointer items-center justify-center gap-3 rounded-panel border border-dashed border-line-strong bg-ink-950/40 px-4 py-3 text-center text-[13px] text-muted hover:border-accent/60 hover:text-fg" on:dragover|preventDefault on:drop|preventDefault={dropped}>
+    <span aria-hidden="true">↑</span><span>Drop a Markdown file to add it, or <span class="text-accent">choose one</span></span>
+    <input class="sr-only" type="file" accept=".md,text/markdown" aria-label="Add Markdown file to queue" on:change={(event) => { const file = event.currentTarget.files?.[0]; if (file) onadd(file); }}>
+  </label>
+
+  {#if error}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
+  {#if loading && !queue}<p class="py-12 text-center text-muted" role="status">Loading queue…</p>
+  {:else if !queue || queue.entries.length === 0}
+    <Empty title="Nothing is scheduled" description="Add a prompt, or schedule a waiting file."><button type="button" class="btn mt-4" on:click={() => onadd()}>Add a prompt</button></Empty>
+  {:else}
+    <div class="panel mt-4 min-w-0 p-3 tab:p-4">
+      <ChainGraph label="Next run queue" {nodes} {edges} {lanes} />
+    </div>
+    <section class="mt-5" aria-labelledby="queue-entries-heading">
+      <h3 id="queue-entries-heading" class="text-[11px] font-semibold uppercase tracking-wider text-faint">Queue entries</h3>
+      <ol class="mt-2 grid gap-2 tab:grid-cols-2 desk:grid-cols-3">
+        {#each queue.entries as entry (entry.id)}
+          <li class="panel min-w-0 p-3">
+            <div class="flex items-center gap-2"><span class="font-mono text-[11px] text-faint">{entry.label}</span><span class="min-w-0 flex-1 truncate font-mono text-[13px]">{entry.name}</span>{#if (entry.after?.length ?? 0) > 1}<span class="text-[11px] text-accent">join</span>{/if}</div>
+            <p class="mt-1 truncate text-[12px] text-muted">{entry.title || 'No first line'}</p>
+            <div class="mt-2 flex items-center justify-between gap-2"><span class="text-[11px] text-faint">{origin(entry)}</span><button type="button" class="btn-quiet" aria-label={`Details ${entry.label} ${entry.name}`} on:click={() => open(entry)}>Details</button></div>
+          </li>
+        {/each}
+      </ol>
+    </section>
+  {/if}
+</section>
+
+<Sheet open={detail !== null || detailLoading} title={detail ? `${detail.label} ${detail.name}` : 'Queue entry'} onclose={close}>
+  {#if detailLoading}<p role="status">Loading queued prompt…</p>
+  {:else if detail}
+    {#if detailError}<p class="mb-3 rounded-ctl border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{detailError}</p>{/if}
+    <dl class="kv mb-4"><dt>From</dt><dd>{origin(detail)}</dd><dt>Added</dt><dd>{new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(detail.added))}</dd><dt>Size</dt><dd>{detail.bytes.toLocaleString()} bytes</dd></dl>
+    <label class="field block"><span class="label">Queued file name</span><input class="input mt-1 font-mono" bind:value={name}></label>
+    {#if detail.content !== null}
+      <label class="field mt-3 block"><span class="label">Prompt text</span><textarea class="input mt-1 min-h-[300px] resize-y bg-ink-950 py-3 font-mono text-[12px] leading-[1.65]" bind:value={content}></textarea></label>
+    {:else}<p class="mt-3 text-muted">This prompt is not UTF-8 or is over 8 MiB, so it can be downloaded but not edited here.</p>{/if}
+    <div class="mt-4 flex flex-wrap gap-2"><button type="button" class="btn-primary" disabled={saving} on:click={save}>Save changes</button><a class="btn" href={detail.links.raw} download>Download original</a><button type="button" class="btn-quiet text-bad" disabled={saving} on:click={() => removeOpen = true}>Remove from queue</button></div>
+    {#if removeOpen}
+      <div class="float mt-4 p-4" role="alertdialog" aria-label="Remove queued prompt">
+        <h3 class="font-semibold">Remove {detail.name}?</h3>
+        <p class="mt-2 text-muted">Its next step will wait for what this one waited for. The waiting source file, if any, stays where it is.</p>
+        <div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={() => removeOpen = false}>Keep prompt</button><button type="button" class="btn-primary" disabled={saving} on:click={remove}>Remove prompt</button></div>
+      </div>
+    {/if}
+  {/if}
+</Sheet>

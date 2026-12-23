@@ -3,73 +3,161 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PromptsPage from './PromptsPage.svelte';
 
-const prompts = [
-  { name: '1a-budget.md', chain: 'a', order: 1, slug: 'budget', options: { model: 'sonnet', max_retries: 2 }, issue: '' },
-  { name: '2a-follow-up.md', chain: 'a', order: 2, slug: 'follow-up', options: {}, issue: '' },
-  { name: '1b-review.md', chain: 'b', order: 1, slug: 'review', options: { timeout: '45m' }, issue: '' }
+const revision = 'aaaaaaaaaaaaaaaa';
+const entries = [
+  { id: '1111111111111111', name: 'budget.md', chain: 'a', label: '1a', title: 'Fix the budget', after: [], last: false, digest: 'a', bytes: 20, added: '2026-12-22T20:00:00Z', from: 'source', file: 'budget.md', links: { raw: '/api/queue/1111111111111111/raw' } },
+  { id: '2222222222222222', name: 'follow-up.md', chain: 'a', label: '2a', title: 'Check the result', after: ['1111111111111111'], last: true, digest: 'b', bytes: 24, added: '2026-12-22T20:01:00Z', from: 'source', file: 'follow-up.md', links: { raw: '/api/queue/2222222222222222/raw' } },
+  { id: '3333333333333333', name: 'review.md', chain: 'b', label: '1b', title: 'Review independently', after: [], last: true, digest: 'c', bytes: 18, added: '2026-12-22T20:02:00Z', from: 'upload', links: { raw: '/api/queue/3333333333333333/raw' } }
 ];
+const queue = {
+  revision,
+  chains: [{ id: 'a', entries: ['1111111111111111', '2222222222222222'] }, { id: 'b', entries: ['3333333333333333'] }],
+  entries,
+  by_name: { source: '', waiting: 2 },
+  issue: null
+};
+const waiting = {
+  source: '', by_name: false,
+  items: [
+    { name: 'merge.md', bytes: 42, modified: '2026-12-22T21:00:00Z', title: 'Merge both answers', issue: '', queued: false },
+    { name: 'budget.md', bytes: 20, modified: '2026-12-22T20:00:00Z', title: 'Fix the budget', issue: '', queued: true }
+  ]
+};
 
-function response(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ETag: `"${revision}"` } });
+}
+
+function mockAPI() {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/api/queue') && method === 'GET') return json(queue);
+    if (url.includes('/api/queue/waiting') && method === 'GET') return json(waiting);
+    if (url.endsWith('/api/status')) return json({ next: '2026-12-23T22:30:00Z' });
+    if (url.endsWith('/api/queue') && method === 'POST') {
+      const body = JSON.parse(String(init?.body));
+      return json({ entry: { ...entries[2], id: '4444444444444444', name: body.name ?? body.file ?? 'merge.md' }, queue }, body.dry_run ? 200 : 201);
+    }
+    if (url.endsWith('/api/queue/2222222222222222') && method === 'GET') return json({ ...entries[1], content: '# Follow up', utf8: true, too_large: false, options: {} });
+    if (url.endsWith('/api/queue/2222222222222222') && method === 'PUT') return json({ ...entries[1], name: 'renamed.md' });
+    if (url.endsWith('/api/queue/2222222222222222') && method === 'DELETE') return json({ ...queue, entries: [entries[0], entries[2]] });
+    if (url.endsWith('/api/prompts/merge.md') && method === 'GET') return json({ name: 'merge.md', content: '# Merge both answers' });
+    return json({});
+  });
 }
 
 describe('PromptsPage', () => {
   beforeEach(() => {
     location.hash = '#prompts';
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith('/api/prompts') && (!init?.method || init.method === 'GET')) return response(prompts);
-      if (url.endsWith('/api/prompts/1a-budget.md') && (!init?.method || init.method === 'GET')) {
-        return response({ name: '1a-budget.md', content: '---\nmodel: sonnet\nmax_retries: 2\ntimeout: 45m\nworkdir: /home/night/work\n---\n# Fix budget\n\nUse `tests`.' });
-      }
-      return response({}, 200);
-    }));
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    vi.stubGlobal('fetch', mockAPI());
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('announces loading and API errors', async () => {
-    let reject!: (reason: Error) => void;
-    vi.mocked(fetch).mockImplementationOnce(() => new Promise((_resolve, no) => { reject = no; }));
-    render(PromptsPage);
-    expect(screen.getByRole('status')).toHaveTextContent('Loading prompts');
-    reject(new Error('offline'));
-    expect(await screen.findByRole('alert')).toHaveTextContent('offline');
-  });
-
-  it('groups the queue and exposes future slots with keyboard tabs', async () => {
-    render(PromptsPage);
-    expect(await screen.findByRole('heading', { name: 'Chain a' })).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Chain b' })).toBeVisible();
-    const queue = screen.getByRole('tab', { name: /Queue/ });
-    queue.focus();
-    await fireEvent.keyDown(queue, { key: 'End' });
-    expect(screen.getByRole('tab', { name: 'History' })).toHaveFocus();
-    expect(screen.getByRole('status')).toHaveTextContent(/History is ready for/);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Add a prompt' }));
-    expect(screen.getByRole('status')).toHaveTextContent(/scheduler is being built/);
-  });
-
-  it('shows the empty queue state', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(response([]));
-    render(PromptsPage);
-    expect(await screen.findByText('Queue is empty')).toBeVisible();
-  });
-
-  it('edits front matter and Markdown, previews, saves, and confirms delete inline', async () => {
+  it('renders the queue graph, counts, join-ready tails, and route-backed tabs', async () => {
     const user = userEvent.setup();
-    render(PromptsPage);
-    await user.click(await screen.findByRole('button', { name: /Edit 1a-budget/ }));
-    expect(screen.getByRole('textbox', { name: 'Working folder' })).toHaveValue('/home/night/work');
-    await user.click(screen.getByRole('button', { name: 'Preview' }));
-    expect(screen.getByRole('region', { name: 'Markdown preview' })).toHaveTextContent('Fix budget');
-    await user.click(screen.getByRole('button', { name: 'Write' }));
-    await user.type(screen.getByRole('textbox', { name: 'Prompt text' }), '\nchanged');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/prompts/1a-budget.md'), expect.objectContaining({ method: 'PUT' })));
-    await user.click(screen.getByRole('button', { name: 'Delete' }));
-    const confirmation = screen.getByRole('alertdialog', { name: 'Delete prompt' });
-    expect(within(confirmation).getByText(/cannot be undone/)).toBeVisible();
-    await user.click(within(confirmation).getByRole('button', { name: 'Keep prompt' }));
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    render(PromptsPage, { props: { poll: false } });
+    expect(await screen.findByRole('heading', { name: 'Next run queue' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Details 2a follow-up.md' })).toBeVisible();
+    expect(screen.getByRole('tab', { name: /Queue\s*3/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /Waiting\s*2/ })).toBeVisible();
+
+    await user.click(screen.getByRole('tab', { name: /Waiting\s*2/ }));
+    expect(location.hash).toBe('#prompts/waiting');
+    expect(await screen.findByRole('heading', { name: 'Waiting files' })).toBeVisible();
+
+    const waitingTab = screen.getByRole('tab', { name: /Waiting\s*2/ });
+    waitingTab.focus();
+    await fireEvent.keyDown(waitingTab, { key: 'End' });
+    expect(screen.getByRole('tab', { name: 'History' })).toHaveFocus();
+    expect(location.hash).toBe('#prompts/history');
+  });
+
+  it('dry-runs every chain choice before scheduling a waiting file', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { poll: false } });
+    await screen.findByRole('button', { name: 'Details 2a follow-up.md' });
+    await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
+    expect(location.hash).toBe('#prompts/add');
+    const option = await screen.findByRole('option', { name: /merge\.md/ });
+    await user.click(option);
+    expect(option).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('switch', { name: 'New chain' }));
+    expect(option).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('starts a new chain'));
+    await user.click(screen.getByRole('button', { name: 'Schedule as a new chain' }));
+
+    await waitFor(() => expect(location.hash).toBe('#prompts'));
+    const posts = vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).endsWith('/api/queue') && init?.method === 'POST');
+    expect(posts.length).toBeGreaterThanOrEqual(3);
+    expect(posts.slice(0, -1).every(([, init]) => JSON.parse(String(init?.body)).dry_run === true)).toBe(true);
+    expect(JSON.parse(String(posts.at(-1)?.[1]?.body)).dry_run).toBe(false);
+    expect(new Headers(posts.at(-1)?.[1]?.headers).get('If-Match')).toBe(`"${revision}"`);
+  });
+
+  it('carries a file dropped on the Queue tab into the Add flow', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { poll: false } });
+    await screen.findByRole('heading', { name: 'Next run queue' });
+    await user.upload(screen.getByLabelText('Add Markdown file to queue'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
+    expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
+    await user.click(screen.getByRole('switch', { name: 'New chain' }));
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('dropped.md starts a new chain'));
+  });
+
+  it('describes and validates a multi-parent join on the accessible list', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
+    await screen.findByRole('heading', { name: 'Add a prompt' });
+    // jsdom applies no CSS, so the canvas's List view and the phone list are both present: each pick is the same toggle.
+    const tailA = () => screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' });
+    const tailB = () => screen.getAllByRole('button', { name: 'Run after 1b review.md' });
+    await user.click(tailA()[0]);
+    await waitFor(() => tailA().forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'true')));
+    await user.click(tailB()[0]);
+    await waitFor(() => tailB().forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'true')));
+    expect(screen.getAllByRole('button', { name: /cannot be picked: only the last step of a chain can/ })[0]).toBeDisabled();
+    const summary = screen.getByRole('status', { name: 'Schedule result' });
+    await waitFor(() => expect(summary).toHaveTextContent('A join. It waits for 2a and 1b'));
+    expect(summary).toHaveTextContent('new session given every one of their answers');
+    expect(screen.getByRole('button', { name: 'Schedule the join' })).toBeEnabled();
+  });
+
+  it('edits and removes a queue entry with revision protection and an in-page confirmation', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { poll: false } });
+    await user.click(await screen.findByRole('button', { name: 'Details 2a follow-up.md' }));
+    const dialog = await screen.findByRole('dialog', { name: '2a follow-up.md' });
+    await user.clear(within(dialog).getByLabelText('Queued file name'));
+    await user.type(within(dialog).getByLabelText('Queued file name'), 'renamed.md');
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/queue/2222222222222222'), expect.objectContaining({ method: 'PUT' })));
+    const put = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('2222222222222222') && init?.method === 'PUT');
+    expect(new Headers(put?.[1]?.headers).get('If-Match')).toBe(`"${revision}"`);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Remove from queue' }));
+    const confirmation = within(dialog).getByRole('alertdialog', { name: 'Remove queued prompt' });
+    expect(confirmation).toHaveTextContent('Its next step will wait for what this one waited for');
+    await user.click(within(confirmation).getByRole('button', { name: 'Remove prompt' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/queue/2222222222222222'), expect.objectContaining({ method: 'DELETE' })));
+  });
+
+  it('keeps a choice and rechecks in place when the queue changed', async () => {
+    const user = userEvent.setup();
+    const normal = mockAPI();
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/api/queue') && method === 'POST') {
+        return json({ error: 'The queue changed.', code: 'queue_changed', retryable: false }, 412);
+      }
+      return normal(input, init);
+    });
+    render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
+    await screen.findByRole('heading', { name: 'Add a prompt' });
+    await user.click(screen.getByRole('switch', { name: 'New chain' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The queue changed while you were choosing');
+    expect(screen.getByRole('switch', { name: 'New chain' })).toHaveAttribute('aria-checked', 'true');
   });
 });
