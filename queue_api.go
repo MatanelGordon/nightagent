@@ -450,14 +450,13 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 		if buildErr != nil {
 			return nil, 0, buildErr
 		}
-		staged, folders := map[string]string{}, make([]fs.FileInfo, len(build.entries))
+		staged := map[string]string{}
 		for i, entry := range build.entries {
 			candidate := candidates[i]
 			var path string
 			switch {
 			case entry.From == "source":
 				path = filepath.Join(s.folder("inbox"), filesFolder(entry.File))
-				folders[i] = waitingFolder(path)
 			case candidate.historyFiles:
 				path, err = archivedFilesDir(s, entry.RerunOf.Run, entry.RerunOf.Step)
 			}
@@ -483,6 +482,7 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 				}
 			}
 		}
+		queueFilesStaged()
 		if input.DryRun {
 			removeQueueAPIStages(s, staged)
 			queueSetTag(w, build.next)
@@ -504,7 +504,7 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 			}
 			continue
 		}
-		if err = waitingSourcesKept(s.folder("inbox"), candidates, folders); err != nil {
+		if err = waitingSourcesKept(s.folder("inbox"), candidates, build.entries, limitsOf(s)); err != nil {
 			e.mu.Unlock()
 			removeQueueAPIStages(s, staged)
 			return nil, 0, err
