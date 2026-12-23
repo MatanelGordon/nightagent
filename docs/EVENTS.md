@@ -516,14 +516,14 @@ What to do: Check the permissions and free space of the inbox folder.
 
 ### `prompt.kept`
 
-**warn**. A started prompt stayed in the inbox, so it will run again next time.
+**warn**. A taken prompt stayed in its source; a changed prompt runs next time, while another exact object is held and its removal is retried.
 
-What to do: If it should not run again, remove it from the inbox.
+What to do: For a changed prompt, check whether the edit should run. For another cause, check source access; NightAgent will not run that exact object twice.
 
 | Field | Meaning |
 |---|---|
 | `file` | The name of the prompt. |
-| `why` | changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed. |
+| `why` | changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released. |
 | `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 

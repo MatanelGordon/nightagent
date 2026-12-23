@@ -33,9 +33,11 @@ type folderSource struct {
 	s       *settings
 	inbox   string
 	outputs string
+	state   string
 	limits  filesLimits
 	mu      sync.RWMutex
 	folders map[string]bool
+	held    map[string]bool
 }
 
 func openFolderSource(config sourceConfig, env sourceEnv) (source, error) {
@@ -43,9 +45,13 @@ func openFolderSource(config sourceConfig, env sourceEnv) (source, error) {
 	if !ok {
 		return nil, fmt.Errorf("sources.%s.kind is not folder", config.ID)
 	}
+	state := env.StateDir
+	if state == "" {
+		state = filepath.Join(env.Settings.folder("results"), ".sources", config.ID)
+	}
 	return &folderSource{
 		config: config, s: env.Settings, inbox: inbox, outputs: folderOutputs(config, env.Settings),
-		limits: limitsOf(env.Settings), folders: map[string]bool{},
+		state: state, limits: limitsOf(env.Settings), folders: map[string]bool{}, held: map[string]bool{},
 	}, nil
 }
 
@@ -149,6 +155,12 @@ func (f *folderSource) List(ctx context.Context) ([]sourceEntry, error) {
 	}
 	items := make([]sourceEntry, 0, len(entries))
 	folders := map[string]bool{}
+	f.mu.RLock()
+	held := make(map[string]bool, len(f.held))
+	for name, present := range f.held {
+		held[name] = present
+	}
+	f.mu.RUnlock()
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -164,7 +176,7 @@ func (f *folderSource) List(ctx context.Context) ([]sourceEntry, error) {
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		items = append(items, sourceEntry{Name: entry.Name(), Version: folderVersion(info), Size: info.Size(), Changed: info.ModTime()})
+		items = append(items, sourceEntry{Name: entry.Name(), Version: folderVersion(info), Size: info.Size(), Changed: info.ModTime(), Held: held[entry.Name()]})
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
 	f.mu.Lock()
@@ -221,37 +233,16 @@ func (f *folderSource) Read(ctx context.Context, entry sourceEntry) ([]byte, sou
 	return raw, current, nil
 }
 
-func (f *folderSource) Begin(_ context.Context, start sourceStart) (sourceLease, error) {
-	return sourceLease{Start: start}, nil
+func (f *folderSource) Begin(ctx context.Context, start sourceStart) (sourceLease, error) {
+	return f.begin(ctx, start)
 }
 
 func (f *folderSource) Claim(_ context.Context, _ sourceLease, _ []sourceEntry) ([]sourceEntry, error) {
 	return nil, nil
 }
 
-func (f *folderSource) Finish(ctx context.Context, _ sourceLease, committed bool, taken []sourceEntry) []sourceLeft {
-	if !committed || f.config.ReadOnly || sourceSnapshot(f.config, f.s) != "move" {
-		return nil
-	}
-	var left []sourceLeft
-	for _, entry := range taken {
-		raw, current, err := f.Read(ctx, entry)
-		switch {
-		case errors.Is(err, errPromptGone):
-			continue
-		case err != nil:
-			left = append(left, sourceLeft{Name: entry.Name, Why: "unreadable", Err: err})
-		case entry.Digest != "" && current.Digest != entry.Digest:
-			left = append(left, sourceLeft{Name: entry.Name, Why: "changed", Err: errors.New("the prompt changed after the run took it")})
-		case digest(raw) != current.Digest:
-			left = append(left, sourceLeft{Name: entry.Name, Why: "changed", Err: errors.New("the prompt changed after the run took it")})
-		default:
-			if err := f.removePromptAndFiles(ctx, entry.Name); err != nil && !errors.Is(err, errPromptGone) {
-				left = append(left, sourceLeft{Name: entry.Name, Why: "not_removed", Err: err})
-			}
-		}
-	}
-	return left
+func (f *folderSource) Finish(ctx context.Context, lease sourceLease, committed bool, taken []sourceEntry) []sourceLeft {
+	return f.finish(ctx, lease, committed, taken)
 }
 
 func (f *folderSource) removePromptAndFiles(ctx context.Context, name string) error {

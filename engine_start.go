@@ -157,8 +157,27 @@ func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot b
 		}
 	}
 	r, err := e.snapshotCollected(now, by, named, collected.firstSkipped)
-	e.finishStart(collected, err == nil, releaseLock)
+	left := e.finishStart(collected, err == nil, releaseLock)
+	if err == nil {
+		noteSourceLeft(r.ID, left)
+	}
 	return r, err
+}
+
+func noteSourceLeft(id string, sources map[string][]sourceLeft) {
+	for source, entries := range sources {
+		for _, entry := range entries {
+			message := fmt.Sprintf("%s stayed in its source and will not run again; removal will be retried", entry.Name)
+			if entry.Why == "changed" {
+				message = fmt.Sprintf("%s changed after the run took it, so the changed prompt runs next time", entry.Name)
+			}
+			data := fields{"file": entry.Name, "why": entry.Why, "err": entry.Err}
+			if source != defaultSourceID {
+				data["source"] = source
+			}
+			events.emit(promptKept, where{Run: id}, message, data)
+		}
+	}
 }
 
 func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, skipped *startError) (*run, error) {

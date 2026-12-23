@@ -96,6 +96,7 @@ func (e *engine) collectStart(by string, releaseLock bool) (*collectedStart, err
 
 	for _, item := range result.items {
 		config := item.source.Config()
+		legacyDefault := config.ID == defaultSourceID && len(e.currentSources().list) == 1
 		state := e.sourceStates[config.ID]
 		state.LastStart = &sourceStartResult{
 			At: time.Now(), Trigger: by, Taken: len(item.prompts), Held: item.held,
@@ -104,9 +105,11 @@ func (e *engine) collectStart(by string, releaseLock bool) (*collectedStart, err
 		e.sourceStates[config.ID] = state
 		elapsed := time.Since(item.started).Milliseconds()
 		if item.reason == "" {
-			events.emit(sourceCollected, where{}, fmt.Sprintf("Source %s supplied %d prompts for this start", config.ID, len(item.prompts)), fields{
-				"source": config.ID, "taken": len(item.prompts), "held": item.held, "duration_ms": elapsed,
-			})
+			if !legacyDefault {
+				events.emit(sourceCollected, where{}, fmt.Sprintf("Source %s supplied %d prompts for this start", config.ID, len(item.prompts)), fields{
+					"source": config.ID, "taken": len(item.prompts), "held": item.held, "duration_ms": elapsed,
+				})
+			}
 		} else {
 			data := fields{"source": config.ID, "reason": item.reason, "duration_ms": elapsed, "err": item.err}
 			if item.file != "" {
