@@ -1,0 +1,133 @@
+name: Lint
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces its running checks.
+concurrency:
+  group: lint-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The ratchet compares with the base: a pull request's base commit, or the commit before a push.
+  LINT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+jobs:
+  go:
+    name: Lint (go)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.11' # the version that builds the releases (go.mod only sets the minimum)
+          cache: false # dependencies are vendored
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/lint-tools
+          key: lint-tools-${{ runner.os }}-${{ hashFiles('scripts/lint/**') }}
+      - run: scripts/lint/go.sh
+
+  shell:
+    name: Lint (shell)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/lint-tools
+          key: lint-tools-${{ runner.os }}-${{ hashFiles('scripts/lint/**') }}
+      - run: scripts/lint/shell.sh
+
+  python:
+    name: Lint (python)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/lint-tools
+          key: lint-tools-${{ runner.os }}-${{ hashFiles('scripts/lint/**') }}
+      - run: scripts/lint/python.sh
+
+  docker:
+    name: Lint (docker)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/lint-tools
+          key: lint-tools-${{ runner.os }}-${{ hashFiles('scripts/lint/**') }}
+      - run: scripts/lint/docker.sh
+
+  actions:
+    name: Lint (actions)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/lint-tools
+          key: lint-tools-${{ runner.os }}-${{ hashFiles('scripts/lint/**') }}
+      - run: scripts/lint/actions.sh
+
+  js:
+    name: Lint (js)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/lint-tools
+          key: lint-tools-${{ runner.os }}-${{ hashFiles('scripts/lint/**') }}
+      - run: scripts/lint/js.sh
+
+  secrets:
+    name: Lint (secrets)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/lint-tools
+          key: lint-tools-${{ runner.os }}-${{ hashFiles('scripts/lint/**') }}
+      - run: scripts/lint/secrets.sh

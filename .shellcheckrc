@@ -1,0 +1,3 @@
+# Read by shellcheck (and by actionlint's shellcheck pass). See scripts/lint/shell.sh.
+shell=bash
+external-sources=true
