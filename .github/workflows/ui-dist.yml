@@ -7,6 +7,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: write # starts the tests for the pull request it opens
 
 concurrency:
   group: ui-dist-${{ github.ref }}
@@ -36,7 +37,7 @@ jobs:
           UI_BRANCH: automation/ui-dist-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           git config user.name NightAgent
-          git config user.email nightagent@example.com
+          git config user.email noreply@nightagent.invalid
           git add -f -A web/dist
           if git diff --cached --quiet; then
             echo 'changed=false' >> "$GITHUB_OUTPUT"
@@ -58,3 +59,6 @@ jobs:
             --head "$UI_BRANCH" \
             --title 'chore: refresh web distribution' \
             --body 'Builds and commits `web/dist` from the merged UI source. Authored by NightAgent.'
+          # A pull request opened with this token starts no pull_request run,
+          # so start the required tests on its branch by hand.
+          gh workflow run tests.yml --ref "$UI_BRANCH"
