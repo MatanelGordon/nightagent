@@ -420,7 +420,6 @@ func TestHistoryRoutes(t *testing.T) {
 		{"GET", "/api/history/" + id, 404, "not_found", ""},
 		{"GET", "/api/history/nowhere/1a-one.md", 404, "not_found", ""},
 		{"POST", "/api/history", 405, "method_not_allowed", "GET"},
-		{"GET", "/api/history/run", 405, "method_not_allowed", "POST"},
 		{"GET", "/api/history/enqueue", 405, "method_not_allowed", "POST"},
 		{"DELETE", "/api/history/" + id + "/1a-one.md", 405, "method_not_allowed", "GET"},
 		{"PUT", "/api/history/" + id + "/1a-one.md/raw", 405, "method_not_allowed", "GET"},
@@ -430,7 +429,7 @@ func TestHistoryRoutes(t *testing.T) {
 			t.Errorf("%s %s answered %d %s (Allow %q), want %d %s", c.method, c.path, status, body, header.Get("Allow"), c.status, c.code)
 		}
 	}
-	for _, path := range []string{"/api/history/run", "/api/history/enqueue"} {
+	for _, path := range []string{"/api/history/enqueue"} {
 		if status, body, _ := call("POST", path, func(req *http.Request) { req.Header.Set("Content-Type", "text/plain") }); status != 415 {
 			t.Errorf("POST %s as text answered %d %s", path, status, body)
 		}

@@ -20,9 +20,10 @@ import (
 // together with run.json: an entry is a step whose run still has its copies.
 // There is no second store to repair after a crash, and the archives of
 // earlier releases are history too. The copies go history.keep_days after
-// their run ended (history_sweep.go). The helpers below serve the list, Run
-// again (history_rerun.go) and Put back (history_enqueue.go), which call them
-// and never change them. The caller holds e.mu unless a comment says otherwise.
+// their run ended (history_sweep.go). The helpers below serve the list, the
+// scheduling queue's history entries and Put back (history_enqueue.go), which
+// call them and never change them. The caller holds e.mu unless a comment
+// says otherwise.
 
 const (
 	// historySinceFile, in folders.results, says when this release first looked

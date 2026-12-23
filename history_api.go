@@ -52,8 +52,6 @@ func (e *engine) historyRoutes(parts []string) (map[string]historyHandler, histo
 	switch {
 	case len(parts) == 0:
 		return map[string]historyHandler{"GET": e.historyList}, historyRef{}, nil
-	case len(parts) == 1 && parts[0] == "run":
-		return map[string]historyHandler{"POST": e.historyRun}, historyRef{}, nil
 	case len(parts) == 1 && parts[0] == "enqueue":
 		return map[string]historyHandler{"POST": e.historyEnqueue}, historyRef{}, nil
 	case len(parts) == 2 || len(parts) == 3 && parts[2] == "raw":
