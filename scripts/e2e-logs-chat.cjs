@@ -116,6 +116,14 @@ async function chatPage(t, width, night, {keys = false, systemOnly = false} = {}
   if (keys) return page;
   await openAsk(page, width);
   await page.locator('#chat-question').waitFor();
+  if (width < 621) {
+    assert.equal(await page.evaluate(() => {
+      const toggle = document.querySelector('[aria-label="Views of the log"]');
+      const panel = document.querySelector('#logs-panel-ask');
+      const box = toggle.getBoundingClientRect();
+      return panel.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }), true, 'the List/SQL switch shows through phone Ask');
+  }
   return page;
 }
 

@@ -70,6 +70,14 @@ async function detailsFlow(t, width, real) {
   const idA = await (await reveal(page, stepOf(A) + ' failed after')).getAttribute('data-id');
   await failedA.click();
   await details.waitFor();
+  if (phone) {
+    assert.equal(await page.evaluate(() => {
+      const toggle = document.querySelector('[aria-label="Views of the log"]');
+      const panel = document.querySelector('.logs-details');
+      const box = toggle.getBoundingClientRect();
+      return panel.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }), true, 'the List/SQL switch shows through phone details');
+  }
   await details.getByRole('heading', {name: 'step.failed', exact: true}).waitFor();
   await details.getByText(registry.meaning).waitFor();
   await details.getByText('What to do: ' + registry.hints['cause=attempt']).waitFor();
