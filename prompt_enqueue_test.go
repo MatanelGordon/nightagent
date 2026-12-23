@@ -184,3 +184,18 @@ func TestEnqueuePromptFolder(t *testing.T) {
 		}
 	}
 }
+
+func TestEnqueuePromptWaitingNames(t *testing.T) {
+	s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
+	e := idleEngine(t, s)
+	for _, name := range []string{"notes.md", "merge-report.md"} {
+		if err := e.enqueuePrompt(context.Background(), "", name, []byte("Waiting")); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, name := range []string{"notes.txt", ".hidden.md", "../outside.md"} {
+		if err := e.enqueuePrompt(context.Background(), "", name, []byte("Bad")); !errors.As(err, &wrongInput{}) {
+			t.Errorf("%s gave %v", name, err)
+		}
+	}
+}

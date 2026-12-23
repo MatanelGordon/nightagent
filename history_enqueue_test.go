@@ -38,6 +38,21 @@ func enqueueItems(t *testing.T, answer map[string]any) []any {
 }
 
 func TestHistoryEnqueue(t *testing.T) {
+	t.Run("waiting name and rename", func(t *testing.T) {
+		s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
+		e := idleEngine(t, s)
+		p := prompt{Name: "prompt.md", Chain: "a", Order: 1, Slug: "report", Raw: []byte("Report")}
+		run := enqueueRun(t, e, s, p)
+		write(t, filepath.Join(s.folder("inbox"), "prompt.md"), "Taken")
+		response, answer := historyCall(t, e, "POST", "/api/history/enqueue", fmt.Sprintf(`{"items":[{"run":%q,"step":%q}],"on_conflict":"rename"}`, run, p.Name))
+		if response.Code != http.StatusOK || len(enqueueItems(t, answer)) != 1 {
+			t.Fatalf("answered %d %s", response.Code, response.Body)
+		}
+		if b, err := os.ReadFile(filepath.Join(s.folder("inbox"), "prompt-2.md")); err != nil || string(b) != "Report" {
+			t.Fatalf("renamed waiting file is %q (%v)", b, err)
+		}
+	})
+
 	t.Run("limits", func(t *testing.T) {
 		e := idleEngine(t, quietSettings(t, nil))
 		for name, body := range map[string]string{

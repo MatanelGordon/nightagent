@@ -23,8 +23,8 @@ request.handled debug method path status duration_ms
 login.refused warn folds address
 settings.changed info changes restart_required
 settings.key_removed warn key source name?
-run.started info trigger steps chains stop_at? cutoff_at? rerun_of?
-run.nothing_to_start info trigger
+run.started info trigger steps chains joins? stop_at? cutoff_at? rerun_of?
+run.nothing_to_start info trigger waiting?
 run.not_started warn trigger reason file? leftover?
 run.finished info done failed skipped canceled not_started duration_s
 run.paused info
