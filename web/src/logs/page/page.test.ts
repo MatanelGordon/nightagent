@@ -218,7 +218,7 @@ describe('Logs page frame', () => {
   it('updates event checkboxes for engine filters without refreshing counts', async () => {
     const db = database();
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ events: [] })), poll: false });
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
     const started = await screen.findByLabelText('step.started 2');
     const failed = screen.getByLabelText('step.failed 1');
     const user = userEvent.setup();
@@ -235,7 +235,7 @@ describe('Logs page frame', () => {
   it('does not reset keyboard navigation when the download toggle arrives late', async () => {
     const db = database([]);
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ events: [] })), poll: false });
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
     const summary = screen.getByLabelText('Download this range');
     const disclosure = summary.closest('details')!;
     disclosure.open = true;
@@ -271,7 +271,7 @@ describe('Logs page frame', () => {
   it('keeps the log health warning visible when the range succeeds', async () => {
     const db = database([]);
     const page = hooks(db);
-    const fetcher = vi.fn(async () => Response.json({ events: [], log: { writable: false, error: 'disk full' } }));
+    const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], log: { writable: false, error: 'disk full' } }));
     render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.setFilter).toHaveBeenCalled());
     expect(screen.getByRole('alert')).toHaveTextContent('NightAgent cannot write its log: disk full');
@@ -285,7 +285,7 @@ describe('Logs page frame', () => {
       const finished = `2026-12-2${index}T23:00:00Z`;
       return { id, started, finished, steps: [{ name: `${id}.md`, started, finished }] };
     });
-    const fetcher = vi.fn(async () => Response.json({ events: [], runs }));
+    const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs }));
     const hash = (run: string) => scope === 'step' ? `#logs/step/${run}/${run}.md` : `#logs/run/${run}`;
     const filter = (run: string) => scope === 'step' ? { run, step: `${run}.md` } : { run };
     window.history.replaceState(null, '', hash('r1'));
@@ -317,7 +317,7 @@ describe('Logs page frame', () => {
     ] };
     const address = scope === 'step' ? '#logs/step/r1/check.md' : '#logs/run/r1';
     const expected = scope === 'step' ? { run: 'r1', step: 'check.md' } : { run: 'r1' };
-    const fetcher = vi.fn(async () => Response.json({ events: [], runs: [run] }));
+    const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs: [run] }));
     window.history.replaceState(null, '', address);
     const first = render(LogsPage, { scope, engineFactory: () => engine, fetcher, poll: false });
     await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith(expected));
@@ -340,7 +340,7 @@ describe('Logs page frame', () => {
     const first = new Promise<never>((_, reject) => { fail = reject; });
     vi.mocked(page.load).mockReturnValueOnce(first);
     const runs = ['r1', 'r2'].map(id => ({ id, started: '2026-12-21T22:00:00Z', steps: [] }));
-    const fetcher = vi.fn(async () => Response.json({ events: [], runs }));
+    const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs }));
     window.history.replaceState(null, '', '#logs/run/r1');
     render(LogsPage, { scope: 'run', engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
@@ -354,7 +354,7 @@ describe('Logs page frame', () => {
   it('follows the same System and Agent range that opened the page', async () => {
     const db = database([]);
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ events: [] })), poll: false });
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
     await waitFor(() => expect(page.load).toHaveBeenCalled());
     expect(page.load).toHaveBeenCalledWith(expect.objectContaining({ app: true, allSteps: true, steps: [], to: expect.any(Number) }));
   });
@@ -362,7 +362,7 @@ describe('Logs page frame', () => {
   it('allows Ask to load an individual session after switching to System only', async () => {
     const db = database([]);
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ events: [] })), poll: false });
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
     await waitFor(() => expect(page.load).toHaveBeenCalled());
     expect(screen.getByRole('button', { name: /Agent/ })).toHaveAttribute('aria-pressed', 'true');
     expect(page.load).toHaveBeenCalledWith(expect.objectContaining({ app: true, allSteps: true }));

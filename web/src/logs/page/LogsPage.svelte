@@ -186,10 +186,15 @@
     if (!confirmed) {
       try {
         estimate = await requestJSON(`logs/size?${rangeQuery(next)}`, options());
-      } catch { /* the range request gives the authoritative error */ }
+      } catch { /* Ask before loading an unknown amount of data. */ }
     }
     if (disposed || origin !== logRoute) return;
-    if (estimate && (estimate.rows > 100_000 || estimate.bytes > 100 * 1_048_576)) {
+    if (!confirmed && (!estimate || !Number.isFinite(estimate.rows) || !Number.isFinite(estimate.bytes))) {
+      note = 'The size of this range could not be estimated. Load it anyway?';
+      pending = { range: next, filter: nextFilter };
+      return;
+    }
+    if (estimate && (estimate.rows > 50_000 || estimate.bytes > 20 * 1_048_576)) {
       if (requestedRange && requestedRange !== next) return;
       const rows = Math.round(estimate.rows / 1000) * 1000;
       note = `About ${rows.toLocaleString('en-US')} rows, ${Math.round(estimate.bytes / 1_048_576).toLocaleString('en-US')} MB to read on the server.`;
