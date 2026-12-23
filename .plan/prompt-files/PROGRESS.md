@@ -1,3 +1,25 @@
+# Phase 2 progress: p2-files-api
+
+- [x] [p2] Prompt, queue, and history file routes satisfy the HTTP table and edge cases.
+      CHECK: make test-only TESTS="TestPromptFilesAPI TestPromptFilesEndToEnd TestPromptFilesHistory"
+      EVIDENCE: 2026-12-23, exit 0. Route, attachment, path, limit, retention, fake-harness and history-copy tests passed.
+- [x] [p2] Prompt file writes and reads are race-clean.
+      CHECK: make test-race TESTS="TestPromptFilesAPI"
+      EVIDENCE: 2026-12-23, exit 0. Both staged uploads reached their body readers concurrently and the race detector stayed quiet.
+- [x] [p2] Event registry, usage, coverage, and generated documentation stay synchronized.
+      CHECK: make test-only TESTS="TestEveryEvent TestEventDocs TestEventsUsed TestEventsCovered TestEventRegistry"
+      EVIDENCE: 2026-12-23, exit 0. The new write event, its causes and generated documentation agree.
+- [x] [p2] The complete repository test suite passes on the Mac with only the two documented filesystem skips.
+      CHECK: make test
+      EVIDENCE: 2026-12-23, exit 0. The two unsupported filename fixtures skipped only on their macOS refusal errors.
+- [x] [p2] Statement coverage of prompt_files_api.go is at least 85 percent.
+      CHECK: make test TESTARGS="-coverprofile=build/cover.out" >/dev/null && awk -F'[: ]' 'NR>1 && $1 ~ /prompt_files_api\.go$/ {n[$1]+=$3; if ($4>0) c[$1]+=$3} END {for (f in n) if (100*c[f]/n[f] < 85) exit 1}' build/cover.out
+      EVIDENCE: 2026-12-23, exit 0. The requested report measured 87.0 percent statement coverage.
+
+Phase 2 fail-first evidence: `TestPromptFilesAPI` was run against the phase 1
+stub and every route subtest answered 501. The combined API, fake-harness and
+history command also failed before the route implementation; it passes above.
+
 # Phase 1 progress: p1-files-core
 
 The coordinator moved verification from the Codespace to the Mac after

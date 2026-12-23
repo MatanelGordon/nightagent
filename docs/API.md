@@ -1,6 +1,6 @@
 # HTTP API
 
-Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also available at the listener root. If configured, include HTTP Basic Auth on app and API requests. JSON mutations require `Content-Type: application/json`.
+Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also available at the listener root. If configured, include HTTP Basic Auth on app and API requests. JSON mutations require `Content-Type: application/json`; prompt-file uploads instead require `application/octet-stream`.
 
 | Method and path | Request and response |
 | --- | --- |
@@ -17,7 +17,10 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | PUT /api/prompts/{name} | Send `{"content":"...","original":"..."}`. Use an empty original for creation; set the old name for an edit or rename. Renaming carries its `<stem>.files` folder and returns 409 if the target already has one. |
 | DELETE /api/prompts/{name} | Send `{}` to remove a prompt and its `<stem>.files` folder. |
 | POST /api/prompts/reorder | Send `{"first":"1a-one.md","second":"2a-two.md"}` to swap order numbers and their files folders. |
-| GET, PUT, DELETE /api/prompts/{name}/files/... | Reserved prompt-file routes. This phase returns HTTP 501 `not_implemented`; the file API phase supplies listing, attachment download, upload and deletion. Only PUT on this path may use `application/octet-stream`; every other mutation still requires JSON. |
+| GET /api/prompts/{name}/files | Lists the waiting prompt's files as `{items:[{path,bytes}],count,bytes,issue}`. A refused tree has `issue`; an absent folder is an empty list. |
+| GET /api/prompts/{name}/files/{path...} | Downloads one file as `application/octet-stream` with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`. Links and invalid paths are refused. |
+| PUT /api/prompts/{name}/files/{path...} | Send the file bytes as `application/octet-stream`. The body is staged before the waiting prompt and path are rechecked. Replaces one file, creates real parent folders, answers 413 above `files.max_mb`, and answers 422 `invalid_files` when the resulting folder exceeds a files limit. |
+| DELETE /api/prompts/{name}/files/{path...} | Send `{}` to remove one file. Omit the path to remove the whole files folder. The tree is validated first and links are never followed. |
 | GET /api/settings | Effective saved values, environment override names, restart state, and `harness_presets`. Secrets are masked. The `logs` section and `folders.logs` are the settings of the [log](LOGS.md#settings). |
 | PUT /api/settings | Accepts a partial set of section and key values; returns saved values and `restart_required`. Older `claude.*` names are stored under `harness`; sending both names of one setting is an error. |
 | POST /api/test/harness | Send `{}`. Runs a tiny prompt with the saved settings. Returns the harness name, its answer and latency. `/api/test/claude` still works. |
@@ -41,7 +44,7 @@ The queue is a durable schedule for the next run. Adding an entry copies its exa
 | POST /api/queue | Schedules one upload, waiting file, kept history copy, or linked set of history steps. A waiting or history source carries its prompt files as `files` (`count`, `bytes`, `digest`). A refused folder answers 422 `invalid_files` and stays waiting. Returns HTTP 201 with `entry`, `queue`, and an `ETag`; `dry_run: true` validates and returns HTTP 200 without writing. |
 | GET /api/queue/{id} | Returns one entry plus `content` (null when not UTF-8 or over 8 MiB), `utf8`, `digest`, and parsed `options`. |
 | GET /api/queue/{id}/raw | Downloads the exact bytes as `text/markdown; charset=utf-8`. |
-| GET /api/queue/{id}/files/... | Reserved read-only entry-file routes. This phase returns HTTP 501 `not_implemented`; the file API phase supplies listing and attachment download. |
+| GET /api/queue/{id}/files, /api/queue/{id}/files/{path...} | Lists an entry's copied files or downloads one as an attachment. These routes are read-only. |
 | PUT /api/queue/{id} | Send `{"content":"…","name":"…"}` with either or both fields. The links stay. Returns the changed entry and records `queue.changed`. |
 | DELETE /api/queue/{id} | Send `{}`. Removes the entry and splices its parents into its successor's `after`; returns the queue and records `queue.removed`. |
 | POST /api/queue/import | Send `{"source":""}`. Adds every runnable waiting inbox file by its existing chain and step names, all or nothing, skipping an identical source file already held. Each file is read as `file` reads one, so a file over 8 MiB or saved again while it is read counts as an issue of its chain, as does a name over 200 bytes; `fields` names each file of such a chain, with its own issue where it has one. Returns the entries and records `queue.imported`. |
@@ -96,7 +99,7 @@ These endpoints read the prompts that runs took, from the archive and `run.json`
 | GET /api/history/{run}/{step} | One entry, plus `content` (the text, or null when it is not UTF-8 or is over 8 MiB), `utf8`, `too_large`, `digest` (SHA-256 in hex), `options` (its front matter), `issue` (why it would not run with today's settings, or empty), and its prompt-files manifest when present. |
 | GET /api/history/{run}/{step}/raw | The original bytes, as `Content-Type: text/markdown; charset=utf-8` with `Content-Disposition: attachment`. |
 | POST /api/history/enqueue | Send `{"items":[{"run":"…","step":"…","content":"…","name":"…","source":"…"}],"on_conflict":"fail"}`. All but `run` and `step` are optional; `on_conflict` is `fail` or `rename`. Puts each prompt and its kept files into the inbox for the next start and returns `{"items":[{"run","step","name","source","renamed","edited"}],"failed":null}`. |
-| GET /api/history/{run}/{step}/files/... | Reserved read-only history-file routes. This phase returns HTTP 501 `not_implemented`; the file API phase supplies listing and attachment download. |
+| GET /api/history/{run}/{step}/files, /api/history/{run}/{step}/files/{path...} | Lists a kept step's copied files or downloads one as an attachment. These routes are read-only and answer 410 after `history.keep_days` removes the run's prompt copies. |
 
 An entry:
 
