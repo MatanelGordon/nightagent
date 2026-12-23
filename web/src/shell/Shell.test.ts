@@ -8,7 +8,7 @@ const route: Route = {
   id: 'settings', title: 'Settings', section: 'settings', hash: '#settings', params: {}, unknown: false
 };
 
-const response = (runs: unknown[]) => new Response(JSON.stringify({ runs, healthy: true }), {
+const response = (runs: unknown[], healthy = true) => new Response(JSON.stringify({ runs, healthy }), {
   headers: { 'Content-Type': 'application/json' }
 });
 
@@ -82,5 +82,12 @@ describe('Shell', () => {
 
     expect(await screen.findByText('Service offline')).toBeVisible();
     expect(screen.queryByRole('link', { name: /Open active run/ })).not.toBeInTheDocument();
+  });
+
+  it('marks the service offline when status reports an unhealthy engine', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => response([], false)));
+    render(Shell, { route });
+
+    expect(await screen.findByText('Service offline')).toBeVisible();
   });
 });

@@ -13,7 +13,7 @@
   async function loadStatus() {
     try {
       status = await getStatus();
-      online = true;
+      online = status.healthy;
     } catch {
       status = null;
       online = false;
