@@ -120,6 +120,33 @@ lint_report() {
 # touch a file, so each tool keeps a baseline of the problems main already has,
 # in scripts/lint/baseline/<tool>.tsv, as lines "count<TAB>path<TAB>rule".
 #
+# lint_baseline TOOL prints the baseline that this run counts. By default it is
+# the one at the merge base, so a change cannot add or raise its own allowance:
+# a new baseline counts once it is merged, and lowering one never fails. With
+# --all, and in the change that adds the lint scripts (its merge base has none),
+# it is the file in the working tree.
+lint_baseline() {
+  local path="scripts/lint/baseline/$1.tsv"
+  if [ -n "$LINT_MERGE_BASE" ] && git cat-file -e "$LINT_MERGE_BASE:scripts/lint/lib.sh" 2>/dev/null; then
+    # A tool that the merge base has no baseline for has no allowance.
+    git show "$LINT_MERGE_BASE:$path" 2>/dev/null || true
+  elif [ -f "$LINT_ROOT/$path" ]; then
+    cat "$LINT_ROOT/$path"
+  fi
+}
+
+# lint_baseline_note TOOL says on stderr which baseline counts, when that is not
+# simply the file in the working tree.
+lint_baseline_note() {
+  local path="scripts/lint/baseline/$1.tsv"
+  [ -n "$LINT_MERGE_BASE" ] || return 0
+  if ! git cat-file -e "$LINT_MERGE_BASE:scripts/lint/lib.sh" 2>/dev/null; then
+    echo "lint $1: the merge base has no lint scripts, so the baseline of this checkout counts" >&2
+  elif [ "$(lint_baseline "$1")" != "$(cat "$LINT_ROOT/$path" 2>/dev/null)" ]; then
+    echo "lint $1: the baseline of the merge base counts; changes to $path count once they are merged" >&2
+  fi
+}
+
 # lint_ratchet TOOL reads findings on stdin, one per line as
 # "path<TAB>rule<TAB>message", and prints the findings beyond what the baseline
 # allows for each path and rule. It returns 1 when it printed any.
@@ -139,19 +166,22 @@ lint_ratchet() {
     echo "lint $tool: baseline written ($(wc -l <"$file" | tr -d ' ') entries)"
     return 0
   fi
+  lint_baseline_note "$tool"
   [ -n "$findings" ] || return 0
-  local new
-  new=$(printf '%s\n' "$findings" | awk -F'\t' -v base="$file" '
+  local new base
+  base=$(mktemp)
+  lint_baseline "$tool" >"$base"
+  new=$(printf '%s\n' "$findings" | awk -F'\t' -v base="$base" '
     BEGIN { while ((getline line < base) > 0) { split(line, f, "\t"); allow[f[2] "\t" f[3]] = f[1] } }
     { key = $1 "\t" $2; seen[key]++; if (seen[key] > allow[key]) print $1 ": " $2 ": " $3 }')
+  rm -f "$base"
   [ -z "$new" ] && return 0
   printf '%s\n' "$new"
   return 1
 }
 
-# lint_baselined TOOL PATH RULE succeeds when the baseline allows RULE in PATH,
-# so a formatter can leave an old unformatted file alone under --fix.
+# lint_baselined TOOL PATH [RULE] succeeds when the baseline that counts allows
+# RULE, or any rule, in PATH, so a formatter can leave an old file alone under --fix.
 lint_baselined() {
-  local file="$LINT_ROOT/scripts/lint/baseline/$1.tsv"
-  [ -f "$file" ] && awk -F'\t' -v p="$2" -v r="$3" '$2 == p && $3 == r {found = 1} END {exit !found}' "$file"
+  lint_baseline "$1" | awk -F'\t' -v p="$2" -v r="${3:-}" '$2 == p && (r == "" || $3 == r) {found = 1} END {exit !found}'
 }

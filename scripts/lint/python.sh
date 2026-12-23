@@ -29,15 +29,10 @@ if [ ${#files[@]} -eq 0 ]; then
   exit 0
 fi
 
-# in_baseline PATH succeeds when the baseline excuses PATH for any rule.
-in_baseline() {
-  [ -f scripts/lint/baseline/python.tsv ] && awk -F'\t' -v p="$1" '$2 == p {found = 1} END {exit !found}' scripts/lint/baseline/python.tsv
-}
-
-# --fix rewrites the files the baseline does not already excuse.
+# --fix rewrites the files the baseline does not already excuse, for any rule.
 if [ "$LINT_FIX" = 1 ]; then
   for file in "${files[@]}"; do
-    if in_baseline "$file"; then continue; fi
+    if lint_baselined python "$file"; then continue; fi
     "$ruff" check --quiet --no-cache --fix "$file" || true
     "$ruff" format --quiet --no-cache "$file"
   done

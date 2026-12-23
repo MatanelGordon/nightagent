@@ -29,7 +29,7 @@ Builds are offline: `-mod=vendor`, `GOPROXY=off`, `GOTOOLCHAIN=local`. Run build
 | Test the lint scripts   | `make lint-test`                      |
 | Event docs              | `make event-docs`                     |
 
-Linters exist for Go, shell, Python, Dockerfiles, workflows and JavaScript, plus a secret scan. They work as a ratchet: a change fails only on problems beyond `scripts/lint/baseline/<tool>.tsv`. Do not raise a baseline. Do not reformat files you do not need to change.
+Linters exist for Go, shell, Python, Dockerfiles, workflows and JavaScript, plus a secret scan. They work as a ratchet: a change fails only on problems beyond `scripts/lint/baseline/<tool>.tsv` as it is at the merge base, so raising it in a change lets nothing through. Do not raise a baseline. Do not reformat files you do not need to change.
 
 ## Conventions
 

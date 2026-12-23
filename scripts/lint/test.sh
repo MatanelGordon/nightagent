@@ -6,7 +6,9 @@
 #   scanned repository's own .gitleaks.toml, .gitleaksignore and gitleaks:allow comments hide nothing;
 #   commits that the repository does not have are an error, not a clean scan;
 # - the allowlist of .gitleaks.toml lets the made-up keys of the tests through, and a real-shaped key in
-#   the same files is found.
+#   the same files is found;
+# - the ratchet counts the baseline of the merge base, so a change cannot add or raise its own
+#   allowance, while lowering or removing an entry passes.
 # The keys it plants are random and made here, and it prints none of them: gitleaks runs with --redact.
 # run.sh does not run this file as a linter.
 set -euo pipefail
@@ -115,6 +117,72 @@ dashes=-----
 } >>"$fakes/scrub_test.go"
 commit "$fakes" 'real-shaped keys beside the planted ones'
 scan_fakes 1 'leaks found: 3([^0-9]|$)' "a real-shaped key beside the made-up ones is found"
+
+# --- the ratchet and the baseline of the merge base
+# A repository with lib.sh and a fake tool, which reports each line "BAD" of a .txt file as rule bad.
+ratchet=$work/ratchet
+mkdir -p "$ratchet/scripts/lint/baseline"
+git init -q -b main "$ratchet"
+cp "$here/lib.sh" "$ratchet/scripts/lint/"
+cat >"$ratchet/scripts/lint/fake.sh" <<'TOOL'
+#!/usr/bin/env bash
+. "$(dirname "$0")/lib.sh"
+findings() {
+  local file line
+  lint_files '\.txt$' | while IFS= read -r file; do
+    while IFS= read -r line; do
+      if [ "$line" = BAD ]; then printf '%s\tbad\ta bad line\n' "$file"; fi
+    done <"$file"
+  done
+}
+status=0
+findings | lint_ratchet fake || status=1
+lint_report fake "$status"
+TOOL
+chmod +x "$ratchet/scripts/lint/fake.sh"
+printf 'ok\nBAD\nBAD\n' >"$ratchet/old.txt"
+printf '2\told.txt\tbad\n' >"$ratchet/scripts/lint/baseline/fake.tsv"
+commit "$ratchet" main
+git -C "$ratchet" checkout -q -b change
+
+# ratcheted NAME WANT runs the fake tool against main and checks its exit status.
+ratcheted() {
+  local status=0
+  (cd "$ratchet" && LINT_BASE=main scripts/lint/fake.sh) >"$work/ratchet.log" 2>&1 || status=$?
+  equals "$1" "$status" "$2"
+  if [ "$status" != "$2" ]; then show "$work/ratchet.log"; fi
+}
+baseline=$ratchet/scripts/lint/baseline/fake.tsv
+printf 'ok\nBAD\nBAD\nok\n' >"$ratchet/old.txt"
+ratcheted "the old problems of a changed file pass" 0
+printf 'ok\nBAD\nBAD\nBAD\n' >"$ratchet/old.txt"
+ratcheted "a new problem in an old file fails" 1
+printf '3\told.txt\tbad\n' >"$baseline"
+ratcheted "a change that raises its own baseline still fails" 1
+has "the ratchet says which baseline counts" 'baseline of the merge base counts' "$work/ratchet.log"
+printf 'ok\n' >"$ratchet/old.txt"
+printf 'BAD\n' >"$ratchet/new.txt"
+printf '2\told.txt\tbad\n1\tnew.txt\tbad\n' >"$baseline"
+ratcheted "a change that adds an entry for its new problem still fails" 1
+rm "$ratchet/new.txt"
+printf 'ok\nBAD\n' >"$ratchet/old.txt"
+printf '1\told.txt\tbad\n' >"$baseline"
+ratcheted "a change that fixes a problem and lowers the baseline passes" 0
+printf 'ok\nBAD\nBAD\nok\nok\n' >"$ratchet/old.txt"
+: >"$baseline"
+ratcheted "a change that removes an entry passes while main allows it" 0
+git -C "$ratchet" checkout -q -- .
+# The change that adds the lint scripts has no baseline at its merge base to count.
+git -C "$ratchet" checkout -q --orphan bare
+git -C "$ratchet" rm -rq --cached scripts
+rm -rf "$ratchet/scripts.keep" && mv "$ratchet/scripts" "$ratchet/scripts.keep"
+commit "$ratchet" 'before the lint scripts'
+git -C "$ratchet" branch -q -f main
+mv "$ratchet/scripts.keep" "$ratchet/scripts"
+printf 'ok\nBAD\nBAD\nok\n' >"$ratchet/old.txt"
+printf '2\told.txt\tbad\n' >"$baseline"
+ratcheted "the change that adds the lint scripts counts its own baseline" 0
+has "the ratchet says why it counts this checkout's baseline" 'has no lint scripts' "$work/ratchet.log"
 
 if [ "$failures" -gt 0 ]; then
   echo "lint test: $failures check(s) failed" >&2
