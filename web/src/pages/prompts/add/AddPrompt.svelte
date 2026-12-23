@@ -63,7 +63,7 @@
     name = '';
     uploadContent = '';
     historyRun = route.run ?? '';
-    historySteps = (route.steps ?? '').split(',').filter(Boolean);
+    historySteps = historyStepNames(route.steps ?? '', route.history === 'history-list');
     picked = new Set();
     scheduling = true;
     error = '';
@@ -85,6 +85,16 @@
       newChain = false;
     }
     if (origin && newChain) void validateChoice();
+  }
+
+  function historyStepNames(value: string, serialized: boolean) {
+    if (!serialized) return value.split(',').filter(Boolean);
+    try {
+      const names = JSON.parse(value);
+      return Array.isArray(names) && names.every((name) => typeof name === 'string') ? names : [];
+    } catch {
+      return [];
+    }
   }
 
   function graphLanes(state: QueueState, ownChain: boolean): ChainLane[] {

@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseHash } from '../../lib/router';
+import { runAgainHash } from '../run/presentation';
 import PromptsPage from './PromptsPage.svelte';
 
 const revision = 'aaaaaaaaaaaaaaaa';
@@ -95,6 +97,30 @@ describe('PromptsPage', () => {
     expect(posts.slice(0, -1).every(([, init]) => JSON.parse(String(init?.body)).dry_run === true)).toBe(true);
     expect(JSON.parse(String(posts.at(-1)?.[1]?.body)).dry_run).toBe(false);
     expect(new Headers(posts.at(-1)?.[1]?.headers).get('If-Match')).toBe(`"${revision}"`);
+  });
+
+  it('keeps every run-again step name intact through the Add prompt route', async () => {
+    const names = ['1a-fix,tests.md', '2a-percent%.md', '3a-hash#.md', '4a-space name.md', '5a-שלום.md'];
+    const route = parseHash(runAgainHash({ id: '2026-12-21_2239' }, names.map((name) => ({ name }))));
+
+    render(PromptsPage, { props: { params: route.params, poll: false } });
+    await screen.findByRole('heading', { name: 'Add a prompt' });
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+
+    const post = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body)).history_steps).toEqual({ run: '2026-12-21_2239', steps: names });
+  });
+
+  it('keeps old comma-separated run-again links working', async () => {
+    const names = ['1a-old.md', '2a-space name.md'];
+    const encoded = names.map(encodeURIComponent).join(',');
+    const route = parseHash(`#prompts/add/history/2026-12-21_2239/${encoded}`);
+
+    render(PromptsPage, { props: { params: route.params, poll: false } });
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+
+    const post = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body)).history_steps).toEqual({ run: '2026-12-21_2239', steps: names });
   });
 
   it('carries a file dropped on the Queue tab into the Add flow', async () => {

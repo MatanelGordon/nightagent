@@ -40,6 +40,7 @@ describe('parseHash', () => {
     ['#prompts/history/2026-12-21_2239/1a-budget.md', { tab: 'history', run: '2026-12-21_2239', step: '1a-budget.md' }],
     ['#prompts/add', { tab: 'add' }],
     ['#prompts/add/waiting/team%20share/notes%2Fa.md', { tab: 'add', source: 'team share', name: 'notes/a.md' }],
+    ['#prompts/add/history-list/2026-12-21_2239/%5B%221a-fix%2Ctests.md%22%2C%222a-%25%23%20%D7%A9%D7%9C%D7%95%D7%9D.md%22%5D', { tab: 'add', history: 'history-list', run: '2026-12-21_2239', steps: '["1a-fix,tests.md","2a-%# שלום.md"]' }],
     ['#prompts/add/history/2026-12-21_2239/1a.md,2a.md', { tab: 'add', run: '2026-12-21_2239', steps: '1a.md,2a.md' }]
   ])('maps %s to the Prompts page with %o', (hash, params) => {
     expect(parseHash(hash)).toMatchObject({ id: 'prompts', section: 'prompts', unknown: false, params });

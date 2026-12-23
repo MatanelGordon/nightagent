@@ -12,7 +12,10 @@ export type HistoryRun = Run & {
 };
 
 export function runAgainHash(run: Pick<Run, 'id'>, steps: Array<Pick<RunStep, 'name'>>) {
-  return `#prompts/add/history/${encodeURIComponent(run.id)}/${steps.map((step) => encodeURIComponent(step.name)).join(',')}`;
+  const names = steps.map((step) => step.name);
+  const route = names.some((name) => name.includes(',')) ? 'history-list' : 'history';
+  const selected = route === 'history-list' ? encodeURIComponent(JSON.stringify(names)) : names.map(encodeURIComponent).join(',');
+  return `#prompts/add/${route}/${encodeURIComponent(run.id)}/${selected}`;
 }
 
 export function historyRemovedReason(run: Run): string {

@@ -41,6 +41,8 @@ const definitions: RouteDefinition[] = [
   { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(history)\/([^/]+)$/, params: ['tab', 'run'] },
   { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(history)\/([^/]+)\/([^/]+)$/, params: ['tab', 'run', 'step'] },
   { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(add)\/waiting\/([^/]+)\/([^/]+)$/, params: ['tab', 'source', 'name'] },
+  // New run-again links serialize their step list; the history route below keeps old links working.
+  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(add)\/(history-list)\/([^/]+)\/([^/]+)$/, params: ['tab', 'history', 'run', 'steps'] },
   // steps: one step name, or several joined by commas (each encoded on its own), for history_steps.
   { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(add)\/history\/([^/]+)\/([^/]+)$/, params: ['tab', 'run', 'steps'] },
   { id: 'schedules', title: 'Schedules', section: 'schedules', pattern: /^schedules$/ },
