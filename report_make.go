@@ -266,15 +266,42 @@ func attentionText(text string) string {
 	return strings.ToLower(strings.Join(strings.Fields(text), " "))
 }
 
-// reportSummary removes only attention text that repeats harness stderr from a
-// done step. Other follow-up, including approvals and human checks, stays.
+func suppressibleHarnessDiagnostic(text string) bool {
+	text = strings.TrimSpace(text)
+	lower := strings.ToLower(text)
+	if strings.Contains(lower, "approv") || strings.Contains(lower, "human check") || strings.Contains(lower, "human review") {
+		return false
+	}
+	if strings.HasPrefix(lower, "[") {
+		if end := strings.IndexByte(lower, ']'); end > 1 && !strings.ContainsAny(lower[1:end], " \t") {
+			return true
+		}
+	}
+	for _, prefix := range []string{"warning", "deprecated"} {
+		if lower == prefix {
+			return true
+		}
+		if !strings.HasPrefix(lower, prefix) {
+			continue
+		}
+		for _, next := range lower[len(prefix):] {
+			return strings.ContainsRune(":-–— ", next)
+		}
+	}
+	return false
+}
+
+// reportSummary removes only recognized, non-actionable harness diagnostics
+// from a done step. Other follow-up, including approvals and human checks, stays.
 func reportSummary(status string, data summary, warnings []string) summary {
 	if status != "done" || len(warnings) == 0 {
 		return data
 	}
 	fromStderr := make(map[string]bool, len(warnings))
 	for _, warning := range warnings {
-		fromStderr[attentionText(warning)] = true
+		if suppressibleHarnessDiagnostic(warning) {
+			fromStderr[attentionText(warning)] = true
+		}
 	}
 	title := attentionText(data.Title)
 	if fromStderr[title] {

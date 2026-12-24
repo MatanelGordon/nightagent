@@ -89,6 +89,138 @@ func testModelBody(t *testing.T, e *engine, body string) string {
 	return string(encoded)
 }
 
+func modelCredentialBody(t *testing.T, id, url string, token *string, testID string) string {
+	t.Helper()
+	fields := map[string]any{"url": url, "model": "saved-model"}
+	if token != nil {
+		fields["token"] = *token
+	}
+	value := map[string]any{"id": id, "kind": "openai", "name": "Saved model", "uses": []string{}, "fields": fields}
+	if testID != "" {
+		value["test_id"] = testID
+	}
+	encoded, err := json.Marshal(value)
+	must(t, err)
+	return string(encoded)
+}
+
+func modelCredentialEngine(t *testing.T, id, url string) *engine {
+	t.Helper()
+	if id == defaultModelID {
+		return modelsAPIEngine(t, "report:\n  url: "+url+"\n  model: saved-model\n  token: saved-model-token\n")
+	}
+	return modelsAPIEngine(t, "models:\n  - id: "+id+"\n    kind: openai\n    url: "+url+"\n    model: saved-model\n    token: saved-model-token\n")
+}
+
+func TestModelsChangedURLRequiresExplicitToken(t *testing.T) {
+	for _, id := range []string{defaultModelID, "lab"} {
+		for _, secret := range []struct {
+			name  string
+			token *string
+		}{
+			{name: "omitted"},
+			{name: "masked", token: func() *string { value := maskedSecret; return &value }()},
+		} {
+			t.Run(id+"/"+secret.name, func(t *testing.T) {
+				oldRequests, newRequests := []modelTestRequest{}, []modelTestRequest{}
+				oldServer := modelTestServer(t, &oldRequests)
+				newServer := modelTestServer(t, &newRequests)
+				e := modelCredentialEngine(t, id, oldServer.URL)
+				body := modelCredentialBody(t, id, newServer.URL, secret.token, "")
+				status, _, answer, _ := modelRequest(t, e, http.MethodPost, "/api/models/test", body, "")
+				if status != http.StatusConflict || answer["code"] != "credentials_required" || len(newRequests) != 0 {
+					t.Fatalf("changed URL test = %d, %v, requests %v", status, answer, newRequests)
+				}
+
+				token := "saved-model-token"
+				explicit := modelCredentialBody(t, id, newServer.URL, &token, "")
+				status, _, tested, raw := modelRequest(t, e, http.MethodPost, "/api/models/test", explicit, "")
+				testID, _ := tested["test_id"].(string)
+				if status != http.StatusOK || testID == "" {
+					t.Fatalf("explicit token test = %d: %s", status, raw)
+				}
+				body = modelCredentialBody(t, id, newServer.URL, secret.token, testID)
+				status, _, answer, _ = modelRequest(t, e, http.MethodPut, "/api/models/"+id, body, modelTag(t, e))
+				if status != http.StatusConflict || answer["code"] != "credentials_required" {
+					t.Fatalf("changed URL save = %d, %v", status, answer)
+				}
+				stored, ok := e.pending.modelNamed(id)
+				if !ok || stored.URL != oldServer.URL || stored.Token != token {
+					t.Fatalf("saved model changed after refusal: %+v", stored)
+				}
+				status, _, _, raw = modelRequest(t, e, http.MethodPut, "/api/models/"+id, modelCredentialBody(t, id, newServer.URL, &token, testID), modelTag(t, e))
+				if status != http.StatusOK {
+					t.Fatalf("explicit token save = %d: %s", status, raw)
+				}
+				stored, ok = e.pending.modelNamed(id)
+				if !ok || stored.URL != newServer.URL || stored.Token != token {
+					t.Fatalf("saved model after explicit token = %+v", stored)
+				}
+			})
+		}
+	}
+}
+
+func TestModelsChangedURLAllowsExplicitEmptyToken(t *testing.T) {
+	for _, id := range []string{defaultModelID, "lab"} {
+		t.Run(id, func(t *testing.T) {
+			oldRequests, newRequests := []modelTestRequest{}, []modelTestRequest{}
+			oldServer := modelTestServer(t, &oldRequests)
+			newServer := modelTestServer(t, &newRequests)
+			e := modelCredentialEngine(t, id, oldServer.URL)
+			empty := ""
+			body := modelCredentialBody(t, id, newServer.URL, &empty, "")
+			status, _, answer, raw := modelRequest(t, e, http.MethodPost, "/api/models/test", body, "")
+			testID, _ := answer["test_id"].(string)
+			if status != http.StatusOK || testID == "" {
+				t.Fatalf("empty token test = %d: %s", status, raw)
+			}
+			for _, request := range newRequests {
+				if request.Authorization != "" {
+					t.Fatalf("empty token sent authorization %q", request.Authorization)
+				}
+			}
+			body = modelCredentialBody(t, id, newServer.URL, &empty, testID)
+			status, _, _, raw = modelRequest(t, e, http.MethodPut, "/api/models/"+id, body, modelTag(t, e))
+			if status != http.StatusOK {
+				t.Fatalf("empty token save = %d: %s", status, raw)
+			}
+			stored, ok := e.pending.modelNamed(id)
+			if !ok || stored.URL != newServer.URL || stored.Token != "" {
+				t.Fatalf("saved model = %+v", stored)
+			}
+		})
+	}
+}
+
+func TestModelsUnchangedURLOmittedToken(t *testing.T) {
+	for _, id := range []string{defaultModelID, "lab"} {
+		t.Run(id, func(t *testing.T) {
+			requests := []modelTestRequest{}
+			server := modelTestServer(t, &requests)
+			e := modelCredentialEngine(t, id, server.URL)
+			body := modelCredentialBody(t, id, server.URL, nil, "")
+			status, _, answer, raw := modelRequest(t, e, http.MethodPost, "/api/models/test", body, "")
+			if status != http.StatusOK || answer["test_id"] == nil {
+				t.Fatalf("unchanged URL test = %d: %s", status, raw)
+			}
+			for _, request := range requests {
+				if request.Authorization != "Bearer saved-model-token" {
+					t.Fatalf("retained token authorization = %q", request.Authorization)
+				}
+			}
+			status, _, _, raw = modelRequest(t, e, http.MethodPut, "/api/models/"+id, body, modelTag(t, e))
+			if status != http.StatusOK {
+				t.Fatalf("unchanged URL save = %d: %s", status, raw)
+			}
+			stored, ok := e.pending.modelNamed(id)
+			if !ok || stored.URL != server.URL || stored.Token != "saved-model-token" {
+				t.Fatalf("saved model = %+v", stored)
+			}
+		})
+	}
+}
+
 func TestModelsAPI(t *testing.T) {
 	requests := []modelTestRequest{}
 	server := modelTestServer(t, &requests)

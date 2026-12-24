@@ -171,11 +171,11 @@ A model item has this shape:
 }
 ```
 
-Create and replace bodies are `{id,kind,name,uses,fields,test_id}`. `test_id` may be left out when the connection did not change. Secret fields return as `"••••••••"`; sending the mask keeps the saved token. An environment-locked field ignores the submitted value and preserves the file. The built-in `default` item writes its `fields` to `report.*`; its entry in `models` stores only its name and uses.
+Create and replace bodies are `{id,kind,name,uses,fields,test_id}`. `test_id` may be left out when the connection did not change. Secret fields return as `"••••••••"`; sending the mask or leaving `token` out keeps the saved token when the URL is unchanged. An environment-locked field ignores the submitted value and preserves the file. The built-in `default` item writes its `fields` to `report.*`; its entry in `models` stores only its name and uses.
 
 Giving a use to a model removes it from its previous model. A successful POST or PUT returns `{item,items,etag,moved}`. Each move is `{use,from}`. DELETE returns `{items,etag,moved}`. Model mutations require one current ETag in `If-Match`; a missing tag answers 428 `precondition_required`, and an old tag answers 412 `revision_changed`. The tag changes at restart and cannot be used to test token guesses.
 
-`POST /api/models/test` accepts the create or replace body without `If-Match`. It returns HTTP 200 with `ok`, a plain `message`, `latency_ms`, and `test_id` only on success. A pass lasts 10 minutes, can be used once, is lost at restart, and matches the effective ID, kind, URL, model ID and token. A new model or changed connection answers 409 `model_test_required` without it. A masked saved token cannot be sent to a changed URL; an environment token can go only to a URL that is unchanged or environment-locked. Those cases answer 409 `credentials_required`.
+`POST /api/models/test` accepts the create or replace body without `If-Match`. It returns HTTP 200 with `ok`, a plain `message`, `latency_ms`, and `test_id` only on success. A pass lasts 10 minutes, can be used once, is lost at restart, and matches the effective ID, kind, URL, model ID and token. A new model or changed connection answers 409 `model_test_required` without it. When a saved token's URL changes, send the token again or send an explicit empty token; a mask or omitted `token` answers 409 `credentials_required`. An environment token can go only to a URL that is unchanged or environment-locked.
 
 Deleting a model with locked environment fields answers 409 `locked_by_environment`. For `default`, the lock applies to its URL, model ID or token. Tokens are masked in every answer and in `settings.changed` records.
 
