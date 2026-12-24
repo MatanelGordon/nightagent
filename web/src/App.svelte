@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import type { ComponentType } from 'svelte';
   import { createHashRouter, type RouteID } from './lib/router';
+  import { installUILog } from './lib/uilog';
   import IconSprite from './lib/ui/IconSprite.svelte';
   import LogsPage from './pages/logs/LogsPage.svelte';
   import LogsRunPage from './pages/logs/LogsRunPage.svelte';
@@ -37,7 +38,8 @@
 
   onMount(() => {
     router.start();
-    return () => router.stop();
+    const uninstallUILog = installUILog();
+    return () => { uninstallUILog(); router.stop(); };
   });
 </script>
 
