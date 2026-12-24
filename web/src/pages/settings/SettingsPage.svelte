@@ -6,10 +6,10 @@
   import Button from '../../lib/ui/Button.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
-  import Popover from '../../lib/ui/Popover.svelte';
   import { helpFor, keysFor, labelFor, sections, type SectionID, type SettingsValues } from './metadata';
   import ModelsSettings from './ModelsSettings.svelte';
   import SourcesSettings from './SourcesSettings.svelte';
+  import SettingFieldLabel from './SettingFieldLabel.svelte';
 
   type Preset = { name: string; command: string[]; resume_command: string[]; resume_args: string[]; unattended?: string };
   type SettingsResponse = { values: SettingsValues; environment: Record<string, string>; harness_presets: Preset[]; restart_required?: boolean };
@@ -252,7 +252,7 @@
             {#if section === 'harness' && data.harness_presets.length}<div class="mt-5"><span class="label">Fill in a harness</span><div class="mt-1 flex flex-wrap gap-2">{#each data.harness_presets as preset}<button type="button" class="btn" on:click={() => applyPreset(preset)}>{preset.name}</button>{/each}</div></div>{/if}
             <div class="mt-6 grid gap-5 desk:grid-cols-2">{#each keysFor(draft, section) as key}
               {@const value = valueIn(draft, key)}{@const savedValue = valueIn(saved, key)}{@const locked = !!data.environment[key] || key === 'recurring.scripts_enabled'}{@const help = helpFor(key)}
-              <div class:desk:col-span-2={isList(key, savedValue) || String(key).includes('pattern')} class="min-w-0"><div class="flex min-h-6 items-center gap-1"><label class="label" for={`setting-${key.replace('.', '-')}`}>{labelFor(key)}</label>{#if help}<Popover label={`About ${labelFor(key)}`} title={labelFor(key)} text={help} />{/if}{#if locked}<span class="ml-auto text-[11px] text-faint">Locked</span>{/if}</div>
+              <div class:desk:col-span-2={isList(key, savedValue) || String(key).includes('pattern')} class="min-w-0"><SettingFieldLabel id={`setting-${key.replace('.', '-')}`} label={labelFor(key)} {help}>{#if locked}<span class="ml-auto text-[11px] text-faint">Locked</span>{/if}</SettingFieldLabel>
                 {#if key === 'folders.schedule_by_name'}<button id={`setting-${key.replace('.', '-')}`} data-key={key} type="button" role="switch" aria-checked={value === true} aria-label={labelFor(key)} aria-invalid={fieldError?.key === key ? 'true' : undefined} disabled={locked} class="group -ml-1.5 mt-1 inline-grid h-9 w-11 place-items-center rounded-ctl" on:click={() => inputValue(key, '', value !== true)}><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button>
                 {:else if typeof savedValue === 'boolean'}<input id={`setting-${key.replace('.', '-')}`} data-key={key} type="checkbox" checked={value === true} aria-invalid={fieldError?.key === key ? 'true' : undefined} disabled={locked} class="mt-2 size-5" on:change={(event) => inputValue(key, '', event.currentTarget.checked)}>
                 {:else}<input id={`setting-${key.replace('.', '-')}`} data-key={key} class="input mt-1 font-mono" type={key === 'report.token' || key === 'server.password' ? 'password' : typeof savedValue === 'number' ? 'number' : 'text'} value={shown(value, key)} readonly={locked} aria-readonly={locked} aria-invalid={fieldError?.key === key ? 'true' : undefined} on:input={(event) => inputValue(key, event.currentTarget.value)}>{/if}

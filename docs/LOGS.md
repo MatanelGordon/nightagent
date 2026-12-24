@@ -291,7 +291,7 @@ If no model has **Logs inquiry**, Ask is off and links to Settings › LLM model
 
 <table>
   <tr>
-    <td width="70%"><img src="screenshots/logs-chat-desktop.png" alt="The chat: why a step failed, with its lookups and a link to the failed command"></td>
+    <td width="70%"><img src="screenshots/logs-chat-desktop.png" alt="The chat: why a step failed, with its lookups and a link to the row it used"></td>
     <td width="30%"><img src="screenshots/logs-chat-phone.png" alt="The chat on a phone"></td>
   </tr>
 </table>
