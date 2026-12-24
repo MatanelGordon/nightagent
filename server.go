@@ -249,21 +249,15 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		e.filesAPI(w, r, "prompt", parts[1:])
 		return
 	}
+	if len(parts) == 1 && parts[0] == "runs" && r.Method == "POST" {
+		e.postRuns(w, r)
+		return
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	s := e.s
 	key := strings.Join(parts, "/")
 	switch {
-	case key == "runs" && r.Method == "POST":
-		run, err := e.trigger("manual", time.Now())
-		if err != nil {
-			apiError(w, 409, err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(201)
-		respond(w, run)
-		return
 	case len(parts) == 4 && parts[0] == "runs" && parts[3] == "copy" && r.Method == "POST":
 		var input struct{}
 		if err := readScheduleBody(w, r, &input); err != nil {
