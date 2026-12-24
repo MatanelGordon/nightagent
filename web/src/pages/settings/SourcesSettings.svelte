@@ -5,6 +5,7 @@
     SourceClientError, getSources, reorderSources, updateSource,
     type Source, type SourceDraft, type SourceList, type SourceMutation
   } from '../../lib/sources';
+  import { notify, resolve } from '../../lib/notices';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -24,8 +25,6 @@
   let list: SourceList | null = null;
   let loading = true;
   let error = '';
-  let actionError = '';
-  let rereadFailed = false;
   let sheet: { source: Source | null } | null = null;
   let switchingOff: { source: Source; queued: string[] | null; note?: string } | null = null;
   let removing: Source | null = null;
@@ -48,23 +47,27 @@
   async function readAgain() {
     if (busy) return;
     busy = true;
-    try { await reload(); actionError = ''; rereadFailed = false; }
-    catch (reason) { actionError = `The sources could not be read: ${problemText(reason)}.`; rereadFailed = true; }
+    try { await reload(); resolve('action:sources'); }
+    catch (reason) {
+      notify({ tone: 'error', text: 'The sources could not be read. Try again.', detail: actionDetail(reason), key: 'action:sources', action: { label: 'Read again', run: () => { void readAgain(); } } });
+    }
     finally { busy = false; }
   }
   // After a conflict notSaved reads the list again and answers with the source as it is now, if it is still there.
   async function notSaved(reason: unknown, source: Source): Promise<{ live?: Source; note: string } | null> {
     const code = reason instanceof SourceClientError ? reason.code : '';
-    if (!['revision_changed', 'precondition_required', 'invalid_order', 'not_found'].includes(code)) { actionError = `Not saved: ${problemText(reason)}.`; return null; }
+    if (!['revision_changed', 'precondition_required', 'invalid_order', 'not_found'].includes(code)) {
+      notify({ tone: 'error', text: 'The source was not saved. Try again.', detail: actionDetail(reason), key: 'action:sources' });
+      return null;
+    }
     try {
       const latest = await reload();
       const live = latest.items.find((item) => item.id === source.id);
       const note = `Not saved: the sources changed elsewhere. ${live ? changeNote(source, live, latest) : `${source.name} was removed.`}`;
-      actionError = `${note} The list was read again${live ? '; look again, then try once more' : ''}.`;
+      notify({ tone: 'error', text: `The source was not saved because the list changed elsewhere.${live ? ' Look again, then try once more.' : ''}`, detail: note, key: 'action:sources' });
       return { live, note };
     } catch (again) {
-      actionError = `Not saved: the sources changed elsewhere, and the list could not be read again: ${problemText(again)}.`;
-      rereadFailed = true;
+      notify({ tone: 'error', text: 'The source was not saved, and the latest list could not be read.', detail: actionDetail(again), key: 'action:sources', action: { label: 'Read again', run: () => { void readAgain(); } } });
       return null;
     }
   }
@@ -75,7 +78,7 @@
 
   function begin() {
     if (busy || !list) return false;
-    busy = true; actionError = ''; rereadFailed = false; toast = null;
+    busy = true; toast = null;
     return true;
   }
   const withItem = (current: SourceList, result: SourceMutation, item: Source): SourceList =>
@@ -89,6 +92,7 @@
     try {
       const result = await updateSource({ ...draftFrom(source), ...patch }, list.etag);
       list = withItem(list, result, result.item ?? { ...source, ...patch });
+      resolve('action:sources');
       toast = { text: done };
       return null;
     } catch (reason) { return await notSaved(reason, source); }
@@ -128,6 +132,7 @@
     try {
       const result = await reorderSources(order.map((item) => item.id), list.etag);
       list = { ...list, etag: result.etag, items: result.items ?? [...list.items.filter((item) => item.builtin), ...order] };
+      resolve('action:sources');
       toast = { text: `Order saved: ${source.name} is now ${offset < 0 ? 'above' : 'below'} ${other.name}.` };
       await tick();
       const arrows = [...root.querySelectorAll<HTMLButtonElement>('button[data-move]')].filter((button) => button.dataset.move === source.id && !button.disabled);
@@ -164,6 +169,8 @@
   $: items = list?.items ?? [];
   $: movable = items.filter((source) => !source.builtin);
   $: down = items.filter((source) => healthOf(source) === 'down');
+
+  function actionDetail(reason: unknown) { return problemText(reason); }
 </script>
 
 <div bind:this={root} class="min-w-0">
@@ -171,7 +178,6 @@
   {:else if error}<div class="mt-5 rounded-panel border border-bad/40 bg-bad/10 p-4" role="alert"><p class="font-semibold">The sources could not be read.</p><p class="mt-1 break-words text-muted">{error}. Nothing was changed.</p><div class="mt-3"><Button label="Try again" onclick={load} /></div></div>
   {:else if list}
     <div class="mt-5 flex flex-wrap items-start gap-3"><p class="min-w-[220px] flex-1 text-muted">You schedule a file from any of them, and its answer goes back to where it came from.</p>{#if items.length > 1}<button type="button" class="btn-primary" data-add-source on:click={() => open(null)}><Icon name="plus" />Add source</button>{/if}</div>
-    {#if actionError}<div class="mt-4 flex flex-wrap items-center gap-3 rounded-panel border border-bad/40 bg-bad/10 p-3 text-bad" role="alert"><p class="min-w-[200px] flex-1 break-words">{actionError}</p>{#if rereadFailed}<Button label="Read again" onclick={readAgain} />{/if}</div>{/if}
     {#each down as source (source.id)}<div class="mt-4 flex flex-wrap items-center gap-3 rounded-panel border border-bad/40 bg-bad/10 p-3"><p class="min-w-[200px] flex-1 break-words"><b>{source.name} is down.</b>{#if source.status.last_error}{' '}{problemText(source.status.last_error)}.{/if}{#if source.schedule_by_name}{' '}The next start skips it if it is still down.{/if}</p><button type="button" class="btn" aria-label={`Look into ${source.name}`} on:click={() => open(source)}>Look into it</button></div>{/each}
     {#if items.length === 1}
       <Empty title="Prompts come from the share only" description="Add another shared folder or an S3 bucket, and its files show up under Prompts › Waiting. Nothing changes for the share."><div class="mt-4"><button type="button" class="btn-primary" data-add-source on:click={() => open(null)}><Icon name="plus" />Add source</button></div></Empty>

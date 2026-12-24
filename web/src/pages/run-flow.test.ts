@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import NoticeHost from '../lib/notices/NoticeHost.svelte';
+import { dismiss, notices } from '../lib/notices';
+import '../lib/flow/FlowCanvas.svelte'; globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
 import RunPage from './run/RunPage.svelte';
 import { graphForRun } from './run/graph';
 import RunsPage from './runs/RunsPage.svelte';
@@ -40,7 +44,12 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => { window.location.hash = ''; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  for (const notice of get(notices)) dismiss(notice.id);
+  window.location.hash = '';
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('run-flow pages', () => {
   it('lays out joined runs by graph depth and keeps older runs in chain order', () => {
@@ -82,12 +91,13 @@ describe('run-flow pages', () => {
 
   it('Tonight renders loading, empty, error and real run data', async () => {
     const pending = new Promise<Response>(() => undefined);
+    render(NoticeHost);
     const view = render(TonightPage, { fetcher: vi.fn(() => pending), poll: false });
     expect(screen.getByRole('status')).toHaveTextContent('Loading tonight');
     await view.rerender({ fetcher: fetcher({ ...status, runs: [] }), poll: false });
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Ready for the first run'));
     await view.rerender({ fetcher: fetcher(undefined, false), poll: false });
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('service unavailable'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Tonight could not be updated. Try again or check the Logs page.'));
     await view.rerender({ fetcher: fetcher(), poll: false });
     await waitFor(() => expect(screen.getByRole('link', { name: '2026-12-21_2239' })).toBeVisible());
     expect(screen.getByText('Needs attention')).toBeVisible();

@@ -52,6 +52,6 @@
       {/each}
     </div>
   {/if}
-  <p class="chat-problem mt-2 text-bad" role="status" hidden={!entry.problem}>{entry.problem}{#if entry.settings} <a class="text-info hover:underline" href="#settings">Open the Report model settings</a>{/if}</p>
+  <p class="chat-problem mt-2 text-bad" role="status" hidden={!entry.problem}>{entry.problem}{#if entry.settings} <a class="text-info hover:underline" href="#settings/models">Open LLM models</a>{/if}</p>
   <p class="chat-usage mt-3 text-[11.5px] text-faint">{entry.usage}</p>
 </li>

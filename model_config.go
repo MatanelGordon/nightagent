@@ -45,15 +45,15 @@ type modelKind struct {
 var modelKinds = []modelKind{{
 	Name: "openai", Label: "OpenAI-compatible endpoint",
 	Fields: []modelField{
-		{Key: "url", Label: "URL", Type: "url", Default: "", Required: true},
-		{Key: "model", Label: "Model ID", Type: "text", Default: "", Required: true},
-		{Key: "token", Label: "Token", Type: "text", Default: "", Secret: true},
-		{Key: "context_window", Label: "Context window", Type: "number", Default: 64000},
-		{Key: "reserved_output", Label: "Reserved output", Type: "number", Default: 4096},
-		{Key: "reasoning_effort", Label: "Reasoning effort", Type: "choice", Choices: []string{"", "none", "minimal", "low", "medium", "high", "xhigh"}, Default: ""},
-		{Key: "temperature", Label: "Temperature", Type: "decimal", Default: 0.2},
-		{Key: "request_timeout", Label: "Request timeout", Type: "duration", Default: "2m"},
-		{Key: "chars_per_token", Label: "Characters per token", Type: "decimal", Default: 3.0},
+		{Key: "url", Label: "URL", Help: "Include http:// or https:// and any API base path.", Type: "url", Default: "", Required: true},
+		{Key: "model", Label: "Model ID", Help: "The name the endpoint expects, such as qwen/qwen3.", Type: "text", Default: "", Required: true},
+		{Key: "token", Label: "Token", Help: "Leave empty when no bearer credential is needed. A saved secret stays masked.", Type: "text", Default: "", Secret: true},
+		{Key: "context_window", Label: "Context window", Help: "Tokens available to input and output together.", Type: "number", Default: 64000},
+		{Key: "reserved_output", Label: "Reserved output", Help: "Tokens held back for the response.", Type: "number", Default: 4096},
+		{Key: "reasoning_effort", Label: "Reasoning effort", Help: "Empty uses the provider default.", Type: "choice", Choices: []string{"", "none", "minimal", "low", "medium", "high", "xhigh"}, Default: ""},
+		{Key: "temperature", Label: "Temperature", Help: "From 0 to 2.", Type: "decimal", Default: 0.2},
+		{Key: "request_timeout", Label: "Request timeout", Help: "How long one call may take.", Type: "duration", Default: "2m"},
+		{Key: "chars_per_token", Label: "Characters per token", Help: "Used to estimate prompt size before sending.", Type: "decimal", Default: 3.0},
 	},
 }}
 

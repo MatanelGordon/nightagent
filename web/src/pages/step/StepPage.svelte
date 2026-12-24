@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import LiveLogViewer from '../../lib/logview/LiveLogViewer.svelte';
   import type { LogConnector } from '../../lib/logview/types';
-  import { notify, resolve } from '../../lib/notices';
+  import { actionErrorDetail, notify, resolve } from '../../lib/notices';
   import Timeline from '../../lib/timeline/Timeline.svelte';
   import {
     controlStep, documentURL, elapsed, formatClock, formatInstant, getRoutedRun, isTerminal, isTime,
@@ -71,10 +71,12 @@
       appliedVersion = request;
       run = next;
       step = next?.steps.find((item) => item.name === name) ?? null;
-      error = ''; loading = false;
+      error = ''; loading = false; resolve('load:step');
     } catch (caught) {
       if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request; error = caught instanceof Error ? caught.message : String(caught); loading = false;
+      appliedVersion = request; loading = false;
+      if (step) notify({ tone: 'error', text: 'The step could not be updated. Try again or check the Logs page.', key: 'load:step' });
+      else error = caught instanceof Error ? caught.message : String(caught);
     }
   }
 
@@ -85,10 +87,11 @@
     try {
       const latest = await getRoutedRun(id, fetcher);
       if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request; run = latest; step = latest?.steps.find((item) => item.name === name) ?? null; error = ''; loading = false;
+      appliedVersion = request; run = latest; step = latest?.steps.find((item) => item.name === name) ?? null; error = ''; loading = false; resolve('load:step');
     } catch (caught) {
       if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request; error = caught instanceof Error ? caught.message : String(caught); loading = false;
+      appliedVersion = request; loading = false;
+      notify({ tone: 'error', text: 'The step could not be updated. Try again or check the Logs page.', key: 'load:step' });
     }
   }
 
@@ -102,17 +105,17 @@
   async function act(action: 'cancel' | 'retry' | 'rerun' | 'report') {
     if (!step) return;
     const noticeKey = `${action}-step:${runID}:${step.name}`;
-    const text = action === 'cancel'
+    const text = action === 'report'
+      ? 'The report could not be generated. Try again or check the Logs page.'
+      : action === 'cancel'
       ? 'The step could not be canceled. Try again or check the Logs page.'
       : action === 'rerun'
         ? 'The step could not be rerun. Try again or check the Logs page.'
         : 'The step could not be retried. Try again or check the Logs page.';
     busy = action;
-    if (action === 'report') error = '';
-    try { await controlStep(runID, step.name, action, fetcher); if (action !== 'report') resolve(noticeKey); confirmAction = ''; await refresh(); }
+    try { await controlStep(runID, step.name, action, fetcher); resolve(noticeKey); confirmAction = ''; await refresh(); }
     catch (caught) {
-      if (action === 'report') error = caught instanceof Error ? caught.message : String(caught);
-      else notify({ tone: 'error', text, key: noticeKey });
+      notify({ tone: 'error', text, detail: actionErrorDetail(caught), key: noticeKey });
     }
     finally { busy = ''; }
   }
@@ -180,7 +183,6 @@
   {:else if !step || !run}
     <h1 class="sr-only">{title}</h1>{#if error}<div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>{:else}<Empty title="Step unavailable" description="This step could not be found."><a class="btn-quiet" href="#runs">View runs</a></Empty>{/if}
   {:else}
-    {#if error}<p class="mb-4 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">{error}</p>{/if}
     <header class="grid gap-y-2 border-b border-line pb-5 desk:grid-cols-[minmax(0,max-content)_minmax(0,1fr)_auto] desk:items-center desk:gap-x-3">
       <h1 class="min-w-0 break-all font-mono text-[18px] font-medium tracking-tight" title={step.name}>{step.name}</h1>
       <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><Status state={stepState(step.status)} /><span class="text-[12px] text-faint">Attempt <span class="font-mono text-muted">{step.attempts}</span>{#if maximumAttempts !== undefined} of <span class="font-mono text-muted">{maximumAttempts}</span>{/if}</span></p>
@@ -211,7 +213,7 @@
         {#if tab === 'log'}
           <div role="tabpanel" aria-label="Log" tabindex="0" class="mt-4"><LiveLogViewer run={run.id} step={step.name} finished={isTerminal(step.status)} attempts={Math.max(1, step.attempts)} currentAttempt={Math.max(1, step.attempts)} {connect} /></div>
         {:else if tab === 'answer'}
-          <div role="tabpanel" aria-label="Answer" tabindex="0" class="mt-5 max-w-[68ch]">{#if answerLoading}<p role="status" class="text-muted">Loading answer</p>{:else if answerError}<p role="alert" class="text-bad">{answerError}</p>{:else if answer}<pre class="whitespace-pre-wrap font-sans text-[14px] leading-[1.7] text-fg">{answer}</pre>{:else}<p role="status" class="text-muted">No final answer was stored.</p>{/if}</div>
+          <div role="tabpanel" aria-label="Answer" tabindex="0" class="mt-5 max-w-[68ch]">{#if answerLoading}<p role="status" class="text-muted">Loading answer</p>{:else if answerError}<div role="alert"><p class="text-bad">{answerError}</p><Button label="Try again" variant="quiet" onclick={loadAnswer} /></div>{:else if answer}<pre class="whitespace-pre-wrap font-sans text-[14px] leading-[1.7] text-fg">{answer}</pre>{:else}<p role="status" class="text-muted">No final answer was stored.</p>{/if}</div>
         {:else if tab === 'report'}
           <div role="tabpanel" aria-label="Report" tabindex="0" class="mt-4">{#if step.report === 'ready'}<div class="mb-2 flex items-center justify-between gap-3"><p class="text-[12px] text-faint">The report follows live updates.</p><a href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="btn-quiet"><Icon name="open" />Open full page</a></div><iframe src={reportURL} title={`Report for ${step.name}`} class="block h-[72vh] w-full rounded-panel border border-line bg-ink-950"></iframe>{:else}<p role="status" class="py-8 text-muted">{step.report === 'queued' || step.report === 'generating' ? 'The report is being written' : 'No report is available for this step.'}</p>{/if}</div>
         {:else}

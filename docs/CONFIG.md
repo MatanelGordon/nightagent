@@ -9,7 +9,7 @@ Every YAML key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`. For example,
 3. YAML file.
 4. Built-in defaults.
 
-The Settings page has a tab for each section of the YAML file, and an "i" next to each setting that explains it. **Save settings** saves the changes in all tabs.
+The Settings page groups related values and shows an "i" when a setting needs an explanation. **Save settings** saves the changes in all tabs.
 
 The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. Run now starts immediately and uses the next occurrence of each configured cutoff time. Running processes keep the configuration they started with.
 

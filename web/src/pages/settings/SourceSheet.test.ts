@@ -1,6 +1,8 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { get } from 'svelte/store';
+import { dismiss, notices } from '../../lib/notices';
 import SourcesSettings from './SourcesSettings.svelte';
 import { goBack, visit } from '../../lib/ui/test-history';
 import { json, lab, MASK, service, share, team } from './source-test-data';
@@ -9,6 +11,7 @@ let server: ReturnType<typeof service>;
 const user = userEvent.setup();
 
 beforeEach(() => {
+  get(notices).forEach((notice) => dismiss(notice.id));
   server = service([share, team, lab]);
   vi.stubGlobal('fetch', server.fetcher);
 });
@@ -215,7 +218,7 @@ describe('while a save is under way', () => {
     answer({ error: 'offline' }, 500);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByText('Depot was added.')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Read again' })).toBeVisible();
+    await waitFor(() => expect(get(notices)[0]).toMatchObject({ tone: 'error', text: 'The sources could not be read. Try again.', detail: 'offline', action: { label: 'Read again' } }));
   });
 });
 

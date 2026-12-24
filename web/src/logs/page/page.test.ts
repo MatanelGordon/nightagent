@@ -243,8 +243,11 @@ describe('Logs list', () => {
     await view.rerender({ db, count: 0, loading: false, error: '', selected: null, onselect: vi.fn(), emptyTitle: 'No rows match', emptyAction: 'Clear filters' });
     expect(screen.getByRole('heading', { name: 'No rows match' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Clear filters' })).toBeVisible();
-    await view.rerender({ db, count: 0, loading: false, error: 'The stream stopped.', selected: null, onselect: vi.fn() });
+    const retry = vi.fn();
+    await view.rerender({ db, count: 0, loading: false, error: 'The stream stopped.', selected: null, onselect: vi.fn(), onretry: retry });
     expect(screen.getByRole('alert')).toHaveTextContent('The stream stopped.');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalledOnce();
   });
 
   it('redraws rows when a filter revision keeps the same count', async () => {

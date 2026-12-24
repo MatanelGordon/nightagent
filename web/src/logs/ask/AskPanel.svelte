@@ -36,11 +36,11 @@
   let suggestedFor = -1;
   let offs: Array<() => void> = [];
 
-  type ChatInfo = { ready?: boolean; host?: string; model?: string; reason?: string };
+  type ChatInfo = { ready?: boolean; code?: string; host?: string; model?: string; reason?: string };
   let infoValue = page.info?.chat as ChatInfo | undefined;
   $: info = infoValue || {};
   $: unavailable = info.ready === false;
-  $: host = info.host ? `Your question and excerpts of the loaded rows go to the report model at ${info.host}${info.model ? ` (${info.model})` : ''}. Answers link the rows they used.` : 'Questions go to the report model. Answers link the rows they used.';
+  $: host = info.host ? `Your question and excerpts of the loaded rows go to the Logs inquiry model at ${info.host}${info.model ? ` (${info.model})` : ''}. Answers link the rows they used.` : 'Questions go to the Logs inquiry model. Answers link the rows they used.';
   $: if (open) void suggest();
 
   const count = (value: number, word: string) => `${value.toLocaleString('en-US')} ${word}${value === 1 ? '' : 's'}`;
@@ -177,7 +177,7 @@
     </header>
     <div class="chat-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4" data-chat-scroll use:follow>
       {#if unavailable}
-        <p class="chat-off text-bad">{info.reason || 'Ask is not available.'} <a class="text-info hover:underline" href="#settings">Open the Report model settings</a></p>
+        <p class="chat-off text-bad">{info.code === 'no_model' ? 'Ask is off.' : info.reason || 'Ask is not available.'} <a class="text-info hover:underline" href="#settings/models">Choose a model for Logs inquiry</a></p>
       {:else}
         <p class="chat-host text-[12px] leading-snug text-faint">{host}</p>
         {#if suggestions.length}<div class="chat-suggest mt-3 flex flex-wrap gap-1.5" aria-label="Suggested questions">{#each suggestions as suggestion}<button type="button" class="chat-suggestion chip" data-chat="suggestion" on:click={() => ask(suggestion)}>{suggestion}</button>{/each}</div>{/if}

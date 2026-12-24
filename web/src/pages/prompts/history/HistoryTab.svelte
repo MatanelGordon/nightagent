@@ -6,6 +6,7 @@
   // onschedule: opens Add a prompt at step 2 with these kept copies as the file
   // (scheduling S13; several steps go to history_steps).
   import { onMount } from 'svelte';
+  import { notify, resolve } from '../../../lib/notices';
   import { storedSource, sourceLabel } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
   import Button from '../../../lib/ui/Button.svelte';
@@ -49,7 +50,6 @@
   let rename = '';
   let retryInShare = false;
   let sourceFilter: string | null = null;
-  let toast: { names: string[]; source: string }[] | null = null;
   // runFilter: #prompts/history/<run> lists only that run (Choose… under Run again). A details
   // route (run and step) keeps the filter it was opened from.
   let runFilter = '';
@@ -85,9 +85,12 @@
       keepDays = result.keep_days;
       retentionIssue = result.retention_issue || '';
       listError = '';
+      resolve('load:history');
       selected = new Set([...selected].filter((key) => items.some((item) => historyKey(item) === key && item.prompt === 'kept')));
     } catch (reason) {
-      listError = (await historyProblem(reason)).message;
+      const message = (await historyProblem(reason)).message;
+      if (items.length) notify({ tone: 'error', text: 'Prompt history could not be updated. Try again or check the Logs page.', key: 'load:history' });
+      else listError = message;
     } finally {
       loading = false;
       loadingMore = false;
@@ -182,7 +185,18 @@
           const place = storedSource(item.source);
           places.set(place, [...places.get(place) ?? [], item.name || item.step]);
         }
-        toast = [...places].map(([source, names]) => ({ source, names }));
+        for (const [source, names] of places) {
+          const label = sourceLabel(source, sources);
+          notify({
+            tone: 'success',
+            text: `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} waiting${sources.length || source ? ` in ${label}` : ''}.`,
+            key: `history-put-back:${source}`,
+            link: {
+              href: sources.length || source ? `#prompts/waiting${source ? `/${encodeURIComponent(source)}` : ''}` : '#prompts',
+              label: places.size > 1 ? `Open ${label}` : 'Open waiting prompts'
+            }
+          });
+        }
       }
       if (result.failed) {
         const retry = refs[result.failed.index];
@@ -235,7 +249,6 @@
   {/if}
 
   {#if retentionIssue}<p class="mt-3 rounded-ctl border border-warn/30 bg-warn/10 p-3 text-warn" role="alert">Prompt retention is paused: {retentionIssue}</p>{/if}
-  {#if listError}<p class="mt-3 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">{listError}</p>{/if}
   {#if actionProblem}
     <div class="mt-3 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">
       <p>{actionProblem.message}</p>
@@ -253,6 +266,8 @@
 
   {#if loading}
     <p class="py-12 text-center text-muted" role="status">Loading prompt history…</p>
+  {:else if listError && !items.length}
+    <div class="mt-3 rounded-ctl border border-bad/30 bg-bad/10 p-3" role="alert"><p class="text-bad">{listError}</p><Button label="Try again" variant="quiet" onclick={() => load(true)} /></div>
   {:else if !items.length && !listError}
     <Empty title={query || status ? 'No matching prompts' : 'No prompt history yet'} description={query || status ? 'Try another search or filter.' : keepDays === 0 ? 'Prompts appear here after a run takes them, for as long as you keep them.' : `Prompts appear here after a run takes them, for ${keepDays} days (Settings › History).`} />
   {:else}
@@ -291,11 +306,3 @@
   ref={detailRef} {detail} {sources} problem={detailProblem} loading={detailLoading} {busy}
   onclose={closeDetails} onschedule={(ref, content) => schedule([ref], content)} onputback={(ref) => putBack([ref])}
 />
-
-{#if toast}
-  <div class="float fixed right-4 top-16 z-50 flex max-w-[min(380px,calc(100vw-2rem))] items-center gap-3 px-3 py-2" role="status" aria-label="Put back complete">
-    <i class="dot bg-ok" aria-hidden="true"></i>
-<div class="min-w-0 flex-1 space-y-1">{#each toast as { names, source } (source)}<p><span class="font-mono">{names.join(', ')}</span> {names.length === 1 ? 'is' : 'are'} waiting{sources.length || source ? ` in ${sourceLabel(source, sources)}` : ''}. <a class="text-accent hover:underline" href={sources.length || source ? `#prompts/waiting${source ? `/${encodeURIComponent(source)}` : ''}` : '#prompts'}>{toast.length > 1 ? `Open ${sourceLabel(source, sources)}` : 'Open waiting prompts'}</a></p>{/each}</div>
-    <button class="btn-icon" type="button" aria-label="Dismiss message" on:click={() => toast = null}><Icon name="x" /></button>
-  </div>
-{/if}

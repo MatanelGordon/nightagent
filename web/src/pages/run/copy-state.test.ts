@@ -1,6 +1,9 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import NoticeHost from '../../lib/notices/NoticeHost.svelte';
+import { dismiss, notices } from '../../lib/notices';
 import { clock } from '../../lib/format';
 import type { Publish, Source } from '../../lib/sources';
 import StepPage from '../step/StepPage.svelte';
@@ -87,7 +90,11 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}')));
 });
-afterEach(() => { window.location.hash = ''; vi.unstubAllGlobals(); });
+afterEach(() => {
+  for (const notice of get(notices)) dismiss(notice.id);
+  window.location.hash = '';
+  vi.unstubAllGlobals();
+});
 
 describe('copies on the Run page', () => {
   const table = () => screen.findByRole('table');
@@ -110,19 +117,21 @@ describe('copies on the Run page', () => {
     expect(screen.queryByText(/could not be copied to Lab yet/)).toBeNull();
   });
 
-  it('keeps the reason of a refused Copy now beside its step', async () => {
+  it('shows a fixed notice when Copy now is refused', async () => {
     const user = userEvent.setup();
+    render(NoticeHost);
     copy = () => { sources = [share, { ...lab, enabled: false }]; return { status: 409, body: { error: 'Lab is switched off. Switch it on first.', code: 'source_off' } }; };
     window.location.hash = '#run/r1';
     render(RunPage, { props: { fetcher, poll: false } });
     await user.click(await screen.findByRole('button', { name: 'Copy the answer of 2a-lab.md now' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Lab is switched off. Switch it on first.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The answer could not be copied. Try again or check the Logs page.');
     await waitFor(() => expect(screen.getAllByText('Waits · Lab is off')[0]).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: /Copy the answer/ })).toBeNull();
   });
 
   it('offers one Copy now under the step on a phone, and moves it when the width changes', async () => {
     const user = userEvent.setup();
+    render(NoticeHost);
     let wide = false;
     const listeners = new Set<() => void>();
     vi.stubGlobal('matchMedia', () => ({
@@ -139,7 +148,7 @@ describe('copies on the Run page', () => {
     expect(button.closest('td')).toBe(link.closest('td'));
     expect(screen.getAllByText(/^Copy failed/)).toHaveLength(1);
     await user.click(button);
-    expect(await screen.findByRole('alert')).toHaveTextContent('The copy is already running.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The answer could not be copied. Try again or check the Logs page.');
     expect(asked('/api/runs/r1/2a-lab.md/copy')).toHaveLength(1);
     expect(window.location.hash).toBe('#run/r1');
     wide = true;
@@ -151,6 +160,7 @@ describe('copies on the Run page', () => {
 
   it('keeps a running Copy now, and its refusal, when the phone is turned meanwhile', async () => {
     const user = userEvent.setup();
+    render(NoticeHost);
     let wide = false, release: () => void = () => undefined;
     const listeners = new Set<() => void>();
     vi.stubGlobal('matchMedia', () => ({
@@ -171,7 +181,7 @@ describe('copies on the Run page', () => {
     await waitFor(() => expect(within(screen.getByRole('table')).getByRole('columnheader', { name: 'Source' })).toBeInTheDocument());
     expect(screen.getByRole('button', name)).toBeDisabled();
     release();
-    expect(await screen.findByRole('alert')).toHaveTextContent('The copy is already running.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The answer could not be copied. Try again or check the Logs page.');
     await waitFor(() => expect(screen.getByRole('button', name)).toBeEnabled());
   });
 
