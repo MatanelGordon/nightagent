@@ -26,6 +26,12 @@ describe('Logs list virtualizer', () => {
     expect(top + rendered * rowHeight).toBe(height - rowHeight);
   });
 
+  it('starts at the origin when every row is rendered, also if the list is less than a row taller than its box', () => {
+    const list = { count: 16, first: 0, rendered: 16, rowHeight, viewportHeight: 544 };
+    expect(virtualWindowTop({ ...list, scrollTop: 0, place: 0 })).toBe(0);
+    expect(virtualWindowTop({ ...list, scrollTop: 32, place: 32 / rowHeight })).toBe(0);
+  });
+
   it('returns the origin for an empty list and a single row', () => {
     expect(virtualWindowTop({ count: 0, first: 0, rendered: 0, rowHeight, scrollTop: 0, viewportHeight, place: 0 })).toBe(0);
     expect(virtualWindowTop({ count: 1, first: 0, rendered: 1, rowHeight, scrollTop: 0, viewportHeight, place: 0 })).toBe(0);

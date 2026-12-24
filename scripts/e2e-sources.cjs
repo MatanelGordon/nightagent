@@ -263,6 +263,23 @@ async function main() {
     await page.goto(runPage);
     await seen(page, /Copy failed/);
     await shot('run-failed');
+    // On a phone the button stands under the step, and the row's link does not take the tap.
+    await page.setViewportSize({width: 390, height: 844});
+    await page.waitForFunction(() => {
+      const button = document.querySelector('button[aria-label^="Copy the answer"]');
+      return button?.closest('td')?.querySelector('a[href^="#step/"]');
+    });
+    assert.equal(await copyNow.count(), 1, 'a phone has more than one Copy now for a step');
+    const box = await copyNow.boundingBox();
+    assert.ok(box.width >= 44 && box.height >= 44, 'Copy now is too small: ' + JSON.stringify(box));
+    assert.equal(await overflows(page), false, 'the run page overflows at 390 px');
+    const asked = page.waitForResponse((response) => response.url().endsWith('/copy'));
+    await copyNow.click();
+    assert.equal((await asked).status(), 202);
+    assert.equal(page.url(), runPage, 'the tap opened the step');
+    await page.setViewportSize({width: 1280, height: 900});
+    await seen(page, /^Tried 2 times/);
+    assert.equal(await copyNow.count(), 1, 'the table has more than one Copy now for a step');
     await rm(outputs);
     await mkdir(outputs);
     await copyNow.click();
@@ -276,10 +293,41 @@ async function main() {
     );
   };
 
+  // List and details end above the window's edge, however many rows the filters take; a low window scrolls instead.
+  const listFillsWindow = async (state) => {
+    for (const [width, height] of [
+      [1280, 900],
+      [1440, 900],
+      [1280, 600],
+    ]) {
+      await page.setViewportSize({width, height});
+      const boxes = [await page.getByRole('grid', {name: 'Log rows'}).locator('..').boundingBox()];
+      const details = page.getByRole('dialog', {name: /^Details of row/});
+      if (await details.count()) boxes.push(await details.boundingBox());
+      const place = JSON.stringify({state, width, height, boxes});
+      for (const box of boxes) {
+        const end = Math.round(box.y + box.height + (await page.evaluate(() => scrollY)));
+        if (height === 900)
+          assert.ok(end <= height && end > height - 40, 'the window is not filled: ' + place);
+        else assert.ok(box.height >= 440, 'list or details are too low: ' + place);
+      }
+    }
+    await page.setViewportSize({width: 390, height: 844});
+    assert.equal(await overflows(page), false, `Logs overflow at 390 px with ${state}`);
+    await page.setViewportSize({width: 1280, height: 900});
+  };
+
   // The log shows which source a row belongs to, and leads to its settings.
   const logs = async () => {
     await page.goto(origin + '/#logs');
     await page.getByRole('columnheader', {name: 'Source', exact: true}).waitFor();
+    await listFillsWindow('every row');
+    // The newest row is not hidden above the edge of a list that is only a little longer than its box.
+    const [box, newest] = await Promise.all([
+      page.locator('.logs-viewport').boundingBox(),
+      page.locator('.logs-viewport [data-place="0"]').boundingBox(),
+    ]);
+    assert.ok(newest.y >= box.y - 1, 'the newest row is hidden: ' + JSON.stringify({box, newest}));
     await shot('logs');
     await page.getByRole('combobox', {name: 'Source', exact: true}).selectOption('archive');
     await page
@@ -289,6 +337,25 @@ async function main() {
       .click();
     await page.getByRole('link', {name: 'Open its settings'}).waitFor();
     await shot('logs-row');
+    await listFillsWindow('an open row');
+    await page.getByRole('button', {name: 'Close details'}).click();
+    await listFillsWindow('no open row');
+    // A message above the filters takes room as well. This one only stands in for it.
+    await page.locator('[data-area=banner]').evaluate((area) => {
+      const message = document.createElement('p');
+      message.id = 'stand-in';
+      message.style.height = '60px';
+      area.append(message);
+    });
+    await listFillsWindow('a banner');
+    await page
+      .getByRole('row')
+      .filter({hasText: /source\./})
+      .first()
+      .click();
+    await listFillsWindow('a banner and an open row');
+    await page.locator('#stand-in').evaluate((message) => message.remove());
+    await page.setViewportSize({width: 1280, height: 900});
     await page.getByRole('link', {name: 'Open its settings'}).click();
     await page.getByRole('button', {name: 'Edit Archive'}).waitFor();
   };

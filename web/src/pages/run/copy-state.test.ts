@@ -110,6 +110,34 @@ describe('copies on the Run page', () => {
     expect(screen.queryByRole('button', { name: /Copy the answer/ })).toBeNull();
   });
 
+  it('offers one Copy now under the step on a phone, and moves it when the width changes', async () => {
+    const user = userEvent.setup();
+    let wide = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', () => ({
+      get matches() { return wide; },
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener)
+    }));
+    copy = () => ({ status: 409, body: { error: 'The copy is already running.', code: 'busy' } });
+    window.location.hash = '#run/r1';
+    const { unmount } = render(RunPage, { props: { fetcher, poll: false } });
+    const name = { name: 'Copy the answer of 2a-lab.md now' };
+    const button = await screen.findByRole('button', name);
+    const link = within(await table()).getByRole('link', { name: '2a-lab.md' });
+    expect(button.closest('td')).toBe(link.closest('td'));
+    expect(screen.getAllByText(/^Copy failed/)).toHaveLength(1);
+    await user.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The copy is already running.');
+    expect(asked('/api/runs/r1/2a-lab.md/copy')).toHaveLength(1);
+    expect(window.location.hash).toBe('#run/r1');
+    wide = true;
+    listeners.forEach((listener) => listener());
+    await waitFor(() => expect(screen.getByRole('button', name).closest('td')).not.toBe(link.closest('td')));
+    unmount();
+    expect(listeners.size).toBe(0);
+  });
+
   it('looks as before with only the share: no column, no state, no request for the sources', async () => {
     steps = [step('1a-share.md')];
     window.location.hash = '#run/r1';
