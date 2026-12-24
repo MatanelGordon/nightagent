@@ -14,6 +14,10 @@
   const tidy = (input: LogFilter): LogFilter => Object.fromEntries(Object.entries(input).filter(([, item]) => Array.isArray(item) ? item.length : item !== '' && item !== null && item !== undefined));
   const same = (a: string[] = [], b: string[] = []) => a.length === b.length && a.every((item) => b.includes(item));
   const number = (value = 0) => value.toLocaleString('en-US');
+  const filterKey = (filter: LogFilter) => JSON.stringify([
+    [...(filter.levels || [])].sort(), [...(filter.events || [])].sort(), filter.run || '', filter.step || '', filter.session || '', filter.schedule || '',
+    filter.source || '', String(filter.from ?? ''), String(filter.to ?? ''), filter.text || '', filter.sql || ''
+  ]);
   const emit = (next: LogFilter) => onchange(withPendingSearch(next));
   const toggleLevel = (level: string) => emit({ ...value, levels: value.levels?.includes(level) ? value.levels.filter((item) => item !== level) : [...(value.levels || []), level] });
   let selectedRun = '';
@@ -26,13 +30,13 @@
   let searchFocused = false;
   let searchTimer: number | undefined;
   let pendingSearchText: string | undefined;
-  let pendingSearchValue: LogFilter | undefined;
+  let pendingSearchKey: string | undefined;
 
   function cancelSearch() {
     if (searchTimer !== undefined) window.clearTimeout(searchTimer);
     searchTimer = undefined;
     pendingSearchText = undefined;
-    pendingSearchValue = undefined;
+    pendingSearchKey = undefined;
   }
 
   function withPendingSearch(next: LogFilter, preserve = true) {
@@ -63,7 +67,7 @@
   function scheduleSearch(text: string) {
     cancelSearch();
     pendingSearchText = text;
-    pendingSearchValue = value;
+    pendingSearchKey = filterKey(value);
     searchTimer = window.setTimeout(() => applySearch(text), 300);
   }
 
@@ -76,7 +80,7 @@
   $: selectedSource = value.source || '';
   $: sourceIDs = [...new Set([...Object.keys(counts.sources), ...(value.source ? [value.source] : [])])].sort();
   $: eventSelection = new Set(value.events || []);
-  $: if (searchTimer !== undefined && value !== pendingSearchValue) cancelSearch();
+  $: if (searchTimer !== undefined && filterKey(value) !== pendingSearchKey) cancelSearch();
   $: if (!searchFocused && searchText !== (value.text || '')) searchText = value.text || '';
 </script>
 

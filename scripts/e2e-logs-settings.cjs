@@ -40,7 +40,26 @@ async function sectionsAndLogs(t, width) {
     await section(name).click();
     await opened(name);
     const fields = page.locator('[data-key]:visible');
-    assert.equal(await page.getByRole('button', {name:/^About /}).count(), await fields.count(), name + ' has a setting without help');
+    const labels = await fields.evaluateAll((items) => items.map((item) => {
+      const label = item.id ? document.querySelector(`label[for="${CSS.escape(item.id)}"]`) : null;
+      return [item.dataset.key, label?.textContent?.trim() || ''];
+    }));
+    assert.deepEqual(
+      labels.filter(([, label]) => !label),
+      [],
+      name + ' has a setting without a label',
+    );
+    const help = page.locator(`#panel-${(await section(name).getAttribute('id')).replace('tab-', '')}`).getByRole('button', {name:/^About /});
+    for (let index = 0, count = await help.count(); index < count; index += 1) {
+      const button = help.nth(index);
+      const title = (await button.getAttribute('aria-label')).replace(/^About /, '');
+      await button.click();
+      const dialog = page.getByRole('dialog', {name: title, exact: true});
+      await dialog.waitFor();
+      assert.notEqual((await dialog.innerText()).trim(), '', title + ' has no help text');
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({state:'detached'});
+    }
     await t.sideways(page);
   }
   await section('Logs').click();

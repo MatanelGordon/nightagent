@@ -110,7 +110,11 @@ module.exports = {
     await page.goto(t.url + '#logs');
     const ask = await openAsk(page);
     await ask.locator('header').getByText('logs-model', {exact: true}).waitFor();
-    await ask.locator('.chat-host').getByText('(logs-model)', {exact: false}).waitFor();
+    const host = ask.locator('.chat-host');
+    await page.waitForFunction(
+      (element) => element.textContent.includes('(logs-model)'),
+      await host.elementHandle(),
+    );
     await t.sideways(page);
 
     await openSettings(t, page);

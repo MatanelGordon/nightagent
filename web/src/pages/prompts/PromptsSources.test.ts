@@ -427,7 +427,7 @@ describe('Scheduling from any source', () => {
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
     await user.click(screen.getByRole('radio', { name: /Keep it waiting/ }));
     expect(screen.getByText(/A dropped file waits in Share\./)).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Keep waiting' }));
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
     await waitFor(() => expect(calls('PUT', '/api/prompts/dropped.md')).toHaveLength(1));
     expect(calls('PUT', /\/api\/sources\//)).toHaveLength(0);
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
@@ -449,7 +449,7 @@ describe('Scheduling from any source', () => {
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
     expect(await screen.findByText('From Lab')).toBeVisible();
     await user.click(screen.getByRole('radio', { name: /Keep it waiting/ }));
-    await user.click(screen.getByRole('button', { name: 'Keep waiting' }));
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
     await waitFor(() => expect(refused).toBe(true));
     await user.click(await screen.findByRole('button', { name: 'Put it in the share instead' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
@@ -497,7 +497,7 @@ describe('Put back with only the share left', () => {
     }];
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
     await user.click(await screen.findByRole('radio', { name: /Keep it waiting/ }));
-    await user.click(screen.getByRole('button', { name: 'Keep waiting' }));
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
     await user.click(await screen.findByRole('button', { name: 'Put it in the share instead' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
   });

@@ -18,24 +18,35 @@
     const from = Number(range.from);
     return Number.isFinite(to) && Math.abs(Date.now() - to) < 60_000 && Math.abs(to - from - DAY) < 60_000 ? 'day' : 'custom';
   };
+  const timeKey = (input: LogRange['from']) => {
+    if (input === null || input === undefined || input === '') return '';
+    const numeric = input instanceof Date ? input.valueOf() : typeof input === 'number' ? input : Date.parse(input);
+    return Number.isFinite(numeric) ? String(numeric) : String(input);
+  };
+  const rangeKey = (range: LogRange) => [
+    timeKey(range.from), timeKey(range.to), range.preset || '', range.zone || '',
+    Number(Boolean(range.app)), Number(Boolean(range.ui)), Number(Boolean(range.allSteps)),
+    [...(range.steps || [])].sort().join('\n')
+  ].join('\0');
   let preset = presetOf(value);
   let start = wallOf(value.from, value.zone || 'UTC');
   let end = wallOf(value.to, value.zone || 'UTC');
   let localSystem = Boolean(value.app);
   let localUI = Boolean(value.ui);
   let localAgent = Boolean(value.allSteps);
-  let lastValue = value;
+  let lastRange = rangeKey(value);
   let validation = '';
 
   $: zone = value.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  $: if (value !== lastValue) {
-    lastValue = value;
+  $: if (rangeKey(value) !== lastRange) {
+    lastRange = rangeKey(value);
     preset = presetOf(value);
     start = wallOf(value.from, zone);
     end = wallOf(value.to, zone);
     localSystem = Boolean(value.app);
     localUI = Boolean(value.ui);
     localAgent = Boolean(value.allSteps);
+    validation = '';
   }
   $: system = localSystem;
   $: ui = localUI;
