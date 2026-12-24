@@ -76,6 +76,11 @@ type logChatSpent struct {
 // browsers together.
 var logChatTurn = make(chan struct{}, 1)
 
+var (
+	logChatTurnTaken    = func() {}
+	logChatTurnReleased = func() {}
+)
+
 // logChatMemory is what the chat learned about the model server. It is kept
 // until the settings change, which gives the engine new settings.
 var logChatMemory struct {
@@ -189,7 +194,11 @@ func (e *engine) logChat(w http.ResponseWriter, r *http.Request) {
 	}
 	select {
 	case logChatTurn <- struct{}{}:
-		defer func() { <-logChatTurn }()
+		logChatTurnTaken()
+		defer func() {
+			<-logChatTurn
+			logChatTurnReleased()
+		}()
 	default:
 		apiError(w, http.StatusConflict, errors.New(logChatBusy))
 		return

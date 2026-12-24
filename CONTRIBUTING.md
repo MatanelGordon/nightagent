@@ -9,7 +9,8 @@ The quickest start is a GitHub Codespace: open the repository, choose **Code →
 Builds never use the network: dependencies are vendored (`vendor/`) and the `Makefile` sets `-mod=vendor`.
 
 ```sh
-make test      # unit and integration tests (about 2 minutes), and a syntax check of the JavaScript
+make test      # unit and integration tests (about 90 seconds), and a syntax check of the JavaScript
+make test-changed # up to 60 reached Go tests, 20 times with the race detector
 make build     # build/nightagent
 make hooks     # optional: run the linters before every commit in this clone
 ```
@@ -28,6 +29,7 @@ make lint-all        # every file
 make fmt             # fix what a formatter can fix, in the files you changed
 make lint TOOLS=go   # one tool: go, shell, python, docker, actions, js, secrets
 make lint-test       # the tests of the lint scripts themselves (scripts/lint/test.sh)
+make test-scripts    # the tests of the test runner and changed-test selector
 ```
 
 The tools are pinned to exact versions with checksums and download into `build/lint-tools` on first use. Every run checks the kept download against its checksum again and takes the tool out of it afresh, so a file that something else left in `build/lint-tools` never runs. Without a network, put the tools on your `PATH` and set `LINT_USE_PATH=1`.
@@ -47,7 +49,7 @@ When a change fixes old problems, lower the baseline with `LINT_BASELINE=update 
 - Add tests for new behaviour, update the docs, and add a line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) for anything a user can see.
 - A new log event needs an entry in `events.go`, a test that causes it and a place that writes it; run `make event-docs` to write `docs/EVENTS.md` again.
 
-These checks run on every pull request to `main`: **Unit tests** and one **Lint** job per tool, including **Lint (secrets)**.
+These checks run on every pull request to `main`: **Unit tests**, **Race tests**, **Changed tests**, and one **Lint** job per tool, including **Lint (secrets)**.
 
 ### Make lint required
 

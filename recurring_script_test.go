@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -13,6 +16,21 @@ import (
 const fridayScript = `const after = Date.parse(process.env.AFTER)
 const hours = new Date(after).getDay() === 5 ? 3 : 1.5
 console.log(new Date(after + hours * 3600000).toISOString())`
+
+func shortenScriptTimeout(t *testing.T) func() {
+	t.Helper()
+	previous := scriptTimeout
+	scriptTimeout = 250 * time.Millisecond
+	restored := false
+	restore := func() {
+		if !restored {
+			scriptTimeout = previous
+			restored = true
+		}
+	}
+	t.Cleanup(restore)
+	return restore
+}
 
 func TestRecurringScriptResults(t *testing.T) {
 	t.Setenv("NIGHTAGENT_SERVER_PASSWORD", "secret")
@@ -90,16 +108,51 @@ func TestRecurringScriptPrintsForever(t *testing.T) {
 
 // The time limit also ends what the script has started.
 func TestRecurringScriptTimeout(t *testing.T) {
-	marker := filepath.Join(t.TempDir(), "alive")
-	source := `require("node:child_process").spawn("sh", ["-c", "sleep 5.5; touch '` + marker + `'"], {stdio: "inherit"}); for (;;) {}`
+	if defaultScriptTimeout != 5*time.Second {
+		t.Fatalf("the product script limit is %s, want 5s", defaultScriptTimeout)
+	}
+	dir := t.TempDir()
+	pidFile, ready, gone := filepath.Join(dir, "pid"), filepath.Join(dir, "ready"), filepath.Join(dir, "gone")
+	must(t, syscall.Mkfifo(ready, 0600))
+	must(t, syscall.Mkfifo(gone, 0600))
+	goneDone := make(chan error, 1)
+	go func() {
+		f, err := os.Open(gone)
+		if err == nil {
+			_, err = io.Copy(io.Discard, f)
+			if closeErr := f.Close(); err == nil {
+				err = closeErr
+			}
+		}
+		goneDone <- err
+	}()
+	previous := scriptTimeoutStarted
+	seamDone := make(chan error, 1)
+	scriptTimeoutStarted = func(cancel context.CancelFunc) {
+		go func() {
+			_, err := os.ReadFile(ready)
+			seamDone <- err
+			cancel()
+		}()
+	}
+	t.Cleanup(func() { scriptTimeoutStarted = previous })
+	hold := `exec 3>"$1"; printf ready >"$2"; sleep 30`
+	source := `const fs = require("node:fs"); fs.writeFileSync(` + strconv.Quote(pidFile) + `, String(process.pid)); require("node:child_process").spawn("sh", ["-c", ` + strconv.Quote(hold) + `, "holder", ` + strconv.Quote(gone) + `, ` + strconv.Quote(ready) + `], {stdio: "inherit"}); for (;;) {}`
 	runner, started := newScriptRunner(), time.Now()
 	_, err := runner.next(context.Background(), runner.live, []byte(source), "UTC", started)
+	if signalErr := <-seamDone; signalErr != nil {
+		t.Fatalf("timeout event: %v", signalErr)
+	}
 	if issue := wantCode(t, err, "script_timeout"); !strings.Contains(issue.Message, "5s") {
 		t.Fatalf("message: %s", issue.Message)
 	}
-	time.Sleep(time.Until(started.Add(6500 * time.Millisecond)))
-	if _, err := os.Stat(marker); err == nil {
-		t.Fatal("a program of the script outlived it")
+	select {
+	case err := <-goneDone:
+		if err != nil {
+			t.Fatalf("wait for script process group: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the script process group kept the FIFO open")
 	}
 }
 

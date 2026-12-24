@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	syncatomic "sync/atomic"
 	"testing"
 	"time"
@@ -205,12 +206,19 @@ func TestLogChatErrorEncoded(t *testing.T) {
 }
 
 // chatTestDeadWriter is a browser connection that is gone: every write fails.
-type chatTestDeadWriter struct{ header http.Header }
+type chatTestDeadWriter struct {
+	header http.Header
+	gone   chan struct{}
+	once   sync.Once
+}
 
-func (w *chatTestDeadWriter) Header() http.Header       { return w.header }
-func (w *chatTestDeadWriter) WriteHeader(int)           {}
-func (w *chatTestDeadWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
-func (w *chatTestDeadWriter) Flush()                    {}
+func (w *chatTestDeadWriter) Header() http.Header { return w.header }
+func (w *chatTestDeadWriter) WriteHeader(int)     {}
+func (w *chatTestDeadWriter) Write([]byte) (int, error) {
+	w.once.Do(func() { close(w.gone) })
+	return 0, errors.New("broken pipe")
+}
+func (w *chatTestDeadWriter) Flush() {}
 
 // TestLogChatAnswerGone: a streamed answer whose browser connection fails stops
 // reading the model server at once (review 2, nemotron-2).
@@ -224,7 +232,7 @@ func TestLogChatAnswerGone(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		for i := 0; i < 200; i++ {
+		for i := 0; i < 2000; i++ {
 			if _, err := fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":\"part %d \"}}]}\n\n", i); err != nil {
 				break
 			}
@@ -239,21 +247,37 @@ func TestLogChatAnswerGone(t *testing.T) {
 		}
 		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
-	t.Cleanup(server.Close)
+	t.Cleanup(func() {
+		server.CloseClientConnections()
+		server.Close()
+	})
 	e, _ := chatTestEngine(t, server.URL, nil)
 	encoded, err := json.Marshal(chatTestAsk("answer", nil))
 	must(t, err)
 	request := httptest.NewRequest("POST", "/api/logs/chat", bytes.NewReader(encoded))
 	request.Header.Set("Content-Type", "application/json")
-	start := time.Now()
-	e.handler().ServeHTTP(&chatTestDeadWriter{header: http.Header{}}, request)
-	if took := time.Since(start); took > 2*time.Second {
-		t.Errorf("the answer went on for %v after the browser was gone; the model server sent %d parts", took, sent.Load())
-	}
+	gone, handled := make(chan struct{}), make(chan struct{})
+	go func() {
+		e.handler().ServeHTTP(&chatTestDeadWriter{header: http.Header{}, gone: gone}, request)
+		close(handled)
+	}()
 	select {
-	case <-left:
-	case <-time.After(2 * time.Second):
-		t.Errorf("the model server was still read after %d parts", sent.Load())
+	case <-gone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the answer did not reach the dead browser")
+	}
+	// Without cancellation the server's 2,000 paced parts take about 40
+	// seconds, so this bound exposes a handler that keeps reading them.
+	deadline := time.After(10 * time.Second)
+	for left != nil || handled != nil {
+		select {
+		case <-left:
+			left = nil
+		case <-handled:
+			handled = nil
+		case <-deadline:
+			t.Fatalf("the model call or handler was still running after %d parts", sent.Load())
+		}
 	}
 }
 
@@ -265,6 +289,13 @@ func TestLogChatAnswerStalled(t *testing.T) {
 	wait := logsWriteWait
 	logsWriteWait = 300 * time.Millisecond
 	t.Cleanup(func() { logsWriteWait = wait })
+	taken, released := make(chan struct{}, 1), make(chan struct{}, 1)
+	previousTaken, previousReleased := logChatTurnTaken, logChatTurnReleased
+	logChatTurnTaken = func() { taken <- struct{}{} }
+	logChatTurnReleased = func() { released <- struct{}{} }
+	t.Cleanup(func() {
+		logChatTurnTaken, logChatTurnReleased = previousTaken, previousReleased
+	})
 	part := strings.Repeat("x", 32<<10)
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/tokenize" {
@@ -292,18 +323,22 @@ func TestLogChatAnswerStalled(t *testing.T) {
 	}
 	_, err = fmt.Fprintf(c, "POST /api/logs/chat HTTP/1.1\r\nHost: nightagent\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s", len(body), body)
 	must(t, err)
-	time.Sleep(time.Second) // the answer is sent until the buffers are full
+	waitFor := func(name string, event <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-event:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("timed out waiting for %s", name)
+		}
+	}
+	waitFor("the chat place", taken)
+	waitFor("the stalled answer", released)
 	notes, err := json.Marshal(chatTestAsk("notes", nil))
 	must(t, err)
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
-		response, err := http.Post(server.URL+"/api/logs/chat", "application/json", bytes.NewReader(notes))
-		must(t, err)
-		response.Body.Close()
-		if response.StatusCode != http.StatusConflict {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("still 409 after 10 s: a browser that stopped reading holds the chat")
-		}
+	response, err := http.Post(server.URL+"/api/logs/chat", "application/json", bytes.NewReader(notes))
+	must(t, err)
+	response.Body.Close()
+	if response.StatusCode == http.StatusConflict {
+		t.Fatal("a browser that stopped reading still holds the chat")
 	}
 }

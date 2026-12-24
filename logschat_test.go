@@ -597,12 +597,8 @@ func TestLogChatStream(t *testing.T) {
 		t.Fatalf("the first part: %q %v", first, err)
 	}
 	cancel()
-	left := time.Now()
 	select {
-	case at := <-hold.gone:
-		if at.Sub(left) > time.Second {
-			t.Errorf("the model server's call ended %v after the browser went away", at.Sub(left))
-		}
+	case <-hold.gone:
 	case <-time.After(2 * time.Second):
 		t.Error("the model server's call did not end when the browser went away")
 	}

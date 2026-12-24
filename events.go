@@ -392,6 +392,18 @@ var (
 // 5. Prompts
 
 var (
+	promptFilesRefused = define(eventDef{Name: "prompt.files_refused", Level: "warn",
+		Meaning: "A prompt's files were refused, so the prompt stayed waiting",
+		Hint:    "Remove the link or the extra files, or raise files.max_mb or files.max_count.",
+		Fields: []fieldDef{
+			field("file", "The prompt whose files were refused"), field("why", "too_large, too_many, too_deep, bad_name, link, special, or unreadable"),
+			field("path?", "The path inside the prompt's files"), field("limit?", "The limit that was crossed"), field("source?", "The waiting-file source; absent for folders.inbox"),
+		}})
+	promptContextUnavailable = define(eventDef{Name: "prompt.context_unavailable", Level: "warn",
+		Meaning: "The shared context folder is unavailable, so prompts start without it",
+		Hint:    "Check folders.context and its permissions.",
+		Fields:  []fieldDef{field("file", "The configured context folder")},
+	})
 	promptSaved = define(eventDef{Name: "prompt.saved", Level: "info",
 		Meaning: "A prompt was created, changed or renamed in the app",
 		Fields: []fieldDef{
@@ -410,18 +422,18 @@ var (
 			field("second", "The second prompt, by its name before"),
 		}})
 	promptSaveFailed = define(eventDef{Name: "prompt.save_failed", Level: "error",
-		Meaning: "A prompt could not be written, renamed or removed",
+		Meaning: "A prompt or its files could not be written, renamed or removed",
 		Hint:    "Check the permissions and free space of the inbox folder.",
 		Fields: []fieldDef{
 			field("file", "The name of the prompt"),
-			field("action", "save, rename, delete or reorder"),
+			field("action", "save, rename, delete, reorder or files"),
 		}})
 	promptKept = define(eventDef{Name: "prompt.kept", Level: "warn",
 		Meaning: "A started prompt stayed in the inbox, so it will run again next time",
 		Hint:    "If it should not run again, remove it from the inbox.",
 		Fields: []fieldDef{
 			field("file", "The name of the prompt"),
-			field("why", "changed: it changed after the run took it; unreadable: it could not be read again; not_removed: it could not be removed"),
+			field("why", "changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed"),
 		}})
 )
 

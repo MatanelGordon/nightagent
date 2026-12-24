@@ -16,12 +16,15 @@ import (
 // (specification 7.2).
 
 const (
-	logReadWindow = 4 << 20          // read before the row of an after
-	logReadSlack  = 10 * time.Minute // a share's clock may differ from NightAgent's
-	logReadPeek   = 64               // of the next line, for Pi's retry
+	defaultLogReadWindow = 4 << 20
+	logReadSlack         = 10 * time.Minute // a share's clock may differ from NightAgent's
+	logReadPeek          = 64               // of the next line, for Pi's retry
 )
 
-var logReadNotExact = false
+var (
+	logReadWindow   int64 = defaultLogReadWindow // read before the row of an after
+	logReadNotExact       = false
+)
 
 // logReadSession reads the rows of one step log.
 type logReadSession struct {
@@ -182,6 +185,7 @@ func (s *logReadSession) read() error {
 		s.ended = true
 		return nil
 	}
+	s.idsOf().observe(line, at, s.lines.offset, long)
 	if waits, err := s.waits(at, ms, long); err != nil || waits {
 		s.ended, s.failed = true, err != nil
 		return err // the next request reads this line again
