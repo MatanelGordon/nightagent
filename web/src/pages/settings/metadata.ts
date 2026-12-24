@@ -31,7 +31,9 @@ const labels: Record<string, string> = {
 };
 
 const help: Record<string, string> = {
+  'schedule.days': 'The days the nightly run starts on. None picked means no nightly run.',
   'schedule.start': 'When the nightly run starts on a 24-hour clock. It takes the prompts scheduled for that run.',
+  'schedule.stop_after': 'The time, on a 24-hour clock, after which no new attempts start. +1 means the next day, which is so whenever it is earlier than Start.',
   'schedule.timezone': 'The nightly rule keeps this zone, so its local start time stays stable across daylight saving time.',
   'budget.max_retries': 'How many more times an ordinary failure is tried. Usage-limit waits do not count.',
   'budget.cutoff': 'When prompts still waiting for a usage limit give up and fail.',

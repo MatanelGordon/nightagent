@@ -22,7 +22,10 @@
   import { guardLeave } from '../../lib/ui/leave-guard';
   import Popover from '../../lib/ui/Popover.svelte';
   import { helpFor, keysFor, labelFor, sections, type SectionID, type SettingsValues } from './metadata';
+  import { daysValue, otherEntries, pickedDays, samePicks } from './schedule-window';
   import SourcesSettings from './SourcesSettings.svelte';
+  import StopAfterField from './StopAfterField.svelte';
+  import WeekdayPicker from './WeekdayPicker.svelte';
 
   type Preset = { name: string; command: string[]; resume_command: string[]; resume_args: string[]; unattended?: string };
   type SettingsResponse = { values: SettingsValues; environment: Record<string, string>; harness_presets: Preset[]; restart_required?: boolean };
@@ -55,6 +58,13 @@
     if (JSON.stringify(value) === JSON.stringify(saved[group]?.[name])) next.delete(key); else next.add(key);
     changed = next;
     message = '';
+  }
+  // Picking the same days as were saved is no change, even when the saved list was in another order.
+  function setDays(key: string, next: unknown[]) {
+    const before = valueIn(saved, key);
+    const same = samePicks(pickedDays(next), pickedDays(before)) && JSON.stringify(otherEntries(next)) === JSON.stringify(otherEntries(before));
+    setValue(key, same ? clone(before) : daysValue(pickedDays(next), otherEntries(next)));
+    error = '';
   }
   function isList(key: string, value: unknown) { return Array.isArray(value) || key === 'budget.exit_codes'; }
   function shown(value: unknown, key: string) {
@@ -254,8 +264,10 @@
             {#if section === 'harness' && data.harness_presets.length}<div class="mt-5"><span class="label">Fill in a harness</span><div class="mt-1 flex flex-wrap gap-2">{#each data.harness_presets as preset}<button type="button" class="btn" on:click={() => applyPreset(preset)}>{preset.name}</button>{/each}</div></div>{/if}
             <div class="mt-6 grid gap-5 desk:grid-cols-2">{#each keysFor(draft, section) as key}
               {@const value = valueIn(draft, key)}{@const savedValue = valueIn(saved, key)}{@const locked = !!data.environment[key] || key === 'recurring.scripts_enabled'}
-              <div class:desk:col-span-2={isList(key, savedValue) || String(key).includes('pattern')} class="min-w-0"><div class="flex min-h-6 items-center gap-1"><label class="label" for={`setting-${key.replace('.', '-')}`}>{labelFor(key)}</label><Popover label={`About ${labelFor(key)}`} title={labelFor(key)} text={helpFor(key)} />{#if locked}<span class="ml-auto text-[11px] text-faint">Locked</span>{/if}</div>
+              <div class:desk:col-span-2={isList(key, savedValue) || String(key).includes('pattern')} class="min-w-0"><div class="flex min-h-6 items-center gap-1">{#if key === 'schedule.days' && Array.isArray(savedValue)}<span class="label" id="setting-schedule-days-label">{labelFor(key)}</span>{:else}<label class="label" for={`setting-${key.replace('.', '-')}`}>{labelFor(key)}</label>{/if}<Popover label={`About ${labelFor(key)}`} title={labelFor(key)} text={helpFor(key)} />{#if locked}<span class="ml-auto text-[11px] text-faint">Locked</span>{/if}</div>
                 {#if key === 'folders.schedule_by_name'}<button id={`setting-${key.replace('.', '-')}`} data-key={key} type="button" role="switch" aria-checked={value === true} aria-label={labelFor(key)} disabled={locked} class="group -ml-1.5 mt-1 inline-grid h-9 w-11 place-items-center rounded-ctl" on:click={() => inputValue(key, '', value !== true)}><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button>
+                {:else if key === 'schedule.days' && Array.isArray(savedValue)}<WeekdayPicker id="setting-schedule-days" labelledby="setting-schedule-days-label" value={value} disabled={locked} onchange={(next) => setDays(key, next)} />
+                {:else if key === 'schedule.stop_after' && typeof savedValue === 'string'}<StopAfterField id="setting-schedule-stop_after" value={shown(value, key)} start={valueIn(draft, 'schedule.start')} {locked} oninput={(text) => inputValue(key, text)} />
                 {:else if typeof savedValue === 'boolean'}<input id={`setting-${key.replace('.', '-')}`} data-key={key} type="checkbox" checked={value === true} disabled={locked} class="mt-2 size-5" on:change={(event) => inputValue(key, '', event.currentTarget.checked)}>
                 {:else}<input id={`setting-${key.replace('.', '-')}`} data-key={key} class="input mt-1 font-mono" type={key === 'report.token' || key === 'server.password' ? 'password' : typeof savedValue === 'number' ? 'number' : 'text'} value={shown(value, key)} readonly={locked} aria-readonly={locked} on:input={(event) => inputValue(key, event.currentTarget.value)}>{/if}
                 {#if data.environment[key]}<p class="help mt-1">Environment · <span class="font-mono">{data.environment[key]}</span></p>{/if}

@@ -277,7 +277,7 @@ schedule:
   timezone: UTC
   days: [Sunday, Monday, Tuesday, Wednesday, Thursday]
   start: '17:00'        # snapshot the inbox and start running
-  stop_after: '07:30'   # start no new attempts after this
+  stop_after: '07:30'   # start no new attempts after this; the next day when earlier than start (+1 in Settings)
 chains:
   max_parallel_chains: 2   # prompts that run at once
   branch_pattern: 'night/{date}/chain-{chain}'   # what {branch} becomes in a prompt

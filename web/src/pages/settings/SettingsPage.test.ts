@@ -272,4 +272,105 @@ describe('SettingsPage', () => {
       method: 'PUT', body: JSON.stringify({ folders: { schedule_by_name: true } })
     }));
   });
+
+  describe('Schedule controls', () => {
+    const save = (user: ReturnType<typeof userEvent.setup>) => user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+
+    it('shows Runs on as weekday chips instead of a JSON text box, with the saved day pressed', async () => {
+      render(SettingsPage);
+      const group = await screen.findByRole('group', { name: 'Runs on' });
+      expect(screen.queryByRole('textbox', { name: 'Runs on' })).toBeNull();
+      expect(within(group).getByRole('button', { name: 'Monday' })).toHaveAttribute('aria-pressed', 'true');
+      expect(within(group).getByRole('button', { name: 'Sunday' })).toHaveAttribute('aria-pressed', 'false');
+      expect(group).toHaveTextContent('Mon');
+    });
+
+    it('saves the picked days as full English names in calendar order and marks the page changed', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('button', { name: 'Saturday' }));
+      await user.click(screen.getByRole('button', { name: 'Sunday' }));
+      expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('1 change');
+      await save(user);
+      expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+        method: 'PUT', body: JSON.stringify({ schedule: { days: ['Sunday', 'Monday', 'Saturday'] } })
+      }));
+    });
+
+    it('is not a change again when the days are put back', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('button', { name: 'Tuesday' }));
+      expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeVisible();
+      await user.click(screen.getByRole('button', { name: 'Tuesday' }));
+      expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+    });
+
+    it('allows no day at all and saves an empty list', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('button', { name: 'Monday' }));
+      expect(screen.getByText('Never: no nightly run')).toBeVisible();
+      expect(screen.getByText(/No nightly run will start/)).toBeVisible();
+      await save(user);
+      expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+        method: 'PUT', body: JSON.stringify({ schedule: { days: [] } })
+      }));
+    });
+
+    it('fills the days from a quick choice', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('button', { name: 'Sun-Thu' }));
+      await save(user);
+      expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+        method: 'PUT', body: JSON.stringify({ schedule: { days: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'] } })
+      }));
+    });
+
+    it('keeps Runs on read-only when an environment variable sets it', async () => {
+      vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({
+        values, environment: { 'schedule.days': 'NIGHTAGENT_DAYS' }, harness_presets: [], restart_required: false
+      }), { headers: { 'Content-Type': 'application/json' } }));
+      const user = userEvent.setup();
+      render(SettingsPage);
+      const chip = await screen.findByRole('button', { name: 'Friday' });
+      await user.click(chip);
+      await user.click(screen.getByRole('button', { name: 'Every day' }));
+      expect(chip).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+      expect(screen.getByText('NIGHTAGENT_DAYS')).toBeVisible();
+    });
+
+    it('shows +1 for a stop earlier than the start and follows both fields while typing', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      const note = () => document.querySelector('[data-note]');
+      await screen.findByRole('textbox', { name: 'Stop after' });
+      expect(screen.getByRole('textbox', { name: 'Stop after' })).toHaveValue('06:00');
+      expect(document.querySelector('[data-next-day]')).toHaveTextContent('+1');
+      expect(note()).toHaveTextContent('Stops the next day at 06:00 · Runs 7h 30m');
+      await user.clear(screen.getByRole('textbox', { name: 'Stop after' }));
+      await user.type(screen.getByRole('textbox', { name: 'Stop after' }), '23:30');
+      expect(document.querySelector('[data-next-day]')).toBeNull();
+      expect(note()).toHaveTextContent('Stops the same day at 23:30 · Runs 1h');
+      await user.clear(screen.getByRole('textbox', { name: 'Start' }));
+      await user.type(screen.getByRole('textbox', { name: 'Start' }), '23:45');
+      expect(document.querySelector('[data-next-day]')).toHaveTextContent('+1');
+      await user.clear(screen.getByRole('textbox', { name: 'Start' }));
+      await user.type(screen.getByRole('textbox', { name: 'Start' }), '23:30');
+      expect(note()).toHaveTextContent('Same minute as Start');
+    });
+
+    it('saves Stop after as the plain HH:MM text, without the +1', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.clear(await screen.findByRole('textbox', { name: 'Stop after' }));
+      await user.type(screen.getByRole('textbox', { name: 'Stop after' }), '07:30');
+      await save(user);
+      expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+        method: 'PUT', body: JSON.stringify({ schedule: { stop_after: '07:30' } })
+      }));
+    });
+  });
 });
