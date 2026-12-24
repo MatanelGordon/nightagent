@@ -104,6 +104,7 @@ const rowOf = (page, event, text = '') => rows(page).filter({has: page.locator('
 const one = (page, sql) => page.evaluate(text => logsDB.query(text, {owner: 'page'}).then(answer => answer.rows[0]?.[0] ?? null), sql);
 const failedCommandId = (page, run) => one(page, "select id from logs where event = 'session.tool_failed' and run = " + literal(run) + ' and step = ' + literal(FAILED) + ' order by ts, id limit 1');
 const shown = page => page.evaluate(async () => (await logsDB.page(0, logsDB.state.shown)));
+const scopeLoaded = (page, route) => page.locator(`[data-log-page][data-route="${route}"][data-scope-loaded="true"]`).waitFor();
 
 // Leaving the page and coming back reads GET api/logs again, as a reload does.
 async function revisit(page) {
@@ -274,6 +275,7 @@ async function fromStepAndRun(t, width, run) {
   await page.locator('main').getByRole('link', {name: 'Open in Logs', exact: true}).click();
   await page.waitForFunction(address => location.hash === address, '#logs/step/' + run.id + '/' + FAILED);
   await settled(page);
+  await scopeLoaded(page, 'logs-step');
   let asked = page.ranges.at(-1);
   assert.deepEqual([Date.parse(asked.get('from')), Date.parse(asked.get('to')), asked.get('app'), asked.getAll('step')],
     [Date.parse(step.started) - MINUTE, Date.parse(step.finished) + MINUTE, '1', [run.id + '/' + FAILED]]);
@@ -292,6 +294,7 @@ async function fromStepAndRun(t, width, run) {
   await page.locator('main').getByRole('link', {name: 'Open in Logs', exact: true}).click();
   await page.waitForFunction(address => location.hash === address, '#logs/run/' + run.id);
   await settled(page, before);
+  await scopeLoaded(page, 'logs-run');
   await page.waitForFunction(value => document.querySelector('[data-area=list] [data-log=run]')?.value === value && !document.querySelector('[data-area=list] [data-log=step]').value, run.id);
   asked = page.ranges.at(-1);
   assert.deepEqual([Date.parse(asked.get('from')), Date.parse(asked.get('to')), asked.get('app'), asked.getAll('step')],

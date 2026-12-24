@@ -88,6 +88,44 @@ test('the first failed status poll is watched before its route is installed', ()
   assert.ok(route < awaited, 'the first failed poll is awaited before the route is installed');
 });
 
+test('Logs load waits include the ready scope before filtered rows are read', () => {
+  for (const name of ['logs-list-flows-common.cjs', 'e2e-logs-frame.cjs']) {
+    const source = script(name);
+    assert.match(
+      source,
+      /logsDB\.state\.load > before && !logsDB\.state\.loading && document\.querySelector\('\[data-log-page\]\[data-scope-loaded="true"\]'\)/,
+      name,
+    );
+  }
+
+  const night = script('e2e-logs-night.cjs');
+  const stepRoute = night.indexOf("await scopeLoaded(page, 'logs-step');");
+  const stepRows = night.indexOf('const timeline = await shown(page);');
+  const runRoute = night.indexOf("await scopeLoaded(page, 'logs-run');");
+  const runRows = night.indexOf('const ofRun = await shown(page);');
+  assert.ok(
+    stepRoute >= 0 && stepRoute < stepRows,
+    'the step rows are read before their scope is ready',
+  );
+  assert.ok(
+    runRoute > stepRows && runRoute < runRows,
+    'the run rows are read before their scope is ready',
+  );
+});
+
+test('the notice picture waits for the service sidebar to recover', () => {
+  const notices = script('e2e-notices.cjs');
+  const failure = notices.indexOf('await actionNotice.waitFor();');
+  const online = notices.indexOf(
+    "await page.getByText('Service online', {exact: true}).waitFor();",
+    failure,
+  );
+  const picture = notices.indexOf("await shotPair('notice');", failure);
+  assert.ok(failure >= 0, 'the action notice is not shown');
+  assert.ok(online > failure, 'the service recovery is not awaited after the notice appears');
+  assert.ok(online < picture, 'the notice picture is taken before the service recovers');
+});
+
 test('retry checks state the expected helper and button counts', () => {
   const reruns = script('e2e-reruns.cjs');
   assert.match(reruns, /const expectedTimings = route\.startsWith\('step\/'\) \? 2 : 1;/);
