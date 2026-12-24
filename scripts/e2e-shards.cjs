@@ -10,9 +10,12 @@
 // The slowest shard decides how long the browser tests take. Every job writes the
 // seconds of its tests into its summary; move a test when one shard falls behind.
 module.exports = [
-  {scripts: ['shell', 'app-runs', 'app-prepare', 'history', 'schedule', 'sources'], logs: []},
+  {
+    scripts: ['shell', 'app-runs', 'app-prepare', 'history', 'schedule', 'sources'],
+    logs: ['settings'],
+  },
   {scripts: [], logs: ['list']},
-  {scripts: [], logs: ['sql', 'settings']},
+  {scripts: [], logs: ['sql']},
   {scripts: [], logs: ['chat', 'chat-calls', 'db']},
   {scripts: [], logs: ['frame', 'night', 'loads']},
 ];

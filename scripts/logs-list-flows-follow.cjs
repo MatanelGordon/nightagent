@@ -36,8 +36,8 @@ async function followFlow(t, width, run) {
   const page = await logsPage(t, width);
   const source = growing(run.id, Date.now() - 30 * MINUTE);
   source.add(40);
-  let limit = null;
-  page.serve('range', url => source.serve(url, limit && url.searchParams.getAll('after').length ? limit : {}));
+  let cut = null;
+  page.serve('range', url => source.serve(url, cut && url.searchParams.getAll('after').length ? cut : {}));
   await page.goto(t.url + '#logs');
   await settled(page);
   await listed(page, 40);
@@ -100,7 +100,7 @@ async function followFlow(t, width, run) {
   await page.waitForFunction(() => logsDB.state.rows === 50, undefined, {timeout: limit(6000)});
   // At the limit Follow stops, and the yellow line offers Load from.
   const next = Date.now() - 5 * MINUTE;
-  limit = {more_from: new Date(next).toISOString()};
+  cut = {more_from: new Date(next).toISOString()};
   source.add(1);
   await page.waitForFunction(() => logsDB.state.rows === 51, undefined, {timeout: limit(6000)});
   await page.waitForFunction(() => document.querySelector('[data-log=follow]').getAttribute('aria-pressed') === 'false');
@@ -109,7 +109,7 @@ async function followFlow(t, width, run) {
   await banner.getByText('Loaded ' + short(range.range.from) + ' to ' + short(next) + '. The rest of the range is not loaded.').waitFor();
   await banner.getByRole('button', {name: 'Choose a shorter range'}).click();
   assert.deepEqual([await page.getByLabel('Range', {exact: true}).inputValue(), await page.evaluate(() => document.activeElement.dataset.log)], ['custom', 'from']);
-  limit = null;
+  cut = null;
   source.add(4);
   const loaded = await loads(page);
   await banner.getByRole('button', {name: 'Load from ' + short(next)}).click();
