@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -118,7 +119,72 @@ func runSourceContract(t *testing.T, src source) {
 	if _, _, err := src.Read(ctx, leased); !errors.Is(err, errPromptGone) || src.HasFiles("lease.md") {
 		t.Fatalf("committed move left prompt or files: %v, files %t", err, src.HasFiles("lease.md"))
 	}
+	runSubsetReleaseContract(t, src)
 	must(t, src.Publish(ctx, outputSet{}))
+}
+
+// runSubsetReleaseContract gives back one of two claimed prompts. The other one
+// stays claimed until the lease is finished.
+func runSubsetReleaseContract(t *testing.T, src source) {
+	t.Helper()
+	ctx := context.Background()
+	must(t, src.Put(ctx, "part-a.md", []byte("given back"), true))
+	must(t, src.Put(ctx, "part-b.md", []byte("stays claimed"), true))
+	read := func() map[string]sourceEntry {
+		listed, err := src.List(ctx)
+		must(t, err)
+		found := map[string]sourceEntry{}
+		for _, item := range listed {
+			if strings.HasPrefix(item.Name, "part-") {
+				_, entry, err := src.Read(ctx, item)
+				must(t, err)
+				found[item.Name] = entry
+			}
+		}
+		return found
+	}
+	entries := read()
+	back, stays := entries["part-a.md"], entries["part-b.md"]
+	lease, err := src.Begin(ctx, sourceStart{Token: "subset", Instance: "one"})
+	must(t, err)
+	if lost, err := claimCollectedSource(ctx, src, lease, []sourceEntry{back, stays}); err != nil || len(lost) != 0 {
+		t.Fatalf("claim: lost %+v, %v", lost, err)
+	}
+	if left := releaseClaims(ctx, src, lease, []sourceEntry{back}); len(left) != 0 {
+		t.Fatalf("release of one left %+v", left)
+	}
+	// Someone else who starts now may get the first one and never the second.
+	if other, err := src.Begin(ctx, sourceStart{Token: "other", Instance: "two"}); err == nil {
+		listed, err := src.List(ctx)
+		must(t, err)
+		var free []sourceEntry
+		for _, item := range listed {
+			if !item.Held && item.Name == back.Name {
+				free = append(free, back)
+			} else if !item.Held && item.Name == stays.Name {
+				free = append(free, stays)
+			}
+		}
+		lost, err := claimCollectedSource(ctx, src, other, free)
+		must(t, err)
+		for _, entry := range lost {
+			free = slices.DeleteFunc(free, func(item sourceEntry) bool { return item.Name == entry.Name })
+		}
+		if len(free) != 1 || free[0].Name != back.Name {
+			t.Fatalf("another start took %+v, want only %s", free, back.Name)
+		}
+		if left := src.Finish(ctx, other, false, []sourceEntry{back}); len(left) != 0 {
+			t.Fatalf("the other start left %+v", left)
+		}
+	}
+	if left := src.Finish(ctx, lease, true, []sourceEntry{stays}); len(left) != 0 {
+		t.Fatalf("Finish left %+v", left)
+	}
+	entries = read()
+	if _, ok := entries["part-a.md"]; !ok || len(entries) != 1 {
+		t.Fatalf("after Finish = %+v, want only part-a.md", entries)
+	}
+	must(t, src.Remove(ctx, "part-a.md"))
 }
 
 func stringsReader(value string) *strings.Reader { return strings.NewReader(value) }

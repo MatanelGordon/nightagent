@@ -2,6 +2,14 @@ name: S3 live
 
 on:
   workflow_dispatch:
+  # Only for changes of the S3 code: it builds a storage server first.
+  pull_request:
+    branches: [main]
+    paths:
+      - 's3*.go'
+      - 'source_s3*.go'
+      - 'testdata/s3/**'
+      - '.github/workflows/s3-live.yml'
 
 permissions:
   contents: read
@@ -11,6 +19,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run live MinIO contract
         run: sh testdata/s3/e2e.sh

@@ -14,11 +14,11 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -220,10 +220,15 @@ func (s *s3Source) Put(ctx context.Context, name string, raw []byte, replace boo
 			return err
 		}
 	}
-	_, err := s.client.Put(ctx, key, raw, s3PutOptions{IfNoneMatch: !replace, ContentType: "text/markdown; charset=utf-8"})
-	if !replace && s3Status(err) == http.StatusPreconditionFailed {
-		return &fs.PathError{Op: "put", Path: name, Err: fs.ErrExist}
+	const contentType = "text/markdown; charset=utf-8"
+	if !replace {
+		mark, err := randomSourceID()
+		if err != nil {
+			return err
+		}
+		return s.putNew(ctx, key, raw, contentType, mark)
 	}
+	_, err := s.client.Put(ctx, key, raw, s3PutOptions{ContentType: contentType})
 	return err
 }
 
@@ -256,14 +261,13 @@ func (s *s3Source) Publish(ctx context.Context, output outputSet) error {
 		}
 		key := s.output + rel
 		wanted[key] = true
-		file, err := os.Open(item.Path)
+		file, info, err := openRegular(item.Path)
 		if err != nil {
 			result = errors.Join(result, err)
 			continue
 		}
-		info, err := file.Stat()
-		if err == nil && (!info.Mode().IsRegular() || info.Size() > s3MaxOutputBytes) {
-			err = fmt.Errorf("%s is not a regular file of at most 5 GiB", item.Rel)
+		if info.Size() > s3MaxOutputBytes {
+			err = fmt.Errorf("%s is larger than 5 GiB", item.Rel)
 		}
 		hash := sha256.New()
 		if err == nil {
@@ -293,164 +297,26 @@ func (s *s3Source) Publish(ctx context.Context, output outputSet) error {
 	return result
 }
 
-func (s *s3Source) filesPrefix(name string) string { return s.inbox + filesFolder(name) + "/" }
-
-func (s *s3Source) HasFiles(name string) bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return safeName(name) && s.folders[filesFolder(name)]
-}
-
-func (s *s3Source) ListFiles(ctx context.Context, name string) ([]fileItem, error) {
-	objects, err := s.fileObjects(ctx, name, s.limits)
+// openRegular opens a file that must be a regular one, and the same that is
+// there under this name. A link that takes its place meanwhile is not followed.
+func openRegular(path string) (*os.File, os.FileInfo, error) {
+	before, err := os.Lstat(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	items := make([]fileItem, len(objects))
-	for i, object := range objects {
-		items[i] = fileItem{Path: strings.TrimPrefix(object.Key, s.filesPrefix(name)), Bytes: object.Size}
+	if !before.Mode().IsRegular() {
+		return nil, nil, fmt.Errorf("not a regular file: %s", path)
 	}
-	return items, nil
-}
-
-func (s *s3Source) fileObjects(ctx context.Context, name string, limits filesLimits) ([]s3Object, error) {
-	if !safeName(name) {
-		return nil, wrongInput{fmt.Errorf("%q is not a source file name", name)}
-	}
-	maxObjects := 0
-	if limits.MaxCount > 0 {
-		maxObjects = limits.MaxCount + 1
-	}
-	objects, _, err := s.client.listDetailedMax(ctx, s.filesPrefix(name), "", maxObjects)
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var bytes int64
-	for i, object := range objects {
-		rel := strings.TrimPrefix(object.Key, s.filesPrefix(name))
-		if issue := checkFilesName(rel); issue != nil {
-			return nil, issue
-		}
-		if limits.MaxCount > 0 && i >= limits.MaxCount {
-			return nil, &filesError{Why: "too_many", Path: rel, Limit: int64(limits.MaxCount)}
-		}
-		if limits.MaxBytes > 0 && object.Size > limits.MaxBytes-bytes {
-			return nil, &filesError{Why: "too_large", Path: rel, Limit: limits.MaxBytes}
-		}
-		bytes += object.Size
+	after, err := file.Stat()
+	if err == nil && (!after.Mode().IsRegular() || !os.SameFile(before, after)) {
+		err = fmt.Errorf("%s changed while it was opened", path)
 	}
-	return objects, nil
-}
-
-func (s *s3Source) CopyFiles(ctx context.Context, name, to string, limits filesLimits) (*filesManifest, error) {
-	objects, err := s.fileObjects(ctx, name, limits)
-	if err != nil || len(objects) == 0 {
-		return nil, err
-	}
-	if err := os.Mkdir(to, 0750); err != nil {
-		return nil, err
-	}
-	keep := false
-	defer func() {
-		if !keep {
-			_ = os.RemoveAll(to)
-		}
-	}()
-	manifest := &filesManifest{}
-	hash := sha256.New()
-	for _, object := range objects {
-		rel := strings.TrimPrefix(object.Key, s.filesPrefix(name))
-		body, _, err := s.client.Get(ctx, object.Key, object.Size)
-		if err != nil {
-			return nil, err
-		}
-		target := filepath.Join(to, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(target), 0750); err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(target, body, 0640); err != nil {
-			return nil, err
-		}
-		_, _ = fmt.Fprintf(hash, "%s\t%d\t%s\n", rel, len(body), digest(body))
-		manifest.Count++
-		manifest.Bytes += int64(len(body))
-	}
-	manifest.Digest = hex.EncodeToString(hash.Sum(nil))
-	keep = true
-	return manifest, nil
-}
-
-func (s *s3Source) PutFile(ctx context.Context, name, rel string, reader io.Reader, max int64) error {
-	if !safeName(name) {
-		return wrongInput{fmt.Errorf("%q is not a source file name", name)}
-	}
-	if issue := checkFilesName(rel); issue != nil {
-		return issue
-	}
-	body, err := io.ReadAll(io.LimitReader(reader, max+1))
 	if err != nil {
-		return err
+		return nil, nil, errors.Join(err, file.Close())
 	}
-	if int64(len(body)) > max {
-		return &filesError{Why: "too_large", Path: rel, Limit: max}
-	}
-	_, err = s.client.Put(ctx, s.filesPrefix(name)+rel, body, s3PutOptions{})
-	return err
-}
-
-func (s *s3Source) RemoveFiles(ctx context.Context, name, rel string) error {
-	if rel != "" {
-		if issue := checkFilesName(rel); issue != nil {
-			return issue
-		}
-		err := s.client.Delete(ctx, s.filesPrefix(name)+rel, "")
-		if s3Status(err) == http.StatusNotFound {
-			return fs.ErrNotExist
-		}
-		return err
-	}
-	return s.removeFiles(ctx, name)
-}
-
-func (s *s3Source) removeFiles(ctx context.Context, name string) error {
-	objects, err := s.fileObjects(ctx, name, filesLimits{})
-	if err != nil {
-		return err
-	}
-	for _, object := range objects {
-		if err := s.client.Delete(ctx, object.Key, ""); err != nil && s3Status(err) != http.StatusNotFound {
-			return err
-		}
-	}
-	return nil
-}
-
-func (s *s3Source) MoveFiles(ctx context.Context, from, to string) error {
-	existing, err := s.fileObjects(ctx, to, filesLimits{})
-	if err != nil {
-		return err
-	}
-	if len(existing) != 0 {
-		return &fs.PathError{Op: "move", Path: filesFolder(to), Err: fs.ErrExist}
-	}
-	objects, err := s.fileObjects(ctx, from, s.limits)
-	if err != nil {
-		return err
-	}
-	for _, object := range objects {
-		rel := strings.TrimPrefix(object.Key, s.filesPrefix(from))
-		body, _, err := s.client.Get(ctx, object.Key, object.Size)
-		if err == nil {
-			_, err = s.client.Put(ctx, s.filesPrefix(to)+rel, body, s3PutOptions{IfNoneMatch: true})
-		}
-		if err != nil {
-			return err
-		}
-	}
-	for _, object := range objects {
-		if err := s.client.Delete(ctx, object.Key, ""); err != nil {
-			return err
-		}
-	}
-	return nil
+	return file, after, nil
 }

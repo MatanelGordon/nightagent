@@ -44,6 +44,7 @@ type sourceEntry struct {
 	Size    int64
 	Changed time.Time
 	Held    bool
+	HeldBy  string // who holds it, where the source can tell
 	Files   *filesManifest
 }
 
@@ -465,8 +466,10 @@ type sourceStartResult struct {
 	Trigger string    `json:"trigger"`
 	Taken   int       `json:"taken"`
 	Held    int       `json:"held"`
-	Skipped string    `json:"skipped,omitempty"`
-	Error   string    `json:"error,omitempty"`
+	// HeldBy names who holds these prompts, where the source can tell.
+	HeldBy  []string `json:"held_by,omitempty"`
+	Skipped string   `json:"skipped,omitempty"`
+	Error   string   `json:"error,omitempty"`
 }
 
 type publishState struct {

@@ -26,6 +26,8 @@ type filesManifest struct {
 	Count  int    `json:"count"`
 	Bytes  int64  `json:"bytes"`
 	Digest string `json:"digest"`
+
+	objects []s3Object // what an S3 source read for it, never stored
 }
 
 type filesLimits struct {
