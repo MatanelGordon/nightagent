@@ -33,8 +33,10 @@ describe('SettingsPage', () => {
     if (String(input).includes('/api/sources')) return new Response(JSON.stringify({
       etag: '"sources"', saved_in: '/srv/nightagent/config/nightagent.yaml',
       kinds: [{ name: 'folder', label: 'Shared folder', fields: [] }],
-      items: [{ id: 'default', kind: 'folder', name: 'Share', enabled: true, priority: 50, schedule_by_name: false, snapshot: '', read_only: false, timeout: '30s', fields: {}, builtin: true, environment: {}, status: { health: 'unknown', publishing: 0, copies_waiting: 0 } }]
+      items: [{ id: 'default', kind: 'folder', name: 'Inbox', enabled: true, priority: 50, schedule_by_name: false, snapshot: '', read_only: false, timeout: '30s', fields: {}, builtin: true, environment: {}, status: { health: 'unknown', publishing: 0, copies_waiting: 0 } }]
     }), { headers: { 'Content-Type': 'application/json' } });
+    if (String(input).includes('/api/status')) return new Response(JSON.stringify({ start: { ok: true } }), { headers: { 'Content-Type': 'application/json' } });
+    if (String(input).endsWith('/api/runs') && init?.method === 'POST') return new Response(JSON.stringify({ id: '2026-12-25_0100' }), { status: 201, headers: { 'Content-Type': 'application/json' } });
     if (String(input).includes('/api/test/')) return new Response(JSON.stringify({ result: 'Connected', model: 'qwen', latency_ms: 42 }), { headers: { 'Content-Type': 'application/json' } });
     const body = init?.method === 'PUT' ? JSON.parse(String(init.body)) : {};
     const resultValues = Object.fromEntries(Object.entries(values).map(([group, entries]) => [group, { ...entries, ...body[group] }]));
@@ -66,7 +68,7 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('tabpanel')).toHaveTextContent('How long the exact prompts of each run are kept');
     expect(screen.getByLabelText('Keep prompt copies for')).toHaveValue(7);
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Sources' }));
-    expect(await screen.findByText('Prompts come from the share only')).toBeVisible();
+    expect(await screen.findByText('Prompts come from the inbox only')).toBeVisible();
   });
 
   it('opens LLM models at its address', async () => {
@@ -162,7 +164,7 @@ describe('SettingsPage', () => {
   });
 
   it.each([
-    ['sources', 'Sources', 'Prompts come from the share only'],
+    ['sources', 'Sources', 'Prompts come from the inbox only'],
     ['models', 'LLM models', 'No LLM models']
   ] as const)('goes down to directly addressed %s on a phone once its content has its height', async (section, heading, content) => {
     const scrolled = vi.fn(() => expect(screen.getByText(content)).toBeVisible());
@@ -410,6 +412,22 @@ describe('SettingsPage', () => {
     expect(start).toHaveFocus();
   });
 
+  it('opens Schedule when an error names folders.schedule_by_name', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/api/status')) return new Response(JSON.stringify({ start: { ok: true } }), { headers: { 'Content-Type': 'application/json' } });
+      if (init?.method === 'PUT') return new Response(JSON.stringify({ error: 'folders.schedule_by_name cannot be changed.', code: 'invalid_settings' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ values, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
+    });
+    render(SettingsPage);
+    await user.click(await screen.findByRole('tab', { name: 'Folders' }));
+    await user.type(screen.getByRole('textbox', { name: 'Inbox' }), '-new');
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Schedule' })).toHaveAttribute('aria-selected', 'true'));
+    expect(screen.getByRole('switch', { name: 'Schedule new inbox files by their names' })).toHaveFocus();
+  });
+
   it('shows info buttons only for useful help and closes one on Escape', async () => {
     const user = userEvent.setup();
     render(SettingsPage);
@@ -435,11 +453,13 @@ describe('SettingsPage', () => {
     expect(help.closest('[data-setting-help]')).toHaveClass('[&_button]:size-11', 'tab:[&_button]:size-8');
   });
 
-  it('saves the folder scheduling switch with the approved explanation', async () => {
+  it('keeps scheduling by name and Run now together in Schedule', async () => {
     const user = userEvent.setup();
     render(SettingsPage);
-    await user.click(await screen.findByRole('tab', { name: 'Folders' }));
+    expect(await screen.findByRole('heading', { name: 'Schedule' })).toBeVisible();
     const toggle = screen.getByRole('switch', { name: 'Schedule new inbox files by their names' });
+    expect(screen.getByRole('button', { name: 'Run now' })).toBeEnabled();
+    expect(screen.getByText('Starts the saved schedule now.')).toBeVisible();
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     await user.click(screen.getByRole('button', { name: 'About Schedule new inbox files by their names' }));
     expect(screen.getByRole('dialog', { name: 'Schedule new inbox files by their names' })).toHaveTextContent("On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you schedule them on the Prompts page or through the API.");
@@ -456,5 +476,46 @@ describe('SettingsPage', () => {
     expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
       method: 'PUT', body: JSON.stringify({ folders: { schedule_by_name: true } })
     }));
+    await user.click(screen.getByRole('tab', { name: 'Folders' }));
+    expect(screen.queryByRole('switch', { name: 'Schedule new inbox files by their names' })).toBeNull();
+  });
+
+  it('starts with saved settings and asks before leaving an unsaved draft', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#settings';
+    render(SettingsPage);
+    const start = await screen.findByRole('textbox', { name: 'Start' });
+    await user.clear(start);
+    await user.type(start, '21:00');
+
+    await user.click(screen.getByRole('button', { name: 'Run now' }));
+
+    await waitFor(() => expect(screen.getByRole('alertdialog', { name: 'Discard unsaved settings?' })).toBeVisible());
+    const post = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/api/runs') && init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({});
+    expect(location.hash).toBe('#settings');
+    await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
+    await waitFor(() => expect(location.hash).toBe('#run/2026-12-25_0100'));
+  });
+
+  it('leaves Run now usable when status cannot be read', async () => {
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((input, init) => String(input).includes('/api/status')
+      ? Promise.reject(new Error('offline'))
+      : normal(input, init));
+    render(SettingsPage);
+
+    expect(await screen.findByRole('button', { name: 'Run now' })).toBeEnabled();
+  });
+
+  it('disables Run now with its reason when nothing is scheduled', async () => {
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((input, init) => String(input).includes('/api/status')
+      ? Promise.resolve(new Response(JSON.stringify({ start: { ok: false, code: 'nothing_scheduled' } }), { headers: { 'Content-Type': 'application/json' } }))
+      : normal(input, init));
+    render(SettingsPage);
+
+    expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'Add a prompt' }).closest('p')).toHaveTextContent('Nothing is scheduled · Add a prompt');
   });
 });

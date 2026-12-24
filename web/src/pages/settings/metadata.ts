@@ -56,6 +56,7 @@ export function helpFor(key: string) {
 }
 export function sectionFor(section: string, key: string): SectionID {
   if (section === 'chains') return key === 'pattern' ? 'folders' : 'schedule';
+  if (section === 'folders' && key === 'schedule_by_name') return 'schedule';
   if (section === 'claude') return 'harness';
   if (section === 'files') return 'folders';
   if (section === 'report') return 'models';
@@ -68,13 +69,13 @@ const modelKeys = new Set([
 ]);
 
 const order: Partial<Record<SectionID, string[]>> = {
-  schedule: ['schedule.days', 'schedule.start', 'schedule.stop_after', 'schedule.timezone', 'chains.max_parallel_chains', 'chains.branch_pattern'],
+  schedule: ['schedule.days', 'schedule.start', 'schedule.stop_after', 'schedule.timezone', 'folders.schedule_by_name', 'chains.max_parallel_chains', 'chains.branch_pattern'],
   budget: ['budget.max_retries', 'budget.backoff', 'budget.retry_minutes', 'budget.cutoff', 'budget.exit_codes', 'budget.lost_session_pattern'],
   harness: ['harness.command', 'harness.extra_args', 'harness.resume_command', 'harness.resume_args', 'harness.model', 'harness.timeout', 'harness.workdir', 'harness.night_note', 'harness.continue_prompt', 'harness.join_note', 'claude.settings_wanted', 'claude.settings_prompt'],
   models: ['report.parallel', 'report.retry_interval', 'report.map_template', 'report.reduce_template', 'report.final_template', 'report.html_template'],
   logs: ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'],
   recurring: ['recurring.enabled', 'recurring.scripts_enabled', 'recurring.scan_interval'],
-  folders: ['folders.share', 'folders.inbox', 'folders.scheduled', 'folders.results', 'folders.responses', 'folders.archive', 'folders.logs', 'folders.snapshot', 'folders.run_id_format', 'chains.pattern', 'folders.schedule_by_name', 'files.max_mb', 'files.max_count'],
+  folders: ['folders.share', 'folders.inbox', 'folders.scheduled', 'folders.results', 'folders.responses', 'folders.archive', 'folders.logs', 'folders.snapshot', 'folders.run_id_format', 'chains.pattern', 'files.max_mb', 'files.max_count'],
   history: ['history.keep_days'],
   server: ['server.bind', 'server.port', 'server.username', 'server.password', 'server.base_path']
 };

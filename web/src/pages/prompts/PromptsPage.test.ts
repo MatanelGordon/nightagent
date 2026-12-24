@@ -42,7 +42,8 @@ function mockAPI() {
     const method = init?.method ?? 'GET';
     if (url.endsWith('/api/queue') && method === 'GET') return json(queue);
     if (url.includes('/api/queue/waiting') && method === 'GET') return json(waiting);
-    if (url.endsWith('/api/status')) return json({ next: '2026-12-23T22:30:00Z' });
+    if (url.endsWith('/api/status')) return json({ next: '2026-12-23T22:30:00Z', timezone: 'UTC', start: { ok: true } });
+    if (url.endsWith('/api/runs') && method === 'POST') return json({ id: '2026-12-23_2230' }, 201);
     if (url.endsWith('/api/queue') && method === 'POST') {
       const body = JSON.parse(String(init?.body));
       return json({ entry: { ...entries[2], id: '4444444444444444', name: body.name ?? body.file ?? 'merge.md' }, queue }, body.dry_run ? 200 : 201);
@@ -84,6 +85,18 @@ describe('PromptsPage', () => {
     await fireEvent.keyDown(waitingTab, { key: 'End' });
     expect(screen.getByRole('tab', { name: 'History' })).toHaveFocus();
     await waitFor(() => expect(location.hash).toBe('#prompts/history'));
+  });
+
+  it('starts the whole queue from its heading and opens the new run', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { poll: false } });
+
+    expect(await screen.findByText('Starts every prompt below now instead of at Wed 23 Dec 22:30.')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Run now' }));
+
+    await waitFor(() => expect(location.hash).toBe('#run/2026-12-23_2230'));
+    const post = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/api/runs') && init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({});
   });
 
   it('explains how to recover when the queue is unavailable', async () => {

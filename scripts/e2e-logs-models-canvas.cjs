@@ -14,7 +14,7 @@ async function drag(page, from, to) {
 }
 
 async function arrow(page, use, model) {
-  const edge = page.getByRole('button', {name: `${use} from ${model}`, exact: true});
+  const edge = page.getByRole('group', {name: `${use} from ${model}`, exact: true});
   await edge.waitFor();
   return edge;
 }
@@ -60,8 +60,24 @@ module.exports = {
     const phoneFont = await page
       .locator('.model-canvas-node')
       .first()
-      .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+      .evaluate(
+        (node) =>
+          parseFloat(getComputedStyle(node).fontSize) *
+          (node.getBoundingClientRect().width / node.offsetWidth),
+      );
     assert.ok(phoneFont >= 11, `model text is only ${phoneFont}px on the phone`);
+    const hit = await page
+      .locator('.model-handle')
+      .first()
+      .evaluate((handle) => {
+        const box = handle.getBoundingClientRect();
+        const target = getComputedStyle(handle, '::before');
+        return {
+          width: box.width - parseFloat(target.left) - parseFloat(target.right),
+          height: box.height - parseFloat(target.top) - parseFloat(target.bottom),
+        };
+      });
+    assert.ok(hit.width >= 32 && hit.height >= 32, 'a connection target is smaller than 32px');
     await page.setViewportSize({width: 1440, height: 1000});
 
     await drag(page, local, report);

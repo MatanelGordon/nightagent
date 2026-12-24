@@ -1,9 +1,12 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import ChainGraph from '../../../lib/flow/ChainGraph.svelte';
-  import { instant } from '../../../lib/format';
+  import { instant, nightly } from '../../../lib/format';
   import type { ChainEdge, ChainLane, ChainNode } from '../../../lib/flow/types';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
+  import { navigateHash } from '../../../lib/router';
+  import type { StartState } from '../../../lib/runs';
+  import RunNow from '../../../lib/runs/RunNow.svelte';
   import {
     answerPlace, storedSource, deleteQueueEntry, getQueueEntry, QueueClientError, sourceLabel, updateQueueEntry, usableSources,
     type QueueEntry, type QueueEntryDetail, type QueueState
@@ -15,6 +18,9 @@
   export let queue: QueueState | null = null;
   // sources is empty when only the share is configured; entries then look as they always did.
   export let sources: Source[] = [];
+  export let start: StartState | undefined = undefined;
+  export let nextStart = '';
+  export let timezone = '';
   export let loading = false;
   export let error = '';
   export let onadd: (file?: File) => void = () => undefined;
@@ -64,6 +70,7 @@
   })));
 
   $: byName = usableSources(sources).filter((item) => item.schedule_by_name);
+  $: nextStartLabel = nightly(nextStart, { timeZone: timezone || undefined });
 
   function origin(entry: QueueEntry, all: Source[]) {
     if ((all.length || entry.detached) && entry.from === 'source') return sourceLabel(storedSource(entry.source), all, entry.detached);
@@ -258,6 +265,10 @@
     <div class="min-w-0 flex-1">
       <h2 id="queue-heading" class="font-display text-[20px] font-bold tracking-tight">Next run queue</h2>
       <p class="mt-1 text-[13px] text-muted">The next start takes this whole graph. A join waits for every line entering it.</p>
+    </div>
+    <div class="flex flex-col items-end gap-1">
+      <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={(run) => navigateHash(`#run/${encodeURIComponent(run.id)}`)} /></div>
+      <p class="text-right text-[12px] text-muted">{#if nextStartLabel}Starts every prompt below now instead of at {nextStartLabel}.{:else}Starts every prompt below now. No nightly run scheduled. <a class="text-info hover:underline" href="#settings">Set a schedule</a>{/if}</p>
     </div>
   </div>
 

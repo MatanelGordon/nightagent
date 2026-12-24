@@ -1,6 +1,5 @@
 import { tick } from 'svelte';
 import { writable, type Readable } from 'svelte/store';
-import type { SectionID } from '../../pages/settings/metadata';
 
 export type RouteID =
   | 'tonight' | 'runs' | 'run' | 'step' | 'report' | 'page' | 'raw' | 'night'
@@ -95,13 +94,14 @@ export function parseHash(hash: string): Route {
 }
 
 export type ModelsView = 'list' | 'canvas';
+type SettingsSection = 'schedule' | 'budget' | 'harness' | 'models' | 'logs' | 'recurring' | 'folders' | 'server' | 'history' | 'sources';
 
 export function settingsAddress(section: string, modelsView: ModelsView = 'list'): string {
   if (section === 'models') return modelsView === 'canvas' ? '#settings/models/canvas' : '#settings/models';
   return section === 'sources' ? '#settings/sources' : '#settings';
 }
 
-export function settingsLocation(hash: string): { section: SectionID; modelsView: ModelsView } {
+export function settingsLocation(hash: string): { section: SettingsSection; modelsView: ModelsView } {
   const route = parseHash(hash);
   const section = route.id === 'settings' && (route.params.section === 'sources' || route.params.section === 'models')
     ? route.params.section : 'schedule';

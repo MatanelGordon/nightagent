@@ -3,8 +3,7 @@
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
   import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { readStatus } from '../../lib/page-reads';
-  import { startProblem } from '../../lib/runs';
-  import StartReason from '../../lib/runs/StartReason.svelte';
+  import RunNow from '../../lib/runs/RunNow.svelte';
   import { clock, duration, elapsed, instant, nightly } from '../../lib/format';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
@@ -12,7 +11,7 @@
   import Status from '../../lib/ui/Status.svelte';
   import {
     controlRun, controlStep, isTime,
-    runState, startRun, stepState, type Fetcher, type Run, type StatusResponse
+    runState, stepState, type Fetcher, type Run, type StatusResponse
   } from '../../lib/timeline/run-data';
   import { graphForRun } from '../run/graph';
   import { inPlaceTiming, runTriggerLabel } from '../run/presentation';
@@ -59,17 +58,16 @@
     return current.finally(() => { if (activeLoad === current) activeLoad = null; });
   }
 
-  function actionNotice(kind: 'start' | 'pause' | 'retry', key: string) {
-    if (kind === 'start') return { key: 'start-run', text: '' };
+  function actionNotice(kind: 'pause' | 'retry', key: string) {
     if (kind === 'pause') return { key: `pause-run:${run?.id ?? ''}`, text: 'The run could not be paused or resumed. Try again or check the Logs page.' };
     return { key: `retry-step:${run?.id ?? ''}:${key}`, text: 'The step could not be retried. Try again or check the Logs page.' };
   }
 
-  async function runAction(key: string, kind: 'start' | 'pause' | 'retry', action: () => Promise<unknown>) {
+  async function runAction(key: string, kind: 'pause' | 'retry', action: () => Promise<unknown>) {
     const notice = actionNotice(kind, key);
     busy = key;
     try { await action(); resolve(notice.key); await load(); }
-    catch (caught) { notify({ tone: 'error', text: kind === 'start' ? startProblem(caught).text : notice.text, detail: kind === 'start' ? undefined : actionErrorDetail(caught), key: notice.key }); }
+    catch (caught) { notify({ tone: 'error', text: notice.text, detail: actionErrorDetail(caught), key: notice.key }); }
     finally { busy = ''; }
   }
 
@@ -85,7 +83,6 @@
   $: latestEvents = run ? run.steps.flatMap((step) => step.events.map((event) => ({ ...event, step: step.name }))).sort((a, b) => new Date(b.at).valueOf() - new Date(a.at).valueOf()).slice(0, 5) : [];
   $: finished = run?.steps.filter((step) => ['done', 'failed', 'skipped', 'not_started', 'canceled'].includes(step.status)).length ?? 0;
   $: statusCounts = run ? ['done', 'failed', 'skipped', 'running', 'waiting_for_budget', 'retrying'].map((state) => ({ state, count: run!.steps.filter((step) => step.status === state || (state === 'skipped' && step.status === 'not_started')).length })) : [];
-  $: startUnavailable = status?.start?.ok === false;
 
   const stateColor = (state: string) => ({ done: 'bg-ok', failed: 'bg-bad', skipped: 'bg-faint/60', running: 'bg-info', waiting_for_budget: 'bg-warn', retrying: 'bg-warn' })[state] ?? 'bg-line-strong';
   const describe = (state: string) => state === 'waiting_for_budget' ? 'waiting' : state;
@@ -99,7 +96,7 @@
   {:else if error && !status}
     <div class="panel p-5" role="alert"><p class="text-bad">{error}</p><div class="mt-3"><Button label="Try again" onclick={() => load()} /></div></div>
   {:else if status && !run}
-    <div data-run-actions class="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 desk:w-auto"><StartReason state={status.start} /><Button label="Run now" variant="primary" disabled={busy === 'start' || startUnavailable} onclick={() => runAction('start', 'start', () => startRun(fetcher))}><Icon name="play" /></Button></div>
+    <div data-run-actions class="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 desk:w-auto"><RunNow state={status.start} {fetcher} onstarted={() => load()} /></div>
     <Empty title="Ready for the first run" description="Add prompts to the shared inbox. They will appear here as soon as the run starts."><a class="btn-quiet mt-3" href="#prompts">Open prompts</a></Empty>
   {:else if run}
     <section aria-label="Tonight's run" class="border-b border-line pb-6">
@@ -113,7 +110,7 @@
           {#if live(run)}
             <Button label={run.paused ? 'Resume' : 'Pause'} disabled={busy === 'pause'} onclick={() => runAction('pause', 'pause', () => controlRun(run!.id, run!.paused ? 'resume' : 'pause', fetcher))}><Icon name={run.paused ? 'play' : 'pause'} /></Button>
           {:else}
-            <StartReason state={status?.start} /><Button label="Run now" variant="primary" disabled={busy === 'start' || startUnavailable} onclick={() => runAction('start', 'start', () => startRun(fetcher))}><Icon name="play" /></Button>
+            <RunNow state={status?.start} {fetcher} onstarted={() => load()} />
           {/if}
         </div>
       </div>

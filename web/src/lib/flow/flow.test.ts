@@ -48,6 +48,7 @@ describe('chain flow components', () => {
   it('keeps the graph border in its container and colors the zoom controls', () => {
     expect(canvasSource).toContain("wide ? 'w-full' : 'min-w-[616px] max-w-full'");
     expect(frameSource).toMatch(/\.svelte-flow__controls-button[^}]+color: var\(--color-muted\)/);
+    expect(frameSource).toContain("fitPadding: Padding = '8%'");
   });
 
   it('lets a failed graph load be tried again', () => {

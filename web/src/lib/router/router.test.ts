@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
@@ -5,7 +7,12 @@ import { createHashRouter, parseHash, settingsAddress, settingsLocation } from '
 import RouterHarness from './RouterHarness.svelte';
 import { goBack, goForward, visit } from '../ui/test-history';
 
+const routerSource = readFileSync(resolve(process.cwd(), 'src/lib/router/index.ts'), 'utf8');
+
 describe('parseHash', () => {
+  it('does not import settings page types into the router library', () => {
+    expect(routerSource).not.toContain('/pages/settings/');
+  });
   it.each([
     ['', 'tonight', 'Tonight'],
     ['#tonight', 'tonight', 'Tonight'],

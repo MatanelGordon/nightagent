@@ -2,7 +2,10 @@
   import { onMount, tick } from 'svelte';
   import { requestJSON } from '../../lib/api';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
-  import { parseHash, settingsAddress, settingsLocation, type ModelsView } from '../../lib/router';
+  import { readStatus } from '../../lib/page-reads';
+  import { navigateHash, parseHash, settingsAddress, settingsLocation, type ModelsView } from '../../lib/router';
+  import type { StartState } from '../../lib/runs';
+  import RunNow from '../../lib/runs/RunNow.svelte';
   import Button from '../../lib/ui/Button.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
@@ -21,6 +24,7 @@
   let { section, modelsView } = settingsLocation(window.location.hash);
   let loading = true;
   let error = '';
+  let start: StartState | undefined;
   let fieldError: { key: string; text: string } | null = null;
   let changed = new Set<string>();
   let saving = false;
@@ -102,6 +106,11 @@
       fieldError = null;
     } catch (reason) { if (pageActive()) error = reason instanceof Error ? reason.message : String(reason); }
     finally { if (pageActive()) loading = false; }
+  }
+
+  async function loadStart() {
+    try { start = (await readStatus(undefined, null)).start; }
+    catch { start = undefined; }
   }
 
   async function save() {
@@ -243,6 +252,7 @@
       ask: (go) => { pendingLeave = go; leaveOpen = true; }
     });
     void load();
+    void loadStart();
     return () => { unguard(); window.removeEventListener('beforeunload', beforeUnload); };
   });
 </script>
@@ -258,7 +268,7 @@
       <nav class="min-w-0 tab:sticky tab:top-[76px] tab:self-start" aria-label="Settings sections"><ul role="tablist" aria-label="Settings" class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li role="presentation" class="border-b border-line/60 tab:border-0"><button type="button" role="tab" id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={section === item.id} tabindex={section === item.id ? 0 : -1} aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => show(item.id)} on:keydown={(event) => sectionKey(event, item.id)}><span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">{item.title}</span><span class="block truncate text-[12px] text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => changed.has(key))}<i class="dot bg-accent" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
       <div class="min-w-0">
         <div role="tabpanel" id={`panel-${section}`} class={section === 'models' && modelsView === 'canvas' ? '' : section === 'sources' || section === 'models' ? 'max-w-[760px]' : 'max-w-[600px]'} aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="scroll-mt-20 text-[18px] font-semibold tracking-tight">{current.title}</h2><p class="mt-1 text-[13px] text-muted">{current.description}</p>
-          {#if section === 'sources'}<SourcesSettings onready={() => sectionReady('sources')} onfolders={() => show('folders')} />
+          {#if section === 'sources'}<SourcesSettings onready={() => sectionReady('sources')} onschedule={() => show('schedule')} />
           {:else}
             {#if section === 'models'}<ModelsSettings view={modelsView} onview={showModelsView} onready={() => sectionReady('models')} />{/if}
             <div class={section === 'models' ? 'max-w-[760px]' : ''}>
@@ -274,6 +284,7 @@
                 {#if data.environment[key]}<p class="help mt-1">Set by <span class="font-mono">{data.environment[key]}</span></p>{/if}
               </div>
             {/each}</div>
+            {#if section === 'schedule'}<div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5"><p class="text-[13px] text-muted">Starts the saved schedule now.</p><div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={(run) => navigateHash(`#run/${encodeURIComponent(run.id)}`)} /></div></div>{/if}
             {#if section === 'harness'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('harness')}>Test harness</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
             </div>
           {/if}
