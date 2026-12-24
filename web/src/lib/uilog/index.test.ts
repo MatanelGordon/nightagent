@@ -118,8 +118,8 @@ describe('UI log', () => {
     window.dispatchEvent(rejection);
     await vi.advanceTimersByTimeAsync(2000);
     expect(sent().entries).toEqual([
-      { event: 'ui.error', message: 'Error at forms.ts:42', page: '#runs' },
-      { event: 'ui.error', message: 'Error at ask.ts:18', page: '#runs' }
+      { event: 'ui.error', message: 'Error at forms.ts:42:7', page: '#runs' },
+      { event: 'ui.error', message: 'Error at ask.ts:18:2', page: '#runs' }
     ]);
     expect(JSON.stringify(sent())).not.toMatch(/private|session|answer|prompt|form value/i);
     field.remove();
@@ -133,7 +133,34 @@ describe('UI log', () => {
     error.stack = `${error.name}: ${error.message}\n    at update (https://example.com/src/page.ts?token=private:27:4)`;
     window.dispatchEvent(new ErrorEvent('error', { error, message: error.message }));
     await vi.advanceTimersByTimeAsync(2000);
-    expect(sent().entries[0]).toEqual({ event: 'ui.error', message: `${error.name} at page.ts:27`, page: '#runs' });
+    expect(sent().entries[0]).toEqual({ event: 'ui.error', message: `${error.name} at page.ts:27:4`, page: '#runs' });
+    expect(JSON.stringify(sent())).not.toContain(field.value);
+    field.remove();
+  });
+
+  it('uses the event file, line, and column when the error has no usable stack', async () => {
+    const error = new Error('private form value');
+    error.stack = '';
+    window.dispatchEvent(new ErrorEvent('error', {
+      error, message: error.message, filename: `${window.location.origin}/assets/page.js?token=private`, lineno: 12, colno: 34
+    }));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(sent().entries[0]).toEqual({ event: 'ui.error', message: 'Error at page.js:12:34', page: '#runs' });
+    expect(JSON.stringify(sent())).not.toMatch(/private|token/);
+  });
+
+  it.each([
+    [new TypeError("Cannot read properties of undefined (reading 'private field value')"), 'Cannot read properties of undefined.'],
+    [new TypeError('private field value is not a function'), 'A value is not a function.'],
+    [new ReferenceError('private field value is not defined'), 'A name is not defined.']
+  ])('keeps only the fixed part of an allowlisted browser diagnostic', async (error, diagnostic) => {
+    const field = document.createElement('input');
+    field.value = 'private field value';
+    document.body.append(field);
+    error.stack = `${error.name}: ${error.message}\n    at update (https://example.com/src/page.ts:27:4)`;
+    window.dispatchEvent(new ErrorEvent('error', { error, message: error.message }));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(sent().entries[0]).toEqual({ event: 'ui.error', message: `${error.name} at page.ts:27:4: ${diagnostic}`, page: '#runs' });
     expect(JSON.stringify(sent())).not.toContain(field.value);
     field.remove();
   });

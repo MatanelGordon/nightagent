@@ -1102,7 +1102,7 @@ What to do: Check the source's output access and free space; NightAgent retries 
 
 ### `ui.error`
 
-**error**, folds. The page had an uncaught error or an unhandled promise rejection.
+**error**, folds. The page had an uncaught error or unhandled promise rejection; the record has its kind and source place, not its free text.
 
 Repeats fold when `run`, `step`, `schedule`, `err` and `page` are the same.
 
@@ -1116,7 +1116,7 @@ What to do: Reload the page. If it happens again, download this range and report
 
 ### `ui.request_failed`
 
-**warn**, folds. A call made by the page failed.
+**warn**, folds. A call made by the page failed; aborted calls and calls that send these records are left out.
 
 Repeats fold when `run`, `step`, `schedule`, `err`, `method`, `path`, `status` and `page` are the same.
 

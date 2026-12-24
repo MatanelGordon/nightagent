@@ -18,7 +18,6 @@ const TABLES = 'logs(id, ts, time, level, event, area, run, step, session, sched
   'steps(run, step, chain, status, attempts, waits, started, finished, harness, branch, report, note, session)\n' +
   'events(name, level, area, meaning, hint, fields)';
 const BUSY = 'Another question is being answered. Try again in a moment.';
-const NO_MODEL = 'Choose a model for Logs inquiry in Settings › LLM models.';
 export const NEW_RANGE = 'A new range was chosen, so this question ended.';
 const NO_CALLS = 'No calls are left. Answer from what you have, and say so.';
 
@@ -178,7 +177,7 @@ export function createChatLoop(options: ChatLoopOptions) {
         response = await until(q, requestResponse('logs/chat', { fetcher, baseURI: options.baseURI, method: 'POST',
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(built.body), signal: q.controller.signal, cache: 'no-store',
           ignoreFailure: async failed => failed.status === 503
-            && ((await failed.json().catch(() => ({}))) as { error?: string }).error === NO_MODEL }));
+            && ((await failed.json().catch(() => ({}))) as { code?: string }).code === 'no_model' }));
       } catch (error) {
         alive(q);
         throw new Ended(`NightAgent cannot be reached: ${(error as Error).message}`);
