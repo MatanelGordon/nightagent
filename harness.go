@@ -28,6 +28,7 @@ type harnessPreset struct {
 	Command       []string `json:"command"`
 	ResumeCommand []string `json:"resume_command"`
 	ResumeArgs    []string `json:"resume_args"`
+	DirArgs       []string `json:"dir_args"`
 	// Unattended is the flag that lets the harness act without asking. It is
 	// shown as a suggestion and never added on its own.
 	Unattended string `json:"unattended"`
@@ -40,6 +41,7 @@ func harnessPresets() []harnessPreset {
 			Command:       []string{"claude", "-p", "--output-format", "stream-json", "--verbose", "--append-system-prompt", "{night_note}", extraArgsSlot, "--", "{prompt}"},
 			ResumeCommand: []string{},
 			ResumeArgs:    []string{"--resume", "{session_id}"},
+			DirArgs:       []string{"--add-dir", "{dir}"},
 			Unattended:    "--dangerously-skip-permissions",
 		},
 		{
@@ -47,6 +49,7 @@ func harnessPresets() []harnessPreset {
 			Command:       []string{"codex", "exec", "--json", "--skip-git-repo-check", extraArgsSlot, "--", "{night_note}\n\n{prompt}"},
 			ResumeCommand: []string{"codex", "exec", extraArgsSlot, "resume", "--json", "--skip-git-repo-check", "--", "{session_id}", "{prompt}"},
 			ResumeArgs:    []string{},
+			DirArgs:       []string{},
 			Unattended:    "--dangerously-bypass-approvals-and-sandbox",
 		},
 		{
@@ -54,6 +57,7 @@ func harnessPresets() []harnessPreset {
 			Command:       []string{"copilot", "-p", "{night_note}\n\n{prompt}", "--output-format", "json", "--stream", "off", "--no-ask-user", "--no-auto-update"},
 			ResumeCommand: []string{},
 			ResumeArgs:    []string{"--resume={session_id}"},
+			DirArgs:       []string{"--add-dir", "{dir}"},
 			Unattended:    "--allow-all",
 		},
 		{
@@ -61,6 +65,7 @@ func harnessPresets() []harnessPreset {
 			Command:       []string{"pi", "--print", "--mode", "json", "--append-system-prompt", "{night_note}", extraArgsSlot, "--", "{prompt}"},
 			ResumeCommand: []string{},
 			ResumeArgs:    []string{"--session", "{session_id}"},
+			DirArgs:       []string{},
 		},
 	}
 }
@@ -133,7 +138,9 @@ func commandArgs(s *settings, p prompt, session string) ([]string, error) {
 	if model == "" {
 		model = s.str("harness", "model")
 	}
-	template := harnessTemplate(s, model, p.Options.ExtraArgs, session != "")
+	extra := slices.Clone(p.Options.ExtraArgs)
+	extra = append(extra, harnessFolderArgs(s, p)...)
+	template := harnessTemplate(s, model, extra, session != "")
 	note, body := "", p.Body
 	var err error
 	if strings.Contains(strings.Join(template, " "), "{night_note}") {
@@ -147,10 +154,67 @@ func commandArgs(s *settings, p prompt, session string) ([]string, error) {
 		}
 	}
 	body = withBranch(body, p.Branch, p.InRun)
+	body = withPromptFolders(body, p)
 	if session == "" && p.Preamble != "" {
 		body = p.Preamble + "\n\n" + body
 	}
-	return harnessArgs(template, body, withBranch(note, p.Branch, p.InRun), session), nil
+	note = withPromptFolders(withBranch(note, p.Branch, p.InRun), p)
+	return harnessArgs(template, body, note, session), nil
+}
+
+func withPromptFolders(text string, p prompt) string {
+	if p.FilesPath != "" && p.ContextPath != "" {
+		return strings.NewReplacer("{files}", p.FilesPath, "{context}", p.ContextPath).Replace(text)
+	}
+	if p.FilesPath != "" {
+		text = strings.ReplaceAll(text, "{files}", p.FilesPath)
+	}
+	if p.ContextPath != "" {
+		text = strings.ReplaceAll(text, "{context}", p.ContextPath)
+	}
+	return text
+}
+
+func harnessFolderArgs(s *settings, p prompt) []string {
+	var result []string
+	for _, path := range []string{p.FilesPath, p.ContextPath} {
+		if path == "" {
+			continue
+		}
+		info, err := os.Lstat(path)
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		for _, arg := range s.list("harness", "dir_args") {
+			result = append(result, strings.ReplaceAll(arg, "{dir}", path))
+		}
+	}
+	return result
+}
+
+func filesPreamble(s *settings, p prompt, after string) (string, error) {
+	if p.FilesPath == "" && p.ContextPath == "" || strings.Contains(p.Body, "{files}") || strings.Contains(p.Body, "{context}") || s.str("harness", "files_note") == "" {
+		return after, nil
+	}
+	b, err := os.ReadFile(s.path(s.str("harness", "files_note")))
+	if err != nil {
+		return "", err
+	}
+	var lines []string
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if p.FilesPath == "" && strings.Contains(line, "{files}") || p.ContextPath == "" && strings.Contains(line, "{context}") {
+			continue
+		}
+		lines = append(lines, withPromptFolders(line, p))
+	}
+	note := strings.TrimSpace(strings.Join(lines, "\n"))
+	if note == "" {
+		return after, nil
+	}
+	if after != "" {
+		note += "\n\n" + after
+	}
+	return note, nil
 }
 
 // branchName is the chains.branch_pattern of a chain in a run. {date} and
@@ -194,6 +258,21 @@ func validateHarness(s *settings) error {
 			if slots > 1 || arg != extraArgsSlot || !strings.HasSuffix(key, "command") {
 				return fmt.Errorf("harness.%s: %s must be one separate item of command or resume_command", key, extraArgsSlot)
 			}
+		}
+	}
+	dirArgs := s.list("harness", "dir_args")
+	if len(dirArgs) > 0 {
+		withDir := 0
+		for _, arg := range dirArgs {
+			if strings.Contains(arg, extraArgsSlot) {
+				return errors.New("harness.dir_args must not contain {extra_args}")
+			}
+			if strings.Contains(arg, "{dir}") {
+				withDir++
+			}
+		}
+		if withDir != 1 {
+			return errors.New("harness.dir_args requires {dir} in one item")
 		}
 	}
 	return nil

@@ -444,7 +444,9 @@ func TestRecurringAPIScripts(t *testing.T) {
 	c.e.s.values["recurring"]["scripts_enabled"] = true
 	c.e.mu.Unlock()
 	path := "/api/schedules/adaptive"
+	restoreTimeout := shortenScriptTimeout(t)
 	c.want(c.send("PUT", path, body(true, "for (;;) {}"), "If-Match", created.Header().Get("ETag")), 422, "script_timeout")
+	restoreTimeout()
 	tomorrow := `console.log(new Date(Date.parse(process.env.AFTER) + 86400000).toISOString())`
 	saved := c.want(c.send("PUT", path, body(true, tomorrow), "If-Match", created.Header().Get("ETag")), 200, "")
 	tag := saved.Header().Get("ETag")

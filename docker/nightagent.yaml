@@ -25,6 +25,8 @@ harness:
   night_note: /opt/nightagent/templates/night-note-ssh.txt
   continue_prompt: /opt/nightagent/templates/continue.txt
   join_note: /opt/nightagent/templates/join.txt
+  # Prompt-files and context paths are local to this container, not the SSH machine.
+  files_note: ''
 
 claude:
   settings_wanted: /opt/nightagent/templates/claude-settings.json
@@ -39,9 +41,16 @@ report:
   final_template: /opt/nightagent/templates/final.txt
   html_template: /opt/nightagent/templates/report.html
 
+# Prompt files are checked on the NightAgent machine before a prompt runs.
+# files:
+#   max_mb: 64
+#   max_count: 1000
+
 folders:
   # The share volume.
   share: /share
+  # Shared reference files on the NightAgent machine. The SSH harness does not copy them.
+  context: context
   # Files wait until the Prompts page or API schedules them.
   schedule_by_name: false
 

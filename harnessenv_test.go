@@ -36,7 +36,7 @@ func TestHarnessStepEnvironment(t *testing.T) {
 		want, err := filepath.Abs(filepath.Join("share", "results", "2026-12-22_1700", "1a-plan"))
 		must(t, err)
 		got := map[string]string{}
-		for _, entry := range stepEnv(s, job{"2026-12-22_1700", "1a-plan.md"}) {
+		for _, entry := range stepEnv(s, job{"2026-12-22_1700", "1a-plan.md"}, "", "") {
 			name, value, _ := strings.Cut(entry, "=")
 			got[name] = value
 		}

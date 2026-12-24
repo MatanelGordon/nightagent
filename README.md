@@ -6,7 +6,7 @@
 <br>
 
 [![Version](https://img.shields.io/badge/version-0.2.0-f2b84b?style=flat-square&labelColor=161936)](CHANGELOG.md)
-[![Go](https://img.shields.io/badge/go-1.21%2B-00ADD8?style=flat-square&logo=go&logoColor=white&labelColor=161936)](go.mod)
+[![Go](https://img.shields.io/badge/go-1.25%2B-00ADD8?style=flat-square&logo=go&logoColor=white&labelColor=161936)](go.mod)
 ![Linux amd64 and arm64](https://img.shields.io/badge/linux-amd64%20%7C%20arm64-9b9fff?style=flat-square&logo=linux&logoColor=white&labelColor=161936)
 ![Runs fully offline](https://img.shields.io/badge/runtime-fully%20offline-4fd18b?style=flat-square&labelColor=161936)
 ![Runs Claude Code, Codex, Copilot and Pi](https://img.shields.io/badge/runs-Claude%20Code%20%7C%20Codex%20%7C%20Copilot%20%7C%20Pi-d97757?style=flat-square&labelColor=161936)
@@ -46,7 +46,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
   <tr>
     <td width="50%" valign="top">
       <h3>🌙 Queue it, then leave</h3>
-      Schedule an upload, a waiting inbox file or a kept history copy. NightAgent copies its exact bytes into a durable queue and takes the whole queue into the next run, so later edits cannot change tonight's work.
+      Schedule an upload, a waiting inbox file or a kept history copy. A sibling <code>&lt;stem&gt;.files</code> folder travels with its prompt. NightAgent copies the exact bytes into a durable queue and takes the whole queue into the next run, so later edits cannot change tonight's work.
     </td>
     <td width="50%" valign="top">
       <h3>⛓️ Chains, in order and in parallel</h3>
@@ -128,6 +128,7 @@ Everything a run produces lands in the shared folder, so you can read it from Wi
 ```text
 share/
 ├── inbox/                 you drop prompts here
+├── context/               shared reference files, read live by every step
 ├── scheduled/<name>/      recurring prompts, one folder each
 ├── archive/<run-id>/      the exact prompts that ran, kept 7 days after the run (history.keep_days)
 ├── results/<run-id>/      the final answers, plus .state/ with logs and run.json
@@ -176,6 +177,8 @@ docker compose up -d --build
 ## Writing prompts
 
 A prompt is Markdown. The queue may receive uploaded text, a waiting inbox file, or a kept history copy. Scheduling copies the exact bytes into `results/.queue`, so a later edit or deletion of the waiting file does not change the queued prompt. The next manual or nightly start takes the whole queue into one run.
+
+Put files for `report.md` in `report.files/` beside it. NightAgent refuses links and special files, checks count and size limits, and carries that one folder through the queue, run archive, history and Put back. The harness receives its archived path as `NIGHTAGENT_FILES_DIR`. Reference material in `share/context/` is read live and offered as `NIGHTAGENT_CONTEXT_DIR` whenever the folder holds a visible entry. See [Prompt files and Context folder](docs/CONFIG.md#prompt-files).
 
 For compatibility, an upgraded configuration without `folders.schedule_by_name` keeps the earlier behavior: runnable inbox files are also added at every start. Fresh example configurations set it to `false`, so inbox files only wait until scheduled. Keep it on until you have the replacement Prompts page or another scheduling client. The current embedded UI has no scheduling screen yet; schedule through the [Queue API](docs/API.md#queue).
 
@@ -295,7 +298,7 @@ Run any of them as `nightagent -config PATH COMMAND`. Add `-environment PATH` be
 
 Every pull request to `main` runs the unit tests and a linter per language. `make lint` checks your changes, `make fmt` fixes formatting, and [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the checks and how to open a pull request.
 
-You need Go 1.21 or later; releases are built with Go 1.26.12 (the 0.2.0 zip in `release/` was built with Go 1.26.11). Builds never touch the network: dependencies are vendored and `GOPROXY` is off.
+You need Go 1.25 or later; releases are built with Go 1.26.12 (the 0.2.0 zip in `release/` was built with Go 1.26.11). Builds never touch the network: dependencies are vendored and `GOPROXY` is off.
 
 ```sh
 make build          # build/nightagent for this machine
@@ -309,7 +312,7 @@ make docker-e2e     # the Docker image and SSH wrapper against a throwaway SSH s
 
 The unit-test check runs `make test`, and the tests of the log with the race detector, on GitHub. Run `make e2e` and `make docker-e2e` yourself, they are not part of that check.
 
-`make test-only TESTS="TestNight TestEventLog"` runs the Go tests whose names begin with those words, and `make test-race` does the same with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
+`make test-only TESTS="TestNight TestEventLog"` runs Go tests whose names begin with those words, and `make test-race` does the same with the race detector. `make test` runs top-level tests in separate processes, one per CPU by default; `JOBS=1` runs them serially, and `make test-changed` runs up to 60 tests reached from declarations changed since `origin/main`, 20 times with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
 
 `make e2e` uses Playwright Core and a local Chromium. Point `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` at them if they are not found. It also runs every browser part of the Logs page, `scripts/e2e-logs-*.cjs`, at the same time; `make e2e-logs PART=night` runs one, here the whole night against the real service.
 

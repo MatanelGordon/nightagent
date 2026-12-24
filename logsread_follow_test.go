@@ -45,6 +45,9 @@ func logReadTestAppend(t *testing.T, path string, ms int64, lines ...string) {
 }
 
 func TestLogRangeFollow(t *testing.T) {
+	previous := logReadWindow
+	logReadWindow = 64 << 10
+	t.Cleanup(func() { logReadWindow = previous })
 	ms := func(seconds int) int64 { return logReadTestDay.Add(time.Duration(seconds) * time.Second).UnixMilli() }
 	night := logReadTestRun("2026-12-18_1700", "01a-tests.md", "02a-docs.md")
 	first, second := where{Run: night.ID, Step: "01a-tests.md"}, where{Run: night.ID, Step: "02a-docs.md"}
@@ -92,19 +95,19 @@ func TestLogRangeFollow(t *testing.T) {
 			t.Fatalf("a removed log file gave %q, %+v", logReadTestMessages(rows), end)
 		}
 	})
-	t.Run("ten sessions of 40 MB, one grows", func(t *testing.T) {
+	t.Run("ten sessions beyond the read window, one grows", func(t *testing.T) {
 		var steps []string
 		for i := 0; i < 10; i++ {
 			steps = append(steps, fmt.Sprintf("%02da-big.md", i))
 		}
 		big := logReadTestRun(night.ID, steps...)
 		e, s := logReadTestEngine(t, big)
-		line := strings.Repeat("output of a long build ", 1<<20/23)
+		line := strings.Repeat("output of a long build ", 64<<10/23)
 		var paths []string
 		for i, name := range steps {
 			lines := []string{"[NightAgent] attempt at 2026-12-18T17:00:00+02:00 (resuming: false)"}
 			times := []int64{ms(0)}
-			for len(lines) <= 40 {
+			for len(lines) <= 8 {
 				lines = append(lines, fmt.Sprintf("%02d %s", i, line))
 				times = append(times, ms(len(lines)))
 			}
@@ -112,7 +115,7 @@ func TestLogRangeFollow(t *testing.T) {
 		}
 		q := logQuery{From: logReadTestDay, AllSteps: true}
 		_, rows, end := logReadTestRange(t, e, q)
-		if len(rows) != 10*41 || len(end.Last) != 10 {
+		if len(rows) != 10*9 || len(end.Last) != 10 {
 			t.Fatalf("the load has %d rows, %d sources", len(rows), len(end.Last))
 		}
 		q.After = logReadTestAfter(t, end)
@@ -123,10 +126,10 @@ func TestLogRangeFollow(t *testing.T) {
 		if logReadTestMessages(rows) != "a new line" || rows[0].Data["attempt"] != 1 || len(end.Last) != 10 {
 			t.Fatalf("one round of Follow %q %v", logReadTestMessages(rows), rows)
 		}
-		if read >= 10<<20 {
+		if read >= 4*logReadWindow {
 			t.Fatalf("one round of Follow read %d bytes", read)
 		}
-		t.Logf("one round of Follow over 10 sessions of 40 MB read %.1f MB", float64(read)/(1<<20))
+		t.Logf("one round of Follow over 10 sessions larger than the read window read %.1f MB", float64(read)/(1<<20))
 	})
 }
 

@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -167,27 +170,53 @@ func TestScrubStreamsWritten(t *testing.T) {
 	}
 }
 
-// TestScrubStreamsWrittenLate: a key on standard error that does not end keeps
-// standard output back for at most keyHoldWait, then lets it through.
+// TestScrubStreamsWrittenLate proves through execute that its stdoutHold timer
+// lets held output through before the child ends.
 func TestScrubStreamsWrittenLate(t *testing.T) {
-	script := fmt.Sprintf("printf '%%s\\n' '%s' >&2; sleep 0.1; echo held; sleep %.1f; echo late", streamKeyBegin, keyHoldWait.Seconds()+0.5)
-	type seen struct {
-		line string
-		at   time.Time
-	}
-	var written []seen
-	start := time.Now()
-	execute(context.Background(), []string{"sh", "-c", script}, t.TempDir(), os.Environ(), func(line string) { written = append(written, seen{line, time.Now()}) }, func(string) {})
-	var held time.Duration
-	for _, w := range written {
-		if w.line == "held" {
-			held = w.at.Sub(start)
+	previous := keyHoldWait
+	keyHoldWait = 100 * time.Millisecond
+	t.Cleanup(func() { keyHoldWait = previous })
+	dir := t.TempDir()
+	continuePipe, exitPipe := filepath.Join(dir, "continue"), filepath.Join(dir, "exit")
+	must(t, syscall.Mkfifo(continuePipe, 0600))
+	must(t, syscall.Mkfifo(exitPipe, 0600))
+	script := fmt.Sprintf("printf '%%s\\n' '%s' >&2; read value < %q; echo held; read value < %q; echo late", streamKeyBegin, continuePipe, exitPipe)
+	begun, held := make(chan struct{}, 1), make(chan struct{}, 1)
+	var written []string
+	done := make(chan outcome, 1)
+	go func() {
+		done <- execute(context.Background(), []string{"sh", "-c", script}, dir, os.Environ(), func(line string) {
+			written = append(written, line)
+			switch line {
+			case stderrMark + streamKeyBegin:
+				begun <- struct{}{}
+			case "held":
+				held <- struct{}{}
+			}
+		}, func(string) {})
+	}()
+	wait := func(name string, event <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-event:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timed out waiting for %s", name)
 		}
 	}
-	if held == 0 || held > keyHoldWait+time.Second {
-		t.Errorf("a line of standard output was held for %v: %+v", held, written)
+	wait("the private key", begun)
+	must(t, os.WriteFile(continuePipe, []byte("go\n"), 0600))
+	wait("held output", held)
+	select {
+	case result := <-done:
+		t.Fatalf("held output appeared only after the child ended: %+v", result)
+	default:
 	}
-	if len(written) != 3 || written[2].line != "late" {
-		t.Errorf("written: %+v", written)
+	must(t, os.WriteFile(exitPipe, []byte("go\n"), 0600))
+	result := <-done
+	if result.err != nil || !result.started {
+		t.Fatalf("execute: %+v", result)
+	}
+	if !reflect.DeepEqual(written, []string{stderrMark + streamKeyBegin, "held", "late"}) {
+		t.Errorf("written: %q", written)
 	}
 }

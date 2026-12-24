@@ -17,6 +17,8 @@ jobs:
     name: Unit tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      GOCACHE: /home/runner/.cache/go-build
     steps:
       # Git LFS stays off: the tests do not need the 150 MB release zip.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,7 +27,38 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.12' # the version that builds the releases
-          cache: false # dependencies are vendored
+          cache: true
+          cache-dependency-path: go.sum
       - run: make test
+
+  race-tests:
+    name: Race tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Git LFS stays off: the tests do not need the 150 MB release zip.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.12' # the version that builds the releases
+          cache: false # the unit tests own the one cache entry of go.sum
       # The log is written by many goroutines at once.
       - run: make test-race TESTS="TestEventLog TestStepLog"
+      - run: make test-scripts
+
+  changed-tests:
+    name: Changed tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.12' # the version that builds the releases
+          cache: false
+      - run: make test-changed BASE_REF=origin/main

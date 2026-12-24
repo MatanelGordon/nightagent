@@ -200,21 +200,25 @@ func evaluateStale(t *testing.T, got *capturedEvents) {
 // block their schedule.
 func failEvaluations(t *testing.T, got *capturedEvents) {
 	m := manual(t, recurringSettings(t, nil))
+	now := instant(t, "2026-12-18T08:00:00Z")
 	codes := map[string]string{
 		"loops":  "script_timeout",
 		"throws": "script_error",
 		"syntax": "script_syntax",
 		"output": "script_output",
 	}
+	scriptSchedule(t, m, "loops", "while (true) {}")
+	restoreTimeout := shortenScriptTimeout(t)
+	m.settle(now)
+	restoreTimeout()
 	for id, source := range map[string]string{
-		"loops":  "while (true) {}",
 		"throws": "throw new Error('no date today')",
 		"syntax": "for (",
 		"output": "console.log('tomorrow')",
 	} {
 		scriptSchedule(t, m, id, source)
 	}
-	m.settle(instant(t, "2026-12-18T08:00:00Z"))
+	m.settle(now.Add(time.Minute))
 	failed := got.named("schedule.eval_failed")
 	if len(failed) != len(codes) {
 		t.Fatalf("%d records for %d failures: %+v", len(failed), len(codes), failed)
@@ -226,9 +230,9 @@ func failEvaluations(t *testing.T, got *capturedEvents) {
 		if _, ok := r.Data["duration_ms"]; !ok {
 			t.Errorf("%s has no duration_ms", r.Schedule)
 		}
-		m.wantState(r.Schedule, "blocked", instant(t, "2026-12-18T08:00:00Z"))
+		m.wantState(r.Schedule, "blocked", now.Add(time.Minute))
 	}
-	m.settle(instant(t, "2026-12-18T08:05:00Z"))
+	m.settle(now.Add(5 * time.Minute))
 	if again := got.named("schedule.eval_failed"); len(again) != len(codes) {
 		t.Errorf("a blocked schedule failed again at a scan: %d records", len(again))
 	}

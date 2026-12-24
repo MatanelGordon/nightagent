@@ -58,6 +58,10 @@ harness:
   # Whole argv for saved sessions, for a harness that resumes with a different
   # command. Needs {session_id} and {prompt}. Replaces command and resume_args.
   resume_command: []
+  # Repeated once for the prompt-files and context folders that exist. Must use
+  # {dir}. The default passes none. Claude Code and Copilot presets use:
+  # [--add-dir, '{dir}']
+  dir_args: []
   # Working directory of the harness. A prompt can set its own workdir.
   workdir: .
   # Optional model passed via --model.
@@ -70,6 +74,8 @@ harness:
   continue_prompt: templates/continue.txt
   # Text placed before a join prompt, with {count} and {answers}. Empty disables it.
   join_note: templates/join.txt
+  # Note before a prompt that has files or shared context but uses no folder placeholder.
+  files_note: templates/files.txt
 
 claude:
   # JSON file with the Claude Code settings NightAgent wants. `nightagent claude-setup`
@@ -137,6 +143,11 @@ history:
   # forever. From 0 to 3650. Applies without a restart.
   keep_days: 7
 
+# Most MiB and regular files copied with one prompt. Links and special files are refused.
+# files:
+#   max_mb: 64
+#   max_count: 1000
+
 folders:
   # Root of the share. Relative paths start at the config directory.
   share: share
@@ -147,6 +158,8 @@ folders:
   results: results
   responses: responses
   archive: archive
+  # Shared reference files every prompt can read, live. Empty disables it.
+  context: context
   # NightAgent's own log files. It makes the folder, and runs without it.
   logs: logs
   # move removes matching prompt originals. keep and copy retain them.

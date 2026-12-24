@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -123,8 +124,14 @@ func (e *engine) route(w *answerWriter, r *http.Request, base string) (quiet boo
 	path := strings.TrimPrefix(r.URL.Path, base)
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	if r.Method != "GET" && r.Method != "HEAD" {
-		if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-			apiError(w, 415, errors.New("application/json required"))
+		filesPut := r.Method == "PUT" && len(parts) >= 5 && parts[0] == "api" && parts[1] == "prompts" && parts[3] == "files"
+		contentType := "application/json"
+		if filesPut {
+			contentType = "application/octet-stream"
+		}
+		actual, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || actual != contentType {
+			apiError(w, 415, fmt.Errorf("%s required", contentType))
 			return false
 		}
 		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
@@ -223,6 +230,10 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 	}
 	if parts[0] == "queue" { // Queue handlers take the engine lock only for state changes.
 		e.queueAPI(w, r, parts[1:])
+		return
+	}
+	if len(parts) >= 3 && parts[0] == "prompts" && parts[2] == "files" {
+		e.filesAPI(w, r, "prompt", parts[1:])
 		return
 	}
 	e.mu.Lock()
