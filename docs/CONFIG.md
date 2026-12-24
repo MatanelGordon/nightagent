@@ -9,9 +9,9 @@ Every YAML key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`. For example,
 3. YAML file.
 4. Built-in defaults.
 
-The Settings page groups related values and shows an "i" when a setting needs an explanation. **Save settings** saves the changes in all tabs.
+The Settings page groups related values and shows an "i" when a setting needs an explanation. **Save settings** saves the changes in all sections.
 
-The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. Run now starts immediately and uses the next occurrence of each configured cutoff time. Running processes keep the configuration they started with.
+The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. Run now starts immediately and uses the next occurrence of each configured cutoff time. Run immediately from History has no cutoff. Running processes keep the configuration they started with.
 
 ## Sources
 
@@ -82,7 +82,7 @@ Settings tests a connection before it saves it. What you write into the file by 
 
 ## LLM models
 
-The optional top-level `models` list adds OpenAI-compatible endpoints. Each model can be used for **Report generation**, **Logs inquiry**, both, or neither. One use belongs to at most one model. Assigning it to another model in Settings moves it and names the model it moved from.
+The optional top-level `models` list adds OpenAI-compatible endpoints. Manage them in **Settings › LLM models**, whose app address is `#settings/models`. Each model can be used for **Report generation**, **Logs inquiry**, both, or neither. One use belongs to at most one model. Assigning it to another model moves only that use, names the model it moved from and leaves every other use where it was.
 
 ```yaml
 models:
@@ -215,7 +215,7 @@ Earlier releases kept these settings under `claude`. `claude.command`, `NIGHTAGE
 
 ## Writing prompts
 
-Markdown files in `folders.inbox` are waiting files. Scheduling a file copies its exact bytes into the durable queue under `results/.queue`; editing or deleting the waiting file afterwards does not change that queued copy. A start takes the whole queue into one run. The Prompts page and queue API can upload text, schedule a waiting file, schedule a kept history copy, or import the runnable waiting files. From History, Run again can also start kept copies in a separate run without changing the queue or next nightly run.
+Markdown files in `folders.inbox` are waiting files. Scheduling a file copies its exact bytes into the durable queue under `results/.queue`; editing or deleting the waiting file afterwards does not change that queued copy. A start takes the whole queue into one run. The Prompts page and queue API can upload text, schedule a waiting file, schedule a kept history copy, or import the runnable waiting files. From History, **Run again** offers **Run immediately**, **Next nightly run** and **Keep it waiting**. Run immediately starts the kept copies in a separate run without changing the queue or next nightly run; it waits behind an unfinished run and starts by itself when that run ends.
 
 Two settings control the compatibility and join behavior:
 
