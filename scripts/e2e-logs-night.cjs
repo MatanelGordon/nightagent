@@ -46,13 +46,22 @@ async function waitFor(what, test, timeout = TIMEOUT_MS) {
   throw new Error('waited in vain for ' + what);
 }
 
-// Starts a run of the prompts and waits until it has finished.
+// Starts a run of the prompts and waits until its finish state and record are visible.
 async function night(t, prompts) {
   for (const [name, text] of Object.entries(prompts)) await writeFile(path.join(t.share, 'inbox', name), text);
   const started = await api(t, 'runs', {method: 'POST', body: '{}'});
-  return waitFor('the run ' + started.id + ' to finish', async () => {
+  return waitFor('the run ' + started.id + ' to finish and write its finish record', async () => {
     const run = (await api(t, 'status')).runs.find(item => item.id === started.id);
-    return run && !run.finished.startsWith('0001-') ? run : null;
+    const finished = run && !run.finished.startsWith('0001-');
+    if (!finished) return null;
+    const query = new URLSearchParams({from: run.started, app: '1'});
+    const response = await fetch(t.url + 'api/logs/range?' + query);
+    assert.ok(response.ok, 'The Logs range could not be read while waiting for the finish record.');
+    const rows = (await response.text()).trimEnd().split('\n').filter(Boolean).map(line => JSON.parse(line));
+    const hasFinishRecord = rows.some(
+      row => row.event === 'run.finished' && row.run === started.id,
+    );
+    return hasFinishRecord ? run : null;
   }, 2 * TIMEOUT_MS);
 }
 

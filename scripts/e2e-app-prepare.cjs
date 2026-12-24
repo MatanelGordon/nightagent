@@ -385,18 +385,43 @@ async function main() {
     // The report index polls the real status endpoint and opens generated reports in-app.
     const started = await context.request.post(url + '/night/api/runs', {data: {}});
     assert.ok(started.ok(), 'could not start the real run');
+    const startedRun = await started.json();
     const deadline = Date.now() + 35000;
     let latestStatus;
-    let reportReady = false;
+    let latestRun;
     while (Date.now() < deadline) {
       latestStatus = await (await context.request.get(url + '/night/api/status')).json();
-      if (latestStatus.runs?.[0]?.steps?.some((step) => step.report === 'ready')) {
-        reportReady = true;
-        break;
-      }
+      const run = latestStatus.runs?.find((item) => item.id === startedRun.id);
+      latestRun = run;
+      const finished = Boolean(run?.finished && !run.finished.startsWith('0001-'));
+      const reportReady = run?.steps?.some((step) => step.report === 'ready') ?? false;
+      if (finished && reportReady) break;
       await sleep(500);
     }
-    assert.ok(reportReady, 'no report became ready: ' + JSON.stringify(latestStatus));
+    assert.ok(
+      latestRun?.finished && !latestRun.finished.startsWith('0001-'),
+      'The run did not finish. Check the service output.\n' + output(),
+    );
+    assert.ok(
+      latestRun.steps?.some((step) => step.report === 'ready'),
+      'The report did not become ready. Check Report generation in the service output.\n' +
+        output(),
+    );
+    const queueAfterRunResponse = await context.request.get(url + '/night/api/queue');
+    assert.ok(
+      queueAfterRunResponse.ok(),
+      'The queue could not be read after the run. Check the service output.\n' + output(),
+    );
+    const queueAfterRun = await queueAfterRunResponse.json();
+    assert.deepEqual(queueAfterRun.entries, []);
+    const waitingAfterRunResponse = await context.request.get(url + '/night/api/queue/waiting');
+    assert.ok(
+      waitingAfterRunResponse.ok(),
+      'The inbox could not be read after the run. Check the service output.\n' + output(),
+    );
+    const waitingAfterRun = await waitingAfterRunResponse.json();
+    assert.deepEqual(waitingAfterRun.items, []);
+    assert.deepEqual(latestStatus.start, {ok: false, code: 'nothing_scheduled'});
     const refused = await fetch(url + '/night/api/runs', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},

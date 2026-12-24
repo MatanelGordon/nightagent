@@ -119,9 +119,7 @@ module.exports = {
     const ask = await openAsk(page);
     await ask.locator('header').getByText('logs-model', {exact: true}).waitFor();
     await page.waitForFunction(() =>
-      document
-        .querySelector('[role="dialog"][aria-label="Ask"] .chat-host')
-        ?.textContent.includes('(logs-model)'),
+      document.querySelector('#logs-panel-ask .chat-host')?.textContent.includes('(logs-model)'),
     );
     await t.sideways(page);
 
