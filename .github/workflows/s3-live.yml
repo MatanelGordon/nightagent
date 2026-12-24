@@ -6,10 +6,10 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "s3*.go"
-      - "source_s3*.go"
-      - "testdata/s3/**"
-      - ".github/workflows/s3-live.yml"
+      - 's3*.go'
+      - 'source_s3*.go'
+      - 'testdata/s3/**'
+      - '.github/workflows/s3-live.yml'
 
 permissions:
   contents: read
