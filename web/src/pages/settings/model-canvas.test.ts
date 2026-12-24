@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { lab, modelList, night } from './model-test-data';
 import { canvasGraph, modelCanvasLayout, useChange, type ModelNodeData } from './model-canvas';
 
@@ -100,6 +100,20 @@ describe('the LLM model canvas', () => {
     expect(useChange(list, list.items[0], list.uses[0], false)).toMatchObject({
       model: list.items[0], use: list.uses[0], uses: []
     });
+  });
+
+  it('opens a pending model with its saved uses', () => {
+    const list = modelList([{ ...night, uses: ['report'] }, lab]);
+    const change = useChange(list, list.items[1], list.uses[1], true);
+    if (!change || 'locked' in change) throw new Error('expected a model use change');
+    const open = vi.fn();
+    const graph = canvasGraph(list, change, 900, { open, remove: () => undefined });
+    const node = graph.nodes.find(({ id }) => id === 'model:lab')?.data as ModelNodeData;
+
+    node.onopen(node.model);
+
+    expect(open).toHaveBeenCalledWith(list.items[1]);
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ uses: [] }));
   });
 
   it('makes saved arrows visible, focusable, selectable, and labelled by xyflow', () => {

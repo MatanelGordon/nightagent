@@ -39,6 +39,14 @@ describe('QueueTab', () => {
     expect(screen.getByRole('link', { name: 'Set a schedule' })).toHaveAttribute('href', '#settings');
   });
 
+  it('hides the start helper when nothing can start', () => {
+    render(QueueTab, { props: { queue, start: { ok: false, code: 'nothing_scheduled' } } });
+
+    expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'Add a prompt' }).closest('p')).toHaveTextContent('Nothing is scheduled');
+    expect(screen.queryByText(/Starts every prompt below now/)).toBeNull();
+  });
+
   it('uses the shared instant format for the time a prompt was added', async () => {
     render(QueueTab, { props: { queue } });
     await userEvent.setup().click(screen.getByRole('button', { name: 'Details 2a follow-up.md' }));

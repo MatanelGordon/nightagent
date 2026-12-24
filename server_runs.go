@@ -214,7 +214,12 @@ func (e *engine) historyPromptDetached(p prompt) bool {
 }
 
 func (e *engine) noteDirectStartError(trigger string, err error) {
-	failed := &startError{Reason: "error", Err: err}
+	var failed *startError
+	if errors.As(err, &failed) {
+		e.noteStartError(trigger, err)
+		return
+	}
+	failed = &startError{Reason: "error", Err: err}
 	var issue *scheduleError
 	if errors.As(err, &issue) && issue.Code == "invalid_prompt" {
 		failed.Reason = "invalid_prompt"

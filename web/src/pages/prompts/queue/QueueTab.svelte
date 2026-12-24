@@ -268,7 +268,7 @@
     </div>
     <div class="flex flex-col items-end gap-1">
       <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={(run) => navigateHash(`#run/${encodeURIComponent(run.id)}`)} /></div>
-      <p class="text-right text-[12px] text-muted">{#if nextStartLabel}Starts every prompt below now instead of at {nextStartLabel}.{:else}Starts every prompt below now. No nightly run scheduled. <a class="text-info hover:underline" href="#settings">Set a schedule</a>{/if}</p>
+      {#if start?.ok !== false}<p class="text-right text-[12px] text-muted">{#if nextStartLabel}Starts every prompt below now instead of at {nextStartLabel}.{:else}Starts every prompt below now. No nightly run scheduled. <a class="text-info hover:underline" href="#settings">Set a schedule</a>{/if}</p>{/if}
     </div>
   </div>
 

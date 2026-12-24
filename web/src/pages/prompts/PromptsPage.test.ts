@@ -9,6 +9,7 @@ import { parseHash } from '../../lib/router';
 import { runAgainHash } from '../run/presentation';
 import { goBack, visit } from '../../lib/ui/test-history';
 import PromptsPage from './PromptsPage.svelte';
+import promptsPageSource from './PromptsPage.svelte?raw';
 import '../../lib/flow/FlowCanvas.svelte';
 
 const revision = 'aaaaaaaaaaaaaaaa';
@@ -66,6 +67,12 @@ describe('PromptsPage', () => {
   afterEach(() => {
     for (const notice of get(notices)) dismiss(notice.id);
     vi.unstubAllGlobals();
+  });
+
+  it('uses the shared start state type', () => {
+    expect(promptsPageSource).toContain("import type { StartState } from '../../lib/runs';");
+    expect(promptsPageSource).toContain('let start: StartState | undefined;');
+    expect(promptsPageSource).not.toContain('let start: { ok: boolean; code?: string }');
   });
 
   it('renders the queue graph, counts, join-ready tails, and route-backed tabs', async () => {

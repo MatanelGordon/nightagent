@@ -8,6 +8,7 @@
     sourceBlocked, storedSource, usableSources, waitingTotal, type QueueState, type WaitingItem, type WaitingList
   } from '../../lib/queue';
   import { getSources, type Source, type SourceList } from '../../lib/sources';
+  import type { StartState } from '../../lib/runs';
   import { isTime } from '../../lib/timeline/run-data';
   import { guardLeave } from '../../lib/ui/leave-guard';
   import Tabs from '../../lib/ui/Tabs.svelte';
@@ -25,7 +26,7 @@
   let queue: QueueState | null = null;
   let waiting: WaitingList | null = null;
   let nextStart = '';
-  let start: { ok: boolean; code?: string } | undefined;
+  let start: StartState | undefined;
   let timezone = '';
   let activeRun = '';
   let statusRead = false;
