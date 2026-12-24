@@ -78,7 +78,7 @@ async function sectionsAndLogs(t, width) {
   await section('Folders').click();
   assert.ok(await field('folders.logs').isVisible(), 'the Folders section has no log folder');
   const shown = await values(t);
-  assert.deepEqual(LOG_KEYS.map(key => shown.logs[key.split('.')[1]]), ['info', 10, 30, 200, 200, 7, 16000, 8, 'templates/logs-chat.txt']);
+  assert.deepEqual(LOG_KEYS.map(key => shown.logs[key.split('.')[1]]), ['info', 10, 30, 200, 200, 7, 16000, 8, t.settings().logs.chat_template]);
   assert.equal(shown.folders.logs, 'logs');
   await page.context().close();
 }

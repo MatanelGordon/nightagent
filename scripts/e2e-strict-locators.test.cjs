@@ -149,3 +149,47 @@ test('rerun and notice failures print the page state before cleanup', () => {
     );
   }
 });
+
+test('the prepare runner waits for completion and a ready report before refusal', () => {
+  const prepare = script('e2e-app-prepare.cjs');
+  const finished = prepare.indexOf(
+    "const finished = Boolean(run?.finished && !run.finished.startsWith('0001-'));",
+  );
+  const readyReport = prepare.indexOf(
+    "const reportReady = run?.steps?.some((step) => step.report === 'ready') ?? false;",
+  );
+  const both = prepare.indexOf('if (finished && reportReady) break;');
+  const emptyQueue = prepare.indexOf('assert.deepEqual(queueAfterRun.entries, []);');
+  const emptyInbox = prepare.indexOf('assert.deepEqual(waitingAfterRun.items, []);');
+  const refused = prepare.indexOf("const refused = await fetch(url + '/night/api/runs'");
+  assert.ok(finished >= 0, 'the prepare runner does not wait for a real finish time');
+  assert.ok(readyReport > finished, 'the prepare runner does not wait for a ready report');
+  assert.ok(both > readyReport, 'the prepare runner does not require both results together');
+  assert.ok(both < emptyQueue, 'the queue is checked before the run and report are ready');
+  assert.ok(emptyQueue < emptyInbox, 'the remaining inbox is checked before the queue');
+  assert.ok(emptyInbox < refused, 'the refusal is checked before remaining work');
+  assert.match(prepare, /The run did not finish\. Check the service output\./);
+  assert.match(prepare, /The report did not become ready\. Check Report generation/);
+});
+
+test('the Logs night runner waits for its finish record as well as run completion', () => {
+  const night = script('e2e-logs-night.cjs');
+  const finished = night.indexOf("const finished = run && !run.finished.startsWith('0001-');");
+  const finishRecord = night.indexOf("row.event === 'run.finished' && row.run === started.id");
+  const both = night.indexOf('return hasFinishRecord ? run : null;');
+  assert.ok(finished >= 0, 'the Logs night runner does not check run completion');
+  assert.ok(finishRecord > finished, 'the Logs night runner does not check the finish record');
+  assert.ok(both > finishRecord, 'the Logs night runner does not require both results together');
+});
+
+test('the Logs model runner uses the Ask panel markup for its chat host', () => {
+  const models = script('e2e-logs-models.cjs');
+  assert.match(models, /document\.querySelector\('#logs-panel-ask \.chat-host'\)/);
+  assert.doesNotMatch(models, /\[aria-label="Ask"\]/);
+});
+
+test('the Logs settings runner expects the template path supplied by its harness', () => {
+  const settings = script('e2e-logs-settings.cjs');
+  assert.match(settings, /t\.settings\(\)\.logs\.chat_template/);
+  assert.doesNotMatch(settings, /'templates\/logs-chat\.txt'/);
+});
