@@ -14,7 +14,9 @@ import (
 	"time"
 )
 
-const queueMaxEntries = 1000
+const defaultQueueMaxEntries = 1000
+
+var queueMaxEntries = defaultQueueMaxEntries
 
 var queueIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 

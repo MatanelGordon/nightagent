@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -126,6 +127,59 @@ func TestLogIDsGrowingLog(t *testing.T) {
 	_, rows, _ = logReadTestRange(t, e, q)
 	if len(rows) != 3 || rows[0].Session != "sess-G" || rows[2].Session != "sess-G" {
 		t.Fatalf("with the id: %v", logIDsTestSessions(rows))
+	}
+}
+
+// TestLogIDsObserveMatchesScan checks that a range's ID observations build the
+// same pieces as the independent scan used after a restart.
+func TestLogIDsObserveMatchesScan(t *testing.T) {
+	night := logReadTestRun("2026-12-18_1700", "01a-ids.md")
+	e, s := logReadTestEngine(t, night)
+	at := where{Run: night.ID, Step: "01a-ids.md"}
+	lines := []string{
+		logIDsTestFresh,
+		"before the first id",
+		logIDsTestInit("sess-A"),
+		logIDsTestSaid,
+		logIDsTestResume,
+		logIDsTestSaid,
+		strings.Repeat("x", logIDsLine+1),
+		"[NightAgent] " + logDigestLost,
+		logIDsTestInit("sess-B"),
+		logIDsTestSaid,
+	}
+	for i := 0; i < 2000; i++ {
+		lines = append(lines, logIDsTestSaid)
+	}
+	lines = append(lines, logIDsTestFresh, "an attempt without an id")
+	times := make([]int64, len(lines))
+	for i := range times {
+		times[i] = logReadTestDay.Add(time.Duration(i) * time.Millisecond).UnixMilli()
+	}
+	path := logReadTestSession(t, s, at, lines, times, time.Time{})
+	logInfo, err := os.Stat(path)
+	must(t, err)
+	timesInfo, err := os.Stat(timesPath(path))
+	must(t, err)
+	before := logReadBytes.Load()
+	_, rows, _ := logReadTestRange(t, e, logQuery{From: logReadTestDay, Steps: []where{at}})
+	read := logReadBytes.Load() - before
+	if limit := logInfo.Size() + timesInfo.Size() + 2*logReadChunk + logReadHead; read > limit {
+		t.Fatalf("the ID scan read a session of %d bytes again: read %d bytes (limit %d)", logInfo.Size(), read, limit)
+	}
+
+	f, err := logReadOpen(path)
+	must(t, err)
+	t.Cleanup(func() { f.Close() })
+	scanned := &logIDs{file: f.info}
+	for _, row := range rows {
+		ref, err := parseLogRef(row.Ref)
+		must(t, err)
+		want, err := scanned.session(f, ref.Offset, "")
+		must(t, err)
+		if row.Session != want {
+			t.Fatalf("%s: observed session %q, scanned session %q", row.Ref, row.Session, want)
+		}
 	}
 }
 

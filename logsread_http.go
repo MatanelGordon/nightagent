@@ -37,7 +37,10 @@ func (e *engine) logsRead(w http.ResponseWriter, r *http.Request, values url.Val
 	if !logsTake(w) {
 		return
 	}
-	defer func() { <-logsBusy }()
+	defer func() {
+		<-logsBusy
+		logsPlaceReleased("long")
+	}()
 	if name == "download" {
 		e.logDownload(w, r, q)
 		return
@@ -49,6 +52,7 @@ func (e *engine) logsRead(w http.ResponseWriter, r *http.Request, values url.Val
 func logsTake(w http.ResponseWriter) bool {
 	select {
 	case logsBusy <- struct{}{}:
+		logsPlaceTaken("long")
 		return true
 	default:
 		apiError(w, http.StatusTooManyRequests, fmt.Errorf("more than %d range, download or ZIP requests at once. Try again when one has ended", logsSlots))
@@ -117,6 +121,11 @@ func logsBroken(r *http.Request, err, gone error) {
 // client. A client that stopped reading then ends its request, and gives back
 // its place of the four, or of raw.
 var logsWriteWait = 30 * time.Second
+
+var (
+	logsPlaceTaken    = func(string) {}
+	logsPlaceReleased = func(string) {}
+)
 
 // logsWriteSoon gives the next write of an answer logsWriteWait to finish.
 func logsWriteSoon(w http.ResponseWriter) {
@@ -193,11 +202,18 @@ func (e *engine) logsRaw(w http.ResponseWriter, r *http.Request, values url.Valu
 		if !logsTake(w) {
 			return
 		}
-		defer func() { <-logsBusy }()
+		defer func() {
+			<-logsBusy
+			logsPlaceReleased("long")
+		}()
 	}
 	select {
 	case logsRawPlaces <- struct{}{}:
-		defer func() { <-logsRawPlaces }()
+		logsPlaceTaken("raw")
+		defer func() {
+			<-logsRawPlaces
+			logsPlaceReleased("raw")
+		}()
 	case <-r.Context().Done():
 		return // the client went away while it waited
 	}
