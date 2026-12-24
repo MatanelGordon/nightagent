@@ -174,6 +174,22 @@ async function modelCalls(t, forget) {
   return calls;
 }
 
+// Wait until the page's next chat request is held by the model server.
+async function waitForModelCall(t, page, sent) {
+  if (page.chat.requests.length === sent) {
+    await page.waitForEvent('request', {predicate: request => request.url().endsWith('/api/logs/chat'), timeout: ANSWER_MS});
+  }
+  assert.equal(page.chat.requests.length, sent + 1, 'the slow question did not make exactly one page request');
+  for (const deadline = Date.now() + ANSWER_MS; Date.now() < deadline;) {
+    const calls = await modelCalls(t, false);
+    if (!calls.length) continue;
+    assert.equal(calls.length, 1, 'the slow question made more than one model call');
+    assert.equal(calls[0].kind, 'action', 'the slow question reached the model with the wrong call');
+    return;
+  }
+  assert.fail('the page request did not reach the model server');
+}
+
 // Every call to the model server within the limit of section 9.3.
 async function withinLimit(t, page, context) {
   const chat = await page.evaluate(() => logsPage.info.chat);
@@ -334,9 +350,10 @@ async function stopping(t, width, night) {
   const page = await chatPage(t, width, night);
   const failed = [];
   page.on('requestfailed', request => { if (request.url().endsWith('/api/logs/chat')) failed.push(Date.now()); });
+  await modelCalls(t, true);
+  const sent = page.chat.requests.length;
   await ask(page, 'SLOW, please', {wait: false});
-  await page.waitForFunction(() => document.querySelector('.chat-step summary span:last-child')?.textContent.startsWith('Looked over'));
-  if (page.chat.requests.length < 2) await page.waitForEvent('request', {predicate: request => request.url().endsWith('/api/logs/chat')});
+  await waitForModelCall(t, page, sent);
   // The clock starts when the page gets the click, not when Playwright begins to
   // act: under load its checks before a click can take longer than the page.
   await page.locator('[data-chat="stop"]').evaluate(button => button.addEventListener('click', () => { window.stopClickedAt = Date.now(); }, {capture: true, once: true}));
@@ -430,7 +447,7 @@ async function noModel(t, width, night) {
 module.exports = {
   fixture: {fixtureNight, rangeAnswer}, // for scripts/logs-chat-check.cjs
   flows: {why, keyboard, words, rendered, scanning, stopping, newRange, waitsForSql, noModel},
-  helpers: {madeNight, chatPage, ask, ended, lastEntry, one, firstFailed, modelCalls, withinLimit, WHY, RUN, FAILED, CALLS, ANSWER_MS, sleep}, // for scripts/e2e-logs-chat-calls.cjs
+  helpers: {madeNight, chatPage, ask, ended, lastEntry, one, firstFailed, modelCalls, waitForModelCall, withinLimit, WHY, RUN, FAILED, CALLS, ANSWER_MS, sleep}, // for scripts/e2e-logs-chat-calls.cjs
   settings: t => ({schedule: {timezone: 'Asia/Jerusalem'}, logs: {chat_template: path.join(t.root, 'templates', 'logs-chat.txt')}}),
   async run(t) {
     t.allow(/status of 409/); // another tab asks: the page tries again
