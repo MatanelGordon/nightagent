@@ -99,14 +99,18 @@
 <section data-route="runs" aria-label={title} aria-busy={loading} class="min-w-0">
   <h1 class="sr-only">{title}</h1>
   <div class="flex flex-wrap items-center gap-x-3 gap-y-3">
-    <div class="flex flex-wrap gap-1.5" role="group" aria-label="Filter runs">
-      <button type="button" class="chip" aria-pressed={filter === 'all'} on:click={() => filter = 'all'}>All <span class="font-mono text-faint">{runs.length}</span></button>
-      <button type="button" class="chip" aria-pressed={filter === 'failed'} on:click={() => filter = 'failed'}><i class="dot bg-bad"></i>Failed <span class="font-mono text-faint">{failedCount}</span></button>
-      <button type="button" class="chip" aria-pressed={filter === 'week'} on:click={() => filter = 'week'}>This week <span class="font-mono text-faint">{weekCount}</span></button>
+    <div data-run-summary class="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2 desk:w-auto desk:flex-1">
+      <div class="flex flex-wrap gap-1.5" role="group" aria-label="Filter runs">
+        <button type="button" class="chip" aria-pressed={filter === 'all'} on:click={() => filter = 'all'}>All <span class="font-mono text-faint">{runs.length}</span></button>
+        <button type="button" class="chip" aria-pressed={filter === 'failed'} on:click={() => filter = 'failed'}><i class="dot bg-bad"></i>Failed <span class="font-mono text-faint">{failedCount}</span></button>
+        <button type="button" class="chip" aria-pressed={filter === 'week'} on:click={() => filter = 'week'}>This week <span class="font-mono text-faint">{weekCount}</span></button>
+      </div>
+      <p class="ml-auto text-[12px] text-faint">Newest first</p>
     </div>
-    <p class="ml-auto text-[12px] text-faint">Newest first</p>
-    <StartReason state={startState} />
-    <Button label="Run now" disabled={starting || startUnavailable} onclick={begin}><Icon name="play" /></Button>
+    <div data-run-actions class="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 desk:w-auto">
+      <StartReason state={startState} />
+      <Button label="Run now" disabled={starting || startUnavailable} onclick={begin}><Icon name="play" /></Button>
+    </div>
   </div>
   {#if error && !runs.length}<div class="mt-4 rounded-ctl border border-bad/30 bg-bad/10 p-3" role="alert"><p class="text-bad">{error}</p><Button label="Try again" variant="quiet" onclick={() => load(true)} /></div>{/if}
   {#if loading}

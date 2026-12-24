@@ -107,6 +107,21 @@ describe('Shell', () => {
     expect(await screen.findByText('Service offline')).toBeVisible();
   });
 
+  it('clears a failed poll state when the next status answer is healthy', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(response([]));
+    vi.stubGlobal('fetch', fetcher);
+    render(Shell, { route });
+
+    expect(await screen.findByText('Service offline')).toBeVisible();
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    expect(await screen.findByText('Service online')).toBeVisible();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it('starts the next status poll only after the current request settles', async () => {
     vi.useFakeTimers();
     let finish!: (value: Response) => void;
