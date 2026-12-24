@@ -9,6 +9,9 @@ import SettingsPage from './SettingsPage.svelte';
 // A time input takes a whole time at once, as a phone's picker gives it.
 const setTime = (field: HTMLElement, value: string) => fireEvent.input(field, { target: { value } });
 
+const assistInfo = { ready: true, model: 'qwen3', host: 'models.internal', default_prompt: 'Shipped instructions.', request_chars: 2000, prompt_chars: 20000, reply: 4096 };
+let assistAnswer: Record<string, unknown> = { changes: [], rejected: [], note: '' };
+
 const values = {
   schedule: { days: ['Monday'], start: '22:30', stop_after: '06:00', timezone: 'UTC' },
   budget: { max_retries: 3, retry_minutes: 5, cutoff: '' },
@@ -19,7 +22,8 @@ const values = {
   recurring: { enabled: true, scripts_enabled: true, scan_interval: '5s' },
   folders: { share: 'share', inbox: 'inbox', scheduled: 'scheduled', results: 'results', responses: 'responses', logs: 'logs', schedule_by_name: true },
   server: { bind: '127.0.0.1', port: 8080, username: '', password: '', base_path: '/night' },
-  history: { keep_days: 7 }
+  history: { keep_days: 7 },
+  assistant: { template: 'templates/settings_assistant.txt', prompt: '' }
 };
 
 describe('SettingsPage', () => {
@@ -29,6 +33,10 @@ describe('SettingsPage', () => {
       kinds: [{ name: 'folder', label: 'Shared folder', fields: [] }],
       items: [{ id: 'default', kind: 'folder', name: 'Share', enabled: true, priority: 50, schedule_by_name: false, snapshot: '', read_only: false, timeout: '30s', fields: {}, builtin: true, environment: {}, status: { health: 'unknown', publishing: 0, copies_waiting: 0 } }]
     }), { headers: { 'Content-Type': 'application/json' } });
+    if (String(input).endsWith('/api/settings/assist')) {
+      if (init?.method === 'POST') return new Response(JSON.stringify(assistAnswer), { headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify(assistInfo), { headers: { 'Content-Type': 'application/json' } });
+    }
     if (String(input).includes('/api/test/')) return new Response(JSON.stringify({ result: 'Connected', model: 'qwen', latency_ms: 42 }), { headers: { 'Content-Type': 'application/json' } });
     const body = init?.method === 'PUT' ? JSON.parse(String(init.body)) : {};
     const resultValues = Object.fromEntries(Object.entries(values).map(([group, entries]) => [group, { ...entries, ...body[group] }]));
@@ -420,6 +428,137 @@ describe('SettingsPage', () => {
       expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
         method: 'PUT', body: JSON.stringify({ schedule: { stop_after: '07:30' } })
       }));
+    });
+  });
+
+  describe('Settings assistant', () => {
+    const ask = async (user: ReturnType<typeof userEvent.setup>, text = 'Run every weekday from 10pm to 6am') => {
+      await user.click(await screen.findByText('Settings assistant', { selector: 'summary span span' }));
+      await user.type(screen.getByLabelText('What should the settings do?'), text);
+      await user.click(screen.getByRole('button', { name: 'Generate' }));
+    };
+    beforeEach(() => {
+      assistAnswer = {
+        changes: [
+          { key: 'schedule.days', value: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'], reason: 'Every weekday.' },
+          { key: 'schedule.start', value: '22:00', reason: 'From ten at night.' },
+          { key: 'budget.max_retries', value: 5, reason: 'Retry more.' }
+        ],
+        rejected: [{ key: 'server.port', kind: 'refused', reason: 'Change it by hand.' }], note: ''
+      };
+    });
+    const puts = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PUT');
+
+    it('sits above every section and reads the assistant state when it is opened', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await screen.findByRole('heading', { name: 'Schedule' });
+      expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/api/settings/assist'))).toBe(false);
+      await user.click(screen.getByText('Settings assistant', { selector: 'summary span span' }));
+      expect(await screen.findByText(/It asks qwen3 at models.internal/)).toBeVisible();
+      await user.click(screen.getByRole('tab', { name: 'Harness' }));
+      expect(screen.getByLabelText('What should the settings do?')).toBeVisible();
+    });
+
+    it('fills the chosen values into the form as unsaved edits, and saves nothing', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await ask(user);
+      await user.click(await screen.findByRole('checkbox', { name: 'Apply Max retries' }));
+      await user.click(screen.getByRole('button', { name: 'Apply to form (2)' }));
+      expect(await screen.findByText(/2 changes are in the form: Schedule \(2\)/)).toBeVisible();
+      const bar = screen.getByRole('region', { name: 'Unsaved changes' });
+      expect(bar).toHaveTextContent('2 changes');
+      expect(screen.getByLabelText('Start')).toHaveValue('22:00');
+      expect(screen.getByRole('button', { name: 'Friday' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: 'Sunday' })).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('tab', { name: 'Schedule' })).toHaveTextContent('Schedule');
+      expect(puts()).toHaveLength(0);
+      await user.click(screen.getByRole('tab', { name: 'Budget & retries' }));
+      expect(screen.getByRole('spinbutton', { name: 'Max retries' })).toHaveValue(3);
+    });
+
+    it('puts the values into the body of the normal Save, in their stored form', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await ask(user);
+      await user.click(await screen.findByRole('button', { name: /Apply to form/ }));
+      await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+      expect(puts()).toHaveLength(1);
+      expect(JSON.parse(String(puts()[0][1]?.body))).toEqual({
+        schedule: { days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'], start: '22:00' }, budget: { max_retries: 5 }
+      });
+    });
+
+    it('discards what was applied like any other edit', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await ask(user);
+      await user.click(await screen.findByRole('button', { name: /Apply to form/ }));
+      await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Discard' }));
+      expect(screen.getByLabelText('Start')).toHaveValue('22:30');
+      expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+    });
+
+    it('does not fill in a setting that the environment holds', async () => {
+      vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+        if (url.endsWith('/api/settings/assist')) return json(init?.method === 'POST' ? assistAnswer : assistInfo);
+        return json({ values, environment: { 'schedule.start': 'NIGHTAGENT_SCHEDULE_START' }, harness_presets: [], restart_required: false });
+      });
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await ask(user);
+      const start = await screen.findByRole('checkbox', { name: 'Apply Start' });
+      expect(start).toBeDisabled();
+      await user.click(screen.getByRole('button', { name: /Apply to form/ }));
+      expect(screen.getByLabelText('Start')).toHaveValue('22:30');
+      expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('2 changes');
+    });
+
+    it('shows the error of the service and leaves the form alone', async () => {
+      vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+        if (url.endsWith('/api/settings/assist')) return init?.method === 'POST' ? json({ error: 'The model server failed: 500', code: 'model_error' }, 502) : json(assistInfo);
+        return json({ values, environment: {}, harness_presets: [], restart_required: false });
+      });
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await ask(user);
+      expect(await screen.findByRole('alert')).toHaveTextContent('The model server failed: 500');
+      expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+    });
+
+    it('has a tab for its instructions with the shipped text, Reset to default, and a dirty state', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('tab', { name: 'Settings assistant' }));
+      const box = await screen.findByLabelText('Instructions');
+      await waitFor(() => expect(box).toHaveValue('Shipped instructions.'));
+      expect(screen.getByLabelText('Shipped instructions file')).toHaveValue('templates/settings_assistant.txt');
+      expect(await screen.findByText(/The assistant asks qwen3 at models.internal/)).toBeVisible();
+      await user.type(box, ' Mine.');
+      expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('1 change');
+      await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+      expect(JSON.parse(String(puts()[0][1]?.body))).toEqual({ assistant: { prompt: 'Shipped instructions. Mine.' } });
+    });
+
+    it('resets its instructions to the shipped ones', async () => {
+      vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+        if (url.endsWith('/api/settings/assist')) return json(assistInfo);
+        return json({ values: { ...values, assistant: { ...values.assistant, prompt: 'Own text.' } }, environment: {}, harness_presets: [], restart_required: false });
+      });
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('tab', { name: 'Settings assistant' }));
+      expect(await screen.findByLabelText('Instructions')).toHaveValue('Own text.');
+      await user.click(screen.getByRole('button', { name: 'Reset to default' }));
+      await waitFor(() => expect(screen.getByLabelText('Instructions')).toHaveValue('Shipped instructions.'));
+      expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('1 change');
     });
   });
 });

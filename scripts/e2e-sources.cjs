@@ -242,7 +242,7 @@ async function main() {
       async () => {
         // A link to the page that is already open replaces its place in the history.
         await page.getByRole('link', {name: 'Settings', exact: true}).first().click();
-        const start = page.getByRole('textbox', {name: 'Start', exact: true});
+        const start = page.getByLabel('Start', {exact: true});
         await start.fill('21:15');
         return start;
       },

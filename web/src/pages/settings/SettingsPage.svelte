@@ -21,10 +21,13 @@
   import Icon from '../../lib/ui/Icon.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
   import Popover from '../../lib/ui/Popover.svelte';
-  import { helpFor, keysFor, labelFor, sections, type SectionID, type SettingsValues } from './metadata';
+  import { helpFor, keysFor, labelFor, sectionFor, sections, type SectionID, type SettingsValues } from './metadata';
   import { daysValue, otherEntries, pickedDays, samePicks } from './schedule-window';
   import SourcesSettings from './SourcesSettings.svelte';
+  import AssistantPrompt from './AssistantPrompt.svelte';
+  import type { AssistChange, AssistInfo } from './assistant';
   import ClockField from './ClockField.svelte';
+  import SettingsAssistant from './SettingsAssistant.svelte';
   import WeekdayPicker from './WeekdayPicker.svelte';
 
   type Preset = { name: string; command: string[]; resume_command: string[]; resume_args: string[]; unattended?: string };
@@ -43,6 +46,32 @@
   let message = '';
   let testMessage = '';
   let restartRequired = false;
+  // The Settings assistant: what the service says about it, read when the panel or its tab is opened.
+  let assist: AssistInfo | null = null;
+  let assistError = '';
+  let assistAsked = false;
+  async function loadAssist() {
+    if (assistAsked) return;
+    assistAsked = true;
+    try { assist = await requestJSON<AssistInfo>('settings/assist'); assistError = ''; }
+    catch (reason) { assistAsked = false; assistError = reason instanceof Error ? reason.message : String(reason); }
+  }
+  $: if (section === 'assistant' && data) void loadAssist();
+  // The chosen proposals become ordinary unsaved edits: Save stays the owner's.
+  function applyAssist(changes: AssistChange[]) {
+    const counts = new Map<string, number>();
+    let count = 0;
+    for (const change of changes) {
+      if (data?.environment[change.key] || change.key === 'recurring.scripts_enabled') continue;
+      setValue(change.key, change.value);
+      const title = sections.find((item) => item.id === sectionFor(change.key.split('.')[0], change.key.split('.')[1]))?.title ?? '';
+      counts.set(title, (counts.get(title) ?? 0) + 1);
+      count += 1;
+    }
+    if (!count) return 'Nothing was put into the form.';
+    const where = [...counts].map(([title, n]) => `${title} (${n})`).join(', ');
+    return `${count} ${count === 1 ? 'change is' : 'changes are'} in the form: ${where}. Check ${count === 1 ? 'it' : 'them'}, then press Save.`;
+  }
   let leaveOpen = false;
   let pendingLeave: (() => void) | null = null;
   $: current = sections.find((item) => item.id === section) ?? sections[0];
@@ -261,18 +290,21 @@
   {#if loading}<p class="py-12 text-center text-muted" role="status">Loading settings…</p>
   {:else if error && !data}<p class="rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>
   {:else if data}
+    <div class="mb-6 max-w-[820px]"><SettingsAssistant info={assist} infoError={assistError} values={draft} environment={data.environment} {section} onapply={applyAssist} onopen={() => void loadAssist()} onprompt={() => { show('assistant'); window.scrollTo?.({ top: 0 }); }} /></div>
     <div class="grid gap-y-6 tab:grid-cols-[184px_minmax(0,1fr)] tab:gap-x-8 desk:grid-cols-[216px_minmax(0,1fr)] desk:gap-x-12">
       <nav class="min-w-0 tab:sticky tab:top-[76px] tab:self-start" aria-label="Settings sections"><ul role="tablist" aria-label="Settings" class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li role="presentation" class="border-b border-line/60 tab:border-0"><button type="button" role="tab" id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={section === item.id} tabindex={section === item.id ? 0 : -1} aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => show(item.id)} on:keydown={(event) => sectionKey(event, item.id)}><span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">{item.title}</span><span class="block truncate text-[12px] text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => changed.has(key))}<i class="dot bg-accent" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
       <div class="min-w-0">
         <div role="tabpanel" id={`panel-${section}`} class={section === 'sources' ? 'max-w-[760px]' : 'max-w-[600px]'} aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="scroll-mt-20 text-[18px] font-semibold tracking-tight">{current.title}</h2><p class="mt-1 text-[13px] text-muted">{current.description}</p>
           {#if section === 'sources'}<SourcesSettings onready={sourcesReady} onfolders={() => show('folders')} />
           {:else}
+            {#if section === 'assistant'}<p class="mt-4 text-[13px] text-muted" data-assist-status>{#if assist?.ready}The assistant asks {assist.model}{assist.host ? ` at ${assist.host}` : ''}. Choose another model with the use Settings assistant in Settings › LLM models.{:else if assist}{assist.reason}{:else if assistError}{assistError}{:else}Looking for its model…{/if}</p>{/if}
             {#if section === 'harness' && data.harness_presets.length}<div class="mt-5"><span class="label">Fill in a harness</span><div class="mt-1 flex flex-wrap gap-2">{#each data.harness_presets as preset}<button type="button" class="btn" on:click={() => applyPreset(preset)}>{preset.name}</button>{/each}</div></div>{/if}
             <div class="mt-6 grid gap-5 desk:grid-cols-2">{#each keysFor(draft, section) as key}
               {@const value = valueIn(draft, key)}{@const savedValue = valueIn(saved, key)}{@const locked = !!data.environment[key] || key === 'recurring.scripts_enabled'}
-              <div class:desk:col-span-2={isList(key, savedValue) || String(key).includes('pattern')} class="min-w-0"><div class="flex min-h-6 items-center gap-1">{#if key === 'schedule.days' && Array.isArray(savedValue)}<span class="label" id="setting-schedule-days-label">{labelFor(key)}</span>{:else}<label class="label" for={`setting-${key.replace('.', '-')}`}>{labelFor(key)}</label>{/if}<Popover label={`About ${labelFor(key)}`} title={labelFor(key)} text={helpFor(key)} />{#if locked}<span class="ml-auto text-[11px] text-faint">Locked</span>{/if}</div>
+              <div class:desk:col-span-2={isList(key, savedValue) || String(key).includes('pattern') || key === 'assistant.prompt'} class="min-w-0"><div class="flex min-h-6 items-center gap-1">{#if key === 'schedule.days' && Array.isArray(savedValue)}<span class="label" id="setting-schedule-days-label">{labelFor(key)}</span>{:else}<label class="label" for={`setting-${key.replace('.', '-')}`}>{labelFor(key)}</label>{/if}<Popover label={`About ${labelFor(key)}`} title={labelFor(key)} text={helpFor(key)} />{#if locked}<span class="ml-auto text-[11px] text-faint">Locked</span>{/if}</div>
                 {#if key === 'folders.schedule_by_name'}<button id={`setting-${key.replace('.', '-')}`} data-key={key} type="button" role="switch" aria-checked={value === true} aria-label={labelFor(key)} disabled={locked} class="group -ml-1.5 mt-1 inline-grid h-9 w-11 place-items-center rounded-ctl" on:click={() => inputValue(key, '', value !== true)}><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button>
                 {:else if key === 'schedule.days' && Array.isArray(savedValue)}<WeekdayPicker id="setting-schedule-days" labelledby="setting-schedule-days-label" value={value} disabled={locked} onchange={(next) => setDays(key, next)} />
+                {:else if key === 'assistant.prompt' && typeof savedValue === 'string'}<AssistantPrompt id={`setting-${key.replace('.', '-')}`} value={String(value ?? '')} shipped={assist ? assist.default_prompt : null} max={assist?.prompt_chars ?? 20000} {locked} oninput={(text) => inputValue(key, text)} />
                 {:else if clockKeys.has(key) && typeof savedValue === 'string'}{@const clock = clockKeys.get(key)}<ClockField id={`setting-${key.replace('.', '-')}`} {key} label={labelFor(key)} value={shown(value, key)} start={clock?.after ? valueIn(draft, 'schedule.start') : undefined} optional={!!clock?.optional} verb={clock?.verb} length={!!clock?.length} emptyNote={clock?.empty} {locked} oninput={(text) => inputValue(key, text)} />
                 {:else if typeof savedValue === 'boolean'}<input id={`setting-${key.replace('.', '-')}`} data-key={key} type="checkbox" checked={value === true} disabled={locked} class="mt-2 size-5" on:change={(event) => inputValue(key, '', event.currentTarget.checked)}>
                 {:else}<input id={`setting-${key.replace('.', '-')}`} data-key={key} class="input mt-1 font-mono" type={key === 'report.token' || key === 'server.password' ? 'password' : typeof savedValue === 'number' ? 'number' : 'text'} value={shown(value, key)} readonly={locked} aria-readonly={locked} on:input={(event) => inputValue(key, event.currentTarget.value)}>{/if}
