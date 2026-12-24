@@ -206,7 +206,8 @@ while it is off. A copy already under way finishes. Turn the source on again,
 and the held copies go on.
 
 **Removing** a source deletes its settings and nothing in the source itself:
-waiting prompts, published answers and claims stay. If prompts of that source
+waiting prompts, published answers and claims stay. If NightAgent stops
+during a removal, its next start finishes it with your choice. If prompts of that source
 are in the queue, you choose:
 
 - **Keep them:** they still run from the copy in the queue. Their answers stay

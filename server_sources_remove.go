@@ -52,7 +52,7 @@ func (e *engine) removeSource(w http.ResponseWriter, req *http.Request, previous
 	e.mu.Lock()
 	next, dropped, err := e.queueWithoutSource(id, input)
 	if err == nil {
-		err = e.saveSources(update, func() (func() error, error) { return e.releaseSource(id, next) })
+		err = e.saveRemoval(update, id, input.Queued, next)
 	}
 	e.mu.Unlock()
 	if err != nil {
@@ -66,6 +66,32 @@ func (e *engine) removeSource(w http.ResponseWriter, req *http.Request, previous
 	tag := sourcesETag(update.next)
 	w.Header().Set("ETag", tag)
 	respond(w, map[string]any{"ok": true, "etag": tag})
+}
+
+// saveRemoval writes a removal with its note around it. The note stays only when
+// a failed removal could not be undone: then the next start finishes it. The
+// caller holds e.mu.
+func (e *engine) saveRemoval(update *sourceUpdate, id, queued string, next *queueState) error {
+	s := e.s
+	if err := writeRemoval(s, sourceRemoval{Source: id, Queued: queued, QueueRevision: e.queue.Revision}); err != nil {
+		return errors.Join(err, deleteRemoval(s))
+	}
+	removalStep("intent")
+	err := e.saveSources(update, func() (func() error, error) {
+		removalStep("settings")
+		return e.releaseSource(id, next)
+	})
+	if errors.Is(err, errSourcesNotRestored) {
+		return err
+	}
+	removalStep("clients")
+	noteErr := deleteRemoval(s)
+	if err == nil {
+		// The removal is complete. A note that stays does nothing at the next start:
+		// the queue has another revision and the runs are detached.
+		return nil
+	}
+	return errors.Join(err, noteErr)
 }
 
 // queueWithoutSource is the queue after the removal of source id, and the
@@ -137,15 +163,11 @@ func (e *engine) releaseSource(id string, next *queueState) (undo func() error, 
 			return undo, err
 		}
 		e.queue = next
+		removalStep("queue")
 	}
 	for _, r := range e.runs {
-		var steps []*step
-		for _, step := range r.Steps {
-			if step.Source == id && !step.Detached {
-				steps = append(steps, step)
-			}
-		}
-		if !r.Finished.IsZero() || len(steps) == 0 {
+		steps := attachedSteps(r, id)
+		if len(steps) == 0 {
 			continue
 		}
 		path := e.statePath(r.ID)
@@ -172,6 +194,7 @@ func (e *engine) releaseSource(id string, next *queueState) (undo func() error, 
 		if err != nil {
 			return undo, err
 		}
+		removalStep("run")
 	}
 	return undo, nil
 }

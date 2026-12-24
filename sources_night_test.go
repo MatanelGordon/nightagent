@@ -399,7 +399,10 @@ func TestSourcesNightChain(t *testing.T) {
 		foreign := ""
 		fake.before = func(method, key string) {
 			if method == http.MethodPut && foreign == "" && strings.Contains(key, "/claims/1a-first.md@") {
-				foreign = "team/.nightagent/claims/2a-second.md@" + s3SHA256([]byte("Second"))[:32]
+				fake.mu.Lock()
+				second := fake.objects["team/inbox/2a-second.md"]
+				fake.mu.Unlock()
+				foreign = fmt.Sprintf("team/.nightagent/claims/2a-second.md@%s@%d", second.etag, second.changed.Unix())
 				fake.put(foreign, `{"instance":"other","token":"other"}`)
 			}
 		}

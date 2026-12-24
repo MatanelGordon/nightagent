@@ -21,9 +21,13 @@ type s3Claim struct {
 	ETag         string    `json:"etag"`
 	LastModified time.Time `json:"last_modified"`
 	At           time.Time `json:"at"`
-	// Files are the files that go with the prompt. It is null when the claim
-	// does not know them, and empty when the run took none.
+	// Files are the files that go with the prompt. It is null until the start has
+	// copied them, and empty when the prompt has none.
 	Files []s3TakenFile `json:"files"`
+	// RenamedTo is the new name when the claim is for a rename, and Moving says
+	// that the prompt may be there under that name already.
+	RenamedTo string `json:"renamed_to,omitempty"`
+	Moving    bool   `json:"moving,omitempty"`
 }
 
 // s3MaxClaimBytes is far above a claim with the most files, which it lists.
@@ -45,16 +49,25 @@ type s3OwnedClaim struct {
 }
 
 type s3LeaseState struct {
-	claims map[string]s3OwnedClaim
+	claims    map[string]s3OwnedClaim
+	renamedTo string // when the lease is for a rename
 }
 
 func (s *s3Source) claimsPrefix() string { return s.root + ".nightagent/claims/" }
 
-func (s *s3Source) claimID(name, etag string) string { return name + "@" + etag }
-
-func (s *s3Source) claimKey(entry sourceEntry) string {
-	return s.claimsPrefix() + s.claimID(entry.Name, entry.Version)
+// claimID names one version of a prompt. The time is part of it, since a prompt
+// that is put again with the same bytes keeps its ETag.
+func (s *s3Source) claimID(name, etag string, changed time.Time) string {
+	return fmt.Sprintf("%s@%s@%d", name, etag, s3Modified(changed).Unix())
 }
+
+func (c s3Claim) id(s *s3Source) string { return s.claimID(c.Name, c.ETag, c.LastModified) }
+
+func (s *s3Source) entryID(entry sourceEntry) string {
+	return s.claimID(entry.Name, entry.Version, entry.Changed)
+}
+
+func (s *s3Source) claimKey(entry sourceEntry) string { return s.claimsPrefix() + s.entryID(entry) }
 
 func (s *s3Source) Begin(ctx context.Context, start sourceStart) (sourceLease, error) {
 	state := &s3LeaseState{claims: map[string]s3OwnedClaim{}}
@@ -62,33 +75,30 @@ func (s *s3Source) Begin(ctx context.Context, start sourceStart) (sourceLease, e
 	if err != nil {
 		return sourceLease{}, err
 	}
-	held := map[string]bool{}
+	held := map[string]string{}
 	for _, object := range objects {
-		body, current, readErr := s.client.Get(ctx, object.Key, s3MaxClaimBytes)
-		if readErr != nil {
-			name, etag, ok := s.parseClaimKey(object.Key)
-			if ok {
-				held[s.claimID(name, etag)] = true
-			}
+		claim, claimETag, err := s.readClaim(ctx, object.Key)
+		if err != nil {
+			held[strings.TrimPrefix(object.Key, s.claimsPrefix())] = "a claim that cannot be read, " + object.Key
 			continue
 		}
-		var claim s3Claim
-		if json.Unmarshal(body, &claim) != nil || !safeName(claim.Name) || claim.ETag == "" {
-			name, etag, ok := s.parseClaimKey(object.Key)
-			if ok {
-				held[s.claimID(name, etag)] = true
-			}
-			continue
-		}
-		owned := s3OwnedClaim{record: claim, key: object.Key, claimETag: current.ETag}
+		owned := s3OwnedClaim{record: claim, key: object.Key, claimETag: claimETag}
 		if claim.Instance != start.Instance {
-			held[s.claimID(claim.Name, claim.ETag)] = true
+			if !s.claimIsOver(ctx, claim) {
+				held[claim.id(s)] = "NightAgent " + claim.Instance + ", claim " + object.Key
+			}
+			continue
+		}
+		if claim.RenamedTo != "" {
+			if by, holds := s.settleRename(ctx, owned); holds {
+				held[claim.id(s)] = by
+			}
 			continue
 		}
 		if start.ran(claim.Token, claim.Name) {
 			// One that changed has lost its claim, so what is there now is free.
 			if left := s.finishClaim(ctx, owned); left != nil && left.Why != "changed" {
-				held[s.claimID(claim.Name, claim.ETag)] = true
+				held[claim.id(s)] = ""
 			}
 			continue
 		}
@@ -100,6 +110,41 @@ func (s *s3Source) Begin(ctx context.Context, start sourceStart) (sourceLease, e
 	s.held = held
 	s.mu.Unlock()
 	return sourceLease{Start: start, state: state}, nil
+}
+
+// readClaim reads a claim and gives its own ETag.
+func (s *s3Source) readClaim(ctx context.Context, key string) (s3Claim, string, error) {
+	body, object, err := s.client.Get(ctx, key, s3MaxClaimBytes)
+	if err != nil {
+		return s3Claim{}, "", err
+	}
+	var claim s3Claim
+	if err = json.Unmarshal(body, &claim); err != nil {
+		return s3Claim{}, "", err
+	}
+	if !safeName(claim.Name) || claim.ETag == "" {
+		return s3Claim{}, "", errors.New("the claim names no prompt")
+	}
+	return claim, object.ETag, nil
+}
+
+// claimIsOver says whether something else came in the place of what a claim was
+// made for: another prompt, or other files. The files count from when the
+// claim lists them; until then its owner is still copying. What cannot be
+// looked at is held.
+func (s *s3Source) claimIsOver(ctx context.Context, claim s3Claim) bool {
+	object, err := s.client.Head(ctx, s.inbox+claim.Name)
+	if err != nil {
+		return s3Status(err) == http.StatusNotFound
+	}
+	if !claim.names(object) {
+		return true
+	}
+	if claim.Files == nil || claim.RenamedTo != "" { // A rename moves the files itself.
+		return false
+	}
+	files, err := s.client.List(ctx, s.filesPrefix(claim.Name), "")
+	return err == nil && !s.sameFiles(claim, files)
 }
 
 // Claim is for a caller that copies no files itself: those that are there now
@@ -147,7 +192,7 @@ func (s *s3Source) claim(ctx context.Context, lease sourceLease, entries []sourc
 			lost = append(lost, entry)
 			continue
 		}
-		id := s.claimID(entry.Name, entry.Version)
+		id := s.entryID(entry)
 		state.claims[id] = claim
 		present, err := s.claimedPresent(ctx, claim, served, seen)
 		if err != nil {
@@ -184,36 +229,52 @@ func (s *s3Source) chainNames() (func(string) string, error) {
 }
 
 // takeClaim creates the claim of one entry. taken is false when another start
-// holds it. A claim of this start is there already when its reply was lost.
+// holds it. A claim of this start is there already when its reply was lost. One
+// for files that were replaced since is taken over.
 // served is the server's time at which the claim was there.
 func (s *s3Source) takeClaim(ctx context.Context, lease sourceLease, entry sourceEntry, files []s3TakenFile) (owned s3OwnedClaim, served time.Time, taken bool, err error) {
 	record := s3Claim{
 		Instance: lease.Start.Instance, Token: lease.Start.Token, Name: entry.Name, ETag: entry.Version,
 		LastModified: s3Modified(entry.Changed), At: time.Now().UTC(), Files: files,
 	}
+	if state, ok := lease.state.(*s3LeaseState); ok {
+		record.RenamedTo = state.renamedTo
+	}
 	body, err := json.Marshal(record)
 	if err != nil {
 		return s3OwnedClaim{}, time.Time{}, false, err
 	}
 	owned = s3OwnedClaim{record: record, key: s.claimKey(entry)}
-	created, err := s.client.Put(ctx, owned.key, body, s3PutOptions{IfNoneMatch: true, ContentType: "application/json"})
-	if s3Status(err) != http.StatusPreconditionFailed {
-		owned.claimETag = created.ETag
-		return owned, created.Served, err == nil, err
+	for try := 0; ; try++ {
+		created, err := s.client.Put(ctx, owned.key, body, s3PutOptions{IfNoneMatch: true, ContentType: "application/json"})
+		if s3Status(err) != http.StatusPreconditionFailed {
+			owned.claimETag = created.ETag
+			return owned, created.Served, err == nil, err
+		}
+		existingBody, existing, err := s.client.Get(ctx, owned.key, s3MaxClaimBytes)
+		if s3Status(err) == http.StatusNotFound {
+			return s3OwnedClaim{}, time.Time{}, false, nil // its holder has just finished
+		}
+		if err != nil {
+			return s3OwnedClaim{}, time.Time{}, false, err
+		}
+		var current s3Claim
+		if json.Unmarshal(existingBody, &current) != nil {
+			return s3OwnedClaim{}, time.Time{}, false, nil
+		}
+		if current.Instance == record.Instance && current.Token == record.Token {
+			owned.claimETag = existing.ETag
+			return owned, existing.Served, true, nil
+		}
+		if try > 0 || current.Name != record.Name || !s.claimIsOver(ctx, current) {
+			return s3OwnedClaim{}, time.Time{}, false, nil
+		}
+		// Of two that do this, only the first can delete it, and then only one can
+		// make the new claim.
+		if err = s.deleteClaim(ctx, s3OwnedClaim{record: current, key: owned.key, claimETag: existing.ETag}); err != nil {
+			return s3OwnedClaim{}, time.Time{}, false, err
+		}
 	}
-	existingBody, existing, err := s.client.Get(ctx, owned.key, s3MaxClaimBytes)
-	if s3Status(err) == http.StatusNotFound {
-		return s3OwnedClaim{}, time.Time{}, false, nil // its holder has just finished
-	}
-	if err != nil {
-		return s3OwnedClaim{}, time.Time{}, false, err
-	}
-	var current s3Claim
-	if json.Unmarshal(existingBody, &current) != nil || current.Instance != record.Instance || current.Token != record.Token {
-		return s3OwnedClaim{}, time.Time{}, false, nil
-	}
-	owned.claimETag = existing.ETag
-	return owned, existing.Served, true, nil
 }
 
 // claimedPresent looks at the prompt again once its claim is held. Another
@@ -254,9 +315,12 @@ func (s *s3Source) Finish(ctx context.Context, lease sourceLease, committed bool
 	}
 	var left []sourceLeft
 	for _, entry := range taken {
-		claim, ours := state.claims[s.claimID(entry.Name, entry.Version)]
+		claim, ours := state.claims[s.entryID(entry)]
 		if !ours {
 			continue
+		}
+		if claim.record.Files == nil { // Nothing was copied, so no file is ours.
+			claim.record.Files = []s3TakenFile{}
 		}
 		if !committed || s.config.ReadOnly || s.snapshot() != "move" {
 			if err := s.deleteClaim(ctx, claim); err != nil {
@@ -281,19 +345,22 @@ func (s *s3Source) snapshot() string {
 	return "move"
 }
 
+// deleteClaim removes a claim of this start. One that somebody else has by now
+// is gone as well.
 func (s *s3Source) deleteClaim(ctx context.Context, claim s3OwnedClaim) error {
+	if claim.claimETag == "" { // An answer was lost, so look which claim is there.
+		current, etag, err := s.readClaim(ctx, claim.key)
+		if s3Status(err) == http.StatusNotFound || err == nil && current.Token != claim.record.Token {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		claim.claimETag = etag
+	}
 	err := s.client.Delete(ctx, claim.key, claim.claimETag)
-	if s3Status(err) == http.StatusNotFound {
+	if status := s3Status(err); status == http.StatusNotFound || status == http.StatusPreconditionFailed {
 		return nil
 	}
 	return err
-}
-
-func (s *s3Source) parseClaimKey(key string) (string, string, bool) {
-	rel := strings.TrimPrefix(key, s.claimsPrefix())
-	at := strings.LastIndex(rel, "@")
-	if rel == key || at <= 0 || at == len(rel)-1 {
-		return "", "", false
-	}
-	return rel[:at], rel[at+1:], true
 }

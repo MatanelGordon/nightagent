@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -146,10 +148,26 @@ func sourceAPIValue(value any) any {
 	return value
 }
 
+// sourcesETagKey is new in each process and never leaves it. The saved sources
+// hold secrets, and with a plain digest whoever reads the tag could try secrets
+// against it.
+var sourcesETagKey = newSourcesETagKey()
+
+func newSourcesETagKey() []byte {
+	key := make([]byte, sha256.Size)
+	if _, err := rand.Read(key); err != nil {
+		panic(err)
+	}
+	return key
+}
+
+// sourcesETag changes with every change of the saved sources, also of a secret,
+// and with a restart.
 func sourcesETag(s *settings) string {
 	b, _ := json.Marshal(s.storedSources)
-	digest := sha256.Sum256(b)
-	return `"` + hex.EncodeToString(digest[:]) + `"`
+	mac := hmac.New(sha256.New, sourcesETagKey)
+	_, _ = mac.Write(b) // It never fails.
+	return `"` + hex.EncodeToString(mac.Sum(nil)) + `"`
 }
 
 func (e *engine) testSource(w http.ResponseWriter, req *http.Request) {

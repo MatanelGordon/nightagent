@@ -61,7 +61,7 @@ type s3Source struct {
 	output string
 
 	mu      sync.RWMutex
-	held    map[string]bool
+	held    map[string]string // the objects that are held, with who holds each unless this instance does
 	folders map[string]bool
 }
 
@@ -154,7 +154,7 @@ func openS3Source(config sourceConfig, env sourceEnv) (source, error) {
 	return &s3Source{
 		config: config, s: env.Settings, client: client, limits: limits, root: root,
 		inbox: root + fieldText(config.Fields["inbox"]), output: root + fieldText(config.Fields["outputs"]),
-		held: map[string]bool{}, folders: map[string]bool{},
+		held: map[string]string{}, folders: map[string]bool{},
 	}, nil
 }
 
@@ -166,7 +166,7 @@ func (s *s3Source) List(ctx context.Context) ([]sourceEntry, error) {
 		return nil, err
 	}
 	s.mu.RLock()
-	held := make(map[string]bool, len(s.held))
+	held := make(map[string]string, len(s.held))
 	for key, value := range s.held {
 		held[key] = value
 	}
@@ -177,7 +177,8 @@ func (s *s3Source) List(ctx context.Context) ([]sourceEntry, error) {
 		if !safeName(name) || name == object.Key {
 			continue
 		}
-		entries = append(entries, sourceEntry{Name: name, Version: object.ETag, Size: object.Size, Changed: object.Changed, Held: held[s.claimID(name, object.ETag)]})
+		by, isHeld := held[s.claimID(name, object.ETag, object.Changed)]
+		entries = append(entries, sourceEntry{Name: name, Version: object.ETag, Size: object.Size, Changed: object.Changed, Held: isHeld, HeldBy: by})
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	folders := map[string]bool{}

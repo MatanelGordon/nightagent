@@ -85,7 +85,7 @@ Encode each filename or run ID separately in URL paths. API errors return JSON w
 | `publishing`, `copies_waiting` | Steps whose answers are being copied now, and steps whose copy waits. |
 | `publish_error`, `publish_error_at` | The last failed copy. |
 
-Send the same object without `builtin`, `environment` or `status` to create or replace a source. The fields specific to its kind stay inside `fields`. Every create, replace, delete and reorder requires the current quoted `etag` in `If-Match`: a missing header answers 428 `precondition_required`, and an old one answers 412 `revision_changed`. A successful mutation returns the new `etag` and an `ETag` header. Source changes apply without restarting NightAgent and are recorded as `settings.changed`.
+Send the same object without `builtin`, `environment` or `status` to create or replace a source. The fields specific to its kind stay inside `fields`. Every create, replace, delete and reorder requires the current quoted `etag` in `If-Match`: a missing header answers 428 `precondition_required`, and an old one answers 412 `revision_changed`. The `etag` also changes when NightAgent restarts. A successful mutation returns the new `etag` and an `ETag` header. Source changes apply without restarting NightAgent and are recorded as `settings.changed`.
 
 Secret fields are returned as `"••••••••"`. Sending that mask back keeps the stored value; sending an empty string clears it. Values named in `environment` are read-only: a mutation ignores their submitted values and preserves the configuration file. Neither source errors nor `settings.changed` include a secret value.
 
@@ -136,7 +136,7 @@ A step's `publish` is `{state,next,tries,error,at}`:
 
 `GET /api/sources/{id}/prompts` has the same prompt fields as `/api/prompts` plus `held`, which says another committed claim still owns the prompt. A prompt with attachments has `has_files: true`. Remote listings use the source's `refresh_interval`; `?refresh=1` asks for a fresh listing, limited to one source list every five seconds. Saves invalidate the cached listing. `default` uses the original `/api/prompts` handlers and behavior.
 
-For a source prompt, PUT accepts `{"content":"...","original":"..."}` as the default prompt API does. A rename writes the new name, moves its prompt files and then removes the old name. DELETE accepts `{}` and removes its prompt files. A read-only source answers 409 `read_only`; a duplicate name answers 409 `name_taken`; an unavailable source answers retryable 503 `source_unavailable`. Reordering is available only for folder sources.
+For a source prompt, PUT accepts `{"content":"...","original":"..."}` as the default prompt API does. A rename shows the new name only once its prompt files are there. DELETE accepts `{}` and removes its prompt files. Both answer 409 `prompt_changed` when the prompt was replaced meanwhile, and a rename answers 409 `prompt_held` while a start or another NightAgent has the prompt. A read-only source answers 409 `read_only`; a duplicate name answers 409 `name_taken`; an unavailable source answers retryable 503 `source_unavailable`. Reordering is available only for folder sources.
 
 ## Queue
 
