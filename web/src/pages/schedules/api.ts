@@ -35,7 +35,7 @@ export function scheduleIDFromHash() {
 }
 
 export async function readSchedule(id: string): Promise<{ definition: ScheduleDefinition; etag: string }> {
-  const response = await requestResponse(`schedules/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout?.(10000) });
+  const response = await requestResponse(`schedules/${encodeURIComponent(id)}`, { timeout: 10_000 });
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as { error?: string };
     throw new Error(body.error || `${response.status} ${response.statusText}`);

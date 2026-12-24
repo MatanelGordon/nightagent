@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
   import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
+  import { readStatus } from '../../lib/page-reads';
   import { startProblem } from '../../lib/runs';
   import StartReason from '../../lib/runs/StartReason.svelte';
   import { clock, duration, elapsed, instant, nightly } from '../../lib/format';
@@ -10,7 +11,7 @@
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import {
-    controlRun, controlStep, getStatus, isTime,
+    controlRun, controlStep, isTime,
     runState, startRun, stepState, type Fetcher, type Run, type StatusResponse
   } from '../../lib/timeline/run-data';
   import { graphForRun } from '../run/graph';
@@ -41,7 +42,7 @@
       if (!pageActive()) return;
       if (!status) loading = true;
       try {
-        const next = await getStatus(fetcher);
+        const next = await readStatus(fetcher);
         if (!pageActive() || version !== fetcherVersion) return;
         status = next as TonightStatus;
         error = '';

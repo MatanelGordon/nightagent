@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { readStatus } from '../lib/page-reads';
   import type { Route } from '../lib/router';
-  import { getStatus, isTime, type Run, type StatusResponse } from '../lib/timeline/run-data';
+  import { isTime, type Run, type StatusResponse } from '../lib/timeline/run-data';
   import PhoneTabs from './PhoneTabs.svelte';
   import Rail from './Rail.svelte';
   import TopBar from './TopBar.svelte';
@@ -12,7 +13,7 @@
 
   async function loadStatus() {
     try {
-      const next = await getStatus();
+      const next = await readStatus();
       if (!active) return;
       status = next;
       online = next.healthy;

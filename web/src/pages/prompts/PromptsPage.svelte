@@ -1,14 +1,14 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { requestJSON } from '../../lib/api';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
+  import { readQueue, readStatus } from '../../lib/page-reads';
   import { navigateHash, parseHash } from '../../lib/router';
   import {
-    addressedSource, configuredSources, getQueue, getWaiting, importWaiting, QueueClientError, relistSource,
+    addressedSource, configuredSources, getWaiting, importWaiting, QueueClientError, relistSource,
     sourceBlocked, storedSource, usableSources, waitingTotal, type QueueState, type WaitingItem, type WaitingList
   } from '../../lib/queue';
   import { getSources, type Source, type SourceList } from '../../lib/sources';
-  import { isTime, type StatusResponse } from '../../lib/timeline/run-data';
+  import { isTime } from '../../lib/timeline/run-data';
   import { guardLeave } from '../../lib/ui/leave-guard';
   import Tabs from '../../lib/ui/Tabs.svelte';
   import AddPrompt from './add/AddPrompt.svelte';
@@ -153,7 +153,7 @@
       if (!background) loading = true;
       if (withWaiting) pollWaiting();
       void loadSources();
-      const [queueResult, statusResult] = await Promise.allSettled([getQueue(), requestJSON<StatusResponse>('status')]);
+      const [queueResult, statusResult] = await Promise.allSettled([readQueue(), readStatus(undefined, null)]);
       if (!pageActive()) return undefined;
       if (queueResult.status === 'fulfilled') { queue = queueResult.value; queueError = ''; }
       else queueError = friendlyError(queueResult.reason);

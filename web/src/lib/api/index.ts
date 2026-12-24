@@ -13,6 +13,7 @@ export class APIError extends Error {
 }
 
 export type RequestFailure = { method: string; path: string; status: number; message: string };
+export const READ_TIMEOUT = 15_000;
 type RequestFailedListener = (failure: RequestFailure) => void;
 const requestFailedListeners = new Set<RequestFailedListener>();
 
@@ -35,6 +36,7 @@ type BaseOptions = {
   fetcher?: Fetcher;
   headers?: HeadersInit;
   signal?: AbortSignal;
+  timeout?: number;
 };
 
 export type ResponseOptions = BaseOptions & RequestInit & {
@@ -72,55 +74,111 @@ async function errorFor(response: Response): Promise<APIError> {
 
 const isUILogPath = (path: string) => /(?:^|\/)logs\/ui\/?$/.test(path);
 
-function watchBody(response: Response, failed: () => void): Response {
-  if (!response.body) return response;
+const timeoutMessage = 'NightAgent did not answer in time. Check the connection and try again.';
+
+type SignalScope = {
+  signal?: AbortSignal;
+  timedOut: () => boolean;
+  timeoutError: Error;
+  finish: () => void;
+};
+
+function limitedSignal(signal?: AbortSignal, timeout?: number): SignalScope {
+  const timeoutError = new Error(timeoutMessage);
+  timeoutError.name = 'TimeoutError';
+  if (timeout === undefined) return { signal, timedOut: () => false, timeoutError, finish: () => {} };
+
+  const controller = new AbortController();
+  let expired = false;
+  const callerAbort = () => controller.abort(signal?.reason);
+  if (signal?.aborted) callerAbort();
+  else signal?.addEventListener('abort', callerAbort, { once: true });
+  const timer = setTimeout(() => {
+    expired = true;
+    controller.abort(timeoutError);
+  }, timeout);
+  return {
+    signal: controller.signal,
+    timedOut: () => expired,
+    timeoutError,
+    finish: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', callerAbort);
+    }
+  };
+}
+
+function watchBody(response: Response, failed: (error: unknown) => unknown, finished: () => void): Response {
+  if (!response.body) {
+    finished();
+    return response;
+  }
   const reader = response.body.getReader();
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const { done, value } = await reader.read();
-        if (done) controller.close();
+        if (done) {
+          finished();
+          controller.close();
+        }
         else controller.enqueue(value);
       } catch (error) {
-        failed();
-        controller.error(error);
+        finished();
+        controller.error(failed(error));
       }
     },
-    cancel(reason) { return reader.cancel(reason); }
+    cancel(reason) {
+      finished();
+      return reader.cancel(reason);
+    }
   });
   return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
 }
 
 export async function requestResponse(endpoint: string, options: ResponseOptions = {}): Promise<Response> {
-  const { baseURI, fetcher = fetch, ignoreFailure, ...init } = options;
+  const { baseURI, fetcher = fetch, ignoreFailure, signal, timeout, ...providedInit } = options;
   const url = apiURL(endpoint, baseURI);
-  const method = (init.method || 'GET').toUpperCase();
+  const method = (providedInit.method || 'GET').toUpperCase();
   const path = new URL(url).pathname;
+  const scope = limitedSignal(signal, timeout);
+  const init = { ...providedInit, signal: scope.signal };
+  let failureReported = false;
+  const reportFailure = (message: string) => {
+    if (failureReported || isUILogPath(path)) return;
+    failureReported = true;
+    reportRequestFailed({ method, path, status: 0, message });
+  };
   let response: Response;
   try {
     response = await fetcher(url, init);
   } catch (error) {
-    const aborted = init.signal?.aborted || (
+    scope.finish();
+    if (scope.timedOut()) {
+      reportFailure(timeoutMessage);
+      throw scope.timeoutError;
+    }
+    const aborted = signal?.aborted || (
       typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
     );
-    if (!aborted && !isUILogPath(path)) {
-      reportRequestFailed({
-        method, path, status: 0,
-        message: 'The request did not reach NightAgent. Check the connection and try again.'
-      });
-    }
+    if (!aborted) reportFailure('The request did not reach NightAgent. Check the connection and try again.');
     throw error;
   }
   if (!response.ok && !isUILogPath(path) && !await ignoreFailure?.(response.clone())) {
     const error = await errorFor(response);
     if (!init.signal?.aborted) reportRequestFailed({ method, path, status: response.status, message: error.message });
   }
-  if (!response.ok || isUILogPath(path)) return response;
-  return watchBody(response, () => {
-    if (!init.signal?.aborted) reportRequestFailed({
-      method, path, status: 0, message: 'The response stopped before it finished. Check the connection and try again.'
-    });
-  });
+  return watchBody(response, (error) => {
+    if (scope.timedOut()) {
+      reportFailure(timeoutMessage);
+      return scope.timeoutError;
+    }
+    const aborted = signal?.aborted || (
+      typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
+    );
+    if (!aborted) reportFailure('The response stopped before it finished. Check the connection and try again.');
+    return error;
+  }, scope.finish);
 }
 
 async function request(endpoint: string, options: ResponseOptions): Promise<Response> {

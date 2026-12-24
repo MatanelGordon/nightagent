@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APIError, apiURL, onRequestFailed, requestJSON, requestResponse, streamNDJSON, streamSSE } from './index';
 
 const stream = (...parts: string[]) => new ReadableStream<Uint8Array>({
@@ -8,6 +8,8 @@ const stream = (...parts: string[]) => new ReadableStream<Uint8Array>({
     controller.close();
   }
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe('API client', () => {
   it('keeps API requests relative to the current base path', () => {
@@ -76,14 +78,46 @@ describe('API client', () => {
     unsubscribe();
   });
 
-  it('does not report aborted requests', async () => {
+  it('reports its time limit once as a connection failure', async () => {
+    vi.useFakeTimers();
+    const listener = vi.fn();
+    const unsubscribe = onRequestFailed(listener);
+    const fetcher = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+    }));
+    const reading = requestJSON('status', {
+      fetcher, timeout: 15_000, baseURI: 'https://example.com/night/'
+    });
+    const timedOut = expect(reading).rejects.toThrow('NightAgent did not answer in time. Check the connection and try again.');
+
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(listener).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    await timedOut;
+    expect(listener).toHaveBeenCalledOnce();
+    expect(listener).toHaveBeenCalledWith({
+      method: 'GET', path: '/night/api/status', status: 0,
+      message: 'NightAgent did not answer in time. Check the connection and try again.'
+    });
+    unsubscribe();
+  });
+
+  it('combines its time limit with a caller signal and keeps caller aborts quiet', async () => {
+    vi.useFakeTimers();
     const listener = vi.fn();
     const unsubscribe = onRequestFailed(listener);
     const controller = new AbortController();
-    controller.abort();
-    const fetcher = vi.fn(async () => { throw new DOMException('Aborted', 'AbortError'); });
-    await expect(requestJSON('status', { fetcher, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    const fetcher = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+    }));
+    const reading = requestJSON('status', { fetcher, signal: controller.signal, timeout: 15_000 });
+
+    controller.abort(new DOMException('Aborted', 'AbortError'));
+
+    await expect(reading).rejects.toMatchObject({ name: 'AbortError' });
     expect(listener).not.toHaveBeenCalled();
+    expect(fetcher.mock.calls[0][1]?.signal).not.toBe(controller.signal);
     unsubscribe();
   });
 

@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { requestJSON } from '../../lib/api';
   import { instant } from '../../lib/format';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
+  import { readStatus } from '../../lib/page-reads';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
@@ -45,7 +45,7 @@
       if (!pageActive()) return;
       if (!background) loading = true;
       try {
-        const result = await requestJSON<StatusResponse>('status?limit=50');
+        const result = await readStatus<StatusResponse>(undefined, 50);
         if (!pageActive()) return;
         runs = result.runs ?? [];
         if (!runs.some((item) => item.id === selectedRun)) selectedRun = runs[0]?.id ?? '';

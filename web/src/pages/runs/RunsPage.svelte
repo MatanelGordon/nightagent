@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
+  import { readRuns, readStatus } from '../../lib/page-reads';
   import { startProblem, type StartState } from '../../lib/runs';
   import StartReason from '../../lib/runs/StartReason.svelte';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
-  import { elapsed, formatInstant, getRuns, getStatus, runState, startRun, stepState, type Fetcher, type Run } from '../../lib/timeline/run-data';
+  import { elapsed, formatInstant, runState, startRun, stepState, type Fetcher, type Run } from '../../lib/timeline/run-data';
   import { historyRemovedReason, runAgainHash, runTriggerLabel } from '../run/presentation';
 
   export let title = 'Runs';
@@ -49,7 +50,7 @@
     return scheduleLoad(async () => {
       if (reset) { runs = []; cursor = ''; loading = true; }
       try {
-        const result = await getRuns('', fetcher);
+        const result = await readRuns('', fetcher);
         if (!pageActive() || version !== fetcherVersion) return;
         runs = result.items;
         cursor = result.next_cursor;
@@ -67,7 +68,7 @@
     const version = fetcherVersion;
     return scheduleLoad(async () => {
       try {
-        const next = await getStatus(fetcher);
+        const next = await readStatus(fetcher);
         if (!pageActive() || version !== fetcherVersion) return;
         startState = next.start; merge(next.runs); error = ''; resolve('load:runs');
       } catch (caught) {
@@ -81,7 +82,7 @@
   async function more() {
     if (!cursor) return;
     loadingMore = true;
-    try { const result = await getRuns(cursor, fetcher); if (pageActive()) { merge(result.items); cursor = result.next_cursor; resolve('more:runs'); } }
+    try { const result = await readRuns(cursor, fetcher); if (pageActive()) { merge(result.items); cursor = result.next_cursor; resolve('more:runs'); } }
     catch { if (pageActive()) notify({ tone: 'error', text: 'More runs could not be loaded. Try again or check the Logs page.', key: 'more:runs' }); }
     finally { if (pageActive()) loadingMore = false; }
   }
