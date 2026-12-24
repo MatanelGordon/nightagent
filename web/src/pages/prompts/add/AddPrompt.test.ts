@@ -89,11 +89,11 @@ describe('AddPrompt', () => {
     expect(screen.queryByText('Drop one, or pick a waiting file')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Choose a Markdown file')).not.toBeInTheDocument();
     const first = await screen.findByRole('listitem', { name: history[0].step });
-    expect(first).toHaveTextContent('Check the budget');
+    expect(await within(first).findByText('Check the budget')).toBeVisible();
     expect(first).toHaveTextContent('1.5 KB');
     expect(first).toHaveTextContent('2 files');
     const second = screen.getByRole('listitem', { name: history[1].step });
-    expect(second).toHaveTextContent('Check the result');
+    expect(await within(second).findByText('Check the result')).toBeVisible();
     expect(second).toHaveTextContent('No files');
     expect(screen.getByRole('radio', { name: /Next nightly run/ })).toBeChecked();
     expect(screen.getByRole('switch', { name: 'New chain' })).toHaveAttribute('aria-checked', 'true');
