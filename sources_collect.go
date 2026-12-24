@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"sync"
 	"time"
 )
@@ -25,6 +27,7 @@ type sourceCollection struct {
 	err      error
 	staging  string
 	finished bool
+	dropped  bool
 }
 
 type collectedStart struct {
@@ -32,16 +35,24 @@ type collectedStart struct {
 	items        []*sourceCollection
 	firstSkipped *startError
 	remote       bool
+	queueChanged bool
 }
 
 type sourceHold struct {
 	source, file, digest string
 }
 
+type sourceHoldState struct {
+	remove bool
+	files  *filesManifest
+}
+
 func (e *engine) collectStart(by string, releaseLock bool) (*collectedStart, error) {
+	s := e.s
+	currentSources := e.currentSources()
 	var selected []source
 	remote := false
-	for _, src := range e.currentSources().list {
+	for _, src := range currentSources.list {
 		config := src.Config()
 		if !config.Enabled || !config.ScheduleByName {
 			continue
@@ -59,7 +70,7 @@ func (e *engine) collectStart(by string, releaseLock bool) (*collectedStart, err
 	if err != nil {
 		return nil, err
 	}
-	instance, err := sourceInstance(e.s)
+	instance, err := sourceInstance(s)
 	if err != nil {
 		return nil, err
 	}
@@ -69,40 +80,64 @@ func (e *engine) collectStart(by string, releaseLock bool) (*collectedStart, err
 			committed[r.Token] = true
 		}
 	}
-	holds := map[sourceHold]bool{}
-	if e.queue != nil {
-		for _, entry := range e.queue.Entries {
-			key := sourceHold{source: entry.Source, file: entry.File, digest: entry.Digest}
-			holds[key] = holds[key] || entry.From == "source" || entry.From == "import" || entry.From == "upgrade"
-		}
-	}
+	holds := sourceQueueHolds(e.queue)
 	start := sourceStart{Token: token, Instance: instance, Committed: committed, Trigger: by}
 	result := &collectedStart{token: token, remote: remote, items: make([]*sourceCollection, len(selected))}
 	e.startToken = token
 
-	if remote && releaseLock {
+	released := remote && releaseLock
+	lockHeld := !released
+	if released {
 		e.mu.Unlock()
-		defer e.mu.Lock()
+		defer func() {
+			if !lockHeld {
+				e.mu.Lock()
+			}
+		}()
 	}
 	var group sync.WaitGroup
 	for i, src := range selected {
 		group.Add(1)
 		go func(index int, item source) {
 			defer group.Done()
-			result.items[index] = e.collectSource(item, start, holds)
+			result.items[index] = e.collectSource(item, start, holds, s)
 		}(i, src)
 	}
 	group.Wait()
+	if released {
+		e.mu.Lock()
+		lockHeld = true
+	}
+	currentSources = e.currentSources()
+	holds = sourceQueueHolds(e.queue)
 
 	for _, item := range result.items {
 		config := item.source.Config()
-		legacyDefault := config.ID == defaultSourceID && len(e.currentSources().list) == 1
-		state := e.sourceStates[config.ID]
-		state.LastStart = &sourceStartResult{
-			At: time.Now(), Trigger: by, Taken: len(item.prompts), Held: item.held,
-			Skipped: item.reason, Error: fieldText(item.err),
+		current, configured := currentSources.byID[config.ID]
+		if !configured || !collectionSourceCompatible(config, s, current.Config(), e.s) {
+			item.dropped = true
+			item.prompts = nil
+			item.reason = "unavailable"
+			item.err = errSourceGone
+		} else if item.revalidateHolds(holds) {
+			result.queueChanged = true
 		}
-		e.sourceStates[config.ID] = state
+		legacyDefault := config.ID == defaultSourceID && len(currentSources.list) == 1
+		if configured {
+			if item.reason != "invalid_prompt" && !item.dropped && (item.reason == "" || item.reason == "too_many" || sourceUseCounts(item.err)) {
+				var healthErr error
+				if item.reason == "unavailable" || item.reason == "timeout" {
+					healthErr = item.err
+				}
+				e.recordSourceUseLocked(item.source, item.started, sourceUseNow(), healthErr)
+			}
+			state := e.sourceStates[config.ID]
+			state.LastStart = &sourceStartResult{
+				At: time.Now(), Trigger: by, Taken: len(item.prompts), Held: item.held,
+				Skipped: item.reason, Error: fieldText(item.err),
+			}
+			e.sourceStates[config.ID] = state
+		}
 		elapsed := time.Since(item.started).Milliseconds()
 		if item.reason == "" {
 			if !legacyDefault {
@@ -128,8 +163,34 @@ func (e *engine) collectStart(by string, releaseLock bool) (*collectedStart, err
 	return result, nil
 }
 
-func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHold]bool) *sourceCollection {
-	item := &sourceCollection{source: src, started: time.Now()}
+func sourceQueueHolds(queue *queueState) map[sourceHold]sourceHoldState {
+	holds := map[sourceHold]sourceHoldState{}
+	if queue == nil {
+		return holds
+	}
+	for _, entry := range queue.Entries {
+		key := sourceHold{source: entry.Source, file: entry.File, digest: entry.Digest}
+		state := holds[key]
+		state.remove = state.remove || entry.From == "source" || entry.From == "import" || entry.From == "upgrade"
+		if entry.Files != nil {
+			copy := *entry.Files
+			state.files = &copy
+		}
+		holds[key] = state
+	}
+	return holds
+}
+
+func collectionSourceCompatible(before sourceConfig, beforeSettings *settings, after sourceConfig, afterSettings *settings) bool {
+	return after.Enabled && after.ScheduleByName && before.ID == after.ID && before.Kind == after.Kind &&
+		sourceSnapshot(before, beforeSettings) == sourceSnapshot(after, afterSettings) && before.ReadOnly == after.ReadOnly && before.Timeout == after.Timeout &&
+		reflect.DeepEqual(before.Fields, after.Fields) && beforeSettings.str("chains", "pattern") == afterSettings.str("chains", "pattern") &&
+		beforeSettings.integer("files", "max_count") == afterSettings.integer("files", "max_count") &&
+		beforeSettings.integer("files", "max_mb") == afterSettings.integer("files", "max_mb")
+}
+
+func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHold]sourceHoldState, s *settings) *sourceCollection {
+	item := &sourceCollection{source: src, started: sourceUseNow()}
 	config := src.Config()
 	ctx, cancel := context.WithTimeout(context.Background(), config.Timeout)
 	defer cancel()
@@ -143,6 +204,7 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 
 	lease, err := src.Begin(ctx, start)
 	if err != nil {
+		item.finished = true
 		item.skip(sourceFailureReason(err), "", err)
 		return item
 	}
@@ -158,16 +220,27 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		item.skip("too_many", "", fmt.Errorf("source %s has more than %d prompts", config.ID, maxSourcePrompts))
 		return item
 	}
-	available := make([]sourceEntry, 0, len(entries))
+	pattern := regexp.MustCompile(s.str("chains", "pattern"))
+	heldChains := map[string]bool{}
 	for _, entry := range entries {
 		if entry.Held {
 			item.held++
+			parsed := parsePrompt(pattern, entry.Name, nil)
+			if !parsed.Ignored {
+				heldChains[parsed.Chain] = true
+			}
+		}
+	}
+	available := make([]sourceEntry, 0, len(entries))
+	for _, entry := range entries {
+		parsed := parsePrompt(pattern, entry.Name, nil)
+		if entry.Held || heldChains[parsed.Chain] {
 			continue
 		}
 		available = append(available, entry)
 	}
 	current := map[string]sourceEntry{}
-	parsed, err := checkPrompts(e.s, available, func(entry sourceEntry) ([]byte, error) {
+	parsed, err := checkPrompts(s, available, func(entry sourceEntry) ([]byte, error) {
 		raw, read, readErr := src.Read(ctx, entry)
 		if readErr == nil {
 			current[entry.Name] = read
@@ -201,8 +274,9 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		if sourceID == defaultSourceID {
 			sourceID = ""
 		}
-		if remove, held := holds[sourceHold{source: sourceID, file: p.Name, digest: entry.Digest}]; held {
-			if remove {
+		if hold, held := holds[sourceHold{source: sourceID, file: p.Name, digest: entry.Digest}]; held {
+			if hold.remove {
+				entry.Files = hold.files
 				item.taken = append(item.taken, entry)
 				item.chains = append(item.chains, "")
 			}
@@ -223,9 +297,9 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		item.chains = append(item.chains, p.Chain)
 	}
 
-	claims := !config.ReadOnly && sourceSnapshot(config, e.s) == "move"
+	claims := !config.ReadOnly && sourceSnapshot(config, s) == "move"
 	if claims && len(item.taken) > 0 {
-		lost, claimErr := src.Claim(ctx, lease, item.taken)
+		lost, claimErr := claimCollectedSource(ctx, src, lease, item.taken)
 		if claimErr != nil {
 			item.release()
 			item.skip(sourceFailureReason(claimErr), "", claimErr)
@@ -235,13 +309,13 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 	}
 	if len(item.prompts) > 0 {
 		var failedPrompt *prompt
-		item.staging, err = os.MkdirTemp(e.s.folder("archive"), ".files-staging-*")
+		item.staging, err = os.MkdirTemp(s.folder("archive"), ".files-staging-*")
 		if err == nil {
 			for i := range item.prompts {
 				p := &item.prompts[i]
 				failedPrompt = p
 				to := filepath.Join(item.staging, p.Name)
-				p.Files, err = src.CopyFiles(ctx, p.File, to, limitsOf(e.s))
+				p.Files, err = src.CopyFiles(ctx, p.File, to, limitsOf(s))
 				p.FilesDir = to
 				if err != nil {
 					break
@@ -263,8 +337,61 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 			}
 			return item
 		}
+		for i := range item.prompts {
+			for k := range item.taken {
+				if item.taken[k].Name == item.prompts[i].File {
+					item.taken[k].Files = item.prompts[i].Files
+				}
+			}
+		}
+		if err = refreshCollectedClaim(ctx, src, lease, item.taken); err != nil {
+			item.release()
+			item.skip(sourceFailureReason(err), "", err)
+			return item
+		}
 	}
 	return item
+}
+
+func (item *sourceCollection) revalidateHolds(holds map[sourceHold]sourceHoldState) bool {
+	dropped := map[string]bool{}
+	for _, p := range item.prompts {
+		key := sourceHold{source: p.Source, file: p.File, digest: digest(p.Raw)}
+		if hold, held := holds[key]; held && !hold.remove {
+			return true
+		}
+	}
+	keptPrompts := item.prompts[:0]
+	for _, p := range item.prompts {
+		key := sourceHold{source: p.Source, file: p.File, digest: digest(p.Raw)}
+		if _, held := holds[key]; held {
+			dropped[p.File] = true
+			continue
+		}
+		keptPrompts = append(keptPrompts, p)
+	}
+	item.prompts = keptPrompts
+	if len(dropped) == 0 {
+		return false
+	}
+	keptEntries := item.taken[:0]
+	keptChains := item.chains[:0]
+	for i, entry := range item.taken {
+		key := sourceHold{source: canonicalWaitingSource(item.source.Config().ID), file: entry.Name, digest: entry.Digest}
+		hold, held := holds[key]
+		if !held || !dropped[entry.Name] {
+			keptEntries = append(keptEntries, entry)
+			keptChains = append(keptChains, item.chains[i])
+			continue
+		}
+		if hold.remove {
+			entry.Files = hold.files
+			keptEntries = append(keptEntries, entry)
+			keptChains = append(keptChains, "")
+		}
+	}
+	item.taken, item.chains = keptEntries, keptChains
+	return false
 }
 
 func (item *sourceCollection) dropLost(lost []sourceEntry) {
@@ -345,14 +472,14 @@ func (e *engine) finishStart(collected *collectedStart, committed bool, releaseL
 	var group sync.WaitGroup
 	var lock sync.Mutex
 	for _, item := range collected.items {
-		if item == nil || item.finished || item.reason != "" {
+		if item == nil || item.finished {
 			continue
 		}
 		group.Add(1)
 		go func(current *sourceCollection) {
 			defer group.Done()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			remaining := current.source.Finish(ctx, current.lease, committed, current.taken)
+			remaining := current.source.Finish(ctx, current.lease, committed && !current.dropped && current.reason == "", current.taken)
 			cancel()
 			current.finished = true
 			if current.staging != "" {

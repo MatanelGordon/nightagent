@@ -7,7 +7,7 @@ import (
 
 func TestQueuePublish(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "nightagent.yaml")
-	write(t, file, "sources:\n  - id: copied\n    kind: folder\n    path: copied\n    outputs: outputs\n  - id: local-only\n    kind: folder\n    path: local-only\n    outputs: ''\n")
+	write(t, file, "sources:\n  - id: copied\n    kind: folder\n    path: copied\n    outputs: outputs\n  - id: off\n    kind: folder\n    enabled: false\n    path: off\n    outputs: outputs\n  - id: local-only\n    kind: folder\n    path: local-only\n    outputs: ''\n")
 	s, err := loadSettings(file)
 	must(t, err)
 	e := &engine{s: s, sourceStates: map[string]sourceState{}}
@@ -20,6 +20,7 @@ func TestQueuePublish(t *testing.T) {
 		{"default", "", false},
 		{"copies disabled", "local-only", false},
 		{"copies enabled", "copied", true},
+		{"copies held while off", "off", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			step := &step{Source: test.source}

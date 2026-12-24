@@ -61,6 +61,7 @@ type pastPrompt struct {
 	Report      string         `json:"report"`
 	Page        bool           `json:"page"`
 	Output      *outputState   `json:"output"`
+	Publish     *publishState  `json:"publish,omitempty"`
 	Links       pastLinks      `json:"links"`
 	Files       *filesManifest `json:"files,omitempty"`
 }
@@ -255,7 +256,7 @@ func historyView(s *settings, r *run, st *step, since time.Time, known bool) pas
 	entry := pastPrompt{
 		Run: r.ID, Step: st.Name, Chain: st.Chain, Slug: st.Slug, Trigger: r.Trigger, Source: st.Source, RerunOf: st.RerunOf,
 		Status: st.Status, Attempts: st.Attempts, Started: optionalTime(st.Started), Finished: optionalTime(st.Finished),
-		RunFinished: optionalTime(r.Finished), Report: st.Report, Page: st.Page, Output: st.Output, Links: historyLinks(s, r, st), Files: st.Files,
+		RunFinished: optionalTime(r.Finished), Report: st.Report, Page: st.Page, Output: st.Output, Publish: st.Publish, Links: historyLinks(s, r, st), Files: st.Files,
 	}
 	if r.Origin != nil {
 		entry.Schedule = r.Origin.ScheduleID

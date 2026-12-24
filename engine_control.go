@@ -32,6 +32,39 @@ func (e *engine) queueReport(p *step) {
 	}
 	e.queuePublish(p)
 }
+
+func (e *engine) copyNow(runID, stepName string, now time.Time) (*publishState, error) {
+	r := e.getRun(runID)
+	if r == nil {
+		return nil, newScheduleError(404, "not_found", "This run does not exist.")
+	}
+	p := r.getStep(stepName)
+	if p == nil {
+		return nil, newScheduleError(404, "not_found", "This step does not exist.")
+	}
+	src, exists := e.currentSources().byID[p.Source]
+	if !exists {
+		return nil, newScheduleError(409, "source_gone", "This source is no longer configured.")
+	}
+	if !src.Config().Enabled {
+		return nil, newScheduleError(409, "source_off", "Switch this source on before copying its outputs.")
+	}
+	if p.Publish != nil && p.Publish.State == "publishing" {
+		return nil, newScheduleError(409, "copy_running", "This copy is already running.")
+	}
+	if p.Publish == nil || p.Publish.State != "queued" {
+		return nil, newScheduleError(409, "copy_not_pending", "This step has no copy waiting to run.")
+	}
+	previous := p.Publish.Next
+	p.Publish.Next = now
+	if err := e.persist(r); err != nil {
+		p.Publish.Next = previous
+		return nil, err
+	}
+	e.notify()
+	copy := *p.Publish
+	return &copy, nil
+}
 func resetStep(p *step, now time.Time) {
 	p.Session = ""
 	p.Harness = ""

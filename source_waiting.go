@@ -68,7 +68,32 @@ func (e *engine) waitingSource(id string) (*settings, source, error) {
 	if !ok {
 		return s, nil, fmt.Errorf("%w: %q", errSourceGone, id)
 	}
-	return s, src, nil
+	return s, &observedSource{source: src, engine: e}, nil
+}
+
+type observedSource struct {
+	source
+	engine *engine
+}
+
+func (s *observedSource) underlyingSource() source { return s.source }
+
+func (s *observedSource) CopyFiles(ctx context.Context, name, to string, limits filesLimits) (*filesManifest, error) {
+	started := sourceUseNow()
+	manifest, err := s.source.CopyFiles(ctx, name, to, limits)
+	if sourceUseCounts(err) {
+		s.engine.recordSourceUse(s.source, started, err)
+	}
+	return manifest, err
+}
+
+func sourceUseCounts(err error) bool {
+	if err == nil {
+		return true
+	}
+	var files *filesError
+	var wrong wrongInput
+	return !errors.Is(err, context.Canceled) && !errors.Is(err, errPromptGone) && !errors.Is(err, errRefused) && !errors.As(err, &files) && !errors.As(err, &wrong)
 }
 
 // waitingFiles lists the Markdown prompts that scheduling can copy from a
@@ -178,7 +203,11 @@ func (e *engine) listSourceEntries(ctx context.Context, sourceID string, src sou
 			return append([]sourceEntry(nil), entry.items...), entry.listedAt, nil
 		}
 	}
+	started := sourceUseNow()
 	items, err := src.List(ctx)
+	if sourceUseCounts(err) {
+		e.recordSourceUse(baseSource(src), started, err)
+	}
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -245,7 +274,16 @@ func (e *engine) readWaiting(ctx context.Context, sourceID, file string) ([]byte
 	// folder source uses the same bytes, but this path also distinguishes links,
 	// folders, pipes, oversized files and an in-place editor exactly as before.
 	if canonicalWaitingSource(sourceID) == "" {
+		started := sourceUseNow()
 		raw, info, err := e.readWaitingPrompt("", file)
+		if src, ok := e.currentSources().byID[defaultSourceID]; ok && sourceUseCounts(err) {
+			e.mu.Lock()
+			s := e.s
+			e.mu.Unlock()
+			if err != nil || validSourcePrompt(s, src.Config(), file, raw) {
+				e.recordSourceUse(src, started, err)
+			}
+		}
 		if err != nil {
 			return nil, sourceEntry{}, err
 		}
@@ -261,10 +299,12 @@ func (e *engine) readWaiting(ctx context.Context, sourceID, file string) ([]byte
 // readSourceWaiting reads the prompt through the same immutable source value
 // that will copy its files, so a settings reload cannot mix two source states.
 func readSourceWaiting(ctx context.Context, src source, file string) ([]byte, sourceEntry, error) {
+	started := sourceUseNow()
 	ctx, cancel := sourceTimeout(ctx, src.Config().Timeout)
 	defer cancel()
 	entries, err := src.List(ctx)
 	if err != nil {
+		recordObservedRead(src, started, nil, file, err)
 		return nil, sourceEntry{}, waitingSourceError(ctx, err)
 	}
 	for _, entry := range entries {
@@ -273,11 +313,38 @@ func readSourceWaiting(ctx context.Context, src source, file string) ([]byte, so
 		}
 		raw, current, err := src.Read(ctx, entry)
 		if err != nil {
+			recordObservedRead(src, started, nil, file, err)
 			return nil, sourceEntry{}, waitingSourceError(ctx, err)
 		}
+		recordObservedRead(src, started, raw, file, nil)
 		return raw, current, nil
 	}
 	return nil, sourceEntry{}, fmt.Errorf("%w: %s", errPromptGone, file)
+}
+
+func recordObservedRead(src source, started time.Time, raw []byte, file string, err error) {
+	observed, ok := src.(*observedSource)
+	if !ok || !sourceUseCounts(err) {
+		return
+	}
+	observed.engine.mu.Lock()
+	s := observed.engine.s
+	observed.engine.mu.Unlock()
+	if err == nil && !validSourcePrompt(s, src.Config(), file, raw) {
+		return
+	}
+	observed.engine.recordSourceUse(observed.source, started, err)
+}
+
+func validSourcePrompt(s *settings, config sourceConfig, file string, raw []byte) bool {
+	pattern := snapshotPattern
+	name := "0" + file
+	if config.ScheduleByName {
+		pattern = regexp.MustCompile(s.str("chains", "pattern"))
+		name = file
+	}
+	prompt := parsePrompt(pattern, name, raw)
+	return !prompt.Ignored && prompt.Issue == ""
 }
 
 func sourceTimeout(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {

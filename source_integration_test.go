@@ -12,15 +12,20 @@ import (
 )
 
 func TestSourceIntegration(t *testing.T) {
-	t.Run("route stub and polls", func(t *testing.T) {
+	t.Run("routes and polls", func(t *testing.T) {
 		e := idleEngine(t, quietSettings(t, nil))
-		for _, path := range []string{"/api/sources", "/api/sources/default/prompts"} {
-			response := send(e, http.MethodGet, path, "", nil)
-			if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), "Sources are not available") {
-				t.Fatalf("%s answered %d: %s", path, response.Code, response.Body.String())
-			}
+		response := send(e, http.MethodGet, "/api/sources", "", nil)
+		var answer struct {
+			Items []sourceAPIItem `json:"items"`
 		}
-		if !polled(http.MethodGet, []string{"api", "sources"}, http.StatusNotFound) || !polled(http.MethodGet, []string{"api", "sources", "default", "prompts"}, http.StatusNotFound) {
+		if err := json.Unmarshal(response.Body.Bytes(), &answer); response.Code != http.StatusOK || err != nil || len(answer.Items) != 1 || answer.Items[0].Status["health"] != "unknown" || answer.Items[0].Status["copies_waiting"] != float64(0) {
+			t.Fatalf("/api/sources answered %d: %s", response.Code, response.Body.String())
+		}
+		response = send(e, http.MethodGet, "/api/sources/default/prompts", "", nil)
+		if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != "[]" {
+			t.Fatalf("prompt route answered %d: %s", response.Code, response.Body.String())
+		}
+		if !polled(http.MethodGet, []string{"api", "sources"}, http.StatusOK) || !polled(http.MethodGet, []string{"api", "sources", "default", "prompts"}, http.StatusOK) {
 			t.Fatal("source GET routes are not classified as polls")
 		}
 	})

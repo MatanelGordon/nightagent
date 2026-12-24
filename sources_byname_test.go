@@ -84,4 +84,22 @@ func TestSourcesByName(t *testing.T) {
 	if !errors.As(err, &start) || start.Reason != "invalid_prompt" || start.File != longName {
 		t.Fatalf("long prefixed name = %#v", err)
 	}
+
+	t.Run("held step keeps its whole chain waiting", func(t *testing.T) {
+		s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
+		src := namedMemorySource("held", time.Second)
+		src.prompts["1a-first.md"] = []byte("First")
+		src.prompts["2a-held.md"] = []byte("Held")
+		src.prompts["1b-other.md"] = []byte("Other")
+		src.held["2a-held.md"] = true
+		e := withSources(t, s, src)
+
+		e.mu.Lock()
+		r, err := e.trigger("manual", time.Now())
+		e.mu.Unlock()
+		must(t, err)
+		if len(r.Steps) != 1 || r.Steps[0].Name != "held.1b-other.md" {
+			t.Fatalf("held chain split across starts: %+v", r.Steps)
+		}
+	})
 }
