@@ -1,26 +1,11 @@
 import { MODEL_SECRET_MASK, type Model, type ModelDraft, type ModelField, type ModelList, type ModelMove } from '../../lib/models';
+import { normalizedField, numericField, submittedFields } from './field-utils';
 
 export const cloneModel = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
-const numeric = (field: ModelField) => field.type === 'number' || field.type === 'decimal';
-
-function normalizedField(field: ModelField, value: unknown): unknown {
-  if (!numeric(field)) return value;
-  if (String(value ?? '').trim() === '') return field.default;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : value;
-}
-
 export function submittedModel(draft: ModelDraft, list: ModelList): ModelDraft {
-  const fields = list.kinds.find((item) => item.name === draft.kind)?.fields ?? [];
-  return {
-    ...draft,
-    fields: {
-      ...draft.fields,
-      ...Object.fromEntries(fields.filter(numeric).map((field) => [field.key, normalizedField(field, draft.fields[field.key])]))
-    }
-  };
+  return submittedFields(draft, list);
 }
 
 export function modelDraft(model: Model): ModelDraft {
@@ -44,7 +29,7 @@ export function modelProblems(draft: ModelDraft, baseline: ModelDraft, list: Mod
   else if (isNew && list.items.some((item) => item.id === draft.id)) problems.id = 'A model with this ID already exists.';
   for (const field of list.kinds.find((item) => item.name === draft.kind)?.fields ?? []) {
     const value = String(draft.fields[field.key] ?? '').trim();
-    if (numeric(field)) {
+    if (numericField(field)) {
       if (!value && field.default === undefined) problems[field.key] = `${field.label} is needed.`;
       else if (value && !Number.isFinite(Number(value))) problems[field.key] = 'Enter a number.';
       continue;

@@ -16,7 +16,7 @@
   import FieldInput from './FieldInput.svelte';
   import {
     changeNote, clone, connectionKey, draftFrom, draftProblems, healthDot, healthLabel, healthOf, idFromName, mergeDraft, newDraft,
-    plural, problemText, refusedField, relativeAge, seconds, took
+    plural, problemText, refusedField, relativeAge, seconds, submittedSource, took
   } from './source-utils';
 
   export let list: SourceList;
@@ -161,7 +161,7 @@
     const tested = connectionKey(draft);
     testing = true; result = null; testError = ''; testNote = '';
     try {
-      const answer = await testSource(draft);
+      const answer = await testSource(submittedSource(draft, list));
       if (connectionKey(draft) === tested) result = answer;
       else testNote = 'The connection changed during the test. Test it again.';
     } catch (reason) {
@@ -172,7 +172,7 @@
   async function save() {
     if (!canSave || !valid()) return;
     saving = true; alert = ''; testError = ''; conflict = false; note = '';
-    const submitted = { ...draft, name: draft.name.trim(), ...(needsTest && result?.test_id ? { test_id: result.test_id } : {}) };
+    const submitted = submittedSource({ ...draft, name: draft.name.trim(), ...(needsTest && result?.test_id ? { test_id: result.test_id } : {}) }, list);
     try {
       const { priority: _priority, ...withoutPriority } = submitted;
       await onsaved(isNew ? await createSource(withoutPriority, etag) : await updateSource(submitted, etag), draft);

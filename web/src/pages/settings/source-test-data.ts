@@ -6,7 +6,7 @@ import type { Source, SourceList } from '../../lib/sources';
 export const MASK = '••••••••';
 
 // The fields, types and defaults of source_folder.go and source_s3.go.
-const kinds: SourceList['kinds'] = [
+export const kinds: SourceList['kinds'] = [
   { name: 'folder', label: 'Shared folder', fields: [
     { key: 'path', label: 'Folder', help: 'The shared folder, as this machine sees it.', type: 'path', default: '', required: true },
     { key: 'inbox', label: 'Inbox', help: 'The folder below it where prompts wait.', type: 'path', default: 'inbox' },
@@ -58,8 +58,8 @@ export function json(body: unknown, status = 200) {
 type Answer = () => Response | Promise<Response>;
 
 // service answers like the real one. A test changes its items, or queues answers for "METHOD path" in once.
-export function service(items: Source[]) {
-  const state = { etag: 'one', items, queue: { revision: 'q1', entries: [] as { id: string; name: string; source?: string }[] }, once: {} as Record<string, Answer[]> };
+export function service(items: Source[], sourceKinds = kinds) {
+  const state = { etag: 'one', items, kinds: sourceKinds, queue: { revision: 'q1', entries: [] as { id: string; name: string; source?: string }[] }, once: {} as Record<string, Answer[]> };
   const changed = (item?: Source) => {
     state.etag += '+';
     return json({ etag: `"${state.etag}"`, ...(item ? { item } : {}) });
@@ -72,7 +72,7 @@ export function service(items: Source[]) {
     const body = init.body ? JSON.parse(String(init.body)) : {};
     if (path === 'queue') return json(state.queue);
     if (path === 'sources/test') return json({ ok: true, test_id: 'passed', checks: [{ name: 'reach', ok: true, latency_ms: 4 }], warnings: [] });
-    if (path === 'sources' && method === 'GET') return json({ etag: `"${state.etag}"`, saved_in: '/config/nightagent.yaml', kinds, items: state.items });
+    if (path === 'sources' && method === 'GET') return json({ etag: `"${state.etag}"`, saved_in: '/config/nightagent.yaml', kinds: state.kinds, items: state.items });
     if (new Headers(init.headers).get('If-Match') !== `"${state.etag}"`) return json({ error: 'The sources changed elsewhere.', code: 'revision_changed' }, 412);
     if (path === 'sources/reorder') return changed();
     const id = path === 'sources' ? body.id : path.slice('sources/'.length);

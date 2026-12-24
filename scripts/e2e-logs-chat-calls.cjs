@@ -7,7 +7,7 @@
 // this load; read parts keep one size, and a read or a load that fails or comes
 // only in part says so;
 // log text cannot close <results>; the
-// Report model settings are one click away when the model cannot be used; and a
+// LLM models are one click away when the Logs inquiry model cannot be used; and a
 // new range clears the old suggestions. Also two tabs that ask at once, and the
 // limits of one question at chat_context 8,000 (A16), at both widths. The model's
 // actions come from Playwright routes; the rest from the service and
@@ -208,27 +208,27 @@ async function escaped(t, night) {
   await page.close();
 }
 
-// page-30: no model, or one that cannot be reached: a link to the Report model settings.
-async function settingsLink(t, night) {
-  const reportTab = async page => {
-    await page.waitForFunction(() => location.hash === '#settings');
-    await page.locator('#tab-report').waitFor();
-    assert.equal(await page.locator('#tab-report').getAttribute('aria-selected'), 'true', 'the link did not open the Report model tab');
+// page-30: no Logs inquiry model, or one that cannot be reached: links to LLM models.
+async function modelsLink(t, night) {
+  const modelsTab = async page => {
+    await page.waitForFunction(() => location.hash === '#settings/models');
+    await page.locator('#tab-models').waitFor();
+    assert.equal(await page.locator('#tab-models').getAttribute('aria-selected'), 'true', 'the link did not open the LLM models tab');
   };
   await t.restart({report: {url: ''}});
   try {
     const page = await chatPage(t, 1440, night, {keys: true});
     await page.locator('[data-log="open-ask"]').click(); // Ask floats, closed, on a wide screen
-    await page.locator('.chat-off a', {hasText: 'Report model settings'}).click();
-    await reportTab(page);
+    await page.locator('.chat-off').getByRole('link', {name: 'Choose a model for Logs inquiry', exact: true}).click();
+    await modelsTab(page);
     await page.close();
     await t.restart({report: {url: 'http://127.0.0.1:1'}});
     t.allow(/status of 502/);
     const gone = await chatPage(t, 1440, night);
     const {entry} = await ask(gone, WHY);
     assert.match(entry.problem, /^The model server failed/);
-    await gone.locator('.chat-entry .chat-problem a', {hasText: 'Report model settings'}).click();
-    await reportTab(gone);
+    await gone.locator('.chat-entry .chat-problem').getByRole('link', {name: 'Open LLM models', exact: true}).click();
+    await modelsTab(gone);
     await gone.close();
   } finally {
     await t.restart({report: {url: 'http://127.0.0.1:' + t.modelPort}});
@@ -380,7 +380,7 @@ async function budget(t, width, night) {
   await t.restart({logs: {chat_context: 16000, chat_rounds: 8}});
 }
 
-const FLOWS = {halved, lastCall, busy, links, readParts, escaped, settingsLink, suggestions, readGone, loadFails, loadPart};
+const FLOWS = {halved, lastCall, busy, links, readParts, escaped, modelsLink, suggestions, readGone, loadFails, loadPart};
 const AT_BOTH_WIDTHS = {twoTabs, budget};
 
 module.exports = {

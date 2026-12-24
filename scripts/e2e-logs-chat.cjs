@@ -395,13 +395,17 @@ async function waitsForSql(t, width, night) {
   await page.close();
 }
 
-// No Logs inquiry model: one sentence and a link to the settings; the rest works.
+// No Logs inquiry model: the off state and the LLM models link are separate; the rest works.
 async function noModel(t, width, night) {
   await t.restart({report: {url: ''}});
   const page = await chatPage(t, width, night, {keys: true});
   await openAsk(page, width);
-  await page.getByText('Choose a model for Logs inquiry in Settings › LLM models.', {exact: true}).waitFor();
-  assert.equal(await page.locator('.chat-off a').getAttribute('href'), '#settings');
+  const off = page.locator('.chat-off');
+  await off.waitFor();
+  assert.equal(await off.evaluate(element => element.firstChild?.textContent?.trim()), 'Ask is off.');
+  const models = off.getByRole('link', {name: 'Choose a model for Logs inquiry', exact: true});
+  await models.waitFor();
+  assert.equal(await models.getAttribute('href'), '#settings/models');
   assert.equal(await page.locator('#chat-question').isVisible(), false);
   assert.ok(await one(page, 'select count(*) from logs') > 0, 'the rows are not there without a model');
   await t.sideways(page);
