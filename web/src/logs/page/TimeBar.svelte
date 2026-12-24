@@ -18,24 +18,35 @@
     const from = Number(range.from);
     return Number.isFinite(to) && Math.abs(Date.now() - to) < 60_000 && Math.abs(to - from - DAY) < 60_000 ? 'day' : 'custom';
   };
+  const timeKey = (input: LogRange['from']) => {
+    if (input === null || input === undefined || input === '') return '';
+    const numeric = input instanceof Date ? input.valueOf() : typeof input === 'number' ? input : Date.parse(input);
+    return Number.isFinite(numeric) ? String(numeric) : String(input);
+  };
+  const rangeKey = (range: LogRange) => [
+    timeKey(range.from), timeKey(range.to), range.preset || '', range.zone || '',
+    Number(Boolean(range.app)), Number(Boolean(range.ui)), Number(Boolean(range.allSteps)),
+    [...(range.steps || [])].sort().join('\n')
+  ].join('\0');
   let preset = presetOf(value);
   let start = wallOf(value.from, value.zone || 'UTC');
   let end = wallOf(value.to, value.zone || 'UTC');
   let localSystem = Boolean(value.app);
   let localUI = Boolean(value.ui);
   let localAgent = Boolean(value.allSteps);
-  let lastValue = value;
+  let lastRange = rangeKey(value);
   let validation = '';
 
   $: zone = value.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  $: if (value !== lastValue) {
-    lastValue = value;
+  $: if (rangeKey(value) !== lastRange) {
+    lastRange = rangeKey(value);
     preset = presetOf(value);
     start = wallOf(value.from, zone);
     end = wallOf(value.to, zone);
     localSystem = Boolean(value.app);
     localUI = Boolean(value.ui);
     localAgent = Boolean(value.allSteps);
+    validation = '';
   }
   $: system = localSystem;
   $: ui = localUI;
@@ -82,7 +93,7 @@
   }
 </script>
 
-<div data-area="range" class="grid w-full grid-cols-3 gap-px rounded-ctl border border-line-strong bg-line tab:grid-cols-[minmax(0,1fr)_auto] desk:flex desk:w-auto" role="group" aria-label="Time range and sources">
+<div data-area="range" class="grid w-full grid-cols-3 gap-px rounded-ctl border border-line-strong bg-line tab:grid-cols-[minmax(0,1fr)_auto] desk:w-auto desk:shrink-0 desk:flex" role="group" aria-label="Time range and sources">
   <label class="sr-only" for="logs-range">Range</label>
   <span class="relative col-span-3 min-w-44 tab:col-span-1">
     <Icon name="calendar" size="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted" />
@@ -105,4 +116,4 @@
   </div>
   {#if loading}<button type="button" class="col-span-3 h-11 bg-ink-950 px-3 font-medium text-warn hover:bg-ink-800 tab:col-span-2 tab:h-9 desk:col-span-1" on:click={onstop}>Stop</button>{/if}
 </div>
-<p id="logs-range-said" class="w-full text-[12px] text-bad" role={validation ? 'alert' : undefined}>{validation}</p>
+<p id="logs-range-said" class="order-last w-full basis-full shrink-0 text-[12px] text-bad" class:hidden={!validation} role={validation ? 'alert' : undefined}>{validation}</p>

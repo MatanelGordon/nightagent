@@ -109,7 +109,7 @@ describe('AskPanel', () => {
     await userEvent.setup().type(screen.getByRole('textbox', { name: 'Your question' }), 'Try again{enter}');
     expect(screen.getByRole('dialog', { name: 'Ask' })).toHaveAttribute('aria-busy', 'true');
     getView().say('The model server answered 502.', { settings: true });
-    expect(await screen.findByRole('status')).toHaveTextContent('The model server answered 502');
+    expect((await screen.findByRole('status')).textContent).toBe('The model server answered 502. Open LLM models');
   });
 
   it('shows a settings link when Ask is unavailable and clears a conversation', async () => {

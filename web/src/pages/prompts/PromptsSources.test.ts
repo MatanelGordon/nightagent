@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { instant } from '../../lib/format';
 import PromptsPage from './PromptsPage.svelte';
 import '../../lib/flow/FlowCanvas.svelte';
 
@@ -217,6 +218,8 @@ describe('Waiting with several sources', () => {
     sources = [share, { ...lab, schedule_by_name: true }];
     show({ tab: 'waiting', source: 'lab' });
     expect(await screen.findByText(/also run by their names at each start/)).toBeVisible();
+    const metadata = within(screen.getByRole('button', { name: 'Edit 1a-lab.md' })).getByText(/42 bytes/);
+    expect(metadata.textContent).toBe(`42 bytes · ${instant(files.lab[0].modified)} · chain a, step 1`);
     expect(screen.getByRole('button', { name: 'Move 1a-lab.md earlier' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Move 2a-lab.md earlier' }));
     await waitFor(() => expect(calls('POST', '/api/sources/lab/prompts/reorder')).toHaveLength(1));
@@ -424,7 +427,7 @@ describe('Scheduling from any source', () => {
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
     await user.click(screen.getByRole('radio', { name: /Keep it waiting/ }));
     expect(screen.getByText(/A dropped file waits in Share\./)).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Keep waiting' }));
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
     await waitFor(() => expect(calls('PUT', '/api/prompts/dropped.md')).toHaveLength(1));
     expect(calls('PUT', /\/api\/sources\//)).toHaveLength(0);
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
@@ -446,7 +449,7 @@ describe('Scheduling from any source', () => {
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
     expect(await screen.findByText('From Lab')).toBeVisible();
     await user.click(screen.getByRole('radio', { name: /Keep it waiting/ }));
-    await user.click(screen.getByRole('button', { name: 'Keep waiting' }));
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
     await waitFor(() => expect(refused).toBe(true));
     await user.click(await screen.findByRole('button', { name: 'Put it in the share instead' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
@@ -494,7 +497,7 @@ describe('Put back with only the share left', () => {
     }];
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
     await user.click(await screen.findByRole('radio', { name: /Keep it waiting/ }));
-    await user.click(screen.getByRole('button', { name: 'Keep waiting' }));
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
     await user.click(await screen.findByRole('button', { name: 'Put it in the share instead' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
   });

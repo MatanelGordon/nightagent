@@ -15,6 +15,17 @@ const modelPort = process.env.NIGHTAGENT_E2E_VLLM_PORT || '18991';
 const url = 'http://127.0.0.1:' + port;
 const screenshots = process.env.NIGHTAGENT_SCREENSHOTS || path.join(root, 'docs', 'screenshots');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const MODEL_SETTING_KEYS = [
+  'report.url',
+  'report.model',
+  'report.token',
+  'report.context_window',
+  'report.reserved_output',
+  'report.reasoning_effort',
+  'report.temperature',
+  'report.request_timeout',
+  'report.chars_per_token',
+];
 
 async function healthy(child, endpoint, output) {
   const end = Date.now() + 8000;
@@ -83,8 +94,6 @@ async function main() {
 
     const [model, modelOutput] = boot('fake-vllm', ['-address', '127.0.0.1:' + modelPort]);
     const [agent, output] = boot('nightagent', ['-config', config, 'serve'], {
-      VLLM_URL: 'http://127.0.0.1:' + modelPort,
-      VLLM_MODEL: 'e2e-model',
       FAKE_CLAUDE_STATE: temp,
     });
     await healthy(agent, url + '/healthz', output);
@@ -232,9 +241,9 @@ async function main() {
           .evaluateAll((fields) => fields.map((field) => field.dataset.key))),
       );
     }
-    const expected = Object.entries(apiValues).flatMap(([group, values]) =>
-      Object.keys(values).map((key) => group + '.' + key),
-    );
+    const expected = Object.entries(apiValues)
+      .flatMap(([group, values]) => Object.keys(values).map((key) => group + '.' + key))
+      .filter((key) => !MODEL_SETTING_KEYS.includes(key));
     assert.deepEqual(shown.sort(), expected.sort());
     await section('Budget & retries').click();
     await page.getByRole('button', {name: 'About Max retries'}).click();
@@ -251,10 +260,11 @@ async function main() {
       (route) =>
         route.request().method() === 'PUT'
           ? route.fulfill({
-              status: 500,
+              status: 412,
               contentType: 'application/json',
               body: JSON.stringify({
-                error: 'Settings storage is unavailable for this browser check.',
+                error: 'The settings changed elsewhere for this browser check.',
+                code: 'revision_changed',
               }),
             })
           : route.fallback(),
@@ -269,7 +279,7 @@ async function main() {
       .filter({hasText: 'The settings were not saved. Try again.'});
     await settingsNotice.waitFor();
     await settingsNotice
-      .getByText('Settings storage is unavailable for this browser check.', {exact: true})
+      .getByText('The settings changed elsewhere for this browser check.', {exact: true})
       .waitFor();
     await settingsNotice.getByRole('button', {name: 'Dismiss message', exact: true}).click();
     await settingsNotice.waitFor({state: 'detached'});
@@ -333,6 +343,24 @@ async function main() {
     await section('LLM models').click();
     await page.getByRole('button', {name: 'Edit Default model'}).click();
     const modelSheet = page.getByRole('dialog', {name: 'Edit Default model'});
+    await modelSheet.getByText('Limits', {exact: true}).click();
+    const modelFields = await modelSheet.locator('[data-field]').evaluateAll((fields) =>
+      fields.map((field) => ({
+        key: field.getAttribute('data-field'),
+        editable: [...field.querySelectorAll('input, select, button')].some(
+          (control) => !control.disabled && !('readOnly' in control && control.readOnly),
+        ),
+      })),
+    );
+    assert.deepEqual(
+      modelFields.map((field) => 'report.' + field.key).sort(),
+      [...MODEL_SETTING_KEYS].sort(),
+    );
+    assert.deepEqual(
+      modelFields.filter((field) => !field.editable).map((field) => field.key),
+      [],
+      'the built-in model has a field that cannot be edited',
+    );
     await modelSheet.getByRole('button', {name: 'Test connection'}).click();
     const connection = modelSheet.getByRole('status');
     await connection.getByText('It works', {exact: true}).waitFor();

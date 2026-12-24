@@ -14,6 +14,10 @@
   const tidy = (input: LogFilter): LogFilter => Object.fromEntries(Object.entries(input).filter(([, item]) => Array.isArray(item) ? item.length : item !== '' && item !== null && item !== undefined));
   const same = (a: string[] = [], b: string[] = []) => a.length === b.length && a.every((item) => b.includes(item));
   const number = (value = 0) => value.toLocaleString('en-US');
+  const filterKey = (filter: LogFilter) => JSON.stringify([
+    [...(filter.levels || [])].sort(), [...(filter.events || [])].sort(), filter.run || '', filter.step || '', filter.session || '', filter.schedule || '',
+    filter.source || '', String(filter.from ?? ''), String(filter.to ?? ''), filter.text || '', filter.sql || ''
+  ]);
   const emit = (next: LogFilter) => onchange(withPendingSearch(next));
   const toggleLevel = (level: string) => emit({ ...value, levels: value.levels?.includes(level) ? value.levels.filter((item) => item !== level) : [...(value.levels || []), level] });
   let selectedRun = '';
@@ -26,13 +30,13 @@
   let searchFocused = false;
   let searchTimer: number | undefined;
   let pendingSearchText: string | undefined;
-  let pendingSearchValue: LogFilter | undefined;
+  let pendingSearchKey: string | undefined;
 
   function cancelSearch() {
     if (searchTimer !== undefined) window.clearTimeout(searchTimer);
     searchTimer = undefined;
     pendingSearchText = undefined;
-    pendingSearchValue = undefined;
+    pendingSearchKey = undefined;
   }
 
   function withPendingSearch(next: LogFilter, preserve = true) {
@@ -63,7 +67,7 @@
   function scheduleSearch(text: string) {
     cancelSearch();
     pendingSearchText = text;
-    pendingSearchValue = value;
+    pendingSearchKey = filterKey(value);
     searchTimer = window.setTimeout(() => applySearch(text), 300);
   }
 
@@ -76,7 +80,7 @@
   $: selectedSource = value.source || '';
   $: sourceIDs = [...new Set([...Object.keys(counts.sources), ...(value.source ? [value.source] : [])])].sort();
   $: eventSelection = new Set(value.events || []);
-  $: if (searchTimer !== undefined && value !== pendingSearchValue) cancelSearch();
+  $: if (searchTimer !== undefined && filterKey(value) !== pendingSearchKey) cancelSearch();
   $: if (!searchFocused && searchText !== (value.text || '')) searchText = value.text || '';
 </script>
 
@@ -90,9 +94,9 @@
       </div>
       <div class="flex flex-none items-center gap-2">
         <label class="sr-only" for="logs-run-filter">Run</label>
-        <select id="logs-run-filter" data-log="run" aria-label="Run" bind:value={selectedRun} on:change={(event) => emit({ ...value, run: event.currentTarget.value, step: '' })} class="input h-9 w-auto max-w-[210px]"><option value="">Run</option>{#if value.run}<option value={value.run}>{value.run}{#if counts.runs[value.run] !== undefined} ({number(counts.runs[value.run])}){/if}</option>{/if}{#each Object.entries(counts.runs).filter(([run]) => run !== value.run) as [run, count]}<option value={run}>{run} ({number(count)})</option>{/each}</select>
+        <select id="logs-run-filter" data-log="run" aria-label="Run" bind:value={selectedRun} on:change={(event) => emit({ ...value, run: event.currentTarget.value, step: '' })} class="input h-9 w-auto max-w-[210px]"><option value="">Run</option>{#if value.run}<option value={value.run}>{value.run}{#if counts.runs[value.run] !== undefined}{' '}({number(counts.runs[value.run])}){/if}</option>{/if}{#each Object.entries(counts.runs).filter(([run]) => run !== value.run) as [run, count]}<option value={run}>{run} ({number(count)})</option>{/each}</select>
         <label class="sr-only" for="logs-step-filter">Step</label>
-        <select id="logs-step-filter" data-log="step" aria-label="Step" bind:value={selectedStep} on:change={(event) => { const [run, ...step] = event.currentTarget.value.split('/'); emit({ ...value, run, step: step.join('/') }); }} class="input h-9 w-auto max-w-[190px]"><option value="">Step</option>{#if value.run && value.step}{@const key = `${value.run}/${value.step}`}<option value={key}>{value.step.replace(/\.md$/, '')}{#if counts.steps[key] !== undefined} ({number(counts.steps[key])}){/if}</option>{/if}{#each visibleSteps.filter(([key]) => key !== selectedStep) as [key, count]}<option value={key}>{key.split('/').at(-1)?.replace(/\.md$/, '')} ({number(count)})</option>{/each}</select>
+        <select id="logs-step-filter" data-log="step" aria-label="Step" bind:value={selectedStep} on:change={(event) => { const [run, ...step] = event.currentTarget.value.split('/'); emit({ ...value, run, step: step.join('/') }); }} class="input h-9 w-auto max-w-[190px]"><option value="">Step</option>{#if value.run && value.step}{@const key = `${value.run}/${value.step}`}<option value={key}>{value.step.replace(/\.md$/, '')}{#if counts.steps[key] !== undefined}{' '}({number(counts.steps[key])}){/if}</option>{/if}{#each visibleSteps.filter(([key]) => key !== selectedStep) as [key, count]}<option value={key}>{key.split('/').at(-1)?.replace(/\.md$/, '')} ({number(count)})</option>{/each}</select>
         {#if sourceIDs.length}
           <label class="sr-only" for="logs-source-filter">Source</label>
           <select id="logs-source-filter" data-log="source" aria-label="Source" bind:value={selectedSource} on:change={(event) => emit({ ...value, source: event.currentTarget.value })} class="input h-9 w-auto max-w-[190px]"><option value="">Source</option>{#each sourceIDs as id (id)}<option value={id}>{counts.sources[id] === undefined ? id : `${id} (${number(counts.sources[id])})`}</option>{/each}</select>

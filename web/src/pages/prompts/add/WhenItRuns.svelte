@@ -40,7 +40,7 @@
       {@const id = `run-choice-${choice.value}`}
       <label class="flex cursor-pointer items-start gap-3 px-4 py-3">
         <input
-          class="mt-0.5 size-4 accent-accent"
+          class="field-radio mt-0.5"
           type="radio"
           name="run-choice"
           value={choice.value}

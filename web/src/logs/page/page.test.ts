@@ -12,6 +12,23 @@ import TimeBar from './TimeBar.svelte';
 afterEach(() => { window.location.hash = ''; localStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('Logs time bar', () => {
+  it('keeps validation on its own hidden-until-needed toolbar line', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse('2026-12-24T12:00:00Z'));
+    render(TimeBar, { value: { from: Date.parse('2026-12-21T22:00:00Z'), to: Date.parse('2026-12-21T23:00:00Z'), app: true, ui: true, allSteps: true, steps: [], zone: 'UTC', preset: 'custom' }, zones: ['UTC'] });
+    const message = document.querySelector('#logs-range-said')!;
+
+    expect(message).toHaveClass('order-last', 'basis-full', 'shrink-0', 'hidden');
+    expect(message.textContent).toBe('');
+    expect(screen.getByLabelText('Start')).toHaveAttribute('aria-describedby', 'logs-range-said');
+    await fireEvent.input(screen.getByLabelText('Start'), { target: { value: '2026-12-22T23:00' } });
+    expect(message).not.toHaveClass('hidden');
+    expect(message).toHaveTextContent('The start must be before the end.');
+    await fireEvent.input(screen.getByLabelText('Start'), { target: { value: '2026-12-21T22:00' } });
+    await fireEvent.input(screen.getByLabelText('End'), { target: { value: '2026-12-25T23:00' } });
+    expect(message).toHaveTextContent('This range is in the future.');
+  });
+
   it('keeps one source on across System, UI, and Agent', async () => {
     const change = vi.fn();
     render(TimeBar, { value: { from: Date.parse('2026-12-21T22:00:00Z'), to: Date.parse('2026-12-21T23:00:00Z'), app: true, ui: true, allSteps: true, steps: [], zone: 'UTC', preset: 'custom' }, onchange: change, zones: ['UTC', 'Europe/London'] });
@@ -87,6 +104,10 @@ describe('Logs filters', () => {
     expect(screen.getByRole('combobox', { name: 'Step' })).not.toHaveDisplayValue('a (2)');
     await view.rerender({ counts, value: { run: 'r1' }, onchange: vi.fn() });
     expect(screen.getByRole('option', { name: 'a (2)' })).toBeInTheDocument();
+    expect(within(screen.getByRole('combobox', { name: 'Run' })).getByRole('option', { selected: true }).textContent).toBe('r1 (2)');
+
+    await view.rerender({ counts, value: { run: 'r1', step: 'a.md' }, onchange: vi.fn() });
+    expect(within(screen.getByRole('combobox', { name: 'Step' })).getByRole('option', { selected: true }).textContent).toBe('a (2)');
   });
 
   it('updates step options independently for new counts and run changes with no step selected', async () => {
@@ -324,6 +345,21 @@ describe('Log details', () => {
 });
 
 describe('Logs page frame', () => {
+  it('wraps the desktop toolbar when Custom dates and actions do not fit', () => {
+    const db = database([]);
+    const page = hooks(db);
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
+
+    const listTab = screen.getByRole('tab', { name: 'List' });
+    const toolbar = listTab.closest('[role="tablist"]')?.parentElement;
+    const actions = screen.getByRole('button', { name: 'Ask about these rows' }).parentElement;
+    expect(toolbar).toHaveClass('flex-wrap');
+    expect(toolbar).not.toHaveClass('desk:flex-nowrap');
+    expect(actions).toHaveClass('desk:shrink-0');
+    expect(document.querySelector('[data-area="range"]')).toHaveClass('w-full', 'desk:w-auto', 'desk:shrink-0');
+    expect(screen.getByLabelText('Time zone', { selector: 'summary' })).toHaveAttribute('title', 'Time zone');
+  });
+
   it('updates the list footer when rows and range completeness change after mount', async () => {
     window.history.replaceState(null, '', '#logs');
     const db = database([]);

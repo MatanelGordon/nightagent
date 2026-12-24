@@ -77,7 +77,7 @@ describe('chain flow components', () => {
   });
 
   it('switches to the screen-reader List view with the keyboard', async () => {
-    render(ChainGraph, { label: 'Run graph', nodes, lanes: [{ id: 'a', label: 'Chain a' }], edges: [{ id: 'edge', source: 'one', target: 'two', state: 'running' }] });
+    render(ChainGraph, { label: 'Run graph', nodes: [{ ...nodes[0], wait: '20 s' }, nodes[1]], lanes: [{ id: 'a', label: 'Chain a' }], edges: [{ id: 'edge', source: 'one', target: 'two', state: 'running' }] });
     const flow = screen.getByRole('button', { name: 'Flow' });
     flow.focus();
     await fireEvent.keyDown(flow, { key: 'ArrowRight' });
@@ -85,6 +85,8 @@ describe('chain flow components', () => {
     expect(list).toHaveFocus();
     expect(list).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('list', { name: 'Run graph as a list' })).toBeVisible();
+    const first = within(screen.getByRole('list', { name: 'Chain a steps, in order' })).getAllByRole('listitem')[0];
+    expect(first.querySelector('.font-mono.text-\\[11\\.5px\\]')?.textContent).toBe('1/3 · 6m 48s · waited 20 s');
   });
 
   it('keeps a focused node visible across fresh status data', async () => {

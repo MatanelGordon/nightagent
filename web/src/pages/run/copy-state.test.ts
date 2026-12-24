@@ -4,7 +4,7 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NoticeHost from '../../lib/notices/NoticeHost.svelte';
 import { dismiss, notices } from '../../lib/notices';
-import { clock } from '../../lib/format';
+import { clock, instant } from '../../lib/format';
 import type { Publish, Source } from '../../lib/sources';
 import StepPage from '../step/StepPage.svelte';
 import { copyView } from './copy';
@@ -37,11 +37,11 @@ describe('copyView', () => {
     expect(failed).toMatchObject({ kind: 'failed', detail: 'Tried 3 times: i/o timeout', canCopy: true });
     expect(failed.text).toMatch(/^Copy failed · next try \d/);
     expect(view({ state: 'publishing', tries: 1 })).toMatchObject({ kind: 'copying', text: 'Copying…', canCopy: false });
-    expect(view({ state: 'done', tries: 1, at: '2026-12-21T22:46:00Z' }).text).toMatch(/^Copied 21 Dec|^Copied Dec 21/);
+    expect(view({ state: 'done', tries: 1, at: '2026-12-21T22:46:00Z' }).text).toBe(`Copied ${instant('2026-12-21T22:46:00Z')}`);
     expect(view({ state: 'skipped', tries: 0, error: 'No outputs' })).toMatchObject({ kind: 'skipped', text: 'Not copied', detail: 'No outputs', canCopy: false });
   });
 
-  it('uses the shared locale clock for the next copy attempt', () => {
+  it('uses the shared 24-hour clock for the next copy attempt', () => {
     const next = '2026-12-24T17:05:00Z';
     const current = '2026-12-24T17:00:00Z';
 
@@ -124,7 +124,9 @@ describe('copies on the Run page', () => {
     window.location.hash = '#run/r1';
     render(RunPage, { props: { fetcher, poll: false } });
     await user.click(await screen.findByRole('button', { name: 'Copy the answer of 2a-lab.md now' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The answer could not be copied. Try again or check the Logs page.');
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('The answer could not be copied. Try again or check the Logs page.');
+    expect(notice).toHaveTextContent('Lab is switched off. Switch it on first.');
     await waitFor(() => expect(screen.getAllByText('Waits · Lab is off')[0]).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: /Copy the answer/ })).toBeNull();
   });

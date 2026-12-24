@@ -70,6 +70,8 @@ describe('HistoryTab', () => {
     expect(screen.getAllByText('Nightly audit').length).toBeGreaterThan(0);
     expect(screen.getAllByText('team').length).toBeGreaterThan(0);
     expect(screen.getAllByText('goes in 6 days').length).toBeGreaterThan(0);
+    const teamRow = screen.getByRole('checkbox', { name: `Select ${kept[1].step} from ${kept[1].run}` }).closest('tr')!;
+    expect(teamRow.querySelector('.tab\\:hidden')?.textContent).toBe('Nightly audit · team');
 
     await user.type(screen.getByRole('searchbox', { name: 'Search prompt history' }), 'follow up{Enter}');
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/history\?.*q=follow\+up/), expect.anything()));

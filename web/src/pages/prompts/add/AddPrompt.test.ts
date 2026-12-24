@@ -98,13 +98,18 @@ describe('AddPrompt', () => {
     expect(screen.getByRole('radio', { name: /Next nightly run/ })).toBeChecked();
     expect(screen.getByRole('switch', { name: 'New chain' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('switch', { name: 'New chain' })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled());
 
     await user.click(within(first).getByRole('button', { name: 'View text' }));
     expect(within(first).getByText('# Check the budget')).toBeVisible();
     expect(within(first).getByRole('link', { name: 'Download original' })).toHaveAttribute('href', expect.stringContaining('/raw'));
 
     await user.click(screen.getByRole('radio', { name: /Run immediately/ }));
-    await user.click(screen.getByRole('button', { name: 'Run now' }));
+    expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled();
+    await user.click(screen.getByRole('radio', { name: /Keep it waiting/ }));
+    expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled();
+    await user.click(screen.getByRole('radio', { name: /Run immediately/ }));
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
     const post = vi.mocked(fetch).mock.calls.find(([url, init]) => new URL(String(url)).pathname.endsWith('/api/runs') && init?.method === 'POST');
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ history_steps: { run: history[0].run, steps: history.map((item) => item.step) } });
   });
@@ -121,9 +126,13 @@ describe('AddPrompt', () => {
       const description = radio.getAttribute('aria-describedby');
       expect(description).toBeTruthy();
       expect(document.getElementById(description!)).toBeVisible();
+      expect(radio).toHaveClass('field-radio');
     }
     expect(screen.getByRole('switch', { name: 'New chain' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByText('Nothing else is queued, so this starts a new chain.')).toBeVisible();
+    const waitsHeading = screen.getByRole('heading', { name: 'What it waits for' });
+    expect(waitsHeading.parentElement).toHaveClass('gap-2');
+    expect(waitsHeading.parentElement).not.toHaveClass('gap-3');
+    expect(screen.getByText('Nothing else is queued, so this starts a new chain.')).toHaveClass('py-3');
     radios[0].focus();
     await user.keyboard('[ArrowDown]');
     expect(radios[1]).toBeChecked();
@@ -150,7 +159,7 @@ describe('AddPrompt', () => {
     expect(screen.queryByRole('heading', { name: 'What it waits for' })).not.toBeInTheDocument();
 
     await user.type(await screen.findByLabelText('Prompt text'), '\nUse the latest figures.');
-    await user.click(screen.getByRole('button', { name: 'Run now' }));
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
     await waitFor(() => expect(location.hash).toBe('#run/2026-12-24_1015'));
     const post = vi.mocked(fetch).mock.calls.find(([url, init]) => new URL(String(url)).pathname.endsWith('/api/runs') && init?.method === 'POST');
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({
@@ -208,7 +217,7 @@ describe('AddPrompt', () => {
       return normal(input, init);
     });
     const view = render(AddPrompt, { props: props({ params: { run: history[0].run, steps: history[0].step }, nextStart: '' }) });
-    await user.click(await screen.findByRole('button', { name: 'Run now' }));
+    await user.click(await screen.findByRole('button', { name: 'Schedule' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('1a-budget.md cannot run: prompt text is empty.');
     expect(get(notices)).toHaveLength(0);
 
@@ -219,7 +228,7 @@ describe('AddPrompt', () => {
       return normal(input, init);
     });
     await view.rerender(props({ params: { run: history[0].run, steps: history[0].step }, nextStart: '' }));
-    await user.click(screen.getByRole('button', { name: 'Run now' }));
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
     await waitFor(() => expect(get(notices)[0]).toMatchObject({
       tone: 'error', key: 'add-prompt', text: 'The run could not start. The Logs page has the details.'
     }));
