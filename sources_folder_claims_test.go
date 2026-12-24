@@ -83,11 +83,11 @@ func TestSourcesFolderClaims(t *testing.T) {
 		e, _ := folderClaimEngine(t, root)
 		original := removeTakenPromptAndFiles
 		blocked := true
-		removeTakenPromptAndFiles = func(f *folderSource, ctx context.Context, name string) error {
+		removeTakenPromptAndFiles = func(f *folderSource, ctx context.Context, instance string, taken folderTaken) error {
 			if blocked {
 				return os.ErrPermission
 			}
-			return original(f, ctx, name)
+			return original(f, ctx, instance, taken)
 		}
 		t.Cleanup(func() { removeTakenPromptAndFiles = original })
 		e.mu.Lock()
@@ -123,11 +123,11 @@ func TestSourcesFolderClaims(t *testing.T) {
 		e, _ := folderClaimEngine(t, root)
 		original := removeTakenPromptAndFiles
 		blocked := true
-		removeTakenPromptAndFiles = func(f *folderSource, ctx context.Context, name string) error {
+		removeTakenPromptAndFiles = func(f *folderSource, ctx context.Context, instance string, taken folderTaken) error {
 			if blocked {
 				return os.ErrPermission
 			}
-			return original(f, ctx, name)
+			return original(f, ctx, instance, taken)
 		}
 		t.Cleanup(func() { removeTakenPromptAndFiles = original })
 		first, err := triggered(e, "manual")

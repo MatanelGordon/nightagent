@@ -6,6 +6,7 @@
 - `/api/sources` adds, tests, orders, turns off and removes sources, and says whether each one worked when it was last used. A new or changed connection must pass its test before it can be saved, and a stored key is never sent to a new address.
 - Copies of answers retry on their own, and a request can ask for a copy at once. They wait while their source is off. When you remove a source, you choose whether its queued prompts still run.
 - A changed source connection, such as a new key, keeps its waiting copies and tries them again at once.
+- Scheduling a waiting prompt while a run starts no longer runs it twice.
 - The nightly run waits while a prompt is being scheduled, for up to five minutes and also over a restart, instead of being left out.
 - The installer gives a kept configuration folder to the service account when the account that owned it does not exist on this machine, as on a rebuilt VM. Starting without a settings file now logs the warning `settings.file_missing`.
 - Sources and their keys are only in `nightagent.yaml`. [Keep your sources when the VM is rebuilt](docs/SOURCES.md#keep-your-sources-when-the-vm-is-rebuilt) has the steps for systemd and Docker.

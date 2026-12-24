@@ -27,6 +27,9 @@ func init() {
 	})
 }
 
+// readFolder lists the inbox of a source. Tests replace it.
+var readFolder = os.ReadDir
+
 type folderSource struct {
 	config  sourceConfig
 	s       *settings
@@ -43,6 +46,9 @@ func openFolderSource(config sourceConfig, env sourceEnv) (source, error) {
 	inbox, ok := folderInbox(config, env.Settings)
 	if !ok {
 		return nil, fmt.Errorf("sources.%s.kind is not folder", config.ID)
+	}
+	if err := env.Settings.folderSourceApart(config, env.Settings.sources, resolvedInTime); err != nil {
+		return nil, err
 	}
 	state := env.StateDir
 	if state == "" {
@@ -101,38 +107,6 @@ func checkFolderSource(config sourceConfig, s *settings) error {
 	return nil
 }
 
-func (s *settings) validateFolderSources() error {
-	type folderPath struct {
-		id, key, path string
-	}
-	var paths []folderPath
-	for _, source := range s.sources {
-		if source.Kind != "folder" || source.ID == defaultSourceID {
-			continue
-		}
-		inbox, _ := folderInbox(source, s)
-		paths = append(paths, folderPath{source.ID, "inbox", inbox})
-		if outputs := folderOutputs(source, s); outputs != "" {
-			paths = append(paths, folderPath{source.ID, "outputs", outputs})
-		}
-	}
-	for _, item := range paths {
-		for _, key := range append([]string{"scheduled", "logs"}, shareFolders...) {
-			if pathsOverlap(item.path, s.folder(key)) {
-				return fmt.Errorf("sources.%s.%s must be separate from folders.%s", item.id, item.key, key)
-			}
-		}
-	}
-	for i := range paths {
-		for j := i + 1; j < len(paths); j++ {
-			if paths[i].id != paths[j].id && pathsOverlap(paths[i].path, paths[j].path) {
-				return fmt.Errorf("sources.%s.%s must be separate from sources.%s.%s", paths[j].id, paths[j].key, paths[i].id, paths[i].key)
-			}
-		}
-	}
-	return nil
-}
-
 func pathsOverlap(a, b string) bool {
 	a, b = filepath.Clean(a), filepath.Clean(b)
 	return contains(a, b) || contains(b, a)
@@ -145,10 +119,18 @@ func folderVersion(info fs.FileInfo) string {
 }
 
 func (f *folderSource) List(ctx context.Context) ([]sourceEntry, error) {
+	var items []sourceEntry
+	if err := f.bounded(ctx, "list", func() (err error) { items, err = f.list(ctx); return err }); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func (f *folderSource) list(ctx context.Context) ([]sourceEntry, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(f.inbox)
+	entries, err := readFolder(f.inbox)
 	if err != nil {
 		return nil, f.explain("read", err)
 	}
@@ -186,6 +168,15 @@ func (f *folderSource) List(ctx context.Context) ([]sourceEntry, error) {
 }
 
 func (f *folderSource) Read(ctx context.Context, entry sourceEntry) ([]byte, sourceEntry, error) {
+	var raw []byte
+	var current sourceEntry
+	if err := f.bounded(ctx, "read", func() (err error) { raw, current, err = f.read(ctx, entry); return err }); err != nil {
+		return nil, sourceEntry{}, err
+	}
+	return raw, current, nil
+}
+
+func (f *folderSource) read(ctx context.Context, entry sourceEntry) ([]byte, sourceEntry, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, sourceEntry{}, err
 	}
@@ -407,10 +398,21 @@ func (f *folderSource) fileStore() folderFiles {
 
 func (f *folderSource) HasFiles(name string) bool { return f.fileStore().HasFiles(name) }
 func (f *folderSource) ListFiles(ctx context.Context, name string) ([]fileItem, error) {
-	return f.fileStore().ListFiles(ctx, name)
+	var items []fileItem
+	if err := f.bounded(ctx, "list files", func() (err error) { items, err = f.fileStore().ListFiles(ctx, name); return err }); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 func (f *folderSource) CopyFiles(ctx context.Context, name, to string, limits filesLimits) (*filesManifest, error) {
-	return f.fileStore().CopyFiles(ctx, name, to, limits)
+	var manifest *filesManifest
+	if err := f.bounded(ctx, "copy files", func() (err error) {
+		manifest, err = f.fileStore().CopyFiles(ctx, name, to, limits)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return manifest, nil
 }
 func (f *folderSource) PutFile(ctx context.Context, name, path string, reader io.Reader, max int64) error {
 	return f.fileStore().PutFile(ctx, name, path, reader, max)

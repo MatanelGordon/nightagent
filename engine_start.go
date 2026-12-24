@@ -593,7 +593,8 @@ func digest(b []byte) string {
 var errStopping = errors.New("NightAgent is stopping")
 
 // maxNightlyWait is how long the night waits for a prompt that is being
-// scheduled. After it, running that prompt twice is better than no night.
+// scheduled. After it, the night starts and takes that prompt if its name says
+// so; the scheduling then finds that it ran (scheduleWaiting).
 const maxNightlyWait = 5 * time.Minute
 
 // nightlyStart is a nightly start that came due at the given tick.

@@ -126,7 +126,8 @@ Before a run starts, NightAgent writes the prompts it takes to
 same folder holds those prompts, also after a crash. The owner settles them at
 its next start: a prompt that ran is removed, and one that did not is free
 again. If a prompt that ran cannot be removed, its claim stays, so it does not
-run again. A claim is for one exact file, so a prompt that you replace may run.
+run again. A claim is for one exact prompt with its files: if you change
+either, it can run again.
 This rule does not apply to `keep`, `copy`, read-only, or non-by-name sources.
 
 Claims never expire. If the NightAgent that owns them never comes back,
@@ -136,6 +137,11 @@ ran, and then delete that file: every prompt still in the inbox can run after
 that. Do the same if you change the ID of a source, turn it off or switch it to
 `keep` while claims are open. A damaged claim file stops the whole source until
 you repair or delete it.
+
+A prompt that ran is moved to a hidden folder `.nightagent-taken-<instance>-…`
+in the inbox, checked, and then deleted. If NightAgent stops in between, its
+next start settles it. If that NightAgent never comes back, look into the
+folder: move back a prompt that did not run, and delete the rest.
 
 Update every NightAgent that shares a folder: an older one does not see these
 claims. If they run under different accounts, a lock file left by a crash can
@@ -147,8 +153,12 @@ one NightAgent for source claims. A copied identity can make two installations
 look like the same claimant.
 
 The inbox filesystem must support advisory locks, atomic rename, hard links
-and file synchronization. Keep each source inbox separate from its outputs and
-from NightAgent's local share folders.
+and file synchronization. The inbox and outputs must be apart from each other,
+from NightAgent's own folders, including `context`, and from those of other
+sources, also through links.
+
+"Does not respond" means that an earlier operation still waits for this folder.
+Check the mount; the next test works once it answers.
 
 NightAgent makes a missing outputs folder, but never the root or the inbox of a
 folder source, so a share that is not mounted shows up as an error. Create them

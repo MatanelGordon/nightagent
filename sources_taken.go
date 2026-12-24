@@ -32,8 +32,8 @@ type folderLease struct {
 	foreign map[string]string // the prompts that others hold, with who holds each
 }
 
-var removeTakenPromptAndFiles = func(f *folderSource, ctx context.Context, name string) error {
-	return f.removePromptAndFiles(ctx, name)
+var removeTakenPromptAndFiles = func(f *folderSource, ctx context.Context, instance string, taken folderTaken) error {
+	return f.removeTaken(ctx, instance, taken)
 }
 
 type collectedClaimer interface {
@@ -75,6 +75,10 @@ func (f *folderSource) claimsPrompts() bool {
 
 func (f *folderSource) begin(ctx context.Context, start sourceStart) (sourceLease, error) {
 	lease := sourceLease{Start: start}
+	// Again, because a link can be made after the source was opened.
+	if err := f.s.folderSourceApart(f.config, f.s.sources, resolvedFolder); err != nil {
+		return sourceLease{}, err
+	}
 	if !f.claimsPrompts() {
 		foreign, err := f.foreignHolds(ctx, start.Instance)
 		if err != nil {
@@ -101,6 +105,9 @@ func (f *folderSource) begin(ctx context.Context, start sourceStart) (sourceLeas
 		}
 	}()
 	if state.ledger, err = f.readLedger(start.Instance); err != nil {
+		return sourceLease{}, err
+	}
+	if err = f.settleAsides(ctx, start, state.ledger); err != nil {
 		return sourceLease{}, err
 	}
 	if state.foreign, err = f.foreignHolds(ctx, start.Instance); err != nil {
@@ -130,8 +137,8 @@ func (f *folderSource) begin(ctx context.Context, start sourceStart) (sourceLeas
 		case state.foreign[taken.Name] != "": // Another one claims the same object, so it is not ours to remove.
 			kept = append(kept, taken)
 		default:
-			removeErr := removeTakenPromptAndFiles(f, ctx, taken.Name)
-			if removeErr != nil && !errors.Is(removeErr, errPromptGone) {
+			removeErr := removeTakenPromptAndFiles(f, ctx, start.Instance, taken)
+			if removeErr != nil && !errors.Is(removeErr, errPromptGone) && !errors.Is(removeErr, errTakenChanged) {
 				kept = append(kept, taken)
 			}
 		}
@@ -286,9 +293,12 @@ func (f *folderSource) finish(ctx context.Context, lease sourceLease, committed 
 			ledger = appendLedger(ledger, taken)
 			left = append(left, sourceLeft{Name: entry.Name, Why: "unreadable", Err: err})
 		case !sameFolderObject(taken, current):
-			left = append(left, sourceLeft{Name: entry.Name, Why: "changed", Err: errors.New("the prompt changed after the run took it")})
+			left = append(left, sourceLeft{Name: entry.Name, Why: "changed", Err: errTakenChanged})
 		default:
-			if err = removeTakenPromptAndFiles(f, ctx, entry.Name); err != nil && !errors.Is(err, errPromptGone) {
+			err = removeTakenPromptAndFiles(f, ctx, lease.Start.Instance, taken)
+			if errors.Is(err, errTakenChanged) {
+				left = append(left, sourceLeft{Name: entry.Name, Why: "changed", Err: err})
+			} else if err != nil && !errors.Is(err, errPromptGone) {
 				ledger = appendLedger(ledger, taken)
 				left = append(left, sourceLeft{Name: entry.Name, Why: "not_removed", Err: err})
 			}

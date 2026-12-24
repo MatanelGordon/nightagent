@@ -132,6 +132,9 @@ type engine struct {
 	sourceTests sourceTestPasses
 	// startToken is copied into the first run.json written for a collected start.
 	startToken string
+	// stuckCollections has the connections of sources whose collection was given
+	// up and has not ended yet. It has a lock of its own.
+	stuckCollections sync.Map
 	// recurring is nil unless this process schedules recurring prompts.
 	recurring *recurring
 	// For the records of the start and the stop: serve or run-now, when the log

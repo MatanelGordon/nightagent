@@ -514,3 +514,37 @@ func TestSourcesSlowFolder(t *testing.T) {
 		}
 	})
 }
+
+// Every start of a source that hangs would otherwise leave one more collection
+// behind that never ends.
+func TestSourcesOneHungCollection(t *testing.T) {
+	grace := collectGrace
+	collectGrace = 20 * time.Millisecond
+	t.Cleanup(func() { collectGrace = grace })
+	s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
+	// A second List would close reached again and panic.
+	bad := hungSource{memorySource: namedMemorySource("hung", 20*time.Millisecond), hang: make(chan struct{}), reached: make(chan struct{})}
+	bad.prompts["1a-bad.md"] = []byte("Bad")
+	e := withSources(t, s, bad)
+	for i := 0; i < 3; i++ {
+		if _, err := triggered(e, "manual"); err == nil {
+			t.Fatal("a source that hangs gave a run")
+		}
+		if last := e.sourceStates["hung"].LastStart; last == nil || last.Skipped != "timeout" {
+			t.Fatalf("start %d = %+v", i, last)
+		}
+	}
+	close(bad.hang)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		left := 0
+		e.stuckCollections.Range(func(any, any) bool { left++; return true })
+		if left == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the source answered and still counts as stuck")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
