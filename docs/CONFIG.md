@@ -121,7 +121,7 @@ Override a field with `NIGHTAGENT_MODEL_<ID>_<FIELD>`, uppercasing the ID and ch
 
 The built-in model has the ID `default`. Its endpoint and limits remain under `report.url`, `report.model`, `report.token`, `report.context_window`, `report.reserved_output`, `report.reasoning_effort`, `report.temperature`, `report.request_timeout` and `report.chars_per_token`. `VLLM_URL`, `VLLM_MODEL`, `VLLM_TOKEN` and the corresponding `NIGHTAGENT_REPORT_*` variables still override them. It appears in **LLM models** only when `report.url` is set.
 
-An optional entry for `default` may contain only `id`, `name` and `uses`. When it has no `uses`, the built-in model takes every use that no other model names. `uses: []` assigns it none. This is the compatibility rule: a settings file with the old `report.*` fields and no `models` list keeps using that endpoint for both Report generation and Logs inquiry without edits.
+An optional entry for `default` may contain only `id`, `name` and `uses`. When it has no `uses`, the built-in model takes every use that no other model names. `uses: []` assigns it none. This is the compatibility rule: a settings file with the old `report.*` fields and no `models` list keeps using that endpoint for both Report generation and Logs inquiry without edits. When Settings moves a use away from that implicit default, it saves the remaining uses so removing the new model does not silently assign the use back.
 
 Settings tests a new or changed URL, model ID or token before saving it. Limits and uses can change without another connection test. A token from the environment can go only to a URL that is unchanged or also set by the environment.
 
