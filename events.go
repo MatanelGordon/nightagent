@@ -19,7 +19,7 @@ var eventAreas = []string{"service", "server", "request", "login", "settings", "
 
 // causeFields name the cause of a repeat. Records of a folding event are only
 // summed up when these, and run, step, schedule and err, are the same.
-var causeFields = []string{"address", "method", "path", "status", "file"}
+var causeFields = []string{"address", "method", "path", "status", "file", "page"}
 
 type fieldDef struct {
 	Name, Meaning string
