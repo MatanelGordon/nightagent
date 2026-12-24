@@ -77,7 +77,7 @@ func TestSourcesAPIRemovalKeepDetaches(t *testing.T) {
 	}
 	queued, err := e.queuePrompts()
 	must(t, err)
-	copy, err := e.writeRun("detached-copy", time.Now(), queued, nil, nil, "manual")
+	copy, err := e.writeRunWithToken("detached-copy", time.Now(), queued, nil, nil, "manual", "")
 	must(t, err)
 	if len(copy.Steps) != 1 || !copy.Steps[0].Detached {
 		t.Fatalf("queued detached step = %+v", copy.Steps)

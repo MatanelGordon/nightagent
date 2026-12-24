@@ -34,8 +34,12 @@ func main() {
 			panic(err)
 		}
 		session = filepath.Base(f.Name())
-		f.WriteString(body)
-		f.Close()
+		if _, err = f.WriteString(body); err != nil {
+			panic(err)
+		}
+		if err = f.Close(); err != nil {
+			panic(err)
+		}
 	} else {
 		saved, err := os.ReadFile(filepath.Join(state, filepath.Base(session)))
 		if err != nil {
@@ -62,7 +66,9 @@ func main() {
 		raw, _ := os.ReadFile(counter)
 		n, _ := strconv.Atoi(string(raw))
 		if n < target {
-			os.WriteFile(counter, []byte(strconv.Itoa(n+1)), 0600)
+			if err := os.WriteFile(counter, []byte(strconv.Itoa(n+1)), 0600); err != nil {
+				panic(err)
+			}
 			fmt.Fprintln(os.Stderr, "Usage limit reached")
 			write(map[string]any{"type": "result", "subtype": "error", "is_error": true, "session_id": session, "result": "Rate limit reached"})
 			os.Exit(1)
@@ -96,7 +102,11 @@ func main() {
 // toolWord asks for a tool call: [TOOL:command] succeeds, [TOOLFAIL:command] fails.
 var toolWord = regexp.MustCompile(`\[(TOOL|TOOLFAIL):([^\]]+)\]`)
 
-func write(record any) { json.NewEncoder(os.Stdout).Encode(record) }
+func write(record any) {
+	if err := json.NewEncoder(os.Stdout).Encode(record); err != nil {
+		panic(err)
+	}
+}
 
 // writeTools prints a Bash call and its result for each tool word of the
 // prompt, in order, as Claude Code's stream-json does. Nothing runs.

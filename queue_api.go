@@ -447,6 +447,7 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 		}
 		revision, s := e.queue.Revision, e.s
 		build, buildErr := e.buildQueueAdditions(e.queue, input, candidates)
+		e.detachUnknownSources(build)
 		e.mu.Unlock()
 		if buildErr != nil {
 			return nil, 0, buildErr
@@ -536,6 +537,7 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 			removeQueueAPIStages(s, staged)
 			return nil, 0, err
 		}
+		e.detachUnknownSources(build)
 		err = e.queueCommit(build.next, staged)
 		q := cloneQueue(e.queue)
 		e.mu.Unlock()
