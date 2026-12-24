@@ -102,6 +102,42 @@ describe('PromptsPage', () => {
     );
   });
 
+  it('keeps Add a prompt usable while the first waiting read is still running', async () => {
+    let finishWaiting!: (response: Response) => void;
+    const pendingWaiting = new Promise<Response>((resolve) => { finishWaiting = resolve; });
+    const normal = mockAPI();
+    vi.mocked(fetch).mockImplementation((input, init) => String(input).includes('/api/queue/waiting')
+      ? pendingWaiting
+      : normal(input, init));
+
+    render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
+
+    expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
+    expect(screen.getByText('Loading waiting files…')).toHaveAttribute('role', 'status');
+    expect(screen.getByLabelText('Choose a Markdown file')).toBeEnabled();
+    finishWaiting(json(waiting));
+    expect(await screen.findByRole('option', { name: /merge\.md/ })).toBeVisible();
+  });
+
+  it('shows a failed waiting read in the picker and lets it be tried again', async () => {
+    const user = userEvent.setup();
+    const normal = mockAPI();
+    let waitingReads = 0;
+    vi.mocked(fetch).mockImplementation((input, init) => {
+      if (String(input).includes('/api/queue/waiting') && (init?.method ?? 'GET') === 'GET' && ++waitingReads === 1) return Promise.reject(new Error('offline'));
+      return normal(input, init);
+    });
+
+    render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Waiting files could not be read. Try again.');
+    expect(screen.getByLabelText('Choose a Markdown file')).toBeEnabled();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('option', { name: /merge\.md/ })).toBeVisible();
+    expect(waitingReads).toBeGreaterThan(1);
+  });
+
   it('dry-runs every chain choice before scheduling a waiting file', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
