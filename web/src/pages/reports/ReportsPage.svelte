@@ -13,13 +13,14 @@
   type StatusResponse = { runs: Run[] };
 
   export let title = 'Reports';
-  resolveLoadsOnDestroy('reports');
+  const pageActive = resolveLoadsOnDestroy('reports');
   let runs: Run[] = [];
   let loading = true;
   let error = '';
   let selectedRun = '';
   let selectedStep = '';
   let poll: ReturnType<typeof setInterval> | undefined;
+  let activeLoad: Promise<void> | null = null;
 
   $: run = runs.find((item) => item.id === selectedRun) ?? runs[0];
   $: reports = run?.steps ?? [];
@@ -36,24 +37,34 @@
     base.hash = '';
     return new URL(`responses/${encodeURIComponent(activeRun.id)}/${encodeURIComponent(stem(activeStep.name))}.html`, base).href;
   }
-  async function load(background = false) {
-    if (!background) loading = true;
-    try {
-      const result = await requestJSON<StatusResponse>('status?limit=50');
-      runs = result.runs ?? [];
-      if (!runs.some((item) => item.id === selectedRun)) selectedRun = runs[0]?.id ?? '';
-      const current = runs.find((item) => item.id === selectedRun);
-      if (!current?.steps.some((item) => item.name === selectedStep && item.report === 'ready')) {
-        selectedStep = current?.steps.find((item) => item.report === 'ready')?.name ?? '';
+  function load(background = false, polling = false): Promise<void> {
+    const previous = activeLoad;
+    if (polling && previous) return previous;
+    const current = (async () => {
+      if (previous) await previous;
+      if (!pageActive()) return;
+      if (!background) loading = true;
+      try {
+        const result = await requestJSON<StatusResponse>('status?limit=50');
+        if (!pageActive()) return;
+        runs = result.runs ?? [];
+        if (!runs.some((item) => item.id === selectedRun)) selectedRun = runs[0]?.id ?? '';
+        const selected = runs.find((item) => item.id === selectedRun);
+        if (!selected?.steps.some((item) => item.name === selectedStep && item.report === 'ready')) {
+          selectedStep = selected?.steps.find((item) => item.report === 'ready')?.name ?? '';
+        }
+        error = '';
+        resolve('load:reports');
+      } catch (reason) {
+        if (!pageActive()) return;
+        if (background && runs.length) notify({ tone: 'error', text: 'Reports could not be updated. Try again or check the Logs page.', key: 'load:reports' });
+        else error = reason instanceof Error ? reason.message : String(reason);
+      } finally {
+        if (pageActive()) loading = false;
       }
-      error = '';
-      resolve('load:reports');
-    } catch (reason) {
-      if (background && runs.length) notify({ tone: 'error', text: 'Reports could not be updated. Try again or check the Logs page.', key: 'load:reports' });
-      else error = reason instanceof Error ? reason.message : String(reason);
-    } finally {
-      loading = false;
-    }
+    })();
+    activeLoad = current;
+    return current.finally(() => { if (activeLoad === current) activeLoad = null; });
   }
 
   function chooseRun(id: string) {
@@ -63,7 +74,7 @@
 
   onMount(() => {
     load();
-    poll = setInterval(() => load(true), 1500);
+    poll = setInterval(() => load(true, true), 1500);
     return () => { if (poll) clearInterval(poll); };
   });
 </script>

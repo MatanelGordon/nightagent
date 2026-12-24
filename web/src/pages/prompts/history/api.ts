@@ -74,6 +74,19 @@ export function enqueueHistory(items: HistoryRef[], onConflict: 'fail' | 'rename
   return requestJSON<EnqueueResult>('history/enqueue', { method: 'POST', body: { items, on_conflict: onConflict } });
 }
 
+export function historyNeedsName(code: string) {
+  return ['name_taken', 'position_taken', 'no_free_name', 'invalid_name', 'name_required'].includes(code);
+}
+
+export function historyRetryRefs(refs: HistoryRef[], name = '', source?: string): HistoryRef[] {
+  return refs.map((ref, index) => ({
+    run: ref.run,
+    step: ref.step,
+    ...(source !== undefined ? { source } : {}),
+    ...(name && index === 0 ? { name } : {})
+  }));
+}
+
 export async function historyProblem(reason: unknown): Promise<HistoryProblem> {
   if (reason instanceof APIError) {
     const body = await reason.response.clone().json().catch(() => ({})) as { error?: string; code?: string; fields?: Record<string, string> };

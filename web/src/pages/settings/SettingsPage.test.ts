@@ -316,6 +316,59 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('heading', { name: 'Schedule' })).toBeVisible();
   });
 
+  it('keeps a refused settings save as a notice after leaving the page', async () => {
+    const user = userEvent.setup();
+    let releasePut!: (response: Response) => void;
+    let signalPutStarted!: () => void;
+    const putStarted = new Promise<void>((resolve) => { signalPutStarted = resolve; });
+    const putResponse = new Promise<Response>((resolve) => { releasePut = resolve; });
+    vi.mocked(fetch).mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        signalPutStarted();
+        return putResponse;
+      }
+      return new Response(JSON.stringify({ values, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
+    });
+    const view = render(SettingsPage);
+    await user.type(await screen.findByRole('textbox', { name: 'Start' }), '0');
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+    await putStarted;
+
+    view.unmount();
+    releasePut(new Response(JSON.stringify({ error: 'The settings file is not writable.' }), { status: 500, headers: { 'Content-Type': 'application/json' } }));
+
+    await waitFor(() => expect(get(notices).find(({ key }) => key === 'action:settings-save')).toMatchObject({
+      tone: 'error', text: 'The settings were not saved. Try again.', detail: 'The settings file is not writable.'
+    }));
+  });
+
+  it('keeps a refused connection test as a notice after leaving the page', async () => {
+    const user = userEvent.setup();
+    let rejectTest!: (reason: Error) => void;
+    let signalTestStarted!: () => void;
+    const testStarted = new Promise<void>((resolve) => { signalTestStarted = resolve; });
+    const testResponse = new Promise<Response>((_resolve, reject) => { rejectTest = reject; });
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/api/test/harness') && init?.method === 'POST') {
+        signalTestStarted();
+        return testResponse;
+      }
+      return normal(input, init);
+    });
+    const view = render(SettingsPage);
+    await user.click(await screen.findByRole('tab', { name: 'Harness' }));
+    await user.click(screen.getByRole('button', { name: 'Test harness' }));
+    await testStarted;
+
+    view.unmount();
+    rejectTest(new Error('offline'));
+
+    await waitFor(() => expect(get(notices).find(({ key }) => key === 'action:test-harness')).toMatchObject({
+      tone: 'error', text: 'The connection test could not run. Try again.'
+    }));
+  });
+
   it('shows a named save error at its field', async () => {
     const user = userEvent.setup();
     vi.mocked(fetch).mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -344,16 +397,18 @@ describe('SettingsPage', () => {
     expect(screen.queryByRole('button', { name: 'About Resume command' })).toBeNull();
   });
 
-  it('keeps neighbouring Server labels level when only one has an info button', async () => {
+  it('keeps compact Server labels below desk width and levels them in two columns', async () => {
     const user = userEvent.setup();
     render(SettingsPage);
     await user.click(await screen.findByRole('tab', { name: 'Server' }));
 
     const userNameRow = document.querySelector('label[for="setting-server-username"]')?.parentElement;
     const passwordRow = document.querySelector('label[for="setting-server-password"]')?.parentElement;
-    expect(userNameRow).toHaveClass('h-11', 'tab:h-8');
-    expect(passwordRow).toHaveClass('h-11', 'tab:h-8');
-    expect(within(passwordRow as HTMLElement).getByRole('button', { name: 'About Password' })).toBeVisible();
+    expect(userNameRow).toHaveClass('min-h-6', 'desk:h-8');
+    expect(passwordRow).toHaveClass('min-h-6', 'desk:h-8');
+    expect(userNameRow).not.toHaveClass('h-11', 'tab:h-8');
+    const help = within(passwordRow as HTMLElement).getByRole('button', { name: 'About Password' });
+    expect(help.closest('[data-setting-help]')).toHaveClass('[&_button]:size-11', 'tab:[&_button]:size-8');
   });
 
   it('saves the folder scheduling switch with the approved explanation', async () => {

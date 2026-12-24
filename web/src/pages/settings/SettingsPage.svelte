@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { requestJSON } from '../../lib/api';
-  import { notify, resolve } from '../../lib/notices';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { parseHash } from '../../lib/router';
   import Button from '../../lib/ui/Button.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -14,6 +14,7 @@
   type Preset = { name: string; command: string[]; resume_command: string[]; resume_args: string[]; unattended?: string };
   type SettingsResponse = { values: SettingsValues; environment: Record<string, string>; harness_presets: Preset[]; restart_required?: boolean };
   export let title = 'Settings';
+  const pageActive = resolveLoadsOnDestroy();
   let data: SettingsResponse | null = null;
   let draft: SettingsValues = {};
   let saved: SettingsValues = {};
@@ -95,15 +96,17 @@
   async function load() {
     loading = true;
     try {
-      data = await requestJSON<SettingsResponse>('settings');
+      const next = await requestJSON<SettingsResponse>('settings');
+      if (!pageActive()) return;
+      data = next;
       draft = clone(data.values);
       saved = clone(data.values);
       changed = new Set();
       restartRequired = !!data.restart_required;
       error = '';
       fieldError = null;
-    } catch (reason) { error = reason instanceof Error ? reason.message : String(reason); }
-    finally { loading = false; }
+    } catch (reason) { if (pageActive()) error = reason instanceof Error ? reason.message : String(reason); }
+    finally { if (pageActive()) loading = false; }
   }
 
   async function save() {
@@ -121,6 +124,8 @@
     }
     try {
       const result = await requestJSON<SettingsResponse>('settings', { method: 'PUT', body });
+      resolve('action:settings-save');
+      if (!pageActive()) return;
       const live = clone(draft);
       const nextSaved = clone(result.values);
       const nextDraft = clone(result.values);
@@ -140,9 +145,12 @@
       changed = nextChanged;
       restartRequired = !!result.restart_required;
       message = 'Settings saved.';
-      resolve('action:settings-save');
     } catch (reason) {
       const problem = reason instanceof Error ? reason.message : String(reason);
+      if (!pageActive()) {
+        notify({ tone: 'error', text: 'The settings were not saved. Try again.', detail: problem, key: 'action:settings-save' });
+        return;
+      }
       const named = /([a-z]+\.[a-z_]+)/.exec(problem)?.[1];
       const target = named ? sections.find((item) => keysFor(draft, item.id).includes(named)) : undefined;
       if (named && target) {
@@ -151,7 +159,7 @@
         await tick();
         document.querySelector<HTMLElement>(`[data-key="${named}"]`)?.focus();
       } else notify({ tone: 'error', text: 'The settings were not saved. Try again.', detail: problem, key: 'action:settings-save' });
-    } finally { saving = false; }
+    } finally { if (pageActive()) saving = false; }
   }
 
   function discard() { draft = clone(saved); changed = new Set(); fieldError = null; message = 'Changes discarded.'; }
@@ -172,10 +180,11 @@
     testMessage = 'Testing…';
     try {
       const result = await requestJSON<{ harness?: string; model?: string; result?: string; latency_ms?: number }>(`test/${kind}`, { method: 'POST', body: {} });
-      testMessage = [result.harness, result.model, result.result, result.latency_ms !== undefined ? `${result.latency_ms} ms` : ''].filter(Boolean).join(' · ');
       resolve(`action:test-${kind}`);
+      if (!pageActive()) return;
+      testMessage = [result.harness, result.model, result.result, result.latency_ms !== undefined ? `${result.latency_ms} ms` : ''].filter(Boolean).join(' · ');
     } catch (reason) {
-      testMessage = '';
+      if (pageActive()) testMessage = '';
       notify({ tone: 'error', text: 'The connection test could not run. Try again.', detail: reason instanceof Error ? reason.message : String(reason), key: `action:test-${kind}` });
     }
   }

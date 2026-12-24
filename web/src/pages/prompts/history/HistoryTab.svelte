@@ -15,7 +15,7 @@
   import HistoryDetails from './HistoryDetails.svelte';
   import HistoryState from './HistoryState.svelte';
   import {
-    enqueueHistory, historyKey, historyProblem, listHistory, readHistory,
+    enqueueHistory, historyKey, historyNeedsName, historyProblem, historyRetryRefs, listHistory, readHistory,
     type HistoryDetail, type HistoryEntry, type HistoryProblem, type HistoryRef
   } from './api';
   import { origin, relative, removesIn } from './format';
@@ -25,7 +25,7 @@
 
   // sources is empty when only the share is configured, and also when the sources could not be read.
   export let sources: Source[] = [];
-  resolveLoadsOnDestroy('history');
+  const pageActive = resolveLoadsOnDestroy('history');
 
   let items: HistoryEntry[] = [];
   let cursor = '';
@@ -80,6 +80,7 @@
     else loadingMore = true;
     try {
       const result = await listHistory({ q: query, status, run: runFilter, cursor: reset ? '' : cursor });
+      if (!pageActive()) return;
       // A reply without items (an older service, a proxy page) lists nothing rather than breaking the tab.
       merge(Array.isArray(result.items) ? result.items : [], reset);
       cursor = result.next_cursor || '';
@@ -90,11 +91,14 @@
       selected = new Set([...selected].filter((key) => items.some((item) => historyKey(item) === key && item.prompt === 'kept')));
     } catch (reason) {
       const message = (await historyProblem(reason)).message;
+      if (!pageActive()) return;
       if (items.length) notify({ tone: 'error', text: 'Prompt history could not be updated. Try again or check the Logs page.', key: 'load:history' });
       else listError = message;
     } finally {
-      loading = false;
-      loadingMore = false;
+      if (pageActive()) {
+        loading = false;
+        loadingMore = false;
+      }
     }
   }
 
@@ -135,12 +139,12 @@
     }
     try {
       const loaded = await readHistory(ref);
-      if (request === detailRequest && detailRef && historyKey(detailRef) === key) detail = loaded;
+      if (pageActive() && request === detailRequest && detailRef && historyKey(detailRef) === key) detail = loaded;
     } catch (reason) {
       const problem = await historyProblem(reason);
-      if (request === detailRequest && detailRef && historyKey(detailRef) === key) detailProblem = problem;
+      if (pageActive() && request === detailRequest && detailRef && historyKey(detailRef) === key) detailProblem = problem;
     } finally {
-      if (request === detailRequest && detailRef && historyKey(detailRef) === key) detailLoading = false;
+      if (pageActive() && request === detailRequest && detailRef && historyKey(detailRef) === key) detailLoading = false;
     }
   }
 
@@ -172,11 +176,12 @@
   async function putBack(refs: HistoryRef[], onConflict: 'fail' | 'rename' = 'fail', inShare = false) {
     if (!refs.length) return;
     busy = true;
+    const retryName = historyNeedsName(actionProblem?.code ?? '') ? rename : '';
     actionProblem = null;
     retryRefs = refs;
     retryInShare = inShare;
     try {
-      const request = refs.map((ref, index) => ({ run: ref.run, step: ref.step, ...(inShare ? { source: '' } : {}), ...(rename && index === 0 ? { name: rename } : {}) }));
+      const request = historyRetryRefs(refs, retryName, inShare ? '' : undefined);
       const result = await enqueueHistory(request, onConflict);
       if (result.items.length) {
         const completed = new Set(result.items.map(historyKey));
@@ -253,7 +258,7 @@
   {#if actionProblem}
     <div class="mt-3 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">
       <p>{actionProblem.message}</p>
-      {#if ['name_taken', 'position_taken', 'no_free_name', 'invalid_name', 'name_required'].includes(actionProblem.code)}
+      {#if historyNeedsName(actionProblem.code)}
         <div class="mt-3 flex flex-wrap items-end gap-2">
           <label class="field min-w-48 flex-1"><span class="label">Another name</span><input class="input mt-1 font-mono" bind:value={rename} placeholder="1b-prompt.md" /></label>
           <Button label="Try this name" disabled={!rename || busy} onclick={() => putBack(retryRefs, 'fail', retryInShare)} />

@@ -5,7 +5,7 @@
     SourceClientError, getSources, reorderSources, updateSource,
     type Source, type SourceDraft, type SourceList, type SourceMutation
   } from '../../lib/sources';
-  import { notify, resolve } from '../../lib/notices';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -19,6 +19,7 @@
   export let onfolders: () => void = () => undefined;
   // onready tells that the first read ended and the list, or why there is none, is on screen.
   export let onready: () => void = () => undefined;
+  const pageActive = resolveLoadsOnDestroy();
 
   const columns = 'tab:grid-cols-[56px_minmax(150px,1fr)_48px_88px_116px_80px_48px]';
   let list: SourceList | null = null;
@@ -32,14 +33,14 @@
 
   async function load() {
     loading = true; error = '';
-    try { list = await getSources(); }
-    catch (reason) { error = problemText(reason); }
-    finally { loading = false; }
+    try { const next = await getSources(); if (pageActive()) list = next; }
+    catch (reason) { if (pageActive()) error = problemText(reason); }
+    finally { if (pageActive()) loading = false; }
   }
   // reload keeps the list on screen while it reads.
   async function reload(): Promise<SourceList> {
     const latest = await getSources();
-    list = latest;
+    if (pageActive()) list = latest;
     return latest;
   }
   async function readAgain() {
@@ -164,7 +165,7 @@
     removing = null;
     await closeSheet();
   }
-  onMount(() => { void load().then(tick).then(onready); });
+  onMount(() => { void load().then(tick).then(() => { if (pageActive()) onready(); }); });
   $: items = list?.items ?? [];
   $: movable = items.filter((source) => !source.builtin);
   $: down = items.filter((source) => healthOf(source) === 'down');

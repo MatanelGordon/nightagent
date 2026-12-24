@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { getModels, type Model, type ModelDraft, type ModelList, type ModelMutation } from '../../lib/models';
-  import { notify } from '../../lib/notices';
+  import { notify, resolveLoadsOnDestroy } from '../../lib/notices';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -9,6 +9,7 @@
   import { modelHost, modelProblem, movedSentence } from './model-utils';
 
   export let onready: () => void = () => undefined;
+  const pageActive = resolveLoadsOnDestroy();
   let list: ModelList | null = null;
   let loading = true;
   let error = '';
@@ -17,13 +18,13 @@
 
   async function load() {
     loading = true; error = '';
-    try { list = await getModels(); }
-    catch (reason) { error = modelProblem(reason); }
-    finally { loading = false; }
+    try { const next = await getModels(); if (pageActive()) list = next; }
+    catch (reason) { if (pageActive()) error = modelProblem(reason); }
+    finally { if (pageActive()) loading = false; }
   }
   async function reload(): Promise<ModelList> {
     const latest = await getModels();
-    list = latest;
+    if (pageActive()) list = latest;
     return latest;
   }
   function open(model: Model | null) { sheet = { model }; }
@@ -46,7 +47,7 @@
     notify({ tone: 'success', text: note });
     await close();
   }
-  onMount(() => { void load().then(tick).then(onready); });
+  onMount(() => { void load().then(tick).then(() => { if (pageActive()) onready(); }); });
   $: items = list?.items ?? [];
   $: missing = (list?.uses ?? []).filter((use) => !items.some((item) => item.uses.includes(use.name)));
 </script>

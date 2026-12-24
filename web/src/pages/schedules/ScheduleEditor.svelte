@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { APIError, requestJSON } from '../../lib/api';
   import { nightly } from '../../lib/format';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import Icon from '../../lib/ui/Icon.svelte';
   import Segmented from '../../lib/ui/Segmented.svelte';
   import TimeZone from '../../lib/ui/TimeZone.svelte';
@@ -11,6 +12,7 @@
   const exampleScript = `const after = Date.parse(process.env.AFTER)\nconsole.log(new Date(after + 6 * 3600000).toISOString())\n`;
   export let mode: 'new' | 'edit';
   export let scheduleID = '';
+  const pageActive = resolveLoadsOnDestroy();
 
   let loading = true;
   let error = '';
@@ -112,11 +114,13 @@
     loading = true;
     try {
       const list = await requestJSON<ScheduleList>('schedules?limit=1');
+      if (!pageActive()) return;
       capabilities = list.capabilities;
       timezone = capabilities.service_timezone || 'UTC';
       at = capabilities.default_time?.padStart(5, '0') || '09:00';
       if (mode === 'edit') {
         const result = await readSchedule(scheduleID);
+        if (!pageActive()) return;
         etag = result.etag;
         loadedHadScript = typeof result.definition.script === 'string';
         applyDefinition(result.definition);
@@ -125,8 +129,8 @@
       error = '';
       if (mode === 'edit' && rawSettings) previewError = 'Repair settings.json or fill in the form before saving.';
       else await requestPreview();
-    } catch (reason) { error = reason instanceof Error ? reason.message : String(reason); }
-    finally { loading = false; original = snapshot(); }
+    } catch (reason) { if (pageActive()) error = reason instanceof Error ? reason.message : String(reason); }
+    finally { if (pageActive()) { loading = false; original = snapshot(); } }
   }
 
   async function requestPreview(forceScript = false) {
@@ -137,11 +141,11 @@
       const result = await requestJSON<{ occurrences: Array<{ at: string }>; warnings: Array<{ message: string }> }>('schedules/preview', {
         method: 'POST', body: { timezone, schedule: buildRule(), ...(ruleType === 'script' ? { script } : {}), count: 5 }
       });
-      if (request !== previewRequest) return;
+      if (!pageActive() || request !== previewRequest) return;
       preview = result.occurrences;
       warnings = result.warnings;
     } catch (reason) {
-      if (request !== previewRequest) return;
+      if (!pageActive() || request !== previewRequest) return;
       preview = [];
       warnings = [];
       previewError = reason instanceof Error ? reason.message : String(reason);
@@ -162,15 +166,23 @@
   async function save() {
     const submitted = definition();
     const submittedSnapshot = snapshot();
+    const noticeKey = `action:schedule-save:${id}`;
     saving = true;
     try {
       await saveDefinition(submitted, etag);
+      resolve(noticeKey);
+      if (!pageActive()) return;
       original = submittedSnapshot;
       if (snapshot() === submittedSnapshot) window.location.hash = `#schedules/${encodeURIComponent(id)}`;
     } catch (reason) {
-      if (reason instanceof APIError && (reason.status === 409 || reason.status === 412) && mode === 'edit') {
+      const problem = reason instanceof Error ? reason.message : String(reason);
+      const changed = reason instanceof APIError && (reason.status === 409 || reason.status === 412) && mode === 'edit';
+      const notice = changed ? 'This schedule changed while you were editing.' : problem;
+      if (!pageActive()) { notify({ tone: 'error', text: notice, key: noticeKey }); return; }
+      if (changed) {
         try {
           const current = await readSchedule(scheduleID);
+          if (!pageActive()) { notify({ tone: 'error', text: notice, key: noticeKey }); return; }
           const mine = definition();
           const fields = [
             current.definition.settings?.name !== mine.settings?.name && 'Name',
@@ -182,9 +194,12 @@
           ].filter(Boolean) as string[];
           conflict = { current: current.definition, etag: current.etag, fields };
           error = 'This schedule changed while you were editing.';
-        } catch { error = reason.message; }
-      } else error = reason instanceof Error ? reason.message : String(reason);
-    } finally { saving = false; }
+        } catch {
+          if (!pageActive()) notify({ tone: 'error', text: notice, key: noticeKey });
+          else error = problem;
+        }
+      } else error = problem;
+    } finally { if (pageActive()) saving = false; }
   }
 
   function applyConflict() {

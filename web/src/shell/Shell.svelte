@@ -12,15 +12,21 @@
 
   async function loadStatus() {
     try {
-      status = await getStatus();
-      online = status.healthy;
+      const next = await getStatus();
+      if (!active) return;
+      status = next;
+      online = next.healthy;
     } catch {
+      if (!active) return;
       status = null;
       online = false;
     }
   }
 
+  let active = true;
+
   onMount(() => {
+    active = true;
     let stopped = false;
     let timer: number | undefined;
     async function poll() {
@@ -29,6 +35,7 @@
     }
     void poll();
     return () => {
+      active = false;
       stopped = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };

@@ -8,7 +8,7 @@
   import { readSchedule, scheduleIDFromHash, uiState, type ScheduleDefinition, type ScheduleHistory, type ScheduleSummary } from './api';
 
   export let title = 'Schedule';
-  resolveLoadsOnDestroy('schedule');
+  const pageActive = resolveLoadsOnDestroy('schedule');
   const id = scheduleIDFromHash();
   let definition: ScheduleDefinition | null = null;
   let status: ScheduleSummary | null = null;
@@ -29,6 +29,7 @@
         requestJSON<ScheduleSummary>(`schedules/${encodeURIComponent(id)}/status`),
         requestJSON<{ items: ScheduleHistory[] }>(`schedules/${encodeURIComponent(id)}/runs`)
       ]);
+      if (!pageActive()) return;
       definition = saved.definition;
       etag = saved.etag;
       status = live;
@@ -36,10 +37,11 @@
       error = '';
       resolve('load:schedule');
     } catch (reason) {
+      if (!pageActive()) return;
       if (hasContent) notify({ tone: 'error', text: 'The schedule could not be updated. Try again or check the Logs page.', key: 'load:schedule' });
       else error = reason instanceof Error ? reason.message : String(reason);
     }
-    finally { loading = false; }
+    finally { if (pageActive()) loading = false; }
   }
 
   function openToggle() {

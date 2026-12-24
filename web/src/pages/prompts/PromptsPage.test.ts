@@ -132,6 +132,129 @@ describe('PromptsPage', () => {
     expect(JSON.parse(String(post?.[1]?.body)).history_steps).toEqual({ run: '2026-12-21_2239', steps: names });
   });
 
+  it('keeps a comma-containing prompt intact when History Choose opens Run again', async () => {
+    const user = userEvent.setup();
+    const normal = mockAPI();
+    const item = {
+      run: '2026-12-21_2239', step: '1a-fix,tests.md', chain: 'a', slug: 'fix-tests', trigger: 'schedule', schedule: 'Nightly', source: '',
+      rerun_of: null, status: 'done', attempts: 1, started: '2026-12-21T22:39:00Z', finished: '2026-12-21T22:40:00Z',
+      run_finished: '2026-12-21T22:40:00Z', prompt: 'kept', removes_at: '2026-12-28T22:40:00Z', title: 'Fix tests',
+      bytes: 11, report: '', page: false, output: null, links: {}, content: '# Fix tests', utf8: true, too_large: false,
+      digest: '1234567890abcdef', options: {}, issue: ''
+    };
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/api/history') && (init?.method ?? 'GET') === 'GET') {
+        return json({ items: [item], next_cursor: '', keep_days: 7, kept_since: '2026-12-01T00:00:00Z' });
+      }
+      if (decodeURIComponent(url.pathname).endsWith(`/api/history/${item.run}/${item.step}`)) return json(item);
+      return normal(input, init);
+    });
+    render(PromptsPage, { props: { params: { tab: 'history' }, poll: false } });
+
+    await user.click(await screen.findByRole('checkbox', { name: `Select ${item.step} from ${item.run}` }));
+    await user.click(screen.getByRole('button', { name: 'Run again' }));
+
+    const expected = runAgainHash({ id: item.run }, [{ name: item.step }]);
+    await waitFor(() => expect(location.hash).toBe(expected));
+    expect(await screen.findByRole('heading', { name: 'Run again' })).toBeVisible();
+    await user.click(screen.getByRole('switch', { name: 'New chain' }));
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+    const post = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body)).history).toMatchObject({ run: item.run, step: item.step });
+  });
+
+  it('keeps known timing through a failed status poll and resolves the notice after recovery', async () => {
+    let poll!: () => void;
+    vi.spyOn(window, 'setInterval').mockImplementation((handler, timeout) => {
+      if (timeout === 6000) poll = handler as () => void;
+      return 1 as unknown as ReturnType<typeof setInterval>;
+    });
+    const normal = mockAPI();
+    let status = 0;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/status')) {
+        status += 1;
+        if (status === 1) return json({ next: '2026-12-25T01:30:00Z', timezone: 'UTC', runs: [
+          { id: '2026-12-24_1000', started: '2026-12-24T10:00:00Z', finished: '', steps: [] }
+        ] });
+        if (status === 2 || status === 4) throw new Error('offline');
+        return json({ next: '2026-12-26T01:30:00Z', timezone: 'UTC', runs: [] });
+      }
+      if (String(input).includes('/api/history/2026-12-21_2239/1a-old.md')) return json({
+        run: '2026-12-21_2239', step: '1a-old.md', title: 'Old prompt', bytes: 12, content: '# Old prompt', files: { count: 1 }
+      });
+      return normal(input, init);
+    });
+    const view = render(PromptsPage, { props: { params: { tab: 'add', run: '2026-12-21_2239', steps: '1a-old.md' } } });
+    expect(await screen.findByText('Starts as soon as run 2026-12-24_1000 finishes.')).toBeVisible();
+
+    poll();
+    await waitFor(() => expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toMatchObject({
+      text: 'Prompt timing could not be updated. Try again or check the Logs page.'
+    }));
+    expect(screen.getByText('Starts as soon as run 2026-12-24_1000 finishes.')).toBeVisible();
+    expect(screen.getByText(/Starts in the next nightly run/)).toBeVisible();
+
+    poll();
+    await waitFor(() => expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toBeUndefined());
+    expect(screen.getByText(/Starts in the next nightly run/)).toBeVisible();
+
+    poll();
+    await waitFor(() => expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toBeDefined());
+    view.unmount();
+    expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toBeUndefined();
+  });
+
+  it('describes nightly timing as unread when the first status request fails', async () => {
+    const normal = mockAPI();
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/status')) throw new Error('offline');
+      if (String(input).includes('/api/history/2026-12-21_2239/1a-old.md')) return json({
+        run: '2026-12-21_2239', step: '1a-old.md', title: 'Old prompt', bytes: 12, content: '# Old prompt', files: { count: 1 }
+      });
+      return normal(input, init);
+    });
+
+    render(PromptsPage, { props: { params: { tab: 'add', run: '2026-12-21_2239', steps: '1a-old.md' }, poll: false } });
+
+    expect(await screen.findByText('The next nightly run could not be read.')).toBeVisible();
+    expect(screen.getByRole('radio', { name: /Next nightly run/ })).toBeChecked();
+    expect(screen.queryByText(/No nightly run scheduled/)).toBeNull();
+    expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toMatchObject({
+      text: 'Prompt timing could not be updated. Try again or check the Logs page.'
+    });
+  });
+
+  it('does not let a poll overtake a running page load', async () => {
+    let poll!: () => void;
+    let releaseStatus!: (response: Response) => void;
+    const pendingStatus = new Promise<Response>((resolve) => { releaseStatus = resolve; });
+    vi.spyOn(window, 'setInterval').mockImplementation((handler, timeout) => {
+      if (timeout === 6000) poll = handler as () => void;
+      return 1 as unknown as ReturnType<typeof setInterval>;
+    });
+    const normal = mockAPI();
+    let statusCalls = 0;
+    vi.mocked(fetch).mockImplementation((input, init) => {
+      if (String(input).endsWith('/api/status')) {
+        statusCalls += 1;
+        return statusCalls === 1 ? pendingStatus : Promise.resolve(json({ next: '2026-12-26T01:30:00Z', timezone: 'UTC', runs: [] }));
+      }
+      return normal(input, init);
+    });
+    render(PromptsPage);
+    await waitFor(() => expect(statusCalls).toBe(1));
+
+    poll();
+    await tick();
+    const callsBeforeRelease = statusCalls;
+    releaseStatus(json({ next: '2026-12-25T01:30:00Z', timezone: 'UTC', runs: [] }));
+
+    await screen.findByRole('heading', { name: 'Next run queue' });
+    expect(callsBeforeRelease).toBe(1);
+  });
+
   it('uses live status to explain when an immediate rerun can start', async () => {
     const normal = mockAPI();
     vi.mocked(fetch).mockImplementation(async (input, init) => {
