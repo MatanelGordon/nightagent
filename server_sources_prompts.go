@@ -305,6 +305,8 @@ func sourcePromptAPIError(err error) error {
 	switch {
 	case errors.As(err, &issue):
 		return issue
+	case errors.Is(err, errSourceUnavailable): // Its cause can be a missing folder, which is no missing prompt.
+		return sourceUnavailable(err)
 	case errors.As(err, &wrong):
 		return invalidRequest(oneLine(err.Error()))
 	case errors.Is(err, errSourceGone):
@@ -313,10 +315,6 @@ func sourcePromptAPIError(err error) error {
 		return newScheduleError(http.StatusNotFound, "not_found", "This prompt does not exist.")
 	case errors.Is(err, fs.ErrExist):
 		return newScheduleError(http.StatusConflict, "name_taken", "A prompt with this name already exists.")
-	case errors.Is(err, errSourceUnavailable):
-		issue := newScheduleError(http.StatusServiceUnavailable, "source_unavailable", "This source cannot be reached now.")
-		issue.Retryable = true
-		return issue
 	default:
 		return err
 	}

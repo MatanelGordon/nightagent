@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 )
 
 type folderTaken struct {
@@ -70,6 +71,9 @@ func (f *folderSource) begin(ctx context.Context, start sourceStart) (sourceLeas
 	}
 	lock, err := lockFile(filepath.Join(f.inbox, ".nightagent-claim.lock"))
 	if err != nil {
+		if !errors.Is(err, syscall.EWOULDBLOCK) { // Another NightAgent holds it: the folder is fine.
+			err = f.explain("write to", err)
+		}
 		return sourceLease{}, fmt.Errorf("lock source inbox: %w", err)
 	}
 	state := &folderLease{lock: lock}
@@ -133,6 +137,11 @@ func (f *folderSource) claimCollected(ctx context.Context, lease sourceLease, en
 			return nil, err
 		}
 		current, err := f.currentTaken(ctx, entries[i].Name)
+		var refused *filesError
+		if errors.As(err, &refused) {
+			// Copying the files refuses them again, with the name of the prompt.
+			err = nil
+		}
 		if errors.Is(err, errPromptGone) || err == nil && !sameFolderPrompt(takenFromEntry(entries[i], ""), current) {
 			lost = append(lost, entries[i])
 			continue
@@ -243,11 +252,9 @@ func (f *folderSource) currentTaken(ctx context.Context, name string) (folderTak
 	if err != nil {
 		return folderTaken{}, err
 	}
+	// With an error of its files, the prompt itself is still known.
 	entry.Files, err = filesManifestAt(filepath.Join(f.inbox, filesFolder(name)), f.limits)
-	if err != nil {
-		return folderTaken{}, err
-	}
-	return takenFromEntry(entry, ""), nil
+	return takenFromEntry(entry, ""), err
 }
 
 func takenFromEntry(entry sourceEntry, token string) folderTaken {

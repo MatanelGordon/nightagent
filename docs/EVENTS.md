@@ -833,7 +833,7 @@ What to do: Check address, token and model on the Report model tab with Test.
 
 ### `schedule.missed`
 
-**warn**. NightAgent was not running when the nightly run was due, so that night was left out. err is "NightAgent was not running at 17:00"
+**warn**. NightAgent was not running when the nightly run was due, or stopped while that run waited to start, so that night was left out. err is "NightAgent was not running at 17:00"
 
 What to do: Start the run by hand if you still need it. Then look why NightAgent was off: the records before this one say how it stopped.
 

@@ -361,6 +361,10 @@ func waitingSourceError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return fmt.Errorf("%w: %v", errSourceUnavailable, ctx.Err())
 	}
+	var folder *folderError
+	if errors.As(err, &folder) {
+		return fmt.Errorf("%w: %w", errSourceUnavailable, err)
+	}
 	return fmt.Errorf("%w: %v", errSourceUnavailable, err)
 }
 
@@ -402,9 +406,7 @@ func queueSourceError(err error) error {
 	case errors.Is(err, errSourceGone):
 		return newScheduleError(http.StatusConflict, "source_gone", "This source is no longer configured.")
 	case errors.Is(err, errSourceUnavailable):
-		issue := newScheduleError(http.StatusServiceUnavailable, "source_unavailable", "This source cannot be reached now.")
-		issue.Retryable = true
-		return issue
+		return sourceUnavailable(err)
 	case errors.Is(err, errPromptGone):
 		return newScheduleError(http.StatusNotFound, "not_found", "This waiting file does not exist.")
 	default:
