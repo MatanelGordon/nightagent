@@ -162,7 +162,7 @@ func (m *reportModel) summarizeWithFacts(ctx context.Context, facts, source stri
 			if err != nil {
 				return summary{}, err
 			}
-			return summary{Title: "Step summary", TLDR: pieces[0], Notes: "The report model did not compress the complete source. See raw output for full details.", plain: true}, nil
+			return summary{Title: "Step summary", TLDR: pieces[0], Notes: "Report generation could not shorten the complete source. See raw output for full details.", plain: true}, nil
 		}
 		mapped = reduced
 	}

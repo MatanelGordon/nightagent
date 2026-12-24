@@ -159,7 +159,7 @@ func logChatProblem(s *settings, hasModel bool, context int) string {
 		if errors.As(err, &path) {
 			err = path.Err
 		}
-		return "The chat template " + name + " cannot be read: " + err.Error() + ". Set logs.chat_template on the Logs tab of Settings."
+		return "The chat template " + name + " cannot be read: " + err.Error() + ". Set logs.chat_template in Settings › Logs."
 	}
 	for _, word := range logChatWords {
 		if !strings.Contains(string(b), word) {
