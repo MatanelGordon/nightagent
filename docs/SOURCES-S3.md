@@ -124,12 +124,12 @@ Give NightAgent a key of its own that can reach only this bucket and prefix. Thi
 }
 ```
 
-| Permission | Used for |
-| --- | --- |
-| `s3:ListBucket` | Listing prompts, prompt files, claims and published files. NightAgent asks with `ListObjectsV2`, always with a prefix. |
-| `s3:GetObject` | Reading prompts, prompt files and claims, and `HEAD` requests. AWS also needs it to delete with `If-Match`. |
-| `s3:PutObject` | Claims, answers, the connection test, and prompts saved or put back from the app. |
-| `s3:DeleteObject` | Removing taken prompts, claims, test files, and files that a step no longer has. |
+| Permission        | Used for                                                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `s3:ListBucket`   | Listing prompts, prompt files, claims and published files. NightAgent asks with `ListObjectsV2`, always with a prefix. |
+| `s3:GetObject`    | Reading prompts, prompt files and claims, and `HEAD` requests. AWS also needs it to delete with `If-Match`.            |
+| `s3:PutObject`    | Claims, answers, the connection test, and prompts saved or put back from the app.                                      |
+| `s3:DeleteObject` | Removing taken prompts, claims, test files, and files that a step no longer has.                                       |
 
 - `HEAD` needs `s3:GetObject`; there is no permission of that name. For a missing object, AWS answers 404 only to a key that may list the bucket, and 403 otherwise. If a request for a missing object is refused with the `s3:prefix` condition above, remove the condition and keep the `Resource` lines.
 - **Read-only source:** `s3:GetObject` on the inbox, and `s3:ListBucket` with the prefix `team-a/inbox/*`. With `schedule_by_name: true` add the prefix `team-a/.nightagent/claims/*` and `s3:GetObject` there, because a start looks for the claims of others. If it has outputs, add the outputs lines as well, or set `outputs: ''`.
@@ -142,12 +142,12 @@ Do not make the bucket public. Anyone who can write a source's inbox can supply 
 
 NightAgent never removes a published run, so let the bucket do it. Limit every rule to a prefix:
 
-| Prefix | Advice |
-| --- | --- |
-| `<prefix>outputs/` | Expire after as many days as you want to keep the copies. The originals stay on the NightAgent machine. |
-| `<prefix>inbox/` | Never expire. Prompts would disappear before they run. |
-| `<prefix>.nightagent/claims/` | Never expire. A prompt that ran but could not be removed would run again. |
-| `<prefix>.nightagent/probe/` | One day is safe. Test files are normally deleted at once. |
+| Prefix                        | Advice                                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `<prefix>outputs/`            | Expire after as many days as you want to keep the copies. The originals stay on the NightAgent machine. |
+| `<prefix>inbox/`              | Never expire. Prompts would disappear before they run.                                                  |
+| `<prefix>.nightagent/claims/` | Never expire. A prompt that ran but could not be removed would run again.                               |
+| `<prefix>.nightagent/probe/`  | One day is safe. Test files are normally deleted at once.                                               |
 
 In a bucket with versioning, a delete only hides the object. Add a rule that expires noncurrent versions, or removed prompts and old answers stay and cost money. NightAgent makes no multipart uploads, so it leaves none unfinished. Do not use a rule that moves the inbox or claims to an archive storage class, because they could not be read at a start.
 

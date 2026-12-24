@@ -56,12 +56,12 @@ A file you edit by hand is trusted: `nightagent validate` checks its form, and
 The test runs these checks, and leaves out those that an earlier failure makes
 impossible:
 
-| Check | Meaning |
-| --- | --- |
-| `reach` | The folder exists, or the storage answers. |
-| `sign_in` | The storage accepts the key. Not for folders. |
-| `list` | The inbox can be listed. |
-| `write` | A test file can be written to the source and deleted. Not for a read-only source. |
+| Check     | Meaning                                                                                                     |
+| --------- | ----------------------------------------------------------------------------------------------------------- |
+| `reach`   | The folder exists, or the storage answers.                                                                  |
+| `sign_in` | The storage accepts the key. Not for folders.                                                               |
+| `list`    | The inbox can be listed.                                                                                    |
+| `write`   | A test file can be written to the source and deleted. Not for a read-only source.                           |
 | `outputs` | A test file can be written to the outputs and deleted. Not when outputs are off, or for a read-only source. |
 
 The test files have random names that begin with a dot, and are deleted at once.
@@ -82,13 +82,13 @@ the order cannot be saved.
 NightAgent judges a source only by real use: listing its prompts, reading one,
 or collecting at a start. It never checks in the background.
 
-| Health | Meaning |
-| --- | --- |
-| Off | The source is turned off. |
-| Unknown | It was not read since NightAgent started or its connection changed. |
-| OK | The last read worked. |
-| Slow | The last read worked, but took more than half of `timeout`. |
-| Down | The last read failed: no connection, sign-in refused, or out of time. |
+| Health  | Meaning                                                               |
+| ------- | --------------------------------------------------------------------- |
+| Off     | The source is turned off.                                             |
+| Unknown | It was not read since NightAgent started or its connection changed.   |
+| OK      | The last read worked.                                                 |
+| Slow    | The last read worked, but took more than half of `timeout`.           |
+| Down    | The last read failed: no connection, sign-in refused, or out of time. |
 
 A prompt with invalid content, a cached list, a connection test and a copy of
 answers do not change the health.
@@ -199,12 +199,12 @@ Sources and their keys are in one place: `nightagent.yaml` in the configuration
 folder, readable only by the service account. NightAgent keeps no second copy
 and does not look for one.
 
-| What happens | Are the sources still there? |
-| --- | --- |
-| NightAgent or the VM restarts | Yes. |
-| `install.sh` runs again, or `uninstall.sh` and then `install.sh` | Yes. Both keep the configuration folder. |
-| A container is recreated or its image rebuilt | Yes, while the `/config` volume stays. `docker compose down -v` deletes it. |
-| The VM is rebuilt with an empty disk | Only if the configuration **folder** is on private storage that survives, or something writes the file again. |
+| What happens                                                     | Are the sources still there?                                                                                  |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| NightAgent or the VM restarts                                    | Yes.                                                                                                          |
+| `install.sh` runs again, or `uninstall.sh` and then `install.sh` | Yes. Both keep the configuration folder.                                                                      |
+| A container is recreated or its image rebuilt                    | Yes, while the `/config` volume stays. `docker compose down -v` deletes it.                                   |
+| The VM is rebuilt with an empty disk                             | Only if the configuration **folder** is on private storage that survives, or something writes the file again. |
 
 Private means that only the service account and administrators can read it. The
 folder holds `nightagent.yaml` and `nightagent.env`, with keys and passwords.
@@ -319,11 +319,11 @@ sudo install -d -m 0700 -o 10001 -g 10001 /srv/private/nightagent/config
 In `docker-compose.yml`, replace `- config:/config` with:
 
 ```yaml
-      - type: bind
-        source: /srv/private/nightagent/config
-        target: /config
-        bind:
-          create_host_path: false
+- type: bind
+  source: /srv/private/nightagent/config
+  target: /config
+  bind:
+    create_host_path: false
 ```
 
 With `create_host_path: false`, the container refuses to start when the storage
