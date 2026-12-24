@@ -28,9 +28,12 @@ export function runImmediately(input: RerunInput, fetcher?: Fetcher): Promise<Ru
 
 export function startProblem(caught: unknown): { code: string; text: string } {
   const code = caught instanceof APIError ? caught.code : '';
+  const invalidPrompt = code === 'invalid_prompt' && caught instanceof APIError
+    ? caught.message.trim()
+    : '';
   return {
     code,
-    text: startText[code] || 'The run could not start. Try again or check the Logs page.'
+    text: invalidPrompt || startText[code] || 'The run could not start. Try again or check the Logs page.'
   };
 }
 

@@ -9,11 +9,13 @@ function dateFor(value: TimeValue): Date | null {
 
 export function duration(milliseconds: number): string {
   const safe = Math.max(0, milliseconds);
-  if (safe < 10_000) {
-    const seconds = Math.round(safe / 100) / 10;
+  const precision = safe < 10_000 ? 100 : safe < 3_600_000 ? 1000 : 60_000;
+  const rounded = Math.round(safe / precision) * precision;
+  if (rounded < 10_000) {
+    const seconds = rounded / 1000;
     return `${Number.isInteger(seconds) ? seconds.toFixed(0) : seconds.toFixed(1)} s`;
   }
-  const seconds = Math.floor(safe / 1000);
+  const seconds = Math.floor(rounded / 1000);
   if (seconds < 60) return `${seconds} s`;
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) {

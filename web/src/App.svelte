@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { ComponentType } from 'svelte';
+  import { onRequestFailed } from './lib/api';
   import { createHashRouter, type RouteID } from './lib/router';
   import NoticeHost from './lib/notices/NoticeHost.svelte';
   import IconSprite from './lib/ui/IconSprite.svelte';
@@ -38,7 +39,7 @@
   $: document.title = `${route.title} · NightAgent`;
 
   onMount(() => {
-    const uninstallUILog = installUILog();
+    const uninstallUILog = installUILog(onRequestFailed);
     router.start();
     return () => {
       router.stop();

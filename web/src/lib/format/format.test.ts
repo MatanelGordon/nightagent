@@ -7,10 +7,17 @@ describe('shared formatting', () => {
     [0, '0 s'],
     [4_000, '4 s'],
     [4_800, '4.8 s'],
-    [48_900, '48 s'],
+    [9_940, '9.9 s'],
+    [9_960, '10 s'],
+    [48_900, '49 s'],
+    [59_400, '59 s'],
+    [59_600, '1 min'],
     [72_000, '1 min 12 s'],
     [120_000, '2 min'],
+    [3_599_400, '59 min 59 s'],
+    [3_599_700, '1 h'],
     [3_840_000, '1 h 4 min'],
+    [7_180_000, '2 h'],
     [7_200_000, '2 h']
   ])('formats %d milliseconds as %s', (milliseconds, expected) => {
     expect(duration(milliseconds)).toBe(expected);

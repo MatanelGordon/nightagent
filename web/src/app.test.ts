@@ -20,4 +20,9 @@ describe('application feedback host', () => {
   it('mounts exactly one shared notice host', () => {
     expect(app.match(/<NoticeHost\s*\/>/g)).toHaveLength(1);
   });
+
+  it('connects failed API calls to the UI log', () => {
+    expect(app).toContain("import { onRequestFailed } from './lib/api';");
+    expect(app).toContain('installUILog(onRequestFailed)');
+  });
 });

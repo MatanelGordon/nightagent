@@ -1,22 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { onRequestFailed, requestJSON } from '../api';
 import { installUILog, logUI } from './index';
-
-type Failed = { method: string; path: string; status: number; message: string; [key: string]: unknown };
 
 describe('UI log', () => {
   let fetcher: ReturnType<typeof vi.fn>;
   let uninstall: (() => void) | undefined;
-  let reportFailed: ((failed: Failed) => void) | undefined;
 
   beforeEach(() => {
     vi.useFakeTimers();
     fetcher = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     vi.stubGlobal('fetch', fetcher);
     window.location.hash = '#runs';
-    uninstall = installUILog((listener) => {
-      reportFailed = listener;
-      return () => { reportFailed = undefined; };
-    });
+    uninstall = installUILog(onRequestFailed);
   });
 
   afterEach(() => {
@@ -81,26 +76,32 @@ describe('UI log', () => {
     }
   });
 
-  it('reports only the allowed API failure fields and strips the query', async () => {
-    reportFailed?.({
-      method: 'POST', path: '/api/runs?prompt=private-answer', status: 500, message: 'The run failed.',
-      body: { prompt: 'private prompt', answer: 'private answer', token: 'private token' },
-      form: 'private form value'
-    });
+  it('reports a failed API request once with only the allowed fields', async () => {
+    const requestFetcher = vi.fn().mockResolvedValue(new Response(
+      JSON.stringify({ error: 'The run failed.' }),
+      { status: 500, headers: { 'Content-Type': 'application/json' } }
+    ));
+
+    await expect(requestJSON('runs?prompt=private-answer', {
+      method: 'POST', body: { prompt: 'private prompt', answer: 'private answer', token: 'private token' },
+      fetcher: requestFetcher
+    })).rejects.toThrow('The run failed.');
     await vi.advanceTimersByTimeAsync(2000);
+    expect(fetcher).toHaveBeenCalledTimes(1);
     expect(sent().entries).toEqual([{
       event: 'ui.request_failed', message: 'The run failed.', method: 'POST', path: '/api/runs', status: 500, page: '#runs'
     }]);
     expect(JSON.stringify(sent())).not.toMatch(/private|prompt|answer|token|form/i);
   });
 
-  it('does not log a failure of its own request', async () => {
-    fetcher.mockRejectedValueOnce(new Error('offline'));
-    logUI({ event: 'ui.notice', message: 'one' });
-    await vi.advanceTimersByTimeAsync(2000);
-    reportFailed?.({ method: 'POST', path: '/api/logs/ui?again=1', status: 0, message: 'offline' });
+  it('does not log a failed request to the UI log endpoint', async () => {
+    const requestFetcher = vi.fn().mockRejectedValue(new Error('offline'));
+
+    await expect(requestJSON('logs/ui?again=1', {
+      method: 'POST', body: { entries: [] }, fetcher: requestFetcher
+    })).rejects.toThrow('offline');
     await vi.advanceTimersByTimeAsync(3000);
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it('captures uncaught errors and safe unhandled rejections', async () => {

@@ -31,16 +31,31 @@ describe('run start client', () => {
     ['nothing_scheduled', 'Nothing is scheduled. Add a prompt first.'],
     ['run_active', 'A run is already in progress.'],
     ['start_busy', 'NightAgent is still collecting prompts. Try again in a moment.'],
-    ['invalid_prompt', 'A prompt cannot run. Check it and try again.'],
     ['start_failed', 'The run could not start. The Logs page has the details.'],
     ['copy_missing', 'The saved prompt is no longer available.']
   ])('maps %s to safe guidance', (code, text) => {
     expect(startProblem(new APIError('raw server text', new Response(null, { status: 409 }), code))).toEqual({ code, text });
   });
 
+  it('names the invalid prompt using the server safe sentence', () => {
+    const text = 'prompts/nightly.md cannot run: its front matter is invalid.';
+    expect(startProblem(new APIError(text, new Response(null, { status: 409 }), 'invalid_prompt'))).toEqual({
+      code: 'invalid_prompt', text
+    });
+  });
+
+  it('uses fixed guidance when an invalid prompt has no safe sentence', () => {
+    expect(startProblem(new APIError('', new Response(null, { status: 409 }), 'invalid_prompt'))).toEqual({
+      code: 'invalid_prompt', text: 'A prompt cannot run. Check it and try again.'
+    });
+  });
+
   it('never exposes unknown error text', () => {
     expect(startProblem(new Error('private upstream detail'))).toEqual({
       code: '', text: 'The run could not start. Try again or check the Logs page.'
+    });
+    expect(startProblem(new APIError('private server detail', new Response(null, { status: 500 }), 'new_code'))).toEqual({
+      code: 'new_code', text: 'The run could not start. Try again or check the Logs page.'
     });
   });
 
