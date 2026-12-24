@@ -18,6 +18,7 @@ type folderTaken struct {
 	ChangedNS int64          `json:"changed_ns"`
 	Digest    string         `json:"digest"`
 	Token     string         `json:"token,omitempty"`
+	Source    string         `json:"source,omitempty"` // the ID of the source that took it
 	Files     *filesManifest `json:"files,omitempty"`
 }
 
@@ -26,8 +27,9 @@ type folderLedger struct {
 }
 
 type folderLease struct {
-	lock   *os.File
-	ledger []folderTaken
+	lock    *os.File
+	ledger  []folderTaken
+	foreign map[string]string // the prompts that others hold, with who holds each
 }
 
 var removeTakenPromptAndFiles = func(f *folderSource, ctx context.Context, name string) error {
@@ -56,6 +58,17 @@ func refreshCollectedClaim(ctx context.Context, src source, lease sourceLease, e
 	return nil
 }
 
+// releaseClaims gives back some claims of a lease that goes on. A source whose
+// Finish ends the whole lease has an operation of its own for it.
+func releaseClaims(ctx context.Context, src source, lease sourceLease, entries []sourceEntry) []sourceLeft {
+	if part, ok := src.(interface {
+		releasePart(context.Context, sourceLease, []sourceEntry) []sourceLeft
+	}); ok {
+		return part.releasePart(ctx, lease, entries)
+	}
+	return src.Finish(ctx, lease, false, entries)
+}
+
 func (f *folderSource) claimsPrompts() bool {
 	return f.config.ScheduleByName && !f.config.ReadOnly && sourceSnapshot(f.config, f.s) == "move"
 }
@@ -63,7 +76,11 @@ func (f *folderSource) claimsPrompts() bool {
 func (f *folderSource) begin(ctx context.Context, start sourceStart) (sourceLease, error) {
 	lease := sourceLease{Start: start}
 	if !f.claimsPrompts() {
-		f.setHeld(nil)
+		foreign, err := f.foreignHolds(ctx, start.Instance)
+		if err != nil {
+			return sourceLease{}, err
+		}
+		f.setHeld(nil, foreign)
 		return lease, nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -83,19 +100,21 @@ func (f *folderSource) begin(ctx context.Context, start sourceStart) (sourceLeas
 			closeFolderLock(lock)
 		}
 	}()
-	if err = os.MkdirAll(f.state, 0750); err != nil {
+	if state.ledger, err = f.readLedger(start.Instance); err != nil {
 		return sourceLease{}, err
 	}
-	if state.ledger, err = f.readLedger(); err != nil {
+	if state.foreign, err = f.foreignHolds(ctx, start.Instance); err != nil {
 		return sourceLease{}, err
 	}
 	kept := make([]folderTaken, 0, len(state.ledger))
-	held := map[string]bool{}
 	for _, taken := range state.ledger {
 		if err = ctx.Err(); err != nil {
 			return sourceLease{}, err
 		}
-		if taken.Token != "" && !start.ran(taken.Token, taken.Name) {
+		// A source that had this folder under another ID took it. Its runs are not
+		// known here, so nothing but the claim itself can be trusted.
+		other := taken.Source != "" && taken.Source != f.config.ID
+		if !other && taken.Token != "" && !start.ran(taken.Token, taken.Name) {
 			continue
 		}
 		current, readErr := f.currentTaken(ctx, taken.Name)
@@ -104,22 +123,24 @@ func (f *folderSource) begin(ctx context.Context, start sourceStart) (sourceLeas
 			continue
 		case readErr != nil:
 			kept = append(kept, taken)
-			held[taken.Name] = true
 		case !sameFolderObject(taken, current):
 			continue
+		case other:
+			kept = append(kept, taken)
+		case state.foreign[taken.Name] != "": // Another one claims the same object, so it is not ours to remove.
+			kept = append(kept, taken)
 		default:
 			removeErr := removeTakenPromptAndFiles(f, ctx, taken.Name)
 			if removeErr != nil && !errors.Is(removeErr, errPromptGone) {
 				kept = append(kept, taken)
-				held[taken.Name] = true
 			}
 		}
 	}
 	state.ledger = kept
-	if err = f.writeLedger(kept); err != nil {
+	if err = f.writeLedger(start.Instance, kept); err != nil {
 		return sourceLease{}, err
 	}
-	f.setHeld(held)
+	f.setHeld(kept, state.foreign)
 	lease.state = state
 	release = false
 	return lease, nil
@@ -152,13 +173,60 @@ func (f *folderSource) claimCollected(ctx context.Context, lease sourceLease, en
 		if entries[i].Files == nil {
 			entries[i].Files = current.Files
 		}
-		ledger = appendLedger(ledger, takenFromEntry(entries[i], lease.Start.Token))
+		ledger = appendLedger(ledger, f.claimOf(entries[i], lease.Start.Token))
 	}
-	if err := f.writeLedger(ledger); err != nil {
+	if err := f.writeLedger(lease.Start.Instance, ledger); err != nil {
 		return nil, err
 	}
 	state.ledger = ledger
-	return lost, nil
+	// The lock does not reach every machine on some network shares. Of two that
+	// claim one prompt at the same moment, the one that looks last sees the other.
+	foreign, err := f.foreignHolds(ctx, lease.Start.Instance)
+	if err != nil {
+		return nil, err
+	}
+	var taken []sourceEntry
+	for _, entry := range entries {
+		if foreign[entry.Name] != "" && !slices.ContainsFunc(lost, func(item sourceEntry) bool { return item.Name == entry.Name }) {
+			taken = append(taken, entry)
+		}
+	}
+	if len(taken) == 0 {
+		return lost, nil
+	}
+	if left := f.releasePart(ctx, lease, taken); len(left) > 0 {
+		return nil, left[0].Err
+	}
+	return append(lost, taken...), nil
+}
+
+// releasePart gives back these claims. The others and the lock of the inbox stay
+// until the lease is finished.
+func (f *folderSource) releasePart(_ context.Context, lease sourceLease, entries []sourceEntry) []sourceLeft {
+	state, _ := lease.state.(*folderLease)
+	if state == nil {
+		return nil
+	}
+	ledger := append([]folderTaken(nil), state.ledger...)
+	for _, entry := range entries {
+		ledger = removeLedgerTaken(ledger, entry.Name, lease.Start.Token)
+	}
+	if err := f.writeLedger(lease.Start.Instance, ledger); err != nil {
+		left := make([]sourceLeft, 0, len(entries))
+		for _, entry := range entries {
+			left = append(left, sourceLeft{Name: entry.Name, Why: "claim_kept", Err: err})
+		}
+		return left
+	}
+	state.ledger = ledger
+	return nil
+}
+
+// claimOf is the claim of a prompt that this source takes.
+func (f *folderSource) claimOf(entry sourceEntry, token string) folderTaken {
+	taken := takenFromEntry(entry, token)
+	taken.Source = f.config.ID
+	return taken
 }
 
 func (f *folderSource) refreshCollected(ctx context.Context, lease sourceLease, entries []sourceEntry) error {
@@ -172,9 +240,9 @@ func (f *folderSource) refreshCollected(ctx context.Context, lease sourceLease, 
 			return err
 		}
 		ledger = removeLedgerTaken(ledger, entry.Name, lease.Start.Token)
-		ledger = appendLedger(ledger, takenFromEntry(entry, lease.Start.Token))
+		ledger = appendLedger(ledger, f.claimOf(entry, lease.Start.Token))
 	}
-	if err := f.writeLedger(ledger); err != nil {
+	if err := f.writeLedger(lease.Start.Instance, ledger); err != nil {
 		return err
 	}
 	state.ledger = ledger
@@ -189,10 +257,10 @@ func (f *folderSource) finish(ctx context.Context, lease sourceLease, committed 
 	defer closeFolderLock(state.lock)
 	if !committed {
 		ledger := removeLedgerToken(state.ledger, lease.Start.Token)
-		if err := f.writeLedger(ledger); err != nil {
+		if err := f.writeLedger(lease.Start.Instance, ledger); err != nil {
 			return []sourceLeft{{Why: "claim_kept", Err: err}}
 		}
-		f.setHeld(nil)
+		f.setHeld(ledger, state.foreign)
 		return nil
 	}
 	ledger := append([]folderTaken(nil), state.ledger...)
@@ -200,7 +268,7 @@ func (f *folderSource) finish(ctx context.Context, lease sourceLease, committed 
 	for _, entry := range entries {
 		taken, ok := findLedgerTaken(ledger, entry.Name, lease.Start.Token)
 		if !ok {
-			taken = takenFromEntry(entry, lease.Start.Token)
+			taken = f.claimOf(entry, lease.Start.Token)
 		}
 		ledger = removeLedgerTaken(ledger, entry.Name, lease.Start.Token)
 		current, err := f.currentTaken(ctx, entry.Name)
@@ -226,21 +294,17 @@ func (f *folderSource) finish(ctx context.Context, lease sourceLease, committed 
 			}
 		}
 	}
-	if err := f.writeLedger(ledger); err != nil {
+	if err := f.writeLedger(lease.Start.Instance, ledger); err != nil {
 		for _, taken := range ledger {
 			left = append(left, sourceLeft{Name: taken.Name, Why: "claim_kept", Err: err})
 		}
 	}
-	held := map[string]bool{}
-	for _, taken := range ledger {
-		held[taken.Name] = true
-	}
-	f.setHeld(held)
+	f.setHeld(ledger, state.foreign)
 	return left
 }
 
-// abandon gives back the lock of the inbox and leaves the claims in the ledger,
-// as a crash would. The next start settles them.
+// abandon gives back the lock of the inbox and leaves the claims in their file,
+// as a crash would. The next start of this instance settles them.
 func (f *folderSource) abandon(lease sourceLease) {
 	if state, _ := lease.state.(*folderLease); state != nil {
 		closeFolderLock(state.lock)
@@ -301,9 +365,10 @@ func removeLedgerToken(items []folderTaken, token string) []folderTaken {
 	return slices.DeleteFunc(items, func(taken folderTaken) bool { return taken.Token == token })
 }
 
+// ledgerPath is where earlier releases kept the claims, for this instance only.
 func (f *folderSource) ledgerPath() string { return filepath.Join(f.state, "taken.json") }
 
-func (f *folderSource) readLedger() ([]folderTaken, error) {
+func (f *folderSource) readOldLedger() ([]folderTaken, error) {
 	raw, err := os.ReadFile(f.ledgerPath())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -323,18 +388,18 @@ func (f *folderSource) readLedger() ([]folderTaken, error) {
 	return ledger.Taken, nil
 }
 
-func (f *folderSource) writeLedger(taken []folderTaken) error {
-	raw, err := json.MarshalIndent(folderLedger{Taken: taken}, "", "  ")
-	if err != nil {
-		return err
+// setHeld remembers what the next listing shows as held: the claims of this
+// instance that wait to be settled, and those of others with who holds each.
+func (f *folderSource) setHeld(own []folderTaken, foreign map[string]string) {
+	held := make(map[string]string, len(own)+len(foreign))
+	for _, taken := range own {
+		held[taken.Name] = ""
+		if taken.Source != "" && taken.Source != f.config.ID {
+			held[taken.Name] = fmt.Sprintf("this NightAgent for its source %s, claim files %s*", taken.Source, filepath.Join(f.inbox, claimFilePrefix))
+		}
 	}
-	raw = append(raw, '\n')
-	return atomic(f.ledgerPath(), raw, 0600)
-}
-
-func (f *folderSource) setHeld(held map[string]bool) {
-	if held == nil {
-		held = map[string]bool{}
+	for name, holder := range foreign {
+		held[name] = holder
 	}
 	f.mu.Lock()
 	f.held = held

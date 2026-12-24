@@ -121,11 +121,26 @@ from taking the same waiting prompt concurrently. The lock pathname is removed
 after the operation; a file left by a crash is safe to reuse. S3 sources use
 [claim objects](SOURCES-S3.md#claims) instead.
 
-If a taken prompt cannot be removed, its exact name, size, modification time
-and digest are recorded in `results/.sources/<id>/taken.json`. Later starts
-retry removal but do not run that exact object again. If the object changes, it
-is released from the ledger and the changed prompt may run normally. This rule
-does not apply to `keep`, `copy`, read-only, or non-by-name sources.
+Before a run starts, NightAgent writes the prompts it takes to
+`.nightagent-claims-<instance>.json` in the inbox. Another NightAgent on the
+same folder holds those prompts, also after a crash. The owner settles them at
+its next start: a prompt that ran is removed, and one that did not is free
+again. If a prompt that ran cannot be removed, its claim stays, so it does not
+run again. A claim is for one exact file, so a prompt that you replace may run.
+This rule does not apply to `keep`, `copy`, read-only, or non-by-name sources.
+
+Claims never expire. If the NightAgent that owns them never comes back,
+`held_by` on the source and the `source.collected` record name its claim file
+and machine. Make sure that it is really gone, remove the prompts that already
+ran, and then delete that file: every prompt still in the inbox can run after
+that. Do the same if you change the ID of a source, turn it off or switch it to
+`keep` while claims are open. A damaged claim file stops the whole source until
+you repair or delete it.
+
+Update every NightAgent that shares a folder: an older one does not see these
+claims. If they run under different accounts, a lock file left by a crash can
+be closed to the others, which then skip the source until its owner starts
+again or you delete `.nightagent-claim.lock`.
 
 Do not copy `results/.instance` between machines that both run. It identifies
 one NightAgent for source claims. A copied identity can make two installations

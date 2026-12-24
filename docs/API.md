@@ -80,7 +80,7 @@ Encode each filename or run ID separately in URL paths. API errors return JSON w
 | `health` | `off`, `unknown`, `ok`, `slow` or `down`, see [Health](SOURCES.md#health). |
 | `last_read_at`, `last_read_ms` | The last successful read and how long it took. |
 | `last_error_at`, `last_error` | The last failed read, in a plain sentence. |
-| `last_start` | What the last start took from this source: `at`, `trigger`, `taken`, `held`, and `skipped` or `error`. |
+| `last_start` | What the last start took from this source: `at`, `trigger`, `taken`, `held`, `held_by` (who holds them), and `skipped` or `error`. |
 | `waiting`, `listed_at` | The number of waiting prompts, and when they were listed. |
 | `publishing`, `copies_waiting` | Steps whose answers are being copied now, and steps whose copy waits. |
 | `publish_error`, `publish_error_at` | The last failed copy. |
