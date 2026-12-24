@@ -1,4 +1,4 @@
-import { requestJSON } from '../api';
+import { READ_TIMEOUT, requestJSON } from '../api';
 import { duration, elapsed, formatClock, formatInstant } from '../format';
 import type { ChainEdge, ChainLane, ChainNode, FlowState } from '../flow/types';
 import { readStatus } from '../page-reads';
@@ -178,7 +178,7 @@ export function documentURL(path: string, baseURI = window.location.href): strin
 export const stem = (name: string) => name.replace(/\.[^.]*$/, '');
 
 const options = (fetcher?: Fetcher) => ({ fetcher, baseURI: window.location.href });
-export const getRun = (id: string, fetcher?: Fetcher) => requestJSON<Run>(`runs/${encodeURIComponent(id)}`, options(fetcher));
+export const getRun = (id: string, fetcher?: Fetcher) => requestJSON<Run>(`runs/${encodeURIComponent(id)}`, { ...options(fetcher), timeout: READ_TIMEOUT });
 export async function getRoutedRun(id: string, fetcher?: Fetcher): Promise<Run | null> {
   const status = await readStatus(fetcher);
   const live = status.runs.find((run) => run.id === id);

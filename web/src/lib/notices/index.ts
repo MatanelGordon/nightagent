@@ -74,7 +74,7 @@ export function notify(input: NoticeInput): string {
   if (input.tone === 'error') {
     clearTimer(id);
     if (!existing || existing.text !== input.text || existing.tone !== 'error') {
-      logUI({ event: 'ui.notice', message: input.text, detail: input.detail });
+      logUI({ event: 'ui.notice', message: input.text });
     }
   } else if (current.some((item) => item.id === id)) {
     startTimer(id);

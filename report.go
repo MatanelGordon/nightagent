@@ -207,6 +207,9 @@ type reportData struct {
 
 func timeline(p step) []span {
 	var result []span
+	if p.Started.IsZero() || p.Finished.IsZero() {
+		return result
+	}
 	total := p.Finished.Sub(p.Started)
 	if total <= 0 {
 		return result

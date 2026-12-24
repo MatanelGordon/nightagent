@@ -68,7 +68,7 @@ describe('viewer focus', () => {
   it.each([
     ['restores the new tab', false],
     ['keeps focus moved elsewhere', true]
-  ])('when a poll answers before the view load, %s', async (_label, moveFocus) => {
+  ])('when a poll joins the view load, %s', async (_label, moveFocus) => {
     const replies: Array<(response: Response) => void> = [];
     let controlResponses = false;
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
@@ -86,15 +86,14 @@ describe('viewer focus', () => {
     await user.keyboard('{Enter}');
     await waitFor(() => expect(replies).toHaveLength(1));
     document.dispatchEvent(new Event('visibilitychange'));
-    await waitFor(() => expect(replies).toHaveLength(2));
+    expect(replies).toHaveLength(1);
 
     const other = screen.getByRole('link', { name: 'NightAgent' });
     if (moveFocus) other.focus();
-    replies[1](Response.json(status));
+    replies[0](Response.json(status));
 
     const current = await screen.findByRole('link', { name: 'Raw output', current: 'page' });
     await waitFor(() => expect(moveFocus ? other : current).toHaveFocus());
-    replies[0](Response.json(status));
   });
 
   it.each([
@@ -109,6 +108,7 @@ describe('viewer focus', () => {
     window.location.hash = `#${kind}/${run.id}/${step.name}`;
     render(App);
     const firstFrame = await screen.findByTitle(`${label} for ${step.name}`);
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
 
     current = {
       ...first,

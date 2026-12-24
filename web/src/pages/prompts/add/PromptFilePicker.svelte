@@ -56,6 +56,8 @@
         <label class="min-w-[160px] flex-1"><span class="sr-only">Filter waiting files</span><input class="input" bind:value={filter} placeholder="Filter by name or first line"></label>
       </div>
       {#if sources.length}<SourceNotice {sources} id={waitingSource} {block} listed={waiting !== null} loading={waitingLoading} error={waitingError} errorCode={waitingCode} onrefresh={onrefreshsource} />
+      {:else if waitingLoading && !waiting}<p class="py-8 text-center text-muted" role="status">Loading waiting files…</p>
+      {:else if waitingError && !waiting}<div class="mt-2 rounded-ctl border border-bad/40 bg-bad/10 px-3 py-3" role="alert"><p class="text-bad">Waiting files could not be read. Try again.</p><button type="button" class="btn mt-3" on:click={onrefreshsource}>Try again</button></div>
       {:else}<p class="help mt-2">Inbox · {waiting?.items.length ?? 0} waiting</p>{/if}
       {#if waiting}
         <ul class="mt-2 max-h-[250px] divide-y divide-line/60 overflow-y-auto rounded-panel border border-line" role="listbox" aria-label="Waiting files">

@@ -77,6 +77,7 @@
   let view: 'list' | 'sql' = controlState.view;
   let askOpen = false;
   let following = false;
+  let followReading = false;
   let followTimer: number | undefined;
   let infoTimer: number | undefined;
   let disposed = false;
@@ -153,7 +154,7 @@
 
   async function readInfo() {
     const request = ++infoRequest;
-    const hadInfo = info !== null;
+    const hadInfo = info !== null || db.state.rows > 0;
     try {
       const [answer, registry, status] = await Promise.all([
         requestJSON<Info>('logs', options()), requestJSON<{ events: NonNullable<LogsInfo['events']> }>('logs/events', options()),
@@ -239,7 +240,8 @@
     pending = null;
     if (!canFollow(next)) {
       following = false;
-      if (followTimer) window.clearTimeout(followTimer);
+      if (followTimer !== undefined) window.clearTimeout(followTimer);
+      followTimer = undefined;
     }
     loading = true;
     const hadContent = scopeLoaded || dbState.rows > 0;
@@ -418,6 +420,11 @@
   }
 
   function changeRange(next: LogRange, nextFilter: LogFilter = {}) {
+    if (following && !canFollow(next)) {
+      following = false;
+      if (followTimer !== undefined) window.clearTimeout(followTimer);
+      followTimer = undefined;
+    }
     leaveScope(next);
     const requested = requestedRange = next;
     void load(requested, nextFilter).finally(() => { if (requestedRange === requested) requestedRange = null; });
@@ -465,22 +472,35 @@
     frame.querySelector<HTMLButtonElement>(`[data-log-tab="${view}"]`)?.focus();
   }
 
+  function scheduleFollow() {
+    if (disposed || !following || followReading || followTimer !== undefined) return;
+    followTimer = window.setTimeout(() => {
+      followTimer = undefined;
+      void tickFollow();
+    }, 2_000);
+  }
+
   async function tickFollow() {
     const origin = logRoute;
-    if (!following) return;
-    if (document.hidden) { followTimer = window.setTimeout(tickFollow, 2_000); return; }
+    if (disposed || !following || followReading) return;
+    if (document.hidden) { scheduleFollow(); return; }
+    followReading = true;
     try {
       const result = await page.more('follow');
-      if (!isActive(origin)) return;
-      sync();
-      if (result.reason === 'limit') {
-        following = false;
-        const until = result.moreFrom || db.state.moreFrom;
-        note = `Loaded ${shortTime(range.from, zone)} to ${shortTime(until, zone)}. The rest of the range is not loaded.`;
+      if (isActive(origin)) {
+        sync();
+        if (result.reason === 'limit') {
+          following = false;
+          const until = result.moreFrom || db.state.moreFrom;
+          note = `Loaded ${shortTime(range.from, zone)} to ${shortTime(until, zone)}. The rest of the range is not loaded.`;
+        }
+        await refreshCounts(origin);
       }
-      if (!await refreshCounts(origin)) return;
     } catch (caught) { if (isActive(origin)) note = caught instanceof Error ? caught.message : String(caught); }
-    if (isActive(origin) && following) followTimer = window.setTimeout(tickFollow, 2_000);
+    finally {
+      followReading = false;
+      scheduleFollow();
+    }
   }
 
   function canFollow({ preset, to }: LogRange) {
@@ -492,8 +512,9 @@
   function follow() {
     if (!canFollow(range)) return;
     following = !following;
-    if (followTimer) window.clearTimeout(followTimer);
-    if (following) void tickFollow();
+    if (followTimer !== undefined) window.clearTimeout(followTimer);
+    followTimer = undefined;
+    if (following && !followReading) void tickFollow();
   }
 
   async function saveRows(kind: 'csv' | 'jsonl') {
@@ -675,7 +696,7 @@
     return () => {
       off.forEach((stop) => stop());
       page.leave();
-      if (followTimer) window.clearTimeout(followTimer);
+      if (followTimer !== undefined) window.clearTimeout(followTimer);
       if (infoTimer) window.clearTimeout(infoTimer);
       infoRequest++;
       disposed = true;

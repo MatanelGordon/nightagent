@@ -42,6 +42,10 @@ const history = [
     digest: 'abcdef1234567890', options: {}, issue: ''
   }
 ];
+const thirdHistory = {
+  ...history[1], step: '3a-verify.md', slug: 'verify', title: 'Verify the result', content: '# Verify the result'
+};
+const historyThree = [...history, thirdHistory];
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ETag: `"${revision}"` } });
@@ -155,6 +159,73 @@ describe('AddPrompt', () => {
     expect(JSON.parse(String(requests[1][1]?.body))).toEqual({
       items: [{ run: history[1].run, step: history[1].step, name: '2a-retry.md' }], on_conflict: 'fail'
     });
+  });
+
+  it('keeps every prompt after a refused Keep it waiting item through later conflicts', async () => {
+    const user = userEvent.setup();
+    const normal = api();
+    const ondone = vi.fn();
+    let attempts = 0;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      const found = historyThree.find((item) => url.pathname.endsWith(`/api/history/${item.run}/${item.step}`));
+      if (found) return json(found);
+      if (url.pathname.endsWith('/api/history/enqueue')) {
+        attempts += 1;
+        const request = JSON.parse(String(init?.body)) as { items: Array<{ step: string }> };
+        if (attempts === 1) return json({
+          items: [{ run: historyThree[0].run, step: historyThree[0].step, name: historyThree[0].step, source: '', renamed: false, edited: false }],
+          failed: { run: historyThree[1].run, step: historyThree[1].step, index: 1, code: 'name_taken', error: `${historyThree[1].step} is already waiting.`, fields: {} }
+        });
+        if (attempts === 2) {
+          expect(request.items.map(({ step }) => step)).toEqual([historyThree[1].step, historyThree[2].step]);
+          return json({
+            items: [{ run: historyThree[1].run, step: historyThree[1].step, name: '2b-follow-up.md', source: '', renamed: true, edited: false }],
+            failed: { run: historyThree[2].run, step: historyThree[2].step, index: 1, code: 'name_taken', error: `${historyThree[2].step} is already waiting.`, fields: {} }
+          });
+        }
+        expect(request.items.map(({ step }) => step)).toEqual([historyThree[2].step]);
+        return json({ items: [{ run: historyThree[2].run, step: historyThree[2].step, name: '3b-verify.md', source: '', renamed: true, edited: false }], failed: null });
+      }
+      return normal(input, init);
+    });
+    render(AddPrompt, { props: props({
+      params: { run: historyThree[0].run, steps: historyThree.map((item) => item.step).join(',') }, ondone
+    }) });
+
+    await user.click(await screen.findByRole('radio', { name: /Keep it waiting/ }));
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('1 of 3 put back');
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('1 of 2 put back');
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
+
+    await waitFor(() => expect(ondone).toHaveBeenCalledWith('waiting', ''));
+    expect(attempts).toBe(3);
+  });
+
+  it('schedules all selected kept prompts together after validation', async () => {
+    const user = userEvent.setup();
+    const normal = api();
+    const ondone = vi.fn();
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      const found = historyThree.find((item) => url.pathname.endsWith(`/api/history/${item.run}/${item.step}`));
+      return found ? json(found) : normal(input, init);
+    });
+    render(AddPrompt, { props: props({
+      params: { run: historyThree[0].run, steps: historyThree.map((item) => item.step).join(',') }, ondone
+    }) });
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
+
+    const posts = vi.mocked(fetch).mock.calls.filter(([url, init]) => new URL(String(url)).pathname.endsWith('/api/queue') && init?.method === 'POST');
+    expect(posts.length).toBeGreaterThanOrEqual(2);
+    for (const [, init] of posts) {
+      expect(JSON.parse(String(init?.body)).history_steps).toEqual({ run: historyThree[0].run, steps: historyThree.map((item) => item.step) });
+    }
+    await waitFor(() => expect(ondone).toHaveBeenCalledWith('queue'));
   });
 
   it('uses native radios with visible explanations and turns on the only chain choice', async () => {

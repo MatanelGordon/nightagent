@@ -106,7 +106,7 @@ IDs follow the same rule as source IDs: a lowercase letter, then lowercase lette
 | Key | Default | Effect |
 | --- | --- | --- |
 | `name` | The model ID | Display name. |
-| `url` | required | HTTP or HTTPS server root, with or without `/v1`. |
+| `url` | required | HTTP or HTTPS server root, with or without `/v1`. Put credentials in `token`, not here. |
 | `model` | required | Model ID sent in requests. |
 | `token` | empty | Bearer token. Settings masks it. |
 | `context_window` | `64000` | Total tokens available to one request. |
@@ -123,7 +123,7 @@ The built-in model has the ID `default`. Its endpoint and limits remain under `r
 
 An optional entry for `default` may contain only `id`, `name` and `uses`. When it has no `uses`, the built-in model takes every use that no other model names. `uses: []` assigns it none. This is the compatibility rule: a settings file with the old `report.*` fields and no `models` list keeps using that endpoint for both Report generation and Logs inquiry without edits. When Settings moves a use away from that implicit default, it saves the remaining uses so removing the new model does not silently assign the use back.
 
-Settings tests a new or changed URL, model ID or token before saving it. Limits and uses can change without another connection test. A token from the environment can go only to a URL that is unchanged or also set by the environment.
+Settings tests a new or changed URL, model ID or token before saving it. Limits and uses can change without another connection test. Changing to a non-empty URL requires the token again or an explicit empty token; clearing the URL keeps the saved token but sends nothing. A token from the environment can go only to an unchanged or environment-set URL. Settings refuses any user information inside a URL. An older configuration with it still starts and uses it, but API answers show the fixed form `https://…@host`; startup and `doctor` tell you to move the credential to the model's token field.
 
 ## Choose a harness
 

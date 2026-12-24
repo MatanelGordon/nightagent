@@ -140,15 +140,18 @@ describe('SettingsPage', () => {
     expect(window.history.length).toBe(length);
   });
 
-  it('goes down to Sources on a phone once its list has its height', async () => {
-    const scrolled = vi.fn(() => expect(screen.getByText('Prompts come from the share only')).toBeVisible());
+  it.each([
+    ['sources', 'Sources', 'Prompts come from the share only'],
+    ['models', 'LLM models', 'No LLM models']
+  ] as const)('goes down to directly addressed %s on a phone once its content has its height', async (section, heading, content) => {
+    const scrolled = vi.fn(() => expect(screen.getByText(content)).toBeVisible());
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     Element.prototype.scrollIntoView = scrolled;
     try {
-      window.location.hash = '#settings/sources';
+      window.location.hash = `#settings/${section}`;
       render(SettingsPage);
       await waitFor(() => expect(scrolled).toHaveBeenCalledOnce());
-      expect(scrolled.mock.contexts[0]).toHaveTextContent('Sources');
+      expect(scrolled.mock.contexts[0]).toHaveTextContent(heading);
     } finally { Reflect.deleteProperty(Element.prototype, 'scrollIntoView'); }
   });
 

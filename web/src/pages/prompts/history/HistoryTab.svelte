@@ -205,8 +205,8 @@
         }
       }
       if (result.failed) {
-        const retry = refs[result.failed.index];
-        retryRefs = retry ? [retry] : refs;
+        retryRefs = refs.slice(result.failed.index);
+        if (!retryRefs.length) retryRefs = refs;
         actionProblem = { message: `${result.items.length} of ${refs.length} put back. ${result.failed.error}`, code: result.failed.code, status: 200, fields: result.failed.fields || {} };
       }
     } catch (reason) {

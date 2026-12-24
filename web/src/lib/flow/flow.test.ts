@@ -19,6 +19,14 @@ const graphSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/ChainGraph
 afterEach(() => vi.unstubAllGlobals());
 
 describe('chain flow components', () => {
+  it('restores a usable ResizeObserver after a test removes its stub', () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    vi.unstubAllGlobals();
+
+    expect(typeof ResizeObserver).toBe('function');
+    expect(() => new ResizeObserver(() => undefined)).not.toThrow();
+  });
+
   it('lets a wide canvas fill its container and adds 100 pixels of height', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     const regular = render(FlowCanvas, {

@@ -419,7 +419,7 @@ describe('run-flow pages', () => {
     ['Run', RunPage],
     ['Step', StepPage],
     ['Viewer', ReportPage]
-  ] as const)('%s keeps the newest same-route poll response', async (name, component) => {
+  ] as const)('%s coalesces same-route polls while one is running', async (name, component) => {
     const runningStep = { ...step, slug: 'running snapshot', status: 'running', finished: '' };
     const runningRun = { ...run, finished: '', steps: [runningStep] };
     const doneStep = { ...step, slug: 'done snapshot', status: 'done' };
@@ -431,12 +431,14 @@ describe('run-flow pages', () => {
       return pollers.length as never;
     });
     let polling = false;
-    let resolveOlder!: (response: Response) => void;
-    let resolveNewer!: (response: Response) => void;
-    const older = new Promise<Response>((resolve) => { resolveOlder = resolve; });
-    const newer = new Promise<Response>((resolve) => { resolveNewer = resolve; });
+    let resolvePoll!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { resolvePoll = resolve; });
     let pollCall = 0;
-    const load = vi.fn(() => polling ? (++pollCall === 1 ? older : newer) : Promise.resolve(Response.json({ ...status, runs: [runningRun] })));
+    const load = vi.fn(() => {
+      if (!polling) return Promise.resolve(Response.json({ ...status, runs: [runningRun] }));
+      pollCall += 1;
+      return pending;
+    });
     window.location.hash = name === 'Run'
       ? `#run/${run.id}`
       : name === 'Step' ? `#step/${run.id}/${step.name}` : `#report/${run.id}/${step.name}`;
@@ -448,17 +450,14 @@ describe('run-flow pages', () => {
     await screen.findByRole('heading', { name: name === 'Viewer' ? 'running snapshot' : name === 'Run' ? run.id : step.name });
 
     polling = true;
-    const olderPoll = pollers[0]();
-    const newerPoll = pollers[0]();
-    await waitFor(() => expect(pollCall).toBe(2));
-    resolveNewer(Response.json({ ...status, runs: [doneRun] }));
-    await newerPoll;
+    const firstPoll = pollers[0]();
+    const secondPoll = pollers[0]();
+    await waitFor(() => expect(pollCall).toBe(1));
+    resolvePoll(Response.json({ ...status, runs: [doneRun] }));
+    await Promise.all([firstPoll, secondPoll]);
     if (name === 'Viewer') await screen.findByRole('heading', { name: 'done snapshot' });
     else if (name === 'Step') await screen.findByRole('button', { name: 'Retry' });
     else await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument());
-    resolveOlder(Response.json({ ...status, runs: [runningRun] }));
-    await olderPoll;
-
     if (name === 'Viewer') expect(screen.getByRole('heading', { name: 'done snapshot' })).toBeVisible();
     else expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     view.unmount();
@@ -497,57 +496,41 @@ describe('run-flow pages', () => {
   });
 
   it.each([
-    ['Run', RunPage],
-    ['Step', StepPage],
-    ['Viewer', ReportPage]
-  ] as const)('%s applies same-route poll responses in completion order', async (name, component) => {
-    const initialStep = { ...step, slug: 'initial snapshot', status: 'queued', finished: '' };
-    const initialRun = { ...run, finished: '', steps: [initialStep] };
-    const runningStep = { ...step, slug: 'running snapshot', status: 'running', finished: '' };
-    const runningRun = { ...run, finished: '', steps: [runningStep] };
-    const doneStep = { ...step, slug: 'done snapshot', status: 'done' };
-    const doneRun = { ...run, steps: [doneStep] };
+    ['Run', RunPage, 'Retry failed'],
+    ['Step', StepPage, 'Retry']
+  ] as const)('%s always refreshes after an action that overlaps a poll', async (name, component, actionLabel) => {
     const pollers: Array<() => Promise<void>> = [];
-    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
       pollers.push(handler as () => Promise<void>);
       return pollers.length as never;
     });
+    let releasePoll!: (response: Response) => void;
+    const pendingPoll = new Promise<Response>((resolve) => { releasePoll = resolve; });
+    let getCalls = 0;
     let polling = false;
-    let resolveFirst!: (response: Response) => void;
-    let resolveSecond!: (response: Response) => void;
-    const first = new Promise<Response>((resolve) => { resolveFirst = resolve; });
-    const second = new Promise<Response>((resolve) => { resolveSecond = resolve; });
-    let pollCall = 0;
-    const load = vi.fn((input: RequestInfo | URL) => {
-      if (!polling) {
-        return Promise.resolve(Response.json({ ...status, runs: [initialRun] }));
-      }
-      return ++pollCall === 1 ? first : second;
+    const load = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') return Promise.resolve(Response.json(run));
+      getCalls += 1;
+      if (polling && getCalls === 2) return pendingPoll;
+      return Promise.resolve(Response.json({ ...status, runs: [run] }));
     });
     window.location.hash = name === 'Run'
       ? `#run/${run.id}`
-      : name === 'Step' ? `#step/${run.id}/${step.name}` : `#report/${run.id}/${step.name}`;
+      : `#step/${run.id}/${step.name}`;
     const view = name === 'Run'
       ? render(RunPage, { fetcher: load, poll: true })
-      : name === 'Step'
-        ? render(StepPage, { fetcher: load, poll: true, connect: () => (async function* () {})() })
-        : render(component, { fetcher: load, poll: true });
-    await screen.findByText(name === 'Viewer' ? 'initial snapshot' : name === 'Run' ? run.id : step.name);
+      : render(component, { fetcher: load, poll: true, connect: () => (async function* () {})() });
+    await screen.findByRole('button', { name: actionLabel });
 
     polling = true;
-    const firstPoll = pollers[0]();
-    const secondPoll = pollers[0]();
-    await waitFor(() => expect(pollCall).toBe(2));
-    resolveFirst(Response.json({ ...status, runs: [runningRun] }));
-    await firstPoll;
-    if (name === 'Viewer') await screen.findByRole('heading', { name: 'running snapshot' });
-    else await waitFor(() => expect(view.container.querySelector('header [role="status"]')).toHaveTextContent('Running'));
-
-    resolveSecond(Response.json({ ...status, runs: [doneRun] }));
-    await secondPoll;
-    if (name === 'Viewer') await screen.findByRole('heading', { name: 'done snapshot' });
-    else await waitFor(() => expect(view.container.querySelector('header [role="status"]')).toHaveTextContent('Done'));
+    const poll = pollers[0]();
+    await waitFor(() => expect(getCalls).toBe(2));
+    const action = userEvent.setup().click(screen.getByRole('button', { name: actionLabel }));
+    await waitFor(() => expect(load.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+    expect(getCalls).toBe(2);
+    releasePoll(Response.json({ ...status, runs: [run] }));
+    await Promise.all([poll, action]);
+    await waitFor(() => expect(getCalls).toBe(3));
     view.unmount();
   });
 
@@ -555,7 +538,7 @@ describe('run-flow pages', () => {
     ['Run', RunPage],
     ['Step', StepPage],
     ['Viewer', ReportPage]
-  ] as const)('%s ends loading when its initial load is slower than the first poll', async (name, component) => {
+  ] as const)('%s lets the first poll join a slower initial load', async (name, component) => {
     const pollers: Array<() => Promise<void>> = [];
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
@@ -577,9 +560,10 @@ describe('run-flow pages', () => {
     await waitFor(() => expect(load).toHaveBeenCalled());
 
     polling = true;
-    await pollers[0]();
+    const poll = pollers[0]();
+    expect(load).toHaveBeenCalledOnce();
     finishInitial(Response.json({ ...status, runs: [run] }));
-    await initial;
+    await Promise.all([initial, poll]);
 
     await waitFor(() => expect(view.container.querySelector('[data-route]')).toHaveAttribute('aria-busy', 'false'));
     view.unmount();

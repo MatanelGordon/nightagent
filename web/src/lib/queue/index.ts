@@ -5,6 +5,9 @@ import type {
   QueueState, WaitingList
 } from './types';
 
+// A source can use the service's five-minute maximum; leave time for its answer to reach the page.
+const WAITING_READ_TIMEOUT = 315_000;
+
 async function callWithETag<T>(endpoint: string, options: Parameters<typeof requestJSON<T>>[1], fetcher: Fetcher) {
   let etag = '';
   const capture: Fetcher = async (input, init) => {
@@ -19,7 +22,7 @@ function etag(queue: QueueState | string) { return typeof queue === 'string' ? q
 
 export function getWaiting(source = '', fetcher?: Fetcher) {
   const suffix = source ? `?source=${encodeURIComponent(source)}` : '';
-  return call<WaitingList>(`queue/waiting${suffix}`, { fetcher });
+  return call<WaitingList>(`queue/waiting${suffix}`, { fetcher, timeout: WAITING_READ_TIMEOUT });
 }
 
 export function getQueueEntry(id: string, fetcher: Fetcher = fetch) {
