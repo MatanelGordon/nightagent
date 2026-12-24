@@ -3,6 +3,7 @@ import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { createHashRouter, parseHash } from './index';
 import RouterHarness from './RouterHarness.svelte';
+import { goBack, goForward, visit } from '../ui/test-history';
 
 describe('parseHash', () => {
   it.each([
@@ -24,6 +25,7 @@ describe('parseHash', () => {
     ['#schedules/release-watch/edit', 'schedule-edit', 'Edit schedule'],
     ['#settings', 'settings', 'Settings'],
     ['#settings/sources', 'settings', 'Settings'],
+    ['#settings/models', 'settings', 'Settings'],
     ['#logs', 'logs', 'Logs'],
     ['#logs/run/2026-12-21_2239', 'logs-run', 'Logs'],
     ['#logs/step/run/1a-budget.md', 'logs-step', 'Logs']
@@ -47,9 +49,10 @@ describe('parseHash', () => {
     expect(parseHash(hash)).toMatchObject({ id: 'prompts', section: 'prompts', unknown: false, params });
   });
 
-  it('names the section of Settings › Sources, and no other', () => {
+  it('names the addressed Settings section, and no other', () => {
     expect(parseHash('#settings').params).toEqual({});
     expect(parseHash('#settings/sources')).toMatchObject({ section: 'settings', params: { section: 'sources' } });
+    expect(parseHash('#settings/models')).toMatchObject({ section: 'settings', params: { section: 'models' } });
     expect(parseHash('#settings/nope')).toMatchObject({ id: 'tonight', unknown: true });
   });
 
@@ -81,6 +84,30 @@ describe('parseHash', () => {
 });
 
 describe('createHashRouter', () => {
+  it('keeps the LLM models address through reload and Back and Forward', async () => {
+    window.history.replaceState(null, '', '/#tonight');
+    await visit('#runs', '#settings/models', '#settings/sources');
+    const seen: Array<{ hash: string; section?: string }> = [];
+    let router = createHashRouter(window);
+    let stop = router.subscribe((route) => seen.push({ hash: route.hash, section: route.params.section }));
+    router.start();
+    expect(seen.at(-1)).toEqual({ hash: '#settings/sources', section: 'sources' });
+
+    await goBack();
+    expect(seen.at(-1)).toEqual({ hash: '#settings/models', section: 'models' });
+    router.stop();
+    stop();
+
+    router = createHashRouter(window);
+    stop = router.subscribe((route) => seen.push({ hash: route.hash, section: route.params.section }));
+    router.start();
+    expect(seen.at(-1)).toEqual({ hash: '#settings/models', section: 'models' });
+    await goForward();
+    expect(seen.at(-1)).toEqual({ hash: '#settings/sources', section: 'sources' });
+    router.stop();
+    stop();
+  });
+
   it('normalizes an unknown address and publishes hash changes', async () => {
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     window.history.replaceState(null, '', '/night/#unknown');

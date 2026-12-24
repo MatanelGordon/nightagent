@@ -1,21 +1,39 @@
 <script lang="ts">
-  import { removeModel, type Model, type ModelList, type ModelMutation } from '../../lib/models';
+  import { ModelClientError, removeModel, type Model, type ModelList, type ModelMutation } from '../../lib/models';
   import Dialog from '../../lib/ui/Dialog.svelte';
-  import { modelProblem } from './model-utils';
+  import { modelChangeNote, modelProblem } from './model-utils';
 
   export let list: ModelList;
   export let model: Model;
   export let onclose: () => void;
-  export let onremoved: (result: ModelMutation) => void | Promise<void>;
+  export let onreload: () => Promise<ModelList>;
+  export let onremoved: (result: ModelMutation | null, note: string) => void | Promise<void>;
 
   let busy = false;
   let error = '';
+  let etag = list.etag;
+
+  async function reread() {
+    try {
+      const before = model;
+      const latest = await onreload();
+      const live = latest.items.find((item) => item.id === before.id);
+      etag = latest.etag;
+      if (!live) { await onremoved(null, `${before.name} was already removed.`); return; }
+      model = live;
+      error = `Not removed: the models changed elsewhere. ${modelChangeNote(before, live, latest)} Look again, then confirm.`;
+    } catch (reason) { error = `Not removed: the models changed elsewhere, and they could not be read again: ${modelProblem(reason)}.`; }
+  }
 
   async function remove() {
     if (busy) return;
     busy = true; error = '';
-    try { await onremoved(await removeModel(model.id, list.etag)); }
-    catch (reason) { error = `Not removed: ${modelProblem(reason)}.`; }
+    try { await onremoved(await removeModel(model.id, etag), `${model.name} was removed.`); }
+    catch (reason) {
+      const code = reason instanceof ModelClientError ? reason.code : '';
+      if (code === 'revision_changed' || code === 'precondition_required' || code === 'not_found') await reread();
+      else error = `Not removed: ${modelProblem(reason)}.`;
+    }
     finally { busy = false; }
   }
 </script>

@@ -1,13 +1,16 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { dismiss, notices } from '../../lib/notices';
 import ModelsSettings from './ModelsSettings.svelte';
-import { MASK, lab, modelService, night } from './model-test-data';
+import { MASK, json, lab, modelService, night } from './model-test-data';
 
 let server: ReturnType<typeof modelService>;
 const user = userEvent.setup();
 
 beforeEach(() => {
+  get(notices).forEach((notice) => dismiss(notice.id));
   server = modelService();
   vi.stubGlobal('fetch', server.fetcher);
 });
@@ -66,12 +69,120 @@ describe('the model sheet', () => {
     expect(await screen.findByText('Backup')).toBeVisible();
   });
 
+  it('keeps numeric text intact, restores defaults on empty, and sends numbers', async () => {
+    const sheet = await editLab();
+    await user.click(within(sheet).getByText('Limits'));
+    const temperature = within(sheet).getByRole('spinbutton', { name: 'Temperature' });
+    await user.clear(temperature);
+    await user.type(temperature, '0.5');
+    expect(temperature).toHaveValue(0.5);
+    const context = within(sheet).getByRole('spinbutton', { name: 'Context window' });
+    await user.clear(context);
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(server.state.requests.find((request) => request.method === 'PUT')?.body).toMatchObject({
+      fields: { temperature: 0.5, context_window: 64000 }
+    }));
+  });
+
+  it('does not count restored numeric text as a change', async () => {
+    const sheet = await editLab();
+    await user.click(within(sheet).getByText('Limits'));
+    const save = within(sheet).getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    const temperature = within(sheet).getByRole('spinbutton', { name: 'Temperature' });
+    await user.clear(temperature);
+    await user.type(temperature, '0.4');
+    expect(save).toBeDisabled();
+    expect(within(sheet).getByText('No changes')).toBeVisible();
+  });
+
+  it('keeps a typed draft over an edited model and a use moved elsewhere, then retries with the new revision', async () => {
+    const remote = { ...lab, id: 'remote', name: 'Remote', uses: ['logs'] };
+    server.state.once['PUT models/lab'] = [() => {
+      server.state.list = {
+        ...server.state.list, etag: '"models-two"',
+        items: [{ ...night, name: 'Night elsewhere', uses: ['report'] }, { ...lab, name: 'Lab elsewhere' }, remote]
+      };
+      return json({ error: 'The models changed elsewhere.', code: 'revision_changed' }, 412);
+    }];
+    const sheet = await editLab();
+    const name = within(sheet).getByRole('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.type(name, 'My Lab');
+    await user.click(within(sheet).getByRole('checkbox', { name: 'Logs inquiry' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(/models changed elsewhere.*still here/i);
+    await user.click(within(sheet).getByRole('button', { name: 'Reload and keep my changes' }));
+
+    expect(name).toHaveValue('My Lab');
+    expect(await within(sheet).findByRole('status')).toHaveTextContent(/Lab is now Lab elsewhere.*Different: Name/i);
+    expect(within(sheet).getByText('Moves Logs inquiry from Remote.')).toBeVisible();
+    expect(screen.getByText('Night elsewhere')).toBeVisible();
+    expect(screen.getByText('Remote')).toBeVisible();
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(server.state.requests.filter((request) => request.method === 'PUT').at(-1)).toMatchObject({
+      etag: '"models-two"', body: { name: 'My Lab', uses: ['logs'] }
+    }));
+  });
+
+  it('keeps the draft but cannot overwrite a model removed elsewhere', async () => {
+    server.state.once['PUT models/lab'] = [() => {
+      server.state.list = { ...server.state.list, etag: '"models-two"', items: [{ ...night }] };
+      return json({ error: 'If-Match is required.', code: 'precondition_required' }, 428);
+    }];
+    const sheet = await editLab();
+    const name = within(sheet).getByRole('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.type(name, 'My Lab');
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Reload and keep my changes' }));
+
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent(/removed elsewhere.*can no longer be saved.*still here/i);
+    expect(name).toHaveValue('My Lab');
+    expect(within(sheet).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Edit Lab' })).toBeNull();
+  });
+
   it('removes a model with the current revision', async () => {
     const sheet = await editLab();
     await user.click(within(sheet).getByRole('button', { name: 'Remove this model…' }));
     await user.click(within(screen.getByRole('alertdialog', { name: 'Remove Lab?' })).getByRole('button', { name: 'Remove model' }));
     await waitFor(() => expect(server.state.requests.find((request) => request.method === 'DELETE')).toMatchObject({ path: 'models/lab', etag: '"models-one"' }));
     expect(screen.queryByText('Lab')).toBeNull();
+  });
+
+  it('reads an unrelated model change after a remove conflict and confirms with the new revision', async () => {
+    server.state.once['DELETE models/lab'] = [() => {
+      server.state.list = { ...server.state.list, etag: '"models-two"', items: [{ ...night, name: 'Night elsewhere' }, lab] };
+      return json({ error: 'If-Match is required.', code: 'precondition_required' }, 428);
+    }];
+    const sheet = await editLab();
+    await user.click(within(sheet).getByRole('button', { name: 'Remove this model…' }));
+    const confirmation = screen.getByRole('alertdialog', { name: 'Remove Lab?' });
+    await user.click(within(confirmation).getByRole('button', { name: 'Remove model' }));
+
+    expect(await within(confirmation).findByRole('alert')).toHaveTextContent(/models changed elsewhere.*Lab itself is as before.*confirm/i);
+    expect(screen.getByText('Night elsewhere')).toBeVisible();
+    await user.click(within(confirmation).getByRole('button', { name: 'Remove model' }));
+    await waitFor(() => expect(server.state.requests.filter((request) => request.method === 'DELETE').at(-1)?.etag).toBe('"models-two"'));
+    expect(screen.queryByRole('alertdialog', { name: 'Remove Lab?' })).toBeNull();
+  });
+
+  it('closes a remove confirmation when the model was already removed elsewhere', async () => {
+    server.state.once['DELETE models/lab'] = [() => {
+      server.state.list = { ...server.state.list, etag: '"models-two"', items: [{ ...night }] };
+      return json({ error: 'The models changed elsewhere.', code: 'revision_changed' }, 412);
+    }];
+    const sheet = await editLab();
+    await user.click(within(sheet).getByRole('button', { name: 'Remove this model…' }));
+    await user.click(within(screen.getByRole('alertdialog', { name: 'Remove Lab?' })).getByRole('button', { name: 'Remove model' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(get(notices)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ tone: 'success', text: 'Lab was already removed.' })
+    ]));
+    expect(screen.queryByRole('button', { name: 'Edit Lab' })).toBeNull();
   });
 
   it('keeps action errors inside the open sheet and can remove a model', async () => {
@@ -85,5 +196,13 @@ describe('the model sheet', () => {
     await user.click(within(confirmation).getByRole('button', { name: 'Remove model' }));
     expect(await within(confirmation).findByRole('alert')).toHaveTextContent('The model is locked');
     expect(sheet).toBeVisible();
+  });
+
+  it('disables removal when the environment owns the model', async () => {
+    server.state.list.items = [{ ...lab, environment: { model: 'NIGHTAGENT_MODEL_LAB_MODEL' } }, night];
+    const sheet = await editLab();
+    const remove = within(sheet).getByRole('button', { name: 'Remove this model…' });
+    expect(remove).toBeDisabled();
+    expect(remove.parentElement).toHaveTextContent('Set by NIGHTAGENT_MODEL_LAB_MODEL');
   });
 });

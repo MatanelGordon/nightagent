@@ -26,6 +26,7 @@ describe('LLM models settings', () => {
     expect(within(list).getByText(/vllm\.example:8000/)).toBeVisible();
     expect(within(list).getByText('Used for: Report generation')).toBeVisible();
     expect(screen.getByText('No model is used for Logs inquiry. Ask is off.')).toBeVisible();
+    expect(screen.queryByText('Connections used to write reports and answer questions about logs.')).toBeNull();
   });
 
   it('says which use moves before save and names the move in the notice after save', async () => {
@@ -38,9 +39,25 @@ describe('LLM models settings', () => {
     await user.click(within(sheet).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit Lab' })).toBeNull());
     expect(get(notices)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ tone: 'success', text: 'Lab was saved. Moves Report generation from Night Qwen.' })
+      expect.objectContaining({ tone: 'success', text: 'Lab was saved. Moved Report generation from Night Qwen.' })
     ]));
     expect(server.state.requests.find((request) => request.method === 'PUT')).toMatchObject({ path: 'models/lab', etag: '"models-one"' });
+  });
+
+  it('uses the trimmed submitted name in the request and success notice', async () => {
+    const user = userEvent.setup();
+    render(ModelsSettings);
+    await user.click(await screen.findByRole('button', { name: 'Edit Lab' }));
+    const sheet = screen.getByRole('dialog', { name: 'Edit Lab' });
+    const name = within(sheet).getByRole('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.type(name, '  Renamed Lab  ');
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(server.state.requests.find((request) => request.method === 'PUT')?.body.name).toBe('Renamed Lab'));
+    expect(get(notices)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ tone: 'success', text: 'Renamed Lab was saved.' })
+    ]));
   });
 
   it('reports both consequences when no model has either use', async () => {

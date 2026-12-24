@@ -17,7 +17,8 @@
   let draft: SettingsValues = {};
   let saved: SettingsValues = {};
   const addressed = () => {
-    const wanted = /^#\/?settings\/(sources|models)$/.exec(window.location.hash)?.[1];
+    const route = parseHash(window.location.hash);
+    const wanted = route.id === 'settings' ? route.params.section : undefined;
     return wanted === 'sources' || wanted === 'models' ? wanted : 'schedule';
   };
   let section: SectionID = addressed();

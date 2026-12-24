@@ -43,7 +43,7 @@
     <input {id} class="mt-2 size-5" aria-label={field.label} aria-invalid={!!error} aria-describedby={described} data-problem={!!error} type="checkbox" checked={value === true} disabled={locked} on:change={(event) => onchange(event.currentTarget.checked)}>
   {:else}
     <div class="mt-1 flex items-center gap-2">
-      <input {id} class="input min-w-0 flex-1 font-mono" aria-label={field.label} type={field.secret ? 'password' : field.type === 'number' || field.type === 'decimal' ? 'number' : 'text'} step={field.type === 'decimal' ? 'any' : undefined} autocomplete={field.secret ? 'new-password' : 'off'} placeholder={field.secret && saved ? 'New value' : undefined} value={String(value)} disabled={locked} aria-invalid={!!error} aria-describedby={described} data-problem={!!error} on:input={(event) => onchange(field.type === 'number' || field.type === 'decimal' ? Number(event.currentTarget.value) : event.currentTarget.value)}>
+      <input {id} class="input min-w-0 flex-1 font-mono" aria-label={field.label} type={field.secret ? 'password' : field.type === 'number' || field.type === 'decimal' ? 'number' : 'text'} step={field.type === 'decimal' ? 'any' : undefined} autocomplete={field.secret ? 'new-password' : 'off'} placeholder={field.secret && saved ? 'New value' : undefined} value={String(value)} disabled={locked} aria-invalid={!!error} aria-describedby={described} data-problem={!!error} on:input={(event) => onchange(event.currentTarget.value)}>
       {#if field.secret && saved}<button type="button" class="btn-quiet flex-none" on:click={() => setSecret(secretMask)}>Keep the old one</button>{/if}
     </div>
   {/if}

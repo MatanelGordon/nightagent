@@ -40,6 +40,16 @@ func TestModelHelp(t *testing.T) {
 	for _, kind := range modelKinds {
 		for _, field := range kind.Fields {
 			usefulDescription(t, field.Label, field.Help)
+			switch field.Key {
+			case "model":
+				if field.Help != "The name the endpoint expects, such as qwen/qwen3." {
+					t.Errorf("model help = %q", field.Help)
+				}
+			case "temperature":
+				if field.Help != "From 0 to 2." {
+					t.Errorf("temperature help = %q", field.Help)
+				}
+			}
 		}
 	}
 }

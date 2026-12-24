@@ -4,12 +4,12 @@ export const MASK = '••••••••';
 
 export const fields: ModelField[] = [
   { key: 'url', label: 'URL', help: 'Include http:// or https:// and any API base path.', type: 'url', default: '', required: true },
-  { key: 'model', label: 'Model ID', help: 'The endpoint name, such as qwen/qwen3.', type: 'text', default: '', required: true },
+  { key: 'model', label: 'Model ID', help: 'The name the endpoint expects, such as qwen/qwen3.', type: 'text', default: '', required: true },
   { key: 'token', label: 'Token', help: 'Leave empty when no bearer credential is needed. A saved secret stays masked.', type: 'text', default: '', secret: true },
   { key: 'context_window', label: 'Context window', help: 'Tokens available to input and output together.', type: 'number', default: 64000 },
   { key: 'reserved_output', label: 'Reserved output', help: 'Tokens held back for the response.', type: 'number', default: 4096 },
   { key: 'reasoning_effort', label: 'Reasoning effort', help: 'Empty uses the provider default.', type: 'choice', choices: ['', 'low', 'medium', 'high'], default: '' },
-  { key: 'temperature', label: 'Temperature', help: 'Use a value from 0 to 2.', type: 'decimal', default: 0.2 },
+  { key: 'temperature', label: 'Temperature', help: 'From 0 to 2.', type: 'decimal', default: 0.2 },
   { key: 'request_timeout', label: 'Request timeout', help: 'How long one call may take.', type: 'duration', default: '2m' },
   { key: 'chars_per_token', label: 'Characters per token', help: 'Used to estimate prompt size before sending.', type: 'decimal', default: 3 }
 ];
@@ -37,12 +37,19 @@ export function json(value: unknown, status = 200): Response {
 }
 
 export function modelService(initial: Model[] = [night, lab]) {
-  const state = { list: modelList(initial.map((item) => structuredClone(item))), requests: [] as Array<{ method: string; path: string; body: Record<string, unknown>; etag: string }> };
+  type Handler = () => Response | Promise<Response>;
+  const state = {
+    list: modelList(initial.map((item) => structuredClone(item))),
+    requests: [] as Array<{ method: string; path: string; body: Record<string, unknown>; etag: string }>,
+    once: {} as Record<string, Handler[]>
+  };
   const fetcher = async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const path = new URL(String(input), 'http://night.test').pathname.replace(/^.*\/api\//, '');
     const method = init.method ?? 'GET';
     const body = init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
     state.requests.push({ method, path, body, etag: new Headers(init.headers).get('If-Match') ?? '' });
+    const handler = state.once[`${method} ${path}`]?.shift();
+    if (handler) return handler();
     if (method === 'GET' && path === 'models') return json(state.list);
     if (method === 'POST' && path === 'models/test') return json({ ok: true, message: 'The model answered successfully.', latency_ms: 42, test_id: 'model-pass' });
     if ((method === 'POST' && path === 'models') || (method === 'PUT' && path.startsWith('models/'))) {

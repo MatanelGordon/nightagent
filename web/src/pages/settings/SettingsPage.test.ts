@@ -81,6 +81,49 @@ describe('SettingsPage', () => {
     }
     expect(within(panel).queryByRole('textbox', { name: 'Server URL' })).toBeNull();
     expect(window.location.hash).toBe('#settings/models');
+    expect(within(panel).getAllByText('Connections used for reports and questions about logs.')).toHaveLength(1);
+  });
+
+  it('does not send hidden report connection values after a model changes', async () => {
+    const user = userEvent.setup();
+    const writes: Array<{ path: string; body: Record<string, unknown> }> = [];
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname;
+      const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+      if (init?.method === 'PUT') writes.push({ path, body });
+      if (path.endsWith('/api/models') && (!init?.method || init.method === 'GET')) return new Response(JSON.stringify({
+        etag: '"models-one"', saved_in: 'nightagent.yaml',
+        kinds: [{ name: 'openai', label: 'OpenAI-compatible endpoint', fields: [] }],
+        uses: [{ name: 'report', label: 'Report generation' }, { name: 'logs', label: 'Logs inquiry' }],
+        items: [{ id: 'lab', kind: 'openai', name: 'Lab', uses: [], fields: {}, builtin: false, environment: {} }]
+      }), { headers: { 'Content-Type': 'application/json' } });
+      if (path.endsWith('/api/models/lab') && init?.method === 'PUT') return new Response(JSON.stringify({
+        etag: '"models-two"', moved: [],
+        items: [{ id: 'lab', kind: 'openai', name: String(body.name), uses: [], fields: {}, builtin: false, environment: {} }]
+      }), { headers: { 'Content-Type': 'application/json' } });
+      if (path.endsWith('/api/settings') && init?.method === 'PUT') {
+        const report = body.report as Record<string, unknown> | undefined;
+        return new Response(JSON.stringify({
+          values: { ...values, report: { ...values.report, ...report } }, environment: {}, harness_presets: [], restart_required: false
+        }), { headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ values, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
+    });
+    window.location.hash = '#settings/models';
+    render(SettingsPage);
+    await user.click(await screen.findByRole('button', { name: 'Edit Lab' }));
+    const modelName = screen.getByRole('textbox', { name: 'Name' });
+    await user.clear(modelName);
+    await user.type(modelName, 'Lab two');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit Lab' })).toBeNull());
+
+    const parallel = screen.getByRole('spinbutton', { name: 'Reports at the same time' });
+    await user.clear(parallel);
+    await user.type(parallel, '3');
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(writes.find((write) => write.path.endsWith('/api/settings'))?.body).toEqual({ report: { parallel: 3 } }));
   });
 
   it('opens on Sources at its address, and leaves that address with the section', async () => {

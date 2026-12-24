@@ -3,6 +3,26 @@ import { MODEL_SECRET_MASK, type Model, type ModelDraft, type ModelField, type M
 export const cloneModel = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
+const numeric = (field: ModelField) => field.type === 'number' || field.type === 'decimal';
+
+function normalizedField(field: ModelField, value: unknown): unknown {
+  if (!numeric(field)) return value;
+  if (String(value ?? '').trim() === '') return field.default;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : value;
+}
+
+export function submittedModel(draft: ModelDraft, list: ModelList): ModelDraft {
+  const fields = list.kinds.find((item) => item.name === draft.kind)?.fields ?? [];
+  return {
+    ...draft,
+    fields: {
+      ...draft.fields,
+      ...Object.fromEntries(fields.filter(numeric).map((field) => [field.key, normalizedField(field, draft.fields[field.key])]))
+    }
+  };
+}
+
 export function modelDraft(model: Model): ModelDraft {
   const { builtin: _builtin, environment: _environment, ...draft } = cloneModel(model);
   return draft;
@@ -24,6 +44,11 @@ export function modelProblems(draft: ModelDraft, baseline: ModelDraft, list: Mod
   else if (isNew && list.items.some((item) => item.id === draft.id)) problems.id = 'A model with this ID already exists.';
   for (const field of list.kinds.find((item) => item.name === draft.kind)?.fields ?? []) {
     const value = String(draft.fields[field.key] ?? '').trim();
+    if (numeric(field)) {
+      if (!value && field.default === undefined) problems[field.key] = `${field.label} is needed.`;
+      else if (value && !Number.isFinite(Number(value))) problems[field.key] = 'Enter a number.';
+      continue;
+    }
     if (value) continue;
     if (field.secret && baseline.fields[field.key] === MODEL_SECRET_MASK && !cleared[field.key]) problems[field.key] = 'Type the new value, or keep the old one.';
     else if (field.required) problems[field.key] = `${field.label} is needed.`;
@@ -62,9 +87,46 @@ export function moveSentence(moves: ModelMove[], before: ModelList): string {
   return `Moves ${parts.join(' and ')}.`;
 }
 
+export function movedSentence(moves: ModelMove[], before: ModelList): string {
+  return moveSentence(moves, before).replace(/^Moves /, 'Moved ');
+}
+
 export function plannedMoves(draft: ModelDraft, list: ModelList): ModelMove[] {
   return list.uses.flatMap((use) => draft.uses.includes(use.name)
     ? list.items.filter((item) => item.id !== draft.id && item.uses.includes(use.name)).map((item) => ({ use: use.name, from: item.id })) : []);
 }
 
-export const modelChanged = (left: ModelDraft, right: ModelDraft): boolean => !same(left, right);
+export const modelChanged = (left: ModelDraft, right: ModelDraft, list: ModelList): boolean =>
+  !same(submittedModel(left, list), submittedModel(right, list));
+
+export function mergeModelDraft(base: ModelDraft, typed: ModelDraft, live: Model, list: ModelList): ModelDraft {
+  const fields = list.kinds.find((item) => item.name === live.kind)?.fields ?? [];
+  const field = (key: string, value: unknown) => normalizedField(fields.find((item) => item.key === key) ?? { key, label: key, help: '', type: '', default: undefined }, value);
+  const next = modelDraft(live);
+  const value = (key: keyof ModelDraft) => live.environment[String(key)] || same(base[key], typed[key]) ? next[key] : typed[key];
+  return {
+    ...next,
+    name: value('name') as string,
+    uses: value('uses') as string[],
+    fields: Object.fromEntries(Object.entries(next.fields).map(([key, now]) => [
+      key,
+      live.environment[key] || same(field(key, base.fields[key]), field(key, typed.fields[key])) ? now : typed.fields[key]
+    ]))
+  };
+}
+
+export function modelChangeNote(before: Model, after: Model, list: ModelList): string {
+  const fields = [...new Set([before.kind, after.kind])].flatMap((name) => list.kinds.find((item) => item.name === name)?.fields ?? []);
+  const labels = [
+    ...([['name', 'Name'], ['kind', 'Kind'], ['uses', 'Used for']] as const)
+      .filter(([key]) => !same(before[key], after[key])).map(([, label]) => label),
+    ...fields.filter((field) => !same(normalizedField(field, before.fields[field.key]), normalizedField(field, after.fields[field.key]))).map((field) => field.label)
+  ];
+  if (!labels.length) return `${after.name} itself is as before.`;
+  return `${before.name} is now ${after.name}. Different: ${[...new Set(labels)].join(', ')}.`;
+}
+
+export function modelDeleteVariable(model: Model): string {
+  const keys = model.builtin ? ['url', 'model', 'token'] : Object.keys(model.environment);
+  return keys.map((key) => model.environment[key]).find(Boolean) ?? '';
+}
