@@ -17,8 +17,8 @@ beforeAll(() => {
 
 describe('database parts', () => {
   it('matches legacy time, source, range, and filter helpers', () => {
-    const range = { from: '2026-12-18T01:02:03Z', to: 1797552000123, app: true, steps: ['run/a.md'], allSteps: false };
-    const sources = { app: true, steps: ['run/a.md', 'run/a.md'], allSteps: false };
+    const range = { from: '2026-12-18T01:02:03Z', to: 1797552000123, app: true, ui: true, steps: ['run/a.md'], allSteps: false };
+    const sources = { app: true, ui: true, steps: ['run/a.md', 'run/a.md'], allSteps: false };
     const filter = { levels: ['error', "w'arn"], events: ['step.failed'], run: 'r', step: 'a.md', text: 'Needle', from: 10.2, to: 20.2 };
     for (const value of [null, '', 0, 1797552000123, '2026-12-18T01:02:03Z']) {
       expect(timeOf(value)).toBe(legacy.timeOf(value as never));
@@ -37,6 +37,18 @@ describe('database parts', () => {
     expect(rangeFrom(range, range.from)).toEqual(legacy.rangeFrom(range as never, range.from as never));
     expect(viewOf(filter)).toEqual(legacy.viewOf(filter as never));
     expect(sqlOf(filter)).toBe(legacy.sqlOf(filter as never));
+  });
+
+  it('keeps app and UI as separate choices on one app cursor', () => {
+    const range = { from: 0, to: 3000, app: false, ui: true, steps: [], allSteps: false };
+    const sources = chosen(range);
+    expect(sources).toEqual({ app: false, ui: true, steps: [], allSteps: false });
+    expect(coversRange(sources, range)).toBe(true);
+    expect(coversRange(chosen({ app: true }), range)).toBe(false);
+    expect(rangeQuery(range, chosen({ app: true }), [], null)).not.toContain('ui=');
+    expect(rangeQuery(range, sources, ['a:file:10'], null)).toContain('ui=1');
+    expect(rangeQuery(range, sources, ['a:file:10'], null)).not.toContain('app=1');
+    expect(new URLSearchParams(rangeQuery(range, sources, ['a:file:10'], null)).getAll('after')).toEqual(['a:file:10']);
   });
 
   it('adds D13 session filtering without changing SQL quoting', () => {

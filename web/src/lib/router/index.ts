@@ -73,14 +73,20 @@ function tonight(unknown: boolean): Route {
 export function parseHash(hash: string): Route {
   const raw = hash.replace(/^#\/?/, '');
   if (raw === '') return tonight(false);
+  const queryAt = raw.indexOf('?');
+  const path = queryAt < 0 ? raw : raw.slice(0, queryAt);
+  if (queryAt >= 0 && path !== 'logs') return tonight(true);
   for (const definition of definitions) {
-    const match = definition.pattern.exec(raw);
+    const match = definition.pattern.exec(path);
     if (!match) continue;
     const params: Record<string, string> = {};
     try {
       definition.params?.forEach((name, index) => {
         if (match[index + 1] !== undefined) params[name] = decodeURIComponent(match[index + 1]);
       });
+      if (queryAt >= 0) {
+        new URLSearchParams(raw.slice(queryAt + 1)).forEach((value, name) => { params[name] = value; });
+      }
     } catch {
       return tonight(true);
     }

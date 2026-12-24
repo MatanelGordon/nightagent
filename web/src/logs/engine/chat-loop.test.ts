@@ -46,7 +46,7 @@ describe('chat loop', () => {
     expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body))).toMatchObject({ kind: 'action', question: 'What happened?', lookups_left: 7 });
   });
 
-  it('names the source column when a query fails', async () => {
+  it('names the origin and source columns when a query fails', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({ action: 'sql', sql: 'select origin from logs' }))
       .mockResolvedValueOnce(Response.json({ action: 'answer', note: '' }))
@@ -58,7 +58,7 @@ describe('chat loop', () => {
       return answers(sql, options);
     });
     await loop.start('Which source?', view, []).finished;
-    expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body)).results).toMatch(/logs\([^)]*\bref, source\)/);
+    expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body)).results).toMatch(/logs\([^)]*\bref, origin, source\)/);
   });
 
   it('retries busy and oversized calls without spending the answer call', async () => {

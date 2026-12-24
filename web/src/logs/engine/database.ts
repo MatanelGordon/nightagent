@@ -184,8 +184,15 @@ export class LogsDatabase implements LogsDB {
   private noteSources(sources: Required<LogSources>): void {
     const names = new Set(this.state.sources);
     if (sources.app) names.add('app');
+    if (sources.ui) names.add('ui');
     for (const step of sources.steps) names.add(step);
-    for (const source of Object.keys(this.last)) names.add(source);
+    for (const source of Object.keys(this.last)) {
+      if (source !== 'app') names.add(source);
+      else {
+        if (this.state.range?.app) names.add('app');
+        if (this.state.range?.ui) names.add('ui');
+      }
+    }
     this.state.sources = [...names];
   }
 
@@ -281,7 +288,7 @@ export class LogsDatabase implements LogsDB {
       result.reason ||= failure.kind === 'memory' ? 'memory' : 'error';
       result.message ||= failure.message;
     }
-    this.noteSources({ app: false, steps: [], allSteps: false });
+    this.noteSources({ app: false, ui: false, steps: [], allSteps: false });
     const loaded = mode === 'whole' ? { complete: result.complete, moreFrom: result.moreFrom, reason: result.reason, message: result.message }
       : mode === 'part' ? joined(this.state, result) : {};
     Object.assign(this.state, loaded, { note: result.note || this.state.note, loading: false });
@@ -354,11 +361,12 @@ export class LogsDatabase implements LogsDB {
       if (whole) Object.assign(this.state, full);
       return answer({ ...full, rows: 0 }, false);
     }
-    const after = Object.entries(this.last).filter(([source]) => source === 'app' ? wanted.app : wanted.allSteps || wanted.steps.includes(source)).map(([, ref]) => ref);
+    const after = Object.entries(this.last).filter(([source]) => source === 'app' ? wanted.app || wanted.ui : wanted.allSteps || wanted.steps.includes(source)).map(([, ref]) => ref);
     const result = await this.stream(rangeQuery(this.state.range, wanted, after, left), load, onProgress);
     const added = load === this.state.load && (result.rows > 0 || result.ended);
     if (added) {
       this.state.range.app ||= wanted.app;
+      this.state.range.ui ||= wanted.ui;
       this.state.range.allSteps ||= wanted.allSteps;
       this.state.range.steps = [...new Set([...(this.state.range.steps || []), ...wanted.steps])];
       this.noteSources(wanted);

@@ -20,8 +20,9 @@
   };
   let preset = presetOf(value);
   let start = wallOf(value.from, value.zone || 'UTC');
-  let end = value.preset === 'day' ? '' : wallOf(value.to, value.zone || 'UTC');
+  let end = wallOf(value.to, value.zone || 'UTC');
   let localSystem = Boolean(value.app);
+  let localUI = Boolean(value.ui);
   let localAgent = Boolean(value.allSteps);
   let lastValue = value;
   let validation = '';
@@ -31,23 +32,27 @@
     lastValue = value;
     preset = presetOf(value);
     start = wallOf(value.from, zone);
-    end = value.preset === 'day' ? '' : wallOf(value.to, zone);
+    end = wallOf(value.to, zone);
     localSystem = Boolean(value.app);
+    localUI = Boolean(value.ui);
     localAgent = Boolean(value.allSteps);
   }
   $: system = localSystem;
+  $: ui = localUI;
   $: agent = localAgent;
+  $: selectedSources = Number(system) + Number(ui) + Number(agent);
 
-  function emit(next: Partial<LogRange>) { onchange({ ...value, ...next }); }
+  function emit(next: Partial<LogRange>) { onchange({ ...value, preset, ...next }); }
 
   function choosePreset(next: string) {
     preset = next;
+    validation = '';
     if (next === 'custom') return;
     if (next === 'run' && lastRun) {
       emit({ ...lastRun, steps: [], preset: next });
       return;
     }
-    const duration = next === 'hour' ? 3_600_000 : next === 'week' ? 7 * DAY : DAY;
+    const duration = next === 'quarter' ? 15 * 60_000 : next === 'hour' ? 3_600_000 : next === 'six-hours' ? 6 * 3_600_000 : next === 'week' ? 7 * DAY : DAY;
     const to = Date.now();
     emit({ from: to - duration, to: next === 'day' ? null : to, preset: next });
   }
@@ -62,11 +67,13 @@
     emit({ from, to, preset: 'custom' });
   }
 
-  function source(name: 'system' | 'agent') {
-    if (name === 'system' && system && !agent || name === 'agent' && agent && !system) return;
+  function source(name: 'system' | 'ui' | 'agent') {
+    const current = name === 'system' ? system : name === 'ui' ? ui : agent;
+    if (current && selectedSources === 1) return;
     if (name === 'system') localSystem = !system;
+    else if (name === 'ui') localUI = !ui;
     else localAgent = !agent;
-    emit({ app: localSystem, allSteps: localAgent });
+    emit({ app: localSystem, ui: localUI, allSteps: localAgent });
   }
 
   function setZone(next: string) {
@@ -75,26 +82,27 @@
   }
 </script>
 
-<div data-area="range" class="grid w-full grid-cols-2 gap-px rounded-ctl border border-line-strong bg-line tab:grid-cols-[auto_minmax(0,1fr)] desk:flex desk:w-auto" role="group" aria-label="Time range and sources">
+<div data-area="range" class="grid w-full grid-cols-3 gap-px rounded-ctl border border-line-strong bg-line tab:grid-cols-[minmax(0,1fr)_auto] desk:flex desk:w-auto" role="group" aria-label="Time range and sources">
   <label class="sr-only" for="logs-range">Range</label>
-  <span class="relative col-span-2 tab:col-span-1">
+  <span class="relative col-span-3 min-w-44 tab:col-span-1">
     <Icon name="calendar" size="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted" />
-    <select id="logs-range" data-log="preset" aria-label="Range" value={preset} on:change={(event) => choosePreset(event.currentTarget.value)} class="h-11 w-full appearance-none rounded-t-[5px] bg-ink-950 pl-9 pr-8 font-medium text-fg hover:bg-ink-800 tab:h-9 tab:rounded-l-[5px] tab:rounded-r-none">
-      <option value="hour">Last hour</option><option value="day">Last 24 hours</option><option value="week">Last 7 days</option>{#if lastRun}<option value="run">Last run</option>{/if}<option value="custom">Custom range</option>
+    <select id="logs-range" data-log="preset" aria-label="Range" value={preset} on:change={(event) => choosePreset(event.currentTarget.value)} class="h-11 w-full appearance-none rounded-t-[5px] bg-ink-950 pl-9 pr-14 font-medium text-fg hover:bg-ink-800 tab:h-9 tab:rounded-l-[5px] tab:rounded-r-none">
+      <option value="quarter">Last 15 minutes</option><option value="hour">Last hour</option><option value="six-hours">Last 6 hours</option><option value="day">Last 24 hours</option><option value="week">Last 7 days</option>{#if lastRun}<option value="run">Last run</option>{/if}<option value="custom">Custom…</option>
     </select>
+    <span class="absolute right-1 top-1/2 z-20 -translate-y-1/2"><TimeZone id="tz-logs" mode="display" value={zone} {zones} onchange={setZone} /></span>
   </span>
-  <div class="col-span-2 flex h-11 min-w-0 items-center gap-1.5 bg-ink-950 px-2 tab:col-span-1 tab:h-9">
+  {#if preset === 'custom'}<div class="col-span-3 flex h-11 min-w-0 items-center gap-1.5 bg-ink-950 px-2 tab:col-span-2 tab:h-9 desk:order-last">
     <label class="sr-only" for="logs-start">Start</label>
     <input id="logs-start" data-log="from" aria-label="Start" aria-describedby="logs-range-said" aria-invalid={validation ? 'true' : undefined} type="datetime-local" bind:value={start} on:input={typed} class="h-7 min-w-0 flex-1 rounded bg-transparent px-1 font-mono text-[12px] text-fg hover:bg-ink-800 focus:bg-ink-800 tab:w-[132px] tab:flex-none" />
     <Icon name="arrow" size="size-3.5 text-faint" />
     <label class="sr-only" for="logs-end">End</label>
     <input id="logs-end" data-log="to" aria-label="End" aria-describedby="logs-range-said" aria-invalid={validation ? 'true' : undefined} type="datetime-local" bind:value={end} on:input={typed} placeholder="now" class="h-7 min-w-0 flex-1 rounded bg-transparent px-1 font-mono text-[12px] text-fg hover:bg-ink-800 focus:bg-ink-800 tab:w-[132px] tab:flex-none" />
-    <TimeZone id="tz-logs" mode="display" value={zone} {zones} onchange={setZone} />
+  </div>{/if}
+  <div role="group" aria-label="Sources" class="col-span-3 grid grid-cols-3 gap-px tab:col-span-1 tab:col-start-2 tab:row-start-1 desk:flex">
+    <button type="button" data-source="system" aria-pressed={system} aria-disabled={system && selectedSources === 1 ? 'true' : undefined} title={system && selectedSources === 1 ? 'At least one source stays on' : "NightAgent's own records"} on:click={() => source('system')} class="group flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-bl-[5px] bg-ink-950 px-3 text-faint hover:bg-ink-800 aria-pressed:bg-ink-700 aria-pressed:text-fg tab:h-9 desk:rounded-bl-none"><Icon name="tonight" size="size-3.5 group-aria-pressed:text-accent" />System</button>
+    <button type="button" data-source="ui" aria-pressed={ui} aria-disabled={ui && selectedSources === 1 ? 'true' : undefined} title={ui && selectedSources === 1 ? 'At least one source stays on' : 'Errors reported by the page'} on:click={() => source('ui')} class="group flex h-11 min-w-0 items-center justify-center gap-1.5 bg-ink-950 px-3 text-faint hover:bg-ink-800 aria-pressed:bg-ink-700 aria-pressed:text-fg tab:h-9"><Icon name="event" size="size-3.5 group-aria-pressed:text-accent" />UI</button>
+    <button type="button" data-source="agent" aria-busy={agent && loading} aria-pressed={agent} aria-disabled={agent && selectedSources === 1 ? 'true' : undefined} title={agent && selectedSources === 1 ? 'At least one source stays on' : 'Every coding-agent session in the range'} on:click={() => source('agent')} class="group flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-br-[5px] bg-ink-950 px-3 text-faint hover:bg-ink-800 aria-pressed:bg-ink-700 aria-pressed:text-fg tab:h-9 desk:rounded-r-[5px]"><Icon name="code" size="size-3.5 group-aria-pressed:text-accent" />Agent{#if agent && loading}…{/if}</button>
   </div>
-  <div role="group" aria-label="Sources" class="col-span-2 grid grid-cols-2 gap-px desk:flex">
-    <button type="button" data-source="system" aria-pressed={system} aria-disabled={system && !agent ? 'true' : undefined} title={system && !agent ? 'System · At least one source stays on' : "System: NightAgent's own records"} on:click={() => source('system')} class="group flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-bl-[5px] bg-ink-950 px-3 text-faint hover:bg-ink-800 aria-pressed:bg-ink-700 aria-pressed:text-fg tab:h-9 desk:rounded-bl-none"><Icon name="tonight" size="size-3.5 group-aria-pressed:text-accent" />System</button>
-    <button type="button" data-source="agent" aria-busy={agent && loading} aria-pressed={agent} aria-disabled={agent && !system ? 'true' : undefined} title={agent && !system ? 'Agent · At least one source stays on' : 'Agent: every coding-agent session in the range'} on:click={() => source('agent')} class="group flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-br-[5px] bg-ink-950 px-3 text-faint hover:bg-ink-800 aria-pressed:bg-ink-700 aria-pressed:text-fg tab:h-9 desk:rounded-r-[5px]"><Icon name="code" size="size-3.5 group-aria-pressed:text-accent" />Agent{#if agent && loading}…{/if}</button>
-  </div>
-  {#if loading}<button type="button" class="col-span-2 h-11 bg-ink-950 px-3 font-medium text-warn hover:bg-ink-800 tab:h-9 desk:col-span-1" on:click={onstop}>Stop</button>{/if}
+  {#if loading}<button type="button" class="col-span-3 h-11 bg-ink-950 px-3 font-medium text-warn hover:bg-ink-800 tab:col-span-2 tab:h-9 desk:col-span-1" on:click={onstop}>Stop</button>{/if}
 </div>
 <p id="logs-range-said" class="w-full text-[12px] text-bad" role={validation ? 'alert' : undefined}>{validation}</p>
