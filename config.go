@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 	_ "time/tzdata"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -36,6 +37,7 @@ func defaults() config {
 		"recurring": {"enabled": false, "scripts_enabled": false, "scan_interval": "5s"},
 		"logs":      {"level": "info", "file_mb": 10, "keep_days": 30, "total_mb": 200, "step_max_mb": 200, "step_keep_days": 7, "chat_context": 16000, "chat_rounds": 8, "chat_template": "templates/logs-chat.txt"},
 		"history":   {"keep_days": 7},
+		"assistant": {"template": "templates/settings_assistant.txt", "prompt": ""},
 		"files":     {"max_mb": 64, "max_count": 1000},
 	}
 }
@@ -389,6 +391,8 @@ func (s *settings) validate() error {
 		{outside(s.integer("logs", "chat_context"), 8000, 32000), "logs.chat_context must be from 8000 to 32000"},
 		{outside(s.integer("logs", "chat_rounds"), 1, 12), "logs.chat_rounds must be from 1 to 12"},
 		{s.str("logs", "chat_template") == "", "logs.chat_template must name a file"},
+		{s.str("assistant", "template") == "", "assistant.template must name a file"},
+		{utf8.RuneCountInString(s.str("assistant", "prompt")) > assistPromptChars, fmt.Sprintf("assistant.prompt must have at most %d characters", assistPromptChars)},
 	} {
 		if limit.wrong {
 			return errors.New(limit.text)

@@ -364,6 +364,25 @@ A script gets 5 seconds, 64 MiB of JavaScript heap and 64 KiB of output. It runs
 
 NightAgent uses the `node` on the `PATH` of the service. If none works there, the installer adds Node 24 from the release as `nightagent-node` next to NightAgent, with no network. It removes that copy when you install again on a host that has a working Node. Any recent version works, but `import` needs Node 22.7 or newer, and a syntax error in a script that uses `import` may only show when you preview or enable the schedule.
 
+## Settings assistant
+
+The Settings page has a **Settings assistant** panel. The owner writes in plain words what the settings should do, for example "Run every weekday from 10pm to 6am and retry 3 times", and the assistant proposes values. **Apply to form** puts the chosen ones into the form as unsaved edits, and **Save** is still the owner's. The assistant never saves anything. Its API is described in [API](API.md#settings-assistant).
+
+It calls the model that **Settings assistant** names in [LLM models](#llm-models). That use belongs to the built-in model when no other model takes it, so it works with the model of the reports and the Logs inquiry and needs no more setup. It uses that model's address, token, timeout, reasoning effort and context window, and asks for at most `min(reserved_output, 4096)` tokens. The assistant is off, and says so, while no model has the use.
+
+The section `assistant` holds its instructions:
+
+| Setting | Default | Allowed | Effect |
+| --- | --- | --- | --- |
+| `template` | `templates/settings_assistant.txt` | path | The shipped instructions. A relative path starts at the folder of the configuration file. |
+| `prompt` | empty | up to 20,000 characters | The owner's own instructions. When it is not empty, it is used instead of the file. Empty means the file. |
+
+Edit them on the **Settings assistant** tab of Settings, where **Reset to default** empties `prompt`. The shipped instructions say that the model only proposes changes, must answer with one JSON object `{"changes":[{"key":…,"value":…,"reason":…}],"note":…}`, may use only the keys of the schema it is given, must keep each value in its stored form (the weekday names of `schedule.days`, the 24-hour `HH:MM` of `schedule.start` and `schedule.stop_after`, where an earlier `stop_after` means the next day), must ask in `note` when the request is ambiguous, and must never write a secret. Keep the JSON form in your own instructions, or the assistant cannot read the answer.
+
+It may change `schedule.*`, `budget.*` apart from the patterns, `chains.max_parallel_chains` and `chains.branch_pattern`, `harness.model` and `harness.timeout`, `report.parallel` and `report.retry_interval`, `logs.*` apart from the template, `recurring.enabled` and `recurring.scan_interval`, `folders.snapshot`, `folders.run_id_format` and `folders.schedule_by_name`, `history.keep_days` and `files.*`. It does not touch secrets, the listener, the login, the base path, folder paths, commands, regular expressions, file names, the model connection, `recurring.scripts_enabled` or its own instructions, and not a setting that an environment variable holds. It lists what it was asked for and did not change, with the reason. Each proposed value passes the same check as Save.
+
+Saving from Settings writes the section `assistant`, which releases before the assistant refuse. Remove it before you go back to such a release.
+
 ## Logs
 
 The section `logs` sets how much NightAgent records about its own work and how long it keeps it. The records are JSON lines in `folders.logs`, which is `logs` inside the share unless you give a full path. NightAgent makes that folder itself, and a missing or unusable log folder never stops the service: `doctor` reports it as `logs writable`, and `diagnostics` lists it with the other folders. A changed folder takes effect at restart. The settings below apply at once, without a restart. One MB is 1,048,576 bytes.

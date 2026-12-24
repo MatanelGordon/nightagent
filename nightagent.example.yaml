@@ -156,6 +156,13 @@ logs:
   # The instructions for the chat. Keep the words in braces.
   chat_template: templates/logs-chat.txt
 
+assistant:
+  # The instructions of the Settings assistant on the Settings page. The model it asks is the one
+  # that LLM models gives the use Settings assistant, the built-in model unless another takes it.
+  template: templates/settings_assistant.txt
+  # Your own instructions, written on the Settings assistant tab. When set, they replace the file.
+  # prompt: ''
+
 history:
   # The exact copy of every prompt a run took stays in folders.archive, so it can run again.
   # Copies go this many days after their run ends. Answers and reports stay. 0 keeps them

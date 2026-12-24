@@ -286,6 +286,8 @@ The model looks things up on its own. It knows the `session` column, so it can f
 
 Follow-up questions know the last answers. **Stop** ends a question at once and keeps what was found, and **New chat** clears the conversation. A new range ends a running question; earlier answers stay readable under the line "Earlier range", without links. The conversation is kept only until the tab is reloaded.
 
+The Settings assistant uses the same model client and logs its own events (`settings.assist_asked`, `settings.assist_failed`), never the request or the answer, see [Settings assistant](CONFIG.md#settings-assistant).
+
 If no report model is set, or it cannot be reached, the panel says so and links to Settings. The rest of the page works. One call to the model runs at a time, for all browsers together. A call of another tab tries again every second, up to ten times, so two questions take turns call by call. When the other call takes longer, for example while its answer is still streaming, the question ends with "Another question is being answered. Try again in a moment." Each try counts as a call of the question.
 
 <table>

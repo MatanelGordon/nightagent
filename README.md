@@ -366,7 +366,7 @@ Every pull request to `main` runs `make test`, the log tests with the race detec
 | `claudeimport.go`, `claudesources.go` | `claude-import` and the Claude settings check in `doctor` |
 | `web/` | The Svelte 5 and Tailwind CSS v4 UI. Vite builds `web/src/` into `web/dist/`, which Go embeds in the binary |
 | `web/vendor/sqljs-1.17.0/` | The still-vendored SQLite source and WebAssembly for the Logs worker. Monaco 0.58.0 is a locked npm dependency; their licences are in `LICENSES/` |
-| `templates/` | Night note, continue prompt, Claude settings, summary prompts, report template and the instructions of the chat (`logs-chat.txt`) |
+| `templates/` | Night note, continue prompt, Claude settings, summary prompts, report template the instructions of the chat (`logs-chat.txt`) and of the Settings assistant (`settings_assistant.txt`) |
 | `scripts/` | Release, toolchain and browser-test scripts |
 | `testdata/` | Fake Claude, fake vLLM, recorded harness output, the offline smoke test, and the night that the tests of the Logs page read (`testdata/logs`, see `make-night.py` there) |
 | `remote/` | `nightagent-ssh`, which runs the harness on another machine, and its Docker end-to-end test |
