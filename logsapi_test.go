@@ -270,8 +270,8 @@ func TestLogsAPIInfo(t *testing.T) {
 	}{
 		{"works", logHealth{Writable: true, Oldest: oldest, Newest: since}, nil, true, ""},
 		{"log fails", logHealth{Writable: false, Error: "write logs/nightagent-20261218T170000.000Z.jsonl: no space left on device", Since: since, Oldest: oldest, Newest: since}, nil, true, ""},
-		{"no model", logHealth{Writable: true}, func(c config) { c["report"]["url"] = "" }, false, "No report model is set"},
-		{"no model name", logHealth{Writable: true}, func(c config) { c["report"]["model"] = "" }, false, "No report model is set"},
+		{"no model", logHealth{Writable: true}, func(c config) { c["report"]["url"] = "" }, false, "Choose a model for Logs inquiry"},
+		{"no model name", logHealth{Writable: true}, func(c config) { c["report"]["model"] = "" }, false, "Choose a model for Logs inquiry"},
 		{"small window", logHealth{Writable: true}, func(c config) { c["report"]["context_window"] = 7999 }, false, "8,000"},
 		{"small limit", logHealth{Writable: true}, func(c config) {
 			c["logs"]["chat_context"] = 8000

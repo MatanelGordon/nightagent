@@ -76,7 +76,7 @@ func noteReportFailed(p *step, model *reportModel, err error) {
 
 // noteReportReady writes that a report is ready, and what it lacks if anything.
 func noteReportReady(p *step, s *settings, model *reportModel, gaps reportGaps, start time.Time) {
-	ready := fields{"duration_s": secondsSince(start, time.Now()), "calls": model.calls, "model": s.str("report", "model"), "estimated_tokens": model.tokenizerUnavailable}
+	ready := fields{"duration_s": secondsSince(start, time.Now()), "calls": model.calls, "model": model.config.Model, "estimated_tokens": model.tokenizerUnavailable}
 	if model.usage.PromptTokens > 0 {
 		ready["prompt_tokens"] = model.usage.PromptTokens
 	}
@@ -141,7 +141,7 @@ func makeReport(ctx context.Context, s *settings, j job, p step, model *reportMo
 	if data.plain {
 		gaps.add("summary", "the model did not give the summary in its form, so the report shows the plain text")
 	}
-	report := reportData{Run: j.run, Step: p, Summary: data, Model: s.str("report", "model"), Calls: model.calls, Usage: model.usage, Timeline: timeline(p), Font: reportFont(), PullRequests: pullRequests(final),
+	report := reportData{Run: j.run, Step: p, Summary: data, Model: model.config.Model, Calls: model.calls, Usage: model.usage, Timeline: timeline(p), Font: reportFont(), PullRequests: pullRequests(final),
 
 		Raw:    "../../results/" + url.PathEscape(j.run) + "/" + url.PathEscape(outputName(j.step, ".md")),
 		Detail: base + "/#step/" + url.PathEscape(j.run) + "/" + url.PathEscape(j.step),

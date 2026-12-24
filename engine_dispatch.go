@@ -71,7 +71,7 @@ func (e *engine) dispatch(now time.Time) {
 			e.updateIndex(r)
 		}
 		for _, p := range r.Steps {
-			if e.s.str("report", "url") != "" && p.Report == "queued" && !p.ReportNext.After(now) && len(e.reports) < e.s.integer("report", "parallel") {
+			if _, reports := e.s.modelFor("report"); reports && p.Report == "queued" && !p.ReportNext.After(now) && len(e.reports) < e.s.integer("report", "parallel") {
 				e.launchReport(r, p)
 			}
 		}
