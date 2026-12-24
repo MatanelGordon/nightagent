@@ -21,6 +21,8 @@ const (
 	firstPublishBackoff = time.Minute
 )
 
+var walkPublishedOutputs = filepath.WalkDir
+
 func (e *engine) dispatchPublish(now time.Time) {
 	active := 0
 	for _, state := range e.sourceStates {
@@ -34,12 +36,17 @@ func (e *engine) dispatchPublish(now time.Time) {
 			if p.Publish == nil || p.Publish.State != "queued" || p.Publish.Next.After(now) {
 				continue
 			}
-			src, ok := e.sourceNamed(p.Source)
+			src, ok := e.currentSources().byID[p.Source]
 			if !ok {
 				p.Publish.State = "skipped"
 				p.Publish.Next = time.Time{}
 				p.Publish.Error = errSourceGone.Error()
-				e.persist(r)
+				if err := e.persist(r); err != nil {
+					return
+				}
+				continue
+			}
+			if !src.Config().Enabled {
 				continue
 			}
 			outputs, _ := src.Config().Fields["outputs"].(string)
@@ -47,7 +54,9 @@ func (e *engine) dispatchPublish(now time.Time) {
 				p.Publish.State = "skipped"
 				p.Publish.Next = time.Time{}
 				p.Publish.Error = "this source no longer publishes outputs"
-				e.persist(r)
+				if err := e.persist(r); err != nil {
+					return
+				}
 				continue
 			}
 			state := e.sourceStates[p.Source]
@@ -64,12 +73,12 @@ func (e *engine) dispatchPublish(now time.Time) {
 				e.sourceStates[p.Source] = state
 				return
 			}
-			e.launchPublish(src, job{run: r.ID, step: p.Name}, p.Source, e.s)
+			e.launchPublish(src, job{run: r.ID, step: p.Name}, p.Source, p.Publish, e.s)
 		}
 	}
 }
 
-func (e *engine) launchPublish(src source, j job, sourceID string, s *settings) {
+func (e *engine) launchPublish(src source, j job, sourceID string, publish *publishState, s *settings) {
 	started := time.Now()
 	e.tasks.Add(1)
 	go func() {
@@ -97,7 +106,7 @@ func (e *engine) launchPublish(src source, j job, sourceID string, s *settings) 
 			state.Publishing--
 		}
 		r := e.getRun(j.run)
-		if r == nil || r.getStep(j.step) == nil || r.getStep(j.step).Publish == nil {
+		if r == nil || r.getStep(j.step) == nil || r.getStep(j.step).Publish != publish || publish.State != "publishing" {
 			e.sourceStates[sourceID] = state
 			return
 		}
@@ -116,15 +125,19 @@ func (e *engine) launchPublish(src source, j job, sourceID string, s *settings) 
 			p.Publish.Tries++
 			p.Publish.Error = err.Error()
 			p.Publish.Next = ended.Add(publishBackoff(p.Publish.Tries))
-			state.PublishError = err.Error()
-			state.PublishAt = ended
+			if current, ok := e.currentSources().byID[sourceID]; ok && sameSourceClient(current, src) {
+				state.PublishError = err.Error()
+				state.PublishAt = ended
+			}
 		} else {
 			p.Publish.State = "done"
 			p.Publish.Next = time.Time{}
 			p.Publish.Error = ""
 			p.Publish.At = ended
-			state.PublishError = ""
-			state.PublishAt = time.Time{}
+			if current, ok := e.currentSources().byID[sourceID]; ok && sameSourceClient(current, src) {
+				state.PublishError = ""
+				state.PublishAt = time.Time{}
+			}
 		}
 		e.sourceStates[sourceID] = state
 		if e.persist(r) != nil {
@@ -187,8 +200,8 @@ func collectOutputs(s *settings, j job) (outputSet, error) {
 	case err != nil:
 		problems = append(problems, err)
 	case info.IsDir() && info.Mode()&os.ModeSymlink == 0:
-		out.Folder = resultsRel + stem + "/"
-		walkErr := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, walkErr error) error {
+		folderRel := resultsRel + stem + "/"
+		walkErr := walkPublishedOutputs(folder, func(path string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				return walkErr
 			}
@@ -204,12 +217,14 @@ func collectOutputs(s *settings, j job) (outputSet, error) {
 				if relErr != nil {
 					return relErr
 				}
-				out.Files = append(out.Files, outputFile{Rel: out.Folder + filepath.ToSlash(rel), Path: path})
+				out.Files = append(out.Files, outputFile{Rel: folderRel + filepath.ToSlash(rel), Path: path})
 			}
 			return nil
 		})
 		if walkErr != nil {
 			problems = append(problems, walkErr)
+		} else {
+			out.Folder = folderRel
 		}
 	}
 	for i := range out.Files {
@@ -277,7 +292,7 @@ func copyPublishedFile(ctx context.Context, root string, file outputFile) error 
 	if err != nil {
 		return err
 	}
-	defer input.Close()
+	defer func() { _ = input.Close() }()
 	after, err := input.Stat()
 	if err != nil || !after.Mode().IsRegular() || !os.SameFile(before, after) {
 		if err == nil {
@@ -293,7 +308,7 @@ func copyPublishedFile(ctx context.Context, root string, file outputFile) error 
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	if err = tmp.Chmod(0640); err == nil {
 		_, err = io.Copy(tmp, &contextReader{ctx: ctx, reader: input})
 	}

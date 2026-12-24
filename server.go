@@ -264,6 +264,21 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		w.WriteHeader(201)
 		respond(w, run)
 		return
+	case len(parts) == 4 && parts[0] == "runs" && parts[3] == "copy" && r.Method == "POST":
+		var input struct{}
+		if err := readScheduleBody(w, r, &input); err != nil {
+			respondError(w, r, err)
+			return
+		}
+		publish, err := e.copyNow(parts[1], parts[2], time.Now())
+		if err != nil {
+			respondError(w, r, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		respond(w, map[string]any{"publish": publish})
+		return
 	case len(parts) >= 3 && parts[0] == "runs" && r.Method == "POST":
 		run := e.getRun(parts[1])
 		if run == nil {

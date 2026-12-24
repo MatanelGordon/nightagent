@@ -245,10 +245,17 @@ func (e *engine) recover() error {
 				p.Report = "queued"
 				reports = append(reports, p.Name)
 			}
-			if p.Publish != nil && p.Publish.State == "publishing" {
-				p.Publish.State = "queued"
-				p.Publish.Next = time.Now()
-				publishes++
+			if p.Publish != nil {
+				if _, exists := e.currentSources().byID[p.Source]; !exists && (p.Publish.State == "queued" || p.Publish.State == "publishing") {
+					p.Publish.State = "skipped"
+					p.Publish.Next = time.Time{}
+					p.Publish.Error = errSourceGone.Error()
+					publishes++
+				} else if p.Publish.State == "publishing" {
+					p.Publish.State = "queued"
+					p.Publish.Next = time.Now()
+					publishes++
+				}
 			}
 			if terminal(p.Status) {
 				p.Page = e.answerHasPage(&r, p)
