@@ -388,6 +388,9 @@ func (f *folderSource) Publish(ctx context.Context, out outputSet) error {
 	if f.outputs == "" {
 		return nil
 	}
+	if err := f.ensureOutputs(); err != nil {
+		return fmt.Errorf("source outputs folder %s: %w", f.outputs, err)
+	}
 	return publishFolderOutputs(ctx, f.outputs, out)
 }
 

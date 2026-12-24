@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -49,22 +50,66 @@ func (f *folderSource) Check(ctx context.Context) sourceHealth {
 	if f.outputs != "" {
 		started = time.Now()
 		err = folderAnswer(ctx, func() error {
-			// As publishFolderOutputs asks for it.
-			info, err := os.Lstat(f.outputs)
-			if err != nil {
+			if err := f.ensureOutputs(); err != nil {
 				return err
-			}
-			if info.Mode()&os.ModeSymlink != 0 {
-				return errFolderLink
-			}
-			if !info.IsDir() {
-				return errNotFolder
 			}
 			return probeFolder(f.outputs)
 		})
 		health.add(checkOutputs, folderProblem(f.outputs, "write to", err, "Create it, or change the outputs."), started)
 	}
 	return health
+}
+
+// ensureOutputs makes the outputs folder when it is missing. It makes that one
+// folder only: a root that is missing may be a share that is not mounted, and a
+// link below the root could lead out of the source.
+func (f *folderSource) ensureOutputs() error {
+	info, err := os.Lstat(f.outputs)
+	if errors.Is(err, fs.ErrNotExist) {
+		if err = f.outputsParent(); err != nil {
+			return err
+		}
+		if err = os.Mkdir(f.outputs, 0750); err != nil && !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+		info, err = os.Lstat(f.outputs)
+	}
+	if err != nil {
+		return err
+	}
+	return realFolder(info)
+}
+
+// outputsParent says why the outputs folder may not be made: its root or a
+// folder between them is missing, or one of those between is a link.
+func (f *folderSource) outputsParent() error {
+	root := filepath.Clean(folderRoot(f.config, f.s))
+	info, err := os.Stat(root)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errNotFolder
+	}
+	for dir := filepath.Dir(f.outputs); dir != root && contains(root, dir); dir = filepath.Dir(dir) {
+		if info, err = os.Lstat(dir); err != nil {
+			return err
+		}
+		if err = realFolder(info); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func realFolder(info fs.FileInfo) error {
+	if info.Mode()&os.ModeSymlink != 0 {
+		return errFolderLink
+	}
+	if !info.IsDir() {
+		return errNotFolder
+	}
+	return nil
 }
 
 // folderAnswer runs f until ctx ends. A share whose server is gone can block a
