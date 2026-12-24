@@ -1,5 +1,6 @@
 import { sourcePlace, storedSource, type QueueState } from '../../lib/queue';
 import { SOURCE_SECRET_MASK, type Source, type SourceDraft, type SourceHealth, type SourceKind, type SourceList } from '../../lib/sources';
+import { submittedFields } from './field-utils';
 
 export function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -18,6 +19,10 @@ export function newDraft(kind: SourceKind): SourceDraft {
     schedule_by_name: false, snapshot: 'move', read_only: false, timeout: '30s',
     fields: Object.fromEntries(kind.fields.map((field) => [field.key, clone(field.default)]))
   };
+}
+
+export function submittedSource(draft: SourceDraft, list: SourceList): SourceDraft {
+  return submittedFields(draft, list);
 }
 
 export function connectionKey(draft: SourceDraft): string {

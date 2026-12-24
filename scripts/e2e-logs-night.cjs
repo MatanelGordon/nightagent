@@ -227,7 +227,7 @@ async function byChat(t, page, width, id) {
   await closeDetails(page, width);
   await openAsk(page);
   const question = 'Why did ' + stepName(FAILED) + ' fail?';
-  await page.locator('.chat-host').getByText('report model at 127.0.0.1:' + t.modelPort, {exact: false}).waitFor();
+  await page.locator('.chat-host').getByText('Logs inquiry model at 127.0.0.1:' + t.modelPort, {exact: false}).waitFor();
   await page.locator('.chat-suggestion', {hasText: question}).click();
   await page.waitForFunction(() => {
     const entry = [...document.querySelectorAll('.chat-entry')].pop();
