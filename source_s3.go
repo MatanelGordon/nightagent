@@ -243,7 +243,7 @@ func (s *s3Source) Remove(ctx context.Context, name string) error {
 }
 
 func (s *s3Source) Publish(ctx context.Context, output outputSet) error {
-	if s.output == "" {
+	if !s.publishes() {
 		return nil
 	}
 	wanted := map[string]bool{}
@@ -291,55 +291,6 @@ func (s *s3Source) Publish(ctx context.Context, output outputSet) error {
 		}
 	}
 	return result
-}
-
-func (s *s3Source) Check(ctx context.Context) sourceHealth {
-	started := time.Now()
-	objects, err := s.client.List(ctx, s.inbox, "/")
-	detail := oneLine(fieldText(err))
-	checks := []sourceCheck{
-		{Name: "reach", OK: err == nil, Detail: detail, LatencyMS: time.Since(started).Milliseconds()},
-		{Name: "list", OK: err == nil, Detail: detail, LatencyMS: time.Since(started).Milliseconds()},
-	}
-	if err == nil && len(objects) > 0 {
-		_, _, readErr := s.client.Get(ctx, objects[0].Key, s3MaxPromptBytes)
-		checks = append(checks, sourceCheck{Name: "read", OK: readErr == nil, Detail: oneLine(fieldText(readErr))})
-	}
-	warnings := []string{}
-	if s.client.endpoint.Scheme == "http" && !localS3Host(s.client.endpoint.Hostname()) {
-		warnings = append(warnings, "plain HTTP sends S3 credentials and data without encryption")
-	}
-	if err == nil && !s.config.ReadOnly {
-		probe := s.root + ".nightagent/probe/check"
-		_, writeErr := s.client.Put(ctx, probe, []byte("nightagent"), s3PutOptions{IfNoneMatch: true})
-		checks = append(checks, sourceCheck{Name: "write", OK: writeErr == nil, Detail: oneLine(fieldText(writeErr))})
-		if writeErr == nil {
-			_, secondErr := s.client.Put(ctx, probe, []byte("nightagent"), s3PutOptions{IfNoneMatch: true})
-			conditional := s3Status(secondErr) == http.StatusPreconditionFailed
-			if secondErr == nil {
-				warnings = append(warnings, "conditional writes are not supported: one NightAgent only")
-			}
-			checks = append(checks, sourceCheck{Name: "conditional_write", OK: conditional || secondErr == nil, Detail: oneLine(fieldText(secondErr))})
-		}
-		_ = s.client.Delete(ctx, probe, "")
-		if s.output != "" {
-			outputProbe := s.output + ".nightagent-check"
-			_, outputErr := s.client.Put(ctx, outputProbe, []byte("nightagent"), s3PutOptions{})
-			if outputErr == nil {
-				outputErr = s.client.Delete(ctx, outputProbe, "")
-			}
-			checks = append(checks, sourceCheck{Name: "outputs", OK: outputErr == nil, Detail: oneLine(fieldText(outputErr))})
-		}
-	}
-	ok := true
-	for _, check := range checks {
-		ok = ok && check.OK
-	}
-	return sourceHealth{OK: ok, Checks: checks, Warnings: warnings}
-}
-
-func localS3Host(host string) bool {
-	return strings.EqualFold(host, "localhost") || net.ParseIP(host) != nil && net.ParseIP(host).IsLoopback()
 }
 
 func (s *s3Source) filesPrefix(name string) string { return s.inbox + filesFolder(name) + "/" }

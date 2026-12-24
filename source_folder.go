@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 )
 
 func init() {
@@ -390,26 +389,6 @@ func (f *folderSource) Publish(ctx context.Context, out outputSet) error {
 		return nil
 	}
 	return publishFolderOutputs(ctx, f.outputs, out)
-}
-
-func (f *folderSource) Check(ctx context.Context) sourceHealth {
-	start := time.Now()
-	checks := []sourceCheck{{Name: "reach", OK: true}}
-	_, err := f.List(ctx)
-	checks = append(checks, sourceCheck{Name: "list", OK: err == nil, Detail: oneLine(fieldText(err)), LatencyMS: time.Since(start).Milliseconds()})
-	if err == nil && !f.config.ReadOnly {
-		probe, probeErr := os.CreateTemp(f.inbox, ".nightagent-source-check-*")
-		if probeErr == nil {
-			probeErr = probe.Close()
-			probeErr = errors.Join(probeErr, os.Remove(probe.Name()))
-		}
-		checks = append(checks, sourceCheck{Name: "write", OK: probeErr == nil, Detail: oneLine(fieldText(probeErr))})
-	}
-	ok := true
-	for _, check := range checks {
-		ok = ok && check.OK
-	}
-	return sourceHealth{OK: ok, Checks: checks}
 }
 
 func (f *folderSource) fileStore() folderFiles {
