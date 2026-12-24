@@ -71,11 +71,11 @@ func serve(ctx context.Context, s *settings, listen func(network, address string
 func (e *engine) started(address, message string) {
 	events.emit(serviceStarted, where{}, message, fields{"version": version, "mode": e.mode, "address": address, "previous_stop": e.previous.Stop, "runs": len(e.runs)})
 	e.noteMissingSettings()
-	e.noteModelURLPassword()
+	e.noteModelURLCredential()
 	noteRemoved(where{}, e.s.removed)
 }
 
-func (e *engine) noteModelURLPassword() {
+func (e *engine) noteModelURLCredential() {
 	if warning := modelURLCredentialWarning(e.s); warning != "" {
 		events.emit(settingsURLSecret, where{}, warning, fields{"settings": modelURLCredentialFields(e.s), "err": warning})
 	}

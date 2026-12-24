@@ -442,7 +442,7 @@ Leave the `NIGHTAGENT_CLAUDE_...` names in `nightagent.env` as they are. They ke
 
 ### 9. Update the report templates
 
-The installer never overwrites an existing template. The backup from step 5 already holds the installed templates, including any edits. These are the SHA-256 hashes of the templates in the three 0.1.1 packages:
+The installer never overwrites an existing template. The backup from step 5 holds the templates in the default folder, including any edits. Step 9 separately backs up every configured template path before it changes anything there, and rollback restores those paths. These are the SHA-256 hashes of the templates in the three 0.1.1 packages:
 
 | Package | `final.txt` | `map.txt` | `reduce.txt` | `report.html` |
 | --- | --- | --- | --- | --- |
