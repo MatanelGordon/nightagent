@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  duration, elapsed, formatClock, formatInstant, getRoutedRun, graphFor, maxAttempts, runState,
+  duration, elapsed, formatClock, formatInstant, getRoutedRun, getRun, graphFor, maxAttempts, runState,
   startRun, stepState, type Run
 } from './run-data';
 
@@ -33,6 +33,19 @@ describe('run graph data', () => {
       init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
     }));
     const reading = getRoutedRun('missing', fetcher);
+    const timedOut = expect(reading).rejects.toMatchObject({ name: 'TimeoutError' });
+
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    await timedOut;
+  });
+
+  it('limits a run detail read to 15 seconds', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+    }));
+    const reading = getRun('night', fetcher);
     const timedOut = expect(reading).rejects.toMatchObject({ name: 'TimeoutError' });
 
     await vi.advanceTimersByTimeAsync(15_000);

@@ -27,6 +27,25 @@ type reportModel struct {
 	at                   where // the step of a report, for the records of its calls
 }
 
+type hiddenModelClientError struct {
+	err  error
+	text string
+}
+
+func (e hiddenModelClientError) Error() string { return e.text }
+func (e hiddenModelClientError) Unwrap() error { return e.err }
+
+func (m *reportModel) hideClientError(err error) error {
+	if err == nil {
+		return nil
+	}
+	values := []string{m.config.Token}
+	if written, decoded, ok := modelURLCredential(m.config.URL); ok {
+		values = append(values, written, decoded)
+	}
+	return hiddenModelClientError{err: err, text: newScrubber(values).text(err.Error())}
+}
+
 func newReportModel(s *settings) *reportModel {
 	config, _ := s.modelFor("report")
 	model := newModelClient(config)
@@ -68,7 +87,7 @@ func (m *reportModel) post(ctx context.Context, endpoint string, input any) (*ht
 	}
 	response, err := m.client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, m.hideClientError(err)
 	}
 	if response.StatusCode != http.StatusOK {
 		defer response.Body.Close()

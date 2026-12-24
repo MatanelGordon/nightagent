@@ -7,6 +7,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
+  import { createSerialLoader } from '../../lib/serial-loader';
   import { documentURL, getRoutedRun, hashParts, isTerminal, stem, type Fetcher, type Run, type RunStep } from '../../lib/timeline/run-data';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
@@ -28,6 +29,7 @@
   let appliedVersion = 0;
   let active = true;
   let activeFetcher = fetcher;
+  const loads = createSerialLoader();
   let pageElement: HTMLElement;
 
   const ready = (candidate: RunStep, view = kind) => view === 'report' ? candidate.report === 'ready' : view === 'page' ? !!candidate.page : view === 'raw' ? isTerminal(candidate.status) || candidate.report === 'ready' : true;
@@ -38,6 +40,7 @@
     const nextRun = parts[1] ?? '';
     const nextStep = parts[2] ?? '';
     if (nextRun === runID && nextStep === stepName) return;
+    loads.reset();
     // Next and Previous already have the destination step. Keep the header mounted while it refreshes.
     step = nextRun === runID ? run?.steps.find((item) => item.name === nextStep) ?? null : null;
     if (!step || !ready(step)) run = null;
@@ -46,28 +49,30 @@
     void load();
   }
 
-  async function load() {
-    if (!runID) readRoute();
-    if (!runID) return;
-    const request = ++version;
-    const id = runID;
-    const name = stepName;
-    if (!run) loading = true;
-    try {
-      const next = await getRoutedRun(id, fetcher);
-      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request;
-      run = next;
-      step = kind === 'night' ? null : next?.steps.find((item) => item.name === name) ?? null;
-      error = ''; loading = false; resolve(`load:${kind}`);
-      await restoreViewFocus();
-    } catch (caught) {
-      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request; loading = false;
-      if (run) notify({ tone: 'error', text: `${title} could not be updated. Try again or check the Logs page.`, key: `load:${kind}` });
-      else error = caught instanceof Error ? caught.message : String(caught);
-      await restoreViewFocus();
-    }
+  function load(): Promise<void> {
+    return loads.run(async () => {
+      if (!runID) readRoute();
+      if (!runID) return;
+      const request = ++version;
+      const id = runID;
+      const name = stepName;
+      if (!run) loading = true;
+      try {
+        const next = await getRoutedRun(id, fetcher);
+        if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+        appliedVersion = request;
+        run = next;
+        step = kind === 'night' ? null : next?.steps.find((item) => item.name === name) ?? null;
+        error = ''; loading = false; resolve(`load:${kind}`);
+        await restoreViewFocus();
+      } catch (caught) {
+        if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+        appliedVersion = request; loading = false;
+        if (run) notify({ tone: 'error', text: `${title} could not be updated. Try again or check the Logs page.`, key: `load:${kind}` });
+        else error = caught instanceof Error ? caught.message : String(caught);
+        await restoreViewFocus();
+      }
+    });
   }
 
   function rememberViewFocus(event: MouseEvent, view: StepView) {
@@ -87,21 +92,23 @@
     target.focus();
   }
 
-  async function refresh() {
-    const request = ++version;
-    const id = runID;
-    const name = stepName;
-    try {
-      const next = await getRoutedRun(id, fetcher);
-      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request; run = next; step = kind === 'night' ? null : next?.steps.find((item) => item.name === name) ?? null; error = ''; loading = false; resolve(`load:${kind}`);
-      await restoreViewFocus();
-    } catch (caught) {
-      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request; loading = false;
-      notify({ tone: 'error', text: `${title} could not be updated. Try again or check the Logs page.`, key: `load:${kind}` });
-      await restoreViewFocus();
-    }
+  function refresh(polling = false): Promise<void> {
+    return loads.run(async () => {
+      const request = ++version;
+      const id = runID;
+      const name = stepName;
+      try {
+        const next = await getRoutedRun(id, fetcher);
+        if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+        appliedVersion = request; run = next; step = kind === 'night' ? null : next?.steps.find((item) => item.name === name) ?? null; error = ''; loading = false; resolve(`load:${kind}`);
+        await restoreViewFocus();
+      } catch (caught) {
+        if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+        appliedVersion = request; loading = false;
+        notify({ tone: 'error', text: `${title} could not be updated. Try again or check the Logs page.`, key: `load:${kind}` });
+        await restoreViewFocus();
+      }
+    }, polling);
   }
 
   function adoptLinks(event: Event) {
@@ -128,14 +135,14 @@
     document.body.classList.add('viewing');
     readRoute();
     const hash = () => readRoute();
-    const visible = () => { if (!document.hidden) void refresh(); };
+    const visible = () => { if (!document.hidden) void refresh(true); };
     window.addEventListener('hashchange', hash);
     document.addEventListener('visibilitychange', visible);
     const timer = poll ? window.setInterval(visible, 1_500) : undefined;
     return () => { active = false; document.body.classList.remove('viewing'); window.removeEventListener('hashchange', hash); document.removeEventListener('visibilitychange', visible); if (timer !== undefined) window.clearInterval(timer); };
   });
 
-  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher; void load(); }
+  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher; loads.reset(); void load(); }
   $: available = !!run && (kind === 'night' || !!step && ready(step));
   $: documentTitle = kind === 'night' ? 'Night report' : step?.slug || step?.name || title;
   $: url = !run ? '' : kind === 'night' ? documentURL(`responses/${encodeURIComponent(run.id)}/`) : !step ? '' : kind === 'report' ? documentURL(`responses/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.html`) : kind === 'page' ? documentURL(`pages/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.html`) : documentURL(`results/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.md`);

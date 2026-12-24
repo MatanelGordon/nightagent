@@ -53,6 +53,58 @@ describe('API client', () => {
     }
   });
 
+  it('keeps form values out of failure records while preserving the page error', async () => {
+    const listener = vi.fn();
+    const unsubscribe = onRequestFailed(listener);
+    const fetcher = vi.fn(async () => Response.json({
+      error: 'The expression "private value" is invalid.',
+      code: 'invalid_settings',
+      fields: { 'chains.pattern': 'The expression "private value" is invalid.' }
+    }, { status: 422 }));
+
+    await expect(requestJSON('settings', {
+      method: 'PUT', body: { chains: { pattern: 'private value' } }, fetcher,
+      baseURI: 'https://example.com/night/'
+    })).rejects.toMatchObject({ message: 'The expression "private value" is invalid.', code: 'invalid_settings' });
+    expect(listener).toHaveBeenCalledWith({
+      method: 'PUT', path: '/night/api/settings', status: 422,
+      message: 'The request was refused: invalid_settings (chains.pattern).'
+    });
+    expect(JSON.stringify(listener.mock.calls)).not.toContain('private value');
+    unsubscribe();
+  });
+
+  it.each([
+    ['no body', undefined],
+    ['an empty object', {}],
+    ['only dry_run', { dry_run: true }]
+  ])('keeps the server reason for a failed request with %s', async (_name, body) => {
+    const listener = vi.fn();
+    const unsubscribe = onRequestFailed(listener);
+    const fetcher = vi.fn(async () => Response.json({ error: 'Nothing changed.', code: 'unchanged' }, { status: 409 }));
+
+    await expect(requestJSON('settings', { method: 'POST', body, fetcher })).rejects.toThrow('Nothing changed.');
+    expect(listener).toHaveBeenCalledWith(expect.objectContaining({ message: 'Nothing changed.' }));
+    unsubscribe();
+  });
+
+  it('reports a successful answer that is not JSON once and throws a useful error', async () => {
+    const listener = vi.fn();
+    const unsubscribe = onRequestFailed(listener);
+    const fetcher = vi.fn(async () => new Response('<html>private upstream text</html>', { status: 200 }));
+
+    await expect(requestJSON('status?detail=private', {
+      fetcher, baseURI: 'https://example.com/night/'
+    })).rejects.toThrow('NightAgent returned an answer the page could not read. Try again.');
+    expect(listener).toHaveBeenCalledOnce();
+    expect(listener).toHaveBeenCalledWith({
+      method: 'GET', path: '/night/api/status', status: 200,
+      message: 'NightAgent returned an answer the page could not read. Try again.'
+    });
+    expect(JSON.stringify(listener.mock.calls)).not.toMatch(/private|upstream|html/i);
+    unsubscribe();
+  });
+
   it('reports each response and connection failure once without query text', async () => {
     const listener = vi.fn();
     const unsubscribe = onRequestFailed(listener);

@@ -182,6 +182,10 @@ var (
 		Meaning: "The settings file does not exist, so NightAgent started with the defaults and has no prompt sources",
 		Hint:    "On a new installation, save the settings once. Otherwise check that the configuration folder is mounted, then restart NightAgent.",
 		Fields:  []fieldDef{field("path", "Where the settings file should be")}})
+	settingsURLSecret = define(eventDef{Name: "settings.url_secret", Level: "warn",
+		Meaning: "A model URL contains credentials. It still works, but API answers hide the user information",
+		Hint:    "Move the credentials to the token field for that model.",
+		Fields:  []fieldDef{field("settings", "The URL settings that contain credentials")}})
 	settingsKeyRemoved = define(eventDef{Name: "settings.key_removed", Level: "warn",
 		Meaning: "A setting or a prompt option of an earlier release, such as chains.repo, was found. It is ignored",
 		Hint:    "Remove it from the configuration file, the environment or the prompt. The next save from Settings drops it from the file.",

@@ -274,7 +274,7 @@
 
   {#if sourcesError && !sourceList}<p class="mt-3 text-[12px] text-warn" role="status">{sourcesError} Only the share is shown.</p>{/if}
 
-  {#if tab === 'add' && queue && (waiting || sources.length)}
+  {#if tab === 'add' && queue}
     <AddPrompt
       {queue} {waiting} params={routeParams} initialFile={pendingFile} {initialHistoryContent} {nextStart} {timezone} {activeRun} {statusRead}
       {sources} waitingSource={source} {block} waitingLoading={waitingLoading} {waitingError} {waitingCode}

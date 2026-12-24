@@ -19,7 +19,7 @@ import (
 // requests, settings, prompts and the connection tests. The schedules are in
 // recurring_events_test.go.
 
-var _ = registerEventLines("settings.file_missing warn path")
+var _ = registerEventLines("settings.file_missing warn path", "settings.url_secret warn settings")
 
 var _ = addEventCases(
 	eventCase{event: "service.started", variant: "serve", cause: startServe},
@@ -32,8 +32,20 @@ var _ = addEventCases(
 	eventCase{event: "service.failed", variant: "run_unreadable", cause: failRunUnreadable},
 	eventCase{event: "server.problem", cause: serverPanics},
 	eventCase{event: "settings.file_missing", cause: startWithoutSettingsFile},
+	eventCase{event: "settings.url_secret", cause: startWithURLSecret},
 	eventCase{event: "schedule.unavailable", cause: recurringUnavailable},
 )
+
+func startWithURLSecret(t *testing.T, got *capturedEvents) {
+	s := testSettings(t, func(c config) {
+		c["report"]["url"] = "http://url-user-value-4026@model.example"
+	})
+	idleEngine(t, s).started("", "started")
+	warnings := got.named("settings.url_secret")
+	if len(warnings) != 1 || !is(warnings[0], "settings", []string{"report.url"}) {
+		t.Fatalf("URL secret warning: %+v", warnings)
+	}
+}
 
 // startServe: service.started has the real port, and comes after the port is open.
 func startServe(t *testing.T, got *capturedEvents) {
