@@ -3,10 +3,10 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 type sourceDeleteInput struct {
@@ -14,232 +14,164 @@ type sourceDeleteInput struct {
 	QueueRevision string `json:"queue_revision"`
 }
 
-type detachedRun struct {
-	original *run
-	copy     *run
-	backup   []byte
-}
-
+// removeSource removes a source from the settings, and drops or detaches its
+// queued prompts. It opens the other clients without e.mu, and then computes
+// the queue and the runs from their state under e.mu and saves them there.
 func (e *engine) removeSource(w http.ResponseWriter, req *http.Request, previous, id string, input sourceDeleteInput) {
-	sourceChangeMu.Lock()
-	defer sourceChangeMu.Unlock()
-
-	e.mu.Lock()
-	if strings.Trim(sourcesETag(e.pending), `"`) != previous {
-		e.mu.Unlock()
-		respondError(w, req, newScheduleError(http.StatusPreconditionFailed, "revision_changed", "The sources changed elsewhere. Read them again and merge your changes."))
-		return
-	}
-	pending, active := e.pending, e.s
-	if _, exists := pending.sourceNamed(id); !exists {
-		e.mu.Unlock()
-		respondError(w, req, newScheduleError(http.StatusNotFound, "not_found", "This source does not exist."))
+	pending, active, err := e.sourceSettings(previous)
+	if err != nil {
+		respondError(w, req, err)
 		return
 	}
 	items := cloneSourceMaps(pending.storedSources)
 	index, _ := storedSource(items, id)
 	if index < 0 {
-		e.mu.Unlock()
 		respondError(w, req, newScheduleError(http.StatusNotFound, "not_found", "This source does not exist."))
 		return
 	}
-	queueBefore := cloneQueue(e.queue)
-	var queuedIDs []string
-	for _, entry := range queueBefore.Entries {
-		if entry.Source == id {
-			queuedIDs = append(queuedIDs, entry.ID)
-		}
-	}
 	if input.Queued != "" && input.Queued != "keep" && input.Queued != "drop" {
-		e.mu.Unlock()
 		respondError(w, req, invalidRequest("queued must be keep or drop."))
 		return
 	}
-	if len(queuedIDs) > 0 && input.Queued == "" {
-		e.mu.Unlock()
-		respondError(w, req, newScheduleError(http.StatusConflict, "queued_prompts", "Choose whether queued prompts from this source should stay or be removed."))
-		return
-	}
-	if len(queuedIDs) > 0 && input.QueueRevision != queueBefore.Revision {
-		e.mu.Unlock()
-		respondError(w, req, newScheduleError(http.StatusPreconditionFailed, "queue_changed", "The queue changed. Read it again and choose again."))
-		return
-	}
-	runs, err := e.detachedRunsLocked(id)
+	e.mu.Lock()
+	_, _, err = e.queueWithoutSource(id, input)
 	e.mu.Unlock()
 	if err != nil {
 		respondError(w, req, err)
 		return
 	}
-	if err = readDetachedRunBackups(e, runs); err != nil {
+	update, err := newSourceUpdate(pending, active, append(items[:index], items[index+1:]...))
+	if err == nil {
+		err = prepareSourceClients(update.runtime)
+	}
+	if err != nil {
 		respondError(w, req, err)
 		return
 	}
 
-	items = append(items[:index], items[index+1:]...)
-	next, err := effectiveWith(pending.file, pending.stored, pending.contextSet, items)
-	if err != nil {
-		respondError(w, req, invalidRequest(err.Error()))
-		return
-	}
-	runtime, err := effectiveWith(active.file, active.stored, active.contextSet, items)
-	if err != nil {
-		respondError(w, req, invalidRequest(err.Error()))
-		return
-	}
-	if err = prepareSourceClients(runtime); err != nil {
-		respondError(w, req, err)
-		return
-	}
-	queueAfter := removalQueue(queueBefore, id, input.Queued)
-	settingsBackup, settingsExisted, err := readSettingsBackup(pending.file)
-	if err != nil {
-		respondError(w, req, err)
-		return
-	}
-	queueBackup, queueExisted, err := readSettingsBackup(queuePath(active))
-	if err != nil {
-		respondError(w, req, err)
-		return
-	}
-	detachedBefore := queueDetachedSnapshot(active)
-	if input.Queued == "keep" {
-		queueDetachedMark(active, queuedIDs)
-	}
-	if err = writeSettingsFile(pending.file, sourceDiskConfig(pending), items); err == nil && queueAfter.Revision != queueBefore.Revision {
-		err = writeQueue(active, queueAfter)
-	}
+	e.mu.Lock()
+	next, dropped, err := e.queueWithoutSource(id, input)
 	if err == nil {
-		err = writeDetachedRuns(e, runs)
+		err = e.saveSources(update, func() (func() error, error) { return e.releaseSource(id, next) })
 	}
-	if err == nil {
-		e.mu.Lock()
-		err = e.reopenSources(runtime)
-		if err != nil {
-			e.mu.Unlock()
-		}
-	}
+	e.mu.Unlock()
 	if err != nil {
-		err = rollbackSourceRemoval(e, pending.file, settingsBackup, settingsExisted, queueBackup, queueExisted, runs, err)
-		queueDetachedRestore(active, detachedBefore)
 		respondError(w, req, err)
 		return
 	}
-
-	e.queue = queueAfter
-	for _, changed := range runs {
-		for i, copied := range changed.copy.Steps {
-			if copied.Detached {
-				changed.original.Steps[i].Detached = true
-			}
-		}
+	for _, entry := range dropped {
+		events.emit(queueRemoved, where{}, entry.Name+" was removed from the queue", fields{"entry": entry.ID, "file": entry.Name, "spliced": len(entry.After)})
+		removeQueueAPIPath(active, filepath.Join(queueDir(active), entry.ID), entry.ID)
 	}
-	changes := sourceSettingChanges(pending, next)
-	e.s, e.pending = runtime, next
-	events.configure(runtime)
-	if len(changes) > 0 {
-		events.emit(settingsChanged, where{}, settingsMessage(changes, false), fields{"changes": changes, "restart_required": false})
-	}
-	e.notify()
-	tag := sourcesETag(next)
+	tag := sourcesETag(update.next)
 	w.Header().Set("ETag", tag)
-	e.mu.Unlock()
-	if input.Queued == "drop" {
-		for _, entryID := range queuedIDs {
-			removeQueueAPIPath(active, filepath.Join(queueDir(active), entryID), entryID)
-		}
-	}
 	respond(w, map[string]any{"ok": true, "etag": tag})
 }
 
-func removalQueue(before *queueState, sourceID, choice string) *queueState {
-	next := cloneQueue(before)
-	changed := false
-	for _, entry := range before.Entries {
-		if entry.Source != sourceID {
-			continue
+// queueWithoutSource is the queue after the removal of source id, and the
+// entries that it no longer holds. The queue itself is returned when nothing
+// from the source is queued. The caller holds e.mu.
+func (e *engine) queueWithoutSource(id string, input sourceDeleteInput) (next *queueState, dropped []queueEntry, err error) {
+	if e.queueFault != nil {
+		return nil, nil, queueUnavailableError(e.queueFault)
+	}
+	var queued []queueEntry
+	for _, entry := range e.queue.Entries {
+		if entry.Source == id {
+			queued = append(queued, entry)
 		}
-		changed = true
-		if choice == "drop" {
+	}
+	switch {
+	case len(queued) == 0:
+		return e.queue, nil, nil
+	case input.Queued == "":
+		return nil, nil, newScheduleError(http.StatusConflict, "queued_prompts", "Choose whether queued prompts from this source should stay or be removed.")
+	case input.QueueRevision != e.queue.Revision:
+		return nil, nil, newScheduleError(http.StatusPreconditionFailed, "queue_changed", "The queue changed. Read it again and choose again.")
+	case input.Queued == "drop":
+		next = e.queue
+		for _, entry := range queued {
 			next = queueWithout(next, entry.ID)
 		}
+		return next, queued, nil
 	}
-	if changed && choice == "keep" {
-		next.Revision = newQueueRevision()
+	next = cloneQueue(e.queue)
+	for i := range next.Entries {
+		if next.Entries[i].Source == id {
+			next.Entries[i].Detached = true
+		}
 	}
-	return next
+	next.Revision = newQueueRevision()
+	return next, nil, nil
 }
 
-func (e *engine) detachedRunsLocked(sourceID string) ([]detachedRun, error) {
-	var result []detachedRun
-	for _, current := range e.runs {
-		if !current.Finished.IsZero() {
-			continue
+// releaseSource saves next as the queue and detaches the steps of unfinished
+// runs from source id. undo puts back the files and the state, also after an
+// error. The caller holds e.mu until undo is no longer needed.
+func (e *engine) releaseSource(id string, next *queueState) (undo func() error, err error) {
+	var undone []func() error
+	undo = func() error {
+		var errs []error
+		for i := len(undone) - 1; i >= 0; i-- {
+			errs = append(errs, undone[i]())
 		}
-		encoded, err := json.Marshal(current)
+		return errors.Join(errs...)
+	}
+	if before := e.queue; next != before {
+		path := queuePath(e.s)
+		backup, err := os.ReadFile(path)
 		if err != nil {
-			return nil, err
+			return undo, err
 		}
-		var copied run
-		if err = json.Unmarshal(encoded, &copied); err != nil {
-			return nil, err
+		undone = append(undone, func() error {
+			e.queue = before
+			if err := restoreLocalFile(path, backup); err != nil {
+				// The file may hold the other queue, so nothing starts from it.
+				e.queueFault = err
+				return fmt.Errorf("restore queue: %w", err)
+			}
+			return nil
+		})
+		if err = writeQueue(e.s, next); err != nil {
+			e.noteQueueSave("remove", err)
+			return undo, err
 		}
-		changed := false
-		for _, step := range copied.Steps {
-			if step.Source == sourceID {
-				step.Detached, changed = true, true
+		e.queue = next
+	}
+	for _, r := range e.runs {
+		var steps []*step
+		for _, step := range r.Steps {
+			if step.Source == id && !step.Detached {
+				steps = append(steps, step)
 			}
 		}
-		if !changed {
+		if !r.Finished.IsZero() || len(steps) == 0 {
 			continue
 		}
-		result = append(result, detachedRun{original: current, copy: &copied})
-	}
-	return result, nil
-}
-
-func readDetachedRunBackups(e *engine, runs []detachedRun) error {
-	for i := range runs {
-		backup, err := os.ReadFile(e.statePath(runs[i].original.ID))
+		path := e.statePath(r.ID)
+		backup, err := os.ReadFile(path)
 		if err != nil {
-			return err
+			return undo, err
 		}
-		runs[i].backup = backup
-	}
-	return nil
-}
-
-func writeDetachedRuns(e *engine, runs []detachedRun) error {
-	for _, changed := range runs {
-		b, err := json.MarshalIndent(changed.copy, "", "  ")
+		undone = append(undone, func() error {
+			for _, step := range steps {
+				step.Detached = false
+			}
+			if err := restoreLocalFile(path, backup); err != nil {
+				return fmt.Errorf("restore run %s: %w", r.ID, err)
+			}
+			return nil
+		})
+		for _, step := range steps {
+			step.Detached = true
+		}
+		b, err := json.MarshalIndent(r, "", "  ")
 		if err == nil {
-			err = atomic(e.statePath(changed.copy.ID), b, 0600)
+			err = atomic(path, b, 0600)
 		}
 		if err != nil {
-			return err
+			return undo, err
 		}
 	}
-	return nil
-}
-
-func rollbackSourceRemoval(e *engine, settingsPath string, settings []byte, settingsExisted bool, queue []byte, queueExisted bool, runs []detachedRun, cause error) error {
-	err := restoreSettingsBackup(settingsPath, settings, settingsExisted, cause)
-	err = restoreRemovalFile(queuePath(e.s), queue, queueExisted, err)
-	for _, changed := range runs {
-		err = restoreRemovalFile(e.statePath(changed.original.ID), changed.backup, true, err)
-	}
-	return err
-}
-
-func restoreRemovalFile(path string, backup []byte, existed bool, cause error) error {
-	var err error
-	if existed {
-		err = atomic(path, backup, 0600)
-	} else {
-		err = os.Remove(path)
-		if errors.Is(err, os.ErrNotExist) {
-			err = nil
-		}
-	}
-	return errors.Join(cause, err)
+	return undo, nil
 }

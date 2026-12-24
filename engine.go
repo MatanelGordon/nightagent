@@ -128,6 +128,8 @@ type engine struct {
 	// sources is an immutable snapshot. sourceStates is protected by mu.
 	sources      syncatomic.Pointer[sourceSet]
 	sourceStates map[string]sourceState
+	// sourceTests has a lock of its own.
+	sourceTests sourceTestPasses
 	// startToken is copied into the first run.json written for a collected start.
 	startToken string
 	// recurring is nil unless this process schedules recurring prompts.

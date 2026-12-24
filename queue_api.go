@@ -38,7 +38,7 @@ type queuePostInput struct {
 }
 type queueCandidate struct {
 	name, from, source, file, chain, field string
-	historyFiles                           bool
+	historyFiles, detached                 bool
 	parents                                []string
 	raw                                    []byte
 	rerun                                  *rerunOf
@@ -147,7 +147,7 @@ func (e *engine) queueList(w http.ResponseWriter, _ *http.Request, _ string) (an
 	q, s := cloneQueue(e.queue), e.s
 	e.mu.Unlock()
 	queueSetTag(w, q)
-	return queueAPIView(s, q), 0, nil
+	return queueView(s, q), 0, nil
 }
 func validQueueName(name string) bool {
 	return safeName(name) && strings.HasSuffix(strings.ToLower(name), ".md") && len(name) <= 200
@@ -276,7 +276,7 @@ func (e *engine) prepareHistoryCandidate(name string, ref queueHistoryInput) ([]
 		name: name, from: "history", source: stepCopy.Source, file: stepCopy.sourceFile(), raw: raw, field: "history.content",
 		rerun: &rerunOf{Run: ref.Run, Step: ref.Step, Edited: edited},
 	}
-	candidate.historyFiles = stepCopy.Files != nil
+	candidate.historyFiles, candidate.detached = stepCopy.Files != nil, stepCopy.Detached
 	return []queueCandidate{candidate}, validateQueuePrompt(candidate)
 }
 func (e *engine) prepareHistoryCandidates(ref queueHistoryStepsInput) ([]queueCandidate, error) {
@@ -309,7 +309,7 @@ func (e *engine) prepareHistoryCandidates(ref queueHistoryStepsInput) ([]queueCa
 		}
 		copy := *st
 		candidate := queueCandidate{name: copy.sourceFile(), from: "history", source: copy.Source, file: copy.sourceFile(), chain: copy.Chain, field: "history_steps.steps", rerun: &rerunOf{Run: ref.Run, Step: name}}
-		candidate.historyFiles = copy.Files != nil
+		candidate.historyFiles, candidate.detached = copy.Files != nil, copy.Detached
 		for i, current := range r.Steps {
 			if current.Name == name {
 				candidate.parents = selectedParents(r, parents, i, selected)
@@ -417,7 +417,7 @@ func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candid
 }
 func newQueueAPIEntry(q *queueState, candidate queueCandidate, chain string, after []string) queueEntry {
 	return queueEntry{ID: newQueueEntryID(q), Name: candidate.name, Chain: chain, Title: promptTitle(candidate.raw), After: slices.Clone(after),
-		Digest: digest(candidate.raw), Bytes: int64(len(candidate.raw)), Added: time.Now().UTC(), From: candidate.from, Source: candidate.source, File: candidate.file, RerunOf: candidate.rerun}
+		Digest: digest(candidate.raw), Bytes: int64(len(candidate.raw)), Added: time.Now().UTC(), From: candidate.from, Source: candidate.source, File: candidate.file, RerunOf: candidate.rerun, Detached: candidate.detached}
 }
 func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any, int, error) {
 	var input queuePostInput
@@ -527,7 +527,11 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 			}
 			continue
 		}
-		if err = waitingSourcesKept(s.folder("inbox"), candidates, build.entries, limitsOf(s)); err != nil {
+		err = waitingSourcesKept(s.folder("inbox"), candidates, build.entries, limitsOf(s))
+		for i := 0; err == nil && i < len(candidates); i++ {
+			err = e.queueSourceKept(candidates[i].files)
+		}
+		if err != nil {
 			e.mu.Unlock()
 			removeQueueAPIStages(s, staged)
 			return nil, 0, err
@@ -545,10 +549,10 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 }
 
 func queueAddAnswer(s *settings, q *queueState, entries []queueEntry) map[string]any {
-	answer := map[string]any{"queue": queueAPIView(s, q)}
-	views := make([]queueAPIEntryView, 0, len(entries))
+	answer := map[string]any{"queue": queueView(s, q)}
+	views := make([]queueEntryView, 0, len(entries))
 	for _, entry := range entries {
-		view, _ := queueAPIEntryViewOf(s, q, entry.ID)
+		view, _ := queueEntryViewOf(s, q, entry.ID)
 		views = append(views, view)
 	}
 	if len(views) == 1 {
@@ -587,19 +591,19 @@ func (e *engine) queueRead(w http.ResponseWriter, _ *http.Request, id string) (a
 	if err != nil {
 		return nil, 0, err
 	}
-	view, _ := queueAPIEntryViewOf(s, q, id)
+	view, _ := queueEntryViewOf(s, q, id)
 	parsed := prompt{}
 	if !tooLarge {
 		parsed = parsePrompt(snapshotPattern, "0"+entry.Name, raw)
 	}
 	detail := struct {
-		queueAPIEntryView
+		queueEntryView
 		Content  any       `json:"content"`
 		UTF8     bool      `json:"utf8"`
 		Digest   string    `json:"digest"`
 		Options  overrides `json:"options"`
 		TooLarge bool      `json:"too_large,omitempty"`
-	}{queueAPIEntryView: view, UTF8: !tooLarge && utf8.Valid(raw), Digest: entry.Digest, Options: parsed.Options, TooLarge: tooLarge}
+	}{queueEntryView: view, UTF8: !tooLarge && utf8.Valid(raw), Digest: entry.Digest, Options: parsed.Options, TooLarge: tooLarge}
 	if detail.UTF8 {
 		detail.Content = string(raw)
 	}
@@ -734,7 +738,7 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 		if err != nil {
 			return nil, 0, err
 		}
-		view, _ := queueAPIEntryViewOf(s, q, id)
+		view, _ := queueEntryViewOf(s, q, id)
 		queueSetTag(w, q)
 		return view, 0, nil
 	}
@@ -775,5 +779,5 @@ func (e *engine) queueDelete(w http.ResponseWriter, r *http.Request, id string) 
 		removeQueueAPIPath(s, folder, id)
 	}
 	queueSetTag(w, q)
-	return queueAPIView(s, q), 0, nil
+	return queueView(s, q), 0, nil
 }

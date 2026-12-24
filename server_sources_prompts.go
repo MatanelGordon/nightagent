@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -147,23 +148,7 @@ func (e *engine) putSourcePrompt(w http.ResponseWriter, req *http.Request, sourc
 			respondError(w, req, newScheduleError(http.StatusNotFound, "not_found", "The original prompt does not exist."))
 			return
 		}
-		moveFiles := src.HasFiles(input.Original) && sourceFilesSharer(entries, input.Original, name) == ""
-		if err = src.Put(ctx, name, []byte(input.Content), false); err == nil && moveFiles {
-			err = src.MoveFiles(ctx, input.Original, name)
-			if err != nil {
-				err = errors.Join(err, src.Remove(ctx, name))
-			}
-		}
-		if err == nil {
-			err = src.Remove(ctx, input.Original)
-			if err != nil {
-				rollback := src.Remove(ctx, name)
-				if moveFiles && src.HasFiles(name) {
-					rollback = errors.Join(rollback, src.MoveFiles(ctx, name, input.Original))
-				}
-				err = errors.Join(err, rollback)
-			}
-		}
+		err = renameSourcePrompt(ctx, src, entries, input.Original, name, []byte(input.Content))
 		saved["was"], saved["created"] = input.Original, false
 	case input.Original == "" && exists:
 		respondError(w, req, newScheduleError(http.StatusConflict, "name_taken", "The prompt already exists."))
@@ -182,6 +167,47 @@ func (e *engine) putSourcePrompt(w http.ResponseWriter, req *http.Request, sourc
 	invalidateSourceWaitingCache(e, sourceID)
 	events.emit(promptSaved, where{}, "The prompt "+name+" was saved", saved)
 	respond(w, map[string]bool{"ok": true})
+}
+
+// renameSourcePrompt writes the prompt under its new name, moves its files and
+// removes the original. After a failure it goes back, in time of its own since
+// the request may be over, but it never removes the only copy: when it cannot
+// see that the original is still there, both stay.
+func renameSourcePrompt(ctx context.Context, src source, entries []sourceEntry, from, to string, raw []byte) error {
+	moveFiles := src.HasFiles(from) && sourceFilesSharer(entries, from, to) == ""
+	if err := src.Put(ctx, to, raw, false); err != nil {
+		return err
+	}
+	moved := false
+	var err error
+	if moveFiles {
+		err = src.MoveFiles(ctx, from, to)
+		moved = err == nil
+	}
+	if err == nil {
+		err = src.Remove(ctx, from)
+	}
+	if err == nil {
+		return nil
+	}
+	back, cancel := sourceTimeout(context.WithoutCancel(ctx), src.Config().Timeout)
+	defer cancel()
+	left, listErr := src.List(back)
+	if listErr != nil {
+		return errors.Join(err, listErr)
+	}
+	if !slices.ContainsFunc(left, func(entry sourceEntry) bool { return entry.Name == from }) {
+		if !moveFiles || moved {
+			return nil // It was removed, only the answer was lost.
+		}
+		return err
+	}
+	if moved {
+		if moveErr := src.MoveFiles(back, to, from); moveErr != nil {
+			return errors.Join(err, moveErr)
+		}
+	}
+	return errors.Join(err, src.Remove(back, to))
 }
 
 func (e *engine) deleteSourcePrompt(w http.ResponseWriter, req *http.Request, sourceID, name string, src source) {

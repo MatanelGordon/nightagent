@@ -46,43 +46,40 @@ func orderedSourceIDs(s *settings) []string {
 	return ids
 }
 
+// orderStoredSources gives the sources descending priorities in the order of
+// ids. The list keeps its own order, because by-name runs follow it.
 func orderStoredSources(s *settings, items []map[string]any, ids []string) ([]map[string]any, error) {
-	byID := make(map[string]map[string]any, len(items))
-	var defaults []map[string]any
+	known := map[string]bool{}
 	for _, item := range items {
-		id, _ := item["id"].(string)
-		if id == defaultSourceID {
-			defaults = append(defaults, cloneSourceMap(item))
-			continue
+		if id, _ := item["id"].(string); id != defaultSourceID {
+			known[id] = true
 		}
-		byID[id] = item
 	}
-	if len(byID) > 100 {
+	if len(known) > 100 {
 		return nil, newScheduleError(http.StatusBadRequest, "too_many_sources", "At most 100 sources can be ordered.")
 	}
-	seen := map[string]bool{}
-	for _, id := range ids {
-		if id == defaultSourceID || seen[id] || byID[id] == nil {
+	priorities := map[string]int{}
+	for i, id := range ids {
+		if _, seen := priorities[id]; seen || !known[id] {
 			return nil, invalidSourceOrder()
 		}
-		seen[id] = true
+		priorities[id] = 100 - i
 	}
-	if len(seen) != len(byID) {
+	if len(priorities) != len(known) {
 		return nil, invalidSourceOrder()
 	}
-	result := append([]map[string]any(nil), defaults...)
-	for i, id := range ids {
-		raw := cloneSourceMap(byID[id])
-		priority := 100 - i
-		if s.sourceEnv[id+".priority"] != "" {
-			config, _ := s.sourceNamed(id)
-			if config.Priority != priority {
-				return nil, newScheduleError(http.StatusConflict, "order_locked", "An environment-locked priority prevents this order.")
-			}
-		} else {
-			raw["priority"] = priority
+	result := cloneSourceMaps(items)
+	for _, item := range result {
+		id, _ := item["id"].(string)
+		priority, ordered := priorities[id]
+		if !ordered {
+			continue
 		}
-		result = append(result, raw)
+		if s.sourceEnv[id+".priority"] == "" {
+			item["priority"] = priority
+		} else if config, _ := s.sourceNamed(id); config.Priority != priority {
+			return nil, newScheduleError(http.StatusConflict, "order_locked", "An environment-locked priority prevents this order.")
+		}
 	}
 	return result, nil
 }

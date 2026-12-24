@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 )
@@ -21,19 +23,18 @@ type sourceTestAnswer struct {
 }
 
 type sourceTestPass struct {
-	engine  *engine
 	id      string
 	digest  [sha256.Size]byte
 	expires time.Time
-	used    bool
 }
 
 var sourceTestNow = time.Now
 
-var sourceTests = struct {
-	sync.Mutex
-	passes []sourceTestPass
-}{}
+// sourceTestPasses are the successful source tests that a save may still use.
+type sourceTestPasses struct {
+	mu    sync.Mutex
+	items []sourceTestPass
+}
 
 func sourceConnectionDigest(config sourceConfig) [sha256.Size]byte {
 	value := struct {
@@ -47,94 +48,86 @@ func sourceConnectionDigest(config sourceConfig) [sha256.Size]byte {
 	return sha256.Sum256(b)
 }
 
-func rememberSourceTest(e *engine, digest [sha256.Size]byte) string {
+// remember adds a pass for the tested connection and returns its ID.
+func (p *sourceTestPasses) remember(digest [sha256.Size]byte) string {
 	var token [16]byte
 	if _, err := rand.Read(token[:]); err != nil {
 		panic(err)
 	}
 	now := sourceTestNow()
-	pass := sourceTestPass{engine: e, id: hex.EncodeToString(token[:]), digest: digest, expires: now.Add(sourceTestTTL)}
-	sourceTests.Lock()
-	defer sourceTests.Unlock()
-	kept := sourceTests.passes[:0]
-	for _, item := range sourceTests.passes {
-		if !item.used && item.expires.After(now) {
-			kept = append(kept, item)
-		}
-	}
-	sourceTests.passes = append(kept, pass)
-	if len(sourceTests.passes) > sourceTestLimit {
-		sourceTests.passes = sourceTests.passes[len(sourceTests.passes)-sourceTestLimit:]
+	pass := sourceTestPass{id: hex.EncodeToString(token[:]), digest: digest, expires: now.Add(sourceTestTTL)}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.items = slices.DeleteFunc(p.items, func(item sourceTestPass) bool { return !item.expires.After(now) })
+	p.items = append(p.items, pass)
+	if len(p.items) > sourceTestLimit {
+		p.items = slices.Clone(p.items[len(p.items)-sourceTestLimit:])
 	}
 	return pass.id
 }
 
-func sourceTestMatches(e *engine, id string, digest [sha256.Size]byte) bool {
-	if id == "" {
-		return false
-	}
+func (p *sourceTestPasses) matches(id string, digest [sha256.Size]byte) bool {
 	now := sourceTestNow()
-	sourceTests.Lock()
-	defer sourceTests.Unlock()
-	for i := range sourceTests.passes {
-		pass := &sourceTests.passes[i]
-		if pass.engine == e && pass.id == id {
-			return !pass.used && pass.expires.After(now) && pass.digest == digest
-		}
-	}
-	return false
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.ContainsFunc(p.items, func(item sourceTestPass) bool {
+		return item.id == id && item.digest == digest && item.expires.After(now)
+	})
 }
 
-func consumeSourceTest(e *engine, id string) {
-	if id == "" {
-		return
-	}
-	sourceTests.Lock()
-	defer sourceTests.Unlock()
-	for i := range sourceTests.passes {
-		if sourceTests.passes[i].engine == e && sourceTests.passes[i].id == id {
-			sourceTests.passes[i].used = true
-			return
-		}
-	}
+// consume removes a pass, once a save has used it.
+func (p *sourceTestPasses) consume(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.items = slices.DeleteFunc(p.items, func(item sourceTestPass) bool { return item.id == id })
 }
 
 func sourceTestRequired() *scheduleError {
 	return newScheduleError(http.StatusConflict, "source_test_required", "Test this source successfully before saving its connection.")
 }
 
-func sourceCredentialsAllowed(saved *settings, draft sourceConfig, input sourceAPIInput) error {
-	old, exists := saved.sourceNamed(input.ID)
-	if !exists || old.Kind != draft.Kind {
-		return nil
-	}
-	kind, ok := sourceKindNamed(draft.Kind)
+// sourceCredentialsAllowed refuses to send a secret to an address that the
+// request chose. A stored secret (sent as the mask) stays with the saved
+// endpoint and CA file. A secret from the environment also goes to no endpoint
+// (AWS), and to an endpoint and CA file that the environment sets too. That
+// holds for a new source and a changed kind as well, which have no saved address.
+func sourceCredentialsAllowed(saved, draft *settings, input sourceAPIInput) error {
+	config, ok := draft.sourceNamed(input.ID)
 	if !ok {
 		return nil
 	}
-	destinationChanged := false
-	for _, key := range []string{"endpoint", "ca_file"} {
-		if fieldText(old.Fields[key]) != fieldText(draft.Fields[key]) {
-			destinationChanged = true
-		}
-	}
-	if !destinationChanged {
+	kind, ok := sourceKindNamed(config.Kind)
+	if !ok {
 		return nil
 	}
+	old, exists := saved.sourceNamed(input.ID)
+	if !exists || old.Kind != config.Kind {
+		old = sourceConfig{}
+	}
+	var changed []string
+	for _, key := range []string{"endpoint", "ca_file"} {
+		if fieldText(old.Fields[key]) != fieldText(config.Fields[key]) {
+			changed = append(changed, key)
+		}
+	}
 	for _, field := range kind.Fields {
-		if !field.Secret || fieldText(old.Fields[field.Key]) == "" {
+		if !field.Secret {
 			continue
 		}
-		if saved.sourceEnv[input.ID+"."+field.Key] == "" {
-			if sourceInputIsMask(input, field.Key) {
-				return credentialsRequired()
+		variable := draft.sourceEnv[input.ID+"."+field.Key]
+		if variable == "" {
+			if len(changed) > 0 && fieldText(old.Fields[field.Key]) != "" && sourceInputIsMask(input, field.Key) {
+				return credentialsRequired("Enter the credentials again before changing where they are sent.")
 			}
 			continue
 		}
-		endpoint := fieldText(draft.Fields["endpoint"])
-		endpointChanged := endpoint != fieldText(old.Fields["endpoint"])
-		if endpointChanged && endpoint != "" && saved.sourceEnv[input.ID+".endpoint"] == "" {
-			return credentialsRequired()
+		if fieldText(config.Fields[field.Key]) == "" {
+			continue
+		}
+		for _, key := range changed {
+			if fieldText(config.Fields[key]) != "" && draft.sourceEnv[input.ID+"."+key] == "" {
+				return credentialsRequired(fmt.Sprintf("The secret in %s goes only to an address from the environment. Set %s too.", variable, sourceEnvironmentName(input.ID, key)))
+			}
 		}
 	}
 	return nil
@@ -149,6 +142,6 @@ func sourceInputIsMask(input sourceAPIInput, key string) bool {
 	return json.Unmarshal(raw, &value) == nil && value == maskedSecret
 }
 
-func credentialsRequired() *scheduleError {
-	return newScheduleError(http.StatusConflict, "credentials_required", "Enter the credentials again before changing where they are sent.")
+func credentialsRequired(message string) *scheduleError {
+	return newScheduleError(http.StatusConflict, "credentials_required", message)
 }

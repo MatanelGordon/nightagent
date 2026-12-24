@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"time"
 )
@@ -20,14 +21,16 @@ func (e *engine) queueImportOnce(now time.Time) {
 		return
 	}
 	if len(e.runs) > 0 {
-		if _, _, err := e.queueImport("", "upgrade", "upgrade", now); err != nil {
+		if _, _, err := e.queueImport(context.Background(), "", "upgrade", "upgrade", now); err != nil {
 			return
 		}
 	}
 	_ = atomic(marker, []byte(now.UTC().Format(time.RFC3339)), 0600)
 }
 
-func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added []queueEntry, left []string, err error) {
+// queueImport copies the waiting prompts of a source into the queue. The caller
+// does not hold e.mu: a remote source is read and copied within ctx.
+func (e *engine) queueImport(ctx context.Context, sourceID, from, why string, now time.Time) (added []queueEntry, left []string, err error) {
 	sourceID = canonicalWaitingSource(sourceID)
 	e.mu.Lock()
 	s := e.s
@@ -40,10 +43,10 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 	} else {
 		_, src, err = e.waitingSource(sourceID)
 		if err == nil {
-			items, err = scanSourcePrompts(context.Background(), s, src)
+			items, err = scanSourcePrompts(ctx, s, src)
 		}
 		if err != nil {
-			return nil, nil, queueSourceError(waitingSourceError(context.Background(), err))
+			return nil, nil, queueSourceError(waitingSourceError(ctx, err))
 		}
 	}
 	if err != nil {
@@ -131,7 +134,7 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 				staged[entry.ID], manifest, err = queueStageFiles(s, pending[i].Raw, pending[i].FilesDir, limitsOf(s))
 			} else {
 				candidate := queueCandidate{raw: pending[i].Raw, file: pending[i].File, files: src}
-				staged[entry.ID], manifest, err = queueStageSource(context.Background(), s, candidate, false)
+				staged[entry.ID], manifest, err = queueStageSource(ctx, s, candidate, false)
 			}
 			if err != nil {
 				for _, path := range staged {
@@ -141,7 +144,7 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 				if errors.As(err, &issue) {
 					return nil, left, invalidFiles(entry.Name, entry.Source, err)
 				}
-				return nil, left, queueSourceError(waitingSourceError(context.Background(), err))
+				return nil, left, queueSourceError(waitingSourceError(ctx, err))
 			}
 			entries[i].Files = manifest
 			for j := range next.Entries {
@@ -167,6 +170,8 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 		}
 		if src == nil {
 			err = waitingSourcesKept(s.folder("inbox"), sources, entries, limitsOf(s))
+		} else {
+			err = e.queueSourceKept(src)
 		}
 		if err != nil {
 			e.mu.Unlock()
@@ -195,10 +200,32 @@ func scanSourcePrompts(ctx context.Context, s *settings, src source) ([]prompt, 
 	if err != nil {
 		return nil, err
 	}
-	return checkPrompts(s, entries, func(entry sourceEntry) ([]byte, error) {
+	items, err := checkPrompts(s, entries, func(entry sourceEntry) ([]byte, error) {
 		raw, _, err := src.Read(ctx, entry)
 		return raw, err
 	}, src)
+	if err == nil {
+		// A read that was cut off is no issue of its prompt.
+		err = ctx.Err()
+	}
+	return items, err
+}
+
+// queueSourceKept checks under e.mu, just before the queue commit, that the
+// source whose prompts were copied is still configured with this connection.
+// Otherwise its removal has not detached them, and a new source with its ID
+// would get their answers. A nil src is the inbox or no source.
+func (e *engine) queueSourceKept(src source) error {
+	if src == nil {
+		return nil
+	}
+	before := src.Config()
+	if current, ok := e.sourceNamed(before.ID); ok {
+		if now := current.Config(); now.Kind == before.Kind && reflect.DeepEqual(now.Fields, before.Fields) {
+			return nil
+		}
+	}
+	return queueSourceError(errSourceGone)
 }
 
 // scanWaitingPrompts scans the inbox for an import. It reads each file as a
@@ -250,20 +277,20 @@ func (e *engine) queueImportAPI(w http.ResponseWriter, r *http.Request, _ string
 	if err := readScheduleBody(w, r, &input); err != nil {
 		return nil, 0, err
 	}
-	added, _, err := e.queueImport(input.Source, "import", "api", time.Now())
+	added, _, err := e.queueImport(r.Context(), input.Source, "import", "api", time.Now())
 	if err != nil {
 		return nil, 0, err
 	}
 	e.mu.Lock()
 	q, s := cloneQueue(e.queue), e.s
 	e.mu.Unlock()
-	views := make([]queueAPIEntryView, 0, len(added))
+	views := make([]queueEntryView, 0, len(added))
 	for _, entry := range added {
-		view, _ := queueAPIEntryViewOf(s, q, entry.ID)
+		view, _ := queueEntryViewOf(s, q, entry.ID)
 		views = append(views, view)
 	}
 	queueSetTag(w, q)
-	return map[string]any{"entries": views, "queue": queueAPIView(s, q)}, 0, nil
+	return map[string]any{"entries": views, "queue": queueView(s, q)}, 0, nil
 }
 
 // queueFromNames is q with items added as by-name chains, or the error of the

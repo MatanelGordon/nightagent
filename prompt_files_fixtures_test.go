@@ -219,7 +219,7 @@ func TestPromptFilesWaitingImport(t *testing.T) {
 	reply := queueCall(t, e, "POST", "/api/queue/import", `{}`)
 	queueWant(t, reply, 422, "invalid_files")
 	must(t, os.Remove(filepath.Join(root, "linked")))
-	added, _, err := e.queueImport("", "import", "api", time.Now())
+	added, _, err := e.queueImport(t.Context(), "", "import", "api", time.Now())
 	must(t, err)
 	if len(added) != 1 || added[0].Files == nil {
 		t.Fatalf("import: %+v", added)
@@ -256,7 +256,7 @@ func TestPromptFilesImportRace(t *testing.T) {
 					t.Errorf("%s answered %d: %s", test.name, reply.Code, reply.Body)
 				}
 			}
-			added, _, err := e.queueImport("", "import", "api", time.Now())
+			added, _, err := e.queueImport(t.Context(), "", "import", "api", time.Now())
 			// The change committed first, so the prompt and files read before it are stale.
 			if err == nil || len(added) != 0 || len(e.queue.Entries) != 0 {
 				t.Fatalf("import over a change: %v, %+v", err, added)

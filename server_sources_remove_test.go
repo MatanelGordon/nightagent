@@ -65,7 +65,7 @@ func TestSourcesAPIRemovalKeepDetaches(t *testing.T) {
 	if entry["detached"] != true {
 		t.Fatalf("queue API entry detached = %#v", entry["detached"])
 	}
-	queueDetachedRestore(e.s, nil)
+	e.queue = nil
 	must(t, e.loadQueue())
 	if !e.queueEntryDetached(e.queue.Entries[0].ID) {
 		t.Fatal("detached queue entry did not survive reload")

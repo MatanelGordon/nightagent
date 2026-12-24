@@ -63,8 +63,53 @@ func TestSourcesAPIReorder(t *testing.T) {
 			ids = append(ids, fmt.Sprint(item["id"]))
 		}
 	}
-	if !slices.Equal(ids, []string{"c", "a", "b"}) {
-		t.Fatalf("stored order = %v", ids)
+	if !slices.Equal(ids, []string{"a", "b", "c"}) {
+		t.Fatalf("stored order = %v, want the order of the list unchanged", ids)
+	}
+	for id, want := range map[string]int{"c": 100, "a": 99, "b": 98} {
+		if config, _ := reloaded.sourceNamed(id); config.Priority != want {
+			t.Errorf("%s priority = %d, want %d", id, config.Priority, want)
+		}
+	}
+}
+
+// By-name runs follow the list in the settings, not the display order.
+func TestSourcesAPIReorderKeepsRunOrder(t *testing.T) {
+	sourceAPITestOpen = func(config sourceConfig) (source, error) {
+		memory := newMemorySource(config)
+		memory.prompts["1a-work.md"] = []byte("Work of " + config.ID)
+		return memory, nil
+	}
+	t.Cleanup(func() { sourceAPITestOpen = nil })
+	names := func(reorder bool) []string {
+		e := sourcesAPIEngine(t, `sources:
+  - id: beta
+    kind: api-memory
+    priority: 80
+    schedule_by_name: true
+    endpoint: beta.example
+  - id: alpha
+    kind: api-memory
+    priority: 70
+    schedule_by_name: true
+    endpoint: alpha.example
+`)
+		if reorder {
+			_, _, list, _ := sourceRequest(t, e, http.MethodGet, "/api/sources", "", "")
+			status, _, _, raw := sourceRequest(t, e, http.MethodPost, "/api/sources/reorder", `{"ids":["alpha","beta"]}`, list["etag"].(string))
+			if status != http.StatusOK {
+				t.Fatalf("reorder answered %d: %s", status, raw)
+			}
+		}
+		var steps []string
+		for _, step := range startQueuedNight(t, e).Steps {
+			steps = append(steps, step.Name)
+		}
+		return steps
+	}
+	before := names(false)
+	if after := names(true); len(before) != 2 || !slices.Equal(before, after) {
+		t.Fatalf("run order = %v, want %v as before the reorder", after, before)
 	}
 }
 

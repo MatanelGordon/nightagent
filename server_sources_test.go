@@ -17,6 +17,15 @@ var sourceAPITestOpen func(sourceConfig) (source, error)
 
 func init() {
 	registerSourceKind(sourceKind{
+		Name: "api-cloud", Label: "API cloud", Remote: true,
+		Fields: []sourceField{
+			{Key: "endpoint", Label: "Endpoint", Type: "url", Default: ""},
+			{Key: "token", Label: "Token", Type: "text", Secret: true, Default: ""},
+			{Key: "ca_file", Label: "CA file", Type: "path", Default: ""},
+		},
+		Open: func(config sourceConfig, _ sourceEnv) (source, error) { return newMemorySource(config), nil },
+	})
+	registerSourceKind(sourceKind{
 		Name: "api-memory", Label: "API memory", Remote: true,
 		Fields: []sourceField{
 			{Key: "endpoint", Label: "Endpoint", Type: "text", Required: true},

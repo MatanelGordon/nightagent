@@ -68,10 +68,11 @@ func (e *engine) sourcesAPI(w http.ResponseWriter, req *http.Request, parts []st
 
 func (e *engine) listSources(w http.ResponseWriter) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	tag := sourcesETag(e.pending)
+	answer := map[string]any{"etag": tag, "saved_in": e.pending.file, "kinds": sourceKindsView(), "items": e.sourceItemsLocked(e.pending)}
+	e.mu.Unlock()
 	w.Header().Set("ETag", tag)
-	respond(w, map[string]any{"etag": tag, "saved_in": e.pending.file, "kinds": sourceKindsView(), "items": e.sourceItemsLocked(e.pending)})
+	respond(w, answer)
 }
 
 func sourceKindsView() []map[string]any {
@@ -197,7 +198,7 @@ func (e *engine) testSource(w http.ResponseWriter, req *http.Request) {
 		respondError(w, req, invalidRequest("The source draft is unavailable."))
 		return
 	}
-	if err = sourceCredentialsAllowed(s, config, input); err != nil {
+	if err = sourceCredentialsAllowed(s, draft, input); err != nil {
 		respondError(w, req, err)
 		return
 	}
@@ -212,7 +213,7 @@ func (e *engine) testSource(w http.ResponseWriter, req *http.Request) {
 	health := src.Check(ctx)
 	answer := sourceTestAnswer{sourceHealth: health}
 	if health.OK {
-		answer.TestID = rememberSourceTest(e, sourceConnectionDigest(config))
+		answer.TestID = e.sourceTests.remember(sourceConnectionDigest(config))
 	}
 	respond(w, answer)
 }
@@ -309,100 +310,73 @@ func (e *engine) deleteSource(w http.ResponseWriter, req *http.Request, id strin
 
 type sourceChange func(*settings, []map[string]any) ([]map[string]any, string, error)
 
+// changeSources computes a change and opens its clients without e.mu, and then
+// saves it under e.mu if the settings are still the ones it was computed from.
 func (e *engine) changeSources(w http.ResponseWriter, req *http.Request, previous string, input *sourceAPIInput, change sourceChange, status int) {
-	sourceChangeMu.Lock()
-	defer sourceChangeMu.Unlock()
-	e.mu.Lock()
-	if strings.Trim(sourcesETag(e.pending), `"`) != previous {
-		e.mu.Unlock()
-		respondError(w, req, newScheduleError(http.StatusPreconditionFailed, "revision_changed", "The sources changed elsewhere. Read them again and merge your changes."))
+	pending, active, err := e.sourceSettings(previous)
+	if err != nil {
+		respondError(w, req, err)
 		return
 	}
-	pending, active := e.pending, e.s
-	e.mu.Unlock()
 	items, selected, err := change(pending, cloneSourceMaps(pending.storedSources))
 	if err != nil {
 		respondError(w, req, err)
 		return
 	}
-	next, err := effectiveWith(pending.file, pending.stored, pending.contextSet, items)
+	update, err := newSourceUpdate(pending, active, items)
 	if err != nil {
-		respondError(w, req, invalidRequest(err.Error()))
-		return
-	}
-	runtime, err := effectiveWith(active.file, active.stored, active.contextSet, items)
-	if err != nil {
-		respondError(w, req, invalidRequest(err.Error()))
+		respondError(w, req, err)
 		return
 	}
 	passID := ""
-	if selected != "" && selected != allSourcesSelection && input != nil {
-		config, _ := next.sourceNamed(selected)
-		if err = sourceCredentialsAllowed(pending, config, *input); err != nil {
+	if input != nil && selected != allSourcesSelection {
+		if passID, err = e.sourceSaveAllowed(update, selected, *input); err != nil {
 			respondError(w, req, err)
 			return
 		}
-		old, existed := pending.sourceNamed(selected)
-		if selected != defaultSourceID && (!existed || sourceConnectionDigest(old) != sourceConnectionDigest(config)) {
-			if !sourceTestMatches(e, input.TestID, sourceConnectionDigest(config)) {
-				respondError(w, req, sourceTestRequired())
-				return
-			}
-			passID = input.TestID
-		}
 	}
-	if err = prepareSourceClients(runtime); err != nil {
+	if err = prepareSourceClients(update.runtime); err != nil {
 		respondError(w, req, err)
 		return
 	}
 	e.mu.Lock()
-	unchanged := e.pending == pending && e.s == active
-	e.mu.Unlock()
-	if !unchanged {
-		respondError(w, req, newScheduleError(http.StatusPreconditionFailed, "revision_changed", "The settings changed elsewhere. Read them again and merge your changes."))
-		return
-	}
-	backup, existed, err := readSettingsBackup(pending.file)
-	if err != nil {
-		respondError(w, req, err)
-		return
-	}
-	disk := sourceDiskConfig(pending)
-	if err = writeSettingsFile(pending.file, disk, items); err != nil {
-		err = restoreSettingsBackup(pending.file, backup, existed, err)
-		respondError(w, req, err)
-		return
-	}
-	changes := sourceSettingChanges(pending, next)
-	e.mu.Lock()
-	if err = e.reopenSources(runtime); err != nil {
+	if err = e.saveSources(update, nil); err != nil {
 		e.mu.Unlock()
-		err = restoreSettingsBackup(pending.file, backup, existed, err)
 		respondError(w, req, err)
 		return
 	}
-	e.s, e.pending = runtime, next
-	consumeSourceTest(e, passID)
-	events.configure(runtime)
-	if len(changes) > 0 {
-		events.emit(settingsChanged, where{}, settingsMessage(changes, false), fields{"changes": changes, "restart_required": false})
-	}
-	e.notify()
-	tag := sourcesETag(next)
-	w.Header().Set("ETag", tag)
+	e.sourceTests.consume(passID)
+	tag := sourcesETag(update.next)
 	answer := map[string]any{"etag": tag}
 	if selected == allSourcesSelection {
-		answer["items"] = e.sourceItemsLocked(next)
-	} else if selected != "" {
-		config, _ := next.sourceNamed(selected)
-		answer["item"] = e.sourceItemLocked(next, config)
+		answer["items"] = e.sourceItemsLocked(update.next)
 	} else {
-		answer["ok"] = true
+		config, _ := update.next.sourceNamed(selected)
+		answer["item"] = e.sourceItemLocked(update.next, config)
 	}
+	e.mu.Unlock()
+	w.Header().Set("ETag", tag)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	respond(w, answer)
-	e.mu.Unlock()
+}
+
+// sourceSaveAllowed checks where the credentials of source id go and that a
+// new connection was tested. It returns the ID of the test pass that the save uses.
+func (e *engine) sourceSaveAllowed(update *sourceUpdate, id string, input sourceAPIInput) (string, error) {
+	if err := sourceCredentialsAllowed(update.pending, update.next, input); err != nil {
+		return "", err
+	}
+	config, _ := update.next.sourceNamed(id)
+	old, existed := update.pending.sourceNamed(id)
+	digest := sourceConnectionDigest(config)
+	if id == defaultSourceID || existed && sourceConnectionDigest(old) == digest {
+		return "", nil
+	}
+	if !e.sourceTests.matches(input.TestID, digest) {
+		return "", sourceTestRequired()
+	}
+	return input.TestID, nil
 }
 
 func sourceInputMap(input sourceAPIInput, existing map[string]any, s *settings) (map[string]any, error) {

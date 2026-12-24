@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -185,6 +186,48 @@ func TestSourcesAPIPromptFilesFailureKeepsPrompt(t *testing.T) {
 			}
 			if string(memory.prompts["1a-original.md"]) != "Original" || memory.prompts["1a-renamed.md"] != nil {
 				t.Fatalf("%s lost or duplicated the prompt: %v", action, memory.prompts)
+			}
+		})
+	}
+}
+
+// renameFaultSource fails to remove the original of a rename, and ends the
+// request at that moment, as a timeout does.
+type renameFaultSource struct {
+	*memorySource
+	cancel  context.CancelFunc
+	removes bool // the original is gone all the same, as when an answer is lost
+}
+
+func (s renameFaultSource) Remove(ctx context.Context, name string) error {
+	if name != "1a-original.md" {
+		return s.memorySource.Remove(ctx, name)
+	}
+	if s.removes {
+		if err := s.memorySource.Remove(ctx, name); err != nil {
+			return err
+		}
+	}
+	s.cancel()
+	return context.DeadlineExceeded
+}
+
+func TestSourcesAPIPromptRenameTimeout(t *testing.T) {
+	for _, removes := range []bool{false, true} {
+		t.Run(fmt.Sprintf("original removed %v", removes), func(t *testing.T) {
+			e, memory := remoteQueueEngine(t)
+			memory.prompts = map[string][]byte{"1a-original.md": []byte("Original")}
+			memory.files["1a-original.md"] = map[string][]byte{"data.txt": []byte("data")}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			installSource(e, renameFaultSource{memorySource: memory, cancel: cancel, removes: removes})
+			response := send(e, http.MethodPut, "/api/sources/lab/prompts/1a-renamed.md", `{"original":"1a-original.md","content":"Renamed"}`, func(r *http.Request) { *r = *r.WithContext(ctx) })
+			want, code := "1a-original.md", http.StatusServiceUnavailable
+			if removes {
+				want, code = "1a-renamed.md", http.StatusOK
+			}
+			if response.Code != code || len(memory.prompts) != 1 || memory.prompts[want] == nil || string(memory.files[want]["data.txt"]) != "data" {
+				t.Fatalf("rename answered %d and left %v with files %v, want only %s", response.Code, memory.prompts, memory.files, want)
 			}
 		})
 	}
