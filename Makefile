@@ -57,9 +57,10 @@ fixtures:
 	CGO_ENABLED=0 $(GO) build -mod=vendor -trimpath -o build/fake-claude ./testdata/fake-claude
 	CGO_ENABLED=0 $(GO) build -mod=vendor -trimpath -o build/fake-vllm ./testdata/fake-vllm
 
+# The tests of the browser tests themselves: every one is in a shard and in CI, and
+# the time limits and Playwright come from one place.
 test-e2e-target: node-check
-	$(NODE) --test scripts/check-e2e-target.test.cjs
-	$(NODE) scripts/check-e2e-target.cjs
+	$(NODE) --test scripts/*.test.cjs
 
 test: web/dist/index.html fixtures test-e2e-target
 	GO="$(GO)" TESTARGS="$(TESTARGS)" sh scripts/test-parallel.sh
@@ -88,14 +89,10 @@ event-docs: web/dist/index.html
 chromium: node-check
 	NODE="$(NODE)" sh scripts/install-chromium.sh
 
+# Every browser test, or one shard of scripts/e2e-shards.cjs: make e2e SHARD=2/5
+# A failed test does not stop the others; the end lists all results.
 e2e: build fixtures
-	$(NODE) scripts/e2e-shell.cjs
-	$(NODE) scripts/e2e-app-runs.cjs
-	$(NODE) scripts/e2e-app-prepare.cjs
-	$(NODE) scripts/e2e-history.cjs
-	$(NODE) scripts/e2e-schedule.cjs
-	$(NODE) scripts/e2e-logs.cjs
-	$(NODE) scripts/e2e-sources.cjs
+	$(NODE) scripts/e2e-run.cjs $(SHARD)
 
 e2e-history: build fixtures
 	$(NODE) scripts/e2e-history.cjs
@@ -106,7 +103,7 @@ e2e-schedule: build fixtures
 e2e-sources: build fixtures
 	$(NODE) scripts/e2e-sources.cjs
 
-# The browser parts of the Logs feature, all at once or one: make e2e-logs PART=settings
+# The browser parts of the Logs feature, all at once or some: make e2e-logs PART="settings sql"
 e2e-logs: build fixtures
 	$(NODE) scripts/e2e-logs.cjs $(PART)
 
