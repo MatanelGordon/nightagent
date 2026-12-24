@@ -78,20 +78,36 @@ describe('UI log', () => {
 
   it('reports a failed API request once with only the allowed fields', async () => {
     const requestFetcher = vi.fn().mockResolvedValue(new Response(
-      JSON.stringify({ error: 'The run failed.' }),
+      JSON.stringify({
+        error: 'The private prompt could not run.', code: 'invalid_prompt',
+        fields: { prompt: 'The private prompt could not run.' }
+      }),
       { status: 500, headers: { 'Content-Type': 'application/json' } }
     ));
 
     await expect(requestJSON('runs?prompt=private-answer', {
       method: 'POST', body: { prompt: 'private prompt', answer: 'private answer', token: 'private token' },
       fetcher: requestFetcher
-    })).rejects.toThrow('The run failed.');
+    })).rejects.toThrow('The private prompt could not run.');
     await vi.advanceTimersByTimeAsync(2000);
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(sent().entries).toEqual([{
-      event: 'ui.request_failed', message: 'The run failed.', method: 'POST', path: '/api/runs', status: 500, page: '#runs'
+      event: 'ui.request_failed', message: 'The request was refused: invalid_prompt (prompt).', method: 'POST', path: '/api/runs', status: 500, page: '#runs'
     }]);
-    expect(JSON.stringify(sent())).not.toMatch(/private|prompt|answer|token|form/i);
+    expect(JSON.stringify(sent())).not.toMatch(/private|answer|token|form/i);
+  });
+
+  it('records a successful non-JSON answer once without its contents', async () => {
+    const requestFetcher = vi.fn().mockResolvedValue(new Response('private proxy page', { status: 200 }));
+
+    await expect(requestJSON('status?token=private', { fetcher: requestFetcher }))
+      .rejects.toThrow('NightAgent returned an answer the page could not read. Try again.');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(sent().entries).toEqual([{
+      event: 'ui.request_failed', message: 'NightAgent returned an answer the page could not read. Try again.',
+      method: 'GET', path: '/api/status', status: 200, page: '#runs'
+    }]);
+    expect(JSON.stringify(sent())).not.toMatch(/private|proxy|token/);
   });
 
   it('does not log a failed request to the UI log endpoint', async () => {

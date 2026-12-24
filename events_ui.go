@@ -9,7 +9,7 @@ var (
 			field("detail?", "More information supplied by the page, cut"),
 		}})
 	uiRequestFailed = define(eventDef{Name: "ui.request_failed", Level: "warn", Folds: true,
-		Meaning: "A call made by the page failed; aborted calls and calls that send these records are left out",
+		Meaning: "A call made by the page failed; a call with form values records only a fixed refusal, its code and field names, never the server reason",
 		Hint:    "Try the action again. If it keeps failing, check nearby records for the cause.",
 		Fields: []fieldDef{
 			field("method", "The HTTP method"),
@@ -18,7 +18,7 @@ var (
 			field("page", "The hash route where the call failed"),
 		}})
 	uiNotice = define(eventDef{Name: "ui.notice", Level: "warn", Folds: true,
-		Meaning: "The page showed an error notice",
+		Meaning: "The page showed an error notice; its fixed visible text is recorded without the notice detail",
 		Hint:    "Follow the notice. Check nearby records when it does not explain the cause.",
 		Fields: []fieldDef{
 			field("page", "The hash route where the notice appeared"),

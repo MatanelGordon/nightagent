@@ -45,7 +45,8 @@ describe('notices', () => {
     expect(get(notices)).toHaveLength(1);
     expect(get(notices)[0].text).toBe('Still could not save');
     expect(logUI).toHaveBeenCalledTimes(2);
-    expect(logUI).toHaveBeenLastCalledWith({ event: 'ui.notice', message: 'Still could not save', detail: undefined });
+    expect(logUI).toHaveBeenNthCalledWith(1, { event: 'ui.notice', message: 'Could not save' });
+    expect(logUI).toHaveBeenLastCalledWith({ event: 'ui.notice', message: 'Still could not save' });
     resolve('save');
     expect(get(notices)).toEqual([]);
   });

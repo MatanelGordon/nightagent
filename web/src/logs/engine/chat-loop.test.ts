@@ -146,7 +146,7 @@ describe('chat loop', () => {
     await unavailable.loop.start('What happened?', unavailable.view, []).finished;
     expect(failed).toHaveBeenCalledOnce();
     expect(failed).toHaveBeenCalledWith({
-      method: 'POST', path: '/api/logs/chat', status: 503, message: 'The model endpoint is unavailable.'
+      method: 'POST', path: '/api/logs/chat', status: 503, message: 'The request was refused.'
     });
 
     failed.mockClear();

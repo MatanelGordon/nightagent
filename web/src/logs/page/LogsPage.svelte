@@ -153,7 +153,7 @@
 
   async function readInfo() {
     const request = ++infoRequest;
-    const hadInfo = info !== null;
+    const hadInfo = info !== null || db.state.rows > 0;
     try {
       const [answer, registry, status] = await Promise.all([
         requestJSON<Info>('logs', options()), requestJSON<{ events: NonNullable<LogsInfo['events']> }>('logs/events', options()),
@@ -418,6 +418,11 @@
   }
 
   function changeRange(next: LogRange, nextFilter: LogFilter = {}) {
+    if (following && !canFollow(next)) {
+      following = false;
+      if (followTimer) window.clearTimeout(followTimer);
+      followTimer = undefined;
+    }
     leaveScope(next);
     const requested = requestedRange = next;
     void load(requested, nextFilter).finally(() => { if (requestedRange === requested) requestedRange = null; });
@@ -466,21 +471,23 @@
   }
 
   async function tickFollow() {
+    followTimer = undefined;
     const origin = logRoute;
     if (!following) return;
     if (document.hidden) { followTimer = window.setTimeout(tickFollow, 2_000); return; }
     try {
       const result = await page.more('follow');
-      if (!isActive(origin)) return;
-      sync();
-      if (result.reason === 'limit') {
-        following = false;
-        const until = result.moreFrom || db.state.moreFrom;
-        note = `Loaded ${shortTime(range.from, zone)} to ${shortTime(until, zone)}. The rest of the range is not loaded.`;
+      if (isActive(origin)) {
+        sync();
+        if (result.reason === 'limit') {
+          following = false;
+          const until = result.moreFrom || db.state.moreFrom;
+          note = `Loaded ${shortTime(range.from, zone)} to ${shortTime(until, zone)}. The rest of the range is not loaded.`;
+        }
+        await refreshCounts(origin);
       }
-      if (!await refreshCounts(origin)) return;
     } catch (caught) { if (isActive(origin)) note = caught instanceof Error ? caught.message : String(caught); }
-    if (isActive(origin) && following) followTimer = window.setTimeout(tickFollow, 2_000);
+    if (!disposed && following) followTimer = window.setTimeout(tickFollow, 2_000);
   }
 
   function canFollow({ preset, to }: LogRange) {
@@ -493,6 +500,7 @@
     if (!canFollow(range)) return;
     following = !following;
     if (followTimer) window.clearTimeout(followTimer);
+    followTimer = undefined;
     if (following) void tickFollow();
   }
 

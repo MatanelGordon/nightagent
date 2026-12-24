@@ -1,0 +1,139 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { get } from 'svelte/store';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { dismiss, notices } from '../../lib/notices';
+import LogsPage from './LogsPage.svelte';
+import { chat, database, hooks, info, row } from './page-test-data';
+
+afterEach(() => {
+  window.location.hash = '';
+  localStorage.clear();
+  for (const notice of get(notices)) dismiss(notice.id);
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+function metadata(input: RequestInfo | URL): Response {
+  return Response.json(
+    String(input).includes('/logs/size?') ? { rows: 0, bytes: 0 }
+      : String(input).includes('/logs/events') ? { events: info.events }
+        : String(input).includes('/status?') ? { runs: [] }
+          : { timezone: 'UTC' }
+  );
+}
+
+describe('Logs page lifecycle', () => {
+  it('uses a notice for an info failure after returning to retained rows', async () => {
+    const db = database([row(1)]);
+    const page = hooks(db);
+    const engine = { db, page, chat: chat as never };
+    let failing = false;
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      if (failing && !String(input).includes('/status?')) {
+        return Response.json({ error: 'private metadata failure' }, { status: 503 });
+      }
+      return Response.json(String(input).includes('/events') ? { events: info.events } : { runs: [], timezone: 'UTC' });
+    });
+    window.history.replaceState(null, '', '#logs');
+    const first = render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
+    await waitFor(() => expect(page.setInfo).toHaveBeenCalledOnce());
+    first.unmount();
+
+    failing = true;
+    window.history.replaceState(null, '', '#runs');
+    window.history.replaceState(null, '', '#logs');
+    render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
+
+    await waitFor(() => expect(get(notices).map(item => item.text)).toContain(
+      'Log information could not be updated. Try again or check the Logs page.'
+    ));
+    expect(screen.queryByText('private metadata failure')).not.toBeInTheDocument();
+    expect(screen.getByRole('grid', { name: 'Log rows' })).toBeInTheDocument();
+  });
+
+  it('continues exactly one follow loop after two quick source changes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(Date.parse('2026-12-24T12:00:00Z'));
+    const db = database([]);
+    Object.assign(db.state, {
+      range: { from: Date.now() - 3_600_000, to: Date.now(), app: true, ui: true, allSteps: true, steps: [], preset: 'hour', zone: 'UTC' }
+    });
+    const page = hooks(db);
+    let finish!: (result: { rows: number; damaged: number; reason: null }) => void;
+    const firstPoll = new Promise<{ rows: number; damaged: number; reason: null }>((resolve) => { finish = resolve; });
+    vi.mocked(page.more)
+      .mockReturnValueOnce(firstPoll)
+      .mockResolvedValue({ rows: 0, damaged: 0, reason: null });
+    window.history.replaceState(null, '', '#logs');
+    const view = render(LogsPage, {
+      engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
+    });
+    const follow = await screen.findByRole('button', { name: 'Follow' });
+    await fireEvent.click(follow);
+    expect(page.more).toHaveBeenCalledTimes(1);
+
+    const system = screen.getByRole('button', { name: /System/ });
+    await fireEvent.click(system);
+    await fireEvent.click(system);
+    expect(follow).toHaveAttribute('aria-pressed', 'true');
+    expect(page.more).toHaveBeenCalledTimes(1);
+
+    finish({ rows: 0, damaged: 0, reason: null });
+    await firstPoll;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(page.more).toHaveBeenCalledTimes(2);
+    view.unmount();
+  });
+
+  it('releases Follow when a changed preset can no longer follow', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(Date.parse('2026-12-24T12:00:00Z'));
+    const db = database([]);
+    Object.assign(db.state, {
+      range: { from: Date.now() - 86_400_000, to: Date.now(), app: true, ui: true, allSteps: true, steps: [], preset: 'day', zone: 'UTC' }
+    });
+    const page = hooks(db);
+    let finish!: (result: { rows: number; damaged: number; reason: null }) => void;
+    const firstPoll = new Promise<{ rows: number; damaged: number; reason: null }>((resolve) => { finish = resolve; });
+    vi.mocked(page.more).mockReturnValueOnce(firstPoll);
+    window.history.replaceState(null, '', '#logs');
+    const view = render(LogsPage, {
+      engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
+    });
+    const follow = await screen.findByRole('button', { name: 'Follow' });
+    await fireEvent.click(follow);
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).selectOptions(screen.getByRole('combobox', { name: 'Range' }), 'custom');
+    await fireEvent.input(screen.getByLabelText('End'), { target: { value: '2026-12-24T10:00' } });
+
+    await waitFor(() => expect(follow).toHaveAttribute('aria-pressed', 'false'));
+    finish({ rows: 0, damaged: 0, reason: null });
+    await firstPoll;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(page.more).toHaveBeenCalledOnce();
+    view.unmount();
+  });
+
+  it('does not continue a follow poll after leaving Logs', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(Date.parse('2026-12-24T12:00:00Z'));
+    const db = database([]);
+    Object.assign(db.state, {
+      range: { from: Date.now() - 3_600_000, to: Date.now(), app: true, ui: true, allSteps: true, steps: [], preset: 'hour', zone: 'UTC' }
+    });
+    const page = hooks(db);
+    let finish!: (result: { rows: number; damaged: number; reason: null }) => void;
+    const firstPoll = new Promise<{ rows: number; damaged: number; reason: null }>((resolve) => { finish = resolve; });
+    vi.mocked(page.more).mockReturnValueOnce(firstPoll);
+    window.history.replaceState(null, '', '#logs');
+    const view = render(LogsPage, {
+      engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
+    });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Follow' }));
+    view.unmount();
+    finish({ rows: 0, damaged: 0, reason: null });
+    await firstPoll;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(page.more).toHaveBeenCalledOnce();
+  });
+});
