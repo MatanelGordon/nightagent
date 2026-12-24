@@ -2,7 +2,7 @@
 
 // Runs the browser parts of the Logs feature, scripts/e2e-logs-<part>.cjs, all at the same time:
 //   node scripts/e2e-logs.cjs         every part
-//   node scripts/e2e-logs.cjs list    one part (make e2e-logs PART=list)
+//   node scripts/e2e-logs.cjs list    this part, or these (make e2e-logs PART=list)
 // Each part gets its own folder, share, service and free ports. NIGHTAGENT_E2E_LOGS_PORT gives a first
 // app port. NIGHTAGENT_E2E_LOGS_MODEL_PORT defaults to the following port. A part file exports:
 //   settings  optional: what its service starts with, merged section by section into the settings below
@@ -26,8 +26,9 @@ const {mkdir, mkdtemp, readdir, rm, writeFile} = require('node:fs/promises');
 const net = require('node:net');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
-const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {launch} = require('./e2e-browser.cjs');
 const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
+const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
 const root = path.resolve(__dirname, '..');
 const screenshots = process.env.NIGHTAGENT_SCREENSHOTS || path.join(root, 'docs', 'screenshots');
@@ -35,9 +36,9 @@ const firstPort = Number(process.env.NIGHTAGENT_E2E_LOGS_PORT || 0);
 const firstModelPort = Number(process.env.NIGHTAGENT_E2E_LOGS_MODEL_PORT || firstPort + 1);
 const PART_FILE = /^e2e-logs-([a-z0-9-]+)\.cjs$/;
 const HEIGHTS = {390: 844, 1440: 1000};
-const READY_MS = 8000;
-const STOP_MS = 5000;
-const TIMEOUT_MS = 15000;
+const READY_MS = limit(8000);
+const STOP_MS = limit(5000);
+const TIMEOUT_MS = limit(15000);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function freePort() {
@@ -57,7 +58,7 @@ function defaults(dir, port, modelPort) {
   return {
     schedule: {days: [], stop_after: ''},
     budget: {retry_minutes: 0.005, max_retries: 0},
-    harness: {command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'], timeout: '8s', night_note: template('night-note.txt'), continue_prompt: template('continue.txt')},
+    harness: {command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'], timeout: limitSetting(8), night_note: template('night-note.txt'), continue_prompt: template('continue.txt')},
     claude: {settings_wanted: template('claude-settings.json'), settings_prompt: template('claude-settings-merge.txt')},
     report: {url: 'http://127.0.0.1:' + modelPort, model: 'e2e-model', retry_interval: '250ms', map_template: template('map.txt'), reduce_template: template('reduce.txt'), final_template: template('final.txt'), html_template: template('report.html')},
     folders: {share: path.join(dir, 'share')},
@@ -87,7 +88,7 @@ async function end(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise(resolve => child.once('exit', resolve));
   child.kill('SIGTERM');
-  if (await Promise.race([exited.then(() => true), sleep(STOP_MS)])) return;
+  if (await endsWithin(exited, STOP_MS)) return;
   child.kill('SIGKILL');
   await exited;
 }
@@ -206,16 +207,17 @@ async function runPart(name, browser, ports) {
 }
 
 async function main() {
-  const wanted = process.argv[2] || '';
+  const wanted = process.argv.slice(2);
   const parts = (await readdir(__dirname)).map(file => PART_FILE.exec(file)?.[1]).filter(Boolean).sort();
   if (!parts.length) throw new Error('No browser parts: there is no scripts/e2e-logs-<part>.cjs');
-  if (wanted && !parts.includes(wanted)) throw new Error('No part ' + wanted + '. The parts are: ' + parts.join(', '));
-  const chosen = wanted ? [wanted] : parts;
+  const unknown = wanted.filter(name => !parts.includes(name));
+  if (unknown.length) throw new Error('No part ' + unknown.join(', ') + '. The parts are: ' + parts.join(', '));
+  const chosen = wanted.length ? wanted : parts;
   const ports = [];
   for (let i = 0; i < chosen.length; i++) {
     ports.push(firstPort ? [firstPort + 2 * i, firstModelPort + 2 * i] : [await freePort(), await freePort()]);
   }
-  const browser = await chromium.launch(process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {});
+  const browser = await launch();
   try {
     const results = await Promise.allSettled(chosen.map((name, i) => runPart(name, browser, ports[i])));
     let failed = 0;

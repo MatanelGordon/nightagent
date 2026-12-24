@@ -9,13 +9,15 @@
 const assert = require('node:assert/strict');
 const {existsSync, readFileSync} = require('node:fs');
 const path = require('node:path');
+const {limit} = require('./e2e-time.cjs');
 
 const RUN = '2026-12-18_1700';
 const FAILED = '02a-refactor.md';
 const WHY = 'Why did 02a-refactor fail?';
 const START = Date.parse('2026-12-18T15:00:00Z');
 const NIGHT = path.join(__dirname, '..', 'testdata', 'logs', 'range.jsonl');
-const ANSWER_MS = 60000;
+const ANSWER_MS = limit(60000);
+const STOP_MS = limit(1000); // A19: a second on a machine that does nothing else
 const CALLS = 16;
 const PWNED = '<img src=x onerror="window.chatPwned=1">';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -343,9 +345,9 @@ async function stopping(t, width, night) {
   await page.locator('[data-chat="stop"]').click();
   await ended(page);
   const pressed = await page.evaluate(() => window.stopClickedAt);
-  assert.ok(Date.now() - pressed < 1000, 'Stop took ' + (Date.now() - pressed) + ' ms');
-  for (const deadline = Date.now() + 2000; !failed.length && Date.now() < deadline;) await sleep(20);
-  assert.ok(failed.length === 1 && failed[0] - pressed < 1000, 'the request to the server did not end: ' + JSON.stringify({failed: failed.map(at => at - pressed), sent: page.chat.requests.map(item => [item.body.kind, item.at - pressed])}));
+  assert.ok(Date.now() - pressed < STOP_MS, 'Stop took ' + (Date.now() - pressed) + ' ms');
+  for (const deadline = Date.now() + limit(2000); !failed.length && Date.now() < deadline;) await sleep(20);
+  assert.ok(failed.length === 1 && failed[0] - pressed < STOP_MS, 'the request to the server did not end: ' + JSON.stringify({failed: failed.map(at => at - pressed), sent: page.chat.requests.map(item => [item.body.kind, item.at - pressed])}));
   assert.match((await lastEntry(page)).problem, /^Stopped/);
   const {entry} = await ask(page, WHY); // the model server is free again
   assert.match(entry.answer, /The step failed because/);

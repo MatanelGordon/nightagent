@@ -8,6 +8,7 @@
 const {writeFile} = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
+const {limit} = require('./e2e-time.cjs');
 
 const ZONE = 'Asia/Jerusalem';
 const STEP = '1a-check.md';
@@ -16,7 +17,7 @@ const JUMPS = 20;
 const CAP_PX = 4000000; // the list is never higher than this, whatever the number of rows
 const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
-const TIMEOUT_MS = 30000;
+const TIMEOUT_MS = limit(30000);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // ---- Rows made by the test -------------------------------------------------------

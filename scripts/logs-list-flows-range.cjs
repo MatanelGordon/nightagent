@@ -5,6 +5,7 @@
 
 const assert = require('node:assert/strict');
 const {ZONE, BIG, JUMPS, CAP_PX, MINUTE, HOUR, sleep, partsOf, wall, short, many, stateLine, body, logsPage, streamed, countBytes, bytesRead, state, loads, settled, lastRange, viewport, drawn, listed} = require('./logs-list-flows-common.cjs');
+const {limit} = require('./e2e-time.cjs');
 
 const LIST_BUFFER = 30;
 const MAX_PAGE_CALLS_PER_JUMP = 2;
@@ -115,7 +116,7 @@ async function rangeFlow(t, width, run) {
     before = await loads(page);
     const read = await page.evaluate(() => window.bytesRead);
     await preset.selectOption('hour');
-    for (const deadline = Date.now() + 10000; !stream.urls.length; await sleep(20)) assert.ok(Date.now() < deadline, 'the range was not asked for');
+    for (const deadline = Date.now() + limit(10000); !stream.urls.length; await sleep(20)) assert.ok(Date.now() < deadline, 'the range was not asked for');
     await bytesRead(page, read + Buffer.byteLength(state0 + '\n' + rest.slice(0, 8).join('\n') + '\n')); // the eight rows reached the page
     await page.locator('[data-area=range]').getByRole('button', {name: 'Stop'}).click();
     await settled(page, before);

@@ -15,7 +15,7 @@ const {cp, mkdtemp, rm, writeFile} = require('node:fs/promises');
 const net = require('node:net');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
-const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {launch} = require('./e2e-browser.cjs');
 const {fixture} = require('./e2e-logs-chat.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -127,7 +127,7 @@ async function main() {
   let browser = null;
   try {
     child = await service(dir, port);
-    browser = await chromium.launch(process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {});
+    browser = await launch();
     const page = await nightPage(browser, port);
     const results = [];
     for (const [i, [question, fact]] of QUESTIONS.entries()) {

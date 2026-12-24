@@ -6,6 +6,7 @@
 const assert = require('node:assert/strict');
 const {readFile} = require('node:fs/promises');
 const {MINUTE, HOUR, sleep, wall, short, record, many, stateLine, endLine, body, logsPage, state, loads, settled, lastRange, viewport, drawn, listed, mixed, RUN, followButton} = require('./logs-list-flows-common.cjs');
+const {limit} = require('./e2e-time.cjs');
 
 // A source that grows while the test runs. A request with after gets the rows behind it.
 function growing(run, start) {
@@ -68,7 +69,7 @@ async function followFlow(t, width, run) {
   assert.equal(await followButton(page).getAttribute('aria-pressed'), 'true');
   assert.equal(await page.getByLabel('End', {exact: true}).inputValue(), '');
   source.add(3);
-  await page.waitForFunction(() => logsDB.state.rows === 43, undefined, {timeout: 6000});
+  await page.waitForFunction(() => logsDB.state.rows === 43, undefined, {timeout: limit(6000)});
   await listed(page, 43);
   assert.equal((await drawn(page))[0], 43, 'the newest row is not on top while following');
   const asked = lastRange(page);
@@ -82,7 +83,7 @@ async function followFlow(t, width, run) {
   });
   const before = await topRow();
   source.add(5);
-  await page.waitForFunction(() => logsDB.state.rows === 48, undefined, {timeout: 6000});
+  await page.waitForFunction(() => logsDB.state.rows === 48, undefined, {timeout: limit(6000)});
   await listed(page, 48);
   assert.equal(await topRow(), before, 'new rows moved the rows that were read');
   const newer = page.locator('[data-area=list]').getByRole('button', {name: '5 newer rows ↑'});
@@ -96,12 +97,12 @@ async function followFlow(t, width, run) {
   await sleep(4500);
   assert.equal(page.seen.ranges.length, quiet, 'Follow asked while the tab was hidden');
   await hide(page, false);
-  await page.waitForFunction(() => logsDB.state.rows === 50, undefined, {timeout: 6000});
+  await page.waitForFunction(() => logsDB.state.rows === 50, undefined, {timeout: limit(6000)});
   // At the limit Follow stops, and the yellow line offers Load from.
   const next = Date.now() - 5 * MINUTE;
   limit = {more_from: new Date(next).toISOString()};
   source.add(1);
-  await page.waitForFunction(() => logsDB.state.rows === 51, undefined, {timeout: 6000});
+  await page.waitForFunction(() => logsDB.state.rows === 51, undefined, {timeout: limit(6000)});
   await page.waitForFunction(() => document.querySelector('[data-log=follow]').getAttribute('aria-pressed') === 'false');
   const banner = page.locator('[data-area=banner]');
   const range = await state(page);
@@ -167,15 +168,15 @@ async function downloads(t, width, run) {
   const menuButton = page.getByLabel('Download this range');
   // The menu opens at once, also while a query holds the database, and fits the
   // screen; the runs as ZIP come when the query has ended.
-  await page.evaluate(() => {
+  await page.evaluate(timeout => {
     window.slowDone = false;
-    window.slow = logsDB.query('with recursive r(n) as (select 1 union all select n + 1 from r where n < 15000000) select count(*) from r', {owner: 'sql', timeout: 60000})
+    window.slow = logsDB.query('with recursive r(n) as (select 1 union all select n + 1 from r where n < 15000000) select count(*) from r', {owner: 'sql', timeout})
       .finally(() => { window.slowDone = true; });
-  });
+  }, limit(60000));
   await menuButton.click();
-  await page.getByRole('menuitem', {name: 'These rows as CSV'}).waitFor({timeout: 2000});
+  await page.getByRole('menuitem', {name: 'These rows as CSV'}).waitFor({timeout: limit(2000)});
   assert.equal(await page.evaluate(() => window.slowDone), false, 'the query ended before the menu was seen, so this proves nothing');
-  await page.getByRole('menuitem', {name: 'Run ' + RUN + ' as ZIP'}).waitFor({timeout: 60000});
+  await page.getByRole('menuitem', {name: 'Run ' + RUN + ' as ZIP'}).waitFor({timeout: limit(60000)});
   const outside = await page.getByRole('menuitem').evaluateAll(items => items.filter(item => {
     const box = item.getBoundingClientRect();
     return box.left < 0 || box.right > innerWidth;

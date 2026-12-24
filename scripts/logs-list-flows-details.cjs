@@ -5,6 +5,7 @@
 
 const assert = require('node:assert/strict');
 const {STEP, MINUTE, HOUR, record, sessionRow, body, logsPage, state, loads, settled, lastRange, listed, STEPS, RUN, A, B, D, stepOf, rowByText, detailsOf, reveal, focusedId, whenText} = require('./logs-list-flows-common.cjs');
+const {limit} = require('./e2e-time.cjs');
 
 // A failed step with a failed command (A), one without (B), a retried step of
 // the real run whose session was removed, and a session row without its own
@@ -87,7 +88,7 @@ async function detailsFlow(t, width, real) {
   if (!phone) {
     // The list is lower while details are open; the row stays in view with the focus.
     await page.waitForFunction(() => document.querySelector('[data-area=list] .logs-viewport').clientHeight <= 360);
-    await page.waitForFunction(id => document.activeElement?.dataset?.id === id, idA, {timeout: 5000});
+    await page.waitForFunction(id => document.activeElement?.dataset?.id === id, idA, {timeout: limit(5000)});
     // Up and Down move through the rows, and the details go along.
     assert.equal(await focusedId(page), idA);
     await page.keyboard.press('ArrowDown');

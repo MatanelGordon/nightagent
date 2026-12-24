@@ -7,7 +7,7 @@ export GOPROXY = off
 export GOSUMDB = off
 export GOTOOLCHAIN = local
 
-.PHONY: build node-check ui ui-check ui-test test-node-version-message test-e2e-target fixtures test test-scripts test-only test-race test-changed event-docs e2e e2e-history e2e-schedule e2e-sources e2e-logs docker-e2e dist toolchains offline-check lint lint-all lint-test fmt hooks
+.PHONY: build node-check ui ui-check ui-test test-node-version-message test-e2e-target fixtures test test-scripts test-only test-race test-changed event-docs chromium e2e e2e-history e2e-schedule e2e-sources e2e-logs docker-e2e dist toolchains offline-check lint lint-all lint-test fmt hooks
 
 node-check:
 	@version="$$( $(NODE) --version 2>/dev/null || true )"; \
@@ -83,6 +83,10 @@ test-changed: web/dist/index.html fixtures
 # Writes docs/EVENTS.md again from the registry in events.go and eventslogs.go.
 event-docs: web/dist/index.html
 	$(GO) test -mod=vendor -count=1 -run '^TestEventDocs$$' . -args -update
+
+# Playwright and its headless Chromium for the browser tests, pinned in tools/e2e.
+chromium: node-check
+	NODE="$(NODE)" sh scripts/install-chromium.sh
 
 e2e: build fixtures
 	$(NODE) scripts/e2e-shell.cjs

@@ -10,5 +10,5 @@
     },
     "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
   },
-  "postCreateCommand": "mkdir -p /workspaces/work/tools && npm install --prefix /workspaces/work/tools --save-exact playwright-core@1.65.2 && node /workspaces/work/tools/node_modules/playwright-core/cli.js install --with-deps chromium"
+  "postCreateCommand": "make chromium"
 }
