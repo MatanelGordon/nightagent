@@ -4,7 +4,7 @@
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import {
     addQueueEntry, storedSource, QueueClientError, type QueueAddInput, type QueueEntry,
-    type QueueState, type SourceBlock, type WaitingItem, type WaitingList
+    type QueueState, type WaitingItem
   } from '../../../lib/queue';
   import { runImmediately, startProblem } from '../../../lib/runs';
   import type { Source } from '../../../lib/sources';
@@ -17,18 +17,8 @@
   import RerunFiles from './RerunFiles.svelte';
   import WhatItWaitsFor from './WhatItWaitsFor.svelte';
   import WhenItRuns from './WhenItRuns.svelte';
-
   export let queue: QueueState;
-  // waiting is null while the source shown has no list: it is being read, or it cannot be.
-  export let waiting: WaitingList | null;
   export let sources: Source[] = [];
-  export let waitingSource = '';
-  export let block: SourceBlock = '';
-  export let waitingLoading = false;
-  export let waitingError = '';
-  export let waitingCode = '';
-  export let onpicksource: (id: string) => void = () => undefined;
-  export let onrefreshsource: () => Promise<void> = async () => undefined;
   export let params: Record<string, string> = {};
   export let initialFile: File | null = null;
   export let initialHistoryContent: string | null = null;
@@ -40,7 +30,6 @@
   export let ondone: (tab?: 'queue' | 'waiting', source?: string) => void = () => undefined;
   export let oncancel: () => void = () => undefined;
   const pageActive = resolveLoadsOnDestroy('add-prompt-sources');
-
   let initialized = '';
   let source = '';
   let file = '';
@@ -66,16 +55,12 @@
   let historyRenameNeeded = false;
   let checkVersion = 0;
   let initializedFile: File | null = null;
-  let pickedSource = waitingSource;
-  let shareOffered = false;
-  // stepSources: where the kept copies of a run came from; null until known. A detached one came from a source
-  // that was removed since, also when another one has its ID now.
+  let inboxOffered = false;
+  // Where kept copies came from; null until known. Detached means its source was removed, even if its ID was reused.
   let stepSources: Record<string, StepSource> | null = null;
   let stepSourcesFor = '';
-
   $: routeSignature = JSON.stringify(params);
   $: if (routeSignature !== initialized) initializeRoute(params, routeSignature);
-  $: if (waitingSource !== pickedSource) changeSource(waitingSource);
   $: if (sources.length && historyRun && historyRun !== stepSourcesFor) void loadStepSources(historyRun);
   $: answers = answerPlaces(origin, source, historySteps, stepSources, sources);
   $: if (initialFile && initialFile !== initializedFile) { initializedFile = initialFile; void chooseUpload(initialFile); }
@@ -84,7 +69,7 @@
   $: scheduling = when === 'schedule';
   $: rerun = origin === 'history' || origin === 'history_steps';
   $: hasWaitTarget = queue.entries.some((entry) => entry.last);
-  const buttonLabel = 'Schedule';
+  $: buttonLabel = when === 'immediate' ? 'Run immediately' : when === 'wait' ? 'Keep it waiting' : 'Schedule';
   $: if (!hasWaitTarget && !chainChoiceMade && origin !== 'history_steps' && !newChain) {
     newChain = true;
     valid = false;
@@ -94,12 +79,10 @@
     scheduling; origin; checking; error; newChain; valid; picked; displayName; entryByID;
     summary = choiceSummary();
   }
-
   function initializeRoute(route: Record<string, string>, signature: string) {
     initialized = signature;
-    source = route.source === undefined ? '' : waitingSource;
-    pickedSource = waitingSource;
-    shareOffered = false;
+    source = !route.source || route.source === 'default' || (route.source === 'inbox' && !sources.length) ? '' : route.source;
+    inboxOffered = false;
     file = '';
     name = '';
     uploadContent = '';
@@ -109,7 +92,7 @@
     historyOriginalContent = initialHistoryContent ?? '';
     historyContent = historyOriginalContent;
     picked = new Set();
-    when = route.run && historySteps.length && statusRead && !nextStart ? 'immediate' : 'schedule';
+    when = 'schedule';
     chainChoiceMade = false;
     error = '';
     valid = false;
@@ -132,11 +115,7 @@
     }
     if (origin && newChain && when === 'schedule') void tick().then(() => validateChoice());
   }
-
-  // A file belongs to the source it was picked in: another source can hold another file of the same name.
-  function changeSource(next: string) {
-    pickedSource = next;
-    if (origin !== 'waiting') return;
+  function clearChoice() {
     checkVersion += 1;
     checking = false;
     origin = '';
@@ -147,7 +126,6 @@
     valid = false;
     showRename = false;
   }
-
   async function loadStepSources(run: string) {
     stepSourcesFor = run;
     stepSources = null;
@@ -160,11 +138,9 @@
       if (pageActive() && run === stepSourcesFor) notify({ tone: 'error', text: 'The prompt sources could not be read. Try again.', key: 'load:add-prompt-sources' });
     }
   }
-
   function labelIn(entries: Map<string, QueueEntry>, id: string) { return entries.get(id)?.label ?? id; }
   function labelFor(id: string) { return labelIn(entryByID, id); }
   function pickedLabels() { return [...picked].map(labelFor); }
-
   function choiceSummary() {
     if (!origin) return 'Choose or drop a Markdown file first.';
     if (checking) return 'Checking this choice…';
@@ -177,16 +153,14 @@
     const parents = labels.length === 2 ? `${labels[0]} and ${labels[1]}` : `${labels.slice(0, -1).join(', ')}, and ${labels.at(-1)}`;
     return `A join. It waits for ${parents}, then starts a new session given every one of their answers. If one of them fails, the join is skipped, as any step after a failed one is.`;
   }
-
   function inputFor(uploadAsContent = false): QueueAddInput | null {
     return queueInput({
       origin, run: historyRun, steps: historySteps, edited: editingHistory && historyContent !== historyOriginalContent,
       content: historyContent, name, file, source, uploadContent, uploadAsContent, newChain, after: [...picked]
     });
   }
-
-  async function chooseWaiting(item: WaitingItem) {
-    source = waitingSource;
+  async function chooseWaiting(item: WaitingItem, pickedSource: string) {
+    source = pickedSource;
     file = item.name;
     name = item.name;
     origin = 'waiting';
@@ -195,7 +169,6 @@
     valid = false;
     if (!item.issue && (newChain || picked.size)) await validateChoice();
   }
-
   async function chooseUpload(chosen: File | undefined) {
     if (!chosen) return;
     if (!chosen.name.toLowerCase().endsWith('.md')) { error = 'Choose a Markdown file whose name ends in .md.'; return; }
@@ -209,7 +182,6 @@
     valid = false;
     if (newChain || picked.size) await validateChoice();
   }
-
   function togglePick(id: string) {
     if (newChain) return;
     const next = new Set(picked);
@@ -218,7 +190,6 @@
     valid = false;
     void validateChoice();
   }
-
   function toggleNewChain() {
     if (origin === 'history_steps') return;
     chainChoiceMade = true;
@@ -226,14 +197,12 @@
     valid = false;
     void validateChoice();
   }
-
   function setWhen(next: RunChoice) {
     when = next;
     error = '';
     valid = next !== 'schedule';
     if (next === 'schedule') void validateChoice();
   }
-
   function errorMessage(caught: unknown) {
     if (!(caught instanceof QueueClientError)) return 'The prompt could not be scheduled. Try again or check the Logs page.';
     if (caught.code === 'queue_changed' || caught.code === 'not_last_step') return 'The queue changed while you were choosing. Selections that are no longer last steps were removed while NightAgent redraws and checks again.';
@@ -244,7 +213,6 @@
     if (caught.status >= 500) return 'The prompt could not be scheduled. Try again or check the Logs page.';
     return caught.message;
   }
-
   function showActionProblem(caught: unknown, text = '') {
     const message = text || errorMessage(caught);
     if (caught instanceof QueueClientError && fieldProblemCodes.has(caught.code)) {
@@ -254,13 +222,11 @@
     }
     notify({ tone: 'error', text: message, key: 'add-prompt' });
   }
-
   function prunePickedToTails() {
     const tails = new Set(queue.entries.filter((entry) => entry.last).map((entry) => entry.id));
     const next = new Set([...picked].filter((id) => tails.has(id)));
     if (next.size !== picked.size) picked = next;
   }
-
   async function validateChoice(recheck = true, submitAction = false): Promise<boolean> {
     const input = inputFor();
     if (!scheduling || !input || (!newChain && picked.size === 0)) { valid = !scheduling; return valid; }
@@ -294,7 +260,6 @@
       return false;
     } finally { if (version === checkVersion) checking = false; }
   }
-
   async function saveUpload() {
     try {
       await requestJSON(`prompts/${encodeURIComponent(name)}`, { method: 'PUT', body: { content: uploadContent, original: '' } });
@@ -310,8 +275,7 @@
       return false;
     }
   }
-
-  async function keepWaiting(inShare = false): Promise<boolean> {
+  async function keepWaiting(inInbox = false): Promise<boolean> {
     if (origin === 'upload') {
       if (!await saveUpload()) return false;
       ondone('waiting', '');
@@ -319,14 +283,14 @@
     }
     if (origin === 'history' || origin === 'history_steps') {
       const refs: HistoryRef[] = historySteps.map((step) => ({ run: historyRun, step }));
-      const items = historyRetryRefs(refs, historyRenameNeeded ? historyRename : '', inShare ? '' : undefined);
-      shareOffered = false;
+      const items = historyRetryRefs(refs, historyRenameNeeded ? historyRename : '', inInbox ? '' : undefined);
+      inboxOffered = false;
       try {
         const result = await enqueueHistory(items, 'fail');
         if (result?.failed) {
           // The ones before it are back already; only the rest may be sent again.
           historySteps = historySteps.slice(result.failed.index);
-          shareOffered = !inShare && canUseShare(result.failed.code);
+          inboxOffered = !inInbox && canUseInbox(result.failed.code);
           const message = `${result.items.length} of ${items.length} put back. ${result.failed.error}`;
           historyRenameNeeded = historyNeedsName(result.failed.code);
           if (historyRenameNeeded) historyRename = result.failed.name || result.failed.step;
@@ -339,7 +303,7 @@
         return true;
       } catch (caught) {
         const problem = await historyProblem(caught);
-        shareOffered = !inShare && canUseShare(problem.code);
+        inboxOffered = !inInbox && canUseInbox(problem.code);
         historyRenameNeeded = historyNeedsName(problem.code);
         if (historyRenameNeeded && !historyRename) historyRename = historySteps[0] ?? '';
         const message = `Nothing was put back. ${problem.message}`;
@@ -351,19 +315,17 @@
     ondone('waiting', source);
     return true;
   }
-
-  const canUseShare = (code: string) => ['source_gone', 'source_unavailable'].includes(code);
-
-  async function putInShare() {
+  const canUseInbox = (code: string) => ['source_gone', 'source_unavailable'].includes(code);
+  async function putInInbox() {
     busy = true;
     error = '';
     try { if (await keepWaiting(true)) resolve('add-prompt'); } finally { busy = false; }
   }
-
   async function startRerun() {
     const input = immediateInput({
       origin, run: historyRun, steps: historySteps,
-      edited: editingHistory && historyContent !== historyOriginalContent, content: historyContent
+      edited: editingHistory && historyContent !== historyOriginalContent, content: historyContent,
+      name, file, source, uploadContent
     });
     if (!input) return;
     try {
@@ -377,7 +339,6 @@
       else notify({ tone: 'error', text: problem.text, key: 'add-prompt' });
     }
   }
-
   async function submit() {
     if (!origin || busy) return;
     busy = true;
@@ -385,8 +346,6 @@
     try {
       if (when === 'immediate') { await startRerun(); return; }
       if (when === 'wait') { if (await keepWaiting()) resolve('add-prompt'); return; }
-      if (!await validateChoice(false, true)) return;
-      if (origin === 'upload' && !await saveUpload()) return;
       if (!await validateChoice(false, true)) return;
       const input = inputFor();
       if (!input) return;
@@ -415,7 +374,7 @@
     <button type="button" class="btn-quiet" on:click={oncancel}>Close</button>
   </div>
   {#if error}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
-  {#if shareOffered}<button type="button" class="btn mt-3" disabled={busy} on:click={putInShare}>Put it in the share instead</button>{/if}
+  {#if inboxOffered}<button type="button" class="btn mt-3" disabled={busy} on:click={putInInbox}>Put it in the inbox instead</button>{/if}
   {#if historyRenameNeeded && when === 'wait'}
     <label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={historyRename} on:input={() => error = ''}></label>
   {:else if showRename}<label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={name} on:input={() => { showRename = false; error = ''; valid = false; if (scheduling) void validateChoice(); }}></label>{/if}
@@ -424,13 +383,13 @@
     <RerunFiles run={historyRun} steps={historySteps} editable={editingHistory} editContent={historyContent} {sources} {stepSources} onedit={(content) => { historyContent = content; valid = false; if (newChain || picked.size) void validateChoice(); }} />
   {:else}
     <PromptFilePicker
-      {waiting} {sources} {waitingSource} {block} {waitingLoading} {waitingError} {waitingCode}
+      {sources} {initialFile}
       selectedSource={origin === 'waiting' ? source : ''} selectedFile={origin === 'waiting' ? file : ''}
-      onwaiting={chooseWaiting} onupload={chooseUpload} {onpicksource} {onrefreshsource}
+      onwaiting={chooseWaiting} onupload={chooseUpload} onclear={clearChoice}
     />
   {/if}
 
-  <WhenItRuns {rerun} value={when} {nextStart} {timezone} {activeRun} {statusRead} waitExplanation={origin === 'upload' && sources.length ? 'A dropped file waits in Share.' : ''} onchange={setWhen} />
+  <WhenItRuns {rerun} value={when} {nextStart} {timezone} {activeRun} {statusRead} waitExplanation={origin === 'upload' ? 'Saves it in the Inbox until you schedule it.' : ''} onchange={setWhen} />
 
   {#if scheduling}<WhatItWaitsFor {queue} {newChain} fixed={origin === 'history_steps'} {picked} displayName={origin ? displayName : ''} {summary} ontogglechain={toggleNewChain} onpick={togglePick} />{/if}
 

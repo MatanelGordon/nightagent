@@ -11,7 +11,7 @@ function source(id: string, more: Partial<Source> = {}): Source {
     timeout: '30s', fields: {}, builtin: id === 'default', environment: {}, status: { health: 'ok', publishing: 0, copies_waiting: 0 }, ...more
   };
 }
-const share = source('default', { name: 'Share', status: { health: 'ok', publishing: 0, copies_waiting: 0, waiting: 2 } });
+const share = source('default', { name: 'Inbox', status: { health: 'ok', publishing: 0, copies_waiting: 0, waiting: 2 } });
 const lab = source('lab', { name: 'Lab', fields: { path: '/mnt/lab/', inbox: 'inbox', outputs: 'outputs' }, status: { health: 'ok', publishing: 0, copies_waiting: 0, waiting: 3 } });
 const bucket = source('bucket', { name: 'Bucket', kind: 's3', fields: { bucket: 'night', prefix: 'team/', inbox: 'inbox/', outputs: '' }, status: { health: 'down', publishing: 0, copies_waiting: 0, waiting: 9 } });
 const list = (items: Source[]): SourceList => ({ etag: '"1"', saved_in: '', kinds: [], items });
@@ -38,14 +38,14 @@ describe('source helpers', () => {
   });
 
   it('labels sources, also a removed one', () => {
-    expect(sourceLabel('', [share, lab])).toBe('Share');
+    expect(sourceLabel('', [share, lab])).toBe('Inbox');
     expect(sourceLabel('lab', [share, lab])).toBe('Lab');
     expect(sourceLabel('gone', [share, lab])).toBe('gone (removed)');
     expect(sourceLabel('gone', [])).toBe('gone');
     // Another source may have the ID now.
     expect(sourceLabel('lab', [share, lab], true)).toBe('lab (removed)');
     expect(sourceLabel('lab', [], true)).toBe('lab (removed)');
-    expect(sourceLabel('', [share], true)).toBe('Share');
+    expect(sourceLabel('', [share], true)).toBe('Inbox');
   });
 
   it('says why a source cannot be listed', () => {

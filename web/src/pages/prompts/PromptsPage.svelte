@@ -4,7 +4,7 @@
   import { readQueue, readStatus } from '../../lib/page-reads';
   import { navigateHash, parseHash } from '../../lib/router';
   import {
-    addressedSource, configuredSources, getWaiting, importWaiting, QueueClientError, relistSource,
+    configuredSources, getWaiting, importWaiting, QueueClientError, relistSource,
     sourceBlocked, storedSource, usableSources, waitingTotal, type QueueState, type WaitingItem, type WaitingList
   } from '../../lib/queue';
   import { getSources, type Source, type SourceList } from '../../lib/sources';
@@ -38,10 +38,8 @@
   let sourceList: SourceList | null = null;
   let sourcesError = '';
   let sourcesVersion = 0;
-  // chosen is the source last shown: the Waiting tab and Add a prompt come back to it.
+  // chosen is the source last shown in Waiting.
   let chosen = '';
-  // addSource is the source picked inside Add a prompt; its address keeps the prompt it was opened with.
-  let addSource: string | null = null;
   let shownSource: string | null = null;
   // addressSource is the source shown at the last address: a new one was read when it changed, not again after.
   let addressSource = '';
@@ -60,19 +58,18 @@
   let timer: ReturnType<typeof setInterval> | undefined;
   let activeLoad: Promise<QueueState | undefined> | null = null;
 
-  $: if (params !== receivedParams) { receivedParams = params; explicitParams = Object.keys(params).length > 0; routeParams = { ...params }; addSource = null; }
+  $: if (params !== receivedParams) { receivedParams = params; explicitParams = Object.keys(params).length > 0; routeParams = { ...params }; }
   $: tab = routeParams.tab === 'waiting' || routeParams.tab === 'history' || routeParams.tab === 'add' ? routeParams.tab : 'queue';
   $: sources = configuredSources(sourceList);
-  $: source = sourceToShow(routeParams, tab, addSource, chosen, sources, editing);
+  $: source = sourceToShow(routeParams, tab, chosen, sources, editing);
   $: block = sourceBlocked(source, sources);
   $: showSource(source);
   $: waitingCount = sources.length ? waitingTotal(sources, source, waiting?.items.length) : waiting?.items.length ?? queue?.by_name.waiting;
 
   // An address that names a source shows that one, also when it is off. Only without a name may the first source
-  // that is on stand in for a share that is off: a file name must never be looked up in another source.
-  function sourceToShow(route: Record<string, string>, view: string, picked: string | null, last: string, all: Source[], open: boolean) {
-    if (view === 'add' && picked !== null) return picked;
-    if (route.source !== undefined) return view === 'add' ? addressedSource(route.source, all) : storedSource(route.source);
+  // that is on stand in for an Inbox that is off: a file name must never be looked up in another source.
+  function sourceToShow(route: Record<string, string>, view: string, last: string, all: Source[], open: boolean) {
+    if (view === 'waiting' && route.source !== undefined) return storedSource(route.source);
     const address = JSON.stringify([view, route]);
     if (settled?.address === address) return settled.id;
     const wanted = view === 'waiting' ? '' : last;
@@ -138,7 +135,7 @@
   // time the service itself reached it.
   function pollWaiting() {
     if (waitingFor === source) return;
-    if (source && tab !== 'waiting' && tab !== 'add') return;
+    if (tab !== 'waiting') return;
     if (source && waitingError && !['ok', 'slow'].includes(sources.find((item) => item.id === source)?.status.health ?? '')) return;
     void loadWaiting();
   }
@@ -173,7 +170,7 @@
 
   function readRoute() {
     const route = parseHash(window.location.hash);
-    if (route.id === 'prompts') { routeParams = route.params; addSource = null; }
+    if (route.id === 'prompts') routeParams = route.params;
   }
 
   function requestCurrentLeave(action: () => void) {
@@ -193,7 +190,6 @@
       settled = null;
       editing = false;
       routeParams = next;
-      addSource = null;
       navigateAfterState(hash);
     };
     requestCurrentLeave(navigate);
@@ -212,7 +208,7 @@
   }
 
   function openAdd(file?: File) { pendingFile = file ?? null; initialHistoryContent = null; go('#prompts/add', { tab: 'add' }); }
-  // from is the source that holds the file now: the share for a dropped one.
+  // from is the source that holds the file now: the Inbox for a device file kept waiting.
   function finishAdd(next?: 'queue' | 'waiting', from = chosen) {
     pendingFile = null;
     if (next !== 'waiting') { selectTab('queue'); return; }
@@ -265,20 +261,18 @@
   });
 </script>
 
-<section data-route="prompts" aria-label={title} aria-busy={loading || waitingLoading} class="min-w-0 px-4 py-5 tab:px-6 tab:py-6">
+<section data-route="prompts" aria-label={title} aria-busy={loading || (tab === 'waiting' && waitingLoading)} class="min-w-0 px-4 py-5 tab:px-6 tab:py-6">
   <h1 class="sr-only">{title}</h1>
   <div class="flex flex-wrap items-end justify-between gap-3">
     <Tabs label="Prompt views" value={tab === 'add' ? 'waiting' : tab} tabs={[{ value: 'queue', label: 'Queue', count: queue?.entries.length ?? 0 }, { value: 'waiting', label: 'Waiting', count: waitingCount }, { value: 'history', label: 'History' }]} onchange={selectTab} />
     {#if tab !== 'add'}<button type="button" class="btn-primary" on:click={() => openAdd()}>Add a prompt</button>{/if}
   </div>
 
-  {#if sourcesError && !sourceList}<p class="mt-3 text-[12px] text-warn" role="status">{sourcesError} Only the share is shown.</p>{/if}
+  {#if sourcesError && !sourceList}<p class="mt-3 text-[12px] text-warn" role="status">{sourcesError} Only the Inbox is shown.</p>{/if}
 
   {#if tab === 'add' && queue}
     <AddPrompt
-      {queue} {waiting} params={routeParams} initialFile={pendingFile} {initialHistoryContent} {nextStart} {timezone} {activeRun} {statusRead}
-      {sources} waitingSource={source} {block} waitingLoading={waitingLoading} {waitingError} {waitingCode}
-      onpicksource={(id) => { addSource = id; addressSource = id; }} onrefreshsource={() => loadWaiting(true)}
+      {queue} params={routeParams} initialFile={pendingFile} {initialHistoryContent} {nextStart} {timezone} {activeRun} {statusRead} {sources}
       onrefresh={async () => { await load(true); }} oncancel={() => { pendingFile = null; selectTab('queue'); }}
       ondone={finishAdd}
     />

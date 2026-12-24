@@ -45,7 +45,7 @@ IDs begin with a lowercase letter, contain only lowercase letters, digits and hy
 | `read_only` | `false` | Never change its prompts. Answers are still copied to `outputs` unless that is empty. |
 | `timeout` | `30s` | Limit for one source operation, from 5 seconds to 5 minutes. |
 
-The entry `default` takes only `name`, `enabled`, `priority` and `timeout`. Its name is **Share** unless you set another.
+The entry `default` takes only `name`, `enabled`, `priority` and `timeout`. Its name is **Inbox** unless you set another.
 
 The `folder` kind adds:
 
@@ -217,7 +217,7 @@ Earlier releases kept these settings under `claude`. `claude.command`, `NIGHTAGE
 
 ## Writing prompts
 
-Markdown files in `folders.inbox` are waiting files. Scheduling a file copies its exact bytes into the durable queue under `results/.queue`; editing or deleting the waiting file afterwards does not change that queued copy. A start takes the whole queue into one run. The Prompts page and queue API can upload text, schedule a waiting file, schedule a kept history copy, or import the runnable waiting files. From History, **Run again** offers **Run immediately**, **Next nightly run** and **Keep it waiting**. Run immediately starts the kept copies in a separate run without changing the queue or next nightly run; it waits behind an unfinished run and starts by itself when that run ends.
+Markdown files in `folders.inbox` are waiting files. Scheduling a file copies its exact bytes into the durable queue under `results/.queue`; editing or deleting the waiting file afterwards does not change that queued copy. A start takes the whole queue into one run. On **Prompts › Add a prompt**, **From this device** schedules or runs the chosen text without first saving it in the Inbox; **Keep it waiting** saves it there. **From a share or bucket** searches the waiting files of every added source that is on. The queue API can likewise upload text, schedule a waiting file, schedule a kept history copy, or import the runnable waiting files. **Run immediately**, for a new file or a kept history prompt, starts only that prompt in a separate run without changing the queue or next nightly run; it waits behind an unfinished run and starts by itself when that run ends.
 
 Two settings control the compatibility and join behavior:
 

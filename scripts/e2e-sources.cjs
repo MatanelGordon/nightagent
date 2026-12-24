@@ -11,7 +11,7 @@ const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core
 
 const root = path.resolve(__dirname, '..');
 const port = Number(process.env.NIGHTAGENT_E2E_SOURCES_PORT || 18420);
-// With NIGHTAGENT_SOURCES_SHOTS set to a folder, the script also takes pictures at 1280 and 390 px.
+// With NIGHTAGENT_SOURCES_SHOTS set to a folder, the script also takes pictures at 1440 and 390 px.
 const shots = process.env.NIGHTAGENT_SOURCES_SHOTS || '';
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -111,7 +111,7 @@ async function main() {
     if (!shots) return;
     const size = page.viewportSize();
     for (const [width, height] of [
-      [1280, 900],
+      [1440, 1000],
       [390, 844],
     ]) {
       await page.setViewportSize({width, height});
@@ -273,6 +273,61 @@ async function main() {
     await shot('sheet-s3-more', sheet.getByLabel('Time limit', {exact: true}));
     await sheet.getByRole('button', {name: 'Cancel'}).click();
     await sheet.waitFor({state: 'detached'});
+  };
+
+  // Device files are used directly. Added sources are searched together and keep their identity.
+  const addPromptSources = async () => {
+    const inbox = path.join(temp, 'share', 'inbox');
+    const useNewChain = async () => {
+      const control = page.getByRole('switch', {name: 'New chain'});
+      if ((await control.getAttribute('aria-checked')) !== 'true') await control.click();
+    };
+    await writeFile(path.join(inbox, 'inbox-note.md'), '# Kept in the Inbox.\n');
+    await writeFile(path.join(team, 'inbox', 'team-search.md'), '# Cobalt task from the team.\n');
+    await writeFile(
+      path.join(archive, 'inbox', 'archive-search.md'),
+      '# Amber task from the archive.\n',
+    );
+
+    await page.goto(origin + '/#prompts/add');
+    await page.getByRole('heading', {name: 'Add a prompt'}).waitFor();
+    await page.getByRole('button', {name: 'From this device'}).waitFor();
+    assert.equal(await page.getByRole('group', {name: 'Team share'}).count(), 0);
+    await page.getByRole('heading', {name: 'In the inbox'}).waitFor();
+    await shot('add-device', page.getByRole('button', {name: 'From this device'}));
+    await page.getByLabel('Choose a Markdown file').setInputFiles({
+      name: 'device.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from('# From this device.\n'),
+    });
+    await useNewChain();
+    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
+    await page.getByRole('heading', {name: 'Next run queue'}).waitFor();
+    let queue = await request(api + '/queue');
+    const device = queue.entries.find((entry) => entry.name === 'device.md');
+    assert.ok(device, 'the device file was not scheduled');
+    assert.equal(
+      (await readdir(inbox)).includes('device.md'),
+      false,
+      'the device file was left in the Inbox',
+    );
+    await request(api + '/queue/' + encodeURIComponent(device.id), 'DELETE');
+
+    await page.getByRole('button', {name: 'Add a prompt'}).click();
+    await page.getByRole('button', {name: 'From a share or bucket'}).click();
+    await page.getByRole('searchbox', {name: 'Search shared files'}).fill('cobalt');
+    const teamGroup = page.getByRole('group', {name: 'Team share'});
+    await teamGroup.getByRole('option', {name: /team-search\.md/}).waitFor();
+    assert.equal(await page.getByRole('group', {name: 'Archive'}).count(), 0);
+    await shot('add-share', teamGroup);
+    await teamGroup.getByRole('option', {name: /team-search\.md/}).click();
+    await useNewChain();
+    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
+    await page.getByRole('heading', {name: 'Next run queue'}).waitFor();
+    queue = await request(api + '/queue');
+    const shared = queue.entries.find((entry) => entry.name === 'team-search.md');
+    assert.equal(shared?.source, 'team', 'the file was scheduled from the wrong source');
+    await request(api + '/queue/' + encodeURIComponent(shared.id), 'DELETE');
   };
 
   // One source whose folder is gone says so; the other still lists its files.
@@ -482,7 +537,7 @@ async function main() {
       .getByRole('list', {name: 'Sources'})
       .getByRole('button', {name: /^Edit /})
       .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')));
-    assert.deepEqual(names, ['Edit Share', 'Edit Archive', 'Edit Team share']);
+    assert.deepEqual(names, ['Edit Inbox', 'Edit Archive', 'Edit Team share']);
   };
 
   // The queued prompt forces the choice between keeping and dropping it, and the source does not come back.
@@ -565,6 +620,7 @@ async function main() {
     });
 
     await addAndOrder();
+    await addPromptSources();
     await backAsks();
     if (shots) await storageSheet();
     await waitingWithOneDown();

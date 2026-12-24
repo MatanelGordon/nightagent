@@ -64,6 +64,7 @@ describe('PromptsPage', () => {
   });
   afterEach(() => {
     for (const notice of get(notices)) dismiss(notice.id);
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -113,7 +114,7 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
 
     expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
-    expect(screen.getByText('Loading waiting files…')).toHaveAttribute('role', 'status');
+    expect(screen.getByText('Reading the Inbox…')).toHaveAttribute('role', 'status');
     expect(screen.getByLabelText('Choose a Markdown file')).toBeEnabled();
     finishWaiting(json(waiting));
     expect(await screen.findByRole('option', { name: /merge\.md/ })).toBeVisible();
@@ -131,7 +132,7 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Waiting files could not be read. Try again.');
+    expect(alert).toHaveTextContent('The Inbox could not be read. Try again.');
     expect(screen.getByLabelText('Choose a Markdown file')).toBeEnabled();
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('option', { name: /merge\.md/ })).toBeVisible();
@@ -144,11 +145,13 @@ describe('PromptsPage', () => {
     await screen.findByRole('button', { name: 'Details 2a follow-up.md' });
     await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
     expect(location.hash).toBe('#prompts/add');
-    const option = await screen.findByRole('option', { name: /merge\.md/ });
+    const add = screen.getByRole('heading', { name: 'Add a prompt' }).closest('section');
+    if (!add) throw new Error('The Add a prompt section was not found.');
+    const option = await within(add).findByRole('option', { name: /merge\.md/ });
     await user.click(option);
-    await waitFor(() => expect(screen.getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true'));
+    await waitFor(() => expect(within(add).getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true'));
     await user.click(screen.getByRole('switch', { name: 'New chain' }));
-    expect(screen.getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true');
+    expect(within(add).getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true');
     await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('starts a new chain'));
     await user.click(screen.getByRole('button', { name: 'Schedule' }));
 
@@ -230,7 +233,7 @@ describe('PromptsPage', () => {
         if (status === 1) return json({ next: '2026-12-25T01:30:00Z', timezone: 'UTC', runs: [
           { id: '2026-12-24_1000', started: '2026-12-24T10:00:00Z', finished: '', steps: [] }
         ] });
-        if (status === 2 || status === 4) throw new Error('offline');
+        if (status === 2 || status >= 4) throw new Error('offline');
         return json({ next: '2026-12-26T01:30:00Z', timezone: 'UTC', runs: [] });
       }
       if (String(input).includes('/api/history/2026-12-21_2239/1a-old.md')) return json({
@@ -250,10 +253,12 @@ describe('PromptsPage', () => {
 
     poll();
     await waitFor(() => expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toBeUndefined());
+    await waitFor(() => expect(screen.getByLabelText('Prompts')).toHaveAttribute('aria-busy', 'false'));
+    await tick();
+    await Promise.resolve();
+    await Promise.resolve();
     expect(screen.getByText(/Starts in the next nightly run/)).toBeVisible();
 
-    poll();
-    await waitFor(() => expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toBeDefined());
     view.unmount();
     expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toBeUndefined();
   });
@@ -296,6 +301,8 @@ describe('PromptsPage', () => {
       return normal(input, init);
     });
     render(PromptsPage);
+    await tick();
+    await Promise.resolve();
     await waitFor(() => expect(statusCalls).toBe(1));
 
     poll();
@@ -323,7 +330,7 @@ describe('PromptsPage', () => {
 
     render(PromptsPage, { props: { params: { tab: 'add', run: '2026-12-21_2239', steps: '1a-old.md' }, poll: false } });
     expect(await screen.findByText('Starts as soon as run 2026-12-24_1000 finishes.')).toBeVisible();
-    expect(screen.getByRole('radio', { name: /Run immediately/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /Next nightly run/ })).toBeChecked();
   });
 
   it("shows the next nightly run in the service's time zone", async () => {

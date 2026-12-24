@@ -1,5 +1,5 @@
 import { answerPlace, sourceLabel, type QueueAddInput } from '../../../lib/queue';
-import type { RerunInput } from '../../../lib/runs';
+import type { RunInput } from '../../../lib/runs';
 import type { Source } from '../../../lib/sources';
 
 export type PromptOrigin = 'waiting' | 'upload' | 'history' | 'history_steps' | '';
@@ -38,7 +38,13 @@ type HistoryChoice = {
   origin: PromptOrigin; run: string; steps: string[]; edited: boolean; content: string;
 };
 
-export function immediateInput(choice: HistoryChoice): RerunInput | null {
+export function immediateInput(choice: HistoryChoice & {
+  name: string; file: string; source: string; uploadContent: string;
+}): RunInput | null {
+  if (choice.origin === 'upload') return { name: choice.name, content: choice.uploadContent };
+  if (choice.origin === 'waiting') return {
+    source: choice.source, file: choice.file, ...(choice.name === choice.file ? {} : { name: choice.name })
+  };
   if (choice.origin === 'history') return {
     history: { run: choice.run, step: choice.steps[0], ...(choice.edited ? { content: choice.content } : {}) }
   };

@@ -1,7 +1,7 @@
 import type { Source, SourceList } from '../sources';
 import { call, type Fetcher } from './client';
 
-// What the pages need to know about sources. With only the built-in share
+// What the pages need to know about sources. With only the built-in Inbox
 // configured, configuredSources is empty and the pages show no source at all.
 
 export type SourceBlock = '' | 'off' | 'gone' | 'all-off';
@@ -13,12 +13,12 @@ export function configuredSources(list: SourceList | null): Source[] {
 
 export const usableSources = (sources: Source[]) => sources.filter((item) => item.enabled);
 
-// The share has no ID in queue entries, steps and lists, and only default is another name for it. A configured
+// The Inbox has no ID in queue entries, steps and lists, and only default is another name for it. A configured
 // source may be called inbox, so a kept inbox always means that source, also after it was removed.
 export const storedSource = (id: string | undefined): string => !id || id === 'default' ? '' : id;
 
-// Links to a waiting file from before there were sources call the share inbox, and so does a setup without other
-// sources. With other sources the share is default in addresses.
+// Links to a waiting file from before there were sources call the built-in source inbox, and so does a setup without
+// other sources. With other sources the Inbox is default in addresses.
 export function addressedSource(id: string | undefined, sources: Source[]): string {
   return id === 'inbox' && !sources.length ? '' : storedSource(id);
 }
@@ -32,7 +32,7 @@ export function sourceLabel(id: string, sources: Source[], detached = false): st
   if (detached && id) return `${id} (removed)`;
   const found = findSource(id, sources);
   if (found) return found.name || found.id;
-  if (id === '') return 'Share';
+  if (id === '') return 'Inbox';
   return sources.length ? `${id} (removed)` : id;
 }
 
