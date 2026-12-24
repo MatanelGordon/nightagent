@@ -35,7 +35,7 @@
   import { type CountsResult, type LogFilter, type LogRange, type LogRow, type LogsDB, type LogsInfo, type LogsPageHooks } from '../engine';
   import { loadMonaco } from '../monaco';
   import SqlTab from '../sql/SqlTab.svelte';
-  import { logsHash, rangeFromAddress } from './address';
+  import { logsHash, rangeFromAddress, sameAddressRange } from './address';
   import Details from './Details.svelte';
   import Filters from './Filters.svelte';
   import LogList from './LogList.svelte';
@@ -127,18 +127,6 @@
   const isTime = (value?: string) => Boolean(value && !value.startsWith('0001-') && Number.isFinite(Date.parse(value)));
   const isActive = (origin: typeof logRoute) => !disposed && origin === logRoute;
   const sync = () => dbState = { ...db.state };
-
-  function sameRange(left: LogRange | null | undefined, right: LogRange): boolean {
-    return Boolean(left
-      && Number(left.from) === Number(right.from)
-      && String(left.to ?? '') === String(right.to ?? '')
-      && Boolean(left.app) === Boolean(right.app)
-      && Boolean(left.ui) === Boolean(right.ui)
-      && Boolean(left.allSteps) === Boolean(right.allSteps)
-      && String(left.preset || '') === String(right.preset || '')
-      && String(left.zone || '') === String(right.zone || '')
-      && (left.steps || []).join('\n') === (right.steps || []).join('\n'));
-  }
 
   function rememberLoaded(address: string, loadedRange: LogRange) {
     loadedTargets.set(engine, {
@@ -310,12 +298,12 @@
           replaceLogsAddress(canonical);
           origin = logRoute;
         }
-        if (db.state.load && sameRange(db.state.range, target.range)) {
+        if (db.state.load && sameAddressRange(db.state.range, target.range)) {
           if (await refreshCounts(origin)) scopeLoaded = true;
           return;
         }
       } else {
-        if (db.state.load && loaded?.address === address && sameRange(db.state.range, loaded.range)) {
+        if (db.state.load && loaded?.address === address && sameAddressRange(db.state.range, loaded.range)) {
           if (await refreshCounts(origin)) scopeLoaded = true;
           return;
         }
@@ -675,7 +663,7 @@
 </script>
 
 <svelte:window on:hashchange={hashChanged} on:keydown={windowKey} on:resize={() => compact = window.innerWidth < 620} />
-<section bind:this={frame} data-route={route} data-log-page aria-label={title} aria-busy={loading} class="min-w-0 desk:flex desk:min-h-[calc(100dvh-100px)] desk:flex-col">
+<section bind:this={frame} data-route={route} data-log-page data-scope-loaded={scopeLoaded} aria-label={title} aria-busy={loading} class="min-w-0 desk:flex desk:min-h-[calc(100dvh-100px)] desk:flex-col">
   <!-- On a wide screen the page fills the window below the top bar (52px) and inside the padding of main (48px); list and details take what the bars leave. -->
   <div class="min-w-0">
   <h1 class="sr-only">{title}</h1>

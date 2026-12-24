@@ -323,13 +323,17 @@ async function comeBack(t) {
     '#logs?range=week&sources=system,ui',
     'the address did not keep the new range and sources',
   );
-  const kept = {load: await loads(page), ranges: page.seen.ranges.length};
+  const kept = {load: await loads(page), ranges: page.seen.ranges.length, sizes: page.seen.sizes.length};
   await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
   await page.goBack();
-  await page.waitForFunction(() => document.querySelector('[data-log-page]')?.isConnected);
+  await page.waitForFunction(() => document.querySelector('[data-log-page]')?.dataset.scopeLoaded === 'true');
   await listed(page, 3);
-  assert.deepEqual([await loads(page), page.seen.ranges.length], [kept.load, kept.ranges], 'coming back loaded a range again');
+  assert.deepEqual(
+    [await loads(page), page.seen.ranges.length, page.seen.sizes.length],
+    [kept.load, kept.ranges, kept.sizes],
+    'coming back loaded a range again',
+  );
   assert.equal(await list.getByLabel('Search the rows').inputValue(), 'number 1');
   // The run's address still loads the run.
   before = await loads(page);

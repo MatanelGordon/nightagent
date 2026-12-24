@@ -46,14 +46,17 @@ async function waitFor(what, test, timeout = TIMEOUT_MS) {
   throw new Error('waited in vain for ' + what);
 }
 
-// Starts a run of the prompts and waits until its finish state and record are visible.
-async function night(t, prompts) {
+// Starts a run of the prompts and waits until its finish state is visible. When
+// the log is writable, it also waits for the finish record.
+async function night(t, prompts, finishRecord = true) {
   for (const [name, text] of Object.entries(prompts)) await writeFile(path.join(t.share, 'inbox', name), text);
   const started = await api(t, 'runs', {method: 'POST', body: '{}'});
-  return waitFor('the run ' + started.id + ' to finish and write its finish record', async () => {
+  const expected = finishRecord ? ' to finish and write its finish record' : ' to finish';
+  return waitFor('the run ' + started.id + expected, async () => {
     const run = (await api(t, 'status')).runs.find(item => item.id === started.id);
     const finished = run && !run.finished.startsWith('0001-');
     if (!finished) return null;
+    if (!finishRecord) return run;
     const query = new URLSearchParams({from: run.started, app: '1'});
     const response = await fetch(t.url + 'api/logs/range?' + query);
     assert.ok(response.ok, 'The Logs range could not be read while waiting for the finish record.');
@@ -481,7 +484,7 @@ async function unwritable(t, pages) {
     await sleep(POKE_MS);
     return false;
   }, LOG_TICK_MS);
-  const run = await night(t, {'2a-docs.md': 'Write the docs while the log cannot be written.'});
+  const run = await night(t, {'2a-docs.md': 'Write the docs while the log cannot be written.'}, false);
   assert.ok(run.steps.every(step => step.status === 'done'), 'the run did not finish its step');
   const {since, error} = await health(t);
   for (const page of pages) {
