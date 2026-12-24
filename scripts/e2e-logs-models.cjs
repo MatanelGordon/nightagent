@@ -76,7 +76,9 @@ module.exports = {
     const builtIn = list.getByRole('button', {name: 'Open Default model', exact: true});
     await builtIn.waitFor();
     await builtIn.getByText('default', {exact: true}).waitFor();
-    await builtIn.getByText('Used for: Report generation, Logs inquiry', {exact: true}).waitFor();
+    await builtIn
+      .getByText('Used for: Report generation, Logs inquiry, Settings assistant', {exact: true})
+      .waitFor();
     await t.sideways(page);
 
     await page.getByRole('button', {name: 'Add model', exact: true}).click();
@@ -109,7 +111,9 @@ module.exports = {
     list = page.getByRole('list', {name: 'LLM models', exact: true});
     const added = list.getByRole('button', {name: 'Open Logs model', exact: true});
     await added.getByText('Used for: Logs inquiry', {exact: true}).waitFor();
-    await builtIn.getByText('Used for: Report generation', {exact: true}).waitFor();
+    await builtIn
+      .getByText('Used for: Report generation, Settings assistant', {exact: true})
+      .waitFor();
     await page
       .getByRole('status')
       .filter({hasText: 'Logs model was added. Moved Logs inquiry from Default model.'})
