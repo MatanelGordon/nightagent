@@ -145,7 +145,7 @@ For a source prompt, PUT accepts `{"content":"...","original":"..."}` as the def
 
 ## Models
 
-`GET /api/models` returns an `ETag` header and the same quoted value in `etag`, plus `saved_in`, `kinds`, `uses` and `items`. The kinds registry currently has `openai`, labeled **OpenAI-compatible endpoint**. Uses are `report`, labeled **Report generation**, and `logs`, labeled **Logs inquiry**.
+`GET /api/models` returns an `ETag` header and the same quoted value in `etag`, plus `saved_in`, `kinds`, `uses` and `items`. The kinds registry currently has `openai`, labeled **OpenAI-compatible endpoint**. Uses are `report`, labeled **Report generation**, `logs`, labeled **Logs inquiry**, and `settings`, labeled **Settings assistant**.
 
 A model item has this shape:
 

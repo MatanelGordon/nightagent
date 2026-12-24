@@ -82,7 +82,7 @@ Settings tests a connection before it saves it. What you write into the file by 
 
 ## LLM models
 
-The optional top-level `models` list adds OpenAI-compatible endpoints. Each model can be used for **Report generation**, **Logs inquiry**, both, or neither. One use belongs to at most one model. Assigning it to another model in Settings moves it and names the model it moved from.
+The optional top-level `models` list adds OpenAI-compatible endpoints. Each model can be used for **Report generation**, **Logs inquiry**, **Settings assistant**, any of them, or neither. One use belongs to at most one model. Assigning it to another model in Settings moves it and names the model it moved from.
 
 ```yaml
 models:
@@ -98,7 +98,7 @@ models:
     temperature: 0.2
     request_timeout: 2m
     chars_per_token: 3
-    uses: [report, logs]
+    uses: [report, logs, settings]
 ```
 
 IDs follow the same rule as source IDs: a lowercase letter, then lowercase letters, digits or hyphens, at most 32 bytes. `openai` is currently the only kind. It means **OpenAI-compatible endpoint** and accepts these fields:
@@ -115,13 +115,13 @@ IDs follow the same rule as source IDs: a lowercase letter, then lowercase lette
 | `temperature` | `0.2` | Sampling temperature from 0 through 2. |
 | `request_timeout` | `2m` | Positive limit for one HTTP request. |
 | `chars_per_token` | `3` | Estimate used when `/tokenize` is unavailable. |
-| `uses` | empty | Any of `report` and `logs`. |
+| `uses` | empty | Any of `report`, `logs` and `settings`. `settings` is the **Settings assistant**. |
 
 Override a field with `NIGHTAGENT_MODEL_<ID>_<FIELD>`, uppercasing the ID and changing its hyphens to underscores. For example, `NIGHTAGENT_MODEL_NIGHT_QWEN_TOKEN` sets the token above, and `NIGHTAGENT_MODEL_NIGHT_QWEN_USES='[report, logs]'` sets its uses. An override locks that field in Settings. It changes a model already in the file; it does not add one. `nightagent validate` refuses variables that match no configured model or field.
 
 The built-in model has the ID `default`. Its endpoint and limits remain under `report.url`, `report.model`, `report.token`, `report.context_window`, `report.reserved_output`, `report.reasoning_effort`, `report.temperature`, `report.request_timeout` and `report.chars_per_token`. `VLLM_URL`, `VLLM_MODEL`, `VLLM_TOKEN` and the corresponding `NIGHTAGENT_REPORT_*` variables still override them. It appears in **LLM models** only when `report.url` is set.
 
-An optional entry for `default` may contain only `id`, `name` and `uses`. When it has no `uses`, the built-in model takes every use that no other model names. `uses: []` assigns it none. This is the compatibility rule: a settings file with the old `report.*` fields and no `models` list keeps using that endpoint for both Report generation and Logs inquiry without edits.
+An optional entry for `default` may contain only `id`, `name` and `uses`. When it has no `uses`, the built-in model takes every use that no other model names. `uses: []` assigns it none. This is the compatibility rule: a settings file with the old `report.*` fields and no `models` list keeps using that endpoint for Report generation, Logs inquiry and the Settings assistant without edits.
 
 Settings tests a new or changed URL, model ID or token before saving it. Limits and uses can change without another connection test. A token from the environment can go only to a URL that is unchanged or also set by the environment.
 
