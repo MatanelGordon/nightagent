@@ -109,6 +109,12 @@ func sourceFree(src source, entries []sourceEntry, pattern *regexp.Regexp, name,
 	return nil
 }
 
+// newPromptPutter is a source that can put a new prompt with its files while
+// another NightAgent does the same with the same name.
+type newPromptPutter interface {
+	putNewPrompt(ctx context.Context, name string, raw []byte, dir string, items []fileItem, limit int64) error
+}
+
 func putSourcePrompt(ctx context.Context, src source, s *settings, name string, raw []byte, files string) error {
 	if files != "" {
 		staging, err := os.MkdirTemp(s.folder("results"), ".nightagent-enqueue-files-*")
@@ -129,13 +135,16 @@ func putSourcePrompt(ctx context.Context, src source, s *settings, name string, 
 		if err != nil {
 			return err
 		}
+		if shared, ok := src.(newPromptPutter); ok {
+			return shared.putNewPrompt(ctx, name, raw, stagedFiles, items, limits.MaxBytes)
+		}
 		for _, item := range items {
 			path, err := filesResolve(stagedFiles, item.Path)
 			if err != nil {
 				_ = src.RemoveFiles(ctx, name, "")
 				return err
 			}
-			file, err := os.Open(path)
+			file, _, err := openRegular(path)
 			if err == nil {
 				err = src.PutFile(ctx, name, item.Path, file, limits.MaxBytes)
 				err = errors.Join(err, file.Close())

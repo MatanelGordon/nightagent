@@ -75,9 +75,13 @@ NightAgent always keeps the original results locally. The `outputs` tree is a pu
 
 ## Claims
 
-Claims keep two NightAgents from running the same prompt. Only sources with `schedule_by_name: true` and `snapshot: move` that are not read-only make them. Each claim is created with `If-None-Match: *` and names one exact object, by its ETag and time of change. NightAgent then looks at the prompt once more before it runs it. A committed run removes its prompt with `If-Match`, then removes the claim. An interrupted start releases its claims; a later start sweeps claims left by this NightAgent when their token has no run.
+Claims keep two NightAgents from running the same prompt. Only sources with `schedule_by_name: true` and `snapshot: move` that are not read-only make them. Each claim is created with `If-None-Match: *` and names one exact object, by its ETag and time of change. A claim counts only when the second in which the prompt was written is over, so a start can wait up to one second for a prompt that has just arrived. The claim also lists the prompt's files as the run took them. A committed run removes its prompt and those files with `If-Match`, then removes the claim. If the prompt or its files changed before that, all of it stays and runs next time. An interrupted start releases its claims; a later start sweeps claims left by this NightAgent when their token has no run.
 
 Claims from another NightAgent remain held and never expire, because a clock cannot tell a slow night from a lost machine. If that NightAgent is gone for good, delete its objects below `<prefix>.nightagent/claims/` by hand. Check first that it does not run any more: a prompt whose claim is deleted can run again.
+
+New prompts and their files are created with `If-None-Match: *` too, and carry the metadata `nightagent-put`, so two NightAgents that add the same name do not touch each other's files.
+
+S3 deletes by content, not by version. A prompt that is replaced with the very same bytes in the moment between the last look and the removal is removed without another run.
 
 Some storage ignores `If-None-Match`. The connection test finds out by writing its test file twice, and warns: "This storage has no conditional writes, so use it with one NightAgent only." You can still save and use such a source.
 

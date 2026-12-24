@@ -214,7 +214,7 @@ func noteSourceLeft(id string, sources map[string][]sourceLeft) {
 		for _, entry := range entries {
 			message := fmt.Sprintf("%s stayed in its source and will not run again; removal will be retried", entry.Name)
 			if entry.Why == "changed" {
-				message = fmt.Sprintf("%s changed after the run took it, so the changed prompt runs next time", entry.Name)
+				message = fmt.Sprintf("%s or its files changed after the run took them, so what is in the source now stays there", entry.Name)
 			}
 			data := fields{"file": entry.Name, "why": entry.Why, "err": entry.Err}
 			if source != defaultSourceID {
