@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -453,61 +452,10 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 		if buildErr != nil {
 			return nil, 0, buildErr
 		}
-		staged := map[string]string{}
-		for i, entry := range build.entries {
-			candidate := candidates[i]
-			if candidate.files != nil {
-				var manifest *filesManifest
-				staged[entry.ID], manifest, err = queueStageSource(r.Context(), s, candidate, input.DryRun)
-				if err != nil {
-					removeQueueAPIStages(s, staged)
-					var issue *filesError
-					if errors.As(err, &issue) {
-						return nil, 0, invalidFiles(entry.File, entry.Source, err)
-					}
-					return nil, 0, queueSourceError(waitingSourceError(r.Context(), err))
-				}
-				if input.DryRun {
-					delete(staged, entry.ID)
-				}
-				build.entries[i].Files = manifest
-				for j := range build.next.Entries {
-					if build.next.Entries[j].ID == entry.ID {
-						build.next.Entries[j].Files = manifest
-					}
-				}
-				continue
-			}
-			var path string
-			switch {
-			case entry.From == "source":
-				path = filepath.Join(s.folder("inbox"), filesFolder(entry.File))
-			case candidate.historyFiles:
-				path, err = archivedFilesDir(s, entry.RerunOf.Run, entry.RerunOf.Step)
-			}
-			var manifest *filesManifest
-			if err == nil && input.DryRun {
-				if path != "" {
-					manifest, err = filesManifestAt(path, limitsOf(s))
-				}
-			} else if err == nil {
-				staged[entry.ID], manifest, err = queueStageFiles(s, candidate.raw, path, limitsOf(s))
-			}
-			if err == nil && candidate.historyFiles && manifest == nil {
-				err = &filesError{Why: "unreadable", Path: entry.RerunOf.Step}
-			}
-			if err != nil {
-				removeQueueAPIStages(s, staged)
-				return nil, 0, invalidFiles(entry.File, entry.Source, err)
-			}
-			build.entries[i].Files = manifest
-			for j := range build.next.Entries {
-				if build.next.Entries[j].ID == entry.ID {
-					build.next.Entries[j].Files = manifest
-				}
-			}
+		staged, stageErr := stageQueueCandidates(r.Context(), s, candidates, &build, input.DryRun)
+		if stageErr != nil {
+			return nil, 0, stageErr
 		}
-		queueFilesStaged()
 		if input.DryRun {
 			removeQueueAPIStages(s, staged)
 			queueSetTag(w, build.next)
@@ -529,13 +477,7 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 			}
 			continue
 		}
-		err = waitingSourcesKept(s.folder("inbox"), candidates, build.entries, limitsOf(s))
-		for i := 0; err == nil && i < len(candidates); i++ {
-			err = e.queueSourceKept(candidates[i].files)
-			if err == nil && candidates[i].from == "source" && ran(candidates[i].source, candidates[i].file, digest(candidates[i].raw)) {
-				err = errJustRan
-			}
-		}
+		err = e.queueCandidatesKept(s, candidates, build.entries, ran)
 		if err != nil {
 			e.mu.Unlock()
 			removeQueueAPIStages(s, staged)

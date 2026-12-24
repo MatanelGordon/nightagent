@@ -202,7 +202,7 @@ var (
 	runStarted = define(eventDef{Name: "run.started", Level: "info",
 		Meaning: "A run was triggered and its prompts are archived",
 		Fields: []fieldDef{
-			field("trigger", "What started it: schedule, manual, recurring, or rerun for prompts that History runs again"),
+			field("trigger", "What started it: schedule, manual, recurring, immediate for one new prompt, or rerun for prompts that History runs again"),
 			field("steps", "How many prompts it has"),
 			field("chains", "How many chains it has"),
 			field("joins?", "How many steps wait for more than one parent"),
@@ -221,7 +221,7 @@ var (
 			"reason=error":          "Read the error. Check the free space and the permissions of the share.",
 		},
 		Fields: []fieldDef{
-			field("trigger", "What started it: schedule, manual, recurring, or rerun for prompts that History runs again"),
+			field("trigger", "What started it: schedule, manual, recurring, immediate for one new prompt, or rerun for prompts that History runs again"),
 			field("reason", "run_active: another run is working; invalid_prompt: a prompt has a mistake; error: the inbox or the share failed"),
 			field("file?", "The prompt with the mistake, for invalid_prompt"),
 			field("leftover?", "Folders of the failed start that could not be removed"),
@@ -260,8 +260,8 @@ var (
 
 // 3. Steps
 
-// sourceOfStep is in every record of a step, unless its prompt came from the share.
-var sourceOfStep = field("source?", "The source the prompt came from. Left out for the share's own inbox")
+// sourceOfStep is in every record of a step, unless its prompt came from the inbox.
+var sourceOfStep = field("source?", "The source the prompt came from. Left out for NightAgent's own inbox")
 
 var (
 	stepStarted = define(eventDef{Name: "step.started", Level: "info",
