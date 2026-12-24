@@ -50,7 +50,7 @@ async function run(t) {
   const list = page.locator('[data-area=list]');
   const runSelect = list.getByLabel('Run', {exact: true});
   const stepSelect = list.getByLabel('Step', {exact: true});
-  const search = list.getByLabel('Search the rows');
+  const search = list.getByLabel('Search the rows', {exact: true});
   const styles = await Promise.all(
     [runSelect, stepSelect, search].map((control) =>
       control.evaluate((element) => {

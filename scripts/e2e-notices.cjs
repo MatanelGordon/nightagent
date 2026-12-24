@@ -6,6 +6,7 @@ const {mkdir, mkdtemp, rm, writeFile} = require('node:fs/promises');
 const {homedir, tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {printPageState} = require('./e2e-page-diagnostics.cjs');
 const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -83,6 +84,7 @@ async function main() {
   const share = path.join(temp, 'share');
   let browser;
   let child;
+  let page;
   let output = '';
 
   try {
@@ -146,7 +148,7 @@ async function main() {
       )
         errors.push('outside request: ' + browserRequest.url());
     });
-    const page = await context.newPage();
+    page = await context.newPage();
     page.setDefaultTimeout(timeout);
     page.on('pageerror', (error) => errors.push('page error: ' + error));
     page.on('console', (message) => {
@@ -184,12 +186,16 @@ async function main() {
 
     await goto('runs');
     await heading('Runs').waitFor();
-    const addPrompt = page.getByRole('link', {name: 'Add a prompt', exact: true}).first();
-    const nothingScheduled = page
-      .locator('p')
-      .filter({has: addPrompt})
-      .filter({hasText: /^Nothing is scheduled · Add a prompt$/});
-    await nothingScheduled.waitFor();
+    const expectedEmptyControls = 2;
+    const addPrompts = page.getByRole('link', {name: 'Add a prompt', exact: true});
+    const reasons = page.locator('p').filter({hasText: /^Nothing is scheduled · Add a prompt$/});
+    assert.equal(await reasons.count(), expectedEmptyControls);
+    for (const reason of await reasons.all()) await reason.waitFor();
+    assert.equal(await addPrompts.count(), expectedEmptyControls);
+    for (const addPrompt of await addPrompts.all()) assert.equal(await addPrompt.isVisible(), true);
+    const starts = page.getByRole('button', {name: 'Run now', exact: true});
+    assert.equal(await starts.count(), expectedEmptyControls);
+    for (const button of await starts.all()) assert.equal(await button.isDisabled(), true);
     await shotPair('runs-nothing-scheduled');
 
     await goto('tonight');
@@ -212,11 +218,15 @@ async function main() {
 
     await goto('tonight');
     const tonight = page.locator('[data-route=tonight]');
-    const retry = page.getByRole('button', {name: 'Retry', exact: true}).first();
-    await retry.waitFor();
+    const retries = page.getByRole('button', {name: 'Retry', exact: true});
+    assert.equal(await retries.count(), 1);
+    await retries.waitFor();
     const before = await tonight.boundingBox();
     assert.ok(before, 'Tonight has no content box');
 
+    const firstFailedPoll = page.waitForResponse(
+      (response) => response.url().includes('/api/status') && response.status() === 503,
+    );
     await page.route('**/api/status*', async (route) => {
       await route.fulfill({
         status: 503,
@@ -224,21 +234,16 @@ async function main() {
         body: JSON.stringify({error: 'Status is unavailable for this browser check.'}),
       });
     });
-    await waitForResponses(
-      page,
-      (response) => response.url().includes('/api/status') && response.status() === 503,
-      1,
-    );
+    await firstFailedPoll;
     const pollNotice = page
       .getByRole('alert')
       .filter({hasText: 'Tonight could not be updated. Try again or check the Logs page.'});
     await pollNotice.waitFor();
     assert.deepEqual(await tonight.boundingBox(), before, 'the first failed poll moved Tonight');
-    await waitForResponses(
-      page,
+    const secondFailedPoll = page.waitForResponse(
       (response) => response.url().includes('/api/status') && response.status() === 503,
-      2,
     );
+    await secondFailedPoll;
     await pollNotice.waitFor();
     assert.deepEqual(await tonight.boundingBox(), before, 'repeated failed polls moved Tonight');
 
@@ -265,7 +270,7 @@ async function main() {
         }),
       {times: 1},
     );
-    await retry.click();
+    await retries.click();
     const actionNotice = page
       .getByRole('alert')
       .filter({hasText: 'The step could not be retried. Try again or check the Logs page.'});
@@ -286,7 +291,7 @@ async function main() {
 
     await goto('settings/models');
     await heading('LLM models').waitFor();
-    await page.getByRole('list', {name: 'LLM models'}).waitFor();
+    await page.getByRole('list', {name: 'LLM models', exact: true}).waitFor();
     await shotPair('models');
     await page.getByRole('button', {name: 'Edit Night model', exact: true}).click();
     await page.getByRole('dialog', {name: 'Edit Night model', exact: true}).waitFor();
@@ -295,6 +300,9 @@ async function main() {
     assert.deepEqual(errors, []);
     await context.close();
     console.log('Notice persistence, stable layout and documentation screenshot workflows passed.');
+  } catch (error) {
+    if (page) await printPageState(page);
+    throw error;
   } finally {
     if (browser) await browser.close();
     if (child && child.exitCode === null) {

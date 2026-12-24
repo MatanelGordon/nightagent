@@ -6,6 +6,7 @@ const {access, mkdir, mkdtemp, rm, watch, writeFile} = require('node:fs/promises
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {printPageState} = require('./e2e-page-diagnostics.cjs');
 
 const root = path.resolve(__dirname, '..');
 const port = Number(process.env.NIGHTAGENT_E2E_RERUNS_PORT || 18420);
@@ -91,6 +92,7 @@ async function main() {
   const holdHarness = path.join(temp, 'hold-harness.cjs');
   let browser;
   let child;
+  let page;
   let outputText = '';
 
   try {
@@ -168,7 +170,7 @@ const path = require('node:path');
       if (!request.url().startsWith(origin + '/') && !request.url().startsWith('data:'))
         errors.push('outside request: ' + request.url());
     });
-    const page = await context.newPage();
+    page = await context.newPage();
     page.setDefaultTimeout(timeout);
     page.on('pageerror', (error) => errors.push('page error: ' + error));
     page.on('console', (message) => {
@@ -182,25 +184,29 @@ const path = require('node:path');
     for (const route of ['tonight', 'runs']) {
       await goto(route);
       await heading(route === 'tonight' ? 'Tonight' : 'Runs').waitFor();
-      const addPrompt = page.getByRole('link', {name: 'Add a prompt', exact: true}).first();
-      const reason = page
-        .locator('p')
-        .filter({has: addPrompt})
-        .filter({hasText: /^Nothing is scheduled · Add a prompt$/});
-      await reason.waitFor();
-      assert.ok(await addPrompt.isVisible());
+      const expectedEmptyControls = route === 'runs' ? 2 : 1;
+      const addPrompts = page.getByRole('link', {name: 'Add a prompt', exact: true});
+      const reasons = page.locator('p').filter({hasText: /^Nothing is scheduled · Add a prompt$/});
+      assert.equal(await reasons.count(), expectedEmptyControls);
+      for (const reason of await reasons.all()) await reason.waitFor();
+      assert.equal(await addPrompts.count(), expectedEmptyControls);
+      for (const addPrompt of await addPrompts.all())
+        assert.equal(await addPrompt.isVisible(), true);
       const starts = page.getByRole('button', {name: 'Run now', exact: true});
-      assert.ok((await starts.count()) > 0);
+      assert.equal(await starts.count(), expectedEmptyControls);
       for (const button of await starts.all()) assert.equal(await button.isDisabled(), true);
     }
 
     // A normal add has no Run immediately. With an empty queue, New chain starts on and Schedule works.
     await goto('prompts/add');
     await heading('Add a prompt').waitFor();
-    const normalWhen = page.getByRole('radiogroup', {name: 'When it runs'});
-    assert.equal(await normalWhen.getByRole('radio', {name: 'Run immediately'}).count(), 0);
-    const nextNight = normalWhen.getByRole('radio', {name: 'Next nightly run'});
-    const keepWaiting = normalWhen.getByRole('radio', {name: 'Keep it waiting'});
+    const normalWhen = page.getByRole('radiogroup', {name: 'When it runs', exact: true});
+    assert.equal(
+      await normalWhen.getByRole('radio', {name: 'Run immediately', exact: true}).count(),
+      0,
+    );
+    const nextNight = normalWhen.getByRole('radio', {name: 'Next nightly run', exact: true});
+    const keepWaiting = normalWhen.getByRole('radio', {name: 'Keep it waiting', exact: true});
     await nextNight.focus();
     await page.keyboard.press('ArrowDown');
     assert.equal(await keepWaiting.isChecked(), true);
@@ -211,7 +217,7 @@ const path = require('node:path');
       .getByText('Nothing else is queued, so this starts a new chain.', {exact: true})
       .waitFor();
     assert.equal(
-      await page.getByRole('switch', {name: 'New chain'}).getAttribute('aria-checked'),
+      await page.getByRole('switch', {name: 'New chain', exact: true}).getAttribute('aria-checked'),
       'true',
     );
     const schedule = page.getByRole('button', {name: 'Schedule', exact: true});
@@ -275,20 +281,26 @@ const path = require('node:path');
 
     // Run again page keeps the known prompt and offers all three keyboard radio choices.
     await heading('Run again').waitFor();
-    const known = page.getByRole('listitem', {name: 'normal.md'});
+    const known = page.getByRole('listitem', {name: 'normal.md', exact: true});
     await known.getByText('Normal prompt', {exact: true}).waitFor();
     await known.getByText(/\d+ B · No files/).waitFor();
     await known.getByRole('button', {name: 'View text', exact: true}).click();
     await known.getByText('# Normal prompt\n\nKeep this exact text.', {exact: true}).waitFor();
     assert.equal(await page.getByText('Drop one, or pick a waiting file').count(), 0);
     assert.equal(await page.locator('input[type=file]').count(), 0);
-    const rerunWhen = page.getByRole('radiogroup', {name: 'When it runs'});
-    const immediate = rerunWhen.getByRole('radio', {name: 'Run immediately'});
+    const rerunWhen = page.getByRole('radiogroup', {name: 'When it runs', exact: true});
+    const immediate = rerunWhen.getByRole('radio', {name: 'Run immediately', exact: true});
     await immediate.focus();
     await page.keyboard.press('ArrowDown');
-    assert.equal(await rerunWhen.getByRole('radio', {name: 'Next nightly run'}).isChecked(), true);
+    assert.equal(
+      await rerunWhen.getByRole('radio', {name: 'Next nightly run', exact: true}).isChecked(),
+      true,
+    );
     await page.keyboard.press('ArrowDown');
-    assert.equal(await rerunWhen.getByRole('radio', {name: 'Keep it waiting'}).isChecked(), true);
+    assert.equal(
+      await rerunWhen.getByRole('radio', {name: 'Keep it waiting', exact: true}).isChecked(),
+      true,
+    );
     const explanations = await rerunWhen
       .locator('[aria-describedby]')
       .evaluateAll((radios) =>
@@ -302,14 +314,19 @@ const path = require('node:path');
     async function retryFrom(route, buttonName, comment) {
       // Retry from Step, Run and Tonight stays in the same run and starts at once.
       await goto(route);
-      await page.getByText('Runs now, in this run', {exact: true}).first().waitFor();
+      const expectedTimings = route.startsWith('step/') ? 2 : 1;
+      const timings = page.getByText('Runs now, in this run', {exact: true});
+      assert.equal(await timings.count(), expectedTimings);
+      for (const timing of await timings.all()) await timing.waitFor();
       const response = page.waitForResponse(
         (reply) =>
           reply.request().method() === 'POST' &&
           reply.url().includes(`/api/runs/${original.id}/`) &&
           reply.url().endsWith('/retry'),
       );
-      await page.getByRole('button', {name: buttonName, exact: true}).first().click();
+      const buttons = page.getByRole('button', {name: buttonName, exact: true});
+      assert.equal(await buttons.count(), 1);
+      await buttons.click();
       assert.equal((await (await response).json()).id, original.id, comment);
       await waitForRun(page, original.id);
     }
@@ -321,7 +338,7 @@ const path = require('node:path');
     // Rerun chain uses the same run and starts at once.
     await goto(normalRoute);
     await page.getByRole('button', {name: 'Rerun chain from here', exact: true}).click();
-    const rerunDialog = page.getByRole('alertdialog', {name: 'Rerun chain'});
+    const rerunDialog = page.getByRole('alertdialog', {name: 'Rerun chain', exact: true});
     await rerunDialog.getByText(/Runs now, in this run/).waitFor();
     const rerunResponse = page.waitForResponse((reply) => reply.url().endsWith('/normal.md/rerun'));
     await rerunDialog.getByRole('button', {name: 'Rerun chain', exact: true}).click();
@@ -333,7 +350,7 @@ const path = require('node:path');
       await page.getByText('Choose when it runs', {exact: true}).waitFor();
       await page.getByRole('button', {name: 'Run again', exact: true}).click();
       await page
-        .getByRole('menu', {name: 'Run again'})
+        .getByRole('menu', {name: 'Run again', exact: true})
         .getByRole('menuitem', {name: label, exact: true})
         .click();
     }
@@ -344,28 +361,30 @@ const path = require('node:path');
     assert.equal(
       await page
         .getByRole('listitem')
-        .filter({has: page.getByRole('button', {name: 'View text'})})
+        .filter({has: page.getByRole('button', {name: 'View text', exact: true})})
         .count(),
       3,
     );
     await runAgainChoice('Failed and skipped');
     await heading('Run again').waitFor();
-    await page.getByRole('listitem', {name: 'failed.md'}).waitFor();
-    await page.getByRole('listitem', {name: 'skipped.md'}).waitFor();
+    await page.getByRole('listitem', {name: 'failed.md', exact: true}).waitFor();
+    await page.getByRole('listitem', {name: 'skipped.md', exact: true}).waitFor();
 
     // Choose… reaches History, and its selected prompt reaches the same page.
     await runAgainChoice('Choose…');
     assert.equal(new URL(page.url()).hash, `#prompts/history/${original.id}`);
-    await page.getByRole('checkbox', {name: `Select normal.md from ${original.id}`}).check();
     await page
-      .getByRole('region', {name: 'Selected prompt actions'})
-      .getByRole('button', {name: 'Run again'})
+      .getByRole('checkbox', {name: `Select normal.md from ${original.id}`, exact: true})
+      .check();
+    await page
+      .getByRole('region', {name: 'Selected prompt actions', exact: true})
+      .getByRole('button', {name: 'Run again', exact: true})
       .click();
     await heading('Run again').waitFor();
 
     // Run immediately starts a new run and leaves the queue unchanged.
     const queueBeforeImmediate = await json('/queue');
-    await page.getByRole('radio', {name: 'Run immediately'}).check();
+    await page.getByRole('radio', {name: 'Run immediately', exact: true}).check();
     const immediateResponse = page.waitForResponse(
       (reply) => reply.url().endsWith('/api/runs') && reply.request().method() === 'POST',
     );
@@ -377,9 +396,9 @@ const path = require('node:path');
 
     // Next nightly run adds the kept prompts to the queue.
     await runAgainChoice('Failed and skipped');
-    await page.getByRole('radio', {name: 'Next nightly run'}).check();
+    await page.getByRole('radio', {name: 'Next nightly run', exact: true}).check();
     await page.getByRole('button', {name: 'Schedule', exact: true}).click();
-    await page.getByRole('heading', {name: 'Next run queue'}).waitFor();
+    await page.getByRole('heading', {name: 'Next run queue', exact: true}).waitFor();
     let queued = await json('/queue');
     assert.deepEqual(
       queued.entries.map((entry) => entry.rerun_of?.step),
@@ -392,9 +411,9 @@ const path = require('node:path');
     // Keep it waiting restores a waiting file instead of changing the queue.
     await goto(`step/${original.id}/skipped.md`);
     await page.getByRole('link', {name: 'Run again', exact: true}).click();
-    await page.getByRole('radio', {name: 'Keep it waiting'}).check();
+    await page.getByRole('radio', {name: 'Keep it waiting', exact: true}).check();
     await page.getByRole('button', {name: 'Keep waiting', exact: true}).click();
-    await page.getByRole('button', {name: 'Edit skipped.md'}).waitFor();
+    await page.getByRole('button', {name: 'Edit skipped.md', exact: true}).waitFor();
     assert.ok((await json('/queue/waiting')).items.some((item) => item.name === 'skipped.md'));
     assert.deepEqual((await json('/queue')).entries, []);
 
@@ -431,6 +450,9 @@ const path = require('node:path');
     console.log(
       'Run again, retry, scheduling, start refusal and active-run browser workflows passed.',
     );
+  } catch (error) {
+    if (page) await printPageState(page);
+    throw error;
   } finally {
     if (browser) await browser.close();
     if (child && child.exitCode === null) {

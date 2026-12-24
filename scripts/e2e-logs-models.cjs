@@ -40,14 +40,14 @@ async function openSettings(t, page) {
   await page.goto(t.url + '#settings/models');
   await page.getByRole('heading', {name: 'LLM models', exact: true}).waitFor();
   assert.equal(await page.locator('#tab-models').getAttribute('aria-selected'), 'true');
-  return page.getByRole('list', {name: 'LLM models'});
+  return page.getByRole('list', {name: 'LLM models', exact: true});
 }
 
 async function openAsk(page) {
   const launcher = page.locator('[data-log="open-ask"]');
   await launcher.waitFor();
   await launcher.click();
-  return page.getByRole('dialog', {name: 'Ask'});
+  return page.getByRole('dialog', {name: 'Ask', exact: true});
 }
 
 async function noModel(page) {
@@ -70,31 +70,33 @@ module.exports = {
     let list = await openSettings(t, page);
 
     // The report settings supplied by the logs harness are the built-in model.
-    const builtIn = list.getByRole('button', {name: 'Open Default model'});
+    const builtIn = list.getByRole('button', {name: 'Open Default model', exact: true});
     await builtIn.waitFor();
     await builtIn.getByText('default', {exact: true}).waitFor();
     await builtIn.getByText('Used for: Report generation, Logs inquiry', {exact: true}).waitFor();
     await t.sideways(page);
 
     await page.getByRole('button', {name: 'Add model', exact: true}).click();
-    const addSheet = page.getByRole('dialog', {name: 'Add model'});
-    await addSheet.getByRole('textbox', {name: 'Name'}).fill('Logs model');
-    await addSheet.getByRole('textbox', {name: 'URL'}).fill('http://127.0.0.1:' + t.modelPort);
-    await addSheet.getByRole('textbox', {name: 'Model ID'}).fill('logs-model');
-    const add = addSheet.getByRole('button', {name: 'Add model'});
+    const addSheet = page.getByRole('dialog', {name: 'Add model', exact: true});
+    await addSheet.getByRole('textbox', {name: 'Name', exact: true}).fill('Logs model');
+    await addSheet
+      .getByRole('textbox', {name: 'URL', exact: true})
+      .fill('http://127.0.0.1:' + t.modelPort);
+    await addSheet.getByRole('textbox', {name: 'Model ID', exact: true}).fill('logs-model');
+    const add = addSheet.getByRole('button', {name: 'Add model', exact: true});
     assert.equal(await add.isDisabled(), true, 'an untested model can be saved');
-    await addSheet.getByRole('checkbox', {name: 'Logs inquiry'}).click();
+    await addSheet.getByRole('checkbox', {name: 'Logs inquiry', exact: true}).click();
     await addSheet.getByText('Moves Logs inquiry from Default model.', {exact: true}).waitFor();
     assert.equal(await add.isDisabled(), true, 'choosing a use enabled an untested model');
-    await addSheet.getByRole('button', {name: 'Test connection'}).click();
+    await addSheet.getByRole('button', {name: 'Test connection', exact: true}).click();
     const connection = addSheet.getByRole('status');
     await connection.getByText('It works', {exact: true}).waitFor();
     await connection.getByText(/The model answered successfully/).waitFor();
     assert.equal(await add.isEnabled(), true, 'a tested model cannot be saved');
     await add.click();
 
-    list = page.getByRole('list', {name: 'LLM models'});
-    const added = list.getByRole('button', {name: 'Open Logs model'});
+    list = page.getByRole('list', {name: 'LLM models', exact: true});
+    const added = list.getByRole('button', {name: 'Open Logs model', exact: true});
     await added.getByText('Used for: Logs inquiry', {exact: true}).waitFor();
     await builtIn.getByText('Used for: Report generation', {exact: true}).waitFor();
     await page
@@ -109,46 +111,49 @@ module.exports = {
     await t.sideways(page);
 
     await openSettings(t, page);
-    await page.getByRole('button', {name: 'Edit Logs model'}).click();
-    const edit = page.getByRole('dialog', {name: 'Edit Logs model'});
+    await page.getByRole('button', {name: 'Edit Logs model', exact: true}).click();
+    const edit = page.getByRole('dialog', {name: 'Edit Logs model', exact: true});
     await edit.getByText('Limits', {exact: true}).click();
-    const temperature = edit.getByRole('spinbutton', {name: 'Temperature'});
+    const temperature = edit.getByRole('spinbutton', {name: 'Temperature', exact: true});
     await temperature.clear();
     await temperature.type('0.5');
     assert.equal(await temperature.inputValue(), '0.5');
-    await edit.getByRole('button', {name: 'Save'}).click();
+    await edit.getByRole('button', {name: 'Save', exact: true}).click();
     await page.getByRole('status').filter({hasText: 'Logs model was saved.'}).waitFor();
     let saved = await modelList(t);
     let savedModel = saved.items.find((model) => model.id === 'logs-model');
     assert.equal(savedModel.fields.temperature, 0.5);
     assert.equal(typeof savedModel.fields.temperature, 'number');
 
-    await page.getByRole('button', {name: 'Edit Logs model'}).click();
-    const conflict = page.getByRole('dialog', {name: 'Edit Logs model'});
-    await conflict.getByRole('textbox', {name: 'Name'}).fill('Logs model local');
+    await page.getByRole('button', {name: 'Edit Logs model', exact: true}).click();
+    const conflict = page.getByRole('dialog', {name: 'Edit Logs model', exact: true});
+    await conflict.getByRole('textbox', {name: 'Name', exact: true}).fill('Logs model local');
     await changeElsewhere(t, 'logs-model', {name: 'Logs model elsewhere'});
-    await conflict.getByRole('button', {name: 'Save'}).click();
+    await conflict.getByRole('button', {name: 'Save', exact: true}).click();
     await conflict.getByText('The models changed elsewhere.', {exact: true}).waitFor();
-    await conflict.getByRole('button', {name: 'Reload and keep my changes'}).click();
+    await conflict.getByRole('button', {name: 'Reload and keep my changes', exact: true}).click();
     await conflict
       .getByRole('status')
       .filter({hasText: 'Logs model is now Logs model elsewhere. Different: Name.'})
       .waitFor();
     assert.equal(
-      await conflict.getByRole('textbox', {name: 'Name'}).inputValue(),
+      await conflict.getByRole('textbox', {name: 'Name', exact: true}).inputValue(),
       'Logs model local',
     );
-    await conflict.getByRole('button', {name: 'Save'}).click();
-    await page.getByRole('button', {name: 'Edit Logs model local'}).waitFor();
+    await conflict.getByRole('button', {name: 'Save', exact: true}).click();
+    await page.getByRole('button', {name: 'Edit Logs model local', exact: true}).waitFor();
 
-    await page.getByRole('button', {name: 'Edit Logs model local'}).click();
-    const removeSheet = page.getByRole('dialog', {name: 'Edit Logs model local'});
-    await removeSheet.getByRole('button', {name: 'Remove this model…'}).click();
-    const remove = page.getByRole('alertdialog', {name: 'Remove Logs model local?'});
+    await page.getByRole('button', {name: 'Edit Logs model local', exact: true}).click();
+    const removeSheet = page.getByRole('dialog', {name: 'Edit Logs model local', exact: true});
+    await removeSheet.getByRole('button', {name: 'Remove this model…', exact: true}).click();
+    const remove = page.getByRole('alertdialog', {
+      name: 'Remove Logs model local?',
+      exact: true,
+    });
     await remove
       .getByText('Ask turns off until another model has this use.', {exact: true})
       .waitFor();
-    await remove.getByRole('button', {name: 'Remove model'}).click();
+    await remove.getByRole('button', {name: 'Remove model', exact: true}).click();
     await page.getByRole('status').filter({hasText: 'Logs model local was removed.'}).waitFor();
     await page.getByText('No model is used for Logs inquiry. Ask is off.', {exact: true}).waitFor();
     saved = await modelList(t);
