@@ -32,6 +32,11 @@ func settingSecrets(s *settings) []string {
 			}
 		}
 	}
+	for _, model := range s.modelList() {
+		if model.ID != defaultModelID && len(model.Token) >= minSettingSecret {
+			values = append(values, model.Token)
+		}
+	}
 	return values
 }
 

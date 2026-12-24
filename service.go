@@ -206,7 +206,7 @@ func (e *engine) await(ctx context.Context, r *run) error {
 		case <-tick.C:
 			e.mu.Lock()
 			finished := !r.Finished.IsZero()
-			if e.s.str("report", "url") != "" {
+			if _, reports := e.s.modelFor("report"); reports {
 				for _, p := range r.Steps {
 					if p.Report == "generating" || p.Report == "queued" && p.ReportNext.IsZero() {
 						finished = false
