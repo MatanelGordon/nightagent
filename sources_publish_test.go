@@ -2,7 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -136,8 +140,116 @@ func TestSourcesPublish(t *testing.T) {
 		must(t, e.recover())
 		recovered := e.getRun(r.ID).getStep(p.Name).Publish
 		e.mu.Unlock()
-		if recovered.State != "queued" || recovered.Next.IsZero() {
+		if recovered.State != "skipped" || !recovered.Next.IsZero() {
 			t.Fatalf("recovered publish = %+v", recovered)
+		}
+	})
+
+	t.Run("disabled source holds copies through restart", func(t *testing.T) {
+		e, src, r, p := publishTestRun(t, "off")
+		src.config.Enabled = false
+		before := *p.Publish
+		dispatchPublishTest(e, before.Next.Add(time.Minute))
+		if got := *p.Publish; got != before {
+			t.Fatalf("disabled copy changed = %+v, want %+v", got, before)
+		}
+		e.mu.Lock()
+		e.runs = nil
+		must(t, e.recover())
+		p = e.getRun(r.ID).getStep(p.Name)
+		e.mu.Unlock()
+		dispatchPublishTest(e, before.Next.Add(2*time.Minute))
+		if got := *p.Publish; got.State != before.State || !got.Next.Equal(before.Next) || got.Tries != before.Tries || got.Error != before.Error || !got.At.Equal(before.At) {
+			t.Fatalf("disabled copy changed after restart = %+v, want %+v", got, before)
+		}
+		src.config.Enabled = true
+		dispatchPublishTest(e, before.Next.Add(3*time.Minute))
+		waitPublishState(t, e, r.ID, p.Name, "done")
+	})
+
+	t.Run("removal skips before an id can be reused", func(t *testing.T) {
+		e, _, r, p := publishTestRun(t, "reused")
+		e.mu.Lock()
+		must(t, e.reopenSources(e.s))
+		e.mu.Unlock()
+		if p.Publish.State != "skipped" {
+			t.Fatalf("removed source copy = %+v", p.Publish)
+		}
+		replacement := publishMemory("reused")
+		e.sources.Store(replaceTestSource(e.currentSources(), replacement))
+		dispatchPublishTest(e, time.Now().Add(time.Hour))
+		e.tasks.Wait()
+		replacement.mu.Lock()
+		published := len(replacement.published)
+		replacement.mu.Unlock()
+		if published != 0 || p.Publish.State != "skipped" || e.getRun(r.ID) == nil {
+			t.Fatalf("replacement received %d old copies; state %+v", published, p.Publish)
+		}
+	})
+
+	t.Run("removal skips an active copy", func(t *testing.T) {
+		e, src, r, p := publishTestRun(t, "active-removal")
+		blocked := make(chan struct{})
+		reached := make(chan struct{}, 1)
+		src.slow, src.reached = blocked, reached
+		dispatchPublishTest(e, time.Now())
+		<-reached
+
+		e.mu.Lock()
+		must(t, e.reopenSources(e.s))
+		e.mu.Unlock()
+		if p.Publish.State != "skipped" {
+			t.Fatalf("removed active copy = %+v", p.Publish)
+		}
+		close(blocked)
+		e.tasks.Wait()
+		if p.Publish.State != "skipped" || e.getRun(r.ID) == nil {
+			t.Fatalf("old completion changed removed copy = %+v", p.Publish)
+		}
+	})
+
+	t.Run("older completion cannot replace newer state", func(t *testing.T) {
+		e, src, r, p := publishTestRun(t, "same-step")
+		blocked := make(chan struct{})
+		reached := make(chan struct{}, 1)
+		src.slow, src.reached = blocked, reached
+		dispatchPublishTest(e, time.Now())
+		<-reached
+		newer := &publishState{State: "queued", Next: time.Now().Add(time.Minute), Tries: 3, Error: "newer"}
+		e.mu.Lock()
+		p.Publish = newer
+		must(t, e.persist(r))
+		e.mu.Unlock()
+		close(blocked)
+		e.tasks.Wait()
+		if p.Publish != newer || *p.Publish != *newer {
+			t.Fatalf("older completion replaced newer state: %+v", p.Publish)
+		}
+	})
+
+	t.Run("incomplete local walk cannot authorize pruning", func(t *testing.T) {
+		e, _, r, p := publishTestRun(t, "walk")
+		folder := filepath.Join(e.s.folder("results"), r.ID, outputName(p.Name, ""))
+		must(t, os.Mkdir(folder, 0750))
+		root := t.TempDir()
+		must(t, os.Mkdir(filepath.Join(root, "inbox"), 0750))
+		must(t, os.Mkdir(filepath.Join(root, "outputs"), 0750))
+		config := sourceConfig{ID: "folder", Kind: "folder", Enabled: true, Timeout: time.Second, Fields: map[string]any{"path": root, "inbox": "inbox", "outputs": "outputs"}}
+		opened, err := openFolderSource(config, sourceEnv{Settings: e.s})
+		must(t, err)
+		stale := filepath.Join(root, "outputs", "results", r.ID, outputName(p.Name, ""), "stale.txt")
+		must(t, os.MkdirAll(filepath.Dir(stale), 0750))
+		write(t, stale, "keep")
+		original := walkPublishedOutputs
+		walkPublishedOutputs = func(string, fs.WalkDirFunc) error { return errors.New("walk stopped") }
+		t.Cleanup(func() { walkPublishedOutputs = original })
+		out, err := collectOutputs(e.s, job{run: r.ID, step: p.Name})
+		if err == nil || out.Folder != "" {
+			t.Fatalf("incomplete output walk = %+v, %v", out, err)
+		}
+		must(t, opened.Publish(context.Background(), out))
+		if raw, err := os.ReadFile(stale); err != nil || string(raw) != "keep" {
+			t.Fatalf("incomplete walk pruned stale file: %q, %v", raw, err)
 		}
 	})
 
@@ -184,6 +296,86 @@ func TestSourcesPublish(t *testing.T) {
 			t.Fatalf("fake files = %q, %v", raw, err)
 		}
 	})
+}
+
+func TestSourcesCopyNow(t *testing.T) {
+	t.Run("backoff and double click make one copy", func(t *testing.T) {
+		e, src, r, p := publishTestRun(t, "copy")
+		future := time.Now().Add(time.Hour)
+		p.Publish.Next, p.Publish.Tries, p.Publish.Error = future, 2, "temporary"
+		must(t, e.persist(r))
+		for click := 0; click < 2; click++ {
+			response, answer := copyNowRequest(t, e, r.ID, p.Name)
+			if response.Code != http.StatusAccepted || answer["publish"] == nil {
+				t.Fatalf("click %d answered %d: %s", click+1, response.Code, response.Body.String())
+			}
+		}
+		if p.Publish.Tries != 2 || p.Publish.Error != "temporary" || !p.Publish.Next.Before(future) {
+			t.Fatalf("copy now reset retry history: %+v", p.Publish)
+		}
+		dispatchPublishTest(e, time.Now().Add(time.Second))
+		waitPublishState(t, e, r.ID, p.Name, "done")
+		src.mu.Lock()
+		published := len(src.published)
+		src.mu.Unlock()
+		if published != 1 {
+			t.Fatalf("double click made %d copies", published)
+		}
+		entry := historyView(e.s, r, p, time.Time{}, false)
+		if entry.Publish == nil || entry.Publish.State != "done" {
+			t.Fatalf("history publish = %+v", entry.Publish)
+		}
+	})
+
+	t.Run("contract errors", func(t *testing.T) {
+		e, src, r, p := publishTestRun(t, "errors")
+		check := func(runID, step string, status int, code string) {
+			t.Helper()
+			response, answer := copyNowRequest(t, e, runID, step)
+			if response.Code != status || answer["code"] != code {
+				t.Fatalf("copy %s/%s answered %d %v, want %d %s", runID, step, response.Code, answer, status, code)
+			}
+		}
+		check("missing", p.Name, http.StatusNotFound, "not_found")
+		check(r.ID, "missing.md", http.StatusNotFound, "not_found")
+		src.config.Enabled = false
+		check(r.ID, p.Name, http.StatusConflict, "source_off")
+		src.config.Enabled = true
+		p.Publish.State = "publishing"
+		check(r.ID, p.Name, http.StatusConflict, "copy_running")
+		p.Publish.State = "done"
+		check(r.ID, p.Name, http.StatusConflict, "copy_not_pending")
+		p.Publish.State = "queued"
+		current := e.currentSources()
+		e.sources.Store(&sourceSet{list: current.list[:1], byID: map[string]source{defaultSourceID: current.byID[defaultSourceID]}})
+		check(r.ID, p.Name, http.StatusConflict, "source_gone")
+	})
+
+	t.Run("save failure leaves the retry time", func(t *testing.T) {
+		e, _, r, p := publishTestRun(t, "save")
+		before := p.Publish.Next.Add(time.Hour)
+		p.Publish.Next = before
+		must(t, e.persist(r))
+		folderInPlace(t, e, r.ID)
+		response, answer := copyNowRequest(t, e, r.ID, p.Name)
+		if response.Code != http.StatusInternalServerError || answer["code"] != "internal_error" {
+			t.Fatalf("save failure answered %d %v", response.Code, answer)
+		}
+		if p.Publish.Next != before {
+			t.Fatalf("failed save changed next from %v to %v", before, p.Publish.Next)
+		}
+	})
+}
+
+func copyNowRequest(t *testing.T, e *engine, runID, step string) (*httptest.ResponseRecorder, map[string]any) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/api/runs/"+runID+"/"+step+"/copy", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	e.handler().ServeHTTP(response, req)
+	answer := map[string]any{}
+	_ = json.Unmarshal(response.Body.Bytes(), &answer)
+	return response, answer
 }
 
 func publishMemory(id string) *memorySource {

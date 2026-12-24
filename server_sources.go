@@ -126,19 +126,7 @@ func (e *engine) sourceItemLocked(s *settings, config sourceConfig) sourceAPIIte
 			environment[name] = variable
 		}
 	}
-	state := e.sourceStates[config.ID]
-	status := map[string]any{"publishing": state.Publishing}
-	if state.LastStart != nil {
-		status["last_start"] = state.LastStart
-	}
-	if state.PublishError != "" {
-		status["publish_error"] = state.PublishError
-		status["publish_error_at"] = state.PublishAt
-	}
-	if waiting, listedAt, ok := sourceWaitingCacheStatus(e, config.ID); ok {
-		status["waiting"] = waiting
-		status["listed_at"] = listedAt
-	}
+	status := e.sourceStatusLocked(config)
 	return sourceAPIItem{
 		ID: config.ID, Kind: config.Kind, Name: config.Name, Enabled: config.Enabled,
 		Priority: config.Priority, ScheduleByName: config.ScheduleByName, Snapshot: config.Snapshot,

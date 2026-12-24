@@ -140,6 +140,10 @@ func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot b
 		return nil, &startError{Reason: "error", Err: err}
 	}
 	defer func() { e.startToken = "" }()
+	if e.queueStaging != 0 || collected.queueChanged {
+		e.finishStart(collected, false, releaseLock)
+		return nil, &startError{Reason: "run_active", Err: errors.New("a prompt is being scheduled while prompts were being collected")}
+	}
 	if recheckSlot {
 		active := e.slotOwner()
 		if by == "schedule" {
@@ -156,7 +160,7 @@ func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot b
 			named = append(named, item.prompts...)
 		}
 	}
-	r, err := e.snapshotCollected(now, by, named, collected.firstSkipped)
+	r, err := e.snapshotCollected(now, by, named, collected.firstSkipped, collected.token)
 	left := e.finishStart(collected, err == nil, releaseLock)
 	if err == nil {
 		noteSourceLeft(r.ID, left)
@@ -180,7 +184,7 @@ func noteSourceLeft(id string, sources map[string][]sourceLeft) {
 	}
 }
 
-func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, skipped *startError) (*run, error) {
+func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, skipped *startError, token string) (*run, error) {
 	if e.queueFault != nil {
 		return nil, &startError{Reason: "error", Err: fmt.Errorf("queue state %s is unavailable: %w", queuePath(e.s), e.queueFault)}
 	}
@@ -215,7 +219,7 @@ func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, ski
 	if filesStaging != "" {
 		defer os.RemoveAll(filesStaging)
 	}
-	r, err := e.createRun(now, runnable, nil, nil, by)
+	r, err := e.createRunWithToken(now, runnable, nil, nil, by, token)
 	if err != nil {
 		return nil, err
 	}
@@ -375,6 +379,10 @@ func (e *engine) newRunID(now time.Time) (string, error) {
 // run exists. audit holds extra private files to keep beside run.json. by is
 // what started it: schedule, manual, recurring or rerun.
 func (e *engine) createRun(now time.Time, items []prompt, source *origin, audit map[string][]byte, by string) (*run, error) {
+	return e.createRunWithToken(now, items, source, audit, by, "")
+}
+
+func (e *engine) createRunWithToken(now time.Time, items []prompt, source *origin, audit map[string][]byte, by, token string) (*run, error) {
 	if e.fault != nil {
 		return nil, &startError{Reason: "error", Err: e.fault}
 	}
@@ -382,7 +390,7 @@ func (e *engine) createRun(now time.Time, items []prompt, source *origin, audit 
 	if err != nil {
 		return nil, &startError{Reason: "error", Err: err}
 	}
-	r, err := e.writeRun(id, now, items, source, audit, by)
+	r, err := e.writeRunWithToken(id, now, items, source, audit, by, token)
 	if err != nil {
 		failed := &startError{Reason: "error", Err: err}
 		if _, statErr := os.Stat(e.statePath(id)); errors.Is(statErr, os.ErrNotExist) { // The run was not committed. Leave nothing behind.
@@ -463,11 +471,11 @@ func (e *engine) discardRun(id string) []string {
 	return leftover
 }
 
-// writeRun writes the folders and the state of a new run. by is what started
-// it, as createRun says. The archive keeps each prompt's bytes exactly, and the
-// steps of recurring runs and reruns pin them with their digest.
-func (e *engine) writeRun(id string, now time.Time, items []prompt, source *origin, audit map[string][]byte, by string) (*run, error) {
-	r := &run{ID: id, Origin: source, Trigger: by, Token: e.startToken, Started: now, Stop: e.s.deadline(now, e.s.str("schedule", "stop_after")), Cutoff: e.s.deadline(now, e.s.str("budget", "cutoff"))}
+// writeRunWithToken writes the folders and state of a new run. The archive
+// keeps each prompt's bytes exactly, and recurring runs and reruns pin them
+// with their digest. token is non-empty only for the run made by a collection.
+func (e *engine) writeRunWithToken(id string, now time.Time, items []prompt, source *origin, audit map[string][]byte, by, token string) (*run, error) {
+	r := &run{ID: id, Origin: source, Trigger: by, Token: token, Started: now, Stop: e.s.deadline(now, e.s.str("schedule", "stop_after")), Cutoff: e.s.deadline(now, e.s.str("budget", "cutoff"))}
 	tmp, err := os.MkdirTemp(e.s.folder("archive"), ".snapshot-*")
 	if err != nil {
 		return nil, err

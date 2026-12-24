@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"time"
 )
@@ -15,6 +18,7 @@ var (
 	errPromptGone        = errors.New("the prompt is no longer in the source")
 	errSourceGone        = errors.New("this source is no longer configured")
 	errSourceUnavailable = errors.New("this source cannot be reached now")
+	sourceUseNow         = time.Now
 )
 
 // A source is one place prompts come from and outputs go back to. Values are
@@ -40,6 +44,7 @@ type sourceEntry struct {
 	Size    int64
 	Changed time.Time
 	Held    bool
+	Files   *filesManifest
 }
 
 type sourceStart struct {
@@ -156,6 +161,7 @@ func (e *engine) currentSources() *sourceSet {
 }
 
 func (e *engine) reopenSources(s *settings) error {
+	previous := e.currentSources()
 	next := &sourceSet{byID: map[string]source{}}
 	for _, config := range s.sourceList() {
 		kind, ok := sourceKindNamed(config.Kind)
@@ -169,8 +175,109 @@ func (e *engine) reopenSources(s *settings) error {
 		next.list = append(next.list, opened)
 		next.byID[config.ID] = opened
 	}
+	retired := map[string]string{}
+	changedConnections := map[string]bool{}
+	for id, old := range previous.byID {
+		current, exists := next.byID[id]
+		switch {
+		case !exists:
+			retired[id] = errSourceGone.Error()
+		default:
+			changed, err := sourceConnectionChanged(old.Config(), current.Config())
+			if err != nil {
+				return fmt.Errorf("compare sources.%s connection: %w", id, err)
+			}
+			if changed {
+				changedConnections[id] = true
+				retired[id] = "the source connection changed before its outputs were copied"
+			}
+		}
+	}
+	if e.sourceStates == nil {
+		e.sourceStates = map[string]sourceState{}
+	}
+	for id := range next.byID {
+		_, existed := previous.byID[id]
+		if !existed || changedConnections[id] {
+			state := e.sourceStates[id]
+			state.LastReadAt = time.Time{}
+			state.LastReadMS = 0
+			state.LastReadDuration = 0
+			state.LastReadFailed = false
+			state.LastErrorAt = time.Time{}
+			state.LastError = ""
+			if !existed {
+				state.LastStart = nil
+				state.PublishError = ""
+				state.PublishAt = time.Time{}
+			}
+			e.sourceStates[id] = state
+		}
+	}
+	for _, r := range e.runs {
+		changed := false
+		for _, step := range r.Steps {
+			if reason := retired[step.Source]; step.Publish != nil && (step.Publish.State == "queued" || step.Publish.State == "publishing") && reason != "" {
+				step.Publish.State = "skipped"
+				step.Publish.Next = time.Time{}
+				step.Publish.Error = reason
+				changed = true
+			}
+		}
+		if changed {
+			if err := e.persist(r); err != nil {
+				return err
+			}
+		}
+	}
 	e.sources.Store(next)
 	return nil
+}
+
+func sourceConnectionSignature(config sourceConfig) ([sha256.Size]byte, error) {
+	value := struct {
+		Kind     string
+		ReadOnly bool
+		Timeout  time.Duration
+		Fields   map[string]any
+	}{config.Kind, config.ReadOnly, config.Timeout, config.Fields}
+	raw, err := json.Marshal(value)
+	return sha256.Sum256(raw), err
+}
+
+func sourceConnectionChanged(before, after sourceConfig) (bool, error) {
+	beforeSignature, err := sourceConnectionSignature(before)
+	if err != nil {
+		return false, err
+	}
+	afterSignature, err := sourceConnectionSignature(after)
+	return beforeSignature != afterSignature, err
+}
+
+type wrappedSource interface {
+	underlyingSource() source
+}
+
+func baseSource(src source) source {
+	for {
+		wrapped, ok := src.(wrappedSource)
+		if !ok {
+			return src
+		}
+		src = wrapped.underlyingSource()
+	}
+}
+
+func sameSourceClient(a, b source) bool {
+	a, b = baseSource(a), baseSource(b)
+	if a == nil || b == nil || reflect.TypeOf(a) != reflect.TypeOf(b) {
+		return false
+	}
+	typeOf := reflect.TypeOf(a)
+	if typeOf.Comparable() {
+		return a == b
+	}
+	return false
 }
 
 func (e *engine) sourceNamed(id string) (source, bool) {
@@ -190,7 +297,7 @@ func (e *engine) queuePublish(step *step) {
 	if step.Source == "" || step.Source == defaultSourceID {
 		return
 	}
-	src, ok := e.sourceNamed(step.Source)
+	src, ok := e.currentSources().byID[step.Source]
 	if !ok {
 		return
 	}
@@ -202,10 +309,90 @@ func (e *engine) queuePublish(step *step) {
 }
 
 type sourceState struct {
-	LastStart    *sourceStartResult `json:"last_start,omitempty"`
-	Publishing   int                `json:"publishing"`
-	PublishError string             `json:"publish_error,omitempty"`
-	PublishAt    time.Time          `json:"publish_error_at,omitempty"`
+	LastStart        *sourceStartResult `json:"last_start,omitempty"`
+	Publishing       int                `json:"publishing"`
+	PublishError     string             `json:"publish_error,omitempty"`
+	PublishAt        time.Time          `json:"publish_error_at,omitempty"`
+	LastReadAt       time.Time          `json:"last_read_at,omitempty"`
+	LastReadMS       int64              `json:"last_read_ms,omitempty"`
+	LastErrorAt      time.Time          `json:"last_error_at,omitempty"`
+	LastError        string             `json:"last_error,omitempty"`
+	LastReadDuration time.Duration      `json:"-"`
+	LastReadFailed   bool               `json:"-"`
+}
+
+func (e *engine) recordSourceUse(src source, started time.Time, err error) {
+	ended := sourceUseNow()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.recordSourceUseLocked(src, started, ended, err)
+}
+
+func (e *engine) recordSourceUseLocked(src source, started, ended time.Time, err error) {
+	current, ok := e.currentSources().byID[src.Config().ID]
+	if !ok || !sameSourceClient(current, src) {
+		return
+	}
+	duration := ended.Sub(started)
+	if duration < 0 {
+		duration = 0
+	}
+	state := e.sourceStates[src.Config().ID]
+	state.LastReadAt = ended
+	state.LastReadMS = duration.Milliseconds()
+	state.LastReadDuration = duration
+	state.LastReadFailed = err != nil
+	if err != nil {
+		state.LastErrorAt = ended
+		state.LastError = oneLine(events.scrubber().line(err.Error()))
+	}
+	e.sourceStates[src.Config().ID] = state
+}
+
+func (e *engine) sourceStatusLocked(config sourceConfig) map[string]any {
+	state := e.sourceStates[config.ID]
+	health := "unknown"
+	switch {
+	case !config.Enabled:
+		health = "off"
+	case state.LastReadAt.IsZero():
+	case state.LastReadFailed:
+		health = "down"
+	case state.LastReadDuration > config.Timeout/2:
+		health = "slow"
+	default:
+		health = "ok"
+	}
+	status := map[string]any{"health": health, "publishing": state.Publishing, "copies_waiting": 0}
+	if !state.LastReadAt.IsZero() {
+		status["last_read_at"] = state.LastReadAt
+		status["last_read_ms"] = state.LastReadMS
+	}
+	if !state.LastErrorAt.IsZero() {
+		status["last_error_at"] = state.LastErrorAt
+		status["last_error"] = state.LastError
+	}
+	if state.LastStart != nil {
+		status["last_start"] = state.LastStart
+	}
+	if state.PublishError != "" {
+		status["publish_error"] = state.PublishError
+		status["publish_error_at"] = state.PublishAt
+	}
+	waitingCopies := 0
+	for _, r := range e.runs {
+		for _, step := range r.Steps {
+			if step.Source == config.ID && step.Publish != nil && step.Publish.State == "queued" {
+				waitingCopies++
+			}
+		}
+	}
+	status["copies_waiting"] = waitingCopies
+	if waiting, listedAt, ok := sourceWaitingCacheStatus(e, config.ID); ok {
+		status["waiting"] = waiting
+		status["listed_at"] = listedAt
+	}
+	return status
 }
 
 type sourceStartResult struct {
