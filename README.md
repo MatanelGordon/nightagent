@@ -36,7 +36,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
   </tr>
   <tr>
     <td align="center"><sub><b>Logs</b> · from Problems to the failed command in three clicks</sub></td>
-    <td align="center"><sub><b>Ask</b> · the report model looks through the log and links what it found</sub></td>
+    <td align="center"><sub><b>Ask</b> · the Logs inquiry model looks through the log and links what it found</sub></td>
   </tr>
 </table>
 
@@ -46,7 +46,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
   <tr>
     <td width="50%" valign="top">
       <h3>🌙 Queue it, then leave</h3>
-      Schedule an upload, a waiting inbox file or a kept history copy. A sibling <code>&lt;stem&gt;.files</code> folder travels with its prompt. NightAgent copies the exact bytes into a durable queue and takes the whole queue into the next run, so later edits cannot change tonight's work.
+      Schedule an upload, a waiting inbox file or a kept history copy. A sibling <code>&lt;stem&gt;.files</code> folder travels with its prompt. NightAgent copies the exact bytes into a durable queue and takes the whole queue into the next nightly run, so later edits cannot change tonight's work.
     </td>
     <td width="50%" valign="top">
       <h3>⛓️ Chains, in order and in parallel</h3>
@@ -70,7 +70,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     </td>
     <td valign="top">
       <h3>🧾 Reports by morning</h3>
-      Your own vLLM model summarises each transcript, in chunks when it is long, into a self-contained HTML report with a timeline, decisions, follow-ups, token use, and links to any pull requests it mentions. Reports open inside the app, and so does an answer that is an HTML page.
+      Your Report generation model summarises each transcript, in chunks when it is long, into a self-contained HTML report with a timeline, decisions, follow-ups, token use, and links to any pull requests it mentions. Reports open inside the app, and so does an answer that is an HTML page.
     </td>
   </tr>
   <tr>
@@ -100,7 +100,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     </td>
     <td valign="top">
       <h3>🔎 A log you can query and ask</h3>
-      The <b>Logs</b> page puts NightAgent's records and the agents' sessions in one time line, with filters, Follow and downloads. Query it with SQL in the browser, or ask your report model, which looks things up itself and links the rows it found.
+      The <b>Logs</b> page puts NightAgent's records and the agents' sessions in one time line, with filters, Follow and downloads. Query it with SQL in the browser, or use Ask with the Logs inquiry model, which looks things up itself and links the rows it found.
     </td>
   </tr>
 </table>
@@ -114,7 +114,7 @@ flowchart TD
     chains --> claude["Claude Code<br/>or another harness"]
     claude -- "usage limit" --> wait["⏳ wait and retry"]
     wait -- "resume the same session" --> claude
-    claude -- "final answer" --> model["vLLM summary"]
+    claude -- "final answer" --> model["Report generation model"]
     model --> report["🧾 HTML report"]
 
     classDef night fill:#161936,stroke:#2b3055,color:#ecedf6
@@ -147,7 +147,7 @@ NightAgent ships an offline production zip for a Linux VM (x86-64 or ARM64, syst
 unzip nightagent-0.2.0.zip -d nightagent-0.2.0 && cd nightagent-0.2.0
 sudo ./install.sh
 
-# 2. Configure the harness command, schedule and vLLM endpoint
+# 2. Configure the harness command, schedule and LLM models
 sudoedit /opt/nightagent/config/nightagent.yaml /opt/nightagent/config/nightagent.env
 
 # 3. Preview the merge of NightAgent's Claude settings into yours; drop -dry-run to apply it
@@ -218,7 +218,7 @@ Review the project and write a short implementation plan.
 | `extra_args` | Extra arguments for this prompt's command. |
 | `skip_report` | Skip the automatic report. You can still ask for one later. |
 
-NightAgent keeps an exact copy of every prompt a run took for `history.keep_days`, 7 days by default, so you can put any of them back as a waiting file in the inbox or schedule a copy through the queue. Put back does not schedule or start it. See [History](docs/API.md#history).
+NightAgent keeps an exact copy of every prompt a run took for `history.keep_days`, 7 days by default. **Run again** shows the selected copies and lets you choose **Run immediately**, **Next nightly run** or **Keep it waiting**. Run immediately starts only those copies as a separate run and leaves the queue unchanged. Put back makes a waiting file and does not schedule or start it. See [History](docs/API.md#history).
 
 <img src="docs/screenshots/history-desktop.png" alt="The History page: exact prompt copies from a completed run, ready to inspect, download, restore or schedule again" width="100%">
 
@@ -268,7 +268,7 @@ To switch to Codex, Copilot or Pi, open Settings and pick it under **Fill in a h
 
 ## Configuration
 
-One YAML file holds every path, time, limit, pattern, command and template. Any key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`, for example `NIGHTAGENT_SERVER_PORT=9080`. The Settings page edits the same file and shows which values come from the environment.
+One YAML file holds every path, time, limit, pattern, command and template. Any key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`, for example `NIGHTAGENT_SERVER_PORT=9080`. The Settings page edits the same file and shows which values come from the environment. **LLM models** manages the connections for Report generation and Logs inquiry.
 
 ```yaml
 schedule:
@@ -297,7 +297,7 @@ The commented [nightagent.example.yaml](nightagent.example.yaml) lists every opt
 | `serve` | Runs the scheduler, web UI and HTTP API. |
 | `run-now` | Starts a run now, through the running service if there is one. |
 | `validate` | Checks the configuration, every prompt in the inbox and every schedule. |
-| `doctor` | Tests executables, folders and the log folder, templates, timezone, recurring prompts and the report model. |
+| `doctor` | Tests executables, folders and the log folder, templates, timezone, recurring prompts and the Report generation model connection. |
 | `diagnostics` | Prints a JSON health summary with no secrets or prompt text. |
 | `schedule` | Lists, adds, enables and disables [recurring prompts](docs/CONFIG.md#the-schedule-command). |
 | `claude-setup` | Merges NightAgent's Claude settings into yours. Try `-dry-run` first. |

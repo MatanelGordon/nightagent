@@ -2,14 +2,15 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { nightly, relative } from '../../lib/format';
 import EditSchedulePage from './EditSchedulePage.svelte';
 import NewSchedulePage from './NewSchedulePage.svelte';
 import SchedulePage from './SchedulePage.svelte';
 import SchedulesPage from './SchedulesPage.svelte';
 
 const capabilities = { enabled: true, scripts_enabled: true, service_timezone: 'UTC', default_time: '09:00', scan_issues: [] };
-const schedule = { id: 'build-check', name: 'Build check', revision: 'one', enabled: true, timezone: 'UTC', type: 'weekly', summary: 'Mon at 09:00', state: 'scheduled', next_at: '2026-12-28T09:00:00Z', last_run: null, issue: null };
-const definition = { id: 'build-check', prompt: '# Build', settings: { version: 1, name: 'Build check', enabled: true, timezone: 'UTC', schedule: { type: 'weekly', days: ['Monday'], at: '09:00' } } };
+const schedule = { id: 'build-check', name: 'Build check', revision: 'one', enabled: true, timezone: 'Asia/Tokyo', type: 'weekly', summary: 'Mon at 11:00', state: 'scheduled', next_at: '2026-12-28T02:00:00Z', last_run: null, issue: null };
+const definition = { id: 'build-check', prompt: '# Build', settings: { version: 1, name: 'Build check', enabled: true, timezone: 'Asia/Tokyo', schedule: { type: 'weekly', days: ['Monday'], at: '11:00' } } };
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
@@ -23,17 +24,21 @@ describe('schedule pages', () => {
       if (url.endsWith('/api/schedules/build-check/status')) return json(schedule);
       if (url.endsWith('/api/schedules/build-check/runs')) return json({ items: [], next_cursor: '' });
       if (url.endsWith('/api/schedules/build-check') && (!init?.method || init.method === 'GET')) return json(definition, 200, { ETag: '"one"' });
-      if (url.endsWith('/api/schedules/preview')) return json({ occurrences: ['2026-12-28T09:00:00Z', '2026-12-29T09:00:00Z', '2026-12-30T09:00:00Z', '2026-12-31T09:00:00Z', '2027-01-01T09:00:00Z'].map((at) => ({ at })), warnings: [] });
+      if (url.endsWith('/api/schedules/preview')) return json({ occurrences: ['2026-12-28T02:00:00Z', '2026-12-29T02:00:00Z', '2026-12-30T02:00:00Z', '2026-12-31T02:00:00Z', '2027-01-01T02:00:00Z'].map((at) => ({ at })), warnings: [] });
       return json({}, init?.method === 'POST' ? 201 : 200);
     }));
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
   it('lists real schedules, inline problems, and enabled switches', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-24T02:00:00Z'));
     location.hash = '#schedules';
     render(SchedulesPage);
     expect(screen.getByRole('status')).toHaveTextContent('Loading schedules');
     expect(await screen.findAllByRole('link', { name: /Build check/ })).toHaveLength(2);
+    expect(screen.getAllByText(relative(schedule.next_at, Date.now()))).toHaveLength(2);
+    expect(screen.getAllByText(nightly(schedule.next_at, { timeZone: schedule.timezone }))).toHaveLength(2);
     const toggle = screen.getAllByRole('switch', { name: 'Build check enabled' })[0];
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     await userEvent.setup().click(toggle);
@@ -50,6 +55,46 @@ describe('schedule pages', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('offline');
   });
 
+  it('shows an em dash for disabled schedules without a next date', async () => {
+    const disabled = { ...schedule, enabled: false, state: 'disabled', next_at: '' };
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/schedules?')) return json({ capabilities, items: [disabled], next_cursor: '' });
+      if (url.endsWith('/api/schedules/build-check/status')) return json(disabled);
+      if (url.endsWith('/api/schedules/build-check/runs')) return json({ items: [], next_cursor: '' });
+      if (url.endsWith('/api/schedules/build-check') && (!init?.method || init.method === 'GET')) return json({ ...definition, settings: { ...definition.settings, enabled: false } }, 200, { ETag: '"one"' });
+      return json({});
+    });
+    const list = render(SchedulesPage);
+    const listLinks = await screen.findAllByRole('link', { name: /Build check/ });
+    const mobileRow = listLinks[0].closest('li')!;
+    const tableRow = listLinks[1].closest('tr')!;
+    expect(mobileRow).toHaveTextContent('—');
+    expect(tableRow.querySelector('td:nth-child(3) .font-mono')).toHaveTextContent('—');
+    list.unmount();
+
+    location.hash = '#schedules/build-check';
+    render(SchedulePage);
+    const nextDue = await screen.findByText('Next due');
+    expect(nextDue.nextElementSibling).toHaveTextContent('—');
+  });
+
+  it('separates every link in schedule history', async () => {
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/api/schedules/build-check/runs')) return Promise.resolve(json({ items: [{
+        id: 'run-1', step: 'prompt.md', status: 'done', started: '2026-12-22T02:00:00Z', scheduled_for: '2026-12-22T02:00:00Z',
+        revision: 'one', timezone: 'Asia/Tokyo', summary: 'Tue at 11:00', finished: '2026-12-22T02:01:00Z', attempts: 1, report: 'ready'
+      }] }));
+      return original(input, init);
+    });
+    location.hash = '#schedules/build-check';
+    render(SchedulePage);
+
+    const report = await screen.findByRole('link', { name: 'Report' });
+    expect(report.closest('td')?.textContent).toBe('Run · Log · Report');
+  });
+
   it('creates a schedule with accessible rule controls and a five-date preview', async () => {
     location.hash = '#schedules/new';
     render(NewSchedulePage);
@@ -58,6 +103,14 @@ describe('schedule pages', () => {
     expect(screen.getByRole('textbox', { name: 'Folder ID' })).toHaveValue('monday-review');
     expect(await screen.findAllByRole('listitem')).toHaveLength(5);
     await fireEvent(window, new Event('beforeunload', { cancelable: true }));
+  });
+
+  it('shows preview dates in the schedule time zone', async () => {
+    location.hash = '#schedules/build-check/edit';
+    render(EditSchedulePage);
+
+    expect(await screen.findByText(nightly(schedule.next_at, { timeZone: schedule.timezone }))).toBeVisible();
+    expect(screen.queryByText(nightly(schedule.next_at))).toBeNull();
   });
 
   it('ignores a preview response that arrives after a newer one', async () => {
@@ -285,6 +338,8 @@ describe('schedule pages', () => {
     location.hash = '#schedules/build-check';
     render(SchedulePage);
     expect(await screen.findByRole('heading', { name: 'Build check' })).toBeVisible();
+    expect(screen.getByText(nightly(schedule.next_at, { timeZone: schedule.timezone }))).toBeVisible();
+    expect(screen.queryByText(nightly(schedule.next_at))).toBeNull();
     expect(screen.getAllByText('No runs yet')).toHaveLength(2);
   });
 

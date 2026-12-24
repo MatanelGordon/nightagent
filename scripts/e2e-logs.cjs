@@ -3,7 +3,7 @@
 // Runs the browser parts of the Logs feature, scripts/e2e-logs-<part>.cjs, all at the same time:
 //   node scripts/e2e-logs.cjs         every part
 //   node scripts/e2e-logs.cjs list    one part (make e2e-logs PART=list)
-// Each part gets its own folder, share, service and free ports. NIGHTAGENT_E2E_LOGS_PORT gives a first
+// Each part gets its own folder, share, service and checked ports. NIGHTAGENT_E2E_LOGS_PORT gives a first
 // app port. NIGHTAGENT_E2E_LOGS_MODEL_PORT defaults to the following port. A part file exports:
 //   settings  optional: what its service starts with, merged section by section into the settings below
 //   run(t)    the test. t has
@@ -23,34 +23,22 @@
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
 const {mkdir, mkdtemp, readdir, rm, writeFile} = require('node:fs/promises');
-const net = require('node:net');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {allocatePorts} = require('./e2e-port.cjs');
 const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
 
 const root = path.resolve(__dirname, '..');
 const screenshots = process.env.NIGHTAGENT_SCREENSHOTS || path.join(root, 'docs', 'screenshots');
 const firstPort = Number(process.env.NIGHTAGENT_E2E_LOGS_PORT || 0);
-const firstModelPort = Number(process.env.NIGHTAGENT_E2E_LOGS_MODEL_PORT || firstPort + 1);
+const firstModelPort = Number(process.env.NIGHTAGENT_E2E_LOGS_MODEL_PORT || (firstPort ? firstPort + 1 : 0));
 const PART_FILE = /^e2e-logs-([a-z0-9-]+)\.cjs$/;
 const HEIGHTS = {390: 844, 1440: 1000};
 const READY_MS = 8000;
 const STOP_MS = 5000;
 const TIMEOUT_MS = 15000;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const {port} = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-}
 
 function defaults(dir, port, modelPort) {
   const template = name => path.join(root, 'templates', name);
@@ -60,6 +48,7 @@ function defaults(dir, port, modelPort) {
     harness: {command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'], timeout: '8s', night_note: template('night-note.txt'), continue_prompt: template('continue.txt')},
     claude: {settings_wanted: template('claude-settings.json'), settings_prompt: template('claude-settings-merge.txt')},
     report: {url: 'http://127.0.0.1:' + modelPort, model: 'e2e-model', retry_interval: '250ms', map_template: template('map.txt'), reduce_template: template('reduce.txt'), final_template: template('final.txt'), html_template: template('report.html')},
+    logs: {chat_template: template('logs-chat.txt')},
     folders: {share: path.join(dir, 'share')},
     server: {bind: '127.0.0.1', port, base_path: '/night'}
   };
@@ -211,10 +200,12 @@ async function main() {
   if (!parts.length) throw new Error('No browser parts: there is no scripts/e2e-logs-<part>.cjs');
   if (wanted && !parts.includes(wanted)) throw new Error('No part ' + wanted + '. The parts are: ' + parts.join(', '));
   const chosen = wanted ? [wanted] : parts;
-  const ports = [];
+  const requested = [];
   for (let i = 0; i < chosen.length; i++) {
-    ports.push(firstPort ? [firstPort + 2 * i, firstModelPort + 2 * i] : [await freePort(), await freePort()]);
+    requested.push(firstPort ? firstPort + 2 * i : 0, firstModelPort ? firstModelPort + 2 * i : 0);
   }
+  const allocated = await allocatePorts(chosen.length * 2, {requested});
+  const ports = chosen.map((_, index) => allocated.slice(index * 2, index * 2 + 2));
   const browser = await chromium.launch(process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {});
   try {
     const results = await Promise.allSettled(chosen.map((name, i) => runPart(name, browser, ports[i])));

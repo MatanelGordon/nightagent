@@ -52,6 +52,11 @@ function sourceID(area: string, data: unknown): string | null {
   return typeof source === 'string' && source ? source : null;
 }
 
+function originOf(event: string, origin: unknown): string | null {
+  if (event.startsWith('ui.')) return 'ui';
+  return typeof origin === 'string' && origin ? origin : null;
+}
+
 export function createWorkerEngine(sqlite: SQLModule, options: { wasmMemory?: WebAssembly.Memory | null } = {}) {
   let db: SQLDatabase | null = null;
   let clock: Intl.DateTimeFormat | null = null;
@@ -142,7 +147,7 @@ export function createWorkerEngine(sqlite: SQLModule, options: { wasmMemory?: We
     const area = value.event.split('.')[0];
     insert.run([value.ts, localTime(value.ts), value.level || 'info', value.event, area, value.run ?? null,
       value.step ?? null, value.session ?? null, value.schedule ?? null, value.message ?? '', value.src ?? null, value.repeats ?? 0,
-      JSON.stringify(value.data ?? {}), value.exact === false ? 0 : 1, value.bytes ?? null, value.ref, sourceID(area, value.data)]);
+      JSON.stringify(value.data ?? {}), value.exact === false ? 0 : 1, value.bytes ?? null, value.ref, originOf(value.event, value.origin), sourceID(area, value.data)]);
     if (!database().getRowsModified()) { answer.twice++; return; }
     answer.rows++;
     answer.bytes += Number.isFinite(value.bytes) ? Number(value.bytes) : 0;

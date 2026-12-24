@@ -6,7 +6,16 @@
     address: string;
     range: import('../engine').LogRange;
   }>();
-  const sharedState = { view: 'list' as 'list' | 'sql', filter: {} as import('../engine').LogFilter };
+  type ControlState = { view: 'list' | 'sql'; filter: import('../engine').LogFilter };
+  const controlStates = new WeakMap<object, ControlState>();
+
+  function controlStateFor(engine: object): ControlState {
+    const found = controlStates.get(engine);
+    if (found) return found;
+    const created: ControlState = { view: 'list', filter: {} };
+    controlStates.set(engine, created);
+    return created;
+  }
 
   function sharedEngineFactory(_options?: Parameters<typeof createLogsEngine>[0]) {
     return sharedEngine;
@@ -16,6 +25,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { apiURL, requestJSON } from '../../lib/api';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { parseHash } from '../../lib/router';
   import { getSources } from '../../lib/sources';
   import type { OutputState, Run, StatusResponse } from '../../lib/timeline/run-data';
@@ -25,6 +35,7 @@
   import { type CountsResult, type LogFilter, type LogRange, type LogRow, type LogsDB, type LogsInfo, type LogsPageHooks } from '../engine';
   import { loadMonaco } from '../monaco';
   import SqlTab from '../sql/SqlTab.svelte';
+  import { logsHash, rangeFromAddress, sameAddressRange } from './address';
   import Details from './Details.svelte';
   import Filters from './Filters.svelte';
   import LogList from './LogList.svelte';
@@ -41,9 +52,11 @@
   export let fetcher: Fetcher = window.fetch.bind(window);
   export let poll = true;
   export let engineFactory: (options?: Parameters<typeof sharedEngineFactory>[0]) => Engine = sharedEngineFactory;
+  resolveLoadsOnDestroy('logs', 'logs-info');
 
   const engine = engineFactory({ fetcher, baseURI: window.location.href });
   const sharesEngine = engineFactory === sharedEngineFactory;
+  const controlState = controlStateFor(engine);
   const { db, page, chat } = engine;
   const EMPTY_COUNTS: CountsResult = { levels: {}, events: {}, runs: {}, steps: {}, sources: {}, total: 0 };
   const DAY = 86_400_000;
@@ -52,7 +65,7 @@
   let dbState = { ...db.state };
   let counts = EMPTY_COUNTS;
   let logRoute = parseHash(window.location.hash);
-  let filter: LogFilter = sharesEngine ? sharedState.filter : {};
+  let filter: LogFilter = controlState.filter;
   let selected: LogRow | null = null;
   // sourceIDs is null until a row with a source is opened, and when the sources cannot be read.
   let sourceIDs: string[] | null = null;
@@ -61,7 +74,7 @@
   let error = '';
   let note = '';
   let actionNote = '';
-  let view: 'list' | 'sql' = sharesEngine ? sharedState.view : 'list';
+  let view: 'list' | 'sql' = controlState.view;
   let askOpen = false;
   let following = false;
   let followTimer: number | undefined;
@@ -93,11 +106,11 @@
   let scopeLoaded = false;
 
   $: zone = dbState.range?.zone || localStorage.getItem('nightagent.logs.zone') || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  $: range = dbState.range || ({ from: openedAt - DAY, to: openedAt, app: true, allSteps: true, steps: [], preset: 'day', zone } satisfies LogRange);
+  $: range = dbState.range || ({ from: openedAt - DAY, to: openedAt, app: true, ui: true, allSteps: true, steps: [], preset: 'day', zone } satisfies LogRange);
   $: controlRange = requestedRange || pending?.range || range;
   $: displayedRange = { ...controlRange, ...(following ? { to: null } : {}) };
   $: summary = dbState.load ? `${dbState.rows.toLocaleString('en-US')} ${dbState.rows === 1 ? 'row' : 'rows'} · loaded ${(dbState.bytes / 1_048_576).toFixed(1)} MB` : 'Nothing is loaded yet.';
-  $: routeFilter = scope === 'all' ? {} : logRoute.params;
+  $: routeFilter = scope === 'all' || logRoute.id === 'logs' ? {} : logRoute.params;
   $: shownFilter = Object.keys(routeFilter).length ? { ...filter, ...routeFilter } : filter;
   $: problemsOnly = shownFilter.levels?.length === 2 && shownFilter.levels.includes('error') && shownFilter.levels.includes('warn') && Object.keys(shownFilter).every((key) => key === 'levels');
   $: newest = Date.parse(String(info?.log?.newest || ''));
@@ -107,23 +120,13 @@
   $: emptyDescription = !dbState.rows && Number.isFinite(newest) ? `The newest record is from ${shortTime(newest, zone, true)}.` : '';
   $: emptyAction = dbState.rows ? problemsOnly ? 'Show everything' : 'Clear filters' : Number.isFinite(newest) ? 'Load around it' : '';
   $: selectedOutputNote = outputStatus(selected, stepOutputs, selectedStepKey, selectedStepSession, zone).message;
-  $: if (sharesEngine) sharedState.view = view;
-  $: if (sharesEngine) sharedState.filter = filter;
+  $: controlState.view = view;
+  $: controlState.filter = filter;
 
   const options = () => ({ fetcher, baseURI: window.location.href });
   const isTime = (value?: string) => Boolean(value && !value.startsWith('0001-') && Number.isFinite(Date.parse(value)));
   const isActive = (origin: typeof logRoute) => !disposed && origin === logRoute;
   const sync = () => dbState = { ...db.state };
-
-  function sameRange(left: LogRange | null | undefined, right: LogRange): boolean {
-    return Boolean(left
-      && Number(left.from) === Number(right.from)
-      && String(left.to ?? '') === String(right.to ?? '')
-      && Boolean(left.app) === Boolean(right.app)
-      && Boolean(left.allSteps) === Boolean(right.allSteps)
-      && String(left.zone || '') === String(right.zone || '')
-      && (left.steps || []).join('\n') === (right.steps || []).join('\n'));
-  }
 
   function rememberLoaded(address: string, loadedRange: LogRange) {
     loadedTargets.set(engine, {
@@ -135,17 +138,19 @@
   function hashChanged() {
     const next = parseHash(window.location.hash);
     // The shell remounts other pages, but reuses this one between runs or steps.
-    if (next.id !== `logs-${scope}` || next.hash === logRoute.hash) return;
+    const expected = scope === 'all' ? 'logs' : `logs-${scope}`;
+    if (next.id !== expected || next.hash === logRoute.hash) return;
     logRoute = next;
     scopeLoaded = false;
     requestedRange = null;
     pending = null;
     error = '';
     note = '';
-    void initial();
+    void initial(false);
   }
 
   async function readInfo() {
+    const hadInfo = info !== null;
     try {
       const [answer, registry, status] = await Promise.all([
         requestJSON<Info>('logs', options()), requestJSON<{ events: NonNullable<LogsInfo['events']> }>('logs/events', options()),
@@ -160,15 +165,17 @@
       info = { ...answer, events: registry.events, step_outputs: stepOutputs };
       page.setInfo(info);
       infoError = info.log?.writable === false ? `NightAgent cannot write its log${info.log.since ? ` since ${shortTime(info.log.since, answer.timezone || zone)}` : ''}: ${info.log.error || 'unknown error'}` : '';
+      resolve('load:logs-info');
     } catch (caught) {
-      infoError = caught instanceof Error ? caught.message : String(caught);
+      if (hadInfo) notify({ tone: 'error', text: 'Log information could not be updated. Try again or check the Logs page.', key: 'load:logs-info' });
+      else infoError = caught instanceof Error ? caught.message : String(caught);
     } finally {
       if (poll && !disposed) infoTimer = window.setTimeout(readInfo, infoError ? 5_000 : 60_000);
     }
   }
 
   async function routedRange({ run: runID, step: stepName }: LogFilter): Promise<{ range: LogRange; filter: LogFilter }> {
-    const fallback = { range: { from: openedAt - DAY, to: openedAt, app: true, allSteps: true, steps: [], preset: 'day', zone } as LogRange, filter: {} };
+    const fallback = { range: { from: openedAt - DAY, to: openedAt, app: true, ui: true, allSteps: true, steps: [], preset: 'day', zone } as LogRange, filter: {} };
     if (!runID) return fallback;
     const status = await requestJSON<StatusResponse>('status?limit=20', options());
     let run = status.runs.find((item) => item.id === runID);
@@ -179,7 +186,7 @@
     const started = Date.parse(subject.started) || Date.parse(run.started) || Date.now();
     const finished = isTime(subject.finished) ? Date.parse(subject.finished) : null;
     return {
-      range: { from: started - 60_000, to: finished === null ? null : finished + 60_000, app: true, allSteps: false, steps: step ? [`${run.id}/${step.name}`] : [], preset: 'custom', zone },
+      range: { from: started - 60_000, to: finished === null ? null : finished + 60_000, app: true, ui: true, allSteps: false, steps: step ? [`${run.id}/${step.name}`] : [], preset: 'custom', zone },
       filter: step ? { run: run.id, step: step.name } : { run: run.id }
     };
   }
@@ -196,6 +203,7 @@
     const query = new URLSearchParams({ from: new Date(Number(next.from)).toISOString() });
     if (next.to !== null && next.to !== undefined && next.to !== '') query.set('to', new Date(Number(next.to)).toISOString());
     if (next.app) query.set('app', '1');
+    if (next.ui) query.set('ui', '1');
     if (next.allSteps) query.set('steps', 'all');
     for (const step of next.steps || []) query.append('step', step);
     return query.toString();
@@ -229,11 +237,13 @@
       if (followTimer) window.clearTimeout(followTimer);
     }
     loading = true;
+    const hadContent = scopeLoaded || dbState.rows > 0;
     error = '';
     note = '';
     selected = null;
     filter = nextFilter;
     sync();
+    let loadFailed = false;
     let outcome: Awaited<ReturnType<typeof page.load>> | undefined;
     try {
       const result = outcome = await page.load(next);
@@ -245,7 +255,12 @@
         if (result.reason === 'stopped') note = `Stopped.${until ? ` Loaded up to ${shortTime(until, String(next.zone || zone))}.` : ''}`;
         else if (result.reason === 'cut') note = until ? `Loaded up to ${shortTime(until, String(next.zone || zone))}.` : 'The connection broke off.';
         else if (result.reason === 'limit') note = `Loaded ${shortTime(next.from, String(next.zone || zone))} to ${shortTime(until, String(next.zone || zone))}. The rest of the range is not loaded.`;
-        else error = result.message || `The range stopped: ${result.reason}.`;
+        else {
+          loadFailed = true;
+          const message = result.message || `The range stopped: ${result.reason}.`;
+          if (hadContent || db.state.rows > 0) notify({ tone: 'error', text: 'The log range could not be loaded. Try again or choose a shorter range.', key: 'load:logs' });
+          else error = message;
+        }
       }
       await page.setFilter(filter);
       if (!isActive(origin) || request !== rangeRequest) return result;
@@ -253,26 +268,54 @@
       if (!await refreshCounts(origin) || request !== rangeRequest) return result;
       if (result.note) note = [note, result.note].filter(Boolean).join(' ');
       if (result.damaged) note = [note, `${result.damaged.toLocaleString('en-US')} damaged ${result.damaged === 1 ? 'line was' : 'lines were'} skipped.`].filter(Boolean).join(' ');
+      if (!loadFailed) resolve('load:logs');
     } catch (caught) {
-      if (isActive(origin)) error = caught instanceof Error ? caught.message : String(caught);
+      if (isActive(origin)) {
+        if (hadContent || db.state.rows > 0) notify({ tone: 'error', text: 'The log range could not be loaded. Try again or choose a shorter range.', key: 'load:logs' });
+        else error = caught instanceof Error ? caught.message : String(caught);
+      }
     } finally { if (isActive(origin)) { loading = db.state.loading; sync(); } }
     return outcome;
   }
 
-  async function initial() {
-    const origin = logRoute;
+  async function initial(preserveLoaded = true) {
+    let origin = logRoute;
     const address = origin.hash;
     try {
       const loaded = loadedTargets.get(engine);
-      if (db.state.load && (address === '#logs' || loaded?.address === address && sameRange(db.state.range, loaded.range))) {
+      if (preserveLoaded && db.state.load && address === '#logs') {
+        replaceLogsAddress(db.state.range ? logsHash(db.state.range) : '#logs');
+        origin = logRoute;
         if (await refreshCounts(origin)) scopeLoaded = true;
         return;
       }
-      const target = await routedRange(origin.params);
+      let target: { range: LogRange; filter: LogFilter };
+      if (origin.id === 'logs' && address.includes('?')) {
+        const addressed = rangeFromAddress(origin.params, zone, lastRun);
+        target = addressed ? { range: addressed, filter: {} } : await routedRange({});
+        const canonical = addressed ? logsHash(addressed) : '#logs';
+        if (canonical !== address) {
+          replaceLogsAddress(canonical);
+          origin = logRoute;
+        }
+        if (db.state.load && sameAddressRange(db.state.range, target.range)) {
+          if (await refreshCounts(origin)) scopeLoaded = true;
+          return;
+        }
+      } else {
+        if (db.state.load && loaded?.address === address && sameAddressRange(db.state.range, loaded.range)) {
+          if (await refreshCounts(origin)) scopeLoaded = true;
+          return;
+        }
+        target = await routedRange(origin.params);
+      }
       if (disposed || origin !== logRoute) return;
       await load(target.range, target.filter);
     } catch (caught) {
-      if (origin === logRoute) error = caught instanceof Error ? caught.message : String(caught);
+      if (origin === logRoute) {
+        if (scopeLoaded) notify({ tone: 'error', text: 'The log range could not be loaded. Try again or choose a shorter range.', key: 'load:logs' });
+        else error = caught instanceof Error ? caught.message : String(caught);
+      }
     }
   }
 
@@ -282,8 +325,8 @@
     filter = next;
     if (!keepSelected) selected = null;
     actionNote = '';
-    try { await page.setFilter(filter); if (!isActive(origin)) return; }
-    catch (caught) { if (isActive(origin)) error = caught instanceof Error ? caught.message : String(caught); }
+    try { await page.setFilter(filter); if (!isActive(origin)) return; resolve('filter:logs'); }
+    catch { if (isActive(origin)) notify({ tone: 'error', text: 'The log filter could not be applied. Try again or check the Logs page.', key: 'filter:logs' }); }
   }
 
   function narrow(next: LogFilter) {
@@ -345,18 +388,29 @@
     void load({ ...range, from: newest - 3_600_000, to: newest + 3_600_000, preset: 'custom' });
   }
 
-  function leaveScope() {
-    if (!logRoute.params.run) return;
-    window.history.replaceState(window.history.state, '', '#logs');
-    logRoute = parseHash('#logs');
+  function replaceLogsAddress(hash: string) {
+    if (window.location.hash !== hash) window.history.replaceState(window.history.state, '', hash);
+    logRoute = parseHash(hash);
+  }
+
+  function leaveScope(next = range) {
+    if (!logRoute.params.run && logRoute.id === 'logs') {
+      replaceLogsAddress(logsHash(next));
+      return;
+    }
+    replaceLogsAddress(logsHash(next));
     scopeLoaded = false;
     loadedTargets.delete(engine);
   }
 
   function changeRange(next: LogRange) {
-    leaveScope();
+    leaveScope(next);
     const requested = requestedRange = next;
     void load(requested).finally(() => { if (requestedRange === requested) requestedRange = null; });
+  }
+
+  function focusShorterRange() {
+    (frame.querySelector<HTMLElement>('[data-log=from]') || frame.querySelector<HTMLElement>('[data-log=preset]'))?.focus();
   }
 
   async function continueRange(kind: 'continue' | 'from') {
@@ -374,7 +428,8 @@
           : until ? `Loaded up to ${shortTime(until, zone)}.` : result.message || `The range stopped: ${result.reason}.`;
       }
       await refreshCounts(origin);
-    } catch (caught) { if (isActive(origin)) error = caught instanceof Error ? caught.message : String(caught); }
+      resolve('continue:logs');
+    } catch { if (isActive(origin)) notify({ tone: 'error', text: 'More log rows could not be loaded. Try again or choose a shorter range.', key: 'continue:logs' }); }
     finally { if (isActive(origin)) { loading = false; sync(); } }
   }
 
@@ -416,7 +471,7 @@
 
   function canFollow({ preset, to }: LogRange) {
     if (preset === 'run') return to === null;
-    return preset === 'hour' || preset === 'day' || preset === 'week'
+    return preset === 'quarter' || preset === 'hour' || preset === 'six-hours' || preset === 'day' || preset === 'week'
       || to === null || to === undefined || to === '' || Math.abs(Date.now() - Number(to)) <= 60_000;
   }
 
@@ -437,7 +492,8 @@
       link.href = href; link.download = `nightagent-rows-${stamp}.${kind === 'csv' ? 'csv' : 'jsonl'}`; link.click();
       URL.revokeObjectURL(href);
       note = `${file.rows.toLocaleString('en-US')} ${file.rows === 1 ? 'row' : 'rows'} saved.`;
-    } catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+      resolve('download:logs');
+    } catch { notify({ tone: 'error', text: 'The log rows could not be downloaded. Try again or check the Logs page.', key: 'download:logs' }); }
   }
 
   async function failedCommands(row: LogRow) {
@@ -607,20 +663,20 @@
 </script>
 
 <svelte:window on:hashchange={hashChanged} on:keydown={windowKey} on:resize={() => compact = window.innerWidth < 620} />
-<section bind:this={frame} data-route={route} data-log-page aria-label={title} aria-busy={loading} class="min-w-0 desk:flex desk:min-h-[calc(100dvh-100px)] desk:flex-col">
+<section bind:this={frame} data-route={route} data-log-page data-scope-loaded={scopeLoaded} aria-label={title} aria-busy={loading} class="min-w-0 desk:flex desk:min-h-[calc(100dvh-100px)] desk:flex-col">
   <!-- On a wide screen the page fills the window below the top bar (52px) and inside the padding of main (48px); list and details take what the bars leave. -->
   <div class="min-w-0">
   <h1 class="sr-only">{title}</h1>
   <div class="mb-3 flex flex-wrap items-center gap-2">
     <div class="seg relative tab:z-[60]" role="tablist" aria-label="Views of the log"><button type="button" role="tab" id="logs-tab-list" data-log-tab="list" class="seg-item max-tab:h-9" aria-selected={view === 'list'} tabindex={view === 'list' ? 0 : -1} on:click={showList} on:keydown={(event) => tabKey(event, 'list')}><Icon name="list" />List</button><button type="button" role="tab" id="logs-tab-sql" data-log-tab="sql" class="seg-item max-tab:h-9" aria-selected={view === 'sql'} tabindex={view === 'sql' ? 0 : -1} on:click={() => view = 'sql'} on:keydown={(event) => tabKey(event, 'sql')}><Icon name="sql" />SQL</button></div>
-    <div class="ml-auto flex items-center gap-1 desk:order-last"><button type="button" data-log="open-ask" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-label="Ask about these rows" aria-expanded={askOpen} on:click={() => { askOpen = !askOpen; if (askOpen) page.ask(''); }}><Icon name="ask" size="text-accent" /><span class="sr-only tab:not-sr-only">Ask</span></button><button type="button" data-log="follow" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-pressed={following} disabled={!canFollow(controlRange)} on:click={follow}><Icon name="follow" /><span class="sr-only tab:not-sr-only">Follow</span></button><details class="relative" bind:open={downloadOpen} on:toggle={downloadToggled}><summary data-log="download" class="btn-icon max-tab:size-10 cursor-pointer list-none [&::-webkit-details-marker]:hidden" aria-label="Download this range"><Icon name="download" /></summary><div class="float absolute right-0 z-30 mt-1 w-64 p-1.5" role="menu" aria-label="Download" tabindex="-1" on:keydown={(event) => { event.stopPropagation(); downloadKey(event); }}><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('csv')}>These rows as CSV</button><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('jsonl')}>These rows as JSON lines</button><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=jsonl&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as JSON lines</a><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=text&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as plain text</a>{#each Object.keys(counts.runs) as run}<a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?run=${encodeURIComponent(run)}`)} on:click={() => downloadOpen = false}>Run {run} as ZIP</a>{/each}</div></details></div>
+    <div class="ml-auto flex items-center gap-1 desk:order-last desk:shrink-0"><button type="button" data-log="open-ask" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-label="Ask about these rows" aria-expanded={askOpen} on:click={() => { askOpen = !askOpen; if (askOpen) page.ask(''); }}><Icon name="ask" size="text-accent" /><span class="sr-only tab:not-sr-only">Ask</span></button><button type="button" data-log="follow" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-pressed={following} disabled={!canFollow(controlRange)} on:click={follow}><Icon name="follow" /><span class="sr-only tab:not-sr-only">Follow</span></button><details class="relative" bind:open={downloadOpen} on:toggle={downloadToggled}><summary data-log="download" class="btn-icon max-tab:size-10 cursor-pointer list-none [&::-webkit-details-marker]:hidden" aria-label="Download this range"><Icon name="download" /></summary><div class="float absolute right-0 z-30 mt-1 w-64 p-1.5" role="menu" aria-label="Download" tabindex="-1" on:keydown={(event) => { event.stopPropagation(); downloadKey(event); }}><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('csv')}>These rows as CSV</button><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('jsonl')}>These rows as JSON lines</button><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=jsonl&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as JSON lines</a><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=text&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as plain text</a>{#each Object.keys(counts.runs) as run}<a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?run=${encodeURIComponent(run)}`)} on:click={() => downloadOpen = false}>Run {run} as ZIP</a>{/each}</div></details></div>
     <TimeBar value={displayedRange} {lastRun} {loading} onstop={() => db.stopLoad()} onchange={changeRange} />
   </div>
 
-  {#if info && !db.supported}<section class="panel mb-3 p-5"><h2 class="text-[15px] font-semibold">This browser cannot show the log</h2><p class="mt-1 text-muted">It has no WebAssembly or no web workers. NightAgent can still make files for you.</p><div class="mt-3 flex flex-wrap gap-2" data-log-downloads><a class="btn" download href={apiURL(`logs/download?format=jsonl&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1`)}>The last 24 hours as JSON lines</a><a class="btn" download href={apiURL(`logs/download?format=text&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1`)}>The last 24 hours as plain text</a>{#if lastRunID}<a class="btn" download href={apiURL(`logs/download?run=${encodeURIComponent(lastRunID)}`)}>Run {lastRunID} as ZIP</a>{/if}</div></section>{/if}
+  {#if info && !db.supported}<section class="panel mb-3 p-5"><h2 class="text-[15px] font-semibold">This browser cannot show the log</h2><p class="mt-1 text-muted">It has no WebAssembly or no web workers. NightAgent can still make files for you.</p><div class="mt-3 flex flex-wrap gap-2" data-log-downloads><a class="btn" download href={apiURL(`logs/download?format=jsonl&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1&ui=1`)}>The last 24 hours as JSON lines</a><a class="btn" download href={apiURL(`logs/download?format=text&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1&ui=1`)}>The last 24 hours as plain text</a>{#if lastRunID}<a class="btn" download href={apiURL(`logs/download?run=${encodeURIComponent(lastRunID)}`)}>Run {lastRunID} as ZIP</a>{/if}</div></section>{/if}
   <div data-area="banner" class="mb-3 space-y-2 [overflow-wrap:anywhere]" aria-live="polite">
-    {#if infoError}<p class="rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2 text-bad" role="alert">{infoError}</p>{/if}
-    {#if error}<p class="rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2 text-bad" role="alert">{error}</p>{/if}{#if note}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-warn/30 bg-warn/10 px-3 py-2 text-warn" role="status"><span>{note}</span>{#if pending}<button type="button" class="btn ml-auto" on:click={() => load(pending!.range, pending!.filter, true)}>Load</button>{:else if dbState.reason === 'stopped' || dbState.reason === 'cut'}<button type="button" class="btn ml-auto" on:click={() => continueRange('continue')}>Continue</button>{:else if dbState.reason === 'limit' && dbState.moreFrom}<button type="button" class="btn ml-auto" on:click={() => continueRange('from')}>Load from {shortTime(dbState.moreFrom, zone)}</button><button type="button" class="btn-quiet" on:click={() => document.querySelector<HTMLInputElement>('[data-log=from]')?.focus()}>Choose a shorter range</button>{/if}</div>{/if}</div>
+    {#if infoError}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2" role="alert"><span class="text-bad">{infoError}</span><button type="button" class="btn ml-auto" on:click={readInfo}>Try again</button></div>{/if}
+    {#if error}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2" role="alert"><span class="text-bad">{error}</span><button type="button" class="btn ml-auto" on:click={() => initial(false)}>Try again</button></div>{/if}{#if note}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-warn/30 bg-warn/10 px-3 py-2 text-warn" role="status"><span>{note}</span>{#if pending}<button type="button" class="btn ml-auto" on:click={() => load(pending!.range, pending!.filter, true)}>Load</button>{:else if dbState.reason === 'stopped' || dbState.reason === 'cut'}<button type="button" class="btn ml-auto" on:click={() => continueRange('continue')}>Continue</button>{:else if dbState.reason === 'limit' && dbState.moreFrom}<button type="button" class="btn ml-auto" on:click={() => continueRange('from')}>Load from {shortTime(dbState.moreFrom, zone)}</button><button type="button" class="btn-quiet" on:click={focusShorterRange}>Choose a shorter range</button>{/if}</div>{/if}</div>
   </div>
   <div data-area="list" role="tabpanel" aria-labelledby="logs-tab-list" hidden={Boolean(info && !db.supported) || view !== 'list'} class="min-w-0 space-y-3 desk:flex desk:flex-1 desk:flex-col">
     {#if actionNote}<p data-log="said" class="text-[12px] text-muted" role="status" aria-live="polite">{actionNote}</p>{/if}

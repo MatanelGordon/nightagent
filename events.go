@@ -15,11 +15,11 @@ import (
 
 // eventAreas are the words before the dot. The retired events of the Git
 // support keep their old areas, which no new event may use.
-var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "source", "queue", "history", "report", "model", "harness", "schedule", "log", "session", "chat"}
+var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "source", "queue", "history", "report", "model", "harness", "schedule", "log", "session", "chat", "ui"}
 
 // causeFields name the cause of a repeat. Records of a folding event are only
 // summed up when these, and run, step, schedule and err, are the same.
-var causeFields = []string{"address", "method", "path", "status", "file"}
+var causeFields = []string{"address", "method", "path", "status", "file", "page"}
 
 type fieldDef struct {
 	Name, Meaning string
@@ -467,12 +467,12 @@ var (
 			field("calls", "Calls to the model server"),
 			field("prompt_tokens?", "Tokens sent, as the server counted them"),
 			field("completion_tokens?", "Tokens of the answers, as the server counted them"),
-			field("model", "The report model"),
+			field("model", "The model used for Report generation"),
 			field("estimated_tokens", "Whether lengths were estimated, because the server has no /tokenize"),
 		}})
 	reportFailed = define(eventDef{Name: "report.failed", Level: "warn", Folds: true,
 		Meaning: "A report failed and is tried again later",
-		Hint:    "Check address, token and model on the Report model tab with Test.",
+		Hint:    "Test the Report generation connection in Settings › LLM models.",
 		Fields: []fieldDef{
 			field("retry_at", "When it is tried again"),
 			field("calls", "Calls to the model server"),
@@ -497,14 +497,14 @@ var (
 	modelTestPassed = define(eventDef{Name: "model.test_passed", Level: "info",
 		Meaning: "The connection test of the model worked",
 		Fields: []fieldDef{
-			field("model", "The report model"),
+			field("model", "The model that was tested"),
 			field("duration_ms", "How long the test took"),
 		}})
 	modelTestFailed = define(eventDef{Name: "model.test_failed", Level: "warn",
 		Meaning: "The connection test of the model failed",
-		Hint:    "Check address, token and model on the Report model tab with Test.",
+		Hint:    "Test the connection in Settings › LLM models after checking its URL, token and model ID.",
 		Fields: []fieldDef{
-			field("model", "The report model"),
+			field("model", "The model that was tested"),
 			field("status?", "The HTTP status, if the server answered"),
 			field("duration_ms", "How long the test took"),
 		}})

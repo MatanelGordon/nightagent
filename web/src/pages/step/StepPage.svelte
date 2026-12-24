@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import LiveLogViewer from '../../lib/logview/LiveLogViewer.svelte';
   import type { LogConnector } from '../../lib/logview/types';
+  import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import Timeline from '../../lib/timeline/Timeline.svelte';
   import {
     controlStep, documentURL, elapsed, formatClock, formatInstant, getRoutedRun, isTerminal, isTime,
@@ -16,12 +17,13 @@
   import Tabs from '../../lib/ui/Tabs.svelte';
   import { hasForeignSteps, loadRunSources, showsCopies, stepSourceLabel, type RunSources } from '../run/copy';
   import CopyState from '../run/CopyState.svelte';
-  import { historyRemovedReason, runAgainHash, type HistoryStep } from '../run/presentation';
+  import { historyRemovedReason, inPlaceTiming, runAgainHash, type HistoryStep } from '../run/presentation';
 
   export let title = 'Step';
   export let fetcher: Fetcher | undefined = undefined;
   export let poll = true;
   export let connect: LogConnector = streamSSE;
+  resolveLoadsOnDestroy('step');
 
   let run: Run | null = null;
   let step: RunStep | null = null;
@@ -70,10 +72,12 @@
       appliedVersion = request;
       run = next;
       step = next?.steps.find((item) => item.name === name) ?? null;
-      error = ''; loading = false;
+      error = ''; loading = false; resolve('load:step');
     } catch (caught) {
       if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request; error = caught instanceof Error ? caught.message : String(caught); loading = false;
+      appliedVersion = request; loading = false;
+      if (step) notify({ tone: 'error', text: 'The step could not be updated. Try again or check the Logs page.', key: 'load:step' });
+      else error = caught instanceof Error ? caught.message : String(caught);
     }
   }
 
@@ -84,10 +88,11 @@
     try {
       const latest = await getRoutedRun(id, fetcher);
       if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request; run = latest; step = latest?.steps.find((item) => item.name === name) ?? null; error = ''; loading = false;
+      appliedVersion = request; run = latest; step = latest?.steps.find((item) => item.name === name) ?? null; error = ''; loading = false; resolve('load:step');
     } catch (caught) {
       if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request; error = caught instanceof Error ? caught.message : String(caught); loading = false;
+      appliedVersion = request; loading = false;
+      notify({ tone: 'error', text: 'The step could not be updated. Try again or check the Logs page.', key: 'load:step' });
     }
   }
 
@@ -100,9 +105,19 @@
 
   async function act(action: 'cancel' | 'retry' | 'rerun' | 'report') {
     if (!step) return;
-    busy = action; error = '';
-    try { await controlStep(runID, step.name, action, fetcher); confirmAction = ''; await refresh(); }
-    catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+    const noticeKey = `${action}-step:${runID}:${step.name}`;
+    const text = action === 'report'
+      ? 'The report could not be generated. Try again or check the Logs page.'
+      : action === 'cancel'
+      ? 'The step could not be canceled. Try again or check the Logs page.'
+      : action === 'rerun'
+        ? 'The step could not be rerun. Try again or check the Logs page.'
+        : 'The step could not be retried. Try again or check the Logs page.';
+    busy = action;
+    try { await controlStep(runID, step.name, action, fetcher); resolve(noticeKey); confirmAction = ''; await refresh(); }
+    catch (caught) {
+      notify({ tone: 'error', text, detail: actionErrorDetail(caught), key: noticeKey });
+    }
     finally { busy = ''; }
   }
 
@@ -169,14 +184,13 @@
   {:else if !step || !run}
     <h1 class="sr-only">{title}</h1>{#if error}<div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>{:else}<Empty title="Step unavailable" description="This step could not be found."><a class="btn-quiet" href="#runs">View runs</a></Empty>{/if}
   {:else}
-    {#if error}<p class="mb-4 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">{error}</p>{/if}
     <header class="grid gap-y-2 border-b border-line pb-5 desk:grid-cols-[minmax(0,max-content)_minmax(0,1fr)_auto] desk:items-center desk:gap-x-3">
       <h1 class="min-w-0 break-all font-mono text-[18px] font-medium tracking-tight" title={step.name}>{step.name}</h1>
-      <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><Status state={stepState(step.status)} /><span class="text-[12px] text-faint">Attempt <span class="font-mono text-muted">{step.attempts}</span>{#if maximumAttempts !== undefined} of <span class="font-mono text-muted">{maximumAttempts}</span>{/if}</span></p>
-      <div bind:this={actionsElement} class="mt-1 flex flex-wrap items-center gap-1 desk:col-start-3 desk:row-span-3 desk:row-start-1 desk:mt-0 desk:ml-5 desk:self-start">
+      <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><Status state={stepState(step.status)} /><span class="text-[12px] text-faint">Attempt <span class="font-mono text-muted">{step.attempts}</span>{#if maximumAttempts !== undefined}{' of '}<span class="font-mono text-muted">{maximumAttempts}</span>{/if}</span></p>
+      <div bind:this={actionsElement} data-run-actions class="mt-1 flex w-full flex-wrap items-center gap-1 desk:col-start-3 desk:row-span-3 desk:row-start-1 desk:mt-0 desk:ml-5 desk:w-auto desk:self-start">
         {#if finished}
-          <Button label="Retry" variant={rerunIntent ? 'quiet' : 'primary'} disabled={!!busy || !!removedReason} onclick={() => act('retry')}><Icon name="retry" /></Button>
-          <Button label="Rerun chain from here" variant={rerunIntent ? 'primary' : 'quiet'} disabled={!!busy || !!removedReason} onclick={() => confirmAction = 'rerun'}><Icon name="retry" /></Button>
+          <div class="inline-flex flex-col items-start"><Button label="Retry" variant={rerunIntent ? 'quiet' : 'primary'} disabled={!!busy || !!removedReason} onclick={() => act('retry')}><Icon name="retry" /></Button><span class="px-2.5 text-[11px] text-faint">{inPlaceTiming}</span></div>
+          <div class="inline-flex flex-col items-start"><Button label="Rerun chain from here" variant={rerunIntent ? 'primary' : 'quiet'} disabled={!!busy || !!removedReason} onclick={() => confirmAction = 'rerun'}><Icon name="retry" /></Button><span class="px-2.5 text-[11px] text-faint">{inPlaceTiming}</span></div>
           <Button label={step.report === 'ready' ? 'Regenerate report' : 'Generate report'} variant="quiet" disabled={!!busy || !step.attempts || ['queued', 'generating'].includes(step.report ?? '')} onclick={() => act('report')}><Icon name="reports" /></Button>
           {#if removedReason}<Button label="Run again" variant="quiet" disabled={true}><Icon name="play" /></Button>{:else}<a class="btn-quiet" href={runAgainHash(run, [step])}><Icon name="play" />Run again</a>{/if}
         {:else}<Button label="Cancel" disabled={!!busy} onclick={() => confirmAction = 'cancel'}><Icon name="x" /></Button>{/if}
@@ -191,7 +205,7 @@
     {#if removedReason}<p class="mt-3 text-[12px] text-warn" role="status">{removedReason}</p>{/if}
 
     {#if confirmAction}
-      <div class="float mt-3 flex flex-wrap items-center gap-3 p-3" role="alertdialog" aria-label={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'}><p class="min-w-0 flex-1 text-muted">{confirmAction === 'cancel' ? 'Cancel this active step? Its log and completed work are kept.' : 'Rerun this step and every following step in its chain? Existing results for those steps are replaced.'}</p><Button label="Go back" variant="quiet" onclick={() => confirmAction = ''} /><Button label={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'} disabled={!!busy} onclick={() => act(confirmAction as 'cancel' | 'rerun')} /></div>
+      <div class="float mt-3 flex flex-wrap items-center gap-3 p-3" role="alertdialog" aria-label={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'}><p class="min-w-0 flex-1 text-muted">{confirmAction === 'cancel' ? 'Cancel this active step? Its log and completed work are kept.' : `Rerun this step and every following step in its chain? Existing results for those steps are replaced. ${inPlaceTiming}.`}</p><Button label="Go back" variant="quiet" onclick={() => confirmAction = ''} /><Button label={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'} disabled={!!busy} onclick={() => act(confirmAction as 'cancel' | 'rerun')} /></div>
     {/if}
 
     <div class="mt-4 grid min-w-0 gap-8 desk:grid-cols-[minmax(0,1fr)_300px] desk:gap-10">
@@ -200,16 +214,16 @@
         {#if tab === 'log'}
           <div role="tabpanel" aria-label="Log" tabindex="0" class="mt-4"><LiveLogViewer run={run.id} step={step.name} finished={isTerminal(step.status)} attempts={Math.max(1, step.attempts)} currentAttempt={Math.max(1, step.attempts)} {connect} /></div>
         {:else if tab === 'answer'}
-          <div role="tabpanel" aria-label="Answer" tabindex="0" class="mt-5 max-w-[68ch]">{#if answerLoading}<p role="status" class="text-muted">Loading answer</p>{:else if answerError}<p role="alert" class="text-bad">{answerError}</p>{:else if answer}<pre class="whitespace-pre-wrap font-sans text-[14px] leading-[1.7] text-fg">{answer}</pre>{:else}<p role="status" class="text-muted">No final answer was stored.</p>{/if}</div>
+          <div role="tabpanel" aria-label="Answer" tabindex="0" class="mt-5 max-w-[68ch]">{#if answerLoading}<p role="status" class="text-muted">Loading answer</p>{:else if answerError}<div role="alert"><p class="text-bad">{answerError}</p><Button label="Try again" variant="quiet" onclick={loadAnswer} /></div>{:else if answer}<pre class="whitespace-pre-wrap font-sans text-[14px] leading-[1.7] text-fg">{answer}</pre>{:else}<p role="status" class="text-muted">No final answer was stored.</p>{/if}</div>
         {:else if tab === 'report'}
           <div role="tabpanel" aria-label="Report" tabindex="0" class="mt-4">{#if step.report === 'ready'}<div class="mb-2 flex items-center justify-between gap-3"><p class="text-[12px] text-faint">The report follows live updates.</p><a href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="btn-quiet"><Icon name="open" />Open full page</a></div><iframe src={reportURL} title={`Report for ${step.name}`} class="block h-[72vh] w-full rounded-panel border border-line bg-ink-950"></iframe>{:else}<p role="status" class="py-8 text-muted">{step.report === 'queued' || step.report === 'generating' ? 'The report is being written' : 'No report is available for this step.'}</p>{/if}</div>
         {:else}
           <div role="tabpanel" aria-label="Details" tabindex="0" class="mt-5">
-            <div class="grid gap-8 tab:grid-cols-2 desk:block"><div><h2 class="mb-3 text-[11px] font-semibold uppercase tracking-wider text-faint">Details</h2><dl class="kv text-[12.5px]"><dt>Run</dt><dd><a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-info hover:underline">{run.id}</a></dd><dt>Chain</dt><dd>{step.chain || 'default'}</dd>{#if copies && sourceStep}<dt>Source</dt><dd>{stepSourceLabel(sourceStep, sources)}</dd>{/if}<dt>Harness</dt><dd class="font-mono">{step.harness || '—'}</dd><dt>Attempts</dt><dd>{step.attempts}{#if maximumAttempts !== undefined} of {maximumAttempts}{/if}</dd><dt>Ran</dt><dd>{elapsed(step.started, step.finished)}</dd><dt>Waits</dt><dd>{step.waits}</dd><dt>Session</dt><dd class="font-mono">{step.session || '—'}</dd>{#if step.branch}<dt>Branch</dt><dd class="font-mono text-[12px]">{step.branch}</dd>{/if}{#if outputNote}<dt>Output</dt><dd>{outputNote}</dd>{/if}</dl>{#if step.commits}<h3 class="mt-6 text-[11px] font-semibold uppercase tracking-wider text-faint">Commits</h3><pre class="mt-2 overflow-x-auto rounded-panel bg-ink-950 p-3 font-mono text-[12px]">{step.commits}</pre>{/if}{#if step.diff}<a class="btn-quiet mt-2" href={documentURL(`results/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.diff`)} target="_blank" rel="noopener">Diff</a>{/if}</div><div><h2 class="mb-3 text-[11px] font-semibold uppercase tracking-wider text-faint">Timeline</h2><Timeline label="Step timeline" events={timeline} /></div></div>
+            <div class="grid gap-8 tab:grid-cols-2 desk:block"><div><h2 class="mb-3 text-[11px] font-semibold uppercase tracking-wider text-faint">Details</h2><dl class="kv text-[12.5px]"><dt>Run</dt><dd><a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-info hover:underline">{run.id}</a></dd><dt>Chain</dt><dd>{step.chain || 'default'}</dd>{#if copies && sourceStep}<dt>Source</dt><dd>{stepSourceLabel(sourceStep, sources)}</dd>{/if}<dt>Harness</dt><dd class="font-mono">{step.harness || '—'}</dd><dt>Attempts</dt><dd>{step.attempts}{#if maximumAttempts !== undefined}{' of '}{maximumAttempts}{/if}</dd><dt>Ran</dt><dd>{elapsed(step.started, step.finished)}</dd><dt>Waits</dt><dd>{step.waits}</dd><dt>Session</dt><dd class="font-mono">{step.session || '—'}</dd>{#if step.branch}<dt>Branch</dt><dd class="font-mono text-[12px]">{step.branch}</dd>{/if}{#if outputNote}<dt>Output</dt><dd>{outputNote}</dd>{/if}</dl>{#if step.commits}<h3 class="mt-6 text-[11px] font-semibold uppercase tracking-wider text-faint">Commits</h3><pre class="mt-2 overflow-x-auto rounded-panel bg-ink-950 p-3 font-mono text-[12px]">{step.commits}</pre>{/if}{#if step.diff}<a class="btn-quiet mt-2" href={documentURL(`results/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.diff`)} target="_blank" rel="noopener">Diff</a>{/if}</div><div><h2 class="mb-3 text-[11px] font-semibold uppercase tracking-wider text-faint">Timeline</h2><Timeline label="Step timeline" events={timeline} /></div></div>
           </div>
         {/if}
       </div>
-      <aside class="hidden min-w-0 desk:block" aria-label="Step details"><h2 class="mb-3 text-[11px] font-semibold uppercase tracking-wider text-faint">Details</h2><dl class="kv text-[12.5px]"><dt>Run</dt><dd><a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-info">{run.id}</a></dd><dt>Chain</dt><dd>{step.chain || 'default'}</dd>{#if copies && sourceStep}<dt>Source</dt><dd>{stepSourceLabel(sourceStep, sources)}</dd>{/if}<dt>Harness</dt><dd class="font-mono">{step.harness || '—'}</dd><dt>Attempt</dt><dd>{step.attempts}{#if maximumAttempts !== undefined} of {maximumAttempts}{/if}</dd><dt>Ran</dt><dd>{elapsed(step.started, step.finished)}</dd><dt>Waited</dt><dd>{step.waits} retries</dd><dt>Session</dt><dd class="font-mono">{step.session || '—'}</dd></dl><h2 class="mb-3 mt-8 text-[11px] font-semibold uppercase tracking-wider text-faint">Timeline</h2><Timeline label="Step history" events={timeline} /></aside>
+      <aside class="hidden min-w-0 desk:block" aria-label="Step details"><h2 class="mb-3 text-[11px] font-semibold uppercase tracking-wider text-faint">Details</h2><dl class="kv text-[12.5px]"><dt>Run</dt><dd><a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-info">{run.id}</a></dd><dt>Chain</dt><dd>{step.chain || 'default'}</dd>{#if copies && sourceStep}<dt>Source</dt><dd>{stepSourceLabel(sourceStep, sources)}</dd>{/if}<dt>Harness</dt><dd class="font-mono">{step.harness || '—'}</dd><dt>Attempt</dt><dd>{step.attempts}{#if maximumAttempts !== undefined}{' of '}{maximumAttempts}{/if}</dd><dt>Ran</dt><dd>{elapsed(step.started, step.finished)}</dd><dt>Waited</dt><dd>{step.waits} retries</dd><dt>Session</dt><dd class="font-mono">{step.session || '—'}</dd></dl><h2 class="mb-3 mt-8 text-[11px] font-semibold uppercase tracking-wider text-faint">Timeline</h2><Timeline label="Step history" events={timeline} /></aside>
     </div>
   {/if}
 </section>

@@ -51,7 +51,7 @@ fixtures:
 	CGO_ENABLED=0 $(GO) build -mod=vendor -trimpath -o build/fake-vllm ./testdata/fake-vllm
 
 test-e2e-target: node-check
-	$(NODE) --test scripts/check-e2e-target.test.cjs
+	$(NODE) --test scripts/check-e2e-target.test.cjs scripts/e2e-port.test.cjs scripts/e2e-strict-locators.test.cjs
 	$(NODE) scripts/check-e2e-target.cjs
 
 test: fixtures test-e2e-target
@@ -80,6 +80,8 @@ event-docs:
 e2e: build fixtures
 	$(NODE) scripts/e2e-shell.cjs
 	$(NODE) scripts/e2e-app-runs.cjs
+	$(NODE) scripts/e2e-reruns.cjs
+	$(NODE) scripts/e2e-notices.cjs
 	$(NODE) scripts/e2e-app-prepare.cjs
 	$(NODE) scripts/e2e-history.cjs
 	$(NODE) scripts/e2e-schedule.cjs

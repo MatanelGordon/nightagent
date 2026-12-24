@@ -46,7 +46,7 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 	}
 	_, supplied := input["folders"]["context"]
 	contextSet := e.pending.contextSet || supplied
-	next, err := effectiveWith(s.file, stored, contextSet, e.pending.storedSources)
+	next, err := effectiveWith(s.file, stored, contextSet, e.pending.storedSources, e.pending.storedModels)
 	if err != nil {
 		apiError(w, 400, err)
 		return
@@ -62,7 +62,7 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 			}
 		}
 	}
-	runtime, err := effectiveWith(s.file, active, contextSet, e.pending.storedSources)
+	runtime, err := effectiveWith(s.file, active, contextSet, e.pending.storedSources, e.pending.storedModels)
 	if err != nil {
 		apiError(w, 400, err)
 		return

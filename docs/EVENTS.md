@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-90 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+93 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -693,7 +693,7 @@ What to do: Check the permissions and free space of the archive folder.
 | `calls` | Calls to the model server. |
 | `prompt_tokens` (optional) | Tokens sent, as the server counted them. |
 | `completion_tokens` (optional) | Tokens of the answers, as the server counted them. |
-| `model` | The report model. |
+| `model` | The model used for Report generation. |
 | `estimated_tokens` | Whether lengths were estimated, because the server has no /tokenize. |
 
 ### `report.failed`
@@ -702,7 +702,7 @@ What to do: Check the permissions and free space of the archive folder.
 
 Repeats fold when `run`, `step`, `schedule`, `err` and `status` are the same.
 
-What to do: Check address, token and model on the Report model tab with Test.
+What to do: Test the Report generation connection in Settings › LLM models.
 
 | Field | Meaning |
 |---|---|
@@ -745,18 +745,18 @@ What to do: Open the answer on the step page. Regenerate the report if the cause
 
 | Field | Meaning |
 |---|---|
-| `model` | The report model. |
+| `model` | The model that was tested. |
 | `duration_ms` | How long the test took. |
 
 ### `model.test_failed`
 
 **warn**. The connection test of the model failed.
 
-What to do: Check address, token and model on the Report model tab with Test.
+What to do: Test the connection in Settings › LLM models after checking its URL, token and model ID.
 
 | Field | Meaning |
 |---|---|
-| `model` | The report model. |
+| `model` | The model that was tested. |
 | `status` (optional) | The HTTP status, if the server answered. |
 | `duration_ms` | How long the test took. |
 | `err` | The full error text, at most 2,000 characters. |
@@ -801,7 +801,7 @@ What to do: Run the command as the service account on the VM.
 
 **warn**. A model call of the chat failed.
 
-What to do: Check address, token and model on the Report model tab with Test.
+What to do: Test the Logs inquiry connection in Settings › LLM models.
 
 | Field | Meaning |
 |---|---|
@@ -1097,6 +1097,52 @@ What to do: Check the source's output access and free space; NightAgent retries 
 | `source` | The source ID. |
 | `files` | Regular files copied. |
 | `duration_ms` | Milliseconds spent copying outputs. |
+
+## ui
+
+### `ui.error`
+
+**error**, folds. The page had an uncaught error or an unhandled promise rejection.
+
+Repeats fold when `run`, `step`, `schedule`, `err` and `page` are the same.
+
+What to do: Reload the page. If it happens again, download this range and report it.
+
+| Field | Meaning |
+|---|---|
+| `page` | The hash route where the error happened. |
+| `detail` (optional) | More information supplied by the page, cut. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `ui.request_failed`
+
+**warn**, folds. A call made by the page failed.
+
+Repeats fold when `run`, `step`, `schedule`, `err`, `method`, `path`, `status` and `page` are the same.
+
+What to do: Try the action again. If it keeps failing, check nearby records for the cause.
+
+| Field | Meaning |
+|---|---|
+| `method` | The HTTP method. |
+| `path` | The path of the request, without its query. |
+| `status` | The HTTP status, or 0 when no answer arrived. |
+| `page` | The hash route where the call failed. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `ui.notice`
+
+**warn**, folds. The page showed an error notice.
+
+Repeats fold when `run`, `step`, `schedule`, `err` and `page` are the same.
+
+What to do: Follow the notice. Check nearby records when it does not explain the cause.
+
+| Field | Meaning |
+|---|---|
+| `page` | The hash route where the notice appeared. |
+| `detail` (optional) | More information supplied by the notice, cut. |
+| `err` | The full error text, at most 2,000 characters. |
 
 ## Rows of a step's session
 

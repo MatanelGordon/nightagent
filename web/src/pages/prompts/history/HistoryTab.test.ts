@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
+import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import NoticeHost from '../../../lib/notices/NoticeHost.svelte';
+import { dismiss, notices } from '../../../lib/notices';
 import HistoryTab from './HistoryTab.svelte';
 
 const kept = [
@@ -54,6 +57,7 @@ describe('HistoryTab', () => {
   });
 
   afterEach(() => {
+    for (const notice of get(notices)) dismiss(notice.id);
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -65,7 +69,9 @@ describe('HistoryTab', () => {
     expect(screen.getAllByRole('link', { name: kept[0].run })[0]).toHaveAttribute('href', `#run/${kept[0].run}`);
     expect(screen.getAllByText('Nightly audit').length).toBeGreaterThan(0);
     expect(screen.getAllByText('team').length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/goes in 6 d/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('goes in 6 days').length).toBeGreaterThan(0);
+    const teamRow = screen.getByRole('checkbox', { name: `Select ${kept[1].step} from ${kept[1].run}` }).closest('tr')!;
+    expect(teamRow.querySelector('.tab\\:hidden')?.textContent).toBe('Nightly audit · team');
 
     await user.type(screen.getByRole('searchbox', { name: 'Search prompt history' }), 'follow up{Enter}');
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/history\?.*q=follow\+up/), expect.anything()));
@@ -175,8 +181,9 @@ describe('HistoryTab', () => {
     expect(await within(secondDialog).findByText('# Follow up')).toBeVisible();
   });
 
-  it('puts exact archived bytes back by omitting content and links the toast to Prompts', async () => {
+  it('puts exact archived bytes back by omitting content and links the notice to Prompts', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(NoticeHost);
     render(HistoryTab);
     await screen.findByText(kept[0].step);
     await user.click(screen.getByRole('checkbox', { name: `Select ${kept[0].step} from ${kept[0].run}` }));
@@ -184,9 +191,10 @@ describe('HistoryTab', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/history/enqueue'), expect.objectContaining({
       method: 'POST', body: JSON.stringify({ items: [{ run: kept[0].run, step: kept[0].step }], on_conflict: 'fail' })
     })));
-    const toast = await screen.findByRole('status', { name: 'Put back complete' });
-    expect(within(toast).getByText(kept[0].step)).toBeVisible();
-    expect(within(toast).getByRole('link', { name: 'Open waiting prompts' })).toHaveAttribute('href', '#prompts');
+    const notice = await within(screen.getByRole('region', { name: 'Notices' })).findByRole('status');
+    expect(notice).toHaveTextContent(`${kept[0].step} is waiting`);
+    expect(within(notice).getByRole('link', { name: 'Open waiting prompts' })).toHaveAttribute('href', '#prompts');
+    expect(screen.queryByLabelText('Put back complete')).toBeNull();
   });
 
   it('keeps conflicts in place and retries with a server-chosen free name', async () => {
