@@ -178,7 +178,7 @@
                 <span role="gridcell" class="logs-step col-span-2 truncate text-muted desk:col-span-1">{String(row.step || row.schedule || '').replace(/\.md$/, '') || '—'}</span>
                 {#if showSource}<span role="gridcell" data-col="source" class="max-w-[110px] truncate text-muted max-desk:col-start-4 max-desk:row-start-1">{row.source || '—'}</span>{/if}
                 <span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">{row.session ? String(row.session).slice(0, 8) : '—'}</span>
-                <span role="gridcell" class={`logs-message min-w-0 truncate text-muted ${showSource ? 'max-desk:col-span-2' : ''}`}>{row.message}{#if fields(row, showSource)} <span class="logs-fields hidden text-faint tab:inline"> {fields(row, showSource)}</span>{/if}</span>
+                <span role="gridcell" class={`logs-message min-w-0 truncate text-muted ${showSource ? 'max-desk:col-span-2' : ''}`}>{row.message}{#if fields(row, showSource)}{' '}<span class="logs-fields hidden text-faint tab:inline"> {fields(row, showSource)}</span>{/if}</span>
               </div>
             {/each}
           </div>

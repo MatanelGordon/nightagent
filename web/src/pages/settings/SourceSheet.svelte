@@ -25,6 +25,15 @@
   export let onsaved: (result: SourceMutation, draft: SourceDraft) => void;
   export let onremove: (source: Source) => void;
 
+  // What most sources leave as it is stands under More options.
+  const rare = ['inbox', 'outputs', 'session_token', 'addressing', 'refresh_interval', 'ca_file'];
+  const kindNotes: Record<string, string> = {
+    folder: 'A folder on this machine, such as a mounted network share.',
+    s3: 'AWS S3, MinIO, R2 and other stores that speak S3.'
+  };
+  const unusual = (saved: SourceDraft) => saved.timeout !== '30s' || (list.kinds.find((item) => item.name === saved.kind)?.fields ?? [])
+    .some((field) => rare.includes(field.key) && String(saved.fields[field.key] ?? '') !== String(field.default ?? ''));
+
   const isNew = source === null;
   const builtin = source?.builtin ?? false;
   // The version the draft is based on. The list may be read again meanwhile; saving with its newer version
@@ -47,6 +56,9 @@
   let fieldErrors: Record<string, string> = {};
   let leaveOpen = false;
   let pendingNavigation: HTMLElement | null = null;
+  // A new source starts with the choice of its kind, when there is one.
+  let choosing = isNew && list.kinds.length > 1;
+  let moreOpen = !isNew && unusual(baseline);
   let sheet: HTMLElement;
   let content: HTMLElement;
 
@@ -54,6 +66,8 @@
   $: locks = shown?.environment ?? {};
   $: health = shown ? healthOf(shown) : 'unknown';
   $: kind = list.kinds.find((item) => item.name === draft.kind) ?? list.kinds[0];
+  $: mainFields = kind.fields.filter((field) => !rare.includes(field.key));
+  $: moreFields = kind.fields.filter((field) => rare.includes(field.key));
   $: dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
   $: needsTest = !builtin && (isNew || connectionKey(draft) !== connectionKey(baseline));
   $: canSave = dirty && !saving && (!needsTest || !!result?.ok && !!result.test_id);
@@ -80,6 +94,17 @@
     cleared = {}; fieldErrors = {};
     change({ ...newDraft(next), id: draft.id, name: draft.name });
   }
+  async function choose(name: string) {
+    if (name !== draft.kind) setKind(name);
+    choosing = false;
+    await tick();
+    sheet.querySelector<HTMLElement>('#source-name')?.focus();
+  }
+  async function chooseAgain() {
+    choosing = true;
+    await tick();
+    sheet.querySelector<HTMLElement>('[data-kind]')?.focus();
+  }
   function setReadOnly(readOnly: boolean) {
     if (readOnly) snapshotBefore = draft.snapshot;
     change({ ...draft, read_only: readOnly, snapshot: readOnly ? 'keep' : snapshotBefore });
@@ -87,6 +112,7 @@
 
   async function showProblems(problems: Record<string, string>) {
     fieldErrors = { ...fieldErrors, ...problems };
+    if (Object.keys(problems).some((key) => key === 'timeout' || rare.includes(key))) moreOpen = true;
     await tick();
     sheet.querySelector<HTMLElement>('[data-problem="true"]')?.focus();
   }
@@ -189,15 +215,20 @@
 <div class="fixed inset-0 z-40 bg-black/60" aria-hidden="true"></div>
 <div bind:this={sheet} use:modal={{ onescape: requestClose }} class="fixed inset-y-0 right-0 z-50 flex w-full min-w-0 flex-col overflow-hidden border-l border-line bg-ink-850 shadow-float outline-none tab:w-[520px]" role="dialog" aria-modal="true" aria-label={isNew ? 'Add source' : `Edit ${source?.name}`} tabindex="-1">
   <header class="flex min-h-14 flex-none items-center gap-2 border-b border-line px-4">
-    <div class="min-w-0 flex-1"><h2 class="truncate text-[15px] font-semibold">{isNew ? 'Add source' : `Edit ${source?.name}`}</h2>{#if !isNew}<p class="truncate font-mono text-[11px] text-faint">{source?.id} · {kind.label}</p>{/if}</div>
+    {#if isNew && !choosing && list.kinds.length > 1}<button type="button" class="btn-icon -ml-2" aria-label="Back to the kinds" on:click={chooseAgain}><Icon name="back" /></button>{/if}
+    <div class="min-w-0 flex-1"><h2 class="truncate text-[15px] font-semibold">{isNew ? 'Add source' : `Edit ${source?.name}`}</h2>{#if !choosing}<p class="truncate text-[11px] text-faint">{#if source}<span class="font-mono">{source.id}</span>{' · '}{/if}{kind.label}</p>{/if}</div>
     <IconButton label="Close source editor" icon="x" onclick={requestClose} />
   </header>
   <div bind:this={content} class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 tab:px-5">
+    {#if choosing}
+      <p class="text-muted">What kind of place is it?</p>
+      <div class="mt-3 space-y-2">{#each list.kinds as option}<button type="button" data-kind={option.name} class="flex w-full items-center gap-3 rounded-panel border border-line bg-ink-800 p-3 text-left hover:border-line-strong hover:bg-ink-700" on:click={() => choose(option.name)}><Icon name={option.name === 's3' ? 'sources' : 'prompts'} /><span class="min-w-0 flex-1"><span class="block font-semibold">{option.label}</span>{#if kindNotes[option.name]}{' '}<span class="block text-[12px] text-muted">{kindNotes[option.name]}</span>{/if}</span><Icon name="chevron-right" /></button>{/each}</div>
+    {:else}
     {#if conflict}<div class="mb-4 rounded-panel border border-bad/40 bg-bad/10 p-3" role="alert"><p class="font-semibold">The sources changed elsewhere.</p><p class="mb-3 mt-1 text-muted">What you typed is still here and nothing was saved.</p><Button label={reloading ? 'Reading…' : 'Reload and keep my changes'} disabled={reloading} onclick={rebase} /></div>{/if}
     {#if alert}<p class="mb-4 break-words rounded-panel border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{alert}</p>{/if}
     {#if note}<p class="mb-4 rounded-panel border border-line bg-ink-800 p-3 text-muted" role="status">{note}</p>{/if}
     {#if shown}<section class="panel mb-5 p-3" aria-label="Source status">
-      <div class="flex flex-wrap items-center gap-2"><span class="st"><i class={`dot ${healthDot(health)}`}></i>{healthLabel(health)}</span><span class="text-[12px] text-muted">Last read {relativeAge(shown.status.last_read_at)}{#if shown.enabled && shown.status.last_read_ms !== undefined}, took {took(shown.status.last_read_ms)}{/if}</span></div>
+      <div class="flex flex-wrap items-center gap-2"><span class="st"><i class={`dot ${healthDot(health)}`}></i>{healthLabel(health)}</span>{#if shown.status.last_read_at}<span class="text-[12px] text-muted">Last read {relativeAge(shown.status.last_read_at)}{#if shown.enabled && shown.status.last_read_ms !== undefined}, took {took(shown.status.last_read_ms)}{/if}</span>{/if}</div>
       {#if health === 'down' && shown.status.last_error}<p class="mt-2 break-words text-[12px] text-bad">{shown.status.last_error}{#if shown.status.last_error_at}{' '}<span class="text-faint">({relativeAge(shown.status.last_error_at)})</span>{/if}</p>{/if}
       {#if health === 'slow'}<p class="mt-2 text-[12px] text-warn">It answers, but a read uses more than half of its time limit. Past the limit, it counts as down.</p>{/if}
       <p class="mt-2 text-[12px] text-muted">{#if shown.status.waiting !== undefined}{plural(shown.status.waiting, 'file')} waiting{health === 'down' ? ' when last read' : ''}{:else}Waiting files not counted yet{/if}{#if keepsAnswers(shown)}{' · '}{plural(shown.status.copies_waiting, 'answer')} still to copy back{/if}</p>
@@ -205,12 +236,17 @@
     </section>{/if}
     {#if builtin}<p class="mb-5 rounded-panel border border-line bg-ink-800 p-3 text-muted">This is NightAgent’s own share. It is always listed first and cannot be removed. Its folder and “By name” are set in Settings › Folders.</p>{/if}
     <div class="grid min-w-0 gap-4 tab:grid-cols-2">
-      {#if isNew}<label class="min-w-0 tab:col-span-2"><span class="label">Kind</span><select class="input mt-1" aria-label="Kind" value={draft.kind} on:change={(event) => setKind(event.currentTarget.value)}>{#each list.kinds as option}<option value={option.name}>{option.label}</option>{/each}</select></label>{/if}
       <div class="min-w-0"><label class="label" for="source-name">Name</label><input id="source-name" class="input mt-1" autocomplete="off" value={draft.name} disabled={!!locks.name} aria-invalid={!!fieldErrors.name} aria-describedby="source-name-help" data-problem={!!fieldErrors.name} on:input={(event) => setName(event.currentTarget.value)}><p id="source-name-help" class="help mt-1">{#if fieldErrors.name}<span class="text-bad">{fieldErrors.name}</span>{:else if locks.name}Locked · Environment · <span class="break-all font-mono">{locks.name}</span>{/if}</p></div>
       {#if isNew}<div class="min-w-0"><label class="label" for="source-id">ID</label><input id="source-id" class="input mt-1 font-mono" autocomplete="off" value={draft.id} aria-invalid={!!fieldErrors.id} aria-describedby="source-id-help" data-problem={!!fieldErrors.id} on:input={(event) => { idTyped = true; change({ ...draft, id: event.currentTarget.value }, 'id'); }}><p id="source-id-help" class="help mt-1">{#if fieldErrors.id}<span class="block text-bad">{fieldErrors.id}</span>{/if}It cannot be changed later.</p></div>{/if}
-      {#if !builtin}{#each kind.fields as field (`${kind.name}/${field.key}`)}<SourceFieldControl {field} value={(draft.fields[field.key] ?? '') as string} saved={baseline.fields[field.key] === SOURCE_SECRET_MASK} cleared={!!cleared[field.key]} variable={locks[field.key] ?? ''} error={fieldErrors[field.key] ?? ''} onchange={(value, clear) => setField(field.key, value, clear)} />{/each}{/if}
-      <div class="min-w-0"><label class="label" for="source-timeout">Time limit</label><input id="source-timeout" class="input mt-1 font-mono" autocomplete="off" value={draft.timeout} disabled={!!locks.timeout} aria-invalid={!!fieldErrors.timeout} aria-describedby="source-timeout-help" data-problem={!!fieldErrors.timeout} on:input={(event) => change({ ...draft, timeout: event.currentTarget.value }, 'timeout')}><p id="source-timeout-help" class="help mt-1">{#if fieldErrors.timeout}<span class="block text-bad">{fieldErrors.timeout}</span>{/if}{#if locks.timeout}Locked · Environment · <span class="break-all font-mono">{locks.timeout}</span>{:else}For one read or write. 5s to 5m.{/if}</p></div>
+      {#if !builtin}{#each mainFields as field (`${kind.name}/${field.key}`)}<SourceFieldControl {field} value={(draft.fields[field.key] ?? '') as string} saved={baseline.fields[field.key] === SOURCE_SECRET_MASK} cleared={!!cleared[field.key]} variable={locks[field.key] ?? ''} error={fieldErrors[field.key] ?? ''} onchange={(value, clear) => setField(field.key, value, clear)} />{/each}{/if}
+      {#if builtin}<div class="min-w-0"><label class="label" for="source-timeout">Time limit</label><input id="source-timeout" class="input mt-1 font-mono" autocomplete="off" value={draft.timeout} disabled={!!locks.timeout} aria-invalid={!!fieldErrors.timeout} aria-describedby="source-timeout-help" data-problem={!!fieldErrors.timeout} on:input={(event) => change({ ...draft, timeout: event.currentTarget.value }, 'timeout')}><p id="source-timeout-help" class="help mt-1">{#if fieldErrors.timeout}<span class="block text-bad">{fieldErrors.timeout}</span>{/if}{#if locks.timeout}Locked · Environment · <span class="break-all font-mono">{locks.timeout}</span>{:else}For one read or write. 5s to 5m.{/if}</p></div>{/if}
     </div>
+    {#if !builtin}<details class="mt-5" bind:open={moreOpen}><summary class="cursor-pointer font-medium text-muted hover:text-fg">More options</summary>
+      <div class="mt-4 grid min-w-0 gap-4 tab:grid-cols-2">
+        {#each moreFields as field (`${kind.name}/${field.key}`)}<SourceFieldControl {field} value={(draft.fields[field.key] ?? '') as string} saved={baseline.fields[field.key] === SOURCE_SECRET_MASK} cleared={!!cleared[field.key]} variable={locks[field.key] ?? ''} error={fieldErrors[field.key] ?? ''} onchange={(value, clear) => setField(field.key, value, clear)} />{/each}
+        <div class="min-w-0"><label class="label" for="source-timeout">Time limit</label><input id="source-timeout" class="input mt-1 font-mono" autocomplete="off" value={draft.timeout} disabled={!!locks.timeout} aria-invalid={!!fieldErrors.timeout} aria-describedby="source-timeout-help" data-problem={!!fieldErrors.timeout} on:input={(event) => change({ ...draft, timeout: event.currentTarget.value }, 'timeout')}><p id="source-timeout-help" class="help mt-1">{#if fieldErrors.timeout}<span class="block text-bad">{fieldErrors.timeout}</span>{/if}{#if locks.timeout}Locked · Environment · <span class="break-all font-mono">{locks.timeout}</span>{:else}For one read or write. 5s to 5m.{/if}</p></div>
+      </div>
+    </details>{/if}
 
     {#if !builtin}
       <section class="mt-7 border-t border-line pt-5" aria-labelledby="source-test-title"><h3 id="source-test-title" class="font-semibold">Test connection</h3><p class="mt-1 text-[12px] text-muted">A new or changed connection must pass before you can save it.</p>
@@ -223,15 +259,16 @@
       <section class="mt-7 border-t border-line pt-5" aria-labelledby="source-use-title"><h3 id="source-use-title" class="font-semibold">How it is used</h3><div class="mt-3 space-y-4">
         <div class="flex items-center justify-between gap-3"><div><p>Run its files by their names at each start</p><p class="help">Off: a file waits until you schedule it. On: every start takes all files named like 1a-plan.md.</p></div><Switch label="Run by name" checked={draft.schedule_by_name} disabled={!!locks.schedule_by_name} title={locks.schedule_by_name && `Set by ${locks.schedule_by_name}`} onchange={(on) => change({ ...draft, schedule_by_name: on })} /></div>
         {#if draft.schedule_by_name}<fieldset disabled={draft.read_only || !!locks.snapshot}><legend class="label">After a start takes a file by name</legend>
-          <label class="mt-2 flex gap-2"><input type="radio" name="source-snapshot" checked={draft.snapshot !== 'keep'} on:change={() => change({ ...draft, snapshot: 'move' })}><span>Remove it from the source <span class="block text-[12px] text-muted">It runs once.</span></span></label>
-          <label class="mt-2 flex gap-2"><input type="radio" name="source-snapshot" checked={draft.snapshot === 'keep'} on:change={() => change({ ...draft, snapshot: 'keep' })}><span>Keep it there <span class="block text-[12px] text-muted">It runs again at every start.</span></span></label>
+          <label class="mt-2 flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="source-snapshot" checked={draft.snapshot !== 'keep'} on:change={() => change({ ...draft, snapshot: 'move' })}><span>Remove it from the source <span class="block text-[12px] text-muted">It runs once.</span></span></label>
+          <label class="mt-2 flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="source-snapshot" checked={draft.snapshot === 'keep'} on:change={() => change({ ...draft, snapshot: 'keep' })}><span>Keep it there <span class="block text-[12px] text-muted">It runs again at every start.</span></span></label>
         </fieldset>{/if}
         <div class="flex items-center justify-between gap-3"><div><p>Read only</p><p class="help">NightAgent never changes the prompts there: no edits, no deletes.</p></div><Switch label="Read only" checked={draft.read_only} disabled={!!locks.read_only} title={locks.read_only && `Set by ${locks.read_only}`} onchange={setReadOnly} /></div>
       </div><p class="mt-4 rounded-panel border border-warn/40 bg-warn/10 p-3 text-[12px] text-warn">Anyone who can write prompts here can make the configured harness run commands on this machine.</p></section>
-      {#if shown}<button type="button" class="btn-quiet mt-7 text-bad" on:click={() => shown && onremove(shown)}><Icon name="trash" />Remove this source…</button>{/if}
+      {#if shown}<button type="button" class="btn-quiet -ml-2.5 mt-7 text-bad" on:click={() => shown && onremove(shown)}><Icon name="trash" />Remove this source…</button>{/if}
+    {/if}
     {/if}
   </div>
-  <footer class="flex flex-none items-center gap-2 border-t border-line px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3"><span class="min-w-0 flex-1 text-[12px] text-muted">{footer}</span><button type="button" class="btn-quiet" on:click={requestClose}>{isNew ? 'Cancel' : 'Close'}</button><button type="button" class="btn-primary" disabled={!canSave} on:click={save}>{saving ? 'Saving…' : isNew ? 'Add source' : 'Save'}</button></footer>
+  <footer class="flex flex-none items-center gap-2 border-t border-line px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3"><span class="min-w-0 flex-1 text-[12px] text-muted">{choosing ? '' : footer}</span><button type="button" class="btn-quiet" on:click={requestClose}>{isNew ? 'Cancel' : 'Close'}</button>{#if !choosing}<button type="button" class="btn-primary" disabled={!canSave} on:click={save}>{saving ? 'Saving…' : isNew ? 'Add source' : 'Save'}</button>{/if}</footer>
 </div>
 
 {#if leaveOpen}<Dialog title="Discard what you typed?" onclose={() => leaveOpen = false}><p class="mt-2 text-muted">Your changes to this source have not been saved.</p><svelte:fragment slot="actions"><button type="button" class="btn" data-autofocus on:click={() => leaveOpen = false}>Keep editing</button><button type="button" class="btn-primary" on:click={discardAndClose}>Discard</button></svelte:fragment></Dialog>{/if}

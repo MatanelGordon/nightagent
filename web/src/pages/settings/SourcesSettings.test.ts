@@ -105,6 +105,7 @@ describe('SourcesSettings', () => {
     await user.click(screen.getByRole('button', { name: 'Close' }));
     await user.click(screen.getByRole('button', { name: 'Edit Release bucket' }));
     expect(screen.getByText('••••••••')).toBeVisible();
+    await user.click(screen.getByText('More options'));
     expect(screen.getByRole('combobox', { name: 'Addressing' })).toBeVisible();
   });
 
@@ -113,7 +114,7 @@ describe('SourcesSettings', () => {
     render(SourcesSettings);
     await user.click(await screen.findByRole('button', { name: 'Add source' }));
     const sheet = screen.getByRole('dialog', { name: 'Add source' });
-    await user.selectOptions(within(sheet).getByRole('combobox', { name: 'Kind' }), 's3');
+    await user.click(within(sheet).getByRole('button', { name: /^S3-compatible storage/ }));
     await user.type(within(sheet).getByRole('textbox', { name: 'Name' }), 'Backups');
     await user.type(within(sheet).getByRole('textbox', { name: 'ID' }), 'backups');
     await user.type(within(sheet).getByRole('textbox', { name: 'Bucket' }), 'backups');

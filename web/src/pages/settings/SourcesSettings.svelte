@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { getQueue, sourcePlace } from '../../lib/queue';
   import {
     SourceClientError, getSources, reorderSources, updateSource,
@@ -17,7 +17,10 @@
 
   // onfolders shows Settings › Folders, where the share's own "By name" is.
   export let onfolders: () => void = () => undefined;
+  // onready tells that the first read ended and the list, or why there is none, is on screen.
+  export let onready: () => void = () => undefined;
 
+  const columns = 'tab:grid-cols-[56px_minmax(150px,1fr)_48px_88px_116px_80px_48px]';
   let list: SourceList | null = null;
   let loading = true;
   let error = '';
@@ -57,6 +60,11 @@
       rereadFailed = true;
     }
   }
+  // A message about something done goes away by itself; it may lie on top of the heading.
+  let toastTimer: number | undefined;
+  $: { window.clearTimeout(toastTimer); if (toast) toastTimer = window.setTimeout(() => { toast = null; }, 8000); }
+  onDestroy(() => window.clearTimeout(toastTimer));
+
   function begin() {
     if (busy || !list) return false;
     busy = true; actionError = ''; rereadFailed = false; toast = null;
@@ -130,7 +138,7 @@
     removing = null;
     await closeSheet();
   }
-  onMount(load);
+  onMount(() => { void load().then(tick).then(onready); });
   $: items = list?.items ?? [];
   $: movable = items.filter((source) => !source.builtin);
   $: down = items.filter((source) => healthOf(source) === 'down');
@@ -146,21 +154,24 @@
     {#if items.length === 1}
       <Empty title="Prompts come from the share only" description="Add another shared folder or an S3 bucket, and its files show up under Prompts › Waiting. Nothing changes for the share."><div class="mt-4"><button type="button" class="btn-primary" data-add-source on:click={() => open(null)}><Icon name="plus" />Add source</button></div></Empty>
     {:else}
-      <ol class="mt-5 divide-y divide-line overflow-hidden rounded-panel border border-line" aria-label="Sources">
+      <div class="mt-5 overflow-hidden rounded-panel border border-line">
+      <div class={`hidden h-8 items-center gap-x-2 border-b border-line bg-ink-850 px-3 text-[11px] font-semibold uppercase tracking-wider text-faint tab:grid ${columns}`} aria-hidden="true"><span></span><span>Source</span><span>On</span><span>By name</span><span>Health</span><span>Files</span><span></span></div>
+      <ol class="divide-y divide-line" aria-label="Sources">
         {#each items as source (source.id)}
           {@const index = movable.findIndex((item) => item.id === source.id)}
           {@const health = healthOf(source)}
-          <li class:opacity-60={!source.enabled} class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2 gap-y-2 bg-ink-850 p-3 tab:grid-cols-[48px_minmax(180px,1fr)_52px_100px_100px_104px_auto] tab:items-center tab:gap-y-3">
+          <li class:opacity-60={!source.enabled} class={`grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2 gap-y-2 bg-ink-850 p-3 tab:items-center tab:gap-y-3 ${columns}`}>
             <div class="row-span-4 flex w-9 flex-col tab:row-span-1 tab:w-auto tab:flex-row">{#if !source.builtin}<button type="button" class="btn-icon disabled:opacity-40" data-move={source.id} data-by="-1" aria-label={`Move ${source.name} up`} disabled={index === 0} on:click={() => move(source, -1)}><span aria-hidden="true">↑</span></button><button type="button" class="btn-icon disabled:opacity-40" data-move={source.id} data-by="1" aria-label={`Move ${source.name} down`} disabled={index === movable.length - 1} on:click={() => move(source, 1)}><span aria-hidden="true">↓</span></button>{/if}</div>
             <button type="button" class="min-w-0 text-left" aria-label={`Open ${source.name}`} on:click={() => open(source)}><span class="flex min-w-0 flex-wrap items-center gap-x-2"><span class="truncate font-semibold">{source.name}</span><span class="font-mono text-[11px] text-faint">{source.id}</span></span><span class="mt-0.5 block break-all text-[11.5px] text-muted">{#if source.builtin}Set in Folders{:else}{source.kind === 'folder' ? 'Folder' : 'Bucket'} <span class="font-mono">{sourcePlace(source, 'inbox')}</span>{/if}</span></button>
-            <Switch label={`${source.name} on`} checked={source.enabled} disabled={!!source.environment.enabled} title={source.environment.enabled && `Set by ${source.environment.enabled}`} onchange={() => toggle(source)} />
-            <div class="col-start-2 row-start-2 flex items-center gap-2 tab:col-start-auto tab:row-start-auto">{#if source.builtin}<button type="button" class="text-[12px] text-muted hover:underline" title="By name is set in Settings › Folders" on:click={onfolders}>{source.schedule_by_name ? 'On' : 'Off'} · Folders</button>{:else}<Switch label={`Run files of ${source.name} by name`} checked={source.schedule_by_name} disabled={!source.enabled || !!source.environment.schedule_by_name} title={source.environment.schedule_by_name && `Set by ${source.environment.schedule_by_name}`} onchange={(on) => replace(source, { schedule_by_name: on }, on ? `Each start now also takes files of ${source.name} by their names.` : `Files of ${source.name} now wait until you schedule them.`)} /><span class="text-[11.5px] text-faint">By name</span>{/if}</div>
+            <div class="tab:-ml-1.5"><Switch label={`${source.name} on`} checked={source.enabled} disabled={!!source.environment.enabled} title={source.environment.enabled && `Set by ${source.environment.enabled}`} onchange={() => toggle(source)} /></div>
+            <div class={`col-start-2 row-start-2 flex items-center gap-2 tab:col-start-auto tab:row-start-auto ${source.builtin ? '' : '-ml-1.5'}`}>{#if source.builtin}<button type="button" class="text-[12px] text-muted hover:underline" title="By name is set in Settings › Folders" on:click={onfolders}>{source.schedule_by_name ? 'On' : 'Off'} · Folders</button><span class="text-[11.5px] text-faint tab:hidden">By name</span>{:else}<Switch label={`Run files of ${source.name} by name`} checked={source.schedule_by_name} disabled={!source.enabled || !!source.environment.schedule_by_name} title={source.environment.schedule_by_name && `Set by ${source.environment.schedule_by_name}`} onchange={(on) => replace(source, { schedule_by_name: on }, on ? `Each start now also takes files of ${source.name} by their names.` : `Files of ${source.name} now wait until you schedule them.`)} /><span class="text-[11.5px] text-faint tab:hidden">By name</span>{/if}</div>
             <div class="col-start-2 row-start-3 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px] tab:col-start-auto tab:row-start-auto"><span class="st"><i class={`dot ${healthDot(health)}`}></i>{healthLabel(health)}</span>{#if health === 'slow' && source.status.last_read_ms !== undefined}<span class="text-faint">took {took(source.status.last_read_ms)}</span>{/if}{#if health !== 'unknown'}<span class="text-faint">{relativeAge(source.status.last_read_at)}</span>{/if}</div>
-            <div class="col-span-2 col-start-2 row-start-4 flex flex-wrap gap-x-3 text-[11.5px] text-faint tab:col-span-1 tab:col-start-auto tab:row-start-auto tab:block">{#if source.status.waiting !== undefined}<span>{source.status.waiting} waiting</span>{/if}{#if source.status.copies_waiting}<span class="tab:block">{plural(source.status.copies_waiting, 'answer')} to copy</span>{/if}</div>
+            <div class="col-span-2 col-start-2 row-start-4 flex flex-wrap gap-x-3 text-[11.5px] text-faint tab:col-span-1 tab:col-start-auto tab:row-start-auto tab:block">{#if source.status.waiting !== undefined}<span>{source.status.waiting} waiting</span>{:else}<span class="hidden tab:inline" title="Not counted yet">—</span>{/if}{#if source.status.copies_waiting}<span class="tab:block">{plural(source.status.copies_waiting, 'answer')} to copy</span>{/if}</div>
             <button type="button" class="btn-quiet col-start-3 row-start-2 tab:col-start-auto tab:row-start-auto" aria-label={`Edit ${source.name}`} on:click={() => open(source)}>Edit</button>
           </li>
         {/each}
       </ol>
+      </div>
       <p class="help mt-3"><b class="text-fg">The arrows</b> only order the sources on Prompts; they never decide what runs first. <b class="text-fg">By name</b>: each start also takes this source’s files by their names, such as 1a-plan.md. With it off, a file waits until you schedule it.</p>
     {/if}
     <p class="mt-5 break-words text-[12px] text-faint">Sources are saved in <span class="font-mono text-muted">{list.saved_in}</span>. Keep that configuration folder on private storage; sources and keys are kept across restarts and reinstalls.</p>

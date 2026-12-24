@@ -16,6 +16,11 @@ afterEach(() => { vi.unstubAllGlobals(); });
 const box = (name: string) => screen.getByRole('textbox', { name });
 const press = (name: string) => user.click(screen.getByRole('button', { name }));
 
+async function add(kind = 'Shared folder') {
+  render(SourcesSettings);
+  await user.click(await screen.findByRole('button', { name: 'Add source' }));
+  await user.click(screen.getByRole('button', { name: new RegExp(`^${kind}`) }));
+}
 async function edit(name: string) {
   render(SourcesSettings);
   await user.click(await screen.findByRole('button', { name: `Edit ${name}` }));
@@ -40,7 +45,9 @@ describe('the source sheet', () => {
 
   it('puts a refusal of the service at its field and points the field to it', async () => {
     await edit('Team');
+    await user.click(screen.getByText('More options'));
     await type('Inbox', '../out');
+    await user.click(screen.getByText('More options'));
     server.state.once['POST sources/test'] = [() => json({ error: 'sources.team.inbox must be a relative folder without .. segments', code: 'invalid_request' }, 400)];
     await press('Test connection');
     await waitFor(() => expect(box('Inbox')).toHaveAttribute('aria-invalid', 'true'));
@@ -60,8 +67,7 @@ describe('the source sheet', () => {
   });
 
   it('fills in the ID from the name until one is typed, and refuses a used one', async () => {
-    render(SourcesSettings);
-    await user.click(await screen.findByRole('button', { name: 'Add source' }));
+    await add();
     await user.type(box('Name'), 'Team');
     expect(box('ID')).toHaveValue('team');
     await user.type(box('Folder'), '/mnt/new');
@@ -122,6 +128,52 @@ describe('the source sheet', () => {
   });
 });
 
+describe('the steps of adding', () => {
+  it('asks for the kind first, and Back keeps what both kinds have', async () => {
+    await add('S3-compatible storage');
+    expect(box('Name')).toHaveFocus();
+    await user.type(box('Name'), 'Depot');
+    await user.type(box('Bucket'), 'release');
+    await press('Back to the kinds');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Test connection' })).toBeNull();
+    await press('S3-compatible storage AWS S3, MinIO, R2 and other stores that speak S3.');
+    expect(box('Bucket')).toHaveValue('release');
+    await press('Back to the kinds');
+    await press('Shared folder A folder on this machine, such as a mounted network share.');
+    expect(box('Name')).toHaveValue('Depot');
+    expect(box('Folder')).toHaveValue('');
+  });
+
+  it('closes without a question when only the kind was chosen', async () => {
+    await add();
+    await press('Cancel');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('more options', () => {
+  const more = () => screen.getByText('More options').closest('details')!;
+
+  it('are folded away while they have their usual values, and open for a problem', async () => {
+    await edit('Team');
+    expect(more()).not.toHaveAttribute('open');
+    expect(more()).toContainElement(box('Inbox'));
+    expect(more()).toContainElement(box('Time limit'));
+    expect(more()).not.toContainElement(box('Folder'));
+    await type('Time limit', '1s');
+    await press('Test connection');
+    await waitFor(() => expect(box('Time limit')).toHaveFocus());
+    expect(more()).toHaveAttribute('open');
+  });
+
+  it('are open when one has another value', async () => {
+    server.state.items = [share, { ...team, fields: { ...team.fields, outputs: 'answers' } }];
+    await edit('Team');
+    expect(more()).toHaveAttribute('open');
+  });
+});
+
 describe('a change elsewhere', () => {
   it('keeps what was typed, takes over the rest, and then saves', async () => {
     await edit('Team');
@@ -153,8 +205,7 @@ describe('a change elsewhere', () => {
   });
 
   it('lets a new source be added after a reload', async () => {
-    render(SourcesSettings);
-    await user.click(await screen.findByRole('button', { name: 'Add source' }));
+    await add();
     await user.type(box('Name'), 'Extra');
     await user.type(box('Folder'), '/mnt/extra');
     await press('Test connection');

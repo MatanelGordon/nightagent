@@ -83,6 +83,18 @@ describe('the list of sources', () => {
   });
 });
 
+describe('messages', () => {
+  it('leave by themselves', async () => {
+    const wait = vi.spyOn(window, 'setTimeout');
+    render(SourcesSettings);
+    await user.click(await screen.findByRole('switch', { name: 'Run files of Team by name' }));
+    expect(await screen.findByText(/takes files of Team/)).toBeVisible();
+    const call = wait.mock.calls.find(([, delay]) => delay === 8000);
+    (call?.[0] as () => void)();
+    await waitFor(() => expect(screen.queryByText(/takes files of Team/)).toBeNull());
+  });
+});
+
 describe('switching a source off', () => {
   it('asks only when prompts or answers of it are under way, and names them', async () => {
     render(SourcesSettings);

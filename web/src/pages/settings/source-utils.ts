@@ -105,7 +105,7 @@ export function relativeAge(value?: string): string {
   return `${Math.floor(hours / 24)} d ago`;
 }
 
-export const took = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(1).replace(/\.0$/, '')} s` : `${ms} ms`;
+export const took = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(1).replace(/\.0$/, '')} s` : `${ms < 1 ? '<1' : ms} ms`;
 
 export const healthOf = (source: Source): SourceHealth => source.enabled ? source.status.health : 'off';
 

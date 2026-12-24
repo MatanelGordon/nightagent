@@ -70,8 +70,8 @@
     <p class="mt-4 font-semibold">{plural(queue.names.length, 'prompt')} in the queue came from it</p>
     <QueuedNames names={queue.names} />
     <fieldset class="mt-3 space-y-3"><legend class="sr-only">What happens to them</legend>
-      <label class="flex gap-2"><input type="radio" name="queued-source-prompts" value="keep" bind:group={choice}><span><b class="font-medium">Let them run</b><span class="block text-[12px] text-muted">The queue has its own copies. The answers stay in NightAgent and are not copied back.</span></span></label>
-      <label class="flex gap-2"><input type="radio" name="queued-source-prompts" value="drop" bind:group={choice}><span><b class="font-medium">Take them out of the queue</b><span class="block text-[12px] text-muted">Files that still wait in {place} stay there.</span></span></label>
+      <label class="flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="queued-source-prompts" value="keep" bind:group={choice}><span><b class="font-medium">Let them run</b><span class="block text-[12px] text-muted">The queue has its own copies. The answers stay in NightAgent and are not copied back.</span></span></label>
+      <label class="flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="queued-source-prompts" value="drop" bind:group={choice}><span><b class="font-medium">Take them out of the queue</b><span class="block text-[12px] text-muted">Files that still wait in {place} stay there.</span></span></label>
     </fieldset>
   {/if}
   {#if copies}<p class="mt-3 text-warn">{plural(copies, 'answer')} not copied back yet will not be copied. You can still read {copies === 1 ? 'it' : 'them'} in NightAgent.</p>{/if}

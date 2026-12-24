@@ -11,6 +11,8 @@ const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core
 
 const root = path.resolve(__dirname, '..');
 const port = Number(process.env.NIGHTAGENT_E2E_SOURCES_PORT || 18420);
+// With NIGHTAGENT_SOURCES_SHOTS set to a folder, the script also takes pictures at 1280 and 390 px.
+const shots = process.env.NIGHTAGENT_SOURCES_SHOTS || '';
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 async function healthy(child, endpoint, output) {
@@ -105,6 +107,22 @@ async function main() {
     await stop(child);
     await start();
   };
+  const shot = async (name, target) => {
+    if (!shots) return;
+    const size = page.viewportSize();
+    for (const [width, height] of [
+      [1280, 900],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({width, height});
+      if (target) await target.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: path.join(shots, `${name}-${width}.png`),
+        animations: 'disabled',
+      });
+    }
+    await page.setViewportSize(size);
+  };
   const settings = async () => {
     await page.goto(origin + '/#settings/sources');
     await page.reload();
@@ -113,6 +131,8 @@ async function main() {
   const addFolder = async (name, id, folder) => {
     await page.getByRole('button', {name: 'Add source'}).click();
     const sheet = page.getByRole('dialog', {name: 'Add source'});
+    await shot('sheet-kind');
+    await sheet.getByRole('button', {name: /^Shared folder/}).click();
     await sheet.getByLabel('Name', {exact: true}).fill(name);
     assert.equal(
       await sheet.getByLabel('ID', {exact: true}).inputValue(),
@@ -125,6 +145,7 @@ async function main() {
   const passAndAdd = async (sheet, name) => {
     await sheet.getByRole('button', {name: 'Test connection'}).click();
     await sheet.getByText('It works').waitFor();
+    await shot('sheet-passed-test', sheet.getByText('It works'));
     await sheet.getByRole('button', {name: 'Add source'}).click();
     await page.getByRole('button', {name: 'Edit ' + name}).waitFor();
   };
@@ -138,6 +159,7 @@ async function main() {
     assert.equal(await add.isDisabled(), true);
     await sheet.getByRole('button', {name: 'Test connection'}).click();
     await sheet.getByText('It does not work yet').waitFor();
+    await shot('sheet-failed-test', sheet.getByText('It does not work yet'));
     assert.equal(await add.isDisabled(), true);
     await mkdir(path.join(team, 'inbox'), {recursive: true});
     await passAndAdd(sheet, 'Team share');
@@ -147,6 +169,22 @@ async function main() {
     await page.getByRole('button', {name: 'Move Archive up'}).click();
     await page.getByText('Order saved: Archive is now above Team share.').waitFor();
     assert.equal(await page.getByText(/priority/i).count(), 0);
+    await shot(
+      'settings-list',
+      page.getByRole('switch', {name: 'Run files of Team share by name'}),
+    );
+  };
+
+  // Only for the pictures: the longest form.
+  const storageSheet = async () => {
+    await page.getByRole('button', {name: 'Add source'}).click();
+    const sheet = page.getByRole('dialog', {name: 'Add source'});
+    await sheet.getByRole('button', {name: /^S3-compatible/}).click();
+    await shot('sheet-s3');
+    await sheet.getByText('More options').click();
+    await shot('sheet-s3-more', sheet.getByLabel('Time limit', {exact: true}));
+    await sheet.getByRole('button', {name: 'Cancel'}).click();
+    await sheet.waitFor({state: 'detached'});
   };
 
   // One source whose folder is gone says so; the other still lists its files.
@@ -155,15 +193,28 @@ async function main() {
     await writeFile(path.join(archive, 'inbox', 'answer.md'), '# Answer for the archive.\n');
     await page.goto(origin + '/#prompts/waiting/team');
     const picker = page.getByRole('group', {name: 'Source', exact: true});
-    await page.getByRole('button', {name: 'Refresh'}).click();
     await page.getByRole('button', {name: 'Edit queued.md'}).waitFor();
-    await rename(team, team + '-away');
-    await page.getByRole('button', {name: 'Refresh'}).click();
-    await page.getByRole('alert').getByText('Team share cannot be reached now.').waitFor();
     await picker.getByRole('button', {name: /Archive/}).click();
     await page.getByRole('button', {name: 'Edit answer.md'}).waitFor();
-    await rename(team + '-away', team);
+    await writeFile(path.join(archive, 'inbox', 'later.md'), '# Arrived later.\n');
+    await page.getByRole('button', {name: 'Refresh'}).click();
+    await page.getByRole('button', {name: 'Edit later.md'}).waitFor();
+
+    // The folder goes while another source is shown, so the page meets that when it opens the source.
+    await rename(team, team + '-away');
     await picker.getByRole('button', {name: /Team share/}).click();
+    await page.getByRole('alert').getByText('Team share cannot be reached now.').waitFor();
+    await shot('waiting-one-down');
+    await settings();
+    await page.getByText('Team share is down.').waitFor();
+    await page.getByRole('button', {name: 'Look into Team share'}).waitFor();
+    await shot('settings-down', page.getByText('Team share is down.'));
+    await page.goto(origin + '/#prompts/waiting/team');
+    await picker.getByRole('button', {name: /Archive/}).click();
+    await page.getByRole('button', {name: 'Edit answer.md'}).waitFor();
+    await picker.getByRole('button', {name: /Team share/}).click();
+    await page.getByRole('alert').getByText('Team share cannot be reached now.').waitFor();
+    await rename(team + '-away', team);
     await page.getByRole('button', {name: 'Try again'}).click();
     await page.getByRole('button', {name: 'Edit queued.md'}).waitFor();
   };
@@ -171,11 +222,17 @@ async function main() {
   // A copy is held while its source is off. After switching on it is tried; Copy now ends the wait after a failure.
   const heldCopy = async () => {
     await request(api + '/queue', 'POST', {source: 'archive', file: 'answer.md', new_chain: true});
+    if (shots) {
+      await page.goto(origin + '/#prompts');
+      await seen(page, 'answer.md');
+      await shot('queue');
+    }
     await settings();
     await page.getByRole('switch', {name: 'Archive on'}).click();
     const off = page.getByRole('alertdialog', {name: 'Switch off Archive?'});
     await off.getByText('answer.md').waitFor();
     await off.getByText(/held.*on again/i).waitFor();
+    await shot('switch-off');
     await off.getByRole('button', {name: 'Switch off'}).click();
     await page.getByText('Archive is off.').waitFor();
 
@@ -190,6 +247,7 @@ async function main() {
       await page.goto(address);
       await seen(page, 'Waits · Archive is off');
       assert.equal(await copyNow.count(), 0, 'Copy now is offered while the source is off');
+      await shot(address === runPage ? 'run-held' : 'step-held');
     }
 
     // A file where the outputs folder belongs makes the first try fail, so the next one is a minute away.
@@ -201,8 +259,10 @@ async function main() {
     await page.getByText('Archive is on.').waitFor();
     await page.goto(stepPage);
     await seen(page, /Copy failed/);
+    await shot('step-failed');
     await page.goto(runPage);
     await seen(page, /Copy failed/);
+    await shot('run-failed');
     await rm(outputs);
     await mkdir(outputs);
     await copyNow.click();
@@ -214,6 +274,23 @@ async function main() {
       0,
       'the answer is not in the source',
     );
+  };
+
+  // The log shows which source a row belongs to, and leads to its settings.
+  const logs = async () => {
+    await page.goto(origin + '/#logs');
+    await page.getByRole('columnheader', {name: 'Source', exact: true}).waitFor();
+    await shot('logs');
+    await page.getByRole('combobox', {name: 'Source', exact: true}).selectOption('archive');
+    await page
+      .getByRole('row')
+      .filter({hasText: /source\./})
+      .first()
+      .click();
+    await page.getByRole('link', {name: 'Open its settings'}).waitFor();
+    await shot('logs-row');
+    await page.getByRole('link', {name: 'Open its settings'}).click();
+    await page.getByRole('button', {name: 'Edit Archive'}).waitFor();
   };
 
   const sourcesSurviveRestart = async () => {
@@ -236,6 +313,7 @@ async function main() {
     const remove = page.getByRole('alertdialog', {name: 'Remove Team share?'});
     await remove.getByText('1 prompt in the queue came from it').waitFor();
     await remove.getByRole('radio', {name: /Let them run/}).waitFor();
+    await shot('remove');
     await remove.getByRole('radio', {name: /Take them out/}).check();
     await remove.getByRole('button', {name: 'Remove source'}).click();
     await page.getByText('Team share was removed. 1 prompt left the queue.').waitFor();
@@ -256,15 +334,23 @@ async function main() {
     await page.setViewportSize({width: 390, height: 844});
     await settings();
     assert.equal(await overflows(page), false, 'Sources settings overflow at 390 px');
+    // The sections stand above the panel here, and the address of Sources goes down to it.
+    await page.waitForFunction(() => {
+      const top = document.getElementById('settings-sources')?.getBoundingClientRect().top;
+      return top >= 52 && top < innerHeight / 2;
+    });
+    if (shots) await page.screenshot({path: path.join(shots, 'settings-phone-390.png')});
     await page.getByRole('button', {name: 'Edit Archive'}).click();
     const sheet = page.getByRole('dialog', {name: 'Edit Archive'});
     await sheet.waitFor();
+    await sheet.getByText('More options').click();
     assert.equal(await overflows(page), false, 'Source sheet overflows at 390 px');
     await page.keyboard.press('Escape');
     await sheet.waitFor({state: 'detached'});
   };
 
   try {
+    if (shots) await mkdir(shots, {recursive: true});
     await mkdir(path.join(temp, 'share', 'inbox'), {recursive: true});
     await mkdir(path.join(archive, 'inbox'), {recursive: true});
     await cp(path.join(root, 'templates'), path.join(temp, 'templates'), {recursive: true});
@@ -298,8 +384,10 @@ async function main() {
     });
 
     await addAndOrder();
+    if (shots) await storageSheet();
     await waitingWithOneDown();
     await heldCopy();
+    await logs();
     await sourcesSurviveRestart();
     await removeForGood();
     await phone();

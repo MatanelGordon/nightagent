@@ -83,6 +83,18 @@ describe('SettingsPage', () => {
     expect(window.history.length).toBe(length);
   });
 
+  it('goes down to Sources on a phone once its list has its height', async () => {
+    const scrolled = vi.fn(() => expect(screen.getByText('Prompts come from the share only')).toBeVisible());
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      window.location.hash = '#settings/sources';
+      render(SettingsPage);
+      await waitFor(() => expect(scrolled).toHaveBeenCalledOnce());
+      expect(scrolled.mock.contexts[0]).toHaveTextContent('Sources');
+    } finally { Reflect.deleteProperty(Element.prototype, 'scrollIntoView'); }
+  });
+
   it('follows the address between Settings and Sources without asking about unsaved settings', async () => {
     const user = userEvent.setup();
     window.location.hash = '#settings';

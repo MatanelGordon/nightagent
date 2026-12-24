@@ -190,10 +190,13 @@
     if (atSources()) section = 'sources';
     else if (section === 'sources') section = 'schedule';
   }
-  // On a phone the sections stand above the panel, so a link to Sources goes down to it.
-  async function revealSources() {
-    if (!atSources() || typeof window.matchMedia !== 'function' || !window.matchMedia('(max-width: 619px)').matches) return;
-    await tick();
+  // On a phone the sections stand above the panel, so a link to Sources goes down to it, once the list is there:
+  // before that the page is too short to go so far.
+  let revealSources = atSources();
+  function sourcesReady() {
+    if (!revealSources) return;
+    revealSources = false;
+    if (typeof window.matchMedia !== 'function' || !window.matchMedia('(max-width: 619px)').matches) return;
     document.getElementById('settings-sources')?.scrollIntoView({ block: 'start' });
   }
   function beforeUnload(event: BeforeUnloadEvent) { if (changed.size) event.preventDefault(); }
@@ -222,12 +225,12 @@
     await tick();
     document.getElementById(`tab-${next.id}`)?.focus();
   }
-  onMount(() => { window.addEventListener('beforeunload', beforeUnload); void load().then(revealSources); return () => window.removeEventListener('beforeunload', beforeUnload); });
+  onMount(() => { window.addEventListener('beforeunload', beforeUnload); void load(); return () => window.removeEventListener('beforeunload', beforeUnload); });
 </script>
 
 <svelte:window on:hashchange={followAddress} on:click|capture={interceptNavigation} on:keydown={(event) => event.key === 'Escape' && (leaveOpen = false)} />
 
-<section data-route="settings" aria-label={title} class="min-w-0 overflow-x-hidden px-4 pb-32 pt-5 tab:px-6 tab:py-6">
+<section data-route="settings" aria-label={title} class="min-w-0 overflow-x-clip px-4 pb-32 pt-5 tab:px-6 tab:py-6">
   <h1 class="sr-only">{title}</h1>
   {#if loading}<p class="py-12 text-center text-muted" role="status">Loading settings…</p>
   {:else if error && !data}<p class="rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>
@@ -236,7 +239,7 @@
       <nav class="min-w-0 tab:sticky tab:top-[76px] tab:self-start" aria-label="Settings sections"><ul role="tablist" aria-label="Settings" class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li role="presentation" class="border-b border-line/60 tab:border-0"><button type="button" role="tab" id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={section === item.id} tabindex={section === item.id ? 0 : -1} aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => show(item.id)} on:keydown={(event) => sectionKey(event, item.id)}><span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">{item.title}</span><span class="block truncate text-[12px] text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => changed.has(key))}<i class="dot bg-accent" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
       <div class="min-w-0">
         <div role="tabpanel" id={`panel-${section}`} class={section === 'sources' ? 'max-w-[760px]' : 'max-w-[600px]'} aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="scroll-mt-20 text-[18px] font-semibold tracking-tight">{current.title}</h2><p class="mt-1 text-[13px] text-muted">{current.description}</p>
-          {#if section === 'sources'}<SourcesSettings onfolders={() => show('folders')} />
+          {#if section === 'sources'}<SourcesSettings onready={sourcesReady} onfolders={() => show('folders')} />
           {:else}
             {#if section === 'harness' && data.harness_presets.length}<div class="mt-5"><span class="label">Fill in a harness</span><div class="mt-1 flex flex-wrap gap-2">{#each data.harness_presets as preset}<button type="button" class="btn" on:click={() => applyPreset(preset)}>{preset.name}</button>{/each}</div></div>{/if}
             <div class="mt-6 grid gap-5 desk:grid-cols-2">{#each keysFor(draft, section) as key}
