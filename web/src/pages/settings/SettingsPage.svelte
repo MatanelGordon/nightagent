@@ -19,6 +19,7 @@
   import { requestJSON } from '../../lib/api';
   import { parseHash } from '../../lib/router';
   import Icon from '../../lib/ui/Icon.svelte';
+  import { guardLeave } from '../../lib/ui/leave-guard';
   import Popover from '../../lib/ui/Popover.svelte';
   import { helpFor, keysFor, labelFor, sections, type SectionID, type SettingsValues } from './metadata';
   import SourcesSettings from './SourcesSettings.svelte';
@@ -225,7 +226,15 @@
     await tick();
     document.getElementById(`tab-${next.id}`)?.focus();
   }
-  onMount(() => { window.addEventListener('beforeunload', beforeUnload); void load(); return () => window.removeEventListener('beforeunload', beforeUnload); });
+  onMount(() => {
+    window.addEventListener('beforeunload', beforeUnload);
+    const unguard = guardLeave({
+      blocks: (hash) => changed.size > 0 && parseHash(hash).id !== 'settings',
+      ask: (hash) => { pendingHash = hash; leaveOpen = true; }
+    });
+    void load();
+    return () => { unguard(); window.removeEventListener('beforeunload', beforeUnload); };
+  });
 </script>
 
 <svelte:window on:hashchange={followAddress} on:click|capture={interceptNavigation} on:keydown={(event) => event.key === 'Escape' && (leaveOpen = false)} />

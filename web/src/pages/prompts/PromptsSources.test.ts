@@ -272,6 +272,103 @@ describe('Waiting with several sources', () => {
     expect(await screen.findByText('Every source is switched off')).toBeVisible();
   });
 
+  it('never lets a poll move the page or drop a draft when the share is switched off', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    show({ tab: 'waiting' }, true);
+    await waitFor(() => expect(picker()).toBeVisible());
+    await user.click(await screen.findByRole('button', { name: 'Edit share.md' }));
+    await user.type(await screen.findByRole('textbox', { name: 'Prompt text' }), ' more');
+    sources = [{ ...share, enabled: false }, lab];
+    await vi.advanceTimersByTimeAsync(13_000);
+    expect(await screen.findByText('Share is switched off')).toBeVisible();
+    expect(screen.getAllByRole('status').map((line) => line.textContent)).toContain('share.md is still open below, with your changes.');
+    expect(screen.getByRole('textbox', { name: 'Prompt text' })).toHaveValue('# Text more');
+    await user.click(pick(/Lab/));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Discard unsaved prompt changes?');
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    sources = [share, lab];
+    await vi.advanceTimersByTimeAsync(13_000);
+    expect(screen.queryByText('Share is switched off')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Prompt text' })).toHaveValue('# Text more');
+  });
+
+  it('stays at the source that stands in for the share when the share comes back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    sources = [{ ...share, enabled: false }, lab];
+    show({ tab: 'waiting' }, true);
+    await user.click(await screen.findByRole('button', { name: 'Edit 1a-lab.md' }));
+    await user.type(await screen.findByRole('textbox', { name: 'Prompt text' }), ' more');
+    sources = [share, lab];
+    await vi.advanceTimersByTimeAsync(13_000);
+    expect(pick(/Lab/)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('textbox', { name: 'Prompt text' })).toHaveValue('# Text more');
+    await user.click(pick(/Share/));
+    await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
+    expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
+  });
+
+  it('keeps a draft in the share when the sources are read only later', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    let offline = true;
+    handlers = [(url) => offline && url.pathname === '/api/sources' ? { status: 500, body: { error: 'offline' } } : undefined];
+    sources = [{ ...share, enabled: false }, lab];
+    show({ tab: 'waiting' }, true);
+    await user.click(await screen.findByRole('button', { name: 'Edit share.md' }));
+    await user.type(await screen.findByRole('textbox', { name: 'Prompt text' }), ' more');
+    offline = false;
+    await vi.advanceTimersByTimeAsync(13_000);
+    expect(await screen.findByText('Share is switched off')).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Prompt text' })).toHaveValue('# Text more');
+  });
+
+  it('keeps an open draft when its file leaves the list', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    let taken = false;
+    handlers = [(url) => taken && url.searchParams.get('source') === 'lab' ? { body: { source: 'lab', by_name: false, items: [] } } : undefined];
+    show({ tab: 'waiting', source: 'lab' }, true);
+    await user.click(await screen.findByRole('button', { name: 'Edit 1a-lab.md' }));
+    await user.type(await screen.findByRole('textbox', { name: 'Prompt text' }), ' more');
+    taken = true;
+    await vi.advanceTimersByTimeAsync(13_000);
+    expect(screen.queryByRole('button', { name: 'Edit 1a-lab.md' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Prompt text' })).toHaveValue('# Text more');
+  });
+
+  it('does not call off a deletion that is under way', async () => {
+    const user = userEvent.setup();
+    let release: (reply: Reply) => void = () => undefined;
+    handlers = [(_url, init) => init?.method === 'DELETE' ? new Promise<Reply>((resolve) => { release = resolve; }) : undefined];
+    show({ tab: 'waiting', source: 'lab' });
+    await user.click(await screen.findByRole('button', { name: 'Edit 1a-lab.md' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    expect(within(dialog).getByRole('button', { name: 'Keep file' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(dialog).toBeVisible();
+    release({ body: { ok: true } });
+    expect(await screen.findByText('Waiting file deleted.')).toBeVisible();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('opens no prompt while two files change places', async () => {
+    const user = userEvent.setup();
+    sources = [share, { ...lab, schedule_by_name: true }];
+    let release: (reply: Reply) => void = () => undefined;
+    handlers = [(url) => url.pathname.endsWith('/reorder') ? new Promise<Reply>((resolve) => { release = resolve; }) : undefined];
+    show({ tab: 'waiting', source: 'lab' });
+    await user.click(await screen.findByRole('button', { name: 'Move 2a-lab.md earlier' }));
+    await user.click(screen.getByRole('button', { name: 'Edit 1a-lab.md' }));
+    expect(calls('GET', '/api/sources/lab/prompts/1a-lab.md')).toHaveLength(0);
+    expect(screen.getByText('Wait until the new order is saved, then open a file.')).toBeVisible();
+    release({ body: { ok: true } });
+    expect(await screen.findByText('2a-lab.md and 1a-lab.md changed places.')).toBeVisible();
+  });
+
   it('keeps the share working when the list of sources cannot be read', async () => {
     handlers = [(url) => url.pathname === '/api/sources' ? { status: 500, body: { error: 'The sources cannot be read.' } } : undefined];
     show({ tab: 'waiting' });
@@ -354,6 +451,16 @@ describe('Scheduling from any source', () => {
     await user.click(await screen.findByRole('button', { name: 'Put it in the share instead' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
     expect(JSON.parse(String(calls('POST', '/api/history/enqueue')[1][1]?.body)).items[0].source).toBe('');
+  });
+});
+
+describe('Run again from a source that was removed and added again', () => {
+  it('says that the answer stays here, as the queue will', async () => {
+    handlers = [(url) => url.pathname === '/api/runs/r1' ? { body: { id: 'r1', steps: [{ name: '1a-old.md', source: 'lab', detached: true }] } } : undefined];
+    show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
+    expect(await screen.findByText('Source removed: answer stays in NightAgent')).toBeVisible();
+    expect(screen.queryByText(/goes back to Lab/)).toBeNull();
+    expect(screen.getByText('From lab (removed)')).toBeVisible();
   });
 });
 

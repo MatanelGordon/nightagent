@@ -38,6 +38,10 @@
   // addressSource is the source shown at the last address: a new one was read when it changed, not again after.
   let addressSource = '';
   let mounted = false;
+  // settled is the source an address without a name came to. A poll that reads the sources again never changes it;
+  // only a new address or a click does. editing: a prompt is open in the Waiting tab.
+  let settled: { address: string; id: string } | null = null;
+  let editing = false;
   let routeParams: Record<string, string> = { ...params };
   let receivedParams = params;
   let explicitParams = Object.keys(params).length > 0;
@@ -52,20 +56,23 @@
   $: if (params !== receivedParams) { receivedParams = params; explicitParams = Object.keys(params).length > 0; routeParams = { ...params }; addSource = null; }
   $: tab = routeParams.tab === 'waiting' || routeParams.tab === 'history' || routeParams.tab === 'add' ? routeParams.tab : 'queue';
   $: sources = configuredSources(sourceList);
-  $: source = sourceToShow(routeParams, tab, addSource, chosen, sources);
+  $: source = sourceToShow(routeParams, tab, addSource, chosen, sources, editing);
   $: block = sourceBlocked(source, sources);
   $: showSource(source);
   $: waitingCount = sources.length ? waitingTotal(sources, source, waiting?.items.length) : waiting?.items.length ?? queue?.by_name.waiting;
 
   // An address that names a source shows that one, also when it is off. Only without a name may the first source
   // that is on stand in for a share that is off: a file name must never be looked up in another source.
-  function sourceToShow(route: Record<string, string>, view: string, picked: string | null, last: string, all: Source[]) {
+  function sourceToShow(route: Record<string, string>, view: string, picked: string | null, last: string, all: Source[], open: boolean) {
     if (view === 'add' && picked !== null) return picked;
     if (route.source !== undefined) return canonicalSource(route.source, all);
+    const address = JSON.stringify([view, route]);
+    if (settled?.address === address) return settled.id;
     const wanted = view === 'waiting' ? '' : last;
-    if (!sourceBlocked(wanted, all)) return wanted;
-    const first = usableSources(all)[0];
-    return first ? canonicalSource(first.id, all) : wanted;
+    const first = sourceBlocked(wanted, all) && !open ? usableSources(all)[0] : undefined;
+    const id = first ? canonicalSource(first.id, all) : wanted;
+    if (all.length) settled = { address, id };
+    return id;
   }
 
   function showSource(next: string) {
@@ -164,6 +171,8 @@
 
   function go(hash: string, next: Record<string, string>) {
     const navigate = () => {
+      settled = null;
+      editing = false;
       routeParams = next;
       addSource = null;
       navigateAfterState(hash);
@@ -278,7 +287,7 @@
     />
   {:else if tab === 'waiting'}
     <WaitingTab
-      bind:this={waitingTab} {waiting} loading={waitingLoading} error={waitingError} errorCode={waitingCode} {source} {sources} {block}
+      bind:this={waitingTab} bind:editing {waiting} loading={waitingLoading} error={waitingError} errorCode={waitingCode} {source} {sources} {block}
       onpicksource={showWaiting} onrelist={() => loadWaiting(true)}
       onschedule={scheduleWaiting} onimport={importByName} onrefresh={() => loadWaiting()}
     />

@@ -65,10 +65,12 @@ const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   if (init?.method === 'POST') { const reply = copy(); return json(reply.body, reply.status); }
   return json({ runs: [{ id: 'r1', started: '2026-12-21T22:39:02Z', finished: '2026-12-21T22:46:00Z', stop: zero, cutoff: zero, paused: false, steps }], next: '', timezone: 'UTC', healthy: true });
 });
+const answer = fetcher.getMockImplementation()!;
 const asked = (path: string) => fetcher.mock.calls.filter(([url]) => new URL(String(url)).pathname === path);
 
 beforeEach(() => {
   fetcher.mockClear();
+  fetcher.mockImplementation(answer);
   sourcesStatus = 200;
   sources = [share, lab];
   steps = [step('1a-share.md'), step('2a-lab.md', { source: 'lab', publish: queued() })];
@@ -136,6 +138,32 @@ describe('copies on the Run page', () => {
     await waitFor(() => expect(screen.getByRole('button', name).closest('td')).not.toBe(link.closest('td')));
     unmount();
     expect(listeners.size).toBe(0);
+  });
+
+  it('keeps a running Copy now, and its refusal, when the phone is turned meanwhile', async () => {
+    const user = userEvent.setup();
+    let wide = false, release: () => void = () => undefined;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', () => ({
+      get matches() { return wide; },
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener), removeEventListener: () => undefined
+    }));
+    copy = () => ({ status: 409, body: { error: 'The copy is already running.', code: 'busy' } });
+    fetcher.mockImplementation(async (input, init) => {
+      if (init?.method === 'POST') await new Promise<void>((resolve) => { release = resolve; });
+      return answer(input, init);
+    });
+    window.location.hash = '#run/r1';
+    render(RunPage, { props: { fetcher, poll: false } });
+    const name = { name: 'Copy the answer of 2a-lab.md now' };
+    await user.click(await screen.findByRole('button', name));
+    wide = true;
+    listeners.forEach((listener) => listener());
+    await waitFor(() => expect(within(screen.getByRole('table')).getByRole('columnheader', { name: 'Source' })).toBeInTheDocument());
+    expect(screen.getByRole('button', name)).toBeDisabled();
+    release();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The copy is already running.');
+    await waitFor(() => expect(screen.getByRole('button', name)).toBeEnabled());
   });
 
   it('looks as before with only the share: no column, no state, no request for the sources', async () => {

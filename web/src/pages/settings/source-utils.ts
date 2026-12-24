@@ -41,7 +41,7 @@ export function mergeDraft(base: SourceDraft, typed: SourceDraft, live: Source):
 }
 
 // The service writes one minute as 1m0s, so a time limit may have several parts.
-function seconds(text: string): number {
+export function seconds(text: string): number {
   const units: Record<string, number> = { ms: 0.001, s: 1, m: 60, h: 3600 };
   if (!/^(\d+(\.\d+)?(ms|s|m|h))+$/.test(text)) return NaN;
   return [...text.matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h)/g)].reduce((total, [, amount, unit]) => total + Number(amount) * units[unit], 0);

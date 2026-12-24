@@ -11,7 +11,7 @@ beforeEach(() => {
   server = service([share, team, lab]);
   vi.stubGlobal('fetch', server.fetcher);
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); window.location.hash = ''; });
 
 const box = (name: string) => screen.getByRole('textbox', { name });
 const press = (name: string) => user.click(screen.getByRole('button', { name }));
@@ -128,6 +128,131 @@ describe('the source sheet', () => {
   });
 });
 
+describe('what happens to a file taken by name', () => {
+  const removed = () => screen.getByRole('radio', { name: /^Remove it from the source/ });
+  const kept = () => screen.getByRole('radio', { name: /^Keep it there/ });
+  const inherited = () => screen.queryByRole('radio', { name: /^As set in Settings › Folders/ });
+  const show = async (snapshot: string, folders = 'move') => {
+    server.state.items = [{ ...share, snapshot: folders }, { ...team, schedule_by_name: true, snapshot }];
+    await edit('Team');
+  };
+
+  it('says that a copied file stays and runs again', async () => {
+    await show('copy');
+    expect(kept()).toBeChecked();
+    expect(removed()).not.toBeChecked();
+    expect(inherited()).toBeNull();
+    await user.click(removed());
+    await press('Save');
+    await waitFor(() => expect(server.bodies('PUT', 'sources/team')).toEqual([expect.objectContaining({ snapshot: 'move' })]));
+  });
+
+  it.each([
+    ['move', /removed there and runs once/], ['keep', /stays there and runs again at every start/], ['copy', /stays there and runs again at every start/]
+  ])('follows Settings › Folders without a value of its own: %s', async (folders, now) => {
+    await show('', folders);
+    expect(inherited()).toBeChecked();
+    expect(inherited()!.closest('label')).toHaveTextContent(now);
+    expect(removed()).not.toBeChecked();
+    expect(kept()).not.toBeChecked();
+    await user.click(kept());
+    expect(screen.getByText('Unsaved changes')).toBeVisible();
+    await user.click(inherited()!);
+    expect(screen.getByText('No changes')).toBeVisible();
+  });
+});
+
+describe('while a save is under way', () => {
+  const hold = (route: string) => {
+    let release: (response: Response) => void = () => undefined;
+    server.state.once[route] = [() => new Promise<Response>((resolve) => { release = resolve; })];
+    return (body: unknown, status = 200) => release(json(body, status));
+  };
+
+  it('keeps the sheet and its fields as they are, and then shows the result', async () => {
+    await edit('Team');
+    await type('Name', 'Crew');
+    const answer = hold('PUT sources/team');
+    await press('Save');
+    expect(box('Name')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Remove this source…' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    await press('Close source editor');
+    await press('Close');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Edit Team' })).toBeVisible();
+    answer({ etag: '"two"', item: { ...team, name: 'Crew' } });
+    expect(await screen.findByText('Crew was saved. It applies now, without a restart.')).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit Crew' })).toBeVisible();
+    server.state.etag = 'two';
+    await user.click(screen.getByRole('switch', { name: 'Run files of Crew by name' }));
+    expect(await screen.findByText(/Each start now also takes files of Crew/)).toBeVisible();
+  });
+
+  it('gives the fields back when the save was refused', async () => {
+    await edit('Team');
+    await type('Name', 'Crew');
+    const answer = hold('PUT sources/team');
+    await press('Save');
+    answer({ error: 'The disk is full.' }, 500);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: The disk is full. What you typed is still here.');
+    expect(box('Name')).toBeEnabled();
+    expect(box('Name')).toHaveValue('Crew');
+  });
+
+  it('adds a source once, also while the list is read again', async () => {
+    await add();
+    await type('Name', 'Depot');
+    await type('Folder', '/mnt/depot');
+    await press('Test connection');
+    await screen.findByText('It works');
+    const answer = hold('GET sources');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add source' }));
+    await waitFor(() => expect(server.bodies('POST', 'sources')).toHaveLength(1));
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    answer({ error: 'offline' }, 500);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('Depot was added.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Read again' })).toBeVisible();
+  });
+});
+
+describe('the Back button of the browser', () => {
+  const goBack = (from: string, to: string) => {
+    window.history.replaceState(window.history.state, '', to);
+    window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL: `http://localhost/${from}`, newURL: `http://localhost/${to}` }));
+  };
+
+  it('asks before it drops what was typed, and then goes on', async () => {
+    window.location.hash = '#settings/sources';
+    const page = vi.fn();
+    window.addEventListener('hashchange', page);
+    await edit('Team');
+    await waitFor(() => expect(page).toHaveBeenCalledOnce());
+    await type('Name', 'Crew');
+    goBack('#settings/sources', '#runs');
+    expect(await screen.findByRole('alertdialog', { name: 'Discard what you typed?' })).toBeVisible();
+    expect(window.location.hash).toBe('#settings/sources');
+    await press('Keep editing');
+    expect(box('Name')).toHaveValue('Crew');
+    goBack('#settings/sources', '#runs');
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(window.location.hash).toBe('#runs'));
+    await waitFor(() => expect(page).toHaveBeenCalledTimes(2));
+    window.removeEventListener('hashchange', page);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('leaves without a question when nothing was typed', async () => {
+    window.location.hash = '#settings/sources';
+    await edit('Team');
+    goBack('#settings/sources', '#runs');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(window.location.hash).toBe('#runs');
+  });
+});
+
 describe('the steps of adding', () => {
   it('asks for the kind first, and Back keeps what both kinds have', async () => {
     await add('S3-compatible storage');
@@ -164,6 +289,18 @@ describe('more options', () => {
     await type('Time limit', '1s');
     await press('Test connection');
     await waitFor(() => expect(box('Time limit')).toHaveFocus());
+    expect(more()).toHaveAttribute('open');
+  });
+
+  it('are folded away for a saved S3 source with the usual values', async () => {
+    await edit('Lab');
+    expect(box('Refresh interval')).toHaveValue('1m0s');
+    expect(more()).not.toHaveAttribute('open');
+  });
+
+  it('are open when a duration is really another one', async () => {
+    server.state.items = [share, { ...lab, fields: { ...lab.fields, refresh_interval: '1m30s' } }];
+    await edit('Lab');
     expect(more()).toHaveAttribute('open');
   });
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { writable } from 'svelte/store';
   import { APIError } from '../../lib/api';
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
   import Timeline from '../../lib/timeline/Timeline.svelte';
@@ -14,7 +15,7 @@
   import Menu from '../../lib/ui/Menu.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import Tabs from '../../lib/ui/Tabs.svelte';
-  import { copyNotes, hasForeignSteps, loadRunSources, showsCopies, stepSourceLabel, type RunSources } from './copy';
+  import { copyNotes, hasForeignSteps, loadRunSources, showsCopies, stepSourceLabel, type CopyAttempt, type RunSources } from './copy';
   import CopyState from './CopyState.svelte';
   import { graphForRun } from './graph';
   import { historyRemovedReason, runAgainHash, runTriggerLabel, type HistoryStep } from './presentation';
@@ -39,6 +40,7 @@
   let previousFinished: boolean | undefined;
   let runSources: RunSources | null = null;
   let sourcesAsked = false;
+  const attempts = writable<Record<string, CopyAttempt>>({});
   // The width at which the table shows its Copy column (the tab breakpoint). Below it the copy stands under the
   // step, so that only one Copy now exists for a step.
   const wideScreen = typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 620px)') : null;
@@ -203,7 +205,7 @@
       <Tabs label="Run details" value={tab} tabs={[{ value: 'steps', label: 'Steps', count: run.steps.length }, { value: 'events', label: 'Events', count: events.length }]} onchange={(next) => tab = next as 'steps' | 'events'} />
       {#if tab === 'steps'}
         <div role="tabpanel" aria-label="Steps" tabindex="0" class="min-w-0"><p class="py-2.5 text-[12px] text-faint">Duration is running time; waits are usage-limit pauses</p><div class="max-w-full overflow-x-auto"><table class="tbl"><caption class="sr-only">Steps of run {run.id}. Each row opens the step.</caption><thead><tr><th scope="col">Step</th><th scope="col" class="hidden tab:table-cell">Chain</th>{#if copies}<th scope="col" class="hidden tab:table-cell">Source</th>{/if}<th scope="col">State</th>{#if copies}<th scope="col" class="hidden tab:table-cell">Answer back at the source</th>{/if}<th scope="col" class="text-right">Attempts</th><th scope="col" class="hidden text-right tab:table-cell">Waits</th><th scope="col" class="hidden text-right tab:table-cell">Duration</th><th scope="col"><span class="sr-only">Report</span></th></tr></thead><tbody>
-          {#each steps as step (step.name)}<tr class="relative"><td><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="font-mono whitespace-nowrap text-fg after:absolute after:inset-0 hover:text-accent">{step.name}</a>{#if copies}<span class="block text-[11.5px] text-faint tab:hidden">{stepSourceLabel(step, sources)}</span>{#if !wide}<div class="pb-1"><CopyState brief run={run.id} {step} {sources} {fetcher} onchanged={copyChanged} /></div>{/if}{/if}</td><td class="hidden font-mono text-muted tab:table-cell">{step.chain || 'default'}</td>{#if copies}<td class="hidden max-w-48 truncate text-muted tab:table-cell">{stepSourceLabel(step, sources)}</td>{/if}<td><Status state={stepState(step.status)} /></td>{#if copies}<td class="hidden py-1 tab:table-cell">{#if wide}<CopyState run={run.id} {step} {sources} {fetcher} onchanged={copyChanged} />{/if}</td>{/if}<td class="text-right font-mono text-muted">{step.attempts}{#if maxAttempts(step) !== undefined}/{maxAttempts(step)}{/if}</td><td class="hidden text-right font-mono text-muted tab:table-cell">{step.waits || '—'}</td><td class="hidden text-right font-mono tab:table-cell">{elapsed(step.started, step.finished)}</td><td class="text-right">{#if step.report === 'ready'}<a href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="relative z-10 text-[12px] text-info hover:underline">Report</a>{:else}<span class="text-faint">—</span>{/if}</td></tr>{/each}
+          {#each steps as step (step.name)}<tr class="relative"><td><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="font-mono whitespace-nowrap text-fg after:absolute after:inset-0 hover:text-accent">{step.name}</a>{#if copies}<span class="block text-[11.5px] text-faint tab:hidden">{stepSourceLabel(step, sources)}</span>{#if !wide}<div class="pb-1"><CopyState brief run={run.id} {step} {sources} {fetcher} {attempts} onchanged={copyChanged} /></div>{/if}{/if}</td><td class="hidden font-mono text-muted tab:table-cell">{step.chain || 'default'}</td>{#if copies}<td class="hidden max-w-48 truncate text-muted tab:table-cell">{stepSourceLabel(step, sources)}</td>{/if}<td><Status state={stepState(step.status)} /></td>{#if copies}<td class="hidden py-1 tab:table-cell">{#if wide}<CopyState run={run.id} {step} {sources} {fetcher} {attempts} onchanged={copyChanged} />{/if}</td>{/if}<td class="text-right font-mono text-muted">{step.attempts}{#if maxAttempts(step) !== undefined}/{maxAttempts(step)}{/if}</td><td class="hidden text-right font-mono text-muted tab:table-cell">{step.waits || '—'}</td><td class="hidden text-right font-mono tab:table-cell">{elapsed(step.started, step.finished)}</td><td class="text-right">{#if step.report === 'ready'}<a href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="relative z-10 text-[12px] text-info hover:underline">Report</a>{:else}<span class="text-faint">—</span>{/if}</td></tr>{/each}
         </tbody></table></div></div>
       {:else}
         <div role="tabpanel" aria-label="Events" tabindex="0" class="pt-4"><div class="mb-2 flex justify-end"><a class="btn-quiet" href={`#logs/run/${encodeURIComponent(run.id)}`}>Open in Logs<Icon name="arrow" /></a></div><Timeline label={`Events of run ${run.id}`} {events} /></div>

@@ -97,6 +97,7 @@ describe('messages', () => {
 
 describe('switching a source off', () => {
   it('asks only when prompts or answers of it are under way, and names them', async () => {
+    server.state.items = [share, team, { ...lab, fields: { ...lab.fields, outputs: '' } }];
     render(SourcesSettings);
     await user.click(await screen.findByRole('switch', { name: 'Team on' }));
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Team on' })).toHaveAttribute('aria-checked', 'false'));
@@ -136,7 +137,55 @@ describe('switching a source off', () => {
   });
 });
 
+describe('one request at a time', () => {
+  it('opens no editor while a switch is being saved, and saves on top of the newest values', async () => {
+    let release: (response: Response) => void = () => undefined;
+    render(SourcesSettings);
+    await screen.findByRole('button', { name: 'Edit Team' });
+    server.state.once['PUT sources/team'] = [() => new Promise<Response>((resolve) => { release = resolve; })];
+    await user.click(screen.getByRole('switch', { name: 'Run files of Team by name' }));
+    await user.click(screen.getByRole('button', { name: 'Edit Team' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    release(json({ etag: `"${server.state.etag}"`, item: { ...team, schedule_by_name: true, name: 'Crew' } }));
+    await user.click(await screen.findByRole('switch', { name: 'Crew on' }));
+    await waitFor(() => expect(server.bodies('PUT', 'sources/team')).toHaveLength(2));
+    expect(server.bodies('PUT', 'sources/team')[1]).toMatchObject({ enabled: false, schedule_by_name: true, name: 'Crew' });
+  });
+
+  it('opens no editor between the click on a switch and its question', async () => {
+    let release: (response: Response) => void = () => undefined;
+    server.state.once['GET queue'] = [() => new Promise<Response>((resolve) => { release = resolve; })];
+    render(SourcesSettings);
+    await user.click(await screen.findByRole('switch', { name: 'Team on' }));
+    await user.click(screen.getByRole('button', { name: 'Edit Team' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    release(json({ revision: 'q1', entries: queued('team', '1a-team.md') }));
+    expect(await screen.findByRole('alertdialog', { name: 'Switch off Team?' })).toBeVisible();
+  });
+});
+
 describe('removing a source', () => {
+  it('cannot be called off once it was asked for, and leaves a list that can be changed', async () => {
+    let release: () => void = () => undefined;
+    server.state.queue.entries = queued('team', '1a-team.md');
+    render(SourcesSettings);
+    const dialog = await openRemoval();
+    await within(dialog).findByText('1a-team.md');
+    server.state.once['DELETE sources/team'] = [() => new Promise<Response>((resolve) => {
+      release = () => { server.state.items = [share, lab]; server.state.etag = 'gone'; resolve(json({ etag: '"gone"' })); };
+    })];
+    await user.click(within(dialog).getByRole('button', { name: 'Remove source' }));
+    expect(within(dialog).getByRole('button', { name: 'Keep the source' })).toBeDisabled();
+    expect(within(dialog).getByRole('radio', { name: /Take them out/ })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(dialog).toBeVisible();
+    release();
+    expect(await screen.findByText('Team was removed. 1 queued prompt will still run.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Edit Team' })).toBeNull();
+    await user.click(screen.getByRole('switch', { name: 'Run files of Lab by name' }));
+    expect(await screen.findByText(/Each start now also takes files of Lab/)).toBeVisible();
+  });
+
   it('does not remove before the queue was read, and never says that nothing is queued', async () => {
     server.state.queue.entries = queued('team', '1a-team.md', '2a-team.md');
     server.state.once['GET queue'] = [() => json({ error: 'offline' }, 500)];

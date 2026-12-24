@@ -6,6 +6,9 @@ import type { HistoryStep } from './presentation';
 export type CopyKind = 'none' | 'waiting' | 'held' | 'copying' | 'copied' | 'failed' | 'skipped';
 export type CopyView = { kind: CopyKind; text: string; detail: string; canCopy: boolean };
 
+// CopyAttempt is a Copy now of the person: whether it is under way, and why the last one was refused.
+export type CopyAttempt = { busy: boolean; problem: string };
+
 // RunSources is null until asked. items is null when the service could not list them: the copies are then shown
 // with the source's ID, and only a source that is off cannot be told apart.
 export type RunSources = { items: Source[] | null };

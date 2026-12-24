@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { writable, type Writable } from 'svelte/store';
   import { copyNow, type Fetcher, type Source } from '../../lib/sources';
-  import { copyView, type CopyKind } from './copy';
+  import { copyView, type CopyAttempt, type CopyKind } from './copy';
   import type { HistoryStep } from './presentation';
 
   export let run: string;
@@ -12,8 +13,12 @@
   // onchanged reads the run and the sources again; the button stays busy until the new state is on screen.
   export let onchanged: () => Promise<void> = async () => undefined;
 
-  let busy = false;
-  let problem = '';
+  // attempts is given by a page that shows the copy in another place when its width changes: a request that is
+  // under way, and its refusal, then go along.
+  export let attempts: Writable<Record<string, CopyAttempt>> = writable({});
+
+  const idle: CopyAttempt = { busy: false, problem: '' };
+  const note = (id: string, patch: Partial<CopyAttempt>) => attempts.update((all) => ({ ...all, [id]: { ...idle, ...all[id], ...patch } }));
 
   const dots: Record<CopyKind, string> = {
     none: 'border border-faint', waiting: 'bg-warn', held: 'bg-faint', copying: 'bg-info animate-pulse',
@@ -21,16 +26,18 @@
   };
 
   $: view = copyView(step, sources);
-  $: if (view.kind === 'copying' || view.kind === 'copied') problem = '';
+  $: key = `${run}/${step.name}`;
+  $: ({ busy, problem } = $attempts[key] ?? idle);
+  $: if (problem && (view.kind === 'copying' || view.kind === 'copied')) note(key, { problem: '' });
 
   async function copy() {
     if (busy) return;
-    busy = true;
-    problem = '';
+    const id = key;
+    note(id, { busy: true, problem: '' });
     try { await copyNow(run, step.name, fetcher); }
-    catch (caught) { problem = caught instanceof Error ? caught.message : String(caught); }
+    catch (caught) { note(id, { problem: caught instanceof Error ? caught.message : String(caught) }); }
     // Also after a refusal: it usually means that the state on screen is old.
-    try { await onchanged(); } finally { busy = false; }
+    try { await onchanged(); } finally { note(id, { busy: false }); }
   }
 </script>
 

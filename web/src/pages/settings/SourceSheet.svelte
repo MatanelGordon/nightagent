@@ -1,28 +1,29 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { keepsAnswers } from '../../lib/queue';
   import {
     SOURCE_SECRET_MASK, SourceClientError, createSource, getSources, testSource, updateSource,
-    type Source, type SourceDraft, type SourceList, type SourceMutation, type SourceTest
+    type Source, type SourceDraft, type SourceField, type SourceList, type SourceMutation, type SourceTest
   } from '../../lib/sources';
   import Button from '../../lib/ui/Button.svelte';
   import Dialog from '../../lib/ui/Dialog.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import IconButton from '../../lib/ui/IconButton.svelte';
   import Switch from '../../lib/ui/Switch.svelte';
+  import { guardLeave } from '../../lib/ui/leave-guard';
   import { modal } from '../../lib/ui/modal';
   import SourceFieldControl from './SourceField.svelte';
   import SourceTestResult from './SourceTestResult.svelte';
   import {
     clone, connectionKey, draftFrom, draftProblems, healthDot, healthLabel, healthOf, idFromName, mergeDraft, newDraft,
-    plural, problemText, refusedField, relativeAge, took
+    plural, problemText, refusedField, relativeAge, seconds, took
   } from './source-utils';
 
   export let list: SourceList;
   export let source: Source | null = null;
   export let onclose: () => void;
   export let onlist: (next: SourceList) => void;
-  export let onsaved: (result: SourceMutation, draft: SourceDraft) => void;
+  export let onsaved: (result: SourceMutation, draft: SourceDraft) => void | Promise<void>;
   export let onremove: (source: Source) => void;
 
   // What most sources leave as it is stands under More options.
@@ -31,8 +32,11 @@
     folder: 'A folder on this machine, such as a mounted network share.',
     s3: 'AWS S3, MinIO, R2 and other stores that speak S3.'
   };
-  const unusual = (saved: SourceDraft) => saved.timeout !== '30s' || (list.kinds.find((item) => item.name === saved.kind)?.fields ?? [])
-    .some((field) => rare.includes(field.key) && String(saved.fields[field.key] ?? '') !== String(field.default ?? ''));
+  // The service writes one minute as 1m0s, so durations are compared by their length.
+  const usual = (field: SourceField, value: unknown) => field.type === 'duration'
+    ? seconds(String(value ?? '')) === seconds(String(field.default ?? '')) : String(value ?? '') === String(field.default ?? '');
+  const unusual = (saved: SourceDraft) => seconds(saved.timeout) !== 30 || (list.kinds.find((item) => item.name === saved.kind)?.fields ?? [])
+    .some((field) => rare.includes(field.key) && !usual(field, saved.fields[field.key]));
 
   const isNew = source === null;
   const builtin = source?.builtin ?? false;
@@ -55,7 +59,7 @@
   let testNote = '';
   let fieldErrors: Record<string, string> = {};
   let leaveOpen = false;
-  let pendingNavigation: HTMLElement | null = null;
+  let pendingNavigation: (() => void) | null = null;
   // A new source starts with the choice of its kind, when there is one.
   let choosing = isNew && list.kinds.length > 1;
   let moreOpen = !isNew && unusual(baseline);
@@ -70,7 +74,10 @@
   $: moreFields = kind.fields.filter((field) => rare.includes(field.key));
   $: dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
   $: needsTest = !builtin && (isNew || connectionKey(draft) !== connectionKey(baseline));
-  $: canSave = dirty && !saving && (!needsTest || !!result?.ok && !!result.test_id);
+  // A source without a value of its own does what Settings › Folders says; the share carries that value.
+  // Only move takes a file away: copy leaves it there, as keep does.
+  $: inheritedSnapshot = list.items.find((item) => item.builtin)?.snapshot || 'move';
+  $: canSave = dirty && !saving && !reloading && (!needsTest || !!result?.ok && !!result.test_id);
   $: footer = needsTest ? result?.ok ? 'Test passed' : result ? 'The test must pass before you can save' : 'Test the connection to save' : dirty ? 'Unsaved changes' : 'No changes';
 
   function change(next: SourceDraft, ...keys: string[]) {
@@ -166,7 +173,7 @@
     const submitted = { ...draft, name: draft.name.trim(), ...(needsTest && result?.test_id ? { test_id: result.test_id } : {}) };
     try {
       const { priority: _priority, ...withoutPriority } = submitted;
-      onsaved(isNew ? await createSource(withoutPriority, etag) : await updateSource(submitted, etag), draft);
+      await onsaved(isNew ? await createSource(withoutPriority, etag) : await updateSource(submitted, etag), draft);
     } catch (reason) { refused(reason, 'save'); }
     finally { saving = false; }
   }
@@ -195,31 +202,43 @@
     finally { reloading = false; }
   }
 
-  function requestClose() { pendingNavigation = null; if (dirty) leaveOpen = true; else onclose(); }
+  // While a save is under way nothing closes the sheet: its result is still to be shown.
+  function requestClose() {
+    if (saving) return;
+    pendingNavigation = null;
+    if (dirty) leaveOpen = true; else onclose();
+  }
   function beforeUnload(event: BeforeUnloadEvent) { if (dirty) event.preventDefault(); }
   function navigate(event: MouseEvent) {
     if (!dirty) return;
     const target = (event.target as Element | null)?.closest<HTMLElement>('a[href^="#"], button[role="tab"]');
     if (!target || sheet.contains(target)) return;
-    event.preventDefault(); event.stopPropagation(); leaveOpen = true;
-    pendingNavigation = target;
+    event.preventDefault(); event.stopPropagation();
+    askToLeave(() => target.click());
+  }
+  function askToLeave(go: () => void) {
+    if (saving) return;
+    pendingNavigation = go;
+    leaveOpen = true;
   }
   function discardAndClose() {
-    const target = pendingNavigation;
+    const go = pendingNavigation;
     onclose();
-    if (target) queueMicrotask(() => target.click());
+    if (go) queueMicrotask(go);
   }
+  onMount(() => guardLeave({ blocks: () => dirty, ask: (hash) => askToLeave(() => { window.location.hash = hash; }) }));
 </script>
 
 <svelte:window on:beforeunload={beforeUnload} on:click|capture={navigate} />
 <div class="fixed inset-0 z-40 bg-black/60" aria-hidden="true"></div>
 <div bind:this={sheet} use:modal={{ onescape: requestClose }} class="fixed inset-y-0 right-0 z-50 flex w-full min-w-0 flex-col overflow-hidden border-l border-line bg-ink-850 shadow-float outline-none tab:w-[520px]" role="dialog" aria-modal="true" aria-label={isNew ? 'Add source' : `Edit ${source?.name}`} tabindex="-1">
   <header class="flex min-h-14 flex-none items-center gap-2 border-b border-line px-4">
-    {#if isNew && !choosing && list.kinds.length > 1}<button type="button" class="btn-icon -ml-2" aria-label="Back to the kinds" on:click={chooseAgain}><Icon name="back" /></button>{/if}
+    {#if isNew && !choosing && list.kinds.length > 1}<button type="button" class="btn-icon -ml-2" aria-label="Back to the kinds" disabled={saving} on:click={chooseAgain}><Icon name="back" /></button>{/if}
     <div class="min-w-0 flex-1"><h2 class="truncate text-[15px] font-semibold">{isNew ? 'Add source' : `Edit ${source?.name}`}</h2>{#if !choosing}<p class="truncate text-[11px] text-faint">{#if source}<span class="font-mono">{source.id}</span>{' · '}{/if}{kind.label}</p>{/if}</div>
     <IconButton label="Close source editor" icon="x" onclick={requestClose} />
   </header>
   <div bind:this={content} class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 tab:px-5">
+    <fieldset class="min-w-0" disabled={saving}>
     {#if choosing}
       <p class="text-muted">What kind of place is it?</p>
       <div class="mt-3 space-y-2">{#each list.kinds as option}<button type="button" data-kind={option.name} class="flex w-full items-center gap-3 rounded-panel border border-line bg-ink-800 p-3 text-left hover:border-line-strong hover:bg-ink-700" on:click={() => choose(option.name)}><Icon name={option.name === 's3' ? 'sources' : 'prompts'} /><span class="min-w-0 flex-1"><span class="block font-semibold">{option.label}</span>{#if kindNotes[option.name]}{' '}<span class="block text-[12px] text-muted">{kindNotes[option.name]}</span>{/if}</span><Icon name="chevron-right" /></button>{/each}</div>
@@ -259,16 +278,18 @@
       <section class="mt-7 border-t border-line pt-5" aria-labelledby="source-use-title"><h3 id="source-use-title" class="font-semibold">How it is used</h3><div class="mt-3 space-y-4">
         <div class="flex items-center justify-between gap-3"><div><p>Run its files by their names at each start</p><p class="help">Off: a file waits until you schedule it. On: every start takes all files named like 1a-plan.md.</p></div><Switch label="Run by name" checked={draft.schedule_by_name} disabled={!!locks.schedule_by_name} title={locks.schedule_by_name && `Set by ${locks.schedule_by_name}`} onchange={(on) => change({ ...draft, schedule_by_name: on })} /></div>
         {#if draft.schedule_by_name}<fieldset disabled={draft.read_only || !!locks.snapshot}><legend class="label">After a start takes a file by name</legend>
-          <label class="mt-2 flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="source-snapshot" checked={draft.snapshot !== 'keep'} on:change={() => change({ ...draft, snapshot: 'move' })}><span>Remove it from the source <span class="block text-[12px] text-muted">It runs once.</span></span></label>
-          <label class="mt-2 flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="source-snapshot" checked={draft.snapshot === 'keep'} on:change={() => change({ ...draft, snapshot: 'keep' })}><span>Keep it there <span class="block text-[12px] text-muted">It runs again at every start.</span></span></label>
+          <label class="mt-2 flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="source-snapshot" checked={draft.snapshot === 'move'} on:change={() => change({ ...draft, snapshot: 'move' })}><span>Remove it from the source <span class="block text-[12px] text-muted">It runs once.</span></span></label>
+          <label class="mt-2 flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="source-snapshot" checked={draft.snapshot === 'keep' || draft.snapshot === 'copy'} on:change={() => change({ ...draft, snapshot: 'keep' })}><span>Keep it there <span class="block text-[12px] text-muted">It runs again at every start.</span></span></label>
+          {#if !baseline.snapshot || !draft.snapshot}<label class="mt-2 flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="source-snapshot" checked={!draft.snapshot} on:change={() => change({ ...draft, snapshot: '' })}><span>As set in Settings › Folders <span class="block text-[12px] text-muted">{inheritedSnapshot === 'move' ? 'Now it is removed there and runs once.' : 'Now it stays there and runs again at every start.'}</span></span></label>{/if}
         </fieldset>{/if}
         <div class="flex items-center justify-between gap-3"><div><p>Read only</p><p class="help">NightAgent never changes the prompts there: no edits, no deletes.</p></div><Switch label="Read only" checked={draft.read_only} disabled={!!locks.read_only} title={locks.read_only && `Set by ${locks.read_only}`} onchange={setReadOnly} /></div>
       </div><p class="mt-4 rounded-panel border border-warn/40 bg-warn/10 p-3 text-[12px] text-warn">Anyone who can write prompts here can make the configured harness run commands on this machine.</p></section>
       {#if shown}<button type="button" class="btn-quiet -ml-2.5 mt-7 text-bad" on:click={() => shown && onremove(shown)}><Icon name="trash" />Remove this source…</button>{/if}
     {/if}
     {/if}
+    </fieldset>
   </div>
-  <footer class="flex flex-none items-center gap-2 border-t border-line px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3"><span class="min-w-0 flex-1 text-[12px] text-muted">{choosing ? '' : footer}</span><button type="button" class="btn-quiet" on:click={requestClose}>{isNew ? 'Cancel' : 'Close'}</button>{#if !choosing}<button type="button" class="btn-primary" disabled={!canSave} on:click={save}>{saving ? 'Saving…' : isNew ? 'Add source' : 'Save'}</button>{/if}</footer>
+  <footer class="flex flex-none items-center gap-2 border-t border-line px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3"><span class="min-w-0 flex-1 text-[12px] text-muted">{choosing ? '' : footer}</span><button type="button" class="btn-quiet disabled:opacity-50" disabled={saving} on:click={requestClose}>{isNew ? 'Cancel' : 'Close'}</button>{#if !choosing}<button type="button" class="btn-primary" disabled={!canSave} on:click={save}>{saving ? 'Saving…' : isNew ? 'Add source' : 'Save'}</button>{/if}</footer>
 </div>
 
 {#if leaveOpen}<Dialog title="Discard what you typed?" onclose={() => leaveOpen = false}><p class="mt-2 text-muted">Your changes to this source have not been saved.</p><svelte:fragment slot="actions"><button type="button" class="btn" data-autofocus on:click={() => leaveOpen = false}>Keep editing</button><button type="button" class="btn-primary" on:click={discardAndClose}>Discard</button></svelte:fragment></Dialog>{/if}

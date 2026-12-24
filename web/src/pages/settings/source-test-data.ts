@@ -5,16 +5,26 @@ import type { Source, SourceList } from '../../lib/sources';
 
 export const MASK = '••••••••';
 
+// The fields, types and defaults of source_folder.go and source_s3.go.
 const kinds: SourceList['kinds'] = [
   { name: 'folder', label: 'Shared folder', fields: [
-    { key: 'path', label: 'Folder', help: 'Root folder of the source', type: 'path', default: '', required: true },
-    { key: 'inbox', label: 'Inbox', help: 'Prompt folder below the root', type: 'path', default: 'inbox' },
-    { key: 'outputs', label: 'Outputs', help: 'Empty disables copies', type: 'path', default: 'outputs' }
+    { key: 'path', label: 'Folder', help: 'The shared folder, as this machine sees it.', type: 'path', default: '', required: true },
+    { key: 'inbox', label: 'Inbox', help: 'The folder below it where prompts wait.', type: 'path', default: 'inbox' },
+    { key: 'outputs', label: 'Outputs', help: 'The folder below it that gets the answers.', type: 'path', default: 'outputs' }
   ] },
   { name: 's3', label: 'S3-compatible storage', fields: [
-    { key: 'endpoint', label: 'Endpoint', help: 'Empty uses AWS', type: 'url', default: '' },
-    { key: 'bucket', label: 'Bucket', help: '', type: 'text', default: '', required: true },
-    { key: 'secret_access_key', label: 'Secret access key', help: '', type: 'text', default: '', secret: true }
+    { key: 'endpoint', label: 'Endpoint', help: 'Leave it empty for AWS.', type: 'url', default: '' },
+    { key: 'region', label: 'Region', help: 'The region of the bucket.', type: 'text', default: 'us-east-1', required: true },
+    { key: 'bucket', label: 'Bucket', help: 'The name of the bucket, without a path.', type: 'text', default: '', required: true },
+    { key: 'addressing', label: 'Addressing', help: 'How requests name the bucket.', type: 'choice', choices: ['auto', 'path', 'virtual'], default: 'auto' },
+    { key: 'prefix', label: 'Prefix', help: 'The path in the bucket that belongs to this source.', type: 'text', default: '' },
+    { key: 'inbox', label: 'Inbox', help: 'The path below the prefix where the prompts are.', type: 'text', default: 'inbox/' },
+    { key: 'outputs', label: 'Outputs', help: 'The path below the prefix for copies of the answers.', type: 'text', default: 'outputs/' },
+    { key: 'access_key_id', label: 'Access key ID', help: 'The ID of the access key.', type: 'text', default: '' },
+    { key: 'secret_access_key', label: 'Secret access key', help: 'The secret that belongs to the access key ID.', type: 'text', default: '', secret: true },
+    { key: 'session_token', label: 'Session token', help: 'The token that came with a temporary key.', type: 'text', default: '', secret: true },
+    { key: 'ca_file', label: 'CA file', help: 'The full path of a PEM file.', type: 'path', default: '' },
+    { key: 'refresh_interval', label: 'Refresh interval', help: 'How long the list of waiting prompts is kept.', type: 'duration', default: '1m' }
   ] }
 ];
 
@@ -32,8 +42,12 @@ export const team: Source = {
 };
 export const lab: Source = {
   id: 'lab', kind: 's3', name: 'Lab', enabled: true, priority: 60, schedule_by_name: false, snapshot: 'move',
-  read_only: false, timeout: '1m0s', builtin: false,
-  fields: { endpoint: 'https://store.example.com', bucket: 'release', secret_access_key: MASK }, environment: {},
+  read_only: false, timeout: '30s', builtin: false,
+  // A saved duration comes back as Go writes it: 1m is 1m0s.
+  fields: {
+    endpoint: 'https://store.example.com', region: 'us-east-1', bucket: 'release', addressing: 'auto', prefix: '', inbox: 'inbox/', outputs: 'outputs/',
+    access_key_id: 'key-1', secret_access_key: MASK, session_token: '', ca_file: '', refresh_interval: '1m0s'
+  }, environment: {},
   status: { ...healthy, health: 'down', last_error: 'connection refused', last_error_at: '2026-12-24T11:58:00Z' }
 };
 

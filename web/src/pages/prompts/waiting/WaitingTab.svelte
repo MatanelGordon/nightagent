@@ -24,6 +24,9 @@
   export let onimport: () => Promise<number> = async () => 0;
   export let onrefresh: () => Promise<void> = async () => undefined;
 
+  // editing tells the page that a prompt is open here.
+  export let editing = false;
+
   let filter = '';
   let selected = '';
   let originalContent = '';
@@ -35,6 +38,7 @@
   let workdir = '';
   let view: 'write' | 'preview' = 'write';
   let saving = false;
+  let moving = false;
   let message = '';
   let editorError = '';
   let deleteOpen = false;
@@ -46,6 +50,7 @@
 
   // Every field is named here, so a legacy-mode $: reruns on each keystroke (a call to content() would hide them).
   $: dirty = selected !== '' && compose(frontMatter, model, maxRetries, timeout, workdir, body) !== originalContent;
+  $: editing = selected !== '';
   $: visible = (waiting?.items ?? []).filter((item) => `${item.name}\n${item.title}`.toLowerCase().includes(filter.trim().toLowerCase()));
 
   $: if (source !== shownSource) leaveSource(source);
@@ -66,6 +71,7 @@
     message = '';
     editorError = '';
     saving = false;
+    moving = false;
     deleteOpen = false;
   }
 
@@ -122,6 +128,7 @@
 
   async function edit(item: WaitingItem) {
     if (dirty) { message = 'Save or discard the open draft before editing another prompt.'; return; }
+    if (moving) { message = 'Wait until the new order is saved, then open a file.'; return; }
     editorError = '';
     const version = ++editVersion;
     try {
@@ -152,13 +159,17 @@
     const other = neighbour(item, step);
     if (!other || saving) return;
     const from = source;
+    // Both files get another name, so none of them stays open or is opened meanwhile.
+    editVersion += 1;
+    selected = '';
+    originalContent = '';
     saving = true;
+    moving = true;
     editorError = '';
     try {
       await swapPrompts(from, item.name, other.name);
       if (from !== source) return;
-      selected = '';
-      originalContent = '';
+      moving = false;
       message = `${item.name} and ${other.name} changed places.`;
       await onrefresh();
       if (from !== source) return;
@@ -167,18 +178,18 @@
       const row = [...listElement?.children ?? []].find((element) => (element as HTMLElement).dataset.file === moved);
       row?.querySelector<HTMLButtonElement>('button')?.focus();
     } catch (caught) { if (from === source) editorError = problem(caught); }
-    finally { if (from === source) saving = false; }
+    finally { if (from === source) { saving = false; moving = false; } }
   }
 
   async function save() {
-    const from = source;
+    const from = source, name = selected;
     saving = true;
     editorError = '';
     try {
       const next = content();
-      await savePrompt(from, selected, next);
+      await savePrompt(from, name, next);
       if (from !== source) return;
-      originalContent = next;
+      if (selected === name) originalContent = next;
       message = 'Prompt saved.';
       await onrefresh();
     } catch (caught) { if (from === source) editorError = problem(caught); }
@@ -213,6 +224,8 @@
     finally { if (from === source) saving = false; }
   }
 
+  // A deletion that was asked for cannot be called off.
+  function closeDelete() { if (!saving) deleteOpen = false; }
   function discard() { splitContent(originalContent); message = 'Draft discarded.'; }
   function beforeUnload(event: BeforeUnloadEvent) { if (dirty) event.preventDefault(); }
   export function requestLeave(action: () => void) {
@@ -243,7 +256,7 @@
   });
 </script>
 
-<svelte:window on:click|capture={interceptNavigation} on:keydown={(event) => { if (event.key === 'Escape') { deleteOpen = false; cancelLeave(); } }} />
+<svelte:window on:click|capture={interceptNavigation} on:keydown={(event) => { if (event.key === 'Escape') { closeDelete(); cancelLeave(); } }} />
 
 <section class="mt-5" aria-labelledby="waiting-heading" aria-busy={loading}>
   <div class="flex flex-wrap items-start gap-3">
@@ -264,10 +277,13 @@
 
   {#if sources.length}<SourceNotice {sources} id={source} {block} listed={waiting !== null} {loading} {error} {errorCode} onrefresh={onrelist} />{/if}
 
-  {#if sources.length && !waiting}<!-- SourceNotice says why there is no list. -->
-  {:else if loading && !waiting}<p class="py-12 text-center text-muted" role="status">Loading waiting files…</p>
+  {#if block && selected}<p class="mt-3 rounded-ctl border border-line bg-ink-800 px-3 py-2 text-[12px] text-muted" role="status"><span class="font-mono text-fg">{selected}</span> is still open below{dirty ? ', with your changes' : ''}.</p>{/if}
+
+  <!-- An open prompt stays on screen whatever a later read says about its list or its source. -->
+  {#if selected === '' && sources.length && !waiting}<!-- SourceNotice says why there is no list. -->
+  {:else if selected === '' && loading && !waiting}<p class="py-12 text-center text-muted" role="status">Loading waiting files…</p>
   {:else if sources.length && visible.length === 0 && selected === ''}<Empty title={filter.trim() ? 'No file matches' : `Nothing waits in ${label}`} description={filter.trim() ? 'Try another word.' : place ? `Put a Markdown file into ${place}.` : 'Put a Markdown file into it, or use Add a prompt.'} />
-  {:else if visible.length === 0}<Empty title="No waiting files" description="Drop a Markdown file here or use Add a prompt." />
+  {:else if selected === '' && visible.length === 0}<Empty title="No waiting files" description="Drop a Markdown file here or use Add a prompt." />
   {:else}
     <div class="-mx-4 mt-4 desk:grid desk:h-[calc(100dvh-220px)] desk:grid-cols-[minmax(340px,430px)_minmax(0,1fr)] tab:-mx-6">
       <ul bind:this={listElement} class:hidden={selected !== ''} class="min-w-0 overflow-y-auto desk:!block desk:border-r desk:border-line" aria-label="Waiting files">
@@ -296,5 +312,5 @@
   {/if}
 </section>
 
-{#if deleteOpen}<div class="fixed inset-0 z-40 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title" class="text-[15px] font-semibold">Delete waiting file</h2><p class="mt-2 text-muted">Delete <span class="font-mono text-fg">{selected}</span> from {label}? A queued copy, if any, is unchanged.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={() => deleteOpen = false}>Keep file</button><button type="button" class="btn-primary" disabled={saving} on:click={remove}>Delete</button></div></div></div>{/if}
+{#if deleteOpen}<div class="fixed inset-0 z-40 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title" class="text-[15px] font-semibold">Delete waiting file</h2><p class="mt-2 text-muted">Delete <span class="font-mono text-fg">{selected}</span> from {label}? A queued copy, if any, is unchanged.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" disabled={saving} on:click={closeDelete}>Keep file</button><button type="button" class="btn-primary" disabled={saving} on:click={remove}>Delete</button></div></div></div>{/if}
 {#if leaveOpen}<div class="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-prompt-title"><h2 id="leave-prompt-title" class="text-[15px] font-semibold">Discard unsaved prompt changes?</h2><p class="mt-2 text-muted">Your edits to <span class="font-mono text-fg">{selected}</span> have not been saved.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={cancelLeave}>Keep editing</button><button type="button" class="btn-primary" on:click={leave}>Discard and leave</button></div></div></div>{/if}

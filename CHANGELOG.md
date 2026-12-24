@@ -6,6 +6,7 @@
 - **Settings › Sources** adds, tests, orders, turns off and removes sources, and shows whether each one worked when it was last used. A new or changed connection must pass its test before it can be saved, and a stored key is never sent to a new address.
 - Settings › Sources has its own address, `#settings/sources`. Prompts shows the waiting files of every source, with its state and the age of its list, and **Schedule all by name** works for every source that runs by name.
 - Copies of answers retry on their own, and **Copy now** on a step tries at once. They wait while their source is off. When you remove a source, you choose whether its queued prompts still run.
+- Settings › Folders also shows the limits for files attached to a prompt (`files.max_mb`, `files.max_count`). The browser's Back button asks before it drops unsaved settings or an unsaved source.
 - The Logs page can show the rows of one source, and the SQL table `logs` has a `source` column.
 - `/api/sources` adds, tests, orders, turns off and removes sources, and says whether each one worked when it was last used. A new or changed connection must pass its test before it can be saved, and a stored key is never sent to a new address.
 - Copies of answers retry on their own, and a request can ask for a copy at once. They wait while their source is off. When you remove a source, you choose whether its queued prompts still run.

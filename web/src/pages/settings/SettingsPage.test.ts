@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import goConfig from '../../../../config.go?raw';
+import { helpFor, keysFor, labelFor, sections } from './metadata';
 import SettingsPage from './SettingsPage.svelte';
 
 const values = {
@@ -124,6 +126,34 @@ describe('SettingsPage', () => {
     await user.click(link);
     link.remove();
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved settings?' })).toBeVisible();
+  });
+
+  it('asks before the Back button drops unsaved settings', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#settings';
+    render(SettingsPage);
+    await user.type(await screen.findByRole('textbox', { name: 'Start' }), '0');
+    window.history.replaceState(window.history.state, '', '#runs');
+    window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL: 'http://localhost/#settings', newURL: 'http://localhost/#runs' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved settings?' })).toBeVisible();
+    expect(window.location.hash).toBe('#settings');
+    expect(screen.getByRole('textbox', { name: 'Start' })).toHaveValue('22:300');
+    await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
+    await waitFor(() => expect(window.location.hash).toBe('#runs'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('has a place for every setting of the service', () => {
+    // The API sends the groups and keys of defaults() in config.go.
+    const defaults = /func defaults\(\) config \{([\s\S]*?)\n\}/.exec(goConfig)?.[1] ?? '';
+    const groups = [...defaults.matchAll(/^\t\t"([a-z]+)":\s*\{(.*)\},$/gm)];
+    const settings = Object.fromEntries(groups.map(([, group, keys]) => [group, Object.fromEntries([...keys.matchAll(/"([a-z_]+)":/g)].map(([, key]) => [key, '']))]));
+    const known = Object.entries(settings).flatMap(([group, keys]) => Object.keys(keys).map((key) => `${group}.${key}`));
+    expect(known).toEqual(expect.arrayContaining(['schedule.days', 'files.max_mb', 'files.max_count', 'server.password']));
+    expect(sections.flatMap((section) => keysFor(settings, section.id)).sort()).toEqual(known.sort());
+    expect(labelFor('files.max_mb')).toBe('Files of one prompt up to');
+    expect(helpFor('files.max_mb')).toMatch(/MiB.*1 to 1024/);
+    expect(helpFor('files.max_count')).toMatch(/1 to 10000/);
   });
 
   it('keeps changes across sections and saves them together from the floating bar', async () => {

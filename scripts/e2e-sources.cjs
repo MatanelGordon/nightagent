@@ -175,6 +175,25 @@ async function main() {
     );
   };
 
+  // Back must not drop what was typed: the address comes back, and the question decides.
+  const backAsks = async () => {
+    await page.goto(origin + '/#runs');
+    await page.goto(origin + '/#settings/sources');
+    await page.getByRole('button', {name: 'Edit Archive'}).click();
+    const sheet = page.getByRole('dialog', {name: 'Edit Archive'});
+    await sheet.getByLabel('Name', {exact: true}).fill('Not saved');
+    const question = page.getByRole('alertdialog', {name: 'Discard what you typed?'});
+    await page.goBack();
+    await question.getByRole('button', {name: 'Keep editing'}).click();
+    assert.equal(new URL(page.url()).hash, '#settings/sources');
+    assert.equal(await sheet.getByLabel('Name', {exact: true}).inputValue(), 'Not saved');
+    await page.goBack();
+    await question.getByRole('button', {name: 'Discard'}).click();
+    await page.waitForURL(origin + '/#runs');
+    await sheet.waitFor({state: 'detached'});
+    await settings();
+  };
+
   // Only for the pictures: the longest form.
   const storageSheet = async () => {
     await page.getByRole('button', {name: 'Add source'}).click();
@@ -451,6 +470,7 @@ async function main() {
     });
 
     await addAndOrder();
+    await backAsks();
     if (shots) await storageSheet();
     await waitingWithOneDown();
     await heldCopy();

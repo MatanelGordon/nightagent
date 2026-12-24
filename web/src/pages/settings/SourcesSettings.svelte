@@ -46,8 +46,11 @@
     return latest;
   }
   async function readAgain() {
+    if (busy) return;
+    busy = true;
     try { await reload(); actionError = ''; rereadFailed = false; }
     catch (reason) { actionError = `The sources could not be read: ${problemText(reason)}.`; rereadFailed = true; }
+    finally { busy = false; }
   }
   async function notSaved(reason: unknown) {
     const code = reason instanceof SourceClientError ? reason.code : '';
@@ -73,8 +76,11 @@
   const withItem = (current: SourceList, result: SourceMutation, item: Source): SourceList =>
     ({ ...current, etag: result.etag, items: result.items ?? current.items.map((entry) => entry.id === item.id ? item : entry) });
 
-  async function replace(source: Source, patch: Partial<SourceDraft>, done: string) {
+  const current = (id: string) => list?.items.find((item) => item.id === id);
+  // What was clicked may be older than the list, for example after a question, so the change goes on top of the list.
+  async function replace(clicked: Source, patch: Partial<SourceDraft>, done: string) {
     if (!begin() || !list) return;
+    const source = current(clicked.id) ?? clicked;
     try {
       const result = await updateSource({ ...draftFrom(source), ...patch }, list.etag);
       list = withItem(list, result, result.item ?? { ...source, ...patch });
@@ -115,7 +121,8 @@
     finally { busy = false; }
   }
 
-  function open(source: Source | null) { toast = null; sheet = { source }; }
+  // While a change of the list is being saved no sheet opens: it would start from the old values.
+  function open(source: Source | null) { if (busy) return; toast = null; sheet = { source }; }
   // What opened the sheet may be gone with the source, so the focus then goes to Add source.
   async function closeSheet() {
     sheet = null;
@@ -123,8 +130,8 @@
     if (document.activeElement === document.body) root.querySelector<HTMLElement>('[data-add-source]')?.focus();
   }
   async function saved(result: SourceMutation, draft: SourceDraft) {
-    if (!list || !sheet) return;
-    const { source } = sheet;
+    if (!list) return;
+    const source = current(draft.id);
     if (source) list = withItem(list, result, result.item ?? { ...source, ...draft, priority: draft.priority ?? source.priority });
     toast = source ? { text: `${draft.name} was saved. It applies now, without a restart.` }
       : { text: `${draft.name} was added.`, link: { label: 'See its files', href: `#prompts/waiting/${encodeURIComponent(draft.id)}` } };
@@ -132,8 +139,8 @@
     if (!source) await readAgain();
     await closeSheet();
   }
-  async function removed(result: SourceMutation | null, note: string, queued: boolean) {
-    if (list && removing && result) list = { ...list, etag: result.etag, items: list.items.filter((item) => item.id !== removing?.id) };
+  async function removed(id: string, result: SourceMutation | null, note: string, queued: boolean) {
+    if (list && result) list = { ...list, etag: result.etag, items: list.items.filter((item) => item.id !== id) };
     toast = { text: note, ...(queued ? { link: { label: 'See the queue', href: '#prompts/queue' } } : {}) };
     removing = null;
     await closeSheet();
@@ -156,7 +163,7 @@
     {:else}
       <div class="mt-5 overflow-hidden rounded-panel border border-line">
       <div class={`hidden h-8 items-center gap-x-2 border-b border-line bg-ink-850 px-3 text-[11px] font-semibold uppercase tracking-wider text-faint tab:grid ${columns}`} aria-hidden="true"><span></span><span>Source</span><span>On</span><span>By name</span><span>Health</span><span>Files</span><span></span></div>
-      <ol class="divide-y divide-line" aria-label="Sources">
+      <ol class="divide-y divide-line" aria-label="Sources" aria-busy={busy}>
         {#each items as source (source.id)}
           {@const index = movable.findIndex((item) => item.id === source.id)}
           {@const health = healthOf(source)}
