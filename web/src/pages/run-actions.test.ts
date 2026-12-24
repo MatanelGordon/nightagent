@@ -44,6 +44,32 @@ afterEach(() => {
 });
 
 describe('run action feedback', () => {
+  it('keeps run summaries full width above their actions through tablet layouts', async () => {
+    const tonight = render(TonightPage, { fetcher: pageFetcher(), poll: false });
+    await screen.findAllByRole('link', { name: failedStep.name });
+    expect(tonight.container.querySelector('[data-run-summary]')).toHaveClass('w-full', 'desk:w-auto', 'desk:flex-1');
+    expect(tonight.container.querySelector('[data-run-actions]')).toHaveClass('w-full', 'desk:w-auto');
+    tonight.unmount();
+
+    const runs = render(RunsPage, { fetcher: pageFetcher(), poll: false });
+    await screen.findByRole('table', { name: 'Runs, newest first' });
+    expect(runs.container.querySelector('[data-run-summary]')).toHaveClass('w-full', 'desk:w-auto', 'desk:flex-1');
+    expect(runs.container.querySelector('[data-run-actions]')).toHaveClass('w-full', 'desk:w-auto');
+    runs.unmount();
+
+    window.location.hash = `#run/${finishedRun.id}`;
+    const run = render(RunPage, { fetcher: pageFetcher(), poll: false });
+    await screen.findByRole('heading', { name: finishedRun.id });
+    expect(run.container.querySelector('[data-run-summary]')).toHaveClass('w-full', 'desk:w-auto', 'desk:flex-1');
+    expect(run.container.querySelector('[data-run-actions]')).toHaveClass('w-full', 'desk:w-auto');
+    run.unmount();
+
+    window.location.hash = `#step/${finishedRun.id}/${failedStep.name}`;
+    const step = render(StepPage, { fetcher: pageFetcher(), poll: false, connect: silentLog });
+    await screen.findByRole('heading', { name: failedStep.name });
+    expect(step.container.querySelector('[data-run-actions]')).toHaveClass('w-full', 'desk:w-auto');
+  });
+
   it('disables every Run now button with the first status reason and prompt link', async () => {
     const unavailable = { ...baseStatus, runs: [], start: { ok: false, code: 'nothing_scheduled' } };
     const tonight = render(TonightPage, { fetcher: pageFetcher(unavailable, []), poll: false });

@@ -121,6 +121,10 @@ describe('AddPrompt', () => {
     const group = await screen.findByRole('radiogroup', { name: 'When it runs' });
     const radios = within(group).getAllByRole('radio');
     expect(radios.map((radio) => radio.getAttribute('value'))).toEqual(['schedule', 'wait']);
+    expect(radios[0]).toHaveAccessibleName('Next nightly run');
+    expect(radios[0]).toHaveAccessibleDescription('Starts in the next nightly run, Fri 25 Dec 22:30.');
+    expect(radios[1]).toHaveAccessibleName('Keep it waiting');
+    expect(radios[1]).toHaveAccessibleDescription('Stays as a waiting file until you schedule it.');
     expect(within(group).queryByRole('radio', { name: 'Run immediately' })).not.toBeInTheDocument();
     for (const radio of radios) {
       const description = radio.getAttribute('aria-describedby');
@@ -133,6 +137,10 @@ describe('AddPrompt', () => {
     expect(waitsHeading.parentElement).toHaveClass('gap-2');
     expect(waitsHeading.parentElement).not.toHaveClass('gap-3');
     expect(screen.getByText('Nothing else is queued, so this starts a new chain.')).toHaveClass('py-3');
+    const waitLabel = (radios[1] as HTMLInputElement).labels?.[0];
+    expect(waitLabel).toHaveClass('after:absolute', 'after:inset-0');
+    await user.click(waitLabel!);
+    expect(radios[1]).toBeChecked();
     radios[0].focus();
     await user.keyboard('[ArrowDown]');
     expect(radios[1]).toBeChecked();
@@ -152,10 +160,18 @@ describe('AddPrompt', () => {
     const group = await screen.findByRole('radiogroup', { name: 'When it runs' });
     const radios = within(group).getAllByRole('radio');
     expect(radios.map((radio) => radio.getAttribute('value'))).toEqual(['immediate', 'schedule', 'wait']);
+    expect(radios[0]).toHaveAccessibleName('Run immediately');
+    expect(radios[0]).toHaveAccessibleDescription('Starts as soon as run 2026-12-24_1000 finishes.');
+    expect(radios[1]).toHaveAccessibleName('Next nightly run');
+    expect(radios[1]).toHaveAccessibleDescription('No nightly run scheduled. It waits in the queue until you press Run now. Set a schedule');
     expect(radios[0]).toBeChecked();
     expect(screen.getByText('Starts as soon as run 2026-12-24_1000 finishes.')).toBeVisible();
     expect(screen.getByText('No nightly run scheduled. It waits in the queue until you press Run now.')).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Set a schedule' })).toHaveAttribute('href', '#settings');
+    const scheduleLink = screen.getByRole('link', { name: 'Set a schedule' });
+    expect(scheduleLink).toHaveAttribute('href', '#settings');
+    expect(scheduleLink.closest('label')).toBeNull();
+    await user.click(scheduleLink);
+    expect(radios[0]).toBeChecked();
     expect(screen.queryByRole('heading', { name: 'What it waits for' })).not.toBeInTheDocument();
 
     await user.type(await screen.findByLabelText('Prompt text'), '\nUse the latest figures.');

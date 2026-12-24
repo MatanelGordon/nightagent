@@ -345,6 +345,38 @@ describe('Log details', () => {
 });
 
 describe('Logs page frame', () => {
+  it('restores every visible filter after leaving and coming back', async () => {
+    window.history.replaceState(null, '', '#logs');
+    const db = database([]);
+    const page = hooks(db);
+    const engine = { db, page, chat: chat as never };
+    const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs: [] }));
+    const first = render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
+    await screen.findByRole('option', { name: '2026-12-21_2239 (3)' });
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Run' }), '2026-12-21_2239');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Step' }), '2026-12-21_2239/1a-check.md');
+    await user.click(screen.getByRole('button', { name: 'error 1' }));
+    await user.click(screen.getByRole('checkbox', { name: 'step.failed 1' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Search the rows' }), 'message 2');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith({
+      run: '2026-12-21_2239', step: '1a-check.md', levels: ['error'], events: ['step.failed'], text: 'message 2'
+    }));
+    first.unmount();
+
+    window.history.replaceState(null, '', '#runs');
+    window.history.replaceState(null, '', '#logs');
+    render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
+
+    await screen.findByRole('button', { name: 'error 1' });
+    expect(screen.getByRole('combobox', { name: 'Run' })).toHaveValue('2026-12-21_2239');
+    expect(screen.getByRole('combobox', { name: 'Step' })).toHaveValue('2026-12-21_2239/1a-check.md');
+    expect(screen.getByRole('button', { name: 'error 1' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('checkbox', { name: 'step.failed 1' })).toBeChecked();
+    expect(screen.getByRole('searchbox', { name: 'Search the rows' })).toHaveValue('message 2');
+  });
+
   it('wraps the desktop toolbar when Custom dates and actions do not fit', () => {
     const db = database([]);
     const page = hooks(db);

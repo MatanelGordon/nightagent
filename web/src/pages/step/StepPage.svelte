@@ -187,7 +187,7 @@
     <header class="grid gap-y-2 border-b border-line pb-5 desk:grid-cols-[minmax(0,max-content)_minmax(0,1fr)_auto] desk:items-center desk:gap-x-3">
       <h1 class="min-w-0 break-all font-mono text-[18px] font-medium tracking-tight" title={step.name}>{step.name}</h1>
       <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><Status state={stepState(step.status)} /><span class="text-[12px] text-faint">Attempt <span class="font-mono text-muted">{step.attempts}</span>{#if maximumAttempts !== undefined}{' of '}<span class="font-mono text-muted">{maximumAttempts}</span>{/if}</span></p>
-      <div bind:this={actionsElement} class="mt-1 flex flex-wrap items-center gap-1 desk:col-start-3 desk:row-span-3 desk:row-start-1 desk:mt-0 desk:ml-5 desk:self-start">
+      <div bind:this={actionsElement} data-run-actions class="mt-1 flex w-full flex-wrap items-center gap-1 desk:col-start-3 desk:row-span-3 desk:row-start-1 desk:mt-0 desk:ml-5 desk:w-auto desk:self-start">
         {#if finished}
           <div class="inline-flex flex-col items-start"><Button label="Retry" variant={rerunIntent ? 'quiet' : 'primary'} disabled={!!busy || !!removedReason} onclick={() => act('retry')}><Icon name="retry" /></Button><span class="px-2.5 text-[11px] text-faint">{inPlaceTiming}</span></div>
           <div class="inline-flex flex-col items-start"><Button label="Rerun chain from here" variant={rerunIntent ? 'primary' : 'quiet'} disabled={!!busy || !!removedReason} onclick={() => confirmAction = 'rerun'}><Icon name="retry" /></Button><span class="px-2.5 text-[11px] text-faint">{inPlaceTiming}</span></div>

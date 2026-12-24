@@ -58,7 +58,16 @@ describe('notices', () => {
     });
     render(NoticeHost);
 
-    expect(screen.getByRole('region', { name: 'Notices' })).toHaveClass('fixed');
+    expect(screen.getByRole('region', { name: 'Notices' })).toHaveClass(
+      'fixed',
+      'bottom-[calc(5rem+env(safe-area-inset-bottom))]',
+      'left-4',
+      'flex-col-reverse',
+      'overflow-y-auto',
+      'tab:bottom-4',
+      'tab:left-20',
+      'desk:left-[248px]'
+    );
     expect(screen.getByRole('alert')).toHaveTextContent('Could not start');
     expect(screen.getByRole('alert')).toHaveTextContent('Choose a prompt first.');
     expect(screen.getByRole('link', { name: 'Open prompts' })).toHaveAttribute('href', '#prompts');

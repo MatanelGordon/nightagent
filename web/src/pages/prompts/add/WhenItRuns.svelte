@@ -38,9 +38,10 @@
     <legend class="sr-only">When it runs</legend>
     {#each choices as choice}
       {@const id = `run-choice-${choice.value}`}
-      <label class="flex cursor-pointer items-start gap-3 px-4 py-3">
+      <div class="relative flex cursor-pointer items-start gap-3 px-4 py-3">
         <input
-          class="field-radio mt-0.5"
+          id={`${id}-input`}
+          class="field-radio relative z-10 mt-0.5"
           type="radio"
           name="run-choice"
           value={choice.value}
@@ -49,14 +50,14 @@
           on:change={() => onchange(choice.value)}
         />
         <span class="min-w-0">
-          <span class="block text-[13px] font-medium">{choice.label}</span>
+          <label class="block cursor-pointer text-[13px] font-medium after:absolute after:inset-0" for={`${id}-input`}>{choice.label}</label>
           <span id={id} class="mt-0.5 block text-[12px] text-muted">
             {#if choice.value === 'schedule' && !nextStart}
-              No nightly run scheduled. It waits in the queue until you press Run now. <a class="text-accent hover:underline" href="#settings">Set a schedule</a>
+              No nightly run scheduled. It waits in the queue until you press Run now. <a class="relative z-10 text-accent hover:underline" href="#settings">Set a schedule</a>
             {:else}{choice.explanation}{/if}
           </span>
         </span>
-      </label>
+      </div>
     {/each}
   </fieldset>
 </section>

@@ -183,7 +183,7 @@
     {#if error}<div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>{:else}<Empty title="Run unavailable" description="This run could not be found."><a class="btn-quiet" href="#runs">View runs</a></Empty>{/if}
   {:else}
     <header class="flex flex-wrap items-start gap-x-8 gap-y-4 border-b border-line pb-5">
-      <div class="min-w-0 flex-1">
+      <div data-run-summary class="w-full min-w-0 desk:w-auto desk:flex-1">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><h1 bind:this={headingElement} tabindex="-1" class="font-mono text-[18px] font-medium tracking-tight">{run.id}</h1><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /></div>
         <dl class="mt-2.5 flex flex-wrap gap-x-6 gap-y-1.5 text-[12px]">
           <div class="flex gap-1.5"><dt class="text-faint">Started</dt><dd class="text-muted">{formatInstant(run.started)}</dd></div>
@@ -193,7 +193,7 @@
           <div class="flex gap-1.5"><dt class="text-faint">Steps</dt><dd class="text-muted"><span class="font-mono text-fg">{run.steps.filter((step) => isTerminal(step.status)).length}/{run.steps.length}</span> finished</dd></div>
         </dl>
       </div>
-      <div bind:this={actionsElement} class="flex flex-wrap items-start gap-1">
+      <div bind:this={actionsElement} data-run-actions class="flex w-full flex-wrap items-start gap-1 desk:w-auto">
         {#if failed}<div class="inline-flex flex-col items-start"><Button label="Retry failed" variant="primary" disabled={!!busy || !!removedReason} onclick={() => act('retry', () => controlStep(run!.id, failed!.name, 'retry', fetcher))}><Icon name="retry" /></Button><span class="px-2.5 text-[11px] text-faint">{inPlaceTiming}</span></div>{/if}
         <Menu label="Run again" hint={chooseRunTiming} items={runAgainItems} onselect={runAgain} />
         {#if report}<a href={`#night/${encodeURIComponent(run.id)}`} class="btn-quiet"><Icon name="reports" />Open report</a>{/if}

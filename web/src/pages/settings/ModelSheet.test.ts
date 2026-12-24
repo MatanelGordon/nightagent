@@ -50,8 +50,10 @@ describe('the model sheet', () => {
     expect(within(sheet).getByRole('button', { name: 'Replace Token' })).toBeVisible();
     expect(within(sheet).queryByText(/Set by.*TOKEN/i)).toBeNull();
     const report = within(sheet).getByRole('checkbox', { name: /Report generation/ });
+    expect(report).toHaveAccessibleName('Report generation');
+    expect(report).toHaveAccessibleDescription('Set by VLLM_URL');
     expect(report).toBeDisabled();
-    expect(report.closest('label')).toHaveTextContent('Set by VLLM_URL');
+    expect(document.getElementById(report.getAttribute('aria-describedby')!)).toHaveTextContent('Set by VLLM_URL');
   });
 
   it('adds a tested model with the current revision', async () => {
