@@ -87,10 +87,18 @@ module.exports = {
       .fill('http://127.0.0.1:' + t.modelPort);
     await addSheet.getByRole('textbox', {name: 'Model ID', exact: true}).fill('logs-model');
     const add = addSheet.getByRole('button', {name: 'Add model', exact: true});
-    await page.waitForFunction((button) => button.disabled, await add.elementHandle());
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[role="dialog"][aria-label="Add model"] footer .btn-primary')
+          ?.disabled,
+    );
     await addSheet.getByRole('checkbox', {name: 'Logs inquiry', exact: true}).click();
     await addSheet.getByText('Moves Logs inquiry from Default model.', {exact: true}).waitFor();
-    await page.waitForFunction((button) => button.disabled, await add.elementHandle());
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[role="dialog"][aria-label="Add model"] footer .btn-primary')
+          ?.disabled,
+    );
     await addSheet.getByRole('button', {name: 'Test connection', exact: true}).click();
     const connection = addSheet.getByRole('status');
     await connection.getByText('It works', {exact: true}).waitFor();
@@ -110,10 +118,10 @@ module.exports = {
     await page.goto(t.url + '#logs');
     const ask = await openAsk(page);
     await ask.locator('header').getByText('logs-model', {exact: true}).waitFor();
-    const host = ask.locator('.chat-host');
-    await page.waitForFunction(
-      (element) => element.textContent.includes('(logs-model)'),
-      await host.elementHandle(),
+    await page.waitForFunction(() =>
+      document
+        .querySelector('[role="dialog"][aria-label="Ask"] .chat-host')
+        ?.textContent.includes('(logs-model)'),
     );
     await t.sideways(page);
 

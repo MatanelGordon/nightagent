@@ -48,6 +48,7 @@ function defaults(dir, port, modelPort) {
     harness: {command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'], timeout: '8s', night_note: template('night-note.txt'), continue_prompt: template('continue.txt')},
     claude: {settings_wanted: template('claude-settings.json'), settings_prompt: template('claude-settings-merge.txt')},
     report: {url: 'http://127.0.0.1:' + modelPort, model: 'e2e-model', retry_interval: '250ms', map_template: template('map.txt'), reduce_template: template('reduce.txt'), final_template: template('final.txt'), html_template: template('report.html')},
+    logs: {chat_template: template('logs-chat.txt')},
     folders: {share: path.join(dir, 'share')},
     server: {bind: '127.0.0.1', port, base_path: '/night'}
   };

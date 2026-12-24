@@ -6,7 +6,16 @@
     address: string;
     range: import('../engine').LogRange;
   }>();
-  const sharedState = { view: 'list' as 'list' | 'sql', filter: {} as import('../engine').LogFilter };
+  type ControlState = { view: 'list' | 'sql'; filter: import('../engine').LogFilter };
+  const controlStates = new WeakMap<object, ControlState>();
+
+  function controlStateFor(engine: object): ControlState {
+    const found = controlStates.get(engine);
+    if (found) return found;
+    const created: ControlState = { view: 'list', filter: {} };
+    controlStates.set(engine, created);
+    return created;
+  }
 
   function sharedEngineFactory(_options?: Parameters<typeof createLogsEngine>[0]) {
     return sharedEngine;
@@ -47,6 +56,7 @@
 
   const engine = engineFactory({ fetcher, baseURI: window.location.href });
   const sharesEngine = engineFactory === sharedEngineFactory;
+  const controlState = controlStateFor(engine);
   const { db, page, chat } = engine;
   const EMPTY_COUNTS: CountsResult = { levels: {}, events: {}, runs: {}, steps: {}, sources: {}, total: 0 };
   const DAY = 86_400_000;
@@ -55,7 +65,7 @@
   let dbState = { ...db.state };
   let counts = EMPTY_COUNTS;
   let logRoute = parseHash(window.location.hash);
-  let filter: LogFilter = sharesEngine ? sharedState.filter : {};
+  let filter: LogFilter = controlState.filter;
   let selected: LogRow | null = null;
   // sourceIDs is null until a row with a source is opened, and when the sources cannot be read.
   let sourceIDs: string[] | null = null;
@@ -64,7 +74,7 @@
   let error = '';
   let note = '';
   let actionNote = '';
-  let view: 'list' | 'sql' = sharesEngine ? sharedState.view : 'list';
+  let view: 'list' | 'sql' = controlState.view;
   let askOpen = false;
   let following = false;
   let followTimer: number | undefined;
@@ -110,8 +120,8 @@
   $: emptyDescription = !dbState.rows && Number.isFinite(newest) ? `The newest record is from ${shortTime(newest, zone, true)}.` : '';
   $: emptyAction = dbState.rows ? problemsOnly ? 'Show everything' : 'Clear filters' : Number.isFinite(newest) ? 'Load around it' : '';
   $: selectedOutputNote = outputStatus(selected, stepOutputs, selectedStepKey, selectedStepSession, zone).message;
-  $: if (sharesEngine) sharedState.view = view;
-  $: if (sharesEngine) sharedState.filter = filter;
+  $: controlState.view = view;
+  $: controlState.filter = filter;
 
   const options = () => ({ fetcher, baseURI: window.location.href });
   const isTime = (value?: string) => Boolean(value && !value.startsWith('0001-') && Number.isFinite(Date.parse(value)));

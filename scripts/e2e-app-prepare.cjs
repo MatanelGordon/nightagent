@@ -365,7 +365,7 @@ async function main() {
     const connection = modelSheet.getByRole('status');
     await connection.getByText('It works', {exact: true}).waitFor();
     await connection.getByText(/The model answered successfully/).waitFor();
-    await modelSheet.getByRole('button', {name: 'Close'}).click();
+    await modelSheet.getByRole('button', {name: 'Close', exact: true}).click();
     await section('Server').click();
     const portField = page.getByRole('spinbutton', {name: 'Port', exact: true});
     const savedPort = await portField.inputValue();

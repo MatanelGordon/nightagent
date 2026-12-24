@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import type { CountsResult, LogFilter } from '../engine';
   import { shortTime } from './time';
@@ -72,6 +72,10 @@
   }
 
   onDestroy(cancelSearch);
+  onMount(() => {
+    searchFocused = false;
+    searchText = value.text || '';
+  });
   $: problems = (counts.levels.error || 0) + (counts.levels.warn || 0);
   $: active = Object.keys(tidy(value)).length > 0;
   $: selectedRun = value.run || '';

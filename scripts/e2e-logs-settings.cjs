@@ -62,12 +62,19 @@ async function sectionsAndLogs(t, width) {
     }
     await t.sideways(page);
   }
+  await section('Schedule').click();
+  const helpButton = page.locator('#panel-schedule').getByRole('button', {name:/^About /}).first();
+  const helpTitle = (await helpButton.getAttribute('aria-label')).replace(/^About /, '');
+  await helpButton.click();
+  const helpDialog = page.getByRole('dialog', {name:helpTitle, exact:true});
+  await helpDialog.waitFor();
+  const helpText = (await helpDialog.innerText()).trim();
+  const metadata = await readFile(t.root + '/web/src/pages/settings/metadata.ts', 'utf8');
+  assert.ok(metadata.includes(`'${helpText}'`), 'the shown help text is not in settings metadata');
+  await page.keyboard.press('Escape');
+  await helpDialog.waitFor({state:'detached'});
   await section('Logs').click();
   assert.deepEqual(await page.locator('[data-key]:visible').evaluateAll(inputs => inputs.map(input => input.dataset.key)), LOG_KEYS);
-  await page.getByRole('button', {name:'About Level'}).click();
-  await page.getByRole('dialog', {name:'Level'}).waitFor();
-  await page.keyboard.press('Escape');
-  assert.equal(await page.getByRole('dialog', {name:'Level'}).count(), 0);
   await section('Folders').click();
   assert.ok(await field('folders.logs').isVisible(), 'the Folders section has no log folder');
   const shown = await values(t);
