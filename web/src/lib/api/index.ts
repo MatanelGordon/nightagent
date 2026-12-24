@@ -37,6 +37,10 @@ type BaseOptions = {
   signal?: AbortSignal;
 };
 
+export type ResponseOptions = BaseOptions & RequestInit & {
+  ignoreFailure?: (response: Response) => boolean | Promise<boolean>;
+};
+
 export type JSONOptions = BaseOptions & {
   method?: string;
   body?: unknown;
@@ -66,8 +70,29 @@ async function errorFor(response: Response): Promise<APIError> {
   return new APIError(message, response, code);
 }
 
-async function request(endpoint: string, options: BaseOptions & RequestInit): Promise<Response> {
-  const { baseURI, fetcher = fetch, ...init } = options;
+const isUILogPath = (path: string) => /(?:^|\/)logs\/ui\/?$/.test(path);
+
+function watchBody(response: Response, failed: () => void): Response {
+  if (!response.body) return response;
+  const reader = response.body.getReader();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      } catch (error) {
+        failed();
+        controller.error(error);
+      }
+    },
+    cancel(reason) { return reader.cancel(reason); }
+  });
+  return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+}
+
+export async function requestResponse(endpoint: string, options: ResponseOptions = {}): Promise<Response> {
+  const { baseURI, fetcher = fetch, ignoreFailure, ...init } = options;
   const url = apiURL(endpoint, baseURI);
   const method = (init.method || 'GET').toUpperCase();
   const path = new URL(url).pathname;
@@ -78,7 +103,7 @@ async function request(endpoint: string, options: BaseOptions & RequestInit): Pr
     const aborted = init.signal?.aborted || (
       typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
     );
-    if (!aborted) {
+    if (!aborted && !isUILogPath(path)) {
       reportRequestFailed({
         method, path, status: 0,
         message: 'The request did not reach NightAgent. Check the connection and try again.'
@@ -86,11 +111,21 @@ async function request(endpoint: string, options: BaseOptions & RequestInit): Pr
     }
     throw error;
   }
-  if (!response.ok) {
+  if (!response.ok && !isUILogPath(path) && !await ignoreFailure?.(response.clone())) {
     const error = await errorFor(response);
     if (!init.signal?.aborted) reportRequestFailed({ method, path, status: response.status, message: error.message });
-    throw error;
   }
+  if (!response.ok || isUILogPath(path)) return response;
+  return watchBody(response, () => {
+    if (!init.signal?.aborted) reportRequestFailed({
+      method, path, status: 0, message: 'The response stopped before it finished. Check the connection and try again.'
+    });
+  });
+}
+
+async function request(endpoint: string, options: ResponseOptions): Promise<Response> {
+  const response = await requestResponse(endpoint, options);
+  if (!response.ok) throw await errorFor(response);
   return response;
 }
 

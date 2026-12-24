@@ -17,7 +17,7 @@
 const assert = require('node:assert/strict');
 const {helpers, settings} = require('./e2e-logs-chat.cjs');
 
-const {madeNight, chatPage, ask, lastEntry, one, modelCalls, withinLimit, WHY, RUN, FAILED, CALLS, sleep} = helpers;
+const {madeNight, chatPage, ask, lastEntry, one, modelCalls, withinLimit, WHY, RUN, FAILED, CALLS} = helpers;
 const BUSY = 'Another question is being answered. Try again in a moment.';
 const CHAT = url => url.pathname.endsWith('/api/logs/chat');
 const only = new Set((process.env.CHAT_CALLS_ONLY || '').split(',').filter(Boolean));
@@ -242,8 +242,7 @@ async function suggestions(t, night) {
   await page.route(url => url.pathname.endsWith('/api/logs/range') && url.searchParams.get('from').startsWith('2020-'), route =>
     route.fulfill({status: 200, contentType: 'application/x-ndjson', body: JSON.stringify({state: {runs: [], steps: []}}) + '\n' + JSON.stringify({end: true, rows: 0, damaged: 0, last: []}) + '\n'}));
   await page.evaluate(() => logsPage.load({from: Date.parse('2020-01-01T00:00:00Z'), to: Date.parse('2020-01-02T00:00:00Z'), app: true, steps: [], allSteps: false}));
-  await page.waitForFunction(() => !logsDB.state.loading && logsDB.state.rows === 0);
-  await sleep(300);
+  await page.waitForFunction(() => !logsDB.state.loading && logsDB.state.rows === 0 && !document.querySelector('.chat-suggestion'));
   assert.equal(await page.locator('.chat-suggestion').count(), 0, 'the suggestions of the old range stay');
   await page.close();
 }
@@ -341,12 +340,13 @@ async function twoTabs(t, width, night) {
   const second = await chatPage(t, width, night);
   await ask(first, 'SLOW, take your time', {wait: false});
   await first.waitForFunction(() => document.querySelector('.chat-step summary span:last-child')?.textContent.startsWith('Looked over'));
-  await sleep(300);
+  if (first.chat.requests.length < 2) await first.waitForEvent('request', {predicate: request => request.url().endsWith('/api/logs/chat')});
   const {entry} = await ask(second, WHY);
   assert.equal(entry.problem, 'Another question is being answered. Try again in a moment.');
   assert.ok(second.chat.statuses.filter(status => status === 409).length >= 10);
+  const statuses = second.chat.statuses.length;
   const waiting = ask(second, WHY);
-  await sleep(2500);
+  if (second.chat.statuses.length === statuses) await second.waitForEvent('response', {predicate: response => response.url().endsWith('/api/logs/chat') && response.status() === 409});
   await first.locator('[data-chat="stop"]').click();
   const {entry: after} = await waiting;
   assert.match(after.answer, /The step failed because/);

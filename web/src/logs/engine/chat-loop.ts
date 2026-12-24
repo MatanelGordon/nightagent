@@ -1,4 +1,4 @@
-import { apiURL } from '../../lib/api';
+import { requestResponse } from '../../lib/api';
 import { asData, build, cut, number, oneLine, overviewText, QUESTION_CHARS, room, tableResult, textResult, TOKENS,
   tokensOf, type BudgetQuestion, type ChatHistory, type ChatResult, type ChatWork } from './chat-budget';
 import type { ChatLimits, ChatView, Fetcher, LogsDB, LogsPageHooks } from './types';
@@ -18,6 +18,7 @@ const TABLES = 'logs(id, ts, time, level, event, area, run, step, session, sched
   'steps(run, step, chain, status, attempts, waits, started, finished, harness, branch, report, note, session)\n' +
   'events(name, level, area, meaning, hint, fields)';
 const BUSY = 'Another question is being answered. Try again in a moment.';
+const NO_MODEL = 'Choose a model for Logs inquiry in Settings › LLM models.';
 export const NEW_RANGE = 'A new range was chosen, so this question ended.';
 const NO_CALLS = 'No calls are left. Answer from what you have, and say so.';
 
@@ -174,8 +175,10 @@ export function createChatLoop(options: ChatLoopOptions) {
       const started = now();
       let response: Response;
       try {
-        response = await until(q, fetcher(apiURL('logs/chat', options.baseURI), { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(built.body), signal: q.controller.signal, cache: 'no-store' }));
+        response = await until(q, requestResponse('logs/chat', { fetcher, baseURI: options.baseURI, method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(built.body), signal: q.controller.signal, cache: 'no-store',
+          ignoreFailure: async failed => failed.status === 503
+            && ((await failed.json().catch(() => ({}))) as { error?: string }).error === NO_MODEL }));
       } catch (error) {
         alive(q);
         throw new Ended(`NightAgent cannot be reached: ${(error as Error).message}`);

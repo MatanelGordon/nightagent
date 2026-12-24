@@ -271,7 +271,7 @@ ROOT
 Expect `OK harness executable (claude)`, then the two commands that NightAgent will run, then only `OK` lines, and one line about Claude settings (`OK Claude settings PATH`, or `NOTE` when the service account has none yet). The name in brackets is the file name of the configured program, so a wrapper shows its own name.
 
 - A `WARN` about flags after `--` does not block you. Step 8 fixes it.
-- `vLLM URL is unset` is fine if the user does not use generated reports.
+- `No model is assigned to Report generation. Reports will remain queued.` is fine if the user does not use generated reports.
 - A `FAIL` that step 3 did not show blocks you. Nothing is installed yet, so fix the cause first. `FAIL Claude settings` or a file that the service account cannot use is new: the `doctor` of the old and the middle release did not look. The message says how to fix it. `FAIL logs writable` is new in 0.2.0: the service account cannot write `share/logs`. Give that folder to it like the rest of the share.
 - `NOTE: the user edited the service file`: the installer keeps that file and writes the standard one to `/opt/nightagent/nightagent.service.new`. `as-service` already uses its variables. If the edit changes `WorkingDirectory` or `ExecStart`, put the same change into `as-service` and run this block again.
 

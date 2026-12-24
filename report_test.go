@@ -115,6 +115,27 @@ func TestReportStatusOverridesHarnessWarning(t *testing.T) {
 	}
 }
 
+func TestReportDoneAttentionPreservesActionableStderr(t *testing.T) {
+	const approval = "Approval required before production deployment"
+	const warningApproval = "Warning: Approval required before production deployment"
+	const humanCheck = "Deprecated workflow; run the required human check before release"
+	data := summary{Title: approval, NeedsAttention: []string{approval, warningApproval, humanCheck}}
+	got := reportSummary("done", data, []string{approval, warningApproval, humanCheck})
+	if got.Title != approval || !same(got.NeedsAttention, data.NeedsAttention) {
+		t.Fatalf("actionable stderr was removed: title %q, attention %v", got.Title, got.NeedsAttention)
+	}
+}
+
+func TestReportDoneAttentionSuppressesHarnessDiagnostics(t *testing.T) {
+	const tagged = `[claude-code:unrecognized_model] {"model":"qwen/qwen3.8-27b"}`
+	warnings := []string{tagged, "Warning: fallback was used", "deprecated: old flag", "npm WARN deprecated"}
+	data := summary{Title: tagged, NeedsAttention: append([]string(nil), warnings...)}
+	got := reportSummary("done", data, warnings)
+	if got.Title != "Completed work" || !same(got.NeedsAttention, []string{"npm WARN deprecated"}) {
+		t.Fatalf("diagnostic suppression = title %q, attention %v", got.Title, got.NeedsAttention)
+	}
+}
+
 func TestHumanDuration(t *testing.T) {
 	for _, test := range []struct {
 		name string

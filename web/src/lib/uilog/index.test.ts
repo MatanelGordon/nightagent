@@ -104,17 +104,38 @@ describe('UI log', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it('captures uncaught errors and safe unhandled rejections', async () => {
-    window.dispatchEvent(new ErrorEvent('error', { message: 'uncaught failed' }));
+  it('captures uncaught errors and safe unhandled rejections without page values', async () => {
+    const field = document.createElement('textarea');
+    field.value = 'private form value';
+    document.body.append(field);
+    const uncaught = new Error('private form value');
+    uncaught.stack = 'Error: private form value\n    at submit (https://example.com/src/forms.ts?session=private:42:7)';
+    window.dispatchEvent(new ErrorEvent('error', { error: uncaught, message: uncaught.message }));
     const rejection = new Event('unhandledrejection') as PromiseRejectionEvent;
-    Object.defineProperty(rejection, 'reason', { value: { prompt: 'private prompt' } });
+    const rejected = new Error('private prompt text');
+    rejected.stack = 'Error: private prompt text\n    at ask (https://example.com/src/ask.ts?answer=private:18:2)';
+    Object.defineProperty(rejection, 'reason', { value: rejected });
     window.dispatchEvent(rejection);
     await vi.advanceTimersByTimeAsync(2000);
     expect(sent().entries).toEqual([
-      { event: 'ui.error', message: 'uncaught failed', page: '#runs' },
-      { event: 'ui.error', message: 'An unhandled promise was rejected.', page: '#runs' }
+      { event: 'ui.error', message: 'Error at forms.ts:42', page: '#runs' },
+      { event: 'ui.error', message: 'Error at ask.ts:18', page: '#runs' }
     ]);
-    expect(JSON.stringify(sent())).not.toContain('private prompt');
+    expect(JSON.stringify(sent())).not.toMatch(/private|session|answer|prompt|form value/i);
+    field.remove();
+  });
+
+  it.each([TypeError, ReferenceError, RangeError])('drops a %s diagnostic that contains a page value', async (Kind) => {
+    const field = document.createElement('input');
+    field.value = 'private field value';
+    document.body.append(field);
+    const error = new Kind(`Browser failed near ${field.value}`);
+    error.stack = `${error.name}: ${error.message}\n    at update (https://example.com/src/page.ts?token=private:27:4)`;
+    window.dispatchEvent(new ErrorEvent('error', { error, message: error.message }));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(sent().entries[0]).toEqual({ event: 'ui.error', message: `${error.name} at page.ts:27`, page: '#runs' });
+    expect(JSON.stringify(sent())).not.toContain(field.value);
+    field.remove();
   });
 
   it('flushes queued entries on pagehide', async () => {
