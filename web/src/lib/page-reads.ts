@@ -1,4 +1,5 @@
 import { READ_TIMEOUT, requestJSON } from './api';
+import { call as queueCall } from './queue/client';
 import type { QueueState } from './queue/types';
 import type { Fetcher, RunsResponse, StatusResponse as DefaultStatusResponse } from './timeline/run-data';
 
@@ -15,5 +16,5 @@ export function readRuns(cursor = '', fetcher?: Fetcher) {
 }
 
 export function readQueue(fetcher?: Fetcher) {
-  return requestJSON<QueueState>('queue', options(fetcher));
+  return queueCall<QueueState>('queue', options(fetcher));
 }

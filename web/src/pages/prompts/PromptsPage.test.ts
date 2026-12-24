@@ -86,6 +86,22 @@ describe('PromptsPage', () => {
     await waitFor(() => expect(location.hash).toBe('#prompts/history'));
   });
 
+  it('explains how to recover when the queue is unavailable', async () => {
+    const normal = mockAPI();
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/queue') && (init?.method ?? 'GET') === 'GET') {
+        return json({ error: 'The queue could not be read.', code: 'queue_unavailable', retryable: true }, 503);
+      }
+      return normal(input, init);
+    });
+
+    render(PromptsPage, { props: { poll: false } });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The queue could not be read. Fix the problem and restart NightAgent.'
+    );
+  });
+
   it('dry-runs every chain choice before scheduling a waiting file', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
