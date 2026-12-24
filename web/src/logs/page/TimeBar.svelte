@@ -82,7 +82,7 @@
   }
 </script>
 
-<div data-area="range" class="grid w-full grid-cols-3 gap-px rounded-ctl border border-line-strong bg-line tab:grid-cols-[minmax(0,1fr)_auto] desk:flex desk:w-auto" role="group" aria-label="Time range and sources">
+<div data-area="range" class="grid w-full grid-cols-3 gap-px rounded-ctl border border-line-strong bg-line tab:grid-cols-[minmax(0,1fr)_auto] desk:w-auto desk:shrink-0 desk:flex" role="group" aria-label="Time range and sources">
   <label class="sr-only" for="logs-range">Range</label>
   <span class="relative col-span-3 min-w-44 tab:col-span-1">
     <Icon name="calendar" size="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted" />
@@ -105,4 +105,4 @@
   </div>
   {#if loading}<button type="button" class="col-span-3 h-11 bg-ink-950 px-3 font-medium text-warn hover:bg-ink-800 tab:col-span-2 tab:h-9 desk:col-span-1" on:click={onstop}>Stop</button>{/if}
 </div>
-<p id="logs-range-said" class="w-full text-[12px] text-bad" role={validation ? 'alert' : undefined}>{validation}</p>
+<p id="logs-range-said" class="order-last w-full basis-full shrink-0 text-[12px] text-bad" class:hidden={!validation} role={validation ? 'alert' : undefined}>{validation}</p>

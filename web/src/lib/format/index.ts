@@ -10,6 +10,8 @@ const MONTH_NUMBER: Record<string, string> = {
   Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06',
   Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12'
 };
+const DATE_TIME_FORMATS = new Map<string, Intl.DateTimeFormat>();
+const INVALID_TIME_ZONES = new Set<string>();
 
 function dateFor(value: TimeValue): Date | null {
   if (value === null || value === undefined || value === '') return null;
@@ -52,15 +54,34 @@ export function clock(value: TimeValue, options: { seconds?: boolean } = {}): st
   return `${parts.hour}:${parts.minute}${options.seconds ? `:${parts.second}` : ''}`;
 }
 
-function partsFor(date: Date, timeZone?: string): DateTimeParts {
-  let parts: DateTimeParts;
-  try {
-    parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { ...DATE_TIME_OPTIONS, timeZone })
-      .formatToParts(date).map(({ type, value }) => [type, value]));
-  } catch {
-    parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', DATE_TIME_OPTIONS)
-      .formatToParts(date).map(({ type, value }) => [type, value]));
+function browserFormatter(): Intl.DateTimeFormat {
+  const key = `browser:${new Date(0).toString()}`;
+  let formatter = DATE_TIME_FORMATS.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', DATE_TIME_OPTIONS);
+    DATE_TIME_FORMATS.set(key, formatter);
   }
+  return formatter;
+}
+
+function formatterFor(timeZone?: string): Intl.DateTimeFormat {
+  if (!timeZone || INVALID_TIME_ZONES.has(timeZone)) return browserFormatter();
+  const key = `zone:${timeZone}`;
+  const cached = DATE_TIME_FORMATS.get(key);
+  if (cached) return cached;
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', { ...DATE_TIME_OPTIONS, timeZone });
+    DATE_TIME_FORMATS.set(key, formatter);
+    return formatter;
+  } catch {
+    INVALID_TIME_ZONES.add(timeZone);
+    return browserFormatter();
+  }
+}
+
+function partsFor(date: Date, timeZone?: string): DateTimeParts {
+  const parts = Object.fromEntries(formatterFor(timeZone)
+    .formatToParts(date).map(({ type, value }) => [type, value]));
   return { ...parts, monthName: parts.month, month: MONTH_NUMBER[parts.month] };
 }
 

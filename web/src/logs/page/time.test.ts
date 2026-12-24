@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clockTime, partsOf, shortTime, wallOf } from './time';
 
 const NativeDateTimeFormat = Intl.DateTimeFormat;
 
@@ -11,11 +10,13 @@ function useBrowserLanguage(language: string) {
   });
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.resetModules(); });
 
 describe('Logs time formatting', () => {
-  it.each(['en-US', 'de-DE'])('keeps day-first 24-hour text and milliseconds in a %s browser', (language) => {
+  it.each(['en-US', 'de-DE'])('keeps day-first 24-hour text and milliseconds in a %s browser', async (language) => {
+    vi.resetModules();
     useBrowserLanguage(language);
+    const { clockTime, shortTime, wallOf } = await import('./time');
     const value = '2026-12-24T16:03:38.893Z';
 
     expect(shortTime(value, 'UTC')).toBe('24 Dec 16:03');
@@ -26,8 +27,10 @@ describe('Logs time formatting', () => {
     expect(wallOf('2026-09-07T06:05:00Z', 'UTC')).toBe('2026-09-07T06:05');
   });
 
-  it.each(['en-US', 'de-DE'])('shows midnight as 00:00 in a %s browser', (language) => {
+  it.each(['en-US', 'de-DE'])('shows midnight as 00:00 in a %s browser', async (language) => {
+    vi.resetModules();
     useBrowserLanguage(language);
+    const { clockTime, partsOf, shortTime } = await import('./time');
     const value = '2026-12-24T00:00:05.007Z';
 
     expect(shortTime(value, 'UTC', true)).toBe('24 Dec 00:00:05');

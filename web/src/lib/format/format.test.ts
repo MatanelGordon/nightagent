@@ -11,7 +11,7 @@ function useBrowserLanguage(language: string) {
   });
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.resetModules(); });
 
 describe('shared formatting', () => {
   it.each([
@@ -40,8 +40,10 @@ describe('shared formatting', () => {
     expect(elapsed()).toBe('—');
   });
 
-  it.each(['en-US', 'de-DE'])('uses one 24-hour, day-first format in a %s browser', (language) => {
+  it.each(['en-US', 'de-DE'])('uses one 24-hour, day-first format in a %s browser', async (language) => {
+    vi.resetModules();
     useBrowserLanguage(language);
+    const { clock, formatClock, formatInstant, instant, nightly } = await import('./index');
     const value = new Date(2026, 11, 24, 16, 2, 5);
 
     expect(clock(value)).toBe('16:02');
@@ -53,8 +55,10 @@ describe('shared formatting', () => {
     expect(formatInstant(value)).toBe(instant(value));
   });
 
-  it.each(['en-US', 'de-DE'])('shows midnight as 00:00 in a %s browser', (language) => {
+  it.each(['en-US', 'de-DE'])('shows midnight as 00:00 in a %s browser', async (language) => {
+    vi.resetModules();
     useBrowserLanguage(language);
+    const { clock, instant, nightly } = await import('./index');
     const midnight = new Date(2026, 11, 24, 0, 0, 5);
 
     expect(clock(midnight)).toBe('00:00');
@@ -76,6 +80,40 @@ describe('shared formatting', () => {
     expect(nightly(value, { timeZone })).toBe('Mon 28 Dec 11:00');
     expect(instant(value, { timeZone: 'Unknown/Zone' })).toBe(instant(value));
     expect(nightly(value, { timeZone: 'Unknown/Zone' })).toBe(nightly(value));
+  });
+
+  it('builds one formatter for 1,000 values in one zone', async () => {
+    vi.resetModules();
+    const format = vi.spyOn(Intl, 'DateTimeFormat');
+    const { dateTimeParts } = await import('./index');
+
+    for (let value = 0; value < 1_000; value++) dateTimeParts(value, { timeZone: 'UTC' });
+
+    expect(format).toHaveBeenCalledOnce();
+  });
+
+  it('reuses the browser-zone formatter until the browser zone changes', async () => {
+    vi.resetModules();
+    const format = vi.spyOn(Intl, 'DateTimeFormat');
+    const localZone = vi.spyOn(Date.prototype, 'toString').mockReturnValue('browser-zone-one');
+    const { dateTimeParts } = await import('./index');
+
+    dateTimeParts(0);
+    dateTimeParts(1);
+    localZone.mockReturnValue('browser-zone-two');
+    dateTimeParts(2);
+
+    expect(format).toHaveBeenCalledTimes(2);
+  });
+
+  it('remembers the browser fallback for an invalid zone', async () => {
+    vi.resetModules();
+    const format = vi.spyOn(Intl, 'DateTimeFormat');
+    const { dateTimeParts } = await import('./index');
+
+    for (let value = 0; value < 1_000; value++) dateTimeParts(value, { timeZone: 'Unknown/Zone' });
+
+    expect(format).toHaveBeenCalledTimes(2);
   });
 
   it('describes past and future times relative to a fixed instant', () => {
