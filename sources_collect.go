@@ -14,6 +14,10 @@ import (
 
 const maxSourcePrompts = 10000
 
+// collectGrace is how long after its own time limit a source may still answer.
+// One on a file server that went away can block for good. Tests shorten it.
+var collectGrace = 6 * time.Second
+
 type sourceCollection struct {
 	source   source
 	lease    sourceLease
@@ -58,7 +62,9 @@ func (e *engine) collectStart(by string, releaseLock bool) (*collectedStart, err
 			continue
 		}
 		selected = append(selected, src)
-		if kind, ok := sourceKindNamed(config.Kind); ok && kind.Remote {
+		// Only the inbox of NightAgent's own share is known to be near. The folder
+		// of any other source can be on a slow file server.
+		if config.ID != defaultSourceID {
 			remote = true
 		}
 	}
@@ -74,14 +80,8 @@ func (e *engine) collectStart(by string, releaseLock bool) (*collectedStart, err
 	if err != nil {
 		return nil, err
 	}
-	committed := map[string]bool{}
-	for _, r := range e.runs {
-		if r.Token != "" {
-			committed[r.Token] = true
-		}
-	}
+	took := committedPrompts(e.runs)
 	holds := sourceQueueHolds(e.queue)
-	start := sourceStart{Token: token, Instance: instance, Committed: committed, Trigger: by}
 	result := &collectedStart{token: token, remote: remote, items: make([]*sourceCollection, len(selected))}
 	e.startToken = token
 
@@ -97,10 +97,18 @@ func (e *engine) collectStart(by string, releaseLock bool) (*collectedStart, err
 	}
 	var group sync.WaitGroup
 	for i, src := range selected {
+		start := sourceStart{Token: token, Instance: instance, Committed: map[string]bool{}, Took: map[string]map[string]bool{}, Trigger: by}
+		for runToken, names := range took[canonicalWaitingSource(src.Config().ID)] {
+			start.Committed[runToken], start.Took[runToken] = true, names
+		}
 		group.Add(1)
 		go func(index int, item source) {
 			defer group.Done()
-			result.items[index] = e.collectSource(item, start, holds, s)
+			if released {
+				result.items[index] = e.collectWithin(item, start, holds, s)
+			} else {
+				result.items[index] = e.collectSource(item, start, holds, s)
+			}
 		}(i, src)
 	}
 	group.Wait()
@@ -161,6 +169,56 @@ func (e *engine) collectStart(by string, releaseLock bool) (*collectedStart, err
 		}
 	}
 	return result, nil
+}
+
+// committedPrompts are the prompts that the runs took, by source and by the
+// token of the run.
+func committedPrompts(runs []*run) map[string]map[string]map[string]bool {
+	took := map[string]map[string]map[string]bool{}
+	for _, r := range runs {
+		if r.Token == "" {
+			continue
+		}
+		for _, p := range r.Steps {
+			id := canonicalWaitingSource(p.Source)
+			if took[id] == nil {
+				took[id] = map[string]map[string]bool{}
+			}
+			if took[id][r.Token] == nil {
+				took[id][r.Token] = map[string]bool{}
+			}
+			took[id][r.Token][p.sourceFile()] = true
+		}
+	}
+	return took
+}
+
+// byNameSources says whether a start collects prompts from any source.
+func (e *engine) byNameSources() bool {
+	for _, src := range e.currentSources().list {
+		if config := src.Config(); config.Enabled && config.ScheduleByName {
+			return true
+		}
+	}
+	return false
+}
+
+// collectWithin is collectSource for a source that may never answer. What such
+// a source still takes after it was given up is released again.
+func (e *engine) collectWithin(src source, start sourceStart, holds map[sourceHold]sourceHoldState, s *settings) *sourceCollection {
+	given := &sourceCollection{source: src, started: sourceUseNow(), finished: true}
+	collected := make(chan *sourceCollection, 1)
+	go func() { collected <- e.collectSource(src, start, holds, s) }()
+	timer := time.NewTimer(src.Config().Timeout + collectGrace)
+	defer timer.Stop()
+	select {
+	case item := <-collected:
+		return item
+	case <-timer.C:
+		go func() { (<-collected).release() }()
+		given.skip("timeout", "", context.DeadlineExceeded)
+		return given
+	}
 }
 
 func sourceQueueHolds(queue *queueState) map[sourceHold]sourceHoldState {
@@ -460,6 +518,51 @@ func sourceFailureReason(err error) string {
 	return "unavailable"
 }
 
+// abandonStart leaves every claim as a crash would. It is for a run whose
+// run.json exists although saving it failed: releasing the claims would run the
+// prompts again after the restart, and only the restart knows that the run stayed.
+func (e *engine) abandonStart(collected *collectedStart) {
+	for _, item := range collected.items {
+		if item == nil || item.finished {
+			continue
+		}
+		if leased, ok := item.source.(interface{ abandon(sourceLease) }); ok {
+			leased.abandon(item.lease)
+		}
+		item.finished = true
+		if item.staging != "" {
+			_ = os.RemoveAll(item.staging)
+		}
+	}
+}
+
+// finishSource ends the lease of one source. With patience it goes on without a
+// source that does not answer, whose claims the next start settles.
+func finishSource(item *sourceCollection, committed, patience bool) []sourceLeft {
+	finish := func() []sourceLeft {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return item.source.Finish(ctx, item.lease, committed, item.taken)
+	}
+	if !patience {
+		return finish()
+	}
+	finished := make(chan []sourceLeft, 1)
+	go func() { finished <- finish() }()
+	timer := time.NewTimer(5*time.Second + collectGrace)
+	defer timer.Stop()
+	select {
+	case left := <-finished:
+		return left
+	case <-timer.C:
+		left := make([]sourceLeft, 0, len(item.taken))
+		for _, entry := range item.taken {
+			left = append(left, sourceLeft{Name: entry.Name, Why: "unreachable", Err: context.DeadlineExceeded})
+		}
+		return left
+	}
+}
+
 func (e *engine) finishStart(collected *collectedStart, committed bool, releaseLock bool) map[string][]sourceLeft {
 	left := map[string][]sourceLeft{}
 	if collected == nil {
@@ -478,9 +581,7 @@ func (e *engine) finishStart(collected *collectedStart, committed bool, releaseL
 		group.Add(1)
 		go func(current *sourceCollection) {
 			defer group.Done()
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			remaining := current.source.Finish(ctx, current.lease, committed && !current.dropped && current.reason == "", current.taken)
-			cancel()
+			remaining := finishSource(current, committed && !current.dropped && current.reason == "", collected.remote && releaseLock)
 			current.finished = true
 			if current.staging != "" {
 				_ = os.RemoveAll(current.staging)

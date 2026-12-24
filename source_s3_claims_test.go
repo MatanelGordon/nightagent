@@ -150,3 +150,40 @@ func TestS3ClaimSharedFiles(t *testing.T) {
 		t.Fatalf("objects = %s", got)
 	}
 }
+
+// A start can give back a prompt and still run the others of the same source.
+// When the claim of the one it gave back stays, it has the token of that run.
+func TestS3ClaimGivenBackIsNotRemoved(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	fake := newFakeS3(t)
+	src := testS3Source(t, fake)
+	src.client.backoff = func(time.Duration) {}
+	fake.put("team/inbox/1a-ran.md", "Ran")
+	fake.put("team/inbox/1b-given-back.md", "Given back")
+	entries := readAll(t, ctx, src)
+	lease, lost := claimAll(t, ctx, src, "one", "instance", entries)
+	if len(entries) != 2 || len(lost) != 0 {
+		t.Fatalf("entries = %+v, lost = %+v", entries, lost)
+	}
+	kept := src.claimKey(entries[1])
+	fake.mu.Lock()
+	fake.failures["DELETE "+kept] = 100
+	fake.mu.Unlock()
+	if left := src.Finish(ctx, lease, false, entries[1:]); len(left) != 1 || left[0].Why != "claim_kept" {
+		t.Fatalf("left = %+v, want a claim that stays", left)
+	}
+	fake.mu.Lock()
+	delete(fake.failures, "DELETE "+kept)
+	fake.mu.Unlock()
+
+	_, err := src.Begin(ctx, sourceStart{Token: "two", Instance: "instance",
+		Committed: map[string]bool{"one": true}, Took: map[string]map[string]bool{"one": {"1a-ran.md": true}}})
+	must(t, err)
+	if keys := fake.keys("team/"); !slices.Equal(keys, []string{"team/inbox/1b-given-back.md"}) {
+		t.Fatalf("objects = %q, want only the prompt that did not run", keys)
+	}
+	if free := readAll(t, ctx, src); len(free) != 1 {
+		t.Fatalf("free = %+v", free)
+	}
+}

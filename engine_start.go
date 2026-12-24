@@ -42,6 +42,8 @@ type startError struct {
 	File     string   // the prompt with the mistake, for invalid_prompt
 	Leftover []string // folders of the failed start that could not be removed
 	Waiting  int      // waiting Markdown files, when by-name scheduling is off
+	Busy     bool     // for run_active: no run is active, and a moment later the start can work
+	Written  bool     // the run could not be saved well, but its run.json exists
 	Err      error
 }
 
@@ -53,24 +55,42 @@ func (e *startError) Unwrap() error { return e.Err }
 // blocks a manual start. The nightly snapshot waits behind a recurring run and
 // behind a rerun.
 func (e *engine) trigger(by string, now time.Time) (*run, error) {
-	active := e.slotOwner()
-	if by == "schedule" {
-		active = e.unfinishedInbox()
-	}
-	if active != nil || e.startToken != "" {
-		message := "a run is already active"
-		if active == nil {
-			message = "a start is already collecting prompts"
-		}
-		err := &startError{Reason: "run_active", Err: errors.New(message)}
-		e.noteStartError(by, err)
-		return nil, err
-	}
-	r, err := e.startInbox(now, by, true, true)
+	r, err := e.triggerOnce(by, now, false)
 	if err != nil {
 		e.noteStartError(by, err)
 	}
 	return r, err
+}
+
+// triggerOnce is trigger without its record. regardless starts also while a
+// prompt is being scheduled.
+func (e *engine) triggerOnce(by string, now time.Time, regardless bool) (*run, error) {
+	active := e.slotOwner()
+	if by == "schedule" {
+		active = e.unfinishedInbox()
+	}
+	if active != nil {
+		return nil, &startError{Reason: "run_active", Err: errors.New("a run is already active")}
+	}
+	if e.startToken != "" {
+		return nil, busyError("another start is collecting its prompts right now")
+	}
+	return e.startInbox(now, by, true, true, regardless)
+}
+
+// busyError is a start that is refused only for a moment.
+func busyError(why string) *startError {
+	return &startError{Reason: "run_active", Busy: true, Err: errors.New(why + ", so try again in a moment")}
+}
+
+// stopping says whether the engine is being shut down.
+func (e *engine) stopping() bool {
+	select {
+	case <-e.stop:
+		return true
+	default:
+		return false
+	}
 }
 
 // noteStartError writes why a start of the inbox did not happen.
@@ -93,7 +113,9 @@ func (e *engine) noteStartError(by string, err error) {
 		refused["leftover"] = failed.Leftover
 	}
 	message := "The run could not start: " + err.Error()
-	if failed.Reason == "run_active" {
+	if failed.Busy {
+		message = "The run was not started: " + err.Error()
+	} else if failed.Reason == "run_active" {
 		message = "The run was not started, because another run is active"
 	}
 	events.emit(runNotStarted, where{}, message, refused)
@@ -131,18 +153,32 @@ func (e *engine) lastNightly(now time.Time) time.Time {
 }
 
 func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
-	return e.startInbox(now, by, false, false)
+	return e.startInbox(now, by, false, false, false)
 }
 
-func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot bool) (*run, error) {
+// beingScheduled refuses a start that would take a prompt by its name while the
+// queue is copying it, since it would then run twice.
+const beingScheduled = "a prompt is being scheduled right now"
+
+func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot, regardless bool) (*run, error) {
+	if e.fault != nil { // Collecting would settle claims against runs that the restart may know better.
+		return nil, &startError{Reason: "error", Err: e.fault}
+	}
+	if e.queueStaging != 0 && !regardless && e.byNameSources() { // Before any source is asked.
+		return nil, busyError(beingScheduled)
+	}
 	collected, err := e.collectStart(by, releaseLock)
 	if err != nil {
 		return nil, &startError{Reason: "error", Err: err}
 	}
 	defer func() { e.startToken = "" }()
-	if e.queueStaging != 0 || collected.queueChanged {
+	if e.stopping() { // It also cut the collection short.
 		e.finishStart(collected, false, releaseLock)
-		return nil, &startError{Reason: "run_active", Err: errors.New("a prompt is being scheduled while prompts were being collected")}
+		return nil, &startError{Reason: "error", Err: errStopping}
+	}
+	if e.queueStaging != 0 && !regardless && len(collected.items) > 0 || collected.queueChanged {
+		e.finishStart(collected, false, releaseLock)
+		return nil, busyError(beingScheduled)
 	}
 	if recheckSlot {
 		active := e.slotOwner()
@@ -161,6 +197,11 @@ func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot b
 		}
 	}
 	r, err := e.snapshotCollected(now, by, named, collected.firstSkipped, collected.token)
+	var failed *startError
+	if errors.As(err, &failed) && failed.Written {
+		e.abandonStart(collected)
+		return nil, err
+	}
 	left := e.finishStart(collected, err == nil, releaseLock)
 	if err == nil {
 		noteSourceLeft(r.ID, left)
@@ -395,6 +436,8 @@ func (e *engine) createRunWithToken(now time.Time, items []prompt, source *origi
 		failed := &startError{Reason: "error", Err: err}
 		if _, statErr := os.Stat(e.statePath(id)); errors.Is(statErr, os.ErrNotExist) { // The run was not committed. Leave nothing behind.
 			failed.Leftover = e.discardRun(id)
+		} else {
+			failed.Written = true
 		}
 		return nil, failed
 	}
@@ -471,6 +514,9 @@ func (e *engine) discardRun(id string) []string {
 	return leftover
 }
 
+// saveNewRun commits a new run. Tests replace it.
+var saveNewRun = func(e *engine, r *run) error { return e.persist(r) }
+
 // writeRunWithToken writes the folders and state of a new run. The archive
 // keeps each prompt's bytes exactly, and recurring runs and reruns pin them
 // with their digest. token is non-empty only for the run made by a collection.
@@ -532,7 +578,7 @@ func (e *engine) writeRunWithToken(id string, now time.Time, items []prompt, sou
 			return nil, err
 		}
 	}
-	if err = e.persist(r); err != nil {
+	if err = saveNewRun(e, r); err != nil {
 		return nil, err
 	}
 	return r, nil
@@ -543,30 +589,130 @@ func digest(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// dispatchInbox starts the nightly run once, in its configured minute.
+// errStopping is a start that the end of the service cut short.
+var errStopping = errors.New("NightAgent is stopping")
+
+// maxNightlyWait is how long the night waits for a prompt that is being
+// scheduled. After it, running that prompt twice is better than no night.
+const maxNightlyWait = 5 * time.Minute
+
+// nightlyStart is a nightly start that came due at the given tick.
+type nightlyStart struct {
+	key string
+	at  time.Time
+}
+
+// waitingScheduleFile holds the key of a night that waits, in the results folder.
+const waitingScheduleFile = ".waiting-schedule"
+
+// dispatchInbox starts the nightly run once, in its configured minute. While a
+// prompt is being scheduled or a manual start collects, the night waits for a
+// later tick, also after its minute.
 func (e *engine) dispatchInbox(now time.Time) {
-	scheduled := wall(now.In(e.s.zone), e.s.str("schedule", "start"))
-	if !slices.Contains(e.s.list("schedule", "days"), scheduled.Weekday().String()) || now.Before(scheduled) || now.Sub(scheduled) >= time.Minute {
+	path := filepath.Join(e.s.folder("results"), ".last-schedule")
+	night := e.waitingNight
+	if night == nil {
+		if night = e.nightlyDue(path, now); night == nil {
+			return
+		}
+	}
+	// Commit the snapshot before the marker, so a crash between them cannot lose
+	// the night. A night that waited keeps the time at which it came due, because
+	// its stop time and cutoff are the next ones after that.
+	_, err := e.triggerOnce("schedule", night.at, now.Sub(night.at) >= maxNightlyWait)
+	var failed *startError
+	if errors.As(err, &failed) && failed.Busy {
+		e.holdNight(night)
 		return
 	}
+	if err != nil {
+		e.noteStartError("schedule", err)
+	}
+	if errors.Is(err, errStopping) { // A quick restart starts the night.
+		e.holdNight(night)
+		return
+	}
+	e.nightly = night.key
+	if err = atomic(path, []byte(night.key), 0600); err != nil {
+		noteNightlyState(path, savedError(path, err))
+	}
+	e.releaseNight() // After the marker, so a crash between them cannot lose the night.
+}
+
+// holdNight lets the night wait, also over a restart.
+func (e *engine) holdNight(night *nightlyStart) {
+	if e.waitingNight != nil {
+		return
+	}
+	e.waitingNight = night
+	path := filepath.Join(e.s.folder("results"), waitingScheduleFile)
+	if err := atomic(path, []byte(night.key), 0600); err != nil {
+		noteNightlyState(path, savedError(path, err))
+	}
+}
+
+// releaseNight ends the wait of a night that is settled.
+func (e *engine) releaseNight() {
+	if e.waitingNight == nil {
+		return
+	}
+	e.waitingNight = nil
+	path := filepath.Join(e.s.folder("results"), waitingScheduleFile)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		noteNightlyState(path, err)
+	}
+}
+
+// resumeNight looks once at the start for a night that waited when NightAgent
+// stopped. It waits on when it was due less than maxNightlyWait ago, and is
+// missed otherwise. It says whether there was one.
+func (e *engine) resumeNight(last, now time.Time) bool {
+	path := filepath.Join(e.s.folder("results"), waitingScheduleFile)
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	var due time.Time
+	if err == nil {
+		due, err = time.Parse(time.RFC3339, string(raw))
+	}
+	if err != nil {
+		noteNightlyState(path, err)
+		return false
+	}
+	e.waitingNight = &nightlyStart{key: string(raw), at: due.In(e.s.zone)}
+	marker, err := os.ReadFile(filepath.Join(e.s.folder("results"), ".last-schedule"))
+	settled := err == nil && string(marker) == string(raw)
+	if !settled && !now.Before(due) && now.Sub(due) < maxNightlyWait {
+		return true
+	}
+	e.releaseNight()
+	if settled || now.Before(due) || e.lastNightly(now).After(due) { // A newer night that was missed is named instead.
+		return false
+	}
+	at := due.In(e.s.zone)
+	events.emit(scheduleMissed, where{}, fmt.Sprintf("NightAgent stopped while the nightly run of %s on %s waited to start, so it was left out", at.Format("15:04"), at.Format("2006-01-02")), fields{"due_at": due.UTC(), "last_record_at": last.UTC(), "err": "NightAgent stopped while the nightly run of " + at.Format("15:04") + " waited to start"})
+	return true
+}
+
+// nightlyDue is the nightly start of this minute, or nil if there is none or it
+// began already. It writes schedule.triggered.
+func (e *engine) nightlyDue(path string, now time.Time) *nightlyStart {
+	scheduled := wall(now.In(e.s.zone), e.s.str("schedule", "start"))
+	if !slices.Contains(e.s.list("schedule", "days"), scheduled.Weekday().String()) || now.Before(scheduled) || now.Sub(scheduled) >= time.Minute {
+		return nil
+	}
 	key := scheduled.Format(time.RFC3339)
-	path := filepath.Join(e.s.folder("results"), ".last-schedule")
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		noteNightlyState(path, err)
 	}
 	// A marker that cannot be written is remembered here, so the night starts once.
 	if string(b) == key || e.nightly == key {
-		return
+		return nil
 	}
 	events.emit(scheduleTriggered, where{}, fmt.Sprintf("The nightly run of %s starts", scheduled.Format("15:04")), fields{"kind": "nightly", "due_at": scheduled.UTC(), "late_s": int(now.Sub(scheduled).Seconds())})
-	// Commit the snapshot before the marker, so a crash between them cannot lose
-	// the night. trigger writes why nothing started.
-	e.trigger("schedule", now)
-	e.nightly = key
-	if err = atomic(path, []byte(key), 0600); err != nil {
-		noteNightlyState(path, savedError(path, err))
-	}
+	return &nightlyStart{key: key, at: now}
 }
 
 // noteNightlyState writes that the marker of the last nightly start could not
