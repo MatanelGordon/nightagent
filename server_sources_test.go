@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,9 +13,18 @@ import (
 	"time"
 )
 
-var sourceAPITestOpen func(sourceConfig) source
+var sourceAPITestOpen func(sourceConfig) (source, error)
 
 func init() {
+	registerSourceKind(sourceKind{
+		Name: "api-cloud", Label: "API cloud", Remote: true,
+		Fields: []sourceField{
+			{Key: "endpoint", Label: "Endpoint", Type: "url", Default: ""},
+			{Key: "token", Label: "Token", Type: "text", Secret: true, Default: ""},
+			{Key: "ca_file", Label: "CA file", Type: "path", Default: ""},
+		},
+		Open: func(config sourceConfig, _ sourceEnv) (source, error) { return newMemorySource(config), nil },
+	})
 	registerSourceKind(sourceKind{
 		Name: "api-memory", Label: "API memory", Remote: true,
 		Fields: []sourceField{
@@ -24,7 +34,7 @@ func init() {
 		},
 		Open: func(config sourceConfig, _ sourceEnv) (source, error) {
 			if sourceAPITestOpen != nil {
-				return sourceAPITestOpen(config), nil
+				return sourceAPITestOpen(config)
 			}
 			return newMemorySource(config), nil
 		},
@@ -102,6 +112,7 @@ func TestSourcesAPI(t *testing.T) {
 	if status, _, body, _ := sourceRequest(t, e, http.MethodPost, "/api/sources", createdBody, `"stale"`); status != http.StatusPreconditionFailed || body["code"] != "revision_changed" {
 		t.Fatalf("create with stale If-Match = %d, %v", status, body)
 	}
+	createdBody = testSourceBody(t, e, createdBody)
 	status, _, created, raw := sourceRequest(t, e, http.MethodPost, "/api/sources", createdBody, tag)
 	newTag, _ := created["etag"].(string)
 	if status != http.StatusCreated || newTag == "" || newTag == tag || sourceItem(t, map[string]any{"items": []any{created["item"]}}, "spare")["fields"].(map[string]any)["token"] != maskedSecret {
@@ -109,6 +120,7 @@ func TestSourcesAPI(t *testing.T) {
 	}
 
 	update := `{"id":"lab","kind":"api-memory","name":"Renamed lab","enabled":true,"priority":75,"schedule_by_name":true,"snapshot":"move","read_only":false,"timeout":"15s","fields":{"endpoint":"ignored.example","token":"` + maskedSecret + `"}}`
+	update = testSourceBody(t, e, update)
 	status, _, replaced, raw := sourceRequest(t, e, http.MethodPut, "/api/sources/lab", update, newTag)
 	newTag, _ = replaced["etag"].(string)
 	if status != http.StatusOK || sourceItem(t, map[string]any{"items": []any{replaced["item"]}}, "lab")["fields"].(map[string]any)["endpoint"] != "environment.example" {
@@ -161,16 +173,20 @@ func TestSourcesAPITest(t *testing.T) {
 	slow := make(chan struct{})
 	reached := make(chan struct{}, 1)
 	opened := make(chan sourceConfig, 1)
-	sourceAPITestOpen = func(config sourceConfig) source {
+	sourceAPITestOpen = func(config sourceConfig) (source, error) {
 		opened <- config
 		memory := newMemorySource(config)
 		memory.slow = slow
 		memory.reached = reached
-		return memory
+		return memory, nil
 	}
 	t.Cleanup(func() { sourceAPITestOpen = nil })
 
-	body := `{"id":"lab","kind":"api-memory","name":"Draft","enabled":true,"priority":50,"schedule_by_name":false,"snapshot":"keep","read_only":false,"timeout":"5s","fields":{"endpoint":"draft.example","token":"` + maskedSecret + `"}}`
+	masked := `{"id":"lab","kind":"api-memory","name":"Draft","enabled":true,"priority":50,"schedule_by_name":false,"snapshot":"keep","read_only":false,"timeout":"5s","fields":{"endpoint":"draft.example","token":"` + maskedSecret + `"}}`
+	if status, _, answer, _ := sourceRequest(t, e, http.MethodPost, "/api/sources/test", masked, ""); status != http.StatusConflict || answer["code"] != "credentials_required" {
+		t.Fatalf("forwarded saved credentials = %d, %v", status, answer)
+	}
+	body := `{"id":"lab","kind":"api-memory","name":"Draft","enabled":true,"priority":50,"schedule_by_name":false,"snapshot":"keep","read_only":false,"timeout":"5s","fields":{"endpoint":"draft.example","token":"replacement-secret"}}`
 	request := httptest.NewRequest(http.MethodPost, "/api/sources/test", strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
@@ -196,12 +212,12 @@ func TestSourcesAPITest(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the source check did not finish")
 	}
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"ok":true`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"ok":true`) || !strings.Contains(response.Body.String(), `"test_id":`) {
 		t.Fatalf("test answered %d: %s", response.Code, response.Body.String())
 	}
 	select {
 	case config := <-opened:
-		if config.Fields["endpoint"] != "draft.example" || config.Fields["token"] != "saved-source-secret" {
+		if config.Fields["endpoint"] != "draft.example" || config.Fields["token"] != "replacement-secret" {
 			t.Fatalf("draft source = %+v", config)
 		}
 	default:
@@ -220,11 +236,11 @@ func TestSourcesAPIDoctor(t *testing.T) {
 	})
 	must(t, err)
 	opened := []string{}
-	sourceAPITestOpen = func(config sourceConfig) source {
+	sourceAPITestOpen = func(config sourceConfig) (source, error) {
 		opened = append(opened, config.ID)
 		memory := newMemorySource(config)
 		memory.down = true
-		return memory
+		return memory, nil
 	}
 	t.Cleanup(func() { sourceAPITestOpen = nil })
 	var doctorErr error
@@ -234,5 +250,93 @@ func TestSourcesAPIDoctor(t *testing.T) {
 	}
 	if !strings.Contains(output, "FAIL source alive reach") || strings.Contains(output, "off") || strings.Contains(output, "doctor-source-secret") {
 		t.Fatalf("doctor source output:\n%s", output)
+	}
+}
+
+func TestSourcesAPISaveFailureAtomic(t *testing.T) {
+	e := sourcesAPIEngine(t, `budget:
+  max_retries: 3
+sources:
+  - id: lab
+    kind: api-memory
+    endpoint: saved.example
+    token: saved-secret
+`)
+	status, _, list, _ := sourceRequest(t, e, http.MethodGet, "/api/sources", "", "")
+	if status != http.StatusOK {
+		t.Fatalf("list answered %d", status)
+	}
+	tag := list["etag"].(string)
+	update := `{"id":"lab","kind":"api-memory","name":"Changed","fields":{"endpoint":"changed.example","token":"replacement-secret"}}`
+	update = testSourceBody(t, e, update)
+	beforeFile, err := os.ReadFile(e.s.file)
+	must(t, err)
+	beforeSettings, beforePending := e.s, e.pending
+	beforeClient := e.currentSources().byID["lab"]
+	sourceAPITestOpen = func(sourceConfig) (source, error) { return nil, errors.New("open failed") }
+	t.Cleanup(func() { sourceAPITestOpen = nil })
+
+	status, _, _, _ = sourceRequest(t, e, http.MethodPut, "/api/sources/lab", update, tag)
+	if status != http.StatusInternalServerError {
+		t.Fatalf("failed save answered %d", status)
+	}
+	afterFile, err := os.ReadFile(e.s.file)
+	must(t, err)
+	if string(afterFile) != string(beforeFile) || e.s != beforeSettings || e.pending != beforePending || e.currentSources().byID["lab"] != beforeClient {
+		t.Fatalf("failed save changed file, settings, or clients:\n%s", afterFile)
+	}
+}
+
+func TestSourcesAPISaveKeepsStoredSettings(t *testing.T) {
+	e := sourcesAPIEngine(t, `budget:
+  max_retries: 3
+sources:
+  - id: lab
+    kind: api-memory
+    name: Lab
+    endpoint: saved.example
+`)
+	_, _, list, _ := sourceRequest(t, e, http.MethodGet, "/api/sources", "", "")
+	update := `{"id":"lab","kind":"api-memory","name":"Renamed","fields":{"endpoint":"saved.example"}}`
+	status, _, _, raw := sourceRequest(t, e, http.MethodPut, "/api/sources/lab", update, list["etag"].(string))
+	if status != http.StatusOK {
+		t.Fatalf("metadata save answered %d: %s", status, raw)
+	}
+	content, err := os.ReadFile(e.s.file)
+	must(t, err)
+	if strings.Contains(string(content), "\n    context:") {
+		t.Fatalf("source save wrote implicit folders.context:\n%s", content)
+	}
+	reloaded, err := loadSettings(e.s.file)
+	must(t, err)
+	lab, ok := reloaded.sourceNamed("lab")
+	if !ok || lab.Name != "Renamed" || reloaded.integer("budget", "max_retries") != 3 {
+		t.Fatalf("reloaded settings = %+v, lab %+v", reloaded.values["budget"], lab)
+	}
+}
+
+func TestSourcesAPIOfflineMetadataChanges(t *testing.T) {
+	e := sourcesAPIEngine(t, `sources:
+  - id: lab
+    kind: api-memory
+    endpoint: lab.example
+`)
+	config, _ := e.s.sourceNamed("lab")
+	offline := newMemorySource(config)
+	offline.down = true
+	installSource(e, offline)
+	_, _, list, _ := sourceRequest(t, e, http.MethodGet, "/api/sources", "", "")
+	update := `{"id":"lab","kind":"api-memory","name":"Offline lab","enabled":false,"schedule_by_name":true,"snapshot":"keep","fields":{"endpoint":"lab.example"}}`
+	status, _, changed, raw := sourceRequest(t, e, http.MethodPut, "/api/sources/lab", update, list["etag"].(string))
+	if status != http.StatusOK {
+		t.Fatalf("offline metadata save = %d: %s", status, raw)
+	}
+	status, _, reordered, raw := sourceRequest(t, e, http.MethodPost, "/api/sources/reorder", `{"ids":["lab"]}`, changed["etag"].(string))
+	if status != http.StatusOK {
+		t.Fatalf("offline reorder = %d: %s", status, raw)
+	}
+	status, _, _, raw = sourceRequest(t, e, http.MethodDelete, "/api/sources/lab", `{}`, reordered["etag"].(string))
+	if status != http.StatusOK {
+		t.Fatalf("offline remove = %d: %s", status, raw)
 	}
 }

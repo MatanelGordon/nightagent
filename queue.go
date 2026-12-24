@@ -32,6 +32,8 @@ type queueEntry struct {
 	File    string         `json:"file,omitempty"`
 	RerunOf *rerunOf       `json:"rerun_of,omitempty"`
 	Files   *filesManifest `json:"files,omitempty"`
+	// Detached keeps the answers local, because the source was removed.
+	Detached bool `json:"detached,omitempty"`
 }
 
 type queueState struct {
