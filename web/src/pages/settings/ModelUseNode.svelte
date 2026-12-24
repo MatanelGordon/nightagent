@@ -7,7 +7,7 @@
   $: warning = missingUse(data.use);
 </script>
 
-<div class:warning={!data.owner} class:wide={data.wide} class="model-canvas-node">
+<div class:warning={!data.owner} class="model-canvas-node" title={data.locked ? `Set by ${data.locked}.` : undefined}>
   <span class="font-semibold">{data.use.label}</span>
   {#if !data.owner}<span class="model-canvas-subtext text-warn">{warning.effect}</span>{/if}
 </div>

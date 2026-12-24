@@ -2,18 +2,14 @@ import { MarkerType, type Edge, type Node } from '@xyflow/svelte';
 import type { Model, ModelList, ModelUse } from '../../lib/models';
 import { modelUseVariable } from './model-utils';
 
-export type UseChange = { model: Model; use: ModelUse; uses: string[]; from?: Model };
+export type UseChange = { model: Model; use: ModelUse; uses: string[] };
 export type CanvasActions = {
   open(model: Model): void;
-  select(id: string): void;
   remove(model: Model, use: ModelUse): void;
 };
-export type ModelNodeData = { model: Model; list: ModelList; wide: boolean; onopen: CanvasActions['open'] };
-export type UseNodeData = { use: ModelUse; owner?: Model; locked: string; wide: boolean };
-export type ModelEdgeData = {
-  model: Model; use: ModelUse; pending: boolean; selected: boolean;
-  onselect: CanvasActions['select']; onremove: CanvasActions['remove'];
-};
+export type ModelNodeData = { model: Model; list: ModelList; onopen: CanvasActions['open'] };
+export type UseNodeData = { use: ModelUse; owner?: Model; locked: string };
+export type ModelEdgeData = { model: Model; use: ModelUse; onremove: CanvasActions['remove'] };
 
 export const modelNodeID = (id: string) => `model:${id}`;
 export const useNodeID = (name: string) => `use:${name}`;
@@ -30,14 +26,13 @@ export function modelCanvasLayout(width: number) {
 export function useChange(list: ModelList, model: Model, use: ModelUse, on: boolean): UseChange | { locked: string } | null {
   const owner = list.items.find((item) => item.uses.includes(use.name));
   if (on === (owner?.id === model.id)) return null;
-  if (!on && !model.uses.includes(use.name)) return null;
   const locked = modelUseVariable(model.id, use.name, list);
   if (locked) return { locked };
   const uses = on ? [...model.uses, use.name] : model.uses.filter((name) => name !== use.name);
-  return { model, use, uses, ...(on && owner ? { from: owner } : {}) };
+  return { model, use, uses };
 }
 
-export function canvasGraph(list: ModelList, pending: UseChange | null, width: number, actions: CanvasActions, selected = ''): { nodes: Node[]; edges: Edge[] } {
+export function canvasGraph(list: ModelList, pending: UseChange | null, width: number, actions: CanvasActions): { nodes: Node[]; edges: Edge[] } {
   const layout = modelCanvasLayout(width);
   const rows = Math.max(list.items.length, list.uses.length);
   const y = (count: number, index: number) => (rows - count) * layout.row / 2 + index * layout.row;
@@ -46,17 +41,17 @@ export function canvasGraph(list: ModelList, pending: UseChange | null, width: n
     ...model,
     uses: pending?.model.id === model.id ? pending.uses : model.uses.filter((name) => !moved.includes(name))
   }));
-  const wide = wideModelCanvas(width);
+  const shownList = { ...list, items: shown };
   const nodes: Node[] = [
-    ...list.items.map((model, index) => ({
+    ...shown.map((model, index) => ({
       id: modelNodeID(model.id), type: 'model', position: { x: layout.left, y: y(list.items.length, index) },
-      initialWidth: layout.model.width, initialHeight: layout.model.height, draggable: false, selectable: false,
-      data: { model, list, wide, onopen: actions.open }
+      width: layout.model.width, height: layout.model.height, draggable: false, selectable: false,
+      data: { model, list: shownList, onopen: actions.open }
     })),
     ...list.uses.map((use, index) => ({
       id: useNodeID(use.name), type: 'use', position: { x: layout.right, y: y(list.uses.length, index) },
-      initialWidth: layout.use.width, initialHeight: layout.use.height, draggable: false, selectable: false,
-      data: { use, owner: shown.find((model) => model.uses.includes(use.name)), locked: modelUseVariable('', use.name, list), wide }
+      width: layout.use.width, height: layout.use.height, draggable: false, selectable: false,
+      data: { use, owner: shown.find((model) => model.uses.includes(use.name)), locked: modelUseVariable('', use.name, shownList) }
     }))
   ];
   const edges = shown.flatMap((model) => model.uses.flatMap((name) => {
@@ -66,9 +61,12 @@ export function canvasGraph(list: ModelList, pending: UseChange | null, width: n
     const isPending = pending?.model.id === model.id && moved.includes(name);
     return [{
       id, source: modelNodeID(model.id), target: useNodeID(name), type: 'model',
-      markerEnd: { type: MarkerType.ArrowClosed }, selectable: false, focusable: false,
+      markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18, color: 'var(--color-accent)' },
+      style: 'stroke: var(--color-accent); stroke-width: 2',
+      selectable: !pending, focusable: !pending, deletable: !pending,
+      ariaRole: 'group', ariaLabel: `${use.label} from ${model.name}`,
       class: isPending ? 'model-edge-pending' : '',
-      data: { model, use, pending: isPending, selected: selected === id, onselect: actions.select, onremove: actions.remove }
+      data: { model, use, onremove: actions.remove }
     } satisfies Edge];
   }));
   return { nodes, edges };

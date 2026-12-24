@@ -193,6 +193,14 @@ test('the audited runners have no raw count or all reads', () => {
   }
 });
 
+test('the models canvas checks effective phone text and handle sizes', () => {
+  const canvas = script('e2e-logs-models-canvas.cjs');
+  assert.match(canvas, /getBoundingClientRect\(\)\.width \/ node\.offsetWidth/);
+  assert.match(canvas, /parseFloat\(getComputedStyle\(node\)\.fontSize\)/);
+  assert.match(canvas, /model-handle/);
+  assert.match(canvas, /hit\.width >= 32 && hit\.height >= 32/);
+});
+
 test('rerun and notice failures print the page state before cleanup', () => {
   const diagnostics = script('e2e-page-diagnostics.cjs');
   assert.match(diagnostics, /--- browser address/);

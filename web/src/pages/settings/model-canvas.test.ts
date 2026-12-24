@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { lab, modelList, night } from './model-test-data';
-import { canvasGraph, modelCanvasLayout, useChange } from './model-canvas';
+import { canvasGraph, modelCanvasLayout, useChange, type ModelNodeData } from './model-canvas';
 
-const actions = { open: () => undefined, select: () => undefined, remove: () => undefined };
+const actions = { open: () => undefined, remove: () => undefined };
 
 describe('the LLM model canvas', () => {
   it('uses one compact layout below 640 pixels and one roomy layout from 640 pixels', () => {
@@ -31,6 +31,13 @@ describe('the LLM model canvas', () => {
     expect(graph.nodes.filter(({ type }) => type === 'use').map(({ position }) => position)).toEqual([
       { x: 636, y: 0 }, { x: 636, y: 104 }, { x: 636, y: 208 }
     ]);
+    expect(graph.nodes.map(({ width, height, initialWidth, initialHeight }) => ({ width, height, initialWidth, initialHeight }))).toEqual([
+      { width: 240, height: 72, initialWidth: undefined, initialHeight: undefined },
+      { width: 240, height: 72, initialWidth: undefined, initialHeight: undefined },
+      { width: 240, height: 72, initialWidth: undefined, initialHeight: undefined },
+      { width: 240, height: 72, initialWidth: undefined, initialHeight: undefined },
+      { width: 240, height: 72, initialWidth: undefined, initialHeight: undefined }
+    ]);
   });
 
   it('draws every saved use, including several uses on one model', () => {
@@ -48,11 +55,11 @@ describe('the LLM model canvas', () => {
     expect(useChange(list, list.items[1], list.uses[1], true)).toMatchObject({
       model: list.items[1], use: list.uses[1], uses: ['logs']
     });
-    expect(useChange(list, { ...list.items[1], uses: ['logs'] }, list.uses[0], true)).toMatchObject({
-      uses: ['logs', 'report'], from: list.items[0]
+    expect(useChange(list, { ...list.items[1], uses: ['logs'] }, list.uses[0], true)).toEqual({
+      model: { ...list.items[1], uses: ['logs'] }, use: list.uses[0], uses: ['logs', 'report']
     });
-    expect(useChange(list, list.items[1], list.uses[0], true)).toMatchObject({
-      model: list.items[1], use: list.uses[0], uses: ['report'], from: list.items[0]
+    expect(useChange(list, list.items[1], list.uses[0], true)).toEqual({
+      model: list.items[1], use: list.uses[0], uses: ['report']
     });
     expect(useChange(list, list.items[0], list.uses[0], false)).toMatchObject({
       model: list.items[0], use: list.uses[0], uses: []
@@ -80,11 +87,29 @@ describe('the LLM model canvas', () => {
     const change = useChange(list, list.items[1], list.uses[0], true);
     if (!change || 'locked' in change) throw new Error('expected a model use change');
 
-    expect(canvasGraph(list, change, 900, actions).edges).toEqual([
-      expect.objectContaining({ id: 'use:lab:report', data: expect.objectContaining({ pending: true }) })
+    const graph = canvasGraph(list, change, 900, actions);
+    expect(graph.edges).toEqual([
+      expect.objectContaining({
+        id: 'use:lab:report', class: 'model-edge-pending', selectable: false, focusable: false,
+        ariaRole: 'group', ariaLabel: 'Report generation from Lab',
+        data: expect.not.objectContaining({ pending: expect.anything() })
+      })
     ]);
+    expect((graph.nodes.find(({ id }) => id === 'model:lab')?.data as ModelNodeData).model.uses).toEqual(['report']);
+    expect((graph.nodes.find(({ id }) => id === 'model:night-qwen')?.data as ModelNodeData).model.uses).toEqual([]);
     expect(useChange(list, list.items[0], list.uses[0], false)).toMatchObject({
       model: list.items[0], use: list.uses[0], uses: []
+    });
+  });
+
+  it('makes saved arrows visible, focusable, selectable, and labelled by xyflow', () => {
+    const edge = canvasGraph(modelList(), null, 900, actions).edges[0];
+
+    expect(edge).toMatchObject({
+      selectable: true, focusable: true, ariaRole: 'group',
+      ariaLabel: 'Report generation from Night Qwen',
+      style: 'stroke: var(--color-accent); stroke-width: 2',
+      markerEnd: { type: 'arrowclosed', width: 18, height: 18, color: 'var(--color-accent)' }
     });
   });
 });

@@ -1,12 +1,18 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { readFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dismiss, notices } from '../../lib/notices';
+import { dismiss, notices, notify } from '../../lib/notices';
 import ModelCanvas from './ModelCanvas.svelte';
 import ModelsSettings from './ModelsSettings.svelte';
 import { modelCanvasLayout } from './model-canvas';
 import { json, lab, modelList, modelService, night } from './model-test-data';
 import { modelDraft } from './model-utils';
+
+const canvasSource = readFileSync(resolvePath(process.cwd(), 'src/pages/settings/ModelCanvas.svelte'), 'utf8');
+const nodeSource = readFileSync(resolvePath(process.cwd(), 'src/pages/settings/ModelNode.svelte'), 'utf8');
+const iconSource = readFileSync(resolvePath(process.cwd(), 'src/lib/ui/IconSprite.svelte'), 'utf8');
 
 let server: ReturnType<typeof modelService>;
 let observed: Map<Element, { callback: ResizeObserverCallback; observer: ResizeObserver }>;
@@ -82,7 +88,13 @@ describe('the LLM model canvas component', () => {
     await canvas();
 
     await connect('Lab', 'Logs inquiry');
-    expect((await screen.findByRole('button', { name: 'Logs inquiry from Lab' })).closest('.svelte-flow__edge')).toHaveClass('model-edge-pending');
+    const pending = await waitFor(() => {
+      const edge = document.querySelector<SVGGElement>('[data-id="use:lab:logs"]');
+      expect(edge).toBeInTheDocument();
+      return edge!;
+    });
+    expect(pending).toHaveClass('model-edge-pending');
+    expect(pending).not.toHaveAttribute('tabindex');
     await connect('Night Qwen', 'Logs inquiry');
     expect(server.state.requests.filter(({ method }) => method === 'PUT')).toHaveLength(1);
     release();
@@ -127,8 +139,8 @@ describe('the LLM model canvas component', () => {
 
     await connect('Lab', 'Report generation');
 
-    expect(await screen.findByRole('button', { name: 'Report generation from Night Qwen' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Report generation from Lab' })).toBeNull();
+    expect(await screen.findByRole('group', { name: 'Report generation from Night Qwen' })).toBeVisible();
+    expect(screen.queryByRole('group', { name: 'Report generation from Lab' })).toBeNull();
     expect(get(notices)).toEqual(expect.arrayContaining([
       expect.objectContaining({ tone: 'error', key: 'action:model-canvas', text: 'The model connection was not saved. Draw it again.' })
     ]));
@@ -152,7 +164,8 @@ describe('the LLM model canvas component', () => {
 
   it('removes a selected arrow by its button and by Delete', async () => {
     const first = await canvas();
-    const arrow = await screen.findByRole('button', { name: 'Report generation from Night Qwen' });
+    const arrow = await screen.findByRole('group', { name: 'Report generation from Night Qwen' });
+    expect(arrow).toHaveAttribute('tabindex', '0');
     await fireEvent.click(arrow);
     await fireEvent.click(screen.getByRole('button', { name: 'Remove Report generation from Night Qwen' }));
     await waitFor(() => expect(server.state.requests.find(({ method }) => method === 'PUT')?.body.uses).toEqual(['logs']));
@@ -161,7 +174,7 @@ describe('the LLM model canvas component', () => {
     server = modelService();
     vi.stubGlobal('fetch', server.fetcher);
     await canvas();
-    const logs = await screen.findByRole('button', { name: 'Logs inquiry from Night Qwen' });
+    const logs = await screen.findByRole('group', { name: 'Logs inquiry from Night Qwen' });
     await fireEvent.click(logs);
     await fireEvent.keyDown(logs, { key: 'Delete' });
     await waitFor(() => expect(server.state.requests.find(({ method }) => method === 'PUT')?.body.uses).toEqual(['report']));
@@ -189,8 +202,80 @@ describe('the LLM model canvas component', () => {
 
     await connect('Lab', 'Logs inquiry');
     expect(get(notices)[0]).toMatchObject({ tone: 'info', text: 'Set by NIGHTAGENT_MODEL_LAB_USES.' });
+    expect(screen.queryByRole('group', { name: 'Logs inquiry from Lab' })).toBeNull();
     await connect('Night Qwen', 'Logs inquiry');
     expect(get(notices)[0]).toMatchObject({ tone: 'info', text: 'Set by VLLM_URL.' });
     expect(server.state.requests.some(({ method }) => method === 'PUT')).toBe(false);
+    expect(document.querySelectorAll('.svelte-flow__edge')).toHaveLength(1);
+    expect(screen.getByText('Report generation').closest('.model-canvas-node')).toHaveAttribute('title', 'Set by VLLM_URL.');
+  });
+
+  it('does not add another arrow for an existing connection', async () => {
+    await canvas();
+
+    await connect('Night Qwen', 'Report generation');
+
+    expect(document.querySelectorAll('.svelte-flow__edge')).toHaveLength(2);
+    expect(server.state.requests.some(({ method }) => method === 'PUT')).toBe(false);
+  });
+
+  it('does not present saved arrows as usable while another connection is saving', async () => {
+    let release!: () => void;
+    server.state.once['PUT models/lab'] = [() => new Promise<Response>((resolve) => {
+      release = () => resolve(json({ ...server.state.list, moved: [] }));
+    })];
+    server.state.list.items = [{ ...night, uses: ['report'] }, lab];
+    await canvas();
+
+    await connect('Lab', 'Logs inquiry');
+
+    const saved = screen.getByRole('group', { name: 'Report generation from Night Qwen' });
+    expect(saved).not.toHaveAttribute('tabindex');
+    expect(saved).not.toHaveClass('selectable');
+    expect(screen.queryByRole('button', { name: 'Remove Report generation from Night Qwen' })).toBeNull();
+    release();
+  });
+
+  it('clears a canvas action error after a successful list save', async () => {
+    server.state.list.items = [{ ...night, uses: ['report'] }, lab];
+    server.state.once['PUT models/lab'] = [() => json({ error: 'The settings file is not writable.', code: 'save_failed' }, 500)];
+    const view = await canvas();
+    await connect('Lab', 'Logs inquiry');
+    await waitFor(() => expect(get(notices).some(({ key }) => key === 'action:model-canvas')).toBe(true));
+
+    await view.rerender({ view: 'list' });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit Lab' }));
+    const sheet = screen.getByRole('dialog', { name: 'Edit Lab' });
+    const name = within(sheet).getByRole('textbox', { name: 'Name' });
+    await fireEvent.input(name, { target: { value: 'Lab saved' } });
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(get(notices).some(({ key }) => key === 'action:model-canvas')).toBe(false));
+  });
+
+  it('clears a canvas action error when a save succeeds after the page is gone', async () => {
+    let release!: () => void;
+    server.state.once['PUT models/lab'] = [() => new Promise<Response>((resolve) => {
+      release = () => resolve(json({ ...server.state.list, moved: [] }));
+    })];
+    server.state.list.items = [{ ...night, uses: ['report'] }, lab];
+    notify({ tone: 'error', text: 'Old canvas error.', key: 'action:model-canvas' });
+    const view = await canvas();
+    await connect('Lab', 'Logs inquiry');
+
+    view.unmount();
+    release();
+
+    await waitFor(() => expect(get(notices).some(({ key }) => key === 'action:model-canvas')).toBe(false));
+  });
+
+  it('uses real node sizes, a dot-sized handle hit target, resize refits, and the shared lock symbol', () => {
+    expect(canvasSource).toContain('bind:clientHeight={height}');
+    expect(canvasSource).toContain('minZoom={wideModelCanvas(width) ? 0.35 : 1}');
+    expect(canvasSource).toContain("fitPadding={'2%'}");
+    expect(canvasSource).toMatch(/\.model-handle\) \{[^}]*width: 14px[^}]*height: 14px/);
+    expect(canvasSource).toMatch(/\.model-handle::before\) \{[^}]*inset: -9px/);
+    expect(nodeSource).not.toContain('data.wide');
+    expect(iconSource).toContain('id="i-lock"');
   });
 });

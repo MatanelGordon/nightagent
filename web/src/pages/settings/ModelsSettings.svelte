@@ -53,7 +53,8 @@
     if (document.activeElement === document.body) root.querySelector<HTMLElement>('[data-add-model]')?.focus();
   }
   function applySaved(result: ModelMutation, text: string) {
-    if (!list) return;
+    resolve('action:model-canvas');
+    if (!pageActive() || !list) return;
     list = { ...list, etag: result.etag, items: result.items };
     notify({ tone: 'success', text });
   }
@@ -75,8 +76,6 @@
     try {
       const draft = submittedModel({ ...modelDraft(change.model), uses: change.uses }, before);
       const result = await updateModel(draft, before.etag);
-      if (!pageActive()) return;
-      resolve('action:model-canvas');
       const moved = movedSentence(result.moved, before);
       const text = change.uses.includes(change.use.name)
         ? `${change.use.label} now goes to ${change.model.name}.${moved ? ` ${moved}` : ''}`

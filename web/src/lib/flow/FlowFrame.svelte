@@ -1,13 +1,13 @@
 <script lang="ts">
   import '@xyflow/svelte/dist/style.css';
   import { Background, BackgroundVariant, Controls, SvelteFlow, type Node } from '@xyflow/svelte';
-  import type { NodeChangeset } from '@xyflow/system';
+  import type { NodeChangeset, Padding } from '@xyflow/system';
 
   export let label: string;
   export let nodes: Node[] = [];
   export let className = '';
   export let style = '';
-  export let fitPadding = 0.08;
+  export let fitPadding: Padding = '8%';
   let measuredNodeIds = new Set<string>();
 
   function recordMeasurements(changes: NodeChangeset) {
@@ -16,12 +16,11 @@
     $$restProps.onnodeschange?.(changes);
   }
 
-  $: shownNodes = nodes.map((node) => ({
-    ...node,
-    measured: measuredNodeIds.has(node.id) && node.initialWidth && node.initialHeight
-      ? { width: node.initialWidth, height: node.initialHeight }
-      : undefined
-  }));
+  $: shownNodes = nodes.map((node) => {
+    const width = node.width ?? node.initialWidth;
+    const height = node.height ?? node.initialHeight;
+    return measuredNodeIds.has(node.id) && width && height ? { ...node, measured: { width, height } } : node;
+  });
 </script>
 
 <div data-flow-canvas class={`overflow-hidden rounded-panel border border-line bg-ink-950/50 ${className}`} {style} role="group" aria-label={label}>
