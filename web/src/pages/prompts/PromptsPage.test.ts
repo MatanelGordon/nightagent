@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
+import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { dismiss, notices } from '../../lib/notices';
 import { parseHash } from '../../lib/router';
 import { runAgainHash } from '../run/presentation';
 import { goBack, visit } from '../../lib/ui/test-history';
@@ -59,7 +61,10 @@ describe('PromptsPage', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     vi.stubGlobal('fetch', mockAPI());
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    for (const notice of get(notices)) dismiss(notice.id);
+    vi.unstubAllGlobals();
+  });
 
   it('renders the queue graph, counts, join-ready tails, and route-backed tabs', async () => {
     const user = userEvent.setup();
@@ -88,11 +93,11 @@ describe('PromptsPage', () => {
     expect(location.hash).toBe('#prompts/add');
     const option = await screen.findByRole('option', { name: /merge\.md/ });
     await user.click(option);
-    expect(option).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(screen.getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true'));
     await user.click(screen.getByRole('switch', { name: 'New chain' }));
-    expect(option).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true');
     await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('starts a new chain'));
-    await user.click(screen.getByRole('button', { name: 'Schedule as a new chain' }));
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
 
     await waitFor(() => expect(location.hash).toBe('#prompts'));
     const posts = vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).endsWith('/api/queue') && init?.method === 'POST');
@@ -107,7 +112,7 @@ describe('PromptsPage', () => {
     const route = parseHash(runAgainHash({ id: '2026-12-21_2239' }, names.map((name) => ({ name }))));
 
     render(PromptsPage, { props: { params: route.params, poll: false } });
-    await screen.findByRole('heading', { name: 'Add a prompt' });
+    await screen.findByRole('heading', { name: 'Run again' });
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
 
     const post = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'POST');
@@ -124,6 +129,25 @@ describe('PromptsPage', () => {
 
     const post = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'POST');
     expect(JSON.parse(String(post?.[1]?.body)).history_steps).toEqual({ run: '2026-12-21_2239', steps: names });
+  });
+
+  it('uses live status to explain when an immediate rerun can start', async () => {
+    const normal = mockAPI();
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/status')) return json({
+        runs: [{ id: '2026-12-24_1000', started: '2026-12-24T10:00:00Z', finished: '', stop: '', cutoff: '', paused: false, steps: [] }],
+        timezone: 'UTC', healthy: true
+      });
+      if (url.includes('/api/history/2026-12-21_2239/1a-old.md')) return json({
+        run: '2026-12-21_2239', step: '1a-old.md', title: 'Old prompt', bytes: 12, content: '# Old prompt', files: { count: 1 }
+      });
+      return normal(input, init);
+    });
+
+    render(PromptsPage, { props: { params: { tab: 'add', run: '2026-12-21_2239', steps: '1a-old.md' }, poll: false } });
+    expect(await screen.findByText('Starts as soon as run 2026-12-24_1000 finishes.')).toBeVisible();
+    expect(screen.getByRole('radio', { name: /Run immediately/ })).toBeChecked();
   });
 
   it('opens kept text for editing and sends it only after it changes', async () => {
@@ -145,7 +169,7 @@ describe('PromptsPage', () => {
     const dialog = await screen.findByRole('dialog', { name: historical.step });
     await user.click(await within(dialog).findByRole('button', { name: 'Edit, then run' }));
 
-    expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Run again' })).toBeVisible();
     const editor = screen.getByLabelText('Prompt text');
     expect(editor).toHaveValue('# Archived');
     await user.click(screen.getByRole('switch', { name: 'New chain' }));
@@ -158,7 +182,7 @@ describe('PromptsPage', () => {
       post = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').at(-1);
       expect(JSON.parse(String(post?.[1]?.body)).history.content).toBe('# Archived\nChanged');
     });
-    await user.click(screen.getByRole('button', { name: 'Schedule as a new chain' }));
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
     await waitFor(() => {
       const final = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').at(-1);
       const body = JSON.parse(String(final?.[1]?.body));
@@ -194,7 +218,7 @@ describe('PromptsPage', () => {
     await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
     expect(canvas.querySelector('marker')).toBeNull();
     await user.click(screen.getByRole('option', { name: /merge\.md/ }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule after 2a' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled());
     // Only dependency arrows use SVG markers. The existing queue has no joins.
     await waitFor(() => expect(canvas.querySelector('marker')).toBeInTheDocument());
   });
@@ -214,7 +238,7 @@ describe('PromptsPage', () => {
     const summary = screen.getByRole('status', { name: 'Schedule result' });
     await waitFor(() => expect(summary).toHaveTextContent('A join. It waits for 2a and 1b'));
     expect(summary).toHaveTextContent('new session given every one of their answers');
-    expect(screen.getByRole('button', { name: 'Schedule the join' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled();
   });
 
   it('offers only true queue tails in the phone parent picker after a join', async () => {
@@ -393,7 +417,7 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
     await screen.findByRole('heading', { name: 'Add a prompt' });
     await user.click(screen.getByRole('switch', { name: 'New chain' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The queue changed while you were choosing');
+    await waitFor(() => expect(get(notices)[0]?.text).toContain('The queue changed while you were choosing'));
     expect(screen.getByRole('switch', { name: 'New chain' })).toHaveAttribute('aria-checked', 'true');
   });
 
@@ -418,9 +442,9 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
     await screen.findByRole('heading', { name: 'Add a prompt' });
     await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
-    expect(await screen.findByRole('alert')).toHaveTextContent('The queue changed while you were choosing');
+    await waitFor(() => expect(get(notices)[0]?.text).toContain('The queue changed while you were choosing'));
     await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('Runs after 9a'));
-    expect(screen.getByRole('button', { name: /^Schedule after/ })).toHaveTextContent('Schedule after 9a');
+    expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled();
   });
 
   it('drops a selected parent that is no longer a queue tail after refresh', async () => {
@@ -451,12 +475,12 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
     await screen.findByRole('heading', { name: 'Add a prompt' });
     await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
-    expect(await screen.findByRole('alert')).toHaveTextContent('The queue changed while you were choosing');
+    await waitFor(() => expect(get(notices)[0]?.text).toContain('The queue changed while you were choosing'));
     await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('Pick at least one last step'));
     expect(screen.getByRole('button', { name: 'Schedule' })).toBeDisabled();
 
     await user.click(screen.getAllByRole('button', { name: 'Run after 3a new-tail.md' }).at(-1)!);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule after 3a' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled());
     const posts = vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).endsWith('/api/queue') && init?.method === 'POST');
     expect(JSON.parse(String(posts.at(-1)?.[1]?.body)).after).toEqual([successor.id]);
   });
