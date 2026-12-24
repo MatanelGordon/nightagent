@@ -32,20 +32,20 @@ run.resumed info
 run.recovered warn steps? reports?
 run.state_failed error folds file
 run.overview_failed warn folds file
-step.started info chain attempt harness model? resuming note?
-step.done info duration_s attempts waits commits? files_changed? answer_bytes
-step.waiting warn exit_code? waits retry_at
-step.retrying warn phase git? exit_code? failures max_retries retry_at last_lines?
-step.failed error cause phase? git? exit_code? attempts waits duration_s answer_saved last_lines?
-step.skipped info chain because
-step.not_started warn chain stop_at
-step.canceled info was
-step.requeued info action leftover?
-step.interrupted warn attempt
-step.session_lost warn harness
+step.started info chain attempt harness model? resuming note? source?
+step.done info duration_s attempts waits commits? files_changed? answer_bytes source?
+step.waiting warn exit_code? waits retry_at source?
+step.retrying warn phase git? exit_code? failures max_retries retry_at last_lines? source?
+step.failed error cause phase? git? exit_code? attempts waits duration_s answer_saved last_lines? source?
+step.skipped info chain because source?
+step.not_started warn chain stop_at source?
+step.canceled info was source?
+step.requeued info action leftover? source?
+step.interrupted warn attempt source?
+step.session_lost warn harness source?
 step.diff_failed warn command
-step.log_failed warn file lost_lines
-step.log_full warn limit_mb
+step.log_failed warn file lost_lines source?
+step.log_full warn limit_mb source?
 worktree.created info chain repo branch path
 worktree.cleaned info removed
 worktree.kept warn count kept

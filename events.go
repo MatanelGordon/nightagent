@@ -252,6 +252,9 @@ var (
 
 // 3. Steps
 
+// sourceOfStep is in every record of a step, unless its prompt came from the share.
+var sourceOfStep = field("source?", "The source the prompt came from. Left out for the share's own inbox")
+
 var (
 	stepStarted = define(eventDef{Name: "step.started", Level: "info",
 		Meaning: "An attempt at a prompt began",
@@ -262,6 +265,7 @@ var (
 			field("model?", "The model asked for, if one is set"),
 			field("resuming", "Whether the attempt continues the saved session"),
 			field("note?", "Why a new session was needed"),
+			sourceOfStep,
 		}})
 	stepDone = define(eventDef{Name: "step.done", Level: "info",
 		Meaning: "The step finished and its answer is saved",
@@ -272,6 +276,7 @@ var (
 			field("commits?", "Commits on the chain branch, with a repository"),
 			field("files_changed?", "Files changed on the chain branch, with a repository"),
 			field("answer_bytes", "The size of the saved answer"),
+			sourceOfStep,
 		}})
 	stepWaiting = define(eventDef{Name: "step.waiting", Level: "warn",
 		Meaning: "A usage limit was hit. The step waits and tries again",
@@ -280,6 +285,7 @@ var (
 			field("exit_code?", "The exit code of the harness, if it ended"),
 			field("waits", "How often it has waited, this time included"),
 			field("retry_at", "When it tries again"),
+			sourceOfStep,
 		}})
 	stepRetrying = define(eventDef{Name: "step.retrying", Level: "warn",
 		Meaning: "An attempt failed and another one follows",
@@ -292,6 +298,7 @@ var (
 			field("max_retries", "How many retries are allowed"),
 			field("retry_at", "When it tries again"),
 			field("last_lines?", "The last lines of the attempt's output, secrets hidden: at most 8 of 300 characters"),
+			sourceOfStep,
 		}})
 	stepFailed = define(eventDef{Name: "step.failed", Level: "error",
 		Meaning: "The step ended with an error and is not tried again",
@@ -311,12 +318,14 @@ var (
 			field("duration_s", "Seconds from the start of the first attempt"),
 			field("answer_saved", "Whether an answer was saved"),
 			field("last_lines?", "The last lines of the attempt's output, secrets hidden: at most 8 of 300 characters"),
+			sourceOfStep,
 		}})
 	stepSkipped = define(eventDef{Name: "step.skipped", Level: "info",
 		Meaning: "An earlier step of the chain failed or was canceled",
 		Fields: []fieldDef{
 			field("chain", "The chain of the step"),
 			field("because", "The step of the chain that failed or was canceled"),
+			sourceOfStep,
 		}})
 	stepNotStarted = define(eventDef{Name: "step.not_started", Level: "warn",
 		Meaning: `The stop time came before the first attempt. err is "stop time reached"`,
@@ -324,24 +333,26 @@ var (
 		Fields: []fieldDef{
 			field("chain", "The chain of the step"),
 			field("stop_at", "The stop time of the run"),
+			sourceOfStep,
 		}})
 	stepCanceled = define(eventDef{Name: "step.canceled", Level: "info",
 		Meaning: "The operator canceled the step",
-		Fields:  []fieldDef{field("was", "Its state before")}})
+		Fields:  []fieldDef{field("was", "Its state before"), sourceOfStep}})
 	stepRequeued = define(eventDef{Name: "step.requeued", Level: "info",
 		Meaning: "The operator asked for a retry or a rerun. One record per step that runs again",
 		Fields: []fieldDef{
 			field("action", "retry or rerun"),
 			field("leftover?", "Old files of the step that could not be removed"),
+			sourceOfStep,
 		}})
 	stepInterrupted = define(eventDef{Name: "step.interrupted", Level: "warn",
 		Meaning: "NightAgent was stopped while the step ran. It runs again after the start",
 		Hint:    "Nothing to do. The step continues after the start.",
-		Fields:  []fieldDef{field("attempt", "The attempt that was stopped")}})
+		Fields:  []fieldDef{field("attempt", "The attempt that was stopped"), sourceOfStep}})
 	stepSessionLost = define(eventDef{Name: "step.session_lost", Level: "warn",
 		Meaning: "The saved session is gone, so the step starts over",
 		Hint:    "Nothing to do. What the earlier session had in mind is gone, its files are still there.",
-		Fields:  []fieldDef{field("harness", "The harness that lost it")}})
+		Fields:  []fieldDef{field("harness", "The harness that lost it"), sourceOfStep}})
 	stepDiffFailed = define(eventDef{Name: "step.diff_failed", Level: "warn", Retired: true,
 		Meaning: "The commits or the diff could not be read or saved. The answer is not affected",
 		Hint:    "Look at the branch with Git.",
@@ -352,11 +363,12 @@ var (
 		Fields: []fieldDef{
 			field("file", "The step log"),
 			field("lost_lines", "Lines that could not be written"),
+			sourceOfStep,
 		}})
 	stepLogFull = define(eventDef{Name: "step.log_full", Level: "warn",
 		Meaning: `The step's log reached its limit for this attempt. err is "limit of 200 MB reached"`,
 		Hint:    "Raise the limit on the Logs tab if you need the rest.",
-		Fields:  []fieldDef{field("limit_mb", "The limit for one attempt, in MB")}})
+		Fields:  []fieldDef{field("limit_mb", "The limit for one attempt, in MB"), sourceOfStep}})
 )
 
 // 4. Worktrees and Git. NightAgent no longer runs Git, so these events are retired. Old logs still hold them.

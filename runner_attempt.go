@@ -65,7 +65,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		}
 		break
 	}
-	in := attemptInput{session: session, chain: p.Chain, digest: p.Digest, options: p.Options, files: p.Files, parents: parents, lanes: lanes, at: now, cancel: stop}
+	in := attemptInput{session: session, chain: p.Chain, digest: p.Digest, source: p.Source, options: p.Options, files: p.Files, parents: parents, lanes: lanes, at: now, cancel: stop}
 	s := e.s
 	e.tasks.Add(1)
 	go func() {
@@ -79,13 +79,13 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 
 // attemptInput is what an attempt takes from its step under the lock.
 type attemptInput struct {
-	session, chain, digest string
-	options                overrides
-	files                  *filesManifest
-	parents                []string
-	lanes                  map[string]string
-	at                     time.Time
-	cancel                 context.CancelCauseFunc
+	session, chain, digest, source string
+	options                        overrides
+	files                          *filesManifest
+	parents                        []string
+	lanes                          map[string]string
+	at                             time.Time
+	cancel                         context.CancelCauseFunc
 }
 
 var makeJoinNote = joinNote
@@ -97,6 +97,7 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	if err != nil {
 		return outcome{err: err}, end
 	}
+	steps.source = in.source
 	defer func() {
 		steps.close()
 		end.cut, end.limitMB = steps.cut, s.integer("logs", "step_max_mb")
@@ -244,7 +245,7 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 	o := run(in.session)
 	if in.session != "" && isLostSession(s, o) {
 		write("[NightAgent] Previous session is unavailable. Starting fresh.")
-		events.emit(stepSessionLost, where{Run: j.run, Step: j.step}, outputName(j.step, "")+" lost its saved session and starts over", fields{"harness": harnessName(s), "err": attemptError(o)})
+		events.emit(stepSessionLost, where{Run: j.run, Step: j.step}, outputName(j.step, "")+" lost its saved session and starts over", withSource(fields{"harness": harnessName(s), "err": attemptError(o)}, in.source))
 		save("")
 		// The fresh session of a join must be given its parents' answers too.
 		preamble, err := joinPreamble(s, j, in)

@@ -184,6 +184,8 @@ For compatibility, an upgraded configuration without `folders.schedule_by_name` 
 
 Prompts can also wait in other shared folders and in S3-compatible storage. Add them in **Settings › Sources**; answers can be copied back there. See [Prompt sources](docs/SOURCES.md).
 
+Prompts can also wait in other shared folders and in S3-compatible storage. Add them in **Settings › Sources**; answers can be copied back there. See [Prompt sources](docs/SOURCES.md).
+
 Files scheduled by name use `<step><chain>-<slug>.md`. The number is the step and the letter is the chain:
 
 ```text

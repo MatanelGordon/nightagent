@@ -23,7 +23,10 @@ const (
 	s3MaxXMLBytes  = 2 << 20
 )
 
-var errS3TooLarge = errors.New("S3 object is larger than the allowed limit")
+var (
+	errS3TooLarge = errors.New("S3 object is larger than the allowed limit")
+	errS3LongList = errors.New("S3 listing is too long")
+)
 
 type s3ClientOptions struct {
 	Endpoint, Region, Bucket, Addressing, CAFile string
@@ -155,7 +158,7 @@ func (c *s3Client) listDetailedMax(ctx context.Context, prefix, delimiter string
 		}
 		continuation = result.NextContinuationToken
 	}
-	return nil, nil, fmt.Errorf("S3 listing exceeds %d pages", s3MaxListPages)
+	return nil, nil, fmt.Errorf("%w: it exceeds %d pages", errS3LongList, s3MaxListPages)
 }
 
 func (c *s3Client) Get(ctx context.Context, key string, limit int64) ([]byte, s3Object, error) {
