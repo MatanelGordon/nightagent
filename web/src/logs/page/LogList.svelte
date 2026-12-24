@@ -11,6 +11,7 @@
   export let rangeLoaded: boolean | null = null;
   export let revision = 0;
   export let loading = false;
+  export let showSource = false;
   export let error = '';
   export let selected: LogRow | null = null;
   export let onselect: (row: LogRow) => void = () => undefined;
@@ -147,7 +148,11 @@
 
   const levelClass = (level: string) => level === 'error' ? 'text-bad' : level === 'warn' ? 'text-warn' : level === 'info' ? 'text-info' : 'text-faint';
   const dotClass = (level: string) => level === 'error' ? 'bg-bad' : level === 'warn' ? 'bg-warn' : level === 'info' ? 'bg-info' : 'bg-faint';
-  const fields = (row: LogRow) => Object.entries(row.data && typeof row.data === 'object' ? row.data as Record<string, unknown> : {}).filter(([key, value]) => !['last_lines', 'err', 'message'].includes(key) && value !== null && typeof value !== 'object').slice(0, 4).map(([key, value]) => `${key}=${String(value).slice(0, 80)}`).join(' ');
+  const fields = (row: LogRow, inColumn: boolean) => Object.entries(row.data && typeof row.data === 'object' ? row.data as Record<string, unknown> : {}).filter(([key, value]) => !['last_lines', 'err', 'message'].includes(key) && !(key === 'source' && inColumn && row.source) && value !== null && typeof value !== 'object').slice(0, 4).map(([key, value]) => `${key}=${String(value).slice(0, 80)}`).join(' ');
+
+  // On a phone the source stands after the event, so a row keeps its two lines and its height.
+  $: deskColumns = showSource ? 'desk:grid-cols-[92px_56px_150px_112px_96px_62px_minmax(0,1fr)]' : 'desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]';
+  $: phoneColumns = showSource ? 'grid-cols-[60px_48px_minmax(0,1fr)_auto]' : 'grid-cols-[60px_48px_minmax(0,1fr)]';
 
   onMount(() => { ready = true; void loadAt(0); });
 </script>
@@ -155,7 +160,7 @@
 <div class="-mx-4 flex min-h-[360px] flex-col overflow-hidden border-y border-line bg-ink-950 tab:mx-0 tab:rounded-panel tab:border desk:min-h-0">
   <div role="grid" aria-readonly="true" aria-label="Log rows" aria-rowcount={count + 1} class="flex min-h-0 flex-1 flex-col">
     <div role="rowgroup" class="sr-only desk:not-sr-only">
-      <div role="row" aria-rowindex="1" class="grid h-8 grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)] items-center gap-x-3 border-b border-line px-3 text-[11px] font-semibold uppercase tracking-wider text-faint"><span role="columnheader">Time</span><span role="columnheader">Level</span><span role="columnheader">Event</span><span role="columnheader">Step</span><span role="columnheader">Session</span><span role="columnheader">Message</span></div>
+      <div role="row" aria-rowindex="1" class={`grid h-8 items-center gap-x-3 border-b border-line px-3 text-[11px] font-semibold uppercase tracking-wider text-faint ${deskColumns}`}><span role="columnheader">Time</span><span role="columnheader">Level</span><span role="columnheader">Event</span><span role="columnheader">Step</span>{#if showSource}<span role="columnheader">Source</span>{/if}<span role="columnheader">Session</span><span role="columnheader">Message</span></div>
     </div>
     {#if error}<div class="grid flex-1 place-items-center p-6 text-center" role="alert"><div><h2 class="text-[15px] font-semibold text-bad">The log could not be loaded</h2><p class="mt-1 text-muted">{error}</p></div></div>
     {:else if loading && !count}<div class="grid flex-1 place-items-center p-6 text-muted" role="status">Loading log rows</div>
@@ -166,13 +171,14 @@
           <div class="logs-rows absolute inset-x-0" style={`transform:translateY(${offset}px)`}>
             {#each rows as row, index (row.id)}
               {@const place = first + index}
-              <div role="row" aria-rowindex={place + 2} aria-selected={selected?.id === row.id} data-id={row.id} data-place={place} tabindex={place === active ? 0 : -1} on:focus={() => active = place} on:click={() => onselect(row)} on:keydown={(event) => keydown(event, place, row)} class="logs-row grid min-h-11 min-w-0 cursor-pointer grid-cols-[60px_48px_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:min-h-0 desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)] desk:items-center desk:py-0">
+              <div role="row" aria-rowindex={place + 2} aria-selected={selected?.id === row.id} data-id={row.id} data-place={place} tabindex={place === active ? 0 : -1} on:focus={() => active = place} on:click={() => onselect(row)} on:keydown={(event) => keydown(event, place, row)} class={`logs-row grid min-h-11 min-w-0 cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:min-h-0 desk:items-center desk:py-0 ${phoneColumns} ${deskColumns}`}>
                 <span role="gridcell" class="logs-time text-faint" title={row.exact === 0 ? 'The time is estimated' : undefined}>{row.exact === 0 ? '≈ ' : ''}{clockTime(row.ts, zone)}{#if row.exact !== 0}<span class="hidden text-faint/70 desk:inline">.{String(new Date(row.ts).getMilliseconds()).padStart(3, '0')}</span>{/if}</span>
                 <span role="gridcell" class={`logs-level inline-flex items-center gap-1.5 uppercase ${levelClass(row.level)}`}><i class={`dot ${dotClass(row.level)}`} aria-hidden="true"></i>{row.level}</span>
                 <span role="gridcell" class="logs-event truncate text-fg">{row.event}</span>
                 <span role="gridcell" class="logs-step col-span-2 truncate text-muted desk:col-span-1">{String(row.step || row.schedule || '').replace(/\.md$/, '') || '—'}</span>
+                {#if showSource}<span role="gridcell" data-col="source" class="max-w-[110px] truncate text-muted max-desk:col-start-4 max-desk:row-start-1">{row.source || '—'}</span>{/if}
                 <span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">{row.session ? String(row.session).slice(0, 8) : '—'}</span>
-                <span role="gridcell" class="logs-message min-w-0 truncate text-muted">{row.message}{#if fields(row)} <span class="logs-fields hidden text-faint tab:inline"> {fields(row)}</span>{/if}</span>
+                <span role="gridcell" class={`logs-message min-w-0 truncate text-muted ${showSource ? 'max-desk:col-span-2' : ''}`}>{row.message}{#if fields(row, showSource)} <span class="logs-fields hidden text-faint tab:inline"> {fields(row, showSource)}</span>{/if}</span>
               </div>
             {/each}
           </div>

@@ -96,7 +96,7 @@ describe('LogsDatabase', () => {
     await expect(db.page(0, 10)).resolves.toEqual([]);
     await expect(db.place(7)).resolves.toBe(-1);
     await expect(db.row(7)).resolves.toBeNull();
-    await expect(db.counts({})).resolves.toEqual({ levels: {}, events: {}, runs: {}, steps: {}, total: 0 });
+    await expect(db.counts({})).resolves.toEqual({ levels: {}, events: {}, runs: {}, steps: {}, sources: {}, total: 0 });
     await expect(db.query('select 1')).rejects.toMatchObject({ kind: 'sql', message: 'No rows are loaded.' });
   });
 });

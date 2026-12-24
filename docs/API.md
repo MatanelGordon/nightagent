@@ -7,10 +7,11 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | GET /healthz | Returns `{"status":"ok"}` or HTTP 503 if state could not be persisted. |
 | GET /api/status | Returns `runs`, `next`, `timezone`, `pattern`, `healthy`, a `queue` summary, and a `recurring` summary. Timestamps use RFC 3339. Add `?limit=N` for the newest N runs plus any unfinished one. A step has `after` when it waits for named parents, `entry` when it came from the queue, `page: true` when its answer holds an HTML page, and `report_at` when its report was last written. A step has `output` when its log was cut at `logs.step_max_mb` (`state` `cut`, with `limit_mb`) or removed after `logs.step_keep_days` (`state` `removed`, with `keep_days`), and `at` says when. Send the `ETag` back in `If-None-Match` to get HTTP 304 while nothing changed. |
 | GET /api/runs | Returns `items` and `next_cursor`, newest first. Accepts `limit` (1 to 200, default 50) and `cursor`. |
-| GET /api/runs/{run} | Returns one run. Runs started by a schedule have an `origin`. A run has `trigger` (`schedule`, `manual`, `recurring` or `rerun`; runs of earlier releases have none) and, once `history.keep_days` removed its prompt copies, `archive` (`state` `removed`, with `at` and `keep_days`). A step made from a kept copy of [History](#history) has `rerun_of` (`run`, `step` and `edited`). A step with prompt files has `files` (`count`, `bytes`, and SHA-256 `digest`). |
+| GET /api/runs/{run} | Returns one run. A step from a [source](#sources) other than the default has `source`, and `publish` when its answers are copied there, see [Copies of answers](#copies-of-answers). Runs started by a schedule have an `origin`. A run has `trigger` (`schedule`, `manual`, `recurring` or `rerun`; runs of earlier releases have none) and, once `history.keep_days` removed its prompt copies, `archive` (`state` `removed`, with `at` and `keep_days`). A step made from a kept copy of [History](#history) has `rerun_of` (`run`, `step` and `edited`). A step with prompt files has `files` (`count`, `bytes`, and SHA-256 `digest`). |
 | POST /api/runs | Send `{}`. Takes the whole queue, adds any inbox files scheduled by name, and starts one run; returns HTTP 201 and run state. |
 | POST /api/runs/{run}/{pause\|resume} | Send `{}`. Controls dispatch for the run. |
 | POST /api/runs/{run}/{prompt}/{cancel\|retry\|rerun\|report} | Send `{}`. Cancels or requeues a step, requeues a chain suffix, or generates a report. Retry and rerun answer HTTP 409 when the run's prompt copies were removed, or a step's copy is missing from the archive, is not a file or cannot be read; nothing of the step is removed then. |
+| POST /api/runs/{run}/{prompt}/copy | Send `{}`. Tries a waiting copy of a step's answers to its source at once. Answers HTTP 202, see [Copies of answers](#copies-of-answers). |
 | GET /api/log/{run}/{prompt}/stream | SSE with byte-offset event IDs and JSON-encoded log chunks. Reconnection accepts `Last-Event-ID`. `?tail=BYTES` starts at the last lines of a long log. |
 | GET /api/prompts | Returns filename, chain, numeric order, validation and metadata. `has_files` is true when the prompt has a sibling `<stem>.files` directory; listing does not walk it. |
 | GET /api/prompts/{name} | Returns `name` and `content`. |
@@ -21,11 +22,12 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | GET /api/prompts/{name}/files/{path...} | Downloads one file as `application/octet-stream` with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`. Links and invalid paths are refused. |
 | PUT /api/prompts/{name}/files/{path...} | Send the file bytes as `application/octet-stream`. The body is staged before the waiting prompt and path are rechecked. Replaces one file, creates real parent folders, answers 413 above `files.max_mb`, and answers 422 `invalid_files` when the resulting folder exceeds a files limit. It answers 200 only once the file and every folder made for it are synced to disk; a folder that cannot be synced answers 500. |
 | DELETE /api/prompts/{name}/files/{path...} | Send `{}` to remove one file. Omit the path to remove the whole files folder. The tree is validated first and links are never followed. PUT and DELETE answer 409 `files_shared` while another waiting file has the same stem; reading still works. |
-| GET /api/sources | Returns the source kinds and the effective source settings, including status and environment locks. Secrets are masked. |
-| POST /api/sources | Adds a source. Send the source object described under [Sources](#sources) with the current sources `ETag` in `If-Match`. |
-| PUT /api/sources/{id} | Replaces one source's settings. Its ID and kind cannot change. Send `If-Match`. |
-| DELETE /api/sources/{id} | Send `{}` with `If-Match`. The built-in `default` source cannot be removed. Existing outputs and claims in a removed source stay there. |
-| POST /api/sources/test | Tests a draft source and returns its reach, read, write and storage-specific checks. This does not save the draft or block status requests. |
+| GET /api/sources | Returns the source kinds and the effective source settings, including health, status and environment locks, and `saved_in`, the path of the settings file. Secrets are masked. |
+| POST /api/sources | Adds a source. Send the source object described under [Sources](#sources), with the `test_id` of a successful test, and the current sources `ETag` in `If-Match`. |
+| PUT /api/sources/{id} | Replaces one source's settings. Its ID and kind cannot change. Send `If-Match`, and a `test_id` when the connection changes. |
+| DELETE /api/sources/{id} | Send `{}` with `If-Match`, or say what happens to its queued prompts, see [Remove a source](#remove-a-source). The built-in `default` source cannot be removed. Prompts, outputs and claims in a removed source stay there. |
+| POST /api/sources/reorder | Send `{"ids":["team","lab"]}` with `If-Match` to set the display order. |
+| POST /api/sources/test | Tests a draft source and returns its checks, and a `test_id` for saving it when all pass. This does not save the draft or block status requests. |
 | GET, PUT, DELETE /api/sources/{id}/prompts/{name} | Reads, saves, renames or removes one prompt in a source. The collection route lists that source's prompts. |
 | POST /api/sources/{id}/prompts/reorder | Send two names as for `/api/prompts/reorder`. Only folder sources support reordering. |
 | GET /api/settings | Effective saved values, environment override names, restart state, and `harness_presets`. Secrets are masked. The `logs` section and `folders.logs` are the settings of the [log](LOGS.md#settings). |
@@ -59,15 +61,78 @@ Encode each filename or run ID separately in URL paths. API errors return JSON w
   "fields": {"path":"/mnt/team","inbox":"inbox","outputs":"outputs"},
   "builtin": false,
   "environment": {"path":"NIGHTAGENT_SOURCE_TEAM_PATH"},
-  "status": {"waiting":3,"listed_at":"2026-12-23T16:00:00Z","publishing":0}
+  "status": {
+    "health": "ok",
+    "last_read_at": "2026-12-23T16:00:00Z",
+    "last_read_ms": 41,
+    "waiting": 3,
+    "listed_at": "2026-12-23T16:00:00Z",
+    "publishing": 0,
+    "copies_waiting": 1
+  }
 }
 ```
 
-Send the same object without `builtin`, `environment` or `status` to create or replace a source. The fields specific to its kind stay inside `fields`. Every create, replace and delete requires the current quoted `etag` in `If-Match`: a missing header answers 428 `precondition_required`, and an old one answers 412 `revision_changed`. A successful mutation returns the new `etag` and an `ETag` header. Source changes apply without restarting NightAgent and are recorded as `settings.changed`.
+`status` leaves out what is not known:
+
+| Field | Meaning |
+| --- | --- |
+| `health` | `off`, `unknown`, `ok`, `slow` or `down`, see [Health](SOURCES.md#health). |
+| `last_read_at`, `last_read_ms` | The last successful read and how long it took. |
+| `last_error_at`, `last_error` | The last failed read, in a plain sentence. |
+| `last_start` | What the last start took from this source: `at`, `trigger`, `taken`, `held`, and `skipped` or `error`. |
+| `waiting`, `listed_at` | The number of waiting prompts, and when they were listed. |
+| `publishing`, `copies_waiting` | Steps whose answers are being copied now, and steps whose copy waits. |
+| `publish_error`, `publish_error_at` | The last failed copy. |
+
+Send the same object without `builtin`, `environment` or `status` to create or replace a source. The fields specific to its kind stay inside `fields`. Every create, replace, delete and reorder requires the current quoted `etag` in `If-Match`: a missing header answers 428 `precondition_required`, and an old one answers 412 `revision_changed`. A successful mutation returns the new `etag` and an `ETag` header. Source changes apply without restarting NightAgent and are recorded as `settings.changed`.
 
 Secret fields are returned as `"••••••••"`. Sending that mask back keeps the stored value; sending an empty string clears it. Values named in `environment` are read-only: a mutation ignores their submitted values and preserves the configuration file. Neither source errors nor `settings.changed` include a secret value.
 
-`POST /api/sources/test` accepts a draft item without `If-Match`. For an existing ID, a masked secret is filled from its saved setting. The result is `{ok,checks,warnings}`; a reachable source whose permission or conditional-write check fails still answers HTTP 200 with `ok: false`. An invalid draft answers 400. The check has the draft's timeout and runs without the engine lock, so run status and completions continue while a remote store is slow.
+### Test, then save
+
+`POST /api/sources/test` accepts a draft item without `If-Match`. For an existing ID, a masked secret is filled from its saved setting. The result is `{ok,checks,warnings,test_id}`; a source with a failed check still answers HTTP 200, with `ok: false` and no `test_id`. An invalid draft answers 400. The check has the draft's timeout and runs without the engine lock, so run status and completions continue while a remote store is slow.
+
+Each check has `name`, `ok`, `latency_ms` and, when it failed, `detail`. The names are `reach`, `sign_in` (not for folders), `list`, `write` (not when read-only) and `outputs` (not when outputs are off, nor when read-only). A check that cannot run because an earlier one failed is left out. Warnings do not stop a save.
+
+Send `test_id` beside the other keys of the object in the POST or PUT that saves it. It is valid for 10 minutes and one successful save, is lost at a restart, and fits only the tested values: ID, kind, every field of the kind after defaults and environment, `read_only` and `timeout`. A new source, or a PUT that changes one of these, answers 409 `source_test_required` without a matching `test_id`. A PUT that changes only `name`, `enabled`, `priority`, `schedule_by_name` or `snapshot` needs none, nor does `default`.
+
+Testing and saving answer 409 `credentials_required` when a masked secret would go to a changed `endpoint` or `ca_file`. Send the secret itself then. A secret from the environment may go only to an endpoint that is empty (AWS), unchanged, or also set by the environment.
+
+### Order the sources
+
+`POST /api/sources/reorder` takes `ids` with every source except `default` exactly once, first to last. It saves descending priorities in one step and answers `{etag,items}`. The order of the YAML list, which starts follow, does not change. A POST to `/api/sources` without `priority` puts the new source last.
+
+| Code | Meaning |
+| --- | --- |
+| 400 `invalid_order` | An ID is missing, unknown, repeated, or `default`. |
+| 400 `too_many_sources` | More than 100 sources besides `default`. |
+| 409 `order_locked` | The environment sets a priority that would have to change. |
+
+### Remove a source
+
+`DELETE /api/sources/{id}` takes `{}` when none of its prompts are in the [queue](#queue). A queued prompt belongs to the source when the entry's `source` is its ID. If there are some, `{}` answers 409 `queued_prompts`. Send your choice with the current queue revision:
+
+```json
+{"queued":"keep","queue_revision":"REVISION"}
+```
+
+`keep` lets the entries run. They, and the steps of unfinished runs, get `detached: true`: their answers stay local, even if the ID is used again. `drop` removes the entries, never the waiting originals. An old revision answers 412 `queue_changed`. If saving fails, neither the queue nor the sources change. Copies that were still waiting become `skipped`.
+
+### Copies of answers
+
+A step's `publish` is `{state,next,tries,error,at}`:
+
+| `state` | Meaning |
+| --- | --- |
+| `queued` | Waits until `next`. `tries` counts the failed attempts, and `error` is the last one. While the source is off, the copy stays `queued` and is held. |
+| `publishing` | The copy is under way. |
+| `done` | The answers are in the source. |
+| `skipped` | There will be no copy, for example because the source was removed. |
+
+`POST /api/runs/{run}/{prompt}/copy` sets `next` to now, keeps `tries`, and answers 202 with `{publish}`. Sending it twice makes one copy. It answers 404 `not_found` for an unknown run or step, 500 when the change cannot be saved, and 409 otherwise: `source_gone` (removed), `source_off`, `copy_running` or `copy_not_pending` (nothing is waiting).
+
+### Prompts of a source
 
 `GET /api/sources/{id}/prompts` has the same prompt fields as `/api/prompts` plus `held`, which says another committed claim still owns the prompt. A prompt with attachments has `has_files: true`. Remote listings use the source's `refresh_interval`; `?refresh=1` asks for a fresh listing, limited to one source list every five seconds. Saves invalidate the cached listing. `default` uses the original `/api/prompts` handlers and behavior.
 

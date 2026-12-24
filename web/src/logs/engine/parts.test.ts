@@ -46,6 +46,12 @@ describe('database parts', () => {
     );
   });
 
+  it('adds the source filter with SQL quoting', () => {
+    expect(sqlOf({ levels: ['warn'], step: 'a.md', source: "te'am" })).toBe(
+      "select * from logs\nwhere level in ('warn')\n  and step = 'a.md'\n  and source = 'te''am'\norder by ts, id"
+    );
+  });
+
   it('cuts streamed bytes only at complete line boundaries', async () => {
     const first = new Uint8Array(1024 * 1024).fill(120);
     first[first.length - 1] = 10;

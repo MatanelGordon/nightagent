@@ -3,7 +3,7 @@ create table logs (
   id integer primary key, ts integer not null, time text not null, level text not null, event text not null,
   area text not null, run text, step text, session text, schedule text, message text not null, src text,
   repeats integer not null default 0, data text not null default '{}', exact integer not null default 1,
-  bytes integer, ref text not null unique);
+  bytes integer, ref text not null unique, source text);
 create table runs (run text primary key, schedule text, started integer, finished integer,
   paused integer, steps integer, done integer, failed integer, other integer);
 create table steps (run text, step text, chain text, status text, attempts integer, waits integer,
@@ -20,7 +20,10 @@ create index if not exists logs_session on logs(session, ts);`;
 
 export const RUN_COLUMNS = ['run', 'schedule', 'started', 'finished', 'paused', 'steps', 'done', 'failed', 'other'] as const;
 export const STEP_COLUMNS = ['run', 'step', 'chain', 'status', 'attempts', 'waits', 'started', 'finished', 'harness', 'branch', 'report', 'note', 'session'] as const;
-export const ROW_COLUMNS = ['ts', 'time', 'level', 'event', 'area', 'run', 'step', 'session', 'schedule', 'message', 'src', 'repeats', 'data', 'exact', 'bytes', 'ref'] as const;
+export const ROW_COLUMNS = ['ts', 'time', 'level', 'event', 'area', 'run', 'step', 'session', 'schedule', 'message', 'src', 'repeats', 'data', 'exact', 'bytes', 'ref', 'source'] as const;
+
+// In other areas data.source means something else, such as where a removed setting was read from.
+export const SOURCE_AREAS: readonly string[] = ['source', 'step', 'prompt', 'queue'];
 
 export const CELL_CHARACTERS = 2000;
 export const EXPORT_CHARACTERS = 200 * 1024 * 1024;
