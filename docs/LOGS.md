@@ -49,6 +49,12 @@ One JSON object per line:
 
 A night of ten steps writes about 45 records at `info`. `service.started`, `service.stopped` and `service.failed` are written at every level, because the next start reads how the last one ended from them.
 
+### Errors from the page
+
+The page sends three kinds of record to the same log: `ui.error` for an uncaught error or unhandled promise rejection, `ui.request_failed` when an API call gets an error or no answer, and `ui.notice` when the page shows an error notice. They have the hash route in `page`; failed calls also have the method, path without its query and status, where 0 means no answer. UI records have `"origin":"ui"` when the Logs API returns them.
+
+The browser sends these records in batches. It does not send prompts, answers, tokens, form values, request bodies or query parameters. The server accepts them only through the authenticated, same-site API, limits their rate and size, and hides known secrets before writing them like every other record.
+
 ## The Logs page
 
 Open **Logs** in the navigation. The page loads NightAgent's records and agent sessions from the last 24 hours. Times use this browser's display zone, saved in the browser after you change it with the clock beside the range; until then it is the browser's current zone. The **Logs** button of a run or a step opens the same page for it:
@@ -73,7 +79,7 @@ From 1,100 pixels wide **Ask** floats at the bottom right: a button until you op
 
 ### Range and sources
 
-Pick **Last hour**, **Last 24 hours**, **Last 7 days**, or **Custom range** with a start and an end. The start and end use the display zone chosen with the clock beside them. Then choose the sources: **System** for NightAgent's own records and **Agent** for every coding-agent session in the range; both are on initially, and at least one stays on.
+Pick **Last hour**, **Last 24 hours**, **Last 7 days**, or **Custom range** with a start and an end. The start and end use the display zone chosen with the clock beside them. Then choose the sources: **System** for NightAgent's own records, **UI** for errors reported by the page and **Agent** for every coding-agent session in the range. At least one stays on.
 
 Before it loads, the page asks the server how much that is. Up to 50,000 rows and 20 MB to read on the server load at once. A larger range shows its size and a **Load** button. While it loads, the count rises, and **Stop** keeps what has arrived.
 
@@ -387,7 +393,7 @@ When the log folder is missing, full or read-only, the runs go on and the record
 
 ## Repeats
 
-Seven events can repeat many times for one cause: `report.failed`, `login.refused`, `request.failed`, `server.problem`, `run.state_failed`, `run.overview_failed` and `schedule.state_failed`. The first record is written at once. More of the same within ten minutes are counted instead: the same event, run, step, schedule, `err` and the fields that name the cause (`address`, `method`, `path`, `status`, `file`). After ten minutes, or when NightAgent stops, one more record follows with the latest fields, `repeats` and the times `since` and `until` of the first and last one counted. So the number of times is `1 + repeats`. Every other event is written each time.
+Ten events can repeat many times for one cause: `report.failed`, `login.refused`, `request.failed`, `server.problem`, `run.state_failed`, `run.overview_failed`, `schedule.state_failed`, `ui.error`, `ui.request_failed` and `ui.notice`. The first record is written at once. More of the same within ten minutes are counted instead: the same event, run, step, schedule, `err` and the fields that name the cause (`address`, `method`, `path`, `status`, `file`). After ten minutes, or when NightAgent stops, one more record follows with the latest fields, `repeats` and the times `since` and `until` of the first and last one counted. So the number of times is `1 + repeats`. Every other event is written each time.
 
 ## What is hidden, and what cannot be
 

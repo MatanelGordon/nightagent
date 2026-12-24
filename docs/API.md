@@ -243,17 +243,18 @@ Send `content` only when the text was changed: a browser's text field turns CRLF
 
 These endpoints serve the [Logs page](LOGS.md#the-logs-page). Every answer has `Cache-Control: no-store`, and none waits for the runs while it reads files. Known secrets are hidden in every answer, see [Logs](LOGS.md#what-is-hidden-and-what-cannot-be).
 
-`from` and `to` are RFC 3339, or a time without a zone such as `2026-12-18T17:00`, which means NightAgent's timezone. `from` is included and `to` is not; without `to` the range goes on until now. The sources are `app=1` for NightAgent's own records, `steps=all` for the sessions of every step in the range, and `step=<run>/<step>` for one step, once per step.
+`from` and `to` are RFC 3339, or a time without a zone such as `2026-12-18T17:00`, which means NightAgent's timezone. `from` is included and `to` is not; without `to` the range goes on until now. The sources are `app=1` for NightAgent's own records except `ui.*`, `ui=1` for records sent by the page, `steps=all` for the sessions of every step in the range, and `step=<run>/<step>` for one step, once per step. With `app=1&ui=1`, both kinds of record are one source in time order.
 
 | Method and path | Request and response |
 | --- | --- |
 | GET /api/logs | The server's time (`now`), `timezone` and `level`. `log` has `writable`, and when it is false the `error` and the time `since`, and the times of the `oldest` and `newest` record. `chat` says whether the chat is `ready`, the `reason` when it is not, the `host` and `model` that get its calls, and its limits. `limits` are the most `rows` and `bytes` of one page. |
 | GET /api/logs/events | `events`: the list of [EVENTS.md](EVENTS.md) with the `session.*` events, each with `name`, `level`, `area`, `meaning`, `hint` or `hints`, and `fields`. |
-| GET /api/logs/size?from&to&app&step&steps | What a range holds: `{"bytes":325058560,"rows":180400,"sources":[{"source":"app","bytes":91000,"rows":412},{"source":"2026-12-18_1700/02a-refactor.md","bytes":14680064,"rows":2812,"session":"kept"}]}`. Rows are estimated from bytes. `session` is `kept`, `cut`, `removed` or `none`. |
-| GET /api/logs/range?from&to&app&step&steps&after&max_rows&max_bytes | The rows of a range as JSON lines, in time order, see below. |
+| GET /api/logs/size?from&to&app&ui&step&steps | What a range holds: `{"bytes":325058560,"rows":180400,"sources":[{"source":"app","bytes":91000,"rows":412},{"source":"2026-12-18_1700/02a-refactor.md","bytes":14680064,"rows":2812,"session":"kept"}]}`. Rows are estimated from bytes. A UI-only source is named `ui`. `session` is `kept`, `cut`, `removed` or `none`. |
+| GET /api/logs/range?from&to&app&ui&step&steps&after&max_rows&max_bytes | The rows of a range as JSON lines, in time order, see below. |
 | GET /api/logs/raw?ref&view&offset&length | `{"text":"…","next":6000,"total":14210}`: the readable text of a row (`view=text`) or its original line (`view=line`), counted in characters from `offset`, at most 262,144 at once (`length`, default 6,000). `next` is 0 at the end. `&download=1` gives all of it as a file. |
-| GET /api/logs/download?format&from&to&app&step&steps | The range as a file, `format=jsonl` or `format=text`, without the limit of the page. Its first line says that the file is complete only when its last line gives the number of rows, and its last line does: `{"end":true,"rows":412,"damaged":0}`, or `# End: 412 rows.` |
+| GET /api/logs/download?format&from&to&app&ui&step&steps | The range as a file, `format=jsonl` or `format=text`, without the limit of the page. Its first line says that the file is complete only when its last line gives the number of rows, and its last line does: `{"end":true,"rows":412,"damaged":0}`, or `# End: 412 rows.` |
 | GET /api/logs/download?run={run} | The run as ZIP: `records.jsonl`, `run.json`, `sessions.jsonl` (the harness session of each attempt of each step, two for an attempt that lost its saved session), `sessions/<step>.log` and `.times`, `answers/`, and `README.txt`, which says what is missing or was cut. |
+| POST /api/logs/ui | Adds 1–20 records from the page and answers 204. The body is `{"entries":[{"event":"ui.error","message":"…","page":"#runs","detail":"…"}]}`. See the limits below. |
 | POST /api/logs/chat | One call of the chat to the report model, see below. |
 
 **The range** is sent in time order: at equal times NightAgent's own records come first, then the sessions by step name. Its first line is the state of the runs and steps that overlap the range, as they are now, then one line per row, then a last line:
@@ -264,10 +265,12 @@ These endpoints serve the [Logs page](LOGS.md#the-logs-page). Every answer has `
 {"end":true,"rows":412,"damaged":0,"last":["a:20261218T170000.123Z:48211"],"more_from":"2026-12-19T00:14:07.512Z"}
 ```
 
-- `ref` says where the original line is: `a:<file>:<offset>` for a record and `s:<run>/<step>:<offset>:<part>` for a session row. It is the same in every request. `session` is the harness session that wrote a session row, between `step` and `schedule`; NightAgent's own records have none, and the key is left out. A resumed attempt keeps the session it resumed, and an attempt that loses its saved session goes on in a new one. The rows of an attempt of a running step that began less than 30 seconds ago come only once its harness has named its session; until then `last` stays at the row before them. See [Logs](LOGS.md#sessions-of-the-rows). Keys without a value are left out, and `exact` is sent only as `false`, for an estimated time.
+- `ref` says where the original line is: `a:<file>:<offset>` for a record and `s:<run>/<step>:<offset>:<part>` for a session row. It is the same in every request. A `ui.*` row keeps its `a:` ref and has `"origin":"ui"`. `session` is the harness session that wrote a session row, between `step` and `schedule`; NightAgent's own records have none, and the key is left out. A resumed attempt keeps the session it resumed, and an attempt that loses its saved session goes on in a new one. The rows of an attempt of a running step that began less than 30 seconds ago come only once its harness has named its session; until then `last` stays at the row before them. See [Logs](LOGS.md#sessions-of-the-rows). Keys without a value are left out, and `exact` is sent only as `false`, for an estimated time.
 - A range stops at 200,000 rows or 100 MB of text, or earlier at `max_rows` and `max_bytes`. `more_from` is then the time of the next row; without it the range is complete.
 - `last` has the last row of each source. Send each as `after=<ref>` to go on behind it, as **Continue**, **Load from** and Follow do: nothing is lost or repeated, also in the middle of many rows with the same time. A source without `after` starts at `from`.
 - When the file of an `after` is gone, that source goes on with the next file, or ends if it is a session, and the last line has a `note`. A stream without the last line was cut off.
+
+**UI records** accept `ui.error`, `ui.request_failed` and `ui.notice`. Every entry needs `event` and `message`. `ui.request_failed` also needs `method`, `path` and `status`; 0 means no answer. `page` is the hash route. `detail` is available on errors and notices. No other fields are accepted. The server keeps only the hash route in `page`, removes a query or fragment from `path`, and cuts `message` to 500 characters, `page` to 200, `detail` to 2,000, `path` to 300 and `method` to 10. The whole body is at most 64 KiB. Authentication and cross-site checks are the same as for the other API routes. The service accepts 30 batches a minute; another one answers 429 with `code: "rate_limited"` and `Retry-After`.
 
 **The chat** takes one call of a question at a time. The browser runs the loop; the server holds the token and the instructions, counts the tokens, hides secrets and keeps nothing:
 
@@ -287,7 +290,7 @@ These endpoints serve the [Logs page](LOGS.md#the-logs-page). Every answer has `
 | 404 | The file behind a `ref` was removed. |
 | 409 | Another chat call is running. The page tries again every second, ten times. |
 | 413 | A chat call has too many tokens: `{"error":"…","tokens":12900,"limit":11800}`. |
-| 429 | More than four range, download or ZIP requests at once. |
+| 429 | More than four range, download or ZIP requests at once, or more than 30 UI log batches in a minute. |
 | 502 | The model server failed. The message has its status and its own words. |
 | 503 | No report model is set, the smaller of `logs.chat_context` and `report.context_window` is below 8,000, or the chat template cannot be used. |
 

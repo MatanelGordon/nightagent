@@ -1,0 +1,160 @@
+import { apiURL } from '../api';
+
+export type UILogEntry = {
+  event: 'ui.error' | 'ui.request_failed' | 'ui.notice';
+  message: string;
+  detail?: string;
+  method?: string;
+  path?: string;
+  status?: number;
+};
+
+export type RequestFailure = { method: string; path: string; status: number; message: string };
+export type OnRequestFailed = (listener: (failure: RequestFailure) => void) => () => void;
+
+type SentEntry = UILogEntry & { page: string };
+
+const MAX_WAITING = 200;
+const MAX_BATCH = 20;
+const MAX_BODY = 64 * 1024;
+const FLUSH_AFTER = 2000;
+const DEDUPE_FOR = 10_000;
+
+let waiting: SentEntry[] = [];
+let recent = new Map<string, number>();
+let timer: ReturnType<typeof setTimeout> | undefined;
+let installed = false;
+let active = 0;
+
+function cut(value: string | undefined, length: number): string | undefined {
+  if (value === undefined) return undefined;
+  return [...value].slice(0, length).join('');
+}
+
+function page(): string {
+  return cut(window.location.hash.split('?')[0], 200) ?? '';
+}
+
+function pathOnly(path: string): string {
+  return path.split(/[?#]/, 1)[0];
+}
+
+function ownRequest(path: string): boolean {
+  return /(?:^|\/)logs\/ui$/.test(pathOnly(path).replace(/\/$/, ''));
+}
+
+function normalized(entry: UILogEntry): SentEntry {
+  const clean: SentEntry = {
+    event: entry.event,
+    message: cut(entry.message, 500) ?? '',
+    page: page()
+  };
+  if (entry.detail !== undefined) clean.detail = cut(entry.detail, 2000);
+  if (entry.method !== undefined) clean.method = cut(entry.method, 10);
+  if (entry.path !== undefined) clean.path = cut(pathOnly(entry.path), 300);
+  if (entry.status !== undefined) clean.status = entry.status;
+  return clean;
+}
+
+function schedule(): void {
+  if (timer !== undefined || waiting.length === 0) return;
+  timer = setTimeout(() => {
+    timer = undefined;
+    void flush();
+  }, FLUSH_AFTER);
+}
+
+function takeBatch(): SentEntry[] {
+  let count = Math.min(MAX_BATCH, waiting.length);
+  while (count > 1) {
+    const body = JSON.stringify({ entries: waiting.slice(0, count) });
+    if (new TextEncoder().encode(body).byteLength <= MAX_BODY) break;
+    count--;
+  }
+  return waiting.splice(0, count);
+}
+
+async function flush(keepalive = false): Promise<void> {
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    timer = undefined;
+  }
+  if (waiting.length === 0) return;
+  if (active > 0 && !keepalive) {
+    schedule();
+    return;
+  }
+  const entries = takeBatch();
+  active++;
+  try {
+    await fetch(apiURL('logs/ui'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entries }),
+      keepalive
+    });
+  } catch {
+    // UI logging must never cause another visible or logged failure.
+  } finally {
+    active--;
+  }
+  if (waiting.length > 0) schedule();
+}
+
+export function logUI(entry: UILogEntry): void {
+  const clean = normalized(entry);
+  const key = JSON.stringify(clean);
+  const now = Date.now();
+  for (const [seen, at] of recent) {
+    if (now-at > DEDUPE_FOR) recent.delete(seen);
+  }
+  const seen = recent.get(key);
+  if (seen !== undefined && now-seen <= DEDUPE_FOR) return;
+  recent.set(key, now);
+  if (waiting.length >= MAX_WAITING) return;
+  waiting.push(clean);
+  if (waiting.length >= MAX_BATCH) void flush();
+  else schedule();
+}
+
+function errorMessage(event: ErrorEvent): string {
+  return event.message || 'An uncaught error occurred.';
+}
+
+function rejectionMessage(event: PromiseRejectionEvent): string {
+  return event.reason instanceof Error && event.reason.message
+    ? event.reason.message
+    : 'An unhandled promise was rejected.';
+}
+
+export function installUILog(onFailed?: OnRequestFailed): () => void {
+  if (installed) return () => {};
+  installed = true;
+  const onError = (event: ErrorEvent) => logUI({ event: 'ui.error', message: errorMessage(event) });
+  const onRejection = (event: PromiseRejectionEvent) => logUI({ event: 'ui.error', message: rejectionMessage(event) });
+  const onPageHide = () => { void flush(true); };
+  window.addEventListener('error', onError);
+  window.addEventListener('unhandledrejection', onRejection);
+  window.addEventListener('pagehide', onPageHide);
+  const stopFailed = onFailed?.((failure) => {
+    if (ownRequest(failure.path)) return;
+    logUI({
+      event: 'ui.request_failed',
+      message: failure.message,
+      method: failure.method,
+      path: failure.path,
+      status: failure.status
+    });
+  });
+  return () => {
+    window.removeEventListener('error', onError);
+    window.removeEventListener('unhandledrejection', onRejection);
+    window.removeEventListener('pagehide', onPageHide);
+    stopFailed?.();
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    waiting = [];
+    recent = new Map();
+    installed = false;
+  };
+}
