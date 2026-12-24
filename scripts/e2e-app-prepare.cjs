@@ -165,9 +165,7 @@ async function main() {
     await heading('Add a prompt').waitFor();
     await page.getByRole('button', {name: 'Cancel'}).click();
     await page.getByRole('tab', {name: /Waiting/}).click();
-    await page
-      .getByText('Files here run by their names at each start (Settings › Folders).')
-      .waitFor();
+    await page.getByText(/Files here run by their names at each start/).waitFor();
     await page.getByRole('button', {name: 'Edit 1a-budget.md'}).click();
     await waitForValue(page.getByLabel('Working folder'), '/home/night/work');
     await page.getByRole('button', {name: 'Preview'}).click();
@@ -209,6 +207,8 @@ async function main() {
     const deletePrompt = page.getByRole('alertdialog', {name: 'Delete waiting file'});
     await deletePrompt.getByText(/from the inbox/).waitFor();
     await deletePrompt.getByRole('button', {name: 'Keep file'}).click();
+    await page.getByRole('tab', {name: /Queue/}).click();
+    await page.getByText(/Starts every prompt below now/).waitFor();
     await shot('prompts-desktop');
 
     // Settings retains drafts across sections, exposes every API field, and saves only on request.
@@ -299,7 +299,8 @@ async function main() {
       await page.getByRole('checkbox', {name: 'Allow script schedules'}).isDisabled(),
       true,
     );
-    await section('Folders').click();
+    await section('Schedule').click();
+    await page.getByRole('button', {name: 'Run now', exact: true}).waitFor();
     const byName = page.getByRole('switch', {name: 'Schedule new inbox files by their names'});
     assert.equal(await byName.getAttribute('aria-checked'), 'true');
     await page.getByRole('button', {name: 'About Schedule new inbox files by their names'}).click();
@@ -380,12 +381,19 @@ async function main() {
       .getByRole('region', {name: 'Unsaved changes'})
       .getByRole('button', {name: 'Save'})
       .click();
+    await section('Schedule').click();
     await shot('settings-desktop');
 
-    // The report index polls the real status endpoint and opens generated reports in-app.
-    const started = await context.request.post(url + '/night/api/runs', {data: {}});
-    assert.ok(started.ok(), 'could not start the real run');
-    const startedRun = await started.json();
+    // Queue starts open the real run, which the report index later finds through live status.
+    await goto('prompts');
+    await heading('Prompts').waitFor();
+    const queueStart = page.getByRole('button', {name: 'Run now', exact: true});
+    await queueStart.waitFor();
+    await page.waitForFunction((button) => !button.disabled, await queueStart.elementHandle());
+    await queueStart.click();
+    await page.waitForURL(/#run\//);
+    const startedRun = {id: decodeURIComponent(new URL(page.url()).hash.slice('#run/'.length))};
+    await heading(startedRun.id).waitFor();
     const deadline = Date.now() + 35000;
     let latestStatus;
     let latestRun;
@@ -436,6 +444,15 @@ async function main() {
     const waitingAfterRun = await waitingAfterRunResponse.json();
     assert.deepEqual(waitingAfterRun.items, []);
     assert.deepEqual(latestStatus.start, {ok: false, code: 'nothing_scheduled'});
+    await goto('settings');
+    await heading('Settings').waitFor();
+    const unavailableStart = page.getByRole('button', {name: 'Run now', exact: true});
+    await unavailableStart.waitFor();
+    await page.waitForFunction((button) => button.disabled, await unavailableStart.elementHandle());
+    await page
+      .locator('p')
+      .filter({hasText: /^Nothing is scheduled · Add a prompt$/})
+      .waitFor();
     const refused = await fetch(url + '/night/api/runs', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},

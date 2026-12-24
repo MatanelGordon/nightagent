@@ -2,13 +2,13 @@
   import { onMount } from 'svelte';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { readRuns, readStatus } from '../../lib/page-reads';
-  import { startProblem, type StartState } from '../../lib/runs';
-  import StartReason from '../../lib/runs/StartReason.svelte';
+  import type { StartState } from '../../lib/runs';
+  import RunNow from '../../lib/runs/RunNow.svelte';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
-  import { elapsed, formatInstant, runState, startRun, stepState, type Fetcher, type Run } from '../../lib/timeline/run-data';
+  import { elapsed, formatInstant, runState, stepState, type Fetcher, type Run } from '../../lib/timeline/run-data';
   import { historyRemovedReason, runAgainHash, runTriggerLabel } from '../run/presentation';
 
   export let title = 'Runs';
@@ -20,7 +20,6 @@
   let cursor: string | null = '';
   let loading = true;
   let loadingMore = false;
-  let starting = false;
   let error = '';
   let startState: StartState | undefined;
   let filter: 'all' | 'failed' | 'week' = 'all';
@@ -87,13 +86,6 @@
     finally { if (pageActive()) loadingMore = false; }
   }
 
-  async function begin() {
-    starting = true;
-    try { await startRun(fetcher); resolve('start-run'); await refresh(); }
-    catch (caught) { notify({ tone: 'error', text: startProblem(caught).text, key: 'start-run' }); }
-    finally { starting = false; }
-  }
-
   onMount(() => {
     const timer = poll ? window.setInterval(() => refresh(true), 1_500) : undefined;
     return () => { if (timer !== undefined) window.clearInterval(timer); };
@@ -103,7 +95,6 @@
   $: failedCount = runs.filter((run) => run.steps.some((step) => step.status === 'failed')).length;
   $: weekCount = runs.filter((run) => Date.now() - new Date(run.started).valueOf() < 7 * 24 * 60 * 60 * 1000).length;
   $: visible = runs.filter((run) => filter === 'all' || (filter === 'failed' ? run.steps.some((step) => step.status === 'failed') : Date.now() - new Date(run.started).valueOf() < 7 * 24 * 60 * 60 * 1000));
-  $: startUnavailable = startState?.ok === false;
   const color: Record<string, string> = { done: 'bg-ok', failed: 'bg-bad', skipped: 'bg-faint/60', not_started: 'bg-faint/60', running: 'bg-info', waiting_for_budget: 'bg-warn', retrying: 'bg-warn', canceled: 'bg-muted/60', queued: 'border border-faint' };
 </script>
 
@@ -119,15 +110,14 @@
       <p class="ml-auto text-[12px] text-faint">Newest first</p>
     </div>
     <div data-run-actions class="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 desk:w-auto">
-      <StartReason state={startState} />
-      <Button label="Run now" disabled={starting || startUnavailable} onclick={begin}><Icon name="play" /></Button>
+      <RunNow state={startState} {fetcher} variant="outline" onstarted={() => refresh()} />
     </div>
   </div>
   {#if error && !runs.length}<div class="mt-4 rounded-ctl border border-bad/30 bg-bad/10 p-3" role="alert"><p class="text-bad">{error}</p><Button label="Try again" variant="quiet" onclick={() => load(true)} /></div>{/if}
   {#if loading}
     <p class="py-12 text-center text-muted" role="status">Loading runs</p>
   {:else if !runs.length && !error}
-    <Empty title="No runs yet" description="Scheduled and manual runs will appear here."><div class="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1"><StartReason state={startState} /><Button label="Run now" variant="primary" disabled={starting || startUnavailable} onclick={begin}><Icon name="play" /></Button></div></Empty>
+    <Empty title="No runs yet" description="Scheduled and manual runs will appear here."><div class="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1"><RunNow state={startState} {fetcher} onstarted={() => refresh()} /></div></Empty>
   {:else if !visible.length}
     <Empty title="No matching runs" description="Choose another filter to see runs." />
   {:else}

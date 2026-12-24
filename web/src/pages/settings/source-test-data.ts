@@ -30,9 +30,9 @@ export const kinds: SourceList['kinds'] = [
 
 const healthy: Source['status'] = { health: 'ok', last_read_at: '2026-12-24T11:59:50Z', last_read_ms: 2, publishing: 0, copies_waiting: 0, waiting: 2 };
 
-// The service sends the share without fields: its folder is set in Settings › Folders.
+// The service sends the inbox without fields: its folder is set in Settings › Folders.
 export const share: Source = {
-  id: 'default', kind: 'folder', name: 'Share', enabled: true, priority: 50, schedule_by_name: false, snapshot: 'move',
+  id: 'default', kind: 'folder', name: 'Inbox', enabled: true, priority: 50, schedule_by_name: false, snapshot: 'move',
   read_only: false, timeout: '30s', builtin: true, fields: {}, environment: {}, status: healthy
 };
 export const team: Source = {

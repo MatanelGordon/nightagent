@@ -25,6 +25,7 @@
   let queue: QueueState | null = null;
   let waiting: WaitingList | null = null;
   let nextStart = '';
+  let start: { ok: boolean; code?: string } | undefined;
   let timezone = '';
   let activeRun = '';
   let statusRead = false;
@@ -159,6 +160,7 @@
       else queueError = friendlyError(queueResult.reason);
       if (statusResult.status === 'fulfilled') {
         nextStart = statusResult.value.next ?? '';
+        start = statusResult.value.start;
         timezone = statusResult.value.timezone ?? '';
         activeRun = statusResult.value.runs?.filter((run) => !isTime(run.finished)).at(-1)?.id ?? '';
         statusRead = true;
@@ -291,6 +293,6 @@
   {:else if tab === 'history'}
     <div class="mt-5"><HistoryTab params={routeParams} {sources} onschedule={scheduleHistory} /></div>
   {:else}
-    <QueueTab bind:this={queueTab} {queue} {sources} loading={loading} error={queueError} onadd={openAdd} onrefresh={() => load(true)} />
+    <QueueTab bind:this={queueTab} {queue} {sources} {start} {nextStart} {timezone} loading={loading} error={queueError} onadd={openAdd} onrefresh={() => load(true)} />
   {/if}
 </section>
