@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { APIError, apiURL, onRequestFailed, requestJSON, streamNDJSON, streamSSE } from './index';
+import { APIError, apiURL, onRequestFailed, requestJSON, requestResponse, streamNDJSON, streamSSE } from './index';
 
 const stream = (...parts: string[]) => new ReadableStream<Uint8Array>({
   start(controller) {
@@ -83,6 +83,30 @@ describe('API client', () => {
     controller.abort();
     const fetcher = vi.fn(async () => { throw new DOMException('Aborted', 'AbortError'); });
     await expect(requestJSON('status', { fetcher, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(listener).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+
+  it('returns failed responses to response-aware callers and keeps the UI log endpoint quiet', async () => {
+    const listener = vi.fn();
+    const unsubscribe = onRequestFailed(listener);
+    const failed = vi.fn(async () => new Response('{"error":"The range is unavailable."}', {
+      status: 503, headers: { 'Content-Type': 'application/json', ETag: '"range"' }
+    }));
+    const response = await requestResponse('logs/range?from=private', {
+      fetcher: failed, baseURI: 'https://example.com/night/'
+    });
+    expect(response.status).toBe(503);
+    expect(response.headers.get('ETag')).toBe('"range"');
+    expect(listener).toHaveBeenCalledOnce();
+    expect(listener).toHaveBeenCalledWith({
+      method: 'GET', path: '/night/api/logs/range', status: 503, message: 'The range is unavailable.'
+    });
+
+    listener.mockClear();
+    await expect(requestResponse('logs/ui?again=1', {
+      method: 'POST', fetcher: vi.fn(async () => { throw new TypeError('offline'); }), baseURI: 'https://example.com/night/'
+    })).rejects.toThrow('offline');
     expect(listener).not.toHaveBeenCalled();
     unsubscribe();
   });

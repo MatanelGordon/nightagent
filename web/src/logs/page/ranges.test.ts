@@ -67,6 +67,29 @@ describe('Logs range requests', () => {
     expect(window.location.hash).toBe('#logs?range=custom&from=2026-12-22T08%3A00%3A00.000Z&to=2026-12-22T10%3A00%3A00.000Z');
   });
 
+  it('reloads and returns through Back with an open-ended Custom range', async () => {
+    const address = '#logs?range=custom&from=2026-12-22T08%3A00%3A00.000Z&sources=system,ui';
+    const first = frame(undefined, 'all', [run], address);
+    expect(await first.loaded(1)).toMatchObject({
+      from: Date.parse('2026-12-22T08:00:00Z'), to: null, preset: 'custom', app: true, ui: true, allSteps: false
+    });
+    expect(window.location.hash).toBe(address);
+    expect(screen.getByRole('button', { name: 'Follow' })).toBeEnabled();
+    first.view.unmount();
+
+    const reloaded = frame(undefined, 'all', [run], address);
+    expect(await reloaded.loaded(1)).toMatchObject({ to: null, preset: 'custom' });
+    reloaded.view.unmount();
+
+    window.history.pushState(null, '', address);
+    window.history.pushState(null, '', '#runs');
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe(address));
+    const returned = frame(undefined, 'all', [run], address);
+    expect(await returned.loaded(1)).toMatchObject({ to: null, preset: 'custom' });
+    expect(screen.getByRole('button', { name: 'Follow' })).toBeEnabled();
+  });
+
   it('opens preset addresses relative to now and applies their sources', async () => {
     const now = Date.parse('2026-12-22T12:00:00Z');
     vi.spyOn(Date, 'now').mockReturnValue(now);
@@ -79,7 +102,6 @@ describe('Logs range requests', () => {
   it.each([
     '#logs?range=unknown',
     '#logs?range=custom&from=broken&to=2026-12-22T10%3A00%3A00.000Z',
-    '#logs?range=custom&from=2026-12-22T08%3A00%3A00.000Z',
     '#logs?range=custom&from=2026-12-22T11%3A00%3A00.000Z&to=2026-12-22T10%3A00%3A00.000Z',
     '#logs?range=custom&from=2026-12-22T13%3A00%3A00.000Z&to=2026-12-22T14%3A00%3A00.000Z',
     '#logs?sources=',

@@ -1,4 +1,4 @@
-import { apiURL } from '../../lib/api';
+import { requestResponse } from '../../lib/api';
 import {
   chosen, coversRange, isoOf, joined, partialAfter, rangeFrom, rangeQuery, rawPart, readBlocks, sourceOf, sqlOf, timeOf, viewOf
 } from './parts';
@@ -175,7 +175,7 @@ export class LogsDatabase implements LogsDB {
   private async events(): Promise<unknown[]> {
     if (this.registry) return this.registry;
     try {
-      const response = await this.fetcher(apiURL('logs/events', this.baseURI), { cache: 'no-store' });
+      const response = await requestResponse('logs/events', { fetcher: this.fetcher, baseURI: this.baseURI, cache: 'no-store' });
       if (response.ok) this.registry = ((await response.json()) as { events: unknown[] }).events;
     } catch { /* the events table stays empty until another load */ }
     return this.registry || [];
@@ -227,7 +227,9 @@ export class LogsDatabase implements LogsDB {
       onProgress?.({ rows: this.state.rows, bytes: this.state.bytes });
     }));
     try {
-      const response = await this.fetcher(apiURL(`logs/range?${query}`, this.baseURI), { signal: controller.signal, cache: 'no-store' });
+      const response = await requestResponse(`logs/range?${query}`, {
+        fetcher: this.fetcher, baseURI: this.baseURI, signal: controller.signal, cache: 'no-store'
+      });
       if (!response.ok) {
         const answer = await response.json().catch(() => ({})) as { error?: string };
         throw Object.assign(new Error(answer.error || `The server answered ${response.status}.`), { status: response.status });

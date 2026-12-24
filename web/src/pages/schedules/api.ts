@@ -1,4 +1,4 @@
-import { apiURL, requestJSON } from '../../lib/api';
+import { requestJSON, requestResponse } from '../../lib/api';
 
 export type ScheduleIssue = { code?: string; error: string; fields?: Record<string, string> };
 export type RunRef = { id: string; step: string; status: string; started?: string; scheduled_for?: string };
@@ -35,7 +35,7 @@ export function scheduleIDFromHash() {
 }
 
 export async function readSchedule(id: string): Promise<{ definition: ScheduleDefinition; etag: string }> {
-  const response = await fetch(apiURL(`schedules/${encodeURIComponent(id)}`), { signal: AbortSignal.timeout?.(10000) });
+  const response = await requestResponse(`schedules/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout?.(10000) });
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as { error?: string };
     throw new Error(body.error || `${response.status} ${response.statusText}`);

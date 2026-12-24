@@ -51,9 +51,9 @@ A night of ten steps writes about 45 records at `info`. `service.started`, `serv
 
 ### Errors from the page
 
-The page sends three kinds of record to the same log: `ui.error` for an uncaught error or unhandled promise rejection, `ui.request_failed` when an API call gets an error or no answer, and `ui.notice` when the page shows an error notice. They have the hash route in `page`; failed calls also have the method, path without its query and status, where 0 means no answer. UI records have `"origin":"ui"` when the Logs API returns them.
+The page sends three kinds of record to the same log: `ui.error` for an uncaught error or unhandled promise rejection, `ui.request_failed` when an API call gets an error or no answer, and `ui.notice` when the page shows an error notice. They have the hash route in `page`; failed calls also have the method, path without its query and status, where 0 means no answer. Aborted calls and calls that send these records are left out. UI records have `"origin":"ui"` when the Logs API returns them.
 
-The browser sends these records in batches. It does not send prompts, answers, tokens, form values, request bodies or query parameters. The server accepts them only through the authenticated, same-site API, limits their rate and size, and hides known secrets before writing them like every other record.
+The browser sends these records in batches. It does not send prompts, answers, tokens, form values, request bodies or query parameters. An unexpected error sends its kind and the file and line in NightAgent's page code, without a URL query. Only a fixed, safe description of a browser TypeError, ReferenceError or RangeError is added; arbitrary Error text is left out. The server accepts the records only through the authenticated, same-site API, limits their rate and size, and hides known secrets before writing them like every other record.
 
 ## The Logs page
 
@@ -62,7 +62,7 @@ Open **Logs** in the navigation. The page loads NightAgent's records, errors rep
 - **A step**: from a minute before it started to a minute after it ended, or until now, with NightAgent's records and the step's session in one time line, filtered to that step.
 - **A run**: NightAgent's records of that run, filtered to it. Sessions are large, so you add them when you need them.
 
-The addresses are `#logs`, `#logs/run/<run>` and `#logs/step/<run>/<step>`, and the browser's Back button returns to where you were. The address keeps the range and sources when it can describe everything that is loaded. A range that includes particular step sessions stays at plain `#logs`, because the address cannot name those sessions. Returning to that plain address in the same tab keeps its loaded moments, rows, filters, query and chat without loading them again. A preset range is relative to its first load. A custom range reloads when its exact moments differ. **Last run** also reloads when the run's end changes. Closing or reloading the tab forgets the rows, filters and chat, except the recent queries of the SQL tab.
+The addresses are `#logs`, `#logs/run/<run>` and `#logs/step/<run>/<step>`, and the browser's Back button returns to where you were. The address keeps the range and sources when it can describe everything that is loaded. A Custom range without an end keeps `range=custom` and `from` but leaves out `to`, so Follow remains available after reload or Back. A range that includes particular step sessions stays at plain `#logs`, because the address cannot name those sessions. Returning to that plain address in the same tab keeps its loaded moments, rows, filters, query and chat without loading them again. A preset range is relative to its first load. A custom range reloads when its exact moments differ. **Last run** also reloads when the run's end changes. Closing or reloading the tab forgets the rows, filters and chat, except the recent queries of the SQL tab.
 
 From 1,100 pixels wide **Ask** floats at the bottom right: a button until you open it, then a panel over the page that grows with the conversation up to a height that keeps the page's header clear. **Escape** or its **×** closes it. Below that width, **List**, **SQL** and **Ask** are three tabs. On a phone the details of a row cover the screen and have a **Back** button. Everything can be reached with the keyboard.
 
@@ -423,7 +423,7 @@ The tab **Logs** in Settings, or the section `logs` of the YAML file. [Configura
 | `logs.total_mb` | `200` | When all files together are larger, the oldest are removed. |
 | `logs.step_max_mb` | `200` | The most output that one attempt of a step stores. `0` means no limit. |
 | `logs.step_keep_days` | `7` | The output of a step is removed this many days after its run. `0` keeps it. |
-| `logs.chat_context` | `16000` | The most tokens one call of the chat may use, the reply included. Never more than `report.context_window`. |
+| `logs.chat_context` | `16000` | The most tokens one call of the chat may use, the reply included. Never more than the assigned model's `context_window`. |
 | `logs.chat_rounds` | `8` | How many lookups the model may do for one question before it must answer. |
 | `logs.chat_template` | `templates/logs-chat.txt` | The instructions for the chat. Keep the words in braces. |
 

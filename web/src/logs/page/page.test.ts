@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CountsResult, LogFilter, LogRange } from '../engine';
+import { createLogsPageHooks, type CountsResult, type LogFilter, type LogRange } from '../engine';
 import Details from './Details.svelte';
 import Filters from './Filters.svelte';
 import LogList from './LogList.svelte';
@@ -493,6 +493,40 @@ describe('Logs page frame', () => {
     expect(page.register).toHaveBeenCalledWith('sql', expect.any(Object));
     expect(page.register).toHaveBeenCalledWith('ask', expect.any(Object));
     expect(screen.getByRole('heading', { name: /No records between/ })).toBeVisible();
+  });
+
+  it('ignores an older info response after Logs is left and reopened', async () => {
+    const db = database([]);
+    const page = createLogsPageHooks(db);
+    const engine = { db, page, chat: chat as never };
+    let answerOld!: (response: Response) => void;
+    const oldInfo = new Promise<Response>((resolve) => { answerOld = resolve; });
+    let infoCalls = 0;
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/api/logs')) {
+        infoCalls++;
+        if (infoCalls === 1) return oldInfo;
+        return Response.json({ timezone: 'UTC', chat: { ready: false, code: 'no_model', reason: 'Choose a model for Logs inquiry in Settings › LLM models.' } });
+      }
+      if (url.pathname.endsWith('/api/logs/events')) return Response.json({ events: info.events });
+      return Response.json({ runs: [] });
+    });
+    window.history.replaceState(null, '', '#logs');
+    const old = render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
+    await waitFor(() => expect(infoCalls).toBe(1));
+    old.unmount();
+
+    render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
+    await waitFor(() => expect(page.info?.chat).toMatchObject({ ready: false, code: 'no_model' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Ask about these rows' }));
+    expect(await screen.findByText('Ask is off.')).toBeVisible();
+
+    answerOld(Response.json({ timezone: 'UTC', chat: { ready: true, model: 'old-model' } }));
+    await oldInfo;
+    await new Promise(resolve => window.setTimeout(resolve, 0));
+    expect(page.info?.chat).toMatchObject({ ready: false, code: 'no_model' });
+    expect(screen.getByText('Ask is off.')).toBeVisible();
   });
 
   it('updates open details when a status poll reports cut step output', async () => {

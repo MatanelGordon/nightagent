@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { onRequestFailed } from '../../lib/api';
 import { LogsDatabase, installLogsDB } from './database';
 import type { WorkerLike, WorkerRequest, WorkerResponse } from './types';
 
@@ -95,6 +96,26 @@ describe('LogsDatabase', () => {
     expect(query.get('ui')).toBe('1');
     expect(query.has('app')).toBe(false);
     expect(query.getAll('after')).toEqual(['a:x:1']);
+  });
+
+  it('reports a failed range request once without its query', async () => {
+    const failed = vi.fn();
+    const unsubscribe = onRequestFailed(failed);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { controller.error(new TypeError('private connection detail')); }
+    });
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/api/logs/events')
+      ? Response.json({ events: [] })
+      : new Response(body));
+    const db = new LogsDatabase({ fetcher, baseURI: 'https://example.com/night/#logs', supported: true,
+      workerFactory: () => new FakeWorker(workerAction) });
+    await expect(db.load({ from: 0, to: 3000, app: true })).resolves.toMatchObject({ reason: 'cut' });
+    expect(failed).toHaveBeenCalledOnce();
+    expect(failed).toHaveBeenCalledWith({
+      method: 'GET', path: '/night/api/logs/range', status: 0,
+      message: 'The response stopped before it finished. Check the connection and try again.'
+    });
+    unsubscribe();
   });
 
   it('serializes calls, stops one owner, refills a terminated worker, and keeps waiting owners', async () => {

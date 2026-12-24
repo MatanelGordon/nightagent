@@ -50,8 +50,8 @@ export function rangeFromAddress(params: Record<string, string>, zone: string, l
   const preset = params.range || 'day';
   if (preset === 'custom') {
     const from = iso(params.from);
-    const to = iso(params.to);
-    if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to || to > now) return null;
+    const to = params.to === undefined ? null : iso(params.to);
+    if (!Number.isFinite(from) || from > now || to !== null && (!Number.isFinite(to) || from >= to || to > now)) return null;
     return { from, to, ...selected, preset, zone };
   }
   if (params.from !== undefined || params.to !== undefined) return null;
@@ -68,11 +68,13 @@ export function logsHash(range: LogRange): string {
   if (preset !== 'day') query.set('range', preset);
   if (preset === 'custom') {
     const from = Number(range.from);
-    if (range.to === null || range.to === undefined || range.to === '') return '#logs';
-    const to = Number(range.to);
-    if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to) return '#logs';
+    if (!Number.isFinite(from)) return '#logs';
     query.set('from', new Date(from).toISOString());
-    query.set('to', new Date(to).toISOString());
+    if (range.to !== null && range.to !== undefined && range.to !== '') {
+      const to = Number(range.to);
+      if (!Number.isFinite(to) || from >= to) return '#logs';
+      query.set('to', new Date(to).toISOString());
+    }
   }
   const selected = [range.app && 'system', range.ui && 'ui', range.allSteps && 'agent'].filter(Boolean) as string[];
   if (!selected.length) return '#logs';
