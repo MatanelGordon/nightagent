@@ -31,6 +31,14 @@ describe('QueueTab', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('keeps Run now usable when status could not be read and explains a missing nightly run', () => {
+    render(QueueTab, { props: { queue } });
+
+    expect(screen.getByRole('button', { name: 'Run now' })).toBeEnabled();
+    expect(screen.getByText('Starts every prompt below now. No nightly run scheduled.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Set a schedule' })).toHaveAttribute('href', '#settings');
+  });
+
   it('uses the shared instant format for the time a prompt was added', async () => {
     render(QueueTab, { props: { queue } });
     await userEvent.setup().click(screen.getByRole('button', { name: 'Details 2a follow-up.md' }));
