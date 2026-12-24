@@ -16,7 +16,7 @@
   export let error = '';
   export let errorCode = '';
   export let onrefresh: () => Promise<void> | void = () => undefined;
-  resolveLoadsOnDestroy(() => `waiting:${id}`);
+  const pageActive = resolveLoadsOnDestroy(() => `waiting:${id}`);
 
   // asking is the source that Refresh or Try again reads now. The page also reads on its own every few seconds;
   // that must not take the button away from under the pointer.
@@ -42,7 +42,8 @@
     const asked = id;
     asking = asked;
     try { await onrefresh(); }
-    finally { if (asking === asked) asking = null; }
+    finally { if (pageActive() && asking === asked) asking = null; }
+    if (!pageActive()) return;
     await tick();
     // Refresh and Try again take each other's place, and the focus goes along.
     if (document.activeElement === document.body) actions.find((button) => button?.isConnected)?.focus();

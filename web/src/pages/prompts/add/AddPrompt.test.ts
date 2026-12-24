@@ -89,11 +89,11 @@ describe('AddPrompt', () => {
     expect(screen.queryByText('Drop one, or pick a waiting file')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Choose a Markdown file')).not.toBeInTheDocument();
     const first = await screen.findByRole('listitem', { name: history[0].step });
-    expect(first).toHaveTextContent('Check the budget');
+    expect(await within(first).findByText('Check the budget')).toBeVisible();
     expect(first).toHaveTextContent('1.5 KB');
     expect(first).toHaveTextContent('2 files');
     const second = screen.getByRole('listitem', { name: history[1].step });
-    expect(second).toHaveTextContent('Check the result');
+    expect(await within(second).findByText('Check the result')).toBeVisible();
     expect(second).toHaveTextContent('No files');
     expect(screen.getByRole('radio', { name: /Next nightly run/ })).toBeChecked();
     expect(screen.getByRole('switch', { name: 'New chain' })).toHaveAttribute('aria-checked', 'true');
@@ -112,6 +112,49 @@ describe('AddPrompt', () => {
     await user.click(screen.getByRole('button', { name: 'Schedule' }));
     const post = vi.mocked(fetch).mock.calls.find(([url, init]) => new URL(String(url)).pathname.endsWith('/api/runs') && init?.method === 'POST');
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ history_steps: { run: history[0].run, steps: history.map((item) => item.step) } });
+  });
+
+  it('renames each conflicting kept prompt without putting back successful prompts again', async () => {
+    const user = userEvent.setup();
+    const normal = api();
+    const ondone = vi.fn();
+    let attempts = 0;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/api/history/enqueue')) {
+        attempts += 1;
+        if (attempts === 1) return json({
+          items: [{ run: history[0].run, step: history[0].step, name: history[0].step, source: '', renamed: false, edited: false }],
+          failed: { run: history[1].run, step: history[1].step, index: 1, code: 'name_taken', error: `${history[1].step} is already waiting.`, fields: { name: history[1].step } }
+        });
+        return json({
+          items: [{ run: history[1].run, step: history[1].step, name: '2a-retry.md', source: '', renamed: true, edited: false }],
+          failed: null
+        });
+      }
+      return normal(input, init);
+    });
+    render(AddPrompt, { props: props({
+      params: { run: history[0].run, steps: history.map((item) => item.step).join(',') }, ondone
+    }) });
+
+    await user.click(await screen.findByRole('radio', { name: /Keep it waiting/ }));
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(`1 of 2 put back. ${history[1].step} is already waiting.`);
+    const rename = screen.getByLabelText('Use another name');
+    expect(rename).toHaveValue(history[1].step);
+    await user.clear(rename);
+    await user.type(rename, '2a-retry.md');
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
+
+    await waitFor(() => expect(ondone).toHaveBeenCalledWith('waiting', ''));
+    const requests = vi.mocked(fetch).mock.calls.filter(([url]) => new URL(String(url)).pathname.endsWith('/api/history/enqueue'));
+    expect(JSON.parse(String(requests[0][1]?.body))).toEqual({
+      items: history.map((item) => ({ run: item.run, step: item.step })), on_conflict: 'fail'
+    });
+    expect(JSON.parse(String(requests[1][1]?.body))).toEqual({
+      items: [{ run: history[1].run, step: history[1].step, name: '2a-retry.md' }], on_conflict: 'fail'
+    });
   });
 
   it('uses native radios with visible explanations and turns on the only chain choice', async () => {

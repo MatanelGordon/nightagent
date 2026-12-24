@@ -9,7 +9,7 @@
   import { readSchedule, uiState, type ScheduleList, type ScheduleSummary } from './api';
 
   export let title = 'Schedules';
-  resolveLoadsOnDestroy('schedules');
+  const pageActive = resolveLoadsOnDestroy('schedules');
   let data: ScheduleList | null = null;
   let loading = true;
   let error = '';
@@ -25,13 +25,16 @@
     if (!background) loading = true;
     try {
       const params = new URLSearchParams({ q, state, type, limit: '50' });
-      data = await requestJSON<ScheduleList>(`schedules?${params}`);
+      const next = await requestJSON<ScheduleList>(`schedules?${params}`);
+      if (!pageActive()) return;
+      data = next;
       error = '';
       resolve('load:schedules');
     } catch (reason) {
+      if (!pageActive()) return;
       if (data) notify({ tone: 'error', text: 'Schedules could not be updated. Try again or check the Logs page.', key: 'load:schedules' });
       else error = reason instanceof Error ? reason.message : String(reason);
-    } finally { loading = false; }
+    } finally { if (pageActive()) loading = false; }
   }
 
   function openToggle(item: ScheduleSummary) {

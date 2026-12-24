@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
   import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
+  import { readStatus } from '../../lib/page-reads';
   import { startProblem } from '../../lib/runs';
   import StartReason from '../../lib/runs/StartReason.svelte';
   import { clock, duration, elapsed, instant, nightly } from '../../lib/format';
@@ -10,7 +11,7 @@
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import {
-    controlRun, controlStep, getStatus, isTime,
+    controlRun, controlStep, isTime,
     runState, startRun, stepState, type Fetcher, type Run, type StatusResponse
   } from '../../lib/timeline/run-data';
   import { graphForRun } from '../run/graph';
@@ -22,31 +23,40 @@
   export let title = 'Tonight';
   export let fetcher: Fetcher | undefined = undefined;
   export let poll = true;
-  resolveLoadsOnDestroy('tonight');
+  const pageActive = resolveLoadsOnDestroy('tonight');
 
   let status: TonightStatus | null = null;
   let loading = true;
   let error = '';
   let busy = '';
   let activeFetcher: Fetcher | null = null;
-  let loadVersion = 0;
+  let activeLoad: Promise<void> | null = null;
+  let fetcherVersion = 0;
 
-  async function load() {
-    const version = ++loadVersion;
-    if (!status) loading = true;
-    try {
-      const next = await getStatus(fetcher);
-      if (version !== loadVersion) return;
-      status = next as TonightStatus;
-      error = '';
-      resolve('load:tonight');
-    } catch (caught) {
-      if (version !== loadVersion) return;
-      if (status) notify({ tone: 'error', text: 'Tonight could not be updated. Try again or check the Logs page.', key: 'load:tonight' });
-      else error = caught instanceof Error ? caught.message : String(caught);
-    } finally {
-      if (version === loadVersion) loading = false;
-    }
+  function load(polling = false): Promise<void> {
+    const version = fetcherVersion;
+    const previous = activeLoad;
+    if (polling && previous) return previous;
+    const current = (async () => {
+      if (previous) await previous;
+      if (!pageActive()) return;
+      if (!status) loading = true;
+      try {
+        const next = await readStatus(fetcher);
+        if (!pageActive() || version !== fetcherVersion) return;
+        status = next as TonightStatus;
+        error = '';
+        resolve('load:tonight');
+      } catch (caught) {
+        if (!pageActive() || version !== fetcherVersion) return;
+        if (status) notify({ tone: 'error', text: 'Tonight could not be updated. Try again or check the Logs page.', key: 'load:tonight' });
+        else error = caught instanceof Error ? caught.message : String(caught);
+      } finally {
+        if (pageActive() && version === fetcherVersion) loading = false;
+      }
+    })();
+    activeLoad = current;
+    return current.finally(() => { if (activeLoad === current) activeLoad = null; });
   }
 
   function actionNotice(kind: 'start' | 'pause' | 'retry', key: string) {
@@ -64,11 +74,11 @@
   }
 
   onMount(() => {
-    const timer = poll ? window.setInterval(load, 1_500) : undefined;
+    const timer = poll ? window.setInterval(() => load(true), 1_500) : undefined;
     return () => { if (timer !== undefined) window.clearInterval(timer); };
   });
 
-  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; void load(); }
+  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; fetcherVersion += 1; activeLoad = null; void load(); }
   $: run = status?.runs.filter((item) => !isTime(item.finished)).at(-1) ?? status?.runs[0] ?? null;
   $: graph = run ? graphForRun(run) : { nodes: [], edges: [], lanes: [] };
   $: attention = run?.steps.filter((step) => ['failed', 'waiting_for_budget', 'retrying', 'canceled', 'not_started'].includes(step.status)) ?? [];
@@ -87,7 +97,7 @@
   {#if loading && !status}
     <p class="py-12 text-center text-muted" role="status">Loading tonight</p>
   {:else if error && !status}
-    <div class="panel p-5" role="alert"><p class="text-bad">{error}</p><div class="mt-3"><Button label="Try again" onclick={load} /></div></div>
+    <div class="panel p-5" role="alert"><p class="text-bad">{error}</p><div class="mt-3"><Button label="Try again" onclick={() => load()} /></div></div>
   {:else if status && !run}
     <div data-run-actions class="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 desk:w-auto"><StartReason state={status.start} /><Button label="Run now" variant="primary" disabled={busy === 'start' || startUnavailable} onclick={() => runAction('start', 'start', () => startRun(fetcher))}><Icon name="play" /></Button></div>
     <Empty title="Ready for the first run" description="Add prompts to the shared inbox. They will appear here as soon as the run starts."><a class="btn-quiet mt-3" href="#prompts">Open prompts</a></Empty>

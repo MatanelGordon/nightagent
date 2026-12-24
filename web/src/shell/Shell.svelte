@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { readStatus } from '../lib/page-reads';
   import type { Route } from '../lib/router';
-  import { getStatus, isTime, type Run, type StatusResponse } from '../lib/timeline/run-data';
+  import { isTime, type Run, type StatusResponse } from '../lib/timeline/run-data';
   import PhoneTabs from './PhoneTabs.svelte';
   import Rail from './Rail.svelte';
   import TopBar from './TopBar.svelte';
@@ -12,15 +13,21 @@
 
   async function loadStatus() {
     try {
-      status = await getStatus();
-      online = status.healthy;
+      const next = await readStatus();
+      if (!active) return;
+      status = next;
+      online = next.healthy;
     } catch {
+      if (!active) return;
       status = null;
       online = false;
     }
   }
 
+  let active = true;
+
   onMount(() => {
+    active = true;
     let stopped = false;
     let timer: number | undefined;
     async function poll() {
@@ -29,6 +36,7 @@
     }
     void poll();
     return () => {
+      active = false;
       stopped = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };

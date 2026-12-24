@@ -117,21 +117,54 @@ export function logUI(entry: UILogEntry): void {
   else schedule();
 }
 
-function errorMessage(event: ErrorEvent): string {
-  return event.message || 'An uncaught error occurred.';
+const errorNames = new Set(['Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError']);
+
+function errorPlace(error: Error, event?: ErrorEvent): string {
+  const locations = event?.filename && event.lineno ? [`${event.filename}:${event.lineno}:${event.colno || 0}`] : [];
+  locations.push(...String(error.stack || '').split('\n').slice(1));
+  for (const line of locations) {
+    const match = line.match(/((?:https?:\/\/|file:\/\/|\/)[^\s)]+):(\d+):(\d+)\)?$/);
+    if (!match) continue;
+    let path = match[1];
+    let sameOrigin = false;
+    try {
+      const location = new URL(path, window.location.href);
+      sameOrigin = location.origin === window.location.origin;
+      path = location.pathname;
+    } catch { path = path.split(/[?#]/, 1)[0]; }
+    if (/\/(?:node_modules|vendor)\//.test(path) || !sameOrigin && !path.includes('/src/')) continue;
+    const file = path.split('/').filter(Boolean).at(-1);
+    if (file) return `${file}:${match[2]}:${match[3]}`;
+  }
+  return '';
 }
 
-function rejectionMessage(event: PromiseRejectionEvent): string {
-  return event.reason instanceof Error && event.reason.message
-    ? event.reason.message
-    : 'An unhandled promise was rejected.';
+function browserDiagnostic(error: Error): string {
+  const message = String(error.message || '');
+  if (!message) return '';
+  if (error.name === 'TypeError') {
+    const propertyFailure = message.match(/^Cannot (?:read|set) propert(?:y|ies) of (?:undefined|null)/);
+    if (propertyFailure) return propertyFailure[0] + '.';
+    if (/ is not a function$/.test(message)) return 'A value is not a function.';
+  }
+  if (error.name === 'ReferenceError' && / is not defined$/.test(message)) return 'A name is not defined.';
+  if (error.name === 'RangeError' && /^(?:Maximum call stack size exceeded|Invalid array length|Invalid typed array length)$/.test(message)) return message + '.';
+  return '';
+}
+
+function safeErrorMessage(value: unknown, event?: ErrorEvent): string {
+  if (!(value instanceof Error)) return event ? 'Error in the page' : 'Unhandled rejection in the page';
+  const name = errorNames.has(value.name) ? value.name : 'Error';
+  const place = errorPlace(value, event);
+  const diagnostic = ['TypeError', 'ReferenceError', 'RangeError'].includes(name) ? browserDiagnostic(value) : '';
+  return `${name}${place ? ` at ${place}` : ' in the page'}${diagnostic ? `: ${diagnostic}` : ''}`;
 }
 
 export function installUILog(onFailed?: OnRequestFailed): () => void {
   if (installed) return () => {};
   installed = true;
-  const onError = (event: ErrorEvent) => logUI({ event: 'ui.error', message: errorMessage(event) });
-  const onRejection = (event: PromiseRejectionEvent) => logUI({ event: 'ui.error', message: rejectionMessage(event) });
+  const onError = (event: ErrorEvent) => logUI({ event: 'ui.error', message: safeErrorMessage(event.error, event) });
+  const onRejection = (event: PromiseRejectionEvent) => logUI({ event: 'ui.error', message: safeErrorMessage(event.reason) });
   const onPageHide = () => { void flush(true); };
   window.addEventListener('error', onError);
   window.addEventListener('unhandledrejection', onRejection);

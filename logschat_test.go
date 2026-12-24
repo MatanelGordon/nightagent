@@ -133,7 +133,7 @@ func chatTestForget(t *testing.T, url string) {
 // chatTestReply is the answer of an action or notes call.
 type chatTestReply struct {
 	Note, Action, SQL, Target, Question string
-	Text, Problem, Error                string
+	Text, Problem, Error, Code          string
 	Usage                               struct{ Prompt, Completion int }
 	Estimated                           bool
 	Tokens, Limit, Status               int

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { onRequestFailed } from '../../lib/api';
 import { createChatLoop, NEW_RANGE } from './chat-loop';
 import type { ChatView, LogsDB, LogsPageHooks } from './types';
 
@@ -136,5 +137,22 @@ describe('chat loop', () => {
     await loop.start('Anything?', view, []).finished;
     expect(output).toEqual(['No rows are loaded. Choose a range first.']);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed chat call once and keeps the no-model state quiet', async () => {
+    const failed = vi.fn();
+    const unsubscribe = onRequestFailed(failed);
+    const unavailable = harness(vi.fn(async () => Response.json({ error: 'The model endpoint is unavailable.' }, { status: 503 })));
+    await unavailable.loop.start('What happened?', unavailable.view, []).finished;
+    expect(failed).toHaveBeenCalledOnce();
+    expect(failed).toHaveBeenCalledWith({
+      method: 'POST', path: '/api/logs/chat', status: 503, message: 'The model endpoint is unavailable.'
+    });
+
+    failed.mockClear();
+    const noModel = harness(vi.fn(async () => Response.json({ error: 'The wording may change.', code: 'no_model' }, { status: 503 })));
+    await noModel.loop.start('What happened?', noModel.view, []).finished;
+    expect(failed).not.toHaveBeenCalled();
+    unsubscribe();
   });
 });

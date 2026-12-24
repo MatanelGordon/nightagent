@@ -1,29 +1,33 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { requestJSON } from '../../lib/api';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
+  import { readQueue, readStatus } from '../../lib/page-reads';
   import { navigateHash, parseHash } from '../../lib/router';
   import {
-    addressedSource, configuredSources, getQueue, getWaiting, importWaiting, QueueClientError, relistSource,
+    addressedSource, configuredSources, getWaiting, importWaiting, QueueClientError, relistSource,
     sourceBlocked, storedSource, usableSources, waitingTotal, type QueueState, type WaitingItem, type WaitingList
   } from '../../lib/queue';
   import { getSources, type Source, type SourceList } from '../../lib/sources';
-  import { isTime, type StatusResponse } from '../../lib/timeline/run-data';
+  import { isTime } from '../../lib/timeline/run-data';
   import { guardLeave } from '../../lib/ui/leave-guard';
   import Tabs from '../../lib/ui/Tabs.svelte';
   import AddPrompt from './add/AddPrompt.svelte';
   import HistoryTab from './history/HistoryTab.svelte';
   import QueueTab from './queue/QueueTab.svelte';
   import WaitingTab from './waiting/WaitingTab.svelte';
+  import { runAgainHash } from '../run/presentation';
 
   export let title = 'Prompts';
   export let params: Record<string, string> = {};
   export let poll = true;
+  const pageActive = resolveLoadsOnDestroy('prompts-status');
 
   let queue: QueueState | null = null;
   let waiting: WaitingList | null = null;
   let nextStart = '';
   let timezone = '';
   let activeRun = '';
+  let statusRead = false;
   let loading = true;
   let queueError = '';
   let waitingError = '';
@@ -54,6 +58,7 @@
   let waitingTab: WaitingTab | undefined;
   let queueTab: QueueTab | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let activeLoad: Promise<QueueState | undefined> | null = null;
 
   $: if (params !== receivedParams) { receivedParams = params; explicitParams = Object.keys(params).length > 0; routeParams = { ...params }; addSource = null; }
   $: tab = routeParams.tab === 'waiting' || routeParams.tab === 'history' || routeParams.tab === 'add' ? routeParams.tab : 'queue';
@@ -96,11 +101,11 @@
     const version = ++sourcesVersion;
     try {
       const next = await getSources();
-      if (version !== sourcesVersion) return;
+      if (!pageActive() || version !== sourcesVersion) return;
       sourceList = next;
       sourcesError = '';
     } catch (caught) {
-      if (version === sourcesVersion) sourcesError = friendlyError(caught);
+      if (pageActive() && version === sourcesVersion) sourcesError = friendlyError(caught);
     }
   }
 
@@ -114,12 +119,12 @@
     try {
       if (fresh && id) await relistSource(id);
       const next = await getWaiting(id);
-      if (version !== waitingVersion) return;
+      if (!pageActive() || version !== waitingVersion) return;
       waiting = next;
       waitingError = '';
       waitingCode = '';
     } catch (caught) {
-      if (version !== waitingVersion) return;
+      if (!pageActive() || version !== waitingVersion) return;
       waitingError = friendlyError(caught);
       waitingCode = caught instanceof QueueClientError ? caught.code : '';
     }
@@ -139,20 +144,31 @@
   }
 
   // load answers when the queue is read: a slow source never holds up the rest of the page.
-  async function load(background = false, withWaiting = true) {
-    if (!background) loading = true;
-    if (withWaiting) pollWaiting();
-    void loadSources();
-    const [queueResult, statusResult] = await Promise.allSettled([getQueue(), requestJSON<StatusResponse>('status')]);
-    if (queueResult.status === 'fulfilled') { queue = queueResult.value; queueError = ''; }
-    else queueError = friendlyError(queueResult.reason);
-    if (statusResult.status === 'fulfilled') {
-      nextStart = statusResult.value.next ?? '';
-      timezone = statusResult.value.timezone ?? '';
-      activeRun = statusResult.value.runs?.filter((run) => !isTime(run.finished)).at(-1)?.id ?? '';
-    }
-    loading = false;
-    return queueResult.status === 'fulfilled' ? queueResult.value : undefined;
+  function load(background = false, withWaiting = true, polling = false): Promise<QueueState | undefined> {
+    const previous = activeLoad;
+    if (polling && previous) return previous;
+    const current = (async () => {
+      if (previous) await previous;
+      if (!pageActive()) return undefined;
+      if (!background) loading = true;
+      if (withWaiting) pollWaiting();
+      void loadSources();
+      const [queueResult, statusResult] = await Promise.allSettled([readQueue(), readStatus(undefined, null)]);
+      if (!pageActive()) return undefined;
+      if (queueResult.status === 'fulfilled') { queue = queueResult.value; queueError = ''; }
+      else queueError = friendlyError(queueResult.reason);
+      if (statusResult.status === 'fulfilled') {
+        nextStart = statusResult.value.next ?? '';
+        timezone = statusResult.value.timezone ?? '';
+        activeRun = statusResult.value.runs?.filter((run) => !isTime(run.finished)).at(-1)?.id ?? '';
+        statusRead = true;
+        resolve('load:prompts-status');
+      } else notify({ tone: 'error', text: 'Prompt timing could not be updated. Try again or check the Logs page.', key: 'load:prompts-status' });
+      loading = false;
+      return queueResult.status === 'fulfilled' ? queueResult.value : undefined;
+    })();
+    activeLoad = current;
+    return current.finally(() => { if (activeLoad === current) activeLoad = null; });
   }
 
   function readRoute() {
@@ -208,9 +224,9 @@
     go(`#prompts/add/waiting/${encodeURIComponent(from)}/${encodeURIComponent(item.name)}`, { tab: 'add', source: from, name: item.name });
   }
   function scheduleHistory(pick: { run: string; steps: string[]; content?: string }) {
-    const encoded = pick.steps.map(encodeURIComponent).join(',');
+    const hash = runAgainHash({ id: pick.run }, pick.steps.map((name) => ({ name })));
     initialHistoryContent = pick.content ?? null;
-    go(`#prompts/add/history/${encodeURIComponent(pick.run)}/${encoded}`, { tab: 'add', run: pick.run, steps: pick.steps.join(',') });
+    go(hash, parseHash(hash).params);
   }
 
   // importByName answers how many files it scheduled. The Waiting tab shows why it failed.
@@ -244,7 +260,7 @@
     });
     const hash = () => { if (!explicitParams) readRoute(); reload(); };
     window.addEventListener('hashchange', hash, { capture: true });
-    if (poll) timer = setInterval(() => void load(true), 6000);
+    if (poll) timer = setInterval(() => load(true, true, true), 6000);
     return () => { unguard(); window.removeEventListener('hashchange', hash, { capture: true }); if (timer) clearInterval(timer); };
   });
 </script>
@@ -260,7 +276,7 @@
 
   {#if tab === 'add' && queue && (waiting || sources.length)}
     <AddPrompt
-      {queue} {waiting} params={routeParams} initialFile={pendingFile} {initialHistoryContent} {nextStart} {timezone} {activeRun}
+      {queue} {waiting} params={routeParams} initialFile={pendingFile} {initialHistoryContent} {nextStart} {timezone} {activeRun} {statusRead}
       {sources} waitingSource={source} {block} waitingLoading={waitingLoading} {waitingError} {waitingCode}
       onpicksource={(id) => { addSource = id; addressSource = id; }} onrefreshsource={() => loadWaiting(true)}
       onrefresh={async () => { await load(true); }} oncancel={() => { pendingFile = null; selectTab('queue'); }}

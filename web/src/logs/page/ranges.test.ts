@@ -31,7 +31,7 @@ function frame(size: () => Promise<Response> = async () => small(), scope: 'all'
   const fetcher = async (input: RequestInfo | URL) => String(input).includes('/logs/size?') ? size() : Response.json({ events: [], runs });
   const engine = { db, page, chat: chat as never };
   const view = render(LogsPage, { scope, engineFactory: () => engine, fetcher, poll: false });
-  return { db, page, load, loaded, engine, fetcher, view };
+  return { db, page, load, loaded, engine, chat, fetcher, view };
 }
 
 afterEach(() => {
@@ -67,6 +67,29 @@ describe('Logs range requests', () => {
     expect(window.location.hash).toBe('#logs?range=custom&from=2026-12-22T08%3A00%3A00.000Z&to=2026-12-22T10%3A00%3A00.000Z');
   });
 
+  it('reloads and returns through Back with an open-ended Custom range', async () => {
+    const address = '#logs?range=custom&from=2026-12-22T08%3A00%3A00.000Z&sources=system,ui';
+    const first = frame(undefined, 'all', [run], address);
+    expect(await first.loaded(1)).toMatchObject({
+      from: Date.parse('2026-12-22T08:00:00Z'), to: null, preset: 'custom', app: true, ui: true, allSteps: false
+    });
+    expect(window.location.hash).toBe(address);
+    expect(screen.getByRole('button', { name: 'Follow' })).toBeEnabled();
+    first.view.unmount();
+
+    const reloaded = frame(undefined, 'all', [run], address);
+    expect(await reloaded.loaded(1)).toMatchObject({ to: null, preset: 'custom' });
+    reloaded.view.unmount();
+
+    window.history.pushState(null, '', address);
+    window.history.pushState(null, '', '#runs');
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe(address));
+    const returned = frame(undefined, 'all', [run], address);
+    expect(await returned.loaded(1)).toMatchObject({ to: null, preset: 'custom' });
+    expect(screen.getByRole('button', { name: 'Follow' })).toBeEnabled();
+  });
+
   it('opens preset addresses relative to now and applies their sources', async () => {
     const now = Date.parse('2026-12-22T12:00:00Z');
     vi.spyOn(Date, 'now').mockReturnValue(now);
@@ -79,7 +102,6 @@ describe('Logs range requests', () => {
   it.each([
     '#logs?range=unknown',
     '#logs?range=custom&from=broken&to=2026-12-22T10%3A00%3A00.000Z',
-    '#logs?range=custom&from=2026-12-22T08%3A00%3A00.000Z',
     '#logs?range=custom&from=2026-12-22T11%3A00%3A00.000Z&to=2026-12-22T10%3A00%3A00.000Z',
     '#logs?range=custom&from=2026-12-22T13%3A00%3A00.000Z&to=2026-12-22T14%3A00%3A00.000Z',
     '#logs?sources=',
@@ -136,6 +158,91 @@ describe('Logs range requests', () => {
     await waitFor(() => expect(window.location.hash).toBe('#logs?range=six-hours'));
     expect(first.load).toHaveBeenCalledTimes(2);
     expect(first.db.state.range).toEqual(chosen);
+  });
+
+  it('keeps a step range and its rows on menu, Back, and Forward at the plain Logs address', async () => {
+    const first = frame(undefined, 'step');
+    const chosen = await first.loaded(1);
+    first.db.state.rows = 40;
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('searchbox', { name: 'Search the rows' }), 'failed{Enter}');
+    await waitFor(() => expect(first.db.view).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'failed' })));
+    first.view.unmount();
+
+    window.history.pushState(null, '', '#logs');
+    let returned = render(LogsPage, { engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    await waitFor(() => expect(document.querySelector('[data-log-page]')).toHaveAttribute('data-scope-loaded', 'true'));
+    expect(window.location.hash).toBe('#logs');
+    expect(first.load).toHaveBeenCalledOnce();
+    expect(first.db.state.range).toEqual(chosen);
+    expect(first.db.state.rows).toBe(40);
+    expect(screen.getByRole('combobox', { name: 'Run' })).toHaveValue('r1');
+    expect(screen.getByRole('combobox', { name: 'Step' })).toHaveValue('r1/test.md');
+    expect(screen.getByRole('searchbox', { name: 'Search the rows' })).toHaveValue('failed');
+
+    returned.unmount();
+    window.history.pushState(null, '', '#runs');
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe('#logs'));
+    returned = render(LogsPage, { engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    await waitFor(() => expect(document.querySelector('[data-log-page]')).toHaveAttribute('data-scope-loaded', 'true'));
+    expect(window.location.hash).toBe('#logs');
+    expect(first.load).toHaveBeenCalledOnce();
+    expect(first.db.state.range).toEqual(chosen);
+    expect(first.db.state.rows).toBe(40);
+    expect(screen.getByRole('combobox', { name: 'Run' })).toHaveValue('r1');
+    expect(screen.getByRole('combobox', { name: 'Step' })).toHaveValue('r1/test.md');
+    expect(screen.getByRole('searchbox', { name: 'Search the rows' })).toHaveValue('failed');
+
+    returned.unmount();
+    window.history.forward();
+    await waitFor(() => expect(window.location.hash).toBe('#runs'));
+  });
+
+  it('keeps a run range through menu and Back with its complete custom address', async () => {
+    const first = frame(undefined, 'run');
+    const chosen = await first.loaded(1);
+    first.db.state.rows = 40;
+    first.view.unmount();
+
+    window.history.pushState(null, '', '#logs');
+    let returned = render(LogsPage, { engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    await waitFor(() => expect(document.querySelector('[data-log-page]')).toHaveAttribute('data-scope-loaded', 'true'));
+    const address = '#logs?range=custom&from=2026-12-21T21%3A59%3A00.000Z&to=2026-12-21T23%3A01%3A00.000Z&sources=system,ui';
+    expect(window.location.hash).toBe(address);
+    expect(first.load).toHaveBeenCalledOnce();
+    expect(first.db.state.range).toEqual(chosen);
+    expect(first.db.state.rows).toBe(40);
+
+    returned.unmount();
+    window.history.pushState(null, '', '#runs');
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe(address));
+    returned = render(LogsPage, { engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    await waitFor(() => expect(document.querySelector('[data-log-page]')).toHaveAttribute('data-scope-loaded', 'true'));
+    expect(first.load).toHaveBeenCalledOnce();
+    expect(first.db.state.range).toEqual(chosen);
+    expect(first.db.state.rows).toBe(40);
+
+    returned.unmount();
+    window.history.forward();
+    await waitFor(() => expect(window.location.hash).toBe('#runs'));
+  });
+
+  it('uses the plain address after individual step rows are added', async () => {
+    const current = frame(undefined, 'all', [run], '#logs?range=hour&sources=system,ui');
+    await current.loaded(1);
+    await waitFor(() => expect(document.querySelector('[data-log-page]')).toHaveAttribute('data-scope-loaded', 'true'));
+    vi.spyOn(current.db, 'add').mockImplementation(async () => {
+      current.db.state.range!.steps = ['r1/test.md'];
+      return { rows: 4, damaged: 0, reason: null, added: true };
+    });
+    vi.spyOn(current.db, 'query').mockResolvedValue({ columns: ['session'], rows: [['kept']], more: false, ms: 1 });
+
+    await current.page.addStep('r1', 'test.md');
+
+    expect(window.location.hash).toBe('#logs');
+    expect(current.load).toHaveBeenCalledOnce();
   });
 
   it('keeps a loaded relative address when the clock moves before a menu return', async () => {
@@ -274,17 +381,20 @@ describe('Logs range requests', () => {
     expect(screen.getByRole('button', { name: 'Follow' })).toBeDisabled();
   });
 
-  it.each(['run', 'step'] as const)('clears the %s scope in the address, selectors and query together', async scope => {
+  it.each(['run', 'step'] as const)('clears the %s scope in the address and selectors together', async scope => {
     const { db, load } = frame(undefined, scope);
     await waitFor(() => expect(db.view).toHaveBeenCalledWith(expect.objectContaining({ run: 'r1' })));
     await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(db.view).toHaveBeenLastCalledWith({});
     const address = new URLSearchParams(window.location.hash.split('?')[1]);
-    expect(window.location.hash).toMatch(/^#logs\?/);
-    expect(Object.fromEntries(address)).toMatchObject({
-      range: 'custom', from: '2026-12-21T21:59:00.000Z', sources: 'system,ui'
-    });
-    expect(Number.isFinite(Date.parse(String(address.get('to'))))).toBe(true);
+    if (scope === 'step') expect(window.location.hash).toBe('#logs');
+    else {
+      expect(window.location.hash).toMatch(/^#logs\?/);
+      expect(Object.fromEntries(address)).toMatchObject({
+        range: 'custom', from: '2026-12-21T21:59:00.000Z', sources: 'system,ui'
+      });
+      expect(Number.isFinite(Date.parse(String(address.get('to'))))).toBe(true);
+    }
     expect(screen.getByRole('combobox', { name: 'Run' })).toHaveValue('');
     expect(screen.getByRole('combobox', { name: 'Step' })).toHaveValue('');
     expect(load).toHaveBeenCalledOnce();

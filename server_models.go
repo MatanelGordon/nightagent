@@ -221,8 +221,8 @@ func modelCredentialsAllowed(saved, draft *settings, input modelAPIInput) error 
 	}
 	old, existed := saved.modelNamed(input.ID)
 	urlChanged := !existed || old.URL != model.URL
-	masked := modelInputIsMask(input, "token")
-	if urlChanged && masked && old.Token != "" {
+	retained := modelInputRetainsSecret(input, "token")
+	if urlChanged && retained && old.Token != "" {
 		return credentialsRequired("Enter the token again before changing where it is sent.")
 	}
 	variable := draft.modelEnv[input.ID+".token"]
@@ -232,10 +232,10 @@ func modelCredentialsAllowed(saved, draft *settings, input modelAPIInput) error 
 	return nil
 }
 
-func modelInputIsMask(input modelAPIInput, key string) bool {
+func modelInputRetainsSecret(input modelAPIInput, key string) bool {
 	raw, ok := input.Fields[key]
 	if !ok {
-		return false
+		return true
 	}
 	var value string
 	return json.Unmarshal(raw, &value) == nil && value == maskedSecret

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   duration, elapsed, formatClock, formatInstant, getRoutedRun, graphFor, maxAttempts, runState,
   startRun, stepState, type Run
@@ -13,6 +13,8 @@ const run: Run = {
   }))
 };
 
+afterEach(() => vi.useRealTimers());
+
 describe('run graph data', () => {
   it('keeps every edge after a failure blocked and exposes local actions', () => {
     const graph = graphFor(run);
@@ -23,6 +25,19 @@ describe('run graph data', () => {
   it('does not request a detail that cannot exist on an empty service', async () => {
     const fetcher = async () => new Response(JSON.stringify({ runs: [], next: '', timezone: 'UTC', healthy: true }));
     await expect(getRoutedRun('missing', fetcher)).resolves.toBeNull();
+  });
+
+  it('limits the routed status read to 15 seconds', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+    }));
+    const reading = getRoutedRun('missing', fetcher);
+    const timedOut = expect(reading).rejects.toMatchObject({ name: 'TimeoutError' });
+
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    await timedOut;
   });
 
   it('only reports a maximum attempt count when the step exposes its retry override', () => {

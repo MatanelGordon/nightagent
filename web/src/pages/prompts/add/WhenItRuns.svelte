@@ -7,6 +7,7 @@
   export let nextStart = '';
   export let timezone = '';
   export let activeRun = '';
+  export let statusRead = true;
   export let waitExplanation = '';
   export let onchange: (choice: RunChoice) => void = () => undefined;
 
@@ -52,7 +53,9 @@
         <span class="min-w-0">
           <label class="block cursor-pointer text-[13px] font-medium after:absolute after:inset-0" for={`${id}-input`}>{choice.label}</label>
           <span id={id} class="mt-0.5 block text-[12px] text-muted">
-            {#if choice.value === 'schedule' && !nextStart}
+            {#if choice.value === 'schedule' && !statusRead}
+              The next nightly run could not be read.
+            {:else if choice.value === 'schedule' && !nextStart}
               No nightly run scheduled. It waits in the queue until you press Run now. <a class="relative z-10 text-accent hover:underline" href="#settings">Set a schedule</a>
             {:else}{choice.explanation}{/if}
           </span>

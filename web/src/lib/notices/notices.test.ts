@@ -62,12 +62,13 @@ describe('notices', () => {
       'fixed',
       'bottom-[calc(5rem+env(safe-area-inset-bottom))]',
       'left-4',
-      'flex-col-reverse',
+      'flex-col',
       'overflow-y-auto',
       'tab:bottom-4',
       'tab:left-20',
       'desk:left-[248px]'
     );
+    expect(screen.getByRole('region', { name: 'Notices' })).not.toHaveClass('justify-end');
     expect(screen.getByRole('alert')).toHaveTextContent('Could not start');
     expect(screen.getByRole('alert')).toHaveTextContent('Choose a prompt first.');
     expect(screen.getByRole('link', { name: 'Open prompts' })).toHaveAttribute('href', '#prompts');
@@ -113,6 +114,8 @@ describe('notices', () => {
     notify({ tone: 'error', text: 'Older' });
     notify({ tone: 'error', text: 'Newer' });
     render(NoticeHost);
+    expect(screen.getAllByRole('alert').map((item) => item.textContent?.trim())).toEqual(['Newer', 'Older']);
+    expect(screen.getAllByRole('alert')[0]).toHaveTextContent('Newer');
     await fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.getAllByRole('alert')).toHaveLength(2);
 
