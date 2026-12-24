@@ -2,7 +2,8 @@
   import { onMount } from 'svelte';
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
   import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
-  import { startProblem, startReason } from '../../lib/runs';
+  import { startProblem } from '../../lib/runs';
+  import StartReason from '../../lib/runs/StartReason.svelte';
   import { clock, duration, elapsed, instant, nightly } from '../../lib/format';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
@@ -75,7 +76,6 @@
   $: finished = run?.steps.filter((step) => ['done', 'failed', 'skipped', 'not_started', 'canceled'].includes(step.status)).length ?? 0;
   $: statusCounts = run ? ['done', 'failed', 'skipped', 'running', 'waiting_for_budget', 'retrying'].map((state) => ({ state, count: run!.steps.filter((step) => step.status === state || (state === 'skipped' && step.status === 'not_started')).length })) : [];
   $: startUnavailable = status?.start?.ok === false;
-  $: startWhy = startReason(status?.start);
 
   const stateColor = (state: string) => ({ done: 'bg-ok', failed: 'bg-bad', skipped: 'bg-faint/60', running: 'bg-info', waiting_for_budget: 'bg-warn', retrying: 'bg-warn' })[state] ?? 'bg-line-strong';
   const describe = (state: string) => state === 'waiting_for_budget' ? 'waiting' : state;
@@ -89,7 +89,7 @@
   {:else if error && !status}
     <div class="panel p-5" role="alert"><p class="text-bad">{error}</p><div class="mt-3"><Button label="Try again" onclick={load} /></div></div>
   {:else if status && !run}
-    <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">{#if startWhy}<p class="text-[12px] text-muted">{startWhy}{#if status.start?.code === 'nothing_scheduled'} · <a class="text-info hover:underline" href="#prompts/add">Add a prompt</a>{/if}</p>{/if}<Button label="Run now" variant="primary" disabled={busy === 'start' || startUnavailable} onclick={() => runAction('start', 'start', () => startRun(fetcher))}><Icon name="play" /></Button></div>
+    <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><StartReason state={status.start} /><Button label="Run now" variant="primary" disabled={busy === 'start' || startUnavailable} onclick={() => runAction('start', 'start', () => startRun(fetcher))}><Icon name="play" /></Button></div>
     <Empty title="Ready for the first run" description="Add prompts to the shared inbox. They will appear here as soon as the run starts."><a class="btn-quiet mt-3" href="#prompts">Open prompts</a></Empty>
   {:else if run}
     <section aria-label="Tonight's run" class="border-b border-line pb-6">
@@ -102,7 +102,7 @@
         {#if live(run)}
           <Button label={run.paused ? 'Resume' : 'Pause'} disabled={busy === 'pause'} onclick={() => runAction('pause', 'pause', () => controlRun(run!.id, run!.paused ? 'resume' : 'pause', fetcher))}><Icon name={run.paused ? 'play' : 'pause'} /></Button>
         {:else}
-          {#if startWhy}<p class="text-[12px] text-muted">{startWhy}{#if status?.start?.code === 'nothing_scheduled'} · <a class="text-info hover:underline" href="#prompts/add">Add a prompt</a>{/if}</p>{/if}<Button label="Run now" variant="primary" disabled={busy === 'start' || startUnavailable} onclick={() => runAction('start', 'start', () => startRun(fetcher))}><Icon name="play" /></Button>
+          <StartReason state={status?.start} /><Button label="Run now" variant="primary" disabled={busy === 'start' || startUnavailable} onclick={() => runAction('start', 'start', () => startRun(fetcher))}><Icon name="play" /></Button>
         {/if}
       </div>
       <div class="mt-5 grid gap-6 tab:grid-cols-2 tab:gap-10">

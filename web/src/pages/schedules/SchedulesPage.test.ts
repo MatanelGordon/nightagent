@@ -79,6 +79,22 @@ describe('schedule pages', () => {
     expect(nextDue.nextElementSibling).toHaveTextContent('—');
   });
 
+  it('separates every link in schedule history', async () => {
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/api/schedules/build-check/runs')) return Promise.resolve(json({ items: [{
+        id: 'run-1', step: 'prompt.md', status: 'done', started: '2026-12-22T02:00:00Z', scheduled_for: '2026-12-22T02:00:00Z',
+        revision: 'one', timezone: 'Asia/Tokyo', summary: 'Tue at 11:00', finished: '2026-12-22T02:01:00Z', attempts: 1, report: 'ready'
+      }] }));
+      return original(input, init);
+    });
+    location.hash = '#schedules/build-check';
+    render(SchedulePage);
+
+    const report = await screen.findByRole('link', { name: 'Report' });
+    expect(report.closest('td')?.textContent).toBe('Run · Log · Report');
+  });
+
   it('creates a schedule with accessible rule controls and a five-date preview', async () => {
     location.hash = '#schedules/new';
     render(NewSchedulePage);

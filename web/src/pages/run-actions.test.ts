@@ -49,17 +49,34 @@ describe('run action feedback', () => {
     const tonight = render(TonightPage, { fetcher: pageFetcher(unavailable, []), poll: false });
 
     expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
-    expect(screen.getByText(/Nothing is scheduled/)).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Add a prompt' })).toHaveAttribute('href', '#prompts/add');
+    const firstTonightLink = screen.getByRole('link', { name: 'Add a prompt' });
+    expect(firstTonightLink).toHaveAttribute('href', '#prompts/add');
+    expect(firstTonightLink.closest('p')?.textContent).toBe('Nothing is scheduled · Add a prompt');
     tonight.unmount();
+
+    const finishedUnavailable = { ...baseStatus, start: { ok: false, code: 'nothing_scheduled' } };
+    const finishedTonight = render(TonightPage, { fetcher: pageFetcher(finishedUnavailable), poll: false });
+    expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
+    const finishedTonightLink = screen.getByRole('link', { name: 'Add a prompt' });
+    expect(finishedTonightLink).toHaveAttribute('href', '#prompts/add');
+    expect(finishedTonightLink.closest('p')?.textContent).toBe('Nothing is scheduled · Add a prompt');
+    finishedTonight.unmount();
 
     render(RunsPage, { fetcher: pageFetcher(unavailable, []), poll: false });
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Run now' })).toHaveLength(2));
     for (const button of screen.getAllByRole('button', { name: 'Run now' })) expect(button).toBeDisabled();
-    expect(screen.getAllByText(/Nothing is scheduled/)).toHaveLength(2);
-    for (const link of screen.getAllByRole('link', { name: 'Add a prompt' })) {
+    const links = screen.getAllByRole('link', { name: 'Add a prompt' });
+    expect(links).toHaveLength(2);
+    for (const link of links) {
       expect(link).toHaveAttribute('href', '#prompts/add');
+      expect(link.closest('p')?.textContent).toBe('Nothing is scheduled · Add a prompt');
     }
+  });
+
+  it('separates a failed count from the step count', async () => {
+    render(RunsPage, { fetcher: pageFetcher(), poll: false });
+    const failed = await screen.findByText('1 failed');
+    expect(failed.parentElement?.textContent).toBe('1 step · 1 failed');
   });
 
   it('treats a missing start state from an older server as available', async () => {
@@ -70,6 +87,15 @@ describe('run action feedback', () => {
     render(RunsPage, { fetcher: pageFetcher({ ...baseStatus, runs: [] }, []), poll: false });
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Run now' })).toHaveLength(2));
     for (const button of screen.getAllByRole('button', { name: 'Run now' })) expect(button).toBeEnabled();
+  });
+
+  it('shows a reason without a trailing separator when there is no link', async () => {
+    const active = { ...baseStatus, runs: [], start: { ok: false, code: 'run_active' } };
+    render(TonightPage, { fetcher: pageFetcher(active, []), poll: false });
+
+    const reason = await screen.findByText('A run is in progress');
+    expect(reason.textContent).toBe('A run is in progress');
+    expect(reason.querySelector('a')).toBeNull();
   });
 
   it.each([

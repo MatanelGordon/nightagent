@@ -87,6 +87,10 @@ describe('Logs filters', () => {
     expect(screen.getByRole('combobox', { name: 'Step' })).not.toHaveDisplayValue('a (2)');
     await view.rerender({ counts, value: { run: 'r1' }, onchange: vi.fn() });
     expect(screen.getByRole('option', { name: 'a (2)' })).toBeInTheDocument();
+    expect(within(screen.getByRole('combobox', { name: 'Run' })).getByRole('option', { selected: true }).textContent).toBe('r1 (2)');
+
+    await view.rerender({ counts, value: { run: 'r1', step: 'a.md' }, onchange: vi.fn() });
+    expect(within(screen.getByRole('combobox', { name: 'Step' })).getByRole('option', { selected: true }).textContent).toBe('a (2)');
   });
 
   it('updates step options independently for new counts and run changes with no step selected', async () => {

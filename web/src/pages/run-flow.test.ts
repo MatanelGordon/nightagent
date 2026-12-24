@@ -117,6 +117,16 @@ describe('run-flow pages', () => {
     expect(screen.getByRole('img', { name: '1 retrying' })).toBeVisible();
   });
 
+  it('separates the attempt total from the current attempt', async () => {
+    const retried = { ...run, steps: [{ ...step, options: { max_retries: 2 } }] };
+    window.location.hash = `#step/${run.id}/${step.name}`;
+    render(StepPage, { fetcher: fetcher(retried), poll: false, connect: () => (async function* () {})() });
+
+    const heading = await screen.findByRole('heading', { name: step.name });
+    const header = heading.closest('header')!;
+    expect(within(header).getByText((_text, element) => element?.textContent === 'Attempt 2 of 3')).toBeVisible();
+  });
+
   it('Tonight fills the available flow width and keeps complete event times on one line', async () => {
     render(TonightPage, { fetcher: fetcher(), poll: false });
 
