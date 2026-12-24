@@ -130,7 +130,7 @@ share/
 ├── inbox/                 you drop prompts here
 ├── context/               shared reference files, read live by every step
 ├── scheduled/<name>/      recurring prompts, one folder each
-├── archive/<run-id>/      the exact prompts that ran, kept 7 days after the run (history.keep_days)
+├── history/<run-id>/      the exact prompts that ran, kept 7 days after the run (history.keep_days)
 ├── results/<run-id>/      the final answers, plus .state/ with logs and run.json
 ├── responses/<run-id>/    one HTML report per prompt and an index for the night
 └── logs/                  NightAgent's own log: one JSON record per moment and error

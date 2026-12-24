@@ -215,6 +215,11 @@ func doctor(ctx context.Context, s *settings) error {
 			check(key+" writable", writable(s.folder(key)))
 		}
 	}
+	for _, folder := range checkFolders(ctx, s, s, s).Folders {
+		for _, issue := range folder.Issues {
+			fmt.Printf("WARN folders.%s: %s\n", folder.Key, issue.Text)
+		}
+	}
 	for _, config := range s.sourceList() {
 		if !config.Enabled {
 			continue

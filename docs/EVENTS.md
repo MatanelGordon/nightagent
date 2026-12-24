@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-94 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+97 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [Folders](#folders) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -669,6 +669,29 @@ What to do: Fix or remove the file and restart NightAgent; until then nothing st
 
 ## History
 
+### `history.copied`
+
+**info**. folders.archive changed, and the prompt copies of earlier runs were copied to the new folder. The old folder is as it was.
+
+| Field | Meaning |
+|---|---|
+| `from` | The folder before. |
+| `to` | The folder now. |
+| `runs` | The runs copied. |
+
+### `history.copy_failed`
+
+**warn**. folders.archive changed, but not all prompt copies of earlier runs could be copied to the new folder. The next start tries again.
+
+What to do: The copies are safe in the old folder. Check that both folders can be read and written and that there is free space, then restart NightAgent.
+
+| Field | Meaning |
+|---|---|
+| `from` | The folder before. |
+| `to` | The folder now. |
+| `runs` | The runs copied before the problem. |
+| `err` | The full error text, at most 2,000 characters. |
+
 ### `history.removed`
 
 **info**. The prompt copies of old runs were removed, one record per retention round.
@@ -1006,6 +1029,16 @@ What to do: Read the error, then restart NightAgent.
 | Field | Meaning |
 |---|---|
 | `err` | The full error text, at most 2,000 characters. |
+
+## Folders
+
+### `folder.created`
+
+**info**. A folder was created from the Settings page, by the picker, by Create it or by a save.
+
+| Field | Meaning |
+|---|---|
+| `path` | The new folder. |
 
 ## The log itself
 

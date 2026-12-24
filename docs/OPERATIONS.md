@@ -122,7 +122,7 @@ For a standalone installation under your own account, run `PREFIX/bin/nightagent
 
 A one-minute schedule creates 1,440 runs a day. NightAgent removes their prompt copies after `history.keep_days` and their step output after `logs.step_keep_days`, but never their answers, reports or run pages. Watch the disk space in `diagnostics`.
 
-Back up `scheduled/`, `results/` and `archive/` together while the service is stopped. `results/.schedules/` holds the next dates and what has already run. Before you return to a version without recurring prompts, set `recurring.enabled: false`, let the active run finish, then remove the `recurring` section and `folders.scheduled` from the YAML file, because older versions reject unknown keys. 0.1.1 also rejects the `logs` section and `folders.logs`, and the first 0.1.1 the `harness` section, as described under upgrades.
+Back up `scheduled/`, `results/` and the history folder (`folders.archive`) together while the service is stopped. `results/.schedules/` holds the next dates and what has already run. Before you return to a version without recurring prompts, set `recurring.enabled: false`, let the active run finish, then remove the `recurring` section and `folders.scheduled` from the YAML file, because older versions reject unknown keys. 0.1.1 also rejects the `logs` section and `folders.logs`, and the first 0.1.1 the `harness` section, as described under upgrades.
 
 ## Inspect problems from inside the VM
 
@@ -164,7 +164,7 @@ Run `doctor` as the same user and with the same environment as the service to te
 
 ## Run artifacts and offline smoke test
 
-- `archive/<run-id>/` contains the exact prompts the run took, byte for byte, until `history.keep_days` after the run ended, 7 days by default. [History](API.md#history) lists them, reads or downloads one, schedules a kept copy through the queue, or puts one back in the inbox as a waiting file. `run.json` then says when they were removed.
+- `history/<run-id>/`, or `archive/<run-id>/` in an installation from before that name, contains the exact prompts the run took, byte for byte, until `history.keep_days` after the run ended, 7 days by default. [History](API.md#history) lists them, reads or downloads one, schedules a kept copy through the queue, or puts one back in the inbox as a waiting file. `run.json` then says when they were removed.
 - `results/<run-id>/.state/run.json` contains the timestamps, attempts, waits, status changes, sessions, and report queue state.
 - `results/<run-id>/.state/<prompt>.log` contains the stream and diagnostics, and `<prompt>.times` beside it the time of each of its lines. One attempt keeps at most `logs.step_max_mb`, and both files are removed `logs.step_keep_days` after the run, 7 days by default. Answers and reports stay.
 - `logs/nightagent-<time>.jsonl` contains NightAgent's own records, one JSON object per line. See [Logs](LOGS.md).

@@ -192,6 +192,7 @@ func newEngine(s *settings) (*engine, error) {
 		lock.Close()
 		return nil, err
 	}
+	e.bringHistory()
 	_ = e.loadQueue()
 	e.queueImportOnce(e.opened)
 	if !e.resumeNight(e.previous.At, e.opened) {

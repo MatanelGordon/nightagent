@@ -230,6 +230,31 @@ In `{answers}`, each parent gets a section that names its chain and prompt, in t
 
 When scheduling by name is on, the default name layout is `<step>[chain][-slug].md`. For example, `1a-review.md` and `2a-test.md` run sequentially, while `1b-docs.md` runs in its own chain. Files such as `notes.md` are listed as ignored. A duplicate numeric position in a chain blocks the run. Number exchanges preserve file content, slug, and chain suffix. When scheduling by name is off, any safe name ending in `.md` may wait in the inbox. `folders.snapshot` applies only to sources that schedule by name. Share folders should be on a filesystem that supports advisory locking, atomic rename, hard links (for putting a prompt back), and file synchronization.
 
+### Folders
+
+**Settings › Folders & history** shows every folder with its full path, what it is for, and whether NightAgent can use it. `folders.share` is the **Data folder**. A relative path starts at the folder of the configuration file.
+
+| Setting | Name in Settings | Default | What is in it |
+| --- | --- | --- | --- |
+| `folders.share` | Data folder | `share` | All folders below, unless one has a full path. |
+| `folders.inbox` | Inbox | `inbox` | Prompt files that wait. |
+| `folders.scheduled` | Recurring prompts | `scheduled` | One folder for each prompt that repeats. |
+| `folders.context` | Shared context | `context` | [Files that every prompt can read](#context-folder). Empty turns it off. |
+| `folders.results` | Results | `results` | Answers, step logs and the state of every run. |
+| `folders.responses` | Reports | `responses` | The morning reports. |
+| `folders.logs` | NightAgent’s logs | `logs` | The [log](LOGS.md) of the service. |
+| `folders.archive` | History | `archive` | [The copies of the prompts that ran](#history). New installations name it `history`. |
+
+The value of every folder but the Data folder is a name inside the Data folder, such as `inbox`, or a full path, such as `/mnt/notes/inbox`, which is used as it is. **Browse** picks a folder and can make a new one. It shows folders only, and only in the Data folder, the configuration folder, the home of the service account and top folders such as `/mnt`, `/srv` and `/home`; other full paths can be typed. A change of a folder needs a restart, except `folders.context`.
+
+Before a save, NightAgent checks the changed folders. It refuses a path that is a file, that it may not write to, that another folder uses already, or that does not exist where it cannot create it. It creates missing folders. It warns when folders are inside each other and when a network share is slow. A folder that was already wrong does not stop other settings from being saved. `nightagent doctor` prints the same findings as `WARN` lines.
+
+A changed folder starts empty: NightAgent leaves the files in the old one, and Settings says how many. History is the exception: at the restart its copies are copied to the new folder, and the old folder stays as it was, for you to delete. If that fails, the log has `history.copy_failed` and the next start tries again.
+
+In a container, a folder outside the volumes is refused, because it is lost with the container. See [Docker](DOCKER.md#change-where-the-files-are). NightAgent knows from the image, or from the marks of Docker, Podman and Kubernetes, that it is in a container. `NIGHTAGENT_CONTAINER=no` turns this off, for a system container that is run like a machine.
+
+`folders.snapshot` says what happens to a prompt when a run takes it by its name. `move`, the default, takes it out of the inbox, so it runs once and only History keeps it. `keep` leaves it there too, so the next night runs it again; `copy` is another name for `keep`.
+
 ### Prompt files
 
 A prompt owns the folder `<stem>.files` beside it. For example, `report.md` owns `report.files/`; no other neighboring folder is taken or removed. Scheduling copies the folder with the prompt, a run keeps it under `archive/<run>/.files/<step>/`, and Put back restores the folder before making the waiting prompt visible. Queue entries, run steps and history details include a `files` manifest with its file count, byte count and content digest.
@@ -386,7 +411,7 @@ Releases before the log, such as 0.1.1, do not know the section `logs` or the se
 
 ## History
 
-Every run copies the prompts it takes into `folders.archive`, as `archive/<run>/<prompt>`, byte for byte: front matter, line endings, a BOM and any encoding stay as they were. With `folders.snapshot: move`, the default, that copy is the only one left, because the original leaves the inbox. The copies are the history of your prompts. The [HTTP API](API.md#history) lists them, reads or downloads one, and puts one back into the inbox as a waiting file for the next night, with the same or edited text. Putting a prompt back starts no run and never changes the run it came from.
+Every run copies the prompts it takes into `folders.archive`, as `<run>/<prompt>`, byte for byte: front matter, line endings, a BOM and any encoding stay as they were. With `folders.snapshot: move`, the default, that copy is the only one left, because the original leaves the inbox. The copies are the history of your prompts. The [HTTP API](API.md#history) lists them, reads or downloads one, and puts one back into the inbox as a waiting file for the next night, with the same or edited text. Putting a prompt back starts no run and never changes the run it came from.
 
 | Setting | Default | Allowed | Effect |
 | --- | --- | --- | --- |
