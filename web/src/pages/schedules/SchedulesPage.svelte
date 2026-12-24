@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { requestJSON } from '../../lib/api';
+  import { nightly, relative } from '../../lib/format';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
-  import { formatTime, readSchedule, relativeTime, uiState, type ScheduleList, type ScheduleSummary } from './api';
+  import { readSchedule, uiState, type ScheduleList, type ScheduleSummary } from './api';
 
   export let title = 'Schedules';
   let data: ScheduleList | null = null;
@@ -74,7 +75,7 @@
             <button type="button" role="switch" aria-checked={item.enabled} aria-label={`${item.name} enabled`} class="group relative z-10 inline-grid h-11 w-11 shrink-0 place-items-center rounded-ctl" on:click={() => confirm = item}><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button>
           </div>
           <p class="mt-1 text-[12px] text-muted">{item.summary || '—'}{#if item.issue}<span class="ml-2 text-bad">{item.issue.error}</span>{/if}</p>
-          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]"><span>{item.next_at ? relativeTime(item.next_at) : item.state}</span><span class="font-mono text-faint">{formatTime(item.next_at, item.timezone)}</span>{#if item.last_run}<Status state={uiState(item.last_run.status)} />{:else}<span class="text-faint">No runs yet</span>{/if}</p>
+          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]"><span>{item.next_at ? relative(item.next_at) : item.state}</span><span class="font-mono text-faint">{nightly(item.next_at, { timeZone: item.timezone })}</span>{#if item.last_run}<Status state={uiState(item.last_run.status)} />{:else}<span class="text-faint">No runs yet</span>{/if}</p>
         </li>
       {/each}
     </ul>
@@ -84,7 +85,7 @@
         <tbody>{#each data.items as item (item.id)}<tr>
           <td class="relative py-2"><a class="font-medium after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}>{item.name}</a><span class="ml-2 font-mono text-[11px] text-faint">{item.id}</span></td>
           <td class="py-2 text-muted">{item.summary || '—'}{#if item.issue}<span class="mt-1 block text-[12px] text-bad">{item.issue.error}</span>{/if}</td>
-          <td class="py-2"><span class:item-state-bad={item.issue}>{item.next_at ? relativeTime(item.next_at) : item.state}</span><span class="block font-mono text-[11px] text-faint">{formatTime(item.next_at, item.timezone)}</span></td>
+          <td class="py-2"><span class:item-state-bad={item.issue}>{item.next_at ? relative(item.next_at) : item.state}</span><span class="block font-mono text-[11px] text-faint">{nightly(item.next_at, { timeZone: item.timezone })}</span></td>
           <td class="py-2">{#if item.last_run}<a class="relative z-10" href={`#step/${encodeURIComponent(item.last_run.id)}/${encodeURIComponent(item.last_run.step)}`}><Status state={uiState(item.last_run.status)} /></a>{:else}<span class="text-faint">No runs yet</span>{/if}</td>
           <td class="py-2 text-center"><button type="button" role="switch" aria-checked={item.enabled} aria-label={`${item.name} enabled`} class="group relative z-10 inline-grid h-11 w-11 place-items-center rounded-ctl" on:click={() => confirm = item}><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button><span class="sr-only">{uiState(item.state)}</span></td>
         </tr>{/each}</tbody>

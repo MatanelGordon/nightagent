@@ -25,6 +25,7 @@
   import { type CountsResult, type LogFilter, type LogRange, type LogRow, type LogsDB, type LogsInfo, type LogsPageHooks } from '../engine';
   import { loadMonaco } from '../monaco';
   import SqlTab from '../sql/SqlTab.svelte';
+  import { logsHash, rangeFromAddress } from './address';
   import Details from './Details.svelte';
   import Filters from './Filters.svelte';
   import LogList from './LogList.svelte';
@@ -93,11 +94,11 @@
   let scopeLoaded = false;
 
   $: zone = dbState.range?.zone || localStorage.getItem('nightagent.logs.zone') || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  $: range = dbState.range || ({ from: openedAt - DAY, to: openedAt, app: true, allSteps: true, steps: [], preset: 'day', zone } satisfies LogRange);
+  $: range = dbState.range || ({ from: openedAt - DAY, to: openedAt, app: true, ui: true, allSteps: true, steps: [], preset: 'day', zone } satisfies LogRange);
   $: controlRange = requestedRange || pending?.range || range;
   $: displayedRange = { ...controlRange, ...(following ? { to: null } : {}) };
   $: summary = dbState.load ? `${dbState.rows.toLocaleString('en-US')} ${dbState.rows === 1 ? 'row' : 'rows'} · loaded ${(dbState.bytes / 1_048_576).toFixed(1)} MB` : 'Nothing is loaded yet.';
-  $: routeFilter = scope === 'all' ? {} : logRoute.params;
+  $: routeFilter = scope === 'all' || logRoute.id === 'logs' ? {} : logRoute.params;
   $: shownFilter = Object.keys(routeFilter).length ? { ...filter, ...routeFilter } : filter;
   $: problemsOnly = shownFilter.levels?.length === 2 && shownFilter.levels.includes('error') && shownFilter.levels.includes('warn') && Object.keys(shownFilter).every((key) => key === 'levels');
   $: newest = Date.parse(String(info?.log?.newest || ''));
@@ -120,7 +121,9 @@
       && Number(left.from) === Number(right.from)
       && String(left.to ?? '') === String(right.to ?? '')
       && Boolean(left.app) === Boolean(right.app)
+      && Boolean(left.ui) === Boolean(right.ui)
       && Boolean(left.allSteps) === Boolean(right.allSteps)
+      && String(left.preset || '') === String(right.preset || '')
       && String(left.zone || '') === String(right.zone || '')
       && (left.steps || []).join('\n') === (right.steps || []).join('\n'));
   }
@@ -135,14 +138,15 @@
   function hashChanged() {
     const next = parseHash(window.location.hash);
     // The shell remounts other pages, but reuses this one between runs or steps.
-    if (next.id !== `logs-${scope}` || next.hash === logRoute.hash) return;
+    const expected = scope === 'all' ? 'logs' : `logs-${scope}`;
+    if (next.id !== expected || next.hash === logRoute.hash) return;
     logRoute = next;
     scopeLoaded = false;
     requestedRange = null;
     pending = null;
     error = '';
     note = '';
-    void initial();
+    void initial(false);
   }
 
   async function readInfo() {
@@ -168,7 +172,7 @@
   }
 
   async function routedRange({ run: runID, step: stepName }: LogFilter): Promise<{ range: LogRange; filter: LogFilter }> {
-    const fallback = { range: { from: openedAt - DAY, to: openedAt, app: true, allSteps: true, steps: [], preset: 'day', zone } as LogRange, filter: {} };
+    const fallback = { range: { from: openedAt - DAY, to: openedAt, app: true, ui: true, allSteps: true, steps: [], preset: 'day', zone } as LogRange, filter: {} };
     if (!runID) return fallback;
     const status = await requestJSON<StatusResponse>('status?limit=20', options());
     let run = status.runs.find((item) => item.id === runID);
@@ -179,7 +183,7 @@
     const started = Date.parse(subject.started) || Date.parse(run.started) || Date.now();
     const finished = isTime(subject.finished) ? Date.parse(subject.finished) : null;
     return {
-      range: { from: started - 60_000, to: finished === null ? null : finished + 60_000, app: true, allSteps: false, steps: step ? [`${run.id}/${step.name}`] : [], preset: 'custom', zone },
+      range: { from: started - 60_000, to: finished === null ? null : finished + 60_000, app: true, ui: true, allSteps: false, steps: step ? [`${run.id}/${step.name}`] : [], preset: 'custom', zone },
       filter: step ? { run: run.id, step: step.name } : { run: run.id }
     };
   }
@@ -196,6 +200,7 @@
     const query = new URLSearchParams({ from: new Date(Number(next.from)).toISOString() });
     if (next.to !== null && next.to !== undefined && next.to !== '') query.set('to', new Date(Number(next.to)).toISOString());
     if (next.app) query.set('app', '1');
+    if (next.ui) query.set('ui', '1');
     if (next.allSteps) query.set('steps', 'all');
     for (const step of next.steps || []) query.append('step', step);
     return query.toString();
@@ -259,16 +264,37 @@
     return outcome;
   }
 
-  async function initial() {
-    const origin = logRoute;
+  async function initial(preserveLoaded = true) {
+    let origin = logRoute;
     const address = origin.hash;
     try {
       const loaded = loadedTargets.get(engine);
-      if (db.state.load && (address === '#logs' || loaded?.address === address && sameRange(db.state.range, loaded.range))) {
+      if (preserveLoaded && db.state.load && address === '#logs') {
+        replaceLogsAddress(db.state.range ? logsHash(db.state.range) : '#logs');
+        origin = logRoute;
         if (await refreshCounts(origin)) scopeLoaded = true;
         return;
       }
-      const target = await routedRange(origin.params);
+      let target: { range: LogRange; filter: LogFilter };
+      if (origin.id === 'logs' && address.includes('?')) {
+        const addressed = rangeFromAddress(origin.params, zone, lastRun);
+        target = addressed ? { range: addressed, filter: {} } : await routedRange({});
+        const canonical = addressed ? logsHash(addressed) : '#logs';
+        if (canonical !== address) {
+          replaceLogsAddress(canonical);
+          origin = logRoute;
+        }
+        if (db.state.load && sameRange(db.state.range, target.range)) {
+          if (await refreshCounts(origin)) scopeLoaded = true;
+          return;
+        }
+      } else {
+        if (db.state.load && loaded?.address === address && sameRange(db.state.range, loaded.range)) {
+          if (await refreshCounts(origin)) scopeLoaded = true;
+          return;
+        }
+        target = await routedRange(origin.params);
+      }
       if (disposed || origin !== logRoute) return;
       await load(target.range, target.filter);
     } catch (caught) {
@@ -345,18 +371,29 @@
     void load({ ...range, from: newest - 3_600_000, to: newest + 3_600_000, preset: 'custom' });
   }
 
-  function leaveScope() {
-    if (!logRoute.params.run) return;
-    window.history.replaceState(window.history.state, '', '#logs');
-    logRoute = parseHash('#logs');
+  function replaceLogsAddress(hash: string) {
+    if (window.location.hash !== hash) window.history.replaceState(window.history.state, '', hash);
+    logRoute = parseHash(hash);
+  }
+
+  function leaveScope(next = range) {
+    if (!logRoute.params.run && logRoute.id === 'logs') {
+      replaceLogsAddress(logsHash(next));
+      return;
+    }
+    replaceLogsAddress(logsHash(next));
     scopeLoaded = false;
     loadedTargets.delete(engine);
   }
 
   function changeRange(next: LogRange) {
-    leaveScope();
+    leaveScope(next);
     const requested = requestedRange = next;
     void load(requested).finally(() => { if (requestedRange === requested) requestedRange = null; });
+  }
+
+  function focusShorterRange() {
+    (frame.querySelector<HTMLElement>('[data-log=from]') || frame.querySelector<HTMLElement>('[data-log=preset]'))?.focus();
   }
 
   async function continueRange(kind: 'continue' | 'from') {
@@ -416,7 +453,7 @@
 
   function canFollow({ preset, to }: LogRange) {
     if (preset === 'run') return to === null;
-    return preset === 'hour' || preset === 'day' || preset === 'week'
+    return preset === 'quarter' || preset === 'hour' || preset === 'six-hours' || preset === 'day' || preset === 'week'
       || to === null || to === undefined || to === '' || Math.abs(Date.now() - Number(to)) <= 60_000;
   }
 
@@ -617,10 +654,10 @@
     <TimeBar value={displayedRange} {lastRun} {loading} onstop={() => db.stopLoad()} onchange={changeRange} />
   </div>
 
-  {#if info && !db.supported}<section class="panel mb-3 p-5"><h2 class="text-[15px] font-semibold">This browser cannot show the log</h2><p class="mt-1 text-muted">It has no WebAssembly or no web workers. NightAgent can still make files for you.</p><div class="mt-3 flex flex-wrap gap-2" data-log-downloads><a class="btn" download href={apiURL(`logs/download?format=jsonl&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1`)}>The last 24 hours as JSON lines</a><a class="btn" download href={apiURL(`logs/download?format=text&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1`)}>The last 24 hours as plain text</a>{#if lastRunID}<a class="btn" download href={apiURL(`logs/download?run=${encodeURIComponent(lastRunID)}`)}>Run {lastRunID} as ZIP</a>{/if}</div></section>{/if}
+  {#if info && !db.supported}<section class="panel mb-3 p-5"><h2 class="text-[15px] font-semibold">This browser cannot show the log</h2><p class="mt-1 text-muted">It has no WebAssembly or no web workers. NightAgent can still make files for you.</p><div class="mt-3 flex flex-wrap gap-2" data-log-downloads><a class="btn" download href={apiURL(`logs/download?format=jsonl&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1&ui=1`)}>The last 24 hours as JSON lines</a><a class="btn" download href={apiURL(`logs/download?format=text&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1&ui=1`)}>The last 24 hours as plain text</a>{#if lastRunID}<a class="btn" download href={apiURL(`logs/download?run=${encodeURIComponent(lastRunID)}`)}>Run {lastRunID} as ZIP</a>{/if}</div></section>{/if}
   <div data-area="banner" class="mb-3 space-y-2 [overflow-wrap:anywhere]" aria-live="polite">
     {#if infoError}<p class="rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2 text-bad" role="alert">{infoError}</p>{/if}
-    {#if error}<p class="rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2 text-bad" role="alert">{error}</p>{/if}{#if note}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-warn/30 bg-warn/10 px-3 py-2 text-warn" role="status"><span>{note}</span>{#if pending}<button type="button" class="btn ml-auto" on:click={() => load(pending!.range, pending!.filter, true)}>Load</button>{:else if dbState.reason === 'stopped' || dbState.reason === 'cut'}<button type="button" class="btn ml-auto" on:click={() => continueRange('continue')}>Continue</button>{:else if dbState.reason === 'limit' && dbState.moreFrom}<button type="button" class="btn ml-auto" on:click={() => continueRange('from')}>Load from {shortTime(dbState.moreFrom, zone)}</button><button type="button" class="btn-quiet" on:click={() => document.querySelector<HTMLInputElement>('[data-log=from]')?.focus()}>Choose a shorter range</button>{/if}</div>{/if}</div>
+    {#if error}<p class="rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2 text-bad" role="alert">{error}</p>{/if}{#if note}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-warn/30 bg-warn/10 px-3 py-2 text-warn" role="status"><span>{note}</span>{#if pending}<button type="button" class="btn ml-auto" on:click={() => load(pending!.range, pending!.filter, true)}>Load</button>{:else if dbState.reason === 'stopped' || dbState.reason === 'cut'}<button type="button" class="btn ml-auto" on:click={() => continueRange('continue')}>Continue</button>{:else if dbState.reason === 'limit' && dbState.moreFrom}<button type="button" class="btn ml-auto" on:click={() => continueRange('from')}>Load from {shortTime(dbState.moreFrom, zone)}</button><button type="button" class="btn-quiet" on:click={focusShorterRange}>Choose a shorter range</button>{/if}</div>{/if}</div>
   </div>
   <div data-area="list" role="tabpanel" aria-labelledby="logs-tab-list" hidden={Boolean(info && !db.supported) || view !== 'list'} class="min-w-0 space-y-3 desk:flex desk:flex-1 desk:flex-col">
     {#if actionNote}<p data-log="said" class="text-[12px] text-muted" role="status" aria-live="polite">{actionNote}</p>{/if}

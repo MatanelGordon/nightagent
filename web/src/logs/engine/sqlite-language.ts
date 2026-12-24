@@ -23,6 +23,7 @@ const TABLES: Record<string, { meaning: string; columns: Record<string, string> 
     schedule: 'The recurring schedule', message: 'One sentence that says what happened', src: 'File and line of NightAgent that wrote the record',
     repeats: 'How often a folded record happened again', data: "The fields of the event as JSON, such as data ->> 'exit_code'", exact: '0 when the time is estimated, because the session has no times',
     bytes: 'Size of the original line', ref: 'Where the original line is. The same in every load',
+    origin: 'ui for records reported by the page. Empty for other NightAgent records and agent sessions',
     source: 'The ID of the prompt source that the row is about. Only on source, step, prompt and queue events. Empty for the built-in inbox on step events and on older rows'
   } },
   runs: { meaning: 'The runs that overlap the range, as they are now', columns: {

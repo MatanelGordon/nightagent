@@ -13,7 +13,7 @@ const WRONG_LIMIT = 3;
 const BUSY_TRIES = 10;
 const BUSY_MS = 1_000;
 const MOST_ROWS = 200_000;
-const TABLES = 'logs(id, ts, time, level, event, area, run, step, session, schedule, message, src, repeats, data, exact, bytes, ref, source)\n' +
+const TABLES = 'logs(id, ts, time, level, event, area, run, step, session, schedule, message, src, repeats, data, exact, bytes, ref, origin, source)\n' +
   'runs(run, schedule, started, finished, paused, steps, done, failed, other)\n' +
   'steps(run, step, chain, status, attempts, waits, started, finished, harness, branch, report, note, session)\n' +
   'events(name, level, area, meaning, hint, fields)';

@@ -18,8 +18,25 @@ const canvasSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/FlowCanva
 afterEach(() => vi.unstubAllGlobals());
 
 describe('chain flow components', () => {
+  it('lets a wide canvas fill its container and adds 100 pixels of height', () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    const regular = render(FlowCanvas, {
+      label: 'Regular run', nodes, lanes: [{ id: 'a', label: 'Chain a' }], edges: []
+    });
+    const regularCanvas = regular.container.querySelector<HTMLElement>('[data-flow-canvas]')!;
+    const regularHeight = Number.parseFloat(regularCanvas.style.height);
+    expect(regularCanvas.style.width).not.toBe('100%');
+    regular.unmount();
+
+    const wide = render(FlowCanvas, {
+      label: 'Tonight', nodes, lanes: [{ id: 'a', label: 'Chain a' }], edges: [], wide: true
+    });
+    const wideCanvas = wide.container.querySelector<HTMLElement>('[data-flow-canvas]')!;
+    expect(wideCanvas).toHaveStyle({ width: '100%', height: `${regularHeight + 100}px` });
+  });
+
   it('keeps the graph border in its container and colors the zoom controls', () => {
-    expect(canvasSource).toContain('min-w-[616px] max-w-full');
+    expect(canvasSource).toContain("wide ? 'w-full' : 'min-w-[616px] max-w-full'");
     expect(canvasSource).toMatch(/\.svelte-flow__controls-button[^}]+color: var\(--color-muted\)/);
   });
 

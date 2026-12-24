@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import LiveLogViewer from '../../lib/logview/LiveLogViewer.svelte';
   import type { LogConnector } from '../../lib/logview/types';
+  import { notify, resolve } from '../../lib/notices';
   import Timeline from '../../lib/timeline/Timeline.svelte';
   import {
     controlStep, documentURL, elapsed, formatClock, formatInstant, getRoutedRun, isTerminal, isTime,
@@ -16,7 +17,7 @@
   import Tabs from '../../lib/ui/Tabs.svelte';
   import { hasForeignSteps, loadRunSources, showsCopies, stepSourceLabel, type RunSources } from '../run/copy';
   import CopyState from '../run/CopyState.svelte';
-  import { historyRemovedReason, runAgainHash, type HistoryStep } from '../run/presentation';
+  import { historyRemovedReason, inPlaceTiming, runAgainHash, type HistoryStep } from '../run/presentation';
 
   export let title = 'Step';
   export let fetcher: Fetcher | undefined = undefined;
@@ -100,9 +101,19 @@
 
   async function act(action: 'cancel' | 'retry' | 'rerun' | 'report') {
     if (!step) return;
-    busy = action; error = '';
-    try { await controlStep(runID, step.name, action, fetcher); confirmAction = ''; await refresh(); }
-    catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+    const noticeKey = `${action}-step:${runID}:${step.name}`;
+    const text = action === 'cancel'
+      ? 'The step could not be canceled. Try again or check the Logs page.'
+      : action === 'rerun'
+        ? 'The step could not be rerun. Try again or check the Logs page.'
+        : 'The step could not be retried. Try again or check the Logs page.';
+    busy = action;
+    if (action === 'report') error = '';
+    try { await controlStep(runID, step.name, action, fetcher); if (action !== 'report') resolve(noticeKey); confirmAction = ''; await refresh(); }
+    catch (caught) {
+      if (action === 'report') error = caught instanceof Error ? caught.message : String(caught);
+      else notify({ tone: 'error', text, key: noticeKey });
+    }
     finally { busy = ''; }
   }
 
@@ -175,8 +186,8 @@
       <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><Status state={stepState(step.status)} /><span class="text-[12px] text-faint">Attempt <span class="font-mono text-muted">{step.attempts}</span>{#if maximumAttempts !== undefined} of <span class="font-mono text-muted">{maximumAttempts}</span>{/if}</span></p>
       <div bind:this={actionsElement} class="mt-1 flex flex-wrap items-center gap-1 desk:col-start-3 desk:row-span-3 desk:row-start-1 desk:mt-0 desk:ml-5 desk:self-start">
         {#if finished}
-          <Button label="Retry" variant={rerunIntent ? 'quiet' : 'primary'} disabled={!!busy || !!removedReason} onclick={() => act('retry')}><Icon name="retry" /></Button>
-          <Button label="Rerun chain from here" variant={rerunIntent ? 'primary' : 'quiet'} disabled={!!busy || !!removedReason} onclick={() => confirmAction = 'rerun'}><Icon name="retry" /></Button>
+          <div class="inline-flex flex-col items-start"><Button label="Retry" variant={rerunIntent ? 'quiet' : 'primary'} disabled={!!busy || !!removedReason} onclick={() => act('retry')}><Icon name="retry" /></Button><span class="px-2.5 text-[11px] text-faint">{inPlaceTiming}</span></div>
+          <div class="inline-flex flex-col items-start"><Button label="Rerun chain from here" variant={rerunIntent ? 'primary' : 'quiet'} disabled={!!busy || !!removedReason} onclick={() => confirmAction = 'rerun'}><Icon name="retry" /></Button><span class="px-2.5 text-[11px] text-faint">{inPlaceTiming}</span></div>
           <Button label={step.report === 'ready' ? 'Regenerate report' : 'Generate report'} variant="quiet" disabled={!!busy || !step.attempts || ['queued', 'generating'].includes(step.report ?? '')} onclick={() => act('report')}><Icon name="reports" /></Button>
           {#if removedReason}<Button label="Run again" variant="quiet" disabled={true}><Icon name="play" /></Button>{:else}<a class="btn-quiet" href={runAgainHash(run, [step])}><Icon name="play" />Run again</a>{/if}
         {:else}<Button label="Cancel" disabled={!!busy} onclick={() => confirmAction = 'cancel'}><Icon name="x" /></Button>{/if}
@@ -191,7 +202,7 @@
     {#if removedReason}<p class="mt-3 text-[12px] text-warn" role="status">{removedReason}</p>{/if}
 
     {#if confirmAction}
-      <div class="float mt-3 flex flex-wrap items-center gap-3 p-3" role="alertdialog" aria-label={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'}><p class="min-w-0 flex-1 text-muted">{confirmAction === 'cancel' ? 'Cancel this active step? Its log and completed work are kept.' : 'Rerun this step and every following step in its chain? Existing results for those steps are replaced.'}</p><Button label="Go back" variant="quiet" onclick={() => confirmAction = ''} /><Button label={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'} disabled={!!busy} onclick={() => act(confirmAction as 'cancel' | 'rerun')} /></div>
+      <div class="float mt-3 flex flex-wrap items-center gap-3 p-3" role="alertdialog" aria-label={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'}><p class="min-w-0 flex-1 text-muted">{confirmAction === 'cancel' ? 'Cancel this active step? Its log and completed work are kept.' : `Rerun this step and every following step in its chain? Existing results for those steps are replaced. ${inPlaceTiming}.`}</p><Button label="Go back" variant="quiet" onclick={() => confirmAction = ''} /><Button label={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'} disabled={!!busy} onclick={() => act(confirmAction as 'cancel' | 'rerun')} /></div>
     {/if}
 
     <div class="mt-4 grid min-w-0 gap-8 desk:grid-cols-[minmax(0,1fr)_300px] desk:gap-10">

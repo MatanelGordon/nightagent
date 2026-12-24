@@ -17,6 +17,9 @@ export type HistoryRun = Run & {
   steps: HistoryStep[];
 };
 
+export const inPlaceTiming = 'Runs now, in this run';
+export const chooseRunTiming = 'Choose when it runs';
+
 export function runAgainHash(run: Pick<Run, 'id'>, steps: Array<Pick<RunStep, 'name'>>) {
   const names = steps.map((step) => step.name);
   const route = names.some((name) => name.includes(',')) ? 'history-list' : 'history';

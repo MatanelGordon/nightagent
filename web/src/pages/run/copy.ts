@@ -1,4 +1,5 @@
 import { findSource, keepsAnswers, sourceLabel, storedSource } from '../../lib/queue';
+import { clock } from '../../lib/format';
 import { getSources, type Fetcher, type Source } from '../../lib/sources';
 import { formatInstant, isTerminal, isTime } from '../../lib/timeline/run-data';
 import type { HistoryStep } from './presentation';
@@ -30,8 +31,6 @@ export const showsCopies = (steps: HistoryStep[], sources: RunSources | null) =>
 
 export const stepSource = (step: HistoryStep) => storedSource(step.source);
 export const stepSourceLabel = (step: HistoryStep, sources: Source[] | null) => sourceLabel(stepSource(step), sources ?? [], step.detached);
-
-const clock = (value: string) => new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 
 export function copyView(step: HistoryStep, sources: Source[] | null, now = Date.now()): CopyView {
   const view = (kind: CopyKind, text: string, detail = '', canCopy = false): CopyView => ({ kind, text, detail, canCopy });

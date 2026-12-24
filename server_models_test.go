@@ -1,0 +1,459 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+type modelTestRequest struct {
+	Path          string
+	Authorization string
+	Body          map[string]any
+}
+
+func modelTestServer(t *testing.T, requests *[]modelTestRequest) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, "request could not be read", http.StatusBadRequest)
+			return
+		}
+		*requests = append(*requests, modelTestRequest{Path: r.URL.Path, Authorization: r.Header.Get("Authorization"), Body: body})
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/tokenize") {
+			_, _ = io.WriteString(w, `{"count":10}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"NIGHTAGENT_OK"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":2}}`)
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func modelsAPIEngine(t *testing.T, text string) *engine {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "nightagent.yaml")
+	write(t, file, text)
+	s, err := loadSettings(file)
+	must(t, err)
+	must(t, s.dirs())
+	return idleEngine(t, s)
+}
+
+func modelRequest(t *testing.T, e *engine, method, path, body, tag string) (int, http.Header, map[string]any, string) {
+	t.Helper()
+	response := send(e, method, path, body, func(r *http.Request) {
+		if tag != "" {
+			r.Header.Set("If-Match", tag)
+		}
+	})
+	decoded := map[string]any{}
+	_ = json.Unmarshal(response.Body.Bytes(), &decoded)
+	return response.Code, response.Header(), decoded, response.Body.String()
+}
+
+func modelResponseItem(t *testing.T, value any, id string) map[string]any {
+	t.Helper()
+	items, _ := value.([]any)
+	for _, value := range items {
+		item, _ := value.(map[string]any)
+		if item["id"] == id {
+			return item
+		}
+	}
+	t.Fatalf("model %s is absent from %v", id, value)
+	return nil
+}
+
+func testModelBody(t *testing.T, e *engine, body string) string {
+	t.Helper()
+	status, _, answer, raw := modelRequest(t, e, http.MethodPost, "/api/models/test", body, "")
+	testID, _ := answer["test_id"].(string)
+	if status != http.StatusOK || answer["ok"] != true || testID == "" {
+		t.Fatalf("model test answered %d: %s", status, raw)
+	}
+	var value map[string]any
+	must(t, json.Unmarshal([]byte(body), &value))
+	value["test_id"] = testID
+	encoded, err := json.Marshal(value)
+	must(t, err)
+	return string(encoded)
+}
+
+func TestModelsAPI(t *testing.T) {
+	requests := []modelTestRequest{}
+	server := modelTestServer(t, &requests)
+	e := modelsAPIEngine(t, `budget:
+  max_retries: 3
+report:
+  url: `+server.URL+`
+  model: built-in
+  token: built-in-model-token
+models:
+  - id: default
+    name: Built in
+    uses: [report, logs]
+sources:
+  - id: default
+    priority: 40
+`)
+	gotEvents := captureEvents(t)
+
+	status, header, list, raw := modelRequest(t, e, http.MethodGet, "/api/models", "", "")
+	tag, _ := list["etag"].(string)
+	if status != http.StatusOK || tag == "" || header.Get("ETag") != tag || list["saved_in"] != e.s.file {
+		t.Fatalf("list answered %d with ETag %q/%q: %s", status, header.Get("ETag"), tag, raw)
+	}
+	defaultItem := modelResponseItem(t, list["items"], defaultModelID)
+	fields, _ := defaultItem["fields"].(map[string]any)
+	if defaultItem["builtin"] != true || defaultItem["name"] != "Built in" || fields["token"] != maskedSecret || fields["model"] != "built-in" {
+		t.Fatalf("built-in model = %v", defaultItem)
+	}
+	if kinds, _ := list["kinds"].([]any); len(kinds) != 1 || kinds[0].(map[string]any)["name"] != "openai" {
+		t.Fatalf("kinds = %v", list["kinds"])
+	}
+	if uses, _ := list["uses"].([]any); len(uses) != 2 {
+		t.Fatalf("uses = %v", list["uses"])
+	}
+
+	body := `{"id":"night-qwen","kind":"openai","name":"Night Qwen","uses":["logs"],"fields":{"url":"` + server.URL + `","model":"qwen/qwen3","token":"new-model-token","context_window":32000,"reserved_output":2048,"reasoning_effort":"medium","temperature":0.3,"request_timeout":"40s","chars_per_token":2.7}}`
+	if status, _, answer, _ := modelRequest(t, e, http.MethodPost, "/api/models", body, ""); status != http.StatusPreconditionRequired || answer["code"] != "precondition_required" {
+		t.Fatalf("create without If-Match = %d, %v", status, answer)
+	}
+	if status, _, answer, _ := modelRequest(t, e, http.MethodPost, "/api/models", body, `"stale"`); status != http.StatusPreconditionFailed || answer["code"] != "revision_changed" {
+		t.Fatalf("create with stale If-Match = %d, %v", status, answer)
+	}
+	if status, _, answer, _ := modelRequest(t, e, http.MethodPost, "/api/models", body, tag); status != http.StatusConflict || answer["code"] != "model_test_required" {
+		t.Fatalf("untested create = %d, %v", status, answer)
+	}
+	body = testModelBody(t, e, body)
+	status, _, created, raw := modelRequest(t, e, http.MethodPost, "/api/models", body, tag)
+	newTag, _ := created["etag"].(string)
+	createdItem, _ := created["item"].(map[string]any)
+	if status != http.StatusCreated || newTag == "" || newTag == tag || createdItem["fields"].(map[string]any)["token"] != maskedSecret {
+		t.Fatalf("create answered %d: %s", status, raw)
+	}
+	moved, _ := created["moved"].([]any)
+	if len(moved) != 1 || moved[0].(map[string]any)["use"] != "logs" || moved[0].(map[string]any)["from"] != defaultModelID {
+		t.Fatalf("moved = %v", created["moved"])
+	}
+	if got := modelResponseItem(t, created["items"], defaultModelID)["uses"].([]any); len(got) != 1 || got[0] != "report" {
+		t.Fatalf("built-in uses after move = %v", got)
+	}
+
+	update := `{"id":"night-qwen","kind":"openai","name":"Renamed","uses":["logs"],"fields":{"url":"` + server.URL + `","model":"qwen/qwen3","token":"` + maskedSecret + `","context_window":48000,"reserved_output":3072,"reasoning_effort":"low","temperature":0.5,"request_timeout":"50s","chars_per_token":3.1}}`
+	status, _, replaced, raw := modelRequest(t, e, http.MethodPut, "/api/models/night-qwen", update, newTag)
+	newTag, _ = replaced["etag"].(string)
+	if status != http.StatusOK || replaced["item"].(map[string]any)["name"] != "Renamed" {
+		t.Fatalf("replace answered %d: %s", status, raw)
+	}
+	content, err := os.ReadFile(e.s.file)
+	must(t, err)
+	for _, text := range []string{"models:", "sources:", "max_retries: 3", "new-model-token"} {
+		if !strings.Contains(string(content), text) {
+			t.Errorf("saved file lacks %q:\n%s", text, content)
+		}
+	}
+	if strings.Contains(string(content), maskedSecret) {
+		t.Fatalf("saved file contains the mask:\n%s", content)
+	}
+
+	status, _, deleted, raw := modelRequest(t, e, http.MethodDelete, "/api/models/night-qwen", `{}`, newTag)
+	if status != http.StatusOK || deleted["etag"] == newTag || len(deleted["moved"].([]any)) != 0 {
+		t.Fatalf("delete answered %d: %s", status, raw)
+	}
+	if _, ok := e.s.modelFor("logs"); ok {
+		t.Fatal("deleted Logs inquiry model remains assigned")
+	}
+
+	records := gotEvents.named("settings.changed")
+	encoded, err := json.Marshal(records)
+	must(t, err)
+	if len(records) != 3 || strings.Contains(string(encoded), "new-model-token") || !strings.Contains(string(encoded), "models.night-qwen.token") || !strings.Contains(string(encoded), "[hidden]") {
+		t.Fatalf("settings.changed records = %s", encoded)
+	}
+}
+
+func TestModelsAPIErrors(t *testing.T) {
+	requests := []modelTestRequest{}
+	server := modelTestServer(t, &requests)
+	e := modelsAPIEngine(t, "models:\n  - id: lab\n    kind: openai\n    url: "+server.URL+"\n    model: lab\n    token: saved-model-token\n")
+	_, _, list, _ := modelRequest(t, e, http.MethodGet, "/api/models", "", "")
+	tag := list["etag"].(string)
+	if item := modelResponseItem(t, list["items"], "lab"); item["uses"] == nil {
+		t.Fatalf("unassigned model uses = %v", item["uses"])
+	}
+
+	changed := `{"id":"lab","kind":"openai","name":"Lab","uses":[],"fields":{"url":"` + server.URL + `","model":"changed","token":"` + maskedSecret + `"}}`
+	if status, _, answer, _ := modelRequest(t, e, http.MethodPut, "/api/models/lab", changed, tag); status != http.StatusConflict || answer["code"] != "model_test_required" {
+		t.Fatalf("changed connection = %d, %v", status, answer)
+	}
+	mismatch := strings.Replace(changed, `"id":"lab"`, `"id":"other"`, 1)
+	if status, _, answer, _ := modelRequest(t, e, http.MethodPut, "/api/models/lab", mismatch, tag); status != http.StatusConflict || answer["code"] != "id_mismatch" {
+		t.Fatalf("ID mismatch = %d, %v", status, answer)
+	}
+	wrongKind := strings.Replace(changed, `"kind":"openai"`, `"kind":"missing"`, 1)
+	if status, _, answer, _ := modelRequest(t, e, http.MethodPut, "/api/models/lab", wrongKind, tag); status != http.StatusConflict || answer["code"] != "kind_changed" {
+		t.Fatalf("kind change = %d, %v", status, answer)
+	}
+	if status, _, answer, _ := modelRequest(t, e, http.MethodDelete, "/api/models/missing", `{}`, tag); status != http.StatusNotFound || answer["code"] != "not_found" {
+		t.Fatalf("missing delete = %d, %v", status, answer)
+	}
+}
+
+func TestModelsAPITestPassRequired(t *testing.T) {
+	requests := []modelTestRequest{}
+	server := modelTestServer(t, &requests)
+	e := modelsAPIEngine(t, "")
+	body := `{"id":"lab","kind":"openai","name":"Lab","uses":["report"],"fields":{"url":"` + server.URL + `","model":"lab","token":"test-pass-model-token"}}`
+	tag := modelTag(t, e)
+	if status, _, answer, _ := modelRequest(t, e, http.MethodPost, "/api/models", body, tag); status != http.StatusConflict || answer["code"] != "model_test_required" {
+		t.Fatalf("untested create = %d, %v", status, answer)
+	}
+	tested := testModelBody(t, e, body)
+	mismatch := strings.Replace(tested, `"model":"lab"`, `"model":"other"`, 1)
+	if status, _, answer, _ := modelRequest(t, e, http.MethodPost, "/api/models", mismatch, tag); status != http.StatusConflict || answer["code"] != "model_test_required" {
+		t.Fatalf("mismatched pass = %d, %v", status, answer)
+	}
+
+	now := sourceTestNow
+	base := now()
+	sourceTestNow = func() time.Time { return base.Add(sourceTestTTL) }
+	t.Cleanup(func() { sourceTestNow = now })
+	if status, _, answer, _ := modelRequest(t, e, http.MethodPost, "/api/models", tested, tag); status != http.StatusConflict || answer["code"] != "model_test_required" {
+		t.Fatalf("expired pass = %d, %v", status, answer)
+	}
+	sourceTestNow = now
+
+	tested = testModelBody(t, e, body)
+	var value map[string]any
+	must(t, json.Unmarshal([]byte(tested), &value))
+	testID := value["test_id"].(string)
+	status, _, created, raw := modelRequest(t, e, http.MethodPost, "/api/models", tested, tag)
+	if status != http.StatusCreated {
+		t.Fatalf("tested create = %d: %s", status, raw)
+	}
+	status, _, removed, raw := modelRequest(t, e, http.MethodDelete, "/api/models/lab", `{}`, created["etag"].(string))
+	if status != http.StatusOK {
+		t.Fatalf("delete = %d: %s", status, raw)
+	}
+	replayed := bodyWithTestID(t, body, testID)
+	if status, _, answer, _ := modelRequest(t, e, http.MethodPost, "/api/models", replayed, removed["etag"].(string)); status != http.StatusConflict || answer["code"] != "model_test_required" {
+		t.Fatalf("replayed pass = %d, %v", status, answer)
+	}
+
+	other := modelsAPIEngine(t, "")
+	if status, _, answer, _ := modelRequest(t, other, http.MethodPost, "/api/models", tested, modelTag(t, other)); status != http.StatusConflict || answer["code"] != "model_test_required" {
+		t.Fatalf("pass after restart = %d, %v", status, answer)
+	}
+}
+
+func bodyWithTestID(t *testing.T, body, testID string) string {
+	t.Helper()
+	var value map[string]any
+	must(t, json.Unmarshal([]byte(body), &value))
+	value["test_id"] = testID
+	encoded, err := json.Marshal(value)
+	must(t, err)
+	return string(encoded)
+}
+
+func TestModelsAPIBuiltin(t *testing.T) {
+	requests := []modelTestRequest{}
+	oldServer := modelTestServer(t, &requests)
+	newRequests := []modelTestRequest{}
+	newServer := modelTestServer(t, &newRequests)
+	e := modelsAPIEngine(t, "report:\n  url: "+oldServer.URL+"\n  model: old-built-in\n  token: old-built-in-token\n")
+	body := `{"id":"default","kind":"openai","name":"Primary","uses":["report"],"fields":{"url":"` + newServer.URL + `","model":"new-built-in","token":"new-built-in-token","context_window":36000,"reserved_output":2500,"reasoning_effort":"medium","temperature":0.45,"request_timeout":"55s","chars_per_token":2.8}}`
+	body = testModelBody(t, e, body)
+	status, _, answer, raw := modelRequest(t, e, http.MethodPut, "/api/models/default", body, modelTag(t, e))
+	if status != http.StatusOK {
+		t.Fatalf("replace built-in = %d: %s", status, raw)
+	}
+	item, _ := answer["item"].(map[string]any)
+	if item["builtin"] != true || item["name"] != "Primary" || item["fields"].(map[string]any)["model"] != "new-built-in" {
+		t.Fatalf("built-in item = %v", item)
+	}
+	if e.s.str("report", "url") != newServer.URL || e.s.str("report", "model") != "new-built-in" || e.s.str("report", "token") != "new-built-in-token" || e.s.integer("report", "context_window") != 36000 {
+		t.Fatalf("report settings = %v", e.s.values["report"])
+	}
+	status, _, deleted, raw := modelRequest(t, e, http.MethodDelete, "/api/models/default", `{}`, answer["etag"].(string))
+	if status != http.StatusOK || len(deleted["items"].([]any)) != 0 {
+		t.Fatalf("delete built-in = %d: %s", status, raw)
+	}
+	if e.s.str("report", "url") != "" || e.s.str("report", "model") != "" || e.s.str("report", "token") != "" || e.s.integer("report", "context_window") != 36000 {
+		t.Fatalf("report settings after delete = %v", e.s.values["report"])
+	}
+}
+
+func TestModelsAPITestMasksToken(t *testing.T) {
+	const token = "draft-model-token-8842"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"error":{"message":"token `+token+` was refused"}}`)
+	}))
+	t.Cleanup(server.Close)
+	e := modelsAPIEngine(t, "")
+	records := captureEvents(t)
+	body := `{"id":"lab","kind":"openai","name":"Lab","uses":["report"],"fields":{"url":"` + server.URL + `","model":"lab","token":"` + token + `"}}`
+	status, _, answer, raw := modelRequest(t, e, http.MethodPost, "/api/models/test", body, "")
+	if status != http.StatusOK || answer["ok"] != false || answer["test_id"] != nil || strings.Contains(raw, token) || strings.Contains(raw, "HTTP") {
+		t.Fatalf("failed test = %d: %s", status, raw)
+	}
+	encoded, err := json.Marshal(records.named("model.test_failed"))
+	must(t, err)
+	if strings.Contains(string(encoded), token) || strings.Contains(string(encoded), "HTTP") {
+		t.Fatalf("failed test record = %s", encoded)
+	}
+}
+
+func TestModelsAPIEnvironment(t *testing.T) {
+	t.Setenv("NIGHTAGENT_MODEL_LAB_URL", "http://environment.example")
+	t.Setenv("NIGHTAGENT_MODEL_LAB_TOKEN", "environment-model-token")
+	e := modelsAPIEngine(t, `models:
+  - id: lab
+    kind: openai
+    url: http://saved.example
+    model: lab
+    token: saved-model-token
+`)
+	_, _, list, _ := modelRequest(t, e, http.MethodGet, "/api/models", "", "")
+	tag := list["etag"].(string)
+	item := modelResponseItem(t, list["items"], "lab")
+	environment := item["environment"].(map[string]any)
+	fields := item["fields"].(map[string]any)
+	if fields["url"] != "http://environment.example" || fields["token"] != maskedSecret || environment["url"] != "NIGHTAGENT_MODEL_LAB_URL" || environment["token"] != "NIGHTAGENT_MODEL_LAB_TOKEN" {
+		t.Fatalf("environment model = %v", item)
+	}
+	update := `{"id":"lab","kind":"openai","name":"Lab","uses":[],"fields":{"url":"http://typed.example","model":"lab","token":"typed-model-token"}}`
+	status, _, _, raw := modelRequest(t, e, http.MethodPut, "/api/models/lab", update, tag)
+	if status != http.StatusOK {
+		t.Fatalf("environment-locked update = %d: %s", status, raw)
+	}
+	content, err := os.ReadFile(e.s.file)
+	must(t, err)
+	if !strings.Contains(string(content), "http://saved.example") || !strings.Contains(string(content), "saved-model-token") || strings.Contains(string(content), "typed") {
+		t.Fatalf("environment update changed locked values:\n%s", content)
+	}
+	if status, _, answer, _ := modelRequest(t, e, http.MethodDelete, "/api/models/lab", `{}`, modelTag(t, e)); status != http.StatusConflict || answer["code"] != "locked_by_environment" {
+		t.Fatalf("environment-locked delete = %d, %v", status, answer)
+	}
+
+	t.Setenv("VLLM_URL", "http://default.example")
+	defaultEngine := modelsAPIEngine(t, "report:\n  url: http://saved.example\n  model: built-in\n")
+	if status, _, answer, _ := modelRequest(t, defaultEngine, http.MethodDelete, "/api/models/default", `{}`, modelTag(t, defaultEngine)); status != http.StatusConflict || answer["code"] != "locked_by_environment" {
+		t.Fatalf("environment-locked built-in delete = %d, %v", status, answer)
+	}
+}
+
+func modelTag(t *testing.T, e *engine) string {
+	t.Helper()
+	_, _, list, _ := modelRequest(t, e, http.MethodGet, "/api/models", "", "")
+	return list["etag"].(string)
+}
+
+func TestModelsAPIRestart(t *testing.T) {
+	e := modelsAPIEngine(t, "models:\n  - id: lab\n    kind: openai\n    url: http://lab.example\n    model: lab\n    token: restart-model-token\n")
+	before := modelTag(t, e)
+	if again := modelsETag(e.pending); again != before {
+		t.Fatalf("tag changed by itself: %s to %s", before, again)
+	}
+	saved := modelsETagKey
+	t.Cleanup(func() { modelsETagKey = saved })
+	modelsETagKey = newModelsETagKey()
+	if modelsETag(e.pending) == before {
+		t.Fatal("tag survived a restart")
+	}
+	if status, _, answer, _ := modelRequest(t, e, http.MethodDelete, "/api/models/lab", `{}`, before); status != http.StatusPreconditionFailed || answer["code"] != "revision_changed" {
+		t.Fatalf("pre-restart tag = %d, %v", status, answer)
+	}
+}
+
+func TestModelsAPIPreservesSettings(t *testing.T) {
+	requests := []modelTestRequest{}
+	server := modelTestServer(t, &requests)
+	e := modelsAPIEngine(t, "budget:\n  max_retries: 2\nsources:\n  - id: default\n    priority: 35\n")
+	body := `{"id":"lab","kind":"openai","name":"Lab","uses":["report"],"fields":{"url":"` + server.URL + `","model":"lab","token":"preserve-model-token"}}`
+	body = testModelBody(t, e, body)
+	status, _, _, raw := modelRequest(t, e, http.MethodPost, "/api/models", body, modelTag(t, e))
+	if status != http.StatusCreated {
+		t.Fatalf("create = %d: %s", status, raw)
+	}
+	reloaded, err := loadSettings(e.s.file)
+	must(t, err)
+	if reloaded.integer("budget", "max_retries") != 2 || len(reloaded.storedSources) != 1 || len(reloaded.storedModels) != 1 {
+		t.Fatalf("reloaded settings = %+v, sources %v, models %v", reloaded.values["budget"], reloaded.storedSources, reloaded.storedModels)
+	}
+}
+
+func TestSettingsAPIPreservesModels(t *testing.T) {
+	e := modelsAPIEngine(t, "models:\n  - id: lab\n    kind: openai\n    url: http://lab.example\n    model: lab\n    token: preserve-model-token\n")
+	status, _, _, raw := modelRequest(t, e, http.MethodPut, "/api/settings", `{"budget":{"max_retries":7}}`, "")
+	if status != http.StatusOK {
+		t.Fatalf("settings save = %d: %s", status, raw)
+	}
+	content, err := os.ReadFile(e.s.file)
+	must(t, err)
+	if !strings.Contains(string(content), "models:") || !strings.Contains(string(content), "preserve-model-token") {
+		t.Fatalf("settings save lost models:\n%s", content)
+	}
+}
+
+func TestSourceAPIPreservesModels(t *testing.T) {
+	e := modelsAPIEngine(t, `models:
+  - id: lab
+    kind: openai
+    url: http://lab.example
+    model: lab
+    token: preserve-model-token
+sources:
+  - id: default
+    name: Before
+`)
+	_, _, sources, _ := sourceRequest(t, e, http.MethodGet, "/api/sources", "", "")
+	body := `{"id":"default","kind":"folder","name":"After","enabled":true,"priority":50,"timeout":"30s","fields":{}}`
+	status, _, _, raw := sourceRequest(t, e, http.MethodPut, "/api/sources/default", body, sources["etag"].(string))
+	if status != http.StatusOK {
+		t.Fatalf("source save = %d: %s", status, raw)
+	}
+	content, err := os.ReadFile(e.s.file)
+	must(t, err)
+	if !strings.Contains(string(content), "models:") || !strings.Contains(string(content), "preserve-model-token") {
+		t.Fatalf("source save lost models:\n%s", content)
+	}
+}
+
+func TestModelsAPISaveFailureAtomic(t *testing.T) {
+	e := modelsAPIEngine(t, "models:\n  - id: lab\n    kind: openai\n    name: Before\n    url: http://lab.example\n    model: lab\n")
+	beforeFile, err := os.ReadFile(e.s.file)
+	must(t, err)
+	beforeSettings, beforePending := e.s, e.pending
+	savedWriter := writeModelSettings
+	writeModelSettings = func(path string, _ config, _, _ []map[string]any) error {
+		if err := os.WriteFile(path, []byte("partial write"), 0600); err != nil {
+			return err
+		}
+		return errors.New("write failed")
+	}
+	t.Cleanup(func() { writeModelSettings = savedWriter })
+	body := `{"id":"lab","kind":"openai","name":"After","uses":[],"fields":{"url":"http://lab.example","model":"lab"}}`
+	status, _, _, _ := modelRequest(t, e, http.MethodPut, "/api/models/lab", body, modelTag(t, e))
+	if status != http.StatusInternalServerError {
+		t.Fatalf("failed save answered %d", status)
+	}
+	afterFile, err := os.ReadFile(e.s.file)
+	must(t, err)
+	if string(afterFile) != string(beforeFile) || e.s != beforeSettings || e.pending != beforePending {
+		t.Fatalf("failed save changed file or settings:\n%s", afterFile)
+	}
+}
