@@ -1,0 +1,79 @@
+import type { ChainEdge, ChainLane, ChainNode } from '../../lib/flow/types';
+import {
+  duration, elapsed, isTime, maxAttempts, stepState, waitMilliseconds, type Run
+} from '../../lib/timeline/run-data';
+import type { HistoryStep } from './presentation';
+
+type RunGraph = { nodes: ChainNode[]; edges: ChainEdge[]; lanes: ChainLane[] };
+
+const blocks = (status: string) => ['failed', 'skipped', 'not_started', 'canceled'].includes(status);
+
+export function graphForRun(run: Run, chipFor?: (step: HistoryStep) => string): RunGraph {
+  const steps = run.steps as HistoryStep[];
+  const laneNames = [...new Set(steps.map((step) => step.chain || 'default'))];
+  const lanes = laneNames.map((lane, order) => {
+    const laneSteps = steps.filter((step) => (step.chain || 'default') === lane);
+    const done = laneSteps.filter((step) => step.status === 'done').length;
+    const failed = laneSteps.find((step) => step.status === 'failed');
+    return { id: lane, label: `Chain ${lane}`, order, summary: failed ? `stopped after ${failed.name} failed` : `${done} of ${laneSteps.length} done` };
+  });
+
+  const usesDependencies = steps.some((step) => (step.after?.length ?? 0) > 0);
+  const previous = new Map<string, HistoryStep>();
+  const parents = new Map<string, string[]>();
+  for (const step of steps) {
+    const lane = step.chain || 'default';
+    parents.set(step.name, usesDependencies ? [...(step.after ?? [])] : previous.has(lane) ? [previous.get(lane)!.name] : []);
+    previous.set(lane, step);
+  }
+
+  const byName = new Map(steps.map((step) => [step.name, step]));
+  const depths = new Map<string, number>();
+  const visiting = new Set<string>();
+  function depth(name: string): number {
+    const known = depths.get(name);
+    if (known !== undefined) return known;
+    if (visiting.has(name)) return 0;
+    visiting.add(name);
+    const parentDepths = (parents.get(name) ?? []).filter((parent) => byName.has(parent)).map(depth);
+    visiting.delete(name);
+    const value = parentDepths.length ? Math.max(...parentDepths) + 1 : 0;
+    depths.set(name, value);
+    return value;
+  }
+
+  const nodes = steps.map((step): ChainNode => {
+    const state = stepState(step.status);
+    return {
+      id: step.name,
+      lane: step.chain || 'default',
+      order: depth(step.name),
+      label: step.name,
+      state,
+      summary: state === 'waiting' && isTime(step.next) ? `retries in ${duration(new Date(step.next).valueOf() - Date.now())}` : step.events?.at(-1)?.note || (step.report === 'ready' ? 'report ready' : undefined),
+      chip: chipFor?.(step),
+      attempts: step.attempts,
+      maxAttempts: maxAttempts(step),
+      duration: elapsed(step.started, step.finished),
+      wait: step.waits ? duration(waitMilliseconds(step)) : undefined,
+      href: `#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`,
+      logHref: `#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`,
+      reportHref: step.report === 'ready' ? `#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}` : undefined
+    };
+  });
+
+  const edges: ChainEdge[] = [];
+  for (const step of steps) for (const parentName of parents.get(step.name) ?? []) {
+    const parent = byName.get(parentName);
+    if (!parent) continue;
+    const blocked = blocks(parent.status);
+    edges.push({
+      id: `${parentName}-${step.name}`,
+      source: parentName,
+      target: step.name,
+      state: blocked ? 'blocked' : step.status === 'running' ? 'running' : parent.status === 'done' ? 'done' : 'queued',
+      label: blocked ? 'blocked' : undefined
+    });
+  }
+  return { nodes, edges, lanes };
+}

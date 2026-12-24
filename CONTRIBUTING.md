@@ -17,6 +17,8 @@ make hooks     # optional: run the linters before every commit in this clone
 
 `make test-only TESTS="TestA TestB"` runs the Go tests whose names begin with those words, which is faster while you work.
 
+The **Browser tests** job runs `make e2e` and, after a green run, publishes its generated pictures in the **screenshots** artifact. Download that artifact and copy the pictures used by the README and guides into `docs/screenshots/`.
+
 ## Lint and format
 
 One command per job, for every language in the repository (Go, shell, Python, Dockerfiles, GitHub Actions workflows, JavaScript, and a secret scan):

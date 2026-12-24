@@ -1,0 +1,164 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import App from '../../App.svelte';
+import type { RunStep } from '../../lib/timeline/run-data';
+
+const step = {
+  name: '1a-budget.md', chain: 'a', slug: 'budget', status: 'done', attempts: 1, failures: 0, waits: 0,
+  started: '2026-12-21T22:39:04Z', finished: '2026-12-21T22:45:52Z', next: '0001-01-01T00:00:00Z',
+  events: [], report: 'ready', report_at: '2026-12-21T22:46:39Z', page: false, options: {}
+};
+const run = {
+  id: '2026-12-21_2239', started: '2026-12-21T22:39:02Z', finished: '2026-12-21T22:46:00Z',
+  stop: '0001-01-01T00:00:00Z', cutoff: '0001-01-01T00:00:00Z', paused: false, steps: [step]
+};
+const status = {
+  runs: [run], next: '2026-12-22T22:39:00Z', timezone: 'UTC', healthy: true,
+  schedule: { start: '22:39', stop_after: '06:00' }
+};
+
+afterEach(() => {
+  window.location.hash = '';
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('viewer focus', () => {
+  it('adopts generated-document links with the actual prompt extension', async () => {
+    const textStep = { ...step, name: '1a-budget.txt' };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...status, runs: [{ ...run, steps: [textStep] }] })));
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.location.hash = `#report/${run.id}/${textStep.name}`;
+    render(App);
+    const frame = await screen.findByTitle(`Report for ${textStep.name}`) as HTMLIFrameElement;
+    const frameDocument = frame.contentDocument!;
+    frameDocument.append(frameDocument.createElement('html'));
+    const body = frameDocument.createElement('body');
+    frameDocument.documentElement!.append(body);
+    const link = frameDocument.createElement('a');
+    link.href = `https://example.test/responses/${run.id}/1a-budget.html`;
+    body.append(link);
+
+    await fireEvent.load(frame);
+
+    expect(link.href).toContain(`#report/${run.id}/${textStep.name}`);
+    expect(link.target).toBe('_top');
+  });
+
+  it.each([
+    ['report', 'raw', 'Raw output'],
+    ['raw', 'report', 'Report']
+  ])('keeps focus on the equivalent view tab from %s to %s', async (from, to, label) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(status), {
+      headers: { 'Content-Type': 'application/json' }
+    })));
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.location.hash = `#${from}/${run.id}/${step.name}`;
+    render(App);
+    const user = userEvent.setup();
+
+    const tab = await screen.findByRole('link', { name: label });
+    tab.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(window.location.hash).toBe(`#${to}/${run.id}/${step.name}`));
+    expect(await screen.findByRole('link', { name: label, current: 'page' })).toHaveFocus();
+  });
+
+  it.each([
+    ['restores the new tab', false],
+    ['keeps focus moved elsewhere', true]
+  ])('when a poll answers before the view load, %s', async (_label, moveFocus) => {
+    const replies: Array<(response: Response) => void> = [];
+    let controlResponses = false;
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.stubGlobal('fetch', vi.fn(() => controlResponses
+      ? new Promise<Response>((resolve) => replies.push(resolve))
+      : Promise.resolve(Response.json(status))));
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.location.hash = `#report/${run.id}/${step.name}`;
+    render(App);
+    const user = userEvent.setup();
+    const raw = await screen.findByRole('link', { name: 'Raw output' });
+
+    controlResponses = true;
+    raw.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(replies).toHaveLength(1));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(replies).toHaveLength(2));
+
+    const other = screen.getByRole('link', { name: 'NightAgent' });
+    if (moveFocus) other.focus();
+    replies[1](Response.json(status));
+
+    const current = await screen.findByRole('link', { name: 'Raw output', current: 'page' });
+    await waitFor(() => expect(moveFocus ? other : current).toHaveFocus());
+    replies[0](Response.json(status));
+  });
+
+  it.each([
+    ['raw', 'Raw output'],
+    ['page', 'Page']
+  ])('reloads the %s frame when a fast rerun has a newer terminal result', async (kind, label) => {
+    const first: RunStep = { ...step, page: true };
+    let current: RunStep = first;
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...status, runs: [{ ...run, steps: [current] }] })));
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.location.hash = `#${kind}/${run.id}/${step.name}`;
+    render(App);
+    const firstFrame = await screen.findByTitle(`${label} for ${step.name}`);
+
+    current = {
+      ...first,
+      attempts: 2,
+      finished: '2026-12-21T22:55:52Z',
+      output: { state: 'cut', at: '2026-12-21T22:55:53Z', limit_mb: 200 }
+    };
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    await waitFor(() => expect(screen.getByTitle(`${label} for ${step.name}`)).not.toBe(firstFrame));
+  });
+
+  it.each(['before', 'after'])('keeps Raw output focused and usable %s the Next refresh finishes', async (when) => {
+    const second = { ...step, name: '2a-check.md', slug: 'check' };
+    const third = { ...step, name: '3a-review.md', slug: 'review' };
+    const reportHash = `#report/${run.id}/${second.name}`;
+    const rawHash = `#raw/${run.id}/${second.name}`;
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const refresh = vi.fn(() => pending);
+    vi.stubGlobal('fetch', async () => {
+      const refreshing = location.hash === reportHash;
+      if (refreshing) await refresh();
+      const current = refreshing ? { ...second, slug: 'updated check' } : second;
+      return Response.json({ ...status, runs: [{ ...run, steps: [step, current, third] }] });
+    });
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.history.replaceState(null, '', `#report/${run.id}/${step.name}`);
+    render(App);
+    const user = userEvent.setup();
+    const next = await screen.findByRole('link', { name: 'Next' });
+    const raw = screen.getByRole('link', { name: 'Raw output' });
+
+    next.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(next).toHaveFocus();
+    raw.focus();
+    expect(raw).toHaveFocus();
+    expect(raw).toHaveAttribute('href', rawHash);
+    expect(screen.getByTitle(`Report for ${second.name}`)).toHaveAttribute('src', expect.stringContaining('/2a-check.html'));
+
+    if (when === 'after') {
+      finish();
+      await screen.findByRole('heading', { name: 'updated check' });
+      expect(raw).toHaveFocus();
+    }
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('link', { name: 'Raw output', current: 'page' })).toHaveFocus();
+    expect(location.hash).toBe(rawHash);
+    if (when === 'before') finish();
+  });
+});

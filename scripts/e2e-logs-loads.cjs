@@ -24,7 +24,7 @@ const only = new Set((process.env.NIGHTAGENT_E2E_LOADS_ONLY || '').split(',').fi
 const tsOf = line => JSON.parse(line).ts;
 const iso = ms => new Date(ms).toISOString();
 const banner = page => page.locator('[data-area=banner]');
-const note = page => page.locator('[data-area=list] .logs-note');
+const note = page => page.locator('[data-log=said]');
 const asksStep = url => url.searchParams.getAll('step').length > 0;
 
 // Ten records of a run and its failed step, and five rows of the step's session
@@ -43,7 +43,7 @@ function night(start) {
 }
 
 // The first two lines of the chat's overview for what is loaded now (section 9.5).
-const overviewHead = page => page.evaluate(() => logsChatParts.budget.overviewText(logsDB.state, logsDB.state.range.zone,
+const overviewHead = page => page.evaluate(() => logsPage.part('ask').test.overviewText(logsDB.state, logsDB.state.range.zone,
   {levels: [], kinds: [], sessions: [], steps: [], runs: [], failed: []}).split('\n').slice(0, 2));
 
 const addStep = page => page.evaluate(([run, step]) => logsPage.addStep(run, step).then(result => ({rows: result.rows, reason: result.reason, added: result.added})), [RUN, STEP]);
@@ -68,7 +68,7 @@ async function addAfterCut(t) {
     const before = await state(page);
     const line = kind === 'cut' ? 'Loaded up to ' + short(tsOf(d.lines[5])) + '.' : 'Loaded ' + short(Number(before.range.from)) + ' to ' + short(tsOf(d.lines[6])) + '. The rest of the range is not loaded.';
     const next = kind === 'cut' ? 'Continue' : 'Load from ' + short(tsOf(d.lines[6]));
-    await banner(page).getByText(line).waitFor();
+    await banner(page).getByText(line, {exact: true}).waitFor();
     const added = await addStep(page);
     assert.equal(added.rows, 5, kind + ': ' + JSON.stringify(added));
     const after = await state(page);
@@ -102,7 +102,7 @@ async function failedAdd(t) {
   assert.equal(await note(page).innerText(), 'The session of 02a-refactor could not be added: ' + BUSY);
   assert.equal(await banner(page).innerText(), '', 'the yellow line speaks of the range when only the session failed');
   assert.deepEqual((await state(page)).sources, ['app'], 'a session that could not be added counts as loaded');
-  assert.equal(await page.locator('[data-area=range] summary').innerText(), 'Sources: NightAgent');
+  assert.deepEqual(await page.locator('[data-source]').evaluateAll(buttons => buttons.map(button => [button.dataset.source, button.getAttribute('aria-pressed')])), [['system', 'true'], ['agent', 'true']]);
   await listed(page, d.lines.length); // no filter of failed commands
   refuse = false;
   await failedCommands(page);
@@ -179,7 +179,7 @@ async function limitLine(t) {
   assert.deepEqual([(await state(page)).load, (await state(page)).rows], [loaded.load, 1], 'Load from without a time replaced the rows');
   await followButton(page).click();
   const line = 'Loaded ' + short(Number(loaded.range.from)) + ' to ' + short(start) + '. The rest of the range is not loaded.';
-  await banner(page).getByText(line).waitFor();
+  await banner(page).getByText(line).waitFor().catch(async error => { throw new Error(error.message + '\nBanner: ' + JSON.stringify(await banner(page).innerText())); });
   assert.deepEqual(await banner(page).getByRole('button').allInnerTexts(), ['Load from ' + short(start), 'Choose a shorter range']);
   await page.waitForFunction(() => document.querySelector('[data-log=follow]').getAttribute('aria-pressed') === 'false');
   const before = await loads(page);
@@ -290,9 +290,9 @@ async function showSql(t) {
   const sql = await page.evaluate(run => logsDB.sqlOf({run}), RUN);
   await list.getByRole('button', {name: 'Show as SQL'}).click();
   await page.waitForFunction(() => document.querySelector('.logs-sql')?.dataset.editor === 'monaco', undefined, {timeout: 30000});
-  await page.waitForFunction(text => new Promise(resolve => require(['vs/editor'], monaco => resolve(monaco.editor.getEditors()[0]?.getValue() === text))), sql);
+  await page.waitForFunction(text => logsPage.part('sql').test.getText() === text, sql);
   // A query that runs has set aria-busy by now, and one that ended shows its result.
-  assert.deepEqual(await page.evaluate(() => [document.querySelector('.logs-sql').getAttribute('aria-busy') === 'true', !document.querySelector('.logs-sql-result').hidden]),
+  assert.deepEqual(await page.evaluate(() => [document.querySelector('.logs-sql').getAttribute('aria-busy') === 'true', document.querySelector('.logs-sql-result:not([hidden])') !== null]),
     [false, false], 'Show as SQL ran the query by itself');
   await page.locator('[data-log=sql-run]').click();
   await page.locator('.logs-sql-result:not([hidden])').waitFor();
@@ -318,7 +318,7 @@ async function comeBack(t) {
   await listed(page, 3); // 1, 10 and 11
   assert.equal(await page.evaluate(() => location.hash), '#logs', 'the address still names the run after a new range');
   const kept = {load: await loads(page), ranges: page.seen.ranges.length};
-  await page.locator('.sidebar a[data-page=runs]').click();
+  await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
   await page.goBack();
   await page.waitForFunction(() => document.querySelector('[data-log-page]')?.isConnected);
@@ -338,14 +338,9 @@ const FLOWS = {addAfterCut, failedAdd, partAdded, limitLine, continueStop, regis
 module.exports = {
   settings: {schedule: {timezone: ZONE}},
   async run(t) {
-    for (const [name, flow] of Object.entries(FLOWS)) {
-      if (only.size && !only.has(name)) continue;
-      try {
-        await flow(t);
-      } catch (error) {
-        error.message = name + ': ' + error.message;
-        throw error;
-      }
-    }
+    const flows = Object.entries(FLOWS)
+      .filter(([name]) => !only.size || only.has(name))
+      .map(([name, flow]) => ({name, run: () => flow(t)}));
+    await t.runFlows(flows);
   }
 };

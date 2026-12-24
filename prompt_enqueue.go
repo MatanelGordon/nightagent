@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Putting a prompt into a source for its next start. History writes through
@@ -18,19 +19,17 @@ import (
 // contract (binding decision X1 of the history and sources plans).
 
 var (
-	errPositionTaken     = errors.New("another prompt has this step number in its chain")
-	errSourceGone        = errors.New("this source is no longer configured")
-	errSourceUnavailable = errors.New("this source cannot be reached now")
+	errPositionTaken = errors.New("another prompt has this step number in its chain")
 )
 
 // linkPrompt gives the new file its name. Tests stand in for a share without hard links.
 var linkPrompt = os.Link
 
 // enqueuePrompt puts raw, unchanged, into a source under name, for its next
-// start. The caller must NOT hold e.mu (binding decision X1): it takes e.mu
-// only to copy the settings, then checks and writes under e.enqueueMu, so no
-// file is read or written while e.mu is held. It looks at ctx only after that
-// copy. It never replaces a prompt. Errors:
+// start. files is a local folder copied beside it, or empty. The caller must
+// NOT hold e.mu (binding decision X1). The bounded copy is staged first; the
+// folder rename and prompt link are committed while enqueueMu is held. It
+// never replaces a prompt or a files folder. Errors:
 //   - errors.Is(err, fs.ErrExist) when the name is taken;
 //   - errors.Is(err, errPositionTaken) when another prompt has the same chain and number;
 //   - errors.Is(err, errSourceGone) for a source that is unknown, disabled or read-only;
@@ -40,33 +39,145 @@ var linkPrompt = os.Link
 //
 // It returns once the file is durable. The content is not validated here; the
 // caller validates it first, and records prompt.enqueued or prompt.enqueue_failed.
-// This body knows only "", folders.inbox.
-func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw []byte) error {
-	if sourceID != "" {
-		return fmt.Errorf("%w: %q", errSourceGone, sourceID)
+// Source selection is copied under e.mu; no source I/O is done while it is held.
+func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw []byte, files string) error {
+	if sourceID == "" {
+		sourceID = defaultSourceID
 	}
 	e.mu.Lock()
 	s := e.s
+	src, ok := e.sourceNamed(sourceID)
 	e.mu.Unlock()
+	if !ok || src.Config().ReadOnly {
+		return fmt.Errorf("%w: %q", errSourceGone, sourceID)
+	}
 	pattern := regexp.MustCompile(s.str("chains", "pattern"))
-	byName := s.flag("folders", "schedule_by_name")
+	config := src.Config()
+	byName := config.ScheduleByName
 	chain, order, err := inboxPosition(pattern, name, byName)
 	if err != nil {
 		return err
 	}
+	requestCtx := ctx
+	if err = requestCtx.Err(); err != nil {
+		return err
+	}
+	timeout := config.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+
 	e.enqueueMu.Lock()
 	defer e.enqueueMu.Unlock()
-	if err = ctx.Err(); err != nil {
+	entries, err := src.List(ctx)
+	if err == nil {
+		err = sourceFree(src, entries, pattern, name, chain, order, byName, files != "")
+	}
+	if err == nil {
+		if folder, ok := src.(*folderSource); ok {
+			err = folder.putPrompt(ctx, name, raw, files)
+		} else {
+			err = putSourcePrompt(ctx, src, s, name, raw, files)
+		}
+	}
+	return sourceStorageError(requestCtx, src, err)
+}
+
+func sourceFree(src source, entries []sourceEntry, pattern *regexp.Regexp, name, chain string, order int, byName, withFiles bool) error {
+	if src.HasFiles(name) {
+		return &fs.PathError{Op: "enqueue", Path: name, Err: fs.ErrExist}
+	}
+	for _, entry := range entries {
+		if entry.Name == name {
+			return &fs.PathError{Op: "enqueue", Path: name, Err: fs.ErrExist}
+		}
+		if withFiles && foldedName(filesFolder(entry.Name)) == foldedName(filesFolder(name)) {
+			return &fs.PathError{Op: "enqueue", Path: filesFolder(name), Err: fs.ErrExist}
+		}
+		if !byName {
+			continue
+		}
+		if otherChain, otherOrder, err := inboxPosition(pattern, entry.Name, true); err == nil && otherChain == chain && otherOrder == order {
+			return fmt.Errorf("%w: %s is step %d of chain %s", errPositionTaken, entry.Name, order, chain)
+		}
+	}
+	return nil
+}
+
+// newPromptPutter is a source that can put a new prompt with its files while
+// another NightAgent does the same with the same name.
+type newPromptPutter interface {
+	putNewPrompt(ctx context.Context, name string, raw []byte, dir string, items []fileItem, limit int64) error
+}
+
+func putSourcePrompt(ctx context.Context, src source, s *settings, name string, raw []byte, files string) error {
+	if files != "" {
+		staging, err := os.MkdirTemp(s.folder("results"), ".nightagent-enqueue-files-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(staging)
+		limits := limitsOf(s)
+		stagedFiles := filepath.Join(staging, "files")
+		manifest, err := filesWalk(files, stagedFiles, limits)
+		if err != nil {
+			return err
+		}
+		if manifest == nil {
+			return &filesError{Why: "unreadable", Path: filepath.Base(files)}
+		}
+		items, _, err := filesList(stagedFiles, limits)
+		if err != nil {
+			return err
+		}
+		if shared, ok := src.(newPromptPutter); ok {
+			return shared.putNewPrompt(ctx, name, raw, stagedFiles, items, limits.MaxBytes)
+		}
+		for _, item := range items {
+			path, err := filesResolve(stagedFiles, item.Path)
+			if err != nil {
+				_ = src.RemoveFiles(ctx, name, "")
+				return err
+			}
+			file, _, err := openRegular(path)
+			if err == nil {
+				err = src.PutFile(ctx, name, item.Path, file, limits.MaxBytes)
+				err = errors.Join(err, file.Close())
+			}
+			if err != nil {
+				_ = src.RemoveFiles(ctx, name, "")
+				return err
+			}
+		}
+	}
+	if err := src.Put(ctx, name, raw, false); err != nil {
+		if files != "" {
+			_ = src.RemoveFiles(ctx, name, "")
+		}
 		return err
 	}
-	dir := s.folder("inbox")
-	if err = inboxFree(dir, pattern, name, chain, order, byName); err != nil {
+	return nil
+}
+
+func sourceStorageError(requestCtx context.Context, src source, err error) error {
+	if err == nil || requestCtx.Err() != nil {
 		return err
 	}
-	if err = ctx.Err(); err != nil {
+	var input wrongInput
+	var files *filesError
+	if errors.Is(err, fs.ErrExist) || errors.Is(err, errPositionTaken) || errors.Is(err, errSourceGone) || errors.As(err, &input) || errors.As(err, &files) {
 		return err
 	}
-	return putInboxPrompt(dir, name, raw)
+	kind, _ := sourceKindNamed(src.Config().Kind)
+	if kind.Remote {
+		return fmt.Errorf("%w: %v", errSourceUnavailable, err)
+	}
+	return err
 }
 
 // inboxPosition is the chain and number that a prompt name gives, or a
@@ -93,41 +204,12 @@ func inboxPosition(pattern *regexp.Regexp, name string, byName bool) (string, in
 	return chain, order, nil
 }
 
-// inboxFree checks that no file has the name and no prompt has its chain and
-// number, as scanPrompts would find them.
-func inboxFree(dir string, pattern *regexp.Regexp, name, chain string, order int, byName bool) error {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		other := entry.Name()
-		if other == name {
-			return &fs.PathError{Op: "enqueue", Path: filepath.Join(dir, name), Err: fs.ErrExist}
-		}
-		if !byName {
-			continue
-		}
-		if !safeName(other) || !entry.Type().IsRegular() {
-			continue
-		}
-		if otherChain, otherOrder, err := inboxPosition(pattern, other, true); err == nil && otherChain == chain && otherOrder == order {
-			return fmt.Errorf("%w: %s is step %d of chain %s", errPositionTaken, other, order, chain)
-		}
-	}
-	return nil
-}
-
-// putInboxPrompt writes raw into dir as name and never replaces a file. It
-// links a synced temporary file to the name, so a start that lists the inbox
-// meanwhile sees the whole prompt or none. A share without hard links refuses
-// the write: checking the name and renaming could replace a file made between.
-func putInboxPrompt(dir, name string, raw []byte) error {
+// stageInboxPrompt writes and syncs the bytes before the short commit.
+func stageInboxPrompt(dir string, raw []byte) (string, error) {
 	f, err := os.CreateTemp(dir, ".nightagent-enqueue-*.tmp")
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer os.Remove(f.Name())
 	err = f.Chmod(0640)
 	if err == nil {
 		_, err = f.Write(raw)
@@ -139,16 +221,10 @@ func putInboxPrompt(dir, name string, raw []byte) error {
 		err = closeErr
 	}
 	if err != nil {
-		return err
+		_ = os.Remove(f.Name())
+		return "", err
 	}
-	err = linkPrompt(f.Name(), filepath.Join(dir, name))
-	if errors.Is(err, fs.ErrExist) {
-		return err
-	}
-	if err != nil {
-		return fmt.Errorf("%w; the inbox folder must support hard links, so that a prompt put back never replaces a file", err)
-	}
-	return syncFolder(dir)
+	return f.Name(), nil
 }
 
 // syncFolder makes a new name in dir durable.

@@ -51,7 +51,7 @@ func TestEnqueuePromptInbox(t *testing.T) {
 		}
 	}
 	t.Run("puts", func(t *testing.T) {
-		must(t, e.enqueuePrompt(ctx, "", "1a-back.md", raw))
+		must(t, e.enqueuePrompt(ctx, "", "1a-back.md", raw, ""))
 		b, err := os.ReadFile(filepath.Join(inbox, "1a-back.md"))
 		must(t, err)
 		info, err := os.Stat(filepath.Join(inbox, "1a-back.md"))
@@ -68,30 +68,30 @@ func TestEnqueuePromptInbox(t *testing.T) {
 	})
 	t.Run("taken", func(t *testing.T) {
 		for name, want := range map[string]error{"1a-back.md": fs.ErrExist, "01a-other.md": errPositionTaken} {
-			if err := e.enqueuePrompt(ctx, "", name, []byte("Other")); !errors.Is(err, want) {
+			if err := e.enqueuePrompt(ctx, "", name, []byte("Other"), ""); !errors.Is(err, want) {
 				t.Errorf("%s gave %v, want %v", name, err, want)
 			}
 		}
 		write(t, filepath.Join(inbox, "notes.txt"), "Not a prompt")
-		if err := e.enqueuePrompt(ctx, "", "notes.txt", []byte("Other")); !errors.As(err, &wrongInput{}) {
+		if err := e.enqueuePrompt(ctx, "", "notes.txt", []byte("Other"), ""); !errors.As(err, &wrongInput{}) {
 			t.Errorf("a name that is no prompt gave %v", err)
 		}
 		if b, _ := os.ReadFile(filepath.Join(inbox, "1a-back.md")); string(b) != string(raw) {
 			t.Errorf("a refused prompt replaced the one in the inbox: %q", b)
 		}
-		must(t, e.enqueuePrompt(ctx, "", "2a-next.md", []byte("Next")))
-		must(t, e.enqueuePrompt(ctx, "", "1b-other.md", []byte("Other chain")))
+		must(t, e.enqueuePrompt(ctx, "", "2a-next.md", []byte("Next"), ""))
+		must(t, e.enqueuePrompt(ctx, "", "1b-other.md", []byte("Other chain"), ""))
 		noTemporary(t)
 	})
 	t.Run("wrong name", func(t *testing.T) {
 		for _, name := range []string{"", "../1a-up.md", ".1a-hidden.md", "1a-a/b.md", "1a-x.txt", "a-no-number.md", "99999999999999999999a-big.md"} {
-			if err := e.enqueuePrompt(ctx, "", name, raw); !errors.As(err, &wrongInput{}) {
+			if err := e.enqueuePrompt(ctx, "", name, raw, ""); !errors.As(err, &wrongInput{}) {
 				t.Errorf("%q gave %v", name, err)
 			}
 		}
 	})
 	t.Run("source", func(t *testing.T) {
-		if err := e.enqueuePrompt(ctx, "x", "3a-elsewhere.md", raw); !errors.Is(err, errSourceGone) {
+		if err := e.enqueuePrompt(ctx, "x", "3a-elsewhere.md", raw, ""); !errors.Is(err, errSourceGone) {
 			t.Errorf("an unknown source gave %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(inbox, "3a-elsewhere.md")); !errors.Is(err, fs.ErrNotExist) {
@@ -101,7 +101,7 @@ func TestEnqueuePromptInbox(t *testing.T) {
 	t.Run("unlocked", func(t *testing.T) {
 		held := newHeldContext()
 		done := make(chan error, 1)
-		go func() { done <- e.enqueuePrompt(held, "", "4a-unlocked.md", raw) }()
+		go func() { done <- e.enqueuePrompt(held, "", "4a-unlocked.md", raw, "") }()
 		select {
 		case <-held.reached:
 		case <-time.After(5 * time.Second):
@@ -127,7 +127,7 @@ func TestEnqueuePromptInbox(t *testing.T) {
 	t.Run("canceled", func(t *testing.T) {
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
-		if err := e.enqueuePrompt(canceled, "", "5a-late.md", raw); !errors.Is(err, context.Canceled) {
+		if err := e.enqueuePrompt(canceled, "", "5a-late.md", raw, ""); !errors.Is(err, context.Canceled) {
 			t.Errorf("a canceled request gave %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(inbox, "5a-late.md")); !errors.Is(err, fs.ErrNotExist) {
@@ -137,7 +137,7 @@ func TestEnqueuePromptInbox(t *testing.T) {
 	t.Run("storage", func(t *testing.T) {
 		must(t, os.RemoveAll(inbox))
 		write(t, inbox, "a file in place of the inbox")
-		err := e.enqueuePrompt(ctx, "", "6a-nowhere.md", raw)
+		err := e.enqueuePrompt(ctx, "", "6a-nowhere.md", raw, "")
 		if err == nil || errors.Is(err, fs.ErrExist) || errors.Is(err, errPositionTaken) || errors.Is(err, errSourceGone) || errors.As(err, &wrongInput{}) {
 			t.Errorf("an inbox that is a file gave %v", err)
 		}
@@ -159,17 +159,17 @@ func TestEnqueuePromptFolder(t *testing.T) {
 		}
 		return link(from, to)
 	}
-	must(t, e.enqueuePrompt(context.Background(), "", "1a-linked.md", []byte("Linked")))
+	must(t, e.enqueuePrompt(context.Background(), "", "1a-linked.md", []byte("Linked"), ""))
 	linkPrompt = func(from, to string) error {
 		write(t, to, "Written by hand meanwhile")
 		return link(from, to)
 	}
-	if err := e.enqueuePrompt(context.Background(), "", "1c-raced.md", []byte("Raced")); !errors.Is(err, fs.ErrExist) {
+	if err := e.enqueuePrompt(context.Background(), "", "1c-raced.md", []byte("Raced"), ""); !errors.Is(err, fs.ErrExist) {
 		t.Errorf("a name taken during the write gave %v", err)
 	}
 	noLinks := &os.LinkError{Op: "link", Err: syscall.EPERM}
 	linkPrompt = func(from, to string) error { return noLinks }
-	if err := e.enqueuePrompt(context.Background(), "", "1b-unlinked.md", []byte("Unlinked")); err == nil || errors.Is(err, fs.ErrExist) || !strings.Contains(err.Error(), "hard links") {
+	if err := e.enqueuePrompt(context.Background(), "", "1b-unlinked.md", []byte("Unlinked"), ""); err == nil || errors.Is(err, fs.ErrExist) || !strings.Contains(err.Error(), "hard links") {
 		t.Errorf("a share without hard links gave %v", err)
 	}
 	linkPrompt = link
@@ -194,12 +194,12 @@ func TestEnqueuePromptWaitingNames(t *testing.T) {
 	s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
 	e := idleEngine(t, s)
 	for _, name := range []string{"notes.md", "merge-report.md"} {
-		if err := e.enqueuePrompt(context.Background(), "", name, []byte("Waiting")); err != nil {
+		if err := e.enqueuePrompt(context.Background(), "", name, []byte("Waiting"), ""); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	for _, name := range []string{"notes.txt", ".hidden.md", "../outside.md"} {
-		if err := e.enqueuePrompt(context.Background(), "", name, []byte("Bad")); !errors.As(err, &wrongInput{}) {
+		if err := e.enqueuePrompt(context.Background(), "", name, []byte("Bad"), ""); !errors.As(err, &wrongInput{}) {
 			t.Errorf("%s gave %v", name, err)
 		}
 	}

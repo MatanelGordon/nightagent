@@ -34,7 +34,7 @@ async function opened(t, serve) {
 }
 
 // The first two lines of the chat's overview for what is loaded now (section 9.5).
-const overviewHead = page => page.evaluate(() => logsChatParts.budget.overviewText(logsDB.state, logsDB.state.range.zone,
+const overviewHead = page => page.evaluate(() => logsPage.part('ask').test.overviewText(logsDB.state, logsDB.state.range.zone,
   {levels: [], kinds: [], sessions: [], steps: [], runs: [], failed: []}).split('\n').slice(0, 2));
 
 // A query that takes about ms on the rows now, and k times as long on k times the rows.
@@ -62,15 +62,17 @@ async function loadFrom(t) {
   });
   const [second, third] = [tsOf(lines[20]), tsOf(lines[40])];
   const start = Number((await state(page)).range.from);
-  await banner(page).getByText('Loaded ' + short(start) + ' to ' + short(second) + '. The rest of the range is not loaded.').waitFor();
+  const firstLine = 'Loaded ' + short(start) + ' to ' + short(second) + '. The rest of the range is not loaded.';
+  await banner(page).getByText(firstLine, {exact: true}).waitFor();
   let before = await loads(page);
   await banner(page).getByRole('button', {name: 'Load from ' + short(second)}).click();
   await settled(page, before);
   assert.equal(lastRange(page).get('from'), iso(second), 'Load from did not ask from where the rows go on');
   let now = await state(page);
   assert.deepEqual([Number(now.range.from), now.complete, now.rows], [second, false, 20], 'after Load from the range does not start at its rows');
-  assert.equal(await page.getByLabel('From', {exact: true}).inputValue(), wall(second));
-  await banner(page).getByText('Loaded ' + short(second) + ' to ' + short(third) + '. The rest of the range is not loaded.').waitFor();
+  assert.equal(await page.getByLabel('Start', {exact: true}).inputValue(), wall(second));
+  const secondLine = 'Loaded up to ' + short(third) + '.';
+  await banner(page).getByText(secondLine, {exact: true}).waitFor();
   const head = await overviewHead(page);
   assert.ok(head[0].startsWith('RANGE ' + minuteText.format(second) + ' to ') && head[1] === 'COMPLETE no, loaded only up to ' + minuteText.format(third), head.join('\n'));
   before = await loads(page);
@@ -78,7 +80,7 @@ async function loadFrom(t) {
   await settled(page, before);
   now = await state(page);
   assert.deepEqual([Number(now.range.from), now.complete, now.rows], [third, true, 20]);
-  assert.equal(await page.getByLabel('From', {exact: true}).inputValue(), wall(third));
+  assert.equal(await page.getByLabel('Start', {exact: true}).inputValue(), wall(third));
   assert.equal(await banner(page).getByText(/The rest of the range is not loaded/).count(), 0);
   assert.equal((await overviewHead(page))[1], 'COMPLETE yes');
   await page.close();
@@ -189,8 +191,8 @@ async function wasm(t) {
   const start = Date.now() - 50 * MINUTE;
   const page = await opened(t, () => body(stateLine(RUN, {started: start, finished: start + HOUR}), rowsOf(5, start)));
   let blocked = true;
-  await page.route(url => url.pathname.endsWith('/sql-wasm.wasm'), route => blocked ? route.abort() : route.continue());
-  t.allow(/sql-wasm\.wasm|ERR_FAILED|SQLite could not be loaded/);
+  await page.route(url => /\/sql-wasm(?:-[^/]+)?\.wasm$/.test(url.pathname), route => blocked ? route.abort() : route.continue());
+  t.allow(/sql-wasm(?:-[^/]+)?\.wasm|ERR_FAILED|SQLite could not be loaded/);
   const out = await page.evaluate(async () => {
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     const within = (promise, ms) => Promise.race([promise, wait(ms).then(() => ({kind: 'still waiting'}))]);
@@ -249,26 +251,23 @@ async function bytes(t) {
   await page.close();
 }
 
-// page-16: a session that the chat or Failed commands added is named by the Sources
-// control, and stays chosen when the sources change there.
+// page-16: D13's Agent source covers every session and remains selected when
+// System is turned off; addStep does not create a third source control.
 async function sources(t) {
   const start = Date.now() - 50 * MINUTE;
   const page = await opened(t, url => {
-    const lines = [...(url.searchParams.get('app') ? rowsOf(5, start) : []), ...(url.searchParams.getAll('step').length ? [JSON.stringify(sessionRow(RUN, STEP, 1, start + 9000))] : [])];
+    const lines = [...(url.searchParams.get('app') ? rowsOf(5, start) : []), ...(url.searchParams.get('steps') === 'all' || url.searchParams.getAll('step').length ? [JSON.stringify(sessionRow(RUN, STEP, 1, start + 9000))] : [])];
     return body(stateLine(RUN, {started: start, finished: start + HOUR}, [{step: STEP, status: 'failed', session: 'kept'}]), lines);
   });
-  const control = page.locator('[data-area=range] summary');
-  assert.equal(await control.innerText(), 'Sources: NightAgent');
+  const system = page.locator('[data-source=system]');
+  const agent = page.locator('[data-source=agent]');
+  assert.deepEqual([await system.getAttribute('aria-pressed'), await agent.getAttribute('aria-pressed')], ['true', 'true']);
   await page.evaluate(([run, step]) => logsPage.addStep(run, step), [RUN, STEP]);
-  await page.waitForFunction(() => document.querySelector('[data-area=range] summary').textContent === 'Sources: NightAgent, 1 step');
-  await control.click();
-  const box = page.locator('[data-area=range] input[value="' + RUN + '/' + STEP + '"]');
-  assert.equal(await box.isChecked(), true, 'the added session is not chosen in the Sources control');
-  await page.getByLabel('NightAgent', {exact: true}).uncheck();
   const before = await loads(page);
-  await control.click();
+  await system.click();
   await settled(page, before);
-  assert.deepEqual([lastRange(page).get('app'), lastRange(page).getAll('step')], [null, [RUN + '/' + STEP]]);
+  assert.deepEqual([lastRange(page).get('app'), lastRange(page).get('steps')], [null, 'all']);
+  assert.equal(await agent.getAttribute('aria-disabled'), 'true');
   await page.close();
 }
 
@@ -315,14 +314,9 @@ const FLOWS = {loadFrom, race, newRange, refill, wasm, trailing, bytes, sources,
 module.exports = {
   settings: {schedule: {timezone: ZONE}},
   async run(t) {
-    for (const [name, flow] of Object.entries(FLOWS)) {
-      if (only.size && !only.has(name)) continue;
-      try {
-        await flow(t);
-      } catch (error) {
-        error.message = name + ': ' + error.message;
-        throw error;
-      }
-    }
+    const flows = Object.entries(FLOWS)
+      .filter(([name]) => !only.size || only.has(name))
+      .map(([name, flow]) => ({name, run: () => flow(t)}));
+    await t.runFlows(flows);
   }
 };

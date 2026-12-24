@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Report · NightAgent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;700&amp;display=swap">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js"></script>
+<style type="text/tailwindcss">
+@theme {
+  --color-ink-950: #090b18; --color-ink-900: #0e1022; --color-ink-850: #11142b; --color-ink-800: #161936;
+  --color-ink-700: #1d2143; --color-ink-600: #262b52;
+  --color-line: #2b3055; --color-line-strong: #3a416c;
+  --color-fg: #ecedf6; --color-muted: #a3a7c7; --color-faint: #6f74a0;
+  --color-accent: #f2b84b; --color-accent-hi: #ffcd70; --color-accent-ink: #1a1722;
+  --color-info: #9b9fff; --color-ok: #4fd18b; --color-bad: #ffa1a9; --color-warn: #ffd37d;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, sans-serif;
+  --radius-ctl: 6px; --radius-panel: 10px; --radius-float: 14px;
+  --shadow-float: 0 24px 60px #000b, 0 0 0 1px #ffffff08;
+  --breakpoint-tab: 620px; --breakpoint-desk: 1100px;
+}
+@layer base {
+  :root { color-scheme: dark; }
+  html, body { background: var(--color-ink-900); color: var(--color-fg); }
+  body { font-family: var(--font-sans); font-size: 13px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+}
+@layer components {
+  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .btn-primary { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:bg-accent-hi; }
+  .btn { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl border border-line px-3 text-[13px] font-medium text-fg hover:bg-ink-700; }
+  .btn-quiet { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .btn-icon { @apply inline-grid size-8 place-items-center rounded-ctl text-muted hover:bg-ink-700 hover:text-fg; }
+  .seg { @apply inline-flex items-stretch rounded-ctl border border-line bg-ink-950/50 p-0.5; }
+  .seg-item { @apply inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[12.5px] font-medium text-muted hover:text-fg; }
+  .seg-item[aria-pressed="true"] { @apply bg-ink-700 text-fg; }
+  .tabs { @apply flex gap-1 border-b border-line; }
+  .tab { @apply -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-3 text-[13px] font-medium text-muted hover:text-fg; }
+  .tab[aria-selected="true"] { @apply border-accent text-fg; }
+  .chip { @apply inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] text-muted hover:border-line-strong hover:text-fg; }
+  .chip[aria-pressed="true"] { @apply border-accent/50 bg-accent/10 text-fg; }
+  .st { @apply inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-muted; }
+  .dot { @apply inline-block size-1.5 flex-none rounded-full; }
+  .label { @apply text-[12px] font-medium text-muted; }
+  .input { @apply h-8 w-full rounded-ctl border border-line-strong bg-ink-950 px-2.5 text-[13px] text-fg placeholder:text-faint focus:border-accent/60 focus:outline-none; }
+  .help { @apply text-[12px] text-faint; }
+  .kv { @apply grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-[13px]; }
+  .kv dt { @apply text-faint; } .kv dd { @apply m-0 min-w-0 break-words text-fg; }
+  .tbl { @apply w-full border-collapse text-[13px]; }
+  .tbl th { @apply h-8 whitespace-nowrap border-b border-line px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-faint; }
+  .tbl td { @apply h-9 border-b border-line/60 px-3 align-middle; }
+  .tbl tbody tr:hover { @apply bg-ink-800; }
+  .tbl tr[aria-selected="true"] { @apply bg-ink-700 shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .panel { @apply rounded-panel border border-line bg-ink-800; }
+  .float { @apply rounded-float border border-line-strong bg-ink-800 shadow-float; }
+  .kbd { @apply inline-grid h-5 min-w-5 place-items-center rounded border border-line px-1 font-mono text-[11px] text-faint; }
+  .rail-link { @apply flex h-9 items-center gap-3 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .rail-link[aria-current="page"] { @apply bg-ink-700 text-fg shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .tabbar-link { @apply flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-faint; }
+  .tabbar-link[aria-current="page"] { @apply text-accent; }
+}
+</style>
+<style>
+/* Report header band: a fine 24 px grid that fades out downward. */
+.report-band::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  --grid: color-mix(in srgb, var(--color-line) 55%, transparent);
+  background-image: linear-gradient(to right, var(--grid) 1px, transparent 1px), linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px; background-position: -1px -1px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 10%, transparent 90%);
+  mask-image: linear-gradient(to bottom, #000 10%, transparent 90%);
+}
+</style>
+</head>
+<body class="min-h-screen">
+<!-- One icon set for every page: 24 px, 1.6 stroke, round caps. Use <svg class="i"><use href="#i-name"/></svg>. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-tonight" viewBox="0 0 24 24"><path d="M20 15.5A8 8 0 0 1 8.5 4 8.2 8.2 0 1 0 20 15.5Z"/></symbol>
+  <symbol id="i-runs" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.5"/></symbol>
+  <symbol id="i-logs" viewBox="0 0 24 24"><path d="M5 5h14M5 9.5h14M5 14h8M5 18.5h5"/><circle cx="17" cy="16.5" r="3"/><path d="m19.2 18.7 2 2"/></symbol>
+  <symbol id="i-prompts" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/></symbol>
+  <symbol id="i-schedules" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4M8 14h3"/></symbol>
+  <symbol id="i-reports" viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.5" cy="12" r="1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5.5 11 6.5-11 6.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 0 1 13-5.1L20 9.5M20 4.5v5h-5M19.5 12a7.5 7.5 0 0 1-13 5.1L4 14.5M4 19.5v-5h5"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m10 8 4 4-4 4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><path d="M5 19V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H8z"/><path d="M9 9.5h6M9 12.5h4"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M8 16 16 8M10 8h6v6"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m7.5 10 2.5 2-2.5 2M12.5 14.5h4"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></symbol>
+  <symbol id="i-event" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></symbol>
+  <symbol id="i-step" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/></symbol>
+  <symbol id="i-chain" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.5" cy="12" r="2"/><path d="M7.5 12h2.5M14 12h2.5"/></symbol>
+  <symbol id="i-sources" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></symbol>
+  <symbol id="i-follow" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.1"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17v.1"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6.5" cy="6" r="2"/><circle cx="6.5" cy="18" r="2"/><circle cx="17.5" cy="9" r="2"/><path d="M6.5 8v8M17.5 11c0 3-3 4-9 5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m9 8-4 4 4 4M15 8l4 4-4 4"/></symbol>
+  <symbol id="i-sql" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.1M4.5 12h.1M4.5 18h.1"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M5 19h4l10-10-4-4L5 15z"/><path d="m13.5 6.5 4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/></symbol>
+  <symbol id="i-moon-mark" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/></symbol>
+</svg>
+
+<!-- The step report: a standalone document, no app shell. Margin labels on the left, a 68-character measure on the right. -->
+<header class="report-band relative overflow-hidden border-b border-line bg-ink-950">
+  <div class="relative mx-auto max-w-[1000px] px-4 pt-3 pb-9 tab:px-8 tab:pb-11">
+    <nav class="flex h-11 items-center justify-between gap-3" aria-label="Report">
+      <a href="tonight.html" class="flex items-center gap-2.5">
+        <span class="grid size-7 place-items-center rounded-[8px] border border-[#625035] bg-[#2d2530] text-accent"><svg class="i"><use href="#i-moon-mark"/></svg></span>
+        <span class="font-display text-[15px] font-bold tracking-tight">NightAgent</span>
+        <span class="hidden font-mono text-[11px] tracking-[0.12em] text-faint uppercase tab:inline">/ Step report</span>
+      </a>
+      <div class="flex items-center gap-0.5">
+        <a href="step.html" class="btn-quiet" aria-label="Step log"><svg class="i"><use href="#i-terminal"/></svg><span class="hidden tab:inline">Step log</span></a>
+        <a href="run.html" class="btn-quiet"><svg class="i"><use href="#i-back"/></svg>Run</a>
+      </div>
+    </nav>
+
+    <div class="mt-10 desk:grid desk:grid-cols-[160px_minmax(0,1fr)] desk:gap-12">
+      <div class="hidden pt-1 font-mono text-[11px] leading-5 tracking-[0.12em] text-faint uppercase desk:block">
+        <p>Report</p>
+        <p class="text-muted">Tue 22 Dec</p>
+        <p class="text-muted">00:45:31</p>
+      </div>
+      <div class="max-w-[68ch]">
+        <p class="flex flex-wrap items-center gap-x-2 font-mono text-[11px] tracking-[0.12em] uppercase"><i class="dot bg-bad"></i><span class="text-bad">Failed</span><span class="text-faint">· max turns · exit 1</span></p>
+        <h1 class="mt-3 font-display text-[24px] leading-tight font-bold tracking-tight text-fg">1b-refactor</h1>
+        <p class="mt-1.5 text-[14px] text-muted">Split the budget module into pure functions</p>
+        <p class="mt-6 font-mono text-[11.5px] leading-6 tracking-[0.04em] text-faint">
+          RUN <span class="text-fg">2026-12-21_2239</span> <span class="text-line-strong">·</span>
+          STEP <span class="text-fg">1b-refactor</span> <span class="text-line-strong">·</span>
+          ATTEMPT <span class="text-fg">2/3</span> <span class="text-line-strong">·</span>
+          <span class="text-fg">4m 12s</span> <span class="text-line-strong">·</span>
+          <span class="text-fg">qwen3.8-27b</span>
+        </p>
+        <div class="mt-3 h-px bg-accent/80" aria-hidden="true"></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="mx-auto max-w-[1000px] px-4 pb-24 tab:px-8 [&_:not(pre)>code]:rounded-[4px] [&_:not(pre)>code]:bg-ink-800 [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-px [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-[0.86em] [&_:not(pre)>code]:text-fg">
+
+  <section aria-labelledby="h-what" class="py-9 desk:grid desk:grid-cols-[160px_minmax(0,1fr)] desk:gap-12">
+    <h2 id="h-what" class="font-mono text-[11px] font-medium tracking-[0.12em] text-faint uppercase desk:pt-[19px]">What happened</h2>
+    <div class="mt-3 max-w-[68ch] rounded-r-[8px] border-l-2 border-accent bg-ink-800 px-5 py-4 desk:mt-0">
+      <p class="text-[15px] leading-[1.7] text-fg">The agent split <code>src/budget</code> into pure functions and moved every read of the time behind an injected clock. It ran out of turns while rewiring <code>index.ts</code>: the type check now fails, and 3 tests in <code>limits.test.ts</code> still fail because the module builds its clock when it loads. Nothing was committed; the 6 changed files wait in the working folder.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-changes" class="border-t border-line/70 py-8 desk:grid desk:grid-cols-[160px_minmax(0,1fr)] desk:gap-12">
+    <div class="flex items-baseline justify-between gap-3 desk:block desk:pt-1">
+      <h2 id="h-changes" class="font-mono text-[11px] font-medium tracking-[0.12em] text-faint uppercase">Changes</h2>
+      <p class="font-mono text-[11.5px] desk:mt-1.5"><span class="text-ok">+214</span> <span class="text-bad">−187</span></p>
+    </div>
+    <div class="mt-3 max-w-[68ch] desk:mt-0">
+      <p class="text-[14px] leading-[1.7] text-muted">Attempt 2 changed 6 files. They are not committed; they stay in <code>/srv/work/budget-service</code> on the branch <code>night/2026-12-21_2239/chain-b</code>, as the prompt asked.</p>
+      <ul class="mt-4 border-t border-line/70 font-mono text-[12.5px]">
+        <li class="grid grid-cols-[minmax(0,1fr)_40px_44px] items-center gap-x-3 border-b border-line/70 py-2 tab:grid-cols-[minmax(0,1fr)_40px_44px_80px]">
+          <span class="truncate"><span class="text-faint">src/budget/</span><span class="text-fg">clock.ts</span><span class="ml-2 font-sans text-[11px] text-ok">new</span></span>
+          <span class="text-right text-ok">+27</span><span class="text-right text-faint">0</span>
+          <span class="hidden h-1 overflow-hidden rounded-full bg-ink-700 tab:flex"><span class="w-[13%] bg-ok"></span></span>
+        </li>
+        <li class="grid grid-cols-[minmax(0,1fr)_40px_44px] items-center gap-x-3 border-b border-line/70 py-2 tab:grid-cols-[minmax(0,1fr)_40px_44px_80px]">
+          <span class="truncate"><span class="text-faint">src/budget/</span><span class="text-fg">ledger.ts</span></span>
+          <span class="text-right text-ok">+88</span><span class="text-right text-bad">−121</span>
+          <span class="hidden h-1 overflow-hidden rounded-full bg-ink-700 tab:flex"><span class="w-[42%] bg-ok"></span><span class="w-[58%] bg-bad"></span></span>
+        </li>
+        <li class="grid grid-cols-[minmax(0,1fr)_40px_44px] items-center gap-x-3 border-b border-line/70 py-2 tab:grid-cols-[minmax(0,1fr)_40px_44px_80px]">
+          <span class="truncate"><span class="text-faint">src/budget/</span><span class="text-fg">limits.ts</span></span>
+          <span class="text-right text-ok">+46</span><span class="text-right text-bad">−12</span>
+          <span class="hidden h-1 overflow-hidden rounded-full bg-ink-700 tab:flex"><span class="w-[22%] bg-ok"></span><span class="w-[6%] bg-bad"></span></span>
+        </li>
+        <li class="grid grid-cols-[minmax(0,1fr)_40px_44px] items-center gap-x-3 border-b border-line/70 py-2 tab:grid-cols-[minmax(0,1fr)_40px_44px_80px]">
+          <span class="truncate"><span class="text-faint">src/budget/</span><span class="text-fg">index.ts</span></span>
+          <span class="text-right text-ok">+9</span><span class="text-right text-bad">−31</span>
+          <span class="hidden h-1 overflow-hidden rounded-full bg-ink-700 tab:flex"><span class="w-[4%] bg-ok"></span><span class="w-[15%] bg-bad"></span></span>
+        </li>
+        <li class="grid grid-cols-[minmax(0,1fr)_40px_44px] items-center gap-x-3 border-b border-line/70 py-2 tab:grid-cols-[minmax(0,1fr)_40px_44px_80px]">
+          <span class="truncate"><span class="text-faint">test/budget/</span><span class="text-fg">ledger.test.ts</span></span>
+          <span class="text-right text-ok">+31</span><span class="text-right text-bad">−18</span>
+          <span class="hidden h-1 overflow-hidden rounded-full bg-ink-700 tab:flex"><span class="w-[15%] bg-ok"></span><span class="w-[9%] bg-bad"></span></span>
+        </li>
+        <li class="grid grid-cols-[minmax(0,1fr)_40px_44px] items-center gap-x-3 border-b border-line/70 py-2 tab:grid-cols-[minmax(0,1fr)_40px_44px_80px]">
+          <span class="truncate"><span class="text-faint">test/budget/</span><span class="text-fg">limits.test.ts</span></span>
+          <span class="text-right text-ok">+13</span><span class="text-right text-bad">−5</span>
+          <span class="hidden h-1 overflow-hidden rounded-full bg-ink-700 tab:flex"><span class="w-[6%] bg-ok"></span><span class="w-[2%] bg-bad"></span></span>
+        </li>
+        <li class="grid grid-cols-[minmax(0,1fr)_40px_44px] items-center gap-x-3 pt-2.5 tab:grid-cols-[minmax(0,1fr)_40px_44px_80px]">
+          <span class="font-sans text-[12px] text-faint">6 files</span>
+          <span class="text-right text-ok">+214</span><span class="text-right text-bad">−187</span>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-tests" class="border-t border-line/70 py-8 desk:grid desk:grid-cols-[160px_minmax(0,1fr)] desk:gap-12">
+    <div class="flex items-baseline justify-between gap-3 desk:block desk:pt-1">
+      <h2 id="h-tests" class="font-mono text-[11px] font-medium tracking-[0.12em] text-faint uppercase">Tests</h2>
+      <p class="font-mono text-[11.5px] text-bad desk:mt-1.5">3 failed</p>
+    </div>
+    <div class="mt-3 max-w-[68ch] desk:mt-0">
+      <p class="text-[14px] leading-[1.7] text-muted"><code>pnpm test</code> exited 1: 3 of 131 tests failed, all in one file. <code>pnpm tsc --noEmit</code> exited 2 with one error.</p>
+      <ul class="mt-4 border-t border-line/70 text-[13px]">
+        <li class="flex items-center gap-3 border-b border-line/70 py-2">
+          <span class="st w-16"><i class="dot bg-bad"></i>Failed</span>
+          <span class="min-w-0 flex-1 truncate font-mono text-[12.5px] text-fg">pnpm tsc --noEmit</span>
+          <span class="font-mono text-[12px] text-faint">1 error</span>
+        </li>
+        <li class="flex flex-wrap items-center gap-x-3 border-b border-line/70 py-2">
+          <span class="st w-16"><i class="dot bg-bad"></i>Failed</span>
+          <span class="min-w-0 flex-1 truncate font-mono text-[12.5px] text-fg">test/budget/limits.test.ts</span>
+          <span class="font-mono text-[12px] text-faint">3 of 9</span>
+          <ul class="mt-2 mb-1 w-full space-y-1.5 pl-[76px] text-[12.5px]">
+            <li><span class="text-fg">resets at the window boundary</span><br><span class="font-mono text-[11.5px] text-faint">expected 1766356800000 to be 1766356799999</span></li>
+            <li><span class="text-fg">carries unused budget to the next window</span><br><span class="font-mono text-[11.5px] text-faint">expected 0 to be 1800</span></li>
+            <li><span class="text-fg">rejects a negative allowance</span><br><span class="font-mono text-[11.5px] text-faint">expected the call to throw "negative allowance"</span></li>
+          </ul>
+        </li>
+        <li class="flex items-center gap-3 border-b border-line/70 py-2">
+          <span class="st w-16"><i class="dot bg-ok"></i>Passed</span>
+          <span class="min-w-0 flex-1 truncate font-mono text-[12.5px] text-muted">test/budget/ledger.test.ts</span>
+          <span class="font-mono text-[12px] text-faint">14</span>
+        </li>
+        <li class="flex items-center gap-3 border-b border-line/70 py-2">
+          <span class="st w-16"><i class="dot bg-ok"></i>Passed</span>
+          <span class="min-w-0 flex-1 truncate font-mono text-[12.5px] text-muted">test/budget/spend.test.ts</span>
+          <span class="font-mono text-[12px] text-faint">22</span>
+        </li>
+        <li class="flex items-center gap-3 border-b border-line/70 py-2">
+          <span class="st w-16"><i class="dot bg-ok"></i>Passed</span>
+          <span class="min-w-0 flex-1 truncate font-mono text-[12.5px] text-muted">test/budget/format.test.ts</span>
+          <span class="font-mono text-[12px] text-faint">11</span>
+        </li>
+        <li class="flex items-center gap-3 py-2">
+          <span class="st w-16"><i class="dot bg-ok"></i>Passed</span>
+          <span class="min-w-0 flex-1 truncate text-muted">15 other files</span>
+          <span class="font-mono text-[12px] text-faint">75</span>
+        </li>
+      </ul>
+      <pre class="mt-4 overflow-x-auto rounded-[8px] border border-line bg-ink-950 px-4 py-3 font-mono text-[12px] leading-[1.75] text-muted"><code><span class="text-bad">FAIL</span> test/budget/limits.test.ts &gt; resets at the window boundary
+AssertionError: expected 1766356800000 to be 1766356799999
+  <span class="text-faint">at test/budget/limits.test.ts:41:32</span>
+
+<span class="text-bad">error</span> TS2305: Module "./limits" has no exported member "createLimits".
+  <span class="text-faint">at src/budget/index.ts:14:10</span></code></pre>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-problems" class="border-t border-line/70 py-8 desk:grid desk:grid-cols-[160px_minmax(0,1fr)] desk:gap-12">
+    <div class="flex items-baseline justify-between gap-3 desk:block desk:pt-2">
+      <h2 id="h-problems" class="font-mono text-[11px] font-medium tracking-[0.12em] text-faint uppercase">Problems</h2>
+      <p class="font-mono text-[11.5px] text-muted desk:mt-1.5">2 high · 1 medium · 1 low</p>
+    </div>
+    <ol class="mt-1 max-w-[68ch] desk:mt-0">
+      <li class="border-b border-line/70 pt-2 pb-5">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-[0.12em] text-bad uppercase"><i class="dot bg-bad"></i>High</span>
+          <code>src/budget/index.ts:14</code>
+        </div>
+        <h3 class="mt-2 text-[14px] font-semibold text-fg">The type check fails</h3>
+        <p class="mt-1 text-[14px] leading-[1.7] text-muted"><code>index.ts</code> imports <code>createLimits</code>, which <code>limits.ts</code> does not export. The agent changed the import in its last turns and ran out before adding the export.</p>
+      </li>
+      <li class="border-b border-line/70 py-5">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-[0.12em] text-bad uppercase"><i class="dot bg-bad"></i>High</span>
+          <code>src/budget/limits.ts:12</code>
+        </div>
+        <h3 class="mt-2 text-[14px] font-semibold text-fg">Three limits tests still fail</h3>
+        <p class="mt-1 text-[14px] leading-[1.7] text-muted">The module creates its clock when it loads, so the fixed clock the tests now pass arrives too late. Creating the clock inside the factory, per call, would let the tests control time.</p>
+      </li>
+      <li class="border-b border-line/70 py-5">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-[0.12em] text-warn uppercase"><i class="dot bg-warn"></i>Medium</span>
+          <code>src/budget/index.ts</code>
+        </div>
+        <h3 class="mt-2 text-[14px] font-semibold text-fg">The public API changed</h3>
+        <p class="mt-1 text-[14px] leading-[1.7] text-muted"><code>index.ts</code> no longer re-exports <code>formatSpend</code> and <code>resetWindow</code>. The prompt asked to keep the public API unchanged, and <code>2b-docs.md</code> documents both.</p>
+      </li>
+      <li class="py-5">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-[0.12em] text-muted uppercase"><i class="dot bg-faint"></i>Low</span>
+          <span class="text-[12px] text-faint">attempt 1</span>
+        </div>
+        <h3 class="mt-2 text-[14px] font-semibold text-fg">The first session was lost after the usage-limit wait</h3>
+        <p class="mt-1 text-[14px] leading-[1.7] text-muted">After 1h 27m of waiting, resuming attempt 1 failed with "session not found". Attempt 2 started fresh and redid the split from the start, which used turns that the fix needed.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="h-next" class="border-t border-line/70 py-8 desk:grid desk:grid-cols-[160px_minmax(0,1fr)] desk:gap-12">
+    <h2 id="h-next" class="font-mono text-[11px] font-medium tracking-[0.12em] text-faint uppercase desk:pt-1">Next steps</h2>
+    <ol class="mt-3 max-w-[68ch] space-y-3 desk:mt-0">
+      <li class="grid grid-cols-[32px_minmax(0,1fr)] text-[14px] leading-[1.7] text-fg"><span class="pt-[2px] font-mono text-[12px] text-accent">01</span><p>Export <code>createLimits</code> from <code>limits.ts</code> so the type check passes.</p></li>
+      <li class="grid grid-cols-[32px_minmax(0,1fr)] text-[14px] leading-[1.7] text-fg"><span class="pt-[2px] font-mono text-[12px] text-accent">02</span><p>Create the clock inside <code>createLimits</code>, not at module load, then run <code>pnpm test test/budget</code>; the 3 limits tests should pass with their fixed clock.</p></li>
+      <li class="grid grid-cols-[32px_minmax(0,1fr)] text-[14px] leading-[1.7] text-fg"><span class="pt-[2px] font-mono text-[12px] text-accent">03</span><p>Restore the <code>formatSpend</code> and <code>resetWindow</code> re-exports in <code>index.ts</code>.</p></li>
+      <li class="grid grid-cols-[32px_minmax(0,1fr)] text-[14px] leading-[1.7] text-fg"><span class="pt-[2px] font-mono text-[12px] text-accent">04</span><p>Retry <code>1b-refactor.md</code> for its last attempt, or finish the change by hand on the branch. <code>2b-docs.md</code> runs once 1b succeeds.</p></li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="h-source" class="border-t border-line/70 py-8 desk:grid desk:grid-cols-[160px_minmax(0,1fr)] desk:gap-12">
+    <h2 id="h-source" class="font-mono text-[11px] font-medium tracking-[0.12em] text-faint uppercase desk:pt-0.5">Source</h2>
+    <div class="mt-3 max-w-[68ch] desk:mt-0">
+      <dl class="kv text-[12.5px] [&_dd]:text-muted">
+        <dt>Harness</dt><dd><span class="font-mono text-fg">claude</span> · session <span class="font-mono">e0a95b14</span></dd>
+        <dt>Attempt 2</dt><dd><span class="font-mono">00:40:31–00:44:43</span> · 40 turns · 41,208 tokens in, 1,936 out</dd>
+        <dt>Attempt 1</dt><dd>33m 36s running, then 1h 27m waiting for a usage limit; the session was lost</dd>
+        <dt>Read</dt><dd>1,482 log lines in 2 chunks, and the diff of the working folder</dd>
+        <dt>Written</dt><dd>by <span class="font-mono text-fg">qwen3.8-27b</span> at <span class="font-mono">00:45:31</span></dd>
+      </dl>
+      <p class="mt-6 flex items-start gap-2 text-[12px] text-faint"><svg class="i mt-px size-3.5"><use href="#i-info"/></svg><span>A local model wrote this report from the log. Check anything you act on against the <a href="step.html" class="text-info hover:underline">step log</a>.</span></p>
+    </div>
+  </section>
+</main>
+</body>
+</html>

@@ -70,7 +70,16 @@ func serve(ctx context.Context, s *settings, listen func(network, address string
 // recovery, and before any work.
 func (e *engine) started(address, message string) {
 	events.emit(serviceStarted, where{}, message, fields{"version": version, "mode": e.mode, "address": address, "previous_stop": e.previous.Stop, "runs": len(e.runs)})
+	e.noteMissingSettings()
 	noteRemoved(where{}, e.s.removed)
+}
+
+// noteMissingSettings warns when there is no settings file. That is allowed,
+// but it is also how an unmounted configuration folder looks.
+func (e *engine) noteMissingSettings() {
+	if err := e.s.missing; err != nil {
+		events.emit(settingsFileMissing, where{}, "There is no settings file at "+e.s.file+", so the defaults are used", fields{"path": e.s.file, "err": err})
+	}
 }
 
 // startFailed records an error that came before there was an engine. Without

@@ -1,0 +1,156 @@
+import { tick } from 'svelte';
+import { writable, type Readable } from 'svelte/store';
+
+export type RouteID =
+  | 'tonight' | 'runs' | 'run' | 'step' | 'report' | 'page' | 'raw' | 'night'
+  | 'responses' | 'prompts' | 'schedules' | 'schedule-new' | 'schedule' | 'schedule-edit'
+  | 'settings' | 'logs' | 'logs-run' | 'logs-step';
+
+export type Route = {
+  id: RouteID;
+  title: string;
+  section: 'tonight' | 'runs' | 'logs' | 'prompts' | 'schedules' | 'responses' | 'settings';
+  hash: string;
+  params: Record<string, string>;
+  unknown: boolean;
+};
+
+type RouteDefinition = {
+  id: RouteID;
+  title: string;
+  section: Route['section'];
+  pattern: RegExp;
+  params?: string[];
+};
+
+const definitions: RouteDefinition[] = [
+  { id: 'tonight', title: 'Tonight', section: 'tonight', pattern: /^tonight$/ },
+  { id: 'runs', title: 'Runs', section: 'runs', pattern: /^runs$/ },
+  { id: 'run', title: 'Run', section: 'runs', pattern: /^run\/([^/]+)$/, params: ['run'] },
+  { id: 'step', title: 'Step', section: 'runs', pattern: /^step\/([^/]+)\/([^/]+)(?:\/(rerun))?$/, params: ['run', 'step', 'rerun'] },
+  { id: 'report', title: 'Report', section: 'responses', pattern: /^report\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
+  { id: 'page', title: 'Page', section: 'responses', pattern: /^page\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
+  { id: 'raw', title: 'Raw output', section: 'responses', pattern: /^raw\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
+  { id: 'night', title: 'Night report', section: 'responses', pattern: /^night\/([^/]+)$/, params: ['run'] },
+  { id: 'responses', title: 'Reports', section: 'responses', pattern: /^responses$/ },
+  // The Prompts page's tabs and its Add a prompt flow (.plan/scheduling/plan.md S1, S3, S10, S13).
+  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts$/ },
+  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(queue|waiting|history|add)$/, params: ['tab'] },
+  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(waiting)\/([^/]+)$/, params: ['tab', 'source'] },
+  // history/<run> lists only that run's prompts (Choose… under Run again, history U5).
+  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(history)\/([^/]+)$/, params: ['tab', 'run'] },
+  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(history)\/([^/]+)\/([^/]+)$/, params: ['tab', 'run', 'step'] },
+  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(add)\/waiting\/([^/]+)\/([^/]+)$/, params: ['tab', 'source', 'name'] },
+  // New run-again links serialize their step list; the history route below keeps old links working.
+  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(add)\/(history-list)\/([^/]+)\/([^/]+)$/, params: ['tab', 'history', 'run', 'steps'] },
+  // steps: one step name, or several joined by commas (each encoded on its own), for history_steps.
+  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(add)\/history\/([^/]+)\/([^/]+)$/, params: ['tab', 'run', 'steps'] },
+  { id: 'schedules', title: 'Schedules', section: 'schedules', pattern: /^schedules$/ },
+  { id: 'schedule-new', title: 'New schedule', section: 'schedules', pattern: /^schedules\/new$/ },
+  { id: 'schedule-edit', title: 'Edit schedule', section: 'schedules', pattern: /^schedules\/([^/]+)\/edit$/, params: ['schedule'] },
+  { id: 'schedule', title: 'Schedule', section: 'schedules', pattern: /^schedules\/([^/]+)$/, params: ['schedule'] },
+  { id: 'settings', title: 'Settings', section: 'settings', pattern: /^settings$/ },
+  { id: 'settings', title: 'Settings', section: 'settings', pattern: /^settings\/(sources)$/, params: ['section'] },
+  { id: 'logs', title: 'Logs', section: 'logs', pattern: /^logs$/ },
+  { id: 'logs-run', title: 'Logs', section: 'logs', pattern: /^logs\/run\/([^/]+)$/, params: ['run'] },
+  { id: 'logs-step', title: 'Logs', section: 'logs', pattern: /^logs\/step\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] }
+];
+
+export const paletteRoutes = [
+  { label: 'Tonight', href: '#tonight' },
+  { label: 'Runs', href: '#runs' },
+  { label: 'Logs', href: '#logs' },
+  { label: 'Prompts', href: '#prompts' },
+  { label: 'Schedules', href: '#schedules' },
+  { label: 'Reports', href: '#responses' },
+  { label: 'Settings', href: '#settings' }
+];
+
+function tonight(unknown: boolean): Route {
+  return { id: 'tonight', title: 'Tonight', section: 'tonight', hash: '#tonight', params: {}, unknown };
+}
+
+export function parseHash(hash: string): Route {
+  const raw = hash.replace(/^#\/?/, '');
+  if (raw === '') return tonight(false);
+  for (const definition of definitions) {
+    const match = definition.pattern.exec(raw);
+    if (!match) continue;
+    const params: Record<string, string> = {};
+    try {
+      definition.params?.forEach((name, index) => {
+        if (match[index + 1] !== undefined) params[name] = decodeURIComponent(match[index + 1]);
+      });
+    } catch {
+      return tonight(true);
+    }
+    return {
+      id: definition.id,
+      title: definition.title,
+      section: definition.section,
+      hash: `#${raw}`,
+      params,
+      unknown: false
+    };
+  }
+  return tonight(true);
+}
+
+export type HashRouter = Readable<Route> & { start(): void; stop(): void; navigate(hash: string): void };
+
+export function navigateHash(hash: string, browser: Window = window) {
+  const anchor = browser.document.createElement('a');
+  anchor.href = hash.startsWith('#') ? hash : `#${hash}`;
+  anchor.hidden = true;
+  anchor.tabIndex = -1;
+  browser.document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
+export function createHashRouter(browser: Window = window): HashRouter {
+  const initial = parseHash(browser.location.hash);
+  const state = writable(initial);
+  const positions = new Map<string, number>();
+  let previous = initial.hash;
+  let started = false;
+  let changeVersion = 0;
+
+  function normalize(route: Route) {
+    if (!route.unknown) return route;
+    browser.history.replaceState(browser.history.state, '', `${browser.location.pathname}${browser.location.search}#tonight`);
+    return parseHash('#tonight');
+  }
+
+  async function change() {
+    const version = ++changeVersion;
+    positions.set(previous, browser.scrollY);
+    const route = normalize(parseHash(browser.location.hash));
+    previous = route.hash;
+    state.set(route);
+    await tick();
+    if (version !== changeVersion) return;
+    browser.scrollTo({ top: positions.get(route.hash) ?? 0, behavior: 'instant' });
+  }
+
+  return {
+    subscribe: state.subscribe,
+    start() {
+      if (started) return;
+      started = true;
+      const route = normalize(parseHash(browser.location.hash));
+      previous = route.hash;
+      state.set(route);
+      browser.addEventListener('hashchange', change);
+    },
+    stop() {
+      if (!started) return;
+      started = false;
+      changeVersion++;
+      browser.removeEventListener('hashchange', change);
+    },
+    navigate(hash: string) {
+      navigateHash(hash, browser);
+    }
+  };
+}

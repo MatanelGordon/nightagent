@@ -1,6 +1,6 @@
 # NightAgent
 
-NightAgent is a headless service for running coding-agent prompt files overnight. It runs Claude Code by default, and [Codex, Copilot, Pi or your own command](CONFIG.md#choose-a-harness) if you prefer. Put Markdown files in a shared inbox, then check progress and read reports from a browser on another machine. The web UI, scripts, and fonts ship in the release and load from the VM.
+NightAgent is a headless service for running coding-agent prompt files overnight. It runs Claude Code by default, and [Codex, Copilot, Pi or your own command](CONFIG.md#choose-a-harness) if you prefer. Put Markdown files in a shared inbox, then check progress and read reports from a browser on another machine. The web UI and fonts are built into the NightAgent program and load only from the VM.
 
 ## Install on the Linux VM
 
@@ -21,9 +21,15 @@ The installer never changes your own `settings.json`, and never replaces a value
 
 ## Inside the zip
 
-Static Linux x86-64 and ARM64 binaries, the Node 24 program for both, service and standalone installers, complete vendored Go source and embedded UI, which carries SQLite and the Monaco editor for the Logs page, templates, example prompts, Go 1.26.11 toolchain archives for both architectures, and checksums. The prebuilt NightAgent runs independently of Go, RPMs, Node, and Python packages. Only JavaScript schedules use Node. The installer adds the included one when the host has no working Node. NightAgent runs no Git: it works for the whole machine, in `harness.workdir` or the `workdir` of a prompt. The release carries no Claude and no vLLM: the harness and the model server come from your network.
+There are two archives:
+
+- `nightagent-0.2.0.zip` is the production archive. It has static Linux x86-64 and ARM64 programs, Node 24 for JavaScript schedules, service and standalone installers, the embedded UI, templates, examples and checksums.
+- `nightagent-0.2.0-dev.zip` adds the complete source, vendored Go dependencies, Go 1.26.11 and Node 24 toolchain archives, and an npm cache for Linux x86-64 and ARM64. Its `test.sh` and `rebuild.sh` check and rebuild the UI and Go program without a network.
+
+The prebuilt NightAgent runs independently of Go, RPMs, Node, and Python packages. Only JavaScript schedules use Node. The installer adds the included one when the host has no working Node. NightAgent runs no Git: it works for the whole machine, in `harness.workdir` or the `workdir` of a prompt. Neither archive carries Claude or vLLM: the harness and the model server come from your network.
 
 - [Configuration](CONFIG.md)
+- [Prompt sources](SOURCES.md): shared folders and [S3 storage](SOURCES-S3.md) with waiting prompts
 - [Operations and troubleshooting](OPERATIONS.md)
 - [Logs](LOGS.md): the Logs page, SQL and the chat, where NightAgent's own log is and how to read it, and [every event](EVENTS.md) in it
 - [Migrate an installed 0.1.1](MIGRATION.md), written for an AI model
@@ -32,7 +38,7 @@ Static Linux x86-64 and ARM64 binaries, the Node 24 program for both, service an
 
 ## Change the code and rebuild
 
-The extracted release can change NightAgent on the machine itself, without a network. `src/` is the complete source, and the release carries the Go and the Node it needs. Work from the extracted folder on Linux:
+The extracted development archive can change NightAgent on the machine itself, without a network. `src/` is the complete source, and the archive carries Go, Node 24 and the npm cache it needs. Work from the extracted `nightagent-0.2.0-dev.zip` folder on Linux:
 
 ```sh
 cp -R src src.orig            # once, before the first change: diff -r src.orig src shows it later
@@ -44,8 +50,8 @@ sudo systemctl restart nightagent
 ```
 
 1. Edit the files in `src/`, and only there: the installer checks every other file of the release against `SHA256SUMS`. Add a suffix to `const version` in `src/config.go`, such as `"0.2.0-local1"`. `nightagent version` and the `service.started` record of the log then show which program runs.
-2. Run `sh ./test.sh`. It builds a fake Claude and a fake vLLM from the source in `src/testdata`, runs the Go tests against them, then checks the syntax of the page's JavaScript. It needs no Git.
-3. Run `sh ./rebuild.sh`. It compiles `src/` to `src/build/nightagent`.
+2. Run `sh ./test.sh`. It installs the locked UI dependencies from the shipped cache, type-checks, tests and builds the UI, then builds the fake services and runs the Go tests. It needs no Git or network.
+3. Run `sh ./rebuild.sh`. It installs the UI dependencies offline, builds `src/web/dist`, and compiles it into `src/build/nightagent`.
 4. Run `install.sh --program src/build/nightagent` with the options of your first installation: `--user ACCOUNT` if you chose one, or `--prefix DIR --no-systemd` for an installation without systemd. The installer runs the new program once as the account of the service, never as root, and refuses it unless it answers as NightAgent. It keeps your settings and the share, as an update does. Then restart the service.
 
 To go back to the released program, run `install.sh` again without `--program`, then restart the service.
@@ -58,7 +64,19 @@ Two tests compare files that are written from the code. After a change to the ev
 sh ./dev.sh go test -mod=vendor -count=1 -run '^TestEventDocs$' . -args -update
 ```
 
-`sh ./dev.sh COMMAND` runs any command in `src/` with the same tools first on the PATH, such as `sh ./dev.sh gofmt -l .`, `sh ./dev.sh go vet ./...` or `sh ./dev.sh node --check web/app.js`. It keeps the Go caches and temporary files in `src/build/`.
+`sh ./dev.sh COMMAND` runs any command in `src/` with the same tools first on the PATH, such as `sh ./dev.sh gofmt -l .`, `sh ./dev.sh go vet ./...` or `sh ./dev.sh npm --prefix web run check`. It keeps the Go caches and temporary files in `src/build/` and points npm at the shipped offline cache.
+
+In a source checkout, use Node 24 and the Makefile targets directly:
+
+```sh
+npm --prefix web ci
+make ui
+make ui-test
+make ui-check
+make build
+```
+
+Vite builds the Svelte 5 and Tailwind CSS v4 source into `web/dist`. The Go build embeds that directory, so rebuild the program after every UI change.
 
 The browser tests, `make e2e`, need Playwright and Chromium, which the release does not carry, and the race detector needs a C compiler.
 

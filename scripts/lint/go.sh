@@ -24,6 +24,10 @@ BIN=$(lint_fetch golangci-lint "$VERSION" "$BASE_URL/$ARCHIVE.tar.gz" "$SUM" "$A
 
 # The Makefile builds the same way: the local toolchain and the vendor tree.
 export GOTOOLCHAIN=local GOFLAGS=-mod=vendor
+if [ ! -d web/dist ]; then
+  echo "lint go: web/dist is missing; run make ui first" >&2
+  exit 2
+fi
 
 files=()
 while IFS= read -r file; do files+=("$file"); done < <(lint_files '\.go$')

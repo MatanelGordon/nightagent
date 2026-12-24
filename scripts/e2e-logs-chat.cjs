@@ -80,7 +80,7 @@ function rangeAnswer(night, url) {
 
 // The Logs page with the night loaded and the chat in front, unless the keys
 // of the test are to bring it there.
-async function chatPage(t, width, night, {keys = false} = {}) {
+async function chatPage(t, width, night, {keys = false, systemOnly = false} = {}) {
   const page = await t.page({width});
   const chat = {requests: [], statuses: []};
   page.chat = chat;
@@ -108,9 +108,22 @@ async function chatPage(t, width, night, {keys = false} = {}) {
   });
   await page.goto(t.url + '#logs');
   await page.waitForFunction(() => logsDB.state.load > 0 && !logsDB.state.loading && logsDB.state.rows > 0 && logsPage.info?.chat, undefined, {timeout: ANSWER_MS});
+  if (systemOnly) {
+    const before = await page.evaluate(() => logsDB.state.load);
+    await page.locator('[data-source=agent][aria-pressed=true]').click();
+    await page.waitForFunction(load => logsDB.state.load > load && !logsDB.state.loading && !logsDB.state.range.allSteps, before);
+  }
   if (keys) return page;
   await openAsk(page, width);
   await page.locator('#chat-question').waitFor();
+  if (width < 621) {
+    assert.equal(await page.evaluate(() => {
+      const toggle = document.querySelector('[aria-label="Views of the log"]');
+      const panel = document.querySelector('#logs-panel-ask');
+      const box = toggle.getBoundingClientRect();
+      return panel.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }), true, 'the List/SQL switch shows through phone Ask');
+  }
   return page;
 }
 
@@ -119,7 +132,7 @@ const lastEntry = page => page.evaluate(() => {
   const entry = [...document.querySelectorAll('.chat-entry')].pop();
   if (!entry) return null;
   return {
-    steps: [...entry.querySelectorAll('.chat-step summary')].map(item => item.textContent),
+    steps: [...entry.querySelectorAll('.chat-step summary')].map(item => item.querySelector('span:last-child')?.textContent || ''),
     answer: entry.querySelector('.chat-answer').textContent,
     links: [...entry.querySelectorAll('.chat-answer .chat-row')].map(item => Number(item.dataset.chatRow)),
     unchecked: [...entry.querySelectorAll('.chat-answer .chat-unchecked')].map(item => item.textContent),
@@ -129,9 +142,8 @@ const lastEntry = page => page.evaluate(() => {
   };
 });
 
-// Ask is a tab on a narrow screen. On a wide one it floats, starts closed, and its launcher opens it.
-async function openAsk(page, width) {
-  if (width < 1100) return page.locator('[data-log-tab="ask"]').click();
+// Ask opens from the Logs header at every width; it is a full-screen sheet on a phone.
+async function openAsk(page) {
   const launcher = page.locator('[data-log="open-ask"]');
   if (await launcher.isVisible()) await launcher.click();
 }
@@ -183,7 +195,7 @@ async function why(t, width, night, {run = RUN, step = FAILED, question = WHY} =
   const {entry, calls} = await ask(page, question);
   assert.deepEqual(calls.map(call => call.body.kind), ['action', 'action', 'action', 'action', 'answer'], 'load, sql, read, answer, then the answer');
   assert.match(entry.steps[0], /^Looked over [\d,]+ loaded rows$/);
-  assert.match(entry.steps[1], new RegExp('^Added the session of ' + step.replace(/\.md$/, '') + ': [\\d,]+ rows$'));
+  assert.match(entry.steps[1], new RegExp('^Added the session of ' + step.replace(/\.md$/, '') + ': [\\d,]+ rows, loaded already$'));
   assert.match(entry.steps[2], /^Ran SQL: [\d,]+ rows?$/);
   const id = await firstFailed(page, step);
   assert.equal(entry.steps[3], 'Read row ' + id);
@@ -219,15 +231,8 @@ async function keyboard(t, width, night) {
     }
     assert.fail('the keyboard did not get there at ' + width + ' pixels');
   };
-  if (width < 1100) {
-    await press('Tab', item => item.tab === 'list');
-    await page.keyboard.press('ArrowRight');
-    await page.keyboard.press('ArrowRight');
-    assert.equal((await focused()).tab, 'ask');
-  } else {
-    await press('Tab', item => item.log === 'open-ask'); // Ask floats, closed, on a wide screen
-    await page.keyboard.press('Enter');
-  }
+  await press('Tab', item => item.log === 'open-ask');
+  await page.keyboard.press('Enter');
   await press('Tab', item => item.id === 'chat-question');
   await page.keyboard.type(WHY);
   await page.keyboard.press('Enter');
@@ -330,7 +335,7 @@ async function stopping(t, width, night) {
   const failed = [];
   page.on('requestfailed', request => { if (request.url().endsWith('/api/logs/chat')) failed.push(Date.now()); });
   await ask(page, 'SLOW, please', {wait: false});
-  await page.waitForFunction(() => document.querySelector('.chat-step summary')?.textContent.startsWith('Looked over'));
+  await page.waitForFunction(() => document.querySelector('.chat-step summary span:last-child')?.textContent.startsWith('Looked over'));
   await sleep(500);
   // The clock starts when the page gets the click, not when Playwright begins to
   // act: under load its checks before a click can take longer than the page.

@@ -4,7 +4,7 @@
 //   node scripts/e2e-logs.cjs         every part
 //   node scripts/e2e-logs.cjs list    one part (make e2e-logs PART=list)
 // Each part gets its own folder, share, service and free ports. NIGHTAGENT_E2E_LOGS_PORT gives a first
-// port instead, from which each part takes two. A part file exports:
+// app port. NIGHTAGENT_E2E_LOGS_MODEL_PORT defaults to the following port. A part file exports:
 //   settings  optional: what its service starts with, merged section by section into the settings below
 //   run(t)    the test. t has
 //     name, root, dir, share, config, port, modelPort
@@ -16,6 +16,7 @@
 //     page({width, ...}) a new page, 1440 or 390 pixels wide, in a context of its own (the rest goes to
 //                        browser.newContext). Its console errors fail the part, except those of allow()
 //     allow(pattern)     accepts console errors that match from now on, such as a refusal the test provokes
+//     runFlows(flows)    runs independent {name, run} flows, reporting all failures and closing their pages
 //     sideways(page)     fails if the page can be scrolled sideways
 //     shot(page, name)   a screenshot in NIGHTAGENT_SCREENSHOTS, or else docs/screenshots
 
@@ -26,10 +27,12 @@ const net = require('node:net');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
 
 const root = path.resolve(__dirname, '..');
 const screenshots = process.env.NIGHTAGENT_SCREENSHOTS || path.join(root, 'docs', 'screenshots');
 const firstPort = Number(process.env.NIGHTAGENT_E2E_LOGS_PORT || 0);
+const firstModelPort = Number(process.env.NIGHTAGENT_E2E_LOGS_MODEL_PORT || firstPort + 1);
 const PART_FILE = /^e2e-logs-([a-z0-9-]+)\.cjs$/;
 const HEIGHTS = {390: 844, 1440: 1000};
 const READY_MS = 8000;
@@ -58,7 +61,7 @@ function defaults(dir, port, modelPort) {
     claude: {settings_wanted: template('claude-settings.json'), settings_prompt: template('claude-settings-merge.txt')},
     report: {url: 'http://127.0.0.1:' + modelPort, model: 'e2e-model', retry_interval: '250ms', map_template: template('map.txt'), reduce_template: template('reduce.txt'), final_template: template('final.txt'), html_template: template('report.html')},
     folders: {share: path.join(dir, 'share')},
-    server: {bind: '127.0.0.1', port}
+    server: {bind: '127.0.0.1', port, base_path: '/night'}
   };
 }
 
@@ -135,20 +138,50 @@ async function harness(name, browser, ports) {
       page.setDefaultTimeout(TIMEOUT_MS);
       const failed = text => { if (!allowed.some(pattern => pattern.test(text))) errors.push(width + 'px: ' + text); };
       page.on('pageerror', error => failed(String(error)));
-      page.on('console', message => { if (message.type() === 'error') failed(message.text()); });
+      page.on('console', message => {
+        if (message.type() !== 'error') return;
+        const location = message.location().url;
+        failed(message.text() + (location ? ' at ' + location : ''));
+      });
       return page;
     },
+    async runFlows(flows) {
+      const failures = [];
+      for (const flow of flows) {
+        try {
+          await flow.run();
+        } catch (caught) {
+          const error = caught instanceof Error ? caught : new Error(String(caught));
+          error.message = flow.name + ': ' + error.message;
+          console.error('FAIL ' + (error.stack || error));
+          failures.push(flow.name);
+        } finally {
+          const open = contexts.splice(0);
+          for (const context of open) await context.close().catch(() => {});
+        }
+      }
+      if (failures.length) throw new Error('Failed flows:\n' + failures.map(name => '- ' + name).join('\n'));
+    },
     async sideways(page) {
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page scrolls sideways at ' + page.viewportSize().width + ' pixels');
+      const layout = await page.evaluate(() => ({
+        fits: document.documentElement.scrollWidth <= innerWidth,
+        width: document.documentElement.scrollWidth,
+        offenders: [...document.querySelectorAll('body *')].map(element => ({element, rect: element.getBoundingClientRect()}))
+          .filter(({rect}) => rect.right > innerWidth + 1 || rect.left < -1)
+          .sort((a, b) => b.rect.right - a.rect.right)
+          .slice(0, 5)
+          .map(({element, rect}) => ({tag: element.tagName, class: element.className, left: Math.round(rect.left), right: Math.round(rect.right), width: Math.round(rect.width)}))
+      }));
+      assert.ok(layout.fits, 'the page scrolls sideways at ' + page.viewportSize().width + ' pixels: ' + JSON.stringify(layout));
     },
     async shot(page, file) {
       await mkdir(screenshots, {recursive: true});
       await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0, 0); });
-      await page.screenshot({path: path.join(screenshots, file + '.png'), fullPage: true, animations: 'disabled'});
+      await page.screenshot({path: path.join(screenshots, file + '.png'), fullPage: true, animations: 'disabled', style: DOCUMENTATION_SCREENSHOT_STYLE});
     }
   };
   t.finish = async () => {
-    for (const context of contexts) await context.close().catch(() => {});
+    for (const context of contexts.splice(0)) await context.close().catch(() => {});
     await end(service?.child);
     await end(model.child);
     await rm(dir, {recursive: true, force: true});
@@ -180,7 +213,7 @@ async function main() {
   const chosen = wanted ? [wanted] : parts;
   const ports = [];
   for (let i = 0; i < chosen.length; i++) {
-    ports.push(firstPort ? [firstPort + 2 * i, firstPort + 2 * i + 1] : [await freePort(), await freePort()]);
+    ports.push(firstPort ? [firstPort + 2 * i, firstModelPort + 2 * i] : [await freePort(), await freePort()]);
   }
   const browser = await chromium.launch(process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {});
   try {

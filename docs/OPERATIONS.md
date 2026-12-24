@@ -10,9 +10,33 @@ Configure the harness for the service account, whose home is `/var/lib/nightagen
 
 To move an installed 0.1.1 to this release, follow [Migration](MIGRATION.md), or give it to an AI model on the VM. It has every command, the checks and the way back. In short: upgrade by extracting the new zip into another directory, running its installer, and restarting the service. The installer preserves existing YAML, environment, templates, share contents, and the account the service runs as. If you edited `nightagent.service`, it keeps your version and writes the new one to `/opt/nightagent/nightagent.service.new`. Back up both config files, edited templates, share folders, and the folder where the harness keeps its sessions (`~/.claude`, `~/.codex`, `~/.copilot` or `~/.pi` of the service user) before upgrading. No 0.1.1 can read a YAML file that has a `logs` or `recurring` section, `folders.logs` or `folders.scheduled`, which saving from Settings writes, and the first 0.1.1 cannot read a `harness` section either, so going back needs the backup. The first start of this release removes the output of steps whose run ended more than 7 days ago, see [Logs](LOGS.md#rotation-and-removal); to keep it, add `NIGHTAGENT_LOGS_STEP_KEEP_DAYS=0` to `nightagent.env` before the upgrade. The copies of the prompts that runs took go `history.keep_days` after their run ended, 7 days by default, counted for older runs from the first start of this release, see [History](CONFIG.md#history); to keep them, add `NIGHTAGENT_HISTORY_KEEP_DAYS=0`. The zip checksum manifest is checked automatically. The uninstall script retains configuration and data, and saves a unit you edited as `/opt/nightagent/nightagent.service.old`. The installer keeps your templates, so coming from the first 0.1.1, the Harness row reaches reports only after you back up the installed templates and merge the new `report.html` into the configured template directory. Coming from 0.1.0, merge `map.txt`, `reduce.txt` and `final.txt` too. Use Regenerate report to update an existing report.
 
+### Rebuild the VM
+
+Settings, sources and keys are in `/opt/nightagent/config` and nowhere else. They survive a restart and a new installation, but not a new disk, unless that folder is on private storage that survives. [Keep your sources when the VM is rebuilt](SOURCES.md#keep-your-sources-when-the-vm-is-rebuilt) has the steps, including the one that stops the service from starting on an empty folder. The installer keeps the settings of such a folder. If they belong to a number that has no account on the new VM, it gives that number's files to the service account and says so.
+
+### Build the embedded UI
+
+Use the production `nightagent-<version>.zip` to install or upgrade. The `nightagent-<version>-dev.zip` is for offline development: it adds source, Go and Node 24 toolchains, and an npm cache for both supported Linux architectures. Its `test.sh` and `rebuild.sh` run `npm ci --offline` from that cache before checking or building the UI.
+
+In a source checkout with Node 24, install the locked dependencies and run the UI targets with:
+
+```sh
+npm --prefix web ci
+make ui
+make ui-test
+make ui-check
+make build
+```
+
+`make ui` uses Vite to write the Svelte 5 and Tailwind CSS v4 app to `web/dist`; `make build` rebuilds it and embeds those files in the Go program. Copying or editing `web/src` beside an already-built program cannot change the served UI.
+
 ### Go back to an earlier release
 
+Releases before sources refuse a settings file with `sources`. [Migration](MIGRATION.md#go-back-to-a-release-without-sources) says what to do with it, and with queued prompts and waiting copies, before you go back.
+
 Releases before history, such as 0.2.0, refuse a settings file with the section `history`, and saving from Settings writes it. Before you go back, remove that section from the YAML file and `NIGHTAGENT_HISTORY_KEEP_DAYS` from `nightagent.env`. Those releases read the new `run.json` files and ignore `trigger`, `archive`, `source`, `file` and `rerun_of`. They do not know that the copies of a run were removed: **Retry** and **Rerun** of such a run first delete the answers and reports of the steps they queue again, and only then fail, because the copy is gone. Do not use them on a run whose `run.json` has `archive`, unless you have put its `archive/<run>/` back from a backup first. `results/.history-since` can stay: when you update again, older runs keep their copies from the first time, not from the new start.
+
+Releases before prompt files refuse the `files` section and the settings `folders.context`, `harness.dir_args` and `harness.files_note`; remove them and their `NIGHTAGENT_*` overrides before going back. Earlier releases ignore `files` in `run.json` and the archived `.files/` folders. A version with the queue but without prompt files rejects unknown fields in `queue.json`. Finish queued runs with files before downgrading to it. Keep the archived folders in place for a later upgrade. An older release does not carry `<stem>.files` with an inbox prompt and may remove the prompt alone in `snapshot: move`, so move prompts with files out of the inbox before starting the older release.
 
 Releases before the scheduling queue ignore `results/.queue` and the `after` and `entry` fields of a run. Queued entries therefore do not run while the older release is installed, but their copied bytes stay in `.queue`. An older release also runs every inbox file whose name fits `chains.pattern`, whatever `folders.schedule_by_name` was. So before the downgrade, while this release still runs:
 
@@ -130,10 +154,10 @@ Run `doctor` as the same user and with the same environment as the service to te
 | The harness fails at once | Run `doctor` to see the exact commands, then run one by hand as the service account. Check that flags in `harness.extra_args` belong to this harness. |
 | Session resume fails | Inspect the captured session ID, the harness's data directory, provider environment and working folder. Restore the same service home when moving a run. |
 | NightAgent restarted | `service.started` in the log says how the stop before it went: `clean`, `failed` or `unclean`. The record before it says why. The scheduler recovers previously running steps, writes `run.recovered`, and resumes the saved session if possible. |
-| Last night's run never started | Look for `schedule.triggered`, `run.nothing_to_start`, `run.not_started` or `schedule.missed` in the log around the start time. `schedule.missed` means NightAgent was not running then. |
+| Last night's run never started | Look for `schedule.triggered`, `run.nothing_to_start`, `run.not_started` or `schedule.missed` in the log around the start time. `schedule.missed` means NightAgent was not running then, or stopped while the run waited to start. |
 | Report stays queued | Look for `report.failed` in the log: it has the status and message of the model server and when the report is tried again. Test the vLLM connection from Settings. The run continues independently. |
 | The log folder has no new files | The share is full, read-only or gone. The Logs page shows a yellow line with the reason, and the journal has `log.write_failed`. The runs go on, and `log.write_resumed` says how many records are only in the journal once the folder can be written again. |
-| The Logs page says "This browser cannot show the log" | The browser has no WebAssembly or no web workers. Use a current Chrome, Edge, Firefox or Safari. Until then the page offers the last 24 hours and the last run as files. |
+| The Logs page says "This browser cannot show the log" | The browser has no WebAssembly or no web workers. Use a current Chrome, Edge, Firefox or Safari. Until then the page offers the last 24 hours and, when one exists, the newest run as files. |
 | **Ask** on the Logs page is off | The panel says why: no report model, a `report.context_window` below 8,000, or a `logs.chat_template` that is missing or lacks a word in braces. Test the vLLM connection from Settings. The rest of the page works without it. |
 
 ## Run artifacts and offline smoke test
@@ -145,4 +169,4 @@ Run `doctor` as the same user and with the same environment as the service to te
 - `results/<run-id>/<step>.md` contains the emitted final result when available.
 - `responses/<run-id>/index.html` links to the self-contained reports.
 
-On the VM, run `sh testdata/offline-check.sh` from the extracted release. It installs a temporary standalone copy, runs fake Claude and a loopback fake model, and checks report generation, the log records of the night, a range of them through `/api/logs` and the HTTP endpoint. `make offline-check` on the release machine also checks the licences of SQLite and Monaco and that the program serves the files of the Logs page. To test with only loopback available, run the script in a network namespace that has loopback enabled, or use the already-isolated VM. It never changes the system service or production share.
+On the VM, extract `nightagent-<version>-dev.zip`, change to the extracted archive's root, and run `sh testdata/offline-check.sh`. The smoke-test script is in the development archive, not the production zip. It installs a temporary standalone copy, runs fake Claude and a loopback fake model, and checks report generation, the log records of the night, a range of them through `/api/logs` and the HTTP endpoint. `make offline-check` on the release machine also checks the licences of SQLite and Monaco and that the program serves the files of the Logs page. To test with only loopback available, run the script in a network namespace that has loopback enabled, or use the already-isolated VM. It never changes the system service or production share.
