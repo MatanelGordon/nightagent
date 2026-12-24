@@ -1,0 +1,308 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import EditSchedulePage from './EditSchedulePage.svelte';
+import NewSchedulePage from './NewSchedulePage.svelte';
+import SchedulePage from './SchedulePage.svelte';
+import SchedulesPage from './SchedulesPage.svelte';
+
+const capabilities = { enabled: true, scripts_enabled: true, service_timezone: 'UTC', default_time: '09:00', scan_issues: [] };
+const schedule = { id: 'build-check', name: 'Build check', revision: 'one', enabled: true, timezone: 'UTC', type: 'weekly', summary: 'Mon at 09:00', state: 'scheduled', next_at: '2026-12-28T09:00:00Z', last_run: null, issue: null };
+const definition = { id: 'build-check', prompt: '# Build', settings: { version: 1, name: 'Build check', enabled: true, timezone: 'UTC', schedule: { type: 'weekly', days: ['Monday'], at: '09:00' } } };
+
+function json(body: unknown, status = 200, headers: Record<string, string> = {}) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
+}
+
+describe('schedule pages', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/schedules?')) return json({ capabilities, items: [schedule], next_cursor: '' });
+      if (url.endsWith('/api/schedules/build-check/status')) return json(schedule);
+      if (url.endsWith('/api/schedules/build-check/runs')) return json({ items: [], next_cursor: '' });
+      if (url.endsWith('/api/schedules/build-check') && (!init?.method || init.method === 'GET')) return json(definition, 200, { ETag: '"one"' });
+      if (url.endsWith('/api/schedules/preview')) return json({ occurrences: ['2026-12-28T09:00:00Z', '2026-12-29T09:00:00Z', '2026-12-30T09:00:00Z', '2026-12-31T09:00:00Z', '2027-01-01T09:00:00Z'].map((at) => ({ at })), warnings: [] });
+      return json({}, init?.method === 'POST' ? 201 : 200);
+    }));
+  });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it('lists real schedules, inline problems, and enabled switches', async () => {
+    location.hash = '#schedules';
+    render(SchedulesPage);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading schedules');
+    expect(await screen.findAllByRole('link', { name: /Build check/ })).toHaveLength(2);
+    const toggle = screen.getAllByRole('switch', { name: 'Build check enabled' })[0];
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await userEvent.setup().click(toggle);
+    expect(screen.getByRole('alertdialog', { name: 'Disable schedule' })).toBeVisible();
+  });
+
+  it('renders an empty state and an error state', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(json({ capabilities, items: [], next_cursor: '' }));
+    const view = render(SchedulesPage);
+    expect(await screen.findByText('No scheduled prompts yet')).toBeVisible();
+    view.unmount();
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'));
+    render(SchedulesPage);
+    expect(await screen.findByRole('alert')).toHaveTextContent('offline');
+  });
+
+  it('creates a schedule with accessible rule controls and a five-date preview', async () => {
+    location.hash = '#schedules/new';
+    render(NewSchedulePage);
+    expect(await screen.findByRole('heading', { name: 'New schedule' })).toBeVisible();
+    await userEvent.setup().type(await screen.findByRole('textbox', { name: 'Name' }), 'Monday review');
+    expect(screen.getByRole('textbox', { name: 'Folder ID' })).toHaveValue('monday-review');
+    expect(await screen.findAllByRole('listitem')).toHaveLength(5);
+    await fireEvent(window, new Event('beforeunload', { cancelable: true }));
+  });
+
+  it('ignores a preview response that arrives after a newer one', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let releaseOld!: (response: Response) => void;
+    let releaseNew!: (response: Response) => void;
+    let signalOldStarted!: () => void;
+    let signalNewStarted!: () => void;
+    const oldStarted = new Promise<void>((resolve) => { signalOldStarted = resolve; });
+    const newStarted = new Promise<void>((resolve) => { signalNewStarted = resolve; });
+    const oldResponse = new Promise<Response>((resolve) => { releaseOld = resolve; });
+    const newResponse = new Promise<Response>((resolve) => { releaseNew = resolve; });
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    let previews = 0;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).endsWith('/api/schedules/preview')) return normal(input, init);
+      previews += 1;
+      if (previews === 2) { signalOldStarted(); return oldResponse; }
+      if (previews === 3) { signalNewStarted(); return newResponse; }
+      return json({ occurrences: [], warnings: [] });
+    });
+    location.hash = '#schedules/build-check/edit';
+    render(EditSchedulePage);
+    const at = await screen.findByLabelText('At');
+    await fireEvent.change(at, { target: { value: '10:00' } });
+    await oldStarted;
+    await fireEvent.change(at, { target: { value: '11:00' } });
+    await newStarted;
+    releaseNew(json({ occurrences: [], warnings: [{ message: 'new preview' }] }));
+    expect(await screen.findByText('new preview')).toBeVisible();
+
+    releaseOld(json({ occurrences: [], warnings: [{ message: 'old preview' }] }));
+    let signalTurn!: () => void;
+    const nextTurn = new Promise<void>((resolve) => { signalTurn = resolve; });
+    setTimeout(signalTurn, 0);
+    await vi.advanceTimersByTimeAsync(0);
+    await nextTurn;
+    await tick();
+    expect(screen.getByText('new preview')).toBeVisible();
+    expect(screen.queryByText('old preview')).toBeNull();
+  });
+
+  it('edits with If-Match and shows a conflict without losing the draft', async () => {
+    location.hash = '#schedules/build-check/edit';
+    render(EditSchedulePage);
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await userEvent.setup().clear(name);
+    await userEvent.setup().type(name, 'Team check');
+    vi.mocked(fetch).mockResolvedValueOnce(json({ error: 'changed', code: 'revision_changed' }, 409));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/changed/);
+    expect(name).toHaveValue('Team check');
+  });
+
+  it('keeps edits typed while a schedule save is pending', async () => {
+    const user = userEvent.setup();
+    let releasePut!: (response: Response) => void;
+    let signalPutStarted!: () => void;
+    const putStarted = new Promise<void>((resolve) => { signalPutStarted = resolve; });
+    const putResponse = new Promise<Response>((resolve) => { releasePut = resolve; });
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/api/schedules/build-check') && init?.method === 'PUT') {
+        signalPutStarted();
+        return putResponse;
+      }
+      return normal(input, init);
+    });
+    location.hash = '#schedules/build-check/edit';
+    render(EditSchedulePage);
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.type(name, 'Submitted name');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await putStarted;
+    await user.type(name, ' later');
+    releasePut(json({}));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+
+    const put = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/api/schedules/build-check') && init?.method === 'PUT');
+    expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({ settings: { name: 'Submitted name' } });
+    expect(name).toHaveValue('Submitted name later');
+    expect(location.hash).toBe('#schedules/build-check/edit');
+    await user.click(screen.getByRole('link', { name: 'Cancel' }));
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved schedule changes?' })).toBeVisible();
+  });
+
+  it('merges concurrent enabled and script changes before retrying a save', async () => {
+    const user = userEvent.setup();
+    const first = {
+      id: 'build-check', prompt: '# Build', script: 'console.log("first")',
+      settings: { version: 1, name: 'Build check', enabled: true, timezone: 'UTC', schedule: { type: 'script' } }
+    };
+    const concurrent = {
+      ...first, script: 'console.log("concurrent")',
+      settings: { ...first.settings, enabled: false }
+    };
+    let reads = 0;
+    let writes = 0;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/schedules?')) return json({ capabilities, items: [schedule], next_cursor: '' });
+      if (url.endsWith('/api/schedules/build-check') && (!init?.method || init.method === 'GET')) {
+        reads++;
+        return json(reads === 1 ? first : concurrent, 200, { ETag: reads === 1 ? '"one"' : '"two"' });
+      }
+      if (url.endsWith('/api/schedules/build-check') && init?.method === 'PUT' && ++writes === 1) {
+        return json({ error: 'changed', code: 'revision_changed' }, 412);
+      }
+      return json({});
+    });
+    location.hash = '#schedules/build-check/edit';
+    render(EditSchedulePage);
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.type(name, 'My build check');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    const enabledConflict = await screen.findByRole('group', { name: 'Enabled' });
+    const scriptConflict = screen.getByRole('group', { name: 'Script' });
+    await user.click(within(enabledConflict).getByRole('radio', { name: 'Saved version' }));
+    await user.click(within(scriptConflict).getByRole('radio', { name: 'Saved version' }));
+    await user.click(screen.getByRole('button', { name: 'Apply selected changes' }));
+    expect(screen.getByRole('switch', { name: 'Enabled' })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('textbox', { name: 'next.js' })).toHaveValue('console.log("concurrent")');
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes).toBe(2));
+    const puts = vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).endsWith('/api/schedules/build-check') && init?.method === 'PUT');
+    expect(JSON.parse(String(puts[1][1]?.body))).toMatchObject({
+      script: 'console.log("concurrent")',
+      settings: { name: 'My build check', enabled: false, schedule: { type: 'script' } }
+    });
+  });
+
+  it('confirms removal after adopting a script from a conflict', async () => {
+    const user = userEvent.setup();
+    const concurrent = {
+      ...definition,
+      script: 'console.log("concurrent")',
+      settings: { ...definition.settings, schedule: { type: 'script' } }
+    };
+    let reads = 0;
+    let writes = 0;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/schedules?')) return json({ capabilities, items: [schedule], next_cursor: '' });
+      if (url.endsWith('/api/schedules/build-check') && (!init?.method || init.method === 'GET')) {
+        reads += 1;
+        return json(reads === 1 ? definition : concurrent, 200, { ETag: reads === 1 ? '"one"' : '"two"' });
+      }
+      if (url.endsWith('/api/schedules/build-check') && init?.method === 'PUT' && ++writes === 1) {
+        return json({ error: 'changed', code: 'revision_changed' }, 412);
+      }
+      if (url.endsWith('/api/schedules/preview')) return json({ occurrences: [], warnings: [] });
+      return json({});
+    });
+    location.hash = '#schedules/build-check/edit';
+    render(EditSchedulePage);
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await user.type(name, ' changed');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(within(await screen.findByRole('group', { name: 'Timing' })).getByRole('radio', { name: 'Saved version' }));
+    await user.click(within(screen.getByRole('group', { name: 'Script' })).getByRole('radio', { name: 'Saved version' }));
+    await user.click(screen.getByRole('button', { name: 'Apply selected changes' }));
+    expect(screen.getByRole('textbox', { name: 'next.js' })).toHaveValue('console.log("concurrent")');
+
+    await user.click(screen.getByRole('button', { name: 'Daily' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alertdialog', { name: 'Remove next.js?' })).toBeVisible();
+    expect(writes).toBe(1);
+  });
+
+  it('confirms before changing a loaded script rule deletes next.js', async () => {
+    const user = userEvent.setup();
+    const scripted = {
+      id: 'build-check', prompt: '# Build', script: 'console.log("next")',
+      settings: { version: 1, name: 'Build check', enabled: true, timezone: 'UTC', schedule: { type: 'script' } }
+    };
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/schedules?')) return json({ capabilities, items: [schedule], next_cursor: '' });
+      if (url.endsWith('/api/schedules/build-check') && (!init?.method || init.method === 'GET')) return json(scripted, 200, { ETag: '"one"' });
+      if (url.endsWith('/api/schedules/preview')) return json({ occurrences: [], warnings: [] });
+      return json({});
+    });
+    location.hash = '#schedules/build-check/edit';
+    render(EditSchedulePage);
+    await screen.findByRole('textbox', { name: 'next.js' });
+    await user.click(screen.getByRole('button', { name: 'Daily' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(screen.getByRole('alertdialog', { name: 'Remove next.js?' })).toBeVisible();
+    expect(vi.mocked(fetch).mock.calls.some(([url, init]) => String(url).endsWith('/api/schedules/build-check') && init?.method === 'PUT')).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Remove script and save' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/schedules/build-check'), expect.objectContaining({ method: 'PUT' })));
+    const put = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/api/schedules/build-check') && init?.method === 'PUT');
+    expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({ settings: { schedule: { type: 'daily' } } });
+    expect(JSON.parse(String(put?.[1]?.body))).not.toHaveProperty('script');
+  });
+
+  it('keeps a custom next.js while malformed settings are repaired', async () => {
+    const user = userEvent.setup();
+    const damaged = {
+      id: 'build-check', prompt: '# Build', script: 'console.log("custom next")', raw_settings: '{"version":', issues: []
+    };
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/api/schedules/build-check') && (!init?.method || init.method === 'GET')) {
+        return json(damaged, 200, { ETag: '"one"' });
+      }
+      return normal(input, init);
+    });
+    location.hash = '#schedules/build-check/edit';
+    render(EditSchedulePage);
+    const raw = await screen.findByLabelText('settings.json as stored');
+    await fireEvent.input(raw, { target: { value: JSON.stringify({ version: 1, name: 'Build check', enabled: true, timezone: 'UTC', schedule: { type: 'script' } }) } });
+    await user.click(screen.getByRole('button', { name: 'Read into form' }));
+
+    expect(screen.getByRole('textbox', { name: 'next.js' })).toHaveValue('console.log("custom next")');
+  });
+
+  it('shows schedule details and empty history', async () => {
+    location.hash = '#schedules/build-check';
+    render(SchedulePage);
+    expect(await screen.findByRole('heading', { name: 'Build check' })).toBeVisible();
+    expect(screen.getAllByText('No runs yet')).toHaveLength(2);
+  });
+
+  it.each([
+    ['editor', '#schedules/build-check/edit', () => render(EditSchedulePage), () => screen.findByRole('textbox', { name: 'Name' })],
+    ['details', '#schedules/build-check', () => render(SchedulePage), () => screen.findByRole('heading', { name: 'Build check' })]
+  ])('loads schedule %s directly when fuzzy search returns another item', async (_name, hash, renderPage, loaded) => {
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/api/schedules?')) {
+        return json({ capabilities, items: [{ ...schedule, id: 'build-monitor', name: 'Build monitor' }], next_cursor: '' });
+      }
+      return normal(input, init);
+    });
+    location.hash = hash;
+    renderPage();
+
+    expect(await loaded()).toBeVisible();
+    expect(screen.queryByText('Schedule not found.')).toBeNull();
+  });
+});

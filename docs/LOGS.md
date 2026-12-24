@@ -49,9 +49,15 @@ One JSON object per line:
 
 A night of ten steps writes about 45 records at `info`. `service.started`, `service.stopped` and `service.failed` are written at every level, because the next start reads how the last one ended from them.
 
+### Errors from the page
+
+The page sends three kinds of record to the same log: `ui.error` for an uncaught error or unhandled promise rejection, `ui.request_failed` when an API call gets an error or no answer, and `ui.notice` when the page shows an error notice. They have the hash route in `page`; failed calls also have the method, path without its query and status, where 0 means no answer. UI records have `"origin":"ui"` when the Logs API returns them.
+
+The browser sends these records in batches. It does not send prompts, answers, tokens, form values, request bodies or query parameters. The server accepts them only through the authenticated, same-site API, limits their rate and size, and hides known secrets before writing them like every other record.
+
 ## The Logs page
 
-Open **Logs** in the navigation. The page loads NightAgent's records of the last 24 hours. The line under the title says how many rows it has, how much it loaded and the timezone of the times, which is `schedule.timezone`. The **Logs** button of a run or a step opens the same page for it:
+Open **Logs** in the navigation. The page loads NightAgent's records and agent sessions from the last 24 hours. Times use this browser's display zone, saved in the browser after you change it with the clock beside the range; until then it is the browser's current zone. The **Logs** button of a run or a step opens the same page for it:
 
 - **A step**: from a minute before it started to a minute after it ended, or until now, with NightAgent's records and the step's session in one time line, filtered to that step.
 - **A run**: NightAgent's records of that run, filtered to it. Sessions are large, so you add them when you need them.
@@ -65,11 +71,15 @@ From 1,100 pixels wide **Ask** floats at the bottom right: a button until you op
     <td width="70%"><img src="screenshots/logs-list-desktop.png" alt="The Logs page: the time bar, the failed step and its details, with the narrowing group and the actions under them"></td>
     <td width="30%"><img src="screenshots/logs-list-phone.png" alt="The details of a failed step on a phone"></td>
   </tr>
+  <tr>
+    <td align="center"><sub><b>Logs</b> · filter a timeline, inspect a problem and jump to the failed command</sub></td>
+    <td align="center"><sub><b>Phone</b> · the same event details in a focused full-screen view</sub></td>
+  </tr>
 </table>
 
 ### Range and sources
 
-Pick **Last hour**, **Last 24 hours**, **Last 7 days**, **Last run**, or **Custom** with a start and an end. Times are in NightAgent's timezone. Then choose the sources: **NightAgent** for its own records, **All sessions in the range** for what the agents did, or single steps.
+Pick **Last hour**, **Last 24 hours**, **Last 7 days**, or **Custom range** with a start and an end. The start and end use the display zone chosen with the clock beside them. Then choose the sources: **System** for NightAgent's own records, **UI** for errors reported by the page and **Agent** for every coding-agent session in the range. At least one stays on.
 
 Before it loads, the page asks the server how much that is. Up to 50,000 rows and 20 MB to read on the server load at once. A larger range shows its size and a **Load** button. While it loads, the count rises, and **Stop** keeps what has arrived.
 
@@ -81,19 +91,20 @@ The yellow lines above the list also say when NightAgent cannot write its log, s
 
 ### The list
 
-The list scrolls without pages, newest first. Each row has the time, the level, the event, the step and the message, then its most useful fields as `name=value`. A time with `≈` in front is estimated: its session line has no time of its own, because it was written before NightAgent kept times, or the `.times` file is missing.
+The list scrolls without pages, newest first. Each row has the time, the level, the event, the step and the message, then its most useful fields as `name=value`. When a row belongs to a [prompt source](SOURCES.md) other than the built-in one, the list also has a **Source** column. A time with `≈` in front is estimated: its session line has no time of its own, because it was written before NightAgent kept times, or the `.times` file is missing.
 
-Above the list are a text search, the chip **Problems** (errors and warnings), a chip for each level with its count, a menu of events with their counts and meanings, and menus of runs and steps. **Show as SQL** opens the SQL tab with the query behind the current filters, and **Clear filters** shows everything again.
+Above the list are a text search, the chip **Problems** (errors and warnings), a chip for each level with its count, a menu of events with their counts and meanings, and menus of runs and steps. A **Source** menu appears when a loaded row names a source. **Show as SQL** applies text that is still waiting for the search delay, then opens the SQL tab with the query behind the same filters. **Clear filters** shows everything again.
 
 Click a row, or press Enter on it, for its details. Up and Down move through the rows, Home and End go to the ends, and Escape closes the details and returns to the row.
 
 ### Details
 
-The details show what the event means, every field with its value, and what to do next about a warning or an error. A failed tool call names the command it belongs to. Under them, one group narrows the list to this row: **Event**, **Run**, **Step** and **±2 min**. A narrowing in force shows as pressed, and pressing it again lifts it. Then come the actions for the row itself:
+The details show what the event means, every field with its value, and what to do next about a warning or an error. A failed tool call names the command it belongs to. Under them, one group narrows the list to this row: **Event**, **Run**, **Step**, **±2 min** and, when the row names one, **Only this source**. A narrowing in force shows as pressed, and pressing it again lifts it. Then come the actions for the row itself:
 
 | Control | What it does |
 | --- | --- |
 | **Event**, **Run**, **Step** | Only the rows of this event, run or step. |
+| **Only this source** | Only the rows of this prompt source. |
 | **±2 min** | All rows from two minutes before to two minutes after the row. |
 | **Failed commands of this step** | On `step.failed`, `step.retrying` and `step.waiting`. Adds the step's session if it is not loaded, and shows only the commands that failed in it. If none failed, it says so and shows the last 20 rows of the session. If the session was removed or cut, it says when and why. |
 | **Full text**, **Raw line** | For a session row: the whole readable text of the row, or the line as the harness printed it, with known secrets hidden. |
@@ -106,7 +117,7 @@ So the cause of last night's failure is three clicks away: **Problems**, the row
 
 ### Follow
 
-**Follow** adds new rows every two seconds and keeps the list at the newest row. Scrolling away stops the jump, not the loading, and a button says how many rows are newer. Follow is offered for the presets up to now, for **Last run** while that run is active, and for a custom range without an end. It takes the end of the range away and waits while the tab is hidden. After a restart of the service it goes on behind the last row it had. It stops at the limit of the page, and when you choose a range with an end. With **All sessions in the range**, steps that start while it is on are included.
+**Follow** adds new rows every two seconds and keeps the list at the newest row. Scrolling away stops the jump, not the loading, and a button says how many rows are newer. Follow is offered for the presets up to now and for a custom range without an end. It takes the end of the range away and waits while the tab is hidden. After a restart of the service it goes on behind the last row it had. It stops at the limit of the page, and when you choose a range with an end. With **Agent** on, steps that start while it is on are included.
 
 ### Downloads
 
@@ -118,7 +129,7 @@ So the cause of last night's failure is three clicks away: **Problems**, the row
 | **The whole range as JSON lines**, **The whole range as plain text** | The range with its sources, made by the server, without the limit of the page. The first line says that the file is complete only when its last line gives the number of rows. |
 | **Run … as ZIP** | One run: `records.jsonl` with NightAgent's records of the run, `run.json` with its state, `sessions.jsonl` with the session of each attempt of each step (two for an attempt that lost its saved session), `sessions/` with what the harness of each step printed and the time of each line, and `answers/`. `README.txt` says what is missing or was cut, such as a session removed after `logs.step_keep_days`. |
 
-A browser without WebAssembly or web workers cannot show the log. The page then says so and offers the last 24 hours as JSON lines and the last run as ZIP, which the server makes.
+A browser without WebAssembly or web workers cannot show the log. The page then says so and offers the last 24 hours as JSON lines or plain text and, when status has a run, the newest run as a ZIP, which the server makes.
 
 ## SQL
 
@@ -133,14 +144,15 @@ Only `select`, `with` and `explain` work, and the database is read-only. A query
 ### The tables
 
 ```sql
-logs(id, ts, time, level, event, area, run, step, session, schedule, message, src, repeats, data, exact, bytes, ref)
+logs(id, ts, time, level, event, area, run, step, session, schedule, message, src, repeats, data, exact, bytes, ref, source)
 runs(run, schedule, started, finished, paused, steps, done, failed, other)
 steps(run, step, chain, status, attempts, waits, started, finished, harness, branch, report, note, session)
 events(name, level, area, meaning, hint, fields)
 ```
 
-- `logs` has one row per record and per session row. `id` is the number of the row in this load, as the chat names it (`#1204`). `ts` is the time in Unix milliseconds, and `time` the same time as text in NightAgent's timezone, such as `2026-12-18 21:04:05.123`. `area` is the part of the event before the dot.
+- `logs` has one row per record and per session row. `id` is the number of the row in this load, as the chat names it (`#1204`). `ts` is the time in Unix milliseconds, and `time` the same time as text in the browser's saved display zone, such as `2026-12-18 21:04:05.123`. `area` is the part of the event before the dot.
 - `session` is the agent session that wrote the row, as its harness names it, and NULL on NightAgent's own records. An attempt has one, or two when its saved session was lost and the rest of it started fresh, see [Sessions of the rows](#sessions-of-the-rows). `steps.session` is something else: whether the step's output is `kept`, `cut`, `removed` or `none`.
+- `source` is the ID of the prompt source that the row is about, such as `team`. Only source, step, prompt and queue events have it. It is NULL for steps of the built-in inbox and on rows from before NightAgent recorded it.
 - `data` holds the fields as JSON: `data ->> 'exit_code'`. `repeats` counts the further records that a folded one stands for, so `sum(1 + repeats)` counts them all. `exact` is 0 for an estimated time.
 - `runs` and `steps` hold the runs that overlap the range, as they are now. `steps.session` is `kept`, `cut`, `removed` or `none`, and `note` is the text of the step's last state.
 - `events` is the list of [EVENTS.md](EVENTS.md).
@@ -274,6 +286,8 @@ The model looks things up on its own. It knows the `session` column, so it can f
 
 Follow-up questions know the last answers. **Stop** ends a question at once and keeps what was found, and **New chat** clears the conversation. A new range ends a running question; earlier answers stay readable under the line "Earlier range", without links. The conversation is kept only until the tab is reloaded.
 
+The Settings assistant uses the same model client and logs its own events (`settings.assist_asked`, `settings.assist_failed`), never the request or the answer, see [Settings assistant](CONFIG.md#settings-assistant).
+
 If no report model is set, or it cannot be reached, the panel says so and links to Settings. The rest of the page works. One call to the model runs at a time, for all browsers together. A call of another tab tries again every second, up to ten times, so two questions take turns call by call. When the other call takes longer, for example while its answer is still streaming, the question ends with "Another question is being answered. Try again in a moment." Each try counts as a call of the question.
 
 <table>
@@ -381,7 +395,7 @@ When the log folder is missing, full or read-only, the runs go on and the record
 
 ## Repeats
 
-Seven events can repeat many times for one cause: `report.failed`, `login.refused`, `request.failed`, `server.problem`, `run.state_failed`, `run.overview_failed` and `schedule.state_failed`. The first record is written at once. More of the same within ten minutes are counted instead: the same event, run, step, schedule, `err` and the fields that name the cause (`address`, `method`, `path`, `status`, `file`). After ten minutes, or when NightAgent stops, one more record follows with the latest fields, `repeats` and the times `since` and `until` of the first and last one counted. So the number of times is `1 + repeats`. Every other event is written each time.
+Ten events can repeat many times for one cause: `report.failed`, `login.refused`, `request.failed`, `server.problem`, `run.state_failed`, `run.overview_failed`, `schedule.state_failed`, `ui.error`, `ui.request_failed` and `ui.notice`. The first record is written at once. More of the same within ten minutes are counted instead: the same event, run, step, schedule, `err` and the fields that name the cause (`address`, `method`, `path`, `status`, `file`). After ten minutes, or when NightAgent stops, one more record follows with the latest fields, `repeats` and the times `since` and `until` of the first and last one counted. So the number of times is `1 + repeats`. Every other event is written each time.
 
 ## What is hidden, and what cannot be
 

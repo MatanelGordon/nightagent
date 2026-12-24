@@ -4,14 +4,126 @@ The shipped `nightagent.example.yaml` lists and comments every option. Open Sett
 
 Every YAML key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`. For example, set `NIGHTAGENT_SERVER_PORT=9080`. List environment variables accept YAML or JSON arrays such as `["Sunday","Monday"]`. Values are used in this order, highest priority first.
 
-1. `VLLM_URL`, `VLLM_MODEL`, or `VLLM_TOKEN` for their corresponding report settings.
-2. `NIGHTAGENT_*`.
+1. `VLLM_URL`, `VLLM_MODEL`, or `VLLM_TOKEN` for their corresponding built-in model settings.
+2. `NIGHTAGENT_MODEL_<ID>_<FIELD>` for a model field, then other `NIGHTAGENT_*` variables.
 3. YAML file.
 4. Built-in defaults.
 
 The Settings page has a tab for each section of the YAML file, and an "i" next to each setting that explains it. **Save settings** saves the changes in all tabs.
 
-The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. Run now starts immediately and uses the next occurrence of each configured cutoff time. Running processes keep the configuration they started with.
+The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. On the Settings page, **Schedule** shows **Runs on** as seven weekday buttons, Sunday first, with the quick choices Every day, Sun-Thu, Weekdays and Weekend, and shows **Start**, **Stop after** and the budget **Cutoff** as time inputs, so a phone opens its own time picker (the display follows the device's 12 or 24-hour setting, the saved value is always `HH:MM`). **Stop after** and **Cutoff** may be cleared, which means none is set. After **Stop after** the page shows a **+1** when the stop is on the day after the start, with the length of the window. The values are saved as before: `days` is a list of English weekday names, and `stop_after` is plain `HH:MM`. With no day picked, there is no nightly run. Run now starts immediately and uses the next occurrence of each configured cutoff time. Running processes keep the configuration they started with.
+
+## Sources
+
+The optional top-level `sources` list describes places whose Markdown prompts can be scheduled, see [Prompt sources](SOURCES.md). When the list is absent, NightAgent uses `folders.inbox` exactly as before. That implicit source has the ID `default`. You may include `default` in the list to set its display name, enabled state, priority or timeout, but its folder and scheduling behavior continue to come from `folders`.
+
+```yaml
+sources:
+  - id: default
+    name: Main inbox
+    priority: 50
+  - id: team
+    kind: folder
+    name: Team share
+    path: /mnt/team
+    inbox: waiting
+    outputs: outputs
+    schedule_by_name: false
+    snapshot: move
+    timeout: 30s
+```
+
+IDs begin with a lowercase letter, contain only lowercase letters, digits and hyphens, and are at most 32 bytes. `default` is reserved for `folders.inbox`. Other entries need a `kind`. Every source accepts these common keys:
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `name` | The source ID | Display name. |
+| `enabled` | `true` | Whether the source can be listed or scheduled. While it is off, copies of answers to it are held. |
+| `priority` | `50` | Display order, from 0 to 100, highest first. The arrows in Settings write it. Starts follow the order of this list instead. |
+| `schedule_by_name` | `false` | Whether starts collect its prompt names automatically. The default source uses `folders.schedule_by_name`. |
+| `snapshot` | empty | `move`, `keep` or `copy`; empty uses `folders.snapshot`. Read-only sources always keep prompts. |
+| `read_only` | `false` | Never change its prompts. Answers are still copied to `outputs` unless that is empty. |
+| `timeout` | `30s` | Limit for one source operation, from 5 seconds to 5 minutes. |
+
+The entry `default` takes only `name`, `enabled`, `priority` and `timeout`. Its name is **Share** unless you set another.
+
+The `folder` kind adds:
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `path` | required | Root folder. A relative path starts at the configuration folder. |
+| `inbox` | `inbox` | Folder of the waiting prompts, below `path`. |
+| `outputs` | `outputs` | Separate folder for copies of the answers, below `path`. Empty makes no copies. |
+
+NightAgent makes a missing outputs folder, but never the root or the inbox, so a missing mount stays visible as an error. Source folders cannot overlap one another or NightAgent's own share folders.
+
+The `s3` kind adds these keys. [S3 sources](SOURCES-S3.md) explains them, with the permissions a bucket needs.
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `endpoint` | empty | Address of the storage, `http` or `https` without a path. Empty is AWS in `region`. |
+| `region` | required | Region used to sign requests. |
+| `bucket` | required | Name of the bucket. |
+| `addressing` | `auto` | `path`, `virtual` or `auto`. |
+| `prefix` | empty | Root of this source in the bucket. |
+| `inbox` | `inbox/` | Prefix of the waiting prompts, below `prefix`. |
+| `outputs` | `outputs/` | Prefix for copies of the answers, below `prefix`. Empty makes no copies. |
+| `access_key_id` | empty | Access key. It and the secret may be empty only for a read-only source. |
+| `secret_access_key` | empty | Secret. |
+| `session_token` | empty | Secret. Only for temporary credentials. |
+| `ca_file` | empty | PEM file with more certificate authorities to trust. |
+| `refresh_interval` | `1m` | How long a list of waiting prompts is reused, from 10 seconds to 1 hour. |
+
+Override a source key with `NIGHTAGENT_SOURCE_<ID>_<KEY>`, in upper case and with hyphens in the ID as underscores. For example, `NIGHTAGENT_SOURCE_TEAM_ENABLED=false` and `NIGHTAGENT_SOURCE_TEAM_TIMEOUT=45s` override the example above, and `NIGHTAGENT_SOURCE_LAB_MINIO_SECRET_ACCESS_KEY` sets the secret of the source `lab-minio`. Every key in the tables above has such a variable, but not `id` and `kind`. A variable changes a source that is in the file. It cannot add one, and `path`, `region` and `bucket` must be in the file as well. `nightagent validate` fails on source variables that match no configured source or key, which catches misspellings.
+
+Secrets are left out of diagnostics, hidden in logs, and never returned in clear text by Settings or the API. Put them in the service environment when practical.
+
+Settings tests a connection before it saves it. What you write into the file by hand is only checked for its form, so run `nightagent doctor` afterwards. The file is the only place that holds your sources: see [Keep your sources when the VM is rebuilt](SOURCES.md#keep-your-sources-when-the-vm-is-rebuilt).
+
+## LLM models
+
+The optional top-level `models` list adds OpenAI-compatible endpoints. Each model can be used for **Report generation**, **Logs inquiry**, **Settings assistant**, any of them, or neither. One use belongs to at most one model. Assigning it to another model in Settings moves it and names the model it moved from.
+
+```yaml
+models:
+  - id: night-qwen
+    kind: openai
+    name: Night Qwen
+    url: http://vllm:8000
+    model: qwen/qwen3
+    token: ''
+    context_window: 64000
+    reserved_output: 4096
+    reasoning_effort: ''
+    temperature: 0.2
+    request_timeout: 2m
+    chars_per_token: 3
+    uses: [report, logs, settings]
+```
+
+IDs follow the same rule as source IDs: a lowercase letter, then lowercase letters, digits or hyphens, at most 32 bytes. `openai` is currently the only kind. It means **OpenAI-compatible endpoint** and accepts these fields:
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `name` | The model ID | Display name. |
+| `url` | required | HTTP or HTTPS server root, with or without `/v1`. |
+| `model` | required | Model ID sent in requests. |
+| `token` | empty | Bearer token. Settings masks it. |
+| `context_window` | `64000` | Total tokens available to one request. |
+| `reserved_output` | `4096` | Maximum output tokens. Must be smaller than the context window. |
+| `reasoning_effort` | empty | Empty, `none`, `minimal`, `low`, `medium`, `high` or `xhigh`. |
+| `temperature` | `0.2` | Sampling temperature from 0 through 2. |
+| `request_timeout` | `2m` | Positive limit for one HTTP request. |
+| `chars_per_token` | `3` | Estimate used when `/tokenize` is unavailable. |
+| `uses` | empty | Any of `report`, `logs` and `settings`. `settings` is the **Settings assistant**. |
+
+Override a field with `NIGHTAGENT_MODEL_<ID>_<FIELD>`, uppercasing the ID and changing its hyphens to underscores. For example, `NIGHTAGENT_MODEL_NIGHT_QWEN_TOKEN` sets the token above, and `NIGHTAGENT_MODEL_NIGHT_QWEN_USES='[report, logs]'` sets its uses. An override locks that field in Settings. It changes a model already in the file; it does not add one. `nightagent validate` refuses variables that match no configured model or field.
+
+The built-in model has the ID `default`. Its endpoint and limits remain under `report.url`, `report.model`, `report.token`, `report.context_window`, `report.reserved_output`, `report.reasoning_effort`, `report.temperature`, `report.request_timeout` and `report.chars_per_token`. `VLLM_URL`, `VLLM_MODEL`, `VLLM_TOKEN` and the corresponding `NIGHTAGENT_REPORT_*` variables still override them. It appears in **LLM models** only when `report.url` is set.
+
+An optional entry for `default` may contain only `id`, `name` and `uses`. When it has no `uses`, the built-in model takes every use that no other model names. `uses: []` assigns it none. This is the compatibility rule: a settings file with the old `report.*` fields and no `models` list keeps using that endpoint for Report generation, Logs inquiry and the Settings assistant without edits.
+
+Settings tests a new or changed URL, model ID or token before saving it. Limits and uses can change without another connection test. A token from the environment can go only to a URL that is unchanged or also set by the environment.
 
 ## Choose a harness
 
@@ -114,7 +226,7 @@ Two settings control the compatibility and join behavior:
 
 In `{answers}`, each parent gets a section that names its chain and prompt, in the order of the parents. A missing answer is marked as missing. An answer longer than 16 KiB, or a note that would pass 64 KiB, is cut, and the cut answer links to its saved result.
 
-`folders.schedule_by_name` deliberately defaults to true when an existing configuration lacks it, so an upgrade never silently stops running the inbox. The shipped example configurations set it to false for fresh installs. Keep it true until you have a scheduling client you intend to use. Changing it in Settings applies at the next start without a restart. The environment names are `NIGHTAGENT_FOLDERS_SCHEDULE_BY_NAME` and `NIGHTAGENT_HARNESS_JOIN_NOTE`.
+`folders.schedule_by_name` deliberately defaults to true when an existing configuration lacks it, so an upgrade never silently stops running the inbox. The shipped example configurations set it to false for fresh installs. Turn it off once you schedule waiting files on the Prompts page or through the API. Changing it in Settings applies at the next start without a restart. The environment names are `NIGHTAGENT_FOLDERS_SCHEDULE_BY_NAME` and `NIGHTAGENT_HARNESS_JOIN_NOTE`.
 
 When scheduling by name is on, the default name layout is `<step>[chain][-slug].md`. For example, `1a-review.md` and `2a-test.md` run sequentially, while `1b-docs.md` runs in its own chain. Files such as `notes.md` are listed as ignored. A duplicate numeric position in a chain blocks the run. Number exchanges preserve file content, slug, and chain suffix. When scheduling by name is off, any safe name ending in `.md` may wait in the inbox. `folders.snapshot` applies only to sources that schedule by name. Share folders should be on a filesystem that supports advisory locking, atomic rename, hard links (for putting a prompt back), and file synchronization.
 
@@ -252,6 +364,25 @@ A script gets 5 seconds, 64 MiB of JavaScript heap and 64 KiB of output. It runs
 
 NightAgent uses the `node` on the `PATH` of the service. If none works there, the installer adds Node 24 from the release as `nightagent-node` next to NightAgent, with no network. It removes that copy when you install again on a host that has a working Node. Any recent version works, but `import` needs Node 22.7 or newer, and a syntax error in a script that uses `import` may only show when you preview or enable the schedule.
 
+## Settings assistant
+
+The Settings page has a **Settings assistant** panel. The owner writes in plain words what the settings should do, for example "Run every weekday from 10pm to 6am and retry 3 times", and the assistant proposes values. **Apply to form** puts the chosen ones into the form as unsaved edits, and **Save** is still the owner's. The assistant never saves anything. Its API is described in [API](API.md#settings-assistant).
+
+It calls the model that **Settings assistant** names in [LLM models](#llm-models). That use belongs to the built-in model when no other model takes it, so it works with the model of the reports and the Logs inquiry and needs no more setup. It uses that model's address, token, timeout, reasoning effort and context window, and asks for at most `min(reserved_output, 4096)` tokens. The assistant is off, and says so, while no model has the use.
+
+The section `assistant` holds its instructions:
+
+| Setting | Default | Allowed | Effect |
+| --- | --- | --- | --- |
+| `template` | `templates/settings_assistant.txt` | path | The shipped instructions. A relative path starts at the folder of the configuration file. |
+| `prompt` | empty | up to 20,000 characters | The owner's own instructions. When it is not empty, it is used instead of the file. Empty means the file. |
+
+Edit them on the **Settings assistant** tab of Settings, where **Reset to default** empties `prompt`. The shipped instructions say that the model only proposes changes, must answer with one JSON object `{"changes":[{"key":…,"value":…,"reason":…}],"note":…}`, may use only the keys of the schema it is given, must keep each value in its stored form (the weekday names of `schedule.days`, the 24-hour `HH:MM` of `schedule.start` and `schedule.stop_after`, where an earlier `stop_after` means the next day), must ask in `note` when the request is ambiguous, and must never write a secret. Keep the JSON form in your own instructions, or the assistant cannot read the answer.
+
+It may change `schedule.*`, `budget.*` apart from the patterns, `chains.max_parallel_chains` and `chains.branch_pattern`, `harness.model` and `harness.timeout`, `report.parallel` and `report.retry_interval`, `logs.*` apart from the template, `recurring.enabled` and `recurring.scan_interval`, `folders.snapshot`, `folders.run_id_format` and `folders.schedule_by_name`, `history.keep_days` and `files.*`. It does not touch secrets, the listener, the login, the base path, folder paths, commands, regular expressions, file names, the model connection, `recurring.scripts_enabled` or its own instructions, and not a setting that an environment variable holds. It lists what it was asked for and did not change, with the reason. Each proposed value passes the same check as Save.
+
+Saving from Settings writes the section `assistant`, which releases before the assistant refuse. Remove it before you go back to such a release.
+
 ## Logs
 
 The section `logs` sets how much NightAgent records about its own work and how long it keeps it. The records are JSON lines in `folders.logs`, which is `logs` inside the share unless you give a full path. NightAgent makes that folder itself, and a missing or unusable log folder never stops the service: `doctor` reports it as `logs writable`, and `diagnostics` lists it with the other folders. A changed folder takes effect at restart. The settings below apply at once, without a restart. One MB is 1,048,576 bytes.
@@ -264,11 +395,11 @@ The section `logs` sets how much NightAgent records about its own work and how l
 | `total_mb` | `200` | at least twice `file_mb`, at most 1,048,576 (1 TB) | When all log files together are larger, the oldest are removed. |
 | `step_max_mb` | `200` | 0 to 10000 | The most that is kept of the output of one attempt. The step goes on after that. `0` means no limit. |
 | `step_keep_days` | `7` | 0 to 3650 | Removes the output of steps this many days after their run. Answers and reports stay. `0` keeps it. |
-| `chat_context` | `16000` | 8000 to 32000 | The most tokens one call to the model may use in the chat of the Logs page, including the reply. Never more than `report.context_window`: the smaller of the two counts, and below 8,000 the chat is off and says why. |
+| `chat_context` | `16000` | 8000 to 32000 | The most tokens one call to the Logs inquiry model may use, including the reply. Never more than that model's context window; below 8,000 the chat is off and says why. |
 | `chat_rounds` | `8` | 1 to 12 | How many lookups the model may do for one question before it must answer. One question never makes more than 16 calls. |
 | `chat_template` | `templates/logs-chat.txt` | path | The instructions for the chat. A relative path starts at the folder of the configuration file. Keep the words in braces; without one of them the chat is off and says which. |
 
-The chat settings are compared with `report.context_window` only when the chat is used, so a settings file that was valid before stays valid.
+The chat setting is compared with the Logs inquiry model's context window only when the chat is used, so a settings file that was valid before stays valid.
 
 Releases before the log, such as 0.1.1, do not know the section `logs` or the setting `folders.logs`, and refuse a settings file that has either. Saving from Settings writes both, and also the section `recurring` and `folders.scheduled`, which those releases refuse too. Remove all four before you go back to such a release.
 
@@ -296,8 +427,10 @@ The harness starts with the service's environment and three more variables: `NIG
 
 A saved session gets the text of `harness.continue_prompt` as its `{prompt}`. A missing session triggers a fresh attempt. NightAgent knows the messages of the four harnesses, and `budget.lost_session_pattern` adds yours.
 
-The summarizer JSON schema uses `title`, `tldr`, `decisions` with `what` and `why`, `needs_attention`, `left_undone`, and `notes`. The Go HTML template receives run metadata, step state, a timeline, the validated summary, and report links. HTML is escaped by Go's template package. Template edits influence new or regenerated reports.
+The summarizer JSON schema uses `title`, `tldr`, `decisions` with `what` and `why`, `needs_attention`, `left_undone`, and `notes`. Every model prompt starts with a block written by NightAgent that gives the authoritative step status, attempts and waits. The session labels stderr and output from earlier attempts as context. For a done step, NightAgent removes a `needs_attention` entry only when it repeats a stderr line; approvals and human checks remain.
+
+The Go HTML template receives run metadata, step state, a timeline, the validated summary, and report links. The report headline comes from the saved step status, not from the model. Its `duration` function formats a Go duration as the site does, such as `4.8 s` or `1 min 12 s`; older templates that do not call the function still work. HTML is escaped by Go's template package. Template edits influence new or regenerated reports.
 
 Short reports go directly to the final JSON prompt. Longer transcripts use the map and reduce templates. The renderer supplies the report layout and timeline, removes fenced patches from the model input, and links GitHub PRs mentioned in the final result. The report shows provider token counts and cost when available.
 
-For an authorized OpenRouter test, use `VLLM_URL=https://openrouter.ai/api/v1` and an OpenRouter model ID. Set `report.reasoning_effort: none` if the model supports it and you want to reserve the output budget for the summary. The example leaves this setting empty for internal vLLM deployments.
+For an authorized OpenRouter test, add an `openai` model with `url: https://openrouter.ai/api/v1`, or keep using `VLLM_URL` for the built-in model. Set `reasoning_effort: none` if the model supports it and you want to reserve the output budget for the summary. The example leaves it empty for internal vLLM deployments.

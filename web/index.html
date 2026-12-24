@@ -1,59 +1,14 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0e1022">
-<title>NightAgent</title>
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="logs.css">
-<link rel="stylesheet" href="logs-list.css">
-<link rel="stylesheet" href="logs-sql.css">
-<link rel="stylesheet" href="logs-chat.css">
-<script defer src="settings-help.js"></script>
-<script defer src="schedules.js"></script>
-<script defer src="settings.js"></script>
-<script defer src="logs-db-parts.js"></script>
-<script defer src="logs-db.js"></script>
-<script defer src="logs.js"></script>
-<script defer src="logs-list-common.js"></script>
-<script defer src="logs-range.js"></script>
-<script defer src="logs-range-tools.js"></script>
-<script defer src="logs-list-filters.js"></script>
-<script defer src="logs-list-details.js"></script>
-<script defer src="logs-list.js"></script>
-<script defer src="logs-sqlite.js"></script>
-<script defer src="logs-sql.js"></script>
-<script defer src="logs-chat-budget.js"></script>
-<script defer src="logs-chat-render.js"></script>
-<script defer src="logs-chat-loop.js"></script>
-<script defer src="logs-chat.js"></script>
-<script defer src="app.js"></script>
-</head>
-<body>
-<a class="skip-link" href="#content">Skip to content</a>
-<div class="shell">
-  <aside class="sidebar">
-    <a class="brand" href="#tonight"><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/></svg></span>NightAgent</a>
-    <nav aria-label="Main navigation">
-      <a href="#tonight" data-page="tonight"><span data-icon="tonight"></span>Tonight</a>
-      <a href="#runs" data-page="runs"><span data-icon="runs"></span>Runs</a>
-      <a href="#prompts" data-page="prompts"><span data-icon="prompts"></span>Prompts</a>
-      <a href="#schedules" data-page="schedules"><span data-icon="clock"></span>Schedules</a>
-      <a href="#responses" data-page="responses"><span data-icon="responses"></span>Responses</a>
-      <a href="#logs" data-page="logs"><span data-icon="logs"></span>Logs</a>
-      <a href="#settings" data-page="settings"><span data-icon="settings"></span>Settings</a>
-    </nav>
-    <div class="service"><i></i><span id="service-status">Connecting</span></div>
-  </aside>
-  <main id="content" tabindex="-1">
-    <div class="topbar"><div id="crumb">Tonight</div><div id="zone"></div></div>
-    <div class="workspace">
-      <div id="page"></div>
-    </div>
-  </main>
-</div>
-<div id="notice" role="status" hidden><span></span><button type="button" aria-label="Dismiss message">×</button></div>
-</body>
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0e1022">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <title>NightAgent</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
 </html>

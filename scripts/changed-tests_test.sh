@@ -157,6 +157,26 @@ grep -q 'func:orphan in orphan_test.go reaches no test' "$work/orphan-error"
 sed 's/return 2/return 1/' "$work/orphan_test.go" >"$work/orphan-restored"
 mv "$work/orphan-restored" "$work/orphan_test.go"
 
+cat >"$work/double_test.go" <<'EOF'
+package main
+var kinds []string
+func newDouble() string { return "double" }
+func init() { kinds = append(kinds, newDouble()) }
+EOF
+cat >"$work/uses_double_test.go" <<'EOF'
+package main
+import "testing"
+func TestDouble(t *testing.T) { _ = newDouble() }
+EOF
+commit_repo init-base
+sed 's/append(kinds, newDouble())/append(kinds, newDouble(), "two")/' "$work/double_test.go" >"$work/double-changed"
+mv "$work/double-changed" "$work/double_test.go"
+if [ "$(cd "$work" && sh scripts/changed-tests.sh HEAD 2>"$work/init-error")" != TestDouble ]; then
+  echo "changed-tests did not follow the names in an init function" >&2
+  exit 1
+fi
+grep -q 'fallback for func:init in double_test.go: selecting the tests of the names in it' "$work/init-error"
+
 cat >"$work/variant_race_test.go" <<'EOF'
 //go:build race
 

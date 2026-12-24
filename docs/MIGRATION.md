@@ -6,7 +6,7 @@ NightAgent is a systemd service that runs Markdown prompts overnight through a c
 
 **The goal:** the new binary is running, every setting, prompt, run and report is still there, and the harness answers a test prompt.
 
-**The name trap:** three zips are called `nightagent-0.1.1.zip` and their binaries print `NightAgent 0.1.1`: the old one (saves its command under `claude:`), the middle one (has `harness:`, but its installer is the old one) and the last one (has the new installer, but not the log). The new release is `nightagent-0.2.0.zip`, and its binary prints `NightAgent 0.2.0`. A file can be renamed, so never tell the zips apart by their name. Step 1 has a command that tells them apart by content, and step 3 tells which release is installed.
+**The name trap:** three zips are called `nightagent-0.1.1.zip` and their binaries print `NightAgent 0.1.1`: the old one (saves its command under `claude:`), the middle one (has `harness:`, but its installer is the old one) and the last one (has the new installer, but not the log). The new production release is `nightagent-0.2.0.zip`, and its binary prints `NightAgent 0.2.0`. `nightagent-0.2.0-dev.zip` is the larger offline development archive; do not use it for this migration. A file can be renamed, so never tell the zips apart by their name. Step 1 has a command that tells them apart by content, and step 3 tells which release is installed.
 
 ## Rules
 
@@ -66,11 +66,11 @@ for path in sys.argv[1:]:
         known = 'nightagent.example.yaml' in names and 'install.sh' in names
         text = bundle.read('nightagent.example.yaml') if known else b''
         installer = bundle.read('install.sh') if known else b''
-    print('NEW' if b'\nlogs:' in text else 'last' if b'--import-claude' in installer else 'middle' if b'\nharness:' in text else 'old' if known else 'not NightAgent', path)
+    print('DEV' if 'src/web/package.json' in names else 'NEW' if b'\nlogs:' in text else 'last' if b'--import-claude' in installer else 'middle' if b'\nharness:' in text else 'old' if known else 'not NightAgent', path)
 EOF
 ```
 
-`NEW` is 0.2.0, the release to install. Its example settings have the `logs:` section. `old`, `middle` and `last` are the three 0.1.1 zips. `middle` has the `harness:` section but the old installer. `last` is the 0.1.1 that `main` ships in `release/`: it has the new installer, but not the log. Do not install any of these three. If there is no `NEW` zip, ask the user to copy `nightagent-0.2.0.zip` to the VM. On RHEL without `python3`, use `/usr/libexec/platform-python`.
+`NEW` is the 0.2.0 production release to install. Its example settings have the `logs:` section. `DEV` is the development archive; keep it for source work, not this migration. `old`, `middle` and `last` are the three 0.1.1 zips. `middle` has the `harness:` section but the old installer. `last` is the 0.1.1 that `main` ships in `release/`: it has the new installer, but not the log. Do not install any of these four. If there is no `NEW` zip, ask the user to copy `nightagent-0.2.0.zip` to the VM. On RHEL without `python3`, use `/usr/libexec/platform-python`.
 
 ### 2. Create three helpers
 
@@ -697,7 +697,7 @@ EOF
 
 **`exec: "claude": executable file not found in $PATH`**. The service only searches `/usr/local/bin`, `/usr/bin` and `/bin`, or the `PATH` in `nightagent.env` if there is one. It does not use yours. Put the full path in `harness.command`, or link the program into `/usr/local/bin`. A Node program that cannot find `node` fails the same way.
 
-**`stat /home/someone/.local/bin/claude: permission denied`**. The program is in a person's home folder, which the `nightagent` user cannot enter. Install it somewhere shared, such as `/usr/local` or `/opt`. Do not open up the home folder.
+**`stat /home/night/.local/bin/claude: permission denied`**. The program is in a person's home folder, which the `nightagent` user cannot enter. Install it somewhere shared, such as `/usr/local` or `/opt`. Do not open up the home folder.
 
 **`Not logged in · Please run /login`**. The `nightagent` user is not signed in. Your own sign-in does not count. Either the provider variables are missing from `nightagent.env`, or the user has to sign in as that account in their own terminal: `sudo -u nightagent -H claude`, with the full path if needed. Test with `as-service` or the `api` helper, never from your own account.
 
@@ -733,7 +733,7 @@ EOF
 
 **`fatal: detected dubious ownership in repository`**. The repository belongs to another user than `nightagent`. Give the service account access to it, or ask the user whether to add the folder to that account's Git `safe.directory`.
 
-**Last night's run never started.** Look in the log around the start time for `schedule.triggered`, then `run.nothing_to_start` (the inbox was empty) or `run.not_started` (another run was still active, or a prompt is wrong), which give the reason. `schedule.missed` means the service was down in the minute when the run should have started. The user can start it from the web page. `sudo journalctl -u nightagent --since yesterday -o cat | grep -E 'schedule\.|run\.n'` shows them.
+**Last night's run never started.** Look in the log around the start time for `schedule.triggered`, then `run.nothing_to_start` (the inbox was empty) or `run.not_started` (another run was still active, or a prompt is wrong), which give the reason. `schedule.missed` means the service was down in the minute when the run should have started, or stopped while the run waited to start. The user can start it from the web page. `sudo journalctl -u nightagent --since yesterday -o cat | grep -E 'schedule\.|run\.n'` shows them.
 
 **`ERROR log.write_failed`** in the journal. The service cannot write its log folder, usually `share/logs`, because of its owner, a full disk or a mount that refuses it. The runs go on and the records stay in the journal. Give the folder to the service account like the rest of the share. Within ten seconds `log.write_resumed` says how many records are only in the journal.
 
@@ -753,3 +753,24 @@ The steps and the rollback were run on Ubuntu 24.04 on arm64 with a stand-in har
 - **RHEL 8 and x86_64.** The commands were checked with the RHEL 8 versions of the shell tools, but not with its systemd.
 - **A share on a network mount.** See "The installer stopped halfway" above.
 - **Coming from 0.1.0.** The steps should be the same, because the installer adds the templates that 0.1.1 introduced.
+
+## Go back to a release without sources
+
+This is for a later step back, from a release with [prompt sources](SOURCES.md) to 0.2.0 or another release that does not know them. Such a release refuses to start with `sources` in `nightagent.yaml`. After 0.1.1, the [roll back](#roll-back) above restores the old file, but steps 1 to 3 here still apply.
+
+Do steps 1 to 3 while the release with sources still runs:
+
+1. Let the runs end, and wait until no copies are waiting: `copies_waiting` and `publishing` are 0 for every source in `GET /api/sources`. A copy that still waits is not made by the older release. The answers themselves are safe in `share/results`.
+2. Empty the queue of prompts from sources: let them run, or remove them. An older release with a queue may refuse the new fields in `results/.queue`, and one without a queue ignores it.
+3. Prompts that wait in a source stay there and do not run. Copy those you need into the inbox.
+4. Stop the service. Save a private copy of the settings; it can hold keys:
+
+   ```sh
+   sudo systemctl stop nightagent
+   sudo cp -p /opt/nightagent/config/nightagent.yaml /opt/nightagent/config/nightagent.yaml.with-sources
+   ```
+
+5. Remove the whole `sources` list from `nightagent.yaml`, and every `NIGHTAGENT_SOURCE_*` line from `nightagent.env`.
+6. Follow [Go back to an earlier release](OPERATIONS.md#go-back-to-an-earlier-release) for the other settings the older release refuses. Then install it, run its `validate`, and start the service.
+
+`results/.instance` and `results/.sources/` can stay: older releases ignore them. When you update again, put the `sources` list and the variables back, then delete the copy. Keep `results/.sources/` for that, or a prompt that ran but could not be removed from a source runs again.

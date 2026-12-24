@@ -2,58 +2,156 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Summary.Title}} · NightAgent</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>{{headline .Step.Status}} · {{.Step.Name}} · NightAgent</title>
 <style>
 {{.Font}}
-:root{color-scheme:light;font-family:Inter,system-ui,sans-serif;background:#f3f4f8;color:#171a33;--muted:#565c76;--line:#dadde9;--brand:#5544a9}
-*{box-sizing:border-box}body{margin:0}main{max-width:1130px;margin:auto;padding:32px 24px 48px}
-.masthead,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}.masthead{margin-bottom:18px;color:var(--muted);font-size:.83rem}.brand{font-weight:800;color:var(--brand)}
-.hero{background:#171833;color:#f9f9ff;border-radius:18px;padding:clamp(23px,5vw,48px);border-left:5px solid #e4b752;margin-bottom:20px}.kicker{text-transform:uppercase;letter-spacing:.13em;color:#f6cc79;font-size:.72rem;font-weight:750}
-h1{font-size:clamp(1.9rem,4vw,3.35rem);letter-spacing:-.05em;line-height:1.12;margin:10px 0 14px;overflow-wrap:anywhere}.hero p{max-width:68ch;color:#e3e3f3;margin:0}
-h2{font-size:1.05rem;margin:0 0 14px;letter-spacing:-.02em}h3{font-size:.9rem;margin:16px 0 6px}
-p,li,dd{font-size:.9rem;line-height:1.58;overflow-wrap:anywhere}p{white-space:pre-wrap;margin:8px 0}
-.layout{display:grid;grid-template-columns:minmax(0,1fr) 264px;gap:16px;align-items:start}.cards{display:grid;grid-template-columns:1fr 1fr;gap:14px}.panel{background:#fff;border:1px solid var(--line);border-radius:13px;padding:20px;margin-bottom:14px}.attention{background:#fff7e8;border-color:#eedbb3}
-.timeline{display:flex;height:14px;background:#dbe0ef;border-radius:8px;overflow:hidden;margin:9px 0}.work{background:#6252cd}.wait{background:repeating-linear-gradient(135deg,#a96012 0 4px,#ffd594 4px 9px)}.idle{background:#c8cde0}
-.legend,.small{font-size:.77rem;color:var(--muted)}.legend{display:flex;flex-wrap:wrap;gap:8px 16px}.legend span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--swatch);margin-right:5px}.working{--swatch:#6252cd}.budget{--swatch:#b86e17}.queued{--swatch:#8d94b1}
-.metrics{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.metric{background:#f0eff8;border-radius:8px;padding:7px 10px;font-size:.8rem}.metric strong{font-variant-numeric:tabular-nums}
-ul{margin:0;padding-left:18px}li+li{margin-top:7px}.decision+.decision{border-top:1px solid var(--line);padding-top:9px;margin-top:9px}.decision p{margin-bottom:0}
-dl{margin:0 0 15px}dt{font-size:.74rem;color:var(--muted);margin-top:10px}dd{margin:3px 0}.actions{display:grid;gap:7px}.actions a,.pr{border:1px solid #d7d4ee;border-radius:8px;padding:8px 10px;color:#46358d;text-decoration:none;font-weight:700;font-size:.8rem;overflow-wrap:anywhere}.pr{display:block;margin-top:7px;background:#f1efff}.actions a:hover,.pr:hover{text-decoration:underline}a:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
-footer{border-top:1px solid var(--line);padding-top:12px;color:var(--muted);font-size:.76rem;overflow-wrap:anywhere}
-@media(max-width:720px){main{padding:18px 13px 30px}.layout,.cards{grid-template-columns:1fr}.panel{padding:16px}}
+:root{color-scheme:dark;--ink-950:#090b18;--ink-900:#0e1022;--ink-850:#11142b;--ink-800:#161936;--ink-700:#1d2143;--line:#2b3055;--line-strong:#3a416c;--fg:#ecedf6;--muted:#a3a7c7;--faint:#6f74a0;--accent:#f2b84b;--accent-hi:#ffcd70;--accent-ink:#1a1722;--info:#9b9fff;--ok:#4fd18b;--bad:#ffa1a9;--warn:#ffd37d;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:var(--ink-900);color:var(--fg)}
+*{box-sizing:border-box}
+html,body{max-width:100%;margin:0;overflow-x:clip;background:var(--ink-900);color:var(--fg)}
+body{min-height:100vh;font-size:13px;line-height:1.45;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:3px}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+p,h1,h2,h3,dl,dd,ol,ul{margin:0}
+p,li,dd,a{overflow-wrap:anywhere}
+.mono{font-family:"JetBrains Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.band{position:relative;overflow:hidden;border-bottom:1px solid var(--line);background:var(--ink-950)}
+.band::before{position:absolute;inset:0;content:"";pointer-events:none;background-image:linear-gradient(to right,rgba(43,48,85,.48) 1px,transparent 1px),linear-gradient(to bottom,rgba(43,48,85,.48) 1px,transparent 1px);background-position:-1px -1px;background-size:24px 24px;mask-image:linear-gradient(to bottom,#000 8%,transparent 92%)}
+.band-inner,.document{position:relative;width:min(100%,1000px);margin:0 auto;padding-right:32px;padding-left:32px}
+.band-inner{padding-top:12px;padding-bottom:44px}
+.nav{display:flex;min-height:44px;align-items:center;justify-content:space-between;gap:16px}
+.brand{display:inline-flex;min-height:44px;align-items:center;gap:10px;font-family:"Space Grotesk",Inter,ui-sans-serif,sans-serif;font-size:15px;font-weight:800;letter-spacing:-.02em}
+.mark{display:grid;width:28px;height:28px;place-items:center;border:1px solid #625035;border-radius:8px;background:#2d2530;color:var(--accent)}
+.mark-icon{width:16px;height:16px;fill:currentColor}
+.report-label{font-size:11px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+.nav-actions,.actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.button{display:inline-flex;min-height:32px;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:6px;padding:6px 10px;color:var(--muted);font-size:12.5px;font-weight:600}
+.button:hover{border-color:var(--line-strong);background:var(--ink-700);color:var(--fg);text-decoration:none}
+.hero{display:grid;grid-template-columns:160px minmax(0,1fr);gap:48px;margin-top:40px}
+.stamp{padding-top:3px;font-size:11px;line-height:1.8;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+.stamp strong{display:block;color:var(--muted);font-weight:500}
+.hero-copy{min-width:0;max-width:68ch}
+.state{display:flex;flex-wrap:wrap;align-items:center;gap:7px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.dot{width:6px;height:6px;flex:none;border-radius:50%;background:var(--faint)}
+.state.done .dot{background:var(--ok)}.state.done .state-word{color:var(--ok)}
+.state.failed .dot{background:var(--bad)}.state.failed .state-word{color:var(--bad)}
+.state.running .dot{background:var(--info)}.state.running .state-word{color:var(--info)}
+.state.waiting_for_budget .dot{background:var(--warn)}.state.waiting_for_budget .state-word{color:var(--warn)}
+.state.canceled .dot{background:var(--muted)}
+.hero h1{margin-top:12px;font-family:"Space Grotesk",Inter,ui-sans-serif,sans-serif;font-size:clamp(24px,4vw,34px);line-height:1.12;font-weight:800;letter-spacing:-.035em;overflow-wrap:anywhere}
+.prompt{margin-top:8px;color:var(--muted);font-size:14px}
+.meta{display:flex;flex-wrap:wrap;gap:2px 8px;margin-top:24px;font-size:11.5px;line-height:1.9;letter-spacing:.04em;color:var(--faint)}
+.meta strong{color:var(--fg);font-weight:500}.sep{color:var(--line-strong)}
+.accent-rule{height:1px;margin-top:12px;background:var(--accent)}
+.document{padding-bottom:80px}
+.section{display:grid;grid-template-columns:160px minmax(0,1fr);gap:48px;padding:32px 0;border-top:1px solid rgba(43,48,85,.7)}
+.section:first-child{padding-top:36px;border-top:0}
+.section-title{padding-top:3px;font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+.section-content{min-width:0;max-width:68ch}
+.summary{border-left:2px solid var(--accent);border-radius:0 8px 8px 0;background:var(--ink-800);padding:16px 20px;font-size:15px;line-height:1.7}
+.summary h3{font-size:14px;font-weight:650}.summary h3+p{margin-top:5px}
+.timeline{display:flex;height:12px;overflow:hidden;border-radius:999px;background:var(--ink-700)}
+.timeline span{display:block;height:100%;min-width:1px}
+.timeline .work{background:var(--info)}.timeline .wait{background:repeating-linear-gradient(135deg,#8f682d 0 4px,var(--warn) 4px 8px)}.timeline .idle{background:var(--line-strong)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:10px;color:var(--faint);font-size:12px}
+.legend span::before{display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:2px;background:var(--line-strong);content:""}
+.legend .working::before{background:var(--info)}.legend .budget::before{background:var(--warn)}
+.metrics{display:flex;flex-wrap:wrap;gap:16px;margin-top:20px;padding-top:14px;border-top:1px solid rgba(43,48,85,.7);color:var(--muted);font-size:12.5px}
+.metrics strong{color:var(--fg);font-weight:600}
+.entries{list-style:none;padding:0;border-top:1px solid rgba(43,48,85,.7)}
+.entry{padding:17px 0;border-bottom:1px solid rgba(43,48,85,.7)}
+.entry:last-child{border-bottom:0}
+.entry h3{font-size:14px;font-weight:650}.entry p{margin-top:6px;color:var(--muted);font-size:14px;line-height:1.7;white-space:pre-wrap}
+.eyebrow{display:flex;align-items:center;gap:7px;margin-bottom:6px;color:var(--accent);font-size:10.5px;font-weight:650;letter-spacing:.12em;text-transform:uppercase}
+.eyebrow.attention{color:var(--bad)}.eyebrow.open{margin-top:20px;color:var(--warn)}
+.ordered{list-style:none;padding:0;counter-reset:item}
+.ordered li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:0;padding:8px 0;color:var(--fg);font-size:14px;line-height:1.7;counter-increment:item}
+.ordered li::before{content:counter(item,decimal-leading-zero);color:var(--accent);font-family:ui-monospace,"SFMono-Regular",Menlo,monospace;font-size:12px}
+.notes{white-space:pre-wrap;color:var(--muted);font-size:14px;line-height:1.7}
+.links{display:grid;gap:8px}
+.link-row{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid rgba(43,48,85,.7);color:var(--info);font-size:12.5px}
+.link-row:last-child{border-bottom:0}.link-row::after{content:"↗";flex:none;color:var(--faint)}
+.details{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 24px;font-size:12.5px}
+.details dt{color:var(--faint)}.details dd{min-width:0;color:var(--muted)}.details dd strong{color:var(--fg);font-weight:500}
+.source-note{margin-top:22px;color:var(--faint);font-size:12px;line-height:1.6}
+.actions{margin-top:22px}.actions .button{color:var(--fg)}
+.footer{display:flex;flex-wrap:wrap;gap:5px 8px;padding:18px 0 0;border-top:1px solid var(--line);color:var(--faint);font-size:11.5px;line-height:1.7}
+@media(max-width:1099px){.hero,.section{grid-template-columns:1fr;gap:12px}.stamp{display:none}.section-title{padding-top:0}.section-content{max-width:68ch}.hero{margin-top:30px}}
+@media(max-width:619px){.band-inner,.document{padding-right:16px;padding-left:16px}.band-inner{padding-bottom:32px}.nav{align-items:flex-start}.report-label{display:none}.nav-actions{justify-content:flex-end}.button{min-height:44px;padding:8px 11px}.hero{margin-top:24px}.hero h1{font-size:24px}.meta{margin-top:20px}.section{padding:26px 0}.section:first-child{padding-top:28px}.summary{padding:14px 16px;font-size:14px}.details{grid-template-columns:1fr;gap:2px}.details dd{margin-bottom:9px}.link-row{align-items:flex-start}.footer{padding-bottom:max(8px,env(safe-area-inset-bottom))}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
 </style>
 </head>
 <body>
-<main>
-  <div class="masthead"><span class="brand">NightAgent</span><span>Morning report · {{.Run}}</span></div>
-  <header class="hero"><div class="kicker">Run summary</div><h1>{{.Summary.Title}}</h1><p>{{.Summary.TLDR}}</p></header>
-  <div class="layout">
-    <div>
-      <section class="panel">
-        <h2>Execution timeline</h2>
-        {{if .Timeline}}
-        <div class="timeline" aria-label="Execution timeline">{{range .Timeline}}<div class="{{.Class}}" style="width:{{printf "%.4f" .Width}}%" role="img" aria-label="{{.Label}}" title="{{.Label}}"></div>{{end}}</div>
-        <div class="legend"><span class="working">Working</span><span class="budget">Budget wait</span><span class="queued">Queued</span></div>
-        {{else}}<p class="small">No execution intervals recorded.</p>{{end}}
-        <div class="metrics"><span class="metric"><strong>{{.Step.Attempts}}</strong> {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}}</span><span class="metric"><strong>{{.Step.Waits}}</strong> {{if eq .Step.Waits 1}}budget wait{{else}}budget waits{{end}}</span></div>
-      </section>
-      {{if .PullRequests}}<section class="panel"><h2>Pull requests in the final output</h2>{{range .PullRequests}}<a class="pr" href="{{.}}">{{.}}</a>{{end}}</section>{{end}}
-      <div class="cards">
-        {{if .Summary.Decisions}}<section class="panel"><h2>Decisions</h2>{{range .Summary.Decisions}}<div class="decision"><strong>{{.What}}</strong><p>{{.Why}}</p></div>{{end}}</section>{{end}}
-        {{if or .Summary.NeedsAttention .Summary.LeftUndone}}<section class="panel attention"><h2>Follow-up</h2>
-          {{if .Summary.NeedsAttention}}<h3>Needs review</h3><ul>{{range .Summary.NeedsAttention}}<li>{{.}}</li>{{end}}</ul>{{end}}
-          {{if .Summary.LeftUndone}}<h3>Still open</h3><ul>{{range .Summary.LeftUndone}}<li>{{.}}</li>{{end}}</ul>{{end}}
-        </section>{{end}}
+<header class="band">
+  <div class="band-inner">
+    <nav class="nav" aria-label="Report">
+      <div class="brand"><span class="mark" aria-hidden="true"><svg class="mark-icon" viewBox="0 0 24 24"><path d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/></svg></span><span>NightAgent</span><span class="report-label mono">/ Step report</span></div>
+      <div class="nav-actions"><a class="button" href="{{.Detail}}">Step details</a><a class="button" href="{{.Raw}}">Raw output</a></div>
+    </nav>
+    <div class="hero">
+      <div class="stamp mono">Report<strong>{{.Step.Finished.Format "02 Jan"}}</strong><strong>{{.Step.Finished.Format "15:04:05"}}</strong></div>
+      <div class="hero-copy">
+        <p class="state {{.Step.Status}} mono"><i class="dot" aria-hidden="true"></i><span class="state-word">{{label .Step.Status}}</span><span>· {{.Step.Attempts}} {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}} · {{.Step.Waits}} {{if eq .Step.Waits 1}}budget wait{{else}}budget waits{{end}}</span></p>
+        <h1>{{headline .Step.Status}}</h1>
+        <p class="prompt mono">{{.Step.Name}}</p>
+        <p class="meta mono"><span>RUN <strong>{{.Run}}</strong></span><span class="sep">·</span><span>STEP <strong>{{.Step.Slug}}</strong></span><span class="sep">·</span><span>ATTEMPT <strong>{{.Step.Attempts}}</strong></span><span class="sep">·</span><strong>{{duration (.Step.Finished.Sub .Step.Started)}}</strong><span class="sep">·</span><strong>{{.Model}}</strong></p>
+        <div class="accent-rule" aria-hidden="true"></div>
       </div>
-      {{if .Summary.Notes}}<section class="panel"><h2>Notes</h2><p>{{.Summary.Notes}}</p></section>{{end}}
     </div>
-    <aside class="panel">
-      <h2>Run details</h2>
-      <dl><dt>Prompt</dt><dd>{{.Step.Name}}</dd><dt>Status</dt><dd>{{.Step.Status}}</dd><dt>Started</dt><dd>{{.Step.Started.Format "02 Jan · 15:04 MST"}}</dd><dt>Finished</dt><dd>{{.Step.Finished.Format "02 Jan · 15:04 MST"}}</dd>{{if .Step.Branch}}<dt>Branch</dt><dd>{{.Step.Branch}}</dd>{{end}}{{if .Step.Harness}}<dt>Harness</dt><dd>{{.Step.Harness}}</dd>{{end}}{{if .Step.Session}}<dt>Session</dt><dd>{{.Step.Session}}</dd>{{end}}</dl>
-      <div class="actions"><a href="{{.Raw}}">Raw output</a><a href="{{.Rerun}}">Rerun this step</a></div>
-    </aside>
   </div>
-  <footer>NightAgent · {{.Model}} · {{.Calls}} {{if eq .Calls 1}}model call{{else}}model calls{{end}}{{if .Usage.PromptTokens}} · {{.Usage.PromptTokens}} input tokens / {{.Usage.CompletionTokens}} output tokens{{end}}{{with .Usage.CostLabel}} · USD {{.}}{{end}}</footer>
+</header>
+
+<main class="document">
+  <section class="section" aria-labelledby="what-happened">
+    <h2 class="section-title mono" id="what-happened">What happened</h2>
+    <div class="section-content summary"><h3>{{.Summary.Title}}</h3><p>{{.Summary.TLDR}}</p></div>
+  </section>
+
+  <section class="section" aria-labelledby="timeline">
+    <h2 class="section-title mono" id="timeline">Execution timeline</h2>
+    <div class="section-content">
+      {{if .Timeline}}
+      <div class="timeline" aria-label="Execution timeline">{{range .Timeline}}<span class="{{.Class}}" style="width:{{printf "%.4f" .Width}}%" role="img" aria-label="{{.Label}}" title="{{.Label}}"></span>{{end}}</div>
+      <div class="legend"><span class="working">Working</span><span class="budget">Budget wait</span><span>Queued</span></div>
+      {{else}}<p class="notes">No execution intervals recorded.</p>{{end}}
+      <div class="metrics"><span><strong>{{.Step.Attempts}}</strong> {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}}</span><span><strong>{{.Step.Waits}}</strong> {{if eq .Step.Waits 1}}budget wait{{else}}budget waits{{end}}</span><span><strong>{{duration (.Step.Finished.Sub .Step.Started)}}</strong> elapsed</span></div>
+    </div>
+  </section>
+
+  {{if .Summary.Decisions}}<section class="section" aria-labelledby="decisions">
+    <h2 class="section-title mono" id="decisions">Decisions</h2>
+    <div class="section-content"><ol class="entries">{{range .Summary.Decisions}}<li class="entry"><h3>{{.What}}</h3><p>{{.Why}}</p></li>{{end}}</ol></div>
+  </section>{{end}}
+
+  {{if .PullRequests}}<section class="section" aria-labelledby="pull-requests">
+    <h2 class="section-title mono" id="pull-requests">Pull requests in the final output</h2>
+    <div class="section-content links">{{range .PullRequests}}<a class="link-row mono" href="{{.}}" target="_blank" rel="noopener">{{.}}</a>{{end}}</div>
+  </section>{{end}}
+
+  {{if or .Summary.NeedsAttention .Summary.LeftUndone}}<section class="section" aria-labelledby="follow-up">
+    <h2 class="section-title mono" id="follow-up">Follow-up</h2>
+    <div class="section-content">
+      {{if .Summary.NeedsAttention}}<p class="eyebrow attention mono"><i class="dot" aria-hidden="true"></i>{{if eq $.Step.Status "done"}}Worth a look{{else if eq $.Step.Status "failed"}}Failure to resolve{{else}}Needs review{{end}}</p><ol class="ordered">{{range .Summary.NeedsAttention}}<li>{{.}}</li>{{end}}</ol>{{end}}
+      {{if .Summary.LeftUndone}}<p class="eyebrow open mono"><i class="dot" aria-hidden="true"></i>Still open</p><ol class="ordered">{{range .Summary.LeftUndone}}<li>{{.}}</li>{{end}}</ol>{{end}}
+    </div>
+  </section>{{end}}
+
+  {{if .Summary.Notes}}<section class="section" aria-labelledby="notes">
+    <h2 class="section-title mono" id="notes">Notes</h2><div class="section-content"><p class="notes">{{.Summary.Notes}}</p></div>
+  </section>{{end}}
+
+  <section class="section" aria-labelledby="source">
+    <h2 class="section-title mono" id="source">Source</h2>
+    <div class="section-content">
+      <dl class="details"><dt>Prompt</dt><dd><strong class="mono">{{.Step.Name}}</strong></dd><dt>Status</dt><dd>{{label .Step.Status}}</dd><dt>Started</dt><dd class="mono">{{.Step.Started.Format "02 Jan · 15:04 MST"}}</dd><dt>Finished</dt><dd class="mono">{{.Step.Finished.Format "02 Jan · 15:04 MST"}}</dd>{{if .Step.Branch}}<dt>Legacy branch</dt><dd class="mono">{{.Step.Branch}}</dd>{{end}}{{if .Step.Harness}}<dt>Harness</dt><dd class="mono">{{.Step.Harness}}</dd>{{end}}{{if .Step.Session}}<dt>Session</dt><dd class="mono">{{.Step.Session}}</dd>{{end}}</dl>
+      <p class="source-note">A local model wrote this report from the step output and log. Check anything you act on against the source.</p>
+      <div class="actions"><a class="button" href="{{.Detail}}">Step details</a><a class="button" href="{{.Raw}}">Raw output</a>{{if .Patch}}<a class="button" href="{{.Patch}}">Working diff</a>{{end}}<a class="button" href="{{.Rerun}}">Rerun this step</a></div>
+    </div>
+  </section>
+
+  <footer class="footer mono"><span>NightAgent</span><span>·</span><span>{{.Model}}</span><span>·</span><span>{{.Calls}} {{if eq .Calls 1}}model call{{else}}model calls{{end}}</span>{{if .Usage.PromptTokens}}<span>·</span><span>{{.Usage.PromptTokens}} input tokens / {{.Usage.CompletionTokens}} output tokens</span>{{end}}{{with .Usage.CostLabel}}<span>·</span><span>USD {{.}}</span>{{end}}</footer>
 </main>
 </body>
 </html>

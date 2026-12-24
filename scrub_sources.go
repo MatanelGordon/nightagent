@@ -18,6 +18,25 @@ func settingSecrets(s *settings) []string {
 			values = append(values, secret)
 		}
 	}
+	for _, config := range s.sourceList() {
+		kind, ok := sourceKindNamed(config.Kind)
+		if !ok {
+			continue
+		}
+		for _, field := range kind.Fields {
+			if !field.Secret {
+				continue
+			}
+			if secret, ok := config.Fields[field.Key].(string); ok && len(secret) >= minSettingSecret {
+				values = append(values, secret)
+			}
+		}
+	}
+	for _, model := range s.modelList() {
+		if model.ID != defaultModelID && len(model.Token) >= minSettingSecret {
+			values = append(values, model.Token)
+		}
+	}
 	return values
 }
 

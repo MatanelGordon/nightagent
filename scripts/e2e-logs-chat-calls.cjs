@@ -282,7 +282,7 @@ async function readGone(t, night) {
 // model, and the next load asks for the rest behind it instead of saying
 // "loaded already".
 async function loadPart(t, night) {
-  const page = await chatPage(t, 1440, night);
+  const page = await chatPage(t, 1440, night, {systemOnly: true});
   const source = RUN + '/' + FAILED;
   const session = night.rows.filter(row => row.ref.startsWith('s:' + source + ':'));
   const asked = [];
@@ -316,7 +316,7 @@ async function loadPart(t, night) {
 // reason, never "0 rows", and is not counted as loaded.
 async function loadFails(t, night) {
   t.allow(/status of 429/);
-  const page = await chatPage(t, 1440, night);
+  const page = await chatPage(t, 1440, night, {systemOnly: true});
   const refused = 'More than four range, download or ZIP requests run at once.';
   await page.route(url => url.pathname.endsWith('/api/logs/range') && url.searchParams.getAll('step').length > 0, route => route.fulfill({status: 429, json: {error: refused}}));
   const bodies = [];
@@ -340,7 +340,7 @@ async function twoTabs(t, width, night) {
   const first = await chatPage(t, width, night);
   const second = await chatPage(t, width, night);
   await ask(first, 'SLOW, take your time', {wait: false});
-  await first.waitForFunction(() => document.querySelector('.chat-step summary')?.textContent.startsWith('Looked over'));
+  await first.waitForFunction(() => document.querySelector('.chat-step summary span:last-child')?.textContent.startsWith('Looked over'));
   await sleep(300);
   const {entry} = await ask(second, WHY);
   assert.equal(entry.problem, 'Another question is being answered. Try again in a moment.');
@@ -391,14 +391,8 @@ module.exports = {
     const night = madeNight();
     const flows = [...Object.entries(FLOWS).map(([name, flow]) => [name, () => flow(t, night)]),
       ...[1440, 390].flatMap(width => Object.entries(AT_BOTH_WIDTHS).map(([name, flow]) => [name, () => flow(t, width, night), width]))];
-    for (const [name, flow, width] of flows) {
-      if (only.size && !only.has(name)) continue;
-      try {
-        await flow();
-      } catch (error) {
-        error.message = name + (width ? ' at ' + width + ' pixels' : '') + ': ' + error.message;
-        throw error;
-      }
-    }
+    await t.runFlows(flows
+      .filter(([name]) => !only.size || only.has(name))
+      .map(([name, flow, width]) => ({name: name + (width ? ' at ' + width + ' pixels' : ''), run: flow})));
   }
 };

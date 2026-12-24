@@ -70,7 +70,15 @@ async function detailsFlow(t, width, real) {
   const idA = await (await reveal(page, stepOf(A) + ' failed after')).getAttribute('data-id');
   await failedA.click();
   await details.waitFor();
-  await details.getByRole('heading', {name: /^step\.failed · \d\d:\d\d:\d\d\.\d{3}$/}).waitFor();
+  if (phone) {
+    assert.equal(await page.evaluate(() => {
+      const toggle = document.querySelector('[aria-label="Views of the log"]');
+      const panel = document.querySelector('.logs-details');
+      const box = toggle.getBoundingClientRect();
+      return panel.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }), true, 'the List/SQL switch shows through phone details');
+  }
+  await details.getByRole('heading', {name: 'step.failed', exact: true}).waitFor();
   await details.getByText(registry.meaning).waitFor();
   await details.getByText('What to do: ' + registry.hints['cause=attempt']).waitFor();
   for (const text of ['exit_code', 'attempts', 'the harness reported: tests failed', 'Error: Cannot find module ./legacy-cart']) await details.getByText(text, {exact: false}).first().waitFor();
@@ -84,14 +92,14 @@ async function detailsFlow(t, width, real) {
     assert.equal(await focusedId(page), idA);
     await page.keyboard.press('ArrowDown');
     await page.waitForFunction(id => document.activeElement?.dataset?.id && document.activeElement.dataset.id !== id, idA);
-    await details.getByRole('heading', {name: /^step\.failed · /}).waitFor({state: 'detached'});
+    await details.getByRole('heading', {name: 'step.failed', exact: true}).waitFor({state: 'detached'});
     await page.keyboard.press('ArrowUp');
     await page.waitForFunction(id => document.activeElement?.dataset?.id === id, idA);
-    await details.getByRole('heading', {name: /^step\.failed · /}).waitFor();
+    await details.getByRole('heading', {name: 'step.failed', exact: true}).waitFor();
     await page.keyboard.press('Escape');
   } else {
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent), '← Back');
-    await details.getByRole('button', {name: '← Back'}).click();
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Back');
+    await details.getByRole('button', {name: 'Back'}).click();
   }
   await details.waitFor({state: 'hidden'});
   await page.waitForFunction(id => document.activeElement?.dataset?.id === id, idA);
@@ -107,7 +115,7 @@ async function detailsFlow(t, width, real) {
   await (await reveal(page, 'Bash failed (exit 1): npm test')).click();
   await details.getByText('The command: npm test').waitFor();
   await noNull(details, 'session.tool_failed');
-  if (phone) await details.getByRole('button', {name: '← Back'}).click();
+  if (phone) await details.getByRole('button', {name: 'Back'}).click();
   else await page.keyboard.press('Escape');
   await list.getByRole('button', {name: 'Clear filters'}).first().click();
   await listed(page, data.lines.length + data.sessionA.length);
@@ -122,13 +130,13 @@ async function detailsFlow(t, width, real) {
   const all = data.lines.length + data.sessionA.length + data.sessionB.length;
   await listed(page, all);
   // A session that was removed is said with its reason, and nothing is asked for.
-  await page.waitForFunction(id => typeof findRun === 'function' && findRun(id)?.steps[0]?.output, real.id);
+  await page.waitForFunction(([run, step]) => logsPage.info?.step_outputs?.[run + '/' + step], [real.id, STEP]);
   await (await reveal(page, '1a-check will be tried again')).click();
   const gone = 'The session of this step is gone: Removed after 7 days (' + whenText(removedAt) + ').';
   await details.getByText(gone).waitFor();
   const before = page.seen.ranges.length;
   await details.getByRole('button', {name: 'Failed commands of this step'}).click();
-  await list.locator('.logs-note').getByText(gone).waitFor();
+  await page.locator('[data-area=banner]').getByText(gone).waitFor();
   assert.equal(page.seen.ranges.length, before, 'a removed session was asked for');
   // Only this event, run and step; Around this moment.
   await failedA.click();
@@ -145,7 +153,7 @@ async function detailsFlow(t, width, real) {
   await failedA.click();
   await details.getByRole('button', {name: 'Around this moment'}).click();
   const ts = start + 300 * 1000;
-  const around = await page.evaluate(([from, to]) => logsDB.query('select count(*) from logs where ts >= ' + from + ' and ts < ' + to).then(answer => answer.rows[0][0]), [ts - 2 * MINUTE, ts + 2 * MINUTE + 1]);
+  const around = await page.evaluate(([run, from, to]) => logsDB.query("select count(*) from logs where run = '" + run + "' and ts >= " + from + ' and ts < ' + to).then(answer => answer.rows[0][0]), [RUN, ts - 2 * MINUTE, ts + 2 * MINUTE + 1]);
   assert.ok(around > 1 && around < all, 'the moment covers ' + around + ' of ' + all + ' rows');
   await listed(page, around);
   await list.getByText('Rows from ' + whenText(ts - 2 * MINUTE, true) + ' to ' + whenText(ts + 2 * MINUTE + 1, true) + '.').waitFor();
@@ -157,9 +165,16 @@ async function detailsFlow(t, width, real) {
   assert.deepEqual([String(copied.id), copied.event, copied.data.exit_code], [idA, 'step.failed', 1]);
   await details.getByRole('button', {name: 'Ask about this'}).click();
   assert.match(await page.evaluate(() => window.asked.text), new RegExp('#' + idA + '\\b'));
-  await page.locator('[data-log-tab=list]').click();
+  const ask = page.locator('#logs-panel-ask');
+  if (phone) {
+    await ask.getByRole('button', {name: 'Close Ask'}).click();
+    await ask.waitFor({state: 'hidden'});
+    await page.waitForFunction(() => document.activeElement?.dataset?.log === 'open-ask');
+  } else await page.locator('[data-log-tab=list]').click();
   await list.getByRole('button', {name: 'All times'}).click();
   await list.getByRole('button', {name: 'All times'}).waitFor({state: 'detached'});
+  await listed(page, all - 1);
+  await list.getByRole('button', {name: 'Clear filters'}).click();
   await listed(page, all);
   assert.equal(await list.getByRole('button', {name: 'Clear filters'}).isVisible(), false, 'an empty filter offers Clear filters');
   // A row without its own time; its full text and raw line as text.
@@ -168,19 +183,22 @@ async function detailsFlow(t, width, real) {
   await approx.click();
   await details.getByText(/^≈ The time of this row is estimated\./).waitFor();
   await details.getByRole('button', {name: 'Full text'}).click();
-  await details.getByText('<b>full</b> text of the line').waitFor();
-  await details.getByRole('button', {name: 'More'}).click();
-  await details.getByText('<b>full</b> text of the line and its end').waitFor();
-  assert.equal(await details.locator('.logs-raw b').count(), 0, 'the full text became HTML');
+  const raw = page.locator('.logs-raw');
+  await raw.getByText('<b>full</b> text of the line').waitFor();
+  await raw.getByRole('button', {name: 'More'}).click();
+  await raw.getByText('<b>full</b> text of the line and its end').waitFor();
+  assert.equal(await raw.locator('b').count(), 0, 'the full text became HTML');
+  await raw.getByRole('button', {name: 'Close raw text'}).click();
   await details.getByRole('button', {name: 'Raw line'}).click();
-  await details.getByText('<b>full</b> line of the line').waitFor();
+  await raw.getByText('<b>full</b> line of the line').waitFor();
   const raws = page.seen.raws.map(url => [url.searchParams.get('ref'), url.searchParams.get('view'), url.searchParams.get('offset')]);
   assert.deepEqual(raws.slice(-3), [['s:' + RUN + '/' + D + ':360000:0', 'text', '0'], ['s:' + RUN + '/' + D + ':360000:0', 'text', '6000'], ['s:' + RUN + '/' + D + ':360000:0', 'line', '0']]);
   // Something in front of the service answers with a page of its own: said, not shown as the text.
   const signIn = url => url.pathname.endsWith('/api/logs/raw');
   await page.route(signIn, route => route.fulfill({status: 200, contentType: 'text/html', body: '<html><body>Sign in to continue</body></html>'}));
+  await raw.getByRole('button', {name: 'Close raw text'}).click();
   await details.getByRole('button', {name: 'Full text'}).click();
-  await details.locator('.logs-raw').getByText('Something in front of NightAgent answered instead, such as a sign-in page.', {exact: true}).waitFor();
+  await raw.getByText('Something in front of NightAgent answered instead, such as a sign-in page.', {exact: true}).waitFor();
   await page.unroute(signIn);
   // A step that began before the range: Load the whole step.
   await details.getByText(/^This step began before the range, at /).waitFor();

@@ -52,7 +52,7 @@ async function filters(t, width) {
   await list.getByRole('button', {name: 'Problems'}).click();
   await listed(page, where(item => ['error', 'warn'].includes(item.level)));
   assert.equal(await list.getByRole('button', {name: 'Problems'}).getAttribute('aria-pressed'), 'true');
-  assert.deepEqual(await list.locator('[role=row][data-id] .logs-level').evaluateAll(cells => [...new Set(cells.map(cell => cell.textContent))].sort()), ['ERROR', 'WARN']);
+  assert.deepEqual(await list.locator('[role=row][data-id] .logs-level').evaluateAll(cells => [...new Set(cells.map(cell => cell.innerText))].sort()), ['ERROR', 'WARN']);
   await sameAsSql(page, 'Problems');
   await list.getByRole('button', {name: 'Problems'}).click();
   await list.getByRole('button', {name: /^debug \d+$/}).click();
@@ -96,9 +96,9 @@ async function filters(t, width) {
   // Leaving the page and coming back in the same tab keeps the rows and the filter.
   const kept = await page.evaluate(() => logsDB.state.shown);
   const requests = page.seen.ranges.length;
-  await page.locator('.sidebar a[data-page=runs]').click();
+  await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
-  await page.locator('.sidebar a[data-page=logs]').click();
+  await page.getByRole('link', {name: 'Logs', exact: true}).click();
   await listed(page, kept);
   assert.equal(await list.getByLabel('Step', {exact: true}).inputValue(), runs[1] + '/' + STEPS[2]);
   assert.equal(await list.locator('summary', {hasText: 'Events'}).innerText(), 'Events: 2');
@@ -130,8 +130,8 @@ async function filters(t, width) {
   await listed(page, calm.length);
   const newest = Date.now() - 3 * 24 * HOUR;
   page.serve('info', real => ({...real, log: {...real.log, newest: new Date(newest).toISOString()}}));
-  await page.reload();
   page.serve('range', () => body(stateLine(runs[0], times), []));
+  await page.reload();
   await settled(page);
   const range = await state(page);
   await list.getByRole('heading', {name: 'No records between ' + whenText(range.range.from) + ' and ' + whenText(range.range.to) + '.'}).waitFor();

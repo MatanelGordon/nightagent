@@ -1,0 +1,326 @@
+<script context="module" lang="ts">
+  let requestedSection = '';
+
+  if (typeof document !== 'undefined') document.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const anchor = target?.closest<HTMLAnchorElement>('a[href="#settings"]');
+    if (anchor && (anchor.closest('.chat-off') || /Report model settings/i.test(anchor.textContent ?? ''))) requestedSection = 'report';
+  });
+
+  function takeRequestedSection() {
+    const requested = requestedSection;
+    requestedSection = '';
+    return requested;
+  }
+</script>
+
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import { requestJSON } from '../../lib/api';
+  import { parseHash } from '../../lib/router';
+  import Icon from '../../lib/ui/Icon.svelte';
+  import { guardLeave } from '../../lib/ui/leave-guard';
+  import Popover from '../../lib/ui/Popover.svelte';
+  import { helpFor, keysFor, labelFor, sectionFor, sections, type SectionID, type SettingsValues } from './metadata';
+  import { daysValue, otherEntries, pickedDays, samePicks } from './schedule-window';
+  import SourcesSettings from './SourcesSettings.svelte';
+  import AssistantPrompt from './AssistantPrompt.svelte';
+  import type { AssistChange, AssistInfo } from './assistant';
+  import ClockField from './ClockField.svelte';
+  import SettingsAssistant from './SettingsAssistant.svelte';
+  import WeekdayPicker from './WeekdayPicker.svelte';
+
+  type Preset = { name: string; command: string[]; resume_command: string[]; resume_args: string[]; unattended?: string };
+  type SettingsResponse = { values: SettingsValues; environment: Record<string, string>; harness_presets: Preset[]; restart_required?: boolean };
+  export let title = 'Settings';
+  let data: SettingsResponse | null = null;
+  let draft: SettingsValues = {};
+  let saved: SettingsValues = {};
+  const sourcesHash = '#settings/sources';
+  const atSources = () => parseHash(window.location.hash).params.section === 'sources';
+  let section: SectionID = takeRequestedSection() === 'report' ? 'report' : atSources() ? 'sources' : 'schedule';
+  let loading = true;
+  let error = '';
+  let changed = new Set<string>();
+  let saving = false;
+  let message = '';
+  let testMessage = '';
+  let restartRequired = false;
+  // The Settings assistant: what the service says about it, read when the panel or its tab is opened.
+  let assist: AssistInfo | null = null;
+  let assistError = '';
+  let assistAsked = false;
+  async function loadAssist() {
+    if (assistAsked) return;
+    assistAsked = true;
+    try { assist = await requestJSON<AssistInfo>('settings/assist'); assistError = ''; }
+    catch (reason) { assistAsked = false; assistError = reason instanceof Error ? reason.message : String(reason); }
+  }
+  $: if (section === 'assistant' && data) void loadAssist();
+  // The chosen proposals become ordinary unsaved edits: Save stays the owner's.
+  function applyAssist(changes: AssistChange[]) {
+    const counts = new Map<string, number>();
+    let count = 0;
+    for (const change of changes) {
+      if (data?.environment[change.key] || change.key === 'recurring.scripts_enabled') continue;
+      setValue(change.key, change.value);
+      const title = sections.find((item) => item.id === sectionFor(change.key.split('.')[0], change.key.split('.')[1]))?.title ?? '';
+      counts.set(title, (counts.get(title) ?? 0) + 1);
+      count += 1;
+    }
+    if (!count) return 'Nothing was put into the form.';
+    const where = [...counts].map(([title, n]) => `${title} (${n})`).join(', ');
+    return `${count} ${count === 1 ? 'change is' : 'changes are'} in the form: ${where}. Check ${count === 1 ? 'it' : 'them'}, then press Save.`;
+  }
+  let leaveOpen = false;
+  let pendingLeave: (() => void) | null = null;
+  $: current = sections.find((item) => item.id === section) ?? sections[0];
+
+  function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)); }
+  // The template passes draft itself, so a legacy-mode {@const} recomputes when draft changes.
+  function valueIn(values: SettingsValues, key: string) { const [group, name] = key.split('.'); return values[group]?.[name]; }
+  function valueFor(key: string) { return valueIn(draft, key); }
+  function setValue(key: string, value: unknown) {
+    const [group, name] = key.split('.');
+    draft = { ...draft, [group]: { ...draft[group], [name]: value } };
+    const next = new Set(changed);
+    if (JSON.stringify(value) === JSON.stringify(saved[group]?.[name])) next.delete(key); else next.add(key);
+    changed = next;
+    message = '';
+  }
+  // The settings that are a time of day, and what each says next to Start.
+  const clockKeys = new Map<string, { after?: boolean; optional?: boolean; verb?: string; length?: boolean; empty?: string }>([
+    ['schedule.start', {}],
+    ['schedule.stop_after', { after: true, optional: true, verb: 'Stops', length: true, empty: 'No stop time is set, so nothing ends the run by the clock.' }],
+    ['budget.cutoff', { after: true, optional: true, verb: 'Gives up', length: false, empty: 'No cutoff is set.' }]
+  ]);
+  // Picking the same days as were saved is no change, even when the saved list was in another order.
+  function setDays(key: string, next: unknown[]) {
+    const before = valueIn(saved, key);
+    const same = samePicks(pickedDays(next), pickedDays(before)) && JSON.stringify(otherEntries(next)) === JSON.stringify(otherEntries(before));
+    setValue(key, same ? clone(before) : daysValue(pickedDays(next), otherEntries(next)));
+    error = '';
+  }
+  function isList(key: string, value: unknown) { return Array.isArray(value) || key === 'budget.exit_codes'; }
+  function shown(value: unknown, key: string) {
+    if (isList(key, value)) {
+      const items = Array.isArray(value) ? value : [];
+      return key.startsWith('harness.') ? items.map((item) => /[\s"'\\]/.test(String(item)) ? JSON.stringify(item) : item).join(' ') : JSON.stringify(items);
+    }
+    return String(value ?? '');
+  }
+  function parseWords(text: string) {
+    text = text.trim();
+    if (!text) return [];
+    if (text.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(text);
+        if (!Array.isArray(parsed)) throw new Error('requires a JSON array.');
+        return parsed;
+      } catch {
+        if (!text.endsWith(']')) throw new Error('should be typed without brackets.');
+        text = text.slice(1, -1);
+        const matches = text.match(/(?:[^\s,"']|"[^"]*"|'[^']*')+/g) ?? [];
+        return matches.map((item) => item.replace(/^(?:"([^"]*)"|'([^']*)')$/, (_all, double, single) => double ?? single));
+      }
+    }
+    const matches = text.match(/(?:[^\s"']|"[^"]*"|'[^']*')+/g) ?? [];
+    if ((text.match(/"/g)?.length ?? 0) % 2 || (text.match(/'/g)?.length ?? 0) % 2) throw new Error('has an unclosed quote.');
+    if (/\\["'\s]/.test(text)) throw new Error('does not use backslashes for quoting.');
+    return matches.map((item) => item.replace(/^(["'])(.*)\1$/, '$2'));
+  }
+  function inputValue(key: string, text: string, checked = false) {
+    const current = valueFor(key);
+    const savedValue = valueIn(saved, key);
+    const valueType = savedValue === undefined ? current : savedValue;
+    try {
+      if (typeof valueType === 'boolean') setValue(key, checked);
+      else if (typeof valueType === 'number') setValue(key, text === '' ? '' : Number(text));
+      else if (isList(key, valueType)) {
+        const parsed = key.startsWith('harness.') ? parseWords(text) : JSON.parse(text);
+        if (!Array.isArray(parsed)) throw new Error('requires a JSON array.');
+        setValue(key, parsed);
+      }
+      else setValue(key, text);
+      error = '';
+    } catch (reason) { error = `${labelFor(key)} ${reason instanceof Error ? reason.message : String(reason)}`; }
+  }
+
+  async function load() {
+    loading = true;
+    try {
+      data = await requestJSON<SettingsResponse>('settings');
+      draft = clone(data.values);
+      saved = clone(data.values);
+      changed = new Set();
+      restartRequired = !!data.restart_required;
+      error = '';
+    } catch (reason) { error = reason instanceof Error ? reason.message : String(reason); }
+    finally { loading = false; }
+  }
+
+  async function save() {
+    saving = true;
+    error = '';
+    const submitted = clone(draft);
+    const submittedChanged = new Set(changed);
+    const submittedKeys = new Set<string>();
+    const body: SettingsValues = {};
+    for (const key of changed) {
+      if (data?.environment[key] || key === 'recurring.scripts_enabled') continue;
+      const [group, name] = key.split('.');
+      (body[group] ||= {})[name] = draft[group][name];
+      submittedKeys.add(key);
+    }
+    try {
+      const result = await requestJSON<SettingsResponse>('settings', { method: 'PUT', body });
+      const live = clone(draft);
+      const nextSaved = clone(result.values);
+      const nextDraft = clone(result.values);
+      const nextChanged = new Set<string>();
+      for (const [group, values] of Object.entries(live)) {
+        for (const [name, value] of Object.entries(values)) {
+          const key = `${group}.${name}`;
+          const changedDuringSave = JSON.stringify(value) !== JSON.stringify(valueIn(submitted, key));
+          const skippedAtSubmit = submittedChanged.has(key) && !submittedKeys.has(key);
+          if (!(changedDuringSave || skippedAtSubmit) || JSON.stringify(value) === JSON.stringify(valueIn(nextSaved, key))) continue;
+          (nextDraft[group] ||= {})[name] = value;
+          nextChanged.add(key);
+        }
+      }
+      saved = nextSaved;
+      draft = nextDraft;
+      changed = nextChanged;
+      restartRequired = !!result.restart_required;
+      message = 'Settings saved.';
+    } catch (reason) {
+      error = reason instanceof Error ? reason.message : String(reason);
+      const named = /([a-z]+\.[a-z_]+)/.exec(error)?.[1];
+      if (named) {
+        const target = sections.find((item) => keysFor(draft, item.id).includes(named));
+        if (target) show(target.id);
+        await tick();
+        document.querySelector<HTMLElement>(`[data-key="${named}"]`)?.focus();
+      }
+    } finally { saving = false; }
+  }
+
+  function discard() { draft = clone(saved); changed = new Set(); error = ''; message = 'Changes discarded.'; }
+  function applyPresetValue(key: string, value: unknown) {
+    if (data?.environment[key] || key === 'recurring.scripts_enabled') return;
+    setValue(key, value);
+  }
+  function applyPreset(preset: Preset) {
+    applyPresetValue('harness.command', preset.command);
+    applyPresetValue('harness.resume_command', preset.resume_command);
+    applyPresetValue('harness.resume_args', preset.resume_args);
+    applyPresetValue('harness.extra_args', []);
+    applyPresetValue('harness.model', '');
+    message = `${preset.name} is filled in. Save before testing it.`;
+  }
+  async function testConnection(kind: 'harness' | 'vllm') {
+    if (changed.size) { testMessage = 'Save your changes first. The test uses saved settings.'; return; }
+    testMessage = 'Testing…';
+    try {
+      const result = await requestJSON<{ harness?: string; model?: string; result?: string; latency_ms?: number }>(`test/${kind}`, { method: 'POST', body: {} });
+      testMessage = [result.harness, result.model, result.result, result.latency_ms !== undefined ? `${result.latency_ms} ms` : ''].filter(Boolean).join(' · ');
+    } catch (reason) { testMessage = reason instanceof Error ? reason.message : String(reason); }
+  }
+  // Another section leaves the address of Sources, so that a reload shows the section that was on screen.
+  function show(id: SectionID) {
+    section = id;
+    if (id !== 'sources' && window.location.hash === sourcesHash) window.history.replaceState(window.history.state, '', '#settings');
+  }
+  function followAddress() {
+    if (parseHash(window.location.hash).id !== 'settings') return;
+    if (atSources()) section = 'sources';
+    else if (section === 'sources') section = 'schedule';
+  }
+  // On a phone the sections stand above the panel, so a link to Sources goes down to it, once the list is there:
+  // before that the page is too short to go so far.
+  let revealSources = atSources();
+  function sourcesReady() {
+    if (!revealSources) return;
+    revealSources = false;
+    if (typeof window.matchMedia !== 'function' || !window.matchMedia('(max-width: 619px)').matches) return;
+    document.getElementById('settings-sources')?.scrollIntoView({ block: 'start' });
+  }
+  function beforeUnload(event: BeforeUnloadEvent) { if (changed.size) event.preventDefault(); }
+  function interceptNavigation(event: MouseEvent) {
+    if (!changed.size || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href^="#"]');
+    // Between Settings and its Sources the page stays, and so do the changes.
+    if (!anchor || parseHash(anchor.hash).id === 'settings') return;
+    event.preventDefault();
+    event.stopPropagation();
+    pendingLeave = () => { window.location.hash = anchor.hash; };
+    leaveOpen = true;
+  }
+  function leave() {
+    changed = new Set();
+    leaveOpen = false;
+    pendingLeave?.();
+    pendingLeave = null;
+  }
+  async function sectionKey(event: KeyboardEvent, id: SectionID) {
+    const index = sections.findIndex((item) => item.id === id);
+    const target = ({ ArrowDown: index + 1, ArrowRight: index + 1, ArrowUp: index - 1, ArrowLeft: index - 1, Home: 0, End: sections.length - 1 } as Record<string, number>)[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    const next = sections[Math.max(0, Math.min(sections.length - 1, target))];
+    show(next.id);
+    await tick();
+    document.getElementById(`tab-${next.id}`)?.focus();
+  }
+  onMount(() => {
+    window.addEventListener('beforeunload', beforeUnload);
+    const unguard = guardLeave({
+      blocks: (hash) => changed.size > 0 && parseHash(hash).id !== 'settings',
+      ask: (go) => { pendingLeave = go; leaveOpen = true; }
+    });
+    void load();
+    return () => { unguard(); window.removeEventListener('beforeunload', beforeUnload); };
+  });
+</script>
+
+<svelte:window on:hashchange={followAddress} on:click|capture={interceptNavigation} on:keydown={(event) => event.key === 'Escape' && (leaveOpen = false)} />
+
+<section data-route="settings" aria-label={title} class="min-w-0 overflow-x-clip px-4 pb-32 pt-5 tab:px-6 tab:py-6">
+  <h1 class="sr-only">{title}</h1>
+  {#if loading}<p class="py-12 text-center text-muted" role="status">Loading settings…</p>
+  {:else if error && !data}<p class="rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>
+  {:else if data}
+    <div class="mb-6 max-w-[820px]"><SettingsAssistant info={assist} infoError={assistError} values={draft} environment={data.environment} {section} onapply={applyAssist} onopen={() => void loadAssist()} onprompt={() => { show('assistant'); window.scrollTo?.({ top: 0 }); }} /></div>
+    <div class="grid gap-y-6 tab:grid-cols-[184px_minmax(0,1fr)] tab:gap-x-8 desk:grid-cols-[216px_minmax(0,1fr)] desk:gap-x-12">
+      <nav class="min-w-0 tab:sticky tab:top-[76px] tab:self-start" aria-label="Settings sections"><ul role="tablist" aria-label="Settings" class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li role="presentation" class="border-b border-line/60 tab:border-0"><button type="button" role="tab" id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={section === item.id} tabindex={section === item.id ? 0 : -1} aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => show(item.id)} on:keydown={(event) => sectionKey(event, item.id)}><span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">{item.title}</span><span class="block truncate text-[12px] text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => changed.has(key))}<i class="dot bg-accent" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
+      <div class="min-w-0">
+        <div role="tabpanel" id={`panel-${section}`} class={section === 'sources' ? 'max-w-[760px]' : 'max-w-[600px]'} aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="scroll-mt-20 text-[18px] font-semibold tracking-tight">{current.title}</h2><p class="mt-1 text-[13px] text-muted">{current.description}</p>
+          {#if section === 'sources'}<SourcesSettings onready={sourcesReady} onfolders={() => show('folders')} />
+          {:else}
+            {#if section === 'assistant'}<p class="mt-4 text-[13px] text-muted" data-assist-status>{#if assist?.ready}The assistant asks {assist.model}{assist.host ? ` at ${assist.host}` : ''}. Choose another model with the use Settings assistant in Settings › LLM models.{:else if assist}{assist.reason}{:else if assistError}{assistError}{:else}Looking for its model…{/if}</p>{/if}
+            {#if section === 'harness' && data.harness_presets.length}<div class="mt-5"><span class="label">Fill in a harness</span><div class="mt-1 flex flex-wrap gap-2">{#each data.harness_presets as preset}<button type="button" class="btn" on:click={() => applyPreset(preset)}>{preset.name}</button>{/each}</div></div>{/if}
+            <div class="mt-6 grid gap-5 desk:grid-cols-2">{#each keysFor(draft, section) as key}
+              {@const value = valueIn(draft, key)}{@const savedValue = valueIn(saved, key)}{@const locked = !!data.environment[key] || key === 'recurring.scripts_enabled'}
+              <div class:desk:col-span-2={isList(key, savedValue) || String(key).includes('pattern') || key === 'assistant.prompt'} class="min-w-0"><div class="flex min-h-6 items-center gap-1">{#if key === 'schedule.days' && Array.isArray(savedValue)}<span class="label" id="setting-schedule-days-label">{labelFor(key)}</span>{:else}<label class="label" for={`setting-${key.replace('.', '-')}`}>{labelFor(key)}</label>{/if}<Popover label={`About ${labelFor(key)}`} title={labelFor(key)} text={helpFor(key)} />{#if locked}<span class="ml-auto text-[11px] text-faint">Locked</span>{/if}</div>
+                {#if key === 'folders.schedule_by_name'}<button id={`setting-${key.replace('.', '-')}`} data-key={key} type="button" role="switch" aria-checked={value === true} aria-label={labelFor(key)} disabled={locked} class="group -ml-1.5 mt-1 inline-grid h-9 w-11 place-items-center rounded-ctl" on:click={() => inputValue(key, '', value !== true)}><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button>
+                {:else if key === 'schedule.days' && Array.isArray(savedValue)}<WeekdayPicker id="setting-schedule-days" labelledby="setting-schedule-days-label" value={value} disabled={locked} onchange={(next) => setDays(key, next)} />
+                {:else if key === 'assistant.prompt' && typeof savedValue === 'string'}<AssistantPrompt id={`setting-${key.replace('.', '-')}`} value={String(value ?? '')} shipped={assist ? assist.default_prompt : null} max={assist?.prompt_chars ?? 20000} {locked} oninput={(text) => inputValue(key, text)} />
+                {:else if clockKeys.has(key) && typeof savedValue === 'string'}{@const clock = clockKeys.get(key)}<ClockField id={`setting-${key.replace('.', '-')}`} {key} label={labelFor(key)} value={shown(value, key)} start={clock?.after ? valueIn(draft, 'schedule.start') : undefined} optional={!!clock?.optional} verb={clock?.verb} length={!!clock?.length} emptyNote={clock?.empty} {locked} oninput={(text) => inputValue(key, text)} />
+                {:else if typeof savedValue === 'boolean'}<input id={`setting-${key.replace('.', '-')}`} data-key={key} type="checkbox" checked={value === true} disabled={locked} class="mt-2 size-5" on:change={(event) => inputValue(key, '', event.currentTarget.checked)}>
+                {:else}<input id={`setting-${key.replace('.', '-')}`} data-key={key} class="input mt-1 font-mono" type={key === 'report.token' || key === 'server.password' ? 'password' : typeof savedValue === 'number' ? 'number' : 'text'} value={shown(value, key)} readonly={locked} aria-readonly={locked} on:input={(event) => inputValue(key, event.currentTarget.value)}>{/if}
+                {#if data.environment[key]}<p class="help mt-1">Environment · <span class="font-mono">{data.environment[key]}</span></p>{/if}
+              </div>
+            {/each}</div>
+            {#if section === 'harness'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('harness')}>Test harness</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
+            {#if section === 'report'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('vllm')}>Test connection</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
+          {/if}
+        </div>
+        {#if error}<p class="mt-5 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
+        {#if restartRequired}<p id="restart-note" class="mt-4 text-warn" role="status">Restart NightAgent to apply listener or path changes.</p>{/if}
+        {#if message}<p class="mt-4 text-muted" role="status">{message}</p>{/if}
+      </div>
+    </div>
+    {#if changed.size}<div class="float fixed inset-x-4 bottom-[calc(72px+env(safe-area-inset-bottom))] z-20 flex items-center gap-2 px-2 py-2 pl-4 tab:bottom-6 tab:left-[304px] tab:right-6 tab:max-w-[600px] desk:left-[520px]" role="region" aria-label="Unsaved changes"><p class="min-w-0 flex-1 truncate"><span class="inline-flex items-center gap-2 font-medium"><i class="dot bg-accent"></i>{changed.size} {changed.size === 1 ? 'change' : 'changes'}</span></p><button type="button" class="btn-quiet" on:click={discard}>Discard</button><button type="button" class="btn-primary" disabled={saving} on:click={save}>Save</button></div>{/if}
+    {#if leaveOpen}<div class="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-settings-title"><h2 id="leave-settings-title" class="font-semibold">Discard unsaved settings?</h2><p class="mt-2 text-muted">Changes across the settings sections have not been saved.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={() => leaveOpen = false}>Keep editing</button><button type="button" class="btn-primary" on:click={leave}>Discard and leave</button></div></div></div>{/if}
+  {/if}
+</section>

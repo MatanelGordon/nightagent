@@ -7,10 +7,11 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | GET /healthz | Returns `{"status":"ok"}` or HTTP 503 if state could not be persisted. |
 | GET /api/status | Returns `runs`, `next`, `timezone`, `pattern`, `healthy`, a `queue` summary, and a `recurring` summary. Timestamps use RFC 3339. Add `?limit=N` for the newest N runs plus any unfinished one. A step has `after` when it waits for named parents, `entry` when it came from the queue, `page: true` when its answer holds an HTML page, and `report_at` when its report was last written. A step has `output` when its log was cut at `logs.step_max_mb` (`state` `cut`, with `limit_mb`) or removed after `logs.step_keep_days` (`state` `removed`, with `keep_days`), and `at` says when. Send the `ETag` back in `If-None-Match` to get HTTP 304 while nothing changed. |
 | GET /api/runs | Returns `items` and `next_cursor`, newest first. Accepts `limit` (1 to 200, default 50) and `cursor`. |
-| GET /api/runs/{run} | Returns one run. Runs started by a schedule have an `origin`. A run has `trigger` (`schedule`, `manual`, `recurring` or `rerun`; runs of earlier releases have none) and, once `history.keep_days` removed its prompt copies, `archive` (`state` `removed`, with `at` and `keep_days`). A step made from a kept copy of [History](#history) has `rerun_of` (`run`, `step` and `edited`). A step with prompt files has `files` (`count`, `bytes`, and SHA-256 `digest`). |
+| GET /api/runs/{run} | Returns one run. A step from a [source](#sources) other than the default has `source`, and `publish` when its answers are copied there, see [Copies of answers](#copies-of-answers). Runs started by a schedule have an `origin`. A run has `trigger` (`schedule`, `manual`, `recurring` or `rerun`; runs of earlier releases have none) and, once `history.keep_days` removed its prompt copies, `archive` (`state` `removed`, with `at` and `keep_days`). A step made from a kept copy of [History](#history) has `rerun_of` (`run`, `step` and `edited`). A step with prompt files has `files` (`count`, `bytes`, and SHA-256 `digest`). |
 | POST /api/runs | Send `{}`. Takes the whole queue, adds any inbox files scheduled by name, and starts one run; returns HTTP 201 and run state. |
 | POST /api/runs/{run}/{pause\|resume} | Send `{}`. Controls dispatch for the run. |
 | POST /api/runs/{run}/{prompt}/{cancel\|retry\|rerun\|report} | Send `{}`. Cancels or requeues a step, requeues a chain suffix, or generates a report. Retry and rerun answer HTTP 409 when the run's prompt copies were removed, or a step's copy is missing from the archive, is not a file or cannot be read; nothing of the step is removed then. |
+| POST /api/runs/{run}/{prompt}/copy | Send `{}`. Tries a waiting copy of a step's answers to its source at once. Answers HTTP 202, see [Copies of answers](#copies-of-answers). |
 | GET /api/log/{run}/{prompt}/stream | SSE with byte-offset event IDs and JSON-encoded log chunks. Reconnection accepts `Last-Event-ID`. `?tail=BYTES` starts at the last lines of a long log. |
 | GET /api/prompts | Returns filename, chain, numeric order, validation and metadata. `has_files` is true when the prompt has a sibling `<stem>.files` directory; listing does not walk it. |
 | GET /api/prompts/{name} | Returns `name` and `content`. |
@@ -21,6 +22,21 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | GET /api/prompts/{name}/files/{path...} | Downloads one file as `application/octet-stream` with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`. Links and invalid paths are refused. |
 | PUT /api/prompts/{name}/files/{path...} | Send the file bytes as `application/octet-stream`. The body is staged before the waiting prompt and path are rechecked. Replaces one file, creates real parent folders, answers 413 above `files.max_mb`, and answers 422 `invalid_files` when the resulting folder exceeds a files limit. It answers 200 only once the file and every folder made for it are synced to disk; a folder that cannot be synced answers 500. |
 | DELETE /api/prompts/{name}/files/{path...} | Send `{}` to remove one file. Omit the path to remove the whole files folder. The tree is validated first and links are never followed. PUT and DELETE answer 409 `files_shared` while another waiting file has the same stem; reading still works. |
+| GET /api/sources | Returns the source kinds and the effective source settings, including health, status and environment locks, and `saved_in`, the path of the settings file. Secrets are masked. |
+| POST /api/sources | Adds a source. Send the source object described under [Sources](#sources), with the `test_id` of a successful test, and the current sources `ETag` in `If-Match`. |
+| PUT /api/sources/{id} | Replaces one source's settings. Its ID and kind cannot change. Send `If-Match`, and a `test_id` when the connection changes. |
+| DELETE /api/sources/{id} | Send `{}` with `If-Match`, or say what happens to its queued prompts, see [Remove a source](#remove-a-source). The built-in `default` source cannot be removed. Prompts, outputs and claims in a removed source stay there. |
+| POST /api/sources/reorder | Send `{"ids":["team","lab"]}` with `If-Match` to set the display order. |
+| POST /api/sources/test | Tests a draft source and returns its checks, and a `test_id` for saving it when all pass. This does not save the draft or block status requests. |
+| GET, PUT, DELETE /api/sources/{id}/prompts/{name} | Reads, saves, renames or removes one prompt in a source. The collection route lists that source's prompts. |
+| POST /api/sources/{id}/prompts/reorder | Send two names as for `/api/prompts/reorder`. Only folder sources support reordering. Answers 409 `prompt_held` while a start or another NightAgent has one of the prompts, `prompt_changed` when one was replaced meanwhile, and `name_taken` when a new name is in use. |
+| GET /api/settings/assist | Whether the Settings assistant can be used, and the instructions that ship with NightAgent. `{ready, code?, reason?, model?, host?, default_prompt, request_chars, prompt_chars, reply, timeout?}`. |
+| POST /api/settings/assist | Turns a sentence into proposed values for the Settings form, see [Settings assistant](#settings-assistant). It saves nothing. |
+| GET /api/models | Returns model kinds, uses, effective items, environment locks, `saved_in`, and an `ETag`. Tokens are masked. |
+| POST /api/models | Adds a model. Send its successful `test_id` and the current models `ETag` in `If-Match`. |
+| PUT /api/models/{id} | Replaces a model. Its ID and kind cannot change. A changed URL, model ID or token needs a matching `test_id`. |
+| DELETE /api/models/{id} | Send `{}` with `If-Match`. Deleting `default` clears `report.url`, `report.model` and `report.token`. |
+| POST /api/models/test | Tests a draft model and returns `{ok,message,latency_ms,test_id?}`. It does not save the draft. |
 | GET /api/settings | Effective saved values, environment override names, restart state, and `harness_presets`. Secrets are masked. The `logs` section and `folders.logs` are the settings of the [log](LOGS.md#settings). |
 | PUT /api/settings | Accepts a partial set of section and key values; returns saved values and `restart_required`. Older `claude.*` names are stored under `harness`; sending both names of one setting is an error. |
 | POST /api/test/harness | Send `{}`. Runs a tiny prompt with the saved settings. Returns the harness name, its answer and latency. `/api/test/claude` still works. |
@@ -34,6 +50,173 @@ A page from `/pages` runs in a sandbox with its own origin. Its inline scripts a
 
 Encode each filename or run ID separately in URL paths. API errors return JSON with an `error` string. A failure of NightAgent or the share, such as a status 500, also writes a `request.failed` record to the [log](LOGS.md); a wrong name or password writes `login.refused`, without the name that was typed.
 
+## Sources
+
+`GET /api/sources` returns an `ETag` header and the same quoted value in `etag`. It also returns `kinds`, whose field descriptions let a client render each kind, and `items`. The built-in `default` item is always first; other items are ordered by descending priority and then ID. A source item has this shape:
+
+```json
+{
+  "id": "team",
+  "kind": "folder",
+  "name": "Team share",
+  "enabled": true,
+  "priority": 70,
+  "schedule_by_name": false,
+  "snapshot": "move",
+  "read_only": false,
+  "timeout": "30s",
+  "fields": {"path":"/mnt/team","inbox":"inbox","outputs":"outputs"},
+  "builtin": false,
+  "environment": {"path":"NIGHTAGENT_SOURCE_TEAM_PATH"},
+  "status": {
+    "health": "ok",
+    "last_read_at": "2026-12-23T16:00:00Z",
+    "last_read_ms": 41,
+    "waiting": 3,
+    "listed_at": "2026-12-23T16:00:00Z",
+    "publishing": 0,
+    "copies_waiting": 1
+  }
+}
+```
+
+`status` leaves out what is not known:
+
+| Field | Meaning |
+| --- | --- |
+| `health` | `off`, `unknown`, `ok`, `slow` or `down`, see [Health](SOURCES.md#health). |
+| `last_read_at`, `last_read_ms` | The last successful read and how long it took. |
+| `last_error_at`, `last_error` | The last failed read, in a plain sentence. |
+| `last_start` | What the last start took from this source: `at`, `trigger`, `taken`, `held`, `held_by` (who holds them), and `skipped` or `error`. |
+| `waiting`, `listed_at` | The number of waiting prompts, and when they were listed. |
+| `publishing`, `copies_waiting` | Steps whose answers are being copied now, and steps whose copy waits. |
+| `publish_error`, `publish_error_at` | The last failed copy. |
+
+Send the same object without `builtin`, `environment` or `status` to create or replace a source. The fields specific to its kind stay inside `fields`. Every create, replace, delete and reorder requires the current quoted `etag` in `If-Match`: a missing header answers 428 `precondition_required`, and an old one answers 412 `revision_changed`. The `etag` also changes when NightAgent restarts. A successful mutation returns the new `etag` and an `ETag` header. Source changes apply without restarting NightAgent and are recorded as `settings.changed`.
+
+Secret fields are returned as `"••••••••"`. Sending that mask back keeps the stored value; sending an empty string clears it. Values named in `environment` are read-only: a mutation ignores their submitted values and preserves the configuration file. Neither source errors nor `settings.changed` include a secret value.
+
+### Test, then save
+
+`POST /api/sources/test` accepts a draft item without `If-Match`. For an existing ID, a masked secret is filled from its saved setting. The result is `{ok,checks,warnings,test_id}`; a source with a failed check still answers HTTP 200, with `ok: false` and no `test_id`. An invalid draft answers 400. The check has the draft's timeout and runs without the engine lock, so run status and completions continue while a remote store is slow.
+
+Each check has `name`, `ok`, `latency_ms` and, when it failed, `detail`. The names are `reach`, `sign_in` (not for folders), `list`, `write` (not when read-only) and `outputs` (not when outputs are off, nor when read-only). A check that cannot run because an earlier one failed is left out. Warnings do not stop a save.
+
+Send `test_id` beside the other keys of the object in the POST or PUT that saves it. It is valid for 10 minutes and one successful save, is lost at a restart, and fits only the tested values: ID, kind, every field of the kind after defaults and environment, `read_only` and `timeout`. A new source, or a PUT that changes one of these, answers 409 `source_test_required` without a matching `test_id`. A PUT that changes only `name`, `enabled`, `priority`, `schedule_by_name` or `snapshot` needs none, nor does `default`.
+
+Testing and saving answer 409 `credentials_required` when a masked secret would go to a changed `endpoint` or `ca_file`. Send the secret itself then. A secret from the environment may go only to an endpoint that is empty (AWS), unchanged, or also set by the environment.
+
+### Order the sources
+
+`POST /api/sources/reorder` takes `ids` with every source except `default` exactly once, first to last. It saves descending priorities in one step and answers `{etag,items}`. The order of the YAML list, which starts follow, does not change. A POST to `/api/sources` without `priority` puts the new source last.
+
+| Code | Meaning |
+| --- | --- |
+| 400 `invalid_order` | An ID is missing, unknown, repeated, or `default`. |
+| 400 `too_many_sources` | More than 100 sources besides `default`. |
+| 409 `order_locked` | The environment sets a priority that would have to change. |
+
+### Remove a source
+
+`DELETE /api/sources/{id}` takes `{}` when none of its prompts are in the [queue](#queue). A queued prompt belongs to the source when the entry's `source` is its ID. If there are some, `{}` answers 409 `queued_prompts`. Send your choice with the current queue revision:
+
+```json
+{"queued":"keep","queue_revision":"REVISION"}
+```
+
+`keep` lets the entries run. They, and the steps of unfinished runs, get `detached: true`: their answers stay local, even if the ID is used again. `drop` removes the entries, never the waiting originals. An old revision answers 412 `queue_changed`. If saving fails, neither the queue nor the sources change. Copies that were still waiting become `skipped`.
+
+### Copies of answers
+
+A step's `publish` is `{state,next,tries,error,at}`:
+
+| `state` | Meaning |
+| --- | --- |
+| `queued` | Waits until `next`. `tries` counts the failed attempts, and `error` is the last one. While the source is off, the copy stays `queued` and is held. |
+| `publishing` | The copy is under way. |
+| `done` | The answers are in the source. |
+| `skipped` | There will be no copy, for example because the source was removed. |
+
+`POST /api/runs/{run}/{prompt}/copy` sets `next` to now, keeps `tries`, and answers 202 with `{publish}`. Sending it twice makes one copy. It answers 404 `not_found` for an unknown run or step, 500 when the change cannot be saved, and 409 otherwise: `source_gone` (removed), `source_off`, `copy_running` or `copy_not_pending` (nothing is waiting).
+
+### Prompts of a source
+
+`GET /api/sources/{id}/prompts` has the same prompt fields as `/api/prompts` plus `held`, which says another committed claim still owns the prompt. A prompt with attachments has `has_files: true`. Remote listings use the source's `refresh_interval`; `?refresh=1` asks for a fresh listing, limited to one source list every five seconds. Saves invalidate the cached listing. `default` uses the original `/api/prompts` handlers and behavior.
+
+For a source prompt, PUT accepts `{"content":"...","original":"..."}` as the default prompt API does. A rename shows the new name only once its prompt files are there. DELETE accepts `{}` and removes its prompt files. Both answer 409 `prompt_changed` when the prompt was replaced meanwhile, and a rename answers 409 `prompt_held` while a start or another NightAgent has the prompt. A read-only source answers 409 `read_only`; a duplicate name answers 409 `name_taken`; an unavailable source answers retryable 503 `source_unavailable`. Reordering is available only for folder sources.
+
+## Settings assistant
+
+`POST /api/settings/assist` turns a sentence of the owner into proposed values for the Settings form. It calls the model of the **Settings assistant** use of [LLM models](CONFIG.md#llm-models) and saves nothing: the browser puts the values into the form, and the owner saves them with `PUT /api/settings` as for any other edit. The route takes no `If-Match`, because it writes nothing.
+
+```json
+{"request":"Run every weekday from 10pm to 6am and retry 3 times","section":"schedule","describe":{"schedule.start":"Start. When the nightly run starts."}}
+```
+
+`request` is required and has at most 2,000 characters. `section` is the tab that is open, only a hint. `describe` may give a short text for a setting, which the form already shows; it is used only for settings the assistant may change. Any other field is refused, and the body is at most 64 KiB.
+
+```json
+{
+  "changes": [{"key": "schedule.days", "value": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], "reason": "Every weekday."}],
+  "rejected": [{"key": "server.port", "kind": "refused", "reason": "The listener, login and base path need a restart, and a wrong value can lock you out. Change them by hand."}],
+  "note": "Which time zone do you mean?",
+  "model": "qwen/qwen3",
+  "use": "settings"
+}
+```
+
+`changes` holds values as Save would store them. Each passed the check that Save uses, on top of the changes before it, so two values that are right alone and wrong together do not both come back. `rejected` lists what was left out, with a `kind` of `unknown` (not a setting), `refused` (secrets, listener, login and folder paths, commands, patterns, file names, settings that an environment variable holds, the model connection, the assistant's own instructions), `invalid` (the wrong type, or Save would refuse it), `unchanged` or `repeated`. The values of a refused proposal are never returned. `note` is the model's remark or question.
+
+The model gets the instructions (`assistant.prompt`, or else the file `assistant.template`), the request, and a schema of the settings it may change: key, type and what is accepted, with their current values. It never gets a secret, a setting that an environment variable holds, or any setting that is not in that list. A call asks for at most `min(reserved_output, 4096)` tokens and gives up after the model's `request_timeout`. Only one call runs at a time.
+
+`GET /api/settings/assist` returns `ready`, and when it is false a `code` and a `reason`; `model` and `host` of the model that would be asked; `default_prompt`, the text of the file `assistant.template`, which **Reset to default** on the Settings assistant tab brings back; and the limits `request_chars`, `prompt_chars` and `reply`.
+
+| HTTP | When |
+| --- | --- |
+| 400 | `request_empty`, `request_too_long` or `bad_request`: no request, a request that is too long, or a body that is not what is described above. |
+| 409 | `busy`: another call is being answered. |
+| 413 | `too_large` (the body) or `too_long`: the instructions and the request need more tokens than the model can take. |
+| 502 | `model_error`, `timeout` or `bad_answer`: the model server failed (the message has its words), did not answer in time, or did not answer with the JSON that the instructions ask for. |
+| 503 | `no_model`: no model is assigned to **Settings assistant**. `no_prompt`: the instructions cannot be read. |
+
+Errors are `{"error":"…","code":"…"}`. The log records `settings.assist_asked` and `settings.assist_failed` with lengths, the use and the keys, never the request, the instructions or the answer.
+
+## Models
+
+`GET /api/models` returns an `ETag` header and the same quoted value in `etag`, plus `saved_in`, `kinds`, `uses` and `items`. The kinds registry currently has `openai`, labeled **OpenAI-compatible endpoint**. Uses are `report`, labeled **Report generation**, `logs`, labeled **Logs inquiry**, and `settings`, labeled **Settings assistant**.
+
+A model item has this shape:
+
+```json
+{
+  "id": "night-qwen",
+  "kind": "openai",
+  "name": "Night Qwen",
+  "uses": ["report", "logs"],
+  "fields": {
+    "url": "http://vllm:8000",
+    "model": "qwen/qwen3",
+    "token": "••••••••",
+    "context_window": 64000,
+    "reserved_output": 4096,
+    "reasoning_effort": "",
+    "temperature": 0.2,
+    "request_timeout": "2m0s",
+    "chars_per_token": 3
+  },
+  "builtin": false,
+  "environment": {"token":"NIGHTAGENT_MODEL_NIGHT_QWEN_TOKEN"}
+}
+```
+
+Create and replace bodies are `{id,kind,name,uses,fields,test_id}`. `test_id` may be left out when the connection did not change. Secret fields return as `"••••••••"`; sending the mask keeps the saved token. An environment-locked field ignores the submitted value and preserves the file. The built-in `default` item writes its `fields` to `report.*`; its entry in `models` stores only its name and uses.
+
+Giving a use to a model removes it from its previous model. A successful POST or PUT returns `{item,items,etag,moved}`. Each move is `{use,from}`. DELETE returns `{items,etag,moved}`. Model mutations require one current ETag in `If-Match`; a missing tag answers 428 `precondition_required`, and an old tag answers 412 `revision_changed`. The tag changes at restart and cannot be used to test token guesses.
+
+`POST /api/models/test` accepts the create or replace body without `If-Match`. It returns HTTP 200 with `ok`, a plain `message`, `latency_ms`, and `test_id` only on success. A pass lasts 10 minutes, can be used once, is lost at restart, and matches the effective ID, kind, URL, model ID and token. A new model or changed connection answers 409 `model_test_required` without it. A masked saved token cannot be sent to a changed URL; an environment token can go only to a URL that is unchanged or environment-locked. Those cases answer 409 `credentials_required`.
+
+Deleting a model with locked environment fields answers 409 `locked_by_environment`. For `default`, the lock applies to its URL, model ID or token. Tokens are masked in every answer and in `settings.changed` records.
+
 ## Queue
 
 The queue is a durable schedule for the next run. Adding an entry copies its exact prompt bytes under `results/.queue`; changing or deleting the waiting source afterwards does not change the queued copy. A start takes the whole queue into one run. The queue's `revision` is also its `ETag`; send it in `If-Match` when labels or a previously displayed queue are involved.
@@ -41,13 +224,13 @@ The queue is a durable schedule for the next run. Adding an entry copies its exa
 | Method and path | Request and response |
 | --- | --- |
 | GET /api/queue | Returns `{revision, chains, entries, by_name, issue}` and an `ETag`. Each entry includes its stable `id`, current `label`, `last`, `title`, origin, links, byte metadata and, when present, a prompt-files manifest; listing does not read file content. |
-| POST /api/queue | Schedules one upload, waiting file, kept history copy, or linked set of history steps. A waiting or history source carries its prompt files as `files` (`count`, `bytes`, `digest`). A refused folder answers 422 `invalid_files` and stays waiting. A waiting file renamed, removed or changed while it is scheduled, or whose files change meanwhile (a file uploaded or deleted, or the folder made, moved or removed), schedules nothing: 404 when the file is gone, 400 `invalid_request` otherwise. Returns HTTP 201 with `entry`, `queue`, and an `ETag`; `dry_run: true` validates and returns HTTP 200 without writing. |
+| POST /api/queue | Schedules one upload, waiting file, kept history copy, or linked set of history steps. A waiting or history source carries its prompt files as `files` (`count`, `bytes`, `digest`). A refused folder answers 422 `invalid_files` and stays waiting. A waiting file renamed, removed or changed while it is scheduled, or whose files change meanwhile (a file uploaded or deleted, or the folder made, moved or removed), schedules nothing: 404 when the file is gone, 400 `invalid_request` otherwise. Returns HTTP 201 with `entry`, `queue`, and an `ETag`; `dry_run: true` validates and returns HTTP 200 without writing. Answers 409 `already_running` when a run took the prompt at that moment. |
 | GET /api/queue/{id} | Returns one entry plus `content` (null when not UTF-8 or over 8 MiB), `utf8`, `digest`, and parsed `options`. |
 | GET /api/queue/{id}/raw | Downloads the exact bytes as `text/markdown; charset=utf-8`. |
 | GET /api/queue/{id}/files, /api/queue/{id}/files/{path...} | Lists an entry's copied files or downloads one as an attachment. These routes are read-only. |
 | PUT /api/queue/{id} | Send `{"content":"…","name":"…"}` with either or both fields. The links stay. Returns the changed entry and records `queue.changed`. |
 | DELETE /api/queue/{id} | Send `{}`. Removes the entry and splices its parents into its successor's `after`; returns the queue and records `queue.removed`. |
-| POST /api/queue/import | Send `{"source":""}`. Adds every runnable waiting inbox file by its existing chain and step names, all or nothing, skipping an identical source file already held. Each file is read as `file` reads one, so a file over 8 MiB or saved again while it is read counts as an issue of its chain, as does a name over 200 bytes; `fields` names each file of such a chain, with its own issue where it has one. As with `file`, a waiting file or its files changed, renamed or removed during the import imports nothing: 404 when a file is gone, 400 `invalid_request` otherwise. Returns the entries and records `queue.imported`. |
+| POST /api/queue/import | Send `{"source":""}`. Adds every runnable waiting inbox file by its existing chain and step names, all or nothing, skipping an identical source file already held. Each file is read as `file` reads one, so a file over 8 MiB or saved again while it is read counts as an issue of its chain, as does a name over 200 bytes; `fields` names each file of such a chain, with its own issue where it has one. As with `file`, a waiting file or its files changed, renamed or removed during the import imports nothing: 404 when a file is gone, 400 `invalid_request` otherwise. Returns the entries and records `queue.imported`. Answers 409 `already_running` when a run took the prompt at that moment. |
 | GET /api/queue/waiting | Returns `{source:"", by_name, items}` for waiting inbox files. Each item has `name`, `bytes`, `modified`, `title`, `issue`, `queued`, and a `files` summary (`count`, `bytes`) when present or `files_issue` on refusal. The summary reads metadata only. |
 
 `POST /api/queue` accepts this strict JSON body, at most 8 MiB:
@@ -139,18 +322,19 @@ Send `content` only when the text was changed: a browser's text field turns CRLF
 
 These endpoints serve the [Logs page](LOGS.md#the-logs-page). Every answer has `Cache-Control: no-store`, and none waits for the runs while it reads files. Known secrets are hidden in every answer, see [Logs](LOGS.md#what-is-hidden-and-what-cannot-be).
 
-`from` and `to` are RFC 3339, or a time without a zone such as `2026-12-18T17:00`, which means NightAgent's timezone. `from` is included and `to` is not; without `to` the range goes on until now. The sources are `app=1` for NightAgent's own records, `steps=all` for the sessions of every step in the range, and `step=<run>/<step>` for one step, once per step.
+`from` and `to` are RFC 3339, or a time without a zone such as `2026-12-18T17:00`, which means NightAgent's timezone. `from` is included and `to` is not; without `to` the range goes on until now. The sources are `app=1` for NightAgent's own records except `ui.*`, `ui=1` for records sent by the page, `steps=all` for the sessions of every step in the range, and `step=<run>/<step>` for one step, once per step. With `app=1&ui=1`, both kinds of record are one source in time order.
 
 | Method and path | Request and response |
 | --- | --- |
-| GET /api/logs | The server's time (`now`), `timezone` and `level`. `log` has `writable`, and when it is false the `error` and the time `since`, and the times of the `oldest` and `newest` record. `chat` says whether the chat is `ready`, the `reason` when it is not, the `host` and `model` that get its calls, and its limits. `limits` are the most `rows` and `bytes` of one page. |
+| GET /api/logs | The server's time (`now`), `timezone` and `level`. `log` has `writable`, and when it is false the `error` and the time `since`, and the times of the `oldest` and `newest` record. `chat` says whether the chat is `ready`, its `code` (`no_model` when no Logs inquiry model is assigned), the `reason` when it is not, the `host` and `model` that get its calls, and its limits. `limits` are the most `rows` and `bytes` of one page. |
 | GET /api/logs/events | `events`: the list of [EVENTS.md](EVENTS.md) with the `session.*` events, each with `name`, `level`, `area`, `meaning`, `hint` or `hints`, and `fields`. |
-| GET /api/logs/size?from&to&app&step&steps | What a range holds: `{"bytes":325058560,"rows":180400,"sources":[{"source":"app","bytes":91000,"rows":412},{"source":"2026-12-18_1700/02a-refactor.md","bytes":14680064,"rows":2812,"session":"kept"}]}`. Rows are estimated from bytes. `session` is `kept`, `cut`, `removed` or `none`. |
-| GET /api/logs/range?from&to&app&step&steps&after&max_rows&max_bytes | The rows of a range as JSON lines, in time order, see below. |
+| GET /api/logs/size?from&to&app&ui&step&steps | What a range holds: `{"bytes":325058560,"rows":180400,"sources":[{"source":"app","bytes":91000,"rows":412},{"source":"2026-12-18_1700/02a-refactor.md","bytes":14680064,"rows":2812,"session":"kept"}]}`. Rows are estimated from bytes. A UI-only source is named `ui`. `session` is `kept`, `cut`, `removed` or `none`. |
+| GET /api/logs/range?from&to&app&ui&step&steps&after&max_rows&max_bytes | The rows of a range as JSON lines, in time order, see below. |
 | GET /api/logs/raw?ref&view&offset&length | `{"text":"…","next":6000,"total":14210}`: the readable text of a row (`view=text`) or its original line (`view=line`), counted in characters from `offset`, at most 262,144 at once (`length`, default 6,000). `next` is 0 at the end. `&download=1` gives all of it as a file. |
-| GET /api/logs/download?format&from&to&app&step&steps | The range as a file, `format=jsonl` or `format=text`, without the limit of the page. Its first line says that the file is complete only when its last line gives the number of rows, and its last line does: `{"end":true,"rows":412,"damaged":0}`, or `# End: 412 rows.` |
+| GET /api/logs/download?format&from&to&app&ui&step&steps | The range as a file, `format=jsonl` or `format=text`, without the limit of the page. Its first line says that the file is complete only when its last line gives the number of rows, and its last line does: `{"end":true,"rows":412,"damaged":0}`, or `# End: 412 rows.` |
 | GET /api/logs/download?run={run} | The run as ZIP: `records.jsonl`, `run.json`, `sessions.jsonl` (the harness session of each attempt of each step, two for an attempt that lost its saved session), `sessions/<step>.log` and `.times`, `answers/`, and `README.txt`, which says what is missing or was cut. |
-| POST /api/logs/chat | One call of the chat to the report model, see below. |
+| POST /api/logs/ui | Adds 1–20 records from the page and answers 204. The body is `{"entries":[{"event":"ui.error","message":"…","page":"#runs","detail":"…"}]}`. See the limits below. |
+| POST /api/logs/chat | One call of the chat to the Logs inquiry model, see below. |
 
 **The range** is sent in time order: at equal times NightAgent's own records come first, then the sessions by step name. Its first line is the state of the runs and steps that overlap the range, as they are now, then one line per row, then a last line:
 
@@ -160,10 +344,12 @@ These endpoints serve the [Logs page](LOGS.md#the-logs-page). Every answer has `
 {"end":true,"rows":412,"damaged":0,"last":["a:20261218T170000.123Z:48211"],"more_from":"2026-12-19T00:14:07.512Z"}
 ```
 
-- `ref` says where the original line is: `a:<file>:<offset>` for a record and `s:<run>/<step>:<offset>:<part>` for a session row. It is the same in every request. `session` is the harness session that wrote a session row, between `step` and `schedule`; NightAgent's own records have none, and the key is left out. A resumed attempt keeps the session it resumed, and an attempt that loses its saved session goes on in a new one. The rows of an attempt of a running step that began less than 30 seconds ago come only once its harness has named its session; until then `last` stays at the row before them. See [Logs](LOGS.md#sessions-of-the-rows). Keys without a value are left out, and `exact` is sent only as `false`, for an estimated time.
+- `ref` says where the original line is: `a:<file>:<offset>` for a record and `s:<run>/<step>:<offset>:<part>` for a session row. It is the same in every request. A `ui.*` row keeps its `a:` ref and has `"origin":"ui"`. `session` is the harness session that wrote a session row, between `step` and `schedule`; NightAgent's own records have none, and the key is left out. A resumed attempt keeps the session it resumed, and an attempt that loses its saved session goes on in a new one. The rows of an attempt of a running step that began less than 30 seconds ago come only once its harness has named its session; until then `last` stays at the row before them. See [Logs](LOGS.md#sessions-of-the-rows). Keys without a value are left out, and `exact` is sent only as `false`, for an estimated time.
 - A range stops at 200,000 rows or 100 MB of text, or earlier at `max_rows` and `max_bytes`. `more_from` is then the time of the next row; without it the range is complete.
 - `last` has the last row of each source. Send each as `after=<ref>` to go on behind it, as **Continue**, **Load from** and Follow do: nothing is lost or repeated, also in the middle of many rows with the same time. A source without `after` starts at `from`.
 - When the file of an `after` is gone, that source goes on with the next file, or ends if it is a session, and the last line has a `note`. A stream without the last line was cut off.
+
+**UI records** accept `ui.error`, `ui.request_failed` and `ui.notice`. Every entry needs `event` and `message`. `ui.request_failed` also needs `method`, `path` and `status`; 0 means no answer. `page` is the hash route. `detail` is available on errors and notices. No other fields are accepted. The server keeps only the hash route in `page`, removes a query or fragment from `path`, and cuts `message` to 500 characters, `page` to 200, `detail` to 2,000, `path` to 300 and `method` to 10. The whole body is at most 64 KiB. Authentication and cross-site checks are the same as for the other API routes. The service accepts 30 batches a minute; another one answers 429 with `code: "rate_limited"` and `Retry-After`.
 
 **The chat** takes one call of a question at a time. The browser runs the loop; the server holds the token and the instructions, counts the tokens, hides secrets and keeps nothing:
 
@@ -183,9 +369,9 @@ These endpoints serve the [Logs page](LOGS.md#the-logs-page). Every answer has `
 | 404 | The file behind a `ref` was removed. |
 | 409 | Another chat call is running. The page tries again every second, ten times. |
 | 413 | A chat call has too many tokens: `{"error":"…","tokens":12900,"limit":11800}`. |
-| 429 | More than four range, download or ZIP requests at once. |
+| 429 | More than four range, download or ZIP requests at once, or more than 30 UI log batches in a minute. |
 | 502 | The model server failed. The message has its status and its own words. |
-| 503 | No report model is set, the smaller of `logs.chat_context` and `report.context_window` is below 8,000, or the chat template cannot be used. |
+| 503 | No Logs inquiry model is assigned, its effective context limit is below 8,000, or the chat template cannot be used. |
 
 ## Schedules
 

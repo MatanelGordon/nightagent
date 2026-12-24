@@ -1,0 +1,391 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const {spawn} = require('node:child_process');
+const {cp, mkdir, mkdtemp, readFile, rm, writeFile} = require('node:fs/promises');
+const {homedir, tmpdir} = require('node:os');
+const path = require('node:path');
+const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {desktopSchedules, phoneSchedules} = require('./e2e-schedules.cjs');
+const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
+
+const root = path.resolve(__dirname, '..');
+const port = process.env.NIGHTAGENT_E2E_PORT || '18080';
+const modelPort = process.env.NIGHTAGENT_E2E_VLLM_PORT || '18991';
+const url = 'http://127.0.0.1:' + port;
+const screenshots = process.env.NIGHTAGENT_SCREENSHOTS || path.join(root, 'docs', 'screenshots');
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function healthy(child, endpoint, output) {
+  const end = Date.now() + 8000;
+  while (Date.now() < end) {
+    if (child.exitCode !== null) throw new Error(output());
+    try {
+      if ((await fetch(endpoint)).ok) return;
+    } catch {
+      // The service may not have opened its port yet.
+    }
+    await sleep(100);
+  }
+  throw new Error('Service unavailable at ' + endpoint + '\n' + output());
+}
+
+async function main() {
+  const temp = await mkdtemp(path.join(tmpdir(), 'nightagent-e2e-'));
+  const children = [];
+  let browser;
+  const boot = (bin, args, extra = {}) => {
+    let text = '';
+    const child = spawn(path.join(root, 'build', bin), args, {
+      cwd: root,
+      env: {...process.env, ...extra},
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    child.stdout.on('data', (chunk) => {
+      text += chunk;
+    });
+    child.stderr.on('data', (chunk) => {
+      text += chunk;
+    });
+    child.on('error', (error) => {
+      text += error.message;
+    });
+    children.push(child);
+    return [child, () => text];
+  };
+
+  try {
+    await mkdir(path.join(temp, 'share', 'inbox'), {recursive: true});
+    await mkdir(screenshots, {recursive: true});
+    await cp(path.join(root, 'templates'), path.join(temp, 'templates'), {recursive: true});
+    const config = path.join(temp, 'nightagent.yaml');
+    await writeFile(
+      config,
+      JSON.stringify({
+        schedule: {days: [], start: '22:30', stop_after: '', timezone: 'UTC'},
+        recurring: {enabled: true, scripts_enabled: true, scan_interval: '1s'},
+        budget: {retry_minutes: 0.005, max_retries: 0, exit_codes: null},
+        harness: {
+          command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'],
+          timeout: '8s',
+        },
+        report: {url: 'http://127.0.0.1:' + modelPort, model: 'e2e-model', retry_interval: '250ms'},
+        server: {bind: '127.0.0.1', port: Number(port), base_path: '/night'},
+      }),
+    );
+    const inbox = path.join(temp, 'share', 'inbox');
+    await writeFile(
+      path.join(inbox, '1a-budget.md'),
+      '---\nmodel: sonnet\nmax_retries: 2\ntimeout: 45m\nworkdir: /home/night/work\n---\n# Budget\n\nReview the **budget**.',
+    );
+    await writeFile(path.join(inbox, '2a-follow-up.md'), '[HTML] Run after the budget wait.');
+    await writeFile(path.join(inbox, '1b-review.md'), 'Run independently.');
+
+    const [model, modelOutput] = boot('fake-vllm', ['-address', '127.0.0.1:' + modelPort]);
+    const [agent, output] = boot('nightagent', ['-config', config, 'serve'], {
+      VLLM_URL: 'http://127.0.0.1:' + modelPort,
+      VLLM_MODEL: 'e2e-model',
+      FAKE_CLAUDE_STATE: temp,
+    });
+    await healthy(agent, url + '/healthz', output);
+    browser = await chromium.launch(
+      process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {},
+    );
+    const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
+    const errors = [];
+    const external = [];
+    context.on('request', (request) => {
+      if (!request.url().startsWith(url + '/') && !request.url().startsWith('data:'))
+        external.push(request.url());
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => {
+      if (message.type() === 'error' && !/status of (400|404|409|412|422)/.test(message.text()))
+        errors.push(message.text());
+    });
+    const goto = (hash) => page.goto(url + '/night/' + (hash ? '#' + hash : ''));
+    const heading = (title) => page.getByRole('heading', {name: title, exact: true}).first();
+    const waitForValue = async (locator, value) => {
+      const element = await locator.elementHandle();
+      await page.waitForFunction(({input, expected}) => input.value === expected, {
+        input: element,
+        expected: value,
+      });
+    };
+    const shot = async (name) => {
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        window.scrollTo(0, 0);
+      });
+      const text = await page.evaluate(
+        () =>
+          document.body.innerText +
+          [...document.querySelectorAll('input,textarea')]
+            .filter((field) => field.offsetHeight)
+            .map((field) => field.value),
+      );
+      assert.ok(!text.includes(homedir()), name + ' shows the home folder');
+      await page.screenshot({
+        path: path.join(screenshots, name + '.png'),
+        fullPage: true,
+        animations: 'disabled',
+        style: DOCUMENTATION_SCREENSHOT_STYLE,
+      });
+    };
+    const noOverflow = async (name) =>
+      assert.ok(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        name + ' overflows',
+      );
+
+    // Prompts: the three tabs, Add a prompt, and the Waiting tab's editor with live refresh.
+    // Scheduling itself (queue, joins, conflicts) is covered by scripts/e2e-schedule.cjs.
+    await goto('prompts');
+    await heading('Prompts').waitFor();
+    await page.getByRole('tab', {name: /Queue/}).focus();
+    await page.keyboard.press('End');
+    assert.equal(
+      await page.getByRole('tab', {name: /History/}).getAttribute('aria-selected'),
+      'true',
+    );
+    await page.getByRole('tab', {name: /Queue/}).click();
+    // The page header's button; an empty Queue offers a second one.
+    await page.getByRole('button', {name: 'Add a prompt', exact: true}).first().click();
+    await heading('Add a prompt').waitFor();
+    await page.getByRole('button', {name: 'Cancel'}).click();
+    await page.getByRole('tab', {name: /Waiting/}).click();
+    await page
+      .getByText('Files here run by their names at each start (Settings › Folders).')
+      .waitFor();
+    await page.getByRole('button', {name: 'Edit 1a-budget.md'}).click();
+    await waitForValue(page.getByLabel('Working folder'), '/home/night/work');
+    await page.getByRole('button', {name: 'Preview'}).click();
+    await page
+      .getByRole('region', {name: 'Markdown preview'})
+      .getByRole('heading', {name: 'Budget'})
+      .waitFor();
+    await page.getByRole('button', {name: 'Write'}).click();
+    const prompt = page.getByLabel('Prompt text');
+    await prompt.fill('# Budget\n\nA draft that survives refresh.');
+    await prompt.focus();
+    await writeFile(path.join(inbox, '1c-dropped.md'), 'Dropped from the share.');
+    await page.getByRole('button', {name: 'Edit 1c-dropped.md'}).waitFor({timeout: 10000});
+    assert.equal(await prompt.inputValue(), '# Budget\n\nA draft that survives refresh.');
+    assert.ok(
+      await prompt.evaluate((element) => element === document.activeElement),
+      'prompt polling dropped focus',
+    );
+    await page.goBack();
+    const historyLeave = page.getByRole('alertdialog', {
+      name: 'Discard unsaved prompt changes?',
+    });
+    await historyLeave.waitFor();
+    assert.match(page.url(), /#prompts\/waiting$/);
+    await historyLeave.getByRole('button', {name: 'Keep editing'}).click();
+    await waitForValue(prompt, '# Budget\n\nA draft that survives refresh.');
+    await page.getByRole('link', {name: 'Runs', exact: true}).click();
+    const leavePrompt = page.getByRole('alertdialog', {name: 'Discard unsaved prompt changes?'});
+    await leavePrompt.waitFor();
+    await leavePrompt.getByRole('button', {name: 'Keep editing'}).click();
+    await waitForValue(prompt, '# Budget\n\nA draft that survives refresh.');
+    await page.getByRole('button', {name: 'Save', exact: true}).click();
+    await page.getByText('Prompt saved.').waitFor();
+    assert.match(
+      await readFile(path.join(inbox, '1a-budget.md'), 'utf8'),
+      /A draft that survives refresh/,
+    );
+    await page.getByRole('button', {name: 'Delete', exact: true}).click();
+    const deletePrompt = page.getByRole('alertdialog', {name: 'Delete waiting file'});
+    await deletePrompt.getByText(/from the inbox/).waitFor();
+    await deletePrompt.getByRole('button', {name: 'Keep file'}).click();
+    await shot('prompts-desktop');
+
+    // Settings retains drafts across sections, exposes every API field, and saves only on request.
+    await goto('settings');
+    await heading('Settings').waitFor();
+    const sections = [
+      'Schedule',
+      'Budget & retries',
+      'Harness',
+      'Report model',
+      'Logs',
+      'Recurring prompts',
+      'Folders',
+      'Server',
+      'History',
+      'Sources',
+    ];
+    const nav = page.getByRole('navigation', {name: 'Settings sections'});
+    const section = (name) => nav.getByRole('tab', {name, exact: true});
+    for (const name of sections) await section(name).waitFor();
+    assert.equal(await section('Git').count(), 0);
+    const apiValues = (await (await context.request.get(url + '/night/api/settings')).json())
+      .values;
+    const shown = [];
+    for (const name of sections.slice(0, 9)) {
+      await section(name).click();
+      shown.push(
+        ...(await page
+          .locator('[data-key]:visible')
+          .evaluateAll((fields) => fields.map((field) => field.dataset.key))),
+      );
+    }
+    const expected = Object.entries(apiValues).flatMap(([group, values]) =>
+      Object.keys(values).map((key) => group + '.' + key),
+    );
+    assert.deepEqual(shown.sort(), expected.sort());
+    await section('Budget & retries').click();
+    await page.getByRole('button', {name: 'About Max retries'}).click();
+    await page.getByRole('dialog', {name: 'Max retries'}).waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.getByRole('dialog', {name: 'Max retries'}).count(), 0);
+    await page.getByLabel('Max retries', {exact: true}).fill('1');
+    await section('Harness').click();
+    await page.getByLabel('Model', {exact: true}).fill('two-sections');
+    await page.getByLabel('Extra args', {exact: true}).fill('--note "two words"');
+    await page
+      .getByRole('region', {name: 'Unsaved changes'})
+      .getByRole('button', {name: 'Save'})
+      .click();
+    await page.getByText('Settings saved.').waitFor();
+    let saved = (await (await context.request.get(url + '/night/api/settings')).json()).values;
+    assert.deepEqual(
+      [saved.budget.max_retries, saved.harness.model, saved.harness.extra_args],
+      [1, 'two-sections', ['--note', 'two words']],
+    );
+    await section('Recurring prompts').click();
+    assert.equal(
+      await page.getByRole('checkbox', {name: 'Allow script schedules'}).isDisabled(),
+      true,
+    );
+    await section('Folders').click();
+    const byName = page.getByRole('switch', {name: 'Schedule new inbox files by their names'});
+    assert.equal(await byName.getAttribute('aria-checked'), 'true');
+    await page.getByRole('button', {name: 'About Schedule new inbox files by their names'}).click();
+    await page
+      .getByRole('dialog', {name: 'Schedule new inbox files by their names'})
+      .getByText(
+        "On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you schedule them on the Prompts page or through the API.",
+        {exact: true},
+      )
+      .waitFor();
+    await page.keyboard.press('Escape');
+    await byName.click();
+    await page
+      .getByRole('region', {name: 'Unsaved changes'})
+      .getByRole('button', {name: 'Save'})
+      .click();
+    await page.getByText('Settings saved.').waitFor();
+    saved = (await (await context.request.get(url + '/night/api/settings')).json()).values;
+    assert.equal(saved.folders.schedule_by_name, false);
+    await byName.click();
+    await page
+      .getByRole('region', {name: 'Unsaved changes'})
+      .getByRole('button', {name: 'Save'})
+      .click();
+    await page.getByText('Settings saved.').waitFor();
+    saved = (await (await context.request.get(url + '/night/api/settings')).json()).values;
+    assert.equal(saved.folders.schedule_by_name, true);
+    await section('Harness').click();
+    await page.getByLabel('Extra args', {exact: true}).fill('');
+    await page
+      .getByRole('region', {name: 'Unsaved changes'})
+      .getByRole('button', {name: 'Save'})
+      .click();
+    await page.getByText('Settings saved.').waitFor();
+    await page.getByRole('button', {name: 'Test harness'}).click();
+    // The Harness panel's result line; "Settings saved." is another status in the same panel.
+    const harnessResult = page
+      .locator('#panel-harness [role="status"]')
+      .filter({hasText: /fake-claude/});
+    await harnessResult.waitFor();
+    await section('Report model').click();
+    await page.getByRole('button', {name: 'Test connection'}).click();
+    await page
+      .getByRole('status')
+      .filter({hasText: /e2e-model/})
+      .waitFor();
+    await section('Server').click();
+    const portField = page.getByRole('spinbutton', {name: 'Port', exact: true});
+    const savedPort = await portField.inputValue();
+    await portField.fill('26399');
+    await page
+      .getByRole('region', {name: 'Unsaved changes'})
+      .getByRole('button', {name: 'Save'})
+      .click();
+    await page.getByText(/Restart NightAgent/).waitFor();
+    await portField.fill(savedPort);
+    await page
+      .getByRole('region', {name: 'Unsaved changes'})
+      .getByRole('button', {name: 'Save'})
+      .click();
+    await shot('settings-desktop');
+
+    // The report index polls the real status endpoint and opens generated reports in-app.
+    const started = await context.request.post(url + '/night/api/runs', {data: {}});
+    assert.ok(started.ok(), 'could not start the real run');
+    const deadline = Date.now() + 35000;
+    let latestStatus;
+    let reportReady = false;
+    while (Date.now() < deadline) {
+      latestStatus = await (await context.request.get(url + '/night/api/status')).json();
+      if (latestStatus.runs?.[0]?.steps?.some((step) => step.report === 'ready')) {
+        reportReady = true;
+        break;
+      }
+      await sleep(500);
+    }
+    assert.ok(reportReady, 'no report became ready: ' + JSON.stringify(latestStatus));
+    await page.getByRole('link', {name: 'Reports', exact: true}).click();
+    await heading('Reports').waitFor();
+    const report = page.locator('section[aria-labelledby="reports-night"] button').first();
+    await report.waitFor({timeout: 35000});
+    await page.waitForFunction(
+      (element) => !element.innerText.includes('Loading reports'),
+      await page.locator('main').elementHandle(),
+    );
+    await report.click();
+    await page.locator('iframe[title$=" report"]').waitFor();
+    await shot('responses-desktop');
+
+    const scheduled = path.join(temp, 'share', 'scheduled');
+    await desktopSchedules({page, goto, heading, shot, scheduled});
+
+    await page.setViewportSize({width: 390, height: 844});
+    for (const [name, route] of [
+      ['prompts', 'prompts'],
+      ['responses', 'responses'],
+      ['settings', 'settings'],
+    ]) {
+      await goto(route);
+      await page.locator('main h1').first().waitFor();
+      await noOverflow(name + ' at 390px');
+      await shot(name + '-phone');
+    }
+    await phoneSchedules({page, goto, heading, shot});
+
+    assert.deepEqual(external, []);
+    assert.deepEqual(
+      errors.filter((text) => !/ERR_FAILED/.test(text)),
+      [],
+    );
+    assert.equal(model.exitCode, null, modelOutput());
+    console.log('Prompt, report, settings and schedule browser workflows passed under /night/.');
+  } finally {
+    if (browser) await browser.close();
+    for (const child of children) {
+      if (child.exitCode === null) {
+        child.kill();
+        await Promise.race([new Promise((resolve) => child.once('exit', resolve)), sleep(3000)]);
+      }
+    }
+    await rm(temp, {recursive: true, force: true});
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

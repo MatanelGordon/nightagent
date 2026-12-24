@@ -99,10 +99,14 @@ put() { # MODE SOURCE DESTINATION
   as_account sh -c 'umask 077; cat >"$2.new" && chmod "$1" "$2.new" && mv -fT "$2.new" "$2"' sh "$1" "$3" <"$2" 2>/dev/null || cannot_write "$3"
 }
 cannot_write() { printf '%s cannot write %s. Correct the owner and install again.\n' "${account:-This account}" "$1" >&2; }
+cannot_take() { printf 'Give %s access to the files in %s.\n' "$account" "$prefix/config" >&2; }
+# getent says 2 for a number that it does not find, and something else when it could not look.
+without_account() { found=0; getent passwd "$1" >/dev/null || found=$?; [ "$found" = 2 ]; }
 
 umask 027
-# The source in src/ is there to be changed, and nothing is installed from it.
-( cd "$archive" && grep -v '^[0-9a-f]*  \./src/' SHA256SUMS | sha256sum -c --quiet - )
+# Developer source, caches and toolchains are never installed. The runtime
+# tree is still verified before any of it is copied into place.
+( cd "$archive" && grep -v -e '^[0-9a-f]*  \./src/' -e '^[0-9a-f]*  \./npm-cache/' -e '^[0-9a-f]*  \./toolchain/' SHA256SUMS | sha256sum -c --quiet - )
 if [ "$service" = 1 ]; then
   incoming=$(mktemp -d /tmp/nightagent-install.XXXXXX)
   trap 'rm -rf "$incoming"' EXIT
@@ -120,17 +124,30 @@ if [ "$service" = 1 ]; then
     install -d -m 0750 -o nightagent -g "$group" /var/lib/nightagent
   fi
   install -d -m 0755 "$prefix" "$prefix/bin"
-  owner=$(stat -c %U "$prefix/config" 2>/dev/null || :)
+  # A folder kept from another machine names its owner by number, and a new machine may have no account
+  # with it. Those files are of the service that ran there. Files of any other number stay.
+  if [ "$account" != root ]; then
+    for number in $(stat -c %u "$prefix/config" "$prefix/config/nightagent.yaml" "$prefix/config/nightagent.env" 2>/dev/null | sort -u); do
+      if without_account "$number"; then
+        if chown -R --from="$number" "$account" "$prefix/config"; then
+          printf 'Number %s has no account here. Its files in %s now belong to %s.\n' "$number" "$prefix/config" "$account"
+        else
+          cannot_take
+        fi
+      fi
+    done
+  fi
+  owner=$(stat -c %u "$prefix/config" 2>/dev/null || :)
   [ -n "$owner" ] || install -d -m 0750 -o "$account" -g "$group" "$prefix/config"
   # A new account gets the files of the one before it. Anyone else's files and the groups stay, and root
   # needs nothing. An upgrade leaves a config folder that somebody else looks after alone.
   moved=0
-  if [ -n "$owner" ] && [ "$owner" != "$account" ] && [ "$account" != root ]; then
-    case "$chosen:$owner" in ?*:*|:nightagent|:root) moved=1 ;; esac
+  if [ -n "$owner" ] && [ "$owner" != "$(id -u "$account")" ] && [ "$account" != root ]; then
+    case "$chosen:$owner" in ?*:*|:0|":$(id -u nightagent 2>/dev/null || :)") moved=1 ;; esac
     [ -e "$unit" ] || moved=1
   fi
   if [ "$moved" = 1 ]; then
-    chown -R --from="$owner" "$account" "$prefix/config" || printf 'Give %s access to the files in %s.\n' "$account" "$prefix/config" >&2
+    chown -R --from="$owner" "$account" "$prefix/config" || cannot_take
   fi
   # A file put here with sudo belongs to root, and the service cannot read it. Links are not followed.
   # The group stays: a team can work in the share through it.
