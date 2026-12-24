@@ -55,7 +55,7 @@ The `folder` kind adds:
 | `inbox` | `inbox` | Folder of the waiting prompts, below `path`. |
 | `outputs` | `outputs` | Separate folder for copies of the answers, below `path`. Empty makes no copies. |
 
-NightAgent does not create the root, the inbox or the outputs folder, so a missing mount stays visible as an error. Source folders cannot overlap one another or NightAgent's own share folders.
+NightAgent makes a missing outputs folder, but never the root or the inbox, so a missing mount stays visible as an error. Source folders cannot overlap one another or NightAgent's own share folders.
 
 The `s3` kind adds these keys. [S3 sources](SOURCES-S3.md) explains them, with the permissions a bucket needs.
 

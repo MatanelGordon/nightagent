@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -18,24 +19,14 @@ var (
 
 func (f *folderSource) Check(ctx context.Context) sourceHealth {
 	var health sourceHealth
-	root := f.inbox
-	if f.config.ID != defaultSourceID {
-		root = folderRoot(f.config, f.s)
-	}
 	started := time.Now()
-	err := folderAnswer(ctx, func() error {
-		info, err := os.Stat(root)
-		if err == nil && !info.IsDir() {
-			err = errNotFolder
-		}
-		return err
-	})
-	if !health.add(checkReach, folderProblem(root, "open", err, "Check the path, and that the folder is mounted."), started) {
+	err := folderAnswer(ctx, func() error { return statFolder(f.root()) })
+	if !health.add(checkReach, f.rootProblem(err), started) {
 		return health
 	}
 	started = time.Now()
 	err = folderAnswer(ctx, func() error { _, listErr := f.List(ctx); return listErr })
-	if !health.add(checkList, folderProblem(f.inbox, "read", err, "Create it, or change the inbox."), started) {
+	if !health.add(checkList, f.inboxProblem("read", err), started) {
 		return health
 	}
 	if f.config.ReadOnly {
@@ -46,7 +37,7 @@ func (f *folderSource) Check(ctx context.Context) sourceHealth {
 	}
 	started = time.Now()
 	err = folderAnswer(ctx, func() error { return probeFolder(f.inbox) })
-	health.add(checkWrite, folderProblem(f.inbox, "write to", err, "Create it, or change the inbox."), started)
+	health.add(checkWrite, f.inboxProblem("write to", err), started)
 	if f.outputs != "" {
 		started = time.Now()
 		err = folderAnswer(ctx, func() error {
@@ -141,6 +132,70 @@ func probeFolder(dir string) error {
 		return &probeLeftError{path: probe.Name(), err: removeErr}
 	}
 	return err
+}
+
+// folderError is an error of a source's folder with the sentence that the
+// connection test has for it. Its text and identity stay those of the error.
+type folderError struct {
+	error
+	problem string
+}
+
+func (e *folderError) Unwrap() error { return e.error }
+
+// sourceProblem is what a person reads about an error of a source: the sentence
+// of the connection test when there is one, else the error.
+func sourceProblem(err error) string {
+	var folder *folderError
+	if errors.As(err, &folder) {
+		return folder.problem
+	}
+	return fieldText(err)
+}
+
+// sourceUnavailable is the answer for a source that cannot be used now.
+func sourceUnavailable(err error) *scheduleError {
+	message := "This source cannot be reached now."
+	var folder *folderError
+	if errors.As(err, &folder) {
+		message = folder.problem
+	}
+	issue := newScheduleError(http.StatusServiceUnavailable, "source_unavailable", message)
+	issue.Retryable = true
+	return issue
+}
+
+// explain adds the sentence to an error of action in the inbox. As in the
+// connection test, a missing root counts before a missing inbox.
+func (f *folderSource) explain(action string, err error) error {
+	problem := f.rootProblem(statFolder(f.root()))
+	if problem == "" {
+		problem = f.inboxProblem(action, err)
+	}
+	return &folderError{error: err, problem: problem}
+}
+
+func (f *folderSource) root() string {
+	if f.config.ID == defaultSourceID {
+		return f.inbox
+	}
+	return folderRoot(f.config, f.s)
+}
+
+func statFolder(path string) error {
+	info, err := os.Stat(path)
+	if err == nil && !info.IsDir() {
+		err = errNotFolder
+	}
+	return err
+}
+
+func (f *folderSource) rootProblem(err error) string {
+	return folderProblem(f.root(), "open", err, "Check the path, and that the folder is mounted.")
+}
+
+func (f *folderSource) inboxProblem(action string, err error) string {
+	return folderProblem(f.inbox, action, err, "Create it, or change the inbox.")
 }
 
 // folderProblem is a sentence about what could not be done with a folder, or

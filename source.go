@@ -48,10 +48,21 @@ type sourceEntry struct {
 }
 
 type sourceStart struct {
-	Token     string
-	Instance  string
+	Token    string
+	Instance string
+	// Committed are the tokens of the runs that took a prompt from this source.
 	Committed map[string]bool
-	Trigger   string
+	// Took names the prompts that each of these runs took from it, by token. A
+	// nil map says that every claim of a committed token counts.
+	Took    map[string]map[string]bool
+	Trigger string
+}
+
+// ran says whether the run of a claim exists and has its prompt. One start has
+// one token for all its claims, also for one that it gave up and could not
+// release: the prompt of that claim did not run and must not be removed.
+func (s sourceStart) ran(token, name string) bool {
+	return s.Committed[token] && (s.Took == nil || s.Took[token][name])
 }
 
 type sourceLease struct {
@@ -175,23 +186,24 @@ func (e *engine) reopenSources(s *settings) error {
 		next.list = append(next.list, opened)
 		next.byID[config.ID] = opened
 	}
-	retired := map[string]string{}
+	removed := map[string]bool{}
 	changedConnections := map[string]bool{}
 	for id, old := range previous.byID {
 		current, exists := next.byID[id]
-		switch {
-		case !exists:
-			retired[id] = errSourceGone.Error()
-		default:
-			changed, err := sourceConnectionChanged(old.Config(), current.Config())
-			if err != nil {
-				return fmt.Errorf("compare sources.%s connection: %w", id, err)
-			}
-			if changed {
-				changedConnections[id] = true
-				retired[id] = "the source connection changed before its outputs were copied"
-			}
+		if !exists {
+			removed[id] = true
+			continue
 		}
+		changed, err := sourceConnectionChanged(old.Config(), current.Config())
+		if err != nil {
+			return fmt.Errorf("compare sources.%s connection: %w", id, err)
+		}
+		changedConnections[id] = changed
+	}
+	// Before the swap, so that a source added later with the ID of a removed one
+	// never gets its copies.
+	if err := e.settleCopies(removed, changedConnections); err != nil {
+		return err
 	}
 	if e.sourceStates == nil {
 		e.sourceStates = map[string]sourceState{}
@@ -214,24 +226,74 @@ func (e *engine) reopenSources(s *settings) error {
 			e.sourceStates[id] = state
 		}
 	}
-	for _, r := range e.runs {
-		changed := false
-		for _, step := range r.Steps {
-			if reason := retired[step.Source]; step.Publish != nil && (step.Publish.State == "queued" || step.Publish.State == "publishing") && reason != "" {
-				step.Publish.State = "skipped"
-				step.Publish.Next = time.Time{}
-				step.Publish.Error = reason
-				changed = true
-			}
-		}
-		if changed {
-			if err := e.persist(r); err != nil {
-				return err
-			}
-		}
-	}
 	e.sources.Store(next)
 	return nil
+}
+
+// settleCopies marks the unfinished copies to removed sources as skipped, and
+// makes those due that wait after a failure for a source whose connection
+// changed. It does so in all runs or in none. It writes the runs itself, because
+// persist stops the engine at the first error, and an undone change is no reason
+// for that.
+func (e *engine) settleCopies(removed, changedConnections map[string]bool) error {
+	type earlier struct {
+		publish *publishState
+		state   publishState
+	}
+	var before []earlier
+	var changed []*run
+	for _, r := range e.runs {
+		found := false
+		for _, step := range r.Steps {
+			if step.Publish == nil {
+				continue
+			}
+			earlierState := earlier{step.Publish, *step.Publish}
+			switch waits := step.Publish.State == "queued"; {
+			case removed[step.Source] && (waits || step.Publish.State == "publishing"):
+				step.Publish.State = "skipped"
+				step.Publish.Next = time.Time{}
+				step.Publish.Error = errSourceGone.Error()
+			case changedConnections[step.Source] && waits && !step.Publish.Next.IsZero():
+				step.Publish.Next = time.Time{}
+			default:
+				continue
+			}
+			before = append(before, earlierState)
+			found = true
+		}
+		if found {
+			changed = append(changed, r)
+		}
+	}
+	for i, r := range changed {
+		err := e.writeRunState(r)
+		if err == nil {
+			continue
+		}
+		for _, item := range before {
+			*item.publish = item.state
+		}
+		written := changed[:i]
+		if errors.Is(err, errUnsynced) { // The file has the new state all the same.
+			written = changed[:i+1]
+		}
+		for _, r := range written {
+			if e.writeRunState(r) != nil {
+				_ = e.persist(r) // The disk may differ from the memory now, so the engine stops as after any failed save.
+			}
+		}
+		return fmt.Errorf("the waiting copies of a removed or changed source could not be saved: %w", savedError(e.statePath(r.ID), err))
+	}
+	return nil
+}
+
+func (e *engine) writeRunState(r *run) error {
+	raw, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomic(e.statePath(r.ID), raw, 0600)
 }
 
 func sourceConnectionSignature(config sourceConfig) ([sha256.Size]byte, error) {
@@ -347,7 +409,7 @@ func (e *engine) recordSourceUseLocked(src source, started, ended time.Time, err
 	state.LastReadFailed = err != nil
 	if err != nil {
 		state.LastErrorAt = ended
-		state.LastError = oneLine(events.scrubber().line(err.Error()))
+		state.LastError = oneLine(events.scrubber().line(sourceProblem(err)))
 	}
 	e.sourceStates[src.Config().ID] = state
 }

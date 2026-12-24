@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 )
 
 type folderTaken struct {
@@ -70,6 +71,9 @@ func (f *folderSource) begin(ctx context.Context, start sourceStart) (sourceLeas
 	}
 	lock, err := lockFile(filepath.Join(f.inbox, ".nightagent-claim.lock"))
 	if err != nil {
+		if !errors.Is(err, syscall.EWOULDBLOCK) { // Another NightAgent holds it: the folder is fine.
+			err = f.explain("write to", err)
+		}
 		return sourceLease{}, fmt.Errorf("lock source inbox: %w", err)
 	}
 	state := &folderLease{lock: lock}
@@ -91,7 +95,7 @@ func (f *folderSource) begin(ctx context.Context, start sourceStart) (sourceLeas
 		if err = ctx.Err(); err != nil {
 			return sourceLease{}, err
 		}
-		if taken.Token != "" && !start.Committed[taken.Token] {
+		if taken.Token != "" && !start.ran(taken.Token, taken.Name) {
 			continue
 		}
 		current, readErr := f.currentTaken(ctx, taken.Name)
@@ -133,6 +137,11 @@ func (f *folderSource) claimCollected(ctx context.Context, lease sourceLease, en
 			return nil, err
 		}
 		current, err := f.currentTaken(ctx, entries[i].Name)
+		var refused *filesError
+		if errors.As(err, &refused) {
+			// Copying the files refuses them again, with the name of the prompt.
+			err = nil
+		}
 		if errors.Is(err, errPromptGone) || err == nil && !sameFolderPrompt(takenFromEntry(entries[i], ""), current) {
 			lost = append(lost, entries[i])
 			continue
@@ -230,16 +239,22 @@ func (f *folderSource) finish(ctx context.Context, lease sourceLease, committed 
 	return left
 }
 
+// abandon gives back the lock of the inbox and leaves the claims in the ledger,
+// as a crash would. The next start settles them.
+func (f *folderSource) abandon(lease sourceLease) {
+	if state, _ := lease.state.(*folderLease); state != nil {
+		closeFolderLock(state.lock)
+	}
+}
+
 func (f *folderSource) currentTaken(ctx context.Context, name string) (folderTaken, error) {
 	_, entry, err := f.Read(ctx, sourceEntry{Name: name})
 	if err != nil {
 		return folderTaken{}, err
 	}
+	// With an error of its files, the prompt itself is still known.
 	entry.Files, err = filesManifestAt(filepath.Join(f.inbox, filesFolder(name)), f.limits)
-	if err != nil {
-		return folderTaken{}, err
-	}
-	return takenFromEntry(entry, ""), nil
+	return takenFromEntry(entry, ""), err
 }
 
 func takenFromEntry(entry sourceEntry, token string) folderTaken {

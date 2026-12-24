@@ -125,9 +125,15 @@ func (e *engine) launchPublish(src source, j job, sourceID string, publish *publ
 			p.Publish.Tries++
 			p.Publish.Error = err.Error()
 			p.Publish.Next = ended.Add(publishBackoff(p.Publish.Tries))
-			if current, ok := e.currentSources().byID[sourceID]; ok && sameSourceClient(current, src) {
-				state.PublishError = err.Error()
-				state.PublishAt = ended
+			if current, ok := e.currentSources().byID[sourceID]; ok {
+				if sameSourceClient(current, src) {
+					state.PublishError = err.Error()
+					state.PublishAt = ended
+				}
+				// The failure says nothing about a connection that was changed meanwhile.
+				if changed, compareErr := sourceConnectionChanged(src.Config(), current.Config()); compareErr == nil && changed {
+					p.Publish.Next = ended
+				}
 			}
 		} else {
 			p.Publish.State = "done"

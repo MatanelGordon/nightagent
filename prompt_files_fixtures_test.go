@@ -395,6 +395,26 @@ func TestPromptFilesByName(t *testing.T) {
 		}
 	})
 
+	t.Run("over limit in one source", func(t *testing.T) {
+		team := t.TempDir()
+		must(t, os.Mkdir(filepath.Join(team, "inbox"), 0750))
+		write(t, filepath.Join(team, "inbox", "1a-small.md"), "Small")
+		s := quietSettings(t, func(c config) { c["files"]["max_mb"] = 1 })
+		s, err := effectiveWith(s.file, s.stored, s.contextSet, []map[string]any{{"id": "team", "kind": "folder", "path": team, "schedule_by_name": true}})
+		must(t, err)
+		scheduleFile(t, s, "1a-large.md", "Large")
+		addPromptFiles(t, s, "1a-large.md", map[string]string{"large.bin": strings.Repeat("x", (1<<20)+1)})
+		got := captureEvents(t)
+		e := idleEngine(t, s)
+		if r := startQueuedNight(t, e); len(r.Steps) != 1 || r.Steps[0].Name != "team.1a-small.md" {
+			t.Fatalf("steps = %+v", r.Steps)
+		}
+		skipped := got.named("source.skipped")
+		if len(skipped) != 1 || !is(skipped[0], "source", defaultSourceID) || !is(skipped[0], "reason", "invalid_prompt") || !is(skipped[0], "file", "1a-large.md") {
+			t.Fatalf("skipped = %+v", skipped)
+		}
+	})
+
 	t.Run("orphan", func(t *testing.T) {
 		s := quietSettings(t, nil)
 		scheduleFile(t, s, "1a-run.md", "Run")
