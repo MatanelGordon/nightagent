@@ -149,7 +149,8 @@ async function addresses(t, width, run) {
   await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
   await sleep(300);
   await page.getByRole('link', {name: 'Logs', exact: true}).click();
-  await page.waitForFunction(() => location.hash === '#logs');
+  // The page adds its range to the bare address at once.
+  await page.waitForFunction(() => /^#logs(\?|$)/.test(location.hash));
   await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
   await page.getByRole('link', {name: 'Logs', exact: true}).click();
