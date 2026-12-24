@@ -292,7 +292,7 @@ func logChatEvents() string {
 	}
 	lines := make([]string, len(areas))
 	for i, area := range areas {
-		lines[i] = strings.Join(names[area], ", ")
+		lines[i] = strings.Join(names[area], " ")
 	}
 	return strings.Join(lines, "\n")
 }

@@ -1104,7 +1104,7 @@ What to do: Check the source's output access and free space; NightAgent retries 
 
 **error**, folds. The page had an uncaught error or an unhandled promise rejection.
 
-Repeats fold when `run`, `step`, `schedule` and `err` are the same.
+Repeats fold when `run`, `step`, `schedule`, `err` and `page` are the same.
 
 What to do: Reload the page. If it happens again, download this range and report it.
 
@@ -1118,7 +1118,7 @@ What to do: Reload the page. If it happens again, download this range and report
 
 **warn**, folds. A call made by the page failed.
 
-Repeats fold when `run`, `step`, `schedule`, `err`, `method`, `path` and `status` are the same.
+Repeats fold when `run`, `step`, `schedule`, `err`, `method`, `path`, `status` and `page` are the same.
 
 What to do: Try the action again. If it keeps failing, check nearby records for the cause.
 
@@ -1134,7 +1134,7 @@ What to do: Try the action again. If it keeps failing, check nearby records for 
 
 **warn**, folds. The page showed an error notice.
 
-Repeats fold when `run`, `step`, `schedule` and `err` are the same.
+Repeats fold when `run`, `step`, `schedule`, `err` and `page` are the same.
 
 What to do: Follow the notice. Check nearby records when it does not explain the cause.
 

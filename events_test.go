@@ -238,11 +238,25 @@ func TestFoldKey(t *testing.T) {
 	if requestFailed.foldKey(at, data) == key {
 		t.Error("another event gives the same key")
 	}
+	for _, d := range []*eventDef{uiError, uiNotice} {
+		first := fields{"err": "the page failed", "page": "#runs", "detail": "while loading"}
+		otherPage := fields{"err": "the page failed", "page": "#settings", "detail": "while loading"}
+		otherDetail := fields{"err": "the page failed", "page": "#runs", "detail": "after loading"}
+		if d.foldKey(where{}, first) == d.foldKey(where{}, otherPage) {
+			t.Errorf("%s folds the same error from another page", d.Name)
+		}
+		if d.foldKey(where{}, first) != d.foldKey(where{}, otherDetail) {
+			t.Errorf("%s uses detail as a folding cause", d.Name)
+		}
+	}
 	for _, d := range eventList {
 		causes := 0
 		for _, f := range d.Fields {
 			if f.Cause {
 				causes++
+			}
+			if f.Name == "page" && !strings.HasPrefix(d.Name, "ui.") {
+				t.Errorf("%s has a page field outside the UI area", d.Name)
 			}
 		}
 		if d.Folds && d.Name != "server.problem" && causes == 0 {
