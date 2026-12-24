@@ -34,23 +34,6 @@ export function scheduleIDFromHash() {
   try { return decodeURIComponent(parts[1] ?? ''); } catch { return ''; }
 }
 
-export function formatTime(value: string | null | undefined, zone?: string) {
-  if (!value) return '—';
-  try {
-    return new Intl.DateTimeFormat(undefined, { timeZone: zone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value));
-  } catch {
-    return new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value));
-  }
-}
-
-export function relativeTime(value: string | null | undefined) {
-  if (!value) return '';
-  const seconds = Math.round((new Date(value).getTime() - Date.now()) / 1000);
-  const abs = Math.abs(seconds);
-  const [amount, unit] = abs < 60 ? [abs, 's'] : abs < 3600 ? [Math.round(abs / 60), 'm'] : abs < 86400 ? [Math.round(abs / 3600), 'h'] : [Math.round(abs / 86400), 'd'];
-  return seconds < 0 ? `${amount}${unit} ago` : `in ${amount}${unit}`;
-}
-
 export async function readSchedule(id: string): Promise<{ definition: ScheduleDefinition; etag: string }> {
   const response = await fetch(apiURL(`schedules/${encodeURIComponent(id)}`), { signal: AbortSignal.timeout?.(10000) });
   if (!response.ok) {

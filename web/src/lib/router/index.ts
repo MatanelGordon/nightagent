@@ -56,16 +56,6 @@ const definitions: RouteDefinition[] = [
   { id: 'logs-step', title: 'Logs', section: 'logs', pattern: /^logs\/step\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] }
 ];
 
-export const paletteRoutes = [
-  { label: 'Tonight', href: '#tonight' },
-  { label: 'Runs', href: '#runs' },
-  { label: 'Logs', href: '#logs' },
-  { label: 'Prompts', href: '#prompts' },
-  { label: 'Schedules', href: '#schedules' },
-  { label: 'Reports', href: '#responses' },
-  { label: 'Settings', href: '#settings' }
-];
-
 function tonight(unknown: boolean): Route {
   return { id: 'tonight', title: 'Tonight', section: 'tonight', hash: '#tonight', params: {}, unknown };
 }

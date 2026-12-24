@@ -65,7 +65,7 @@ describe('HistoryTab', () => {
     expect(screen.getAllByRole('link', { name: kept[0].run })[0]).toHaveAttribute('href', `#run/${kept[0].run}`);
     expect(screen.getAllByText('Nightly audit').length).toBeGreaterThan(0);
     expect(screen.getAllByText('team').length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/goes in 6 d/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('goes in 6 days').length).toBeGreaterThan(0);
 
     await user.type(screen.getByRole('searchbox', { name: 'Search prompt history' }), 'follow up{Enter}');
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/history\?.*q=follow\+up/), expect.anything()));

@@ -12,6 +12,7 @@
   export let edges: ChainEdge[] = [];
   export let lanes: ChainLane[] = [];
   export let selectable = false;
+  export let wide = false;
   export let onselect: (id: string) => void = () => undefined;
 
   const nodeTypes = { chain: ChainNodeView };
@@ -54,7 +55,11 @@
   }));
 </script>
 
-<div data-flow-canvas class="min-w-[616px] max-w-full overflow-hidden rounded-panel border border-line bg-ink-950/50" style={`width:${layout.width}px;height:${Math.min(Math.max(layout.height, 260), 620)}px;`}>
+<div
+  data-flow-canvas
+  class={`overflow-hidden rounded-panel border border-line bg-ink-950/50 ${wide ? 'w-full' : 'min-w-[616px] max-w-full'}`}
+  style={`width:${wide ? '100%' : `${layout.width}px`};height:${Math.min(Math.max(layout.height, 260), 620) + (wide ? 100 : 0)}px;`}
+>
   <SvelteFlow
     id={`chain-${label.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`}
     nodes={flowNodes}
