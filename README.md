@@ -297,7 +297,7 @@ The commented [nightagent.example.yaml](nightagent.example.yaml) lists every opt
 | `serve` | Runs the scheduler, web UI and HTTP API. |
 | `run-now` | Starts a run now, through the running service if there is one. |
 | `validate` | Checks the configuration, every prompt in the inbox and every schedule. |
-| `doctor` | Tests executables, folders and the log folder, templates, timezone, recurring prompts and LLM model connections. |
+| `doctor` | Tests executables, folders and the log folder, templates, timezone, recurring prompts and the Report generation model connection. |
 | `diagnostics` | Prints a JSON health summary with no secrets or prompt text. |
 | `schedule` | Lists, adds, enables and disables [recurring prompts](docs/CONFIG.md#the-schedule-command). |
 | `claude-setup` | Merges NightAgent's Claude settings into yours. Try `-dry-run` first. |
