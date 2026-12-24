@@ -135,7 +135,7 @@ The inbox filesystem must support advisory locks, atomic rename, hard links
 and file synchronization. Keep each source inbox separate from its outputs and
 from NightAgent's local share folders.
 
-NightAgent does not create the root, the inbox or the outputs folder of a
+NightAgent makes a missing outputs folder, but never the root or the inbox of a
 folder source, so a share that is not mounted shows up as an error. Create them
 yourself.
 
@@ -186,6 +186,8 @@ are in the queue, you choose:
 
 - **Keep them:** they still run from the copy in the queue. Their answers stay
   on this machine, also when you later add a source with the same ID.
+  An old prompt that you schedule again from History after that goes by the ID:
+  its answer is copied to the new source.
 - **Drop them:** they leave the queue. The waiting originals stay in the source.
 
 Copies that were still waiting are skipped for good. To let them finish, wait
