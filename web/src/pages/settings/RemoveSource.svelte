@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { getQueue } from '../../lib/queue';
+  import { readQueue as loadQueue } from '../../lib/page-reads';
   import { SourceClientError, removeSource, type Source, type SourceList, type SourceMutation } from '../../lib/sources';
   import Dialog from '../../lib/ui/Dialog.svelte';
   import QueuedNames from './QueuedNames.svelte';
@@ -27,7 +27,7 @@
   async function readQueue() {
     reading = true; queue = null; queueError = '';
     try {
-      const next = await getQueue();
+      const next = await loadQueue();
       queue = { names: queuedFrom(next, source), revision: next.revision };
     } catch (reason) { queueError = problemText(reason); }
     finally { reading = false; }

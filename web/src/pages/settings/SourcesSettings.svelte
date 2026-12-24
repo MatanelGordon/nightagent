@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { getQueue, sourcePlace } from '../../lib/queue';
+  import { readQueue } from '../../lib/page-reads';
+  import { sourcePlace } from '../../lib/queue';
   import {
     SourceClientError, getSources, reorderSources, updateSource,
     type Source, type SourceDraft, type SourceList, type SourceMutation
@@ -101,7 +102,7 @@
   }
   // null when the queue could not be read; the dialog says so.
   async function queuedNow(source: Source): Promise<string[] | null> {
-    try { return queuedFrom(await getQueue(), source); }
+    try { return queuedFrom(await readQueue(), source); }
     catch { return null; }
   }
   async function toggle(source: Source) {

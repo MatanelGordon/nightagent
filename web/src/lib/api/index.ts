@@ -144,10 +144,10 @@ export async function requestResponse(endpoint: string, options: ResponseOptions
   const scope = limitedSignal(signal, timeout);
   const init = { ...providedInit, signal: scope.signal };
   let failureReported = false;
-  const reportFailure = (message: string) => {
+  const reportFailure = (message: string, status = 0) => {
     if (failureReported || isUILogPath(path)) return;
     failureReported = true;
-    reportRequestFailed({ method, path, status: 0, message });
+    reportRequestFailed({ method, path, status, message });
   };
   let response: Response;
   try {
@@ -166,7 +166,7 @@ export async function requestResponse(endpoint: string, options: ResponseOptions
   }
   if (!response.ok && !isUILogPath(path) && !await ignoreFailure?.(response.clone())) {
     const error = await errorFor(response);
-    if (!init.signal?.aborted) reportRequestFailed({ method, path, status: response.status, message: error.message });
+    if (!init.signal?.aborted) reportFailure(error.message, response.status);
   }
   return watchBody(response, (error) => {
     if (scope.timedOut()) {

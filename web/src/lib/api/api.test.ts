@@ -145,6 +145,28 @@ describe('API client', () => {
     unsubscribe();
   });
 
+  it('reports a failed response only once when its body breaks while being read', async () => {
+    const listener = vi.fn();
+    const unsubscribe = onRequestFailed(listener);
+    const broken = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"error":"unavailable"'));
+        controller.error(new TypeError('connection closed'));
+      }
+    });
+    const response = await requestResponse('runs', {
+      fetcher: vi.fn(async () => new Response(broken, { status: 500 })),
+      baseURI: 'https://example.com/night/'
+    });
+
+    await expect(response.text()).rejects.toThrow('connection closed');
+    expect(listener).toHaveBeenCalledOnce();
+    expect(listener).toHaveBeenCalledWith({
+      method: 'GET', path: '/night/api/runs', status: 500, message: '500'
+    });
+    unsubscribe();
+  });
+
   it('parses NDJSON across network chunk boundaries', async () => {
     const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(stream('{"id":1}\n{"id"', ':2}\n')));
     const rows: Array<{ id: number }> = [];
