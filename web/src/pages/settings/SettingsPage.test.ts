@@ -344,6 +344,18 @@ describe('SettingsPage', () => {
     expect(screen.queryByRole('button', { name: 'About Resume command' })).toBeNull();
   });
 
+  it('keeps neighbouring Server labels level when only one has an info button', async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await user.click(await screen.findByRole('tab', { name: 'Server' }));
+
+    const userNameRow = document.querySelector('label[for="setting-server-username"]')?.parentElement;
+    const passwordRow = document.querySelector('label[for="setting-server-password"]')?.parentElement;
+    expect(userNameRow).toHaveClass('h-11', 'tab:h-8');
+    expect(passwordRow).toHaveClass('h-11', 'tab:h-8');
+    expect(within(passwordRow as HTMLElement).getByRole('button', { name: 'About Password' })).toBeVisible();
+  });
+
   it('saves the folder scheduling switch with the approved explanation', async () => {
     const user = userEvent.setup();
     render(SettingsPage);

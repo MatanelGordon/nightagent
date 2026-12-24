@@ -31,8 +31,8 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     <td align="center"><sub><b>Morning report</b> · timeline, decisions and what needs your attention</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/logs-list-desktop.png" alt="The Logs page: the Problems filter, a failed step and its details, with the chat beside them"></td>
-    <td><img src="docs/screenshots/logs-chat-desktop.png" alt="The chat of the Logs page: why a step failed, with its lookups and a link to the failed command"></td>
+    <td><img src="docs/screenshots/logs-list-desktop.png" alt="The Logs page: the Problems filter, failed events and the details of a failed step"></td>
+    <td><img src="docs/screenshots/logs-chat-desktop.png" alt="The chat of the Logs page: why a step failed, with its lookups and a link to the row it used"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>Logs</b> · from Problems to the failed command in three clicks</sub></td>
@@ -220,7 +220,7 @@ Review the project and write a short implementation plan.
 
 NightAgent keeps an exact copy of every prompt a run took for `history.keep_days`, 7 days by default. **Run again** shows the selected copies and lets you choose **Run immediately**, **Next nightly run** or **Keep it waiting**. Run immediately starts only those copies as a separate run and leaves the queue unchanged. Put back makes a waiting file and does not schedule or start it. See [History](docs/API.md#history).
 
-<img src="docs/screenshots/history-desktop.png" alt="The History page: exact prompt copies from a completed run, ready to inspect, download, restore or schedule again" width="100%">
+<img src="docs/screenshots/history-desktop.png" alt="The History page: two exact prompt copies from a completed run, with their state, origin and retention" width="100%">
 
 <p align="center"><sub><b>History</b> · inspect exact prompt copies and put selected prompts back in the inbox</sub></p>
 
