@@ -145,15 +145,17 @@ module.exports = {
     await conflict.getByRole('button', {name: 'Save', exact: true}).click();
     await conflict.getByText('The models changed elsewhere.', {exact: true}).waitFor();
     await conflict.getByRole('button', {name: 'Reload and keep my changes', exact: true}).click();
-    await conflict
+    const rebased = page.getByRole('dialog', {name: 'Edit Logs model elsewhere', exact: true});
+    await rebased.getByRole('heading', {name: 'Edit Logs model elsewhere', exact: true}).waitFor();
+    await rebased
       .getByRole('status')
       .filter({hasText: 'Logs model is now Logs model elsewhere. Different: Name.'})
       .waitFor();
     assert.equal(
-      await conflict.getByRole('textbox', {name: 'Name', exact: true}).inputValue(),
+      await rebased.getByRole('textbox', {name: 'Name', exact: true}).inputValue(),
       'Logs model local',
     );
-    await conflict.getByRole('button', {name: 'Save', exact: true}).click();
+    await rebased.getByRole('button', {name: 'Save', exact: true}).click();
     await page.getByRole('button', {name: 'Edit Logs model local', exact: true}).waitFor();
 
     await page.getByRole('button', {name: 'Edit Logs model local', exact: true}).click();

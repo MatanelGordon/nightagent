@@ -1,6 +1,7 @@
 import type { LogRange } from '../engine';
 
 const DAY = 86_400_000;
+const relativePresets = new Set(['quarter', 'hour', 'six-hours', 'day', 'week']);
 const durations: Record<string, number> = {
   quarter: 15 * 60_000,
   hour: 3_600_000,
@@ -12,6 +13,18 @@ const sourceNames = ['system', 'ui', 'agent'] as const;
 const keys = new Set(['range', 'sources', 'from', 'to']);
 
 type LastRun = { from: number; to: number | null } | undefined;
+
+export function sameAddressRange(left: LogRange | null | undefined, right: LogRange): boolean {
+  if (!left
+    || Boolean(left.app) !== Boolean(right.app)
+    || Boolean(left.ui) !== Boolean(right.ui)
+    || Boolean(left.allSteps) !== Boolean(right.allSteps)
+    || String(left.preset || '') !== String(right.preset || '')
+    || String(left.zone || '') !== String(right.zone || '')
+    || (left.steps || []).join('\n') !== (right.steps || []).join('\n')) return false;
+  if (relativePresets.has(String(right.preset))) return true;
+  return Number(left.from) === Number(right.from) && String(left.to ?? '') === String(right.to ?? '');
+}
 
 function sources(value: string | undefined): Pick<LogRange, 'app' | 'ui' | 'allSteps' | 'steps'> | null {
   const chosen = value === undefined ? [...sourceNames] : value.split(',');

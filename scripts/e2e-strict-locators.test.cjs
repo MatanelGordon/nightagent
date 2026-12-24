@@ -156,7 +156,7 @@ test('the prepare runner waits for completion and a ready report before refusal'
     "const finished = Boolean(run?.finished && !run.finished.startsWith('0001-'));",
   );
   const readyReport = prepare.indexOf(
-    "const reportReady = run?.steps?.some((step) => step.report === 'ready') ?? false;",
+    "const reportReady = ['1a-budget.md', '1b-review.md', '1c-dropped.md'].every((name) =>",
   );
   const both = prepare.indexOf('if (finished && reportReady) break;');
   const emptyQueue = prepare.indexOf('assert.deepEqual(queueAfterRun.entries, []);');
@@ -169,7 +169,7 @@ test('the prepare runner waits for completion and a ready report before refusal'
   assert.ok(emptyQueue < emptyInbox, 'the remaining inbox is checked before the queue');
   assert.ok(emptyInbox < refused, 'the refusal is checked before remaining work');
   assert.match(prepare, /The run did not finish\. Check the service output\./);
-  assert.match(prepare, /The report did not become ready\. Check Report generation/);
+  assert.match(prepare, /The reports did not become ready\. Check Report generation/);
 });
 
 test('the Logs night runner waits for its finish record as well as run completion', () => {

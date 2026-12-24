@@ -138,6 +138,35 @@ describe('Logs range requests', () => {
     expect(first.db.state.range).toEqual(chosen);
   });
 
+  it('keeps a loaded relative address when the clock moves before a menu return', async () => {
+    const now = Date.parse('2026-12-22T12:00:00Z');
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const first = frame(undefined, 'all', [run], '#logs?range=week&sources=system,ui');
+    const chosen = await first.loaded(1);
+    first.view.unmount();
+    vi.mocked(Date.now).mockReturnValue(now + 2 * 60_000);
+    window.history.replaceState(null, '', '#runs');
+    window.history.replaceState(null, '', '#logs?range=week&sources=system,ui');
+    render(LogsPage, { engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    await waitFor(() => expect(first.db.counts).toHaveBeenCalledTimes(2));
+    expect(first.load).toHaveBeenCalledOnce();
+    expect(first.db.state.range).toEqual(chosen);
+  });
+
+  it('reloads a Last run address when that run finishes before a menu return', async () => {
+    const runs = [{ ...run, finished: '0001-01-01T00:00:00Z' }];
+    const first = frame(undefined, 'all', runs, '#logs?range=run');
+    expect(await first.loaded(1)).toMatchObject({ preset: 'run', to: null });
+    first.view.unmount();
+    runs[0] = { ...run, finished: '2026-12-21T23:30:00Z' };
+    window.history.replaceState(null, '', '#runs');
+    window.history.replaceState(null, '', '#logs?range=run');
+    render(LogsPage, { engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    expect(await first.loaded(2)).toMatchObject({
+      preset: 'run', to: Date.parse('2026-12-21T23:31:00Z')
+    });
+  });
+
   it('reloads on mount when a query differs from the loaded range', async () => {
     const first = frame();
     await first.loaded(1);

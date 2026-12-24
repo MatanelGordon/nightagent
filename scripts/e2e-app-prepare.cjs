@@ -75,7 +75,7 @@ async function main() {
       JSON.stringify({
         schedule: {days: [], start: '22:30', stop_after: '', timezone: 'UTC'},
         recurring: {enabled: true, scripts_enabled: true, scan_interval: '1s'},
-        budget: {retry_minutes: 0.005, max_retries: 0, exit_codes: null},
+        budget: {retry_minutes: 0.005, max_retries: 0, backoff: '100ms', exit_codes: null},
         harness: {
           command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'],
           timeout: '8s',
@@ -394,7 +394,9 @@ async function main() {
       const run = latestStatus.runs?.find((item) => item.id === startedRun.id);
       latestRun = run;
       const finished = Boolean(run?.finished && !run.finished.startsWith('0001-'));
-      const reportReady = run?.steps?.some((step) => step.report === 'ready') ?? false;
+      const reportReady = ['1a-budget.md', '1b-review.md', '1c-dropped.md'].every((name) =>
+        run?.steps?.some((step) => step.name === name && step.report === 'ready'),
+      );
       if (finished && reportReady) break;
       await sleep(500);
     }
@@ -403,9 +405,21 @@ async function main() {
       'The run did not finish. Check the service output.\n' + output(),
     );
     assert.ok(
-      latestRun.steps?.some((step) => step.report === 'ready'),
-      'The report did not become ready. Check Report generation in the service output.\n' +
+      ['1a-budget.md', '1b-review.md', '1c-dropped.md'].every((name) =>
+        latestRun.steps?.some((step) => step.name === name && step.report === 'ready'),
+      ),
+      'The reports did not become ready. Check Report generation in the service output.\n' +
         output(),
+    );
+    assert.deepEqual(
+      latestRun.steps.map((step) => [step.name, step.status, step.report || '', step.attempts]),
+      [
+        ['1a-budget.md', 'failed', 'ready', 3],
+        ['2a-follow-up.md', 'skipped', '', 0],
+        ['1b-review.md', 'done', 'ready', 1],
+        ['1c-dropped.md', 'done', 'ready', 1],
+      ],
+      'the run ended with another step or report state',
     );
     const queueAfterRunResponse = await context.request.get(url + '/night/api/queue');
     assert.ok(
@@ -441,8 +455,9 @@ async function main() {
       (element) => !element.innerText.includes('Loading reports'),
       await page.locator('main').elementHandle(),
     );
+    await report.getByText('1a-budget.md', {exact: true}).waitFor();
     await report.click();
-    await page.locator('iframe[title$=" report"]').waitFor();
+    await page.locator('iframe[title="budget report"]').waitFor();
     await shot('responses-desktop');
 
     const scheduled = path.join(temp, 'share', 'scheduled');
