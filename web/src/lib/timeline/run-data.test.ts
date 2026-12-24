@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { getRoutedRun, graphFor, maxAttempts, runState, stepState, type Run } from './run-data';
+import {
+  duration, elapsed, formatClock, formatInstant, getRoutedRun, graphFor, maxAttempts, runState,
+  startRun, stepState, type Run
+} from './run-data';
 
 const run: Run = {
   id: 'night', started: '2026-12-21T22:39:02Z', finished: '', stop: '', cutoff: '', paused: false,
@@ -36,5 +39,13 @@ describe('run graph data', () => {
     expect(stepState('retrying')).toBe('waiting');
     expect(runState(retrying)).toBe('waiting');
     expect(graphFor(retrying).nodes[0].summary).toMatch(/^retries in /);
+  });
+
+  it('keeps the shared formatting and start aliases available to existing callers', () => {
+    expect(duration(72_000)).toBe('1 min 12 s');
+    expect(elapsed('2026-12-21T22:39:02Z', '2026-12-21T22:40:14Z')).toBe('1 min 12 s');
+    expect(formatInstant('2026-12-21T22:39:02Z')).not.toBe('—');
+    expect(formatClock('2026-12-21T22:39:02Z')).not.toBe('—');
+    expect(startRun).toBeTypeOf('function');
   });
 });
