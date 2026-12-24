@@ -63,6 +63,8 @@ type settings struct {
 	unknownSourceEnv []string
 	// removed are the settings of earlier releases that this one ignores.
 	removed []removedKey
+	// missing says why there was no settings file to read, or is nil.
+	missing error
 }
 
 func loadSettings(path string) (*settings, error) {
@@ -70,6 +72,7 @@ func loadSettings(path string) (*settings, error) {
 	var found []removedKey
 	var storedSources []map[string]any
 	contextSet := false
+	var missing error
 	content, err := os.ReadFile(path)
 	if err == nil {
 		var input config
@@ -83,12 +86,15 @@ func loadSettings(path string) (*settings, error) {
 		found = removedInFile(input)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
+	} else {
+		missing = err
 	}
 	s, err := effectiveWith(path, values, contextSet, storedSources)
 	if err != nil {
 		return nil, err
 	}
 	s.removed = append(found, removedInEnvironment(os.LookupEnv)...)
+	s.missing = missing
 	return s, nil
 }
 

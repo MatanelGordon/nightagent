@@ -108,6 +108,10 @@ func TestSourceFolderCheck(t *testing.T) {
 		if len(health.Warnings) != 1 || !strings.Contains(health.Warnings[0], "not tested") {
 			t.Errorf("warnings = %q", health.Warnings)
 		}
+		wantEmpty(t, src.inbox)
+		if _, err := os.Lstat(filepath.Join(root, "outputs")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the check made the outputs folder: %v", err)
+		}
 	})
 	t.Run("not mounted", func(t *testing.T) {
 		src, root := open(t, nil)
@@ -122,11 +126,10 @@ func TestSourceFolderCheck(t *testing.T) {
 		must(t, os.Remove(src.inbox))
 		wantCheck(t, src.Check(ctx), "reach list!", "does not exist")
 	})
-	t.Run("no outputs", func(t *testing.T) {
+	t.Run("outputs is no folder", func(t *testing.T) {
 		src, root := open(t, nil)
 		outputs := filepath.Join(root, "outputs")
 		must(t, os.Remove(outputs))
-		wantCheck(t, src.Check(ctx), "reach list write outputs!", "does not exist")
 		write(t, outputs, "a file")
 		wantCheck(t, src.Check(ctx), "reach list write outputs!", "is not a folder")
 		must(t, os.Remove(outputs))
@@ -146,6 +149,87 @@ func TestSourceFolderCheck(t *testing.T) {
 		err := folderAnswer(canceled, func() error { cancel(); <-stuck; return nil })
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("folderAnswer = %v", err)
+		}
+	})
+}
+
+// The outputs folder of a source is made when it is missing, by the check and
+// by the first copy, but nothing above it.
+func TestSourceFolderOutputs(t *testing.T) {
+	ctx := context.Background()
+	open := func(t *testing.T, outputs string) (src source, root string) {
+		t.Helper()
+		root = filepath.Join(t.TempDir(), "team")
+		must(t, os.MkdirAll(filepath.Join(root, "inbox"), 0750))
+		config := sourceConfig{ID: "team", Kind: "folder", Enabled: true, Fields: map[string]any{"path": root, "inbox": "inbox", "outputs": outputs}}
+		src, err := openFolderSource(config, sourceEnv{Settings: quietSettings(t, nil)})
+		must(t, err)
+		return src, root
+	}
+	answer := filepath.Join(t.TempDir(), "answer.md")
+	write(t, answer, "answer")
+	out := outputSet{Run: "run", Step: "one.md", Files: []outputFile{{Rel: "results/run/one.md", Path: answer}}}
+	missing := func(t *testing.T, path string) {
+		t.Helper()
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s was made: %v", path, err)
+		}
+	}
+
+	t.Run("made by the check", func(t *testing.T) {
+		src, root := open(t, "outputs")
+		wantCheck(t, src.Check(ctx), "reach list write outputs", "")
+		info, err := os.Lstat(filepath.Join(root, "outputs"))
+		if err != nil || !info.IsDir() || info.Mode().Perm()&^0750 != 0 {
+			t.Fatalf("outputs = %v, %v", info, err)
+		}
+	})
+	t.Run("made by a copy", func(t *testing.T) {
+		src, root := open(t, "outputs")
+		must(t, src.Publish(ctx, out))
+		raw, err := os.ReadFile(filepath.Join(root, "outputs", "results", "run", "one.md"))
+		if err != nil || string(raw) != "answer" {
+			t.Fatalf("copy = %q, %v", raw, err)
+		}
+	})
+	t.Run("root is missing", func(t *testing.T) {
+		src, root := open(t, "outputs")
+		must(t, os.RemoveAll(root))
+		wantCheck(t, src.Check(ctx), "reach!", "does not exist")
+		if err := src.Publish(ctx, out); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("Publish = %v", err)
+		}
+		missing(t, root)
+	})
+	t.Run("the root may be a link itself", func(t *testing.T) {
+		_, root := open(t, "outputs")
+		link := filepath.Join(t.TempDir(), "mount")
+		must(t, os.Symlink(root, link))
+		config := sourceConfig{ID: "team", Kind: "folder", Enabled: true, Fields: map[string]any{"path": link + "/", "inbox": "inbox", "outputs": "outputs"}}
+		src, err := openFolderSource(config, sourceEnv{Settings: quietSettings(t, nil)})
+		must(t, err)
+		wantCheck(t, src.Check(ctx), "reach list write outputs", "")
+	})
+	t.Run("one level only", func(t *testing.T) {
+		src, root := open(t, "copies/outputs")
+		wantCheck(t, src.Check(ctx), "reach list write outputs!", "does not exist")
+		if err := src.Publish(ctx, out); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("Publish = %v", err)
+		}
+		missing(t, filepath.Join(root, "copies"))
+	})
+	t.Run("never through a link", func(t *testing.T) {
+		elsewhere := t.TempDir()
+		for _, outputs := range []string{"copies", "copies/outputs"} {
+			src, root := open(t, outputs)
+			must(t, os.Symlink(elsewhere, filepath.Join(root, "copies")))
+			wantCheck(t, src.Check(ctx), "reach list write outputs!", "is a link")
+			if err := src.Publish(ctx, out); err == nil {
+				t.Errorf("Publish to %s went through a link", outputs)
+			}
+		}
+		if entries, err := os.ReadDir(elsewhere); err != nil || len(entries) != 0 {
+			t.Errorf("the target of the link holds %v, %v", entries, err)
 		}
 	})
 }

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -94,18 +96,34 @@ func (s *s3Source) Begin(ctx context.Context, start sourceStart) (sourceLease, e
 	return sourceLease{Start: start, state: state}, nil
 }
 
+// Claim takes the entries in their order, which is the same for every
+// NightAgent: by chain, and by step within it. After the first step of a chain
+// that is lost it asks for no later one. So of two that start together, the one
+// that gets the first step gets the whole chain. If each took a part, both would
+// give their part back, and the chain could wait like that every night.
 func (s *s3Source) Claim(ctx context.Context, lease sourceLease, entries []sourceEntry) ([]sourceEntry, error) {
 	state, ok := lease.state.(*s3LeaseState)
 	if !ok || state == nil {
 		return nil, errors.New("invalid S3 source lease")
 	}
+	chainOf, err := s.chainNames()
+	if err != nil {
+		return nil, err
+	}
 	var lost []sourceEntry
+	lostChains := map[string]bool{}
 	for _, entry := range entries {
+		chain := chainOf(entry.Name)
+		if lostChains[chain] {
+			lost = append(lost, entry)
+			continue
+		}
 		claim, taken, err := s.takeClaim(ctx, lease, entry)
 		if err != nil {
 			return lost, err
 		}
 		if !taken {
+			lostChains[chain] = true
 			lost = append(lost, entry)
 			continue
 		}
@@ -120,10 +138,29 @@ func (s *s3Source) Claim(ctx context.Context, lease sourceLease, entries []sourc
 				return lost, err
 			}
 			delete(state.claims, id)
+			lostChains[chain] = true
 			lost = append(lost, entry)
 		}
 	}
 	return lost, nil
+}
+
+// chainNames gives the chain of a prompt by its name, as a start reads it. A
+// name that does not fit the pattern is a chain of its own.
+func (s *s3Source) chainNames() (func(string) string, error) {
+	if s.s == nil {
+		return func(name string) string { return "file " + name }, nil
+	}
+	pattern, err := regexp.Compile(s.s.str("chains", "pattern"))
+	if err != nil {
+		return nil, fmt.Errorf("chains.pattern: %w", err)
+	}
+	return func(name string) string {
+		if item := parsePrompt(pattern, name, nil); !item.Ignored {
+			return "chain " + item.Chain
+		}
+		return "file " + name
+	}, nil
 }
 
 // takeClaim creates the claim of one entry. taken is false when another start

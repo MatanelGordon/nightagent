@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -291,5 +292,131 @@ func TestSourcesNightTwoInstances(t *testing.T) {
 			finish(t, engines[0], lateID, nightOver)
 		}
 		wantEachOnce(t, fake, texts)
+	})
+}
+
+// chainInstances are two engines on one bucket that holds one chain of two steps.
+func chainInstances(t *testing.T) (*fakeS3, [2]*engine) {
+	t.Helper()
+	fake, engines, _ := twoInstances(t, 0)
+	fake.put("team/inbox/1a-first.md", "First")
+	fake.put("team/inbox/2a-second.md", "Second")
+	return fake, engines
+}
+
+// wantChainOnce fails unless the run holds the whole chain, its second step
+// began after the first was done, and the harness was started once for each.
+func wantChainOnce(t *testing.T, fake *fakeS3, r run) {
+	t.Helper()
+	if states := stepStates(r); !slices.Equal(states, []string{"bucket.1a-first.md done", "bucket.2a-second.md done"}) {
+		t.Fatalf("the run = %q", states)
+	}
+	first, second := r.getStep("bucket.1a-first.md"), r.getStep("bucket.2a-second.md")
+	if second.Started.Before(first.Finished) {
+		t.Errorf("the second step began at %s, before the first was done at %s", second.Started, first.Finished)
+	}
+	wantEachOnce(t, fake, []string{"First", "Second"})
+}
+
+// TestSourcesNightChain: a chain is never split between two NightAgents, and
+// two that start together every night do not keep it from running.
+func TestSourcesNightChain(t *testing.T) {
+	const firstClaim = "/bucket/team/.nightagent/claims/1a-first.md@"
+	const secondClaim = "/bucket/team/.nightagent/claims/2a-second.md@"
+	t.Run("both start together", func(t *testing.T) {
+		fake, engines := chainInstances(t)
+		// Both starts have listed the whole chain when they claim. One gets the
+		// first step and asks for the second. Only then is the other refused the
+		// first, and it has the chance to take the second before the one gets it.
+		arrived := make(chan struct{}, 2)
+		asked, answer, refused := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		var ask, answerOnce, refuse sync.Once
+		turn := make(chan struct{}, 1)
+		turn <- struct{}{}
+		both := make(chan struct{})
+		go func() {
+			<-arrived
+			<-arrived
+			close(both)
+		}()
+		fake.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			first, second := strings.HasPrefix(r.URL.Path, firstClaim), strings.HasPrefix(r.URL.Path, secondClaim)
+			switch {
+			case first && r.Method == http.MethodPut:
+				arrived <- struct{}{}
+				<-both
+				select {
+				case <-turn:
+				default:
+					<-asked
+				}
+				fake.serveHTTP(w, r)
+			case second && r.Method == http.MethodPut:
+				holder := false
+				ask.Do(func() { holder = true; close(asked) })
+				if holder {
+					<-answer
+				}
+				fake.serveHTTP(w, r)
+				if holder {
+					refuse.Do(func() { close(refused) })
+				} else {
+					answerOnce.Do(func() { close(answer) })
+				}
+			case second && r.Method == http.MethodDelete:
+				<-refused // a claim on the second step goes only after the holder asked for it
+				fake.serveHTTP(w, r)
+			default:
+				fake.serveHTTP(w, r)
+			}
+		})
+		type started struct {
+			engine int
+			id     string
+			err    error
+		}
+		results := make(chan started, 2)
+		for i, e := range engines {
+			go func() {
+				id, err := startInstance(e)
+				results <- started{i, id, err}
+			}()
+		}
+		one := <-results // the one that lost the first step cannot wait for the other
+		answerOnce.Do(func() { close(answer) })
+		two := <-results
+		must(t, one.err)
+		must(t, two.err)
+		if one.id != "" || two.id == "" {
+			t.Fatalf("the runs are %q and %q, want one with the whole chain; the bucket holds %q", one.id, two.id, fake.keys(""))
+		}
+		wantChainOnce(t, fake, finish(t, engines[two.engine], two.id, nightOver))
+	})
+
+	t.Run("a part is lost", func(t *testing.T) {
+		fake, engines := chainInstances(t)
+		// Someone else claims the second step after this start listed the claims.
+		foreign := ""
+		fake.before = func(method, key string) {
+			if method == http.MethodPut && foreign == "" && strings.Contains(key, "/claims/1a-first.md@") {
+				foreign = "team/.nightagent/claims/2a-second.md@" + s3SHA256([]byte("Second"))[:32]
+				fake.put(foreign, `{"instance":"other","token":"other"}`)
+			}
+		}
+		id, err := startInstance(engines[0])
+		must(t, err)
+		if id != "" {
+			t.Fatalf("a part of the chain runs as %s", id)
+		}
+		if keys := fake.keys("team/.nightagent/"); !slices.Equal(keys, []string{foreign}) {
+			t.Fatalf("claims = %q, want only that of the other", keys)
+		}
+		must(t, engines[0].currentSources().byID["bucket"].(*s3Source).client.Delete(t.Context(), foreign, ""))
+		id, err = startInstance(engines[0])
+		must(t, err)
+		if id == "" {
+			t.Fatal("the chain did not run at the next start")
+		}
+		wantChainOnce(t, fake, finish(t, engines[0], id, nightOver))
 	})
 }

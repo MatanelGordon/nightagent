@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-89 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+90 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -107,6 +107,17 @@ What to do: If this was not you, check who can reach NightAgent.
 |---|---|
 | `changes` | Each changed setting as key, from and to. Secret values are [hidden]. |
 | `restart_required` | Whether a changed setting needs a restart. |
+
+### `settings.file_missing`
+
+**warn**. The settings file does not exist, so NightAgent started with the defaults and has no prompt sources.
+
+What to do: On a new installation, save the settings once. Otherwise check that the configuration folder is mounted, then restart NightAgent.
+
+| Field | Meaning |
+|---|---|
+| `path` | Where the settings file should be. |
+| `err` | The full error text, at most 2,000 characters. |
 
 ### `settings.key_removed`
 

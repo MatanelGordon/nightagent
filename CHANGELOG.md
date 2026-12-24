@@ -6,6 +6,7 @@
 - **Settings › Sources** adds, tests, orders, turns off and removes sources, and shows whether each one worked when it was last used. A new or changed connection must pass its test before it can be saved, and a stored key is never sent to a new address.
 - Copies of answers retry on their own, and **Copy now** on a step tries at once. They wait while their source is off. When you remove a source, you choose whether its queued prompts still run.
 - The Logs page can show the rows of one source, and the SQL table `logs` has a `source` column.
+- The installer gives a kept configuration folder to the service account when the account that owned it does not exist on this machine, as on a rebuilt VM. Starting without a settings file now logs the warning `settings.file_missing`.
 - Sources and their keys are only in `nightagent.yaml`. [Keep your sources when the VM is rebuilt](docs/SOURCES.md#keep-your-sources-when-the-vm-is-rebuilt) has the steps for systemd and Docker.
 - **Before you go back to a release without sources**, remove `sources` from `nightagent.yaml` and the `NIGHTAGENT_SOURCE_*` variables, see [Migration](docs/MIGRATION.md#go-back-to-a-release-without-sources).
 - Keep an earlier Logs page's late load from changing or canceling the run Logs page opened after it.

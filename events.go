@@ -178,6 +178,10 @@ var (
 			field("changes", "Each changed setting as key, from and to. Secret values are [hidden]"),
 			field("restart_required", "Whether a changed setting needs a restart"),
 		}})
+	settingsFileMissing = define(eventDef{Name: "settings.file_missing", Level: "warn",
+		Meaning: "The settings file does not exist, so NightAgent started with the defaults and has no prompt sources",
+		Hint:    "On a new installation, save the settings once. Otherwise check that the configuration folder is mounted, then restart NightAgent.",
+		Fields:  []fieldDef{field("path", "Where the settings file should be")}})
 	settingsKeyRemoved = define(eventDef{Name: "settings.key_removed", Level: "warn",
 		Meaning: "A setting or a prompt option of an earlier release, such as chains.repo, was found. It is ignored",
 		Hint:    "Remove it from the configuration file, the environment or the prompt. The next save from Settings drops it from the file.",
