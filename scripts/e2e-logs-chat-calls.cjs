@@ -17,7 +17,7 @@
 const assert = require('node:assert/strict');
 const {helpers, settings} = require('./e2e-logs-chat.cjs');
 
-const {madeNight, chatPage, ask, lastEntry, one, modelCalls, withinLimit, WHY, RUN, FAILED, CALLS} = helpers;
+const {madeNight, chatPage, ask, lastEntry, one, modelCalls, waitForModelCall, withinLimit, WHY, RUN, FAILED, CALLS} = helpers;
 const BUSY = 'Another question is being answered. Try again in a moment.';
 const CHAT = url => url.pathname.endsWith('/api/logs/chat');
 const only = new Set((process.env.CHAT_CALLS_ONLY || '').split(',').filter(Boolean));
@@ -338,15 +338,16 @@ async function loadFails(t, night) {
 async function twoTabs(t, width, night) {
   const first = await chatPage(t, width, night);
   const second = await chatPage(t, width, night);
+  await modelCalls(t, true);
+  const sent = first.chat.requests.length;
   await ask(first, 'SLOW, take your time', {wait: false});
-  await first.waitForFunction(() => document.querySelector('.chat-step summary span:last-child')?.textContent.startsWith('Looked over'));
-  if (first.chat.requests.length < 2) await first.waitForEvent('request', {predicate: request => request.url().endsWith('/api/logs/chat')});
+  await waitForModelCall(t, first, sent);
   const {entry} = await ask(second, WHY);
   assert.equal(entry.problem, 'Another question is being answered. Try again in a moment.');
   assert.ok(second.chat.statuses.filter(status => status === 409).length >= 10);
-  const statuses = second.chat.statuses.length;
+  const refused = second.waitForResponse(response => response.url().endsWith('/api/logs/chat') && response.status() === 409);
   const waiting = ask(second, WHY);
-  if (second.chat.statuses.length === statuses) await second.waitForEvent('response', {predicate: response => response.url().endsWith('/api/logs/chat') && response.status() === 409});
+  await refused;
   await first.locator('[data-chat="stop"]').click();
   const {entry: after} = await waiting;
   assert.match(after.answer, /The step failed because/);

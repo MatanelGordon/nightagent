@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readQueue, readRuns, readStatus } from './page-reads';
+import { QueueClientError } from './queue';
 
 afterEach(() => vi.useRealTimers());
 
@@ -24,5 +25,16 @@ describe('page reads', () => {
     expect(fetcher.mock.calls.map(([input]) => new URL(String(input)).pathname)).toEqual([
       '/api/status', '/api/runs', '/api/queue'
     ]);
+  });
+
+  it('keeps queue error details for page-specific recovery', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({
+      error: 'The queue could not be read.', code: 'queue_unavailable', retryable: true
+    }), { status: 503, headers: { 'Content-Type': 'application/json' } }));
+
+    await expect(readQueue(fetcher)).rejects.toMatchObject<Partial<QueueClientError>>({
+      name: 'QueueClientError', message: 'The queue could not be read.', status: 503,
+      code: 'queue_unavailable', retryable: true
+    });
   });
 });
