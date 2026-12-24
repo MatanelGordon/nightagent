@@ -53,6 +53,23 @@ describe('parseHash', () => {
     expect(parseHash('#settings/nope')).toMatchObject({ id: 'tonight', unknown: true });
   });
 
+  it('accepts a query on the Logs page only', () => {
+    expect(parseHash('#logs?range=six-hours&sources=system,ui&from=2026-12-21T20%3A00%3A00.000Z&to=2026-12-21T22%3A00%3A00.000Z')).toMatchObject({
+      id: 'logs',
+      section: 'logs',
+      unknown: false,
+      params: {
+        range: 'six-hours',
+        sources: 'system,ui',
+        from: '2026-12-21T20:00:00.000Z',
+        to: '2026-12-21T22:00:00.000Z'
+      }
+    });
+    expect(parseHash('#logs/run/r1?range=hour')).toMatchObject({ id: 'tonight', unknown: true });
+    expect(parseHash('#logs/step/r1/a.md?range=hour')).toMatchObject({ id: 'tonight', unknown: true });
+    expect(parseHash('#runs?range=hour')).toMatchObject({ id: 'tonight', unknown: true });
+  });
+
   it('sends an unknown Prompts tab to Tonight', () => {
     expect(parseHash('#prompts/nope')).toMatchObject({ id: 'tonight', unknown: true });
   });

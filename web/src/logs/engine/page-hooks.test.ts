@@ -7,8 +7,8 @@ import type { LogsDB } from './types';
 function database(): LogsDB {
   return {
     supported: true,
-    state: { load: 1, range: { from: 1, to: 2, app: true, steps: [], allSteps: false, zone: 'UTC' }, rows: 3, bytes: 10,
-      sources: ['app'], partial: [], complete: true, moreFrom: null, reason: null, message: '', damaged: 0, note: '', shown: 3, loading: false },
+    state: { load: 1, range: { from: 1, to: 2, app: true, ui: true, steps: [], allSteps: false, zone: 'UTC' }, rows: 3, bytes: 10,
+      sources: ['app', 'ui'], partial: [], complete: true, moreFrom: null, reason: null, message: '', damaged: 0, note: '', shown: 3, loading: false },
     load: vi.fn(async (_range, progress) => { progress?.({ rows: 3, bytes: 10, started: true }); return { rows: 3, damaged: 0, reason: null }; }),
     loadFrom: vi.fn(async () => ({ rows: 1, damaged: 0, reason: null })),
     add: vi.fn(async () => ({ rows: 1, damaged: 0, reason: null, events: { 'session.said': 1 }, added: true })),
@@ -47,6 +47,13 @@ describe('logs page hooks', () => {
     installLogsPage(page, window);
     expect(window.logsPage).toBe(page);
     expect(window.logsPage.info?.timezone).toBe('UTC');
+  });
+
+  it('follows System and UI together through their shared cursor source', async () => {
+    const db = database();
+    const page = createLogsPageHooks(db);
+    await page.more('follow');
+    expect(db.add).toHaveBeenCalledWith({ app: true, ui: true, steps: [], allSteps: false, to: null }, expect.any(Function));
   });
 
   it('creates both browser hooks for a page owner in one call', () => {

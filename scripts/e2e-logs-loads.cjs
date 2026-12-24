@@ -181,6 +181,8 @@ async function limitLine(t) {
   const line = 'Loaded ' + short(Number(loaded.range.from)) + ' to ' + short(start) + '. The rest of the range is not loaded.';
   await banner(page).getByText(line).waitFor().catch(async error => { throw new Error(error.message + '\nBanner: ' + JSON.stringify(await banner(page).innerText())); });
   assert.deepEqual(await banner(page).getByRole('button').allInnerTexts(), ['Load from ' + short(start), 'Choose a shorter range']);
+  await banner(page).getByRole('button', {name: 'Choose a shorter range'}).click();
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset?.log), 'preset', 'the preset range was not focused');
   await page.waitForFunction(() => document.querySelector('[data-log=follow]').getAttribute('aria-pressed') === 'false');
   const before = await loads(page);
   await banner(page).getByRole('button', {name: 'Load from ' + short(start)}).click();
