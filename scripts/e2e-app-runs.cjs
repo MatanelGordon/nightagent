@@ -55,7 +55,7 @@ async function waitForFile(filename) {
     }
   } catch (error) {
     if (controller.signal.aborted)
-      throw new Error('Timed out waiting for ' + path.basename(filename));
+      throw new Error('Timed out waiting for ' + path.basename(filename), {cause: error});
     throw error;
   } finally {
     clearTimeout(timer);

@@ -151,7 +151,7 @@ async function runQuery(page, sql, {keys = false, from, to} = {}) {
     const state = await page.evaluate(() => ({active: document.activeElement?.outerHTML?.slice(0, 300), kind: logsPage.part('sql')?.test?.kind,
       busy: document.querySelector('.logs-sql')?.getAttribute('aria-busy'), status: document.querySelector('.logs-sql-status')?.textContent,
       message: document.querySelector('.logs-sql-message')?.textContent, text: logsPage.part('sql')?.test?.getText?.()}));
-    throw new Error(error.message + ' SQL state: ' + JSON.stringify(state));
+    throw new Error(error.message + ' SQL state: ' + JSON.stringify(state), {cause: error});
   }
   return shown(page);
 }
