@@ -72,13 +72,17 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 	if !contextSet {
 		delete(disk["folders"], "context")
 	}
-	err = writeSettingsFile(s.file, disk, e.pending.storedSources)
-	if err != nil {
-		failedRequest(r, 500, err)
-		apiError(w, 500, err)
-		return
+	backup, existed, err := readSettingsBackup(s.file)
+	if err == nil {
+		err = writeSettingsFile(s.file, disk, e.pending.storedSources)
+		if err == nil {
+			err = e.reopenSources(runtime)
+		}
+		if err != nil { // The old settings stay in use, so the file says them too.
+			err = errors.Join(err, restoreSettingsBackup(s.file, backup, existed))
+		}
 	}
-	if err = e.reopenSources(runtime); err != nil {
+	if err != nil {
 		failedRequest(r, 500, err)
 		apiError(w, 500, err)
 		return

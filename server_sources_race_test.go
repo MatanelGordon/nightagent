@@ -312,3 +312,19 @@ func TestSourcesAPIChangeKeepsConcurrentSettings(t *testing.T) {
 		wantBoth(t, e, "Renamed")
 	})
 }
+
+// Saving other settings opens the sources again. When that fails, the settings
+// in the file are still the ones in use.
+func TestSettingsUndoneWhenSourcesDoNotOpen(t *testing.T) {
+	e := sourcesAPIEngine(t, raceSources)
+	file, active, pending := string(mustRead(t, e.s.file)), e.s, e.pending
+	sourceAPITestOpen = func(sourceConfig) (source, error) { return nil, errors.New("open failed") }
+	t.Cleanup(func() { sourceAPITestOpen = nil })
+	answer := requestTo(e.handler(), http.MethodPut, "/api/settings", `{"budget":{"max_retries":7}}`)
+	if answer.Code != http.StatusInternalServerError || !strings.Contains(answer.Body.String(), "open failed") {
+		t.Fatalf("settings answered %d: %s", answer.Code, answer.Body.String())
+	}
+	if after := string(mustRead(t, e.s.file)); after != file || e.s != active || e.pending != pending {
+		t.Fatalf("the failed save changed the settings:\n%s", after)
+	}
+}

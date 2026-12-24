@@ -228,6 +228,25 @@ func (e *engine) queueSourceKept(src source) error {
 	return queueSourceError(errSourceGone)
 }
 
+// detachUnknownSources marks new entries from the history whose source is no
+// longer configured, so that a later source with its ID does not get their
+// answers. A source that is switched off is still known. The caller holds e.mu.
+func (e *engine) detachUnknownSources(build queueBuild) {
+	known := e.currentSources().byID
+	for i := range build.entries {
+		entry := &build.entries[i]
+		if canonicalWaitingSource(entry.Source) == "" || known[entry.Source] != nil {
+			continue
+		}
+		entry.Detached = true
+		for j := range build.next.Entries {
+			if build.next.Entries[j].ID == entry.ID {
+				build.next.Entries[j].Detached = true
+			}
+		}
+	}
+}
+
 // scanWaitingPrompts scans the inbox for an import. It reads each file as a
 // waiting file is read for scheduling: at most 8 MiB, and only while the file
 // stays as it was, so an edit during the import is never copied half done. A

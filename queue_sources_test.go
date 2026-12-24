@@ -143,3 +143,48 @@ func TestQueueHistoryKeepsDetached(t *testing.T) {
 		})
 	}
 }
+
+// A step of a run that had finished before its source was removed is not marked.
+// Scheduled again, it must not belong to the next source with the ID.
+func TestQueueHistoryOfRemovedSource(t *testing.T) {
+	remove := func(t *testing.T, e *engine) {
+		if status, _, _, raw := sourceRequest(t, e, http.MethodDelete, "/api/sources/lab", `{}`, sourcesTag(t, e)); status != http.StatusOK {
+			t.Errorf("removal answered %d: %s", status, raw)
+		}
+	}
+	for _, c := range []struct {
+		name     string
+		prepare  func(*testing.T, *engine)
+		detached bool
+	}{
+		{"removed before", remove, true},
+		{"removed while copying", func(t *testing.T, e *engine) {
+			staged := queueFilesStaged
+			t.Cleanup(func() { queueFilesStaged = staged })
+			queueFilesStaged = func() { remove(t, e) }
+		}, true},
+		{"switched off", func(t *testing.T, e *engine) {
+			body := `{"id":"lab","kind":"api-memory","enabled":false,"fields":{"endpoint":"lab.example"}}`
+			if status, _, _, raw := sourceRequest(t, e, http.MethodPut, "/api/sources/lab", body, sourcesTag(t, e)); status != http.StatusOK {
+				t.Fatalf("switch answered %d: %s", status, raw)
+			}
+		}, false},
+		{"still there", func(*testing.T, *engine) {}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, _ := remoteQueueEngine(t)
+			r := labRun(t, e)
+			e.mu.Lock()
+			r.Steps[0].Status, r.Finished = "succeeded", time.Now()
+			e.mu.Unlock()
+			c.prepare(t, e)
+			answer := send(e, http.MethodPost, "/api/queue", `{"history":{"run":"`+r.ID+`","step":"running.md"},"new_chain":true}`, nil)
+			if answer.Code != http.StatusCreated || len(e.queue.Entries) != 1 {
+				t.Fatalf("schedule answered %d: %s", answer.Code, answer.Body.String())
+			}
+			if e.queue.Entries[0].Detached != c.detached || strings.Contains(answer.Body.String(), `"detached":true`) != c.detached {
+				t.Fatalf("detached = %v, want %v: %s", e.queue.Entries[0].Detached, c.detached, answer.Body.String())
+			}
+		})
+	}
+}

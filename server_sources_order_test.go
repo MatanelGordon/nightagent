@@ -140,7 +140,8 @@ func TestSourcesAPINewSourceLast(t *testing.T) {
 		}
 	}
 	content := string(mustRead(t, e.s.file))
-	if !(strings.Index(content, "id: first") < strings.Index(content, "id: second") && strings.Index(content, "id: second") < strings.Index(content, "id: last")) {
+	first, second, last := strings.Index(content, "id: first"), strings.Index(content, "id: second"), strings.Index(content, "id: last")
+	if first >= second || second >= last {
 		t.Fatalf("stored source order:\n%s", content)
 	}
 }
