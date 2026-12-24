@@ -187,6 +187,7 @@ test('the audited runners have no raw count or all reads', () => {
     'e2e-notices.cjs',
     'e2e-logs-uifix.cjs',
     'e2e-logs-models.cjs',
+    'e2e-logs-models-canvas.cjs',
   ]) {
     assert.doesNotMatch(script(name), /\.(?:count|all)\(\)/, name);
   }

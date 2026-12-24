@@ -86,6 +86,27 @@ describe('SettingsPage', () => {
     expect(within(panel).getAllByText('Connections used for reports and questions about logs.')).toHaveLength(1);
   });
 
+  it('keeps unsaved report settings while List, Canvas, Back and Forward follow the address', async () => {
+    const user = userEvent.setup();
+    await visit('#settings/models');
+    render(SettingsPage);
+    const parallel = await screen.findByRole('spinbutton', { name: 'Reports at the same time' });
+    await user.clear(parallel);
+    await user.type(parallel, '4');
+
+    await user.click(screen.getByRole('tab', { name: 'Canvas' }));
+    expect(window.location.hash).toBe('#settings/models/canvas');
+    expect(parallel).toHaveValue(4);
+    expect(screen.getByRole('tabpanel', { name: 'LLM models' })).not.toHaveClass('max-w-[760px]');
+    await goBack();
+    expect(await screen.findByRole('tab', { name: 'List' })).toHaveAttribute('aria-selected', 'true');
+    expect(window.location.hash).toBe('#settings/models');
+    expect(parallel).toHaveValue(4);
+    window.history.forward();
+    await waitFor(() => expect(window.location.hash).toBe('#settings/models/canvas'));
+    expect(screen.getByRole('tab', { name: 'Canvas' })).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('does not send hidden report connection values after a model changes', async () => {
     const user = userEvent.setup();
     const writes: Array<{ path: string; body: Record<string, unknown> }> = [];
