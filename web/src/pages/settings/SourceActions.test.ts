@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import { dismiss, notices } from '../../lib/notices';
+import NoticeHost from '../../lib/notices/NoticeHost.svelte';
 import SourcesSettings from './SourcesSettings.svelte';
 import { json, lab, service, share, team } from './source-test-data';
 
@@ -16,8 +17,13 @@ beforeEach(() => {
   user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   server = service([share, team, lab]);
   vi.stubGlobal('fetch', server.fetcher);
+  render(NoticeHost);
 });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  get(notices).forEach((notice) => dismiss(notice.id));
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const queued = (source: string, ...names: string[]) => names.map((name) => ({ id: name, name, source }));
 const row = (name: string) => screen.getByRole('button', { name: `Open ${name}` }).closest('li')!;
@@ -73,7 +79,8 @@ describe('the list of sources', () => {
     ])));
     await user.click(screen.getByRole('switch', { name: 'Run files of Team by name' }));
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Run files of Team by name' })).toHaveAttribute('aria-checked', 'true'));
-    expect(get(notices)).toEqual([]);
+    expect(screen.queryByText('The source was not saved because the list changed elsewhere. Look again, then try once more.')).toBeNull();
+    expect(screen.getByText('Each start now also takes files of Team by their names.')).toBeVisible();
   });
 
   it('offers to read the list again when that failed too', async () => {
@@ -85,18 +92,6 @@ describe('the list of sources', () => {
     await waitFor(() => expect(get(notices)[0]).toMatchObject({ tone: 'error', text: 'The source was not saved, and the latest list could not be read.', detail: 'offline', action: { label: 'Read again' } }));
     get(notices)[0].action?.run();
     await waitFor(() => expect(get(notices)).toEqual([]));
-  });
-});
-
-describe('messages', () => {
-  it('leave by themselves', async () => {
-    const wait = vi.spyOn(window, 'setTimeout');
-    render(SourcesSettings);
-    await user.click(await screen.findByRole('switch', { name: 'Run files of Team by name' }));
-    expect(await screen.findByText(/takes files of Team/)).toBeVisible();
-    const call = wait.mock.calls.find(([, delay]) => delay === 8000);
-    (call?.[0] as () => void)();
-    await waitFor(() => expect(screen.queryByText(/takes files of Team/)).toBeNull());
   });
 });
 

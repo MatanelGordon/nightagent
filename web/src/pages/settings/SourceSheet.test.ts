@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import { dismiss, notices } from '../../lib/notices';
+import NoticeHost from '../../lib/notices/NoticeHost.svelte';
 import SourcesSettings from './SourcesSettings.svelte';
 import { goBack, visit } from '../../lib/ui/test-history';
 import { json, kinds, lab, MASK, service, share, team } from './source-test-data';
@@ -14,8 +15,13 @@ beforeEach(() => {
   get(notices).forEach((notice) => dismiss(notice.id));
   server = service([share, team, lab]);
   vi.stubGlobal('fetch', server.fetcher);
+  render(NoticeHost);
 });
-afterEach(() => { vi.unstubAllGlobals(); window.location.hash = ''; });
+afterEach(() => {
+  get(notices).forEach((notice) => dismiss(notice.id));
+  vi.unstubAllGlobals();
+  window.location.hash = '';
+});
 
 const box = (name: string) => screen.getByRole('textbox', { name });
 const press = (name: string) => user.click(screen.getByRole('button', { name }));
