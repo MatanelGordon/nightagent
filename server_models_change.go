@@ -321,6 +321,7 @@ func modelInputMap(input modelAPIInput, existing map[string]any, s *settings) (m
 		}
 	}
 	report := map[string]any{}
+	effectiveModel, hasEffectiveModel := s.modelNamed(input.ID)
 	for _, field := range kind.Fields {
 		value := field.Default
 		if input.ID == defaultModelID {
@@ -328,10 +329,27 @@ func modelInputMap(input modelAPIInput, existing map[string]any, s *settings) (m
 		} else if saved, ok := existing[field.Key]; ok {
 			value = saved
 		}
+		savedValue := value
+		savedURL := fieldText(savedValue)
+		if field.Key == "url" && hasEffectiveModel {
+			savedURL = effectiveModel.URL
+		}
+		retainedURL := false
+		fieldSent := false
 		if encoded, ok := input.Fields[field.Key]; ok {
+			fieldSent = true
 			value, err = decodeModelField(field, encoded)
 			if err != nil {
 				return nil, nil, nil, invalidRequest(fmt.Sprintf("models.%s.%s: %v", input.ID, field.Key, err))
+			}
+		}
+		if field.Key == "url" && retainedPublicModelURL(fieldText(value), savedURL) {
+			value = savedURL
+			retainedURL = true
+		}
+		if field.Key == "url" {
+			if _, _, hasCredential := modelURLCredential(fieldText(value)); hasCredential && fieldSent && !retainedURL {
+				return nil, nil, nil, fieldError("invalid_request", "fields.url", modelURLCredentialMessage)
 			}
 		}
 		locked := s.modelEnv[input.ID+"."+field.Key] != "" || field.Secret && fieldText(value) == maskedSecret
@@ -446,7 +464,7 @@ func modelSettingValues(s *settings) (map[string]any, map[string]bool) {
 		values[prefix+"kind"] = model.Kind
 		values[prefix+"name"] = model.Name
 		values[prefix+"uses"] = model.Uses
-		values[prefix+"url"] = model.URL
+		values[prefix+"url"] = publicModelURL(model.URL)
 		values[prefix+"model"] = model.Model
 		values[prefix+"token"] = model.Token
 		values[prefix+"context_window"] = model.ContextWindow

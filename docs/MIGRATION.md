@@ -450,35 +450,168 @@ The installer never overwrites an existing template. The backup from step 5 alre
 | middle | `ead9aebdf4a4d5b87fc89a5df9373479a3b97cb4fba28bc437b61329ec1d3e3b` | `5f93b58d6884f4270c2ae92baefef4c7ab438390272cde3cb94ccb4c243fc001` | `6f4f8a68313aba72ec9380de11ff32a549f9298ce2361c40b4fb1fda69bda6bf` | `eacf51cb76c27b07f6b1656267f479891226eb84340649045d471eca5cd824ff` |
 | last | `ead9aebdf4a4d5b87fc89a5df9373479a3b97cb4fba28bc437b61329ec1d3e3b` | `5f93b58d6884f4270c2ae92baefef4c7ab438390272cde3cb94ccb4c243fc001` | `6f4f8a68313aba72ec9380de11ff32a549f9298ce2361c40b4fb1fda69bda6bf` | `eacf51cb76c27b07f6b1656267f479891226eb84340649045d471eca5cd824ff` |
 
-Set `FROM` to `old`, `middle` or `last`, using the result from step 3, not the zip's name. The block replaces only a file with that package's hash. It leaves any other file in place, writes the release file beside it as `<name>.new`, and shows the difference. It keeps the installed file's owner and mode. If `report.map_template`, `report.reduce_template`, `report.final_template` or `report.html_template` names another file, stop: back up each configured file separately, then apply the same matching and `.new` rule between that path and its matching release template instead of running this default-path block.
+Set `FROM` to `old`, `middle` or `last`, using step 3, not the zip's name. Without other edits, this block uses the four default paths. It replaces only a file with that package's hash. It leaves an edited file in place, writes `<path>.new`, and shows the difference. It records every effective path and its original file for rollback.
 
 ```sh
-sudo P=/opt/nightagent W=/root/nightagent-migration FROM=REPLACE_WITH_OLD_MIDDLE_OR_LAST sh -eu <<'ROOT'
-C=$P/config/templates; B=$W/backup/config/templates; [ -d "$B" ] || B=$W/backup/templates
-case "$FROM" in old) from=old ;; middle|last) from=later ;; *) echo 'STOP: set FROM to the installed release found in step 3: old, middle or last.'; exit 1 ;; esac
-put() { mode=$(stat -c %a "$C/$file")
+sudo env P=/opt/nightagent W=/root/nightagent-migration \
+  FROM=REPLACE_WITH_OLD_MIDDLE_OR_LAST sh -eu <<'ROOT'
+C=$P/config/templates
+B=$W/backup
+FD=$B/report-templates
+FM=$B/report-templates.tsv
+CURRENT=$B/report-templates-current.$$
+case "$FROM" in
+  old)
+    from=old
+    ;;
+  middle|last)
+    from=later
+    ;;
+  *)
+    echo 'STOP: set FROM to the installed release found in step 3: old, middle or last.'
+    exit 1
+    ;;
+esac
+mkdir -p "$FD"
+if [ ! -f "$FM" ]; then
+  : > "$FM"
+fi
+: > "$CURRENT"
+trap 'rm -f "$CURRENT"' 0 1 2 15
+backup_report_template() {
+  name=$1
+  path=$2
+  recorded=
+  while IFS="$(printf '\t')" read -r saved_name saved_backup saved_path; do
+    if [ "$saved_name" = "$name" ] && [ "$saved_path" = "$path" ]; then
+      recorded=1
+      break
+    fi
+  done < "$FM"
+  if [ "$recorded" ]; then
+    return
+  fi
+  backup=$name
+  number=1
+  while [ -e "$FD/$backup" ] || [ -e "$FD/$backup.missing" ]; do
+    number=$((number + 1))
+    backup=$name-$number
+  done
+  if [ -f "$path" ]; then
+    cp -p -- "$path" "$FD/$backup.part"
+    mv "$FD/$backup.part" "$FD/$backup"
+  elif [ ! -e "$path" ]; then
+    : > "$FD/$backup.missing.part"
+    mv "$FD/$backup.missing.part" "$FD/$backup.missing"
+  else
+    echo "STOP: $path is not a regular file."
+    exit 1
+  fi
+  printf '%s\t%s\t%s\n' "$name" "$backup" "$path" >> "$FM"
+}
+remember_report_template() {
+  name=$1
+  path=$2
+  backup_report_template "$name" "$path"
+  printf '%s\t%s\n' "$name" "$path" >> "$CURRENT"
+}
+remember_report_template final "${FINAL_TEMPLATE:-$C/final.txt}"
+remember_report_template map "${MAP_TEMPLATE:-$C/map.txt}"
+remember_report_template reduce "${REDUCE_TEMPLATE:-$C/reduce.txt}"
+remember_report_template report "${HTML_TEMPLATE:-$C/report.html}"
+put() {
+  if [ -f "$T" ]; then
+    mode=$(stat -c %a "$T")
+    owner=$(stat -c %u "$T")
+    group=$(stat -c %g "$T")
+  else
+    mode=0640
+    owner=$(stat -c %u "$P/config/nightagent.yaml")
+    group=$(stat -c %g "$P/config/nightagent.yaml")
+  fi
+  mkdir -p "$(dirname "$2")"
   if [ "$(id -u)" -eq 0 ]; then
-    install -m "$mode" -o "$(stat -c %u "$C/$file")" -g "$(stat -c %g "$C/$file")" "$1" "$2"
-  else cp "$1" "$2"; chmod "$mode" "$2"; fi
-}; for file in final.txt map.txt reduce.txt report.html; do
-  R=$W/release/templates/$file; T=$C/$file; test -f "$B/$file" && test -f "$R" && test -f "$T" || { echo "STOP: $file is missing. Restore the backup or release copy, then run this block again."; exit 1; }
-  sum=$(sha256sum "$T"); sum=${sum%% *}
+    install -m "$mode" -o "$owner" -g "$group" "$1" "$2"
+  else
+    cp "$1" "$2"
+    chmod "$mode" "$2"
+  fi
+}
+while IFS="$(printf '\t')" read -r name path; do
+  case "$name" in
+    final)
+      file=final.txt
+      ;;
+    map)
+      file=map.txt
+      ;;
+    reduce)
+      file=reduce.txt
+      ;;
+    report)
+      file=report.html
+      ;;
+    *)
+      echo "STOP: unknown template $name"
+      exit 1
+      ;;
+  esac
+  R=$W/release/templates/$file
+  T=$path
+  if [ ! -f "$R" ]; then
+    echo "STOP: $R is missing. Restore the release copy, then run this block again."
+    exit 1
+  fi
+  sum=
+  if [ -f "$T" ]; then
+    sum=$(sha256sum "$T")
+    sum=${sum%% *}
+  fi
   case "$file:$sum:$from" in
     final.txt:ead9aebdf4a4d5b87fc89a5df9373479a3b97cb4fba28bc437b61329ec1d3e3b:*|map.txt:5f93b58d6884f4270c2ae92baefef4c7ab438390272cde3cb94ccb4c243fc001:*|reduce.txt:6f4f8a68313aba72ec9380de11ff32a549f9298ce2361c40b4fb1fda69bda6bf:*|report.html:ffb3949cde918ba0c97104c4ffff75053f56fc0689c661330124ead93169b2d9:old|report.html:eacf51cb76c27b07f6b1656267f479891226eb84340649045d471eca5cd824ff:later) known=1 ;;
     *) known= ;;
   esac
-  if cmp -s "$R" "$T"; then echo "ALREADY CURRENT: $T"
-  elif [ "$known" ]; then put "$R" "$T"; echo "UPDATED: $T"
+  if [ ! -e "$T" ]; then
+    put "$R" "$T"
+    echo "INSTALLED: $T"
+  elif cmp -s "$R" "$T"; then
+    echo "ALREADY CURRENT: $T"
+  elif [ "$known" ]; then
+    put "$R" "$T"
+    echo "UPDATED: $T"
   else
-    cmp -s "$R" "$T.new" || put "$R" "$T.new"
+    if ! cmp -s "$R" "$T.new"; then
+      put "$R" "$T.new"
+    fi
     echo "EDITED: $T was left in place. The release copy is $T.new."
-    diff -u "$T" "$T.new" || [ "$?" -eq 1 ]; echo "ASK USER: merge the changes or replace the installed file, then remove $T.new."
+    if diff -u "$T" "$T.new"; then
+      :
+    else
+      result=$?
+      if [ "$result" -ne 1 ]; then
+        exit "$result"
+      fi
+    fi
+    echo "ASK USER: merge the changes or replace the installed file, then remove $T.new."
   fi
-done
+done < "$CURRENT"
+rm -f "$CURRENT"
+trap - 0 1 2 15
 ROOT
 ```
 
-Expect `UPDATED` or `ALREADY CURRENT` for unchanged files. For every `EDITED` file, ask the user whether to merge the `.new` copy into their file or replace their file with it; do not choose for them. Until then, the new binary keeps using the installed file. Each of `map.txt`, `reduce.txt` and `final.txt` must contain `{input}`. `report.html` must parse as a Go HTML template and use fields in the current report data. Every known 0.1.1 template meets those requirements, so the new binary works with it unchanged; an edit that broke one of them keeps Report generation from succeeding until it is fixed. New reports use accepted replacements at once. To update an old report, open its step and press **Regenerate report**. To undo only this step, restore all four files from the backup and remove each `.new` file; for a configured path, use its separate backup and remove the `.new` file beside it.
+If a `report.*_template` setting names another file, use the same block with this opening instead. Supply all four effective paths; quotes make spaces safe.
+
+```sh
+sudo env P=/opt/nightagent W=/root/nightagent-migration \
+  FROM=REPLACE_WITH_OLD_MIDDLE_OR_LAST \
+  FINAL_TEMPLATE='/full/path/final.txt' \
+  MAP_TEMPLATE='/path with spaces/map.txt' \
+  REDUCE_TEMPLATE='/full/path/reduce.txt' \
+  HTML_TEMPLATE='/full/path/report.html' sh -eu <<'ROOT'
+```
+
+Expect `UPDATED`, `INSTALLED` or `ALREADY CURRENT` for unchanged or absent files. For every `EDITED` file, ask the user whether to merge or replace it; do not choose. Each text template must contain `{input}`; `report.html` must parse as a Go HTML template. A later run backs up and records a configured path that is not recorded yet, without overwriting any recorded backup. New reports use accepted replacements at once. To update an old report, open its step and press **Regenerate report**. Rollback uses `report-templates.tsv`; an originally absent configured file is removed again.
 
 ### 10. Offer the new options
 
@@ -545,6 +678,13 @@ A=$(systemctl show -p User nightagent | cut -d= -f2)
 S=$(cat "$B/settings.path")
 K=/root/nightagent-migration/replaced.$(date +%Y%m%d-%H%M%S)
 mkdir "$K"
+if [ -f "$B/report-templates.tsv" ]; then
+  while IFS="$(printf '\t')" read -r name backup path; do
+    if [ -f "$path" ]; then
+      cp -p -- "$path" "$K/report-template-$backup"
+    fi
+  done < "$B/report-templates.tsv"
+fi
 for file in /etc/systemd/system/nightagent.service /opt/nightagent/config/nightagent.yaml \
   /opt/nightagent/config/nightagent.env /opt/nightagent/config/CLAUDE.md.template "$S" \
   /opt/nightagent/config/templates/final.txt /opt/nightagent/config/templates/map.txt \
@@ -556,12 +696,36 @@ mv -f /opt/nightagent/bin/.nightagent.old /opt/nightagent/bin/nightagent
 install -m 0600 -o "$A" -g "$(id -gn "$A")" "$B/config/nightagent.yaml" "$C/nightagent.yaml"
 install -m 0600 -o "$A" -g "$(id -gn "$A")" "$B/config/nightagent.env" "$C/nightagent.env"
 if [ -e "$B/settings.filled" ]; then # only what the installer wrote is undone
-  if [ -f "$B/settings.json" ]; then install -m 0600 -o "$A" -g "$(id -gn "$A")" "$B/settings.json" "$S"; else rm -f "$S"; fi
+  if [ -f "$B/settings.json" ]; then
+    install -m 0600 -o "$A" -g "$(id -gn "$A")" "$B/settings.json" "$S"
+  else
+    rm -f "$S"
+  fi
 fi
-for file in final.txt map.txt reduce.txt report.html; do
-  cp -p "$B/config/templates/$file" "$C/templates/$file"
-  rm -f "$C/templates/$file.new"
-done
+restore_report_templates() {
+  fallback_source=$1
+  fallback_target=$2
+  if [ ! -f "$B/report-templates.tsv" ]; then
+    for file in final.txt map.txt reduce.txt report.html; do
+      cp -p "$fallback_source/$file" "$fallback_target/$file"
+      rm -f "$fallback_target/$file.new"
+    done
+    return
+  fi
+  while IFS="$(printf '\t')" read -r name backup path; do
+    rm -f -- "$path.new"
+    if [ -f "$B/report-templates/$backup" ]; then
+      mkdir -p "$(dirname "$path")"
+      cp -p -- "$B/report-templates/$backup" "$path"
+    elif [ -f "$B/report-templates/$backup.missing" ]; then
+      rm -f -- "$path"
+    else
+      echo "STOP: backup for $path is missing"
+      exit 1
+    fi
+  done < "$B/report-templates.tsv"
+}
+restore_report_templates "$B/config/templates" "$C/templates"
 install -m 0644 "$B/nightagent.service" /etc/systemd/system/nightagent.service
 rm -f /opt/nightagent/bin/nightagent.new /opt/nightagent/bin/nightagent-node "$C/nightagent.yaml.new" /run/nightagent-migration.env
 [ ! -f "$B/config/CLAUDE.md.template" ] || cp -p "$B/config/CLAUDE.md.template" "$C/"
@@ -625,7 +789,7 @@ EOF
 
 Then ask the user how they start NightAgent (a terminal, `tmux`, cron, a user service). Run `diagnostics` again right before the restart, and wait if a run is unfinished or `next_run` is close. Restart it the same way, and ask the user to press the harness test button in Settings.
 
-**Settings.** The old names keep working. To fix prompts that start with a dash, copy `nightagent.yaml`, replace only the `command` under `claude:` by the rules in step 8, run `doctor` on the copy, move it into place and restart. Then run the block from step 9 without `sudo`, changing only its opening line to `P=/absolute/path/to/prefix W=$HOME/nightagent-migration FROM=REPLACE_WITH_OLD_MIDDLE_OR_LAST sh -eu <<'ROOT'`. Set `FROM` from step 3. Its hashes, `.new` files, differences and user question work the same way.
+**Settings.** The old names keep working. To fix prompts that start with a dash, copy `nightagent.yaml`, replace only the `command` under `claude:` by the rules in step 8, run `doctor` on the copy, move it into place and restart. Then run step 9 without `sudo`, opening it with `env P=/absolute/path/to/prefix W=$HOME/nightagent-migration FROM=REPLACE_WITH_OLD_MIDDLE_OR_LAST sh -eu <<'ROOT'`. Set `FROM` from step 3 and add any configured template variables shown there. Its hashes, `.new` files and user question work the same way.
 
 **Roll back,** then restart NightAgent:
 
@@ -639,10 +803,30 @@ cp -p "$B/nightagent" "$P/bin/.nightagent.old"
 mv -f "$P/bin/.nightagent.old" "$P/bin/nightagent"
 rm -f "$P/bin/nightagent-node"
 cp -p "$B/nightagent.yaml" "$P/config/nightagent.yaml"
-for file in final.txt map.txt reduce.txt report.html; do
-  cp -p "$B/templates/$file" "$P/config/templates/$file"
-  rm -f "$P/config/templates/$file.new"
-done
+restore_report_templates() {
+  fallback_source=$1
+  fallback_target=$2
+  if [ ! -f "$B/report-templates.tsv" ]; then
+    for file in final.txt map.txt reduce.txt report.html; do
+      cp -p "$fallback_source/$file" "$fallback_target/$file"
+      rm -f "$fallback_target/$file.new"
+    done
+    return
+  fi
+  while IFS="$(printf '\t')" read -r name backup path; do
+    rm -f -- "$path.new"
+    if [ -f "$B/report-templates/$backup" ]; then
+      mkdir -p "$(dirname "$path")"
+      cp -p -- "$B/report-templates/$backup" "$path"
+    elif [ -f "$B/report-templates/$backup.missing" ]; then
+      rm -f -- "$path"
+    else
+      echo "STOP: backup for $path is missing"
+      exit 1
+    fi
+  done < "$B/report-templates.tsv"
+}
+restore_report_templates "$B/templates" "$P/config/templates"
 EOF
 ```
 

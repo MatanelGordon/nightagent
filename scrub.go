@@ -129,9 +129,9 @@ var secretForms = []secretForm{
 	// Slack tokens and webhooks
 	form(`\bx(?:ox[abposre]|app)-[A-Za-z0-9-]{10,}`, "", "xox", "xapp-"),
 	form(`(hooks\.slack\.com/services/)[A-Za-z0-9_/-]+`, "${1}"+hidden, "hooks.slack.com"),
-	// Authorization: Bearer …, and user:password@ in an address
+	// Authorization: Bearer …, and user information in an address
 	form(`(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}`, "${1}"+hidden, "earer", "EARER").unless(plainBearer),
-	form(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#@:"'<>]+:[^\s/?#@"'<>]+@`, "${1}"+hidden+"@", "://"),
+	form(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#@:"'<>]+(?::[^\s/?#@"'<>]+)?@`, "${1}"+hidden+"@", "://"),
 }
 
 var (

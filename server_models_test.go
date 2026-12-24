@@ -6,8 +6,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -110,6 +112,179 @@ func modelCredentialEngine(t *testing.T, id, url string) *engine {
 		return modelsAPIEngine(t, "report:\n  url: "+url+"\n  model: saved-model\n  token: saved-model-token\n")
 	}
 	return modelsAPIEngine(t, "models:\n  - id: "+id+"\n    kind: openai\n    url: "+url+"\n    model: saved-model\n    token: saved-model-token\n")
+}
+
+func urlWithPassword(t *testing.T, raw, user, password string) string {
+	t.Helper()
+	parsed, err := url.Parse(raw)
+	must(t, err)
+	parsed.User = url.UserPassword(user, password)
+	return parsed.String()
+}
+
+func TestSettingsReportURLCredentials(t *testing.T) {
+	const oldURL = "http://old-model.example"
+	const newURL = "http://new-model.example"
+	const message = "Enter the token again before changing where it is sent."
+	for _, test := range []struct {
+		name string
+		body string
+		want int
+	}{
+		{name: "same URL", body: `{"report":{"url":"` + oldURL + `"}}`, want: http.StatusOK},
+		{name: "URL omitted", body: `{"report":{"model":"other-model"}}`, want: http.StatusOK},
+		{name: "token omitted", body: `{"report":{"url":"` + newURL + `"}}`, want: http.StatusConflict},
+		{name: "token masked", body: `{"report":{"url":"` + newURL + `","token":"` + maskedSecret + `"}}`, want: http.StatusConflict},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			e := modelCredentialEngine(t, defaultModelID, oldURL)
+			status, _, answer, raw := modelRequest(t, e, http.MethodPut, "/api/settings", test.body, "")
+			if status != test.want {
+				t.Fatalf("settings save = %d, want %d: %s", status, test.want, raw)
+			}
+			if test.want != http.StatusOK && (answer["code"] != "credentials_required" || answer["error"] != message) {
+				t.Fatalf("settings refusal = %v", answer)
+			}
+			if e.pending.str("report", "token") != "saved-model-token" || test.want != http.StatusOK && e.pending.str("report", "url") != oldURL {
+				t.Fatalf("settings changed after save: %v", e.pending.values["report"])
+			}
+		})
+	}
+
+	t.Run("explicit empty token", func(t *testing.T) {
+		e := modelCredentialEngine(t, defaultModelID, oldURL)
+		status, _, _, raw := modelRequest(t, e, http.MethodPut, "/api/settings", `{"report":{"url":"`+newURL+`","token":""}}`, "")
+		if status != http.StatusOK || e.pending.str("report", "url") != newURL || e.pending.str("report", "token") != "" {
+			t.Fatalf("explicit empty token = %d, settings %v: %s", status, e.pending.values["report"], raw)
+		}
+	})
+
+	t.Run("disable then choose a new URL", func(t *testing.T) {
+		e := modelCredentialEngine(t, defaultModelID, oldURL)
+		status, _, _, raw := modelRequest(t, e, http.MethodPut, "/api/settings", `{"report":{"url":""}}`, "")
+		if status != http.StatusOK || e.pending.str("report", "url") != "" || e.pending.str("report", "token") != "saved-model-token" {
+			t.Fatalf("disable model = %d, settings %v: %s", status, e.pending.values["report"], raw)
+		}
+		status, _, answer, raw := modelRequest(t, e, http.MethodPut, "/api/settings", `{"report":{"url":"`+newURL+`"}}`, "")
+		if status != http.StatusConflict || answer["code"] != "credentials_required" || answer["error"] != message {
+			t.Fatalf("new URL with saved token = %d, %v: %s", status, answer, raw)
+		}
+		if e.pending.str("report", "url") != "" || e.pending.str("report", "token") != "saved-model-token" {
+			t.Fatalf("refused URL changed settings: %v", e.pending.values["report"])
+		}
+	})
+
+	t.Run("environment token", func(t *testing.T) {
+		t.Setenv("VLLM_TOKEN", "environment-model-value-7241")
+		e := modelsAPIEngine(t, "report:\n  url: "+oldURL+"\n  model: saved-model\n")
+		status, _, answer, _ := modelRequest(t, e, http.MethodPut, "/api/settings", `{"report":{"url":"`+newURL+`","token":"replacement-value"}}`, "")
+		want := "The secret in VLLM_TOKEN goes only to a URL from the environment. Set VLLM_URL too."
+		if status != http.StatusConflict || answer["code"] != "credentials_required" || answer["error"] != want {
+			t.Fatalf("environment URL change = %d, %v", status, answer)
+		}
+	})
+}
+
+func TestModelURLPasswordAPI(t *testing.T) {
+	const password = "url-value-7351"
+	const customPassword = "url-value-8462"
+	const message = "Enter the token in its own field, not in the URL."
+	reportURL := urlWithPassword(t, "http://report.example", "model-user", password)
+	customURL := urlWithPassword(t, "http://custom.example", "model-user", customPassword)
+	e := modelsAPIEngine(t, "report:\n  url: "+reportURL+"\n  model: built-in\n  token: saved-model-token\nmodels:\n  - id: lab\n    kind: openai\n    url: "+customURL+"\n    model: lab\n    token: custom-model-token\n")
+	got := captureEvents(t)
+
+	status, _, settingsAnswer, raw := modelRequest(t, e, http.MethodGet, "/api/settings", "", "")
+	settingsJSON, err := json.Marshal(settingsAnswer)
+	must(t, err)
+	if status != http.StatusOK || strings.Contains(string(settingsJSON), password) || !strings.Contains(string(settingsJSON), "http://…@report.example") {
+		t.Fatalf("settings answer exposed URL credentials: %s", raw)
+	}
+	status, _, modelsAnswer, raw := modelRequest(t, e, http.MethodGet, "/api/models", "", "")
+	modelsJSON, err := json.Marshal(modelsAnswer)
+	must(t, err)
+	if status != http.StatusOK || strings.Contains(string(modelsJSON), password) || strings.Contains(string(modelsJSON), customPassword) || !strings.Contains(string(modelsJSON), "http://…@custom.example") {
+		t.Fatalf("models answer exposed URL credentials: %s", raw)
+	}
+
+	unsafeURL := urlWithPassword(t, "http://new.example", "new-user", "new-url-value-9573")
+	body := `{"id":"new-model","kind":"openai","name":"New","uses":[],"fields":{"url":"` + unsafeURL + `","model":"new"}}`
+	for _, route := range []struct {
+		method, path, tag string
+	}{
+		{http.MethodPost, "/api/models/test", ""},
+		{http.MethodPost, "/api/models", modelTag(t, e)},
+	} {
+		status, _, answer, _ := modelRequest(t, e, route.method, route.path, body, route.tag)
+		fields, _ := answer["fields"].(map[string]any)
+		if status != http.StatusUnprocessableEntity || answer["error"] != message || fields["fields.url"] != message {
+			t.Fatalf("%s = %d, %v", route.path, status, answer)
+		}
+	}
+	status, _, answer, _ := modelRequest(t, e, http.MethodPut, "/api/settings", `{"report":{"url":"`+unsafeURL+`","token":"replacement-value"}}`, "")
+	fields, _ := answer["fields"].(map[string]any)
+	if status != http.StatusUnprocessableEntity || answer["error"] != message || fields["report.url"] != message {
+		t.Fatalf("settings URL credentials = %d, %v", status, answer)
+	}
+	t.Run("environment-locked settings URL", func(t *testing.T) {
+		t.Setenv("VLLM_URL", "http://environment.example")
+		locked := modelsAPIEngine(t, "report:\n  url: http://saved.example\n  model: built-in\n")
+		status, _, answer, _ := modelRequest(t, locked, http.MethodPut, "/api/settings", `{"report":{"url":"`+unsafeURL+`"}}`, "")
+		fields, _ := answer["fields"].(map[string]any)
+		if status != http.StatusUnprocessableEntity || fields["report.url"] != message {
+			t.Fatalf("locked settings URL credentials = %d, %v", status, answer)
+		}
+	})
+
+	lab := modelResponseItem(t, modelsAnswer["items"], "lab")
+	publicURL := lab["fields"].(map[string]any)["url"].(string)
+	update := `{"id":"lab","kind":"openai","name":"Renamed","uses":[],"fields":{"url":"` + publicURL + `","model":"lab","token":"` + maskedSecret + `"}}`
+	status, _, _, raw = modelRequest(t, e, http.MethodPut, "/api/models/lab", update, modelsAnswer["etag"].(string))
+	if status != http.StatusOK {
+		t.Fatalf("update with redacted saved URL = %d: %s", status, raw)
+	}
+	if model, ok := e.pending.modelNamed("lab"); !ok || model.URL != customURL {
+		t.Fatalf("redacted URL did not retain the saved value: %+v", model)
+	}
+	update = `{"id":"lab","kind":"openai","name":"Renamed again","uses":[],"fields":{"model":"lab","token":"` + maskedSecret + `"}}`
+	status, _, updated, raw := modelRequest(t, e, http.MethodPut, "/api/models/lab", update, modelTag(t, e))
+	if status != http.StatusOK {
+		t.Fatalf("update with omitted saved URL = %d: %s", status, raw)
+	}
+	if model, ok := e.pending.modelNamed("lab"); !ok || model.URL != customURL || updated["item"].(map[string]any)["name"] != "Renamed again" {
+		t.Fatalf("omitted URL did not retain the saved value: %+v", model)
+	}
+	status, _, _, raw = modelRequest(t, e, http.MethodPut, "/api/settings", `{"budget":{"max_retries":7}}`, "")
+	if status != http.StatusOK || e.pending.str("report", "url") != reportURL {
+		t.Fatalf("unrelated settings update = %d, URL %q: %s", status, e.pending.str("report", "url"), raw)
+	}
+	status, _, _, raw = modelRequest(t, e, http.MethodPut, "/api/settings", `{"report":{"url":"http://clean.example","token":"replacement-value"}}`, "")
+	if status != http.StatusOK {
+		t.Fatalf("replace legacy URL = %d: %s", status, raw)
+	}
+	encoded, err := json.Marshal(got.named("settings.changed"))
+	must(t, err)
+	if strings.Contains(string(encoded), password) || strings.Contains(string(encoded), customPassword) {
+		t.Fatalf("settings event exposed URL credentials: %s", encoded)
+	}
+	secrets := settingSecrets(e.s)
+	if !slices.Contains(secrets, customPassword) {
+		t.Fatalf("URL password is absent from setting secrets: %v", secrets)
+	}
+
+	t.Run("environment URL", func(t *testing.T) {
+		const environmentPassword = "url-value-0684"
+		t.Setenv("NIGHTAGENT_MODEL_ENV_URL", urlWithPassword(t, "http://environment.example", "model-user", environmentPassword))
+		environmentEngine := modelsAPIEngine(t, "models:\n  - id: env\n    kind: openai\n    url: http://saved.example\n    model: env\n")
+		_, _, listed, _ := modelRequest(t, environmentEngine, http.MethodGet, "/api/models", "", "")
+		item := modelResponseItem(t, listed["items"], "env")
+		redacted := item["fields"].(map[string]any)["url"].(string)
+		body := `{"id":"env","kind":"openai","name":"Environment","uses":[],"fields":{"url":"` + redacted + `","model":"env"}}`
+		status, _, _, raw := modelRequest(t, environmentEngine, http.MethodPut, "/api/models/env", body, listed["etag"].(string))
+		if status != http.StatusOK {
+			t.Fatalf("update with redacted environment URL = %d: %s", status, raw)
+		}
+	})
 }
 
 func TestModelsChangedURLRequiresExplicitToken(t *testing.T) {
