@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-90 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+93 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -1097,6 +1097,52 @@ What to do: Check the source's output access and free space; NightAgent retries 
 | `source` | The source ID. |
 | `files` | Regular files copied. |
 | `duration_ms` | Milliseconds spent copying outputs. |
+
+## ui
+
+### `ui.error`
+
+**error**, folds. The page had an uncaught error or an unhandled promise rejection.
+
+Repeats fold when `run`, `step`, `schedule` and `err` are the same.
+
+What to do: Reload the page. If it happens again, download this range and report it.
+
+| Field | Meaning |
+|---|---|
+| `page` | The hash route where the error happened. |
+| `detail` (optional) | More information supplied by the page, cut. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `ui.request_failed`
+
+**warn**, folds. A call made by the page failed.
+
+Repeats fold when `run`, `step`, `schedule`, `err`, `method`, `path` and `status` are the same.
+
+What to do: Try the action again. If it keeps failing, check nearby records for the cause.
+
+| Field | Meaning |
+|---|---|
+| `method` | The HTTP method. |
+| `path` | The path of the request, without its query. |
+| `status` | The HTTP status, or 0 when no answer arrived. |
+| `page` | The hash route where the call failed. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `ui.notice`
+
+**warn**, folds. The page showed an error notice.
+
+Repeats fold when `run`, `step`, `schedule` and `err` are the same.
+
+What to do: Follow the notice. Check nearby records when it does not explain the cause.
+
+| Field | Meaning |
+|---|---|
+| `page` | The hash route where the notice appeared. |
+| `detail` (optional) | More information supplied by the notice, cut. |
+| `err` | The full error text, at most 2,000 characters. |
 
 ## Rows of a step's session
 
