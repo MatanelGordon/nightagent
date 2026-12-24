@@ -18,6 +18,11 @@ const values = {
 
 describe('SettingsPage', () => {
   beforeEach(() => vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('/api/sources')) return new Response(JSON.stringify({
+      etag: '"sources"', saved_in: '/srv/nightagent/config/nightagent.yaml',
+      kinds: [{ name: 'folder', label: 'Shared folder', fields: [] }],
+      items: [{ id: 'default', kind: 'folder', name: 'Share', enabled: true, priority: 50, schedule_by_name: false, snapshot: '', read_only: false, timeout: '30s', fields: {}, builtin: true, environment: {}, status: { health: 'unknown', publishing: 0, copies_waiting: 0 } }]
+    }), { headers: { 'Content-Type': 'application/json' } });
     if (String(input).includes('/api/test/')) return new Response(JSON.stringify({ result: 'Connected', model: 'qwen', latency_ms: 42 }), { headers: { 'Content-Type': 'application/json' } });
     const body = init?.method === 'PUT' ? JSON.parse(String(init.body)) : {};
     const resultValues = Object.fromEntries(Object.entries(values).map(([group, entries]) => [group, { ...entries, ...body[group] }]));
@@ -46,7 +51,7 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('tabpanel')).toHaveTextContent('How long the exact prompts of each run are kept');
     expect(screen.getByLabelText('Keep prompt copies for')).toHaveValue(7);
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Sources' }));
-    expect(screen.getByText('No sources configured here yet')).toBeVisible();
+    expect(await screen.findByText('Prompts come from the share only')).toBeVisible();
   });
 
   it('opens the Report model tab from the Logs Ask settings link', async () => {
