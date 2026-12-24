@@ -8,6 +8,7 @@
   export let edges: ChainEdge[] = [];
   export let lanes: ChainLane[] = [];
   export let selectable = false;
+  export let wide = false;
   export let onselect: (id: string) => void = () => undefined;
   export let initialView: 'flow' | 'list' = 'flow';
 
@@ -15,9 +16,16 @@
   let FlowCanvas: typeof import('./FlowCanvas.svelte').default | null = null;
   let loadError = '';
 
-  onMount(() => {
-    import('./FlowCanvas.svelte').then((module) => { FlowCanvas = module.default; }, (error) => { loadError = error instanceof Error ? error.message : String(error); });
-  });
+  async function loadCanvas() {
+    loadError = '';
+    try {
+      FlowCanvas = (await import('./FlowCanvas.svelte')).default;
+    } catch {
+      loadError = 'The chain graph could not load.';
+    }
+  }
+
+  onMount(() => { void loadCanvas(); });
 
   const statusWord = (state: ChainNode['state']) => state[0].toUpperCase() + state.slice(1);
   const dot = (state: ChainNode['state']) => ({
@@ -43,9 +51,12 @@
   {#if view === 'flow'}
     <div class="mt-3 hidden max-w-full overflow-x-auto tab:block" aria-label={`${label} flow canvas`}>
       {#if loadError}
-        <p class="p-4 text-bad" role="alert">The chain graph could not load: {loadError}</p>
+        <div class="p-4" role="alert">
+          <p class="text-bad">{loadError}</p>
+          <button type="button" class="btn mt-3" on:click={loadCanvas}>Try again</button>
+        </div>
       {:else if FlowCanvas}
-        <svelte:component this={FlowCanvas} {label} {nodes} {edges} {lanes} {selectable} {onselect} />
+        <svelte:component this={FlowCanvas} {label} {nodes} {edges} {lanes} {selectable} {wide} {onselect} />
       {:else}
         <p class="p-4 text-muted" role="status">Loading chain graph</p>
       {/if}
@@ -85,7 +96,7 @@
                 </div>
                 <p class="mt-1 truncate text-[12px] text-faint">{node.summary ?? '—'}</p>
                 {#if dependencyText(node)}<p class="mt-1 text-[12px] text-faint">{dependencyText(node)}</p>{/if}
-                <p class="mt-1 font-mono text-[11.5px] text-faint">{#if node.attempts !== undefined}{node.attempts}{#if node.maxAttempts !== undefined}/{node.maxAttempts}{/if}{/if}{#if node.duration} · {node.duration}{/if}{#if node.wait} · waited {node.wait}{/if}</p>
+                <p class="mt-1 font-mono text-[11.5px] text-faint">{#if node.attempts !== undefined}{node.attempts}{#if node.maxAttempts !== undefined}/{node.maxAttempts}{/if}{/if}{#if node.duration}{' · '}{node.duration}{/if}{#if node.wait}{' · waited '}{node.wait}{/if}</p>
                 {#if selectable && node.selectable === true}<button type="button" class={`relative z-10 mt-2 inline-flex min-h-7 items-center rounded-ctl px-1.5 text-[11px] ${node.selected ? 'bg-accent/15 text-accent' : 'text-muted hover:text-fg'}`} aria-pressed={!!node.selected} aria-label={node.pickLabel ?? `Select ${node.label}`} on:click={() => onselect(node.id)}>{node.selected ? 'Picked' : 'Pick'}</button>{:else if selectable && node.selectable === false}<button type="button" disabled class="relative z-10 mt-2 inline-flex min-h-7 items-center px-1.5 text-[11px] text-faint" aria-label={`${node.label} cannot be picked: only the last step of a chain can`}>Pick</button>{/if}
               </li>
             {/each}

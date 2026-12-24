@@ -105,6 +105,6 @@ test('the default test target runs the port tests', async () => {
 
   assert.match(
     makefile,
-    /\$\(NODE\) --test scripts\/check-e2e-target\.test\.cjs scripts\/e2e-port\.test\.cjs/,
+    /\$\(NODE\) --test scripts\/check-e2e-target\.test\.cjs scripts\/e2e-port\.test\.cjs scripts\/e2e-strict-locators\.test\.cjs/,
   );
 });

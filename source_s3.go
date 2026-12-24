@@ -34,8 +34,8 @@ func init() {
 		Name: "s3", Label: "S3-compatible storage", Remote: true,
 		Fields: []sourceField{
 			{Key: "endpoint", Label: "Endpoint", Help: "The web address of the storage, without a path. Leave it empty for AWS.", Type: "url", Default: ""},
-			{Key: "region", Label: "Region", Help: "The region of the bucket. Use auto for Cloudflare R2.", Type: "text", Required: true, Default: "us-east-1"},
-			{Key: "bucket", Label: "Bucket", Help: "The name of the bucket, without a path.", Type: "text", Required: true, Default: ""},
+			{Key: "region", Label: "Region", Help: "Use auto for Cloudflare R2.", Type: "text", Required: true, Default: "us-east-1"},
+			{Key: "bucket", Label: "Bucket", Help: "Use the name without a path.", Type: "text", Required: true, Default: ""},
 			{Key: "addressing", Label: "Addressing", Help: "How requests name the bucket. Keep auto unless your storage needs path or virtual.", Type: "choice", Choices: []string{"auto", "path", "virtual"}, Default: "auto"},
 			{Key: "prefix", Label: "Prefix", Help: "The path in the bucket that belongs to this source, such as team-a/. Leave it empty for the whole bucket.", Type: "text", Default: ""},
 			{Key: "inbox", Label: "Inbox", Help: "The path below the prefix where the prompts are.", Type: "text", Default: "inbox/"},

@@ -256,7 +256,7 @@ func modelDraft(s *settings, input modelAPIInput) (*settings, config, []map[stri
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	moved, err := moveModelUses(s, items, input.ID, desiredUses)
+	items, moved, err := moveModelUses(s, items, input.ID, desiredUses)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -367,28 +367,36 @@ func decodeModelField(field modelField, encoded json.RawMessage) (any, error) {
 	}
 }
 
-func moveModelUses(s *settings, items []map[string]any, id string, uses []string) ([]modelMove, error) {
+func moveModelUses(s *settings, items []map[string]any, id string, uses []string) ([]map[string]any, []modelMove, error) {
 	moved := make([]modelMove, 0)
+	removed := map[string][]string{}
+	owners := make([]modelConfig, 0)
 	for _, use := range uses {
 		owner, ok := s.modelFor(use)
 		if !ok || owner.ID == id {
 			continue
 		}
 		if variable := s.modelEnv[owner.ID+".uses"]; variable != "" {
-			return nil, newScheduleError(http.StatusConflict, "locked_by_environment", "The "+use+" use is set by "+variable+". Change that environment variable first.")
+			return nil, nil, newScheduleError(http.StatusConflict, "locked_by_environment", "The "+use+" use is set by "+variable+". Change that environment variable first.")
 		}
 		moved = append(moved, modelMove{Use: use, From: owner.ID})
+		if _, seen := removed[owner.ID]; !seen {
+			owners = append(owners, owner)
+		}
+		removed[owner.ID] = append(removed[owner.ID], use)
+	}
+	for _, owner := range owners {
+		remaining := slices.DeleteFunc(slices.Clone(owner.Uses), func(use string) bool {
+			return slices.Contains(removed[owner.ID], use)
+		})
 		index, raw := storedModel(items, owner.ID)
 		if index < 0 {
+			items = append(items, map[string]any{"id": owner.ID, "uses": remaining})
 			continue
 		}
-		current, err := modelUseList(raw["uses"])
-		if err != nil {
-			return nil, invalidRequest(err.Error())
-		}
-		raw["uses"] = slices.DeleteFunc(current, func(current string) bool { return current == use })
+		raw["uses"] = remaining
 	}
-	return moved, nil
+	return items, moved, nil
 }
 
 func storedModel(items []map[string]any, id string) (int, map[string]any) {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { streamSSE } from '../api';
+  import { notify, resolve } from '../notices';
   import type { LogConnector } from './types';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
@@ -27,6 +28,7 @@
   let generation = 0;
   let signature = '';
   let controller: AbortController | null = null;
+  let loadNoticeKey = '';
 
   const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
   const endpoint = () => `log/${encodeURIComponent(run)}/${encodeURIComponent(step)}/stream?tail=350000`;
@@ -46,6 +48,8 @@
           fullText = (fullText + text).slice(-350_000);
           loading = false;
           ended = false;
+          error = '';
+          resolve(loadNoticeKey);
           if (follow) {
             await tick();
             if (logElement) logElement.scrollTop = logElement.scrollHeight;
@@ -58,7 +62,8 @@
       } catch (caught) {
         if (!mounted || id !== generation || signal.aborted) return;
         loading = false;
-        error = caught instanceof Error ? caught.message : String(caught);
+        if (fullText) notify({ tone: 'error', text: 'The live log could not be updated. Try again or check the Logs page.', key: loadNoticeKey });
+        else error = caught instanceof Error ? caught.message : String(caught);
         if (!reconnect) return;
       }
       await sleep(500);
@@ -67,6 +72,8 @@
 
   function restart() {
     controller?.abort();
+    if (loadNoticeKey) resolve(loadNoticeKey);
+    loadNoticeKey = `load:live-log:${run}:${step}`;
     controller = new AbortController();
     generation += 1;
     fullText = '';
@@ -80,7 +87,7 @@
     mounted = true;
     signature = `${run}\0${step}\0${String(connect)}`;
     restart();
-    return () => { mounted = false; generation += 1; controller?.abort(); };
+    return () => { mounted = false; generation += 1; controller?.abort(); resolve(loadNoticeKey); };
   });
 
   $: {
@@ -142,7 +149,7 @@
     {#if !follow}<button type="button" class="btn-quiet h-7" on:click={() => { follow = true; logElement.scrollTop = logElement.scrollHeight; }}>Resume following</button>{/if}
   </div>
   {#if error}
-    <p class="p-4 text-bad" role="alert">{error}</p>
+    <div class="p-4" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={restart}>Try again</button></div>
   {:else if loading && !lines.length}
     <p class="p-4 text-muted" role="status">Connecting to the {finished ? 'completed' : 'live'} log</p>
   {:else if finished && ended && !lines.length}

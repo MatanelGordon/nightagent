@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const {readFile} = require('node:fs/promises');
 
-const SECTIONS = ['Schedule', 'Budget & retries', 'Harness', 'Report model', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources'];
+const SECTIONS = ['Schedule', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources'];
 const LOG_KEYS = ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'];
 
 async function values(t) {
@@ -40,19 +40,45 @@ async function sectionsAndLogs(t, width) {
     await section(name).click();
     await opened(name);
     const fields = page.locator('[data-key]:visible');
-    assert.equal(await page.getByRole('button', {name:/^About /}).count(), await fields.count(), name + ' has a setting without help');
+    const labels = await fields.evaluateAll((items) => items.map((item) => {
+      const label = item.id ? document.querySelector(`label[for="${CSS.escape(item.id)}"]`) : null;
+      return [item.dataset.key, label?.textContent?.trim() || ''];
+    }));
+    assert.deepEqual(
+      labels.filter(([, label]) => !label),
+      [],
+      name + ' has a setting without a label',
+    );
+    const help = page.locator(`#panel-${(await section(name).getAttribute('id')).replace('tab-', '')}`).getByRole('button', {name:/^About /});
+    for (let index = 0, count = await help.count(); index < count; index += 1) {
+      const button = help.nth(index);
+      const title = (await button.getAttribute('aria-label')).replace(/^About /, '');
+      await button.click();
+      const dialog = page.getByRole('dialog', {name: title, exact: true});
+      await dialog.waitFor();
+      assert.notEqual((await dialog.innerText()).trim(), '', title + ' has no help text');
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({state:'detached'});
+    }
     await t.sideways(page);
   }
+  await section('Schedule').click();
+  const helpButton = page.locator('#panel-schedule').getByRole('button', {name:/^About /}).first();
+  const helpTitle = (await helpButton.getAttribute('aria-label')).replace(/^About /, '');
+  await helpButton.click();
+  const helpDialog = page.getByRole('dialog', {name:helpTitle, exact:true});
+  await helpDialog.waitFor();
+  const helpText = (await helpDialog.innerText()).trim();
+  const metadata = await readFile(t.root + '/web/src/pages/settings/metadata.ts', 'utf8');
+  assert.ok(metadata.includes(`'${helpText}'`), 'the shown help text is not in settings metadata');
+  await page.keyboard.press('Escape');
+  await helpDialog.waitFor({state:'detached'});
   await section('Logs').click();
   assert.deepEqual(await page.locator('[data-key]:visible').evaluateAll(inputs => inputs.map(input => input.dataset.key)), LOG_KEYS);
-  await page.getByRole('button', {name:'About Level'}).click();
-  await page.getByRole('dialog', {name:'Level'}).waitFor();
-  await page.keyboard.press('Escape');
-  assert.equal(await page.getByRole('dialog', {name:'Level'}).count(), 0);
   await section('Folders').click();
   assert.ok(await field('folders.logs').isVisible(), 'the Folders section has no log folder');
   const shown = await values(t);
-  assert.deepEqual(LOG_KEYS.map(key => shown.logs[key.split('.')[1]]), ['info', 10, 30, 200, 200, 7, 16000, 8, 'templates/logs-chat.txt']);
+  assert.deepEqual(LOG_KEYS.map(key => shown.logs[key.split('.')[1]]), ['info', 10, 30, 200, 200, 7, 16000, 8, t.settings().logs.chat_template]);
   assert.equal(shown.folders.logs, 'logs');
   await page.context().close();
 }

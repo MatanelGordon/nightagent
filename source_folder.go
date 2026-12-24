@@ -18,7 +18,7 @@ func init() {
 	registerSourceKind(sourceKind{
 		Name: "folder", Label: "Shared folder",
 		Fields: []sourceField{
-			{Key: "path", Label: "Folder", Help: "The shared folder, as this machine sees it.", Type: "path", Required: true, Default: ""},
+			{Key: "path", Label: "Folder", Help: "", Type: "path", Required: true, Default: ""},
 			{Key: "inbox", Label: "Inbox", Help: "The folder below it where prompts wait.", Type: "path", Default: "inbox"},
 			{Key: "outputs", Label: "Outputs", Help: "The folder below it that gets the answers. Leave it empty to copy none back.", Type: "path", Default: "outputs"},
 		},

@@ -15,6 +15,17 @@ const modelPort = process.env.NIGHTAGENT_E2E_VLLM_PORT || '18991';
 const url = 'http://127.0.0.1:' + port;
 const screenshots = process.env.NIGHTAGENT_SCREENSHOTS || path.join(root, 'docs', 'screenshots');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const MODEL_SETTING_KEYS = [
+  'report.url',
+  'report.model',
+  'report.token',
+  'report.context_window',
+  'report.reserved_output',
+  'report.reasoning_effort',
+  'report.temperature',
+  'report.request_timeout',
+  'report.chars_per_token',
+];
 
 async function healthy(child, endpoint, output) {
   const end = Date.now() + 8000;
@@ -64,7 +75,7 @@ async function main() {
       JSON.stringify({
         schedule: {days: [], start: '22:30', stop_after: '', timezone: 'UTC'},
         recurring: {enabled: true, scripts_enabled: true, scan_interval: '1s'},
-        budget: {retry_minutes: 0.005, max_retries: 0, exit_codes: null},
+        budget: {retry_minutes: 0.005, max_retries: 0, backoff: '100ms', exit_codes: null},
         harness: {
           command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'],
           timeout: '8s',
@@ -83,8 +94,6 @@ async function main() {
 
     const [model, modelOutput] = boot('fake-vllm', ['-address', '127.0.0.1:' + modelPort]);
     const [agent, output] = boot('nightagent', ['-config', config, 'serve'], {
-      VLLM_URL: 'http://127.0.0.1:' + modelPort,
-      VLLM_MODEL: 'e2e-model',
       FAKE_CLAUDE_STATE: temp,
     });
     await healthy(agent, url + '/healthz', output);
@@ -102,7 +111,7 @@ async function main() {
     page.setDefaultTimeout(15000);
     page.on('pageerror', (error) => errors.push(String(error)));
     page.on('console', (message) => {
-      if (message.type() === 'error' && !/status of (400|404|409|412|422)/.test(message.text()))
+      if (message.type() === 'error' && !/status of (400|404|409|412|422|500)/.test(message.text()))
         errors.push(message.text());
     });
     const goto = (hash) => page.goto(url + '/night/' + (hash ? '#' + hash : ''));
@@ -209,7 +218,7 @@ async function main() {
       'Schedule',
       'Budget & retries',
       'Harness',
-      'Report model',
+      'LLM models',
       'Logs',
       'Recurring prompts',
       'Folders',
@@ -232,9 +241,9 @@ async function main() {
           .evaluateAll((fields) => fields.map((field) => field.dataset.key))),
       );
     }
-    const expected = Object.entries(apiValues).flatMap(([group, values]) =>
-      Object.keys(values).map((key) => group + '.' + key),
-    );
+    const expected = Object.entries(apiValues)
+      .flatMap(([group, values]) => Object.keys(values).map((key) => group + '.' + key))
+      .filter((key) => !MODEL_SETTING_KEYS.includes(key));
     assert.deepEqual(shown.sort(), expected.sort());
     await section('Budget & retries').click();
     await page.getByRole('button', {name: 'About Max retries'}).click();
@@ -245,6 +254,36 @@ async function main() {
     await section('Harness').click();
     await page.getByLabel('Model', {exact: true}).fill('two-sections');
     await page.getByLabel('Extra args', {exact: true}).fill('--note "two words"');
+    const settingsEndpoint = (requestURL) => requestURL.pathname.endsWith('/api/settings');
+    await page.route(
+      settingsEndpoint,
+      (route) =>
+        route.request().method() === 'PUT'
+          ? route.fulfill({
+              status: 412,
+              contentType: 'application/json',
+              body: JSON.stringify({
+                error: 'The settings changed elsewhere for this browser check.',
+                code: 'revision_changed',
+              }),
+            })
+          : route.fallback(),
+      {times: 1},
+    );
+    await page
+      .getByRole('region', {name: 'Unsaved changes'})
+      .getByRole('button', {name: 'Save'})
+      .click();
+    const settingsNotice = page
+      .getByRole('alert')
+      .filter({hasText: 'The settings were not saved. Try again.'});
+    await settingsNotice.waitFor();
+    await settingsNotice
+      .getByText('The settings changed elsewhere for this browser check.', {exact: true})
+      .waitFor();
+    await settingsNotice.getByRole('button', {name: 'Dismiss message', exact: true}).click();
+    await settingsNotice.waitFor({state: 'detached'});
+    await page.unroute(settingsEndpoint);
     await page
       .getByRole('region', {name: 'Unsaved changes'})
       .getByRole('button', {name: 'Save'})
@@ -301,12 +340,32 @@ async function main() {
       .locator('#panel-harness [role="status"]')
       .filter({hasText: /fake-claude/});
     await harnessResult.waitFor();
-    await section('Report model').click();
-    await page.getByRole('button', {name: 'Test connection'}).click();
-    await page
-      .getByRole('status')
-      .filter({hasText: /e2e-model/})
-      .waitFor();
+    await section('LLM models').click();
+    await page.getByRole('button', {name: 'Edit Default model'}).click();
+    const modelSheet = page.getByRole('dialog', {name: 'Edit Default model'});
+    await modelSheet.getByText('Limits', {exact: true}).click();
+    const modelFields = await modelSheet.locator('[data-field]').evaluateAll((fields) =>
+      fields.map((field) => ({
+        key: field.getAttribute('data-field'),
+        editable: [...field.querySelectorAll('input, select, button')].some(
+          (control) => !control.disabled && !('readOnly' in control && control.readOnly),
+        ),
+      })),
+    );
+    assert.deepEqual(
+      modelFields.map((field) => 'report.' + field.key).sort(),
+      [...MODEL_SETTING_KEYS].sort(),
+    );
+    assert.deepEqual(
+      modelFields.filter((field) => !field.editable).map((field) => field.key),
+      [],
+      'the built-in model has a field that cannot be edited',
+    );
+    await modelSheet.getByRole('button', {name: 'Test connection'}).click();
+    const connection = modelSheet.getByRole('status');
+    await connection.getByText('It works', {exact: true}).waitFor();
+    await connection.getByText(/The model answered successfully/).waitFor();
+    await modelSheet.getByRole('button', {name: 'Close', exact: true}).click();
     await section('Server').click();
     const portField = page.getByRole('spinbutton', {name: 'Port', exact: true});
     const savedPort = await portField.inputValue();
@@ -326,18 +385,68 @@ async function main() {
     // The report index polls the real status endpoint and opens generated reports in-app.
     const started = await context.request.post(url + '/night/api/runs', {data: {}});
     assert.ok(started.ok(), 'could not start the real run');
+    const startedRun = await started.json();
     const deadline = Date.now() + 35000;
     let latestStatus;
-    let reportReady = false;
+    let latestRun;
     while (Date.now() < deadline) {
       latestStatus = await (await context.request.get(url + '/night/api/status')).json();
-      if (latestStatus.runs?.[0]?.steps?.some((step) => step.report === 'ready')) {
-        reportReady = true;
-        break;
-      }
+      const run = latestStatus.runs?.find((item) => item.id === startedRun.id);
+      latestRun = run;
+      const finished = Boolean(run?.finished && !run.finished.startsWith('0001-'));
+      const reportReady = ['1a-budget.md', '1b-review.md', '1c-dropped.md'].every((name) =>
+        run?.steps?.some((step) => step.name === name && step.report === 'ready'),
+      );
+      if (finished && reportReady) break;
       await sleep(500);
     }
-    assert.ok(reportReady, 'no report became ready: ' + JSON.stringify(latestStatus));
+    assert.ok(
+      latestRun?.finished && !latestRun.finished.startsWith('0001-'),
+      'The run did not finish. Check the service output.\n' + output(),
+    );
+    assert.ok(
+      ['1a-budget.md', '1b-review.md', '1c-dropped.md'].every((name) =>
+        latestRun.steps?.some((step) => step.name === name && step.report === 'ready'),
+      ),
+      'The reports did not become ready. Check Report generation in the service output.\n' +
+        output(),
+    );
+    assert.deepEqual(
+      latestRun.steps.map((step) => [step.name, step.status, step.report || '', step.attempts]),
+      [
+        ['1a-budget.md', 'failed', 'ready', 3],
+        ['2a-follow-up.md', 'skipped', '', 0],
+        ['1b-review.md', 'done', 'ready', 1],
+        ['1c-dropped.md', 'done', 'ready', 1],
+      ],
+      'the run ended with another step or report state',
+    );
+    const queueAfterRunResponse = await context.request.get(url + '/night/api/queue');
+    assert.ok(
+      queueAfterRunResponse.ok(),
+      'The queue could not be read after the run. Check the service output.\n' + output(),
+    );
+    const queueAfterRun = await queueAfterRunResponse.json();
+    assert.deepEqual(queueAfterRun.entries, []);
+    const waitingAfterRunResponse = await context.request.get(url + '/night/api/queue/waiting');
+    assert.ok(
+      waitingAfterRunResponse.ok(),
+      'The inbox could not be read after the run. Check the service output.\n' + output(),
+    );
+    const waitingAfterRun = await waitingAfterRunResponse.json();
+    assert.deepEqual(waitingAfterRun.items, []);
+    assert.deepEqual(latestStatus.start, {ok: false, code: 'nothing_scheduled'});
+    const refused = await fetch(url + '/night/api/runs', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: '{}',
+    });
+    assert.equal(refused.status, 409);
+    assert.deepEqual(await refused.json(), {
+      error: 'Nothing is scheduled. Add a prompt first.',
+      code: 'nothing_scheduled',
+      retryable: false,
+    });
     await page.getByRole('link', {name: 'Reports', exact: true}).click();
     await heading('Reports').waitFor();
     const report = page.locator('section[aria-labelledby="reports-night"] button').first();
@@ -346,8 +455,9 @@ async function main() {
       (element) => !element.innerText.includes('Loading reports'),
       await page.locator('main').elementHandle(),
     );
+    await report.getByText('1a-budget.md', {exact: true}).waitFor();
     await report.click();
-    await page.locator('iframe[title$=" report"]').waitFor();
+    await page.locator('iframe[title="budget report"]').waitFor();
     await shot('responses-desktop');
 
     const scheduled = path.join(temp, 'share', 'scheduled');

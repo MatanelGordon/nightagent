@@ -14,13 +14,36 @@ const nodes: ChainNode[] = [
   { id: 'two', lane: 'a', order: 1, label: '2a-follow-up.md', state: 'running', summary: 'resumed after a usage limit', attempts: 1, maxAttempts: 3 }
 ];
 const canvasSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/FlowCanvas.svelte'), 'utf8');
+const graphSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/ChainGraph.svelte'), 'utf8');
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('chain flow components', () => {
+  it('lets a wide canvas fill its container and adds 100 pixels of height', () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    const regular = render(FlowCanvas, {
+      label: 'Regular run', nodes, lanes: [{ id: 'a', label: 'Chain a' }], edges: []
+    });
+    const regularCanvas = regular.container.querySelector<HTMLElement>('[data-flow-canvas]')!;
+    const regularHeight = Number.parseFloat(regularCanvas.style.height);
+    expect(regularCanvas.style.width).not.toBe('100%');
+    regular.unmount();
+
+    const wide = render(FlowCanvas, {
+      label: 'Tonight', nodes, lanes: [{ id: 'a', label: 'Chain a' }], edges: [], wide: true
+    });
+    const wideCanvas = wide.container.querySelector<HTMLElement>('[data-flow-canvas]')!;
+    expect(wideCanvas).toHaveStyle({ width: '100%', height: `${regularHeight + 100}px` });
+  });
+
   it('keeps the graph border in its container and colors the zoom controls', () => {
-    expect(canvasSource).toContain('min-w-[616px] max-w-full');
+    expect(canvasSource).toContain("wide ? 'w-full' : 'min-w-[616px] max-w-full'");
     expect(canvasSource).toMatch(/\.svelte-flow__controls-button[^}]+color: var\(--color-muted\)/);
+  });
+
+  it('lets a failed graph load be tried again', () => {
+    expect(graphSource).toContain('Try again');
+    expect(graphSource).toContain('on:click={loadCanvas}');
   });
 
   it('ChainNode exposes a full link label and selection control', async () => {
@@ -54,7 +77,7 @@ describe('chain flow components', () => {
   });
 
   it('switches to the screen-reader List view with the keyboard', async () => {
-    render(ChainGraph, { label: 'Run graph', nodes, lanes: [{ id: 'a', label: 'Chain a' }], edges: [{ id: 'edge', source: 'one', target: 'two', state: 'running' }] });
+    render(ChainGraph, { label: 'Run graph', nodes: [{ ...nodes[0], wait: '20 s' }, nodes[1]], lanes: [{ id: 'a', label: 'Chain a' }], edges: [{ id: 'edge', source: 'one', target: 'two', state: 'running' }] });
     const flow = screen.getByRole('button', { name: 'Flow' });
     flow.focus();
     await fireEvent.keyDown(flow, { key: 'ArrowRight' });
@@ -62,6 +85,8 @@ describe('chain flow components', () => {
     expect(list).toHaveFocus();
     expect(list).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('list', { name: 'Run graph as a list' })).toBeVisible();
+    const first = within(screen.getByRole('list', { name: 'Chain a steps, in order' })).getAllByRole('listitem')[0];
+    expect(first.querySelector('.font-mono.text-\\[11\\.5px\\]')?.textContent).toBe('1/3 · 6m 48s · waited 20 s');
   });
 
   it('keeps a focused node visible across fresh status data', async () => {

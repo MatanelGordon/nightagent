@@ -7,6 +7,7 @@
     sourceBlocked, storedSource, usableSources, waitingTotal, type QueueState, type WaitingItem, type WaitingList
   } from '../../lib/queue';
   import { getSources, type Source, type SourceList } from '../../lib/sources';
+  import { isTime, type StatusResponse } from '../../lib/timeline/run-data';
   import { guardLeave } from '../../lib/ui/leave-guard';
   import Tabs from '../../lib/ui/Tabs.svelte';
   import AddPrompt from './add/AddPrompt.svelte';
@@ -21,6 +22,8 @@
   let queue: QueueState | null = null;
   let waiting: WaitingList | null = null;
   let nextStart = '';
+  let timezone = '';
+  let activeRun = '';
   let loading = true;
   let queueError = '';
   let waitingError = '';
@@ -140,10 +143,14 @@
     if (!background) loading = true;
     if (withWaiting) pollWaiting();
     void loadSources();
-    const [queueResult, statusResult] = await Promise.allSettled([getQueue(), requestJSON<{ next?: string }>('status')]);
+    const [queueResult, statusResult] = await Promise.allSettled([getQueue(), requestJSON<StatusResponse>('status')]);
     if (queueResult.status === 'fulfilled') { queue = queueResult.value; queueError = ''; }
     else queueError = friendlyError(queueResult.reason);
-    if (statusResult.status === 'fulfilled') nextStart = statusResult.value.next ?? '';
+    if (statusResult.status === 'fulfilled') {
+      nextStart = statusResult.value.next ?? '';
+      timezone = statusResult.value.timezone ?? '';
+      activeRun = statusResult.value.runs?.filter((run) => !isTime(run.finished)).at(-1)?.id ?? '';
+    }
     loading = false;
     return queueResult.status === 'fulfilled' ? queueResult.value : undefined;
   }
@@ -253,7 +260,7 @@
 
   {#if tab === 'add' && queue && (waiting || sources.length)}
     <AddPrompt
-      {queue} {waiting} params={routeParams} initialFile={pendingFile} {initialHistoryContent} {nextStart}
+      {queue} {waiting} params={routeParams} initialFile={pendingFile} {initialHistoryContent} {nextStart} {timezone} {activeRun}
       {sources} waitingSource={source} {block} waitingLoading={waitingLoading} {waitingError} {waitingCode}
       onpicksource={(id) => { addSource = id; addressSource = id; }} onrefreshsource={() => loadWaiting(true)}
       onrefresh={async () => { await load(true); }} oncancel={() => { pendingFile = null; selectTab('queue'); }}

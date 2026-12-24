@@ -3,6 +3,7 @@
   import { writable } from 'svelte/store';
   import { APIError } from '../../lib/api';
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
+  import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import Timeline from '../../lib/timeline/Timeline.svelte';
   import {
     controlRun, controlStep, elapsed, formatInstant, getRoutedRun, isTerminal, isTime,
@@ -18,11 +19,12 @@
   import { copyNotes, hasForeignSteps, loadRunSources, showsCopies, stepSourceLabel, type CopyAttempt, type RunSources } from './copy';
   import CopyState from './CopyState.svelte';
   import { graphForRun } from './graph';
-  import { historyRemovedReason, runAgainHash, runTriggerLabel, type HistoryStep } from './presentation';
+  import { chooseRunTiming, historyRemovedReason, inPlaceTiming, runAgainHash, runTriggerLabel, type HistoryStep } from './presentation';
 
   export let title = 'Run';
   export let fetcher: Fetcher | undefined = undefined;
   export let poll = true;
+  resolveLoadsOnDestroy('run');
 
   let run: Run | null = null;
   let runID = '';
@@ -63,10 +65,12 @@
     try {
       const next = await getRoutedRun(id, fetcher);
       if (!active || request <= appliedVersion || id !== runID) return;
-      appliedVersion = request; run = next; error = ''; loading = false;
+      appliedVersion = request; run = next; error = ''; loading = false; resolve('load:run');
     } catch (caught) {
       if (!active || request <= appliedVersion || id !== runID) return;
-      appliedVersion = request; error = caught instanceof Error ? caught.message : String(caught); loading = false;
+      appliedVersion = request; loading = false;
+      if (run) notify({ tone: 'error', text: 'The run could not be updated. Try again or check the Logs page.', key: 'load:run' });
+      else error = caught instanceof Error ? caught.message : String(caught);
     }
   }
 
@@ -76,10 +80,11 @@
     try {
       const next = await getRoutedRun(id, fetcher);
       if (!active || request <= appliedVersion || id !== runID) return;
-      appliedVersion = request; run = next; error = ''; loading = false;
+      appliedVersion = request; run = next; error = ''; loading = false; resolve('load:run');
     } catch (caught) {
       if (!active || request <= appliedVersion || id !== runID) return;
-      appliedVersion = request; error = caught instanceof Error ? caught.message : String(caught); loading = false;
+      appliedVersion = request; loading = false;
+      notify({ tone: 'error', text: 'The run could not be updated. Try again or check the Logs page.', key: 'load:run' });
     }
   }
 
@@ -91,9 +96,15 @@
   async function copyChanged() { await Promise.all([refresh(), loadSources()]); }
 
   async function act(key: string, action: () => Promise<unknown>) {
-    busy = key; error = '';
-    try { await action(); await refresh(); }
-    catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+    const noticeKey = key === 'retry' ? `retry-step:${run?.id ?? ''}:${failed?.name ?? ''}` : `${key}-run:${run?.id ?? ''}`;
+    const text = key === 'retry'
+      ? 'The step could not be retried. Try again or check the Logs page.'
+      : key === 'cancel'
+        ? 'The run could not be canceled. Try again or check the Logs page.'
+        : 'The run could not be paused or resumed. Try again or check the Logs page.';
+    busy = key;
+    try { await action(); resolve(noticeKey); await refresh(); }
+    catch (caught) { notify({ tone: 'error', text, detail: actionErrorDetail(caught), key: noticeKey }); }
     finally { busy = ''; }
   }
 
@@ -103,7 +114,10 @@
     await act('cancel', async () => {
       for (const step of active) {
         try { await controlStep(run!.id, step.name, 'cancel', fetcher); }
-        catch (caught) { if (!(caught instanceof APIError && caught.status === 409)) throw caught; }
+        catch (caught) {
+          if (caught instanceof APIError && caught.status === 409 && /already finished/i.test(caught.message)) continue;
+          throw caught;
+        }
       }
     });
     confirmingCancel = false;
@@ -168,9 +182,8 @@
     <h1 class="sr-only">{title}</h1>
     {#if error}<div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>{:else}<Empty title="Run unavailable" description="This run could not be found."><a class="btn-quiet" href="#runs">View runs</a></Empty>{/if}
   {:else}
-    {#if error}<p class="mb-4 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">{error}</p>{/if}
     <header class="flex flex-wrap items-start gap-x-8 gap-y-4 border-b border-line pb-5">
-      <div class="min-w-0 flex-1">
+      <div data-run-summary class="w-full min-w-0 desk:w-auto desk:flex-1">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><h1 bind:this={headingElement} tabindex="-1" class="font-mono text-[18px] font-medium tracking-tight">{run.id}</h1><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /></div>
         <dl class="mt-2.5 flex flex-wrap gap-x-6 gap-y-1.5 text-[12px]">
           <div class="flex gap-1.5"><dt class="text-faint">Started</dt><dd class="text-muted">{formatInstant(run.started)}</dd></div>
@@ -180,9 +193,9 @@
           <div class="flex gap-1.5"><dt class="text-faint">Steps</dt><dd class="text-muted"><span class="font-mono text-fg">{run.steps.filter((step) => isTerminal(step.status)).length}/{run.steps.length}</span> finished</dd></div>
         </dl>
       </div>
-      <div bind:this={actionsElement} class="flex flex-wrap items-center gap-1">
-        {#if failed}<Button label="Retry failed" variant="primary" disabled={!!busy || !!removedReason} onclick={() => act('retry', () => controlStep(run!.id, failed!.name, 'retry', fetcher))}><Icon name="retry" /></Button>{/if}
-        <Menu label="Run again" items={runAgainItems} onselect={runAgain} />
+      <div bind:this={actionsElement} data-run-actions class="flex w-full flex-wrap items-start gap-1 desk:w-auto">
+        {#if failed}<div class="inline-flex flex-col items-start"><Button label="Retry failed" variant="primary" disabled={!!busy || !!removedReason} onclick={() => act('retry', () => controlStep(run!.id, failed!.name, 'retry', fetcher))}><Icon name="retry" /></Button><span class="px-2.5 text-[11px] text-faint">{inPlaceTiming}</span></div>{/if}
+        <Menu label="Run again" hint={chooseRunTiming} items={runAgainItems} onselect={runAgain} />
         {#if report}<a href={`#night/${encodeURIComponent(run.id)}`} class="btn-quiet"><Icon name="reports" />Open report</a>{/if}
         {#if !isTime(run.finished)}<Button label={run.paused ? 'Resume' : 'Pause'} variant="quiet" disabled={!!busy} onclick={() => act('pause', () => controlRun(run!.id, run!.paused ? 'resume' : 'pause', fetcher))}><Icon name={run.paused ? 'play' : 'pause'} /></Button><Button label="Cancel" variant="quiet" disabled={!!busy} onclick={() => confirmingCancel = true}><Icon name="x" /></Button>{/if}
       </div>

@@ -13,17 +13,19 @@ export const isoOf = (value: TimeValue): string => typeof value === 'string' && 
 export const sourceOf = (ref: string): string => ref.startsWith('a:') ? 'app' : ref.slice(2).split(':').slice(0, -2).join(':');
 
 export function chosen(sources: LogSources): Required<LogSources> {
-  return { app: Boolean(sources.app), steps: [...new Set(sources.steps || [])], allSteps: Boolean(sources.allSteps) };
+  return { app: Boolean(sources.app), ui: Boolean(sources.ui), steps: [...new Set(sources.steps || [])], allSteps: Boolean(sources.allSteps) };
 }
 
 export const coversRange = (sources: Required<LogSources>, range: LogRange): boolean =>
-  (sources.app || !range.app) && (sources.allSteps || !range.allSteps && (range.steps || []).every(step => sources.steps.includes(step)));
+  (sources.app || !range.app) && (sources.ui || !range.ui)
+  && (sources.allSteps || !range.allSteps && (range.steps || []).every(step => sources.steps.includes(step)));
 
 export function rangeQuery(range: LogRange, sources: Required<LogSources>, after: string[], limits: { rows: number; bytes: number } | null): string {
   const query = new URLSearchParams();
   query.set('from', isoOf(range.from));
   if (range.to !== null && range.to !== undefined && range.to !== '') query.set('to', isoOf(range.to));
   if (sources.app) query.set('app', '1');
+  if (sources.ui) query.set('ui', '1');
   if (sources.allSteps) query.set('steps', 'all');
   for (const step of sources.steps) query.append('step', step);
   for (const ref of after) query.append('after', ref);

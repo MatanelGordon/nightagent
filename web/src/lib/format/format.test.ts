@@ -1,5 +1,17 @@
-import { describe, expect, it } from 'vitest';
-import { clock, duration, elapsed, formatClock, formatInstant, instant, nightly } from './index';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { clock, duration, elapsed, formatClock, formatInstant, instant, nightly, relative } from './index';
+
+const NativeDateTimeFormat = Intl.DateTimeFormat;
+
+function useBrowserLanguage(language: string) {
+  vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(class extends NativeDateTimeFormat {
+    constructor(locales?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) {
+      super(locales ?? language, options);
+    }
+  });
+}
+
+afterEach(() => { vi.restoreAllMocks(); vi.resetModules(); });
 
 describe('shared formatting', () => {
   it.each([
@@ -28,27 +40,87 @@ describe('shared formatting', () => {
     expect(elapsed()).toBe('—');
   });
 
-  it('uses locale time formatting without cutting the result', () => {
-    const value = '2026-12-21T22:39:02Z';
-    expect(clock(value)).toBe(new Intl.DateTimeFormat(undefined, {
-      hour: '2-digit', minute: '2-digit'
-    }).format(new Date(value)));
-    expect(clock(value, { seconds: true })).toBe(new Intl.DateTimeFormat(undefined, {
-      hour: '2-digit', minute: '2-digit', second: '2-digit'
-    }).format(new Date(value)));
+  it.each(['en-US', 'de-DE'])('uses one 24-hour, day-first format in a %s browser', async (language) => {
+    vi.resetModules();
+    useBrowserLanguage(language);
+    const { clock, formatClock, formatInstant, instant, nightly } = await import('./index');
+    const value = new Date(2026, 11, 24, 16, 2, 5);
+
+    expect(clock(value)).toBe('16:02');
+    expect(clock(value, { seconds: true })).toBe('16:02:05');
+    expect(instant(value)).toBe('24 Dec 16:02');
+    expect(nightly(value)).toBe('Thu 24 Dec 16:02');
+    expect(instant(new Date(2026, 8, 7, 6, 5))).toBe('7 Sep 06:05');
     expect(formatClock(value)).toBe(clock(value));
+    expect(formatInstant(value)).toBe(instant(value));
   });
 
-  it('formats instants and optional nightly times with their full calendar context', () => {
-    const value = '2026-12-21T22:39:02Z';
-    expect(instant(value)).toBe(new Intl.DateTimeFormat(undefined, {
-      day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
-    }).format(new Date(value)));
-    expect(nightly(value)).toBe(new Intl.DateTimeFormat(undefined, {
-      weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
-    }).format(new Date(value)));
-    expect(formatInstant(value)).toBe(instant(value));
+  it.each(['en-US', 'de-DE'])('shows midnight as 00:00 in a %s browser', async (language) => {
+    vi.resetModules();
+    useBrowserLanguage(language);
+    const { clock, instant, nightly } = await import('./index');
+    const midnight = new Date(2026, 11, 24, 0, 0, 5);
+
+    expect(clock(midnight)).toBe('00:00');
+    expect(clock(midnight, { seconds: true })).toBe('00:00:05');
+    expect(instant(midnight)).toBe('24 Dec 00:00');
+    expect(nightly(midnight)).toBe('Thu 24 Dec 00:00');
+  });
+
+  it('keeps empty and invalid instant values safe', () => {
     expect(nightly()).toBe('');
     expect(instant('not-a-time')).toBe('—');
+  });
+
+  it('formats instants in a requested time zone and falls back for an unknown zone', () => {
+    const value = '2026-12-28T02:00:00Z';
+    const timeZone = 'Asia/Tokyo';
+
+    expect(instant(value, { timeZone })).toBe('28 Dec 11:00');
+    expect(nightly(value, { timeZone })).toBe('Mon 28 Dec 11:00');
+    expect(instant(value, { timeZone: 'Unknown/Zone' })).toBe(instant(value));
+    expect(nightly(value, { timeZone: 'Unknown/Zone' })).toBe(nightly(value));
+  });
+
+  it('builds one formatter for 1,000 values in one zone', async () => {
+    vi.resetModules();
+    const format = vi.spyOn(Intl, 'DateTimeFormat');
+    const { dateTimeParts } = await import('./index');
+
+    for (let value = 0; value < 1_000; value++) dateTimeParts(value, { timeZone: 'UTC' });
+
+    expect(format).toHaveBeenCalledOnce();
+  });
+
+  it('reuses the browser-zone formatter until the browser zone changes', async () => {
+    vi.resetModules();
+    const format = vi.spyOn(Intl, 'DateTimeFormat');
+    const localZone = vi.spyOn(Date.prototype, 'toString').mockReturnValue('browser-zone-one');
+    const { dateTimeParts } = await import('./index');
+
+    dateTimeParts(0);
+    dateTimeParts(1);
+    localZone.mockReturnValue('browser-zone-two');
+    dateTimeParts(2);
+
+    expect(format).toHaveBeenCalledTimes(2);
+  });
+
+  it('remembers the browser fallback for an invalid zone', async () => {
+    vi.resetModules();
+    const format = vi.spyOn(Intl, 'DateTimeFormat');
+    const { dateTimeParts } = await import('./index');
+
+    for (let value = 0; value < 1_000; value++) dateTimeParts(value, { timeZone: 'Unknown/Zone' });
+
+    expect(format).toHaveBeenCalledTimes(2);
+  });
+
+  it('describes past and future times relative to a fixed instant', () => {
+    const now = Date.parse('2026-12-24T12:00:00Z');
+
+    expect(relative('2026-12-21T12:00:00Z', now)).toBe('3 days ago');
+    expect(relative('2026-12-24T17:00:00Z', now)).toBe('in 5 hours');
+    expect(relative('', now)).toBe('');
   });
 });

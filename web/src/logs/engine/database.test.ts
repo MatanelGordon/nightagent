@@ -69,6 +69,34 @@ describe('LogsDatabase', () => {
     expect(window.logsDB).toBe(db);
   });
 
+  it('continues UI rows after the shared app cursor without enabling app rows', async () => {
+    const first = [
+      JSON.stringify({ state: { runs: [], steps: [] } }),
+      JSON.stringify({ ref: 'a:x:1', ts: 1000, event: 'ui.error', origin: 'ui', level: 'error', message: 'first', bytes: 20 }),
+      JSON.stringify({ end: true, rows: 1, damaged: 0, last: ['a:x:1'] })
+    ].join('\n') + '\n';
+    const second = [
+      JSON.stringify({ ref: 'a:x:2', ts: 2000, event: 'ui.notice', origin: 'ui', level: 'warn', message: 'second', bytes: 20 }),
+      JSON.stringify({ end: true, rows: 1, damaged: 0, last: ['a:x:2'] })
+    ].join('\n') + '\n';
+    const ranges: string[] = [];
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/logs/events')) return Response.json({ events: [] });
+      if (url.includes('/api/logs/range?')) { ranges.push(url); return response(ranges.length === 1 ? first : second); }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    const db = new LogsDatabase({ fetcher, baseURI: 'https://example.com/night/#logs', supported: true,
+      workerFactory: () => new FakeWorker(workerAction) });
+    await db.load({ from: 0, to: 3000, ui: true });
+    expect(db.state.sources).toEqual(['ui']);
+    await db.add({ ui: true, to: null });
+    const query = new URL(ranges[1]).searchParams;
+    expect(query.get('ui')).toBe('1');
+    expect(query.has('app')).toBe(false);
+    expect(query.getAll('after')).toEqual(['a:x:1']);
+  });
+
   it('serializes calls, stops one owner, refills a terminated worker, and keeps waiting owners', async () => {
     let release!: () => void;
     const firstQuery = new Promise(resolve => { release = () => resolve({ columns: ['n'], rows: [[1]], more: false }); });

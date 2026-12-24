@@ -1,4 +1,17 @@
 type TimeValue = string | number | Date | null | undefined;
+type Zoned = { timeZone?: string };
+type DateTimeParts = Record<string, string>;
+
+const DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
+  weekday: 'short', year: 'numeric', month: 'short', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+};
+const MONTH_NUMBER: Record<string, string> = {
+  Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06',
+  Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12'
+};
+const DATE_TIME_FORMATS = new Map<string, Intl.DateTimeFormat>();
+const INVALID_TIME_ZONES = new Set<string>();
 
 function dateFor(value: TimeValue): Date | null {
   if (value === null || value === undefined || value === '') return null;
@@ -36,27 +49,70 @@ export function elapsed(start?: string, finish?: string, now = Date.now()): stri
 }
 
 export function clock(value: TimeValue, options: { seconds?: boolean } = {}): string {
-  const date = dateFor(value);
-  if (!date) return '—';
-  return new Intl.DateTimeFormat(undefined, {
-    hour: '2-digit', minute: '2-digit', ...(options.seconds ? { second: '2-digit' as const } : {})
-  }).format(date);
+  const parts = dateTimeParts(value);
+  if (!parts) return '—';
+  return `${parts.hour}:${parts.minute}${options.seconds ? `:${parts.second}` : ''}`;
 }
 
-export function instant(value: TimeValue, options: Intl.DateTimeFormatOptions = {}): string {
-  const date = dateFor(value);
-  if (!date) return '—';
-  return new Intl.DateTimeFormat(undefined, {
-    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', ...options
-  }).format(date);
+function browserFormatter(): Intl.DateTimeFormat {
+  const key = `browser:${new Date(0).toString()}`;
+  let formatter = DATE_TIME_FORMATS.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', DATE_TIME_OPTIONS);
+    DATE_TIME_FORMATS.set(key, formatter);
+  }
+  return formatter;
 }
 
-export function nightly(value?: TimeValue): string {
+function formatterFor(timeZone?: string): Intl.DateTimeFormat {
+  if (!timeZone || INVALID_TIME_ZONES.has(timeZone)) return browserFormatter();
+  const key = `zone:${timeZone}`;
+  const cached = DATE_TIME_FORMATS.get(key);
+  if (cached) return cached;
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', { ...DATE_TIME_OPTIONS, timeZone });
+    DATE_TIME_FORMATS.set(key, formatter);
+    return formatter;
+  } catch {
+    INVALID_TIME_ZONES.add(timeZone);
+    return browserFormatter();
+  }
+}
+
+function partsFor(date: Date, timeZone?: string): DateTimeParts {
+  const parts = Object.fromEntries(formatterFor(timeZone)
+    .formatToParts(date).map(({ type, value }) => [type, value]));
+  return { ...parts, monthName: parts.month, month: MONTH_NUMBER[parts.month] };
+}
+
+export function dateTimeParts(value: TimeValue, options: Zoned = {}): DateTimeParts | null {
+  const date = dateFor(value);
+  return date ? partsFor(date, options.timeZone) : null;
+}
+
+export function instant(value: TimeValue, options: Zoned = {}): string {
+  const parts = dateTimeParts(value, options);
+  return parts ? `${Number(parts.day)} ${parts.monthName} ${parts.hour}:${parts.minute}` : '—';
+}
+
+export function nightly(value?: TimeValue, options: Zoned = {}): string {
+  const parts = dateTimeParts(value, options);
+  return parts ? `${parts.weekday} ${Number(parts.day)} ${parts.monthName} ${parts.hour}:${parts.minute}` : '';
+}
+
+export function relative(value: TimeValue, now = Date.now()): string {
   const date = dateFor(value);
   if (!date) return '';
-  return new Intl.DateTimeFormat(undefined, {
-    weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
-  }).format(date);
+  const delta = date.valueOf() - now;
+  const absolute = Math.abs(delta);
+  const [divisor, unit] = absolute >= 86_400_000
+    ? [86_400_000, 'day' as const]
+    : absolute >= 3_600_000
+      ? [3_600_000, 'hour' as const]
+      : absolute >= 60_000
+        ? [60_000, 'minute' as const]
+        : [1000, 'second' as const];
+  return new Intl.RelativeTimeFormat(undefined, { numeric: 'always' }).format(Math.round(delta / divisor), unit);
 }
 
 export const formatClock = clock;

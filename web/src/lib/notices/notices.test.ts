@@ -2,8 +2,9 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { APIError } from '../api';
 import NoticeHost from './NoticeHost.svelte';
-import { dismiss, notices, notify, resolve } from './index';
+import { actionErrorDetail, dismiss, notices, notify, resolve } from './index';
 
 const logUI = vi.hoisted(() => vi.fn());
 vi.mock('../uilog', () => ({ logUI, installUILog: () => () => undefined }));
@@ -15,6 +16,13 @@ afterEach(() => {
 });
 
 describe('notices', () => {
+  it('keeps plain 4xx API reasons as detail and hides other failures', () => {
+    expect(actionErrorDetail(new APIError('The prompt copies were removed.', new Response('', { status: 409 })))).toBe('The prompt copies were removed.');
+    expect(actionErrorDetail(new APIError('Server internals', new Response('', { status: 500 })))).toBeUndefined();
+    expect(actionErrorDetail(new APIError('   ', new Response('', { status: 400 })))).toBeUndefined();
+    expect(actionErrorDetail(new Error('Network failed'))).toBeUndefined();
+  });
+
   it('keeps four newest notices and drops the oldest non-error first', () => {
     notify({ tone: 'error', text: 'First error' });
     notify({ tone: 'info', text: 'Old information' });
@@ -50,7 +58,16 @@ describe('notices', () => {
     });
     render(NoticeHost);
 
-    expect(screen.getByRole('region', { name: 'Notices' })).toHaveClass('fixed');
+    expect(screen.getByRole('region', { name: 'Notices' })).toHaveClass(
+      'fixed',
+      'bottom-[calc(5rem+env(safe-area-inset-bottom))]',
+      'left-4',
+      'flex-col-reverse',
+      'overflow-y-auto',
+      'tab:bottom-4',
+      'tab:left-20',
+      'desk:left-[248px]'
+    );
     expect(screen.getByRole('alert')).toHaveTextContent('Could not start');
     expect(screen.getByRole('alert')).toHaveTextContent('Choose a prompt first.');
     expect(screen.getByRole('link', { name: 'Open prompts' })).toHaveAttribute('href', '#prompts');

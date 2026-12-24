@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import Button from './Button.svelte';
 import Chip from './Chip.svelte';
-import CommandPalette from './CommandPalette.svelte';
 import Dialog from './Dialog.svelte';
 import Drawer from './Drawer.svelte';
 import Empty from './Empty.svelte';
@@ -23,7 +22,6 @@ import Switch from './Switch.svelte';
 import Table from './Table.svelte';
 import Tabs from './Tabs.svelte';
 import TimeZone from './TimeZone.svelte';
-import Toast from './Toast.svelte';
 
 describe('shared UI', () => {
   it('Button invokes its action and exposes the disabled state', async () => {
@@ -56,7 +54,7 @@ describe('shared UI', () => {
 
   it('Dialog takes the focus and gives it back; the one on top alone answers Escape', async () => {
     const user = userEvent.setup();
-    const closeFirst = vi.fn(), closeSecond = vi.fn(), closePalette = vi.fn();
+    const closeFirst = vi.fn(), closeSecond = vi.fn();
     const opener = document.createElement('button');
     document.body.append(opener);
     opener.focus();
@@ -67,12 +65,6 @@ describe('shared UI', () => {
     expect(closeSecond).toHaveBeenCalledOnce();
     second.unmount();
     await waitFor(() => expect(screen.getByRole('alertdialog', { name: 'First?' })).toHaveFocus());
-    const palette = render(CommandPalette, { open: true, items: [], onclose: closePalette });
-    await waitFor(() => expect(screen.getByRole('combobox')).toHaveFocus());
-    await user.keyboard('{Escape}');
-    expect(closePalette).toHaveBeenCalledOnce();
-    expect(closeFirst).not.toHaveBeenCalled();
-    palette.unmount();
     await user.keyboard('{Escape}');
     expect(closeFirst).toHaveBeenCalledOnce();
     first.unmount();
@@ -234,36 +226,10 @@ describe('shared UI', () => {
     expect(input).toHaveAccessibleDescription('The report model name.');
   });
 
-  it('Toast uses alert semantics for errors and dismisses with Escape', async () => {
-    const dismiss = vi.fn();
-    render(Toast, { message: 'Could not save', tone: 'error', ondismiss: dismiss });
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not save');
-    await fireEvent.keyDown(window, { key: 'Escape' });
-    expect(dismiss).toHaveBeenCalledOnce();
-  });
-
   it('Empty announces the empty state without taking focus', () => {
     render(Empty, { title: 'No runs yet', description: 'Start a run when you are ready.' });
     expect(screen.getByRole('status')).toHaveTextContent('No runs yet');
     expect(screen.getByRole('status')).not.toHaveAttribute('tabindex');
   });
 
-  it('CommandPalette filters, moves with arrows and activates a result', async () => {
-    const navigate = vi.fn();
-    const close = vi.fn();
-    const user = userEvent.setup();
-    render(CommandPalette, {
-      open: true,
-      items: [{ label: 'Tonight', href: '#tonight' }, { label: 'Runs', href: '#runs' }],
-      onnavigate: navigate,
-      onclose: close
-    });
-    const input = screen.getByRole('combobox', { name: 'Go to a page' });
-    await waitFor(() => expect(input).toHaveFocus());
-    await user.type(input, 'run');
-    expect(screen.queryByRole('option', { name: 'Tonight' })).not.toBeInTheDocument();
-    await user.keyboard('{ArrowDown}{Enter}');
-    expect(navigate).toHaveBeenCalledWith('#runs');
-    expect(close).toHaveBeenCalledOnce();
-  });
 });

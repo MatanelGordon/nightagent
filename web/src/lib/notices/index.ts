@@ -1,4 +1,6 @@
+import { onDestroy } from 'svelte';
 import { writable, type Readable } from 'svelte/store';
+import { APIError } from '../api';
 import { logUI } from '../uilog';
 
 export type Tone = 'error' | 'success' | 'info';
@@ -27,6 +29,15 @@ let nextID = 1;
 store.subscribe((value) => { current = value; });
 
 export const notices: Readable<Notice[]> = { subscribe: store.subscribe };
+
+export function actionErrorDetail(caught: unknown): string | undefined {
+  if (!(caught instanceof Error)) return undefined;
+  const status = caught instanceof APIError
+    ? caught.status
+    : 'status' in caught && typeof caught.status === 'number' ? caught.status : 0;
+  if (status < 400 || status > 499) return undefined;
+  return caught.message.trim() || undefined;
+}
 
 function clearTimer(id: string): void {
   const state = timers.get(id);
@@ -79,6 +90,12 @@ export function dismiss(id: string): void {
 export function resolve(key: string): void {
   const match = current.find((notice) => notice.key === key);
   if (match) dismiss(match.id);
+}
+
+export function resolveLoadsOnDestroy(...names: Array<string | (() => string)>): void {
+  onDestroy(() => {
+    for (const name of names) resolve(`load:${typeof name === 'function' ? name() : name}`);
+  });
 }
 
 export function pause(id: string): void {
