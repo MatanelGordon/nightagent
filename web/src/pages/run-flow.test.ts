@@ -11,6 +11,7 @@ import PagePage from './viewer/PagePage.svelte';
 import RawPage from './viewer/RawPage.svelte';
 import ReportPage from './viewer/ReportPage.svelte';
 import { layoutChainGraph } from '../lib/flow/layout';
+import { clock, instant, nightly } from '../lib/format';
 
 const step = {
   name: '1a-budget.md', chain: 'a', slug: 'budget', status: 'failed', session: 'abc12345', harness: 'claude',
@@ -104,6 +105,28 @@ describe('run-flow pages', () => {
     await screen.findAllByRole('link', { name: step.name });
     expect(screen.getAllByText(/retries in/)).toHaveLength(2);
     expect(screen.getByRole('img', { name: '1 retrying' })).toBeVisible();
+  });
+
+  it('Tonight fills the available flow width and keeps complete event times on one line', async () => {
+    render(TonightPage, { fetcher: fetcher(), poll: false });
+
+    const canvas = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-flow-canvas]');
+      expect(element).toBeInTheDocument();
+      return element!;
+    });
+    expect(canvas).toHaveStyle({ width: '100%' });
+    expect(screen.getByText(clock(run.started), { selector: 'span' })).toBeVisible();
+    for (const time of screen.getAllByRole('time')) expect(time).toHaveClass('whitespace-nowrap');
+  });
+
+  it.each([undefined, '0001-01-01T00:00:00Z'])('Tonight links to schedule settings when the next nightly run is %s', async (next) => {
+    const withoutNext: Omit<typeof status, 'next'> & { next?: string } = { ...status, next };
+    render(TonightPage, { fetcher: fetcher(withoutNext), poll: false });
+
+    expect(await screen.findByText('No nightly run scheduled')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Set a schedule' })).toHaveAttribute('href', '#settings');
+    expect(screen.queryByText(nightly(status.next))).not.toBeInTheDocument();
   });
 
   it('Runs filters failures, opens a row and paginates with the real API shape', async () => {
@@ -398,13 +421,17 @@ describe('run-flow pages', () => {
     let resolveNewer!: (response: Response) => void;
     const older = new Promise<Response>((resolve) => { resolveOlder = resolve; });
     const newer = new Promise<Response>((resolve) => { resolveNewer = resolve; });
+    let polling = false;
     let pollCall = 0;
-    const load = vi.fn((input: RequestInfo | URL) => String(input).includes('/api/runs?')
-      ? Promise.resolve(Response.json({ items: [running], next_cursor: null }))
-      : ++pollCall === 1 ? older : newer);
+    const load = vi.fn((input: RequestInfo | URL) => {
+      if (String(input).includes('/api/runs?')) return Promise.resolve(Response.json({ items: [running], next_cursor: null }));
+      if (!polling) return Promise.resolve(Response.json({ ...status, runs: [running] }));
+      return ++pollCall === 1 ? older : newer;
+    });
     render(RunsPage, { fetcher: load, poll: true });
     await screen.findByRole('table', { name: 'Runs, newest first' });
 
+    polling = true;
     const olderPoll = pollers[0]();
     const newerPoll = pollers[0]();
     await waitFor(() => expect(pollCall).toBe(2));
@@ -520,7 +547,7 @@ describe('run-flow pages', () => {
   ] as const)('shows the timestamp of %s output before opening Details', async (output, prefix) => {
     window.location.hash = `#step/${run.id}/${step.name}`;
     const at = '2026-12-22T15:30:00Z';
-    const when = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(at));
+    const when = instant(at);
     render(StepPage, { fetcher: fetcher({ ...run, steps: [{ ...step, output: { ...output, at } }] }), poll: false, connect: () => (async function* () {})() });
     expect(await screen.findByText(prefix + when)).toBeVisible();
   });

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { notify, resolve } from '../../lib/notices';
+  import { startProblem, startReason, type StartState } from '../../lib/runs';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -17,6 +19,7 @@
   let loadingMore = false;
   let starting = false;
   let error = '';
+  let startState: StartState | undefined;
   let filter: 'all' | 'failed' | 'week' = 'all';
   let activeFetcher: Fetcher | null = null;
   let version = 0;
@@ -49,7 +52,7 @@
     try {
       const next = await getStatus(fetcher);
       if (!active || request <= appliedRefreshVersion) return;
-      appliedRefreshVersion = request; merge(next.runs); error = '';
+      appliedRefreshVersion = request; startState = next.start; merge(next.runs); error = '';
     } catch (caught) {
       if (!active || request <= appliedRefreshVersion) return;
       appliedRefreshVersion = request; error = caught instanceof Error ? caught.message : String(caught);
@@ -66,8 +69,8 @@
 
   async function begin() {
     starting = true;
-    try { await startRun(fetcher); await refresh(); }
-    catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+    try { await startRun(fetcher); resolve('start-run'); await refresh(); }
+    catch (caught) { notify({ tone: 'error', text: startProblem(caught).text, key: 'start-run' }); }
     finally { starting = false; }
   }
 
@@ -77,10 +80,12 @@
     return () => { active = false; if (timer !== undefined) window.clearInterval(timer); };
   });
 
-  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; refreshVersion++; void load(true); }
+  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; refreshVersion++; void load(true); void refresh(); }
   $: failedCount = runs.filter((run) => run.steps.some((step) => step.status === 'failed')).length;
   $: weekCount = runs.filter((run) => Date.now() - new Date(run.started).valueOf() < 7 * 24 * 60 * 60 * 1000).length;
   $: visible = runs.filter((run) => filter === 'all' || (filter === 'failed' ? run.steps.some((step) => step.status === 'failed') : Date.now() - new Date(run.started).valueOf() < 7 * 24 * 60 * 60 * 1000));
+  $: startUnavailable = startState?.ok === false;
+  $: startWhy = startReason(startState);
   const color: Record<string, string> = { done: 'bg-ok', failed: 'bg-bad', skipped: 'bg-faint/60', not_started: 'bg-faint/60', running: 'bg-info', waiting_for_budget: 'bg-warn', retrying: 'bg-warn', canceled: 'bg-muted/60', queued: 'border border-faint' };
 </script>
 
@@ -93,13 +98,14 @@
       <button type="button" class="chip" aria-pressed={filter === 'week'} on:click={() => filter = 'week'}>This week <span class="font-mono text-faint">{weekCount}</span></button>
     </div>
     <p class="ml-auto text-[12px] text-faint">Newest first</p>
-    <Button label="Run now" disabled={starting} onclick={begin}><Icon name="play" /></Button>
+    {#if startWhy}<p class="text-[12px] text-muted">{startWhy}{#if startState?.code === 'nothing_scheduled'} · <a class="text-info hover:underline" href="#prompts/add">Add a prompt</a>{/if}</p>{/if}
+    <Button label="Run now" disabled={starting || startUnavailable} onclick={begin}><Icon name="play" /></Button>
   </div>
   {#if error}<p class="mt-4 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">{error}</p>{/if}
   {#if loading}
     <p class="py-12 text-center text-muted" role="status">Loading runs</p>
   {:else if !runs.length && !error}
-    <Empty title="No runs yet" description="Scheduled and manual runs will appear here."><Button label="Run now" variant="primary" onclick={begin}><Icon name="play" /></Button></Empty>
+    <Empty title="No runs yet" description="Scheduled and manual runs will appear here."><div class="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">{#if startWhy}<p class="text-[12px] text-muted">{startWhy}{#if startState?.code === 'nothing_scheduled'} · <a class="text-info hover:underline" href="#prompts/add">Add a prompt</a>{/if}</p>{/if}<Button label="Run now" variant="primary" disabled={starting || startUnavailable} onclick={begin}><Icon name="play" /></Button></div></Empty>
   {:else if !visible.length}
     <Empty title="No matching runs" description="Choose another filter to see runs." />
   {:else}

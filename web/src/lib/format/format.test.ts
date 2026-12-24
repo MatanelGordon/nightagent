@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clock, duration, elapsed, formatClock, formatInstant, instant, nightly } from './index';
+import { clock, duration, elapsed, formatClock, formatInstant, instant, nightly, relative } from './index';
 
 describe('shared formatting', () => {
   it.each([
@@ -50,5 +50,27 @@ describe('shared formatting', () => {
     expect(formatInstant(value)).toBe(instant(value));
     expect(nightly()).toBe('');
     expect(instant('not-a-time')).toBe('—');
+  });
+
+  it('formats instants in a requested time zone and falls back for an unknown zone', () => {
+    const value = '2026-12-28T02:00:00Z';
+    const timeZone = 'Asia/Tokyo';
+
+    expect(instant(value, { timeZone })).toBe(new Intl.DateTimeFormat(undefined, {
+      day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone
+    }).format(new Date(value)));
+    expect(nightly(value, { timeZone })).toBe(new Intl.DateTimeFormat(undefined, {
+      weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone
+    }).format(new Date(value)));
+    expect(instant(value, { timeZone: 'Unknown/Zone' })).toBe(instant(value));
+    expect(nightly(value, { timeZone: 'Unknown/Zone' })).toBe(nightly(value));
+  });
+
+  it('describes past and future times relative to a fixed instant', () => {
+    const now = Date.parse('2026-12-24T12:00:00Z');
+
+    expect(relative('2026-12-21T12:00:00Z', now)).toBe('3 days ago');
+    expect(relative('2026-12-24T17:00:00Z', now)).toBe('in 5 hours');
+    expect(relative('', now)).toBe('');
   });
 });

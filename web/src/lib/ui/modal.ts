@@ -11,7 +11,7 @@ function keydown(event: KeyboardEvent) {
   const top = layers.at(-1);
   if (!top) return;
   const target = event.target instanceof Element ? event.target : null;
-  // Something modal that is not a layer, such as the command palette, handles its own keys.
+  // A modal outside this stack handles its own keys.
   const other = target?.closest('[aria-modal="true"]');
   if (other && !layers.some((layer) => layer.node === other)) return;
   if (event.key === 'Escape') {

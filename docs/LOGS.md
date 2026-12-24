@@ -57,12 +57,12 @@ The browser sends these records in batches. It does not send prompts, answers, t
 
 ## The Logs page
 
-Open **Logs** in the navigation. The page loads NightAgent's records and agent sessions from the last 24 hours. Times use this browser's display zone, saved in the browser after you change it with the clock beside the range; until then it is the browser's current zone. The **Logs** button of a run or a step opens the same page for it:
+Open **Logs** in the navigation. The page loads NightAgent's records, errors reported by the page and agent sessions from the last 24 hours. Times use this browser's display zone, saved in the browser after you change it with the clock beside the range; until then it is the browser's current zone. The **Logs** button of a run or a step opens the same page for it:
 
 - **A step**: from a minute before it started to a minute after it ended, or until now, with NightAgent's records and the step's session in one time line, filtered to that step.
 - **A run**: NightAgent's records of that run, filtered to it. Sessions are large, so you add them when you need them.
 
-The addresses are `#logs`, `#logs/run/<run>` and `#logs/step/<run>/<step>`, and the browser's Back button returns to where you were. Leaving the page and coming back in the same tab keeps the rows, filters, query and chat. Closing or reloading the tab forgets them, except the recent queries of the SQL tab.
+The addresses are `#logs`, `#logs/run/<run>` and `#logs/step/<run>/<step>`, and the browser's Back button returns to where you were. The address keeps the range and sources; preset ranges are relative to the time you open it. Leaving the page and coming back in the same tab keeps the rows, filters, query and chat. Closing or reloading the tab forgets the rows, filters and chat, except the recent queries of the SQL tab.
 
 From 1,100 pixels wide **Ask** floats at the bottom right: a button until you open it, then a panel over the page that grows with the conversation up to a height that keeps the page's header clear. **Escape** or its **×** closes it. Below that width, **List**, **SQL** and **Ask** are three tabs. On a phone the details of a row cover the screen and have a **Back** button. Everything can be reached with the keyboard.
 
@@ -79,7 +79,7 @@ From 1,100 pixels wide **Ask** floats at the bottom right: a button until you op
 
 ### Range and sources
 
-Pick **Last hour**, **Last 24 hours**, **Last 7 days**, or **Custom range** with a start and an end. The start and end use the display zone chosen with the clock beside them. Then choose the sources: **System** for NightAgent's own records, **UI** for errors reported by the page and **Agent** for every coding-agent session in the range. At least one stays on.
+Pick **Last 15 minutes**, **Last hour**, **Last 6 hours**, **Last 24 hours**, **Last 7 days**, or **Custom…**. **Last run** also appears when there is one. Only **Custom…** shows the start and end, using the display zone chosen with the clock beside the range. Then choose the sources: **System** for NightAgent's own records, **UI** for errors reported by the page and **Agent** for every coding-agent session in the range. All three are on when you open Logs, and at least one stays on.
 
 Before it loads, the page asks the server how much that is. Up to 50,000 rows and 20 MB to read on the server load at once. A larger range shows its size and a **Load** button. While it loads, the count rises, and **Stop** keeps what has arrived.
 
@@ -144,7 +144,7 @@ Only `select`, `with` and `explain` work, and the database is read-only. A query
 ### The tables
 
 ```sql
-logs(id, ts, time, level, event, area, run, step, session, schedule, message, src, repeats, data, exact, bytes, ref, source)
+logs(id, ts, time, level, event, area, run, step, session, schedule, message, src, repeats, data, exact, bytes, ref, origin, source)
 runs(run, schedule, started, finished, paused, steps, done, failed, other)
 steps(run, step, chain, status, attempts, waits, started, finished, harness, branch, report, note, session)
 events(name, level, area, meaning, hint, fields)
@@ -152,6 +152,7 @@ events(name, level, area, meaning, hint, fields)
 
 - `logs` has one row per record and per session row. `id` is the number of the row in this load, as the chat names it (`#1204`). `ts` is the time in Unix milliseconds, and `time` the same time as text in the browser's saved display zone, such as `2026-12-18 21:04:05.123`. `area` is the part of the event before the dot.
 - `session` is the agent session that wrote the row, as its harness names it, and NULL on NightAgent's own records. An attempt has one, or two when its saved session was lost and the rest of it started fresh, see [Sessions of the rows](#sessions-of-the-rows). `steps.session` is something else: whether the step's output is `kept`, `cut`, `removed` or `none`.
+- `origin`: `ui` for errors reported by the page, and NULL for other rows.
 - `source` is the ID of the prompt source that the row is about, such as `team`. Only source, step, prompt and queue events have it. It is NULL for steps of the built-in inbox and on rows from before NightAgent recorded it.
 - `data` holds the fields as JSON: `data ->> 'exit_code'`. `repeats` counts the further records that a folded one stands for, so `sum(1 + repeats)` counts them all. `exact` is 0 for an estimated time.
 - `runs` and `steps` hold the runs that overlap the range, as they are now. `steps.session` is `kept`, `cut`, `removed` or `none`, and `note` is the text of the step's last state.

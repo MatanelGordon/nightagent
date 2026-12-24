@@ -12,22 +12,48 @@ import TimeBar from './TimeBar.svelte';
 afterEach(() => { window.location.hash = ''; localStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('Logs time bar', () => {
-  it('keeps one source on, exposes labels, and loads a chosen range', async () => {
+  it('keeps one source on across System, UI, and Agent', async () => {
     const change = vi.fn();
-    render(TimeBar, { value: { from: Date.parse('2026-12-21T22:00:00Z'), to: Date.parse('2026-12-21T23:00:00Z'), app: true, allSteps: true, steps: [], zone: 'UTC' }, onchange: change, zones: ['UTC', 'Europe/London'] });
+    render(TimeBar, { value: { from: Date.parse('2026-12-21T22:00:00Z'), to: Date.parse('2026-12-21T23:00:00Z'), app: true, ui: true, allSteps: true, steps: [], zone: 'UTC', preset: 'custom' }, onchange: change, zones: ['UTC', 'Europe/London'] });
     const user = userEvent.setup();
     const system = screen.getByRole('button', { name: /System/ });
+    const ui = screen.getByRole('button', { name: /^UI/ });
     const agent = screen.getByRole('button', { name: /Agent/ });
     await user.click(agent);
     expect(agent).toHaveAttribute('aria-pressed', 'false');
-    expect(system).toHaveAttribute('aria-disabled', 'true');
     await user.click(system);
-    expect(change).toHaveBeenCalledTimes(1);
-    expect(screen.getByLabelText('Start')).toBeVisible();
-    expect(screen.getByLabelText('End')).toBeVisible();
-    await user.click(screen.getByLabelText('Time zone', { selector: 'summary' }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Time zone' }), 'Europe/London');
+    expect(system).toHaveAttribute('aria-pressed', 'false');
+    expect(ui).toHaveAttribute('aria-disabled', 'true');
+    await user.click(ui);
+    expect(change).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers every compact preset and shows dates only for Custom', async () => {
+    const change = vi.fn();
+    render(TimeBar, { value: { from: Date.parse('2026-12-21T22:00:00Z'), to: Date.parse('2026-12-21T23:00:00Z'), app: true, ui: true, allSteps: true, steps: [], zone: 'UTC', preset: 'day' }, lastRun: { from: 1, to: 2 }, onchange: change, zones: ['UTC', 'Europe/London'] });
+    const range = screen.getByRole('combobox', { name: 'Range' });
+    expect(within(range).getAllByRole('option').map(option => option.textContent)).toEqual([
+      'Last 15 minutes', 'Last hour', 'Last 6 hours', 'Last 24 hours', 'Last 7 days', 'Last run', 'Custom…'
+    ]);
+    expect(screen.queryByLabelText('Start')).toBeNull();
+    expect(screen.queryByLabelText('End')).toBeNull();
+    expect(screen.getByLabelText('Time zone', { selector: 'summary' })).toBeVisible();
+    await userEvent.setup().selectOptions(range, 'custom');
+    expect(screen.getByLabelText('Start')).toHaveValue('2026-12-21T22:00');
+    expect(screen.getByLabelText('End')).toHaveValue('2026-12-21T23:00');
+    expect(change).not.toHaveBeenCalled();
+    await userEvent.setup().click(screen.getByLabelText('Time zone', { selector: 'summary' }));
+    await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Time zone' }), 'Europe/London');
     expect(localStorage.getItem('nightagent.logs.zone')).toBe('Europe/London');
+    expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ preset: 'custom', zone: 'Europe/London' }));
+  });
+
+  it('uses standard controls for Run, Step, Source, and Events', () => {
+    const counts: CountsResult = { levels: {}, events: { 'ui.error': 1 }, runs: { r1: 1 }, steps: { 'r1/a.md': 1 }, sources: { team: 1 }, total: 1 };
+    render(Filters, { counts, value: {} });
+    for (const name of ['Run', 'Step', 'Source']) expect(screen.getByRole('combobox', { name })).toHaveClass('input');
+    expect(screen.getByText('Events', { selector: 'summary' })).toHaveClass('btn');
+    expect(screen.getByText('Events', { selector: 'summary' })).not.toHaveClass('chip');
   });
 
   it('recognizes an external last-24-hours range with clock drift', async () => {
@@ -559,7 +585,7 @@ describe('Logs page frame', () => {
     expect(screen.getByRole('combobox', { name: 'Step' })).toHaveValue(scope === 'step' ? 'r2/r2.md' : '');
     await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Range' }), 'day');
     await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith({}));
-    expect(window.location.hash).toBe('#logs');
+    expect(window.location.hash).toBe('#logs?sources=system,ui');
     expect(run).toHaveValue('');
     expect(screen.getByRole('combobox', { name: 'Step' })).toHaveValue('');
   });
@@ -626,7 +652,7 @@ describe('Logs page frame', () => {
     }));
     expect(window.location.hash).toBe('#logs/run/r1');
     await page.setFilter({});
-    expect(window.location.hash).toBe('#logs');
+    expect(window.location.hash).toBe('#logs?range=custom&from=2026-12-21T21%3A59%3A00.000Z&to=2026-12-21T23%3A01%3A00.000Z&sources=system,ui');
   });
 
   it('ignores a late load failure from the previous run', async () => {

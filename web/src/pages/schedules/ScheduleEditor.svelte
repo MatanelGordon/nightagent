@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { APIError, requestJSON } from '../../lib/api';
+  import { nightly } from '../../lib/format';
   import Icon from '../../lib/ui/Icon.svelte';
   import Segmented from '../../lib/ui/Segmented.svelte';
   import TimeZone from '../../lib/ui/TimeZone.svelte';
@@ -271,7 +272,7 @@
           {/if}
         </div>
 
-        <section class="mt-6" aria-labelledby="next-dates"><h2 id="next-dates" class="label">Next 5 dates</h2>{#if previewError}<p class="mt-2 text-[12px] text-muted" role="status">{previewError}</p>{:else}<ol class="mt-2 space-y-1">{#each preview as item}<li class="grid min-h-8 grid-cols-[10px_1fr] items-center gap-3"><i class="dot bg-accent"></i><span>{new Intl.DateTimeFormat(undefined,{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:timezone}).format(new Date(item.at))}</span></li>{/each}</ol>{/if}{#each warnings as warning}<p class="mt-1 text-warn">{warning.message}</p>{/each}</section>
+        <section class="mt-6" aria-labelledby="next-dates"><h2 id="next-dates" class="label">Next 5 dates</h2>{#if previewError}<p class="mt-2 text-[12px] text-muted" role="status">{previewError}</p>{:else}<ol class="mt-2 space-y-1">{#each preview as item}<li class="grid min-h-8 grid-cols-[10px_1fr] items-center gap-3"><i class="dot bg-accent"></i><span>{nightly(item.at, { timeZone: timezone })}</span></li>{/each}</ol>{/if}{#each warnings as warning}<p class="mt-1 text-warn">{warning.message}</p>{/each}</section>
         <div class="mt-6 border-t border-line pt-5"><label class="label" for="schedule-prompt">Prompt</label><textarea id="schedule-prompt" class="input mt-1 min-h-64 resize-y font-mono text-[12.5px] leading-relaxed" bind:value={prompt}></textarea><p class="help mt-1">Markdown with optional model, max_retries, timeout and workdir front matter.</p></div>
 
         {#if conflict}<section class="panel mt-5 p-4" aria-labelledby="conflict-title"><h2 id="conflict-title" class="font-semibold">This schedule changed while you were editing</h2><p class="mt-1 text-muted">Choose which version to keep for each difference.</p>{#each conflict.fields as field}<fieldset class="mt-3 border-t border-line pt-3"><legend>{field}</legend><label class="mr-4"><input type="radio" name={`conflict-${field}`} value="mine" checked> Your draft</label><label><input type="radio" name={`conflict-${field}`} value="saved"> Saved version</label></fieldset>{/each}<button type="button" class="btn mt-4" on:click={applyConflict}>Apply selected changes</button></section>{/if}

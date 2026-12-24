@@ -148,3 +148,24 @@ describe('the source column', () => {
     expect(await act('query', { sql: sqlOf(filter), limit: 20 })).toMatchObject({ rows: [expect.arrayContaining(['prompt.saved'])] });
   });
 });
+
+describe('the origin column', () => {
+  it('uses the UI event name when old rows have no origin and otherwise keeps origin', async () => {
+    const initSqlJs = sqlInitializer();
+    const wasm = readFileSync(resolve(process.cwd(), 'vendor/sqljs-1.17.0/sql-wasm.wasm'));
+    const sqlite = await initSqlJs({ wasmBinary: wasm, useOldExtensionFunctions: false });
+    const current = createWorkerEngine(sqlite).act;
+    const previous = await legacyHarness(initSqlJs, wasm);
+    const input = new Blob([[
+      JSON.stringify({ ref: 'a:x:1', ts: 1, event: 'ui.error', level: 'error', message: 'failed' }),
+      JSON.stringify({ ref: 'a:x:2', ts: 2, event: 'request.failed', origin: 'app', level: 'warn', message: 'failed' })
+    ].join('\n') + '\n']);
+    for (const action of [current, previous]) {
+      await action('open', { zone: 'UTC', events: [] });
+      await action('insert', { blob: input });
+      expect(await action('query', { sql: 'select event, origin from logs order by ts', limit: 10 })).toMatchObject({ rows: [
+        ['ui.error', 'ui'], ['request.failed', 'app']
+      ] });
+    }
+  });
+});

@@ -3,6 +3,7 @@
   import { writable } from 'svelte/store';
   import { APIError } from '../../lib/api';
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
+  import { notify, resolve } from '../../lib/notices';
   import Timeline from '../../lib/timeline/Timeline.svelte';
   import {
     controlRun, controlStep, elapsed, formatInstant, getRoutedRun, isTerminal, isTime,
@@ -18,7 +19,7 @@
   import { copyNotes, hasForeignSteps, loadRunSources, showsCopies, stepSourceLabel, type CopyAttempt, type RunSources } from './copy';
   import CopyState from './CopyState.svelte';
   import { graphForRun } from './graph';
-  import { historyRemovedReason, runAgainHash, runTriggerLabel, type HistoryStep } from './presentation';
+  import { chooseRunTiming, historyRemovedReason, inPlaceTiming, runAgainHash, runTriggerLabel, type HistoryStep } from './presentation';
 
   export let title = 'Run';
   export let fetcher: Fetcher | undefined = undefined;
@@ -91,9 +92,15 @@
   async function copyChanged() { await Promise.all([refresh(), loadSources()]); }
 
   async function act(key: string, action: () => Promise<unknown>) {
-    busy = key; error = '';
-    try { await action(); await refresh(); }
-    catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+    const noticeKey = key === 'retry' ? `retry-step:${run?.id ?? ''}:${failed?.name ?? ''}` : `${key}-run:${run?.id ?? ''}`;
+    const text = key === 'retry'
+      ? 'The step could not be retried. Try again or check the Logs page.'
+      : key === 'cancel'
+        ? 'The run could not be canceled. Try again or check the Logs page.'
+        : 'The run could not be paused or resumed. Try again or check the Logs page.';
+    busy = key;
+    try { await action(); resolve(noticeKey); await refresh(); }
+    catch { notify({ tone: 'error', text, key: noticeKey }); }
     finally { busy = ''; }
   }
 
@@ -180,9 +187,9 @@
           <div class="flex gap-1.5"><dt class="text-faint">Steps</dt><dd class="text-muted"><span class="font-mono text-fg">{run.steps.filter((step) => isTerminal(step.status)).length}/{run.steps.length}</span> finished</dd></div>
         </dl>
       </div>
-      <div bind:this={actionsElement} class="flex flex-wrap items-center gap-1">
-        {#if failed}<Button label="Retry failed" variant="primary" disabled={!!busy || !!removedReason} onclick={() => act('retry', () => controlStep(run!.id, failed!.name, 'retry', fetcher))}><Icon name="retry" /></Button>{/if}
-        <Menu label="Run again" items={runAgainItems} onselect={runAgain} />
+      <div bind:this={actionsElement} class="flex flex-wrap items-start gap-1">
+        {#if failed}<div class="inline-flex flex-col items-start"><Button label="Retry failed" variant="primary" disabled={!!busy || !!removedReason} onclick={() => act('retry', () => controlStep(run!.id, failed!.name, 'retry', fetcher))}><Icon name="retry" /></Button><span class="px-2.5 text-[11px] text-faint">{inPlaceTiming}</span></div>{/if}
+        <Menu label="Run again" hint={chooseRunTiming} items={runAgainItems} onselect={runAgain} />
         {#if report}<a href={`#night/${encodeURIComponent(run.id)}`} class="btn-quiet"><Icon name="reports" />Open report</a>{/if}
         {#if !isTime(run.finished)}<Button label={run.paused ? 'Resume' : 'Pause'} variant="quiet" disabled={!!busy} onclick={() => act('pause', () => controlRun(run!.id, run!.paused ? 'resume' : 'pause', fetcher))}><Icon name={run.paused ? 'play' : 'pause'} /></Button><Button label="Cancel" variant="quiet" disabled={!!busy} onclick={() => confirmingCancel = true}><Icon name="x" /></Button>{/if}
       </div>
