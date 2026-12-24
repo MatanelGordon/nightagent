@@ -46,6 +46,21 @@ describe('chat loop', () => {
     expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body))).toMatchObject({ kind: 'action', question: 'What happened?', lookups_left: 7 });
   });
 
+  it('names the source column when a query fails', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ action: 'sql', sql: 'select origin from logs' }))
+      .mockResolvedValueOnce(Response.json({ action: 'answer', note: '' }))
+      .mockResolvedValueOnce(ndjson({ text: 'done' }, { end: true }));
+    const { loop, view, db } = harness(fetcher);
+    const answers = vi.mocked(db.query).getMockImplementation()!;
+    vi.mocked(db.query).mockImplementation(async (sql, options) => {
+      if (sql.includes('origin')) throw Object.assign(new Error('no such column: origin'), { kind: 'sql' });
+      return answers(sql, options);
+    });
+    await loop.start('Which source?', view, []).finished;
+    expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body)).results).toMatch(/logs\([^)]*\bref, source\)/);
+  });
+
   it('retries busy and oversized calls without spending the answer call', async () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(new Response('', { status: 409 }))

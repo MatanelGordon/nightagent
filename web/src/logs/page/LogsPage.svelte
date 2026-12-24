@@ -17,6 +17,7 @@
   import { onMount, tick } from 'svelte';
   import { apiURL, requestJSON } from '../../lib/api';
   import { parseHash } from '../../lib/router';
+  import { getSources } from '../../lib/sources';
   import type { OutputState, Run, StatusResponse } from '../../lib/timeline/run-data';
   import Icon from '../../lib/ui/Icon.svelte';
   import AskPanel from '../ask/AskPanel.svelte';
@@ -44,7 +45,7 @@
   const engine = engineFactory({ fetcher, baseURI: window.location.href });
   const sharesEngine = engineFactory === sharedEngineFactory;
   const { db, page, chat } = engine;
-  const EMPTY_COUNTS: CountsResult = { levels: {}, events: {}, runs: {}, steps: {}, total: 0 };
+  const EMPTY_COUNTS: CountsResult = { levels: {}, events: {}, runs: {}, steps: {}, sources: {}, total: 0 };
   const DAY = 86_400_000;
   const openedAt = Date.now();
   let info: Info | null = null;
@@ -53,6 +54,8 @@
   let logRoute = parseHash(window.location.hash);
   let filter: LogFilter = sharesEngine ? sharedState.filter : {};
   let selected: LogRow | null = null;
+  // sourceIDs is null until a row with a source is opened, and when the sources cannot be read.
+  let sourceIDs: string[] | null = null;
   let loading = false;
   let infoError = '';
   let error = '';
@@ -295,6 +298,11 @@
     return answer?.rows[0] || null;
   }
 
+  async function readSourceIDs() {
+    try { sourceIDs = (await getSources(fetcher)).items.map((item) => item.id); }
+    catch { sourceIDs = null; } // The row then keeps its link; Settings says what is wrong with the sources.
+  }
+
   async function selectRow(row: LogRow, hidden = false) {
     rawError = '';
     selected = row;
@@ -303,6 +311,7 @@
     selectedStepEnd = null;
     selectedStepKey = '';
     selectedStepSession = '';
+    if (row.source) void readSourceIDs();
     if (!row.run || !row.step) return;
     const metadata = await stepMetadata(row);
     if (selected?.id === row.id) {
@@ -338,7 +347,7 @@
 
   function leaveScope() {
     if (!logRoute.params.run) return;
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(window.history.state, '', '#logs');
     logRoute = parseHash('#logs');
     scopeLoaded = false;
     loadedTargets.delete(engine);
@@ -598,7 +607,9 @@
 </script>
 
 <svelte:window on:hashchange={hashChanged} on:keydown={windowKey} on:resize={() => compact = window.innerWidth < 620} />
-<section bind:this={frame} data-route={route} data-log-page aria-label={title} aria-busy={loading} class="min-w-0">
+<section bind:this={frame} data-route={route} data-log-page aria-label={title} aria-busy={loading} class="min-w-0 desk:flex desk:min-h-[calc(100dvh-100px)] desk:flex-col">
+  <!-- On a wide screen the page fills the window below the top bar (52px) and inside the padding of main (48px); list and details take what the bars leave. -->
+  <div class="min-w-0">
   <h1 class="sr-only">{title}</h1>
   <div class="mb-3 flex flex-wrap items-center gap-2">
     <div class="seg relative tab:z-[60]" role="tablist" aria-label="Views of the log"><button type="button" role="tab" id="logs-tab-list" data-log-tab="list" class="seg-item max-tab:h-9" aria-selected={view === 'list'} tabindex={view === 'list' ? 0 : -1} on:click={showList} on:keydown={(event) => tabKey(event, 'list')}><Icon name="list" />List</button><button type="button" role="tab" id="logs-tab-sql" data-log-tab="sql" class="seg-item max-tab:h-9" aria-selected={view === 'sql'} tabindex={view === 'sql' ? 0 : -1} on:click={() => view = 'sql'} on:keydown={(event) => tabKey(event, 'sql')}><Icon name="sql" />SQL</button></div>
@@ -610,12 +621,13 @@
   <div data-area="banner" class="mb-3 space-y-2 [overflow-wrap:anywhere]" aria-live="polite">
     {#if infoError}<p class="rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2 text-bad" role="alert">{infoError}</p>{/if}
     {#if error}<p class="rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2 text-bad" role="alert">{error}</p>{/if}{#if note}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-warn/30 bg-warn/10 px-3 py-2 text-warn" role="status"><span>{note}</span>{#if pending}<button type="button" class="btn ml-auto" on:click={() => load(pending!.range, pending!.filter, true)}>Load</button>{:else if dbState.reason === 'stopped' || dbState.reason === 'cut'}<button type="button" class="btn ml-auto" on:click={() => continueRange('continue')}>Continue</button>{:else if dbState.reason === 'limit' && dbState.moreFrom}<button type="button" class="btn ml-auto" on:click={() => continueRange('from')}>Load from {shortTime(dbState.moreFrom, zone)}</button><button type="button" class="btn-quiet" on:click={() => document.querySelector<HTMLInputElement>('[data-log=from]')?.focus()}>Choose a shorter range</button>{/if}</div>{/if}</div>
-  <div data-area="list" role="tabpanel" aria-labelledby="logs-tab-list" hidden={Boolean(info && !db.supported) || view !== 'list'} class="space-y-3">
+  </div>
+  <div data-area="list" role="tabpanel" aria-labelledby="logs-tab-list" hidden={Boolean(info && !db.supported) || view !== 'list'} class="min-w-0 space-y-3 desk:flex desk:flex-1 desk:flex-col">
     {#if actionNote}<p data-log="said" class="text-[12px] text-muted" role="status" aria-live="polite">{actionNote}</p>{/if}
     <Filters {counts} value={shownFilter} {zone} onchange={applyFilter} onshowSql={showSQL} />
-    <div class={`desk:grid desk:h-[calc(100dvh-196px)] desk:min-h-[440px] desk:gap-4 ${selected ? 'desk:grid-cols-[minmax(0,1fr)_408px]' : 'desk:grid-cols-1'}`}>
-      <LogList {db} {zone} count={dbState.shown} total={dbState.rows} rangeLoaded={dbState.range ? dbState.complete : null} revision={listRevision} {loading} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
-      <Details {zone} {rawError} row={selected} {info} filter={shownFilter} outputNote={selectedOutputNote} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />
+    <div class={`desk:grid desk:min-h-[440px] desk:grow desk:basis-0 desk:grid-rows-[minmax(0,1fr)] desk:gap-4 ${selected ? 'desk:grid-cols-[minmax(0,1fr)_408px]' : 'desk:grid-cols-1'}`}>
+      <LogList {db} {zone} showSource={Object.keys(counts.sources).length > 0} count={dbState.shown} total={dbState.rows} rangeLoaded={dbState.range ? dbState.complete : null} revision={listRevision} {loading} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
+      <Details {zone} {rawError} row={selected} {info} filter={shownFilter} outputNote={selectedOutputNote} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} sourceGone={!!selected?.source && sourceIDs !== null && !sourceIDs.includes(String(selected.source))} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />
     </div>
   </div>
 

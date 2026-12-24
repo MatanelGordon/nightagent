@@ -382,7 +382,7 @@ export class LogsDatabase implements LogsDB {
   place(id: number) { return this.loaded() ? this.enqueue<number>('place', { id }) : Promise.resolve(-1); }
   row(id: number) { return this.loaded() ? this.enqueue<Awaited<ReturnType<LogsDB['row']>>>('row', { id }) : Promise.resolve(null); }
   counts(wanted: LogFilter = {}) { return this.loaded() ? this.enqueue<CountsResult>('counts', viewOf(wanted))
-    : Promise.resolve({ levels: {}, events: {}, runs: {}, steps: {}, total: 0 }); }
+    : Promise.resolve({ levels: {}, events: {}, runs: {}, steps: {}, sources: {}, total: 0 }); }
 
   query(sql: string, options: QueryOptions = {}): Promise<QueryResult> {
     if (!this.loaded()) return Promise.reject(problem('sql', 'No rows are loaded.'));

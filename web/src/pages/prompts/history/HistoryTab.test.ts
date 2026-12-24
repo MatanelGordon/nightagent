@@ -182,7 +182,7 @@ describe('HistoryTab', () => {
     await user.click(screen.getByRole('checkbox', { name: `Select ${kept[0].step} from ${kept[0].run}` }));
     await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/history/enqueue'), expect.objectContaining({
-      method: 'POST', body: JSON.stringify({ items: [{ run: kept[0].run, step: kept[0].step, source: '' }], on_conflict: 'fail' })
+      method: 'POST', body: JSON.stringify({ items: [{ run: kept[0].run, step: kept[0].step }], on_conflict: 'fail' })
     })));
     const toast = await screen.findByRole('status', { name: 'Put back complete' });
     expect(within(toast).getByText(kept[0].step)).toBeVisible();
@@ -231,7 +231,7 @@ describe('HistoryTab', () => {
     await user.click(screen.getByRole('button', { name: 'Add as a new chain' }));
     await waitFor(() => {
       const body = JSON.parse(String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body));
-      expect(body.items).toEqual([{ run: kept[1].run, step: kept[1].step, source: '' }]);
+      expect(body.items).toEqual([{ run: kept[1].run, step: kept[1].step }]);
     });
   });
 

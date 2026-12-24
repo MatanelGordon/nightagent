@@ -4,8 +4,13 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {assertE2ERunners, expected} = require('./check-e2e-target.cjs');
 
-test('accepts all six browser entry points exactly once', () => {
+test('accepts all seven browser entry points exactly once', () => {
   assert.doesNotThrow(() => assertE2ERunners(expected.map((file) => `node ${file}`).join('\n')));
+});
+
+test('expects the Sources workflow', () => {
+  assert.ok(expected.includes('scripts/e2e-sources.cjs'));
+  assert.equal(expected.length, 7);
 });
 
 test('rejects the round-one omission of every runner after the shell', () => {

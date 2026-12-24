@@ -13,6 +13,8 @@ export type QueueEntry = {
   added: string;
   from: QueueOrigin;
   source?: string;
+  // detached: its source was removed, so its answer is not copied back.
+  detached?: boolean;
   file?: string;
   rerun_of?: { run: string; step: string; edited?: boolean };
   links: { raw: string };

@@ -2,29 +2,59 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"mime"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
+
 type queueHandler func(http.ResponseWriter, *http.Request, string) (any, int, error)
-type queueEntryView struct { queueEntry; Label string `json:"label"`; Last bool `json:"last"`; Links map[string]string `json:"links"` }
-type queueChainView struct { ID string `json:"id"`; Entries []string `json:"entries"` }
-type queueListView struct { Revision string `json:"revision"`; Chains []queueChainView `json:"chains"`; Entries []queueEntryView `json:"entries"`; ByName map[string]any `json:"by_name"`; Issue any `json:"issue"` }
-type queueHistoryInput struct { Run string `json:"run"`; Step string `json:"step"`; Content *string `json:"content"` }
-type queueHistoryStepsInput struct { Run string `json:"run"`; Steps []string `json:"steps"` }
-type queuePostInput struct { Name string `json:"name"`; Content *string `json:"content"`; Source string `json:"source"`; File string `json:"file"`; History *queueHistoryInput `json:"history"`; HistorySteps *queueHistoryStepsInput `json:"history_steps"`; After []string `json:"after"`; NewChain bool `json:"new_chain"`; DryRun bool `json:"dry_run"` }
-type queueCandidate struct { name, from, source, file, chain, field string; parents []string; raw []byte; rerun *rerunOf }
-type queueBuild struct { next *queueState; entries []queueEntry; raws [][]byte }
+type queueHistoryInput struct {
+	Run     string  `json:"run"`
+	Step    string  `json:"step"`
+	Content *string `json:"content"`
+}
+type queueHistoryStepsInput struct {
+	Run   string   `json:"run"`
+	Steps []string `json:"steps"`
+}
+type queuePostInput struct {
+	Name         string                  `json:"name"`
+	Content      *string                 `json:"content"`
+	Source       string                  `json:"source"`
+	File         string                  `json:"file"`
+	History      *queueHistoryInput      `json:"history"`
+	HistorySteps *queueHistoryStepsInput `json:"history_steps"`
+	After        []string                `json:"after"`
+	NewChain     bool                    `json:"new_chain"`
+	DryRun       bool                    `json:"dry_run"`
+}
+type queueCandidate struct {
+	name, from, source, file, chain, field string
+	historyFiles, detached                 bool
+	parents                                []string
+	raw                                    []byte
+	rerun                                  *rerunOf
+	files                                  source
+	waiting                                fs.FileInfo // the waiting file as it was read
+}
+type queueBuild struct {
+	next    *queueState
+	entries []queueEntry
+}
+
 func (e *engine) queueAPI(w http.ResponseWriter, r *http.Request, parts []string) {
+	if len(parts) >= 2 && parts[1] == "files" {
+		e.filesAPI(w, r, "queue", parts)
+		return
+	}
 	methods, id := e.queueRoutes(parts)
 	if methods == nil {
 		respondError(w, r, newScheduleError(http.StatusNotFound, "not_found", "This endpoint does not exist."))
@@ -58,48 +88,89 @@ func (e *engine) queueAPI(w http.ResponseWriter, r *http.Request, parts []string
 }
 func (e *engine) queueRoutes(parts []string) (map[string]queueHandler, string) {
 	switch {
-	case len(parts) == 0: return map[string]queueHandler{"GET": e.queueList, "POST": e.queueAdd}, ""
-	case len(parts) == 1 && parts[0] == "waiting": return map[string]queueHandler{"GET": e.queueWaiting}, ""
-	case len(parts) == 1 && parts[0] == "import": return map[string]queueHandler{"POST": e.queueImportAPI}, ""
-	case len(parts) == 1: return map[string]queueHandler{"GET": e.queueRead, "PUT": e.queuePut, "DELETE": e.queueDelete}, parts[0]
-	case len(parts) == 2 && parts[1] == "raw": return map[string]queueHandler{"GET": e.queueRaw}, parts[0]
+	case len(parts) == 0:
+		return map[string]queueHandler{"GET": e.queueList, "POST": e.queueAdd}, ""
+	case len(parts) == 1 && parts[0] == "waiting":
+		return map[string]queueHandler{"GET": e.queueWaitingFiles}, ""
+	case len(parts) == 1 && parts[0] == "import":
+		return map[string]queueHandler{"POST": e.queueImportAPI}, ""
+	case len(parts) == 1:
+		return map[string]queueHandler{"GET": e.queueRead, "PUT": e.queuePut, "DELETE": e.queueDelete}, parts[0]
+	case len(parts) == 2 && parts[1] == "raw":
+		return map[string]queueHandler{"GET": e.queueRaw}, parts[0]
 	}
 	return nil, ""
 }
-func (e *engine) queueUnavailable() error { e.mu.Lock(); defer e.mu.Unlock(); if e.queueFault == nil { return nil }; return queueUnavailableError(e.queueFault) }
-func queueUnavailableError(err error) error { issue := newScheduleError(http.StatusServiceUnavailable, "queue_unavailable", "The queue is unavailable: "+err.Error()); issue.Retryable = true; return issue }
-func queueOptionalTag(r *http.Request) (string, error) { if len(r.Header.Values("If-Match")) == 0 { return "", nil }; return requiredTag(r) }
-func queueCheckTag(q *queueState, tag string) error { if tag == "" || q.Revision == tag { return nil }; return newScheduleError(http.StatusPreconditionFailed, "queue_changed", "The queue changed. Read it again and merge your change.") }
+func (e *engine) queueUnavailable() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.queueFault == nil {
+		return nil
+	}
+	return queueUnavailableError(e.queueFault)
+}
+func queueUnavailableError(err error) error {
+	issue := newScheduleError(http.StatusServiceUnavailable, "queue_unavailable", "The queue is unavailable: "+err.Error())
+	issue.Retryable = true
+	return issue
+}
+func queueOptionalTag(r *http.Request) (string, error) {
+	if len(r.Header.Values("If-Match")) == 0 {
+		return "", nil
+	}
+	return requiredTag(r)
+}
+func queueCheckTag(q *queueState, tag string) error {
+	if tag == "" || q.Revision == tag {
+		return nil
+	}
+	return newScheduleError(http.StatusPreconditionFailed, "queue_changed", "The queue changed. Read it again and merge your change.")
+}
 func queueSetTag(w http.ResponseWriter, q *queueState) { w.Header().Set("ETag", `"`+q.Revision+`"`) }
-func queueEntryViews(s *settings, q *queueState) []queueEntryView {
-	labels, last := queueLabels(q), queueLast(q)
-	base, views := s.str("server", "base_path"), make([]queueEntryView, 0, len(q.Entries))
-	for _, entry := range q.Entries { views = append(views, queueEntryView{entry, labels[entry.ID], last[entry.ID], map[string]string{"raw": base + "/api/queue/" + entry.ID + "/raw"}}) }
-	return views
-}
-func queueEntryViewOf(s *settings, q *queueState, id string) (queueEntryView, bool) { for _, view := range queueEntryViews(s, q) { if view.ID == id { return view, true } }; return queueEntryView{}, false }
-func queueView(s *settings, q *queueState) queueListView {
-	chains := make([]queueChainView, 0, len(q.Chains))
-	for _, chain := range q.Chains {
-		view := queueChainView{ID: chain, Entries: []string{}}
-		for _, entry := range q.Entries {
-			if entry.Chain == chain { view.Entries = append(view.Entries, entry.ID) }
-		}
-		chains = append(chains, view)
+
+// Waiting prompts need only a size and count. Leave the digest for scheduling.
+func (e *engine) queueWaitingFiles(w http.ResponseWriter, r *http.Request, id string) (any, int, error) {
+	sourceID := r.URL.Query().Get("source")
+	items, err := e.waitingFiles(r.Context(), sourceID)
+	if err != nil {
+		return nil, 0, queueSourceError(err)
 	}
-	return queueListView{
-		Revision: q.Revision, Chains: chains, Entries: queueEntryViews(s, q),
-		ByName: map[string]any{"source": "", "waiting": waitingPromptCount(s.folder("inbox"))}, Issue: nil,
+	_, src, err := e.waitingSource(sourceID)
+	if err != nil {
+		return nil, 0, queueSourceError(err)
 	}
+	return map[string]any{"source": canonicalWaitingSource(sourceID), "by_name": src.Config().ScheduleByName, "items": items}, 0, nil
 }
-func (e *engine) queueList(w http.ResponseWriter, _ *http.Request, _ string) (any, int, error) { e.mu.Lock(); q, s := cloneQueue(e.queue), e.s; e.mu.Unlock(); queueSetTag(w, q); return queueView(s, q), 0, nil }
-func validQueueName(name string) bool { return safeName(name) && strings.HasSuffix(strings.ToLower(name), ".md") && len(name) <= 200 }
-func queueNameError(name string) error { if validQueueName(name) { return nil }; issue := invalidRequest("Use a non-hidden Markdown file name of at most 200 bytes, without a folder path."); issue.Fields = map[string]string{"name": issue.Message}; return issue }
+
+func (e *engine) queueList(w http.ResponseWriter, _ *http.Request, _ string) (any, int, error) {
+	e.mu.Lock()
+	q, s := cloneQueue(e.queue), e.s
+	e.mu.Unlock()
+	queueSetTag(w, q)
+	return queueView(s, q), 0, nil
+}
+func validQueueName(name string) bool {
+	return safeName(name) && strings.HasSuffix(strings.ToLower(name), ".md") && len(name) <= 200
+}
+func queueNameError(name string) error {
+	if validQueueName(name) {
+		return nil
+	}
+	issue := invalidRequest("Use a non-hidden Markdown file name of at most 200 bytes, without a folder path.")
+	issue.Fields = map[string]string{"name": issue.Message}
+	return issue
+}
 func validateQueuePrompt(candidate queueCandidate) error {
-	if err := queueNameError(candidate.name); err != nil { return err }
-	if len(candidate.raw) > maxRequestBytes { return newScheduleError(http.StatusRequestEntityTooLarge, "too_large", "The prompt is over 8 MiB.") }
+	if err := queueNameError(candidate.name); err != nil {
+		return err
+	}
+	if len(candidate.raw) > maxRequestBytes {
+		return newScheduleError(http.StatusRequestEntityTooLarge, "too_large", "The prompt is over 8 MiB.")
+	}
 	parsed := parsePrompt(snapshotPattern, "0"+candidate.name, candidate.raw)
-	if parsed.Issue == "" { return nil }
+	if parsed.Issue == "" {
+		return nil
+	}
 	issue := newScheduleError(http.StatusUnprocessableEntity, "invalid_prompt", "The prompt cannot run: "+parsed.Issue)
 	issue.Fields = map[string]string{candidate.field: parsed.Issue}
 	return issue
@@ -123,7 +194,7 @@ func validateQueueLinks(input queuePostInput) error {
 	}
 	return nil
 }
-func (e *engine) prepareQueuePost(input queuePostInput) ([]queueCandidate, error) {
+func (e *engine) prepareQueuePost(ctx context.Context, input queuePostInput) ([]queueCandidate, error) {
 	if err := validateQueueLinks(input); err != nil {
 		return nil, err
 	}
@@ -144,15 +215,30 @@ func (e *engine) prepareQueuePost(input queuePostInput) ([]queueCandidate, error
 		}
 		return []queueCandidate{candidate}, validateQueuePrompt(candidate)
 	case input.File != "":
-		raw, _, err := e.readWaitingPrompt(input.Source, input.File)
-		if err != nil {
+		if err := queueNameError(input.File); err != nil {
 			return nil, err
+		}
+		canonical := canonicalWaitingSource(input.Source)
+		var raw []byte
+		var waiting fs.FileInfo
+		var src source
+		var err error
+		if canonical == "" {
+			raw, waiting, err = e.readWaitingPrompt("", input.File)
+		} else {
+			_, src, err = e.waitingSource(canonical)
+			if err == nil {
+				raw, _, err = readSourceWaiting(ctx, src, input.File)
+			}
+		}
+		if err != nil {
+			return nil, queueSourceError(err)
 		}
 		name := input.Name
 		if name == "" {
 			name = input.File
 		}
-		candidate := queueCandidate{name: name, from: "source", source: input.Source, file: input.File, raw: raw, field: "file"}
+		candidate := queueCandidate{name: name, from: "source", source: canonical, file: input.File, raw: raw, field: "file", files: src, waiting: waiting}
 		return []queueCandidate{candidate}, validateQueuePrompt(candidate)
 	case input.History != nil:
 		return e.prepareHistoryCandidate(input.Name, *input.History)
@@ -190,6 +276,7 @@ func (e *engine) prepareHistoryCandidate(name string, ref queueHistoryInput) ([]
 		name: name, from: "history", source: stepCopy.Source, file: stepCopy.sourceFile(), raw: raw, field: "history.content",
 		rerun: &rerunOf{Run: ref.Run, Step: ref.Step, Edited: edited},
 	}
+	candidate.historyFiles, candidate.detached = stepCopy.Files != nil, stepCopy.Detached
 	return []queueCandidate{candidate}, validateQueuePrompt(candidate)
 }
 func (e *engine) prepareHistoryCandidates(ref queueHistoryStepsInput) ([]queueCandidate, error) {
@@ -222,6 +309,7 @@ func (e *engine) prepareHistoryCandidates(ref queueHistoryStepsInput) ([]queueCa
 		}
 		copy := *st
 		candidate := queueCandidate{name: copy.sourceFile(), from: "history", source: copy.Source, file: copy.sourceFile(), chain: copy.Chain, field: "history_steps.steps", rerun: &rerunOf{Run: ref.Run, Step: name}}
+		candidate.historyFiles, candidate.detached = copy.Files != nil, copy.Detached
 		for i, current := range r.Steps {
 			if current.Name == name {
 				candidate.parents = selectedParents(r, parents, i, selected)
@@ -299,11 +387,11 @@ func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candid
 		if err != nil {
 			return queueBuild{}, err
 		}
-		return queueBuild{next: next, entries: []queueEntry{entry}, raws: [][]byte{candidates[0].raw}}, nil
+		return queueBuild{next: next, entries: []queueEntry{entry}}, nil
 	}
 
 	ids, chains := map[string]string{}, map[string]string{}
-	build := queueBuild{raws: make([][]byte, 0, len(candidates))}
+	var build queueBuild
 	for _, candidate := range candidates {
 		var after []string
 		for _, parent := range candidate.parents {
@@ -322,14 +410,14 @@ func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candid
 			return queueBuild{}, err
 		}
 		ids[candidate.rerun.Step] = entry.ID
-		build.entries, build.raws = append(build.entries, entry), append(build.raws, candidate.raw)
+		build.entries = append(build.entries, entry)
 	}
 	build.next = next
 	return build, nil
 }
 func newQueueAPIEntry(q *queueState, candidate queueCandidate, chain string, after []string) queueEntry {
 	return queueEntry{ID: newQueueEntryID(q), Name: candidate.name, Chain: chain, Title: promptTitle(candidate.raw), After: slices.Clone(after),
-		Digest: digest(candidate.raw), Bytes: int64(len(candidate.raw)), Added: time.Now().UTC(), From: candidate.from, Source: candidate.source, File: candidate.file, RerunOf: candidate.rerun}
+		Digest: digest(candidate.raw), Bytes: int64(len(candidate.raw)), Added: time.Now().UTC(), From: candidate.from, Source: candidate.source, File: candidate.file, RerunOf: candidate.rerun, Detached: candidate.detached}
 }
 func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any, int, error) {
 	var input queuePostInput
@@ -340,11 +428,13 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 	if err != nil {
 		return nil, 0, err
 	}
-	candidates, err := e.prepareQueuePost(input)
+	ran, end := e.scheduleWaiting()
+	defer end()
+	candidates, err := e.prepareQueuePost(r.Context(), input)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer e.queueStagingBegin()()
+	queueSourceRead()
 	for {
 		e.mu.Lock()
 		if e.queueFault != nil {
@@ -358,21 +448,70 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 		}
 		revision, s := e.queue.Revision, e.s
 		build, buildErr := e.buildQueueAdditions(e.queue, input, candidates)
+		e.detachUnknownSources(build)
 		e.mu.Unlock()
 		if buildErr != nil {
 			return nil, 0, buildErr
 		}
-		if input.DryRun {
-			queueSetTag(w, build.next)
-			return queueAddAnswer(s, build.next, build.entries), http.StatusOK, nil
-		}
 		staged := map[string]string{}
 		for i, entry := range build.entries {
-			staged[entry.ID], err = queueStage(s, build.raws[i])
+			candidate := candidates[i]
+			if candidate.files != nil {
+				var manifest *filesManifest
+				staged[entry.ID], manifest, err = queueStageSource(r.Context(), s, candidate, input.DryRun)
+				if err != nil {
+					removeQueueAPIStages(s, staged)
+					var issue *filesError
+					if errors.As(err, &issue) {
+						return nil, 0, invalidFiles(entry.File, entry.Source, err)
+					}
+					return nil, 0, queueSourceError(waitingSourceError(r.Context(), err))
+				}
+				if input.DryRun {
+					delete(staged, entry.ID)
+				}
+				build.entries[i].Files = manifest
+				for j := range build.next.Entries {
+					if build.next.Entries[j].ID == entry.ID {
+						build.next.Entries[j].Files = manifest
+					}
+				}
+				continue
+			}
+			var path string
+			switch {
+			case entry.From == "source":
+				path = filepath.Join(s.folder("inbox"), filesFolder(entry.File))
+			case candidate.historyFiles:
+				path, err = archivedFilesDir(s, entry.RerunOf.Run, entry.RerunOf.Step)
+			}
+			var manifest *filesManifest
+			if err == nil && input.DryRun {
+				if path != "" {
+					manifest, err = filesManifestAt(path, limitsOf(s))
+				}
+			} else if err == nil {
+				staged[entry.ID], manifest, err = queueStageFiles(s, candidate.raw, path, limitsOf(s))
+			}
+			if err == nil && candidate.historyFiles && manifest == nil {
+				err = &filesError{Why: "unreadable", Path: entry.RerunOf.Step}
+			}
 			if err != nil {
 				removeQueueAPIStages(s, staged)
-				return nil, 0, err
+				return nil, 0, invalidFiles(entry.File, entry.Source, err)
 			}
+			build.entries[i].Files = manifest
+			for j := range build.next.Entries {
+				if build.next.Entries[j].ID == entry.ID {
+					build.next.Entries[j].Files = manifest
+				}
+			}
+		}
+		queueFilesStaged()
+		if input.DryRun {
+			removeQueueAPIStages(s, staged)
+			queueSetTag(w, build.next)
+			return queueAddAnswer(s, build.next, build.entries), http.StatusOK, nil
 		}
 		e.mu.Lock()
 		if e.queueFault != nil {
@@ -390,6 +529,19 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 			}
 			continue
 		}
+		err = waitingSourcesKept(s.folder("inbox"), candidates, build.entries, limitsOf(s))
+		for i := 0; err == nil && i < len(candidates); i++ {
+			err = e.queueSourceKept(candidates[i].files)
+			if err == nil && candidates[i].from == "source" && ran(candidates[i].source, candidates[i].file, digest(candidates[i].raw)) {
+				err = errJustRan
+			}
+		}
+		if err != nil {
+			e.mu.Unlock()
+			removeQueueAPIStages(s, staged)
+			return nil, 0, err
+		}
+		e.detachUnknownSources(build)
 		err = e.queueCommit(build.next, staged)
 		q := cloneQueue(e.queue)
 		e.mu.Unlock()
@@ -401,6 +553,7 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 		return queueAddAnswer(s, q, build.entries), http.StatusCreated, nil
 	}
 }
+
 func queueAddAnswer(s *settings, q *queueState, entries []queueEntry) map[string]any {
 	answer := map[string]any{"queue": queueView(s, q)}
 	views := make([]queueEntryView, 0, len(entries))
@@ -415,86 +568,40 @@ func queueAddAnswer(s *settings, q *queueState, entries []queueEntry) map[string
 	}
 	return answer
 }
-func removeQueueAPIStages(s *settings, staged map[string]string) { for _, path := range staged { removeQueueAPIPath(s, path, "") } }
-
-// removeQueueAPIPath only removes a staging folder or the known folder that
-// queueDrop returned. Paths are checked again because cleanup must never turn
-// a damaged queue path into an arbitrary RemoveAll.
-func removeQueueAPIPath(s *settings, path, id string) bool {
-	clean, root := filepath.Clean(path), filepath.Clean(queueDir(s))
-	if filepath.Dir(clean) != root {
-		return false
-	}
-	name := filepath.Base(clean)
-	allowed := id == "" && strings.HasPrefix(name, ".staging-")
-	if id != "" && queueIDPattern.MatchString(id) {
-		allowed = name == id || strings.HasPrefix(name, ".removing-"+id+"-")
-	}
-	return allowed && os.RemoveAll(clean) == nil
-}
-func openQueueAPIPrompt(s *settings, id string) (*os.File, fs.FileInfo, error) {
-	folder := filepath.Join(queueDir(s), id)
-	dirInfo, err := os.Lstat(folder)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 {
-		return nil, nil, errRefused
-	}
-	path := filepath.Join(folder, "prompt.md")
-	before, err := os.Lstat(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !before.Mode().IsRegular() {
-		return nil, nil, errRefused
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	after, err := f.Stat()
-	if err != nil || !after.Mode().IsRegular() || !os.SameFile(before, after) {
-		f.Close()
-		if err == nil {
-			err = errRefused
+func queueFind(q *queueState, id string) (queueEntry, bool) {
+	for _, entry := range q.Entries {
+		if entry.ID == id {
+			return entry, true
 		}
-		return nil, nil, err
 	}
-	return f, after, nil
+	return queueEntry{}, false
 }
-func readQueueAPIPrompt(s *settings, entry queueEntry) ([]byte, bool, error) {
-	f, info, err := openQueueAPIPrompt(s, entry.ID)
-	if err != nil {
-		return nil, false, err
+func queueIDError(id string) error {
+	if queueIDPattern.MatchString(id) {
+		return nil
 	}
-	defer f.Close()
-	if info.Size() > maxRequestBytes {
-		return nil, true, nil
-	}
-	raw, err := io.ReadAll(io.LimitReader(f, maxRequestBytes+1))
-	if err != nil {
-		return nil, false, err
-	}
-	if int64(len(raw)) != entry.Bytes || digest(raw) != entry.Digest {
-		return nil, false, errors.New("queued prompt does not match queue.json")
-	}
-	return raw, false, nil
+	return invalidRequest("Invalid queue entry ID.")
 }
-func queueFind(q *queueState, id string) (queueEntry, bool) { for _, entry := range q.Entries { if entry.ID == id { return entry, true } }; return queueEntry{}, false }
-func queueIDError(id string) error { if queueIDPattern.MatchString(id) { return nil }; return invalidRequest("Invalid queue entry ID.") }
 func (e *engine) queueRead(w http.ResponseWriter, _ *http.Request, id string) (any, int, error) {
-	if err := queueIDError(id); err != nil { return nil, 0, err }
+	if err := queueIDError(id); err != nil {
+		return nil, 0, err
+	}
 	e.mu.Lock()
 	q, s := cloneQueue(e.queue), e.s
 	e.mu.Unlock()
 	entry, ok := queueFind(q, id)
-	if !ok { return nil, 0, newScheduleError(http.StatusNotFound, "not_found", "This queue entry does not exist.") }
+	if !ok {
+		return nil, 0, newScheduleError(http.StatusNotFound, "not_found", "This queue entry does not exist.")
+	}
 	raw, tooLarge, err := readQueueAPIPrompt(s, entry)
-	if err != nil { return nil, 0, err }
+	if err != nil {
+		return nil, 0, err
+	}
 	view, _ := queueEntryViewOf(s, q, id)
 	parsed := prompt{}
-	if !tooLarge { parsed = parsePrompt(snapshotPattern, "0"+entry.Name, raw) }
+	if !tooLarge {
+		parsed = parsePrompt(snapshotPattern, "0"+entry.Name, raw)
+	}
 	detail := struct {
 		queueEntryView
 		Content  any       `json:"content"`
@@ -503,22 +610,34 @@ func (e *engine) queueRead(w http.ResponseWriter, _ *http.Request, id string) (a
 		Options  overrides `json:"options"`
 		TooLarge bool      `json:"too_large,omitempty"`
 	}{queueEntryView: view, UTF8: !tooLarge && utf8.Valid(raw), Digest: entry.Digest, Options: parsed.Options, TooLarge: tooLarge}
-	if detail.UTF8 { detail.Content = string(raw) }
+	if detail.UTF8 {
+		detail.Content = string(raw)
+	}
 	queueSetTag(w, q)
 	return detail, 0, nil
 }
 func (e *engine) queueRaw(w http.ResponseWriter, r *http.Request, id string) (any, int, error) {
-	if err := queueIDError(id); err != nil { return nil, 0, err }
+	if err := queueIDError(id); err != nil {
+		return nil, 0, err
+	}
 	e.mu.Lock()
 	q, s := cloneQueue(e.queue), e.s
 	e.mu.Unlock()
 	entry, ok := queueFind(q, id)
-	if !ok { return nil, 0, newScheduleError(http.StatusNotFound, "not_found", "This queue entry does not exist.") }
+	if !ok {
+		return nil, 0, newScheduleError(http.StatusNotFound, "not_found", "This queue entry does not exist.")
+	}
 	raw, tooLarge, err := readQueueAPIPrompt(s, entry)
-	if err != nil { return nil, 0, err }
-	if tooLarge { return nil, 0, errors.New("queued prompt is over 8 MiB") }
+	if err != nil {
+		return nil, 0, err
+	}
+	if tooLarge {
+		return nil, 0, errors.New("queued prompt is over 8 MiB")
+	}
 	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": entry.Name})
-	if disposition == "" { disposition = "attachment" }
+	if disposition == "" {
+		disposition = "attachment"
+	}
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.Header().Set("Content-Disposition", disposition)
 	http.ServeContent(w, r, "", entry.Added, bytes.NewReader(raw))
@@ -581,7 +700,7 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 		if err = validateQueuePrompt(candidate); err != nil {
 			return nil, 0, err
 		}
-		staged, stageErr := queueStage(s, raw)
+		staged, stageErr := queueStageExisting(s, raw, entry)
 		if stageErr != nil {
 			return nil, 0, stageErr
 		}
@@ -667,26 +786,4 @@ func (e *engine) queueDelete(w http.ResponseWriter, r *http.Request, id string) 
 	}
 	queueSetTag(w, q)
 	return queueView(s, q), 0, nil
-}
-func (e *engine) queueImportAPI(w http.ResponseWriter, r *http.Request, _ string) (any, int, error) {
-	var input struct {
-		Source string `json:"source"`
-	}
-	if err := readScheduleBody(w, r, &input); err != nil {
-		return nil, 0, err
-	}
-	added, _, err := e.queueImport(input.Source, "import", "api", time.Now())
-	if err != nil {
-		return nil, 0, err
-	}
-	e.mu.Lock()
-	q, s := cloneQueue(e.queue), e.s
-	e.mu.Unlock()
-	views := make([]queueEntryView, 0, len(added))
-	for _, entry := range added {
-		view, _ := queueEntryViewOf(s, q, entry.ID)
-		views = append(views, view)
-	}
-	queueSetTag(w, q)
-	return map[string]any{"entries": views, "queue": queueView(s, q)}, 0, nil
 }

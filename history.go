@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -40,27 +41,29 @@ const (
 // archive keeps. The lock gives everything but Prompt, Bytes and Title, which
 // come from the copy afterwards (historyFill).
 type pastPrompt struct {
-	Run         string       `json:"run"`
-	Step        string       `json:"step"`
-	Chain       string       `json:"chain"`
-	Slug        string       `json:"slug"`
-	Trigger     string       `json:"trigger"`
-	Schedule    string       `json:"schedule"`
-	Source      string       `json:"source"`
-	RerunOf     *rerunOf     `json:"rerun_of"`
-	Status      string       `json:"status"`
-	Attempts    int          `json:"attempts"`
-	Started     *time.Time   `json:"started"`
-	Finished    *time.Time   `json:"finished"`
-	RunFinished *time.Time   `json:"run_finished"`
-	Prompt      string       `json:"prompt"` // kept, or missing when the file is not there
-	RemovesAt   *time.Time   `json:"removes_at"`
-	Title       string       `json:"title"`
-	Bytes       int64        `json:"bytes"`
-	Report      string       `json:"report"`
-	Page        bool         `json:"page"`
-	Output      *outputState `json:"output"`
-	Links       pastLinks    `json:"links"`
+	Run         string         `json:"run"`
+	Step        string         `json:"step"`
+	Chain       string         `json:"chain"`
+	Slug        string         `json:"slug"`
+	Trigger     string         `json:"trigger"`
+	Schedule    string         `json:"schedule"`
+	Source      string         `json:"source"`
+	RerunOf     *rerunOf       `json:"rerun_of"`
+	Status      string         `json:"status"`
+	Attempts    int            `json:"attempts"`
+	Started     *time.Time     `json:"started"`
+	Finished    *time.Time     `json:"finished"`
+	RunFinished *time.Time     `json:"run_finished"`
+	Prompt      string         `json:"prompt"` // kept, or missing when the file is not there
+	RemovesAt   *time.Time     `json:"removes_at"`
+	Title       string         `json:"title"`
+	Bytes       int64          `json:"bytes"`
+	Report      string         `json:"report"`
+	Page        bool           `json:"page"`
+	Output      *outputState   `json:"output"`
+	Publish     *publishState  `json:"publish,omitempty"`
+	Links       pastLinks      `json:"links"`
+	Files       *filesManifest `json:"files,omitempty"`
 }
 
 // pastLinks are the pages of an entry, with server.base_path in front.
@@ -174,10 +177,17 @@ var openArchived = historyOpen
 // historyOpen opens the copy of a step. It needs no lock. A copy that is not
 // there, or is a link or a folder, is 410 prompt_missing.
 func historyOpen(s *settings, runID, stepName string) (*os.File, fs.FileInfo, error) {
-	path, err := regularFile(s.folder("archive"), runID, stepName)
+	if !safeName(runID) || !safeName(stepName) {
+		return nil, nil, errRefused
+	}
+	path, err := filesResolve(s.folder("archive"), runID+"/"+stepName)
+	var issue *filesError
+	if errors.As(err, &issue) {
+		err = errRefused
+	}
 	var f *os.File
 	if err == nil {
-		f, err = os.Open(path)
+		f, err = os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	}
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errRefused) {
 		return nil, nil, newScheduleError(http.StatusGone, "prompt_missing", fmt.Sprintf("The copy of %s is not in the archive of run %s.", stepName, runID))
@@ -190,7 +200,24 @@ func historyOpen(s *settings, runID, stepName string) (*os.File, fs.FileInfo, er
 		f.Close()
 		return nil, nil, err
 	}
+	if !info.Mode().IsRegular() {
+		f.Close()
+		return nil, nil, newScheduleError(http.StatusGone, "prompt_missing", "The archived prompt is not a regular file.")
+	}
 	return f, info, nil
+}
+
+// The run and its hidden container must be real directories too, even when
+// the step itself looks like a directory through a replaced parent.
+func archivedFilesDir(s *settings, run, step string) (string, error) {
+	if !safeName(run) || !safeName(step) {
+		return "", &filesError{Why: "bad_name", Path: step}
+	}
+	path, err := filesResolve(s.folder("archive"), run+"/.files/"+step)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", &filesError{Why: "unreadable", Path: step}
+	}
+	return path, err
 }
 
 // historyCopy reads the copy of a step, all of it, or its first limit bytes
@@ -229,7 +256,7 @@ func historyView(s *settings, r *run, st *step, since time.Time, known bool) pas
 	entry := pastPrompt{
 		Run: r.ID, Step: st.Name, Chain: st.Chain, Slug: st.Slug, Trigger: r.Trigger, Source: st.Source, RerunOf: st.RerunOf,
 		Status: st.Status, Attempts: st.Attempts, Started: optionalTime(st.Started), Finished: optionalTime(st.Finished),
-		RunFinished: optionalTime(r.Finished), Report: st.Report, Page: st.Page, Output: st.Output, Links: historyLinks(s, r, st),
+		RunFinished: optionalTime(r.Finished), Report: st.Report, Page: st.Page, Output: st.Output, Publish: st.Publish, Links: historyLinks(s, r, st), Files: st.Files,
 	}
 	if r.Origin != nil {
 		entry.Schedule = r.Origin.ScheduleID

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 )
@@ -36,10 +37,25 @@ func transition(r *run, p *step, c change, at time.Time) bool {
 		return false
 	}
 	if c.event != nil {
-		events.emitFrom(1, c.event, where{Run: r.ID, Step: p.Name}, c.message, c.fields)
+		events.emitFrom(1, c.event, where{Run: r.ID, Step: p.Name}, c.message, withSource(c.fields, p.Source))
 	}
 	return true
 }
+
+// withSource adds the ID of the source a step came from to the data of its
+// record. A step of the default source has the data as it is.
+func withSource(data fields, source string) fields {
+	if source == "" || source == defaultSourceID {
+		return data
+	}
+	with := maps.Clone(data)
+	if with == nil {
+		with = fields{}
+	}
+	with["source"] = source
+	return with
+}
+
 func (e *engine) dispatch(now time.Time) {
 	if e.fault != nil {
 		return
@@ -60,6 +76,7 @@ func (e *engine) dispatch(now time.Time) {
 			}
 		}
 	}
+	e.dispatchPublish(now)
 	e.dispatchInbox(now)
 	if e.recurring != nil {
 		e.recurring.dispatch(now)

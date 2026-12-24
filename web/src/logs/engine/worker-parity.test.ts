@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import vm from 'node:vm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { sqlOf, viewOf } from './parts';
 import { createWorkerEngine, type SQLModule } from './worker-engine';
 import type { WorkerAction, WorkerInput } from './types';
 
@@ -42,6 +43,21 @@ async function legacyHarness(initSqlJs: InitSqlJs, wasm: Uint8Array) {
   });
 }
 
+// The legacy worker knows no sources. Its rows and counts must stay the same but for that one addition.
+function withoutSource(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutSource);
+  if (!value || typeof value !== 'object') return value;
+  const { source, sources, ...rest } = value as Record<string, unknown>;
+  expect(source ?? null).toBeNull();
+  expect(sources ?? {}).toEqual({});
+  return rest;
+}
+
+async function sqlite(): Promise<SQLModule> {
+  const wasm = readFileSync(resolve(process.cwd(), 'vendor/sqljs-1.17.0/sql-wasm.wasm'));
+  return sqlInitializer()({ wasmBinary: wasm, useOldExtensionFunctions: false });
+}
+
 describe('worker parity on the Logs fixture', () => {
   let oldAction: Awaited<ReturnType<typeof legacyHarness>>;
   let action: (name: WorkerAction, input?: WorkerInput) => Promise<unknown>;
@@ -76,7 +92,7 @@ describe('worker parity on the Logs fixture', () => {
     const filter = { where: "level in ('error', 'warn')", sql: '' };
     expect(await action('view', filter)).toEqual(await oldAction('view', filter));
     for (const [name, input] of [['page', { from: 0, count: 15 }], ['place', { id: 7 }], ['row', { id: 7 }], ['counts', filter]] as const) {
-      expect(await action(name, input)).toEqual(await oldAction(name, input));
+      expect(withoutSource(await action(name, input))).toEqual(await oldAction(name, input));
     }
     expect(await action('memory')).toEqual(expect.any(Number));
   });
@@ -90,5 +106,45 @@ describe('worker parity on the Logs fixture', () => {
       expect({ rows: current.rows, complete: current.complete, text: await current.blob.text() })
         .toEqual({ rows: previous.rows, complete: previous.complete, text: await previous.blob.text() });
     }
+  });
+});
+
+describe('the source column', () => {
+  const line = (event: string, data: Record<string, unknown> | undefined, n: number) =>
+    JSON.stringify({ ref: `a:x:${n}`, ts: n * 1000, event, level: 'info', message: event, data });
+  const lines = [
+    line('source.collected', { source: 'team' }, 1), line('step.started', { source: 'lab' }, 2), line('prompt.saved', { source: 'team' }, 3),
+    line('queue.added', { source: 'default' }, 4), line('settings.key_removed', { source: 'environment' }, 5), line('run.started', { source: 'team' }, 6),
+    line('step.done', {}, 7), line('step.done', undefined, 8), line('step.failed', { source: '' }, 9), line('prompt.kept', { source: 7 }, 10)
+  ];
+
+  async function filled(text: string) {
+    const { act } = createWorkerEngine(await sqlite());
+    await act('open', { zone: 'UTC', events: [] });
+    await act('insert', { blob: new Blob([text]) });
+    return act;
+  }
+
+  it('takes the ID from the fields of source, step, prompt and queue rows only', async () => {
+    const act = await filled(lines.join('\n') + '\n');
+    expect(await act('query', { sql: 'select event, source from logs order by ts', limit: 20 })).toMatchObject({ rows: [
+      ['source.collected', 'team'], ['step.started', 'lab'], ['prompt.saved', 'team'], ['queue.added', 'default'],
+      ['settings.key_removed', null], ['run.started', null], ['step.done', null], ['step.done', null], ['step.failed', null], ['prompt.kept', null]
+    ] });
+    expect(await act('row', { id: 1 })).toMatchObject({ source: 'team', data: { source: 'team' } });
+  });
+
+  it('counts the sources and goes on counting when rows arrive', async () => {
+    const act = await filled(lines.join('\n') + '\n');
+    expect(await act('counts', { where: '1', sql: '' })).toMatchObject({ sources: { team: 2, lab: 1, default: 1 } });
+    await act('insert', { blob: new Blob([line('source.published', { source: 'bucket' }, 11) + '\n']) });
+    expect(await act('counts', { where: '1', sql: '' })).toMatchObject({ sources: { team: 2, lab: 1, default: 1, bucket: 1 } });
+  });
+
+  it('filters by source together with the other filters, in the list and as SQL', async () => {
+    const act = await filled(lines.join('\n') + '\n');
+    const filter = { source: 'team', events: ['prompt.saved', 'step.started'] };
+    expect(await act('view', viewOf(filter))).toEqual({ count: 1 });
+    expect(await act('query', { sql: sqlOf(filter), limit: 20 })).toMatchObject({ rows: [expect.arrayContaining(['prompt.saved'])] });
   });
 });

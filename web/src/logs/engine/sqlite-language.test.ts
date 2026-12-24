@@ -48,6 +48,7 @@ describe('SQLite language', () => {
     const suggestions = provider.provideCompletionItems(model('select ') as never, { lineNumber: 1, column: 8 } as never).suggestions;
     expect(suggestions.some(item => item.label === 'session')).toBe(true);
     expect(suggestions.find(item => item.label === 'session')?.documentation).toContain('agent session');
+    expect(suggestions.find(item => item.label === 'source')?.documentation).toContain('source');
     expect(api.editor.defineTheme).toHaveBeenCalledWith('nightagent', expect.objectContaining({
       rules: expect.arrayContaining([expect.objectContaining({ token: 'identifier.quoted' }), expect.objectContaining({ token: 'variable' })]),
       colors: expect.objectContaining({ 'editorLineNumber.foreground': '#5A6090', 'editor.selectionBackground': '#3A416C' })

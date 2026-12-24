@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -63,7 +65,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		}
 		break
 	}
-	in := attemptInput{session: session, chain: p.Chain, digest: p.Digest, options: p.Options, parents: parents, lanes: lanes, at: now, cancel: stop}
+	in := attemptInput{session: session, chain: p.Chain, digest: p.Digest, source: p.Source, options: p.Options, files: p.Files, parents: parents, lanes: lanes, at: now, cancel: stop}
 	s := e.s
 	e.tasks.Add(1)
 	go func() {
@@ -77,12 +79,13 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 
 // attemptInput is what an attempt takes from its step under the lock.
 type attemptInput struct {
-	session, chain, digest string
-	options                overrides
-	parents                []string
-	lanes                  map[string]string
-	at                     time.Time
-	cancel                 context.CancelCauseFunc
+	session, chain, digest, source string
+	options                        overrides
+	files                          *filesManifest
+	parents                        []string
+	lanes                          map[string]string
+	at                             time.Time
+	cancel                         context.CancelCauseFunc
 }
 
 var makeJoinNote = joinNote
@@ -94,6 +97,7 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	if err != nil {
 		return outcome{err: err}, end
 	}
+	steps.source = in.source
 	defer func() {
 		steps.close()
 		end.cut, end.limitMB = steps.cut, s.integer("logs", "step_max_mb")
@@ -102,8 +106,18 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	if err != nil {
 		return outcome{err: err}, end
 	}
+	if input.FilesPath, err = availablePromptFiles(s, j, in.files); err != nil {
+		return outcome{err: err}, end
+	}
+	if input.FilesPath != "" {
+		defer func() { _ = removeAttemptFiles(input.FilesPath) }()
+	}
+	input.ContextPath = availableContext(s)
 	if in.session == "" {
 		if input.Preamble, err = joinPreamble(s, j, in); err != nil {
+			return outcome{err: err}, end
+		}
+		if input.Preamble, err = filesPreamble(s, input, input.Preamble); err != nil {
 			return outcome{err: err}, end
 		}
 	}
@@ -114,11 +128,65 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	ctx, stop := context.WithTimeout(ctx, timeout)
 	defer stop()
 	steps.write(fmt.Sprintf("[NightAgent] attempt at %s (resuming: %t)", in.at.Format(time.RFC3339), in.session != ""))
-	o = e.runHarness(ctx, s, j, input, in, append(os.Environ(), stepEnv(s, j)...), stepWorkdir(s, in.options), steps.write)
+	env := slices.DeleteFunc(os.Environ(), func(v string) bool {
+		return strings.HasPrefix(v, "NIGHTAGENT_FILES_DIR=") || strings.HasPrefix(v, "NIGHTAGENT_CONTEXT_DIR=")
+	})
+	env = append(env, stepEnv(s, j, input.FilesPath, input.ContextPath)...)
+	o = e.runHarness(ctx, s, j, input, in, env, stepWorkdir(s, in.options), steps.write)
 	if o.err != nil {
 		steps.write("[NightAgent] " + o.err.Error())
 	}
 	return o, end
+}
+
+// availablePromptFiles gives the harness its own copy of the files of a step
+// whose run copied them, never the archived folder: a harness may edit the
+// folders it is given. The copy is made again before each attempt, at the same
+// path so that a resumed session finds it, and must match the recorded
+// manifest byte for byte; otherwise the attempt fails before the harness
+// starts. The attempt removes it when it ends.
+func availablePromptFiles(s *settings, j job, manifest *filesManifest) (string, error) {
+	if manifest == nil {
+		return "", nil
+	}
+	work, err := filepath.Abs(filepath.Join(s.folder("results"), j.run, ".state", "files", j.step))
+	if err == nil {
+		err = removeAttemptFiles(work)
+	}
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(work), 0750)
+	}
+	var archived string
+	if err == nil {
+		archived, err = archivedFilesDir(s, j.run, j.step)
+	}
+	var copied *filesManifest
+	if err == nil {
+		// The copy can hold no more than the manifest says, whatever the limits are now.
+		copied, err = filesWalk(archived, work, filesLimits{MaxCount: manifest.Count, MaxBytes: manifest.Bytes})
+	}
+	if err == nil && !sameFilesManifest(copied, manifest) {
+		err = errors.Join(errors.New("the files do not match their manifest"), removeAttemptFiles(work))
+	}
+	if err != nil {
+		return "", fmt.Errorf("the archived files of this step cannot be used: %w", err)
+	}
+	return work, nil
+}
+
+// removeAttemptFiles removes the copy an attempt had, also when the harness
+// made folders in it read-only. Links are removed, never followed.
+func removeAttemptFiles(path string) error {
+	if os.RemoveAll(path) == nil {
+		return nil
+	}
+	_ = filepath.WalkDir(path, func(name string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			_ = os.Chmod(name, 0750)
+		}
+		return nil
+	})
+	return os.RemoveAll(path)
 }
 
 // joinPreamble is the join note of a new session of a join, and "" for any
@@ -141,7 +209,7 @@ func stepWorkdir(s *settings, o overrides) string {
 
 // archivedPrompt reads the prompt of the step from the archive of its run.
 func archivedPrompt(s *settings, j job, in attemptInput) (prompt, error) {
-	raw, err := os.ReadFile(filepath.Join(s.folder("archive"), j.run, j.step))
+	raw, _, err := historyCopy(s, j.run, j.step, 0)
 	if err == nil && in.digest != "" && digest(raw) != in.digest {
 		err = errors.New("the archived prompt changed after this run was created")
 	}
@@ -177,14 +245,17 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 	o := run(in.session)
 	if in.session != "" && isLostSession(s, o) {
 		write("[NightAgent] Previous session is unavailable. Starting fresh.")
-		events.emit(stepSessionLost, where{Run: j.run, Step: j.step}, outputName(j.step, "")+" lost its saved session and starts over", fields{"harness": harnessName(s), "err": attemptError(o)})
+		events.emit(stepSessionLost, where{Run: j.run, Step: j.step}, outputName(j.step, "")+" lost its saved session and starts over", withSource(fields{"harness": harnessName(s), "err": attemptError(o)}, in.source))
 		save("")
 		// The fresh session of a join must be given its parents' answers too.
 		preamble, err := joinPreamble(s, j, in)
 		if err != nil {
 			return outcome{err: err}
 		}
-		input.Preamble = preamble
+		input.Preamble, err = filesPreamble(s, input, preamble)
+		if err != nil {
+			return outcome{err: err}
+		}
 		o = run("")
 	}
 	return o

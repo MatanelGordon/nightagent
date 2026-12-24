@@ -66,6 +66,8 @@ Write prompts on the Prompts page, or copy one into the inbox as the container's
 docker compose exec -T nightagent sh -c 'cat > /share/inbox/1a-plan.md' < 1a-plan.md
 ```
 
+The volume `config` holds `nightagent.yaml`, with your sources and their keys. It survives a restart and a new image, but not `docker compose down -v` or a rebuilt Docker host. To keep it on other storage, see [Keep your sources when the VM is rebuilt](SOURCES.md#docker).
+
 The share is a named volume, so it works without any permission setup. To drop prompts into a folder on the Docker host instead, mount it with `./share:/share` and give user 10001 write access to it.
 
 Without Compose, the same container is:
@@ -116,6 +118,8 @@ In `docker-compose.yml`, put the same lists in `NIGHTAGENT_HARNESS_COMMAND`, `NI
 NightAgent names a harness after its executable, which is now `nightagent-ssh` for all of them. If you switch from Claude Code to Codex while a step waits, the new harness is first asked for the old session and starts a new one when it has none.
 
 ## How files come back
+
+Prompt files and `folders.context` stay on the NightAgent machine. Their `NIGHTAGENT_FILES_DIR` and `NIGHTAGENT_CONTEXT_DIR` values therefore name local paths that the remote harness cannot open, and `nightagent-ssh` does not copy those folders in this release. The Docker configuration intentionally sets no `harness.dir_args`. Put reference material on the remote machine and name its remote path in the prompt when the harness needs it.
 
 NightAgent tells the harness which run and step it serves in `NIGHTAGENT_RUN_ID`, `NIGHTAGENT_STEP` and `NIGHTAGENT_RESULTS_DIR`. The wrapper uses them like this:
 

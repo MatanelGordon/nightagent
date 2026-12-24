@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -18,18 +19,21 @@ const queueMaxEntries = 1000
 var queueIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 type queueEntry struct {
-	ID      string    `json:"id"`
-	Name    string    `json:"name"`
-	Chain   string    `json:"chain"`
-	Title   string    `json:"title,omitempty"`
-	After   []string  `json:"after,omitempty"`
-	Digest  string    `json:"digest"`
-	Bytes   int64     `json:"bytes"`
-	Added   time.Time `json:"added"`
-	From    string    `json:"from"`
-	Source  string    `json:"source,omitempty"`
-	File    string    `json:"file,omitempty"`
-	RerunOf *rerunOf  `json:"rerun_of,omitempty"`
+	ID      string         `json:"id"`
+	Name    string         `json:"name"`
+	Chain   string         `json:"chain"`
+	Title   string         `json:"title,omitempty"`
+	After   []string       `json:"after,omitempty"`
+	Digest  string         `json:"digest"`
+	Bytes   int64          `json:"bytes"`
+	Added   time.Time      `json:"added"`
+	From    string         `json:"from"`
+	Source  string         `json:"source,omitempty"`
+	File    string         `json:"file,omitempty"`
+	RerunOf *rerunOf       `json:"rerun_of,omitempty"`
+	Files   *filesManifest `json:"files,omitempty"`
+	// Detached keeps the answers local, because the source was removed.
+	Detached bool `json:"detached,omitempty"`
 }
 
 type queueState struct {
@@ -81,6 +85,10 @@ func cloneQueue(q *queueState) *queueState {
 			again := *next.Entries[i].RerunOf
 			next.Entries[i].RerunOf = &again
 		}
+		if next.Entries[i].Files != nil {
+			manifest := *next.Entries[i].Files
+			next.Entries[i].Files = &manifest
+		}
 	}
 	return &next
 }
@@ -108,6 +116,14 @@ func queueCheck(q *queueState) error {
 			return fmt.Errorf("entry id %s has an invalid or duplicate name %q", entry.ID, entry.Name)
 		}
 		names[foldedName(entry.Name)] = true
+		if entry.File != "" && !safeName(entry.File) {
+			return fmt.Errorf("entry %s has an invalid source name", entry.ID)
+		}
+		if m := entry.Files; m != nil {
+			if sum, err := hex.DecodeString(m.Digest); err != nil || len(sum) != sha256.Size || m.Count < 1 || m.Count > 10000 || m.Bytes < 0 || m.Bytes > 1024<<20 {
+				return fmt.Errorf("entry %s has an invalid files manifest", entry.ID)
+			}
+		}
 		if !chains[entry.Chain] {
 			return fmt.Errorf("entry %s has unknown chain %q", entry.ID, entry.Chain)
 		}
@@ -348,4 +364,55 @@ func newQueueRevision() string {
 		panic(err)
 	}
 	return hex.EncodeToString(b[:])
+}
+
+type queueEntryView struct {
+	queueEntry
+	Label string            `json:"label"`
+	Last  bool              `json:"last"`
+	Links map[string]string `json:"links"`
+}
+type queueChainView struct {
+	ID      string   `json:"id"`
+	Entries []string `json:"entries"`
+}
+type queueListView struct {
+	Revision string           `json:"revision"`
+	Chains   []queueChainView `json:"chains"`
+	Entries  []queueEntryView `json:"entries"`
+	ByName   map[string]any   `json:"by_name"`
+	Issue    any              `json:"issue"`
+}
+
+func queueEntryViews(s *settings, q *queueState) []queueEntryView {
+	labels, last := queueLabels(q), queueLast(q)
+	base, views := s.str("server", "base_path"), make([]queueEntryView, 0, len(q.Entries))
+	for _, entry := range q.Entries {
+		views = append(views, queueEntryView{entry, labels[entry.ID], last[entry.ID], map[string]string{"raw": base + "/api/queue/" + entry.ID + "/raw"}})
+	}
+	return views
+}
+func queueEntryViewOf(s *settings, q *queueState, id string) (queueEntryView, bool) {
+	for _, view := range queueEntryViews(s, q) {
+		if view.ID == id {
+			return view, true
+		}
+	}
+	return queueEntryView{}, false
+}
+func queueView(s *settings, q *queueState) queueListView {
+	chains := make([]queueChainView, 0, len(q.Chains))
+	for _, chain := range q.Chains {
+		view := queueChainView{ID: chain, Entries: []string{}}
+		for _, entry := range q.Entries {
+			if entry.Chain == chain {
+				view.Entries = append(view.Entries, entry.ID)
+			}
+		}
+		chains = append(chains, view)
+	}
+	return queueListView{
+		Revision: q.Revision, Chains: chains, Entries: queueEntryViews(s, q),
+		ByName: map[string]any{"source": "", "waiting": waitingPromptCount(s.folder("inbox"))}, Issue: nil,
+	}
 }

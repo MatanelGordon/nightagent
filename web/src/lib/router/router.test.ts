@@ -23,6 +23,7 @@ describe('parseHash', () => {
     ['#schedules/release-watch', 'schedule', 'Schedule'],
     ['#schedules/release-watch/edit', 'schedule-edit', 'Edit schedule'],
     ['#settings', 'settings', 'Settings'],
+    ['#settings/sources', 'settings', 'Settings'],
     ['#logs', 'logs', 'Logs'],
     ['#logs/run/2026-12-21_2239', 'logs-run', 'Logs'],
     ['#logs/step/run/1a-budget.md', 'logs-step', 'Logs']
@@ -44,6 +45,12 @@ describe('parseHash', () => {
     ['#prompts/add/history/2026-12-21_2239/1a.md,2a.md', { tab: 'add', run: '2026-12-21_2239', steps: '1a.md,2a.md' }]
   ])('maps %s to the Prompts page with %o', (hash, params) => {
     expect(parseHash(hash)).toMatchObject({ id: 'prompts', section: 'prompts', unknown: false, params });
+  });
+
+  it('names the section of Settings › Sources, and no other', () => {
+    expect(parseHash('#settings').params).toEqual({});
+    expect(parseHash('#settings/sources')).toMatchObject({ section: 'settings', params: { section: 'sources' } });
+    expect(parseHash('#settings/nope')).toMatchObject({ id: 'tonight', unknown: true });
   });
 
   it('sends an unknown Prompts tab to Tonight', () => {

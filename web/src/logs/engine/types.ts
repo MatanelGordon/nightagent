@@ -20,6 +20,7 @@ export type LogFilter = {
   step?: string;
   session?: string;
   schedule?: string;
+  source?: string;
   from?: TimeValue;
   to?: TimeValue;
   text?: string;
@@ -68,6 +69,7 @@ export type LogRow = Record<string, unknown> & {
   ref: string;
   data: unknown;
   session?: string | null;
+  source?: string | null;
 };
 
 export type QueryResult = { columns: string[]; rows: unknown[][]; more: boolean; ms: number };
@@ -76,6 +78,7 @@ export type CountsResult = {
   events: Record<string, number>;
   runs: Record<string, number>;
   steps: Record<string, number>;
+  sources: Record<string, number>;
   total: number;
 };
 export type ExportResult = { blob: Blob; rows: number; complete: boolean };

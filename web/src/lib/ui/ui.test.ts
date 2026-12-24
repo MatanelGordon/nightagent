@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import Button from './Button.svelte';
 import Chip from './Chip.svelte';
 import CommandPalette from './CommandPalette.svelte';
+import Dialog from './Dialog.svelte';
 import Drawer from './Drawer.svelte';
 import Empty from './Empty.svelte';
 import Field from './Field.svelte';
@@ -18,6 +19,7 @@ import Popover from './Popover.svelte';
 import Segmented from './Segmented.svelte';
 import Sheet from './Sheet.svelte';
 import Status from './Status.svelte';
+import Switch from './Switch.svelte';
 import Table from './Table.svelte';
 import Tabs from './Tabs.svelte';
 import TimeZone from './TimeZone.svelte';
@@ -40,6 +42,42 @@ describe('shared UI', () => {
     render(IconButton, { label: 'Search', icon: 'search', onclick: action });
     await userEvent.setup().click(screen.getByRole('button', { name: 'Search' }));
     expect(action).toHaveBeenCalledOnce();
+  });
+
+  it('Switch offers the other state and names what locks it', async () => {
+    const change = vi.fn();
+    const view = render(Switch, { label: 'Read only', checked: true, onchange: change });
+    await userEvent.setup().click(screen.getByRole('switch', { name: 'Read only' }));
+    expect(change).toHaveBeenCalledWith(false);
+    await view.rerender({ disabled: true, title: 'Set by VARIABLE' });
+    expect(screen.getByRole('switch')).toBeDisabled();
+    expect(screen.getByRole('switch')).toHaveAttribute('title', 'Set by VARIABLE');
+  });
+
+  it('Dialog takes the focus and gives it back; the one on top alone answers Escape', async () => {
+    const user = userEvent.setup();
+    const closeFirst = vi.fn(), closeSecond = vi.fn(), closePalette = vi.fn();
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    const first = render(Dialog, { title: 'First?', onclose: closeFirst });
+    expect(screen.getByRole('alertdialog', { name: 'First?' })).toHaveFocus();
+    const second = render(Dialog, { title: 'Second?', onclose: closeSecond });
+    await user.keyboard('{Escape}');
+    expect(closeSecond).toHaveBeenCalledOnce();
+    second.unmount();
+    await waitFor(() => expect(screen.getByRole('alertdialog', { name: 'First?' })).toHaveFocus());
+    const palette = render(CommandPalette, { open: true, items: [], onclose: closePalette });
+    await waitFor(() => expect(screen.getByRole('combobox')).toHaveFocus());
+    await user.keyboard('{Escape}');
+    expect(closePalette).toHaveBeenCalledOnce();
+    expect(closeFirst).not.toHaveBeenCalled();
+    palette.unmount();
+    await user.keyboard('{Escape}');
+    expect(closeFirst).toHaveBeenCalledOnce();
+    first.unmount();
+    await waitFor(() => expect(opener).toHaveFocus());
+    opener.remove();
   });
 
   it('Icon is decorative unless it is given a label', async () => {

@@ -85,19 +85,20 @@ The yellow lines above the list also say when NightAgent cannot write its log, s
 
 ### The list
 
-The list scrolls without pages, newest first. Each row has the time, the level, the event, the step and the message, then its most useful fields as `name=value`. A time with `≈` in front is estimated: its session line has no time of its own, because it was written before NightAgent kept times, or the `.times` file is missing.
+The list scrolls without pages, newest first. Each row has the time, the level, the event, the step and the message, then its most useful fields as `name=value`. When a row belongs to a [prompt source](SOURCES.md) other than the built-in one, the list also has a **Source** column. A time with `≈` in front is estimated: its session line has no time of its own, because it was written before NightAgent kept times, or the `.times` file is missing.
 
-Above the list are a text search, the chip **Problems** (errors and warnings), a chip for each level with its count, a menu of events with their counts and meanings, and menus of runs and steps. **Show as SQL** applies text that is still waiting for the search delay, then opens the SQL tab with the query behind the same filters. **Clear filters** shows everything again.
+Above the list are a text search, the chip **Problems** (errors and warnings), a chip for each level with its count, a menu of events with their counts and meanings, and menus of runs and steps. A **Source** menu appears when a loaded row names a source. **Show as SQL** applies text that is still waiting for the search delay, then opens the SQL tab with the query behind the same filters. **Clear filters** shows everything again.
 
 Click a row, or press Enter on it, for its details. Up and Down move through the rows, Home and End go to the ends, and Escape closes the details and returns to the row.
 
 ### Details
 
-The details show what the event means, every field with its value, and what to do next about a warning or an error. A failed tool call names the command it belongs to. Under them, one group narrows the list to this row: **Event**, **Run**, **Step** and **±2 min**. A narrowing in force shows as pressed, and pressing it again lifts it. Then come the actions for the row itself:
+The details show what the event means, every field with its value, and what to do next about a warning or an error. A failed tool call names the command it belongs to. Under them, one group narrows the list to this row: **Event**, **Run**, **Step**, **±2 min** and, when the row names one, **Only this source**. A narrowing in force shows as pressed, and pressing it again lifts it. Then come the actions for the row itself:
 
 | Control | What it does |
 | --- | --- |
 | **Event**, **Run**, **Step** | Only the rows of this event, run or step. |
+| **Only this source** | Only the rows of this prompt source. |
 | **±2 min** | All rows from two minutes before to two minutes after the row. |
 | **Failed commands of this step** | On `step.failed`, `step.retrying` and `step.waiting`. Adds the step's session if it is not loaded, and shows only the commands that failed in it. If none failed, it says so and shows the last 20 rows of the session. If the session was removed or cut, it says when and why. |
 | **Full text**, **Raw line** | For a session row: the whole readable text of the row, or the line as the harness printed it, with known secrets hidden. |
@@ -137,7 +138,7 @@ Only `select`, `with` and `explain` work, and the database is read-only. A query
 ### The tables
 
 ```sql
-logs(id, ts, time, level, event, area, run, step, session, schedule, message, src, repeats, data, exact, bytes, ref)
+logs(id, ts, time, level, event, area, run, step, session, schedule, message, src, repeats, data, exact, bytes, ref, source)
 runs(run, schedule, started, finished, paused, steps, done, failed, other)
 steps(run, step, chain, status, attempts, waits, started, finished, harness, branch, report, note, session)
 events(name, level, area, meaning, hint, fields)
@@ -145,6 +146,7 @@ events(name, level, area, meaning, hint, fields)
 
 - `logs` has one row per record and per session row. `id` is the number of the row in this load, as the chat names it (`#1204`). `ts` is the time in Unix milliseconds, and `time` the same time as text in the browser's saved display zone, such as `2026-12-18 21:04:05.123`. `area` is the part of the event before the dot.
 - `session` is the agent session that wrote the row, as its harness names it, and NULL on NightAgent's own records. An attempt has one, or two when its saved session was lost and the rest of it started fresh, see [Sessions of the rows](#sessions-of-the-rows). `steps.session` is something else: whether the step's output is `kept`, `cut`, `removed` or `none`.
+- `source` is the ID of the prompt source that the row is about, such as `team`. Only source, step, prompt and queue events have it. It is NULL for steps of the built-in inbox and on rows from before NightAgent recorded it.
 - `data` holds the fields as JSON: `data ->> 'exit_code'`. `repeats` counts the further records that a folded one stands for, so `sum(1 + repeats)` counts them all. `exact` is 0 for an estimated time.
 - `runs` and `steps` hold the runs that overlap the range, as they are now. `steps.session` is `kept`, `cut`, `removed` or `none`, and `note` is the text of the step's last state.
 - `events` is the list of [EVENTS.md](EVENTS.md).

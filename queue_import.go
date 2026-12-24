@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"time"
 )
@@ -18,24 +21,40 @@ func (e *engine) queueImportOnce(now time.Time) {
 		return
 	}
 	if len(e.runs) > 0 {
-		if _, _, err := e.queueImport("", "upgrade", "upgrade", now); err != nil {
+		if _, _, err := e.queueImport(context.Background(), "", "upgrade", "upgrade", now); err != nil {
 			return
 		}
 	}
 	_ = atomic(marker, []byte(now.UTC().Format(time.RFC3339)), 0600)
 }
 
-func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added []queueEntry, left []string, err error) {
-	if sourceID != "" {
-		return nil, nil, newScheduleError(http.StatusNotFound, "not_found", "This source does not exist.")
-	}
+// queueImport copies the waiting prompts of a source into the queue. The caller
+// does not hold e.mu: a remote source is read and copied within ctx.
+func (e *engine) queueImport(ctx context.Context, sourceID, from, why string, now time.Time) (added []queueEntry, left []string, err error) {
+	sourceID = canonicalWaitingSource(sourceID)
+	ran, end := e.scheduleWaiting()
+	defer end()
 	e.mu.Lock()
 	s := e.s
 	e.mu.Unlock()
-	items, err := e.scanWaitingPrompts(s)
+	var items []prompt
+	var read map[string]fs.FileInfo
+	var src source
+	if sourceID == "" {
+		items, read, err = e.scanWaitingPrompts(s)
+	} else {
+		_, src, err = e.waitingSource(sourceID)
+		if err == nil {
+			items, err = scanSourcePrompts(ctx, s, src)
+		}
+		if err != nil {
+			return nil, nil, queueSourceError(waitingSourceError(ctx, err))
+		}
+	}
 	if err != nil {
 		return nil, nil, err
 	}
+	queueSourceRead()
 	badChains := map[string]bool{}
 	for _, item := range items {
 		// By name runs a longer name than the queue keeps, so such a file stays waiting.
@@ -69,7 +88,6 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 		return nil, left, issue
 	}
 
-	defer e.queueStagingBegin()()
 	for {
 		e.mu.Lock()
 		if e.queueFault != nil {
@@ -112,14 +130,31 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 		}
 		staged := map[string]string{}
 		for i, entry := range entries {
-			staged[entry.ID], err = queueStage(s, pending[i].Raw)
+			var manifest *filesManifest
+			if src == nil {
+				staged[entry.ID], manifest, err = queueStageFiles(s, pending[i].Raw, pending[i].FilesDir, limitsOf(s))
+			} else {
+				candidate := queueCandidate{raw: pending[i].Raw, file: pending[i].File, files: src}
+				staged[entry.ID], manifest, err = queueStageSource(ctx, s, candidate, false)
+			}
 			if err != nil {
 				for _, path := range staged {
 					_ = os.RemoveAll(path)
 				}
-				return nil, left, err
+				var issue *filesError
+				if errors.As(err, &issue) {
+					return nil, left, invalidFiles(entry.Name, entry.Source, err)
+				}
+				return nil, left, queueSourceError(waitingSourceError(ctx, err))
+			}
+			entries[i].Files = manifest
+			for j := range next.Entries {
+				if next.Entries[j].ID == entry.ID {
+					next.Entries[j].Files = manifest
+				}
 			}
 		}
+		queueFilesStaged()
 		e.mu.Lock()
 		if e.queue.Revision != revision {
 			e.mu.Unlock()
@@ -127,6 +162,29 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 				_ = os.RemoveAll(path)
 			}
 			continue
+		}
+		// As for scheduling one waiting file: the prompts and files that were
+		// copied must still be the ones in the inbox when the import commits.
+		sources := make([]queueCandidate, len(pending))
+		for i, item := range pending {
+			sources[i] = queueCandidate{file: item.File, waiting: read[item.Name]}
+		}
+		if src == nil {
+			err = waitingSourcesKept(s.folder("inbox"), sources, entries, limitsOf(s))
+		} else {
+			err = e.queueSourceKept(src)
+		}
+		for i := 0; err == nil && i < len(pending); i++ {
+			if ran(sourceID, pending[i].File, digest(pending[i].Raw)) {
+				err = errJustRan
+			}
+		}
+		if err != nil {
+			e.mu.Unlock()
+			for _, path := range staged {
+				_ = os.RemoveAll(path)
+			}
+			return nil, left, err
 		}
 		err = e.queueCommit(next, staged)
 		e.mu.Unlock()
@@ -141,16 +199,73 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 	}
 }
 
+func scanSourcePrompts(ctx context.Context, s *settings, src source) ([]prompt, error) {
+	ctx, cancel := sourceTimeout(ctx, src.Config().Timeout)
+	defer cancel()
+	entries, err := src.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, err := checkPrompts(s, entries, func(entry sourceEntry) ([]byte, error) {
+		raw, _, err := src.Read(ctx, entry)
+		return raw, err
+	}, src)
+	if err == nil {
+		// A read that was cut off is no issue of its prompt.
+		err = ctx.Err()
+	}
+	return items, err
+}
+
+// queueSourceKept checks under e.mu, just before the queue commit, that the
+// source whose prompts were copied is still configured with this connection.
+// Otherwise its removal has not detached them, and a new source with its ID
+// would get their answers. A nil src is the inbox or no source.
+func (e *engine) queueSourceKept(src source) error {
+	if src == nil {
+		return nil
+	}
+	before := src.Config()
+	if current, ok := e.sourceNamed(before.ID); ok {
+		if now := current.Config(); now.Kind == before.Kind && reflect.DeepEqual(now.Fields, before.Fields) {
+			return nil
+		}
+	}
+	return queueSourceError(errSourceGone)
+}
+
+// detachUnknownSources marks new entries from the history whose source is no
+// longer configured, so that a later source with its ID does not get their
+// answers. A source that is switched off is still known. The caller holds e.mu.
+func (e *engine) detachUnknownSources(build queueBuild) {
+	known := e.currentSources().byID
+	for i := range build.entries {
+		entry := &build.entries[i]
+		if canonicalWaitingSource(entry.Source) == "" || known[entry.Source] != nil {
+			continue
+		}
+		entry.Detached = true
+		for j := range build.next.Entries {
+			if build.next.Entries[j].ID == entry.ID {
+				build.next.Entries[j].Detached = true
+			}
+		}
+	}
+}
+
 // scanWaitingPrompts scans the inbox for an import. It reads each file as a
 // waiting file is read for scheduling: at most 8 MiB, and only while the file
 // stays as it was, so an edit during the import is never copied half done. A
-// file that cannot be read so is an issue of its chain.
-func (e *engine) scanWaitingPrompts(s *settings) ([]prompt, error) {
-	unreadable := map[string]string{}
-	items, err := scanPromptsWith(s, s.folder("inbox"), func(name string) ([]byte, error) {
-		raw, _, err := e.readWaitingPrompt("", name)
+// file that cannot be read so is an issue of its chain. read has each file
+// that was read as it was then.
+func (e *engine) scanWaitingPrompts(s *settings) (items []prompt, read map[string]fs.FileInfo, err error) {
+	unreadable, read := map[string]string{}, map[string]fs.FileInfo{}
+	items, err = scanPromptsWith(s, s.folder("inbox"), func(name string) ([]byte, error) {
+		raw, info, err := e.readWaitingPrompt("", name)
 		if err != nil {
 			unreadable[name] = oneLine(err.Error())
+		} else {
+			read[name] = info
 		}
 		return raw, nil
 	})
@@ -158,8 +273,10 @@ func (e *engine) scanWaitingPrompts(s *settings) ([]prompt, error) {
 		if issue := unreadable[items[i].Name]; issue != "" {
 			items[i].Issue = issue
 		}
+		// Probe even non-directories: a link or special file refuses import.
+		items[i].FilesDir = filepath.Join(s.folder("inbox"), filesFolder(items[i].Name))
 	}
-	return items, err
+	return items, read, err
 }
 
 // noteImported records queue.imported. An empty message says how many were imported.
@@ -176,6 +293,29 @@ func noteImported(why string, added []queueEntry, left []string, message string)
 		message = fmt.Sprintf("%d waiting prompts were imported into %d queue chains", len(added), len(chains))
 	}
 	events.emit(queueImported, where{}, message, data)
+}
+
+func (e *engine) queueImportAPI(w http.ResponseWriter, r *http.Request, _ string) (any, int, error) {
+	var input struct {
+		Source string `json:"source"`
+	}
+	if err := readScheduleBody(w, r, &input); err != nil {
+		return nil, 0, err
+	}
+	added, _, err := e.queueImport(r.Context(), input.Source, "import", "api", time.Now())
+	if err != nil {
+		return nil, 0, err
+	}
+	e.mu.Lock()
+	q, s := cloneQueue(e.queue), e.s
+	e.mu.Unlock()
+	views := make([]queueEntryView, 0, len(added))
+	for _, entry := range added {
+		view, _ := queueEntryViewOf(s, q, entry.ID)
+		views = append(views, view)
+	}
+	queueSetTag(w, q)
+	return map[string]any{"entries": views, "queue": queueView(s, q)}, 0, nil
 }
 
 // queueFromNames is q with items added as by-name chains, or the error of the

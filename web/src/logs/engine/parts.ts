@@ -112,7 +112,7 @@ function conditions(wanted: LogFilter = {}): string[] {
   const list = (values: string[]) => values.map(literal).join(', ');
   if (wanted.levels?.length) parts.push(`level in (${list(wanted.levels)})`);
   if (wanted.events?.length) parts.push(`event in (${list(wanted.events)})`);
-  for (const key of ['run', 'step', 'session', 'schedule'] as const) if (wanted[key]) parts.push(`${key} = ${literal(wanted[key])}`);
+  for (const key of ['run', 'step', 'session', 'schedule', 'source'] as const) if (wanted[key]) parts.push(`${key} = ${literal(wanted[key])}`);
   const from = timeOf(wanted.from);
   const to = timeOf(wanted.to);
   if (Number.isFinite(from)) parts.push(`ts >= ${Math.floor(from)}`);
