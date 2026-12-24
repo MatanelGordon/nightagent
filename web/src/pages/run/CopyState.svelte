@@ -1,0 +1,42 @@
+<script lang="ts">
+  import { copyNow, type Fetcher, type Source } from '../../lib/sources';
+  import { copyView, type CopyKind } from './copy';
+  import type { HistoryStep } from './presentation';
+
+  export let run: string;
+  export let step: HistoryStep;
+  export let sources: Source[] | null;
+  export let fetcher: Fetcher | undefined = undefined;
+  // onchanged reads the run and the sources again; the button stays busy until the new state is on screen.
+  export let onchanged: () => Promise<void> = async () => undefined;
+
+  let busy = false;
+  let problem = '';
+
+  const dots: Record<CopyKind, string> = {
+    none: 'border border-faint', waiting: 'bg-warn', held: 'bg-faint', copying: 'bg-info animate-pulse',
+    copied: 'bg-ok', failed: 'bg-bad', skipped: 'bg-faint'
+  };
+
+  $: view = copyView(step, sources);
+  $: if (view.kind === 'copying' || view.kind === 'copied') problem = '';
+
+  async function copy() {
+    if (busy) return;
+    busy = true;
+    problem = '';
+    try { await copyNow(run, step.name, fetcher); }
+    catch (caught) { problem = caught instanceof Error ? caught.message : String(caught); }
+    // Also after a refusal: it usually means that the state on screen is old.
+    try { await onchanged(); } finally { busy = false; }
+  }
+</script>
+
+<div class="min-w-0">
+  <div class="flex flex-wrap items-center gap-x-2">
+    <span class="st"><i class={`dot ${dots[view.kind]}`} aria-hidden="true"></i>{view.text}</span>
+    {#if view.canCopy}<button type="button" class="btn-quiet relative z-10 text-accent disabled:opacity-60" aria-label={`Copy the answer of ${step.name} now`} disabled={busy} on:click={copy}>{busy ? 'Asking…' : 'Copy now'}</button>{/if}
+  </div>
+  {#if view.detail}<p class="max-w-[60ch] break-words text-[12px] text-faint">{view.detail}</p>{/if}
+  {#if problem}<p class="max-w-[60ch] break-words text-[12px] text-bad" role="alert">{problem}</p>{/if}
+</div>
