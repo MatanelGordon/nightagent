@@ -112,6 +112,7 @@ func logChatLearn(s *settings, noSchema bool, tokenize string) {
 // 9.3, Reply is R, and Limit is what one call may send.
 type logChatInfo struct {
 	Ready         bool    `json:"ready"`
+	Code          string  `json:"code,omitempty"`
 	Reason        string  `json:"reason,omitempty"` // why it is not ready
 	Host          string  `json:"host,omitempty"`   // which host receives the question and the excerpts
 	Model         string  `json:"model,omitempty"`
@@ -125,25 +126,30 @@ type logChatInfo struct {
 
 // logChatStatus says whether the chat can be used with these settings, and its limits.
 func logChatStatus(s *settings) logChatInfo {
-	context := min(s.integer("logs", "chat_context"), s.integer("report", "context_window"))
-	reply := min(s.integer("report", "reserved_output"), context/4)
-	info := logChatInfo{Model: s.str("report", "model"), Context: context, Reply: reply, Limit: context - reply - logChatSpare,
-		Rounds: s.integer("logs", "chat_rounds"), Calls: logChatCalls, CharsPerToken: s.decimal("report", "chars_per_token")}
-	if address, err := url.Parse(s.str("report", "url")); err == nil {
+	model, hasModel := s.modelFor("logs")
+	hasModel = hasModel && model.Model != ""
+	context := min(s.integer("logs", "chat_context"), model.ContextWindow)
+	reply := min(model.ReservedOutput, context/4)
+	info := logChatInfo{Model: model.Model, Context: context, Reply: reply, Limit: max(0, context-reply-logChatSpare),
+		Rounds: s.integer("logs", "chat_rounds"), Calls: logChatCalls, CharsPerToken: model.CharsPerToken}
+	if address, err := url.Parse(model.URL); err == nil {
 		info.Host = address.Host
 	}
-	info.Reason = logChatProblem(s, context)
+	info.Reason = logChatProblem(s, hasModel, context)
+	if !hasModel {
+		info.Code = "no_model"
+	}
 	info.Ready = info.Reason == ""
 	return info
 }
 
 // logChatProblem is the reason why the chat is off, or "".
-func logChatProblem(s *settings, context int) string {
-	if s.str("report", "url") == "" || s.str("report", "model") == "" {
-		return "No report model is set. Set its address and model on the Report model tab of Settings."
+func logChatProblem(s *settings, hasModel bool, context int) string {
+	if !hasModel {
+		return "Choose a model for Logs inquiry in Settings › LLM models."
 	}
 	if context < logChatSmallest {
-		return fmt.Sprintf("The chat needs at least %s tokens for one call, and the limit is %s, the smaller of logs.chat_context and report.context_window.",
+		return fmt.Sprintf("The chat needs at least %s tokens for one call, and the limit is %s, the smaller of logs.chat_context and the model's context window.",
 			logChatNumber(logChatSmallest), logChatNumber(context))
 	}
 	name := s.path(s.str("logs", "chat_template"))
@@ -199,8 +205,20 @@ func (e *engine) logChat(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusServiceUnavailable, err)
 		return
 	}
-	call := &logChatCall{s: s, info: info, ask: ask, prompt: prompt, model: model(s), start: time.Now()}
+	config, _ := s.modelFor("logs")
+	call := &logChatCall{s: s, config: config, info: info, ask: ask, prompt: prompt, model: configuredEngineModel(model, s, config), start: time.Now()}
 	call.run(w, r)
+}
+
+// configuredEngineModel keeps the engine's model seam for tests while giving
+// it the model selected for this use.
+func configuredEngineModel(factory func(*settings) *reportModel, s *settings, config modelConfig) *reportModel {
+	selected := *s
+	selected.values = cloneConfig(s.values)
+	selected.setReportModel(config)
+	config.Uses = []string{"report"}
+	selected.models = []modelConfig{config}
+	return factory(&selected)
 }
 
 // logChatRead reads a call and refuses one that is wrong, by the name of its field.
