@@ -363,7 +363,9 @@ The harness starts with the service's environment and three more variables: `NIG
 
 A saved session gets the text of `harness.continue_prompt` as its `{prompt}`. A missing session triggers a fresh attempt. NightAgent knows the messages of the four harnesses, and `budget.lost_session_pattern` adds yours.
 
-The summarizer JSON schema uses `title`, `tldr`, `decisions` with `what` and `why`, `needs_attention`, `left_undone`, and `notes`. The Go HTML template receives run metadata, step state, a timeline, the validated summary, and report links. HTML is escaped by Go's template package. Template edits influence new or regenerated reports.
+The summarizer JSON schema uses `title`, `tldr`, `decisions` with `what` and `why`, `needs_attention`, `left_undone`, and `notes`. Every model prompt starts with a block written by NightAgent that gives the authoritative step status, attempts and waits. The session labels stderr and output from earlier attempts as context. For a done step, NightAgent removes a `needs_attention` entry only when it repeats a stderr line; approvals and human checks remain.
+
+The Go HTML template receives run metadata, step state, a timeline, the validated summary, and report links. The report headline comes from the saved step status, not from the model. Its `duration` function formats a Go duration as the site does, such as `4.8 s` or `1 min 12 s`; older templates that do not call the function still work. HTML is escaped by Go's template package. Template edits influence new or regenerated reports.
 
 Short reports go directly to the final JSON prompt. Longer transcripts use the map and reduce templates. The renderer supplies the report layout and timeline, removes fenced patches from the model input, and links GitHub PRs mentioned in the final result. The report shows provider token counts and cost when available.
 
