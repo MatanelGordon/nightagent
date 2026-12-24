@@ -19,6 +19,13 @@ node-check:
 ui: node-check
 	npm --prefix web run build
 
+# webassets.go embeds web/dist, which is build output and not in git, so nothing
+# of the root package compiles without it. Every target that compiles the package
+# names this file and builds it when it is missing. After a change in web/, run
+# make ui.
+web/dist/index.html:
+	@$(MAKE) --no-print-directory ui
+
 ui-test: node-check
 	npm --prefix web test
 
@@ -54,7 +61,7 @@ test-e2e-target: node-check
 	$(NODE) --test scripts/check-e2e-target.test.cjs
 	$(NODE) scripts/check-e2e-target.cjs
 
-test: fixtures test-e2e-target
+test: web/dist/index.html fixtures test-e2e-target
 	GO="$(GO)" TESTARGS="$(TESTARGS)" sh scripts/test-parallel.sh
 	for file in scripts/*.cjs; do $(NODE) --check "$$file" || exit 1; done
 
@@ -63,18 +70,18 @@ test-scripts:
 	GO="$(GO)" sh scripts/changed-tests_test.sh
 
 # Go tests whose names begin with these words: make test-only TESTS="TestFullNight TestLogSettings"
-test-only: fixtures
+test-only: web/dist/index.html fixtures
 	GO="$(GO)" sh scripts/run-tests.sh $(TESTS)
 
 # The same with the race detector, which needs a C compiler.
-test-race: fixtures
+test-race: web/dist/index.html fixtures
 	CGO_ENABLED=1 GO="$(GO)" sh scripts/run-tests.sh -race $(TESTS)
 
-test-changed: fixtures
+test-changed: web/dist/index.html fixtures
 	GO="$(GO)" sh scripts/test-changed.sh "$(BASE_REF)"
 
 # Writes docs/EVENTS.md again from the registry in events.go and eventslogs.go.
-event-docs:
+event-docs: web/dist/index.html
 	$(GO) test -mod=vendor -count=1 -run '^TestEventDocs$$' . -args -update
 
 e2e: build fixtures

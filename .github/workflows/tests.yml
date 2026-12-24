@@ -57,6 +57,13 @@ jobs:
         with:
           go-version: '1.26.12' # the version that builds the releases
           cache: false # the unit tests own the one cache entry of go.sum
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version: '24.24.0'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - run: make ui # Go embeds web/dist
       # The log is written by many goroutines at once.
       - run: make test-race TESTS="TestEventLog TestStepLog"
       - run: make test-scripts
@@ -74,6 +81,13 @@ jobs:
         with:
           go-version: '1.26.12' # the version that builds the releases
           cache: false
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version: '24.24.0'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - run: make ui # Go embeds web/dist
       - run: make test-changed BASE_REF=origin/main
 
   browser-tests:
