@@ -212,9 +212,20 @@ func (e *engine) byNameSources() bool {
 }
 
 // collectWithin is collectSource for a source that may never answer. What such
-// a source still takes after it was given up is released again.
+// a source still takes after it was given up is released again, and until then no
+// other start asks it.
 func (e *engine) collectWithin(src source, start sourceStart, holds map[sourceHold]sourceHoldState, s *settings) *sourceCollection {
 	given := &sourceCollection{source: src, started: sourceUseNow(), finished: true}
+	connection, err := sourceConnectionSignature(src.Config())
+	if err != nil {
+		given.skip("unavailable", "", err)
+		return given
+	}
+	key := fmt.Sprintf("%s %x", src.Config().ID, connection)
+	if _, stuck := e.stuckCollections.Load(key); stuck {
+		given.skip("timeout", "", fmt.Errorf("an earlier start still waits for this source: %w", context.DeadlineExceeded))
+		return given
+	}
 	collected := make(chan *sourceCollection, 1)
 	go func() { collected <- e.collectSource(src, start, holds, s) }()
 	timer := time.NewTimer(src.Config().Timeout + collectGrace)
@@ -223,7 +234,11 @@ func (e *engine) collectWithin(src source, start sourceStart, holds map[sourceHo
 	case item := <-collected:
 		return item
 	case <-timer.C:
-		go func() { (<-collected).release() }()
+		e.stuckCollections.Store(key, true)
+		go func() {
+			(<-collected).release()
+			e.stuckCollections.Delete(key)
+		}()
 		given.skip("timeout", "", context.DeadlineExceeded)
 		return given
 	}

@@ -61,7 +61,7 @@ With the example above, NightAgent uses these keys:
 ```text
 team-a/inbox/1-plan.md
 team-a/inbox/1-plan.files/context.txt
-team-a/.nightagent/claims/1-plan.md@ETAG
+team-a/.nightagent/claims/1-plan.md@ETAG@UNIXTIME
 team-a/.nightagent/probe/...
 team-a/outputs/results/RUN/STEP.md
 team-a/outputs/results/RUN/STEP.diff
@@ -76,6 +76,10 @@ NightAgent always keeps the original results locally. The `outputs` tree is a pu
 ## Claims
 
 Claims keep two NightAgents from running the same prompt. Only sources with `schedule_by_name: true` and `snapshot: move` that are not read-only make them. Each claim is created with `If-None-Match: *` and names one exact object, by its ETag and time of change. A claim counts only when the second in which the prompt was written is over, so a start can wait up to one second for a prompt that has just arrived. The claim also lists the prompt's files as the run took them. A committed run removes its prompt and those files with `If-Match`, then removes the claim. If the prompt or its files changed before that, all of it stays and runs next time. An interrupted start releases its claims; a later start sweeps claims left by this NightAgent when their token has no run.
+
+A claim of another NightAgent holds a prompt only while the prompt and its files are the ones it took. If you replace either, the new version can run.
+
+Renaming a prompt claims it first. If NightAgent stops in the middle, its next start finishes or undoes the rename. If it cannot tell whether the new name already ran, the prompt stays held and `held_by` names the claim. Delete that claim to free the prompt.
 
 Claims from another NightAgent remain held and never expire, because a clock cannot tell a slow night from a lost machine. If that NightAgent is gone for good, delete its objects below `<prefix>.nightagent/claims/` by hand. Check first that it does not run any more: a prompt whose claim is deleted can run again.
 

@@ -32,6 +32,8 @@ func (e *engine) queueImportOnce(now time.Time) {
 // does not hold e.mu: a remote source is read and copied within ctx.
 func (e *engine) queueImport(ctx context.Context, sourceID, from, why string, now time.Time) (added []queueEntry, left []string, err error) {
 	sourceID = canonicalWaitingSource(sourceID)
+	ran, end := e.scheduleWaiting()
+	defer end()
 	e.mu.Lock()
 	s := e.s
 	e.mu.Unlock()
@@ -86,7 +88,6 @@ func (e *engine) queueImport(ctx context.Context, sourceID, from, why string, no
 		return nil, left, issue
 	}
 
-	defer e.queueStagingBegin()()
 	for {
 		e.mu.Lock()
 		if e.queueFault != nil {
@@ -172,6 +173,11 @@ func (e *engine) queueImport(ctx context.Context, sourceID, from, why string, no
 			err = waitingSourcesKept(s.folder("inbox"), sources, entries, limitsOf(s))
 		} else {
 			err = e.queueSourceKept(src)
+		}
+		for i := 0; err == nil && i < len(pending); i++ {
+			if ran(sourceID, pending[i].File, digest(pending[i].Raw)) {
+				err = errJustRan
+			}
 		}
 		if err != nil {
 			e.mu.Unlock()

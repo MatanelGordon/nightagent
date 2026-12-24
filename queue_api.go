@@ -428,12 +428,13 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 	if err != nil {
 		return nil, 0, err
 	}
+	ran, end := e.scheduleWaiting()
+	defer end()
 	candidates, err := e.prepareQueuePost(r.Context(), input)
 	if err != nil {
 		return nil, 0, err
 	}
 	queueSourceRead()
-	defer e.queueStagingBegin()()
 	for {
 		e.mu.Lock()
 		if e.queueFault != nil {
@@ -531,6 +532,9 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 		err = waitingSourcesKept(s.folder("inbox"), candidates, build.entries, limitsOf(s))
 		for i := 0; err == nil && i < len(candidates); i++ {
 			err = e.queueSourceKept(candidates[i].files)
+			if err == nil && candidates[i].from == "source" && ran(candidates[i].source, candidates[i].file, digest(candidates[i].raw)) {
+				err = errJustRan
+			}
 		}
 		if err != nil {
 			e.mu.Unlock()

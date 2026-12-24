@@ -146,9 +146,9 @@ func TestSourceFolderCheck(t *testing.T) {
 		stuck := make(chan struct{})
 		defer close(stuck)
 		canceled, cancel := context.WithCancel(ctx)
-		err := folderAnswer(canceled, func() error { cancel(); <-stuck; return nil })
+		err := (&folderGate{}).answer(canceled, "test", func() error { cancel(); <-stuck; return nil })
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("folderAnswer = %v", err)
+			t.Fatalf("answer = %v", err)
 		}
 	})
 }

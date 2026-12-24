@@ -36,10 +36,14 @@ type folderClaims struct {
 // claimPath is the claim file of an instance. An instance is 32 hex digits;
 // anything else is replaced by its digest, so it is always one file name.
 func (f *folderSource) claimPath(instance string) string {
+	return filepath.Join(f.inbox, claimFilePrefix+instanceName(instance)+claimFileSuffix)
+}
+
+func instanceName(instance string) string {
 	if !safeName(instance) || len(instance) > 64 {
-		instance = digest([]byte(instance))[:32]
+		return digest([]byte(instance))[:32]
 	}
-	return filepath.Join(f.inbox, claimFilePrefix+instance+claimFileSuffix)
+	return instance
 }
 
 // readClaims reads a claim file. One that cannot be understood is an error: its
@@ -164,19 +168,19 @@ func (f *folderSource) foreignHolds(ctx context.Context, instance string) (map[s
 	return held, nil
 }
 
-// isFree says whether the claimed object is gone or replaced. One that cannot be
-// read is not free.
+// isFree says whether the claimed object is gone or replaced, or has other files.
+// One that cannot be read, or whose files cannot, is not free.
 func (f *folderSource) isFree(ctx context.Context, taken folderTaken) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	_, current, err := f.Read(ctx, sourceEntry{Name: taken.Name})
+	current, err := f.currentTaken(ctx, taken.Name)
 	if errors.Is(err, errPromptGone) {
 		return true, nil
 	}
 	if err != nil {
 		return false, nil
 	}
-	apart := current.Changed.Sub(time.Unix(0, taken.ChangedNS)).Abs()
-	return current.Size != taken.Size || current.Digest != taken.Digest || apart > foreignTimeSlack, nil
+	apart := time.Duration(current.ChangedNS - taken.ChangedNS).Abs()
+	return current.Size != taken.Size || current.Digest != taken.Digest || apart > foreignTimeSlack || !sameFilesManifest(current.Files, taken.Files), nil
 }
