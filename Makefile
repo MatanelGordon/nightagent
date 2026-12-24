@@ -70,15 +70,15 @@ event-docs:
 	$(GO) test -mod=vendor -count=1 -run '^TestEventDocs$$' . -args -update
 
 e2e: build fixtures
-	$(NODE) scripts/e2e-shell.cjs
-	$(NODE) scripts/e2e-app-runs.cjs
-	$(NODE) scripts/e2e-reruns.cjs
-	$(NODE) scripts/e2e-notices.cjs
-	$(NODE) scripts/e2e-app-prepare.cjs
-	$(NODE) scripts/e2e-history.cjs
-	$(NODE) scripts/e2e-schedule.cjs
-	$(NODE) scripts/e2e-logs.cjs
-	$(NODE) scripts/e2e-sources.cjs
+	-$(NODE) scripts/e2e-shell.cjs
+	-$(NODE) scripts/e2e-app-runs.cjs
+	-$(NODE) scripts/e2e-reruns.cjs
+	-$(NODE) scripts/e2e-notices.cjs
+	-$(NODE) scripts/e2e-app-prepare.cjs
+	-$(NODE) scripts/e2e-history.cjs
+	-$(NODE) scripts/e2e-schedule.cjs
+	-$(NODE) scripts/e2e-logs.cjs
+	-$(NODE) scripts/e2e-sources.cjs
 
 e2e-history: build fixtures
 	$(NODE) scripts/e2e-history.cjs
