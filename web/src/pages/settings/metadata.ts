@@ -12,7 +12,7 @@ export const sections: Section[] = [
   { id: 'folders', title: 'Folders', description: 'Where prompts, runs, reports and logs are kept.' },
   { id: 'server', title: 'Server', description: 'Listener, login and reverse-proxy path.' },
   { id: 'history', title: 'History', description: 'How long the exact prompts of each run are kept, so they can be scheduled again.' },
-  { id: 'sources', title: 'Sources', description: 'Folder and object-store connectors will appear here.' }
+  { id: 'sources', title: 'Sources', description: 'Places where prompts wait and where their answers can be copied back.' }
 ];
 
 const labels: Record<string, string> = {
