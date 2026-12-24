@@ -17,6 +17,29 @@ import (
 func importedMarker(s *settings) string { return filepath.Join(queueDir(s), "imported") }
 
 func TestQueueImport(t *testing.T) {
+	t.Run("non-default source", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		config := sourceConfig{ID: "remote", Kind: "memory", Name: "Remote", Enabled: true, Timeout: 30 * time.Second, Fields: map[string]any{}}
+		src := newMemorySource(config)
+		src.prompts["1a-first.md"] = []byte("First")
+		src.prompts["2a-second.md"] = []byte("Second")
+		src.files["2a-second.md"] = map[string][]byte{"data.txt": []byte("data")}
+		e := withSources(t, s, src)
+		answer := queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue/import", `{"source":"remote"}`), http.StatusOK, "")
+		entries, _ := answer["entries"].([]any)
+		if len(entries) != 2 || len(e.queue.Entries) != 2 {
+			t.Fatalf("remote import = %v, queue %+v", answer, e.queue.Entries)
+		}
+		for _, entry := range e.queue.Entries {
+			if entry.Source != "remote" || entry.File == "" {
+				t.Fatalf("remote queue entry = %+v", entry)
+			}
+		}
+		if e.queue.Entries[1].Files == nil || string(src.prompts["1a-first.md"]) != "First" || string(src.prompts["2a-second.md"]) != "Second" {
+			t.Fatalf("remote import lost files or waiting originals: %+v", e.queue.Entries)
+		}
+	})
+
 	t.Run("fresh install", func(t *testing.T) {
 		s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
 		scheduleFile(t, s, "1a-wait.md", "Wait")

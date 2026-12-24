@@ -12,15 +12,15 @@ import (
 )
 
 func TestSourceIntegration(t *testing.T) {
-	t.Run("route stub and polls", func(t *testing.T) {
+	t.Run("routes and polls", func(t *testing.T) {
 		e := idleEngine(t, quietSettings(t, nil))
 		for _, path := range []string{"/api/sources", "/api/sources/default/prompts"} {
 			response := send(e, http.MethodGet, path, "", nil)
-			if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), "Sources are not available") {
+			if response.Code != http.StatusOK {
 				t.Fatalf("%s answered %d: %s", path, response.Code, response.Body.String())
 			}
 		}
-		if !polled(http.MethodGet, []string{"api", "sources"}, http.StatusNotFound) || !polled(http.MethodGet, []string{"api", "sources", "default", "prompts"}, http.StatusNotFound) {
+		if !polled(http.MethodGet, []string{"api", "sources"}, http.StatusOK) || !polled(http.MethodGet, []string{"api", "sources", "default", "prompts"}, http.StatusOK) {
 			t.Fatal("source GET routes are not classified as polls")
 		}
 	})

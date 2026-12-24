@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"slices"
 )
 
 func (e *engine) sourcePromptsAPI(w http.ResponseWriter, req *http.Request, sourceID string, parts []string) {
@@ -146,7 +147,8 @@ func (e *engine) putSourcePrompt(w http.ResponseWriter, req *http.Request, sourc
 			respondError(w, req, newScheduleError(http.StatusNotFound, "not_found", "The original prompt does not exist."))
 			return
 		}
-		if err = src.Put(ctx, name, []byte(input.Content), false); err == nil && src.HasFiles(input.Original) {
+		moveFiles := src.HasFiles(input.Original) && sourceFilesSharer(entries, input.Original, name) == ""
+		if err = src.Put(ctx, name, []byte(input.Content), false); err == nil && moveFiles {
 			err = src.MoveFiles(ctx, input.Original, name)
 			if err != nil {
 				err = errors.Join(err, src.Remove(ctx, name))
@@ -156,7 +158,7 @@ func (e *engine) putSourcePrompt(w http.ResponseWriter, req *http.Request, sourc
 			err = src.Remove(ctx, input.Original)
 			if err != nil {
 				rollback := src.Remove(ctx, name)
-				if src.HasFiles(name) {
+				if moveFiles && src.HasFiles(name) {
 					rollback = errors.Join(rollback, src.MoveFiles(ctx, name, input.Original))
 				}
 				err = errors.Join(err, rollback)
@@ -194,9 +196,18 @@ func (e *engine) deleteSourcePrompt(w http.ResponseWriter, req *http.Request, so
 	}
 	ctx, cancel := sourceTimeout(req.Context(), src.Config().Timeout)
 	defer cancel()
-	err := src.Remove(ctx, name)
-	if err == nil {
-		err = src.RemoveFiles(ctx, name, "")
+	var err error
+	if folder, ok := src.(*folderSource); ok {
+		err = folder.removePromptAndFiles(ctx, name)
+	} else {
+		var entries []sourceEntry
+		entries, err = src.List(ctx)
+		if err == nil && sourceFilesSharer(entries, name) == "" && src.HasFiles(name) {
+			err = src.RemoveFiles(ctx, name, "")
+		}
+		if err == nil {
+			err = src.Remove(ctx, name)
+		}
 	}
 	if err != nil {
 		e.sourcePromptFailure(req, sourceID, name, "delete", err)
@@ -206,6 +217,19 @@ func (e *engine) deleteSourcePrompt(w http.ResponseWriter, req *http.Request, so
 	invalidateSourceWaitingCache(e, sourceID)
 	events.emit(promptDeleted, where{}, "The prompt "+name+" was deleted", fields{"source": sourceID, "file": name})
 	respond(w, map[string]bool{"ok": true})
+}
+
+func sourceFilesSharer(entries []sourceEntry, name string, except ...string) string {
+	folder := foldedName(filesFolder(name))
+	for _, entry := range entries {
+		if entry.Name == name || slices.Contains(except, entry.Name) {
+			continue
+		}
+		if foldedName(filesFolder(entry.Name)) == folder {
+			return entry.Name
+		}
+	}
+	return ""
 }
 
 func (e *engine) reorderSourcePrompts(w http.ResponseWriter, req *http.Request, sourceID string) {

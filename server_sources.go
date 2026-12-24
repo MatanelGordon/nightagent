@@ -24,6 +24,7 @@ type sourceAPIInput struct {
 	ReadOnly       *bool                      `json:"read_only,omitempty"`
 	Timeout        *string                    `json:"timeout,omitempty"`
 	Fields         map[string]json.RawMessage `json:"fields,omitempty"`
+	TestID         string                     `json:"test_id,omitempty"`
 }
 
 type sourceAPIItem struct {
@@ -54,6 +55,8 @@ func (e *engine) sourcesAPI(w http.ResponseWriter, req *http.Request, parts []st
 		e.sourcePromptsAPI(w, req, parts[0], parts[2:])
 	case len(parts) == 1 && parts[0] == "test" && req.Method == http.MethodPost:
 		e.testSource(w, req)
+	case len(parts) == 1 && parts[0] == "reorder" && req.Method == http.MethodPost:
+		e.reorderSources(w, req)
 	case len(parts) == 1 && req.Method == http.MethodPut:
 		e.replaceSource(w, req, parts[0])
 	case len(parts) == 1 && req.Method == http.MethodDelete:
@@ -68,7 +71,7 @@ func (e *engine) listSources(w http.ResponseWriter) {
 	defer e.mu.Unlock()
 	tag := sourcesETag(e.pending)
 	w.Header().Set("ETag", tag)
-	respond(w, map[string]any{"etag": tag, "kinds": sourceKindsView(), "items": e.sourceItemsLocked(e.pending)})
+	respond(w, map[string]any{"etag": tag, "saved_in": e.pending.file, "kinds": sourceKindsView(), "items": e.sourceItemsLocked(e.pending)})
 }
 
 func sourceKindsView() []map[string]any {
@@ -194,6 +197,10 @@ func (e *engine) testSource(w http.ResponseWriter, req *http.Request) {
 		respondError(w, req, invalidRequest("The source draft is unavailable."))
 		return
 	}
+	if err = sourceCredentialsAllowed(s, config, input); err != nil {
+		respondError(w, req, err)
+		return
+	}
 	kind, _ := sourceKindNamed(config.Kind)
 	src, err := kind.Open(config, sourceEnv{Settings: draft, StateDir: filepath.Join(draft.folder("results"), ".sources", config.ID)})
 	if err != nil {
@@ -202,7 +209,12 @@ func (e *engine) testSource(w http.ResponseWriter, req *http.Request) {
 	}
 	ctx, cancel := sourceTimeout(req.Context(), config.Timeout)
 	defer cancel()
-	respond(w, src.Check(ctx))
+	health := src.Check(ctx)
+	answer := sourceTestAnswer{sourceHealth: health}
+	if health.OK {
+		answer.TestID = rememberSourceTest(e, sourceConnectionDigest(config))
+	}
+	respond(w, answer)
 }
 
 func (e *engine) createSource(w http.ResponseWriter, req *http.Request) {
@@ -220,7 +232,7 @@ func (e *engine) createSource(w http.ResponseWriter, req *http.Request) {
 		respondError(w, req, newScheduleError(http.StatusConflict, "id_exists", "The default source already exists."))
 		return
 	}
-	e.changeSources(w, req, previous, func(s *settings, items []map[string]any) ([]map[string]any, string, error) {
+	e.changeSources(w, req, previous, &input, func(s *settings, items []map[string]any) ([]map[string]any, string, error) {
 		if _, exists := s.sourceNamed(input.ID); exists {
 			return nil, "", newScheduleError(http.StatusConflict, "id_exists", "A source with this ID already exists.")
 		}
@@ -228,7 +240,16 @@ func (e *engine) createSource(w http.ResponseWriter, req *http.Request) {
 		if err != nil {
 			return nil, "", err
 		}
-		return append(items, raw), input.ID, nil
+		items = append(items, raw)
+		if input.Priority == nil {
+			ids := orderedSourceIDs(s)
+			ids = append(ids, input.ID)
+			items, err = orderStoredSources(s, items, ids)
+			if err != nil {
+				return nil, "", err
+			}
+		}
+		return items, input.ID, nil
 	}, http.StatusCreated)
 }
 
@@ -243,7 +264,7 @@ func (e *engine) replaceSource(w http.ResponseWriter, req *http.Request, id stri
 		respondError(w, req, err)
 		return
 	}
-	e.changeSources(w, req, previous, func(s *settings, items []map[string]any) ([]map[string]any, string, error) {
+	e.changeSources(w, req, previous, &input, func(s *settings, items []map[string]any) ([]map[string]any, string, error) {
 		config, exists := s.sourceNamed(id)
 		if !exists {
 			return nil, "", newScheduleError(http.StatusNotFound, "not_found", "This source does not exist.")
@@ -274,7 +295,7 @@ func (e *engine) deleteSource(w http.ResponseWriter, req *http.Request, id strin
 		respondError(w, req, err)
 		return
 	}
-	var input struct{}
+	var input sourceDeleteInput
 	if err = readScheduleBody(w, req, &input); err != nil {
 		respondError(w, req, err)
 		return
@@ -283,52 +304,85 @@ func (e *engine) deleteSource(w http.ResponseWriter, req *http.Request, id strin
 		respondError(w, req, newScheduleError(http.StatusConflict, "builtin_source", "The default source cannot be removed."))
 		return
 	}
-	e.changeSources(w, req, previous, func(s *settings, items []map[string]any) ([]map[string]any, string, error) {
-		if _, exists := s.sourceNamed(id); !exists {
-			return nil, "", newScheduleError(http.StatusNotFound, "not_found", "This source does not exist.")
-		}
-		index, _ := storedSource(items, id)
-		if index < 0 {
-			return nil, "", newScheduleError(http.StatusNotFound, "not_found", "This source does not exist.")
-		}
-		return append(items[:index], items[index+1:]...), "", nil
-	}, http.StatusOK)
+	e.removeSource(w, req, previous, id, input)
 }
 
 type sourceChange func(*settings, []map[string]any) ([]map[string]any, string, error)
 
-func (e *engine) changeSources(w http.ResponseWriter, req *http.Request, previous string, change sourceChange, status int) {
+func (e *engine) changeSources(w http.ResponseWriter, req *http.Request, previous string, input *sourceAPIInput, change sourceChange, status int) {
+	sourceChangeMu.Lock()
+	defer sourceChangeMu.Unlock()
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	if strings.Trim(sourcesETag(e.pending), `"`) != previous {
+		e.mu.Unlock()
 		respondError(w, req, newScheduleError(http.StatusPreconditionFailed, "revision_changed", "The sources changed elsewhere. Read them again and merge your changes."))
 		return
 	}
-	items, selected, err := change(e.pending, cloneSourceMaps(e.pending.storedSources))
+	pending, active := e.pending, e.s
+	e.mu.Unlock()
+	items, selected, err := change(pending, cloneSourceMaps(pending.storedSources))
 	if err != nil {
 		respondError(w, req, err)
 		return
 	}
-	next, err := effectiveWith(e.pending.file, e.pending.stored, e.pending.contextSet, items)
+	next, err := effectiveWith(pending.file, pending.stored, pending.contextSet, items)
 	if err != nil {
 		respondError(w, req, invalidRequest(err.Error()))
 		return
 	}
-	runtime, err := effectiveWith(e.s.file, e.s.stored, e.s.contextSet, items)
+	runtime, err := effectiveWith(active.file, active.stored, active.contextSet, items)
 	if err != nil {
 		respondError(w, req, invalidRequest(err.Error()))
 		return
 	}
-	if err = writeSettingsFile(e.pending.file, e.pending.stored, items); err != nil {
+	passID := ""
+	if selected != "" && selected != allSourcesSelection && input != nil {
+		config, _ := next.sourceNamed(selected)
+		if err = sourceCredentialsAllowed(pending, config, *input); err != nil {
+			respondError(w, req, err)
+			return
+		}
+		old, existed := pending.sourceNamed(selected)
+		if selected != defaultSourceID && (!existed || sourceConnectionDigest(old) != sourceConnectionDigest(config)) {
+			if !sourceTestMatches(e, input.TestID, sourceConnectionDigest(config)) {
+				respondError(w, req, sourceTestRequired())
+				return
+			}
+			passID = input.TestID
+		}
+	}
+	if err = prepareSourceClients(runtime); err != nil {
 		respondError(w, req, err)
 		return
 	}
+	e.mu.Lock()
+	unchanged := e.pending == pending && e.s == active
+	e.mu.Unlock()
+	if !unchanged {
+		respondError(w, req, newScheduleError(http.StatusPreconditionFailed, "revision_changed", "The settings changed elsewhere. Read them again and merge your changes."))
+		return
+	}
+	backup, existed, err := readSettingsBackup(pending.file)
+	if err != nil {
+		respondError(w, req, err)
+		return
+	}
+	disk := sourceDiskConfig(pending)
+	if err = writeSettingsFile(pending.file, disk, items); err != nil {
+		err = restoreSettingsBackup(pending.file, backup, existed, err)
+		respondError(w, req, err)
+		return
+	}
+	changes := sourceSettingChanges(pending, next)
+	e.mu.Lock()
 	if err = e.reopenSources(runtime); err != nil {
+		e.mu.Unlock()
+		err = restoreSettingsBackup(pending.file, backup, existed, err)
 		respondError(w, req, err)
 		return
 	}
-	changes := sourceSettingChanges(e.pending, next)
 	e.s, e.pending = runtime, next
+	consumeSourceTest(e, passID)
 	events.configure(runtime)
 	if len(changes) > 0 {
 		events.emit(settingsChanged, where{}, settingsMessage(changes, false), fields{"changes": changes, "restart_required": false})
@@ -337,7 +391,9 @@ func (e *engine) changeSources(w http.ResponseWriter, req *http.Request, previou
 	tag := sourcesETag(next)
 	w.Header().Set("ETag", tag)
 	answer := map[string]any{"etag": tag}
-	if selected != "" {
+	if selected == allSourcesSelection {
+		answer["items"] = e.sourceItemsLocked(next)
+	} else if selected != "" {
 		config, _ := next.sourceNamed(selected)
 		answer["item"] = e.sourceItemLocked(next, config)
 	} else {
@@ -346,6 +402,7 @@ func (e *engine) changeSources(w http.ResponseWriter, req *http.Request, previou
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	respond(w, answer)
+	e.mu.Unlock()
 }
 
 func sourceInputMap(input sourceAPIInput, existing map[string]any, s *settings) (map[string]any, error) {

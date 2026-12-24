@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -27,13 +28,24 @@ func (e *engine) queueImportOnce(now time.Time) {
 }
 
 func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added []queueEntry, left []string, err error) {
-	if sourceID != "" {
-		return nil, nil, newScheduleError(http.StatusNotFound, "not_found", "This source does not exist.")
-	}
+	sourceID = canonicalWaitingSource(sourceID)
 	e.mu.Lock()
 	s := e.s
 	e.mu.Unlock()
-	items, read, err := e.scanWaitingPrompts(s)
+	var items []prompt
+	var read map[string]fs.FileInfo
+	var src source
+	if sourceID == "" {
+		items, read, err = e.scanWaitingPrompts(s)
+	} else {
+		_, src, err = e.waitingSource(sourceID)
+		if err == nil {
+			items, err = scanSourcePrompts(context.Background(), s, src)
+		}
+		if err != nil {
+			return nil, nil, queueSourceError(waitingSourceError(context.Background(), err))
+		}
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -115,12 +127,21 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 		staged := map[string]string{}
 		for i, entry := range entries {
 			var manifest *filesManifest
-			staged[entry.ID], manifest, err = queueStageFiles(s, pending[i].Raw, pending[i].FilesDir, limitsOf(s))
+			if src == nil {
+				staged[entry.ID], manifest, err = queueStageFiles(s, pending[i].Raw, pending[i].FilesDir, limitsOf(s))
+			} else {
+				candidate := queueCandidate{raw: pending[i].Raw, file: pending[i].File, files: src}
+				staged[entry.ID], manifest, err = queueStageSource(context.Background(), s, candidate, false)
+			}
 			if err != nil {
 				for _, path := range staged {
 					_ = os.RemoveAll(path)
 				}
-				return nil, left, invalidFiles(entry.Name, entry.Source, err)
+				var issue *filesError
+				if errors.As(err, &issue) {
+					return nil, left, invalidFiles(entry.Name, entry.Source, err)
+				}
+				return nil, left, queueSourceError(waitingSourceError(context.Background(), err))
 			}
 			entries[i].Files = manifest
 			for j := range next.Entries {
@@ -144,7 +165,10 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 		for i, item := range pending {
 			sources[i] = queueCandidate{file: item.File, waiting: read[item.Name]}
 		}
-		if err = waitingSourcesKept(s.folder("inbox"), sources, entries, limitsOf(s)); err != nil {
+		if src == nil {
+			err = waitingSourcesKept(s.folder("inbox"), sources, entries, limitsOf(s))
+		}
+		if err != nil {
 			e.mu.Unlock()
 			for _, path := range staged {
 				_ = os.RemoveAll(path)
@@ -162,6 +186,19 @@ func (e *engine) queueImport(sourceID, from, why string, now time.Time) (added [
 		noteImported(why, entries, left, "")
 		return entries, left, nil
 	}
+}
+
+func scanSourcePrompts(ctx context.Context, s *settings, src source) ([]prompt, error) {
+	ctx, cancel := sourceTimeout(ctx, src.Config().Timeout)
+	defer cancel()
+	entries, err := src.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return checkPrompts(s, entries, func(entry sourceEntry) ([]byte, error) {
+		raw, _, err := src.Read(ctx, entry)
+		return raw, err
+	}, src)
 }
 
 // scanWaitingPrompts scans the inbox for an import. It reads each file as a
@@ -204,6 +241,29 @@ func noteImported(why string, added []queueEntry, left []string, message string)
 		message = fmt.Sprintf("%d waiting prompts were imported into %d queue chains", len(added), len(chains))
 	}
 	events.emit(queueImported, where{}, message, data)
+}
+
+func (e *engine) queueImportAPI(w http.ResponseWriter, r *http.Request, _ string) (any, int, error) {
+	var input struct {
+		Source string `json:"source"`
+	}
+	if err := readScheduleBody(w, r, &input); err != nil {
+		return nil, 0, err
+	}
+	added, _, err := e.queueImport(input.Source, "import", "api", time.Now())
+	if err != nil {
+		return nil, 0, err
+	}
+	e.mu.Lock()
+	q, s := cloneQueue(e.queue), e.s
+	e.mu.Unlock()
+	views := make([]queueAPIEntryView, 0, len(added))
+	for _, entry := range added {
+		view, _ := queueAPIEntryViewOf(s, q, entry.ID)
+		views = append(views, view)
+	}
+	queueSetTag(w, q)
+	return map[string]any{"entries": views, "queue": queueAPIView(s, q)}, 0, nil
 }
 
 // queueFromNames is q with items added as by-name chains, or the error of the

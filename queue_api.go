@@ -147,7 +147,7 @@ func (e *engine) queueList(w http.ResponseWriter, _ *http.Request, _ string) (an
 	q, s := cloneQueue(e.queue), e.s
 	e.mu.Unlock()
 	queueSetTag(w, q)
-	return queueView(s, q), 0, nil
+	return queueAPIView(s, q), 0, nil
 }
 func validQueueName(name string) bool {
 	return safeName(name) && strings.HasSuffix(strings.ToLower(name), ".md") && len(name) <= 200
@@ -545,10 +545,10 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 }
 
 func queueAddAnswer(s *settings, q *queueState, entries []queueEntry) map[string]any {
-	answer := map[string]any{"queue": queueView(s, q)}
-	views := make([]queueEntryView, 0, len(entries))
+	answer := map[string]any{"queue": queueAPIView(s, q)}
+	views := make([]queueAPIEntryView, 0, len(entries))
 	for _, entry := range entries {
-		view, _ := queueEntryViewOf(s, q, entry.ID)
+		view, _ := queueAPIEntryViewOf(s, q, entry.ID)
 		views = append(views, view)
 	}
 	if len(views) == 1 {
@@ -587,19 +587,19 @@ func (e *engine) queueRead(w http.ResponseWriter, _ *http.Request, id string) (a
 	if err != nil {
 		return nil, 0, err
 	}
-	view, _ := queueEntryViewOf(s, q, id)
+	view, _ := queueAPIEntryViewOf(s, q, id)
 	parsed := prompt{}
 	if !tooLarge {
 		parsed = parsePrompt(snapshotPattern, "0"+entry.Name, raw)
 	}
 	detail := struct {
-		queueEntryView
+		queueAPIEntryView
 		Content  any       `json:"content"`
 		UTF8     bool      `json:"utf8"`
 		Digest   string    `json:"digest"`
 		Options  overrides `json:"options"`
 		TooLarge bool      `json:"too_large,omitempty"`
-	}{queueEntryView: view, UTF8: !tooLarge && utf8.Valid(raw), Digest: entry.Digest, Options: parsed.Options, TooLarge: tooLarge}
+	}{queueAPIEntryView: view, UTF8: !tooLarge && utf8.Valid(raw), Digest: entry.Digest, Options: parsed.Options, TooLarge: tooLarge}
 	if detail.UTF8 {
 		detail.Content = string(raw)
 	}
@@ -734,7 +734,7 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 		if err != nil {
 			return nil, 0, err
 		}
-		view, _ := queueEntryViewOf(s, q, id)
+		view, _ := queueAPIEntryViewOf(s, q, id)
 		queueSetTag(w, q)
 		return view, 0, nil
 	}
@@ -775,27 +775,5 @@ func (e *engine) queueDelete(w http.ResponseWriter, r *http.Request, id string) 
 		removeQueueAPIPath(s, folder, id)
 	}
 	queueSetTag(w, q)
-	return queueView(s, q), 0, nil
-}
-func (e *engine) queueImportAPI(w http.ResponseWriter, r *http.Request, _ string) (any, int, error) {
-	var input struct {
-		Source string `json:"source"`
-	}
-	if err := readScheduleBody(w, r, &input); err != nil {
-		return nil, 0, err
-	}
-	added, _, err := e.queueImport(input.Source, "import", "api", time.Now())
-	if err != nil {
-		return nil, 0, err
-	}
-	e.mu.Lock()
-	q, s := cloneQueue(e.queue), e.s
-	e.mu.Unlock()
-	views := make([]queueEntryView, 0, len(added))
-	for _, entry := range added {
-		view, _ := queueEntryViewOf(s, q, entry.ID)
-		views = append(views, view)
-	}
-	queueSetTag(w, q)
-	return map[string]any{"entries": views, "queue": queueView(s, q)}, 0, nil
+	return queueAPIView(s, q), 0, nil
 }

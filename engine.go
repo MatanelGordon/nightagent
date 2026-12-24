@@ -62,6 +62,8 @@ type step struct {
 	Files *filesManifest `json:"files,omitempty"`
 	// Publish is the state of copying this step's outputs back to its source.
 	Publish *publishState `json:"publish,omitempty"`
+	// Detached keeps a queued prompt local after its source is removed.
+	Detached bool `json:"detached,omitempty"`
 }
 
 // rerunOf names the step of an earlier run whose archived prompt a step runs

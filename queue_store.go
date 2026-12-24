@@ -8,21 +8,31 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 const queueVersion = 1
 
 type queueDisk struct {
-	Version  int          `json:"version"`
-	Revision string       `json:"revision"`
-	Chains   []string     `json:"chains"`
-	Entries  []queueEntry `json:"entries"`
+	Version  int              `json:"version"`
+	Revision string           `json:"revision"`
+	Chains   []string         `json:"chains"`
+	Entries  []queueDiskEntry `json:"entries"`
+}
+
+type queueDiskEntry struct {
+	queueEntry
+	Detached bool `json:"detached,omitempty"`
 }
 
 var (
 	renameQueue     = os.Rename
 	writeQueue      = saveQueue
 	syncQueueFolder = syncFolder
+	detachedQueues  = struct {
+		sync.RWMutex
+		byFile map[string]map[string]bool
+	}{byFile: map[string]map[string]bool{}}
 )
 
 func queuePath(s *settings) string { return filepath.Join(queueDir(s), "queue.json") }
@@ -31,13 +41,73 @@ func saveQueue(s *settings, q *queueState) error {
 	if err := queueCheck(q); err != nil {
 		return err
 	}
-	disk := queueDisk{Version: queueVersion, Revision: q.Revision, Chains: q.Chains, Entries: q.Entries}
+	detached := queueDetachedSnapshot(s)
+	entries := make([]queueDiskEntry, 0, len(q.Entries))
+	kept := map[string]bool{}
+	for _, entry := range q.Entries {
+		value := detached[entry.ID]
+		entries = append(entries, queueDiskEntry{queueEntry: entry, Detached: value})
+		if value {
+			kept[entry.ID] = true
+		}
+	}
+	disk := queueDisk{Version: queueVersion, Revision: q.Revision, Chains: q.Chains, Entries: entries}
 	b, err := json.MarshalIndent(disk, "", "  ")
 	if err != nil {
 		return err
 	}
-	return atomic(queuePath(s), b, 0600)
+	if err = atomic(queuePath(s), b, 0600); err != nil {
+		return err
+	}
+	queueDetachedRestore(s, kept)
+	return nil
 }
+
+func queueDetachedSnapshot(s *settings) map[string]bool {
+	detachedQueues.RLock()
+	defer detachedQueues.RUnlock()
+	result := map[string]bool{}
+	for id, value := range detachedQueues.byFile[queuePath(s)] {
+		result[id] = value
+	}
+	return result
+}
+
+func queueDetachedRestore(s *settings, values map[string]bool) {
+	copy := map[string]bool{}
+	for id, value := range values {
+		if value {
+			copy[id] = true
+		}
+	}
+	detachedQueues.Lock()
+	if len(copy) == 0 {
+		delete(detachedQueues.byFile, queuePath(s))
+	} else {
+		detachedQueues.byFile[queuePath(s)] = copy
+	}
+	detachedQueues.Unlock()
+}
+
+func queueDetachedMark(s *settings, ids []string) {
+	values := queueDetachedSnapshot(s)
+	for _, id := range ids {
+		values[id] = true
+	}
+	queueDetachedRestore(s, values)
+}
+
+func queueEntryIsDetached(s *settings, id string) bool {
+	if id == "" {
+		return false
+	}
+	detachedQueues.RLock()
+	value := detachedQueues.byFile[queuePath(s)][id]
+	detachedQueues.RUnlock()
+	return value
+}
+
+func (e *engine) queueEntryDetached(id string) bool { return queueEntryIsDetached(e.s, id) }
 
 func (e *engine) loadQueue() error {
 	dir := queueDir(e.s)
@@ -75,11 +145,20 @@ func (e *engine) loadQueue() error {
 		if err == nil && disk.Version != queueVersion {
 			err = fmt.Errorf("unsupported queue version %d", disk.Version)
 		}
-		q := &queueState{Revision: disk.Revision, Chains: disk.Chains, Entries: disk.Entries}
+		entries := make([]queueEntry, 0, len(disk.Entries))
+		detached := map[string]bool{}
+		for _, entry := range disk.Entries {
+			entries = append(entries, entry.queueEntry)
+			if entry.Detached {
+				detached[entry.ID] = true
+			}
+		}
+		q := &queueState{Revision: disk.Revision, Chains: disk.Chains, Entries: entries}
 		if err == nil {
 			err = queueCheck(q)
 		}
 		if err == nil {
+			queueDetachedRestore(e.s, detached)
 			e.queue = q
 			err = e.dropTakenQueueEntries()
 			if err == nil {
@@ -98,6 +177,7 @@ func (e *engine) loadQueue() error {
 func (e *engine) failQueueState(err error) {
 	e.queueFault = err
 	path := queuePath(e.s)
+	queueDetachedRestore(e.s, nil)
 	e.queue = &queueState{Revision: newQueueRevision(), Chains: []string{}, Entries: []queueEntry{}}
 	events.emit(queueStateFailed, where{}, "The queue state could not be loaded, so no run starts until NightAgent is restarted", fields{"file": path, "err": savedError(path, err)})
 }
