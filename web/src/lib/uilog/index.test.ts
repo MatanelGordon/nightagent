@@ -150,7 +150,8 @@ describe('UI log', () => {
   });
 
   it.each([
-    [new TypeError("Cannot read properties of undefined (reading 'private field value')"), 'Cannot read properties of undefined.'],
+    [new TypeError("Cannot read properties of undefined (reading 'first line\nprivate field value')"), 'Cannot read properties of undefined.'],
+    [new TypeError('Cannot read properties of null for private field value'), 'Cannot read properties of null.'],
     [new TypeError('private field value is not a function'), 'A value is not a function.'],
     [new ReferenceError('private field value is not defined'), 'A name is not defined.']
   ])('keeps only the fixed part of an allowlisted browser diagnostic', async (error, diagnostic) => {

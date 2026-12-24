@@ -53,7 +53,7 @@ A night of ten steps writes about 45 records at `info`. `service.started`, `serv
 
 The page sends three kinds of record to the same log: `ui.error` for an uncaught error or unhandled promise rejection, `ui.request_failed` when an API call gets an error or no answer, and `ui.notice` when the page shows an error notice. They have the hash route in `page`; failed calls also have the method, path without its query and status, where 0 means no answer. Aborted calls and calls that send these records are left out. UI records have `"origin":"ui"` when the Logs API returns them.
 
-The browser sends these records in batches. It does not send prompts, answers, tokens, form values, request bodies or query parameters. An unexpected error sends its kind and the file and line in NightAgent's page code, without a URL query. Only a fixed, safe description of a browser TypeError, ReferenceError or RangeError is added; arbitrary Error text is left out. The server accepts the records only through the authenticated, same-site API, limits their rate and size, and hides known secrets before writing them like every other record.
+The browser sends these records in batches. It does not send prompts, answers, tokens, form values, request bodies or query parameters. An unexpected error sends its kind and the file, line and column in NightAgent's page code, without a URL query. Only a fixed, safe description of a browser TypeError, ReferenceError or RangeError is added; arbitrary Error text is left out. The server accepts the records only through the authenticated, same-site API, limits their rate and size, and hides known secrets before writing them like every other record.
 
 ## The Logs page
 

@@ -143,7 +143,8 @@ function browserDiagnostic(error: Error): string {
   const message = String(error.message || '');
   if (!message) return '';
   if (error.name === 'TypeError') {
-    if (/^Cannot (?:read|set) propert(?:y|ies) of (?:undefined|null)/.test(message)) return message.replace(/ \(.*$/, '') + '.';
+    const propertyFailure = message.match(/^Cannot (?:read|set) propert(?:y|ies) of (?:undefined|null)/);
+    if (propertyFailure) return propertyFailure[0] + '.';
     if (/ is not a function$/.test(message)) return 'A value is not a function.';
   }
   if (error.name === 'ReferenceError' && / is not defined$/.test(message)) return 'A name is not defined.';
