@@ -1,21 +1,17 @@
 import type { HistoryEntry } from './api';
+import { relative as sharedRelative } from '../../../lib/format';
 
 const day = 24 * 60 * 60 * 1000;
 
 export function relative(value: string, now = Date.now()) {
   if (!value) return 'Not finished';
-  const delta = new Date(value).valueOf() - now;
-  const amount = Math.round(delta / day);
-  if (Math.abs(amount) >= 1) return new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(amount, 'day');
-  const hours = Math.round(delta / (60 * 60 * 1000));
-  if (Math.abs(hours) >= 1) return new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(hours, 'hour');
-  return new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(Math.round(delta / 60_000), 'minute');
+  return sharedRelative(value, now);
 }
 
 export function removesIn(value: string | null, now = Date.now()) {
   if (!value) return '';
   const days = Math.max(0, Math.ceil((new Date(value).valueOf() - now) / day));
-  return days === 0 ? 'goes today' : `goes in ${days} d`;
+  return days === 0 ? 'goes today' : `goes in ${days} ${days === 1 ? 'day' : 'days'}`;
 }
 
 export function bytes(value: number) {

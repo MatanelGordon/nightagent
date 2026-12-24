@@ -3,12 +3,13 @@
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
   import { notify, resolve } from '../../lib/notices';
   import { startProblem, startReason } from '../../lib/runs';
+  import { clock, duration, elapsed, instant, nightly } from '../../lib/format';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import {
-    controlRun, controlStep, duration, elapsed, formatClock, formatInstant, getStatus, isTime,
+    controlRun, controlStep, getStatus, isTime,
     runState, startRun, stepState, type Fetcher, type Run, type StatusResponse
   } from '../../lib/timeline/run-data';
   import { graphForRun } from '../run/graph';
@@ -104,8 +105,8 @@
       </div>
       <div class="mt-5 grid gap-6 tab:grid-cols-2 tab:gap-10">
         <div>
-          <div class="flex items-baseline justify-between gap-3 text-[12px] text-muted"><span>Since <span class="font-mono text-fg">{formatClock(run.started).slice(0, 5)}</span></span><span><span class="font-mono text-fg">{elapsed(run.started, run.finished)}</span> elapsed</span></div>
-          <div class="mt-2.5 h-1.5 overflow-hidden rounded-full bg-ink-700" role="img" aria-label={`Run started ${formatInstant(run.started)}`}><div class="h-full bg-muted/35" style={`width:${Math.min(100, Math.max(4, (Date.now() - new Date(run.started).valueOf()) / (8 * 60 * 60 * 10)))}%`}></div></div>
+          <div class="flex items-baseline justify-between gap-3 text-[12px] text-muted"><span>Since <span class="whitespace-nowrap font-mono text-fg">{clock(run.started)}</span></span><span><span class="font-mono text-fg">{elapsed(run.started, run.finished)}</span> elapsed</span></div>
+          <div class="mt-2.5 h-1.5 overflow-hidden rounded-full bg-ink-700" role="img" aria-label={`Run started ${instant(run.started)}`}><div class="h-full bg-muted/35" style={`width:${Math.min(100, Math.max(4, (Date.now() - new Date(run.started).valueOf()) / (8 * 60 * 60 * 10)))}%`}></div></div>
         </div>
         <div>
           <div class="flex items-baseline justify-between gap-3 text-[12px] text-muted"><span><span class="font-mono text-fg">{finished}</span> of <span class="font-mono text-fg">{run.steps.length}</span> steps finished</span><span>{run.paused ? 'paused' : runState(run)}</span></div>
@@ -122,7 +123,7 @@
     <div class="mt-6 grid min-w-0 gap-9 desk:grid-cols-[minmax(0,1fr)_340px] desk:grid-rows-[auto_auto_1fr] desk:gap-x-10">
       <section aria-labelledby="chains-heading" class="min-w-0 desk:col-span-2 desk:row-start-1">
         <div class="mb-2 flex flex-wrap items-baseline gap-x-3"><h2 id="chains-heading" class="text-[11px] font-semibold uppercase tracking-wider text-faint">Chains</h2><p class="text-[12px] text-faint">Steps run in order</p></div>
-        <ChainGraph label={`Tonight's run ${run.id}`} nodes={graph.nodes} edges={graph.edges} lanes={graph.lanes} />
+        <ChainGraph label={`Tonight's run ${run.id}`} nodes={graph.nodes} edges={graph.edges} lanes={graph.lanes} wide />
       </section>
 
       <section aria-labelledby="attention-heading" class="desk:col-start-2 desk:row-start-2">
@@ -142,14 +143,14 @@
 
       <section aria-labelledby="events-heading" class="min-w-0 desk:col-start-1 desk:row-start-2 desk:row-span-2">
         <div class="flex items-baseline justify-between gap-3"><h2 id="events-heading" class="text-[11px] font-semibold uppercase tracking-wider text-faint">Latest events</h2><a href={`#logs/run/${encodeURIComponent(run.id)}`} class="text-[12px] text-muted hover:text-fg">All in Logs</a></div>
-        {#if latestEvents.length}<ol class="mt-2 divide-y divide-line/60 border-y border-line/60">{#each latestEvents as event (`${event.step}-${event.at}-${event.status}`)}<li class="grid grid-cols-[64px_minmax(0,1fr)] gap-x-3 py-2 tab:grid-cols-[64px_150px_minmax(0,1fr)]"><time class="font-mono text-[12px] text-faint">{formatClock(event.at)}</time><span class="font-mono text-[12px] text-muted">{event.status}</span><span class="col-start-2 truncate text-muted tab:col-start-auto">{event.step}{#if event.note}: {event.note}{/if}</span></li>{/each}</ol>{:else}<p class="mt-2 text-muted" role="status">No events yet</p>{/if}
+        {#if latestEvents.length}<ol class="mt-2 divide-y divide-line/60 border-y border-line/60">{#each latestEvents as event (`${event.step}-${event.at}-${event.status}`)}<li class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 py-2 tab:grid-cols-[max-content_150px_minmax(0,1fr)]"><time class="whitespace-nowrap font-mono text-[12px] text-faint">{clock(event.at)}</time><span class="font-mono text-[12px] text-muted">{event.status}</span><span class="col-start-2 truncate text-muted tab:col-start-auto">{event.step}{#if event.note}: {event.note}{/if}</span></li>{/each}</ol>{:else}<p class="mt-2 text-muted" role="status">No events yet</p>{/if}
       </section>
 
       <section aria-labelledby="next-heading" class="desk:col-start-2 desk:row-start-3">
         <h2 id="next-heading" class="text-[11px] font-semibold uppercase tracking-wider text-faint">Next</h2>
         <ul class="mt-2 divide-y divide-line/60 border-y border-line/60 text-[12.5px]">
-          <li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#prompts" class="font-medium text-fg hover:text-accent">Scheduled prompts</a><p class="text-faint">{status?.queue ? `${status.queue.entries} ${status.queue.entries === 1 ? 'prompt' : 'prompts'} · ${status.queue.chains} ${status.queue.chains === 1 ? 'chain' : 'chains'} · ${status.queue.joins} ${status.queue.joins === 1 ? 'join' : 'joins'}` : 'Queue unavailable'}</p></div><p class="font-mono text-fg">{formatInstant(status?.next)}</p></li>
-          {#if status?.recurring?.next_at}<li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#schedules" class="font-medium text-fg hover:text-accent">Recurring prompt</a><p class="text-faint">{status.recurring.waiting_count} waiting</p></div><p class="font-mono text-fg">{formatInstant(status.recurring.next_at)}</p></li>{/if}
+          <li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#prompts" class="font-medium text-fg hover:text-accent">Scheduled prompts</a><p class="text-faint">{status?.queue ? `${status.queue.entries} ${status.queue.entries === 1 ? 'prompt' : 'prompts'} · ${status.queue.chains} ${status.queue.chains === 1 ? 'chain' : 'chains'} · ${status.queue.joins} ${status.queue.joins === 1 ? 'join' : 'joins'}` : 'Queue unavailable'}</p></div>{#if isTime(status?.next)}<p class="font-mono text-fg">{nightly(status?.next)}</p>{:else}<div class="text-right"><p class="text-fg">No nightly run scheduled</p><a class="text-accent hover:underline" href="#settings">Set a schedule</a></div>{/if}</li>
+          {#if status?.recurring?.next_at}<li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#schedules" class="font-medium text-fg hover:text-accent">Recurring prompt</a><p class="text-faint">{status.recurring.waiting_count} waiting</p></div><p class="font-mono text-fg">{nightly(status.recurring.next_at)}</p></li>{/if}
         </ul>
       </section>
     </div>

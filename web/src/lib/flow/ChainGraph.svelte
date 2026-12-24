@@ -8,6 +8,7 @@
   export let edges: ChainEdge[] = [];
   export let lanes: ChainLane[] = [];
   export let selectable = false;
+  export let wide = false;
   export let onselect: (id: string) => void = () => undefined;
   export let initialView: 'flow' | 'list' = 'flow';
 
@@ -45,7 +46,7 @@
       {#if loadError}
         <p class="p-4 text-bad" role="alert">The chain graph could not load: {loadError}</p>
       {:else if FlowCanvas}
-        <svelte:component this={FlowCanvas} {label} {nodes} {edges} {lanes} {selectable} {onselect} />
+        <svelte:component this={FlowCanvas} {label} {nodes} {edges} {lanes} {selectable} {wide} {onselect} />
       {:else}
         <p class="p-4 text-muted" role="status">Loading chain graph</p>
       {/if}

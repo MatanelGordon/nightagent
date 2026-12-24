@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clock } from '../../lib/format';
 import type { Publish, Source } from '../../lib/sources';
 import StepPage from '../step/StepPage.svelte';
 import { copyView } from './copy';
@@ -35,6 +36,14 @@ describe('copyView', () => {
     expect(view({ state: 'publishing', tries: 1 })).toMatchObject({ kind: 'copying', text: 'Copying…', canCopy: false });
     expect(view({ state: 'done', tries: 1, at: '2026-12-21T22:46:00Z' }).text).toMatch(/^Copied 21 Dec|^Copied Dec 21/);
     expect(view({ state: 'skipped', tries: 0, error: 'No outputs' })).toMatchObject({ kind: 'skipped', text: 'Not copied', detail: 'No outputs', canCopy: false });
+  });
+
+  it('uses the shared locale clock for the next copy attempt', () => {
+    const next = '2026-12-24T17:05:00Z';
+    const current = '2026-12-24T17:00:00Z';
+
+    expect(copyView(step('1a.md', { source: 'lab', publish: queued({ next }) }), [share, lab], Date.parse(current)).text)
+      .toBe(`Copy failed · next try ${clock(next)}`);
   });
 
   it('holds a copy while its source is off, and gives it up when the source is gone', () => {
