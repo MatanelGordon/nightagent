@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Runs the fast checks of `make prepush` on the files that are not pushed yet. Opt in
+# with `make hooks`. To skip it once: git push --no-verify
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+# git writes a line for every ref: local name, local commit, remote name, remote commit.
+# A deleted branch has a local commit of zeros, and there is nothing in it to check.
+pushed=0
+while read -r _ commit _; do
+  if [[ ! $commit =~ ^0+$ ]]; then pushed=1; fi
+done
+if [ "$pushed" = 0 ]; then exit 0; fi
+
+if ! make --no-print-directory prepush; then
+  echo "pre-push: fix the checks above, or skip them once with 'git push --no-verify'." >&2
+  exit 1
+fi

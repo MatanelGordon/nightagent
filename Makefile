@@ -7,7 +7,7 @@ export GOPROXY = off
 export GOSUMDB = off
 export GOTOOLCHAIN = local
 
-.PHONY: build node-check ui ui-check ui-test test-node-version-message test-e2e-target fixtures test test-scripts test-only test-race test-changed event-docs chromium e2e e2e-history e2e-schedule e2e-sources e2e-logs docker-e2e dist toolchains offline-check lint lint-all lint-test fmt hooks
+.PHONY: build node-check ui ui-check ui-test test-node-version-message test-e2e-target fixtures test test-scripts test-only test-race test-changed event-docs chromium e2e e2e-history e2e-schedule e2e-sources e2e-logs docker-e2e dist toolchains offline-check lint lint-all lint-test fmt prepush hooks
 
 node-check:
 	@version="$$( $(NODE) --version 2>/dev/null || true )"; \
@@ -69,6 +69,7 @@ test: web/dist/index.html fixtures test-e2e-target
 test-scripts:
 	GO="$(GO)" sh scripts/test-parallel_test.sh
 	GO="$(GO)" sh scripts/changed-tests_test.sh
+	sh scripts/prepush_test.sh
 
 # Go tests whose names begin with these words: make test-only TESTS="TestFullNight TestLogSettings"
 test-only: web/dist/index.html fixtures
@@ -136,6 +137,11 @@ lint-test:
 fmt:
 	scripts/lint/run.sh --fix $(TOOLS)
 
-# Runs make fmt's checks before every commit in this clone (opt in).
+# The fast checks before a push, for the files that are not pushed yet.
+prepush:
+	GO="$(GO)" scripts/prepush.sh
+
+# Runs the linters before every commit and make prepush before every push, in this
+# clone and all its worktrees (opt in).
 hooks:
 	git config core.hooksPath scripts/git-hooks
