@@ -139,6 +139,7 @@ var eventTestAreas = map[string][]string{
 	"steps":     {"step"},
 	"reports":   {"report", "model", "chat"},
 	"schedules": {"schedule"},
+	"sources":   {"source"},
 	"logs":      {"log"},
 }
 
@@ -222,6 +223,7 @@ func TestEveryEventRuns(t *testing.T)      { testEveryEvent(t, "runs") }
 func TestEveryEventSteps(t *testing.T)     { testEveryEvent(t, "steps") }
 func TestEveryEventReports(t *testing.T)   { testEveryEvent(t, "reports") }
 func TestEveryEventSchedules(t *testing.T) { testEveryEvent(t, "schedules") }
+func TestEveryEventSources(t *testing.T)   { testEveryEvent(t, "sources") }
 func TestEveryEventLogs(t *testing.T)      { testEveryEvent(t, "logs") }
 
 // wantFolds fails the test unless the records belong to a folding event and

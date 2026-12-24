@@ -733,7 +733,7 @@ EOF
 
 **`fatal: detected dubious ownership in repository`**. The repository belongs to another user than `nightagent`. Give the service account access to it, or ask the user whether to add the folder to that account's Git `safe.directory`.
 
-**Last night's run never started.** Look in the log around the start time for `schedule.triggered`, then `run.nothing_to_start` (the inbox was empty) or `run.not_started` (another run was still active, or a prompt is wrong), which give the reason. `schedule.missed` means the service was down in the minute when the run should have started. The user can start it from the web page. `sudo journalctl -u nightagent --since yesterday -o cat | grep -E 'schedule\.|run\.n'` shows them.
+**Last night's run never started.** Look in the log around the start time for `schedule.triggered`, then `run.nothing_to_start` (the inbox was empty) or `run.not_started` (another run was still active, or a prompt is wrong), which give the reason. `schedule.missed` means the service was down in the minute when the run should have started, or stopped while the run waited to start. The user can start it from the web page. `sudo journalctl -u nightagent --since yesterday -o cat | grep -E 'schedule\.|run\.n'` shows them.
 
 **`ERROR log.write_failed`** in the journal. The service cannot write its log folder, usually `share/logs`, because of its owner, a full disk or a mount that refuses it. The runs go on and the records stay in the journal. Give the folder to the service account like the rest of the share. Within ten seconds `log.write_resumed` says how many records are only in the journal.
 
@@ -753,3 +753,24 @@ The steps and the rollback were run on Ubuntu 24.04 on arm64 with a stand-in har
 - **RHEL 8 and x86_64.** The commands were checked with the RHEL 8 versions of the shell tools, but not with its systemd.
 - **A share on a network mount.** See "The installer stopped halfway" above.
 - **Coming from 0.1.0.** The steps should be the same, because the installer adds the templates that 0.1.1 introduced.
+
+## Go back to a release without sources
+
+This is for a later step back, from a release with [prompt sources](SOURCES.md) to 0.2.0 or another release that does not know them. Such a release refuses to start with `sources` in `nightagent.yaml`. After 0.1.1, the [roll back](#roll-back) above restores the old file, but steps 1 to 3 here still apply.
+
+Do steps 1 to 3 while the release with sources still runs:
+
+1. Let the runs end, and wait until no copies are waiting: `copies_waiting` and `publishing` are 0 for every source in `GET /api/sources`. A copy that still waits is not made by the older release. The answers themselves are safe in `share/results`.
+2. Empty the queue of prompts from sources: let them run, or remove them. An older release with a queue may refuse the new fields in `results/.queue`, and one without a queue ignores it.
+3. Prompts that wait in a source stay there and do not run. Copy those you need into the inbox.
+4. Stop the service. Save a private copy of the settings; it can hold keys:
+
+   ```sh
+   sudo systemctl stop nightagent
+   sudo cp -p /opt/nightagent/config/nightagent.yaml /opt/nightagent/config/nightagent.yaml.with-sources
+   ```
+
+5. Remove the whole `sources` list from `nightagent.yaml`, and every `NIGHTAGENT_SOURCE_*` line from `nightagent.env`.
+6. Follow [Go back to an earlier release](OPERATIONS.md#go-back-to-an-earlier-release) for the other settings the older release refuses. Then install it, run its `validate`, and start the service.
+
+`results/.instance` and `results/.sources/` can stay: older releases ignore them. When you update again, put the `sources` list and the variables back, then delete the copy. Keep `results/.sources/` for that, or a prompt that ran but could not be removed from a source runs again.
