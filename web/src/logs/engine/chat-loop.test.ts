@@ -150,7 +150,7 @@ describe('chat loop', () => {
     });
 
     failed.mockClear();
-    const noModel = harness(vi.fn(async () => Response.json({ error: 'Choose a model for Logs inquiry in Settings › LLM models.' }, { status: 503 })));
+    const noModel = harness(vi.fn(async () => Response.json({ error: 'The wording may change.', code: 'no_model' }, { status: 503 })));
     await noModel.loop.start('What happened?', noModel.view, []).finished;
     expect(failed).not.toHaveBeenCalled();
     unsubscribe();

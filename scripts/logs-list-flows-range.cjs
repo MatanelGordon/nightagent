@@ -34,7 +34,11 @@ async function rangeFlow(t, width, run) {
   await preset.selectOption('custom');
   await from.fill(wall(Date.now() - 2 * HOUR));
   await to.fill('');
-  await settled(page, before);
+  await page.waitForFunction(load => {
+    const params = new URLSearchParams(location.hash.split('?')[1]);
+    return params.get('range') === 'custom' && params.has('from') && !params.has('to') &&
+      logsDB.state.load > load && logsDB.state.range?.to == null && !logsDB.state.loading;
+  }, before);
   const openAddress = await page.evaluate(() => location.hash);
   const openParams = new URLSearchParams(openAddress.split('?')[1]);
   assert.equal(openParams.get('range'), 'custom');

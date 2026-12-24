@@ -120,10 +120,10 @@ export function logUI(entry: UILogEntry): void {
 const errorNames = new Set(['Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError']);
 
 function errorPlace(error: Error, event?: ErrorEvent): string {
-  const locations = event?.filename && event.lineno ? [`${event.filename}:${event.lineno}:0`] : [];
+  const locations = event?.filename && event.lineno ? [`${event.filename}:${event.lineno}:${event.colno || 0}`] : [];
   locations.push(...String(error.stack || '').split('\n').slice(1));
   for (const line of locations) {
-    const match = line.match(/((?:https?:\/\/|file:\/\/|\/)[^\s)]+):(\d+):\d+\)?$/);
+    const match = line.match(/((?:https?:\/\/|file:\/\/|\/)[^\s)]+):(\d+):(\d+)\)?$/);
     if (!match) continue;
     let path = match[1];
     let sameOrigin = false;
@@ -134,28 +134,17 @@ function errorPlace(error: Error, event?: ErrorEvent): string {
     } catch { path = path.split(/[?#]/, 1)[0]; }
     if (/\/(?:node_modules|vendor)\//.test(path) || !sameOrigin && !path.includes('/src/')) continue;
     const file = path.split('/').filter(Boolean).at(-1);
-    if (file) return `${file}:${match[2]}`;
+    if (file) return `${file}:${match[2]}:${match[3]}`;
   }
   return '';
 }
 
-function privatePageValues(): string[] {
-  const values: string[] = [];
-  for (const element of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select')) {
-    if (element.value.trim().length >= 3) values.push(element.value.trim());
-  }
-  for (const element of document.querySelectorAll<HTMLElement>('.chat-question, .chat-answer')) {
-    const value = element.textContent?.trim();
-    if (value && value.length >= 3) values.push(value);
-  }
-  return values;
-}
-
 function browserDiagnostic(error: Error): string {
   const message = String(error.message || '');
-  if (!message || privatePageValues().some(value => message.includes(value))) return '';
+  if (!message) return '';
   if (error.name === 'TypeError') {
-    if (/^Cannot (?:read|set) propert(?:y|ies) of (?:undefined|null)/.test(message)) return message.replace(/ \(.*$/, '') + '.';
+    const propertyFailure = message.match(/^Cannot (?:read|set) propert(?:y|ies) of (?:undefined|null)/);
+    if (propertyFailure) return propertyFailure[0] + '.';
     if (/ is not a function$/.test(message)) return 'A value is not a function.';
   }
   if (error.name === 'ReferenceError' && / is not defined$/.test(message)) return 'A name is not defined.';

@@ -150,7 +150,7 @@ models:
 		t.Fatalf("chat status = %+v", info)
 	}
 	response := chatTestPost(t, e, chatTestAsk("action", nil))
-	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), reason) {
+	if reply := chatTestDecode(t, response); response.Code != http.StatusServiceUnavailable || reply.Error != reason || reply.Code != "no_model" {
 		t.Fatalf("chat call = %d: %s", response.Code, response.Body)
 	}
 }
