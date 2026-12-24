@@ -1,6 +1,8 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { get } from 'svelte/store';
+import { dismiss, notices } from '../../lib/notices';
 import SourcesSettings from './SourcesSettings.svelte';
 import { json, lab, service, share, team } from './source-test-data';
 
@@ -8,6 +10,7 @@ let server: ReturnType<typeof service>;
 let user: ReturnType<typeof userEvent.setup>;
 
 beforeEach(() => {
+  get(notices).forEach((notice) => dismiss(notice.id));
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-12-24T12:00:00Z'));
   user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -65,10 +68,12 @@ describe('the list of sources', () => {
     const byName = await screen.findByRole('switch', { name: 'Run files of Team by name' });
     server.state.etag = 'two';
     await user.click(byName);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: the sources changed elsewhere. Team itself is as before. The list was read again; look again, then try once more.');
+    await waitFor(() => expect(get(notices)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ tone: 'error', text: 'The source was not saved because the list changed elsewhere. Look again, then try once more.', detail: 'Not saved: the sources changed elsewhere. Team itself is as before.' })
+    ])));
     await user.click(screen.getByRole('switch', { name: 'Run files of Team by name' }));
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Run files of Team by name' })).toHaveAttribute('aria-checked', 'true'));
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(get(notices)).toEqual([]);
   });
 
   it('offers to read the list again when that failed too', async () => {
@@ -77,9 +82,9 @@ describe('the list of sources', () => {
     server.state.etag = 'two';
     server.state.once['GET sources'] = [() => json({ error: 'offline' }, 500)];
     await user.click(byName);
-    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be read again: offline/);
-    await user.click(screen.getByRole('button', { name: 'Read again' }));
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    await waitFor(() => expect(get(notices)[0]).toMatchObject({ tone: 'error', text: 'The source was not saved, and the latest list could not be read.', detail: 'offline', action: { label: 'Read again' } }));
+    get(notices)[0].action?.run();
+    await waitFor(() => expect(get(notices)).toEqual([]));
   });
 });
 

@@ -50,7 +50,7 @@ fixtures:
 	CGO_ENABLED=0 $(GO) build -mod=vendor -trimpath -o build/fake-vllm ./testdata/fake-vllm
 
 test-e2e-target: node-check
-	$(NODE) --test scripts/check-e2e-target.test.cjs
+	$(NODE) --test scripts/check-e2e-target.test.cjs scripts/e2e-port.test.cjs
 	$(NODE) scripts/check-e2e-target.cjs
 
 test: fixtures test-e2e-target
