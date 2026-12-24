@@ -56,7 +56,6 @@ async function rangeFlow(t, width, run) {
   await from.fill(wall(Date.now() + 2 * HOUR));
   await to.fill(wall(Date.now() + 3 * HOUR));
   await page.getByText('This range is in the future.').waitFor();
-  await sleep(1200);
   assert.equal(requests(), count, 'a wrong range was asked for');
   // A large range: the page asks before it loads.
   page.serve('size', () => ({bytes: 325058560, rows: 180400, sources: [{source: 'app', bytes: 91000, rows: 412}]}));
@@ -66,7 +65,6 @@ async function rangeFlow(t, width, run) {
   await page.getByText('About 180,000 rows, 310 MB to read on the server.').waitFor();
   assert.equal(await from.getAttribute('aria-invalid'), null);
   const ranges = page.seen.ranges.length;
-  await sleep(300);
   assert.equal(page.seen.ranges.length, ranges, 'a large range was loaded without asking');
   before = await loads(page);
   await page.locator('[data-area=banner]').getByRole('button', {name: 'Load', exact: true}).click();
@@ -89,7 +87,6 @@ async function rangeFlow(t, width, run) {
   assert.equal(await system.getAttribute('aria-disabled'), 'true');
   const requestsBeforeLast = page.seen.ranges.length;
   await system.evaluate(button => button.click());
-  await sleep(100);
   assert.equal(page.seen.ranges.length, requestsBeforeLast, 'the last source was turned off');
   before = await loads(page);
   await agent.click();

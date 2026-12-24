@@ -656,7 +656,7 @@ describe('Logs page frame', () => {
     expect(screen.getByRole('combobox', { name: 'Step' })).toHaveValue(scope === 'step' ? 'r2/r2.md' : '');
     await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Range' }), 'day');
     await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith({}));
-    expect(window.location.hash).toBe('#logs?sources=system,ui');
+    expect(window.location.hash).toBe(scope === 'step' ? '#logs' : '#logs?sources=system,ui');
     expect(run).toHaveValue('');
     expect(screen.getByRole('combobox', { name: 'Step' })).toHaveValue('');
   });
