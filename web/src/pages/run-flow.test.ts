@@ -464,7 +464,7 @@ describe('run-flow pages', () => {
     view.unmount();
   });
 
-  it('Runs keeps the newest same-route poll response', async () => {
+  it('Runs coalesces same-route polls while one is running', async () => {
     const running = { ...run, finished: '', steps: [{ ...step, status: 'running', finished: '' }] };
     const done = { ...run, steps: [{ ...step, status: 'done' }] };
     const pollers: Array<() => Promise<void>> = [];
@@ -472,29 +472,26 @@ describe('run-flow pages', () => {
       pollers.push(handler as () => Promise<void>);
       return pollers.length as never;
     });
-    let resolveOlder!: (response: Response) => void;
-    let resolveNewer!: (response: Response) => void;
-    const older = new Promise<Response>((resolve) => { resolveOlder = resolve; });
-    const newer = new Promise<Response>((resolve) => { resolveNewer = resolve; });
+    let resolvePoll!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { resolvePoll = resolve; });
     let polling = false;
     let pollCall = 0;
     const load = vi.fn((input: RequestInfo | URL) => {
       if (String(input).includes('/api/runs?')) return Promise.resolve(Response.json({ items: [running], next_cursor: null }));
       if (!polling) return Promise.resolve(Response.json({ ...status, runs: [running] }));
-      return ++pollCall === 1 ? older : newer;
+      pollCall += 1;
+      return pending;
     });
     render(RunsPage, { fetcher: load, poll: true });
     await screen.findByRole('table', { name: 'Runs, newest first' });
 
     polling = true;
-    const olderPoll = pollers[0]();
-    const newerPoll = pollers[0]();
-    await waitFor(() => expect(pollCall).toBe(2));
-    resolveNewer(Response.json({ ...status, runs: [done] }));
-    await newerPoll;
+    const firstPoll = pollers[0]();
+    const secondPoll = pollers[0]();
+    await waitFor(() => expect(pollCall).toBe(1));
+    resolvePoll(Response.json({ ...status, runs: [done] }));
+    await Promise.all([firstPoll, secondPoll]);
     await screen.findByRole('img', { name: 'done' });
-    resolveOlder(Response.json({ ...status, runs: [running] }));
-    await olderPoll;
 
     expect(screen.getByRole('img', { name: 'done' })).toBeVisible();
   });
@@ -502,8 +499,7 @@ describe('run-flow pages', () => {
   it.each([
     ['Run', RunPage],
     ['Step', StepPage],
-    ['Viewer', ReportPage],
-    ['Runs', RunsPage]
+    ['Viewer', ReportPage]
   ] as const)('%s applies same-route poll responses in completion order', async (name, component) => {
     const initialStep = { ...step, slug: 'initial snapshot', status: 'queued', finished: '' };
     const initialRun = { ...run, finished: '', steps: [initialStep] };
@@ -525,12 +521,7 @@ describe('run-flow pages', () => {
     let pollCall = 0;
     const load = vi.fn((input: RequestInfo | URL) => {
       if (!polling) {
-        return Promise.resolve(Response.json(name === 'Runs'
-          ? { items: [initialRun], next_cursor: null }
-          : { ...status, runs: [initialRun] }));
-      }
-      if (name === 'Runs' && String(input).includes('/api/runs?')) {
-        return Promise.resolve(Response.json({ items: [initialRun], next_cursor: null }));
+        return Promise.resolve(Response.json({ ...status, runs: [initialRun] }));
       }
       return ++pollCall === 1 ? first : second;
     });
@@ -542,7 +533,7 @@ describe('run-flow pages', () => {
       : name === 'Step'
         ? render(StepPage, { fetcher: load, poll: true, connect: () => (async function* () {})() })
         : render(component, { fetcher: load, poll: true });
-    await screen.findByText(name === 'Viewer' ? 'initial snapshot' : name === 'Runs' ? run.id : name === 'Run' ? run.id : step.name);
+    await screen.findByText(name === 'Viewer' ? 'initial snapshot' : name === 'Run' ? run.id : step.name);
 
     polling = true;
     const firstPoll = pollers[0]();
@@ -551,13 +542,11 @@ describe('run-flow pages', () => {
     resolveFirst(Response.json({ ...status, runs: [runningRun] }));
     await firstPoll;
     if (name === 'Viewer') await screen.findByRole('heading', { name: 'running snapshot' });
-    else if (name === 'Runs') await screen.findByRole('img', { name: 'running' });
     else await waitFor(() => expect(view.container.querySelector('header [role="status"]')).toHaveTextContent('Running'));
 
     resolveSecond(Response.json({ ...status, runs: [doneRun] }));
     await secondPoll;
     if (name === 'Viewer') await screen.findByRole('heading', { name: 'done snapshot' });
-    else if (name === 'Runs') await screen.findByRole('img', { name: 'done' });
     else await waitFor(() => expect(view.container.querySelector('header [role="status"]')).toHaveTextContent('Done'));
     view.unmount();
   });

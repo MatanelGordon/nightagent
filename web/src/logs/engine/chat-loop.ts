@@ -1,4 +1,4 @@
-import { apiURL } from '../../lib/api';
+import { requestResponse } from '../../lib/api';
 import { asData, build, cut, number, oneLine, overviewText, QUESTION_CHARS, room, tableResult, textResult, TOKENS,
   tokensOf, type BudgetQuestion, type ChatHistory, type ChatResult, type ChatWork } from './chat-budget';
 import type { ChatLimits, ChatView, Fetcher, LogsDB, LogsPageHooks } from './types';
@@ -174,8 +174,10 @@ export function createChatLoop(options: ChatLoopOptions) {
       const started = now();
       let response: Response;
       try {
-        response = await until(q, fetcher(apiURL('logs/chat', options.baseURI), { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(built.body), signal: q.controller.signal, cache: 'no-store' }));
+        response = await until(q, requestResponse('logs/chat', { fetcher, baseURI: options.baseURI, method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(built.body), signal: q.controller.signal, cache: 'no-store',
+          ignoreFailure: async failed => failed.status === 503
+            && ((await failed.json().catch(() => ({}))) as { code?: string }).code === 'no_model' }));
       } catch (error) {
         alive(q);
         throw new Ended(`NightAgent cannot be reached: ${(error as Error).message}`);

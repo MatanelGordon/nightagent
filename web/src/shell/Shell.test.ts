@@ -140,4 +140,23 @@ describe('Shell', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
+
+  it('marks a timed-out status request offline, then recovers on the next poll', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      if (fetcher.mock.calls.length > 1) return Promise.resolve(response([]));
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+      });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    render(Shell, { route });
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(screen.getByText('Service offline')).toBeVisible();
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    expect(screen.getByText('Service online')).toBeVisible();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
 });

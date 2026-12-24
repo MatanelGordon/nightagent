@@ -17,10 +17,6 @@ async function callWithETag<T>(endpoint: string, options: Parameters<typeof requ
 
 function etag(queue: QueueState | string) { return typeof queue === 'string' ? queue : `"${queue.revision}"`; }
 
-export function getQueue(fetcher?: Fetcher) {
-  return call<QueueState>('queue', { fetcher });
-}
-
 export function getWaiting(source = '', fetcher?: Fetcher) {
   const suffix = source ? `?source=${encodeURIComponent(source)}` : '';
   return call<WaitingList>(`queue/waiting${suffix}`, { fetcher });

@@ -147,14 +147,15 @@ async function addresses(t, width, run) {
   await page.getByRole('heading', {name: STEP, exact: true}).waitFor();
   await page.goForward();
   await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
-  await sleep(300);
+  await page.waitForFunction(() => document.querySelector('[data-log-page][data-route="logs-step"]')?.dataset.scopeLoaded === 'true');
   await page.getByRole('link', {name: 'Logs', exact: true}).click();
-  await page.waitForFunction(() => location.hash === '#logs');
+  await page.waitForFunction(() => document.querySelector('[data-log-page][data-route="logs"]')?.dataset.scopeLoaded === 'true');
+  assert.equal(await page.evaluate(() => location.hash), '#logs', 'the step range published an incomplete address');
   await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
-  await page.getByRole('link', {name: 'Logs', exact: true}).click();
-  await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
-  await sleep(300);
+  await page.goBack();
+  await page.waitForFunction(() => document.querySelector('[data-log-page][data-route="logs"]')?.dataset.scopeLoaded === 'true');
+  assert.equal(await page.evaluate(() => location.hash), '#logs', 'Back did not restore the plain Logs address');
   assert.equal(page.seen.ranges.length, requests, 'coming back loaded the range again');
   assert.equal((await state(page)).rows, 40);
   // A bare #logs in a new tab loads the last 24 hours from both D13 sources.

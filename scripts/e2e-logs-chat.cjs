@@ -336,7 +336,7 @@ async function stopping(t, width, night) {
   page.on('requestfailed', request => { if (request.url().endsWith('/api/logs/chat')) failed.push(Date.now()); });
   await ask(page, 'SLOW, please', {wait: false});
   await page.waitForFunction(() => document.querySelector('.chat-step summary span:last-child')?.textContent.startsWith('Looked over'));
-  await sleep(500);
+  if (page.chat.requests.length < 2) await page.waitForEvent('request', {predicate: request => request.url().endsWith('/api/logs/chat')});
   // The clock starts when the page gets the click, not when Playwright begins to
   // act: under load its checks before a click can take longer than the page.
   await page.locator('[data-chat="stop"]').evaluate(button => button.addEventListener('click', () => { window.stopClickedAt = Date.now(); }, {capture: true, once: true}));
@@ -368,12 +368,18 @@ async function newRange(t, width, night) {
   });
   await ask(page, WHY, {wait: false});
   for (const deadline = Date.now() + ANSWER_MS; !held; await sleep(20)) assert.ok(Date.now() < deadline, 'the second call did not come');
+  const heldRequest = held.request();
+  const released = Promise.race([
+    page.waitForEvent('requestfinished', {predicate: request => request === heldRequest}),
+    page.waitForEvent('requestfailed', {predicate: request => request === heldRequest})
+  ]);
   await modelCalls(t, true);
   const sent = page.chat.requests.length;
   await page.evaluate(() => logsPage.load({from: Date.now() - 3600000, to: Date.now(), app: true, steps: [], allSteps: false}));
   await ended(page);
   await held.continue().catch(() => {});
-  await sleep(500);
+  await released;
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(page.chat.requests.length, sent, 'a call was sent after the new range');
   assert.deepEqual(await modelCalls(t, true), [], 'the model server got a call after the new range');
   assert.equal((await lastEntry(page)).problem, 'A new range was chosen, so this question ended.');

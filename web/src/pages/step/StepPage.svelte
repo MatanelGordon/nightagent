@@ -131,9 +131,9 @@
       const response = await (fetcher ?? fetch)(documentURL(`results/${encodeURIComponent(runID)}/${encodeURIComponent(stem(step.name))}.md`));
       if (!response.ok) throw new Error((await response.text()).trim() || `Answer unavailable (${response.status})`);
       const text = await response.text();
-      if (request === answerVersion) { answer = text; answerFor = key; }
-    } catch (caught) { if (request === answerVersion) answerError = caught instanceof Error ? caught.message : String(caught); }
-    finally { if (request === answerVersion) answerLoading = false; }
+      if (active && request === answerVersion) { answer = text; answerFor = key; }
+    } catch (caught) { if (active && request === answerVersion) answerError = caught instanceof Error ? caught.message : String(caught); }
+    finally { if (active && request === answerVersion) answerLoading = false; }
   }
 
   async function moveFocusOnFinish(nextFinished: boolean) {

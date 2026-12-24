@@ -8,7 +8,7 @@
   } from '../../../lib/queue';
   import { runImmediately, startProblem } from '../../../lib/runs';
   import type { Source } from '../../../lib/sources';
-  import { enqueueHistory, historyProblem, type HistoryRef } from '../history/api';
+  import { enqueueHistory, historyNeedsName, historyProblem, historyRetryRefs, type HistoryRef } from '../history/api';
   import {
     answerPlaces, fieldProblemCodes, historyStepNames, immediateInput, queueInput, sourceProblem,
     type PromptOrigin, type RunChoice, type StepSource
@@ -35,10 +35,11 @@
   export let nextStart = '';
   export let timezone = '';
   export let activeRun = '';
+  export let statusRead = true;
   export let onrefresh: () => Promise<void> = async () => undefined;
   export let ondone: (tab?: 'queue' | 'waiting', source?: string) => void = () => undefined;
   export let oncancel: () => void = () => undefined;
-  resolveLoadsOnDestroy('add-prompt-sources');
+  const pageActive = resolveLoadsOnDestroy('add-prompt-sources');
 
   let initialized = '';
   let source = '';
@@ -61,6 +62,8 @@
   let error = '';
   let summary = '';
   let showRename = false;
+  let historyRename = '';
+  let historyRenameNeeded = false;
   let checkVersion = 0;
   let initializedFile: File | null = null;
   let pickedSource = waitingSource;
@@ -106,11 +109,13 @@
     historyOriginalContent = initialHistoryContent ?? '';
     historyContent = historyOriginalContent;
     picked = new Set();
-    when = route.run && historySteps.length && !nextStart ? 'immediate' : 'schedule';
+    when = route.run && historySteps.length && statusRead && !nextStart ? 'immediate' : 'schedule';
     chainChoiceMade = false;
     error = '';
     valid = false;
     showRename = false;
+    historyRename = '';
+    historyRenameNeeded = false;
     if (route.run && historySteps.length) {
       origin = historySteps.length > 1 ? 'history_steps' : 'history';
       file = historySteps[0];
@@ -148,11 +153,11 @@
     stepSources = null;
     try {
       const found = await requestJSON<{ steps?: { name: string; source?: string; detached?: boolean }[] }>(`runs/${encodeURIComponent(run)}`);
-      if (run !== stepSourcesFor) return;
+      if (!pageActive() || run !== stepSourcesFor) return;
       stepSources = Object.fromEntries((found.steps ?? []).map((step) => [step.name, { id: storedSource(step.source), detached: !!step.detached }]));
       resolve('load:add-prompt-sources');
     } catch {
-      if (run === stepSourcesFor) notify({ tone: 'error', text: 'The prompt sources could not be read. Try again.', key: 'load:add-prompt-sources' });
+      if (pageActive() && run === stepSourcesFor) notify({ tone: 'error', text: 'The prompt sources could not be read. Try again.', key: 'load:add-prompt-sources' });
     }
   }
 
@@ -313,7 +318,8 @@
       return true;
     }
     if (origin === 'history' || origin === 'history_steps') {
-      const items: HistoryRef[] = historySteps.map((step) => ({ run: historyRun, step, ...(inShare ? { source: '' } : {}) }));
+      const refs: HistoryRef[] = historySteps.map((step) => ({ run: historyRun, step }));
+      const items = historyRetryRefs(refs, historyRenameNeeded ? historyRename : '', inShare ? '' : undefined);
       shareOffered = false;
       try {
         const result = await enqueueHistory(items, 'fail');
@@ -322,15 +328,20 @@
           historySteps = historySteps.slice(result.failed.index);
           shareOffered = !inShare && canUseShare(result.failed.code);
           const message = `${result.items.length} of ${items.length} put back. ${result.failed.error}`;
+          historyRenameNeeded = historyNeedsName(result.failed.code);
+          if (historyRenameNeeded) historyRename = result.failed.name || result.failed.step;
           if (fieldProblemCodes.has(result.failed.code)) error = message;
           else notify({ tone: 'error', text: message, key: 'add-prompt' });
           return false;
         }
+        historyRenameNeeded = false;
         ondone('waiting', storedSource(result?.items?.[0]?.source));
         return true;
       } catch (caught) {
         const problem = await historyProblem(caught);
         shareOffered = !inShare && canUseShare(problem.code);
+        historyRenameNeeded = historyNeedsName(problem.code);
+        if (historyRenameNeeded && !historyRename) historyRename = historySteps[0] ?? '';
         const message = `Nothing was put back. ${problem.message}`;
         if (fieldProblemCodes.has(problem.code)) error = message;
         else notify({ tone: 'error', text: message, key: 'add-prompt' });
@@ -405,7 +416,9 @@
   </div>
   {#if error}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
   {#if shareOffered}<button type="button" class="btn mt-3" disabled={busy} on:click={putInShare}>Put it in the share instead</button>{/if}
-  {#if showRename}<label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={name} on:input={() => { showRename = false; error = ''; valid = false; if (scheduling) void validateChoice(); }}></label>{/if}
+  {#if historyRenameNeeded && when === 'wait'}
+    <label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={historyRename} on:input={() => error = ''}></label>
+  {:else if showRename}<label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={name} on:input={() => { showRename = false; error = ''; valid = false; if (scheduling) void validateChoice(); }}></label>{/if}
 
   {#if rerun}
     <RerunFiles run={historyRun} steps={historySteps} editable={editingHistory} editContent={historyContent} {sources} {stepSources} onedit={(content) => { historyContent = content; valid = false; if (newChain || picked.size) void validateChoice(); }} />
@@ -417,7 +430,7 @@
     />
   {/if}
 
-  <WhenItRuns {rerun} value={when} {nextStart} {timezone} {activeRun} waitExplanation={origin === 'upload' && sources.length ? 'A dropped file waits in Share.' : ''} onchange={setWhen} />
+  <WhenItRuns {rerun} value={when} {nextStart} {timezone} {activeRun} {statusRead} waitExplanation={origin === 'upload' && sources.length ? 'A dropped file waits in Share.' : ''} onchange={setWhen} />
 
   {#if scheduling}<WhatItWaitsFor {queue} {newChain} fixed={origin === 'history_steps'} {picked} displayName={origin ? displayName : ''} {summary} ontogglechain={toggleNewChain} onpick={togglePick} />{/if}
 
