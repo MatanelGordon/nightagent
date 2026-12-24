@@ -217,11 +217,39 @@ describe('Waiting with several sources', () => {
     sources = [share, { ...lab, schedule_by_name: true }];
     show({ tab: 'waiting', source: 'lab' });
     expect(await screen.findByText(/also run by their names at each start/)).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Schedule all by name' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Move 1a-lab.md earlier' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Move 2a-lab.md earlier' }));
     await waitFor(() => expect(calls('POST', '/api/sources/lab/prompts/reorder')).toHaveLength(1));
     expect(JSON.parse(String(calls('POST', /reorder/)[0][1]?.body))).toEqual({ first: '2a-lab.md', second: '1a-lab.md' });
+  });
+
+  it('schedules all files of the shown source by name', async () => {
+    const user = userEvent.setup();
+    sources = [share, { ...lab, schedule_by_name: true }, vault];
+    handlers = [(url) => url.pathname === '/api/queue/import' ? { body: { entries: [entry('1a-lab', { source: 'lab' })], queue: { revision, chains: [], entries: [], by_name: { source: 'lab', waiting: 1 }, issue: null } } } : undefined];
+    show({ tab: 'waiting', source: 'lab' });
+    await user.click(await screen.findByRole('button', { name: 'Schedule all by name' }));
+    expect(await screen.findByText('1 file scheduled by name.')).toBeVisible();
+    expect(JSON.parse(String(calls('POST', '/api/queue/import')[0][1]?.body))).toEqual({ source: 'lab' });
+    await user.click(pick(/Vault/));
+    await screen.findByRole('button', { name: 'Edit vault.md' });
+    expect(screen.queryByRole('button', { name: 'Schedule all by name' })).toBeNull();
+  });
+
+  it('says so when scheduling by name fails or finds nothing', async () => {
+    const user = userEvent.setup();
+    sources = [share, { ...lab, schedule_by_name: true }];
+    let reply: Reply = { status: 409, body: { error: 'The queue is full.', code: 'queue_full' } };
+    handlers = [(url) => url.pathname === '/api/queue/import' ? reply : undefined];
+    show({ tab: 'waiting', source: 'lab' });
+    await user.click(await screen.findByRole('button', { name: 'Schedule all by name' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The queue is full.');
+    expect(screen.queryByText(/scheduled by name\./)).toBeNull();
+    expect(screen.queryByText(/Lab cannot be/)).toBeNull();
+    reply = { body: { entries: [], queue: {} } };
+    await user.click(screen.getByRole('button', { name: 'Schedule all by name' }));
+    expect(await screen.findByText('No file was scheduled: none here has a name such as 1a-plan.md that is not queued yet.')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('explains a source that is off, and one that is gone, without asking for its files', async () => {

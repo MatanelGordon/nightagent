@@ -17,6 +17,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { requestJSON } from '../../lib/api';
+  import { parseHash } from '../../lib/router';
   import Icon from '../../lib/ui/Icon.svelte';
   import Popover from '../../lib/ui/Popover.svelte';
   import { helpFor, keysFor, labelFor, sections, type SectionID, type SettingsValues } from './metadata';
@@ -28,7 +29,9 @@
   let data: SettingsResponse | null = null;
   let draft: SettingsValues = {};
   let saved: SettingsValues = {};
-  let section: SectionID = takeRequestedSection() === 'report' ? 'report' : 'schedule';
+  const sourcesHash = '#settings/sources';
+  const atSources = () => parseHash(window.location.hash).params.section === 'sources';
+  let section: SectionID = takeRequestedSection() === 'report' ? 'report' : atSources() ? 'sources' : 'schedule';
   let loading = true;
   let error = '';
   let changed = new Set<string>();
@@ -149,7 +152,7 @@
       const named = /([a-z]+\.[a-z_]+)/.exec(error)?.[1];
       if (named) {
         const target = sections.find((item) => keysFor(draft, item.id).includes(named));
-        if (target) section = target.id;
+        if (target) show(target.id);
         await tick();
         document.querySelector<HTMLElement>(`[data-key="${named}"]`)?.focus();
       }
@@ -177,11 +180,28 @@
       testMessage = [result.harness, result.model, result.result, result.latency_ms !== undefined ? `${result.latency_ms} ms` : ''].filter(Boolean).join(' · ');
     } catch (reason) { testMessage = reason instanceof Error ? reason.message : String(reason); }
   }
+  // Another section leaves the address of Sources, so that a reload shows the section that was on screen.
+  function show(id: SectionID) {
+    section = id;
+    if (id !== 'sources' && window.location.hash === sourcesHash) window.history.replaceState(window.history.state, '', '#settings');
+  }
+  function followAddress() {
+    if (parseHash(window.location.hash).id !== 'settings') return;
+    if (atSources()) section = 'sources';
+    else if (section === 'sources') section = 'schedule';
+  }
+  // On a phone the sections stand above the panel, so a link to Sources goes down to it.
+  async function revealSources() {
+    if (!atSources() || typeof window.matchMedia !== 'function' || !window.matchMedia('(max-width: 619px)').matches) return;
+    await tick();
+    document.getElementById('settings-sources')?.scrollIntoView({ block: 'start' });
+  }
   function beforeUnload(event: BeforeUnloadEvent) { if (changed.size) event.preventDefault(); }
   function interceptNavigation(event: MouseEvent) {
     if (!changed.size || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href^="#"]');
-    if (!anchor || anchor.hash === window.location.hash) return;
+    // Between Settings and its Sources the page stays, and so do the changes.
+    if (!anchor || parseHash(anchor.hash).id === 'settings') return;
     event.preventDefault();
     event.stopPropagation();
     pendingHash = anchor.hash;
@@ -198,14 +218,14 @@
     if (target === undefined) return;
     event.preventDefault();
     const next = sections[Math.max(0, Math.min(sections.length - 1, target))];
-    section = next.id;
+    show(next.id);
     await tick();
     document.getElementById(`tab-${next.id}`)?.focus();
   }
-  onMount(() => { window.addEventListener('beforeunload', beforeUnload); load(); return () => window.removeEventListener('beforeunload', beforeUnload); });
+  onMount(() => { window.addEventListener('beforeunload', beforeUnload); void load().then(revealSources); return () => window.removeEventListener('beforeunload', beforeUnload); });
 </script>
 
-<svelte:window on:click|capture={interceptNavigation} on:keydown={(event) => event.key === 'Escape' && (leaveOpen = false)} />
+<svelte:window on:hashchange={followAddress} on:click|capture={interceptNavigation} on:keydown={(event) => event.key === 'Escape' && (leaveOpen = false)} />
 
 <section data-route="settings" aria-label={title} class="min-w-0 overflow-x-hidden px-4 pb-32 pt-5 tab:px-6 tab:py-6">
   <h1 class="sr-only">{title}</h1>
@@ -213,10 +233,10 @@
   {:else if error && !data}<p class="rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>
   {:else if data}
     <div class="grid gap-y-6 tab:grid-cols-[184px_minmax(0,1fr)] tab:gap-x-8 desk:grid-cols-[216px_minmax(0,1fr)] desk:gap-x-12">
-      <nav class="min-w-0 tab:sticky tab:top-[76px] tab:self-start" aria-label="Settings sections"><ul role="tablist" aria-label="Settings" class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li role="presentation" class="border-b border-line/60 tab:border-0"><button type="button" role="tab" id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={section === item.id} tabindex={section === item.id ? 0 : -1} aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => section = item.id} on:keydown={(event) => sectionKey(event, item.id)}><span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">{item.title}</span><span class="block truncate text-[12px] text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => changed.has(key))}<i class="dot bg-accent" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
+      <nav class="min-w-0 tab:sticky tab:top-[76px] tab:self-start" aria-label="Settings sections"><ul role="tablist" aria-label="Settings" class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li role="presentation" class="border-b border-line/60 tab:border-0"><button type="button" role="tab" id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={section === item.id} tabindex={section === item.id ? 0 : -1} aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => show(item.id)} on:keydown={(event) => sectionKey(event, item.id)}><span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">{item.title}</span><span class="block truncate text-[12px] text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => changed.has(key))}<i class="dot bg-accent" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
       <div class="min-w-0">
-        <div role="tabpanel" id={`panel-${section}`} class={section === 'sources' ? 'max-w-[760px]' : 'max-w-[600px]'} aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="text-[18px] font-semibold tracking-tight">{current.title}</h2><p class="mt-1 text-[13px] text-muted">{current.description}</p>
-          {#if section === 'sources'}<SourcesSettings />
+        <div role="tabpanel" id={`panel-${section}`} class={section === 'sources' ? 'max-w-[760px]' : 'max-w-[600px]'} aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="scroll-mt-20 text-[18px] font-semibold tracking-tight">{current.title}</h2><p class="mt-1 text-[13px] text-muted">{current.description}</p>
+          {#if section === 'sources'}<SourcesSettings onfolders={() => show('folders')} />
           {:else}
             {#if section === 'harness' && data.harness_presets.length}<div class="mt-5"><span class="label">Fill in a harness</span><div class="mt-1 flex flex-wrap gap-2">{#each data.harness_presets as preset}<button type="button" class="btn" on:click={() => applyPreset(preset)}>{preset.name}</button>{/each}</div></div>{/if}
             <div class="mt-6 grid gap-5 desk:grid-cols-2">{#each keysFor(draft, section) as key}

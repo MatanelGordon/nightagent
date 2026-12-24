@@ -21,7 +21,7 @@
   export let onpicksource: (id: string) => void = () => undefined;
   export let onrelist: () => Promise<void> = async () => undefined;
   export let onschedule: (item: WaitingItem) => void = () => undefined;
-  export let onimport: () => Promise<void> = async () => undefined;
+  export let onimport: () => Promise<number> = async () => 0;
   export let onrefresh: () => Promise<void> = async () => undefined;
 
   let filter = '';
@@ -201,6 +201,18 @@
     finally { if (from === source) saving = false; }
   }
 
+  async function scheduleAll() {
+    const from = source;
+    saving = true;
+    editorError = '';
+    message = '';
+    try {
+      const count = await onimport();
+      if (from === source) message = count ? `${count} ${count === 1 ? 'file' : 'files'} scheduled by name.` : 'No file was scheduled: none here has a name such as 1a-plan.md that is not queued yet.';
+    } catch (caught) { if (from === source) editorError = problem(caught); }
+    finally { if (from === source) saving = false; }
+  }
+
   function discard() { splitContent(originalContent); message = 'Draft discarded.'; }
   function beforeUnload(event: BeforeUnloadEvent) { if (dirty) event.preventDefault(); }
   export function requestLeave(action: () => void) {
@@ -236,7 +248,7 @@
 <section class="mt-5" aria-labelledby="waiting-heading" aria-busy={loading}>
   <div class="flex flex-wrap items-start gap-3">
     <div class="min-w-0 flex-1"><h2 id="waiting-heading" class="font-display text-[20px] font-bold tracking-tight">Waiting files</h2><p class="mt-1 text-[13px] text-muted">A file waits in its source until you schedule it.</p></div>
-    {#if waiting?.by_name && source === ''}<button type="button" class="btn" disabled={saving} on:click={async () => { saving = true; try { await onimport(); message = 'Waiting files scheduled by name.'; } finally { saving = false; } }}>Schedule all by name</button>{/if}
+    {#if waiting?.by_name && !block}<button type="button" class="btn" disabled={saving} on:click={scheduleAll}>Schedule all by name</button>{/if}
   </div>
   {#if error && !sources.length}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
   {#if editorError}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{editorError}</p>{/if}

@@ -17,6 +17,7 @@
   import { onMount, tick } from 'svelte';
   import { apiURL, requestJSON } from '../../lib/api';
   import { parseHash } from '../../lib/router';
+  import { getSources } from '../../lib/sources';
   import type { OutputState, Run, StatusResponse } from '../../lib/timeline/run-data';
   import Icon from '../../lib/ui/Icon.svelte';
   import AskPanel from '../ask/AskPanel.svelte';
@@ -53,6 +54,8 @@
   let logRoute = parseHash(window.location.hash);
   let filter: LogFilter = sharesEngine ? sharedState.filter : {};
   let selected: LogRow | null = null;
+  // sourceIDs is null until a row with a source is opened, and when the sources cannot be read.
+  let sourceIDs: string[] | null = null;
   let loading = false;
   let infoError = '';
   let error = '';
@@ -295,6 +298,11 @@
     return answer?.rows[0] || null;
   }
 
+  async function readSourceIDs() {
+    try { sourceIDs = (await getSources(fetcher)).items.map((item) => item.id); }
+    catch { sourceIDs = null; } // The row then keeps its link; Settings says what is wrong with the sources.
+  }
+
   async function selectRow(row: LogRow, hidden = false) {
     rawError = '';
     selected = row;
@@ -303,6 +311,7 @@
     selectedStepEnd = null;
     selectedStepKey = '';
     selectedStepSession = '';
+    if (row.source) void readSourceIDs();
     if (!row.run || !row.step) return;
     const metadata = await stepMetadata(row);
     if (selected?.id === row.id) {
@@ -615,7 +624,7 @@
     <Filters {counts} value={shownFilter} {zone} onchange={applyFilter} onshowSql={showSQL} />
     <div class={`desk:grid desk:h-[calc(100dvh-196px)] desk:min-h-[440px] desk:gap-4 ${selected ? 'desk:grid-cols-[minmax(0,1fr)_408px]' : 'desk:grid-cols-1'}`}>
       <LogList {db} {zone} showSource={Object.keys(counts.sources).length > 0} count={dbState.shown} total={dbState.rows} rangeLoaded={dbState.range ? dbState.complete : null} revision={listRevision} {loading} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
-      <Details {zone} {rawError} row={selected} {info} filter={shownFilter} outputNote={selectedOutputNote} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />
+      <Details {zone} {rawError} row={selected} {info} filter={shownFilter} outputNote={selectedOutputNote} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} sourceGone={!!selected?.source && sourceIDs !== null && !sourceIDs.includes(String(selected.source))} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />
     </div>
   </div>
 

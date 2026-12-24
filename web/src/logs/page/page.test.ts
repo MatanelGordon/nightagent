@@ -350,6 +350,15 @@ describe('Log details', () => {
     expect(screen.queryByRole('button', { name: 'Only this source' })).toBeNull();
   });
 
+  it('leads from a row to the settings of its source, unless that was removed', async () => {
+    const view = render(Details, { row: row(2, { source: 'team' }), info, open: true });
+    expect(screen.getByRole('link', { name: 'Open its settings' })).toHaveAttribute('href', '#settings/sources');
+    await view.rerender({ sourceGone: true });
+    expect(screen.queryByRole('link', { name: 'Open its settings' })).toBeNull();
+    await view.rerender({ sourceGone: false, row: row(1) });
+    expect(screen.queryByRole('link', { name: 'Open its settings' })).toBeNull();
+  });
+
   it('updates a conditional hint when a row is selected after metadata loads', async () => {
     const view = render(Details, { row: null, info, open: false });
     await view.rerender({ row: row(2), info, open: true });
@@ -469,6 +478,24 @@ describe('Logs page frame', () => {
     expect(screen.getByRole('columnheader', { name: 'Source' })).toBeInTheDocument();
     await userEvent.setup().selectOptions(source, 'team');
     await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith({ source: 'team' }));
+  });
+
+  it('asks which sources there are only for a row that has one', async () => {
+    window.history.replaceState(null, '', '#logs');
+    const db = database([row(1), row(3, { source: 'gone' }), row(4, { source: 'team' })], { query: vi.fn(async () => ({ columns: [], rows: [], more: false, ms: 0 })) });
+    const page = hooks(db);
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/api/sources')
+      ? Response.json({ etag: '"1"', saved_in: '', kinds: [], items: [{ id: 'team' }] })
+      : Response.json({ rows: 1, bytes: 100, events: [], runs: [] }));
+    const asked = () => fetcher.mock.calls.filter(([input]) => String(input).endsWith('/api/sources')).length;
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await fireEvent.click(await screen.findByText('message 1'));
+    expect(asked()).toBe(0);
+    await fireEvent.click(screen.getByText('message 3', { selector: '.logs-viewport *' }));
+    await waitFor(() => expect(asked()).toBe(1));
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Open its settings' })).toBeNull());
+    await fireEvent.click(screen.getByText('message 4', { selector: '.logs-viewport *' }));
+    expect(await screen.findByRole('link', { name: 'Open its settings' })).toBeVisible();
   });
 
   it('installs the shared engine hooks before Logs navigation', () => {

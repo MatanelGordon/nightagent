@@ -201,12 +201,17 @@
     go(`#prompts/add/history/${encodeURIComponent(pick.run)}/${encoded}`, { tab: 'add', run: pick.run, steps: pick.steps.join(',') });
   }
 
-  async function importByName() {
-    if (!queue) return;
-    try {
-      await importWaiting(waiting?.source ?? '', queue);
-      await Promise.all([load(true), loadWaiting()]);
-    } catch (caught) { waitingError = friendlyError(caught); waitingCode = ''; }
+  // importByName answers how many files it scheduled. The Waiting tab shows why it failed.
+  async function importByName(): Promise<number> {
+    if (!queue) throw new Error('The queue has not been read yet. Try again in a moment.');
+    let added: number;
+    try { added = (await importWaiting(waiting?.source ?? '', queue)).entries.length; }
+    catch (caught) {
+      const files = caught instanceof QueueClientError ? Object.entries(caught.fields).map(([name, issue]) => ` ${name}: ${issue}`) : [];
+      throw new Error(friendlyError(caught) + files.join(''));
+    }
+    await Promise.all([load(true), loadWaiting()]);
+    return added;
   }
 
   // After a new address the source on screen may be another one; showSource reads that one first.

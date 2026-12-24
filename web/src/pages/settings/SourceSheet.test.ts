@@ -1,0 +1,190 @@
+import { render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import SourcesSettings from './SourcesSettings.svelte';
+import { json, lab, MASK, service, share, team } from './source-test-data';
+
+let server: ReturnType<typeof service>;
+const user = userEvent.setup();
+
+beforeEach(() => {
+  server = service([share, team, lab]);
+  vi.stubGlobal('fetch', server.fetcher);
+});
+afterEach(() => { vi.unstubAllGlobals(); });
+
+const box = (name: string) => screen.getByRole('textbox', { name });
+const press = (name: string) => user.click(screen.getByRole('button', { name }));
+
+async function edit(name: string) {
+  render(SourcesSettings);
+  await user.click(await screen.findByRole('button', { name: `Edit ${name}` }));
+  return screen.getByRole('dialog', { name: `Edit ${name}` });
+}
+async function type(name: string, text: string) {
+  await user.clear(box(name));
+  if (text) await user.type(box(name), text);
+}
+
+describe('the source sheet', () => {
+  it('saves the share by its name and time limit alone', async () => {
+    const sheet = await edit('Share');
+    expect(within(sheet).queryByRole('textbox', { name: 'Folder' })).toBeNull();
+    expect(within(sheet).queryByRole('switch')).toBeNull();
+    await type('Name', 'Home');
+    await press('Save');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(server.bodies('PUT', 'sources/default')).toEqual([expect.objectContaining({ name: 'Home', fields: {} })]);
+    expect(screen.getByText('Home was saved. It applies now, without a restart.')).toBeVisible();
+  });
+
+  it('puts a refusal of the service at its field and points the field to it', async () => {
+    await edit('Team');
+    await type('Inbox', '../out');
+    server.state.once['POST sources/test'] = [() => json({ error: 'sources.team.inbox must be a relative folder without .. segments', code: 'invalid_request' }, 400)];
+    await press('Test connection');
+    await waitFor(() => expect(box('Inbox')).toHaveAttribute('aria-invalid', 'true'));
+    expect(box('Inbox')).toHaveAccessibleDescription(/Inbox must be a relative folder without \.\. segments/);
+    expect(box('Inbox')).toHaveFocus();
+  });
+
+  it('checks the time limit and a used ID before it asks the service', async () => {
+    await edit('Team');
+    await type('Time limit', '10m');
+    await press('Test connection');
+    expect(box('Time limit')).toHaveAccessibleDescription(/Use a time from 5s to 5m\./);
+    expect(server.bodies('POST', 'sources/test')).toHaveLength(0);
+    await type('Time limit', '1m30s');
+    await press('Test connection');
+    await waitFor(() => expect(server.bodies('POST', 'sources/test')).toHaveLength(1));
+  });
+
+  it('fills in the ID from the name until one is typed, and refuses a used one', async () => {
+    render(SourcesSettings);
+    await user.click(await screen.findByRole('button', { name: 'Add source' }));
+    await user.type(box('Name'), 'Team');
+    expect(box('ID')).toHaveValue('team');
+    await user.type(box('Folder'), '/mnt/new');
+    await press('Test connection');
+    expect(box('ID')).toHaveAccessibleDescription(/A source with this ID already exists\./);
+    await type('ID', 'team-two');
+    await user.type(box('Name'), ' again');
+    expect(box('ID')).toHaveValue('team-two');
+  });
+
+  it('ignores the result of a test when the connection was edited meanwhile', async () => {
+    await edit('Team');
+    await type('Folder', '/mnt/one');
+    let answer!: (response: Response) => void;
+    server.state.once['POST sources/test'] = [() => new Promise((resolve) => { answer = resolve; })];
+    await press('Test connection');
+    await user.type(box('Folder'), '-more');
+    answer(json({ ok: true, test_id: 'old', checks: [], warnings: [] }));
+    expect(await screen.findByText(/changed during the test/)).toBeVisible();
+    expect(screen.queryByText('It works')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('replaces, clears and keeps a saved key', async () => {
+    await edit('Lab');
+    await press('Replace Secret access key');
+    expect(screen.getByLabelText('Secret access key')).toHaveFocus();
+    await press('Test connection');
+    expect(screen.getByLabelText('Secret access key')).toHaveAccessibleDescription(/Type the new value, or keep the old one\./);
+    await press('Keep the old one');
+    expect(screen.getByText('No changes')).toBeVisible();
+    await press('Clear Secret access key');
+    expect(screen.getByText('Cleared when you save')).toBeVisible();
+    await press('Test connection');
+    await waitFor(() => expect(server.bodies('POST', 'sources/test').at(-1)?.fields.secret_access_key).toBe(''));
+    await press('Undo clearing Secret access key');
+    expect(screen.getByText(MASK)).toBeVisible();
+  });
+
+  it('asks for the masked keys at their fields when the place they go to changed', async () => {
+    await edit('Lab');
+    await type('Endpoint', 'https://new.example.com');
+    server.state.once['POST sources/test'] = [() => json({ error: 'Enter the credentials again.', code: 'credentials_required' }, 409)];
+    await press('Test connection');
+    const replace = await screen.findByRole('button', { name: 'Replace Secret access key' });
+    await waitFor(() => expect(replace).toHaveFocus());
+    expect(replace).toHaveAccessibleDescription(/Enter it again/);
+  });
+
+  it('restores how taken files are handled when read only is switched off again', async () => {
+    server.state.items = [share, { ...team, schedule_by_name: true }];
+    await edit('Team');
+    await user.click(screen.getByRole('switch', { name: 'Read only' }));
+    expect(screen.getByRole('radio', { name: /Keep it there/ })).toBeChecked();
+    await user.click(screen.getByRole('switch', { name: 'Read only' }));
+    expect(screen.getByRole('radio', { name: /Remove it from the source/ })).toBeChecked();
+    expect(screen.getByText('No changes')).toBeVisible();
+  });
+});
+
+describe('a change elsewhere', () => {
+  it('keeps what was typed, takes over the rest, and then saves', async () => {
+    await edit('Team');
+    await type('Name', 'My team');
+    server.state.etag = 'two';
+    server.state.items = [share, { ...team, name: 'Other name', schedule_by_name: true, fields: { ...team.fields, inbox: 'new-inbox' } }, lab];
+    await press('Save');
+    await press('Reload and keep my changes');
+    await waitFor(() => expect(box('Inbox')).toHaveValue('new-inbox'));
+    expect(box('Name')).toHaveValue('My team');
+    expect(screen.getByRole('dialog')).toHaveFocus();
+    await press('Save');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(server.bodies('PUT', 'sources/team').at(-1)).toMatchObject({ name: 'My team', schedule_by_name: true, fields: { inbox: 'new-inbox' } });
+  });
+
+  it('never saves over a change that only the list has read', async () => {
+    await edit('Team');
+    await type('Name', 'My team');
+    await press('Remove this source…');
+    const dialog = await screen.findByRole('alertdialog');
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Remove source' })).toBeEnabled());
+    server.state.etag = 'two';
+    await user.click(within(dialog).getByRole('button', { name: 'Remove source' }));
+    await within(dialog).findByRole('alert');
+    await user.click(within(dialog).getByRole('button', { name: 'Keep the source' }));
+    await press('Save');
+    expect(await screen.findByRole('button', { name: 'Reload and keep my changes' })).toBeVisible();
+  });
+
+  it('lets a new source be added after a reload', async () => {
+    render(SourcesSettings);
+    await user.click(await screen.findByRole('button', { name: 'Add source' }));
+    await user.type(box('Name'), 'Extra');
+    await user.type(box('Folder'), '/mnt/extra');
+    await press('Test connection');
+    await screen.findByText('It works');
+    server.state.etag = 'two';
+    const sheet = screen.getByRole('dialog');
+    await user.click(within(sheet).getByRole('button', { name: 'Add source' }));
+    await press('Reload and keep my changes');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Reload and keep my changes' })).toBeNull());
+    expect(screen.queryByText(/removed elsewhere/)).toBeNull();
+    await user.click(within(sheet).getByRole('button', { name: 'Add source' }));
+    expect(await screen.findByText('Extra was added.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'See its files' })).toHaveAttribute('href', '#prompts/waiting/extra');
+    // The service gave every source a new priority; a later change must not send an old one back.
+    await waitFor(() => expect(server.bodies('GET', 'sources').length).toBeGreaterThanOrEqual(3));
+  });
+});
+
+describe('the focus', () => {
+  it('stays in the question about unsaved changes, and Escape keeps the sheet', async () => {
+    const sheet = await edit('Team');
+    await type('Name', 'New');
+    await user.keyboard('{Escape}');
+    const dialog = screen.getByRole('alertdialog', { name: 'Discard what you typed?' });
+    expect(within(dialog).getByRole('button', { name: 'Keep editing' })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(within(dialog).getByRole('button', { name: 'Discard' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(sheet).toBeVisible();
+    await waitFor(() => expect(box('Name')).toHaveFocus());
+  });
+});

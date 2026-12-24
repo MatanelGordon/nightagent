@@ -1,0 +1,180 @@
+import { render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import SourcesSettings from './SourcesSettings.svelte';
+import { json, lab, service, share, team } from './source-test-data';
+
+let server: ReturnType<typeof service>;
+let user: ReturnType<typeof userEvent.setup>;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-24T12:00:00Z'));
+  user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  server = service([share, team, lab]);
+  vi.stubGlobal('fetch', server.fetcher);
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+const queued = (source: string, ...names: string[]) => names.map((name) => ({ id: name, name, source }));
+const row = (name: string) => screen.getByRole('button', { name: `Open ${name}` }).closest('li')!;
+
+async function openRemoval(name = 'Team') {
+  await user.click(await screen.findByRole('button', { name: `Edit ${name}` }));
+  await user.click(screen.getByRole('button', { name: 'Remove this source…' }));
+  return screen.findByRole('alertdialog', { name: `Remove ${name}?` });
+}
+
+describe('the list of sources', () => {
+  it('says which source is down and why, and opens it', async () => {
+    render(SourcesSettings);
+    expect(await screen.findByText('Lab is down.')).toBeVisible();
+    expect(screen.getByText(/connection refused/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Look into Lab' }));
+    expect(screen.getByRole('dialog', { name: 'Edit Lab' })).toBeVisible();
+  });
+
+  it('shows no number of waiting files before the first listing, and no health of a source that is off', async () => {
+    server.state.items = [share, { ...team, enabled: false, status: { health: 'ok', publishing: 0, copies_waiting: 0 } }];
+    render(SourcesSettings);
+    await screen.findByRole('button', { name: 'Edit Team' });
+    expect(row('Team')).not.toHaveTextContent(/waiting/);
+    expect(row('Team')).toHaveTextContent(/Off/);
+    expect(row('Team')).not.toHaveTextContent(/OK/);
+  });
+
+  it('sends the by-name setting of the share to Folders', async () => {
+    const onfolders = vi.fn();
+    render(SourcesSettings, { onfolders });
+    await screen.findByRole('button', { name: 'Edit Team' });
+    expect(within(row('Share')).queryByRole('switch', { name: /by name/ })).toBeNull();
+    await user.click(within(row('Share')).getByRole('button', { name: 'Off · Folders' }));
+    expect(onfolders).toHaveBeenCalledOnce();
+  });
+
+  it('locks a switch that the environment sets', async () => {
+    server.state.items = [share, { ...team, environment: { enabled: 'NIGHTAGENT_SOURCE_TEAM_ENABLED' } }];
+    render(SourcesSettings);
+    const toggle = await screen.findByRole('switch', { name: 'Team on' });
+    expect(toggle).toBeDisabled();
+    expect(toggle).toHaveAttribute('title', 'Set by NIGHTAGENT_SOURCE_TEAM_ENABLED');
+  });
+
+  it('reads the list again after a change elsewhere, so that the next try is saved', async () => {
+    render(SourcesSettings);
+    const byName = await screen.findByRole('switch', { name: 'Run files of Team by name' });
+    server.state.etag = 'two';
+    await user.click(byName);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: the sources changed elsewhere. The list was read again; try once more.');
+    await user.click(screen.getByRole('switch', { name: 'Run files of Team by name' }));
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Run files of Team by name' })).toHaveAttribute('aria-checked', 'true'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('offers to read the list again when that failed too', async () => {
+    render(SourcesSettings);
+    const byName = await screen.findByRole('switch', { name: 'Run files of Team by name' });
+    server.state.etag = 'two';
+    server.state.once['GET sources'] = [() => json({ error: 'offline' }, 500)];
+    await user.click(byName);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be read again: offline/);
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+});
+
+describe('switching a source off', () => {
+  it('asks only when prompts or answers of it are under way, and names them', async () => {
+    render(SourcesSettings);
+    await user.click(await screen.findByRole('switch', { name: 'Team on' }));
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Team on' })).toHaveAttribute('aria-checked', 'false'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByText('Team is off. Its files stay where they are.')).toBeVisible();
+
+    server.state.queue.entries = queued('lab', '1a-lab.md');
+    await user.click(screen.getByRole('switch', { name: 'Lab on' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Switch off Lab?' });
+    expect(dialog).toHaveTextContent(/still run.*1a-lab\.md/i);
+    expect(dialog).toHaveTextContent('Its answers stay in NightAgent, as always.');
+    expect(within(dialog).getByRole('button', { name: 'Keep it on' })).toHaveFocus();
+  });
+
+  it('keeps the focus inside, closes with Escape and gives the focus back', async () => {
+    server.state.queue.entries = queued('team', '1a-team.md');
+    render(SourcesSettings);
+    const toggle = await screen.findByRole('switch', { name: 'Team on' });
+    await user.click(toggle);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Switch off Team?' });
+    expect(dialog).toHaveTextContent(/held.*on again/i);
+    await user.tab();
+    expect(within(dialog).getByRole('button', { name: 'Switch off' })).toHaveFocus();
+    await user.tab();
+    expect(within(dialog).getByRole('button', { name: 'Keep it on' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await waitFor(() => expect(toggle).toHaveFocus());
+    expect(server.bodies('PUT', 'sources/team')).toHaveLength(0);
+  });
+
+  it('does not hide that the queue could not be read', async () => {
+    server.state.once['GET queue'] = [() => json({ error: 'offline' }, 500)];
+    render(SourcesSettings);
+    await user.click(await screen.findByRole('switch', { name: 'Team on' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Switch off Team?' })).toHaveTextContent(/queue could not be read.*still run/i);
+  });
+});
+
+describe('removing a source', () => {
+  it('does not remove before the queue was read, and never says that nothing is queued', async () => {
+    server.state.queue.entries = queued('team', '1a-team.md', '2a-team.md');
+    server.state.once['GET queue'] = [() => json({ error: 'offline' }, 500)];
+    render(SourcesSettings);
+    const dialog = await openRemoval();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/queue could not be read.*offline/i);
+    expect(within(dialog).getByRole('button', { name: 'Remove source' })).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: 'Read the queue again' }));
+    expect(await within(dialog).findByText('2 prompts in the queue came from it')).toBeVisible();
+    expect(within(dialog).getByText('2a-team.md')).toBeVisible();
+    await user.click(within(dialog).getByRole('radio', { name: /Take them out/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Remove source' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(server.bodies('DELETE', 'sources/team')).toEqual([{ queued: 'drop', queue_revision: 'q1' }]);
+    expect(screen.getByText('Team was removed. 2 prompts left the queue.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'See the queue' })).toHaveAttribute('href', '#prompts/queue');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add source' })).toHaveFocus());
+  });
+
+  it('reads the queue again when prompts were queued meanwhile', async () => {
+    render(SourcesSettings);
+    const dialog = await openRemoval();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Remove source' })).toBeEnabled());
+    expect(within(dialog).queryByRole('radio')).toBeNull();
+    server.state.queue = { revision: 'q2', entries: queued('team', '1a-new.md') };
+    server.state.once['DELETE sources/team'] = [() => json({ error: 'Choose.', code: 'queued_prompts' }, 409)];
+    await user.click(within(dialog).getByRole('button', { name: 'Remove source' }));
+    expect(await within(dialog).findByText('1a-new.md')).toBeVisible();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('The queue changed, so nothing was removed yet.');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove source' }));
+    await waitFor(() => expect(server.bodies('DELETE', 'sources/team')).toEqual([{}, { queued: 'keep', queue_revision: 'q2' }]));
+  });
+
+  it('reads the sources again after a change elsewhere, so that the next try removes it', async () => {
+    render(SourcesSettings);
+    const dialog = await openRemoval();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Remove source' })).toBeEnabled());
+    server.state.etag = 'two';
+    await user.click(within(dialog).getByRole('button', { name: 'Remove source' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Not removed: the sources changed elsewhere. They were read again; try once more.');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove source' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit Team' })).toBeNull());
+  });
+
+  it('closes only the dialog with Escape and returns to the button in the sheet', async () => {
+    render(SourcesSettings);
+    await openRemoval();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Edit Team' })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove this source…' })).toHaveFocus());
+  });
+});

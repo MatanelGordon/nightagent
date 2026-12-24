@@ -66,6 +66,52 @@ describe('SettingsPage', () => {
     expect(report).toHaveAttribute('id', 'tab-report');
     expect(report).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tabpanel', { name: 'Report model' })).toBeVisible();
+    // jsdom follows the link in a later task, which must not reach the next test.
+    await waitFor(() => expect(window.location.hash).toBe('#settings'));
+    link.remove();
+  });
+
+  it('opens on Sources at its address, and leaves that address with the section', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#settings/sources';
+    render(SettingsPage);
+    expect(await screen.findByRole('tab', { name: 'Sources' })).toHaveAttribute('aria-selected', 'true');
+    const length = window.history.length;
+    await user.click(screen.getByRole('tab', { name: 'Folders' }));
+    expect(screen.getByRole('tab', { name: 'Folders' })).toHaveAttribute('aria-selected', 'true');
+    expect(window.location.hash).toBe('#settings');
+    expect(window.history.length).toBe(length);
+  });
+
+  it('follows the address between Settings and Sources without asking about unsaved settings', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#settings';
+    render(SettingsPage);
+    await user.type(await screen.findByRole('textbox', { name: 'Start' }), '0');
+    for (const [hash, tab] of [['#settings/sources', 'Sources'], ['#settings', 'Schedule']]) {
+      const link = document.createElement('a');
+      link.href = hash;
+      document.body.append(link);
+      await user.click(link);
+      link.remove();
+      await waitFor(() => expect(screen.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true'));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    }
+    expect(screen.getByRole('textbox', { name: 'Start' })).toHaveValue('22:300');
+  });
+
+  it('still asks before a link that leaves Settings', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#settings/sources';
+    render(SettingsPage);
+    await user.click(await screen.findByRole('tab', { name: 'Schedule' }));
+    await user.type(screen.getByRole('textbox', { name: 'Start' }), '0');
+    const link = document.createElement('a');
+    link.href = '#runs';
+    document.body.append(link);
+    await user.click(link);
+    link.remove();
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved settings?' })).toBeVisible();
   });
 
   it('keeps changes across sections and saves them together from the floating bar', async () => {

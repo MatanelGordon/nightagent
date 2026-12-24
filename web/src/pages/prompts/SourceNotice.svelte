@@ -29,7 +29,7 @@
   <Empty
     title={block === 'all-off' ? 'Every source is switched off' : block === 'off' ? `${label} is switched off` : `${label} is no longer set up`}
     description={block === 'gone' ? 'Its files stay where they are. Pick another source.' : block === 'off' ? 'Switch it on to see its waiting files, or pick another source.' : 'Switch one on to see its waiting files.'}
-  ><a class="btn mt-4" href="#settings">Open Settings</a></Empty>
+  ><a class="btn mt-4" href="#settings/sources">Open Settings</a></Empty>
 {:else}
   <p class="help mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1">
     {#if place}<span>{place.startsWith('s3://') ? 'Bucket' : 'Folder'} <span class="break-all font-mono text-muted">{place}</span></span>{/if}
@@ -41,7 +41,7 @@
     <div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert">
       <p class="font-medium text-bad">{label} cannot be {errorCode === 'source_unavailable' ? 'reached' : 'read'} now.</p>
       <p class="mt-1 text-[12.5px]">{reason}.{#if status?.last_read_at}{' '}Last read {relative(status.last_read_at)}{#if status.waiting !== undefined}, with {files(status.waiting)} waiting{/if}.{/if} The files are safe there; the other sources still work.</p>
-      <div class="mt-3 flex flex-wrap gap-2"><button type="button" class="btn" disabled={loading} on:click={() => onrefresh()}>Try again</button><a class="btn-quiet" href="#settings">Open Settings</a></div>
+      <div class="mt-3 flex flex-wrap gap-2"><button type="button" class="btn" disabled={loading} on:click={() => onrefresh()}>Try again</button><a class="btn-quiet" href="#settings/sources">Open Settings</a></div>
     </div>
   {:else if loading && !listed}
     <p class="py-10 text-center text-muted" role="status">Reading {label}… NightAgent waits at most {source?.timeout || '30s'}.</p>

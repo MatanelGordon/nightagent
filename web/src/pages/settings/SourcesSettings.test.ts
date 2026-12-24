@@ -196,7 +196,7 @@ describe('SourcesSettings', () => {
     });
     render(SourcesSettings);
     await user.click(await screen.findByRole('button', { name: 'Edit Team share' }));
-    await user.click(screen.getByRole('button', { name: 'Remove this source' }));
+    await user.click(screen.getByRole('button', { name: 'Remove this source…' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Remove Team share?' });
     expect(within(dialog).getByRole('radio', { name: /Let them run/i })).toBeChecked();
     expect(within(dialog).getByRole('radio', { name: /Take them out/i })).toBeVisible();
@@ -212,11 +212,11 @@ describe('SourcesSettings', () => {
     await user.click(opener);
     await user.type(screen.getByRole('textbox', { name: 'Name' }), ' changed');
     await fireEvent.keyDown(window, { key: 'Escape' });
-    const dialog = screen.getByRole('alertdialog', { name: 'Discard unsaved source changes?' });
+    const dialog = screen.getByRole('alertdialog', { name: 'Discard what you typed?' });
     await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
     expect(screen.getByRole('dialog', { name: 'Edit Team share' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Close' }));
-    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Discard and close' }));
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Discard' }));
     expect(opener).toHaveFocus();
   });
 });

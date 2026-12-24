@@ -10,6 +10,7 @@ const expected = [
   'scripts/e2e-history.cjs',
   'scripts/e2e-schedule.cjs',
   'scripts/e2e-logs.cjs',
+  'scripts/e2e-sources.cjs',
 ];
 
 function assertE2ERunners(output) {
@@ -33,7 +34,7 @@ function main() {
   if (result.status !== 0)
     throw new Error(result.stderr || result.stdout || `make -n e2e exited ${result.status}`);
   assertE2ERunners(result.stdout);
-  console.log('make e2e contains all six browser entry points exactly once.');
+  console.log('make e2e contains all seven browser entry points exactly once.');
 }
 
 if (require.main === module) main();

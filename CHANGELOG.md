@@ -4,6 +4,7 @@
 
 - Add prompt sources: prompts can wait in more shared folders and in S3-compatible storage, beside the built-in inbox. Schedule them, or let a source be collected by name at every start. NightAgent can copy each step's answer, files and report back to the source. See [Prompt sources](docs/SOURCES.md) and [S3 sources](docs/SOURCES-S3.md).
 - **Settings › Sources** adds, tests, orders, turns off and removes sources, and shows whether each one worked when it was last used. A new or changed connection must pass its test before it can be saved, and a stored key is never sent to a new address.
+- Settings › Sources has its own address, `#settings/sources`. Prompts shows the waiting files of every source, with its state and the age of its list, and **Schedule all by name** works for every source that runs by name.
 - Copies of answers retry on their own, and **Copy now** on a step tries at once. They wait while their source is off. When you remove a source, you choose whether its queued prompts still run.
 - The Logs page can show the rows of one source, and the SQL table `logs` has a `source` column.
 - The installer gives a kept configuration folder to the service account when the account that owned it does not exist on this machine, as on a rebuilt VM. Starting without a settings file now logs the warning `settings.file_missing`.
