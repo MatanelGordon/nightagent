@@ -18,9 +18,9 @@ func init() {
 	registerSourceKind(sourceKind{
 		Name: "folder", Label: "Shared folder",
 		Fields: []sourceField{
-			{Key: "path", Label: "Folder", Help: "Root folder of the source", Type: "path", Required: true, Default: ""},
-			{Key: "inbox", Label: "Inbox", Help: "Prompt folder below the root", Type: "path", Default: "inbox"},
-			{Key: "outputs", Label: "Outputs", Help: "Published copies below the root; empty disables copies", Type: "path", Default: "outputs"},
+			{Key: "path", Label: "Folder", Help: "The shared folder, as this machine sees it.", Type: "path", Required: true, Default: ""},
+			{Key: "inbox", Label: "Inbox", Help: "The folder below it where prompts wait.", Type: "path", Default: "inbox"},
+			{Key: "outputs", Label: "Outputs", Help: "The folder below it that gets the answers. Leave it empty to copy none back.", Type: "path", Default: "outputs"},
 		},
 		Check: checkFolderSource,
 		Open:  openFolderSource,
@@ -150,7 +150,7 @@ func (f *folderSource) List(ctx context.Context) ([]sourceEntry, error) {
 	}
 	entries, err := os.ReadDir(f.inbox)
 	if err != nil {
-		return nil, err
+		return nil, f.explain("read", err)
 	}
 	items := make([]sourceEntry, 0, len(entries))
 	folders := map[string]bool{}

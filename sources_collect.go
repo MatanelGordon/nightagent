@@ -142,7 +142,7 @@ func (e *engine) collectStart(by string, releaseLock bool) (*collectedStart, err
 			state := e.sourceStates[config.ID]
 			state.LastStart = &sourceStartResult{
 				At: time.Now(), Trigger: by, Taken: len(item.prompts), Held: item.held,
-				Skipped: item.reason, Error: fieldText(item.err),
+				Skipped: item.reason, Error: sourceProblem(item.err),
 			}
 			e.sourceStates[config.ID] = state
 		}

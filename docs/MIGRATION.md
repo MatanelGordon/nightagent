@@ -733,7 +733,7 @@ EOF
 
 **`fatal: detected dubious ownership in repository`**. The repository belongs to another user than `nightagent`. Give the service account access to it, or ask the user whether to add the folder to that account's Git `safe.directory`.
 
-**Last night's run never started.** Look in the log around the start time for `schedule.triggered`, then `run.nothing_to_start` (the inbox was empty) or `run.not_started` (another run was still active, or a prompt is wrong), which give the reason. `schedule.missed` means the service was down in the minute when the run should have started. The user can start it from the web page. `sudo journalctl -u nightagent --since yesterday -o cat | grep -E 'schedule\.|run\.n'` shows them.
+**Last night's run never started.** Look in the log around the start time for `schedule.triggered`, then `run.nothing_to_start` (the inbox was empty) or `run.not_started` (another run was still active, or a prompt is wrong), which give the reason. `schedule.missed` means the service was down in the minute when the run should have started, or stopped while the run waited to start. The user can start it from the web page. `sudo journalctl -u nightagent --since yesterday -o cat | grep -E 'schedule\.|run\.n'` shows them.
 
 **`ERROR log.write_failed`** in the journal. The service cannot write its log folder, usually `share/logs`, because of its owner, a full disk or a mount that refuses it. The runs go on and the records stay in the journal. Give the folder to the service account like the rest of the share. Within ten seconds `log.write_resumed` says how many records are only in the journal.
 

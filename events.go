@@ -543,7 +543,7 @@ var (
 			field("active_run", "The run it waits for"),
 		}})
 	scheduleMissed = define(eventDef{Name: "schedule.missed", Level: "warn",
-		Meaning: `NightAgent was not running when the nightly run was due, so that night was left out. err is "NightAgent was not running at 17:00"`,
+		Meaning: `NightAgent was not running when the nightly run was due, or stopped while that run waited to start, so that night was left out. err is "NightAgent was not running at 17:00"`,
 		Hint:    "Start the run by hand if you still need it. Then look why NightAgent was off: the records before this one say how it stopped.",
 		Fields: []fieldDef{
 			field("due_at", "The nightly start that was missed, the newest one if several were"),
