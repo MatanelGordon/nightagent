@@ -91,7 +91,7 @@ func (f *folderSource) begin(ctx context.Context, start sourceStart) (sourceLeas
 		if err = ctx.Err(); err != nil {
 			return sourceLease{}, err
 		}
-		if taken.Token != "" && !start.Committed[taken.Token] {
+		if taken.Token != "" && !start.ran(taken.Token, taken.Name) {
 			continue
 		}
 		current, readErr := f.currentTaken(ctx, taken.Name)
@@ -228,6 +228,14 @@ func (f *folderSource) finish(ctx context.Context, lease sourceLease, committed 
 	}
 	f.setHeld(held)
 	return left
+}
+
+// abandon gives back the lock of the inbox and leaves the claims in the ledger,
+// as a crash would. The next start settles them.
+func (f *folderSource) abandon(lease sourceLease) {
+	if state, _ := lease.state.(*folderLease); state != nil {
+		closeFolderLock(state.lock)
+	}
 }
 
 func (f *folderSource) currentTaken(ctx context.Context, name string) (folderTaken, error) {

@@ -79,7 +79,7 @@ func (s *s3Source) Begin(ctx context.Context, start sourceStart) (sourceLease, e
 			held[s.claimID(claim.Name, claim.ETag)] = true
 			continue
 		}
-		if start.Committed[claim.Token] {
+		if start.ran(claim.Token, claim.Name) {
 			// One that changed has lost its claim, so what is there now is free.
 			if left := s.finishClaim(ctx, owned); left != nil && left.Why != "changed" {
 				held[s.claimID(claim.Name, claim.ETag)] = true

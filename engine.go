@@ -137,8 +137,12 @@ type engine struct {
 	previous lastRecord
 	looping  bool // the loop runs, guarded by mu
 	ending   sync.Once
-	// The nightly start that began in this process, when its marker could not be written.
+	// The nightly start that this process settled last: it began, or was refused
+	// for good. Its marker holds the same, unless that could not be written.
 	nightly string
+	// The nightly start that is due and waits for a prompt that is being scheduled
+	// or for another start that collects, or nil. waitingScheduleFile has its key.
+	waitingNight *nightlyStart
 	// The last removal of old step logs, and the settings it used.
 	removedAt  time.Time
 	removedFor *settings
@@ -183,7 +187,9 @@ func newEngine(s *settings) (*engine, error) {
 	}
 	_ = e.loadQueue()
 	e.queueImportOnce(e.opened)
-	e.noteMissedNight(e.previous.At, e.opened)
+	if !e.resumeNight(e.previous.At, e.opened) {
+		e.noteMissedNight(e.previous.At, e.opened)
+	}
 	return e, nil
 }
 
