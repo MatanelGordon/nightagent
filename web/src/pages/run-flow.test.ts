@@ -139,6 +139,41 @@ describe('run-flow pages', () => {
     expect(screen.queryByText(nightly(status.next))).not.toBeInTheDocument();
   });
 
+  it('Tonight formats the next nightly run in the configured time zone', async () => {
+    const zoned = { ...status, next: '2026-12-22T01:00:00Z', timezone: 'Pacific/Honolulu' };
+    render(TonightPage, { fetcher: fetcher(zoned), poll: false });
+
+    expect(await screen.findByText(nightly(zoned.next, { timeZone: zoned.timezone }))).toBeVisible();
+    expect(screen.queryByText(nightly(zoned.next))).not.toBeInTheDocument();
+  });
+
+  it('Tonight clears its failed poll notice on leave without clearing an action error', async () => {
+    const pollers: Array<() => Promise<void>> = [];
+    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
+      pollers.push(handler as () => Promise<void>);
+      return pollers.length as never;
+    });
+    let pollFails = false;
+    const api = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') return Promise.resolve(Response.json({ error: 'The step is locked.', code: 'step_locked' }, { status: 409 }));
+      return Promise.resolve(pollFails
+        ? Response.json({ error: 'The status could not be read.' }, { status: 503 })
+        : Response.json(status));
+    });
+    const view = render(TonightPage, { fetcher: api, poll: true });
+    await screen.findByRole('button', { name: 'Retry' });
+    pollFails = true;
+    await pollers[0]();
+    await waitFor(() => expect(get(notices).some(({ key }) => key === 'load:tonight')).toBe(true));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(get(notices).some(({ key }) => key?.startsWith('retry-step:'))).toBe(true));
+
+    view.unmount();
+
+    expect(get(notices).find(({ key }) => key === 'load:tonight')).toBeUndefined();
+    expect(get(notices).some(({ key }) => key?.startsWith('retry-step:'))).toBe(true);
+  });
+
   it('Runs filters failures, opens a row and paginates with the real API shape', async () => {
     const load = fetcher({ items: [run], next_cursor: 'older' });
     render(RunsPage, { fetcher: load, poll: false });

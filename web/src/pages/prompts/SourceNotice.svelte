@@ -3,7 +3,7 @@
   // The state of the source on screen, for Waiting and for Add a prompt: where it is and how old its list is,
   // that it is being read, or why it has no list.
   import { sourceLabel, sourcePlace, type SourceBlock } from '../../lib/queue';
-  import { notify, resolve } from '../../lib/notices';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import type { Source } from '../../lib/sources';
   import Empty from '../../lib/ui/Empty.svelte';
   import { relative } from './history/format';
@@ -16,6 +16,7 @@
   export let error = '';
   export let errorCode = '';
   export let onrefresh: () => Promise<void> | void = () => undefined;
+  resolveLoadsOnDestroy(() => `waiting:${id}`);
 
   // asking is the source that Refresh or Try again reads now. The page also reads on its own every few seconds;
   // that must not take the button away from under the pointer.
@@ -31,7 +32,7 @@
       if (feedbackKey && feedbackKey !== key) resolve(feedbackKey);
       feedbackKey = key;
       feedbackState = nextFeedback;
-      if (listed && error) notify({ tone: 'error', text: `${label || 'The source'} could not be updated. Try again or check the Logs page.`, key, action: { label: 'Try again', run: () => void refresh() } });
+      if (listed && error) notify({ tone: 'error', text: `${label || 'The source'} could not be updated`, detail: error, key, action: { label: 'Try again', run: () => void refresh() } });
       else if (!error) resolve(key);
     }
   }

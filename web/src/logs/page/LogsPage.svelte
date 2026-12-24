@@ -16,7 +16,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { apiURL, requestJSON } from '../../lib/api';
-  import { notify, resolve } from '../../lib/notices';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { parseHash } from '../../lib/router';
   import { getSources } from '../../lib/sources';
   import type { OutputState, Run, StatusResponse } from '../../lib/timeline/run-data';
@@ -43,6 +43,7 @@
   export let fetcher: Fetcher = window.fetch.bind(window);
   export let poll = true;
   export let engineFactory: (options?: Parameters<typeof sharedEngineFactory>[0]) => Engine = sharedEngineFactory;
+  resolveLoadsOnDestroy('logs', 'logs-info');
 
   const engine = engineFactory({ fetcher, baseURI: window.location.href });
   const sharesEngine = engineFactory === sharedEngineFactory;

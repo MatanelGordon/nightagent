@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
-  import { actionErrorDetail, notify, resolve } from '../../lib/notices';
+  import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { startProblem, startReason } from '../../lib/runs';
   import { clock, duration, elapsed, instant, nightly } from '../../lib/format';
   import Button from '../../lib/ui/Button.svelte';
@@ -21,6 +21,7 @@
   export let title = 'Tonight';
   export let fetcher: Fetcher | undefined = undefined;
   export let poll = true;
+  resolveLoadsOnDestroy('tonight');
 
   let status: TonightStatus | null = null;
   let loading = true;
@@ -150,8 +151,8 @@
       <section aria-labelledby="next-heading" class="desk:col-start-2 desk:row-start-3">
         <h2 id="next-heading" class="text-[11px] font-semibold uppercase tracking-wider text-faint">Next</h2>
         <ul class="mt-2 divide-y divide-line/60 border-y border-line/60 text-[12.5px]">
-          <li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#prompts" class="font-medium text-fg hover:text-accent">Scheduled prompts</a><p class="text-faint">{status?.queue ? `${status.queue.entries} ${status.queue.entries === 1 ? 'prompt' : 'prompts'} · ${status.queue.chains} ${status.queue.chains === 1 ? 'chain' : 'chains'} · ${status.queue.joins} ${status.queue.joins === 1 ? 'join' : 'joins'}` : 'Queue unavailable'}</p></div>{#if isTime(status?.next)}<p class="font-mono text-fg">{nightly(status?.next)}</p>{:else}<div class="text-right"><p class="text-fg">No nightly run scheduled</p><a class="text-accent hover:underline" href="#settings">Set a schedule</a></div>{/if}</li>
-          {#if status?.recurring?.next_at}<li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#schedules" class="font-medium text-fg hover:text-accent">Recurring prompt</a><p class="text-faint">{status.recurring.waiting_count} waiting</p></div><p class="font-mono text-fg">{nightly(status.recurring.next_at)}</p></li>{/if}
+          <li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#prompts" class="font-medium text-fg hover:text-accent">Scheduled prompts</a><p class="text-faint">{status?.queue ? `${status.queue.entries} ${status.queue.entries === 1 ? 'prompt' : 'prompts'} · ${status.queue.chains} ${status.queue.chains === 1 ? 'chain' : 'chains'} · ${status.queue.joins} ${status.queue.joins === 1 ? 'join' : 'joins'}` : 'Queue unavailable'}</p></div>{#if isTime(status?.next)}<p class="font-mono text-fg">{nightly(status?.next, { timeZone: status?.timezone })}</p>{:else}<div class="text-right"><p class="text-fg">No nightly run scheduled</p><a class="text-accent hover:underline" href="#settings">Set a schedule</a></div>{/if}</li>
+          {#if status?.recurring?.next_at}<li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#schedules" class="font-medium text-fg hover:text-accent">Recurring prompt</a><p class="text-faint">{status.recurring.waiting_count} waiting</p></div><p class="font-mono text-fg">{nightly(status.recurring.next_at, { timeZone: status.timezone })}</p></li>{/if}
         </ul>
       </section>
     </div>

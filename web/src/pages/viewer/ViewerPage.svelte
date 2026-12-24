@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { notify, resolve } from '../../lib/notices';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { documentURL, getRoutedRun, hashParts, isTerminal, stem, type Fetcher, type Run, type RunStep } from '../../lib/timeline/run-data';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
@@ -16,6 +16,7 @@
   export let title: string;
   export let fetcher: Fetcher | undefined = undefined;
   export let poll = true;
+  resolveLoadsOnDestroy(() => kind);
 
   let run: Run | null = null;
   let step: RunStep | null = null;

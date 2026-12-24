@@ -2,13 +2,14 @@
   import { onMount } from 'svelte';
   import { requestJSON } from '../../lib/api';
   import { nightly, relative } from '../../lib/format';
-  import { actionErrorDetail, notify, resolve } from '../../lib/notices';
+  import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import { readSchedule, uiState, type ScheduleList, type ScheduleSummary } from './api';
 
   export let title = 'Schedules';
+  resolveLoadsOnDestroy('schedules');
   let data: ScheduleList | null = null;
   let loading = true;
   let error = '';

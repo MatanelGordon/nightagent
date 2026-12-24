@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { get } from 'svelte/store';
+import { dismiss, notices } from '../../lib/notices';
 import SourcesSettings from './SourcesSettings.svelte';
 import type { SourceList } from '../../lib/sources';
 
@@ -59,7 +61,11 @@ describe('SourcesSettings', () => {
       return json({ etag: '"two"', item: { ...team, ...body, builtin: false, environment: {}, status: team.status } });
     }));
   });
-  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  afterEach(() => {
+    for (const notice of get(notices)) dismiss(notice.id);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it('shows loading, retryable error and share-only empty states with persistence wording', async () => {
     let reject!: (reason: Error) => void;
@@ -92,6 +98,12 @@ describe('SourcesSettings', () => {
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/sources/reorder'), expect.objectContaining({
       method: 'POST', body: JSON.stringify({ ids: ['bucket', 'team'] })
     }));
+    const moved = get(notices)[0];
+    expect(moved).toMatchObject({ tone: 'success', text: 'Order saved: Release bucket is now above Team share.', action: { label: 'Undo' } });
+    moved.action?.run();
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/sources/reorder'), expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ ids: ['team', 'bucket'] })
+    })));
   });
 
   it('builds the sheet from kind fields, masks keys and names environment locks', async () => {
@@ -116,6 +128,7 @@ describe('SourcesSettings', () => {
     const sheet = screen.getByRole('dialog', { name: 'Add source' });
     await user.click(within(sheet).getByRole('button', { name: /^S3-compatible storage/ }));
     await user.type(within(sheet).getByRole('textbox', { name: 'Name' }), 'Backups');
+    await user.clear(within(sheet).getByRole('textbox', { name: 'ID' }));
     await user.type(within(sheet).getByRole('textbox', { name: 'ID' }), 'backups');
     await user.type(within(sheet).getByRole('textbox', { name: 'Bucket' }), 'backups');
     expect(within(sheet).getByLabelText('Secret access key')).toHaveAttribute('type', 'password');
@@ -124,6 +137,9 @@ describe('SourcesSettings', () => {
     await user.click(within(sheet).getByRole('button', { name: 'Add source' }));
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/sources'), expect.objectContaining({
       method: 'POST', body: expect.stringContaining('"kind":"s3"')
+    }));
+    await waitFor(() => expect(get(notices)[0]).toMatchObject({
+      tone: 'success', text: 'Backups was added.', link: { label: 'See its files', href: '#prompts/waiting/backups' }
     }));
   });
 

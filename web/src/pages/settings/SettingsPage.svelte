@@ -3,6 +3,7 @@
   import { requestJSON } from '../../lib/api';
   import { notify, resolve } from '../../lib/notices';
   import { parseHash } from '../../lib/router';
+  import Button from '../../lib/ui/Button.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
   import Popover from '../../lib/ui/Popover.svelte';
@@ -24,6 +25,7 @@
   let section: SectionID = addressed();
   let loading = true;
   let error = '';
+  let fieldError: { key: string; text: string } | null = null;
   let changed = new Set<string>();
   let saving = false;
   let message = '';
@@ -86,8 +88,8 @@
         setValue(key, parsed);
       }
       else setValue(key, text);
-      error = '';
-    } catch (reason) { error = `${labelFor(key)} ${reason instanceof Error ? reason.message : String(reason)}`; }
+      if (fieldError?.key === key) fieldError = null;
+    } catch (reason) { fieldError = { key, text: `${labelFor(key)} ${reason instanceof Error ? reason.message : String(reason)}` }; }
   }
 
   async function load() {
@@ -99,13 +101,14 @@
       changed = new Set();
       restartRequired = !!data.restart_required;
       error = '';
+      fieldError = null;
     } catch (reason) { error = reason instanceof Error ? reason.message : String(reason); }
     finally { loading = false; }
   }
 
   async function save() {
     saving = true;
-    error = '';
+    fieldError = null;
     const submitted = clone(draft);
     const submittedChanged = new Set(changed);
     const submittedKeys = new Set<string>();
@@ -141,17 +144,17 @@
     } catch (reason) {
       const problem = reason instanceof Error ? reason.message : String(reason);
       const named = /([a-z]+\.[a-z_]+)/.exec(problem)?.[1];
-      if (named) {
-        error = problem;
-        const target = sections.find((item) => keysFor(draft, item.id).includes(named));
-        if (target) show(target.id);
+      const target = named ? sections.find((item) => keysFor(draft, item.id).includes(named)) : undefined;
+      if (named && target) {
+        fieldError = { key: named, text: problem };
+        show(target.id);
         await tick();
         document.querySelector<HTMLElement>(`[data-key="${named}"]`)?.focus();
       } else notify({ tone: 'error', text: 'The settings were not saved. Try again.', detail: problem, key: 'action:settings-save' });
     } finally { saving = false; }
   }
 
-  function discard() { draft = clone(saved); changed = new Set(); error = ''; message = 'Changes discarded.'; }
+  function discard() { draft = clone(saved); changed = new Set(); fieldError = null; message = 'Changes discarded.'; }
   function applyPresetValue(key: string, value: unknown) {
     if (data?.environment[key] || key === 'recurring.scripts_enabled') return;
     setValue(key, value);
@@ -237,7 +240,7 @@
 <section data-route="settings" aria-label={title} class="min-w-0 overflow-x-clip px-4 pb-32 pt-5 tab:px-6 tab:py-6">
   <h1 class="sr-only">{title}</h1>
   {#if loading}<p class="py-12 text-center text-muted" role="status">Loading settings…</p>
-  {:else if error && !data}<p class="rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>
+  {:else if error && !data}<div class="rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><div class="mt-3"><Button label="Try again" onclick={load} /></div></div>
   {:else if data}
     <div class="grid gap-y-6 tab:grid-cols-[184px_minmax(0,1fr)] tab:gap-x-8 desk:grid-cols-[216px_minmax(0,1fr)] desk:gap-x-12">
       <nav class="min-w-0 tab:sticky tab:top-[76px] tab:self-start" aria-label="Settings sections"><ul role="tablist" aria-label="Settings" class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li role="presentation" class="border-b border-line/60 tab:border-0"><button type="button" role="tab" id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={section === item.id} tabindex={section === item.id ? 0 : -1} aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => show(item.id)} on:keydown={(event) => sectionKey(event, item.id)}><span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">{item.title}</span><span class="block truncate text-[12px] text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => changed.has(key))}<i class="dot bg-accent" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
@@ -250,16 +253,16 @@
             <div class="mt-6 grid gap-5 desk:grid-cols-2">{#each keysFor(draft, section) as key}
               {@const value = valueIn(draft, key)}{@const savedValue = valueIn(saved, key)}{@const locked = !!data.environment[key] || key === 'recurring.scripts_enabled'}{@const help = helpFor(key)}
               <div class:desk:col-span-2={isList(key, savedValue) || String(key).includes('pattern')} class="min-w-0"><div class="flex min-h-6 items-center gap-1"><label class="label" for={`setting-${key.replace('.', '-')}`}>{labelFor(key)}</label>{#if help}<Popover label={`About ${labelFor(key)}`} title={labelFor(key)} text={help} />{/if}{#if locked}<span class="ml-auto text-[11px] text-faint">Locked</span>{/if}</div>
-                {#if key === 'folders.schedule_by_name'}<button id={`setting-${key.replace('.', '-')}`} data-key={key} type="button" role="switch" aria-checked={value === true} aria-label={labelFor(key)} disabled={locked} class="group -ml-1.5 mt-1 inline-grid h-9 w-11 place-items-center rounded-ctl" on:click={() => inputValue(key, '', value !== true)}><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button>
-                {:else if typeof savedValue === 'boolean'}<input id={`setting-${key.replace('.', '-')}`} data-key={key} type="checkbox" checked={value === true} disabled={locked} class="mt-2 size-5" on:change={(event) => inputValue(key, '', event.currentTarget.checked)}>
-                {:else}<input id={`setting-${key.replace('.', '-')}`} data-key={key} class="input mt-1 font-mono" type={key === 'report.token' || key === 'server.password' ? 'password' : typeof savedValue === 'number' ? 'number' : 'text'} value={shown(value, key)} readonly={locked} aria-readonly={locked} on:input={(event) => inputValue(key, event.currentTarget.value)}>{/if}
+                {#if key === 'folders.schedule_by_name'}<button id={`setting-${key.replace('.', '-')}`} data-key={key} type="button" role="switch" aria-checked={value === true} aria-label={labelFor(key)} aria-invalid={fieldError?.key === key ? 'true' : undefined} disabled={locked} class="group -ml-1.5 mt-1 inline-grid h-9 w-11 place-items-center rounded-ctl" on:click={() => inputValue(key, '', value !== true)}><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button>
+                {:else if typeof savedValue === 'boolean'}<input id={`setting-${key.replace('.', '-')}`} data-key={key} type="checkbox" checked={value === true} aria-invalid={fieldError?.key === key ? 'true' : undefined} disabled={locked} class="mt-2 size-5" on:change={(event) => inputValue(key, '', event.currentTarget.checked)}>
+                {:else}<input id={`setting-${key.replace('.', '-')}`} data-key={key} class="input mt-1 font-mono" type={key === 'report.token' || key === 'server.password' ? 'password' : typeof savedValue === 'number' ? 'number' : 'text'} value={shown(value, key)} readonly={locked} aria-readonly={locked} aria-invalid={fieldError?.key === key ? 'true' : undefined} on:input={(event) => inputValue(key, event.currentTarget.value)}>{/if}
+                {#if fieldError?.key === key}<p class="mt-1 break-words text-[12px] text-bad" role="alert">{fieldError.text}</p>{/if}
                 {#if data.environment[key]}<p class="help mt-1">Set by <span class="font-mono">{data.environment[key]}</span></p>{/if}
               </div>
             {/each}</div>
             {#if section === 'harness'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('harness')}>Test harness</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
           {/if}
         </div>
-        {#if error}<p class="mt-5 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
         {#if restartRequired}<p id="restart-note" class="mt-4 text-warn" role="status">Restart NightAgent to apply listener or path changes.</p>{/if}
         {#if message}<p class="mt-4 text-muted" role="status">{message}</p>{/if}
       </div>

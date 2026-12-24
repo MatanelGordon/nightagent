@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import LiveLogViewer from '../../lib/logview/LiveLogViewer.svelte';
   import type { LogConnector } from '../../lib/logview/types';
-  import { actionErrorDetail, notify, resolve } from '../../lib/notices';
+  import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import Timeline from '../../lib/timeline/Timeline.svelte';
   import {
     controlStep, documentURL, elapsed, formatClock, formatInstant, getRoutedRun, isTerminal, isTime,
@@ -23,6 +23,7 @@
   export let fetcher: Fetcher | undefined = undefined;
   export let poll = true;
   export let connect: LogConnector = streamSSE;
+  resolveLoadsOnDestroy('step');
 
   let run: Run | null = null;
   let step: RunStep | null = null;

@@ -3,7 +3,7 @@
   import ChainGraph from '../../../lib/flow/ChainGraph.svelte';
   import { instant } from '../../../lib/format';
   import type { ChainEdge, ChainLane, ChainNode } from '../../../lib/flow/types';
-  import { notify, resolve } from '../../../lib/notices';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import {
     answerPlace, storedSource, deleteQueueEntry, getQueueEntry, QueueClientError, sourceLabel, updateQueueEntry, usableSources,
     type QueueEntry, type QueueEntryDetail, type QueueState
@@ -19,6 +19,7 @@
   export let error = '';
   export let onadd: (file?: File) => void = () => undefined;
   export let onrefresh: () => Promise<QueueState | void> = async () => undefined;
+  resolveLoadsOnDestroy('queue');
 
   let detail: QueueEntryDetail | null = null;
   let detailError = '';

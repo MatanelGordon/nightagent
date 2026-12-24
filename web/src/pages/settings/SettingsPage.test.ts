@@ -50,6 +50,8 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading settings');
     reject(new Error('offline'));
     expect(await screen.findByRole('alert')).toHaveTextContent('offline');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'Schedule' })).toBeVisible();
   });
 
   it('lists every approved section, including History and Sources slots, with no Git section', async () => {
@@ -312,6 +314,23 @@ describe('SettingsPage', () => {
     await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(get(notices)[0]).toMatchObject({ tone: 'error', text: 'The settings were not saved. Try again.', detail: 'The settings file is not writable.' }));
     expect(screen.getByRole('heading', { name: 'Schedule' })).toBeVisible();
+  });
+
+  it('shows a named save error at its field', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch).mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') return new Response(JSON.stringify({ error: 'schedule.start must use HH:MM.', code: 'invalid_settings' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ values, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
+    });
+    render(SettingsPage);
+    const start = await screen.findByRole('textbox', { name: 'Start' });
+    await user.type(start, '0');
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+
+    const problem = await screen.findByRole('alert');
+    expect(problem).toHaveTextContent('schedule.start must use HH:MM.');
+    expect(start.parentElement).toContainElement(problem);
+    expect(start).toHaveFocus();
   });
 
   it('shows info buttons only for useful help and closes one on Escape', async () => {
