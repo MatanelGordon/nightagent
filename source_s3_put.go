@@ -127,23 +127,38 @@ func readStagedFile(dir, rel string, limit int64) ([]byte, error) {
 // is still the one that was copied. When that fails, the originals are put back
 // and only the copies made here are removed.
 func (s *s3Source) MoveFiles(ctx context.Context, from, to string) error {
-	existing, err := s.fileObjects(ctx, to, filesLimits{})
-	if err != nil {
-		return err
-	}
-	if len(existing) != 0 {
-		return &fs.PathError{Op: "move", Path: filesFolder(to), Err: fs.ErrExist}
-	}
-	objects, err := s.fileObjects(ctx, from, s.limits)
-	if err != nil {
-		return err
-	}
 	mark, err := randomSourceID()
 	if err != nil {
 		return err
 	}
-	copies := make([]string, 0, len(objects))
-	copied := make([]s3Object, 0, len(objects))
+	copied, copies, err := s.copyFilesTo(ctx, from, to, mark)
+	if err != nil {
+		return s.undoMove(ctx, nil, copies, mark, err)
+	}
+	for i, object := range copied {
+		if err := s.client.Delete(ctx, object.Key, object.ETag); err != nil && s3Status(err) != http.StatusNotFound {
+			return s.undoMove(ctx, copied[:i+1], copies, mark, err)
+		}
+	}
+	return nil
+}
+
+// copyFilesTo copies the files of a prompt to another name that has none. It
+// gives the objects that were copied and the keys of the copies, which may not
+// all be there after an error.
+func (s *s3Source) copyFilesTo(ctx context.Context, from, to, mark string) (copied []s3Object, copies []string, err error) {
+	existing, err := s.fileObjects(ctx, to, filesLimits{})
+	if err != nil {
+		return nil, nil, err
+	}
+	taken := &fs.PathError{Op: "move", Path: filesFolder(to), Err: fs.ErrExist}
+	if len(existing) != 0 {
+		return nil, nil, taken
+	}
+	objects, err := s.fileObjects(ctx, from, s.limits)
+	if err != nil {
+		return nil, nil, err
+	}
 	for _, object := range objects {
 		body, current, err := s.client.Get(ctx, object.Key, object.Size)
 		if err == nil {
@@ -152,15 +167,19 @@ func (s *s3Source) MoveFiles(ctx context.Context, from, to string) error {
 			err = s.putNew(ctx, key, body, "", mark)
 		}
 		if err != nil {
-			return s.undoMove(ctx, nil, copies, mark, err)
+			return copied, copies, err
 		}
 	}
-	for i, object := range copied {
-		if err := s.client.Delete(ctx, object.Key, object.ETag); err != nil && s3Status(err) != http.StatusNotFound {
-			return s.undoMove(ctx, copied[:i+1], copies, mark, err)
+	if len(copies) > 0 {
+		present, err := s.client.List(ctx, s.filesPrefix(to), "")
+		if err != nil {
+			return copied, copies, err
+		}
+		if len(present) != len(copies) { // Another request puts files there as well.
+			return copied, copies, taken
 		}
 	}
-	return nil
+	return copied, copies, nil
 }
 
 // undoMove puts the originals back that are gone, then removes the copies. The

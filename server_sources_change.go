@@ -13,6 +13,10 @@ import (
 // writeSourceSettings writes the settings file of a source change. Tests replace it.
 var writeSourceSettings = writeSettingsFile
 
+// errSourcesNotRestored is in an error of saveSources after which the files may
+// hold a part of the change.
+var errSourcesNotRestored = errors.New("the change of the sources could not be undone")
+
 // prepareSourceClients proves that every client in a candidate settings value
 // can open before the settings file is touched. reopenSources performs the
 // final all-at-once swap after the write.
@@ -85,7 +89,10 @@ func (e *engine) saveSources(u *sourceUpdate, local func() (undo func() error, e
 		err = e.reopenSources(u.runtime)
 	}
 	if err != nil {
-		return errors.Join(err, undo(), restoreSettingsBackup(u.pending.file, backup, existed))
+		if left := errors.Join(undo(), restoreSettingsBackup(u.pending.file, backup, existed)); left != nil {
+			return errors.Join(err, errSourcesNotRestored, left)
+		}
+		return err
 	}
 	changes := sourceSettingChanges(u.pending, u.next)
 	e.s, e.pending = u.runtime, u.next

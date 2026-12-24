@@ -39,6 +39,9 @@ type fakeS3 struct {
 	clock          time.Time // the server's own; each write takes a second of it
 	oneSecond      bool      // the clock stands still, so all writes are in one second
 	noDate         bool      // answers have no Date header
+	// cut says whether the connection breaks before or after a request is served.
+	// It is called without the lock.
+	cut func(method, key string) (before, after bool)
 }
 
 func newFakeS3(t *testing.T) *fakeS3 {
@@ -115,6 +118,16 @@ func (f *fakeS3) fail(request string, times, status int, code string) {
 func (f *fakeS3) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if f.before != nil {
 		f.before(r.Method, strings.TrimPrefix(r.URL.Path, "/bucket/"))
+	}
+	if f.cut != nil {
+		before, after := f.cut(r.Method, strings.TrimPrefix(r.URL.Path, "/bucket/"))
+		if before {
+			panic(http.ErrAbortHandler)
+		}
+		if after {
+			defer panic(http.ErrAbortHandler)
+			w = httptest.NewRecorder()
+		}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

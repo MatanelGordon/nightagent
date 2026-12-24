@@ -34,12 +34,12 @@ func (s *s3Source) takenFiles(name string, objects []s3Object) []s3TakenFile {
 }
 
 // claimCollected claims the prompts of a start. Their files are copied after
-// that, so a claim begins without files. An entry that has a manifest already
+// that, so a claim begins without a list of them. An entry that has a manifest already
 // is in the queue with its own copy, and is only taken out of the inbox.
 func (s *s3Source) claimCollected(ctx context.Context, lease sourceLease, entries []sourceEntry) ([]sourceEntry, error) {
 	return s.claim(ctx, lease, entries, func(entry sourceEntry) ([]s3TakenFile, error) {
 		if entry.Files == nil {
-			return []s3TakenFile{}, nil
+			return nil, nil
 		}
 		current, err := s.readFiles(ctx, entry.Name, s.limits, func(string, []byte) error { return nil })
 		var refused *filesError
@@ -61,26 +61,36 @@ func (s *s3Source) refreshCollected(ctx context.Context, lease sourceLease, entr
 		return errors.New("invalid S3 source lease")
 	}
 	for _, entry := range entries {
-		id := s.claimID(entry.Name, entry.Version)
+		id := s.entryID(entry)
 		claim, ours := state.claims[id]
-		if !ours || entry.Files == nil || entry.Files.objects == nil {
-			continue
+		if !ours || entry.Files != nil && entry.Files.objects == nil {
+			continue // The files of a queued copy are in its claim already.
 		}
-		claim.record.Files = s.takenFiles(entry.Name, entry.Files.objects)
-		body, err := json.Marshal(claim.record)
-		if err != nil {
-			return err
+		var objects []s3Object
+		if entry.Files != nil {
+			objects = entry.Files.objects
 		}
-		written, err := s.client.Put(ctx, claim.key, body, s3PutOptions{Repeat: true, ContentType: "application/json"})
-		// Without an answer the claim may be the old or the new one. Both are ours,
-		// so it can go without a condition.
-		claim.claimETag = written.ETag
+		claim.record.Files = s.takenFiles(entry.Name, objects)
+		err := s.writeClaim(ctx, &claim)
 		state.claims[id] = claim
 		if err != nil {
 			return fmt.Errorf("record the files of %s: %w", entry.Name, err)
 		}
 	}
 	return nil
+}
+
+// writeClaim writes a claim that is ours again. Nobody takes over a claim that
+// lists no files yet, as long as its prompt is there. Without an answer it is
+// not known which of the two claims is there, so its ETag is empty then.
+func (s *s3Source) writeClaim(ctx context.Context, claim *s3OwnedClaim) error {
+	body, err := json.Marshal(claim.record)
+	if err != nil {
+		return err
+	}
+	written, err := s.client.Put(ctx, claim.key, body, s3PutOptions{Repeat: true, ContentType: "application/json"})
+	claim.claimETag = written.ETag
+	return err
 }
 
 var (
@@ -106,7 +116,9 @@ func (s *s3Source) finishClaim(ctx context.Context, claim s3OwnedClaim) *sourceL
 		if listErr != nil {
 			return &sourceLeft{Name: name, Why: "unreachable", Err: listErr}
 		}
-		if claim.record.Files != nil && !s.sameFiles(claim.record, files) {
+		// After a rename the prompt has gone to its new name, whatever came to its
+		// old files since.
+		if claim.record.RenamedTo == "" && claim.record.Files != nil && !s.sameFiles(claim.record, files) {
 			return s.giveUpClaim(ctx, claim, errS3FilesChanged)
 		}
 		err = s.client.Delete(ctx, promptKey, claim.record.ETag)
