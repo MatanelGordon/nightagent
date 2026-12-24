@@ -89,21 +89,23 @@
   {:else if error && !status}
     <div class="panel p-5" role="alert"><p class="text-bad">{error}</p><div class="mt-3"><Button label="Try again" onclick={load} /></div></div>
   {:else if status && !run}
-    <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><StartReason state={status.start} /><Button label="Run now" variant="primary" disabled={busy === 'start' || startUnavailable} onclick={() => runAction('start', 'start', () => startRun(fetcher))}><Icon name="play" /></Button></div>
+    <div data-run-actions class="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 desk:w-auto"><StartReason state={status.start} /><Button label="Run now" variant="primary" disabled={busy === 'start' || startUnavailable} onclick={() => runAction('start', 'start', () => startRun(fetcher))}><Icon name="play" /></Button></div>
     <Empty title="Ready for the first run" description="Add prompts to the shared inbox. They will appear here as soon as the run starts."><a class="btn-quiet mt-3" href="#prompts">Open prompts</a></Empty>
   {:else if run}
     <section aria-label="Tonight's run" class="border-b border-line pb-6">
       <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+        <div data-run-summary class="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 desk:w-auto desk:flex-1">
           <Status state={runState(run)} detail={run.paused ? 'Paused' : ''} />
           <a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-[13px] text-fg underline decoration-line-strong underline-offset-4 hover:decoration-accent">{run.id}</a>
           <span class="text-[12px] text-faint">{runTriggerLabel(run)} · {run.steps.length} {run.steps.length === 1 ? 'step' : 'steps'} in {graph.lanes.length} {graph.lanes.length === 1 ? 'chain' : 'chains'}</span>
         </div>
-        {#if live(run)}
-          <Button label={run.paused ? 'Resume' : 'Pause'} disabled={busy === 'pause'} onclick={() => runAction('pause', 'pause', () => controlRun(run!.id, run!.paused ? 'resume' : 'pause', fetcher))}><Icon name={run.paused ? 'play' : 'pause'} /></Button>
-        {:else}
-          <StartReason state={status?.start} /><Button label="Run now" variant="primary" disabled={busy === 'start' || startUnavailable} onclick={() => runAction('start', 'start', () => startRun(fetcher))}><Icon name="play" /></Button>
-        {/if}
+        <div data-run-actions class="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 desk:w-auto">
+          {#if live(run)}
+            <Button label={run.paused ? 'Resume' : 'Pause'} disabled={busy === 'pause'} onclick={() => runAction('pause', 'pause', () => controlRun(run!.id, run!.paused ? 'resume' : 'pause', fetcher))}><Icon name={run.paused ? 'play' : 'pause'} /></Button>
+          {:else}
+            <StartReason state={status?.start} /><Button label="Run now" variant="primary" disabled={busy === 'start' || startUnavailable} onclick={() => runAction('start', 'start', () => startRun(fetcher))}><Icon name="play" /></Button>
+          {/if}
+        </div>
       </div>
       <div class="mt-5 grid gap-6 tab:grid-cols-2 tab:gap-10">
         <div>
