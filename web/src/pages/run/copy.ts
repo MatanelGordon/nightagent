@@ -1,0 +1,65 @@
+import { canonicalSource, configuredSources, findSource, keepsAnswers, sourceLabel } from '../../lib/queue';
+import { getSources, type Fetcher, type Source } from '../../lib/sources';
+import { formatInstant, isTerminal, isTime } from '../../lib/timeline/run-data';
+import type { HistoryStep } from './presentation';
+
+export type CopyKind = 'none' | 'waiting' | 'held' | 'copying' | 'copied' | 'failed' | 'skipped';
+export type CopyView = { kind: CopyKind; text: string; detail: string; canCopy: boolean };
+
+// RunSources is null until asked. items is null when the service could not list them: the copies are then shown
+// with the source's ID, and only a source that is off cannot be told apart.
+export type RunSources = { items: Source[] | null };
+
+// Only a step of another source than the share has anything to show, so other runs never ask for the sources.
+export const hasForeignSteps = (steps: HistoryStep[]) => steps.some((step) => canonicalSource(step.source) !== '' || !!step.publish);
+
+export async function loadRunSources(previous: RunSources | null, fetcher?: Fetcher): Promise<RunSources> {
+  try { return { items: configuredSources(await getSources(fetcher)) }; }
+  catch { return previous ?? { items: null }; }
+}
+
+export const showsCopies = (steps: HistoryStep[], sources: RunSources | null) =>
+  sources !== null && (sources.items === null || sources.items.length > 0) && hasForeignSteps(steps);
+
+export const stepSource = (step: HistoryStep, sources: Source[] | null) => canonicalSource(step.source, sources ?? []);
+export const stepSourceLabel = (step: HistoryStep, sources: Source[] | null) => sourceLabel(stepSource(step, sources), sources ?? []);
+
+const clock = (value: string) => new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date(value));
+
+export function copyView(step: HistoryStep, sources: Source[] | null, now = Date.now()): CopyView {
+  const view = (kind: CopyKind, text: string, detail = '', canCopy = false): CopyView => ({ kind, text, detail, canCopy });
+  const id = stepSource(step, sources);
+  if (id === '') return view('none', 'Stays in NightAgent');
+  const source = findSource(id, sources ?? []);
+  const publish = step.publish;
+  if (publish?.state === 'done') return view('copied', isTime(publish.at) ? `Copied ${formatInstant(publish.at)}` : 'Copied');
+  if (step.detached || (sources !== null && !source)) return view('skipped', 'Not copied · source removed');
+  if (!publish) {
+    if (source && !keepsAnswers(source)) return view('none', 'Stays in NightAgent');
+    return view('none', isTerminal(step.status) ? 'Nothing to copy' : 'After the step ends');
+  }
+  if (publish.state === 'publishing') return view('copying', 'Copying…');
+  if (publish.state === 'skipped') return view('skipped', 'Not copied', publish.error);
+  const detail = publish.error ? `Tried ${publish.tries} ${publish.tries === 1 ? 'time' : 'times'}: ${publish.error}` : '';
+  if (source && !source.enabled) return view('held', `Waits · ${sourceLabel(id, sources ?? [])} is off`, detail);
+  const next = isTime(publish.next) && new Date(publish.next!).valueOf() > now ? ` · next try ${clock(publish.next!)}` : '';
+  if (detail) return view('failed', `Copy failed${next || ' · trying again'}`, detail, true);
+  return view('waiting', next ? `Waiting${next}` : 'Waiting to be copied', '', true);
+}
+
+// copyNotes says above the steps which answers are not at their source yet, one sentence for each source.
+export function copyNotes(steps: HistoryStep[], sources: Source[] | null): string[] {
+  const counts = new Map<string, { label: string; kind: 'failed' | 'held'; count: number }>();
+  for (const step of steps) {
+    const { kind } = copyView(step, sources);
+    if (kind !== 'failed' && kind !== 'held') continue;
+    const key = `${kind}/${stepSource(step, sources)}`;
+    counts.set(key, { label: stepSourceLabel(step, sources), kind, count: (counts.get(key)?.count ?? 0) + 1 });
+  }
+  return [...counts.values()].map(({ label, kind, count }) => {
+    const answers = `${count} ${count === 1 ? 'answer' : 'answers'}`;
+    return kind === 'failed'
+      ? `${answers} could not be copied to ${label} yet. You can read ${count === 1 ? 'it' : 'them'} here; NightAgent keeps trying.`
+      : `${answers} ${count === 1 ? 'waits' : 'wait'} because ${label} is switched off. ${count === 1 ? 'It is' : 'They are'} copied when it is on again.`;
+  });
+}

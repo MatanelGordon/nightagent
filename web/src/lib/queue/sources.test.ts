@@ -1,0 +1,89 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Source, SourceList } from '../sources';
+import {
+  answerPlace, canonicalSource, configuredSources, deletePrompt, readPrompt, relistSource, savePrompt,
+  sourceBlocked, sourceLabel, sourcePlace, swapPrompts, usableSources, waitingTotal
+} from './sources';
+
+function source(id: string, more: Partial<Source> = {}): Source {
+  return {
+    id, kind: 'folder', name: id, enabled: true, priority: 50, schedule_by_name: false, snapshot: 'move', read_only: false,
+    timeout: '30s', fields: {}, builtin: id === 'default', environment: {}, status: { health: 'ok', publishing: 0, copies_waiting: 0 }, ...more
+  };
+}
+const share = source('default', { name: 'Share', status: { health: 'ok', publishing: 0, copies_waiting: 0, waiting: 2 } });
+const lab = source('lab', { name: 'Lab', fields: { path: '/mnt/lab/', inbox: 'inbox', outputs: 'outputs' }, status: { health: 'ok', publishing: 0, copies_waiting: 0, waiting: 3 } });
+const bucket = source('bucket', { name: 'Bucket', kind: 's3', fields: { bucket: 'night', prefix: 'team/', inbox: 'inbox/', outputs: '' }, status: { health: 'down', publishing: 0, copies_waiting: 0, waiting: 9 } });
+const list = (items: Source[]): SourceList => ({ etag: '"1"', saved_in: '', kinds: [], items });
+
+describe('source helpers', () => {
+  it('counts only the built-in share as no sources at all', () => {
+    expect(configuredSources(null)).toEqual([]);
+    expect(configuredSources({} as SourceList)).toEqual([]);
+    expect(configuredSources(list([share]))).toEqual([]);
+    expect(configuredSources(list([share, lab]))).toEqual([share, lab]);
+    expect(usableSources([share, { ...lab, enabled: false }])).toEqual([share]);
+  });
+
+  it('knows every name of the share, and a source that is really called inbox', () => {
+    expect(['', 'default', 'inbox', undefined].map((id) => canonicalSource(id))).toEqual(['', '', '', '']);
+    expect(canonicalSource('inbox', [share, source('inbox')])).toBe('inbox');
+    expect(canonicalSource('lab', [share])).toBe('lab');
+  });
+
+  it('labels sources, also a removed one', () => {
+    expect(sourceLabel('', [share, lab])).toBe('Share');
+    expect(sourceLabel('lab', [share, lab])).toBe('Lab');
+    expect(sourceLabel('gone', [share, lab])).toBe('gone (removed)');
+    expect(sourceLabel('gone', [])).toBe('gone');
+  });
+
+  it('says why a source cannot be listed', () => {
+    expect(sourceBlocked('lab', [share, lab])).toBe('');
+    expect(sourceBlocked('lab', [share, { ...lab, enabled: false }])).toBe('off');
+    expect(sourceBlocked('gone', [share, lab])).toBe('gone');
+    expect(sourceBlocked('', [{ ...share, enabled: false }, lab])).toBe('off');
+    expect(sourceBlocked('', [{ ...share, enabled: false }, { ...lab, enabled: false }])).toBe('all-off');
+    expect(sourceBlocked('gone', [])).toBe('');
+  });
+
+  it('adds up waiting prompts without the sources that are off or down', () => {
+    expect(waitingTotal([share, lab, bucket], 'lab', 1)).toBe(3);
+    expect(waitingTotal([share, { ...lab, enabled: false }, bucket], '', undefined)).toBe(2);
+  });
+
+  it('shows places in folders and buckets, and where an answer goes', () => {
+    expect(sourcePlace(lab, 'inbox')).toBe('/mnt/lab/inbox');
+    expect(sourcePlace(bucket, 'inbox')).toBe('s3://night/team/inbox');
+    expect(sourcePlace(bucket, 'outputs')).toBe('');
+    const all = [share, lab, bucket];
+    expect(answerPlace('', all)).toBe('Answer stays in NightAgent');
+    expect(answerPlace('lab', all)).toBe('Answer goes back to Lab');
+    expect(answerPlace('bucket', all)).toBe('Answer stays in NightAgent');
+    expect(answerPlace('lab', [share, { ...lab, enabled: false }])).toBe('Source is off: answer waits here');
+    expect(answerPlace('gone', all)).toBe('Source removed: answer stays in NightAgent');
+    expect(answerPlace('lab', all, true)).toBe('Source removed: answer stays in NightAgent');
+  });
+
+  it('uses the API of the prompt\'s own source, and today\'s routes for the share', async () => {
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}', { status: 200 }));
+    await readPrompt('', 'a b.md', fetcher);
+    await savePrompt('', 'a.md', 'x', fetcher);
+    await deletePrompt('', 'a.md', fetcher);
+    await readPrompt('lab', 'a b.md', fetcher);
+    await savePrompt('lab', 'a.md', 'x', fetcher);
+    await deletePrompt('lab', 'a.md', fetcher);
+    await swapPrompts('lab', '1a-a.md', '2a-b.md', fetcher);
+    await relistSource('lab', fetcher);
+    expect(fetcher.mock.calls.map(([url, init]) => [init?.method, new URL(String(url)).pathname + new URL(String(url)).search, init?.body])).toEqual([
+      ['GET', '/api/prompts/a%20b.md', undefined],
+      ['PUT', '/api/prompts/a.md', '{"content":"x","original":"a.md"}'],
+      ['DELETE', '/api/prompts/a.md', undefined],
+      ['GET', '/api/sources/lab/prompts/a%20b.md', undefined],
+      ['PUT', '/api/sources/lab/prompts/a.md', '{"content":"x","original":"a.md"}'],
+      ['DELETE', '/api/sources/lab/prompts/a.md', '{}'],
+      ['POST', '/api/sources/lab/prompts/reorder', '{"first":"1a-a.md","second":"2a-b.md"}'],
+      ['GET', '/api/sources/lab/prompts?refresh=1', undefined]
+    ]);
+  });
+});

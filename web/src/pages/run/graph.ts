@@ -8,7 +8,7 @@ type RunGraph = { nodes: ChainNode[]; edges: ChainEdge[]; lanes: ChainLane[] };
 
 const blocks = (status: string) => ['failed', 'skipped', 'not_started', 'canceled'].includes(status);
 
-export function graphForRun(run: Run): RunGraph {
+export function graphForRun(run: Run, chipFor?: (step: HistoryStep) => string): RunGraph {
   const steps = run.steps as HistoryStep[];
   const laneNames = [...new Set(steps.map((step) => step.chain || 'default'))];
   const lanes = laneNames.map((lane, order) => {
@@ -51,6 +51,7 @@ export function graphForRun(run: Run): RunGraph {
       label: step.name,
       state,
       summary: state === 'waiting' && isTime(step.next) ? `retries in ${duration(new Date(step.next).valueOf() - Date.now())}` : step.events?.at(-1)?.note || (step.report === 'ready' ? 'report ready' : undefined),
+      chip: chipFor?.(step),
       attempts: step.attempts,
       maxAttempts: maxAttempts(step),
       duration: elapsed(step.started, step.finished),
