@@ -42,18 +42,26 @@ type s3Client struct {
 	http        *http.Client
 	now         func() time.Time
 	backoff     func(time.Duration)
+	wait        func(context.Context, time.Duration) error
 }
+
+// s3PutMark is metadata that says which request made an object.
+const s3PutMark = "X-Amz-Meta-Nightagent-Put"
 
 type s3Object struct {
 	Key     string
 	ETag    string
 	Size    int64
 	Changed time.Time
+	Served  time.Time // the server's own time of the answer; zero without one
+	Mark    string    // the s3PutMark of the object; a listing does not give it
 }
 
 type s3PutOptions struct {
 	IfNoneMatch bool
+	Repeat      bool // try again after a failure, for an object only we write
 	ContentType string
+	Mark        string
 }
 
 func newS3Client(options s3ClientOptions) (*s3Client, error) {
@@ -88,8 +96,20 @@ func newS3Client(options s3ClientOptions) (*s3Client, error) {
 		endpoint: endpoint, region: options.Region, bucket: options.Bucket, addressing: options.Addressing,
 		credentials: options.Credentials,
 		http:        &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		now:         time.Now, backoff: time.Sleep,
+		now:         time.Now, backoff: time.Sleep, wait: waitFor,
 	}, nil
+}
+
+// waitFor returns after d, or with the error of ctx when that ends first.
+func waitFor(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (c *s3Client) List(ctx context.Context, prefix, delimiter string) ([]s3Object, error) {
@@ -194,7 +214,10 @@ func (c *s3Client) Put(ctx context.Context, key string, body []byte, options s3P
 	if options.ContentType != "" {
 		headers.Set("Content-Type", options.ContentType)
 	}
-	response, err := c.do(ctx, http.MethodPut, key, nil, body, headers, false, options.IfNoneMatch)
+	if options.Mark != "" {
+		headers.Set(s3PutMark, options.Mark)
+	}
+	response, err := c.do(ctx, http.MethodPut, key, nil, body, headers, options.Repeat, options.IfNoneMatch)
 	if err != nil {
 		return s3Object{}, err
 	}
@@ -354,7 +377,11 @@ func decodeS3XML(response *http.Response, target any) error {
 
 func objectFromResponse(key string, response *http.Response, size int64) s3Object {
 	changed, _ := http.ParseTime(response.Header.Get("Last-Modified"))
-	return s3Object{Key: key, ETag: s3ETag(response.Header.Get("ETag")), Size: size, Changed: changed}
+	served, _ := http.ParseTime(response.Header.Get("Date"))
+	return s3Object{
+		Key: key, ETag: s3ETag(response.Header.Get("ETag")), Size: size, Changed: changed, Served: served,
+		Mark: response.Header.Get(s3PutMark),
+	}
 }
 
 func encodeS3Query(values url.Values) string {

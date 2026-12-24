@@ -18,6 +18,7 @@ type fakeS3Object struct {
 	body    []byte
 	etag    string
 	changed time.Time
+	mark    string // the metadata that says which request put it
 }
 
 type fakeS3 struct {
@@ -35,11 +36,15 @@ type fakeS3 struct {
 	before         func(method, key string) // called without the lock, before a request is served
 	region         string
 	dropPutReply   map[string]int
+	clock          time.Time // the server's own; each write takes a second of it
+	oneSecond      bool      // the clock stands still, so all writes are in one second
+	noDate         bool      // answers have no Date header
 }
 
 func newFakeS3(t *testing.T) *fakeS3 {
 	t.Helper()
-	fake := &fakeS3{t: t, objects: map[string]fakeS3Object{}, pageSize: 1000, failures: map[string]int{}, failureStatus: http.StatusServiceUnavailable, dropPutReply: map[string]int{}}
+	fake := &fakeS3{t: t, objects: map[string]fakeS3Object{}, pageSize: 1000, failures: map[string]int{}, failureStatus: http.StatusServiceUnavailable, dropPutReply: map[string]int{},
+		clock: time.Now().UTC().Truncate(time.Second)}
 	fake.server = httptest.NewServer(http.HandlerFunc(fake.serveHTTP))
 	t.Cleanup(fake.server.Close)
 	return fake
@@ -56,10 +61,27 @@ func (f *fakeS3) client(t *testing.T) *s3Client {
 	return client
 }
 
+// write stores an object at the time of the server. The caller holds the lock.
+func (f *fakeS3) write(key string, body []byte, mark string) string {
+	etag := s3SHA256(body)[:32]
+	f.objects[key] = fakeS3Object{body: body, etag: etag, changed: f.clock, mark: mark}
+	if !f.oneSecond {
+		f.clock = f.clock.Add(time.Second)
+	}
+	return etag
+}
+
+// pass moves the server's clock.
+func (f *fakeS3) pass(d time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.clock = f.clock.Add(d)
+}
+
 func (f *fakeS3) put(key, value string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.objects[key] = fakeS3Object{body: []byte(value), etag: s3SHA256([]byte(value))[:32], changed: time.Now().UTC().Truncate(time.Second)}
+	f.write(key, []byte(value), "")
 }
 
 // keys are the names of the objects below prefix, in order.
@@ -97,6 +119,10 @@ func (f *fakeS3) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.requests = append(f.requests, r.Method+" "+r.RequestURI)
+	w.Header()["Date"] = nil // net/http adds none of its own then
+	if !f.noDate {
+		w.Header().Set("Date", f.clock.Format(http.TimeFormat))
+	}
 	key := strings.TrimPrefix(r.URL.Path, "/bucket/")
 	failureKey := r.Method + " " + key
 	if r.URL.Query().Get("list-type") == "2" {
@@ -185,6 +211,9 @@ func (f *fakeS3) get(w http.ResponseWriter, key string, head bool) {
 	w.Header().Set("ETag", `"`+object.etag+`"`)
 	w.Header().Set("Last-Modified", object.changed.Format(http.TimeFormat))
 	w.Header().Set("Content-Length", strconv.Itoa(len(object.body)))
+	if object.mark != "" {
+		w.Header().Set("X-Amz-Meta-Nightagent-Put", object.mark)
+	}
 	if !head {
 		_, _ = w.Write(object.body)
 	}
@@ -201,8 +230,7 @@ func (f *fakeS3) putRequest(w http.ResponseWriter, r *http.Request, key string) 
 		f.writeError(w, http.StatusBadRequest, "InvalidRequest", "body could not be read")
 		return
 	}
-	etag := s3SHA256(body)[:32]
-	f.objects[key] = fakeS3Object{body: body, etag: etag, changed: time.Now().UTC().Truncate(time.Second)}
+	etag := f.write(key, body, r.Header.Get("X-Amz-Meta-Nightagent-Put"))
 	if f.dropPutReply[key] > 0 {
 		f.dropPutReply[key]--
 		connection, _, hijackErr := w.(http.Hijacker).Hijack()
