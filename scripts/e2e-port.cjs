@@ -76,10 +76,13 @@ async function allocatePorts(count, options = {}) {
       await checkPort(port);
     } catch (error) {
       if (error.code === 'EADDRINUSE' || error.code === 'EACCES') {
-        throw new Error(`Port ${port} is unavailable. Choose another browser test port.`);
+        throw new Error(`Port ${port} is unavailable. Choose another browser test port.`, {
+          cause: error,
+        });
       }
       throw new Error(
         `Port ${port} could not be checked. Check local network permissions and try again.`,
+        {cause: error},
       );
     }
   }
@@ -114,6 +117,7 @@ async function allocatePorts(count, options = {}) {
         if (error.code !== 'EADDRINUSE' && error.code !== 'EACCES') {
           throw new Error(
             `Port ${port} could not be checked. Check local network permissions and try again.`,
+            {cause: error},
           );
         }
       }
