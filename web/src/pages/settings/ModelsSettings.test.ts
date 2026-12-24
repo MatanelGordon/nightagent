@@ -29,17 +29,17 @@ describe('LLM models settings', () => {
     expect(screen.queryByText('Connections used to write reports and answer questions about logs.')).toBeNull();
   });
 
-  it('says which use moves before save and names the move in the notice after save', async () => {
+  it.each(['Report generation', 'Settings assistant'])('says which use moves before saving %s and names the move in the notice after save', async (use) => {
     const user = userEvent.setup();
     render(ModelsSettings);
     await user.click(await screen.findByRole('button', { name: 'Edit Lab' }));
     const sheet = screen.getByRole('dialog', { name: 'Edit Lab' });
-    await user.click(within(sheet).getByRole('checkbox', { name: 'Report generation' }));
-    expect(within(sheet).getByText('Moves Report generation from Night Qwen.')).toBeVisible();
+    await user.click(within(sheet).getByRole('checkbox', { name: use }));
+    expect(within(sheet).getByText(`Moves ${use} from Night Qwen.`)).toBeVisible();
     await user.click(within(sheet).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit Lab' })).toBeNull());
     expect(get(notices)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ tone: 'success', text: 'Lab was saved. Moved Report generation from Night Qwen.' })
+      expect.objectContaining({ tone: 'success', text: `Lab was saved. Moved ${use} from Night Qwen.` })
     ]));
     expect(server.state.requests.find((request) => request.method === 'PUT')).toMatchObject({ path: 'models/lab', etag: '"models-one"' });
   });
@@ -60,10 +60,11 @@ describe('LLM models settings', () => {
     ]));
   });
 
-  it('reports both consequences when no model has either use', async () => {
+  it('reports all consequences when no model has any use', async () => {
     server.state.list.items = [{ ...lab, uses: [] }];
     render(ModelsSettings);
     expect(await screen.findByText('No model is used for Report generation. No reports are made.')).toBeVisible();
     expect(screen.getByText('No model is used for Logs inquiry. Ask is off.')).toBeVisible();
+    expect(screen.getByText('No model is used for Settings assistant. The assistant is off.')).toBeVisible();
   });
 });

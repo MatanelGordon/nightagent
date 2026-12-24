@@ -225,6 +225,7 @@ async function main() {
       'Server',
       'History',
       'Sources',
+      'Settings assistant',
     ];
     const nav = page.getByRole('navigation', {name: 'Settings sections'});
     const section = (name) => nav.getByRole('tab', {name, exact: true});
@@ -233,7 +234,7 @@ async function main() {
     const apiValues = (await (await context.request.get(url + '/night/api/settings')).json())
       .values;
     const shown = [];
-    for (const name of sections.slice(0, 9)) {
+    for (const name of sections.filter((name) => name !== 'Sources')) {
       await section(name).click();
       shown.push(
         ...(await page

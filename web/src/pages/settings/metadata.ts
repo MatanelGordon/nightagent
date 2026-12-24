@@ -1,18 +1,19 @@
 export type SettingsValues = Record<string, Record<string, unknown>>;
-export type SectionID = 'schedule' | 'budget' | 'harness' | 'models' | 'logs' | 'recurring' | 'folders' | 'server' | 'history' | 'sources';
+export type SectionID = 'schedule' | 'budget' | 'harness' | 'models' | 'logs' | 'recurring' | 'folders' | 'server' | 'history' | 'sources' | 'assistant';
 export type Section = { id: SectionID; title: string; description: string };
 
 export const sections: Section[] = [
   { id: 'schedule', title: 'Schedule', description: 'Nightly timing, parallel prompts and branch placeholders.' },
   { id: 'budget', title: 'Budget & retries', description: 'Usage-limit waits and ordinary failure retries.' },
   { id: 'harness', title: 'Harness', description: 'The coding agent, resuming and Claude Code setup.' },
-  { id: 'models', title: 'LLM models', description: 'Connections used for reports and questions about logs.' },
+  { id: 'models', title: 'LLM models', description: 'Connections used for reports, questions about logs and the Settings assistant.' },
   { id: 'logs', title: 'Logs', description: 'Retention, output limits and Ask.' },
   { id: 'recurring', title: 'Recurring prompts', description: 'Automatic schedule scanning and script capability.' },
   { id: 'folders', title: 'Folders', description: 'Where prompts, runs, reports and logs are kept, and how much a prompt may bring along.' },
   { id: 'server', title: 'Server', description: 'Listener, login and reverse-proxy path.' },
   { id: 'history', title: 'History', description: 'How long the exact prompts of each run are kept, so they can be scheduled again.' },
-  { id: 'sources', title: 'Sources', description: 'Places where prompts wait: shared folders and S3 buckets.' }
+  { id: 'sources', title: 'Sources', description: 'Places where prompts wait: shared folders and S3 buckets.' },
+  { id: 'assistant', title: 'Settings assistant', description: 'The instructions of the assistant that proposes settings from a sentence.' }
 ];
 
 const labels: Record<string, string> = {
@@ -27,6 +28,7 @@ const labels: Record<string, string> = {
   'folders.share': 'Share folder', 'folders.inbox': 'Inbox', 'folders.scheduled': 'Recurring prompts', 'folders.results': 'Results', 'folders.responses': 'Reports', 'folders.archive': 'Archive', 'folders.logs': 'NightAgent’s logs', 'folders.snapshot': 'When a run starts, inbox prompts', 'folders.run_id_format': 'Run names', 'folders.schedule_by_name': 'Schedule new inbox files by their names',
   'files.max_mb': 'Files of one prompt up to', 'files.max_count': 'Files per prompt',
   'history.keep_days': 'Keep prompt copies for', 'harness.join_note': 'Join note',
+  'assistant.prompt': 'Instructions', 'assistant.template': 'Shipped instructions file',
   'server.bind': 'Listen on', 'server.port': 'Port', 'server.username': 'User name', 'server.password': 'Password', 'server.base_path': 'Base path'
 };
 
@@ -45,6 +47,8 @@ const help: Record<string, string> = {
   'files.max_count': 'The most files that may be attached to one prompt, from 1 to 10000.',
   'history.keep_days': 'Days after a run ends that its prompts are kept, byte for byte, so History can schedule them again. 0 keeps them forever. Answers, reports and run pages stay.',
   'harness.join_note': 'The text put before a join step\'s prompt, with {count} and {answers}. An empty path adds no note.',
+  'assistant.prompt': 'What the Settings assistant is told before every request. Leave empty to use the shipped text. Keep the JSON response format so the assistant can read the answer.',
+  'assistant.template': 'The file with the shipped instructions. Reset to default brings its text back.',
   'server.password': 'Leave the masked value unchanged to keep the saved secret.'
 };
 
@@ -53,6 +57,11 @@ export function labelFor(key: string) {
 }
 export function helpFor(key: string) {
   return help[key];
+}
+/** The label of a setting with what the form says about it, for the Settings assistant. Secrets are left out. */
+export function describeFor(key: string) {
+  const text = help[key];
+  return text ? `${labelFor(key)}. ${text}` : labelFor(key);
 }
 export function sectionFor(section: string, key: string): SectionID {
   if (section === 'chains') return key === 'pattern' ? 'folders' : 'schedule';
@@ -76,6 +85,7 @@ const order: Partial<Record<SectionID, string[]>> = {
   recurring: ['recurring.enabled', 'recurring.scripts_enabled', 'recurring.scan_interval'],
   folders: ['folders.share', 'folders.inbox', 'folders.scheduled', 'folders.results', 'folders.responses', 'folders.archive', 'folders.logs', 'folders.snapshot', 'folders.run_id_format', 'chains.pattern', 'folders.schedule_by_name', 'files.max_mb', 'files.max_count'],
   history: ['history.keep_days'],
+  assistant: ['assistant.prompt', 'assistant.template'],
   server: ['server.bind', 'server.port', 'server.username', 'server.password', 'server.base_path']
 };
 

@@ -132,7 +132,7 @@ models: []
 #     temperature: 0.2
 #     request_timeout: 2m
 #     chars_per_token: 3
-#     uses: [report, logs]
+#     uses: [report, logs, settings]
 
 logs:
   # NightAgent's own records, as JSON lines in folders.logs. None of these needs a restart.
@@ -155,6 +155,13 @@ logs:
   chat_rounds: 8
   # The instructions for the chat. Keep the words in braces.
   chat_template: templates/logs-chat.txt
+
+assistant:
+  # The instructions of the Settings assistant on the Settings page. The model it asks is the one
+  # that Settings › LLM models gives the use Settings assistant, the built-in model unless another takes it.
+  template: templates/settings_assistant.txt
+  # Your own instructions, written on the Settings assistant tab. When set, they replace the file.
+  # prompt: ''
 
 history:
   # The exact copy of every prompt a run took stays in folders.archive, so it can run again.
