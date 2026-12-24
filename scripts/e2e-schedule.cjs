@@ -116,14 +116,14 @@ async function runCase(browser, basePath, port) {
       .getByRole('status', {name: 'Schedule result'})
       .getByText(/starts a new chain/)
       .waitFor();
-    await page.getByRole('button', {name: 'Schedule'}).click();
+    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
     await page.getByRole('button', {name: /Details .* first\.md/}).waitFor();
 
     await openUpload('second.md', '# Second\n\nContinue first.');
     const pickFirst = page.getByRole('button', {name: /^Run after .* first\.md$/});
     await pickFirst.click();
     assert.equal(await pickFirst.getAttribute('aria-pressed'), 'true');
-    await page.getByRole('button', {name: 'Schedule'}).click();
+    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
     await page.getByRole('button', {name: /Details .* second\.md/}).waitFor();
 
     await page.setViewportSize({width: 390, height: 844});
@@ -133,7 +133,7 @@ async function runCase(browser, basePath, port) {
     const joinSummary = page.getByRole('status', {name: 'Schedule result'});
     await joinSummary.getByText(/A join\. It waits for/).waitFor();
     await joinSummary.getByText(/new session given every one of their answers/).waitFor();
-    await page.getByRole('button', {name: 'Schedule'}).click();
+    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
     await page.getByRole('button', {name: /Details .* join\.md/}).waitFor();
     assert.ok(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

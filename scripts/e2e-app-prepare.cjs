@@ -338,6 +338,17 @@ async function main() {
       await sleep(500);
     }
     assert.ok(reportReady, 'no report became ready: ' + JSON.stringify(latestStatus));
+    const refused = await fetch(url + '/night/api/runs', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: '{}',
+    });
+    assert.equal(refused.status, 409);
+    assert.deepEqual(await refused.json(), {
+      error: 'Nothing is scheduled. Add a prompt first.',
+      code: 'nothing_scheduled',
+      retryable: false,
+    });
     await page.getByRole('link', {name: 'Reports', exact: true}).click();
     await heading('Reports').waitFor();
     const report = page.locator('section[aria-labelledby="reports-night"] button').first();

@@ -199,7 +199,7 @@ async function checkCombination(browser, basePath, width, port) {
       expected: exact.toString('utf8'),
     });
     await details.getByText(/Done/).waitFor();
-    await details.getByText(/Run now|Nightly/).waitFor();
+    await details.getByText('Run now', {exact: true}).waitFor();
 
     const [download] = await Promise.all([
       page.waitForEvent('download'),

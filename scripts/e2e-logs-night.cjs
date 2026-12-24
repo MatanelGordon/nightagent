@@ -60,7 +60,12 @@ async function night(t, prompts) {
 async function poke(t) {
   const at = Date.now();
   const response = await fetch(t.url + 'api/runs', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
-  await response.arrayBuffer();
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), {
+    error: 'Nothing is scheduled. Add a prompt first.',
+    code: 'nothing_scheduled',
+    retryable: false,
+  });
   return at;
 }
 
