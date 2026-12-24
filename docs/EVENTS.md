@@ -693,7 +693,7 @@ What to do: Check the permissions and free space of the archive folder.
 | `calls` | Calls to the model server. |
 | `prompt_tokens` (optional) | Tokens sent, as the server counted them. |
 | `completion_tokens` (optional) | Tokens of the answers, as the server counted them. |
-| `model` | The report model. |
+| `model` | The model used for Report generation. |
 | `estimated_tokens` | Whether lengths were estimated, because the server has no /tokenize. |
 
 ### `report.failed`
@@ -702,7 +702,7 @@ What to do: Check the permissions and free space of the archive folder.
 
 Repeats fold when `run`, `step`, `schedule`, `err` and `status` are the same.
 
-What to do: Check address, token and model on the Report model tab with Test.
+What to do: Test the Report generation connection in Settings › LLM models.
 
 | Field | Meaning |
 |---|---|
@@ -745,18 +745,18 @@ What to do: Open the answer on the step page. Regenerate the report if the cause
 
 | Field | Meaning |
 |---|---|
-| `model` | The report model. |
+| `model` | The model that was tested. |
 | `duration_ms` | How long the test took. |
 
 ### `model.test_failed`
 
 **warn**. The connection test of the model failed.
 
-What to do: Check address, token and model on the Report model tab with Test.
+What to do: Test the connection in Settings › LLM models after checking its URL, token and model ID.
 
 | Field | Meaning |
 |---|---|
-| `model` | The report model. |
+| `model` | The model that was tested. |
 | `status` (optional) | The HTTP status, if the server answered. |
 | `duration_ms` | How long the test took. |
 | `err` | The full error text, at most 2,000 characters. |
@@ -801,7 +801,7 @@ What to do: Run the command as the service account on the VM.
 
 **warn**. A model call of the chat failed.
 
-What to do: Check address, token and model on the Report model tab with Test.
+What to do: Test the Logs inquiry connection in Settings › LLM models.
 
 | Field | Meaning |
 |---|---|

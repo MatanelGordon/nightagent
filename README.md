@@ -36,7 +36,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
   </tr>
   <tr>
     <td align="center"><sub><b>Logs</b> · from Problems to the failed command in three clicks</sub></td>
-    <td align="center"><sub><b>Ask</b> · the report model looks through the log and links what it found</sub></td>
+    <td align="center"><sub><b>Ask</b> · the Logs inquiry model looks through the log and links what it found</sub></td>
   </tr>
 </table>
 
@@ -100,7 +100,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     </td>
     <td valign="top">
       <h3>🔎 A log you can query and ask</h3>
-      The <b>Logs</b> page puts NightAgent's records and the agents' sessions in one time line, with filters, Follow and downloads. Query it with SQL in the browser, or ask your report model, which looks things up itself and links the rows it found.
+      The <b>Logs</b> page puts NightAgent's records and the agents' sessions in one time line, with filters, Follow and downloads. Query it with SQL in the browser, or use Ask with the Logs inquiry model, which looks things up itself and links the rows it found.
     </td>
   </tr>
 </table>
@@ -299,7 +299,7 @@ The commented [nightagent.example.yaml](nightagent.example.yaml) lists every opt
 | `serve` | Runs the scheduler, web UI and HTTP API. |
 | `run-now` | Starts a run now, through the running service if there is one. |
 | `validate` | Checks the configuration, every prompt in the inbox and every schedule. |
-| `doctor` | Tests executables, folders and the log folder, templates, timezone, recurring prompts and the report model. |
+| `doctor` | Tests executables, folders and the log folder, templates, timezone, recurring prompts and LLM model connections. |
 | `diagnostics` | Prints a JSON health summary with no secrets or prompt text. |
 | `schedule` | Lists, adds, enables and disables [recurring prompts](docs/CONFIG.md#the-schedule-command). |
 | `claude-setup` | Merges NightAgent's Claude settings into yours. Try `-dry-run` first. |

@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { get } from 'svelte/store';
 import goConfig from '../../../../config.go?raw';
+import { dismiss, notices } from '../../lib/notices';
 import { helpFor, keysFor, labelFor, sections } from './metadata';
 import { goBack, visit } from '../../lib/ui/test-history';
 import SettingsPage from './SettingsPage.svelte';
@@ -11,7 +13,7 @@ const values = {
   budget: { max_retries: 3, retry_minutes: 5 },
   chains: { max_parallel_chains: 2, pattern: '^(\\d+)([a-z])(.+)$', branch_pattern: 'night/{date}/chain-{chain}' },
   harness: { command: ['claude', '-p', '{prompt}'], extra_args: [], model: '', timeout: '2h', workdir: '/home/night/work' },
-  report: { url: '', model: '', token: '••••••••', context_window: 64000, reasoning_effort: '' },
+  report: { url: '', model: '', token: '••••••••', context_window: 64000, reasoning_effort: '', reserved_output: 4096, temperature: 0.2, request_timeout: '2m', chars_per_token: 3, retry_interval: '1m', parallel: 2, map_template: 'map.txt', reduce_template: 'reduce.txt', final_template: 'final.txt', html_template: 'report.html' },
   logs: { level: 'info', keep_days: 30 },
   recurring: { enabled: true, scripts_enabled: true, scan_interval: '5s' },
   folders: { share: 'share', inbox: 'inbox', scheduled: 'scheduled', results: 'results', responses: 'responses', logs: 'logs', schedule_by_name: true },
@@ -20,7 +22,14 @@ const values = {
 };
 
 describe('SettingsPage', () => {
-  beforeEach(() => vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  beforeEach(() => {
+    get(notices).forEach((notice) => dismiss(notice.id));
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('/api/models')) return new Response(JSON.stringify({
+      etag: '"models"', saved_in: '/srv/nightagent/config/nightagent.yaml',
+      kinds: [{ name: 'openai', label: 'OpenAI-compatible endpoint', fields: [] }],
+      uses: [{ name: 'report', label: 'Report generation' }, { name: 'logs', label: 'Logs inquiry' }], items: []
+    }), { headers: { 'Content-Type': 'application/json' } });
     if (String(input).includes('/api/sources')) return new Response(JSON.stringify({
       etag: '"sources"', saved_in: '/srv/nightagent/config/nightagent.yaml',
       kinds: [{ name: 'folder', label: 'Shared folder', fields: [] }],
@@ -30,7 +39,8 @@ describe('SettingsPage', () => {
     const body = init?.method === 'PUT' ? JSON.parse(String(init.body)) : {};
     const resultValues = Object.fromEntries(Object.entries(values).map(([group, entries]) => [group, { ...entries, ...body[group] }]));
     return new Response(JSON.stringify({ values: resultValues, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
-  })));
+    }));
+  });
   afterEach(() => { vi.unstubAllGlobals(); window.location.hash = ''; });
 
   it('shows loading and error states', async () => {
@@ -46,7 +56,7 @@ describe('SettingsPage', () => {
     render(SettingsPage);
     expect(await screen.findByRole('heading', { name: 'Schedule' })).toBeVisible();
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-    for (const section of ['Schedule', 'Budget & retries', 'Harness', 'Report model', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources']) {
+    for (const section of ['Schedule', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources']) {
       expect(nav).toHaveTextContent(section);
     }
     expect(nav).not.toHaveTextContent('Git');
@@ -57,21 +67,20 @@ describe('SettingsPage', () => {
     expect(await screen.findByText('Prompts come from the share only')).toBeVisible();
   });
 
-  it('opens the Report model tab from the Logs Ask settings link', async () => {
-    const link = document.createElement('a');
-    link.href = '#settings';
-    link.className = 'chat-off';
-    link.textContent = 'Open the Report model settings';
-    document.body.append(link);
-    link.click();
+  it('opens LLM models at its address', async () => {
+    window.location.hash = '#settings/models';
     render(SettingsPage);
-    const report = await screen.findByRole('tab', { name: 'Report model' });
-    expect(report).toHaveAttribute('id', 'tab-report');
-    expect(report).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tabpanel', { name: 'Report model' })).toBeVisible();
-    // jsdom follows the link in a later task, which must not reach the next test.
-    await waitFor(() => expect(window.location.hash).toBe('#settings'));
-    link.remove();
+    const models = await screen.findByRole('tab', { name: 'LLM models' });
+    expect(models).toHaveAttribute('id', 'tab-models');
+    expect(models).toHaveAttribute('aria-selected', 'true');
+    const panel = screen.getByRole('tabpanel', { name: 'LLM models' });
+    expect(panel).toBeVisible();
+    expect(within(panel).getByRole('heading', { name: 'Report generation' })).toBeVisible();
+    for (const name of ['Reports at the same time', 'Retry a failed report after', 'Part summary', 'Shorter summaries', 'Final summary', 'Report page']) {
+      expect(within(panel).getByLabelText(name)).toBeVisible();
+    }
+    expect(within(panel).queryByRole('textbox', { name: 'Server URL' })).toBeNull();
+    expect(window.location.hash).toBe('#settings/models');
   });
 
   it('opens on Sources at its address, and leaves that address with the section', async () => {
@@ -152,10 +161,20 @@ describe('SettingsPage', () => {
     const settings = Object.fromEntries(groups.map(([, group, keys]) => [group, Object.fromEntries([...keys.matchAll(/"([a-z_]+)":/g)].map(([, key]) => [key, '']))]));
     const known = Object.entries(settings).flatMap(([group, keys]) => Object.keys(keys).map((key) => `${group}.${key}`));
     expect(known).toEqual(expect.arrayContaining(['schedule.days', 'files.max_mb', 'files.max_count', 'server.password']));
-    expect(sections.flatMap((section) => keysFor(settings, section.id)).sort()).toEqual(known.sort());
+    const modelFields = ['report.url', 'report.model', 'report.token', 'report.context_window', 'report.reasoning_effort', 'report.reserved_output', 'report.temperature', 'report.request_timeout', 'report.chars_per_token'];
+    expect(sections.flatMap((section) => keysFor(settings, section.id)).sort()).toEqual(known.filter((key) => !modelFields.includes(key)).sort());
+    expect(sections.flatMap((section) => keysFor(settings, section.id))).toEqual(expect.not.arrayContaining(modelFields));
     expect(labelFor('files.max_mb')).toBe('Files of one prompt up to');
     expect(helpFor('files.max_mb')).toMatch(/MiB.*1 to 1024/);
     expect(helpFor('files.max_count')).toMatch(/1 to 10000/);
+    expect(helpFor('harness.resume_command')).toBeUndefined();
+    for (const key of known) {
+      const text = helpFor(key);
+      if (!text) continue;
+      expect(text, key).not.toMatch(/^Configure\b/i);
+      const words = labelFor(key).toLowerCase().match(/[a-z0-9]+/g)?.join('\\s+') ?? '';
+      expect(text.toLowerCase(), key).not.toMatch(new RegExp(`\\b${words}\\b`));
+    }
   });
 
   it('keeps changes across sections and saves them together from the floating bar', async () => {
@@ -238,16 +257,29 @@ describe('SettingsPage', () => {
     }));
   });
 
-  it('opens help with ARIA, closes it on Escape, and tests saved model settings', async () => {
+  it('shows an action failure as a notice while the settings stay on screen', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') return new Response(JSON.stringify({ error: 'The settings file is not writable.' }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+      if (String(input).includes('/api/models')) return new Response(JSON.stringify({ etag: '"models"', saved_in: 'nightagent.yaml', kinds: [], uses: [], items: [] }), { headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ values, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
+    });
+    render(SettingsPage);
+    await user.type(await screen.findByRole('textbox', { name: 'Start' }), '0');
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(get(notices)[0]).toMatchObject({ tone: 'error', text: 'The settings were not saved. Try again.', detail: 'The settings file is not writable.' }));
+    expect(screen.getByRole('heading', { name: 'Schedule' })).toBeVisible();
+  });
+
+  it('shows info buttons only for useful help and closes one on Escape', async () => {
     const user = userEvent.setup();
     render(SettingsPage);
     await user.click(await screen.findByRole('button', { name: 'About Start' }));
     expect(screen.getByRole('dialog', { name: 'Start' })).toBeVisible();
     await fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Start' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Report model' }));
-    await user.click(screen.getByRole('button', { name: 'Test connection' }));
-    expect(await screen.findByRole('status')).toHaveTextContent(/Connected.*42 ms/);
+    await user.click(screen.getByRole('tab', { name: 'Harness' }));
+    expect(screen.queryByRole('button', { name: 'About Resume command' })).toBeNull();
   });
 
   it('saves the folder scheduling switch with the approved explanation', async () => {
