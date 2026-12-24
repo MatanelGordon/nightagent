@@ -30,6 +30,11 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | POST /api/sources/test | Tests a draft source and returns its checks, and a `test_id` for saving it when all pass. This does not save the draft or block status requests. |
 | GET, PUT, DELETE /api/sources/{id}/prompts/{name} | Reads, saves, renames or removes one prompt in a source. The collection route lists that source's prompts. |
 | POST /api/sources/{id}/prompts/reorder | Send two names as for `/api/prompts/reorder`. Only folder sources support reordering. Answers 409 `prompt_held` while a start or another NightAgent has one of the prompts, `prompt_changed` when one was replaced meanwhile, and `name_taken` when a new name is in use. |
+| GET /api/models | Returns model kinds, uses, effective items, environment locks, `saved_in`, and an `ETag`. Tokens are masked. |
+| POST /api/models | Adds a model. Send its successful `test_id` and the current models `ETag` in `If-Match`. |
+| PUT /api/models/{id} | Replaces a model. Its ID and kind cannot change. A changed URL, model ID or token needs a matching `test_id`. |
+| DELETE /api/models/{id} | Send `{}` with `If-Match`. Deleting `default` clears `report.url`, `report.model` and `report.token`. |
+| POST /api/models/test | Tests a draft model and returns `{ok,message,latency_ms,test_id?}`. It does not save the draft. |
 | GET /api/settings | Effective saved values, environment override names, restart state, and `harness_presets`. Secrets are masked. The `logs` section and `folders.logs` are the settings of the [log](LOGS.md#settings). |
 | PUT /api/settings | Accepts a partial set of section and key values; returns saved values and `restart_required`. Older `claude.*` names are stored under `harness`; sending both names of one setting is an error. |
 | POST /api/test/harness | Send `{}`. Runs a tiny prompt with the saved settings. Returns the harness name, its answer and latency. `/api/test/claude` still works. |
@@ -138,6 +143,42 @@ A step's `publish` is `{state,next,tries,error,at}`:
 
 For a source prompt, PUT accepts `{"content":"...","original":"..."}` as the default prompt API does. A rename shows the new name only once its prompt files are there. DELETE accepts `{}` and removes its prompt files. Both answer 409 `prompt_changed` when the prompt was replaced meanwhile, and a rename answers 409 `prompt_held` while a start or another NightAgent has the prompt. A read-only source answers 409 `read_only`; a duplicate name answers 409 `name_taken`; an unavailable source answers retryable 503 `source_unavailable`. Reordering is available only for folder sources.
 
+## Models
+
+`GET /api/models` returns an `ETag` header and the same quoted value in `etag`, plus `saved_in`, `kinds`, `uses` and `items`. The kinds registry currently has `openai`, labeled **OpenAI-compatible endpoint**. Uses are `report`, labeled **Report generation**, and `logs`, labeled **Logs inquiry**.
+
+A model item has this shape:
+
+```json
+{
+  "id": "night-qwen",
+  "kind": "openai",
+  "name": "Night Qwen",
+  "uses": ["report", "logs"],
+  "fields": {
+    "url": "http://vllm:8000",
+    "model": "qwen/qwen3",
+    "token": "••••••••",
+    "context_window": 64000,
+    "reserved_output": 4096,
+    "reasoning_effort": "",
+    "temperature": 0.2,
+    "request_timeout": "2m0s",
+    "chars_per_token": 3
+  },
+  "builtin": false,
+  "environment": {"token":"NIGHTAGENT_MODEL_NIGHT_QWEN_TOKEN"}
+}
+```
+
+Create and replace bodies are `{id,kind,name,uses,fields,test_id}`. `test_id` may be left out when the connection did not change. Secret fields return as `"••••••••"`; sending the mask keeps the saved token. An environment-locked field ignores the submitted value and preserves the file. The built-in `default` item writes its `fields` to `report.*`; its entry in `models` stores only its name and uses.
+
+Giving a use to a model removes it from its previous model. A successful POST or PUT returns `{item,items,etag,moved}`. Each move is `{use,from}`. DELETE returns `{items,etag,moved}`. Model mutations require one current ETag in `If-Match`; a missing tag answers 428 `precondition_required`, and an old tag answers 412 `revision_changed`. The tag changes at restart and cannot be used to test token guesses.
+
+`POST /api/models/test` accepts the create or replace body without `If-Match`. It returns HTTP 200 with `ok`, a plain `message`, `latency_ms`, and `test_id` only on success. A pass lasts 10 minutes, can be used once, is lost at restart, and matches the effective ID, kind, URL, model ID and token. A new model or changed connection answers 409 `model_test_required` without it. A masked saved token cannot be sent to a changed URL; an environment token can go only to a URL that is unchanged or environment-locked. Those cases answer 409 `credentials_required`.
+
+Deleting a model with locked environment fields answers 409 `locked_by_environment`. For `default`, the lock applies to its URL, model ID or token. Tokens are masked in every answer and in `settings.changed` records.
+
 ## Queue
 
 The queue is a durable schedule for the next run. Adding an entry copies its exact prompt bytes under `results/.queue`; changing or deleting the waiting source afterwards does not change the queued copy. A start takes the whole queue into one run. The queue's `revision` is also its `ETag`; send it in `If-Match` when labels or a previously displayed queue are involved.
@@ -243,18 +284,19 @@ Send `content` only when the text was changed: a browser's text field turns CRLF
 
 These endpoints serve the [Logs page](LOGS.md#the-logs-page). Every answer has `Cache-Control: no-store`, and none waits for the runs while it reads files. Known secrets are hidden in every answer, see [Logs](LOGS.md#what-is-hidden-and-what-cannot-be).
 
-`from` and `to` are RFC 3339, or a time without a zone such as `2026-12-18T17:00`, which means NightAgent's timezone. `from` is included and `to` is not; without `to` the range goes on until now. The sources are `app=1` for NightAgent's own records, `steps=all` for the sessions of every step in the range, and `step=<run>/<step>` for one step, once per step.
+`from` and `to` are RFC 3339, or a time without a zone such as `2026-12-18T17:00`, which means NightAgent's timezone. `from` is included and `to` is not; without `to` the range goes on until now. The sources are `app=1` for NightAgent's own records except `ui.*`, `ui=1` for records sent by the page, `steps=all` for the sessions of every step in the range, and `step=<run>/<step>` for one step, once per step. With `app=1&ui=1`, both kinds of record are one source in time order.
 
 | Method and path | Request and response |
 | --- | --- |
-| GET /api/logs | The server's time (`now`), `timezone` and `level`. `log` has `writable`, and when it is false the `error` and the time `since`, and the times of the `oldest` and `newest` record. `chat` says whether the chat is `ready`, the `reason` when it is not, the `host` and `model` that get its calls, and its limits. `limits` are the most `rows` and `bytes` of one page. |
+| GET /api/logs | The server's time (`now`), `timezone` and `level`. `log` has `writable`, and when it is false the `error` and the time `since`, and the times of the `oldest` and `newest` record. `chat` says whether the chat is `ready`, its `code` (`no_model` when no Logs inquiry model is assigned), the `reason` when it is not, the `host` and `model` that get its calls, and its limits. `limits` are the most `rows` and `bytes` of one page. |
 | GET /api/logs/events | `events`: the list of [EVENTS.md](EVENTS.md) with the `session.*` events, each with `name`, `level`, `area`, `meaning`, `hint` or `hints`, and `fields`. |
-| GET /api/logs/size?from&to&app&step&steps | What a range holds: `{"bytes":325058560,"rows":180400,"sources":[{"source":"app","bytes":91000,"rows":412},{"source":"2026-12-18_1700/02a-refactor.md","bytes":14680064,"rows":2812,"session":"kept"}]}`. Rows are estimated from bytes. `session` is `kept`, `cut`, `removed` or `none`. |
-| GET /api/logs/range?from&to&app&step&steps&after&max_rows&max_bytes | The rows of a range as JSON lines, in time order, see below. |
+| GET /api/logs/size?from&to&app&ui&step&steps | What a range holds: `{"bytes":325058560,"rows":180400,"sources":[{"source":"app","bytes":91000,"rows":412},{"source":"2026-12-18_1700/02a-refactor.md","bytes":14680064,"rows":2812,"session":"kept"}]}`. Rows are estimated from bytes. A UI-only source is named `ui`. `session` is `kept`, `cut`, `removed` or `none`. |
+| GET /api/logs/range?from&to&app&ui&step&steps&after&max_rows&max_bytes | The rows of a range as JSON lines, in time order, see below. |
 | GET /api/logs/raw?ref&view&offset&length | `{"text":"…","next":6000,"total":14210}`: the readable text of a row (`view=text`) or its original line (`view=line`), counted in characters from `offset`, at most 262,144 at once (`length`, default 6,000). `next` is 0 at the end. `&download=1` gives all of it as a file. |
-| GET /api/logs/download?format&from&to&app&step&steps | The range as a file, `format=jsonl` or `format=text`, without the limit of the page. Its first line says that the file is complete only when its last line gives the number of rows, and its last line does: `{"end":true,"rows":412,"damaged":0}`, or `# End: 412 rows.` |
+| GET /api/logs/download?format&from&to&app&ui&step&steps | The range as a file, `format=jsonl` or `format=text`, without the limit of the page. Its first line says that the file is complete only when its last line gives the number of rows, and its last line does: `{"end":true,"rows":412,"damaged":0}`, or `# End: 412 rows.` |
 | GET /api/logs/download?run={run} | The run as ZIP: `records.jsonl`, `run.json`, `sessions.jsonl` (the harness session of each attempt of each step, two for an attempt that lost its saved session), `sessions/<step>.log` and `.times`, `answers/`, and `README.txt`, which says what is missing or was cut. |
-| POST /api/logs/chat | One call of the chat to the report model, see below. |
+| POST /api/logs/ui | Adds 1–20 records from the page and answers 204. The body is `{"entries":[{"event":"ui.error","message":"…","page":"#runs","detail":"…"}]}`. See the limits below. |
+| POST /api/logs/chat | One call of the chat to the Logs inquiry model, see below. |
 
 **The range** is sent in time order: at equal times NightAgent's own records come first, then the sessions by step name. Its first line is the state of the runs and steps that overlap the range, as they are now, then one line per row, then a last line:
 
@@ -264,10 +306,12 @@ These endpoints serve the [Logs page](LOGS.md#the-logs-page). Every answer has `
 {"end":true,"rows":412,"damaged":0,"last":["a:20261218T170000.123Z:48211"],"more_from":"2026-12-19T00:14:07.512Z"}
 ```
 
-- `ref` says where the original line is: `a:<file>:<offset>` for a record and `s:<run>/<step>:<offset>:<part>` for a session row. It is the same in every request. `session` is the harness session that wrote a session row, between `step` and `schedule`; NightAgent's own records have none, and the key is left out. A resumed attempt keeps the session it resumed, and an attempt that loses its saved session goes on in a new one. The rows of an attempt of a running step that began less than 30 seconds ago come only once its harness has named its session; until then `last` stays at the row before them. See [Logs](LOGS.md#sessions-of-the-rows). Keys without a value are left out, and `exact` is sent only as `false`, for an estimated time.
+- `ref` says where the original line is: `a:<file>:<offset>` for a record and `s:<run>/<step>:<offset>:<part>` for a session row. It is the same in every request. A `ui.*` row keeps its `a:` ref and has `"origin":"ui"`. `session` is the harness session that wrote a session row, between `step` and `schedule`; NightAgent's own records have none, and the key is left out. A resumed attempt keeps the session it resumed, and an attempt that loses its saved session goes on in a new one. The rows of an attempt of a running step that began less than 30 seconds ago come only once its harness has named its session; until then `last` stays at the row before them. See [Logs](LOGS.md#sessions-of-the-rows). Keys without a value are left out, and `exact` is sent only as `false`, for an estimated time.
 - A range stops at 200,000 rows or 100 MB of text, or earlier at `max_rows` and `max_bytes`. `more_from` is then the time of the next row; without it the range is complete.
 - `last` has the last row of each source. Send each as `after=<ref>` to go on behind it, as **Continue**, **Load from** and Follow do: nothing is lost or repeated, also in the middle of many rows with the same time. A source without `after` starts at `from`.
 - When the file of an `after` is gone, that source goes on with the next file, or ends if it is a session, and the last line has a `note`. A stream without the last line was cut off.
+
+**UI records** accept `ui.error`, `ui.request_failed` and `ui.notice`. Every entry needs `event` and `message`. `ui.request_failed` also needs `method`, `path` and `status`; 0 means no answer. `page` is the hash route. `detail` is available on errors and notices. No other fields are accepted. The server keeps only the hash route in `page`, removes a query or fragment from `path`, and cuts `message` to 500 characters, `page` to 200, `detail` to 2,000, `path` to 300 and `method` to 10. The whole body is at most 64 KiB. Authentication and cross-site checks are the same as for the other API routes. The service accepts 30 batches a minute; another one answers 429 with `code: "rate_limited"` and `Retry-After`.
 
 **The chat** takes one call of a question at a time. The browser runs the loop; the server holds the token and the instructions, counts the tokens, hides secrets and keeps nothing:
 
@@ -287,9 +331,9 @@ These endpoints serve the [Logs page](LOGS.md#the-logs-page). Every answer has `
 | 404 | The file behind a `ref` was removed. |
 | 409 | Another chat call is running. The page tries again every second, ten times. |
 | 413 | A chat call has too many tokens: `{"error":"…","tokens":12900,"limit":11800}`. |
-| 429 | More than four range, download or ZIP requests at once. |
+| 429 | More than four range, download or ZIP requests at once, or more than 30 UI log batches in a minute. |
 | 502 | The model server failed. The message has its status and its own words. |
-| 503 | No report model is set, the smaller of `logs.chat_context` and `report.context_window` is below 8,000, or the chat template cannot be used. |
+| 503 | No Logs inquiry model is assigned, its effective context limit is below 8,000, or the chat template cannot be used. |
 
 ## Schedules
 

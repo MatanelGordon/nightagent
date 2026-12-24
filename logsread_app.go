@@ -288,6 +288,10 @@ func (s *logReadApp) take(line []byte, at int64, long bool) {
 		s.ended = true
 		return
 	}
+	ui := strings.HasPrefix(r.Event, "ui.")
+	if ui && !s.q.UI || !ui && !s.q.App {
+		return
+	}
 	s.row = s.makeRow(r, line, at)
 }
 
@@ -335,6 +339,9 @@ func (s *logReadApp) makeRow(r logReadRecord, line []byte, at int64) *logRow {
 		Ref: "a:" + s.part + ":" + strconv.FormatInt(at, 10), TS: r.Time.UnixMilli(), Level: level, Event: r.Event,
 		Run: name(r.Run), Step: name(r.Step), Schedule: name(r.Schedule), Message: hide(r.Message), Src: r.Src,
 		Repeats: r.Repeats, Bytes: int64(len(line)),
+	}
+	if strings.HasPrefix(r.Event, "ui.") {
+		row.Origin = "ui"
 	}
 	if data, order := logReadFields(r.Data, hide); len(data) > 0 {
 		row.Data, row.order = data, order

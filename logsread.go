@@ -19,6 +19,7 @@ import (
 type logQuery struct {
 	From, To time.Time // from is included, to is not; a zero To leaves the end open (Follow)
 	App      bool      // NightAgent's own records
+	UI       bool      // records sent by the page
 	Steps    []where   // the sessions of single steps, by Run and Step
 	AllSteps bool      // every session in the range
 	After    []logRef  // a source with one goes on behind that row, the others start at From
@@ -37,6 +38,7 @@ type logRow struct {
 	TS       int64          `json:"ts,omitempty"` // Unix milliseconds
 	Level    string         `json:"level,omitempty"`
 	Event    string         `json:"event,omitempty"`
+	Origin   string         `json:"origin,omitempty"`
 	Run      string         `json:"run,omitempty"`
 	Step     string         `json:"step,omitempty"`
 	Session  string         `json:"session,omitempty"` // the harness session of the attempt that wrote the line; none on a record
@@ -68,7 +70,7 @@ func (r logRow) MarshalJSON() ([]byte, error) {
 		}
 		b.WriteString(`"` + key + `":` + recordJSON(value))
 	}
-	texts := [][2]string{{"ref", r.Ref}, {"ts", ""}, {"level", r.Level}, {"event", r.Event}, {"run", r.Run}, {"step", r.Step}, {"session", r.Session}, {"schedule", r.Schedule}, {"message", r.Message}, {"src", r.Src}}
+	texts := [][2]string{{"ref", r.Ref}, {"ts", ""}, {"level", r.Level}, {"event", r.Event}, {"origin", r.Origin}, {"run", r.Run}, {"step", r.Step}, {"session", r.Session}, {"schedule", r.Schedule}, {"message", r.Message}, {"src", r.Src}}
 	for _, text := range texts {
 		switch {
 		case text[0] == "ts" && r.TS != 0:

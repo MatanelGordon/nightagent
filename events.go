@@ -15,11 +15,11 @@ import (
 
 // eventAreas are the words before the dot. The retired events of the Git
 // support keep their old areas, which no new event may use.
-var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "source", "queue", "history", "report", "model", "harness", "schedule", "log", "session", "chat"}
+var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "source", "queue", "history", "report", "model", "harness", "schedule", "log", "session", "chat", "ui"}
 
 // causeFields name the cause of a repeat. Records of a folding event are only
 // summed up when these, and run, step, schedule and err, are the same.
-var causeFields = []string{"address", "method", "path", "status", "file"}
+var causeFields = []string{"address", "method", "path", "status", "file", "page"}
 
 type fieldDef struct {
 	Name, Meaning string

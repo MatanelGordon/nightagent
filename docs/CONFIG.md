@@ -4,8 +4,8 @@ The shipped `nightagent.example.yaml` lists and comments every option. Open Sett
 
 Every YAML key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`. For example, set `NIGHTAGENT_SERVER_PORT=9080`. List environment variables accept YAML or JSON arrays such as `["Sunday","Monday"]`. Values are used in this order, highest priority first.
 
-1. `VLLM_URL`, `VLLM_MODEL`, or `VLLM_TOKEN` for their corresponding report settings.
-2. `NIGHTAGENT_*`.
+1. `VLLM_URL`, `VLLM_MODEL`, or `VLLM_TOKEN` for their corresponding built-in model settings.
+2. `NIGHTAGENT_MODEL_<ID>_<FIELD>` for a model field, then other `NIGHTAGENT_*` variables.
 3. YAML file.
 4. Built-in defaults.
 
@@ -79,6 +79,51 @@ Override a source key with `NIGHTAGENT_SOURCE_<ID>_<KEY>`, in upper case and wit
 Secrets are left out of diagnostics, hidden in logs, and never returned in clear text by Settings or the API. Put them in the service environment when practical.
 
 Settings tests a connection before it saves it. What you write into the file by hand is only checked for its form, so run `nightagent doctor` afterwards. The file is the only place that holds your sources: see [Keep your sources when the VM is rebuilt](SOURCES.md#keep-your-sources-when-the-vm-is-rebuilt).
+
+## LLM models
+
+The optional top-level `models` list adds OpenAI-compatible endpoints. Each model can be used for **Report generation**, **Logs inquiry**, both, or neither. One use belongs to at most one model. Assigning it to another model in Settings moves it and names the model it moved from.
+
+```yaml
+models:
+  - id: night-qwen
+    kind: openai
+    name: Night Qwen
+    url: http://vllm:8000
+    model: qwen/qwen3
+    token: ''
+    context_window: 64000
+    reserved_output: 4096
+    reasoning_effort: ''
+    temperature: 0.2
+    request_timeout: 2m
+    chars_per_token: 3
+    uses: [report, logs]
+```
+
+IDs follow the same rule as source IDs: a lowercase letter, then lowercase letters, digits or hyphens, at most 32 bytes. `openai` is currently the only kind. It means **OpenAI-compatible endpoint** and accepts these fields:
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `name` | The model ID | Display name. |
+| `url` | required | HTTP or HTTPS server root, with or without `/v1`. |
+| `model` | required | Model ID sent in requests. |
+| `token` | empty | Bearer token. Settings masks it. |
+| `context_window` | `64000` | Total tokens available to one request. |
+| `reserved_output` | `4096` | Maximum output tokens. Must be smaller than the context window. |
+| `reasoning_effort` | empty | Empty, `none`, `minimal`, `low`, `medium`, `high` or `xhigh`. |
+| `temperature` | `0.2` | Sampling temperature from 0 through 2. |
+| `request_timeout` | `2m` | Positive limit for one HTTP request. |
+| `chars_per_token` | `3` | Estimate used when `/tokenize` is unavailable. |
+| `uses` | empty | Any of `report` and `logs`. |
+
+Override a field with `NIGHTAGENT_MODEL_<ID>_<FIELD>`, uppercasing the ID and changing its hyphens to underscores. For example, `NIGHTAGENT_MODEL_NIGHT_QWEN_TOKEN` sets the token above, and `NIGHTAGENT_MODEL_NIGHT_QWEN_USES='[report, logs]'` sets its uses. An override locks that field in Settings. It changes a model already in the file; it does not add one. `nightagent validate` refuses variables that match no configured model or field.
+
+The built-in model has the ID `default`. Its endpoint and limits remain under `report.url`, `report.model`, `report.token`, `report.context_window`, `report.reserved_output`, `report.reasoning_effort`, `report.temperature`, `report.request_timeout` and `report.chars_per_token`. `VLLM_URL`, `VLLM_MODEL`, `VLLM_TOKEN` and the corresponding `NIGHTAGENT_REPORT_*` variables still override them. It appears in **LLM models** only when `report.url` is set.
+
+An optional entry for `default` may contain only `id`, `name` and `uses`. When it has no `uses`, the built-in model takes every use that no other model names. `uses: []` assigns it none. This is the compatibility rule: a settings file with the old `report.*` fields and no `models` list keeps using that endpoint for both Report generation and Logs inquiry without edits.
+
+Settings tests a new or changed URL, model ID or token before saving it. Limits and uses can change without another connection test. A token from the environment can go only to a URL that is unchanged or also set by the environment.
 
 ## Choose a harness
 
@@ -331,11 +376,11 @@ The section `logs` sets how much NightAgent records about its own work and how l
 | `total_mb` | `200` | at least twice `file_mb`, at most 1,048,576 (1 TB) | When all log files together are larger, the oldest are removed. |
 | `step_max_mb` | `200` | 0 to 10000 | The most that is kept of the output of one attempt. The step goes on after that. `0` means no limit. |
 | `step_keep_days` | `7` | 0 to 3650 | Removes the output of steps this many days after their run. Answers and reports stay. `0` keeps it. |
-| `chat_context` | `16000` | 8000 to 32000 | The most tokens one call to the model may use in the chat of the Logs page, including the reply. Never more than `report.context_window`: the smaller of the two counts, and below 8,000 the chat is off and says why. |
+| `chat_context` | `16000` | 8000 to 32000 | The most tokens one call to the Logs inquiry model may use, including the reply. Never more than that model's context window; below 8,000 the chat is off and says why. |
 | `chat_rounds` | `8` | 1 to 12 | How many lookups the model may do for one question before it must answer. One question never makes more than 16 calls. |
 | `chat_template` | `templates/logs-chat.txt` | path | The instructions for the chat. A relative path starts at the folder of the configuration file. Keep the words in braces; without one of them the chat is off and says which. |
 
-The chat settings are compared with `report.context_window` only when the chat is used, so a settings file that was valid before stays valid.
+The chat setting is compared with the Logs inquiry model's context window only when the chat is used, so a settings file that was valid before stays valid.
 
 Releases before the log, such as 0.1.1, do not know the section `logs` or the setting `folders.logs`, and refuse a settings file that has either. Saving from Settings writes both, and also the section `recurring` and `folders.scheduled`, which those releases refuse too. Remove all four before you go back to such a release.
 
@@ -363,8 +408,10 @@ The harness starts with the service's environment and three more variables: `NIG
 
 A saved session gets the text of `harness.continue_prompt` as its `{prompt}`. A missing session triggers a fresh attempt. NightAgent knows the messages of the four harnesses, and `budget.lost_session_pattern` adds yours.
 
-The summarizer JSON schema uses `title`, `tldr`, `decisions` with `what` and `why`, `needs_attention`, `left_undone`, and `notes`. The Go HTML template receives run metadata, step state, a timeline, the validated summary, and report links. HTML is escaped by Go's template package. Template edits influence new or regenerated reports.
+The summarizer JSON schema uses `title`, `tldr`, `decisions` with `what` and `why`, `needs_attention`, `left_undone`, and `notes`. Every model prompt starts with a block written by NightAgent that gives the authoritative step status, attempts and waits. The session labels stderr and output from earlier attempts as context. For a done step, NightAgent removes a `needs_attention` entry only when it repeats a stderr line; approvals and human checks remain.
+
+The Go HTML template receives run metadata, step state, a timeline, the validated summary, and report links. The report headline comes from the saved step status, not from the model. Its `duration` function formats a Go duration as the site does, such as `4.8 s` or `1 min 12 s`; older templates that do not call the function still work. HTML is escaped by Go's template package. Template edits influence new or regenerated reports.
 
 Short reports go directly to the final JSON prompt. Longer transcripts use the map and reduce templates. The renderer supplies the report layout and timeline, removes fenced patches from the model input, and links GitHub PRs mentioned in the final result. The report shows provider token counts and cost when available.
 
-For an authorized OpenRouter test, use `VLLM_URL=https://openrouter.ai/api/v1` and an OpenRouter model ID. Set `report.reasoning_effort: none` if the model supports it and you want to reserve the output budget for the summary. The example leaves this setting empty for internal vLLM deployments.
+For an authorized OpenRouter test, add an `openai` model with `url: https://openrouter.ai/api/v1`, or keep using `VLLM_URL` for the built-in model. Set `reasoning_effort: none` if the model supports it and you want to reserve the output budget for the summary. The example leaves it empty for internal vLLM deployments.

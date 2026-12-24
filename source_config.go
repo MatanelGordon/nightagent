@@ -19,37 +19,51 @@ var sourceIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 var sourceCommonKeys = []string{"name", "enabled", "priority", "schedule_by_name", "snapshot", "read_only", "timeout"}
 
-func splitSettingsDocument(content []byte) (config, []map[string]any, error) {
+func splitSettingsDocument(content []byte) (config, []map[string]any, []map[string]any, error) {
 	var document map[string]any
 	if err := yaml.Unmarshal(content, &document); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	rawSources, hasSources := document["sources"]
+	rawModels, hasModels := document["models"]
 	delete(document, "sources")
+	delete(document, "models")
 	b, err := yaml.Marshal(document)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var input config
 	if err = yaml.Unmarshal(b, &input); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	if !hasSources {
-		return input, nil, nil
+	sources, err := settingsList("sources", rawSources, hasSources)
+	if err != nil {
+		return nil, nil, nil, err
 	}
-	list, ok := rawSources.([]any)
+	models, err := settingsList("models", rawModels, hasModels)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return input, sources, models, nil
+}
+
+func settingsList(name string, raw any, exists bool) ([]map[string]any, error) {
+	if !exists {
+		return nil, nil
+	}
+	list, ok := raw.([]any)
 	if !ok {
-		return nil, nil, errors.New("sources must be a list of mappings")
+		return nil, fmt.Errorf("%s must be a list of mappings", name)
 	}
-	sources := make([]map[string]any, len(list))
+	items := make([]map[string]any, len(list))
 	for i, value := range list {
 		item, ok := value.(map[string]any)
 		if !ok {
-			return nil, nil, fmt.Errorf("sources[%d] must be a mapping", i)
+			return nil, fmt.Errorf("%s[%d] must be a mapping", name, i)
 		}
-		sources[i] = cloneSourceMap(item)
+		items[i] = cloneSourceMap(item)
 	}
-	return input, sources, nil
+	return items, nil
 }
 
 func cloneSourceMap(item map[string]any) map[string]any {
@@ -439,12 +453,35 @@ func (s *settings) applySourceEnvironment(items []sourceConfig) error {
 }
 
 func writeSettingsFile(path string, stored config, sources []map[string]any) error {
+	return writeSettingsDocument(path, stored, sources, nil, false)
+}
+
+func writeSettingsFileWithModels(path string, stored config, sources, models []map[string]any) error {
+	return writeSettingsDocument(path, stored, sources, models, true)
+}
+
+func writeSettingsDocument(path string, stored config, sources, models []map[string]any, modelsSupplied bool) error {
 	document := map[string]any{}
 	for section, values := range stored {
 		document[section] = values
 	}
 	if len(sources) > 0 {
 		document["sources"] = cloneSourceMaps(sources)
+	}
+	if !modelsSupplied {
+		content, readErr := os.ReadFile(path)
+		if readErr == nil {
+			var err error
+			_, _, models, err = splitSettingsDocument(content)
+			if err != nil {
+				return err
+			}
+		} else if !errors.Is(readErr, os.ErrNotExist) {
+			return readErr
+		}
+	}
+	if len(models) > 0 {
+		document["models"] = cloneSourceMaps(models)
 	}
 	b, err := yaml.Marshal(document)
 	if err == nil {

@@ -233,6 +233,10 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		e.sourcesAPI(w, r, parts[1:])
 		return
 	}
+	if len(parts) > 0 && parts[0] == "models" {
+		e.modelsAPI(w, r, parts[1:])
+		return
+	}
 	if len(parts) > 0 && parts[0] == "schedules" { // These handlers take the engine lock only briefly.
 		e.scheduleAPI(w, r, parts[1:])
 		return

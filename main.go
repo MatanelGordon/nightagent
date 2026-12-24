@@ -115,10 +115,14 @@ func cli() error {
 }
 
 func validateSourceEnvironment(s *settings) error {
-	if len(s.unknownSourceEnv) == 0 {
-		return nil
+	var problems []error
+	if len(s.unknownSourceEnv) > 0 {
+		problems = append(problems, fmt.Errorf("source environment variables do not match configured sources: %s", strings.Join(s.unknownSourceEnv, ", ")))
 	}
-	return fmt.Errorf("source environment variables do not match configured sources: %s", strings.Join(s.unknownSourceEnv, ", "))
+	if len(s.unknownModelEnv) > 0 {
+		problems = append(problems, fmt.Errorf("model environment variables do not match configured models: %s", strings.Join(s.unknownModelEnv, ", ")))
+	}
+	return errors.Join(problems...)
 }
 
 func validateSourcePrompts(ctx context.Context, s *settings) ([]string, int, error) {
@@ -266,12 +270,12 @@ func doctor(ctx context.Context, s *settings) error {
 			check(key, err)
 		}
 	}
-	if s.str("report", "url") != "" {
+	if model, ok := s.modelFor("report"); ok {
 		start := time.Now()
 		_, err := testModel(ctx, s)
-		check(fmt.Sprintf("vLLM %s (%s)", s.str("report", "model"), time.Since(start).Round(time.Millisecond)), err)
+		check(fmt.Sprintf("model %s (%s)", model.Model, time.Since(start).Round(time.Millisecond)), err)
 	} else {
-		fmt.Println("vLLM URL is unset. Reports will remain queued.")
+		fmt.Println("No model is assigned to Report generation. Reports will remain queued.")
 	}
 	return errors.Join(failures...)
 }
