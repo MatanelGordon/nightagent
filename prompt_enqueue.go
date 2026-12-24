@@ -27,10 +27,10 @@ var (
 var linkPrompt = os.Link
 
 // enqueuePrompt puts raw, unchanged, into a source under name, for its next
-// start. The caller must NOT hold e.mu (binding decision X1): it takes e.mu
-// only to copy the settings, then checks and writes under e.enqueueMu, so no
-// file is read or written while e.mu is held. It looks at ctx only after that
-// copy. It never replaces a prompt. Errors:
+// start. files is a local folder copied beside it, or empty. The caller must
+// NOT hold e.mu (binding decision X1). The bounded copy is staged first; the
+// folder rename and prompt link are committed under e.mu after enqueueMu. It
+// never replaces a prompt or a files folder. Errors:
 //   - errors.Is(err, fs.ErrExist) when the name is taken;
 //   - errors.Is(err, errPositionTaken) when another prompt has the same chain and number;
 //   - errors.Is(err, errSourceGone) for a source that is unknown, disabled or read-only;
@@ -41,7 +41,7 @@ var linkPrompt = os.Link
 // It returns once the file is durable. The content is not validated here; the
 // caller validates it first, and records prompt.enqueued or prompt.enqueue_failed.
 // This body knows only "", folders.inbox.
-func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw []byte) error {
+func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw []byte, files string) error {
 	if sourceID != "" {
 		return fmt.Errorf("%w: %q", errSourceGone, sourceID)
 	}
@@ -54,19 +54,80 @@ func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw [
 	if err != nil {
 		return err
 	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	dir := s.folder("inbox")
+	stagedFiles := ""
+	if files != "" {
+		staging, err := os.MkdirTemp(dir, ".nightagent-enqueue-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(staging)
+		stagedFiles = filepath.Join(staging, "files")
+		manifest, err := filesWalk(files, stagedFiles, limitsOf(s))
+		if err != nil {
+			return err
+		}
+		if manifest == nil {
+			return &filesError{Why: "unreadable", Path: filepath.Base(files)}
+		}
+	}
+
 	e.enqueueMu.Lock()
 	defer e.enqueueMu.Unlock()
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	dir := s.folder("inbox")
 	if err = inboxFree(dir, pattern, name, chain, order, byName); err != nil {
 		return err
 	}
+	tmp, err := stageInboxPrompt(dir, raw)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp) }()
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	return putInboxPrompt(dir, name, raw)
+	// A plain prompt needs only the atomic link. Keep its write independent
+	// of the engine, as before. A folder and prompt must appear together.
+	if stagedFiles != "" {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+	}
+	targetFiles := filepath.Join(dir, filesFolder(name))
+	if _, statErr := os.Lstat(targetFiles); statErr == nil {
+		return &fs.PathError{Op: "enqueue", Path: targetFiles, Err: fs.ErrExist}
+	} else if !errors.Is(statErr, fs.ErrNotExist) {
+		return statErr
+	}
+	// Files never go to a folder that another waiting file maps to as well.
+	if stagedFiles != "" {
+		if other, err := filesSharer(dir, name); err != nil || other != "" {
+			if err != nil {
+				return err
+			}
+			return &fs.PathError{Op: "enqueue", Path: targetFiles, Err: fs.ErrExist}
+		}
+	}
+	if stagedFiles != "" {
+		if err = os.Rename(stagedFiles, targetFiles); err != nil {
+			return err
+		}
+	}
+	if err = linkPrompt(tmp, filepath.Join(dir, name)); err != nil {
+		if stagedFiles != "" {
+			err = errors.Join(err, os.RemoveAll(targetFiles))
+		}
+		if errors.Is(err, fs.ErrExist) {
+			return err
+		}
+		return fmt.Errorf("%w; the inbox folder must support hard links, so that a prompt put back never replaces a file", err)
+	}
+	// A failed sync after the link must leave the visible pair intact.
+	return syncFolder(dir)
 }
 
 // inboxPosition is the chain and number that a prompt name gives, or a
@@ -118,16 +179,12 @@ func inboxFree(dir string, pattern *regexp.Regexp, name, chain string, order int
 	return nil
 }
 
-// putInboxPrompt writes raw into dir as name and never replaces a file. It
-// links a synced temporary file to the name, so a start that lists the inbox
-// meanwhile sees the whole prompt or none. A share without hard links refuses
-// the write: checking the name and renaming could replace a file made between.
-func putInboxPrompt(dir, name string, raw []byte) error {
+// stageInboxPrompt writes and syncs the bytes before the short commit.
+func stageInboxPrompt(dir string, raw []byte) (string, error) {
 	f, err := os.CreateTemp(dir, ".nightagent-enqueue-*.tmp")
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer os.Remove(f.Name())
 	err = f.Chmod(0640)
 	if err == nil {
 		_, err = f.Write(raw)
@@ -139,16 +196,10 @@ func putInboxPrompt(dir, name string, raw []byte) error {
 		err = closeErr
 	}
 	if err != nil {
-		return err
+		_ = os.Remove(f.Name())
+		return "", err
 	}
-	err = linkPrompt(f.Name(), filepath.Join(dir, name))
-	if errors.Is(err, fs.ErrExist) {
-		return err
-	}
-	if err != nil {
-		return fmt.Errorf("%w; the inbox folder must support hard links, so that a prompt put back never replaces a file", err)
-	}
-	return syncFolder(dir)
+	return f.Name(), nil
 }
 
 // syncFolder makes a new name in dir durable.

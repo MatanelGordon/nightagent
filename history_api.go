@@ -26,6 +26,10 @@ var historyStatuses = []string{"queued", "running", "retrying", "waiting_for_bud
 
 // historyAPI serves /api/history.
 func (e *engine) historyAPI(w http.ResponseWriter, req *http.Request, parts []string) {
+	if len(parts) >= 3 && parts[2] == "files" {
+		e.filesAPI(w, req, "history", parts)
+		return
+	}
 	methods, ref, err := e.historyRoutes(parts)
 	if err != nil {
 		respondError(w, req, err)

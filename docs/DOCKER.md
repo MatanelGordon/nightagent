@@ -117,6 +117,8 @@ NightAgent names a harness after its executable, which is now `nightagent-ssh` f
 
 ## How files come back
 
+Prompt files and `folders.context` stay on the NightAgent machine. Their `NIGHTAGENT_FILES_DIR` and `NIGHTAGENT_CONTEXT_DIR` values therefore name local paths that the remote harness cannot open, and `nightagent-ssh` does not copy those folders in this release. The Docker configuration intentionally sets no `harness.dir_args`. Put reference material on the remote machine and name its remote path in the prompt when the harness needs it.
+
 NightAgent tells the harness which run and step it serves in `NIGHTAGENT_RUN_ID`, `NIGHTAGENT_STEP` and `NIGHTAGENT_RESULTS_DIR`. The wrapper uses them like this:
 
 - Each step runs in its own remote folder, `<NIGHTAGENT_SSH_REMOTE_DIR>/<run>/<step>`, such as `~/nightagent/2026-12-22_1700/1a-plan/`. Retries and resumed sessions use the same folder, so the harness finds its session and its files again.

@@ -57,6 +57,8 @@ type step struct {
 	After []string `json:"after,omitempty"`
 	// Entry is the queue entry this step consumed.
 	Entry string `json:"entry,omitempty"`
+	// Files is the manifest of the archived folder that travels with this step.
+	Files *filesManifest `json:"files,omitempty"`
 }
 
 // rerunOf names the step of an earlier run whose archived prompt a step runs
@@ -113,8 +115,8 @@ type engine struct {
 	// queueStaging counts the queue changes that are staging prompts outside
 	// the lock; under mu.
 	queueStaging int
-	// enqueueMu orders the check and the write of enqueuePrompt. It is never
-	// taken while mu is held, and mu is never taken while it is held.
+	// enqueueMu orders the check and write of enqueuePrompt. Callers never hold
+	// mu; enqueuePrompt takes enqueueMu before its short commit under mu.
 	enqueueMu sync.Mutex
 	// recurring is nil unless this process schedules recurring prompts.
 	recurring *recurring
@@ -158,6 +160,8 @@ func newEngine(s *settings) (*engine, error) {
 	}
 	e := &engine{s: s, pending: s, model: newReportModel, lock: lock, workers: map[job]context.CancelFunc{}, reports: map[job]bool{}, wake: make(chan struct{}, 1), done: make(chan struct{}), stop: make(chan struct{}), mode: "run-now", opened: time.Now()}
 	e.previous = events.open(s)
+	e.prepareContext()
+	e.sweepPromptFileLeftovers(e.opened, true)
 	if err = e.recover(); err != nil {
 		events.close(serviceFailed, "NightAgent could not start: "+err.Error(), fields{"phase": "start", "err": err})
 		lock.Close()
@@ -331,6 +335,44 @@ func (e *engine) loop() {
 			e.removeStepLogs(now)
 			e.removeOldPrompts(now)
 			e.queueSweep()
+			e.sweepPromptFileLeftovers(now, false)
+		}
+	}
+}
+
+// sweepPromptFileLeftovers removes only transaction names owned by prompt
+// files, and gives a folder set aside for removal back to a prompt that still
+// waits (settleFilesAside). At startup none can be active; hourly, a new one
+// gets an hour.
+func (e *engine) sweepPromptFileLeftovers(now time.Time, startup bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	inbox, archive := e.s.folder("inbox"), e.s.folder("archive")
+	for _, root := range []string{inbox, archive} {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			allowed := root == inbox && (strings.HasPrefix(name, filesRemovingPrefix) || strings.HasPrefix(name, filesRemovedPrefix) || strings.HasPrefix(name, ".nightagent-upload-")) ||
+				root == archive && strings.HasPrefix(name, ".files-staging-")
+			if !allowed {
+				continue
+			}
+			info, infoErr := entry.Info()
+			if infoErr != nil || !startup && !info.ModTime().Before(now.Add(-time.Hour)) {
+				continue
+			}
+			path := filepath.Join(root, name)
+			if root == inbox && info.IsDir() && settleFilesAside(inbox, path) {
+				continue
+			}
+			if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+				_ = os.Remove(path)
+			} else {
+				_ = os.RemoveAll(path)
+			}
 		}
 	}
 }

@@ -164,7 +164,19 @@ func (e *engine) enqueueItem(req *http.Request, item enqueueRequestItem, onConfl
 			}
 			return enqueueResult{}, enqueueFieldError(http.StatusUnprocessableEntity, "invalid_prompt", field, parsed.Issue)
 		}
-		err = e.enqueuePrompt(req.Context(), target, candidate.name, raw)
+		files := ""
+		err = nil
+		if st.Files != nil {
+			files, err = archivedFilesDir(s, item.Run, item.Step)
+		}
+		if err == nil {
+			err = e.enqueuePrompt(req.Context(), target, candidate.name, raw, files)
+		}
+		var refusal *filesError
+		if errors.As(err, &refusal) {
+			e.enqueueFailure(item, target, candidate.name, err)
+			return enqueueResult{}, filesRefusal(candidate.name, target, refusal)
+		}
 		if err == nil {
 			chosenChains[baseChain] = candidate.chain
 			edited := item.Content != nil

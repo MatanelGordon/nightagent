@@ -33,7 +33,7 @@ func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) 
 	}
 	switch r.Method {
 	case "GET":
-		b, err := os.ReadFile(path)
+		b, err := readInboxPrompt(path)
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
 				failedRequest(r, 400, err)
@@ -43,14 +43,32 @@ func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) 
 		}
 		respond(w, map[string]string{"name": name, "content": string(b)})
 	case "PUT":
-		putPrompt(w, r, dir, name, exists)
+		e.putPrompt(w, r, dir, name, exists)
 	case "DELETE":
+		// The files folder is set aside before the prompt goes and put back if
+		// it cannot go (prompt_files_remove.go). A folder that another waiting
+		// file maps to as well stays with it.
+		other, err := filesSharer(dir, name)
+		removing := ""
+		if err == nil && other == "" {
+			removing, err = setFilesAside(dir, name)
+		}
+		if err != nil {
+			promptFailed(name, "files", err)
+			apiError(w, 400, err)
+			return
+		}
 		if err := os.Remove(path); err != nil {
 			if !errors.Is(err, fs.ErrNotExist) { // Otherwise the name was wrong.
 				promptFailed(name, "delete", err)
 			}
-			apiError(w, 400, err)
+			apiError(w, 400, errors.Join(err, putFilesBack(dir, name, removing)))
 			return
+		}
+		// The prompt is deleted. Files that cannot all be deleted yet belong
+		// to no prompt; the next sweep deletes them.
+		if err := dropFilesAside(removing); err != nil {
+			promptFailed(name, "files", err)
 		}
 		events.emit(promptDeleted, where{}, "The prompt "+name+" was deleted", fields{"file": name})
 		respond(w, map[string]bool{"ok": true})
@@ -61,7 +79,7 @@ func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) 
 
 // putPrompt creates, changes or renames a prompt. original in the body is the
 // name before a rename.
-func putPrompt(w http.ResponseWriter, r *http.Request, dir, name string, exists bool) {
+func (e *engine) putPrompt(w http.ResponseWriter, r *http.Request, dir, name string, exists bool) {
 	var input struct{ Content, Original string }
 	if err := readJSON(w, r, &input); err != nil {
 		apiError(w, 400, err)
@@ -85,7 +103,53 @@ func putPrompt(w http.ResponseWriter, r *http.Request, dir, name string, exists 
 			apiError(w, 404, errors.New("original prompt not found"))
 			return
 		}
+		oldFiles, newFiles := filepath.Join(dir, filesFolder(input.Original)), filepath.Join(dir, filesFolder(name))
+		// A folder moves only with its only owner, and never onto a stem that
+		// another waiting file has.
+		keepOld, err := filesSharer(dir, input.Original, name)
+		var takenNew string
+		if err == nil {
+			takenNew, err = filesSharer(dir, name, input.Original)
+		}
+		if err != nil {
+			failedRequest(r, 500, err)
+			apiError(w, 500, err)
+			return
+		}
+		if oldFiles != newFiles {
+			if _, targetErr := os.Lstat(newFiles); targetErr == nil {
+				apiError(w, 409, errors.New("the target prompt files folder already exists"))
+				return
+			} else if !errors.Is(targetErr, fs.ErrNotExist) {
+				apiError(w, 409, targetErr)
+				return
+			}
+		}
+		movedFiles := false
+		info, filesErr := os.Lstat(oldFiles)
+		switch {
+		case keepOld != "" || errors.Is(filesErr, fs.ErrNotExist):
+		case filesErr != nil:
+			apiError(w, 400, filesErr)
+			return
+		case !info.IsDir():
+			apiError(w, 409, errors.New("prompt files must be a real folder"))
+			return
+		case oldFiles != newFiles && takenNew != "":
+			apiError(w, 409, fmt.Errorf("%s would share the files folder %s", takenNew, filesFolder(name)))
+			return
+		default:
+			if filesErr = os.Rename(oldFiles, newFiles); filesErr != nil {
+				promptFailed(input.Original, "files", filesErr)
+				apiError(w, 400, filesErr)
+				return
+			}
+			movedFiles = true
+		}
 		if err := renamePrompt(oldPath, filepath.Join(dir, name), input.Content); err != nil {
+			if movedFiles {
+				err = errors.Join(err, os.Rename(newFiles, oldFiles))
+			}
 			promptFailed(input.Original, "rename", err)
 			apiError(w, 400, err)
 			return
@@ -120,7 +184,8 @@ func renamePrompt(oldPath, path, content string) error {
 	return nil
 }
 
-// promptFailed writes prompt.save_failed. action is save, rename, delete or reorder.
+// promptFailed writes prompt.save_failed. action is save, rename, delete,
+// reorder or files.
 func promptFailed(file, action string, err error) {
 	events.emit(promptSaveFailed, where{}, fmt.Sprintf("The prompt %s could not be changed (%s): %v", file, action, err), fields{"file": file, "action": action, "err": err})
 }
@@ -178,18 +243,60 @@ func swapFiles(dir, firstPath, secondPath, newFirst, newSecond string) error {
 		return err
 	}
 	defer os.Remove(tmp)
-	tmpA, tmpB := filepath.Join(tmp, "first"), filepath.Join(tmp, "second")
-	if err = os.Rename(firstPath, tmpA); err != nil {
-		return err
+	type move struct{ from, staged, to string }
+	moves := []move{{firstPath, filepath.Join(tmp, "first"), newFirst}, {secondPath, filepath.Join(tmp, "second"), newSecond}}
+	first, second := filepath.Base(firstPath), filepath.Base(secondPath)
+	for _, item := range []struct{ from, to, staged, name, renamed string }{
+		{filepath.Join(dir, filesFolder(first)), filepath.Join(dir, filesFolder(filepath.Base(newFirst))), filepath.Join(tmp, "first.files"), first, filepath.Base(newFirst)},
+		{filepath.Join(dir, filesFolder(second)), filepath.Join(dir, filesFolder(filepath.Base(newSecond))), filepath.Join(tmp, "second.files"), second, filepath.Base(newSecond)},
+	} {
+		if item.to != item.from && item.to != filepath.Join(dir, filesFolder(filepath.Base(firstPath))) && item.to != filepath.Join(dir, filesFolder(filepath.Base(secondPath))) {
+			if _, targetErr := os.Lstat(item.to); !errors.Is(targetErr, fs.ErrNotExist) {
+				return fmt.Errorf("reorder target %s already exists or is inaccessible", filepath.Base(item.to))
+			}
+		}
+		if info, statErr := os.Lstat(item.from); errors.Is(statErr, fs.ErrNotExist) {
+			continue
+		} else if statErr != nil {
+			return statErr
+		} else if !info.IsDir() {
+			return wrongInput{errors.New("prompt files must be a real folder")}
+		}
+		// A folder moves only with its only owner, and never onto a stem
+		// that another waiting file has.
+		if other, err := filesSharer(dir, item.name, first, second); err != nil || other != "" {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		if other, err := filesSharer(dir, item.renamed, first, second); err != nil || other != "" {
+			if err != nil {
+				return err
+			}
+			return wrongInput{fmt.Errorf("%s would share the files folder %s", other, filesFolder(item.renamed))}
+		}
+		moves = append(moves, move{item.from, item.staged, item.to})
 	}
-	if err = os.Rename(secondPath, tmpB); err != nil {
-		return errors.Join(err, os.Rename(tmpA, firstPath))
+	for i, item := range moves {
+		if err = os.Rename(item.from, item.staged); err != nil {
+			for j := i - 1; j >= 0; j-- {
+				err = errors.Join(err, os.Rename(moves[j].staged, moves[j].from))
+			}
+			return err
+		}
 	}
-	if err = os.Rename(tmpA, newFirst); err != nil {
-		return errors.Join(err, os.Rename(tmpA, firstPath), os.Rename(tmpB, secondPath))
-	}
-	if err = os.Rename(tmpB, newSecond); err != nil {
-		return errors.Join(err, os.Rename(newFirst, firstPath), os.Rename(tmpB, secondPath))
+	for i, item := range moves {
+		if err = os.Rename(item.staged, item.to); err != nil {
+			// Restore staging first. A target can be the other prompt's old name.
+			for j := i - 1; j >= 0; j-- {
+				err = errors.Join(err, os.Rename(moves[j].to, moves[j].staged))
+			}
+			for j := len(moves) - 1; j >= 0; j-- {
+				err = errors.Join(err, os.Rename(moves[j].staged, moves[j].from))
+			}
+			return err
+		}
 	}
 	return nil
 }
