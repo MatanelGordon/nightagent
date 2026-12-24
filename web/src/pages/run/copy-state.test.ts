@@ -189,6 +189,13 @@ describe('copies on the Run page', () => {
     expect(screen.queryByRole('button', { name: /^Copy the answer/ })).toBeNull();
   });
 
+  it('names the removed source, not the new one that has its ID now', async () => {
+    steps = [step('1a-old.md', { source: 'lab', detached: true })];
+    window.location.hash = '#run/r1';
+    render(RunPage, { props: { fetcher, poll: false } });
+    await waitFor(() => expect(within(screen.getByRole('table')).getByText('1a-old.md').closest('tr')!).toHaveTextContent('lab (removed)'));
+  });
+
   it('keeps the state of a step from a source called inbox, without a record of its copy', async () => {
     steps = [step('1a-box.md', { source: 'inbox' })];
     sources = [share, source('inbox', 'Box')];

@@ -29,7 +29,7 @@ export const showsCopies = (steps: HistoryStep[], sources: RunSources | null) =>
   sources !== null && hasForeignSteps(steps);
 
 export const stepSource = (step: HistoryStep) => storedSource(step.source);
-export const stepSourceLabel = (step: HistoryStep, sources: Source[] | null) => sourceLabel(stepSource(step), sources ?? []);
+export const stepSourceLabel = (step: HistoryStep, sources: Source[] | null) => sourceLabel(stepSource(step), sources ?? [], step.detached);
 
 const clock = (value: string) => new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 

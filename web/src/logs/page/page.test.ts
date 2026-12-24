@@ -1,59 +1,13 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CountsResult, LogFilter, LogRange, LogRow, LogsDB, LogsInfo, LogsPageHooks, LogsState } from '../engine';
+import type { CountsResult, LogFilter, LogRange } from '../engine';
 import Details from './Details.svelte';
 import Filters from './Filters.svelte';
 import LogList from './LogList.svelte';
 import LogsPage from './LogsPage.svelte';
+import { chat, database, hooks, info, row, state } from './page-test-data';
 import TimeBar from './TimeBar.svelte';
-
-const row = (id: number, overrides: Partial<LogRow> = {}): LogRow => ({
-  id, ts: Date.parse(`2026-12-21T22:39:${String(id).padStart(2, '0')}Z`), time: `2026-12-21T22:39:${String(id).padStart(2, '0')}.000Z`,
-  level: id === 2 ? 'error' : 'info', event: id === 2 ? 'step.failed' : 'step.started', message: `message ${id}`,
-  ref: `a:20261221T2239:${id}`, data: id === 2 ? { exit_code: 1, cause: 'attempt' } : {},
-  run: '2026-12-21_2239', step: '1a-check.md', session: id === 2 ? 'abcdef1234567890' : null, exact: 1, ...overrides
-});
-
-function state(overrides: Partial<LogsState> = {}): LogsState {
-  return { load: 1, range: { from: Date.parse('2026-12-21T22:00:00Z'), to: Date.parse('2026-12-21T23:00:00Z'), app: true, allSteps: true, steps: [], zone: 'UTC' },
-    rows: 3, bytes: 1024, sources: ['app'], partial: [], complete: true, moreFrom: null, reason: null, message: '', damaged: 0,
-    note: '', shown: 3, loading: false, ...overrides };
-}
-
-function database(rows = [row(1), row(2), row(3)], overrides: Partial<LogsDB> = {}): LogsDB {
-  const current = state({ rows: rows.length, shown: rows.length });
-  return {
-    supported: true, state: current,
-    load: vi.fn(async (range: LogRange) => { current.range = range; return { rows: rows.length, damaged: 0, reason: null }; }),
-    loadFrom: vi.fn(), add: vi.fn(), stopLoad: vi.fn(), query: vi.fn(), check: vi.fn(), stopQuery: vi.fn(),
-    view: vi.fn(async () => ({ count: rows.length })),
-    page: vi.fn(async (from: number, count: number) => rows.slice(from, from + count)),
-    place: vi.fn(async (id: number) => rows.findIndex((item) => item.id === id)),
-    row: vi.fn(async (id: number) => rows.find((item) => item.id === id) ?? null),
-    counts: vi.fn(async () => ({ levels: { info: 2, error: 1 }, events: { 'step.started': 2, 'step.failed': 1 }, runs: { '2026-12-21_2239': 3 }, steps: { '2026-12-21_2239/1a-check.md': 3 }, sources: {}, total: 3 })),
-    sqlOf: vi.fn(() => 'select * from logs'), raw: vi.fn(), export: vi.fn(), memory: vi.fn(), ...overrides
-  } as unknown as LogsDB;
-}
-
-const info: LogsInfo = { timezone: 'UTC', events: [
-  { name: 'step.started', level: 'info', area: 'step', meaning: 'The step began.', fields: [] },
-  { name: 'step.failed', level: 'error', area: 'step', meaning: 'The step failed.', hints: { 'cause=attempt': 'Read the failed command.' }, fields: [{ name: 'exit_code', meaning: 'Process exit code.' }] }
-] };
-
-function hooks(db: LogsDB): LogsPageHooks {
-  const listeners = new Map<string, Set<(value: unknown) => void>>();
-  return {
-    register: vi.fn(), mount: vi.fn(),
-    load: vi.fn(async (range: LogRange) => { const answer = await db.load(range); listeners.get('rows')?.forEach((fn) => fn(answer)); return answer; }),
-    more: vi.fn(), addStep: vi.fn(),
-    setFilter: vi.fn(async (filter: LogFilter) => { const answer = await db.view(filter); listeners.get('filter')?.forEach((fn) => fn({ filter, count: answer.count })); return answer; }),
-    on: vi.fn((name: string, listener: (value: unknown) => void) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name)?.add(listener); return () => listeners.get(name)?.delete(listener); }),
-    showRow: vi.fn(), openSql: vi.fn(), ask: vi.fn(), part: vi.fn(), setInfo: vi.fn(), info, enter: vi.fn(), leave: vi.fn()
-  } as unknown as LogsPageHooks;
-}
-
-const chat = { start: vi.fn(), stop: vi.fn(async () => undefined) };
 
 afterEach(() => { window.location.hash = ''; localStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -107,37 +61,6 @@ describe('Logs filters', () => {
     expect(screen.getByRole('combobox', { name: 'Step' })).not.toHaveDisplayValue('a (2)');
     await view.rerender({ counts, value: { run: 'r1' }, onchange: vi.fn() });
     expect(screen.getByRole('option', { name: 'a (2)' })).toBeInTheDocument();
-  });
-
-  it('offers the sources of the loaded range and combines them with the other filters', async () => {
-    const counts: CountsResult = { levels: {}, events: {}, runs: {}, steps: {}, sources: { team: 1200, lab: 1 }, total: 1201 };
-    const change = vi.fn();
-    const showSql = vi.fn();
-    const view = render(Filters, { counts, value: { levels: ['warn'], run: 'r1' }, onchange: change, onshowSql: showSql });
-    const source = screen.getByRole('combobox', { name: 'Source' });
-    const options = () => within(source).getAllByRole('option').map(option => option.textContent);
-    expect(options()).toEqual(['Source', 'lab (1)', 'team (1,200)']);
-    await userEvent.setup().selectOptions(source, 'team');
-    const chosen = { levels: ['warn'], run: 'r1', source: 'team' };
-    expect(change).toHaveBeenLastCalledWith(chosen);
-    await view.rerender({ value: chosen });
-    expect(source).toHaveValue('team');
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Show as SQL' }));
-    expect(showSql).toHaveBeenLastCalledWith(chosen);
-    await view.rerender({ counts: { ...counts, sources: { team: 1200, bucket: 2, lab: 1 } } });
-    expect(options()).toEqual(['Source', 'bucket (2)', 'lab (1)', 'team (1,200)']);
-    expect(source).toHaveValue('team');
-    await userEvent.setup().selectOptions(source, '');
-    expect(change).toHaveBeenLastCalledWith({ levels: ['warn'], run: 'r1' });
-  });
-
-  it('shows the Source filter only when a row has a source or one is chosen', async () => {
-    const counts: CountsResult = { levels: {}, events: {}, runs: {}, steps: {}, sources: {}, total: 3 };
-    const view = render(Filters, { counts, value: {} });
-    expect(screen.queryByRole('combobox', { name: 'Source' })).toBeNull();
-    await view.rerender({ value: { source: 'team' } });
-    expect(screen.getByRole('combobox', { name: 'Source' })).toHaveValue('team');
-    expect(screen.getByRole('option', { name: 'team' })).toBeInTheDocument();
   });
 
   it('updates step options independently for new counts and run changes with no step selected', async () => {
@@ -298,19 +221,6 @@ describe('Logs list', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('The stream stopped.');
   });
 
-  it('shows the source of each row only when a loaded row has one', async () => {
-    const db = database([row(1), row(2, { source: 'team', data: { source: 'team', tries: 2 } })]);
-    const view = render(LogList, { db, count: 2 });
-    await waitFor(() => expect(screen.getByText('message 2')).toBeInTheDocument());
-    expect(screen.queryByRole('columnheader', { name: 'Source' })).toBeNull();
-    expect(document.querySelector('[data-col=source]')).toBeNull();
-    await view.rerender({ showSource: true });
-    expect(screen.getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['Time', 'Level', 'Event', 'Step', 'Source', 'Session', 'Message']);
-    const cells = () => [...document.querySelectorAll<HTMLElement>('[role=row][data-id]')].map(item => [...item.querySelectorAll('[role=gridcell]')].map(cell => cell.textContent?.trim())[4]);
-    expect(cells()).toEqual(['team', '—']);
-    expect(document.querySelector('[data-id="2"] .logs-fields')).toHaveTextContent(/^tries=2$/);
-  });
-
   it('redraws rows when a filter revision keeps the same count', async () => {
     let rows = [row(1), row(2)];
     const db = database(rows, { page: vi.fn(async (from: number, count: number) => rows.slice(from, from + count)) });
@@ -339,24 +249,6 @@ describe('Log details', () => {
     await waitFor(() => expect(within(details).getByRole('status')).toHaveTextContent('Copied'));
     await fireEvent.keyDown(window, { key: 'Escape' });
     expect(close).toHaveBeenCalledOnce();
-  });
-
-  it('narrows to the source of a row', async () => {
-    const narrow = vi.fn();
-    const view = render(Details, { row: row(2, { source: 'team', data: { source: 'team' } }), info, open: true, filter: { text: 'x' }, onnarrow: narrow });
-    await fireEvent.click(screen.getByRole('button', { name: 'Only this source' }));
-    expect(narrow).toHaveBeenCalledWith({ text: 'x', source: 'team' });
-    await view.rerender({ row: row(1) });
-    expect(screen.queryByRole('button', { name: 'Only this source' })).toBeNull();
-  });
-
-  it('leads from a row to the settings of its source, unless that was removed', async () => {
-    const view = render(Details, { row: row(2, { source: 'team' }), info, open: true });
-    expect(screen.getByRole('link', { name: 'Open its settings' })).toHaveAttribute('href', '#settings/sources');
-    await view.rerender({ sourceGone: true });
-    expect(screen.queryByRole('link', { name: 'Open its settings' })).toBeNull();
-    await view.rerender({ sourceGone: false, row: row(1) });
-    expect(screen.queryByRole('link', { name: 'Open its settings' })).toBeNull();
   });
 
   it('updates a conditional hint when a row is selected after metadata loads', async () => {
@@ -454,48 +346,6 @@ describe('Logs page frame', () => {
       to: finished + 60_000,
       steps: ['2026-12-21_2239/1a-check.md']
     })));
-  });
-
-  it('adds the Source column and filter when following brings the first row of a source', async () => {
-    window.history.replaceState(null, '', '#logs');
-    const rows = [row(1)];
-    const none: CountsResult = { levels: { info: 1 }, events: { 'step.started': 1 }, runs: {}, steps: {}, sources: {}, total: 1 };
-    const db = database(rows, { counts: vi.fn(async () => rows.length > 1 ? { ...none, sources: { team: 1 }, total: 2 } : none) });
-    Object.assign(db.state, { load: 0, range: null });
-    const page = hooks(db);
-    vi.mocked(page.more).mockImplementation(async () => {
-      if (rows.length === 1) rows.push(row(3, { source: 'team', data: { source: 'team' } }));
-      Object.assign(db.state, { rows: rows.length, shown: rows.length });
-      return { rows: 1, damaged: 0, reason: null };
-    });
-    const fetcher = vi.fn(async () => Response.json({ rows: 1, bytes: 100, events: [], runs: [] }));
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
-    await screen.findByText('message 1');
-    expect(screen.queryByRole('combobox', { name: 'Source' })).toBeNull();
-    expect(screen.queryByRole('columnheader', { name: 'Source' })).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: 'Follow' }));
-    const source = await screen.findByRole('combobox', { name: 'Source' });
-    expect(screen.getByRole('columnheader', { name: 'Source' })).toBeInTheDocument();
-    await userEvent.setup().selectOptions(source, 'team');
-    await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith({ source: 'team' }));
-  });
-
-  it('asks which sources there are only for a row that has one', async () => {
-    window.history.replaceState(null, '', '#logs');
-    const db = database([row(1), row(3, { source: 'gone' }), row(4, { source: 'team' })], { query: vi.fn(async () => ({ columns: [], rows: [], more: false, ms: 0 })) });
-    const page = hooks(db);
-    const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/api/sources')
-      ? Response.json({ etag: '"1"', saved_in: '', kinds: [], items: [{ id: 'team' }] })
-      : Response.json({ rows: 1, bytes: 100, events: [], runs: [] }));
-    const asked = () => fetcher.mock.calls.filter(([input]) => String(input).endsWith('/api/sources')).length;
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
-    await fireEvent.click(await screen.findByText('message 1'));
-    expect(asked()).toBe(0);
-    await fireEvent.click(screen.getByText('message 3', { selector: '.logs-viewport *' }));
-    await waitFor(() => expect(asked()).toBe(1));
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'Open its settings' })).toBeNull());
-    await fireEvent.click(screen.getByText('message 4', { selector: '.logs-viewport *' }));
-    expect(await screen.findByRole('link', { name: 'Open its settings' })).toBeVisible();
   });
 
   it('installs the shared engine hooks before Logs navigation', () => {

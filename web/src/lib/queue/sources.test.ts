@@ -42,6 +42,10 @@ describe('source helpers', () => {
     expect(sourceLabel('lab', [share, lab])).toBe('Lab');
     expect(sourceLabel('gone', [share, lab])).toBe('gone (removed)');
     expect(sourceLabel('gone', [])).toBe('gone');
+    // Another source may have the ID now.
+    expect(sourceLabel('lab', [share, lab], true)).toBe('lab (removed)');
+    expect(sourceLabel('lab', [], true)).toBe('lab (removed)');
+    expect(sourceLabel('', [share], true)).toBe('Share');
   });
 
   it('says why a source cannot be listed', () => {

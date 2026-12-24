@@ -27,7 +27,9 @@ export function findSource(id: string, sources: Source[]): Source | undefined {
   return sources.find((item) => id === '' ? item.builtin : item.id === id);
 }
 
-export function sourceLabel(id: string, sources: Source[]): string {
+// detached: the source was removed, also when another one has its ID now.
+export function sourceLabel(id: string, sources: Source[], detached = false): string {
+  if (detached && id) return `${id} (removed)`;
   const found = findSource(id, sources);
   if (found) return found.name || found.id;
   if (id === '') return 'Share';

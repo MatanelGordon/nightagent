@@ -53,7 +53,7 @@
   $: byName = usableSources(sources).filter((item) => item.schedule_by_name);
 
   function origin(entry: QueueEntry, all: Source[]) {
-    if (all.length && entry.from === 'source') return sourceLabel(storedSource(entry.source), all);
+    if ((all.length || entry.detached) && entry.from === 'source') return sourceLabel(storedSource(entry.source), all, entry.detached);
     if (entry.from === 'history' && entry.rerun_of) return `History · ${entry.rerun_of.run}/${entry.rerun_of.step}`;
     if (entry.from === 'source') return entry.source ? `Source ${entry.source}` : 'Inbox';
     if (entry.from === 'upload') return 'Uploaded';
@@ -268,7 +268,7 @@
           <li class="panel min-w-0 p-3">
             <div class="flex items-center gap-2"><span class="font-mono text-[11px] text-faint">{entry.label}</span><span class="min-w-0 flex-1 truncate font-mono text-[13px]">{entry.name}</span>{#if (entry.after?.length ?? 0) > 1}<span class="text-[11px] text-accent">join</span>{/if}</div>
             <p class="mt-1 truncate text-[12px] text-muted">{entry.title || 'No first line'}</p>
-            <div class="mt-2 flex items-center justify-between gap-2"><span class="min-w-0 break-words text-[11px] text-faint">{origin(entry, sources)}{#if sources.length}{#if entry.from === 'history' && entry.source}<span> · from {sourceLabel(storedSource(entry.source), sources)}</span>{/if}<span class="block">{answerPlace(storedSource(entry.source), sources, entry.detached)}</span>{/if}</span><button type="button" class="btn-quiet" aria-label={`Details ${entry.label} ${entry.name}`} on:click={() => open(entry)}>Details</button></div>
+            <div class="mt-2 flex items-center justify-between gap-2"><span class="min-w-0 break-words text-[11px] text-faint">{origin(entry, sources)}{#if sources.length || entry.detached}{#if entry.from === 'history' && entry.source}<span> · from {sourceLabel(storedSource(entry.source), sources, entry.detached)}</span>{/if}<span class="block">{answerPlace(storedSource(entry.source), sources, entry.detached)}</span>{/if}</span><button type="button" class="btn-quiet" aria-label={`Details ${entry.label} ${entry.name}`} on:click={() => open(entry)}>Details</button></div>
           </li>
         {/each}
       </ol>
@@ -284,7 +284,7 @@
   {#if detailLoading}<p role="status">Loading queued prompt…</p>
   {:else if detail}
     {#if detailError}<p class="mb-3 rounded-ctl border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{detailError}</p>{/if}
-    <dl class="kv mb-4"><dt>From</dt><dd>{origin(detail, sources)}</dd>{#if sources.length}<dt>Answer</dt><dd>{answerPlace(storedSource(detail.source), sources, detail.detached)}</dd>{/if}<dt>Added</dt><dd>{new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(detail.added))}</dd><dt>Size</dt><dd>{detail.bytes.toLocaleString()} bytes</dd></dl>
+    <dl class="kv mb-4"><dt>From</dt><dd>{origin(detail, sources)}</dd>{#if sources.length || detail.detached}<dt>Answer</dt><dd>{answerPlace(storedSource(detail.source), sources, detail.detached)}</dd>{/if}<dt>Added</dt><dd>{new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(detail.added))}</dd><dt>Size</dt><dd>{detail.bytes.toLocaleString()} bytes</dd></dl>
     <label class="field block"><span class="label">Queued file name</span><input class="input mt-1 font-mono" bind:value={name}></label>
     {#if detail.content !== null}
       <label class="field mt-3 block"><span class="label">Prompt text</span><textarea class="input mt-1 min-h-[300px] resize-y bg-ink-950 py-3 font-mono text-[12px] leading-[1.65]" bind:value={content}></textarea></label>

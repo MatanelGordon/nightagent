@@ -158,7 +158,7 @@
   }
 
   function stepSourceName(known: StepSource | undefined, all: Source[]) {
-    return known?.detached && known.id ? `${known.id} (removed)` : sourceLabel(known?.id ?? '', all);
+    return sourceLabel(known?.id ?? '', all, known?.detached);
   }
 
   function historyStepNames(value: string, serialized: boolean) {

@@ -519,6 +519,29 @@ describe('The queue with several sources', () => {
   });
 });
 
+describe('A queued prompt whose source was removed', () => {
+  it.each([['only the share is left', () => [share]], ['another source has its ID now', () => [share, lab]]])('says so, and where its answer stays, when %s', async (_when, left) => {
+    const user = userEvent.setup();
+    sources = left();
+    entries = [
+      entry('a', { source: 'lab', file: 'a.md', detached: true }),
+      entry('b', { from: 'history', source: 'lab', detached: true, rerun_of: { run: 'r1', step: '1b-old.md' } })
+    ];
+    handlers = [(url) => url.pathname === '/api/queue/a' ? { body: { ...entries[0], content: '# Text' } } : undefined];
+    show();
+    const row = async (name: string) => (await screen.findByRole('button', { name })).closest('li')!;
+    await waitFor(() => expect(calls('GET', '/api/sources').length).toBeGreaterThan(0));
+    const first = await row('Details 1a a.md');
+    await waitFor(() => expect(first).toHaveTextContent('lab (removed)Source removed: answer stays in NightAgent'));
+    expect(first).not.toHaveTextContent('Source lab');
+    expect(await row('Details 1b b.md')).toHaveTextContent('from lab (removed)Source removed: answer stays in NightAgent');
+    await user.click(screen.getByRole('button', { name: 'Details 1a a.md' }));
+    const dialog = await screen.findByRole('dialog', { name: '1a a.md' });
+    expect(within(dialog).getByText('lab (removed)')).toBeVisible();
+    expect(within(dialog).getByText('Source removed: answer stays in NightAgent')).toBeVisible();
+  });
+});
+
 describe('With only the share', () => {
   it('looks as before: no picker, no source labels, no state', async () => {
     const user = userEvent.setup();
