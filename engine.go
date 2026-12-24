@@ -62,6 +62,8 @@ type step struct {
 	Files *filesManifest `json:"files,omitempty"`
 	// Publish is the state of copying this step's outputs back to its source.
 	Publish *publishState `json:"publish,omitempty"`
+	// Detached keeps a queued prompt local after its source is removed.
+	Detached bool `json:"detached,omitempty"`
 }
 
 // rerunOf names the step of an earlier run whose archived prompt a step runs
@@ -126,6 +128,8 @@ type engine struct {
 	// sources is an immutable snapshot. sourceStates is protected by mu.
 	sources      syncatomic.Pointer[sourceSet]
 	sourceStates map[string]sourceState
+	// sourceTests has a lock of its own.
+	sourceTests sourceTestPasses
 	// startToken is copied into the first run.json written for a collected start.
 	startToken string
 	// recurring is nil unless this process schedules recurring prompts.

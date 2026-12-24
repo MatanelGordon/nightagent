@@ -39,6 +39,16 @@ func saveQueue(s *settings, q *queueState) error {
 	return atomic(queuePath(s), b, 0600)
 }
 
+// queueEntryDetached says whether the queued prompt id lost its source. The
+// caller holds e.mu.
+func (e *engine) queueEntryDetached(id string) bool {
+	if id == "" || e.queue == nil {
+		return false
+	}
+	entry, _ := queueFind(e.queue, id)
+	return entry.Detached
+}
+
 func (e *engine) loadQueue() error {
 	dir := queueDir(e.s)
 	if err := os.MkdirAll(dir, 0700); err != nil {

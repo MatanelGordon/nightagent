@@ -294,6 +294,9 @@ func (e *engine) sourceNamed(id string) (source, bool) {
 // queuePublish marks a step for a later copy when its non-default source keeps
 // outputs. Phase 1 has no dispatcher, so this changes no files or run flow.
 func (e *engine) queuePublish(step *step) {
+	if step.Detached {
+		return
+	}
 	if step.Source == "" || step.Source == defaultSourceID {
 		return
 	}
