@@ -5,6 +5,12 @@ import (
 	"time"
 )
 
+var _ = registerEventLines(
+	"ui.error error folds page detail?",
+	"ui.request_failed warn folds method path status page",
+	"ui.notice warn folds page detail?",
+)
+
 var _ = addEventCases(
 	eventCase{event: "ui.error", cause: emitUIEvents},
 	eventCase{event: "ui.request_failed", cause: emitUIEvents},
