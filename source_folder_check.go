@@ -20,12 +20,12 @@ var (
 func (f *folderSource) Check(ctx context.Context) sourceHealth {
 	var health sourceHealth
 	started := time.Now()
-	err := folderAnswer(ctx, func() error { return statFolder(f.root()) })
+	err := folderTests.answer(ctx, "reach "+f.root(), func() error { return statFolder(f.root()) })
 	if !health.add(checkReach, f.rootProblem(err), started) {
 		return health
 	}
 	started = time.Now()
-	err = folderAnswer(ctx, func() error { _, listErr := f.List(ctx); return listErr })
+	err = folderTests.answer(ctx, "list "+f.inbox, func() error { _, listErr := f.list(ctx); return listErr })
 	if !health.add(checkList, f.inboxProblem("read", err), started) {
 		return health
 	}
@@ -36,11 +36,11 @@ func (f *folderSource) Check(ctx context.Context) sourceHealth {
 		return health
 	}
 	started = time.Now()
-	err = folderAnswer(ctx, func() error { return probeFolder(f.inbox) })
+	err = folderTests.answer(ctx, "write "+f.inbox, func() error { return probeFolder(f.inbox) })
 	health.add(checkWrite, f.inboxProblem("write to", err), started)
 	if f.outputs != "" {
 		started = time.Now()
-		err = folderAnswer(ctx, func() error {
+		err = folderTests.answer(ctx, "write "+f.outputs, func() error {
 			if err := f.ensureOutputs(); err != nil {
 				return err
 			}
@@ -101,22 +101,6 @@ func realFolder(info fs.FileInfo) error {
 		return errNotFolder
 	}
 	return nil
-}
-
-// folderAnswer runs f until ctx ends. A share whose server is gone can block a
-// file operation for good; f then ends by itself later, if ever.
-func folderAnswer(ctx context.Context, f func() error) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	done := make(chan error, 1)
-	go func() { done <- f() }()
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 }
 
 // probeFolder writes a new file with a random name into dir and deletes it.
@@ -215,6 +199,10 @@ func folderProblem(path, action string, err error, missing string) string {
 		return path + " does not exist. " + missing
 	case errors.Is(err, fs.ErrPermission):
 		return fmt.Sprintf("NightAgent may not %s %s. Check the permissions.", action, path)
+	case errors.Is(err, errFolderStuck):
+		return path + " does not respond. An earlier operation still waits for it."
+	case errors.Is(err, errFoldersBusy):
+		return "NightAgent did not test " + path + ", because too many other tests still wait for their folders. Try again later."
 	case errors.Is(err, context.DeadlineExceeded):
 		return path + " did not answer in time."
 	case errors.Is(err, context.Canceled):
