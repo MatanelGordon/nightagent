@@ -6,9 +6,12 @@ import { helpFor, keysFor, labelFor, sections } from './metadata';
 import { goBack, visit } from '../../lib/ui/test-history';
 import SettingsPage from './SettingsPage.svelte';
 
+// A time input takes a whole time at once, as a phone's picker gives it.
+const setTime = (field: HTMLElement, value: string) => fireEvent.input(field, { target: { value } });
+
 const values = {
   schedule: { days: ['Monday'], start: '22:30', stop_after: '06:00', timezone: 'UTC' },
-  budget: { max_retries: 3, retry_minutes: 5 },
+  budget: { max_retries: 3, retry_minutes: 5, cutoff: '' },
   chains: { max_parallel_chains: 2, pattern: '^(\\d+)([a-z])(.+)$', branch_pattern: 'night/{date}/chain-{chain}' },
   harness: { command: ['claude', '-p', '{prompt}'], extra_args: [], model: '', timeout: '2h', workdir: '/home/night/work' },
   report: { url: '', model: '', token: '••••••••', context_window: 64000, reasoning_effort: '' },
@@ -102,7 +105,7 @@ describe('SettingsPage', () => {
     const user = userEvent.setup();
     window.location.hash = '#settings';
     render(SettingsPage);
-    await user.type(await screen.findByRole('textbox', { name: 'Start' }), '0');
+    setTime(await screen.findByLabelText('Start'), '22:45');
     for (const [hash, tab] of [['#settings/sources', 'Sources'], ['#settings', 'Schedule']]) {
       const link = document.createElement('a');
       link.href = hash;
@@ -112,7 +115,7 @@ describe('SettingsPage', () => {
       await waitFor(() => expect(screen.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true'));
       expect(screen.queryByRole('alertdialog')).toBeNull();
     }
-    expect(screen.getByRole('textbox', { name: 'Start' })).toHaveValue('22:300');
+    expect(screen.getByLabelText('Start')).toHaveValue('22:45');
   });
 
   it('still asks before a link that leaves Settings', async () => {
@@ -120,7 +123,7 @@ describe('SettingsPage', () => {
     window.location.hash = '#settings/sources';
     render(SettingsPage);
     await user.click(await screen.findByRole('tab', { name: 'Schedule' }));
-    await user.type(screen.getByRole('textbox', { name: 'Start' }), '0');
+    setTime(screen.getByLabelText('Start'), '22:45');
     const link = document.createElement('a');
     link.href = '#runs';
     document.body.append(link);
@@ -133,11 +136,11 @@ describe('SettingsPage', () => {
     const user = userEvent.setup();
     await visit('#logs', '#runs', '#settings');
     render(SettingsPage);
-    await user.type(await screen.findByRole('textbox', { name: 'Start' }), '0');
+    setTime(await screen.findByLabelText('Start'), '22:45');
     await goBack();
     expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved settings?' })).toBeVisible();
     expect(window.location.hash).toBe('#settings');
-    expect(screen.getByRole('textbox', { name: 'Start' })).toHaveValue('22:300');
+    expect(screen.getByLabelText('Start')).toHaveValue('22:45');
     await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
     await waitFor(() => expect(window.location.hash).toBe('#runs'));
     expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -161,8 +164,7 @@ describe('SettingsPage', () => {
   it('keeps changes across sections and saves them together from the floating bar', async () => {
     const user = userEvent.setup();
     render(SettingsPage);
-    await user.clear(await screen.findByRole('textbox', { name: 'Start' }));
-    await user.type(screen.getByRole('textbox', { name: 'Start' }), '21:30');
+    setTime(await screen.findByLabelText('Start'), '21:30');
     await user.click(screen.getByRole('tab', { name: 'Harness' }));
     const model = screen.getByRole('textbox', { name: 'Model' });
     await user.type(model, 'sonnet');
@@ -186,13 +188,11 @@ describe('SettingsPage', () => {
       return new Response(JSON.stringify({ values, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
     });
     render(SettingsPage);
-    const start = await screen.findByRole('textbox', { name: 'Start' });
-    await user.clear(start);
-    await user.type(start, '21:30');
+    const start = await screen.findByLabelText('Start');
+    setTime(start, '21:30');
     await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
     await putStarted;
-    await user.clear(start);
-    await user.type(start, '20:30');
+    setTime(start, '20:30');
     releasePut(new Response(JSON.stringify({
       values: { ...values, schedule: { ...values.schedule, start: '21:30' } },
       environment: {}, harness_presets: [], restart_required: false
@@ -342,31 +342,80 @@ describe('SettingsPage', () => {
       expect(screen.getByText('NIGHTAGENT_DAYS')).toBeVisible();
     });
 
-    it('shows +1 for a stop earlier than the start and follows both fields while typing', async () => {
-      const user = userEvent.setup();
+    it('shows +1 for a stop earlier than the start and follows both fields', async () => {
       render(SettingsPage);
       const note = () => document.querySelector('[data-note]');
-      await screen.findByRole('textbox', { name: 'Stop after' });
-      expect(screen.getByRole('textbox', { name: 'Stop after' })).toHaveValue('06:00');
+      const stop = await screen.findByLabelText('Stop after');
+      expect(stop).toHaveAttribute('type', 'time');
+      expect(stop).toHaveValue('06:00');
       expect(document.querySelector('[data-next-day]')).toHaveTextContent('+1');
       expect(note()).toHaveTextContent('Stops the next day at 06:00 · Runs 7h 30m');
-      await user.clear(screen.getByRole('textbox', { name: 'Stop after' }));
-      await user.type(screen.getByRole('textbox', { name: 'Stop after' }), '23:30');
+      setTime(stop, '23:30');
       expect(document.querySelector('[data-next-day]')).toBeNull();
       expect(note()).toHaveTextContent('Stops the same day at 23:30 · Runs 1h');
-      await user.clear(screen.getByRole('textbox', { name: 'Start' }));
-      await user.type(screen.getByRole('textbox', { name: 'Start' }), '23:45');
+      setTime(screen.getByLabelText('Start'), '23:45');
       expect(document.querySelector('[data-next-day]')).toHaveTextContent('+1');
-      await user.clear(screen.getByRole('textbox', { name: 'Start' }));
-      await user.type(screen.getByRole('textbox', { name: 'Start' }), '23:30');
+      setTime(screen.getByLabelText('Start'), '23:30');
       expect(note()).toHaveTextContent('Same minute as Start');
+    });
+
+    it('uses real time inputs for Start and Stop after that keep the plain HH:MM value', async () => {
+      render(SettingsPage);
+      for (const label of ['Start', 'Stop after']) {
+        const field = await screen.findByLabelText(label);
+        expect(field).toHaveAttribute('type', 'time');
+        expect(field).toHaveAttribute('step', '60');
+      }
+      expect(screen.getByLabelText('Start')).toHaveValue('22:30');
+    });
+
+    it('lets Stop after be cleared, says what that means, and saves an empty text', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('button', { name: 'Clear Stop after' }));
+      expect(screen.getByLabelText('Stop after')).toHaveValue('');
+      expect(document.querySelector('[data-next-day]')).toBeNull();
+      expect(document.querySelector('[data-note]')).toHaveTextContent('No stop time is set');
+      expect(screen.queryByRole('button', { name: 'Clear Stop after' })).toBeNull();
+      await save(user);
+      expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+        method: 'PUT', body: JSON.stringify({ schedule: { stop_after: '' } })
+      }));
+    });
+
+    it('keeps Start and Stop after read-only when the environment sets them', async () => {
+      vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({
+        values, environment: { 'schedule.start': 'NIGHTAGENT_SCHEDULE_START', 'schedule.stop_after': 'NIGHTAGENT_SCHEDULE_STOP_AFTER' }, harness_presets: [], restart_required: false
+      }), { headers: { 'Content-Type': 'application/json' } }));
+      render(SettingsPage);
+      const stop = await screen.findByLabelText('Stop after');
+      expect(stop).toHaveAttribute('readonly');
+      expect(screen.getByLabelText('Start')).toHaveAttribute('readonly');
+      expect(screen.queryByRole('button', { name: 'Clear Stop after' })).toBeNull();
+      expect(document.querySelector('[data-next-day]')).toHaveTextContent('+1');
+    });
+
+    it('uses the same time input for the cutoff, and may leave it empty', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('tab', { name: 'Budget & retries' }));
+      const cutoff = screen.getByLabelText('Cutoff');
+      expect(cutoff).toHaveAttribute('type', 'time');
+      expect(cutoff).toHaveValue('');
+      expect(document.querySelector('[data-note]')).toHaveTextContent('No cutoff is set.');
+      setTime(cutoff, '05:00');
+      expect(document.querySelector('[data-next-day]')).toHaveTextContent('+1');
+      expect(document.querySelector('[data-note]')).toHaveTextContent('Gives up the next day at 05:00');
+      await save(user);
+      expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+        method: 'PUT', body: JSON.stringify({ budget: { cutoff: '05:00' } })
+      }));
     });
 
     it('saves Stop after as the plain HH:MM text, without the +1', async () => {
       const user = userEvent.setup();
       render(SettingsPage);
-      await user.clear(await screen.findByRole('textbox', { name: 'Stop after' }));
-      await user.type(screen.getByRole('textbox', { name: 'Stop after' }), '07:30');
+      setTime(await screen.findByLabelText('Stop after'), '07:30');
       await save(user);
       expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
         method: 'PUT', body: JSON.stringify({ schedule: { stop_after: '07:30' } })

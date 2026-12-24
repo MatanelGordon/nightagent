@@ -25,10 +25,10 @@
 </script>
 
 <div {id} data-key="schedule.days" tabindex="-1" role="group" aria-labelledby={labelledby} aria-disabled={disabled} class="mt-1 rounded-ctl">
-  <div class="grid max-w-[360px] grid-cols-7 gap-1.5">
+  <div class="days">
     {#each weekdays as day, index}
       <button type="button" data-day={day} aria-label={day} title={day} aria-pressed={picked.includes(day)} aria-disabled={disabled}
-        class="grid aspect-square w-full max-w-11 select-none place-items-center justify-self-center rounded-full border border-line-strong bg-ink-950 text-[13px] font-medium text-muted hover:border-accent/50 hover:text-fg aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-accent-ink aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+        class="day grid select-none place-items-center rounded-full border border-line-strong bg-ink-950 text-[13px] font-medium text-muted hover:border-accent/50 hover:text-fg aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-accent-ink aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         on:click={() => toggle(day)} on:keydown={(event) => move(event, index)}>{day[0]}</button>
     {/each}
   </div>
@@ -41,3 +41,10 @@
   {#if !picked.length}<p class="help mt-1 text-warn" data-none>No nightly run will start. You can still start a run by hand.</p>{/if}
   {#if others.length}<p class="help mt-1 text-warn" data-others>Not a weekday: {others.map(String).join(', ')}. Saving is refused until a quick choice replaces it.</p>{/if}
 </div>
+
+<style>
+  /* About 36px on a screen with a mouse; 44px under a finger, shrinking only when the row would not fit. */
+  .days { --chip: 36px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; max-width: calc(7 * var(--chip) + 6 * 6px); }
+  .day { width: 100%; aspect-ratio: 1; }
+  @media (pointer: coarse) { .days { --chip: 44px; } }
+</style>

@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import WeekdayPicker from './WeekdayPicker.svelte';
+import source from './WeekdayPicker.svelte?raw';
 
 const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -19,6 +20,14 @@ describe('WeekdayPicker', () => {
     expect(chips.map((chip) => chip.getAttribute('title'))).toEqual(names);
     expect(chips.every((chip) => chip.classList.contains('rounded-full'))).toBe(true);
     expect(chips.map((chip) => chip.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false', 'false', 'false', 'false']);
+  });
+
+  it('keeps the chips small with a mouse and larger under a finger, and does not stretch them', () => {
+    mount([]);
+    expect(document.querySelector('.days')).not.toBeNull();
+    expect(source).toMatch(/--chip: 36px/);
+    expect(source).toMatch(/@media \(pointer: coarse\) \{ \.days \{ --chip: 44px; \} \}/);
+    expect(source).toMatch(/max-width: calc\(7 \* var\(--chip\)/);
   });
 
   it('saves a toggle as full names in calendar order', async () => {

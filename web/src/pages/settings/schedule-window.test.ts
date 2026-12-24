@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayPresets, daysSummary, daysValue, durationText, minutesOf, otherEntries, pickedDays, stopWindow, weekdays } from './schedule-window';
+import { dayPresets, daysSummary, daysValue, durationText, minutesOf, otherEntries, pickedDays, stopWindow, timeFromInput, timeInputValue, weekdays } from './schedule-window';
 
 describe('stopWindow', () => {
   it('marks a stop earlier than the start as the next day', () => {
@@ -36,6 +36,22 @@ describe('stopWindow', () => {
 
   it('writes lengths plainly', () => {
     expect([0, 1, 59, 60, 61, 870].map(durationText)).toEqual(['0m', '1m', '59m', '1h', '1h 1m', '14h 30m']);
+  });
+});
+
+describe('time input helpers', () => {
+  it('words a window without a length, for the cutoff', () => {
+    expect(stopWindow('17:00', '06:00', { verb: 'Gives up', length: false })?.text).toBe('Gives up the next day at 06:00');
+    expect(stopWindow('10:00', '10:00', { length: false })?.text).toBe('Same minute as Start');
+  });
+
+  it('pads the hour for the input and cuts seconds that a browser adds', () => {
+    expect(timeInputValue('7:30')).toBe('07:30');
+    expect(timeInputValue('')).toBe('');
+    expect(timeInputValue('nonsense')).toBe('nonsense');
+    expect(timeFromInput('08:15:00')).toBe('08:15');
+    expect(timeFromInput('08:15')).toBe('08:15');
+    expect(timeFromInput('')).toBe('');
   });
 });
 

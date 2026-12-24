@@ -24,7 +24,7 @@
   import { helpFor, keysFor, labelFor, sections, type SectionID, type SettingsValues } from './metadata';
   import { daysValue, otherEntries, pickedDays, samePicks } from './schedule-window';
   import SourcesSettings from './SourcesSettings.svelte';
-  import StopAfterField from './StopAfterField.svelte';
+  import ClockField from './ClockField.svelte';
   import WeekdayPicker from './WeekdayPicker.svelte';
 
   type Preset = { name: string; command: string[]; resume_command: string[]; resume_args: string[]; unattended?: string };
@@ -59,6 +59,12 @@
     changed = next;
     message = '';
   }
+  // The settings that are a time of day, and what each says next to Start.
+  const clockKeys = new Map<string, { after?: boolean; optional?: boolean; verb?: string; length?: boolean; empty?: string }>([
+    ['schedule.start', {}],
+    ['schedule.stop_after', { after: true, optional: true, verb: 'Stops', length: true, empty: 'No stop time is set, so nothing ends the run by the clock.' }],
+    ['budget.cutoff', { after: true, optional: true, verb: 'Gives up', length: false, empty: 'No cutoff is set.' }]
+  ]);
   // Picking the same days as were saved is no change, even when the saved list was in another order.
   function setDays(key: string, next: unknown[]) {
     const before = valueIn(saved, key);
@@ -267,7 +273,7 @@
               <div class:desk:col-span-2={isList(key, savedValue) || String(key).includes('pattern')} class="min-w-0"><div class="flex min-h-6 items-center gap-1">{#if key === 'schedule.days' && Array.isArray(savedValue)}<span class="label" id="setting-schedule-days-label">{labelFor(key)}</span>{:else}<label class="label" for={`setting-${key.replace('.', '-')}`}>{labelFor(key)}</label>{/if}<Popover label={`About ${labelFor(key)}`} title={labelFor(key)} text={helpFor(key)} />{#if locked}<span class="ml-auto text-[11px] text-faint">Locked</span>{/if}</div>
                 {#if key === 'folders.schedule_by_name'}<button id={`setting-${key.replace('.', '-')}`} data-key={key} type="button" role="switch" aria-checked={value === true} aria-label={labelFor(key)} disabled={locked} class="group -ml-1.5 mt-1 inline-grid h-9 w-11 place-items-center rounded-ctl" on:click={() => inputValue(key, '', value !== true)}><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button>
                 {:else if key === 'schedule.days' && Array.isArray(savedValue)}<WeekdayPicker id="setting-schedule-days" labelledby="setting-schedule-days-label" value={value} disabled={locked} onchange={(next) => setDays(key, next)} />
-                {:else if key === 'schedule.stop_after' && typeof savedValue === 'string'}<StopAfterField id="setting-schedule-stop_after" value={shown(value, key)} start={valueIn(draft, 'schedule.start')} {locked} oninput={(text) => inputValue(key, text)} />
+                {:else if clockKeys.has(key) && typeof savedValue === 'string'}{@const clock = clockKeys.get(key)}<ClockField id={`setting-${key.replace('.', '-')}`} {key} label={labelFor(key)} value={shown(value, key)} start={clock?.after ? valueIn(draft, 'schedule.start') : undefined} optional={!!clock?.optional} verb={clock?.verb} length={!!clock?.length} emptyNote={clock?.empty} {locked} oninput={(text) => inputValue(key, text)} />
                 {:else if typeof savedValue === 'boolean'}<input id={`setting-${key.replace('.', '-')}`} data-key={key} type="checkbox" checked={value === true} disabled={locked} class="mt-2 size-5" on:change={(event) => inputValue(key, '', event.currentTarget.checked)}>
                 {:else}<input id={`setting-${key.replace('.', '-')}`} data-key={key} class="input mt-1 font-mono" type={key === 'report.token' || key === 'server.password' ? 'password' : typeof savedValue === 'number' ? 'number' : 'text'} value={shown(value, key)} readonly={locked} aria-readonly={locked} on:input={(event) => inputValue(key, event.currentTarget.value)}>{/if}
                 {#if data.environment[key]}<p class="help mt-1">Environment · <span class="font-mono">{data.environment[key]}</span></p>{/if}

@@ -23,29 +23,48 @@ export function durationText(minutes: number): string {
 }
 
 export type StopWindow = {
-  /** The stop time is on the day after the start: it is earlier than the start. */
+  /** The time is on the day after the start: it is earlier than the start. */
   nextDay: boolean;
-  /** Stop and start are the same minute, so the window closes as it opens. */
+  /** The time and the start are the same minute, so a window between them is empty. */
   empty: boolean;
   /** Length of the window in minutes. */
   minutes: number;
-  /** The stop time as HH:MM. */
+  /** The time as HH:MM. */
   stop: string;
   /** "Stops the next day at 07:30 · Runs 14h 30m". */
   text: string;
 };
 
-/** What the Stop after time means next to the Start time, or null while either is not a valid time. */
-export function stopWindow(start: unknown, stop: unknown): StopWindow | null {
+export type WindowOptions = {
+  /** What the time does: "Stops" for Stop after, "Gives up" for the cutoff. */
+  verb?: string;
+  /** Whether the length of the window follows, as for Stop after. */
+  length?: boolean;
+};
+
+/** What a time means next to the Start time, or null while either is not a valid time. */
+export function stopWindow(start: unknown, stop: unknown, options: WindowOptions = {}): StopWindow | null {
+  const { verb = 'Stops', length = true } = options;
   const from = minutesOf(start), to = minutesOf(stop);
   if (from === null || to === null) return null;
   const nextDay = to < from, empty = to === from;
   const minutes = empty ? 0 : (to - from + DAY) % DAY;
   const at = clockText(to);
   const text = empty
-    ? `Same minute as Start, so the window is empty`
-    : `Stops the ${nextDay ? 'next' : 'same'} day at ${at} · Runs ${durationText(minutes)}`;
+    ? 'Same minute as Start' + (length ? ', so the window is empty' : '')
+    : `${verb} the ${nextDay ? 'next' : 'same'} day at ${at}${length ? ` · Runs ${durationText(minutes)}` : ''}`;
   return { nextDay, empty, minutes, stop: at, text };
+}
+
+/** The text a time input takes: "7:30" becomes "07:30", anything else that is not a time stays as it is. */
+export function timeInputValue(value: unknown): string {
+  const minutes = minutesOf(value);
+  return minutes === null ? String(value ?? '') : clockText(minutes);
+}
+
+/** What a time input gave: "HH:MM", also when a browser adds seconds. */
+export function timeFromInput(text: string): string {
+  return /^\d\d:\d\d:\d\d(\.\d+)?$/.test(text) ? text.slice(0, 5) : text;
 }
 
 /** The picked weekday names in calendar order (Sunday first). Names that are not weekdays are ignored. */

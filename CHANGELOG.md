@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Settings › Schedule shows a **+1** after **Stop after** when the stop is on the next day, with a line such as "Stops the next day at 07:30 · Runs 14h 30m" that follows **Start**, and **Runs on** is a row of weekday buttons with quick choices instead of a JSON text box. The saved values do not change.
+- Settings › Schedule shows a **+1** after **Stop after** when the stop is on the next day, with a line such as "Stops the next day at 07:30 · Runs 14h 30m" that follows **Start**, and **Runs on** is a row of weekday buttons with quick choices instead of a JSON text box. **Start**, **Stop after** and the budget **Cutoff** are time inputs, so a phone opens its own time picker. **Stop after** and **Cutoff** can be cleared. The saved values do not change.
 - Add prompt sources: prompts can wait in more shared folders and in S3-compatible storage, beside the built-in inbox. Schedule them, or let a source be collected by name at every start. NightAgent can copy each step's answer, files and report back to the source. See [Prompt sources](docs/SOURCES.md) and [S3 sources](docs/SOURCES-S3.md).
 - **Settings › Sources** adds, tests, orders, turns off and removes sources, and shows whether each one worked when it was last used. A new or changed connection must pass its test before it can be saved, and a stored key is never sent to a new address.
 - Settings › Sources has its own address, `#settings/sources`. Prompts shows the waiting files of every source, with its state and the age of its list, and **Schedule all by name** works for every source that runs by name.
