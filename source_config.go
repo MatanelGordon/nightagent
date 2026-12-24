@@ -156,7 +156,7 @@ func (s *settings) validateSources() error {
 
 func (s *settings) defaultSource() sourceConfig {
 	return sourceConfig{
-		ID: defaultSourceID, Kind: "folder", Name: "Share", Enabled: true, Priority: 50,
+		ID: defaultSourceID, Kind: "folder", Name: "Inbox", Enabled: true, Priority: 50,
 		ScheduleByName: s.flag("folders", "schedule_by_name"), Snapshot: s.str("folders", "snapshot"),
 		Timeout: 30 * time.Second, Fields: map[string]any{},
 	}
