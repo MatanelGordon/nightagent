@@ -15,15 +15,15 @@ const response = (runs: unknown[], healthy = true) => new Response(JSON.stringif
 afterEach(() => { window.location.hash = ''; vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('Shell', () => {
-  it.each([
-    ['command palette', async (user: ReturnType<typeof userEvent.setup>) => {
-      await user.keyboard('{Control>}k{/Control}');
-      await user.click(screen.getByRole('option', { name: 'Runs' }));
-    }],
-    ['compact More button', async (user: ReturnType<typeof userEvent.setup>) => {
-      await user.click(screen.getByRole('button', { name: 'More' }));
-    }]
-  ])('lets dirty editors cancel %s navigation', async (_name, leave) => {
+  it('has no search control or keyboard shortcut on desktop or phone', async () => {
+    render(Shell, { route });
+
+    expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument();
+    await userEvent.setup().keyboard('{Control>}k{/Control}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('lets dirty editors cancel compact More navigation', async () => {
     const user = userEvent.setup();
     window.location.hash = '#tonight';
     const guard = vi.fn((event: MouseEvent) => {
@@ -33,7 +33,7 @@ describe('Shell', () => {
     document.addEventListener('click', guard, { capture: true });
     render(Shell, { route });
 
-    await leave(user);
+    await user.click(screen.getByRole('button', { name: 'More' }));
 
     expect(guard).toHaveBeenCalled();
     expect(window.location.hash).toBe('#tonight');

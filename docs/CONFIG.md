@@ -215,7 +215,7 @@ Earlier releases kept these settings under `claude`. `claude.command`, `NIGHTAGE
 
 ## Writing prompts
 
-Markdown files in `folders.inbox` are waiting files. Scheduling a file copies its exact bytes into the durable queue under `results/.queue`; editing or deleting the waiting file afterwards does not change that queued copy. A start takes the whole queue into one run. The queue API can upload text, schedule a waiting file, schedule a kept history copy, or import the runnable waiting files. The current embedded UI does not expose scheduling; its replacement Prompts page will use the same API.
+Markdown files in `folders.inbox` are waiting files. Scheduling a file copies its exact bytes into the durable queue under `results/.queue`; editing or deleting the waiting file afterwards does not change that queued copy. A start takes the whole queue into one run. The Prompts page and queue API can upload text, schedule a waiting file, schedule a kept history copy, or import the runnable waiting files. From History, Run again can also start kept copies in a separate run without changing the queue or next nightly run.
 
 Two settings control the compatibility and join behavior:
 

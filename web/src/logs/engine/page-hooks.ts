@@ -67,7 +67,7 @@ export function createLogsPageHooks(db: LogsDB, options: { zone?: () => string }
       emit('load', { ...range, from, preset: 'custom' });
       result = await db.loadFrom(quietProgress);
     } else {
-      result = await db.add({ app: range.app, steps: range.steps, allSteps: range.allSteps, ...(kind === 'follow' ? { to: null } : {}) },
+      result = await db.add({ app: range.app, ui: range.ui, steps: range.steps, allSteps: range.allSteps, ...(kind === 'follow' ? { to: null } : {}) },
         kind === 'follow' ? quietProgress : reading);
     }
     if (result.reason !== 'replaced') emit('rows', result);

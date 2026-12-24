@@ -5,6 +5,7 @@
     type SourceBlock, type WaitingItem, type WaitingList
   } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
+  import { instant } from '../../../lib/format';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Segmented from '../../../lib/ui/Segmented.svelte';
   import SourceNotice from '../SourceNotice.svelte';
@@ -291,7 +292,7 @@
         {#each visible as item (item.name)}
           <li class="border-b border-line/60 px-4 py-3 tab:px-6" data-file={item.name}>
             <div class="flex min-w-0 items-start gap-3">
-              <button type="button" class="min-w-0 flex-1 text-left" aria-label={`Edit ${item.name}`} on:click={() => edit(item)}><span class="block truncate font-mono text-[13px]">{item.name}</span><span class:text-bad={item.issue} class="mt-0.5 block truncate text-[12px] text-muted">{item.issue || item.title || 'No first line'}</span><span class="mt-1 block text-[11px] text-faint">{item.bytes.toLocaleString()} bytes · {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(item.modified))}{#if waiting?.by_name} · {byNameLabel(item.name)}{/if}</span></button>
+              <button type="button" class="min-w-0 flex-1 text-left" aria-label={`Edit ${item.name}`} on:click={() => edit(item)}><span class="block truncate font-mono text-[13px]">{item.name}</span><span class:text-bad={item.issue} class="mt-0.5 block truncate text-[12px] text-muted">{item.issue || item.title || 'No first line'}</span><span class="mt-1 block text-[11px] text-faint">{item.bytes.toLocaleString()} bytes · {instant(item.modified)}{#if waiting?.by_name} · {byNameLabel(item.name)}{/if}</span></button>
               <div class="flex flex-col items-end gap-1"><button type="button" class="btn" on:click={() => onschedule(item)}>Schedule…</button>{#if item.queued}<span class="text-[11px] text-ok">copy queued</span>{/if}{#if ordered && /^0*\d+[a-z][-_]/i.test(item.name)}<span class="flex gap-1"><button type="button" class="btn-icon disabled:opacity-40" aria-label={`Move ${item.name} earlier`} title="Earlier in its chain" disabled={readOnly || saving || dirty || !neighbour(item, -1)} on:click={() => move(item, -1)}>↑</button><button type="button" class="btn-icon disabled:opacity-40" aria-label={`Move ${item.name} later`} title="Later in its chain" disabled={readOnly || saving || dirty || !neighbour(item, 1)} on:click={() => move(item, 1)}>↓</button></span>{/if}</div>
             </div>
           </li>

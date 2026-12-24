@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { requestJSON } from '../../lib/api';
+  import { instant } from '../../lib/format';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
@@ -33,11 +34,6 @@
     base.hash = '';
     return new URL(`responses/${encodeURIComponent(activeRun.id)}/${encodeURIComponent(stem(activeStep.name))}.html`, base).href;
   }
-  function format(date: string | undefined) {
-    if (!date) return '—';
-    return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(date));
-  }
-
   async function load(background = false) {
     if (!background) loading = true;
     try {
@@ -82,7 +78,7 @@
         <ul class="space-y-0.5 px-2 pb-6">
           {#each runs as item (item.id)}
             <li><button type="button" class={`block w-full rounded-ctl px-2.5 py-2 text-left hover:bg-ink-800 ${item.id === run?.id ? 'bg-ink-700 shadow-[inset_2px_0_0_var(--color-accent)]' : ''}`} aria-current={item.id === run?.id ? 'true' : undefined} on:click={() => chooseRun(item.id)}>
-              <span class="flex items-baseline justify-between gap-2"><span class="text-[13px] font-medium">{format(item.started)}</span><span class="font-mono text-[11px] text-faint">{item.steps.filter((entry) => entry.report === 'ready').length} reports</span></span>
+              <span class="flex items-baseline justify-between gap-2"><span class="text-[13px] font-medium">{instant(item.started)}</span><span class="font-mono text-[11px] text-faint">{item.steps.filter((entry) => entry.report === 'ready').length} reports</span></span>
               <span class="block truncate font-mono text-[11.5px] text-faint">{item.id}</span>
             </button></li>
           {/each}
@@ -93,7 +89,7 @@
         <div class="px-4 pt-4 tab:px-6 desk:hidden">
           <label class="label" for="report-night">Night</label>
           <select id="report-night" class="input mt-1" value={run?.id} on:change={(event) => chooseRun(event.currentTarget.value)}>
-            {#each runs as item}<option value={item.id}>{format(item.started)} · {item.id}</option>{/each}
+            {#each runs as item}<option value={item.id}>{instant(item.started)} · {item.id}</option>{/each}
           </select>
         </div>
         {#if run}
@@ -101,7 +97,7 @@
             <h2 id="reports-night" class="font-mono text-[12px]">{run.id}</h2>
             <a href={`#run/${encodeURIComponent(run.id)}`} class="btn-quiet">Open run<Icon name="chevron-right" size="size-3.5" /></a>
           </div>
-          <p class="px-4 text-[12px] text-muted tab:px-6">Started {format(run.started)} · {reports.filter((item) => item.report === 'ready').length} reports</p>
+          <p class="px-4 text-[12px] text-muted tab:px-6">Started {instant(run.started)} · {reports.filter((item) => item.report === 'ready').length} reports</p>
           {#each Object.entries(reports.reduce<Record<string, Step[]>>((all, item) => { (all[item.chain || 'default'] ||= []).push(item); return all; }, {})) as [chain, items]}
             <h3 class="px-4 pb-1 pt-5 text-[11px] font-semibold uppercase tracking-wider text-faint tab:px-6">Chain {chain}</h3>
             <ul>
@@ -109,7 +105,7 @@
                 <li>
                   {#if item.report === 'ready'}
                     <button type="button" class={`block min-h-16 w-full px-4 py-2.5 text-left hover:bg-ink-800 tab:px-6 ${item.name === step?.name ? 'bg-ink-700 shadow-[inset_2px_0_0_var(--color-accent)]' : ''}`} aria-current={item.name === step?.name ? 'true' : undefined} on:click={() => selectedStep = item.name}>
-                      <span class="block truncate font-mono text-[13px]">{item.name}</span><Status state={uiState(item.status)} /><span class="mt-1 block truncate text-[12px] text-muted">Attempt {item.attempts || 1} · {format(item.report_at || item.finished)}</span>
+                      <span class="block truncate font-mono text-[13px]">{item.name}</span><Status state={uiState(item.status)} /><span class="mt-1 block truncate text-[12px] text-muted">Attempt {item.attempts || 1} · {instant(item.report_at || item.finished)}</span>
                     </button>
                   {:else}
                     <div class="min-h-16 px-4 py-2.5 tab:px-6"><span class="block truncate font-mono text-[13px] text-muted">{item.name}</span><Status state={uiState(item.status)} /><span class="ml-2 text-[12px] text-faint">{item.report === 'generating' ? 'Generating' : 'No report yet'}</span></div>
