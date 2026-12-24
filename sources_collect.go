@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -24,7 +26,9 @@ type sourceCollection struct {
 	prompts  []prompt
 	taken    []sourceEntry
 	chains   []string
+	queued   map[string]sourceHoldState // the prompts whose copy in the queue runs instead
 	held     int
+	heldBy   []string
 	started  time.Time
 	reason   string
 	file     string
@@ -141,15 +145,19 @@ func (e *engine) collectStart(by string, releaseLock bool) (*collectedStart, err
 			}
 			state := e.sourceStates[config.ID]
 			state.LastStart = &sourceStartResult{
-				At: time.Now(), Trigger: by, Taken: len(item.prompts), Held: item.held,
+				At: time.Now(), Trigger: by, Taken: len(item.prompts), Held: item.held, HeldBy: item.heldBy,
 				Skipped: item.reason, Error: sourceProblem(item.err),
 			}
 			e.sourceStates[config.ID] = state
 		}
 		elapsed := time.Since(item.started).Milliseconds()
 		if item.reason == "" {
-			if !legacyDefault {
-				events.emit(sourceCollected, where{}, fmt.Sprintf("Source %s supplied %d prompts for this start", config.ID, len(item.prompts)), fields{
+			if !legacyDefault || len(item.heldBy) > 0 {
+				message := fmt.Sprintf("Source %s supplied %d prompts for this start", config.ID, len(item.prompts))
+				if len(item.heldBy) > 0 {
+					message += "; others are held by " + strings.Join(item.heldBy, "; ")
+				}
+				events.emit(sourceCollected, where{}, message, fields{
 					"source": config.ID, "taken": len(item.prompts), "held": item.held, "duration_ms": elapsed,
 				})
 			}
@@ -283,6 +291,9 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 	for _, entry := range entries {
 		if entry.Held {
 			item.held++
+			if entry.HeldBy != "" && !slices.Contains(item.heldBy, entry.HeldBy) {
+				item.heldBy = append(item.heldBy, entry.HeldBy)
+			}
 			parsed := parsePrompt(pattern, entry.Name, nil)
 			if !parsed.Ignored {
 				heldChains[parsed.Chain] = true
@@ -337,6 +348,10 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 				entry.Files = hold.files
 				item.taken = append(item.taken, entry)
 				item.chains = append(item.chains, "")
+				if item.queued == nil {
+					item.queued = map[string]sourceHoldState{}
+				}
+				item.queued[p.Name] = hold
 			}
 			continue
 		}
@@ -411,7 +426,21 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 	return item
 }
 
+// revalidateHolds compares the collection with the queue as it is now, since the
+// queue can change while a slow source is read. It says whether to collect again.
 func (item *sourceCollection) revalidateHolds(holds map[sourceHold]sourceHoldState) bool {
+	// The original of a queued prompt is removed because its copy runs. Without
+	// that copy it has to wait, or run by its name.
+	for _, entry := range item.taken {
+		before, queued := item.queued[entry.Name]
+		if !queued {
+			continue
+		}
+		hold, held := holds[sourceHold{source: canonicalWaitingSource(item.source.Config().ID), file: entry.Name, digest: entry.Digest}]
+		if !held || !hold.remove || !sameFilesManifest(before.files, hold.files) {
+			return true
+		}
+	}
 	dropped := map[string]bool{}
 	for _, p := range item.prompts {
 		key := sourceHold{source: p.Source, file: p.File, digest: digest(p.Raw)}
@@ -487,7 +516,9 @@ func (item *sourceCollection) dropLost(lost []sourceEntry) {
 	}
 	if len(release) > 0 {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		item.source.Finish(ctx, item.lease, false, release)
+		// A claim that stays has a token whose run lacks the prompt, so the next
+		// start gives it back.
+		_ = releaseClaims(ctx, item.source, item.lease, release)
 		cancel()
 	}
 	item.prompts, item.taken, item.chains = keptPrompts, keptEntries, keptChains

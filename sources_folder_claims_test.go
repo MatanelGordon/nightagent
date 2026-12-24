@@ -98,9 +98,8 @@ func TestSourcesFolderClaims(t *testing.T) {
 			t.Fatalf("first run = %+v", first)
 		}
 		first.Finished = time.Now()
-		ledger := filepath.Join(e.s.folder("results"), ".sources", "shared", "taken.json")
-		if raw, err := os.ReadFile(ledger); err != nil || len(raw) == 0 {
-			t.Fatalf("ledger = %q, %v", raw, err)
+		if files := claimFiles(t, inbox); len(files) != 1 {
+			t.Fatalf("claim files = %q", files)
 		}
 		blocked = false
 		e.mu.Lock()

@@ -36,7 +36,7 @@ type folderSource struct {
 	limits  filesLimits
 	mu      sync.RWMutex
 	folders map[string]bool
-	held    map[string]bool
+	held    map[string]string // the prompts that are held, with who holds each unless this instance does
 }
 
 func openFolderSource(config sourceConfig, env sourceEnv) (source, error) {
@@ -50,7 +50,7 @@ func openFolderSource(config sourceConfig, env sourceEnv) (source, error) {
 	}
 	return &folderSource{
 		config: config, s: env.Settings, inbox: inbox, outputs: folderOutputs(config, env.Settings),
-		state: state, limits: limitsOf(env.Settings), folders: map[string]bool{}, held: map[string]bool{},
+		state: state, limits: limitsOf(env.Settings), folders: map[string]bool{}, held: map[string]string{},
 	}, nil
 }
 
@@ -155,9 +155,9 @@ func (f *folderSource) List(ctx context.Context) ([]sourceEntry, error) {
 	items := make([]sourceEntry, 0, len(entries))
 	folders := map[string]bool{}
 	f.mu.RLock()
-	held := make(map[string]bool, len(f.held))
-	for name, present := range f.held {
-		held[name] = present
+	held := make(map[string]string, len(f.held))
+	for name, holder := range f.held {
+		held[name] = holder
 	}
 	f.mu.RUnlock()
 	for _, entry := range entries {
@@ -175,7 +175,8 @@ func (f *folderSource) List(ctx context.Context) ([]sourceEntry, error) {
 		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		items = append(items, sourceEntry{Name: entry.Name(), Version: folderVersion(info), Size: info.Size(), Changed: info.ModTime(), Held: held[entry.Name()]})
+		holder, isHeld := held[entry.Name()]
+		items = append(items, sourceEntry{Name: entry.Name(), Version: folderVersion(info), Size: info.Size(), Changed: info.ModTime(), Held: isHeld, HeldBy: holder})
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
 	f.mu.Lock()
