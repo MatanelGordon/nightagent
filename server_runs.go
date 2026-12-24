@@ -103,7 +103,10 @@ func (e *engine) postHistoryRun(w http.ResponseWriter, req *http.Request, input 
 		respondError(w, req, err)
 		return
 	}
-	items, err := immediatePrompts(e.s, candidates, build.entries)
+	e.mu.Lock()
+	s := e.s
+	e.mu.Unlock()
+	items, err := immediatePrompts(s, candidates, build.entries)
 	if err != nil {
 		e.noteHistoryStartError(err)
 		respondError(w, req, err)

@@ -398,13 +398,17 @@ describe('run-flow pages', () => {
     let resolveNewer!: (response: Response) => void;
     const older = new Promise<Response>((resolve) => { resolveOlder = resolve; });
     const newer = new Promise<Response>((resolve) => { resolveNewer = resolve; });
+    let polling = false;
     let pollCall = 0;
-    const load = vi.fn((input: RequestInfo | URL) => String(input).includes('/api/runs?')
-      ? Promise.resolve(Response.json({ items: [running], next_cursor: null }))
-      : ++pollCall === 1 ? older : newer);
+    const load = vi.fn((input: RequestInfo | URL) => {
+      if (String(input).includes('/api/runs?')) return Promise.resolve(Response.json({ items: [running], next_cursor: null }));
+      if (!polling) return Promise.resolve(Response.json({ ...status, runs: [running] }));
+      return ++pollCall === 1 ? older : newer;
+    });
     render(RunsPage, { fetcher: load, poll: true });
     await screen.findByRole('table', { name: 'Runs, newest first' });
 
+    polling = true;
     const olderPoll = pollers[0]();
     const newerPoll = pollers[0]();
     await waitFor(() => expect(pollCall).toBe(2));

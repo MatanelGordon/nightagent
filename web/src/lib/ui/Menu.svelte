@@ -4,6 +4,7 @@
 
   type MenuItem = { value: string; label: string; disabled?: boolean };
   export let label: string;
+  export let hint = '';
   export let items: MenuItem[] = [];
   export let onselect: (value: string) => void = () => undefined;
 
@@ -45,12 +46,13 @@
 </script>
 
 <svelte:window on:keydown={keydown} />
-<div class="relative inline-block">
-  <button type="button" class="btn-quiet" aria-haspopup="menu" aria-expanded={open} on:click={toggle}>
+<div class="relative inline-flex flex-col items-start">
+  <button type="button" class="btn-quiet" aria-label={label} aria-haspopup="menu" aria-expanded={open} on:click={toggle}>
     {label}<Icon name="chevron" size="size-3.5" />
   </button>
+  {#if hint}<span class="px-2.5 text-[11px] font-normal text-faint" aria-hidden="true">{hint}</span>{/if}
   {#if open}
-    <div bind:this={menu} class="float absolute right-0 top-9 z-30 min-w-40 p-1" role="menu" aria-label={label}>
+    <div bind:this={menu} class="float absolute right-0 top-full z-30 mt-1 min-w-40 p-1" role="menu" aria-label={label}>
       {#each items as item}
         <button
           type="button"
