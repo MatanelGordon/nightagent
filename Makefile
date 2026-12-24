@@ -1,12 +1,13 @@
 GO ?= go
 NODE ?= node
+BASE_REF ?= origin/main
 GOCACHE ?= $(CURDIR)/build/go-cache
 export GOCACHE
 export GOPROXY = off
 export GOSUMDB = off
 export GOTOOLCHAIN = local
 
-.PHONY: build node-check ui ui-check ui-test test-node-version-message test-e2e-target fixtures test test-only test-race event-docs e2e e2e-history e2e-schedule e2e-sources e2e-logs docker-e2e dist toolchains offline-check lint lint-all lint-test fmt hooks
+.PHONY: build node-check ui ui-check ui-test test-node-version-message test-e2e-target fixtures test test-scripts test-only test-race test-changed event-docs e2e e2e-history e2e-schedule e2e-sources e2e-logs docker-e2e dist toolchains offline-check lint lint-all lint-test fmt hooks
 
 node-check:
 	@version="$$( $(NODE) --version 2>/dev/null || true )"; \
@@ -54,8 +55,12 @@ test-e2e-target: node-check
 	$(NODE) scripts/check-e2e-target.cjs
 
 test: fixtures test-e2e-target
-	$(GO) test -mod=vendor -count=1 -v $(TESTARGS) ./...
+	GO="$(GO)" TESTARGS="$(TESTARGS)" sh scripts/test-parallel.sh
 	for file in scripts/*.cjs; do $(NODE) --check "$$file" || exit 1; done
+
+test-scripts:
+	GO="$(GO)" sh scripts/test-parallel_test.sh
+	GO="$(GO)" sh scripts/changed-tests_test.sh
 
 # Go tests whose names begin with these words: make test-only TESTS="TestFullNight TestLogSettings"
 test-only: fixtures
@@ -64,6 +69,9 @@ test-only: fixtures
 # The same with the race detector, which needs a C compiler.
 test-race: fixtures
 	CGO_ENABLED=1 GO="$(GO)" sh scripts/run-tests.sh -race $(TESTS)
+
+test-changed: fixtures
+	GO="$(GO)" sh scripts/test-changed.sh "$(BASE_REF)"
 
 # Writes docs/EVENTS.md again from the registry in events.go and eventslogs.go.
 event-docs:

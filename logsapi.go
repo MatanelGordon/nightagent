@@ -22,12 +22,17 @@ import (
 // look up a run or a step.
 
 const (
-	logsMaxRows    = 200000    // one load at most, section 13
-	logsMaxBytes   = 100 << 20 // of text
-	logsSlots      = 4         // range, download and ZIP requests at once
-	logsRawMax     = 262144    // characters of one raw request
-	logsRawLength  = 6000      // a part of the details, when the page names no length
-	logsFlushBytes = 64 << 10  // a range is sent on in parts of about this size
+	defaultLogsMaxRows  = 200000
+	defaultLogsMaxBytes = 100 << 20
+	logsSlots           = 4        // range, download and ZIP requests at once
+	logsRawMax          = 262144   // characters of one raw request
+	logsRawLength       = 6000     // a part of the details, when the page names no length
+	logsFlushBytes      = 64 << 10 // a range is sent on in parts of about this size
+)
+
+var (
+	logsMaxRows  = defaultLogsMaxRows  // rows in one load at most, section 13
+	logsMaxBytes = defaultLogsMaxBytes // bytes of text
 )
 
 // logsBusy holds one place for each range, download or ZIP request that runs.
@@ -139,7 +144,7 @@ func logsOne(values url.Values, name string) (string, error) {
 
 // logsQuery reads the range and its sources. path is size, range or download.
 func (e *engine) logsQuery(values url.Values, s *settings, path string) (logQuery, error) {
-	q := logQuery{MaxRows: logsMaxRows, MaxBytes: logsMaxBytes}
+	q := logQuery{MaxRows: logsMaxRows, MaxBytes: int64(logsMaxBytes)}
 	if path == "download" {
 		q.MaxRows, q.MaxBytes = 0, 0
 		if _, zip := values["run"]; zip {
@@ -160,11 +165,11 @@ func (e *engine) logsQuery(values url.Values, s *settings, path string) (logQuer
 	if path != "range" {
 		return q, nil
 	}
-	rows, err := logsLimit(values, "max_rows", logsMaxRows)
+	rows, err := logsLimit(values, "max_rows", int64(logsMaxRows))
 	if err != nil {
 		return q, err
 	}
-	size, err := logsLimit(values, "max_bytes", logsMaxBytes)
+	size, err := logsLimit(values, "max_bytes", int64(logsMaxBytes))
 	if err != nil {
 		return q, err
 	}

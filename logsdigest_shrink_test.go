@@ -75,22 +75,26 @@ func TestLogDigestSecretsRepeated(t *testing.T) {
 	for _, c := range []struct {
 		size, step int
 	}{{153, 1}, {800, 7}} {
-		token := logDigestTestToken(c.size)
-		for _, sep := range []string{"", " ", "\n"} {
-			for pad := 0; pad <= c.size; pad += c.step * logDigestTestSlower { // every distance, or a tenth of them under the race detector
-				for name, lines := range logDigestTestCopies(t, token, pad, sep) {
-					d := logDigestOpen(0, newScrubber([]string{token}))
-					for _, line := range lines {
-						for _, part := range d.line([]byte(line), nil) {
-							shown, err := json.Marshal(map[string]any{"message": part.message, "data": part.data})
-							must(t, err)
-							if piece := logDigestTestPiece(token, string(shown)); piece != "" {
-								t.Fatalf("a token of %d characters, %d before it, %q between copies, %s: the row %s shows %q: %s", c.size, pad, sep, name, part.event.Name, piece, shown)
+		for _, separator := range []struct{ name, value string }{{"joined", ""}, {"space", " "}, {"line", "\n"}} {
+			c, separator := c, separator
+			t.Run(fmt.Sprintf("size_%d/%s", c.size, separator.name), func(t *testing.T) {
+				t.Parallel()
+				token, sep := logDigestTestToken(c.size), separator.value
+				for pad := 0; pad <= c.size; pad += c.step * logDigestTestSlower { // every distance, or a tenth of them under the race detector
+					for name, lines := range logDigestTestCopies(t, token, pad, sep) {
+						d := logDigestOpen(0, newScrubber([]string{token}))
+						for _, line := range lines {
+							for _, part := range d.line([]byte(line), nil) {
+								shown, err := json.Marshal(map[string]any{"message": part.message, "data": part.data})
+								must(t, err)
+								if piece := logDigestTestPiece(token, string(shown)); piece != "" {
+									t.Fatalf("a token of %d characters, %d before it, %q between copies, %s: the row %s shows %q: %s", c.size, pad, sep, name, part.event.Name, piece, shown)
+								}
 							}
 						}
 					}
 				}
-			}
+			})
 		}
 	}
 }
@@ -132,22 +136,26 @@ func TestLogDigestSecretsLong(t *testing.T) {
 		pads = []int{0, 4396} // the race detector is slow
 	}
 	for _, size := range []int{9 << 10, 20 << 10, 100 << 10} {
-		token := logDigestTestToken(size)
-		for _, sep := range []string{"", " ", "\n"} {
-			for _, pad := range pads {
-				for name, lines := range logDigestTestCopies(t, token, pad, sep) {
-					d := logDigestOpen(0, newScrubber([]string{token}))
-					for _, line := range lines {
-						for _, part := range d.line([]byte(line), nil) {
-							shown, err := json.Marshal(map[string]any{"message": part.message, "data": part.data})
-							must(t, err)
-							if piece := logDigestTestPiece(token, string(shown)); piece != "" {
-								t.Fatalf("a token of %d characters, %d before it, %q between copies, %s: the row %s shows %q: %.200s", size, pad, sep, name, part.event.Name, piece, shown)
+		for _, separator := range []struct{ name, value string }{{"joined", ""}, {"space", " "}, {"line", "\n"}} {
+			size, separator := size, separator
+			t.Run(fmt.Sprintf("size_%d/%s", size, separator.name), func(t *testing.T) {
+				t.Parallel()
+				token, sep := logDigestTestToken(size), separator.value
+				for _, pad := range pads {
+					for name, lines := range logDigestTestCopies(t, token, pad, sep) {
+						d := logDigestOpen(0, newScrubber([]string{token}))
+						for _, line := range lines {
+							for _, part := range d.line([]byte(line), nil) {
+								shown, err := json.Marshal(map[string]any{"message": part.message, "data": part.data})
+								must(t, err)
+								if piece := logDigestTestPiece(token, string(shown)); piece != "" {
+									t.Fatalf("a token of %d characters, %d before it, %q between copies, %s: the row %s shows %q: %.200s", size, pad, sep, name, part.event.Name, piece, shown)
+								}
 							}
 						}
 					}
 				}
-			}
+			})
 		}
 	}
 }
