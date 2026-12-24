@@ -328,6 +328,20 @@ describe('Log details', () => {
 });
 
 describe('Logs page frame', () => {
+  it('keeps the compact range and actions in one desktop toolbar without changing the time-zone control', () => {
+    const db = database([]);
+    const page = hooks(db);
+    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
+
+    const listTab = screen.getByRole('tab', { name: 'List' });
+    const toolbar = listTab.closest('[role="tablist"]')?.parentElement;
+    const actions = screen.getByRole('button', { name: 'Ask about these rows' }).parentElement;
+    expect(toolbar).toHaveClass('desk:flex-nowrap');
+    expect(actions).toHaveClass('desk:order-last', 'desk:shrink-0');
+    expect(document.querySelector('[data-area="range"]')).toHaveClass('w-full', 'desk:w-auto');
+    expect(screen.getByLabelText('Time zone', { selector: 'summary' })).toHaveAttribute('title', 'Time zone');
+  });
+
   it('updates the list footer when rows and range completeness change after mount', async () => {
     window.history.replaceState(null, '', '#logs');
     const db = database([]);

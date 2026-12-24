@@ -4,6 +4,7 @@ import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../lib/notices';
+import { nightly } from '../../lib/format';
 import { parseHash } from '../../lib/router';
 import { runAgainHash } from '../run/presentation';
 import { goBack, visit } from '../../lib/ui/test-history';
@@ -163,9 +164,7 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
 
     expect(timezone).not.toBe(localZone);
-    const expected = new Intl.DateTimeFormat(undefined, {
-      weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: timezone
-    }).format(new Date(next));
+    const expected = nightly(next, { timeZone: timezone });
     expect(await screen.findByText(`Starts in the next nightly run, ${expected}.`)).toBeVisible();
   });
 
