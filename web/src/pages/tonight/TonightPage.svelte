@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
-  import { notify, resolve } from '../../lib/notices';
+  import { actionErrorDetail, notify, resolve } from '../../lib/notices';
   import { startProblem, startReason } from '../../lib/runs';
   import { clock, duration, elapsed, instant, nightly } from '../../lib/format';
   import Button from '../../lib/ui/Button.svelte';
@@ -37,9 +37,11 @@
       if (version !== loadVersion) return;
       status = next as TonightStatus;
       error = '';
+      resolve('load:tonight');
     } catch (caught) {
       if (version !== loadVersion) return;
-      error = caught instanceof Error ? caught.message : String(caught);
+      if (status) notify({ tone: 'error', text: 'Tonight could not be updated. Try again or check the Logs page.', key: 'load:tonight' });
+      else error = caught instanceof Error ? caught.message : String(caught);
     } finally {
       if (version === loadVersion) loading = false;
     }
@@ -55,7 +57,7 @@
     const notice = actionNotice(kind, key);
     busy = key;
     try { await action(); resolve(notice.key); await load(); }
-    catch (caught) { notify({ tone: 'error', text: kind === 'start' ? startProblem(caught).text : notice.text, key: notice.key }); }
+    catch (caught) { notify({ tone: 'error', text: kind === 'start' ? startProblem(caught).text : notice.text, detail: kind === 'start' ? undefined : actionErrorDetail(caught), key: notice.key }); }
     finally { busy = ''; }
   }
 
@@ -81,7 +83,6 @@
 
 <section data-route="tonight" aria-label={title} aria-busy={loading} class="min-w-0">
   <h1 class="sr-only">{title}</h1>
-  {#if error && status}<p class="mb-4 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">{error}</p>{/if}
   {#if loading && !status}
     <p class="py-12 text-center text-muted" role="status">Loading tonight</p>
   {:else if error && !status}

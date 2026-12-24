@@ -42,8 +42,12 @@
       runs = result.items;
       cursor = result.next_cursor;
       error = '';
+      resolve('load:runs');
     } catch (caught) {
-      if (request === version) error = caught instanceof Error ? caught.message : String(caught);
+      if (request === version) {
+        if (runs.length) notify({ tone: 'error', text: 'Runs could not be updated. Try again or check the Logs page.', key: 'load:runs' });
+        else error = caught instanceof Error ? caught.message : String(caught);
+      }
     } finally { if (request === version) loading = false; }
   }
 
@@ -52,18 +56,20 @@
     try {
       const next = await getStatus(fetcher);
       if (!active || request <= appliedRefreshVersion) return;
-      appliedRefreshVersion = request; startState = next.start; merge(next.runs); error = '';
+      appliedRefreshVersion = request; startState = next.start; merge(next.runs); error = ''; resolve('load:runs');
     } catch (caught) {
       if (!active || request <= appliedRefreshVersion) return;
-      appliedRefreshVersion = request; error = caught instanceof Error ? caught.message : String(caught);
+      appliedRefreshVersion = request;
+      if (runs.length) notify({ tone: 'error', text: 'Runs could not be updated. Try again or check the Logs page.', key: 'load:runs' });
+      else error = caught instanceof Error ? caught.message : String(caught);
     }
   }
 
   async function more() {
     if (!cursor) return;
     loadingMore = true;
-    try { const result = await getRuns(cursor, fetcher); merge(result.items); cursor = result.next_cursor; }
-    catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+    try { const result = await getRuns(cursor, fetcher); merge(result.items); cursor = result.next_cursor; resolve('more:runs'); }
+    catch { notify({ tone: 'error', text: 'More runs could not be loaded. Try again or check the Logs page.', key: 'more:runs' }); }
     finally { loadingMore = false; }
   }
 
@@ -101,7 +107,7 @@
     {#if startWhy}<p class="text-[12px] text-muted">{startWhy}{#if startState?.code === 'nothing_scheduled'} · <a class="text-info hover:underline" href="#prompts/add">Add a prompt</a>{/if}</p>{/if}
     <Button label="Run now" disabled={starting || startUnavailable} onclick={begin}><Icon name="play" /></Button>
   </div>
-  {#if error}<p class="mt-4 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">{error}</p>{/if}
+  {#if error && !runs.length}<div class="mt-4 rounded-ctl border border-bad/30 bg-bad/10 p-3" role="alert"><p class="text-bad">{error}</p><Button label="Try again" variant="quiet" onclick={() => load(true)} /></div>{/if}
   {#if loading}
     <p class="py-12 text-center text-muted" role="status">Loading runs</p>
   {:else if !runs.length && !error}

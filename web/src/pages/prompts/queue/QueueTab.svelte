@@ -3,6 +3,7 @@
   import ChainGraph from '../../../lib/flow/ChainGraph.svelte';
   import { instant } from '../../../lib/format';
   import type { ChainEdge, ChainLane, ChainNode } from '../../../lib/flow/types';
+  import { notify, resolve } from '../../../lib/notices';
   import {
     answerPlace, storedSource, deleteQueueEntry, getQueueEntry, QueueClientError, sourceLabel, updateQueueEntry, usableSources,
     type QueueEntry, type QueueEntryDetail, type QueueState
@@ -33,6 +34,16 @@
   let removeOpen = false;
   let leaveOpen = false;
   let pendingLeave: (() => void) | null = null;
+  let feedbackState = '';
+
+  $: {
+    const nextFeedback = `${queue !== null}:${error}`;
+    if (nextFeedback !== feedbackState) {
+      feedbackState = nextFeedback;
+      if (queue && error) notify({ tone: 'error', text: 'The queue could not be updated. Try again or check the Logs page.', key: 'load:queue' });
+      else if (!error) resolve('load:queue');
+    }
+  }
 
   $: dirty = detail !== null && (name !== originalName || content !== originalContent);
 
@@ -254,8 +265,8 @@
     <input class="sr-only" type="file" accept=".md,text/markdown" aria-label="Add Markdown file to queue" on:change={(event) => { const file = event.currentTarget.files?.[0]; if (file) onadd(file); }}>
   </label>
 
-  {#if error}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
   {#if loading && !queue}<p class="py-12 text-center text-muted" role="status">Loading queue…</p>
+  {:else if error && !queue}<div class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={onrefresh}>Try again</button></div>
   {:else if !queue || queue.entries.length === 0}
     <Empty title="Nothing is scheduled" description="Add a prompt, or schedule a waiting file."><button type="button" class="btn mt-4" on:click={() => onadd()}>Add a prompt</button></Empty>
   {:else}

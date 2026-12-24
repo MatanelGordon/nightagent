@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { requestJSON } from '../../lib/api';
   import { instant } from '../../lib/format';
+  import { notify, resolve } from '../../lib/notices';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
@@ -45,8 +46,10 @@
         selectedStep = current?.steps.find((item) => item.report === 'ready')?.name ?? '';
       }
       error = '';
+      resolve('load:reports');
     } catch (reason) {
-      error = reason instanceof Error ? reason.message : String(reason);
+      if (background && runs.length) notify({ tone: 'error', text: 'Reports could not be updated. Try again or check the Logs page.', key: 'load:reports' });
+      else error = reason instanceof Error ? reason.message : String(reason);
     } finally {
       loading = false;
     }
@@ -66,9 +69,10 @@
 
 <section data-route="responses" aria-label={title} class="min-w-0">
   <h1 class="sr-only">{title}</h1>
-  {#if error}<p class="m-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad tab:m-6" role="alert">{error}</p>{/if}
   {#if loading}
     <p class="py-12 text-center text-muted" role="status">Loading reports…</p>
+  {:else if error && !runs.length}
+    <div class="m-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 tab:m-6" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={() => load()}>Try again</button></div>
   {:else if runs.length === 0}
     <Empty title="No reports yet" description="Reports appear here after prompts finish." />
   {:else}

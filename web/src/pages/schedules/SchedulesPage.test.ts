@@ -55,6 +55,30 @@ describe('schedule pages', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('offline');
   });
 
+  it('shows an em dash for disabled schedules without a next date', async () => {
+    const disabled = { ...schedule, enabled: false, state: 'disabled', next_at: '' };
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/schedules?')) return json({ capabilities, items: [disabled], next_cursor: '' });
+      if (url.endsWith('/api/schedules/build-check/status')) return json(disabled);
+      if (url.endsWith('/api/schedules/build-check/runs')) return json({ items: [], next_cursor: '' });
+      if (url.endsWith('/api/schedules/build-check') && (!init?.method || init.method === 'GET')) return json({ ...definition, settings: { ...definition.settings, enabled: false } }, 200, { ETag: '"one"' });
+      return json({});
+    });
+    const list = render(SchedulesPage);
+    const listLinks = await screen.findAllByRole('link', { name: /Build check/ });
+    const mobileRow = listLinks[0].closest('li')!;
+    const tableRow = listLinks[1].closest('tr')!;
+    expect(mobileRow).toHaveTextContent('—');
+    expect(tableRow.querySelector('td:nth-child(3) .font-mono')).toHaveTextContent('—');
+    list.unmount();
+
+    location.hash = '#schedules/build-check';
+    render(SchedulePage);
+    const nextDue = await screen.findByText('Next due');
+    expect(nextDue.nextElementSibling).toHaveTextContent('—');
+  });
+
   it('creates a schedule with accessible rule controls and a five-date preview', async () => {
     location.hash = '#schedules/new';
     render(NewSchedulePage);

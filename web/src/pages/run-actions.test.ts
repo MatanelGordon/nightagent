@@ -140,7 +140,10 @@ describe('run action feedback', () => {
 
     await userEvent.setup().click(retry);
     await waitFor(() => expect(get(notices).some(({ key }) => key?.startsWith('retry-step:'))).toBe(true));
-    expect(get(notices)[0].text).not.toContain('another run is active');
+    expect(get(notices)[0]).toMatchObject({
+      text: 'The step could not be retried. Try again or check the Logs page.',
+      detail: 'another run is active'
+    });
     await poller?.();
     expect(get(notices).some(({ key }) => key?.startsWith('retry-step:'))).toBe(true);
 
@@ -149,7 +152,7 @@ describe('run action feedback', () => {
     await waitFor(() => expect(get(notices).some(({ key }) => key?.startsWith('retry-step:'))).toBe(false));
   });
 
-  it('keeps a Step rerun refusal in a notice while leaving report errors inline', async () => {
+  it('shows Step rerun and report refusals as notices with the server reason in detail', async () => {
     const api = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === 'POST') return Promise.resolve(json({ error: 'select a finished step' }, 409));
       return Promise.resolve(json({ ...baseStatus, runs: [finishedRun] }));
@@ -162,8 +165,39 @@ describe('run action feedback', () => {
     await userEvent.setup().click(within(screen.getByRole('alertdialog', { name: 'Rerun chain' })).getByRole('button', { name: 'Rerun chain' }));
     await waitFor(() => expect(get(notices).some(({ key }) => key?.startsWith('rerun-step:'))).toBe(true));
     expect(screen.queryByText('select a finished step')).not.toBeInTheDocument();
+    expect(get(notices).find(({ key }) => key?.startsWith('rerun-step:'))).toMatchObject({ detail: 'select a finished step' });
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Generate report' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('select a finished step');
+    await waitFor(() => expect(get(notices).find(({ key }) => key?.startsWith('report-step:'))).toMatchObject({
+      text: 'The report could not be generated. Try again or check the Logs page.',
+      detail: 'select a finished step'
+    }));
+    expect(screen.queryByText('select a finished step')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['Tonight', TonightPage, 'Retry'],
+    ['Runs', RunsPage, 'Run now']
+  ] as const)('keeps a %s action error through a successful poll', async (_name, Component, buttonName) => {
+    let poller: (() => Promise<void>) | undefined;
+    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
+      poller = handler as () => Promise<void>;
+      return 1 as never;
+    });
+    const api = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') return Promise.resolve(json({ error: 'The saved prompt is unavailable.' }, 409));
+      if (String(input).includes('/api/runs?')) return Promise.resolve(json({ items: [finishedRun], next_cursor: null }));
+      return Promise.resolve(json(baseStatus));
+    });
+    render(Component, { fetcher: api, poll: true } as never);
+    const button = buttonName === 'Run now'
+      ? (await screen.findAllByRole('button', { name: buttonName }))[0]
+      : await screen.findByRole('button', { name: buttonName });
+
+    await userEvent.setup().click(button);
+    await waitFor(() => expect(get(notices).some(({ tone }) => tone === 'error')).toBe(true));
+    const id = get(notices).find(({ tone }) => tone === 'error')?.id;
+    await poller?.();
+    expect(get(notices).some((notice) => notice.id === id)).toBe(true);
   });
 });

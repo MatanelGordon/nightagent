@@ -1,6 +1,9 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import NoticeHost from '../../../lib/notices/NoticeHost.svelte';
+import { dismiss, notices } from '../../../lib/notices';
 import type { Source } from '../../../lib/sources';
 import HistoryTab from './HistoryTab.svelte';
 
@@ -33,7 +36,10 @@ beforeEach(() => {
     return json({ ...items[1], content: 'x', utf8: true, too_large: false, digest: '1234567890abcdef', options: {}, issue: '' });
   }));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  for (const notice of get(notices)) dismiss(notice.id);
+  vi.unstubAllGlobals();
+});
 
 describe('History with several sources', () => {
   it('names the source of every prompt and filters the ones shown', async () => {
@@ -56,13 +62,14 @@ describe('History with several sources', () => {
 
   it('puts a prompt back into its own source and links there', async () => {
     const user = userEvent.setup();
+    render(NoticeHost);
     render(HistoryTab, { props: { sources } });
     await user.click(await screen.findByRole('checkbox', { name: 'Select lab.md from r1' }));
     await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
-    const toast = await screen.findByRole('status', { name: 'Put back complete' });
+    const notice = await within(screen.getByRole('region', { name: 'Notices' })).findByRole('status');
     expect(sent()).toEqual([[{ run: 'r1', step: 'lab.md' }]]);
-    expect(toast).toHaveTextContent('lab.md is waiting in Lab.');
-    expect(within(toast).getByRole('link')).toHaveAttribute('href', '#prompts/waiting/lab');
+    expect(notice).toHaveTextContent('lab.md is waiting in Lab.');
+    expect(within(notice).getByRole('link')).toHaveAttribute('href', '#prompts/waiting/lab');
   });
 
   it.each([['source_gone', 409], ['source_unavailable', 503]])('offers the share when the source answers %s', async (code, status) => {
@@ -100,15 +107,17 @@ describe('History with several sources', () => {
 
   it('says for each source which prompts wait there', async () => {
     const user = userEvent.setup();
+    render(NoticeHost);
     render(HistoryTab, { props: { sources } });
     await user.click(await screen.findByRole('checkbox', { name: 'Select share.md from r1' }));
     await user.click(screen.getByRole('checkbox', { name: 'Select lab.md from r1' }));
     await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
-    const toast = await screen.findByRole('status', { name: 'Put back complete' });
-    expect(toast).toHaveTextContent('share.md is waiting in Share.');
-    expect(toast).toHaveTextContent('lab.md is waiting in Lab.');
-    expect(within(toast).getByRole('link', { name: 'Open Share' })).toHaveAttribute('href', '#prompts/waiting');
-    expect(within(toast).getByRole('link', { name: 'Open Lab' })).toHaveAttribute('href', '#prompts/waiting/lab');
+    const shown = await within(screen.getByRole('region', { name: 'Notices' })).findAllByRole('status');
+    expect(shown).toHaveLength(2);
+    expect(shown.some((notice) => notice.textContent?.includes('share.md is waiting in Share.'))).toBe(true);
+    expect(shown.some((notice) => notice.textContent?.includes('lab.md is waiting in Lab.'))).toBe(true);
+    expect(screen.getByRole('link', { name: 'Open Share' })).toHaveAttribute('href', '#prompts/waiting');
+    expect(screen.getByRole('link', { name: 'Open Lab' })).toHaveAttribute('href', '#prompts/waiting/lab');
   });
 
   it('has no source filter with only the share', async () => {

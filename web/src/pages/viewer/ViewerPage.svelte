@@ -6,6 +6,7 @@
 
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { notify, resolve } from '../../lib/notices';
   import { documentURL, getRoutedRun, hashParts, isTerminal, stem, type Fetcher, type Run, type RunStep } from '../../lib/timeline/run-data';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
@@ -57,11 +58,13 @@
       appliedVersion = request;
       run = next;
       step = kind === 'night' ? null : next?.steps.find((item) => item.name === name) ?? null;
-      error = ''; loading = false;
+      error = ''; loading = false; resolve(`load:${kind}`);
       await restoreViewFocus();
     } catch (caught) {
       if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request; error = caught instanceof Error ? caught.message : String(caught); loading = false;
+      appliedVersion = request; loading = false;
+      if (run) notify({ tone: 'error', text: `${title} could not be updated. Try again or check the Logs page.`, key: `load:${kind}` });
+      else error = caught instanceof Error ? caught.message : String(caught);
       await restoreViewFocus();
     }
   }
@@ -90,11 +93,12 @@
     try {
       const next = await getRoutedRun(id, fetcher);
       if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request; run = next; step = kind === 'night' ? null : next?.steps.find((item) => item.name === name) ?? null; error = ''; loading = false;
+      appliedVersion = request; run = next; step = kind === 'night' ? null : next?.steps.find((item) => item.name === name) ?? null; error = ''; loading = false; resolve(`load:${kind}`);
       await restoreViewFocus();
     } catch (caught) {
       if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request; error = caught instanceof Error ? caught.message : String(caught); loading = false;
+      appliedVersion = request; loading = false;
+      notify({ tone: 'error', text: `${title} could not be updated. Try again or check the Logs page.`, key: `load:${kind}` });
       await restoreViewFocus();
     }
   }
@@ -153,7 +157,6 @@
     <h1 class="sr-only">{title}</h1><Empty title={step && ['queued', 'generating'].includes(step.report ?? '') ? 'The report is being written' : 'Nothing to show here'} description="This view opens by itself as soon as it is ready."><a class="btn-quiet mt-3" href="#responses">Back to Reports</a></Empty>
   {:else}
     <div class="viewer min-w-0">
-      {#if error}<p class="mb-3 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">{error}</p>{/if}
       <header class="flex flex-wrap items-center gap-3 border-b border-line pb-3">
         <div class="min-w-0 flex-1"><h1 class="truncate text-[15px] font-semibold">{documentTitle}</h1><p class="font-mono text-[11px] text-faint">{run?.id}</p></div>
         {#if step}<nav class="tabs order-3 w-full overflow-x-auto tab:order-none tab:w-auto" aria-label="Views of this step">{#each ['report', 'page', 'raw'] as view}{#if ready(step, view as typeof kind)}<a class="tab" data-view={view} aria-current={kind === view ? 'page' : undefined} href={viewHash(view, step)} on:click={(event) => rememberViewFocus(event, view as StepView)}>{view === 'raw' ? 'Raw output' : view[0].toUpperCase() + view.slice(1)}</a>{/if}{/each}</nav>{/if}

@@ -16,6 +16,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { apiURL, requestJSON } from '../../lib/api';
+  import { notify, resolve } from '../../lib/notices';
   import { parseHash } from '../../lib/router';
   import { getSources } from '../../lib/sources';
   import type { OutputState, Run, StatusResponse } from '../../lib/timeline/run-data';
@@ -150,6 +151,7 @@
   }
 
   async function readInfo() {
+    const hadInfo = info !== null;
     try {
       const [answer, registry, status] = await Promise.all([
         requestJSON<Info>('logs', options()), requestJSON<{ events: NonNullable<LogsInfo['events']> }>('logs/events', options()),
@@ -164,8 +166,10 @@
       info = { ...answer, events: registry.events, step_outputs: stepOutputs };
       page.setInfo(info);
       infoError = info.log?.writable === false ? `NightAgent cannot write its log${info.log.since ? ` since ${shortTime(info.log.since, answer.timezone || zone)}` : ''}: ${info.log.error || 'unknown error'}` : '';
+      resolve('load:logs-info');
     } catch (caught) {
-      infoError = caught instanceof Error ? caught.message : String(caught);
+      if (hadInfo) notify({ tone: 'error', text: 'Log information could not be updated. Try again or check the Logs page.', key: 'load:logs-info' });
+      else infoError = caught instanceof Error ? caught.message : String(caught);
     } finally {
       if (poll && !disposed) infoTimer = window.setTimeout(readInfo, infoError ? 5_000 : 60_000);
     }
@@ -234,11 +238,13 @@
       if (followTimer) window.clearTimeout(followTimer);
     }
     loading = true;
+    const hadContent = scopeLoaded || dbState.rows > 0;
     error = '';
     note = '';
     selected = null;
     filter = nextFilter;
     sync();
+    let loadFailed = false;
     let outcome: Awaited<ReturnType<typeof page.load>> | undefined;
     try {
       const result = outcome = await page.load(next);
@@ -250,7 +256,12 @@
         if (result.reason === 'stopped') note = `Stopped.${until ? ` Loaded up to ${shortTime(until, String(next.zone || zone))}.` : ''}`;
         else if (result.reason === 'cut') note = until ? `Loaded up to ${shortTime(until, String(next.zone || zone))}.` : 'The connection broke off.';
         else if (result.reason === 'limit') note = `Loaded ${shortTime(next.from, String(next.zone || zone))} to ${shortTime(until, String(next.zone || zone))}. The rest of the range is not loaded.`;
-        else error = result.message || `The range stopped: ${result.reason}.`;
+        else {
+          loadFailed = true;
+          const message = result.message || `The range stopped: ${result.reason}.`;
+          if (hadContent || db.state.rows > 0) notify({ tone: 'error', text: 'The log range could not be loaded. Try again or choose a shorter range.', key: 'load:logs' });
+          else error = message;
+        }
       }
       await page.setFilter(filter);
       if (!isActive(origin) || request !== rangeRequest) return result;
@@ -258,8 +269,12 @@
       if (!await refreshCounts(origin) || request !== rangeRequest) return result;
       if (result.note) note = [note, result.note].filter(Boolean).join(' ');
       if (result.damaged) note = [note, `${result.damaged.toLocaleString('en-US')} damaged ${result.damaged === 1 ? 'line was' : 'lines were'} skipped.`].filter(Boolean).join(' ');
+      if (!loadFailed) resolve('load:logs');
     } catch (caught) {
-      if (isActive(origin)) error = caught instanceof Error ? caught.message : String(caught);
+      if (isActive(origin)) {
+        if (hadContent || db.state.rows > 0) notify({ tone: 'error', text: 'The log range could not be loaded. Try again or choose a shorter range.', key: 'load:logs' });
+        else error = caught instanceof Error ? caught.message : String(caught);
+      }
     } finally { if (isActive(origin)) { loading = db.state.loading; sync(); } }
     return outcome;
   }
@@ -298,7 +313,10 @@
       if (disposed || origin !== logRoute) return;
       await load(target.range, target.filter);
     } catch (caught) {
-      if (origin === logRoute) error = caught instanceof Error ? caught.message : String(caught);
+      if (origin === logRoute) {
+        if (scopeLoaded) notify({ tone: 'error', text: 'The log range could not be loaded. Try again or choose a shorter range.', key: 'load:logs' });
+        else error = caught instanceof Error ? caught.message : String(caught);
+      }
     }
   }
 
@@ -308,8 +326,8 @@
     filter = next;
     if (!keepSelected) selected = null;
     actionNote = '';
-    try { await page.setFilter(filter); if (!isActive(origin)) return; }
-    catch (caught) { if (isActive(origin)) error = caught instanceof Error ? caught.message : String(caught); }
+    try { await page.setFilter(filter); if (!isActive(origin)) return; resolve('filter:logs'); }
+    catch { if (isActive(origin)) notify({ tone: 'error', text: 'The log filter could not be applied. Try again or check the Logs page.', key: 'filter:logs' }); }
   }
 
   function narrow(next: LogFilter) {
@@ -411,7 +429,8 @@
           : until ? `Loaded up to ${shortTime(until, zone)}.` : result.message || `The range stopped: ${result.reason}.`;
       }
       await refreshCounts(origin);
-    } catch (caught) { if (isActive(origin)) error = caught instanceof Error ? caught.message : String(caught); }
+      resolve('continue:logs');
+    } catch { if (isActive(origin)) notify({ tone: 'error', text: 'More log rows could not be loaded. Try again or choose a shorter range.', key: 'continue:logs' }); }
     finally { if (isActive(origin)) { loading = false; sync(); } }
   }
 
@@ -474,7 +493,8 @@
       link.href = href; link.download = `nightagent-rows-${stamp}.${kind === 'csv' ? 'csv' : 'jsonl'}`; link.click();
       URL.revokeObjectURL(href);
       note = `${file.rows.toLocaleString('en-US')} ${file.rows === 1 ? 'row' : 'rows'} saved.`;
-    } catch (caught) { error = caught instanceof Error ? caught.message : String(caught); }
+      resolve('download:logs');
+    } catch { notify({ tone: 'error', text: 'The log rows could not be downloaded. Try again or check the Logs page.', key: 'download:logs' }); }
   }
 
   async function failedCommands(row: LogRow) {
@@ -656,8 +676,8 @@
 
   {#if info && !db.supported}<section class="panel mb-3 p-5"><h2 class="text-[15px] font-semibold">This browser cannot show the log</h2><p class="mt-1 text-muted">It has no WebAssembly or no web workers. NightAgent can still make files for you.</p><div class="mt-3 flex flex-wrap gap-2" data-log-downloads><a class="btn" download href={apiURL(`logs/download?format=jsonl&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1&ui=1`)}>The last 24 hours as JSON lines</a><a class="btn" download href={apiURL(`logs/download?format=text&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1&ui=1`)}>The last 24 hours as plain text</a>{#if lastRunID}<a class="btn" download href={apiURL(`logs/download?run=${encodeURIComponent(lastRunID)}`)}>Run {lastRunID} as ZIP</a>{/if}</div></section>{/if}
   <div data-area="banner" class="mb-3 space-y-2 [overflow-wrap:anywhere]" aria-live="polite">
-    {#if infoError}<p class="rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2 text-bad" role="alert">{infoError}</p>{/if}
-    {#if error}<p class="rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2 text-bad" role="alert">{error}</p>{/if}{#if note}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-warn/30 bg-warn/10 px-3 py-2 text-warn" role="status"><span>{note}</span>{#if pending}<button type="button" class="btn ml-auto" on:click={() => load(pending!.range, pending!.filter, true)}>Load</button>{:else if dbState.reason === 'stopped' || dbState.reason === 'cut'}<button type="button" class="btn ml-auto" on:click={() => continueRange('continue')}>Continue</button>{:else if dbState.reason === 'limit' && dbState.moreFrom}<button type="button" class="btn ml-auto" on:click={() => continueRange('from')}>Load from {shortTime(dbState.moreFrom, zone)}</button><button type="button" class="btn-quiet" on:click={focusShorterRange}>Choose a shorter range</button>{/if}</div>{/if}</div>
+    {#if infoError}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2" role="alert"><span class="text-bad">{infoError}</span><button type="button" class="btn ml-auto" on:click={readInfo}>Try again</button></div>{/if}
+    {#if error}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2" role="alert"><span class="text-bad">{error}</span><button type="button" class="btn ml-auto" on:click={() => initial(false)}>Try again</button></div>{/if}{#if note}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-warn/30 bg-warn/10 px-3 py-2 text-warn" role="status"><span>{note}</span>{#if pending}<button type="button" class="btn ml-auto" on:click={() => load(pending!.range, pending!.filter, true)}>Load</button>{:else if dbState.reason === 'stopped' || dbState.reason === 'cut'}<button type="button" class="btn ml-auto" on:click={() => continueRange('continue')}>Continue</button>{:else if dbState.reason === 'limit' && dbState.moreFrom}<button type="button" class="btn ml-auto" on:click={() => continueRange('from')}>Load from {shortTime(dbState.moreFrom, zone)}</button><button type="button" class="btn-quiet" on:click={focusShorterRange}>Choose a shorter range</button>{/if}</div>{/if}</div>
   </div>
   <div data-area="list" role="tabpanel" aria-labelledby="logs-tab-list" hidden={Boolean(info && !db.supported) || view !== 'list'} class="min-w-0 space-y-3 desk:flex desk:flex-1 desk:flex-col">
     {#if actionNote}<p data-log="said" class="text-[12px] text-muted" role="status" aria-live="polite">{actionNote}</p>{/if}

@@ -16,9 +16,16 @@
   let FlowCanvas: typeof import('./FlowCanvas.svelte').default | null = null;
   let loadError = '';
 
-  onMount(() => {
-    import('./FlowCanvas.svelte').then((module) => { FlowCanvas = module.default; }, (error) => { loadError = error instanceof Error ? error.message : String(error); });
-  });
+  async function loadCanvas() {
+    loadError = '';
+    try {
+      FlowCanvas = (await import('./FlowCanvas.svelte')).default;
+    } catch {
+      loadError = 'The chain graph could not load.';
+    }
+  }
+
+  onMount(() => { void loadCanvas(); });
 
   const statusWord = (state: ChainNode['state']) => state[0].toUpperCase() + state.slice(1);
   const dot = (state: ChainNode['state']) => ({
@@ -44,7 +51,10 @@
   {#if view === 'flow'}
     <div class="mt-3 hidden max-w-full overflow-x-auto tab:block" aria-label={`${label} flow canvas`}>
       {#if loadError}
-        <p class="p-4 text-bad" role="alert">The chain graph could not load: {loadError}</p>
+        <div class="p-4" role="alert">
+          <p class="text-bad">{loadError}</p>
+          <button type="button" class="btn mt-3" on:click={loadCanvas}>Try again</button>
+        </div>
       {:else if FlowCanvas}
         <svelte:component this={FlowCanvas} {label} {nodes} {edges} {lanes} {selectable} {wide} {onselect} />
       {:else}
