@@ -183,11 +183,13 @@ func polled(method string, parts []string, status int) bool {
 	}
 	switch {
 	case len(parts) == 2:
-		return parts[1] == "status" || parts[1] == "prompts" || parts[1] == "schedules" || parts[1] == "queue"
+		return parts[1] == "status" || parts[1] == "prompts" || parts[1] == "schedules" || parts[1] == "queue" || parts[1] == "sources"
 	case len(parts) == 3:
 		return parts[1] == "runs" && status == http.StatusOK || parts[1] == "queue" && parts[2] == "waiting"
 	case len(parts) == 4 && parts[1] == "schedules":
 		return parts[3] == "status" || parts[3] == "runs"
+	case len(parts) == 4 && parts[1] == "sources":
+		return parts[3] == "prompts"
 	}
 	return false
 }
@@ -227,15 +229,19 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 			return
 		}
 	}
-	if parts[0] == "schedules" { // These handlers take the engine lock only briefly.
+	if len(parts) > 0 && parts[0] == "sources" { // Source handlers perform their own bounded I/O.
+		e.sourcesAPI(w, r, parts[1:])
+		return
+	}
+	if len(parts) > 0 && parts[0] == "schedules" { // These handlers take the engine lock only briefly.
 		e.scheduleAPI(w, r, parts[1:])
 		return
 	}
-	if parts[0] == "history" { // These read the archive outside the engine lock.
+	if len(parts) > 0 && parts[0] == "history" { // These read the archive outside the engine lock.
 		e.historyAPI(w, r, parts[1:])
 		return
 	}
-	if parts[0] == "queue" { // Queue handlers take the engine lock only for state changes.
+	if len(parts) > 0 && parts[0] == "queue" { // Queue handlers take the engine lock only for state changes.
 		e.queueAPI(w, r, parts[1:])
 		return
 	}
@@ -257,6 +263,21 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(201)
 		respond(w, run)
+		return
+	case len(parts) == 4 && parts[0] == "runs" && parts[3] == "copy" && r.Method == "POST":
+		var input struct{}
+		if err := readScheduleBody(w, r, &input); err != nil {
+			respondError(w, r, err)
+			return
+		}
+		publish, err := e.copyNow(parts[1], parts[2], time.Now())
+		if err != nil {
+			respondError(w, r, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		respond(w, map[string]any{"publish": publish})
 		return
 	case len(parts) >= 3 && parts[0] == "runs" && r.Method == "POST":
 		run := e.getRun(parts[1])
@@ -283,30 +304,10 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		respond(w, run)
 		return
 	case key == "prompts" && r.Method == "GET":
-		list, err := scanPrompts(s, s.folder("inbox"))
-		if err != nil {
-			failedRequest(r, 500, err)
-			apiError(w, 500, err)
-			return
-		}
-		respond(w, list)
+		e.promptListAPI(w, r, s)
 		return
 	case key == "prompts/reorder" && r.Method == "POST":
-		var input struct{ First, Second string }
-		if err := readJSON(w, r, &input); err != nil {
-			apiError(w, 400, err)
-			return
-		}
-		if err := swapPrompts(s, input.First, input.Second); err != nil {
-			var wrong wrongInput
-			if !errors.As(err, &wrong) {
-				promptFailed(input.First, "reorder", err)
-			}
-			apiError(w, 409, err)
-			return
-		}
-		events.emit(promptReordered, where{}, fmt.Sprintf("The prompts %s and %s changed places", input.First, input.Second), fields{"first": input.First, "second": input.Second})
-		respond(w, map[string]bool{"ok": true})
+		e.promptReorderAPI(w, r, s)
 		return
 	case len(parts) == 2 && parts[0] == "prompts":
 		e.promptAPI(w, r, parts[1])

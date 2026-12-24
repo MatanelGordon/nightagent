@@ -468,7 +468,7 @@ func testQueueAPIImport(t *testing.T) {
 		if len(e.queue.Entries) != 0 {
 			t.Fatalf("invalid import changed queue: %+v", e.queue.Entries)
 		}
-		queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue/import", `{"source":"other"}`), http.StatusNotFound, "not_found")
+		queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue/import", `{"source":"other"}`), http.StatusConflict, "source_gone")
 	})
 }
 

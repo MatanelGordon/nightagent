@@ -19,6 +19,8 @@ import (
 // requests, settings, prompts and the connection tests. The schedules are in
 // recurring_events_test.go.
 
+var _ = registerEventLines("settings.file_missing warn path")
+
 var _ = addEventCases(
 	eventCase{event: "service.started", variant: "serve", cause: startServe},
 	eventCase{event: "service.started", variant: "run-now", cause: finishRunNow},
@@ -29,6 +31,7 @@ var _ = addEventCases(
 	eventCase{event: "service.failed", variant: "share_held", cause: failShareHeld},
 	eventCase{event: "service.failed", variant: "run_unreadable", cause: failRunUnreadable},
 	eventCase{event: "server.problem", cause: serverPanics},
+	eventCase{event: "settings.file_missing", cause: startWithoutSettingsFile},
 	eventCase{event: "schedule.unavailable", cause: recurringUnavailable},
 )
 
@@ -55,6 +58,27 @@ func startServe(t *testing.T, got *capturedEvents) {
 	}
 	cancel()
 	must(t, service.wait(t))
+}
+
+// startWithoutSettingsFile: a start on the defaults names the missing file once,
+// and a start with a file says nothing.
+func startWithoutSettingsFile(t *testing.T, got *capturedEvents) {
+	path := filepath.Join(t.TempDir(), "nightagent.yaml")
+	start := func() []record {
+		s, err := loadSettings(path)
+		must(t, err)
+		must(t, s.dirs())
+		idleEngine(t, s).started("", "started")
+		return got.named("settings.file_missing")
+	}
+	found := start()
+	if len(found) != 1 || found[0].Level != "warn" || !is(found[0], "path", path) || !strings.Contains(found[0].Message, path) || !strings.Contains(found[0].Message, "defaults") {
+		t.Fatalf("without a file: %+v", found)
+	}
+	write(t, path, "folders:\n  share: other\n")
+	if found = start(); len(found) != 1 {
+		t.Fatalf("with a file: %+v", found[1:])
+	}
 }
 
 // finishRunNow: run-now writes service.started without an address, and ends

@@ -9,8 +9,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"go.yaml.in/yaml/v4"
 )
 
 // The settings API: saving what the browser sent, and the settings.changed record.
@@ -33,7 +31,7 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 	stored := cloneConfig(e.pending.stored)
 	for section, keys := range input {
 		for key, v := range keys {
-			if s.env[section+"."+key] != "" || isSecretSetting(section, key) && v == "••••••••" {
+			if s.env[section+"."+key] != "" || isSecretSetting(section, key) && v == maskedSecret {
 				delete(keys, key)
 			}
 		}
@@ -48,7 +46,7 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 	}
 	_, supplied := input["folders"]["context"]
 	contextSet := e.pending.contextSet || supplied
-	next, err := effectiveWith(s.file, stored, contextSet)
+	next, err := effectiveWith(s.file, stored, contextSet, e.pending.storedSources)
 	if err != nil {
 		apiError(w, 400, err)
 		return
@@ -64,7 +62,7 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 			}
 		}
 	}
-	runtime, err := effectiveWith(s.file, active, contextSet)
+	runtime, err := effectiveWith(s.file, active, contextSet, e.pending.storedSources)
 	if err != nil {
 		apiError(w, 400, err)
 		return
@@ -74,9 +72,15 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 	if !contextSet {
 		delete(disk["folders"], "context")
 	}
-	b, err := yaml.Marshal(disk)
+	backup, existed, err := readSettingsBackup(s.file)
 	if err == nil {
-		err = atomic(s.file, b, 0600)
+		err = writeSettingsFile(s.file, disk, e.pending.storedSources)
+		if err == nil {
+			err = e.reopenSources(runtime)
+		}
+		if err != nil { // The old settings stay in use, so the file says them too.
+			err = errors.Join(err, restoreSettingsBackup(s.file, backup, existed))
+		}
 	}
 	if err != nil {
 		failedRequest(r, 500, err)
@@ -181,7 +185,7 @@ func settingsView(s *settings) map[string]any {
 	values := cloneConfig(s.values)
 	for _, key := range secretSettings {
 		if values[key[0]][key[1]] != "" {
-			values[key[0]][key[1]] = "••••••••"
+			values[key[0]][key[1]] = maskedSecret
 		}
 	}
 	return map[string]any{"values": values, "environment": s.env, "harness_presets": harnessPresets()}

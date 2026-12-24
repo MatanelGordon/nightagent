@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -37,10 +38,11 @@ type queuePostInput struct {
 }
 type queueCandidate struct {
 	name, from, source, file, chain, field string
-	historyFiles                           bool
+	historyFiles, detached                 bool
 	parents                                []string
 	raw                                    []byte
 	rerun                                  *rerunOf
+	files                                  source
 	waiting                                fs.FileInfo // the waiting file as it was read
 }
 type queueBuild struct {
@@ -128,32 +130,16 @@ func queueSetTag(w http.ResponseWriter, q *queueState) { w.Header().Set("ETag", 
 
 // Waiting prompts need only a size and count. Leave the digest for scheduling.
 func (e *engine) queueWaitingFiles(w http.ResponseWriter, r *http.Request, id string) (any, int, error) {
-	value, status, err := e.queueWaiting(w, r, id)
+	sourceID := r.URL.Query().Get("source")
+	items, err := e.waitingFiles(r.Context(), sourceID)
 	if err != nil {
-		return nil, status, err
+		return nil, 0, queueSourceError(err)
 	}
-	e.mu.Lock()
-	s := e.s
-	e.mu.Unlock()
-	type waiting struct {
-		queueWaitingView
-		Files      map[string]any `json:"files,omitempty"`
-		FilesIssue string         `json:"files_issue,omitempty"`
+	_, src, err := e.waitingSource(sourceID)
+	if err != nil {
+		return nil, 0, queueSourceError(err)
 	}
-	view := value.(map[string]any)
-	items := view["items"].([]queueWaitingView)
-	result := make([]waiting, len(items))
-	for i, item := range items {
-		result[i].queueWaitingView = item
-		_, m, err := filesList(filepath.Join(s.folder("inbox"), filesFolder(item.Name)), limitsOf(s))
-		if err != nil {
-			result[i].FilesIssue = oneLine(err.Error())
-		} else if m != nil {
-			result[i].Files = map[string]any{"count": m.Count, "bytes": m.Bytes}
-		}
-	}
-	view["items"] = result
-	return view, status, nil
+	return map[string]any{"source": canonicalWaitingSource(sourceID), "by_name": src.Config().ScheduleByName, "items": items}, 0, nil
 }
 
 func (e *engine) queueList(w http.ResponseWriter, _ *http.Request, _ string) (any, int, error) {
@@ -208,7 +194,7 @@ func validateQueueLinks(input queuePostInput) error {
 	}
 	return nil
 }
-func (e *engine) prepareQueuePost(input queuePostInput) ([]queueCandidate, error) {
+func (e *engine) prepareQueuePost(ctx context.Context, input queuePostInput) ([]queueCandidate, error) {
 	if err := validateQueueLinks(input); err != nil {
 		return nil, err
 	}
@@ -229,15 +215,30 @@ func (e *engine) prepareQueuePost(input queuePostInput) ([]queueCandidate, error
 		}
 		return []queueCandidate{candidate}, validateQueuePrompt(candidate)
 	case input.File != "":
-		raw, info, err := e.readWaitingPrompt(input.Source, input.File)
-		if err != nil {
+		if err := queueNameError(input.File); err != nil {
 			return nil, err
+		}
+		canonical := canonicalWaitingSource(input.Source)
+		var raw []byte
+		var waiting fs.FileInfo
+		var src source
+		var err error
+		if canonical == "" {
+			raw, waiting, err = e.readWaitingPrompt("", input.File)
+		} else {
+			_, src, err = e.waitingSource(canonical)
+			if err == nil {
+				raw, _, err = readSourceWaiting(ctx, src, input.File)
+			}
+		}
+		if err != nil {
+			return nil, queueSourceError(err)
 		}
 		name := input.Name
 		if name == "" {
 			name = input.File
 		}
-		candidate := queueCandidate{name: name, from: "source", source: input.Source, file: input.File, raw: raw, field: "file", waiting: info}
+		candidate := queueCandidate{name: name, from: "source", source: canonical, file: input.File, raw: raw, field: "file", files: src, waiting: waiting}
 		return []queueCandidate{candidate}, validateQueuePrompt(candidate)
 	case input.History != nil:
 		return e.prepareHistoryCandidate(input.Name, *input.History)
@@ -275,7 +276,7 @@ func (e *engine) prepareHistoryCandidate(name string, ref queueHistoryInput) ([]
 		name: name, from: "history", source: stepCopy.Source, file: stepCopy.sourceFile(), raw: raw, field: "history.content",
 		rerun: &rerunOf{Run: ref.Run, Step: ref.Step, Edited: edited},
 	}
-	candidate.historyFiles = stepCopy.Files != nil
+	candidate.historyFiles, candidate.detached = stepCopy.Files != nil, stepCopy.Detached
 	return []queueCandidate{candidate}, validateQueuePrompt(candidate)
 }
 func (e *engine) prepareHistoryCandidates(ref queueHistoryStepsInput) ([]queueCandidate, error) {
@@ -308,7 +309,7 @@ func (e *engine) prepareHistoryCandidates(ref queueHistoryStepsInput) ([]queueCa
 		}
 		copy := *st
 		candidate := queueCandidate{name: copy.sourceFile(), from: "history", source: copy.Source, file: copy.sourceFile(), chain: copy.Chain, field: "history_steps.steps", rerun: &rerunOf{Run: ref.Run, Step: name}}
-		candidate.historyFiles = copy.Files != nil
+		candidate.historyFiles, candidate.detached = copy.Files != nil, copy.Detached
 		for i, current := range r.Steps {
 			if current.Name == name {
 				candidate.parents = selectedParents(r, parents, i, selected)
@@ -416,7 +417,7 @@ func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candid
 }
 func newQueueAPIEntry(q *queueState, candidate queueCandidate, chain string, after []string) queueEntry {
 	return queueEntry{ID: newQueueEntryID(q), Name: candidate.name, Chain: chain, Title: promptTitle(candidate.raw), After: slices.Clone(after),
-		Digest: digest(candidate.raw), Bytes: int64(len(candidate.raw)), Added: time.Now().UTC(), From: candidate.from, Source: candidate.source, File: candidate.file, RerunOf: candidate.rerun}
+		Digest: digest(candidate.raw), Bytes: int64(len(candidate.raw)), Added: time.Now().UTC(), From: candidate.from, Source: candidate.source, File: candidate.file, RerunOf: candidate.rerun, Detached: candidate.detached}
 }
 func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any, int, error) {
 	var input queuePostInput
@@ -427,12 +428,13 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 	if err != nil {
 		return nil, 0, err
 	}
-	candidates, err := e.prepareQueuePost(input)
+	ran, end := e.scheduleWaiting()
+	defer end()
+	candidates, err := e.prepareQueuePost(r.Context(), input)
 	if err != nil {
 		return nil, 0, err
 	}
 	queueSourceRead()
-	defer e.queueStagingBegin()()
 	for {
 		e.mu.Lock()
 		if e.queueFault != nil {
@@ -446,6 +448,7 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 		}
 		revision, s := e.queue.Revision, e.s
 		build, buildErr := e.buildQueueAdditions(e.queue, input, candidates)
+		e.detachUnknownSources(build)
 		e.mu.Unlock()
 		if buildErr != nil {
 			return nil, 0, buildErr
@@ -453,6 +456,28 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 		staged := map[string]string{}
 		for i, entry := range build.entries {
 			candidate := candidates[i]
+			if candidate.files != nil {
+				var manifest *filesManifest
+				staged[entry.ID], manifest, err = queueStageSource(r.Context(), s, candidate, input.DryRun)
+				if err != nil {
+					removeQueueAPIStages(s, staged)
+					var issue *filesError
+					if errors.As(err, &issue) {
+						return nil, 0, invalidFiles(entry.File, entry.Source, err)
+					}
+					return nil, 0, queueSourceError(waitingSourceError(r.Context(), err))
+				}
+				if input.DryRun {
+					delete(staged, entry.ID)
+				}
+				build.entries[i].Files = manifest
+				for j := range build.next.Entries {
+					if build.next.Entries[j].ID == entry.ID {
+						build.next.Entries[j].Files = manifest
+					}
+				}
+				continue
+			}
 			var path string
 			switch {
 			case entry.From == "source":
@@ -504,11 +529,19 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 			}
 			continue
 		}
-		if err = waitingSourcesKept(s.folder("inbox"), candidates, build.entries, limitsOf(s)); err != nil {
+		err = waitingSourcesKept(s.folder("inbox"), candidates, build.entries, limitsOf(s))
+		for i := 0; err == nil && i < len(candidates); i++ {
+			err = e.queueSourceKept(candidates[i].files)
+			if err == nil && candidates[i].from == "source" && ran(candidates[i].source, candidates[i].file, digest(candidates[i].raw)) {
+				err = errJustRan
+			}
+		}
+		if err != nil {
 			e.mu.Unlock()
 			removeQueueAPIStages(s, staged)
 			return nil, 0, err
 		}
+		e.detachUnknownSources(build)
 		err = e.queueCommit(build.next, staged)
 		q := cloneQueue(e.queue)
 		e.mu.Unlock()
@@ -520,6 +553,7 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 		return queueAddAnswer(s, q, build.entries), http.StatusCreated, nil
 	}
 }
+
 func queueAddAnswer(s *settings, q *queueState, entries []queueEntry) map[string]any {
 	answer := map[string]any{"queue": queueView(s, q)}
 	views := make([]queueEntryView, 0, len(entries))
@@ -752,26 +786,4 @@ func (e *engine) queueDelete(w http.ResponseWriter, r *http.Request, id string) 
 	}
 	queueSetTag(w, q)
 	return queueView(s, q), 0, nil
-}
-func (e *engine) queueImportAPI(w http.ResponseWriter, r *http.Request, _ string) (any, int, error) {
-	var input struct {
-		Source string `json:"source"`
-	}
-	if err := readScheduleBody(w, r, &input); err != nil {
-		return nil, 0, err
-	}
-	added, _, err := e.queueImport(input.Source, "import", "api", time.Now())
-	if err != nil {
-		return nil, 0, err
-	}
-	e.mu.Lock()
-	q, s := cloneQueue(e.queue), e.s
-	e.mu.Unlock()
-	views := make([]queueEntryView, 0, len(added))
-	for _, entry := range added {
-		view, _ := queueEntryViewOf(s, q, entry.ID)
-		views = append(views, view)
-	}
-	queueSetTag(w, q)
-	return map[string]any{"entries": views, "queue": queueView(s, q)}, 0, nil
 }

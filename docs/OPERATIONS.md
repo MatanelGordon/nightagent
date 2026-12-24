@@ -26,7 +26,13 @@ make build
 
 `make ui` uses Vite to write the Svelte 5 and Tailwind CSS v4 app to `web/dist`; `make build` rebuilds it and embeds those files in the Go program. Copying or editing `web/src` beside an already-built program cannot change the served UI.
 
+### Rebuild the VM
+
+Settings, sources and keys are in `/opt/nightagent/config` and nowhere else. They survive a restart and a new installation, but not a new disk, unless that folder is on private storage that survives. [Keep your sources when the VM is rebuilt](SOURCES.md#keep-your-sources-when-the-vm-is-rebuilt) has the steps, including the one that stops the service from starting on an empty folder. The installer keeps the settings of such a folder. If they belong to a number that has no account on the new VM, it gives that number's files to the service account and says so.
+
 ### Go back to an earlier release
+
+Releases before sources refuse a settings file with `sources`. [Migration](MIGRATION.md#go-back-to-a-release-without-sources) says what to do with it, and with queued prompts and waiting copies, before you go back.
 
 Releases before history, such as 0.2.0, refuse a settings file with the section `history`, and saving from Settings writes it. Before you go back, remove that section from the YAML file and `NIGHTAGENT_HISTORY_KEEP_DAYS` from `nightagent.env`. Those releases read the new `run.json` files and ignore `trigger`, `archive`, `source`, `file` and `rerun_of`. They do not know that the copies of a run were removed: **Retry** and **Rerun** of such a run first delete the answers and reports of the steps they queue again, and only then fail, because the copy is gone. Do not use them on a run whose `run.json` has `archive`, unless you have put its `archive/<run>/` back from a backup first. `results/.history-since` can stay: when you update again, older runs keep their copies from the first time, not from the new start.
 
@@ -148,7 +154,7 @@ Run `doctor` as the same user and with the same environment as the service to te
 | The harness fails at once | Run `doctor` to see the exact commands, then run one by hand as the service account. Check that flags in `harness.extra_args` belong to this harness. |
 | Session resume fails | Inspect the captured session ID, the harness's data directory, provider environment and working folder. Restore the same service home when moving a run. |
 | NightAgent restarted | `service.started` in the log says how the stop before it went: `clean`, `failed` or `unclean`. The record before it says why. The scheduler recovers previously running steps, writes `run.recovered`, and resumes the saved session if possible. |
-| Last night's run never started | Look for `schedule.triggered`, `run.nothing_to_start`, `run.not_started` or `schedule.missed` in the log around the start time. `schedule.missed` means NightAgent was not running then. |
+| Last night's run never started | Look for `schedule.triggered`, `run.nothing_to_start`, `run.not_started` or `schedule.missed` in the log around the start time. `schedule.missed` means NightAgent was not running then, or stopped while the run waited to start. |
 | Report stays queued | Look for `report.failed` in the log: it has the status and message of the model server and when the report is tried again. Test the vLLM connection from Settings. The run continues independently. |
 | The log folder has no new files | The share is full, read-only or gone. The Logs page shows a yellow line with the reason, and the journal has `log.write_failed`. The runs go on, and `log.write_resumed` says how many records are only in the journal once the folder can be written again. |
 | The Logs page says "This browser cannot show the log" | The browser has no WebAssembly or no web workers. Use a current Chrome, Edge, Firefox or Safari. Until then the page offers the last 24 hours and, when one exists, the newest run as files. |
