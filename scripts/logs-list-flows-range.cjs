@@ -23,7 +23,7 @@ async function rangeFlow(t, width, run) {
   const from = page.getByLabel('Start', {exact: true});
   const to = page.getByLabel('End', {exact: true});
   assert.equal(await preset.inputValue(), 'day');
-  let asked = lastRange(page);
+  let asked;
   assert.deepEqual([await from.count(), await to.count()], [0, 0], 'preset dates are shown before Custom is chosen');
   await page.locator('summary[aria-label="Time zone"]').click();
   const displayZone = await page.getByRole('combobox', {name: 'Time zone'}).inputValue();
