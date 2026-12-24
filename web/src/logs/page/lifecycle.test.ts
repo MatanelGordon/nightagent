@@ -86,6 +86,91 @@ describe('Logs page lifecycle', () => {
     view.unmount();
   });
 
+  it('resumes one follow loop when turned off and on during a read', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(Date.parse('2026-12-24T12:00:00Z'));
+    const db = database([]);
+    Object.assign(db.state, {
+      range: { from: Date.now() - 3_600_000, to: Date.now(), app: true, ui: true, allSteps: true, steps: [], preset: 'hour', zone: 'UTC' }
+    });
+    const page = hooks(db);
+    let finish!: (result: { rows: number; damaged: number; reason: null }) => void;
+    const firstPoll = new Promise<{ rows: number; damaged: number; reason: null }>((resolve) => { finish = resolve; });
+    vi.mocked(page.more)
+      .mockReturnValueOnce(firstPoll)
+      .mockResolvedValue({ rows: 0, damaged: 0, reason: null });
+    window.history.replaceState(null, '', '#logs');
+    const view = render(LogsPage, {
+      engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
+    });
+    const follow = await screen.findByRole('button', { name: 'Follow' });
+    await fireEvent.click(follow);
+    await fireEvent.click(follow);
+    await fireEvent.click(follow);
+
+    expect(follow).toHaveAttribute('aria-pressed', 'true');
+    expect(page.more).toHaveBeenCalledOnce();
+    finish({ rows: 0, damaged: 0, reason: null });
+    await firstPoll;
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(page.more).toHaveBeenCalledTimes(4);
+    view.unmount();
+  });
+
+  it('does not continue Follow when turned off during a read', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(Date.parse('2026-12-24T12:00:00Z'));
+    const db = database([]);
+    Object.assign(db.state, {
+      range: { from: Date.now() - 3_600_000, to: Date.now(), app: true, ui: true, allSteps: true, steps: [], preset: 'hour', zone: 'UTC' }
+    });
+    const page = hooks(db);
+    let finish!: (result: { rows: number; damaged: number; reason: null }) => void;
+    const firstPoll = new Promise<{ rows: number; damaged: number; reason: null }>((resolve) => { finish = resolve; });
+    vi.mocked(page.more).mockReturnValueOnce(firstPoll);
+    window.history.replaceState(null, '', '#logs');
+    const view = render(LogsPage, {
+      engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
+    });
+    const follow = await screen.findByRole('button', { name: 'Follow' });
+    await fireEvent.click(follow);
+    await fireEvent.click(follow);
+
+    finish({ rows: 0, damaged: 0, reason: null });
+    await firstPoll;
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(follow).toHaveAttribute('aria-pressed', 'false');
+    expect(page.more).toHaveBeenCalledOnce();
+    view.unmount();
+  });
+
+  it('keeps one Follow timer while the page is hidden', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(Date.parse('2026-12-24T12:00:00Z'));
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const db = database([]);
+    Object.assign(db.state, {
+      range: { from: Date.now() - 3_600_000, to: Date.now(), app: true, ui: true, allSteps: true, steps: [], preset: 'hour', zone: 'UTC' }
+    });
+    const page = hooks(db);
+    vi.mocked(page.more).mockResolvedValue({ rows: 0, damaged: 0, reason: null });
+    window.history.replaceState(null, '', '#logs');
+    const view = render(LogsPage, {
+      engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
+    });
+    const follow = await screen.findByRole('button', { name: 'Follow' });
+    await fireEvent.click(follow);
+    await fireEvent.click(follow);
+    await fireEvent.click(follow);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(page.more).not.toHaveBeenCalled();
+
+    hidden.mockReturnValue(false);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(page.more).toHaveBeenCalledTimes(3);
+    view.unmount();
+  });
+
   it('releases Follow when a changed preset can no longer follow', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(Date.parse('2026-12-24T12:00:00Z'));

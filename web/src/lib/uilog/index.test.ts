@@ -189,4 +189,52 @@ describe('UI log', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher.mock.calls[0][1]).toMatchObject({ method: 'POST', keepalive: true });
   });
+
+  it('flushes every queued entry on pagehide without repeating the in-flight batch', async () => {
+    let release!: (response: Response) => void;
+    fetcher.mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve; }));
+    for (let index = 0; index < 75; index += 1) logUI({ event: 'ui.notice', message: `leaving ${index}` });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new PageTransitionEvent('pagehide'));
+
+    expect(fetcher).toHaveBeenCalledTimes(4);
+    const batches = fetcher.mock.calls.map((call) => ({
+      entries: (JSON.parse(String(call[1]?.body)) as { entries: Record<string, unknown>[] }).entries,
+      keepalive: call[1]?.keepalive
+    }));
+    expect(batches.map(({ entries }) => entries.length)).toEqual([20, 20, 20, 15]);
+    expect(batches.slice(1).every(({ keepalive }) => keepalive === true)).toBe(true);
+    expect(batches.flatMap(({ entries }) => entries).map((entry) => entry.message)).toEqual(
+      Array.from({ length: 75 }, (_, index) => `leaving ${index}`)
+    );
+    release(new Response(null, { status: 204 }));
+    await Promise.resolve();
+  });
+
+  it('keeps pagehide requests under the shared keepalive budget and sends the oldest entries first', () => {
+    fetcher.mockImplementationOnce(() => new Promise<Response>(() => undefined));
+    for (let index = 0; index < 240; index += 1) {
+      logUI({ event: 'ui.error', message: `wide ${index}`, detail: 'x'.repeat(1000) });
+    }
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new PageTransitionEvent('pagehide'));
+
+    const keepalive = fetcher.mock.calls.slice(1);
+    const bodies = keepalive.map((call) => String(call[1]?.body));
+    const messages = bodies.flatMap((body) =>
+      (JSON.parse(body) as { entries: Record<string, unknown>[] }).entries.map((entry) => entry.message)
+    );
+    expect(keepalive.length).toBeLessThan(30);
+    expect(keepalive.length).toBeGreaterThan(1);
+    expect(keepalive.every((call) => call[1]?.keepalive === true)).toBe(true);
+    expect(keepalive.every((call) =>
+      (JSON.parse(String(call[1]?.body)) as { entries: Record<string, unknown>[] }).entries.length <= 20
+    )).toBe(true);
+    expect(bodies.reduce((bytes, body) => bytes + new TextEncoder().encode(body).byteLength, 0)).toBeLessThan(64 * 1024);
+    expect(messages).toEqual(Array.from({ length: messages.length }, (_, index) => `wide ${index + 20}`));
+    expect(messages.length).toBeGreaterThan(20);
+    expect(messages.length).toBeLessThan(200);
+  });
 });
