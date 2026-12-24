@@ -12,11 +12,11 @@
   export let onchange: (choice: RunChoice) => void = () => undefined;
 
   $: choices = [
-    ...(rerun ? [{
+    {
       value: 'immediate' as const,
       label: 'Run immediately',
       explanation: activeRun ? `Starts as soon as run ${activeRun} finishes.` : 'Starts now as its own run.'
-    }] : []),
+    },
     {
       value: 'schedule' as const,
       label: 'Next nightly run',
@@ -25,7 +25,7 @@
     {
       value: 'wait' as const,
       label: 'Keep it waiting',
-      explanation: waitExplanation || (rerun ? 'Puts the kept copy back as a waiting file.' : 'Stays as a waiting file until you schedule it.')
+      explanation: waitExplanation || (rerun ? 'Puts the kept copy back as a waiting file.' : 'Saves it in the Inbox until you schedule it.')
     }
   ];
 </script>

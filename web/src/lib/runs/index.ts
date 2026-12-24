@@ -6,6 +6,9 @@ export type StartState = { ok: boolean; code?: string };
 export type RerunInput =
   | { history: { run: string; step: string; content?: string } }
   | { history_steps: { run: string; steps: string[] } };
+export type RunInput = RerunInput
+  | { name: string; content: string }
+  | { source: string; file: string; name?: string };
 
 const startText: Record<string, string> = {
   nothing_scheduled: 'Nothing is scheduled. Add a prompt first.',
@@ -22,7 +25,7 @@ export function startNow(fetcher?: Fetcher): Promise<Run> {
   return requestJSON<Run>('runs', { method: 'POST', body: {}, fetcher });
 }
 
-export function runImmediately(input: RerunInput, fetcher?: Fetcher): Promise<Run & { behind?: string }> {
+export function runImmediately(input: RunInput, fetcher?: Fetcher): Promise<Run & { behind?: string }> {
   return requestJSON<Run & { behind?: string }>('runs', { method: 'POST', body: input, fetcher });
 }
 

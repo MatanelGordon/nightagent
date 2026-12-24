@@ -165,7 +165,9 @@ async function main() {
     await heading('Add a prompt').waitFor();
     await page.getByRole('button', {name: 'Cancel'}).click();
     await page.getByRole('tab', {name: /Waiting/}).click();
-    await page.getByText(/Files here run by their names at each start/).waitFor();
+    await page
+      .getByText('Files here run by their names at each start (Settings › Schedule).')
+      .waitFor();
     await page.getByRole('button', {name: 'Edit 1a-budget.md'}).click();
     await waitForValue(page.getByLabel('Working folder'), '/home/night/work');
     await page.getByRole('button', {name: 'Preview'}).click();
@@ -177,7 +179,7 @@ async function main() {
     const prompt = page.getByLabel('Prompt text');
     await prompt.fill('# Budget\n\nA draft that survives refresh.');
     await prompt.focus();
-    await writeFile(path.join(inbox, '1c-dropped.md'), 'Dropped from the share.');
+    await writeFile(path.join(inbox, '1c-dropped.md'), 'Dropped into the Inbox.');
     await page.getByRole('button', {name: 'Edit 1c-dropped.md'}).waitFor({timeout: 10000});
     assert.equal(await prompt.inputValue(), '# Budget\n\nA draft that survives refresh.');
     assert.ok(
