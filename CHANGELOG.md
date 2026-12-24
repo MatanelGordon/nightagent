@@ -5,6 +5,7 @@
 - Add prompt sources: prompts can wait in more shared folders and in S3-compatible storage, beside the built-in inbox. Schedule them, or let a source be collected by name at every start. NightAgent can copy each step's answer, files and report back to the source. See [Prompt sources](docs/SOURCES.md) and [S3 sources](docs/SOURCES-S3.md).
 - `/api/sources` adds, tests, orders, turns off and removes sources, and says whether each one worked when it was last used. A new or changed connection must pass its test before it can be saved, and a stored key is never sent to a new address.
 - Copies of answers retry on their own, and a request can ask for a copy at once. They wait while their source is off. When you remove a source, you choose whether its queued prompts still run.
+- The installer gives a kept configuration folder to the service account when the account that owned it does not exist on this machine, as on a rebuilt VM. Starting without a settings file now logs the warning `settings.file_missing`.
 - Sources and their keys are only in `nightagent.yaml`. [Keep your sources when the VM is rebuilt](docs/SOURCES.md#keep-your-sources-when-the-vm-is-rebuilt) has the steps for systemd and Docker.
 - **Before you go back to a release without sources**, remove `sources` from `nightagent.yaml` and the `NIGHTAGENT_SOURCE_*` variables, see [Migration](docs/MIGRATION.md#go-back-to-a-release-without-sources).
 - Building from source needs Go 1.25 or newer.

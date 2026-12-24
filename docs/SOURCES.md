@@ -248,32 +248,23 @@ the disk that was lost.
    already runs, stop the service, copy the old folder to the new storage with
    `sudo cp -a`, and mount the storage over it.
 
-2. Create the service account, and compare its number with the owner of the
-   folder. A new VM can give the account another number than the old one had.
-   Skip this step if the service runs as an account of your own (`--user`), but
-   make sure that account has the same number as before.
+2. A new VM can give the service account another number than the old one had.
+   The installer in step 4 handles that: when the settings belong to a number
+   that has no account on this VM, it gives that number's files in the folder
+   to the service account and prints a line that says so. Files of other owners
+   stay as they are. Two cases need you:
 
-   ```sh
-   id nightagent || sudo useradd -r -U -d /var/lib/nightagent -m -s /sbin/nologin nightagent
-   stat -c %u /opt/nightagent/config
-   id -u nightagent
-   ```
-
-   If the folder has files from an earlier VM and the numbers differ, give
-   them to the new account. Replace `OLD_NUMBER` with what `stat` printed.
-   Files of other owners stay as they are:
-
-   ```sh
-   sudo chown -R --from=OLD_NUMBER nightagent /opt/nightagent/config
-   ```
-
-   Do this yourself: when the old number has no account on the new VM, the
-   installer cannot do it. On a network folder that does not let root change
-   owners, do it on the file server, or give the account a fixed number.
+   - If `stat -c %U /opt/nightagent/config` prints an account that is not the
+     service's, the old number is taken on this VM. The first installation
+     moves its files too, without a line about it. Check that nothing in the
+     folder is really that account's.
+   - On a network folder that does not let root change owners, change them on
+     the file server, or give the account a fixed number.
 
 3. Stop the service from ever starting on an empty folder. NightAgent treats a
    missing `nightagent.yaml` as "use the defaults", so without the mount it
-   would run with no sources. Write
+   would run with no sources, and only the warning `settings.file_missing` in
+   the log would say so. Write
    `/etc/systemd/system/nightagent.service.d/config-mount.conf`:
 
    ```ini
@@ -361,8 +352,8 @@ its secret store:
    NIGHTAGENT_SOURCE_LAB_MINIO_SECRET_ACCESS_KEY=replace-me
    ```
 
-3. Create the account as in step 2 above. Give it the folder with mode 0750 and
-   both files with mode 0600, then run `install.sh`, which keeps them.
+3. Set mode 0750 on the folder and 0600 on both files, then run `install.sh` as
+   root. It keeps them, and gives files of root to the service account.
 
 In Docker, NightAgent does not read `nightagent.env`. Set the same variables
 under `environment:` in `docker-compose.yml`, with the values in `.env`.

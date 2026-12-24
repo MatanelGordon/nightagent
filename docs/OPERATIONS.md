@@ -12,7 +12,7 @@ To move an installed 0.1.1 to this release, follow [Migration](MIGRATION.md), or
 
 ### Rebuild the VM
 
-Settings, sources and keys are in `/opt/nightagent/config` and nowhere else. They survive a restart and a new installation, but not a new disk, unless that folder is on private storage that survives. [Keep your sources when the VM is rebuilt](SOURCES.md#keep-your-sources-when-the-vm-is-rebuilt) has the steps, including the one that stops the service from starting on an empty folder.
+Settings, sources and keys are in `/opt/nightagent/config` and nowhere else. They survive a restart and a new installation, but not a new disk, unless that folder is on private storage that survives. [Keep your sources when the VM is rebuilt](SOURCES.md#keep-your-sources-when-the-vm-is-rebuilt) has the steps, including the one that stops the service from starting on an empty folder. The installer keeps the settings of such a folder. If they belong to a number that has no account on the new VM, it gives that number's files to the service account and says so.
 
 ### Go back to an earlier release
 
