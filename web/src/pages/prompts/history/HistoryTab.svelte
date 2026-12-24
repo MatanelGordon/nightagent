@@ -6,7 +6,7 @@
   // onschedule: opens Add a prompt at step 2 with these kept copies as the file
   // (scheduling S13; several steps go to history_steps).
   import { onMount } from 'svelte';
-  import { canonicalSource, sourceLabel } from '../../../lib/queue';
+  import { storedSource, sourceLabel } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
   import Button from '../../../lib/ui/Button.svelte';
   import Empty from '../../../lib/ui/Empty.svelte';
@@ -22,7 +22,7 @@
   export let params: Record<string, string> = {};
   export let onschedule: (pick: { run: string; steps: string[]; content?: string }) => void = () => {};
 
-  // sources is empty when only the share is configured: Put back then always means the inbox.
+  // sources is empty when only the share is configured, and also when the sources could not be read.
   export let sources: Source[] = [];
 
   let items: HistoryEntry[] = [];
@@ -49,12 +49,12 @@
   let rename = '';
   let retryInShare = false;
   let sourceFilter: string | null = null;
-  let toast: { names: string[]; source: string } | null = null;
+  let toast: { names: string[]; source: string }[] | null = null;
   // runFilter: #prompts/history/<run> lists only that run (Choose… under Run again). A details
   // route (run and step) keeps the filter it was opened from.
   let runFilter = '';
 
-  $: sourceOf = (entry: HistoryEntry) => canonicalSource(entry.source, sources);
+  $: sourceOf = (entry: Pick<HistoryEntry, 'source'>) => storedSource(entry.source);
   $: itemSources = sources.length ? [...new Set(items.map(sourceOf))] : [];
   $: if (sourceFilter !== null && !itemSources.includes(sourceFilter)) sourceFilter = null;
   $: shown = sourceFilter === null ? items : items.filter((entry) => sourceOf(entry) === sourceFilter);
@@ -165,7 +165,7 @@
     onschedule({ run: refs[0].run, steps: refs.map((ref) => ref.step), ...(content !== undefined ? { content } : {}) });
   }
 
-  async function putBack(refs: HistoryRef[], onConflict: 'fail' | 'rename' = 'fail', inShare = !sources.length) {
+  async function putBack(refs: HistoryRef[], onConflict: 'fail' | 'rename' = 'fail', inShare = false) {
     if (!refs.length) return;
     busy = true;
     actionProblem = null;
@@ -177,7 +177,12 @@
       if (result.items.length) {
         const completed = new Set(result.items.map(historyKey));
         selected = new Set([...selected].filter((key) => !completed.has(key)));
-        toast = { names: result.items.map((item) => item.name || item.step), source: canonicalSource(result.items[0].source, sources) };
+        const places = new Map<string, string[]>();
+        for (const item of result.items) {
+          const place = storedSource(item.source);
+          places.set(place, [...places.get(place) ?? [], item.name || item.step]);
+        }
+        toast = [...places].map(([source, names]) => ({ source, names }));
       }
       if (result.failed) {
         const retry = refs[result.failed.index];
@@ -188,6 +193,10 @@
       actionProblem = await historyProblem(reason);
     } finally { busy = false; }
   }
+
+  // A prompt goes back to its own source. Only when that one cannot take it, the person may choose the share.
+  $: shareHelps = !retryInShare && (actionProblem?.code === 'source_gone' || actionProblem?.code === 'source_unavailable'
+    && retryRefs.some((ref) => sourceOf(items.find((item) => historyKey(item) === historyKey(ref)) ?? detail ?? { source: '' }) !== ''));
 
   function retryInInbox() {
     void putBack(retryRefs, 'fail', true);
@@ -236,8 +245,8 @@
           <Button label="Try this name" disabled={!rename || busy} onclick={() => putBack(retryRefs, 'fail', retryInShare)} />
           {#if actionProblem.code === 'name_taken' || actionProblem.code === 'position_taken'}<Button label="Add as a new chain" disabled={busy} onclick={() => putBack(retryRefs, 'rename', retryInShare)} />{/if}
         </div>
-      {:else if actionProblem.code === 'source_gone' || (sources.length && !retryInShare && actionProblem.code === 'source_unavailable')}
-        <Button label={sources.length ? 'Put it in the share instead' : 'Put it in the inbox'} disabled={busy} onclick={retryInInbox} />
+      {:else if shareHelps}
+        <Button label={retryRefs.length > 1 ? 'Put them in the share instead' : 'Put it in the share instead'} disabled={busy} onclick={retryInInbox} />
       {/if}
     </div>
   {/if}
@@ -286,7 +295,7 @@
 {#if toast}
   <div class="float fixed right-4 top-16 z-50 flex max-w-[min(380px,calc(100vw-2rem))] items-center gap-3 px-3 py-2" role="status" aria-label="Put back complete">
     <i class="dot bg-ok" aria-hidden="true"></i>
-    <p class="min-w-0 flex-1"><span class="font-mono">{toast.names.join(', ')}</span> {toast.names.length === 1 ? 'is' : 'are'} waiting{sources.length ? ` in ${sourceLabel(toast.source, sources)}` : ''}. <a class="text-accent hover:underline" href={sources.length ? `#prompts/waiting${toast.source ? `/${encodeURIComponent(toast.source)}` : ''}` : '#prompts'}>Open waiting prompts</a></p>
+<div class="min-w-0 flex-1 space-y-1">{#each toast as { names, source } (source)}<p><span class="font-mono">{names.join(', ')}</span> {names.length === 1 ? 'is' : 'are'} waiting{sources.length || source ? ` in ${sourceLabel(source, sources)}` : ''}. <a class="text-accent hover:underline" href={sources.length || source ? `#prompts/waiting${source ? `/${encodeURIComponent(source)}` : ''}` : '#prompts'}>{toast.length > 1 ? `Open ${sourceLabel(source, sources)}` : 'Open waiting prompts'}</a></p>{/each}</div>
     <button class="btn-icon" type="button" aria-label="Dismiss message" on:click={() => toast = null}><Icon name="x" /></button>
   </div>
 {/if}

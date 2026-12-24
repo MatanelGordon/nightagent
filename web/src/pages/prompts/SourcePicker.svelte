@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { canonicalSource, sourceLabel, usableSources } from '../../lib/queue';
+  import { storedSource, sourceLabel, usableSources } from '../../lib/queue';
   import type { Source } from '../../lib/sources';
 
   export let sources: Source[];
@@ -12,7 +12,7 @@
 
 <div class="flex min-w-0 flex-wrap gap-1.5" role="group" aria-label="Source">
   {#each usableSources(sources) as source (source.id)}
-    {@const id = canonicalSource(source.id, sources)}
+    {@const id = storedSource(source.id)}
     {@const count = (id === value ? shownCount : undefined) ?? source.status.waiting}
     <button type="button" class="chip max-w-full" aria-pressed={id === value} on:click={() => { if (id !== value) onpick(id); }}>
       <span class="min-w-0 truncate">{sourceLabel(id, sources)}</span>

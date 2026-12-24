@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import goConfig from '../../../../config.go?raw';
 import { helpFor, keysFor, labelFor, sections } from './metadata';
+import { goBack, visit } from '../../lib/ui/test-history';
 import SettingsPage from './SettingsPage.svelte';
 
 const values = {
@@ -130,17 +131,18 @@ describe('SettingsPage', () => {
 
   it('asks before the Back button drops unsaved settings', async () => {
     const user = userEvent.setup();
-    window.location.hash = '#settings';
+    await visit('#logs', '#runs', '#settings');
     render(SettingsPage);
     await user.type(await screen.findByRole('textbox', { name: 'Start' }), '0');
-    window.history.replaceState(window.history.state, '', '#runs');
-    window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL: 'http://localhost/#settings', newURL: 'http://localhost/#runs' }));
+    await goBack();
     expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved settings?' })).toBeVisible();
     expect(window.location.hash).toBe('#settings');
     expect(screen.getByRole('textbox', { name: 'Start' })).toHaveValue('22:300');
     await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
     await waitFor(() => expect(window.location.hash).toBe('#runs'));
     expect(screen.queryByRole('alertdialog')).toBeNull();
+    await goBack();
+    expect(window.location.hash).toBe('#logs');
   });
 
   it('has a place for every setting of the service', () => {

@@ -1,4 +1,4 @@
-import { canonicalSource, type QueueState } from '../../lib/queue';
+import { sourcePlace, storedSource, type QueueState } from '../../lib/queue';
 import { SOURCE_SECRET_MASK, type Source, type SourceDraft, type SourceHealth, type SourceKind, type SourceList } from '../../lib/sources';
 
 export function clone<T>(value: T): T {
@@ -80,8 +80,21 @@ export function refusedField(message: string, draft: SourceDraft, kind: SourceKi
   return key && labels[key] ? { [key]: `${labels[key]} ${rest}`.replace(/\.?$/, '.') } : {};
 }
 
+// changeNote says what somebody else changed about a source, or that it is another one now under the same ID.
+export function changeNote(before: Source, after: Source, list: SourceList): string {
+  const fields = [...new Set([before.kind, after.kind])].flatMap((name) => list.kinds.find((item) => item.name === name)?.fields ?? []);
+  const labels = [
+    ...([['name', 'Name'], ['kind', 'Kind'], ['enabled', 'On'], ['schedule_by_name', 'By name'], ['snapshot', 'After a start'], ['read_only', 'Read only'], ['timeout', 'Time limit']] as const)
+      .filter(([key]) => !same(before[key], after[key])).map(([, label]) => label),
+    ...fields.filter((field) => !same(before.fields[field.key], after.fields[field.key])).map((field) => field.label)
+  ];
+  if (!labels.length) return `${after.name} itself is as before.`;
+  const place = sourcePlace(after, 'inbox');
+  return `${before.name} is now ${after.name}${place ? ` at ${place}` : ''}, ${after.enabled ? 'on' : 'off'}. Different: ${[...new Set(labels)].join(', ')}.`;
+}
+
 export const queuedFrom = (queue: QueueState, source: Source): string[] =>
-  queue.entries.filter((entry) => canonicalSource(entry.source) === canonicalSource(source.id)).map((entry) => entry.name);
+  queue.entries.filter((entry) => storedSource(entry.source) === storedSource(source.id)).map((entry) => entry.name);
 
 export function problemText(reason: unknown): string {
   return (reason instanceof Error ? reason.message : String(reason)).replace(/\.\s*$/, '');

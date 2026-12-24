@@ -65,7 +65,7 @@ describe('the list of sources', () => {
     const byName = await screen.findByRole('switch', { name: 'Run files of Team by name' });
     server.state.etag = 'two';
     await user.click(byName);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: the sources changed elsewhere. The list was read again; try once more.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: the sources changed elsewhere. Team itself is as before. The list was read again; look again, then try once more.');
     await user.click(screen.getByRole('switch', { name: 'Run files of Team by name' }));
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Run files of Team by name' })).toHaveAttribute('aria-checked', 'true'));
     expect(screen.queryByRole('alert')).toBeNull();
@@ -134,6 +134,58 @@ describe('switching a source off', () => {
     render(SourcesSettings);
     await user.click(await screen.findByRole('switch', { name: 'Team on' }));
     expect(await screen.findByRole('alertdialog', { name: 'Switch off Team?' })).toHaveTextContent(/queue could not be read.*still run/i);
+  });
+});
+
+describe('another source under the same ID', () => {
+  const other = { ...team, name: 'Depot', fields: { ...team.fields, path: '/mnt/depot' } };
+  const replaced = () => { server.state.etag = 'two'; server.state.items = [share, other, lab]; };
+
+  it('is not removed before the question was asked for it', async () => {
+    server.state.queue.entries = queued('team', '1a-team.md');
+    render(SourcesSettings);
+    const dialog = await openRemoval();
+    await user.click(await within(dialog).findByRole('radio', { name: /Take them out/ }));
+    replaced();
+    server.state.queue = { revision: 'q2', entries: queued('team', '1a-depot.md') };
+    await user.click(within(dialog).getByRole('button', { name: 'Remove source' }));
+    const now = await screen.findByRole('alertdialog', { name: 'Remove Depot?' });
+    expect(within(now).getByRole('alert')).toHaveTextContent('Team is now Depot at /mnt/depot/inbox, on. Different: Name, Folder. Look again, then confirm.');
+    expect(await within(now).findByText('1a-depot.md')).toBeVisible();
+    expect(within(now).queryByText('1a-team.md')).toBeNull();
+    expect(within(now).getByRole('radio', { name: /Let them run/ })).toBeChecked();
+    expect(server.state.items).toContain(other);
+    await user.click(within(now).getByRole('button', { name: 'Remove source' }));
+    expect(await screen.findByText('Depot was removed. 1 queued prompt will still run.')).toBeVisible();
+  });
+
+  it('is not switched off before the question was asked for it', async () => {
+    server.state.queue.entries = queued('team', '1a-team.md');
+    render(SourcesSettings);
+    await user.click(await screen.findByRole('switch', { name: 'Team on' }));
+    await screen.findByRole('alertdialog', { name: 'Switch off Team?' });
+    replaced();
+    server.state.queue.entries = [];
+    await user.click(screen.getByRole('button', { name: 'Switch off' }));
+    const now = await screen.findByRole('alertdialog', { name: 'Switch off Depot?' });
+    expect(within(now).getByRole('alert')).toHaveTextContent('Not saved: the sources changed elsewhere. Team is now Depot at /mnt/depot/inbox');
+    expect(within(now).queryByText('1a-team.md')).toBeNull();
+    expect(server.state.items).toContain(other);
+    await user.click(within(now).getByRole('button', { name: 'Switch off' }));
+    expect(await screen.findByText('Depot is off. Its files stay where they are.')).toBeVisible();
+    expect(server.bodies('PUT', 'sources/team').at(-1)).toMatchObject({ enabled: false, name: 'Depot', fields: { path: '/mnt/depot' } });
+  });
+});
+
+describe('a source called inbox', () => {
+  it('does not count the prompts of the share as its own', async () => {
+    server.state.items = [share, { ...team, id: 'inbox', name: 'Box' }];
+    server.state.queue.entries = [{ id: 's', name: '1a-share.md' }, ...queued('inbox', '1a-box.md')];
+    render(SourcesSettings);
+    const dialog = await openRemoval('Box');
+    expect(await within(dialog).findByText('1 prompt in the queue came from it')).toBeVisible();
+    expect(within(dialog).getByText('1a-box.md')).toBeVisible();
+    expect(within(dialog).queryByText('1a-share.md')).toBeNull();
   });
 });
 
@@ -225,7 +277,7 @@ describe('removing a source', () => {
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Remove source' })).toBeEnabled());
     server.state.etag = 'two';
     await user.click(within(dialog).getByRole('button', { name: 'Remove source' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Not removed: the sources changed elsewhere. They were read again; try once more.');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Not removed: the sources changed elsewhere. Team itself is as before. Look again, then confirm.');
     await user.click(within(dialog).getByRole('button', { name: 'Remove source' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit Team' })).toBeNull());
   });

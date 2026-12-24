@@ -13,12 +13,14 @@ export function configuredSources(list: SourceList | null): Source[] {
 
 export const usableSources = (sources: Source[]) => sources.filter((item) => item.enabled);
 
-// The share has no ID in queue entries and steps; addresses call it inbox or
-// default. A configured source may be called inbox too, and then it wins.
-export function canonicalSource(id: string | undefined, sources: Source[] = []): string {
-  if (!id || id === 'default') return '';
-  if (id === 'inbox' && !sources.some((item) => item.id === 'inbox')) return '';
-  return id;
+// The share has no ID in queue entries, steps and lists, and only default is another name for it. A configured
+// source may be called inbox, so a kept inbox always means that source, also after it was removed.
+export const storedSource = (id: string | undefined): string => !id || id === 'default' ? '' : id;
+
+// Links to a waiting file from before there were sources call the share inbox, and so does a setup without other
+// sources. With other sources the share is default in addresses.
+export function addressedSource(id: string | undefined, sources: Source[]): string {
+  return id === 'inbox' && !sources.length ? '' : storedSource(id);
 }
 
 export function findSource(id: string, sources: Source[]): Source | undefined {
@@ -44,7 +46,7 @@ export function sourceBlocked(id: string, sources: Source[]): SourceBlock {
 export function waitingTotal(sources: Source[], shown: string, shownCount: number | undefined): number {
   return usableSources(sources).reduce((total, item) => {
     if (item.status.health === 'down') return total;
-    const isShown = canonicalSource(item.id, sources) === shown;
+    const isShown = storedSource(item.id) === shown;
     return total + ((isShown ? shownCount : undefined) ?? item.status.waiting ?? 0);
   }, 0);
 }

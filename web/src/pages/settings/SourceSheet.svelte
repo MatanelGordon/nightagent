@@ -15,7 +15,7 @@
   import SourceFieldControl from './SourceField.svelte';
   import SourceTestResult from './SourceTestResult.svelte';
   import {
-    clone, connectionKey, draftFrom, draftProblems, healthDot, healthLabel, healthOf, idFromName, mergeDraft, newDraft,
+    changeNote, clone, connectionKey, draftFrom, draftProblems, healthDot, healthLabel, healthOf, idFromName, mergeDraft, newDraft,
     plural, problemText, refusedField, relativeAge, seconds, took
   } from './source-utils';
 
@@ -44,6 +44,8 @@
   // would silently undo what changed in between.
   let etag = list.etag;
   let baseline = source ? draftFrom(source) : newDraft(list.kinds[0]);
+  // before is the source that baseline was made from.
+  let before = source;
   let draft = clone(baseline);
   let cleared: Record<string, boolean> = {};
   let idTyped = false;
@@ -184,10 +186,19 @@
       const latest = await getSources();
       const live = latest.items.find((item) => item.id === source?.id);
       if (!isNew && !live) {
+        onlist(latest);
         alert = 'This source was removed elsewhere, so it can no longer be saved. What you typed is still here.';
         return;
       }
+      // The fields of one kind say nothing about another, so nothing typed is carried over.
+      if (live && live.kind !== baseline.kind) {
+        alert = `${changeNote(before ?? live, live, latest)} It is another kind of source now, so what you typed cannot be saved to it. Close this and open it again.`;
+        onlist(latest);
+        return;
+      }
+      const changes = before && live ? ` ${changeNote(before, live, latest)}` : '';
       if (live) {
+        before = live;
         const next = mergeDraft(baseline, draft, live);
         const base = draftFrom(live);
         change(next);
@@ -196,7 +207,7 @@
       etag = latest.etag;
       onlist(latest);
       conflict = false;
-      note = 'Read again. Your changes are kept; save when ready.';
+      note = `Read again.${changes} Your changes are kept on top; save when ready.`;
       sheet.focus();
     } catch (reason) { alert = `The sources could not be read: ${problemText(reason)}. What you typed is still here.`; }
     finally { reloading = false; }
@@ -226,15 +237,15 @@
     onclose();
     if (go) queueMicrotask(go);
   }
-  onMount(() => guardLeave({ blocks: () => dirty, ask: (hash) => askToLeave(() => { window.location.hash = hash; }) }));
+  onMount(() => guardLeave({ blocks: () => dirty, ask: askToLeave }));
 </script>
 
 <svelte:window on:beforeunload={beforeUnload} on:click|capture={navigate} />
 <div class="fixed inset-0 z-40 bg-black/60" aria-hidden="true"></div>
-<div bind:this={sheet} use:modal={{ onescape: requestClose }} class="fixed inset-y-0 right-0 z-50 flex w-full min-w-0 flex-col overflow-hidden border-l border-line bg-ink-850 shadow-float outline-none tab:w-[520px]" role="dialog" aria-modal="true" aria-label={isNew ? 'Add source' : `Edit ${source?.name}`} tabindex="-1">
+<div bind:this={sheet} use:modal={{ onescape: requestClose }} class="fixed inset-y-0 right-0 z-50 flex w-full min-w-0 flex-col overflow-hidden border-l border-line bg-ink-850 shadow-float outline-none tab:w-[520px]" role="dialog" aria-modal="true" aria-label={isNew ? 'Add source' : `Edit ${baseline.name}`} tabindex="-1">
   <header class="flex min-h-14 flex-none items-center gap-2 border-b border-line px-4">
     {#if isNew && !choosing && list.kinds.length > 1}<button type="button" class="btn-icon -ml-2" aria-label="Back to the kinds" disabled={saving} on:click={chooseAgain}><Icon name="back" /></button>{/if}
-    <div class="min-w-0 flex-1"><h2 class="truncate text-[15px] font-semibold">{isNew ? 'Add source' : `Edit ${source?.name}`}</h2>{#if !choosing}<p class="truncate text-[11px] text-faint">{#if source}<span class="font-mono">{source.id}</span>{' · '}{/if}{kind.label}</p>{/if}</div>
+    <div class="min-w-0 flex-1"><h2 class="truncate text-[15px] font-semibold">{isNew ? 'Add source' : `Edit ${baseline.name}`}</h2>{#if !choosing}<p class="truncate text-[11px] text-faint">{#if source}<span class="font-mono">{source.id}</span>{' · '}{/if}{kind.label}</p>{/if}</div>
     <IconButton label="Close source editor" icon="x" onclick={requestClose} />
   </header>
   <div bind:this={content} class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 tab:px-5">

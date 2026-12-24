@@ -176,13 +176,25 @@ describe('copies on the Run page', () => {
     expect(asked('/api/sources')).toHaveLength(0);
   });
 
-  it('shows no source of an old run once only the share is configured', async () => {
+  it('says that the source of an old run was removed, also when only the share is left', async () => {
     sources = [share];
     window.location.hash = '#run/r1';
     render(RunPage, { props: { fetcher, poll: false } });
     const shown = await table();
-    await waitFor(() => expect(asked('/api/sources')).toHaveLength(1));
-    expect(within(shown).queryByRole('columnheader', { name: 'Source' })).toBeNull();
+    await waitFor(() => expect(within(shown).getByRole('columnheader', { name: 'Source' })).toBeInTheDocument());
+    const row = within(shown).getByText('2a-lab.md').closest('tr')!;
+    expect(row).toHaveTextContent('lab (removed)');
+    expect(row).toHaveTextContent('Not copied · source removed');
+    expect(within(shown).getByText('1a-share.md').closest('tr')!).toHaveTextContent('Stays in NightAgent');
+    expect(screen.queryByRole('button', { name: /^Copy the answer/ })).toBeNull();
+  });
+
+  it('keeps the state of a step from a source called inbox, without a record of its copy', async () => {
+    steps = [step('1a-box.md', { source: 'inbox' })];
+    sources = [share, source('inbox', 'Box')];
+    window.location.hash = '#run/r1';
+    render(RunPage, { props: { fetcher, poll: false } });
+    await waitFor(() => expect(within(screen.getByRole('table')).getByText('1a-box.md').closest('tr')!).toHaveTextContent('Box'));
   });
 
   it('still shows the copies when the sources cannot be read', async () => {
@@ -205,6 +217,15 @@ describe('copies on the Step page', () => {
     expect(line).toHaveTextContent('Tried 3 times: i/o timeout');
     await user.click(within(line).getByRole('button', { name: 'Copy the answer of 2a-lab.md now' }));
     await waitFor(() => expect(line).toHaveTextContent('Copied'));
+  });
+
+  it('says that the source was removed when only the share is left', async () => {
+    sources = [share];
+    window.location.hash = '#step/r1/2a-lab.md';
+    render(StepPage, { props: { fetcher, poll: false } });
+    const line = await screen.findByRole('group', { name: 'Answer back at the source' });
+    expect(line).toHaveTextContent('lab (removed)');
+    expect(line).toHaveTextContent('Not copied · source removed');
   });
 
   it('shows no copy for a step of the share', async () => {

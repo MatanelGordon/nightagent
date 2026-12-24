@@ -8,6 +8,8 @@
   export let source: Source;
   // queued is null when the queue could not be read.
   export let queued: string[] | null;
+  // note says what changed elsewhere since the question was asked before.
+  export let note = '';
   export let onclose: () => void;
   export let onconfirm: () => void;
 
@@ -15,6 +17,7 @@
 </script>
 
 <Dialog title={`Switch off ${source.name}?`} {onclose}>
+  {#if note}<p class="mt-3 break-words rounded-panel border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{note}</p>{/if}
   <p class="mt-2 text-muted">Its files are no longer listed or taken. Nothing there is deleted.</p>
   {#if queued === null}<p class="mt-3 text-warn">The queue could not be read. Prompts queued from this source, if any, still run.</p>
   {:else if queued.length}<p class="mt-3 font-semibold">Still queued from it; they still run</p><QueuedNames names={queued} />{/if}

@@ -1,4 +1,4 @@
-import { canonicalSource, configuredSources, findSource, keepsAnswers, sourceLabel } from '../../lib/queue';
+import { findSource, keepsAnswers, sourceLabel, storedSource } from '../../lib/queue';
 import { getSources, type Fetcher, type Source } from '../../lib/sources';
 import { formatInstant, isTerminal, isTime } from '../../lib/timeline/run-data';
 import type { HistoryStep } from './presentation';
@@ -10,28 +10,32 @@ export type CopyView = { kind: CopyKind; text: string; detail: string; canCopy: 
 export type CopyAttempt = { busy: boolean; problem: string };
 
 // RunSources is null until asked. items is null when the service could not list them: the copies are then shown
-// with the source's ID, and only a source that is off cannot be told apart.
+// with the source's ID, and only a source that is off cannot be told apart. With only the share left, items is that
+// one: an old run then still says that its source was removed.
 export type RunSources = { items: Source[] | null };
 
 // Only a step of another source than the share has anything to show, so other runs never ask for the sources.
-export const hasForeignSteps = (steps: HistoryStep[]) => steps.some((step) => canonicalSource(step.source) !== '' || !!step.publish);
+export const hasForeignSteps = (steps: HistoryStep[]) => steps.some((step) => storedSource(step.source) !== '' || !!step.publish);
 
 export async function loadRunSources(previous: RunSources | null, fetcher?: Fetcher): Promise<RunSources> {
-  try { return { items: configuredSources(await getSources(fetcher)) }; }
+  try {
+    const { items } = await getSources(fetcher);
+    return { items: Array.isArray(items) ? items : [] };
+  }
   catch { return previous ?? { items: null }; }
 }
 
 export const showsCopies = (steps: HistoryStep[], sources: RunSources | null) =>
-  sources !== null && (sources.items === null || sources.items.length > 0) && hasForeignSteps(steps);
+  sources !== null && hasForeignSteps(steps);
 
-export const stepSource = (step: HistoryStep, sources: Source[] | null) => canonicalSource(step.source, sources ?? []);
-export const stepSourceLabel = (step: HistoryStep, sources: Source[] | null) => sourceLabel(stepSource(step, sources), sources ?? []);
+export const stepSource = (step: HistoryStep) => storedSource(step.source);
+export const stepSourceLabel = (step: HistoryStep, sources: Source[] | null) => sourceLabel(stepSource(step), sources ?? []);
 
 const clock = (value: string) => new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 
 export function copyView(step: HistoryStep, sources: Source[] | null, now = Date.now()): CopyView {
   const view = (kind: CopyKind, text: string, detail = '', canCopy = false): CopyView => ({ kind, text, detail, canCopy });
-  const id = stepSource(step, sources);
+  const id = stepSource(step);
   if (id === '') return view('none', 'Stays in NightAgent');
   const source = findSource(id, sources ?? []);
   const publish = step.publish;
@@ -56,7 +60,7 @@ export function copyNotes(steps: HistoryStep[], sources: Source[] | null): strin
   for (const step of steps) {
     const { kind } = copyView(step, sources);
     if (kind !== 'failed' && kind !== 'held') continue;
-    const key = `${kind}/${stepSource(step, sources)}`;
+    const key = `${kind}/${stepSource(step)}`;
     counts.set(key, { label: stepSourceLabel(step, sources), kind, count: (counts.get(key)?.count ?? 0) + 1 });
   }
   return [...counts.values()].map(({ label, kind, count }) => {

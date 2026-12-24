@@ -4,6 +4,7 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseHash } from '../../lib/router';
 import { runAgainHash } from '../run/presentation';
+import { goBack, visit } from '../../lib/ui/test-history';
 import PromptsPage from './PromptsPage.svelte';
 import '../../lib/flow/FlowCanvas.svelte';
 
@@ -279,15 +280,12 @@ describe('PromptsPage', () => {
 
   it('guards a browser-history hash change while a waiting prompt is dirty', async () => {
     const user = userEvent.setup();
-    location.hash = '#prompts/waiting';
+    await visit('#runs', '#prompts/waiting');
     render(PromptsPage, { props: { poll: false } });
     await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
     await user.type(await screen.findByLabelText('Prompt text'), ' and more');
 
-    history.replaceState(history.state, '', '#runs');
-    window.dispatchEvent(new HashChangeEvent('hashchange', {
-      oldURL: 'http://localhost/#prompts/waiting', newURL: 'http://localhost/#runs'
-    }));
+    await goBack();
 
     expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
     expect(location.hash).toBe('#prompts/waiting');
@@ -297,23 +295,17 @@ describe('PromptsPage', () => {
 
   it('does not reuse permission from navigation to the current hash', async () => {
     const user = userEvent.setup();
-    location.hash = '#prompts/waiting';
+    await visit('#prompts/waiting');
     render(PromptsPage, { props: { poll: false } });
     await screen.findByRole('heading', { name: 'Waiting files' });
     await user.click(screen.getByRole('tab', { name: /Waiting/ }));
     await tick();
 
-    history.replaceState(history.state, '', '#runs');
-    window.dispatchEvent(new HashChangeEvent('hashchange', {
-      oldURL: 'http://localhost/#prompts/waiting', newURL: 'http://localhost/#runs'
-    }));
+    await visit('#runs');
     await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
     await user.type(await screen.findByLabelText('Prompt text'), ' and more');
 
-    history.replaceState(history.state, '', '#prompts/waiting');
-    window.dispatchEvent(new HashChangeEvent('hashchange', {
-      oldURL: 'http://localhost/#runs', newURL: 'http://localhost/#prompts/waiting'
-    }));
+    await goBack();
 
     expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
     expect(location.hash).toBe('#runs');
@@ -325,6 +317,7 @@ describe('PromptsPage', () => {
       if ((event.target as HTMLAnchorElement | null)?.hidden) event.preventDefault();
     };
     window.addEventListener('click', cancelNavigation, { capture: true });
+    await visit('#prompts/waiting', '#prompts');
     render(PromptsPage, { props: { poll: false } });
     await screen.findByRole('heading', { name: 'Next run queue' });
     await user.click(screen.getByRole('tab', { name: /Waiting/ }));
@@ -333,17 +326,11 @@ describe('PromptsPage', () => {
     expect(location.hash).toBe('#prompts');
     await screen.findByRole('heading', { name: 'Waiting files' });
 
-    history.replaceState(history.state, '', '#runs');
-    window.dispatchEvent(new HashChangeEvent('hashchange', {
-      oldURL: 'http://localhost/#prompts', newURL: 'http://localhost/#runs'
-    }));
+    await visit('#runs');
     await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
     await user.type(await screen.findByLabelText('Prompt text'), ' and more');
 
-    history.replaceState(history.state, '', '#prompts/waiting');
-    window.dispatchEvent(new HashChangeEvent('hashchange', {
-      oldURL: 'http://localhost/#runs', newURL: 'http://localhost/#prompts/waiting'
-    }));
+    await goBack();
 
     expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
     expect(location.hash).toBe('#runs');

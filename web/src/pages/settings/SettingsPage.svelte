@@ -41,7 +41,7 @@
   let testMessage = '';
   let restartRequired = false;
   let leaveOpen = false;
-  let pendingHash = '';
+  let pendingLeave: (() => void) | null = null;
   $: current = sections.find((item) => item.id === section) ?? sections[0];
 
   function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)); }
@@ -208,13 +208,14 @@
     if (!anchor || parseHash(anchor.hash).id === 'settings') return;
     event.preventDefault();
     event.stopPropagation();
-    pendingHash = anchor.hash;
+    pendingLeave = () => { window.location.hash = anchor.hash; };
     leaveOpen = true;
   }
   function leave() {
     changed = new Set();
     leaveOpen = false;
-    window.location.hash = pendingHash;
+    pendingLeave?.();
+    pendingLeave = null;
   }
   async function sectionKey(event: KeyboardEvent, id: SectionID) {
     const index = sections.findIndex((item) => item.id === id);
@@ -230,7 +231,7 @@
     window.addEventListener('beforeunload', beforeUnload);
     const unguard = guardLeave({
       blocks: (hash) => changed.size > 0 && parseHash(hash).id !== 'settings',
-      ask: (hash) => { pendingHash = hash; leaveOpen = true; }
+      ask: (go) => { pendingLeave = go; leaveOpen = true; }
     });
     void load();
     return () => { unguard(); window.removeEventListener('beforeunload', beforeUnload); };

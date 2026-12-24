@@ -464,6 +464,42 @@ describe('Run again from a source that was removed and added again', () => {
   });
 });
 
+describe('A source called inbox', () => {
+  const box = source('inbox', 'Box', {}, { waiting: 1 });
+
+  it('opens at its own address, and never the share once it was removed', async () => {
+    files.inbox = [item('1a-box.md')];
+    sources = [share, box];
+    const shown = show({ tab: 'waiting', source: 'inbox' });
+    expect(await screen.findByRole('button', { name: 'Edit 1a-box.md' })).toBeVisible();
+    shown.unmount();
+    vi.mocked(fetch).mockClear();
+    sources = [share, lab];
+    show({ tab: 'waiting', source: 'inbox' });
+    await waitFor(() => expect(picker()).toBeVisible());
+    expect(screen.queryByRole('button', { name: 'Edit share.md' })).toBeNull();
+    expect(calls('GET', '/api/queue/waiting')).toHaveLength(0);
+  });
+});
+
+describe('Put back with only the share left', () => {
+  it('asks the source of the prompt first and then offers the share', async () => {
+    const user = userEvent.setup();
+    sources = [share];
+    handlers = [(url, init) => {
+      if (url.pathname !== '/api/history/enqueue') return undefined;
+      const [first] = JSON.parse(String(init?.body)).items;
+      return first.source === undefined ? { status: 409, body: { error: 'This source is no longer available for waiting files.', code: 'source_gone' } }
+        : { body: { items: [{ run: 'r1', step: '1a-old.md', name: '1a-old.md', source: '' }], failed: null } };
+    }];
+    show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
+    await user.click(await screen.findByRole('button', { name: 'Keep it waiting' }));
+    await user.click(screen.getByRole('button', { name: 'Keep waiting' }));
+    await user.click(await screen.findByRole('button', { name: 'Put it in the share instead' }));
+    expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
+  });
+});
+
 describe('The queue with several sources', () => {
   it('shows where each prompt came from and where its answer goes', async () => {
     entries = [

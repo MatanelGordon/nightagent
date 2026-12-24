@@ -175,22 +175,91 @@ async function main() {
     );
   };
 
-  // Back must not drop what was typed: the address comes back, and the question decides.
+  // Back must not drop what was typed: the question decides. After it, the history is as if nobody had asked.
   const backAsks = async () => {
-    await page.goto(origin + '/#runs');
-    await page.goto(origin + '/#settings/sources');
-    await page.getByRole('button', {name: 'Edit Archive'}).click();
-    const sheet = page.getByRole('dialog', {name: 'Edit Archive'});
-    await sheet.getByLabel('Name', {exact: true}).fill('Not saved');
-    const question = page.getByRole('alertdialog', {name: 'Discard what you typed?'});
-    await page.goBack();
-    await question.getByRole('button', {name: 'Keep editing'}).click();
-    assert.equal(new URL(page.url()).hash, '#settings/sources');
-    assert.equal(await sheet.getByLabel('Name', {exact: true}).inputValue(), 'Not saved');
-    await page.goBack();
-    await question.getByRole('button', {name: 'Discard'}).click();
-    await page.waitForURL(origin + '/#runs');
-    await sheet.waitFor({state: 'detached'});
+    const at = (hash) => page.waitForFunction((want) => location.hash === want, hash);
+    const length = () => page.evaluate(() => history.length);
+    const visit = async (...hashes) => {
+      for (const hash of hashes) {
+        await page.goto(origin + '/' + hash);
+        await at(hash);
+      }
+    };
+    // guarded opens something unsaved at home, between two other pages, and leaves it with Back and with Forward.
+    const guarded = async (home, dirty, question) => {
+      const asked = page.getByRole('alertdialog', {name: question});
+      const discard = asked.getByRole('button', {name: /^Discard/});
+      await visit('#logs', '#runs', home, '#responses');
+      await page.goBack();
+      await at(home);
+      const field = await dirty();
+      const text = await field.inputValue();
+      const before = await length();
+
+      // Back, Keep: nothing moved, also not what lies ahead.
+      await page.goBack();
+      await asked.getByRole('button', {name: 'Keep editing'}).click();
+      await asked.waitFor({state: 'detached'});
+      await at(home);
+      assert.equal(await field.inputValue(), text);
+      assert.equal(await length(), before);
+      await page.goForward();
+      await discard.click();
+      await at('#responses');
+      assert.equal(await length(), before);
+      await page.goBack();
+      await at(home);
+
+      // Back, Discard, Back: past the page, never into it again.
+      await dirty();
+      await page.goBack();
+      await discard.click();
+      await at('#runs');
+      assert.equal(await length(), before);
+      await page.goBack();
+      await at('#logs');
+      await page.goForward();
+      await at('#runs');
+      await page.goForward();
+      await at(home);
+      await page.goForward();
+      await at('#responses');
+    };
+    await guarded(
+      '#settings/sources',
+      async () => {
+        await page.getByRole('button', {name: 'Edit Archive'}).click();
+        const name = page
+          .getByRole('dialog', {name: 'Edit Archive'})
+          .getByLabel('Name', {exact: true});
+        await name.fill('Not saved');
+        return name;
+      },
+      'Discard what you typed?',
+    );
+    await guarded(
+      '#settings',
+      async () => {
+        // A link to the page that is already open replaces its place in the history.
+        await page.getByRole('link', {name: 'Settings', exact: true}).first().click();
+        const start = page.getByRole('textbox', {name: 'Start', exact: true});
+        await start.fill('21:15');
+        return start;
+      },
+      'Discard unsaved settings?',
+    );
+    await writeFile(path.join(temp, 'share', 'inbox', 'draft.md'), '# Draft.\n');
+    await guarded(
+      '#prompts/waiting',
+      async () => {
+        await page.getByRole('button', {name: 'Edit draft.md'}).click();
+        const text = page.getByRole('textbox', {name: 'Prompt text'});
+        await text.fill('Not saved');
+        return text;
+      },
+      'Discard unsaved prompt changes?',
+    );
+    await rm(path.join(temp, 'share', 'inbox', 'draft.md'));
     await settings();
   };
 

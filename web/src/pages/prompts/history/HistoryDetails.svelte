@@ -1,6 +1,6 @@
 <script lang="ts">
   import { apiURL } from '../../../lib/api';
-  import { canonicalSource, sourceLabel } from '../../../lib/queue';
+  import { storedSource, sourceLabel } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
   import Button from '../../../lib/ui/Button.svelte';
   import Icon from '../../../lib/ui/Icon.svelte';
@@ -45,7 +45,7 @@
         </div>
         <dl class="kv mt-4">
           <dt>Run</dt><dd><a class="font-mono text-accent hover:underline" href={`#run/${encodeURIComponent(detail.run)}`}>{detail.run}</a></dd>
-          <dt>Ran from</dt><dd>{origin(detail)}{#if sources.length} · {sourceLabel(canonicalSource(detail.source, sources), sources)}{:else if detail.source} · <span class="font-mono">{detail.source}</span>{/if}</dd>
+          <dt>Ran from</dt><dd>{origin(detail)}{#if sources.length} · {sourceLabel(storedSource(detail.source), sources)}{:else if detail.source} · <span class="font-mono">{detail.source}</span>{/if}</dd>
           <dt>Attempts</dt><dd>{detail.attempts}</dd>
           <dt>Original</dt><dd>{bytes(detail.bytes)} · <span class="font-mono">{detail.digest.slice(0, 12)}</span></dd>
         </dl>

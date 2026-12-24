@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Source, SourceList } from '../sources';
 import {
-  answerPlace, canonicalSource, configuredSources, deletePrompt, readPrompt, relistSource, savePrompt,
-  sourceBlocked, sourceLabel, sourcePlace, swapPrompts, usableSources, waitingTotal
+  addressedSource, answerPlace, configuredSources, deletePrompt, readPrompt, relistSource, savePrompt,
+  sourceBlocked, sourceLabel, sourcePlace, storedSource, swapPrompts, usableSources, waitingTotal
 } from './sources';
 
 function source(id: string, more: Partial<Source> = {}): Source {
@@ -25,10 +25,16 @@ describe('source helpers', () => {
     expect(usableSources([share, { ...lab, enabled: false }])).toEqual([share]);
   });
 
-  it('knows every name of the share, and a source that is really called inbox', () => {
-    expect(['', 'default', 'inbox', undefined].map((id) => canonicalSource(id))).toEqual(['', '', '', '']);
-    expect(canonicalSource('inbox', [share, source('inbox')])).toBe('inbox');
-    expect(canonicalSource('lab', [share])).toBe('lab');
+  it('takes a kept inbox for the source of that name, also once it was removed', () => {
+    expect(['', 'default', undefined].map(storedSource)).toEqual(['', '', '']);
+    expect(['inbox', 'lab'].map(storedSource)).toEqual(['inbox', 'lab']);
+  });
+
+  it('opens the share for an address with inbox only without other sources', () => {
+    expect(addressedSource('inbox', [])).toBe('');
+    expect(addressedSource('inbox', [share, lab])).toBe('inbox');
+    expect(addressedSource('inbox', [share, source('inbox')])).toBe('inbox');
+    expect(addressedSource('default', [share, lab])).toBe('');
   });
 
   it('labels sources, also a removed one', () => {

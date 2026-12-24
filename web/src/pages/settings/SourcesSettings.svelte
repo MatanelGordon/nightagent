@@ -13,7 +13,7 @@
   import RemoveSource from './RemoveSource.svelte';
   import SourceSheet from './SourceSheet.svelte';
   import SwitchOffSource from './SwitchOffSource.svelte';
-  import { draftFrom, healthDot, healthLabel, healthOf, plural, problemText, queuedFrom, relativeAge, took } from './source-utils';
+  import { changeNote, draftFrom, healthDot, healthLabel, healthOf, plural, problemText, queuedFrom, relativeAge, took } from './source-utils';
 
   // onfolders shows Settings › Folders, where the share's own "By name" is.
   export let onfolders: () => void = () => undefined;
@@ -27,7 +27,7 @@
   let actionError = '';
   let rereadFailed = false;
   let sheet: { source: Source | null } | null = null;
-  let switchingOff: { source: Source; queued: string[] | null } | null = null;
+  let switchingOff: { source: Source; queued: string[] | null; note?: string } | null = null;
   let removing: Source | null = null;
   let busy = false;
   let toast: { text: string; link?: { label: string; href: string } } | null = null;
@@ -52,15 +52,20 @@
     catch (reason) { actionError = `The sources could not be read: ${problemText(reason)}.`; rereadFailed = true; }
     finally { busy = false; }
   }
-  async function notSaved(reason: unknown) {
+  // After a conflict notSaved reads the list again and answers with the source as it is now, if it is still there.
+  async function notSaved(reason: unknown, source: Source): Promise<{ live?: Source; note: string } | null> {
     const code = reason instanceof SourceClientError ? reason.code : '';
-    if (!['revision_changed', 'precondition_required', 'invalid_order', 'not_found'].includes(code)) { actionError = `Not saved: ${problemText(reason)}.`; return; }
+    if (!['revision_changed', 'precondition_required', 'invalid_order', 'not_found'].includes(code)) { actionError = `Not saved: ${problemText(reason)}.`; return null; }
     try {
-      await reload();
-      actionError = 'Not saved: the sources changed elsewhere. The list was read again; try once more.';
+      const latest = await reload();
+      const live = latest.items.find((item) => item.id === source.id);
+      const note = `Not saved: the sources changed elsewhere. ${live ? changeNote(source, live, latest) : `${source.name} was removed.`}`;
+      actionError = `${note} The list was read again${live ? '; look again, then try once more' : ''}.`;
+      return { live, note };
     } catch (again) {
       actionError = `Not saved: the sources changed elsewhere, and the list could not be read again: ${problemText(again)}.`;
       rereadFailed = true;
+      return null;
     }
   }
   // A message about something done goes away by itself; it may lie on top of the heading.
@@ -79,22 +84,32 @@
   const current = (id: string) => list?.items.find((item) => item.id === id);
   // What was clicked may be older than the list, for example after a question, so the change goes on top of the list.
   async function replace(clicked: Source, patch: Partial<SourceDraft>, done: string) {
-    if (!begin() || !list) return;
+    if (!begin() || !list) return null;
     const source = current(clicked.id) ?? clicked;
     try {
       const result = await updateSource({ ...draftFrom(source), ...patch }, list.etag);
       list = withItem(list, result, result.item ?? { ...source, ...patch });
       toast = { text: done };
-    } catch (reason) { await notSaved(reason); }
+      return null;
+    } catch (reason) { return await notSaved(reason, source); }
     finally { busy = false; }
   }
-  const switchOff = (source: Source) => replace(source, { enabled: false }, `${source.name} is off. Its files stay where they are.`);
+  // After a conflict the question is put again, for the source as it is now.
+  async function switchOff(source: Source) {
+    const conflict = await replace(source, { enabled: false }, `${source.name} is off. Its files stay where they are.`);
+    if (!conflict?.live?.enabled || !begin()) return;
+    switchingOff = { source: conflict.live, queued: await queuedNow(conflict.live), note: conflict.note };
+    busy = false;
+  }
+  // null when the queue could not be read; the dialog says so.
+  async function queuedNow(source: Source): Promise<string[] | null> {
+    try { return queuedFrom(await getQueue(), source); }
+    catch { return null; }
+  }
   async function toggle(source: Source) {
     if (!source.enabled) { await replace(source, { enabled: true }, `${source.name} is on.`); return; }
     if (!begin()) return;
-    let queued: string[] | null = null;
-    try { queued = queuedFrom(await getQueue(), source); }
-    catch { queued = null; } // The dialog says that the queue could not be read.
+    const queued = await queuedNow(source);
     busy = false;
     if (queued === null || queued.length || source.status.copies_waiting || source.status.publishing) switchingOff = { source, queued };
     else await switchOff(source);
@@ -117,7 +132,7 @@
       await tick();
       const arrows = [...root.querySelectorAll<HTMLButtonElement>('button[data-move]')].filter((button) => button.dataset.move === source.id && !button.disabled);
       (arrows.find((button) => button.dataset.by === String(offset)) ?? arrows[0])?.focus();
-    } catch (reason) { await notSaved(reason); }
+    } catch (reason) { await notSaved(reason, source); }
     finally { busy = false; }
   }
 
@@ -186,6 +201,6 @@
 </div>
 
 {#if list && sheet}<SourceSheet {list} source={sheet.source} onclose={closeSheet} onlist={(next) => list = next} onsaved={saved} onremove={(source) => removing = source} />{/if}
-{#if switchingOff}<SwitchOffSource source={switchingOff.source} queued={switchingOff.queued} onclose={() => switchingOff = null} onconfirm={confirmOff} />{/if}
+{#if switchingOff}<SwitchOffSource source={switchingOff.source} queued={switchingOff.queued} note={switchingOff.note} onclose={() => switchingOff = null} onconfirm={confirmOff} />{/if}
 {#if list && removing}<RemoveSource {list} source={removing} onclose={() => removing = null} onreload={reload} onremoved={removed} />{/if}
 {#if toast}<Toast message={toast.text} tone="success" ondismiss={() => toast = null}>{#if toast.link}<a class="btn-quiet flex-none text-accent" href={toast.link.href}>{toast.link.label}</a>{/if}</Toast>{/if}

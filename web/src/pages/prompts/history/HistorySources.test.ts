@@ -28,7 +28,7 @@ beforeEach(() => {
     if (url.pathname === '/api/history/enqueue') {
       const asked = JSON.parse(String(init?.body)).items;
       if (refusal && asked[0].source === undefined) return json(refusal, refusal.status);
-      return json({ items: asked.map((value: { run: string; step: string; source?: string }) => ({ ...value, name: value.step, source: value.source ?? 'lab' })), failed: null });
+      return json({ items: asked.map((value: { run: string; step: string; source?: string }) => ({ ...value, name: value.step, source: value.source ?? items.find((item) => item.step === value.step)!.source })), failed: null });
     }
     return json({ ...items[1], content: 'x', utf8: true, too_large: false, digest: '1234567890abcdef', options: {}, issue: '' });
   }));
@@ -74,6 +74,41 @@ describe('History with several sources', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('This source cannot take it now.');
     await user.click(screen.getByRole('button', { name: 'Put it in the share instead' }));
     await waitFor(() => expect(sent()[1]).toEqual([{ run: 'r1', step: 'lab.md', source: '' }]));
+  });
+
+  it('asks the source first, also when only the share is known, and never sends a prompt to the share unasked', async () => {
+    const user = userEvent.setup();
+    refusal = { status: 409, code: 'source_gone', error: 'This source is no longer available for waiting files.' };
+    render(HistoryTab);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select lab.md from r1' }));
+    await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('no longer available');
+    expect(sent()).toEqual([[{ run: 'r1', step: 'lab.md' }]]);
+    await user.click(screen.getByRole('button', { name: 'Put it in the share instead' }));
+    await waitFor(() => expect(sent()[1]).toEqual([{ run: 'r1', step: 'lab.md', source: '' }]));
+  });
+
+  it('does not offer the share for a prompt of the share that cannot be reached', async () => {
+    const user = userEvent.setup();
+    refusal = { status: 503, code: 'source_unavailable', error: 'This source cannot be reached now.' };
+    render(HistoryTab, { props: { sources } });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select share.md from r1' }));
+    await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('cannot be reached now');
+    expect(screen.queryByRole('button', { name: /in the share instead/ })).toBeNull();
+  });
+
+  it('says for each source which prompts wait there', async () => {
+    const user = userEvent.setup();
+    render(HistoryTab, { props: { sources } });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select share.md from r1' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select lab.md from r1' }));
+    await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
+    const toast = await screen.findByRole('status', { name: 'Put back complete' });
+    expect(toast).toHaveTextContent('share.md is waiting in Share.');
+    expect(toast).toHaveTextContent('lab.md is waiting in Lab.');
+    expect(within(toast).getByRole('link', { name: 'Open Share' })).toHaveAttribute('href', '#prompts/waiting');
+    expect(within(toast).getByRole('link', { name: 'Open Lab' })).toHaveAttribute('href', '#prompts/waiting/lab');
   });
 
   it('has no source filter with only the share', async () => {

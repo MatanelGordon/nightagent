@@ -3,10 +3,11 @@
   import { requestJSON } from '../../lib/api';
   import { navigateHash, parseHash } from '../../lib/router';
   import {
-    canonicalSource, configuredSources, getQueue, getWaiting, importWaiting, QueueClientError, relistSource,
-    sourceBlocked, usableSources, waitingTotal, type QueueState, type WaitingItem, type WaitingList
+    addressedSource, configuredSources, getQueue, getWaiting, importWaiting, QueueClientError, relistSource,
+    sourceBlocked, storedSource, usableSources, waitingTotal, type QueueState, type WaitingItem, type WaitingList
   } from '../../lib/queue';
   import { getSources, type Source, type SourceList } from '../../lib/sources';
+  import { guardLeave } from '../../lib/ui/leave-guard';
   import Tabs from '../../lib/ui/Tabs.svelte';
   import AddPrompt from './add/AddPrompt.svelte';
   import HistoryTab from './history/HistoryTab.svelte';
@@ -50,8 +51,6 @@
   let waitingTab: WaitingTab | undefined;
   let queueTab: QueueTab | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
-  let acceptedHash = window.location.hash;
-  let permittedHash = '';
 
   $: if (params !== receivedParams) { receivedParams = params; explicitParams = Object.keys(params).length > 0; routeParams = { ...params }; addSource = null; }
   $: tab = routeParams.tab === 'waiting' || routeParams.tab === 'history' || routeParams.tab === 'add' ? routeParams.tab : 'queue';
@@ -65,12 +64,12 @@
   // that is on stand in for a share that is off: a file name must never be looked up in another source.
   function sourceToShow(route: Record<string, string>, view: string, picked: string | null, last: string, all: Source[], open: boolean) {
     if (view === 'add' && picked !== null) return picked;
-    if (route.source !== undefined) return canonicalSource(route.source, all);
+    if (route.source !== undefined) return view === 'add' ? addressedSource(route.source, all) : storedSource(route.source);
     const address = JSON.stringify([view, route]);
     if (settled?.address === address) return settled.id;
     const wanted = view === 'waiting' ? '' : last;
     const first = sourceBlocked(wanted, all) && !open ? usableSources(all)[0] : undefined;
-    const id = first ? canonicalSource(first.id, all) : wanted;
+    const id = first ? storedSource(first.id) : wanted;
     if (all.length) settled = { address, id };
     return id;
   }
@@ -162,10 +161,7 @@
 
   function navigateAfterState(hash: string) {
     void tick().then(() => {
-      if (window.location.hash === hash) { permittedHash = ''; return; }
-      permittedHash = hash;
-      navigateHash(hash);
-      if (window.location.hash !== hash) permittedHash = '';
+      if (window.location.hash !== hash) navigateHash(hash);
     });
   }
 
@@ -235,36 +231,14 @@
   onMount(() => {
     if (!explicitParams) readRoute();
     void tick().then(() => { mounted = true; addressSource = source; return load(); });
-    const hash = (event: HashChangeEvent) => {
-      const target = window.location.hash;
-      if (target === acceptedHash) { permittedHash = ''; if (!explicitParams) readRoute(); reload(); return; }
-      if (target === permittedHash) {
-        permittedHash = '';
-        acceptedHash = target;
-        if (!explicitParams) readRoute();
-        reload();
-        return;
-      }
-      permittedHash = '';
-      let acceptedImmediately = false;
-      let checking = true;
-      requestCurrentLeave(() => {
-        if (checking) acceptedImmediately = true;
-        else navigateAfterState(target);
-      });
-      checking = false;
-      if (acceptedImmediately) {
-        acceptedHash = target;
-        if (!explicitParams) readRoute();
-        reload();
-      } else {
-        event.stopImmediatePropagation();
-        window.location.hash = acceptedHash;
-      }
-    };
+    const unguard = guardLeave({
+      blocks: () => !!(tab === 'waiting' ? waitingTab?.isDirty() : tab === 'queue' && queueTab?.isDirty()),
+      ask: requestCurrentLeave
+    });
+    const hash = () => { if (!explicitParams) readRoute(); reload(); };
     window.addEventListener('hashchange', hash, { capture: true });
     if (poll) timer = setInterval(() => void load(true), 6000);
-    return () => { window.removeEventListener('hashchange', hash, { capture: true }); if (timer) clearInterval(timer); };
+    return () => { unguard(); window.removeEventListener('hashchange', hash, { capture: true }); if (timer) clearInterval(timer); };
   });
 </script>
 

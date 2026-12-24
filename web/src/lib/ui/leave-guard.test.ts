@@ -1,12 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { guardLeave } from './leave-guard';
+import { goBack, goForward, visit } from './test-history';
 
 const removals: (() => void)[] = [];
-afterEach(() => { removals.splice(0).forEach((remove) => remove()); history.replaceState(null, '', '#'); });
+afterEach(() => { removals.splice(0).forEach((remove) => remove()); });
+const hash = () => window.location.hash;
 
-function go(from: string, to: string) {
-  history.replaceState(null, '', to);
-  window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL: `http://localhost/${from}`, newURL: `http://localhost/${to}` }));
+// guard asks about everything while unsaved is true. The question is answered with keep or discard.
+function guard() {
+  const state = { unsaved: true, asked: 0, go: () => undefined as void };
+  removals.push(guardLeave({ blocks: () => state.unsaved, ask: (go) => { state.asked += 1; state.go = go; } }));
+  return {
+    state,
+    asked: (times: number) => vi.waitFor(() => expect(state.asked).toBe(times)),
+    discard: () => { state.unsaved = false; state.go(); }
+  };
 }
 
 describe('guardLeave', () => {
@@ -16,38 +24,109 @@ describe('guardLeave', () => {
     vi.resetModules();
     const added = vi.spyOn(window, 'addEventListener');
     const fresh = await import('./leave-guard');
-    expect(added.mock.calls.map(([type]) => type)).toEqual(['hashchange']);
+    expect(added.mock.calls.map(([type]) => type)).toEqual(['hashchange', 'popstate']);
     fresh.guardLeave({ blocks: () => false, ask: () => undefined })();
-    expect(added).toHaveBeenCalledOnce();
-    window.removeEventListener('hashchange', added.mock.calls[0][1] as EventListener, { capture: true });
+    expect(added).toHaveBeenCalledTimes(2);
+    for (const [type, listener] of added.mock.calls) window.removeEventListener(type, listener as EventListener, { capture: type === 'hashchange' });
     added.mockRestore();
   });
 
-  it('asks what lies on top first, and then what is below it', () => {
-    let top = true;
-    const askPage = vi.fn(), askSheet = vi.fn(), router = vi.fn();
-    removals.push(guardLeave({ blocks: () => true, ask: askPage }), guardLeave({ blocks: () => top, ask: askSheet }));
-    window.addEventListener('hashchange', router);
-    removals.push(() => window.removeEventListener('hashchange', router));
-    go('#settings', '#runs');
-    expect(askSheet).toHaveBeenCalledWith('#runs');
-    expect(askPage).not.toHaveBeenCalled();
-    expect(location.hash).toBe('#settings');
-    top = false;
-    go('#settings', '#runs');
-    expect(askPage).toHaveBeenCalledWith('#runs');
-    expect(router).not.toHaveBeenCalled();
+  it('leaves the history as it was after Back and Keep', async () => {
+    await visit('#one', '#two', '#three', '#four');
+    await goBack();
+    const { asked, state } = guard();
+    const length = window.history.length;
+    await goBack();
+    await asked(1);
+    expect(hash()).toBe('#three');
+    expect(window.history.length).toBe(length);
+    state.unsaved = false;
+    await goForward();
+    expect(hash()).toBe('#four');
+    await goBack();
+    await goBack();
+    expect(hash()).toBe('#two');
   });
 
-  it('lets an address through that loses nothing, and everything once it is removed', () => {
-    const ask = vi.fn(), router = vi.fn();
-    const remove = guardLeave({ blocks: (hash) => hash !== '#settings/sources', ask });
+  it('goes on after Back and Discard as if nobody had asked', async () => {
+    await visit('#one', '#two', '#three');
+    const { asked, discard } = guard();
+    const length = window.history.length;
+    await goBack();
+    await asked(1);
+    discard();
+    await vi.waitFor(() => expect(hash()).toBe('#two'));
+    expect(window.history.length).toBe(length);
+    await goBack();
+    expect(hash()).toBe('#one');
+    await goForward();
+    await goForward();
+    expect(hash()).toBe('#three');
+  });
+
+  it('does the same for Forward', async () => {
+    await visit('#one', '#two', '#three');
+    await goBack();
+    await goBack();
+    const { asked, discard } = guard();
+    await goForward();
+    await asked(1);
+    expect(hash()).toBe('#one');
+    discard();
+    await vi.waitFor(() => expect(hash()).toBe('#two'));
+    await goForward();
+    expect(hash()).toBe('#three');
+  });
+
+  it('asks once when Back is pressed twice, and then goes both steps', async () => {
+    await visit('#one', '#two', '#three');
+    const { asked, discard } = guard();
+    // The second one comes before the first is undone.
+    window.addEventListener('popstate', () => window.history.back(), { once: true });
+    window.history.back();
+    await asked(1);
+    expect(hash()).toBe('#three');
+    discard();
+    await vi.waitFor(() => expect(hash()).toBe('#one'));
+  });
+
+  it('goes to a new address after Discard, and Back then returns to the page', async () => {
+    await visit('#one', '#two');
+    const { asked, discard } = guard();
+    window.location.hash = '#new';
+    await asked(1);
+    expect(hash()).toBe('#two');
+    discard();
+    await vi.waitFor(() => expect(hash()).toBe('#new'));
+    await goBack();
+    expect(hash()).toBe('#two');
+  });
+
+  it('asks what lies on top first, and then what is below it', async () => {
+    await visit('#one', '#two');
+    const page = guard(), sheet = guard(), router = vi.fn();
     window.addEventListener('hashchange', router);
     removals.push(() => window.removeEventListener('hashchange', router));
-    go('#settings', '#settings/sources');
+    await goBack();
+    await sheet.asked(1);
+    expect(page.state.asked).toBe(0);
+    sheet.discard();
+    await page.asked(1);
+    expect(hash()).toBe('#two');
+    expect(router).not.toHaveBeenCalled();
+    page.discard();
+    await vi.waitFor(() => expect(hash()).toBe('#one'));
+    expect(router).toHaveBeenCalledOnce();
+  });
+
+  it('lets an address through that loses nothing, and everything once it is removed', async () => {
+    await visit('#settings');
+    const ask = vi.fn();
+    const remove = guardLeave({ blocks: (target) => target !== '#settings/sources', ask });
+    await visit('#settings/sources');
     remove();
-    go('#settings/sources', '#runs');
+    await visit('#runs');
     expect(ask).not.toHaveBeenCalled();
-    expect(router).toHaveBeenCalledTimes(2);
+    expect(hash()).toBe('#runs');
   });
 });

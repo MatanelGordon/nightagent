@@ -228,6 +228,7 @@
   function closeDelete() { if (!saving) deleteOpen = false; }
   function discard() { splitContent(originalContent); message = 'Draft discarded.'; }
   function beforeUnload(event: BeforeUnloadEvent) { if (dirty) event.preventDefault(); }
+  export const isDirty = () => dirty;
   export function requestLeave(action: () => void) {
     if (!dirty) { action(); return; }
     pendingLeave = action;

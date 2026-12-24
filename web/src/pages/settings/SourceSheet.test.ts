@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SourcesSettings from './SourcesSettings.svelte';
+import { goBack, visit } from '../../lib/ui/test-history';
 import { json, lab, MASK, service, share, team } from './source-test-data';
 
 let server: ReturnType<typeof service>;
@@ -219,35 +220,31 @@ describe('while a save is under way', () => {
 });
 
 describe('the Back button of the browser', () => {
-  const goBack = (from: string, to: string) => {
-    window.history.replaceState(window.history.state, '', to);
-    window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL: `http://localhost/${from}`, newURL: `http://localhost/${to}` }));
-  };
-
   it('asks before it drops what was typed, and then goes on', async () => {
-    window.location.hash = '#settings/sources';
+    await visit('#logs', '#runs', '#settings/sources');
     const page = vi.fn();
     window.addEventListener('hashchange', page);
     await edit('Team');
-    await waitFor(() => expect(page).toHaveBeenCalledOnce());
     await type('Name', 'Crew');
-    goBack('#settings/sources', '#runs');
+    await goBack();
     expect(await screen.findByRole('alertdialog', { name: 'Discard what you typed?' })).toBeVisible();
     expect(window.location.hash).toBe('#settings/sources');
     await press('Keep editing');
     expect(box('Name')).toHaveValue('Crew');
-    goBack('#settings/sources', '#runs');
+    await goBack();
     await user.click(await screen.findByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(window.location.hash).toBe('#runs'));
-    await waitFor(() => expect(page).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(page).toHaveBeenCalledOnce());
     window.removeEventListener('hashchange', page);
     expect(screen.queryByRole('dialog')).toBeNull();
+    await goBack();
+    expect(window.location.hash).toBe('#logs');
   });
 
   it('leaves without a question when nothing was typed', async () => {
-    window.location.hash = '#settings/sources';
+    await visit('#runs', '#settings/sources');
     await edit('Team');
-    goBack('#settings/sources', '#runs');
+    await goBack();
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(window.location.hash).toBe('#runs');
   });
@@ -322,9 +319,26 @@ describe('a change elsewhere', () => {
     await waitFor(() => expect(box('Inbox')).toHaveValue('new-inbox'));
     expect(box('Name')).toHaveValue('My team');
     expect(screen.getByRole('dialog')).toHaveFocus();
+    expect(screen.getByText(/Team is now Other name at \/mnt\/team\/new-inbox, on\. Different: Name, By name, Inbox\. Your changes are kept on top/)).toBeVisible();
     await press('Save');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(server.bodies('PUT', 'sources/team').at(-1)).toMatchObject({ name: 'My team', schedule_by_name: true, fields: { inbox: 'new-inbox' } });
+  });
+
+  it('never saves what was typed to another kind of source under the same ID', async () => {
+    await edit('Team');
+    await type('Name', 'My team');
+    server.state.etag = 'two';
+    server.state.items = [share, { ...lab, id: 'team', name: 'Vault' }];
+    await press('Save');
+    await press('Reload and keep my changes');
+    expect(await screen.findByText(/Team is now Vault at s3:\/\/release\/inbox.*It is another kind of source now/)).toBeVisible();
+    expect(box('Name')).toHaveValue('My team');
+    await press('Save');
+    expect(server.state.items[1]).toMatchObject({ name: 'Vault', kind: 's3' });
+    await press('Close');
+    await press('Discard');
+    expect(await screen.findByRole('button', { name: 'Edit Vault' })).toBeVisible();
   });
 
   it('never saves over a change that only the list has read', async () => {

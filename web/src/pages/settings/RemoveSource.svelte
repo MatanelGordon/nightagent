@@ -4,7 +4,7 @@
   import { SourceClientError, removeSource, type Source, type SourceList, type SourceMutation } from '../../lib/sources';
   import Dialog from '../../lib/ui/Dialog.svelte';
   import QueuedNames from './QueuedNames.svelte';
-  import { plural, problemText, queuedFrom } from './source-utils';
+  import { changeNote, plural, problemText, queuedFrom } from './source-utils';
 
   export let list: SourceList;
   export let source: Source;
@@ -33,11 +33,17 @@
     finally { reading = false; }
   }
 
+  // The source may be another one now under the same ID. So the dialog goes on with what is there, reads the queue
+  // again and waits for a new confirmation.
   async function reread() {
     try {
       const latest = await onreload();
-      if (!latest.items.some((item) => item.id === source.id)) { onremoved(source.id, null, `${source.name} was already removed.`, false); return; }
-      error = 'Not removed: the sources changed elsewhere. They were read again; try once more.';
+      const live = latest.items.find((item) => item.id === source.id);
+      if (!live) { onremoved(source.id, null, `${source.name} was already removed.`, false); return; }
+      error = `Not removed: the sources changed elsewhere. ${changeNote(source, live, latest)} Look again, then confirm.`;
+      source = live;
+      choice = 'keep';
+      await readQueue();
     } catch (reason) { error = `Not removed: the sources changed elsewhere, and they could not be read again: ${problemText(reason)}.`; }
   }
 

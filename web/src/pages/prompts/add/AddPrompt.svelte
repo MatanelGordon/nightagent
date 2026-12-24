@@ -4,7 +4,7 @@
   import type { ChainEdge, ChainLane, ChainNode } from '../../../lib/flow/types';
   import { APIError, requestJSON } from '../../../lib/api';
   import {
-    addQueueEntry, answerPlace, canonicalSource, QueueClientError, sourceLabel, type QueueAddInput, type QueueEntry,
+    addQueueEntry, answerPlace, storedSource, QueueClientError, sourceLabel, type QueueAddInput, type QueueEntry,
     type QueueState, type SourceBlock, type WaitingItem, type WaitingList
   } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
@@ -144,7 +144,7 @@
     try {
       const found = await requestJSON<{ steps?: { name: string; source?: string; detached?: boolean }[] }>(`runs/${encodeURIComponent(run)}`);
       if (run !== stepSourcesFor) return;
-      stepSources = Object.fromEntries((found.steps ?? []).map((step) => [step.name, { id: canonicalSource(step.source, sources), detached: !!step.detached }]));
+      stepSources = Object.fromEntries((found.steps ?? []).map((step) => [step.name, { id: storedSource(step.source), detached: !!step.detached }]));
     } catch (caught) {
       if (run === stepSourcesFor) stepSourcesError = `The source of ${historySteps.length === 1 ? 'this prompt' : 'these prompts'} could not be read: ${caught instanceof Error ? caught.message : String(caught)}`;
     }
@@ -367,21 +367,21 @@
           // The ones before it are back already; only the rest may be sent again.
           historySteps = historySteps.slice(result.failed.index);
           error = `${result.items.length} of ${items.length} put back. ${result.failed.error}`;
-          shareOffered = canUseShare(result.failed.code);
+          shareOffered = !inShare && canUseShare(result.failed.code);
           return;
         }
-        ondone('waiting', canonicalSource(result?.items?.[0]?.source, sources));
+        ondone('waiting', storedSource(result?.items?.[0]?.source));
       } catch (caught) {
         const problem = await historyProblem(caught);
         error = `Nothing was put back. ${problem.message}`;
-        shareOffered = canUseShare(problem.code);
+        shareOffered = !inShare && canUseShare(problem.code);
       }
       return;
     }
     ondone('waiting', source);
   }
 
-  const canUseShare = (code: string) => sources.length > 0 && ['source_gone', 'source_unavailable'].includes(code);
+  const canUseShare = (code: string) => ['source_gone', 'source_unavailable'].includes(code);
 
   async function putInShare() {
     busy = true;

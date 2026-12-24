@@ -347,7 +347,7 @@
 
   function leaveScope() {
     if (!logRoute.params.run) return;
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(window.history.state, '', '#logs');
     logRoute = parseHash('#logs');
     scopeLoaded = false;
     loadedTargets.delete(engine);
