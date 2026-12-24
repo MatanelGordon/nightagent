@@ -2,6 +2,14 @@ name: S3 live
 
 on:
   workflow_dispatch:
+  # Only for changes of the S3 code: it builds a storage server first.
+  pull_request:
+    branches: [main]
+    paths:
+      - "s3*.go"
+      - "source_s3*.go"
+      - "testdata/s3/**"
+      - ".github/workflows/s3-live.yml"
 
 permissions:
   contents: read
