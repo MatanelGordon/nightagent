@@ -13,7 +13,7 @@ func TestS3Live(t *testing.T) {
 	if endpoint == "" {
 		t.Skip("NIGHTAGENT_S3_LIVE_ENDPOINT is not set")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	options := s3ClientOptions{
 		Endpoint: endpoint, Region: "us-east-1", Bucket: os.Getenv("NIGHTAGENT_S3_LIVE_BUCKET"), Addressing: "path",
@@ -56,4 +56,11 @@ func TestS3Live(t *testing.T) {
 	opened, err := openS3Source(config, sourceEnv{Settings: s, StateDir: t.TempDir()})
 	must(t, err)
 	runSourceContract(t, opened)
+
+	config.Fields["prefix"] = prefix + "steps/" // Below the prefix that is cleaned up.
+	runS3Steps(t, ctx, func() *s3Source {
+		opened, err := openS3Source(config, sourceEnv{Settings: s, StateDir: t.TempDir()})
+		must(t, err)
+		return opened.(*s3Source)
+	})
 }

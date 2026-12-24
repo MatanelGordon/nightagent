@@ -227,17 +227,27 @@ func swapPrompts(s *settings, first, second string) error {
 	return swapPromptsPattern(s.folder("inbox"), regexp.MustCompile(s.str("chains", "pattern")), first, second)
 }
 
-func swapPromptsIn(dir, first, second string) error {
-	return swapPromptsPattern(dir, regexp.MustCompile(defaults()["chains"]["pattern"].(string)), first, second)
-}
-
-func swapPromptsPattern(dir string, pattern *regexp.Regexp, first, second string) error {
+// swappedNames gives the names of two prompts with their order numbers exchanged.
+func swappedNames(pattern *regexp.Regexp, first, second string) (newFirst, newSecond string, err error) {
 	if !safeName(first) || !safeName(second) || first == second {
-		return wrongInput{errors.New("select two distinct prompt files")}
+		return "", "", wrongInput{errors.New("select two distinct prompt files")}
 	}
 	a, b := pattern.FindStringSubmatchIndex(first), pattern.FindStringSubmatchIndex(second)
 	if a == nil || b == nil || a[2] < 0 || b[2] < 0 {
-		return wrongInput{errors.New("filenames must match the chain pattern")}
+		return "", "", wrongInput{errors.New("filenames must match the chain pattern")}
+	}
+	newFirst = first[:a[2]] + second[b[2]:b[3]] + first[a[3]:]
+	newSecond = second[:b[2]] + first[a[2]:a[3]] + second[b[3]:]
+	if !safeName(newFirst) || !safeName(newSecond) || newFirst == newSecond {
+		return "", "", wrongInput{errors.New("cannot reorder these names")}
+	}
+	return newFirst, newSecond, nil
+}
+
+func swapPromptsPattern(dir string, pattern *regexp.Regexp, first, second string) error {
+	newFirst, newSecond, err := swappedNames(pattern, first, second)
+	if err != nil {
+		return err
 	}
 	firstPath, secondPath := filepath.Join(dir, first), filepath.Join(dir, second)
 	for _, path := range []string{firstPath, secondPath} {
@@ -251,11 +261,6 @@ func swapPromptsPattern(dir string, pattern *regexp.Regexp, first, second string
 		if !info.Mode().IsRegular() {
 			return wrongInput{errors.New("prompt must be a regular file")}
 		}
-	}
-	newFirst := first[:a[2]] + second[b[2]:b[3]] + first[a[3]:]
-	newSecond := second[:b[2]] + first[a[2]:a[3]] + second[b[3]:]
-	if !safeName(newFirst) || !safeName(newSecond) || newFirst == newSecond {
-		return wrongInput{errors.New("cannot reorder these names")}
 	}
 	for _, name := range []string{newFirst, newSecond} {
 		if name == first || name == second {

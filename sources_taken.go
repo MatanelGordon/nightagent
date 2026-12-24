@@ -110,6 +110,9 @@ func (f *folderSource) begin(ctx context.Context, start sourceStart) (sourceLeas
 	if err = f.settleAsides(ctx, start, state.ledger); err != nil {
 		return sourceLease{}, err
 	}
+	if err = f.settleSwaps(ctx, start.Instance); err != nil {
+		return sourceLease{}, err
+	}
 	if state.foreign, err = f.foreignHolds(ctx, start.Instance); err != nil {
 		return sourceLease{}, err
 	}

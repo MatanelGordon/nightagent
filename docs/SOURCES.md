@@ -143,6 +143,12 @@ in the inbox, checked, and then deleted. If NightAgent stops in between, its
 next start settles it. If that NightAgent never comes back, look into the
 folder: move back a prompt that did not run, and delete the rest.
 
+Two prompts that change places wait for a moment in a hidden folder
+`.nightagent-swap-<instance>-…`. If NightAgent stops in between, its next
+listing or start puts them back or finishes the change. If that NightAgent
+never comes back, move the prompts out by hand: `plan.json` in the folder has
+their names, in the order of `0.md` and `1.md`.
+
 Update every NightAgent that shares a folder: an older one does not see these
 claims. If they run under different accounts, a lock file left by a crash can
 be closed to the others, which then skip the source until its owner starts
