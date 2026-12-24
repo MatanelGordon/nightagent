@@ -182,6 +182,8 @@ Put files for `report.md` in `report.files/` beside it. NightAgent refuses links
 
 For compatibility, an upgraded configuration without `folders.schedule_by_name` keeps the earlier behavior: runnable inbox files are also added at every start. Fresh example configurations set it to `false`, so inbox files only wait until scheduled. Use the Queue and Waiting tabs on the Prompts page, or the [Queue API](docs/API.md#queue), to choose when a waiting file runs; turn `folders.schedule_by_name` off after that workflow is in use.
 
+Prompts can also wait in other shared folders and in S3-compatible storage. Add them in **Settings › Sources**; answers can be copied back there. See [Prompt sources](docs/SOURCES.md).
+
 Files scheduled by name use `<step><chain>-<slug>.md`. The number is the step and the letter is the chain:
 
 ```text
@@ -347,6 +349,7 @@ Every pull request to `main` runs `make test`, the log tests with the race detec
 | `runner.go`, `runner_*.go` | The harness process and usage limits; attempts (`runner_attempt.go`), their end and retries (`runner_complete.go`) |
 | `harness.go`, `harnessoutput.go` | The harness command, presets and reading its output |
 | `prompts.go` | Prompt names and front matter |
+| `source*.go`, `s3*.go`, `server_sources*.go` | Prompt sources: settings, shared folders and S3 storage, collecting at a start, claims, copies of answers, and the API |
 | `recurring*.go` | Recurring prompts: definitions, dates, scripts, files, state, dispatch and API |
 | `report.go`, `report_*.go` | Summaries and HTML reports; making a report (`report_make.go`), calls to the vLLM server (`report_model.go`) |
 | `events.go`, `eventslogs.go` | Every log event: name, level, meaning, fields and hints; and the `session.*` rows that the Logs page makes from sessions |
@@ -375,6 +378,8 @@ Every pull request to `main` runs `make test`, the log tests with the race detec
 | Guide | What's inside |
 | --- | --- |
 | [Configuration](docs/CONFIG.md) | Every option, prompt front matter, commands and templates |
+| [Prompt sources](docs/SOURCES.md) | Prompts from shared folders, copies of answers, and keeping your sources when the VM is rebuilt |
+| [S3 sources](docs/SOURCES-S3.md) | Prompts from a bucket: settings, permissions, claims and lifecycle rules |
 | [Operations](docs/OPERATIONS.md) | Install, upgrade, Claude settings and troubleshooting on an offline RHEL VM |
 | [Logs](docs/LOGS.md) | The Logs page, SQL and the chat, where the log files are, how to find last night's errors, and what is hidden |
 | [Events](docs/EVENTS.md) | Every event of the log, with its fields and what to do |

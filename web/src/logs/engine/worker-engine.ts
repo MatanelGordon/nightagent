@@ -1,5 +1,5 @@
 import type { WorkerAction, WorkerInput } from './types';
-import { CELL_CHARACTERS, EXPORT_CHARACTERS, INDEXES, REFUSED, ROW_COLUMNS, RUN_COLUMNS, SCHEMA, STEP_COLUMNS } from './worker-schema';
+import { CELL_CHARACTERS, EXPORT_CHARACTERS, INDEXES, REFUSED, ROW_COLUMNS, RUN_COLUMNS, SCHEMA, SOURCE_AREAS, STEP_COLUMNS } from './worker-schema';
 
 export interface SQLStatement {
   bind(values?: unknown[]): void;
@@ -46,6 +46,11 @@ type InsertAnswer = {
 
 const shorten = (value: unknown) => typeof value === 'string' && value.length > CELL_CHARACTERS ? value.slice(0, CELL_CHARACTERS) + '…' : value;
 const sourceOf = (ref: string) => ref.startsWith('a:') ? 'app' : ref.slice(2).split(':').slice(0, -2).join(':');
+
+function sourceID(area: string, data: unknown): string | null {
+  const source = SOURCE_AREAS.includes(area) && data && typeof data === 'object' ? (data as Record<string, unknown>).source : null;
+  return typeof source === 'string' && source ? source : null;
+}
 
 export function createWorkerEngine(sqlite: SQLModule, options: { wasmMemory?: WebAssembly.Memory | null } = {}) {
   let db: SQLDatabase | null = null;
@@ -134,9 +139,10 @@ export function createWorkerEngine(sqlite: SQLModule, options: { wasmMemory?: We
     if (item.end) { answer.end = item; return; }
     if (typeof item.ref !== 'string' || !Number.isFinite(item.ts) || typeof item.event !== 'string') { answer.damaged++; return; }
     const value = item as Record<string, unknown> & { ref: string; ts: number; event: string };
-    insert.run([value.ts, localTime(value.ts), value.level || 'info', value.event, value.event.split('.')[0], value.run ?? null,
+    const area = value.event.split('.')[0];
+    insert.run([value.ts, localTime(value.ts), value.level || 'info', value.event, area, value.run ?? null,
       value.step ?? null, value.session ?? null, value.schedule ?? null, value.message ?? '', value.src ?? null, value.repeats ?? 0,
-      JSON.stringify(value.data ?? {}), value.exact === false ? 0 : 1, value.bytes ?? null, value.ref]);
+      JSON.stringify(value.data ?? {}), value.exact === false ? 0 : 1, value.bytes ?? null, value.ref, sourceID(area, value.data)]);
     if (!database().getRowsModified()) { answer.twice++; return; }
     answer.rows++;
     answer.bytes += Number.isFinite(value.bytes) ? Number(value.bytes) : 0;
@@ -233,6 +239,7 @@ export function createWorkerEngine(sqlite: SQLModule, options: { wasmMemory?: We
         events: tally(`select event, count(*) from logs where ${clause} group by event`),
         runs: tally(`select run, count(*) from logs where run is not null and (${clause}) group by run`),
         steps: tally(`select run || '/' || step, count(*) from logs where step is not null and (${clause}) group by run, step`),
+        sources: tally(`select source, count(*) from logs where source is not null and (${clause}) group by source`),
         total: Number(current.exec(`select count(*) from logs where ${clause}`)[0].values[0][0])
       };
     },

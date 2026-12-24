@@ -25,7 +25,7 @@ function frame(size: () => Promise<Response> = async () => small(), scope: 'all'
     loadWaiters.delete(loadCalls.length);
     return { rows: 0, damaged: 0, reason: null };
   });
-  vi.spyOn(db, 'counts').mockResolvedValue({ total: 0, levels: {}, events: {}, runs: {}, steps: {} });
+  vi.spyOn(db, 'counts').mockResolvedValue({ total: 0, levels: {}, events: {}, runs: {}, steps: {}, sources: {} });
   vi.spyOn(db, 'view').mockResolvedValue({ count: 0 });
   const fetcher = async (input: RequestInfo | URL) => String(input).includes('/logs/size?') ? size() : Response.json({ events: [], runs });
   render(LogsPage, { scope, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
