@@ -96,7 +96,7 @@ p,li,dd,a{overflow-wrap:anywhere}
         <p class="state {{.Step.Status}} mono"><i class="dot" aria-hidden="true"></i><span class="state-word">{{label .Step.Status}}</span><span>· {{.Step.Attempts}} {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}} · {{.Step.Waits}} {{if eq .Step.Waits 1}}budget wait{{else}}budget waits{{end}}</span></p>
         <h1>{{headline .Step.Status}}</h1>
         <p class="prompt mono">{{.Step.Name}}</p>
-        <p class="meta mono"><span>RUN <strong>{{.Run}}</strong></span><span class="sep">·</span><span>STEP <strong>{{.Step.Slug}}</strong></span><span class="sep">·</span><span>ATTEMPT <strong>{{.Step.Attempts}}</strong></span><span class="sep">·</span><strong>{{duration (.Step.Finished.Sub .Step.Started)}}</strong><span class="sep">·</span><strong>{{.Model}}</strong></p>
+        <p class="meta mono"><span>RUN <strong>{{.Run}}</strong></span><span class="sep">·</span><span>STEP <strong>{{.Step.Slug}}</strong></span><span class="sep">·</span><span>ATTEMPT <strong>{{.Step.Attempts}}</strong></span>{{if and (not .Step.Started.IsZero) (not .Step.Finished.IsZero)}}<span class="sep">·</span><strong>{{duration (.Step.Finished.Sub .Step.Started)}}</strong>{{end}}<span class="sep">·</span><strong>{{.Model}}</strong></p>
         <div class="accent-rule" aria-hidden="true"></div>
       </div>
     </div>
@@ -116,7 +116,7 @@ p,li,dd,a{overflow-wrap:anywhere}
       <div class="timeline" aria-label="Execution timeline">{{range .Timeline}}<span class="{{.Class}}" style="width:{{printf "%.4f" .Width}}%" role="img" aria-label="{{.Label}}" title="{{.Label}}"></span>{{end}}</div>
       <div class="legend"><span class="working">Working</span><span class="budget">Budget wait</span><span>Queued</span></div>
       {{else}}<p class="notes">No execution intervals recorded.</p>{{end}}
-      <div class="metrics"><span><strong>{{.Step.Attempts}}</strong> {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}}</span><span><strong>{{.Step.Waits}}</strong> {{if eq .Step.Waits 1}}budget wait{{else}}budget waits{{end}}</span><span><strong>{{duration (.Step.Finished.Sub .Step.Started)}}</strong> elapsed</span></div>
+      <div class="metrics"><span><strong>{{.Step.Attempts}}</strong> {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}}</span><span><strong>{{.Step.Waits}}</strong> {{if eq .Step.Waits 1}}budget wait{{else}}budget waits{{end}}</span>{{if and (not .Step.Started.IsZero) (not .Step.Finished.IsZero)}}<span><strong>{{duration (.Step.Finished.Sub .Step.Started)}}</strong> elapsed</span>{{end}}</div>
     </div>
   </section>
 
