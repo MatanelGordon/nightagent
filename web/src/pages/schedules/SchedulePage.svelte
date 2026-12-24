@@ -2,12 +2,13 @@
   import { onMount } from 'svelte';
   import { requestJSON } from '../../lib/api';
   import { instant, nightly } from '../../lib/format';
-  import { actionErrorDetail, notify, resolve } from '../../lib/notices';
+  import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import Empty from '../../lib/ui/Empty.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import { readSchedule, scheduleIDFromHash, uiState, type ScheduleDefinition, type ScheduleHistory, type ScheduleSummary } from './api';
 
   export let title = 'Schedule';
+  resolveLoadsOnDestroy('schedule');
   const id = scheduleIDFromHash();
   let definition: ScheduleDefinition | null = null;
   let status: ScheduleSummary | null = null;

@@ -37,6 +37,11 @@ it('keeps Refresh usable while the page reads on its own, and asks once at a tim
   // The read failed after content was shown, so the retry stays outside the page content.
   await view.rerender({ error: 'refused', loading: false });
   answer();
+  expect(get(notices)[0]).toMatchObject({
+    text: 'Lab could not be updated',
+    detail: 'refused',
+    key: 'load:waiting:lab'
+  });
   const retry = await screen.findByRole('button', { name: 'Try again' });
   await user.click(retry);
   expect(refresh).toHaveBeenCalledTimes(2);

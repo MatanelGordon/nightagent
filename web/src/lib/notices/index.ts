@@ -1,3 +1,4 @@
+import { onDestroy } from 'svelte';
 import { writable, type Readable } from 'svelte/store';
 import { APIError } from '../api';
 import { logUI } from '../uilog';
@@ -85,6 +86,12 @@ export function dismiss(id: string): void {
 export function resolve(key: string): void {
   const match = current.find((notice) => notice.key === key);
   if (match) dismiss(match.id);
+}
+
+export function resolveLoadsOnDestroy(...names: Array<string | (() => string)>): void {
+  onDestroy(() => {
+    for (const name of names) resolve(`load:${typeof name === 'function' ? name() : name}`);
+  });
 }
 
 export function pause(id: string): void {

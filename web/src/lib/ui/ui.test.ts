@@ -22,7 +22,6 @@ import Switch from './Switch.svelte';
 import Table from './Table.svelte';
 import Tabs from './Tabs.svelte';
 import TimeZone from './TimeZone.svelte';
-import Toast from './Toast.svelte';
 
 describe('shared UI', () => {
   it('Button invokes its action and exposes the disabled state', async () => {
@@ -225,14 +224,6 @@ describe('shared UI', () => {
     render(Field, { id: 'model', label: 'Model', value: 'qwen', help: 'The report model name.' });
     const input = screen.getByRole('textbox', { name: 'Model' });
     expect(input).toHaveAccessibleDescription('The report model name.');
-  });
-
-  it('Toast uses alert semantics for errors and dismisses with Escape', async () => {
-    const dismiss = vi.fn();
-    render(Toast, { message: 'Could not save', tone: 'error', ondismiss: dismiss });
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not save');
-    await fireEvent.keyDown(window, { key: 'Escape' });
-    expect(dismiss).toHaveBeenCalledOnce();
   });
 
   it('Empty announces the empty state without taking focus', () => {

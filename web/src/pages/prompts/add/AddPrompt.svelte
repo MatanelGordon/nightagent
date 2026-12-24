@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { APIError, requestJSON } from '../../../lib/api';
-  import { notify, resolve } from '../../../lib/notices';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import {
     addQueueEntry, storedSource, QueueClientError, type QueueAddInput, type QueueEntry,
     type QueueState, type SourceBlock, type WaitingItem, type WaitingList
@@ -38,6 +38,7 @@
   export let onrefresh: () => Promise<void> = async () => undefined;
   export let ondone: (tab?: 'queue' | 'waiting', source?: string) => void = () => undefined;
   export let oncancel: () => void = () => undefined;
+  resolveLoadsOnDestroy('add-prompt-sources');
 
   let initialized = '';
   let source = '';

@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { requestJSON } from '../../lib/api';
   import { instant } from '../../lib/format';
-  import { notify, resolve } from '../../lib/notices';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
@@ -13,6 +13,7 @@
   type StatusResponse = { runs: Run[] };
 
   export let title = 'Reports';
+  resolveLoadsOnDestroy('reports');
   let runs: Run[] = [];
   let loading = true;
   let error = '';

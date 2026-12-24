@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { getQueue, sourcePlace } from '../../lib/queue';
   import {
     SourceClientError, getSources, reorderSources, updateSource,
@@ -10,7 +10,6 @@
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Switch from '../../lib/ui/Switch.svelte';
-  import Toast from '../../lib/ui/Toast.svelte';
   import RemoveSource from './RemoveSource.svelte';
   import SourceSheet from './SourceSheet.svelte';
   import SwitchOffSource from './SwitchOffSource.svelte';
@@ -29,7 +28,6 @@
   let switchingOff: { source: Source; queued: string[] | null; note?: string } | null = null;
   let removing: Source | null = null;
   let busy = false;
-  let toast: { text: string; link?: { label: string; href: string } } | null = null;
   let root: HTMLElement;
 
   async function load() {
@@ -71,14 +69,9 @@
       return null;
     }
   }
-  // A message about something done goes away by itself; it may lie on top of the heading.
-  let toastTimer: number | undefined;
-  $: { window.clearTimeout(toastTimer); if (toast) toastTimer = window.setTimeout(() => { toast = null; }, 8000); }
-  onDestroy(() => window.clearTimeout(toastTimer));
-
   function begin() {
     if (busy || !list) return false;
-    busy = true; toast = null;
+    busy = true;
     return true;
   }
   const withItem = (current: SourceList, result: SourceMutation, item: Source): SourceList =>
@@ -93,7 +86,7 @@
       const result = await updateSource({ ...draftFrom(source), ...patch }, list.etag);
       list = withItem(list, result, result.item ?? { ...source, ...patch });
       resolve('action:sources');
-      toast = { text: done };
+      notify({ tone: 'success', text: done, key: 'success:sources' });
       return null;
     } catch (reason) { return await notSaved(reason, source); }
     finally { busy = false; }
@@ -133,7 +126,12 @@
       const result = await reorderSources(order.map((item) => item.id), list.etag);
       list = { ...list, etag: result.etag, items: result.items ?? [...list.items.filter((item) => item.builtin), ...order] };
       resolve('action:sources');
-      toast = { text: `Order saved: ${source.name} is now ${offset < 0 ? 'above' : 'below'} ${other.name}.` };
+      notify({
+        tone: 'success',
+        text: `Order saved: ${source.name} is now ${offset < 0 ? 'above' : 'below'} ${other.name}.`,
+        key: 'success:sources',
+        action: { label: 'Undo', run: () => { const latest = current(source.id); if (latest) void move(latest, -offset); } }
+      });
       await tick();
       const arrows = [...root.querySelectorAll<HTMLButtonElement>('button[data-move]')].filter((button) => button.dataset.move === source.id && !button.disabled);
       (arrows.find((button) => button.dataset.by === String(offset)) ?? arrows[0])?.focus();
@@ -142,7 +140,7 @@
   }
 
   // While a change of the list is being saved no sheet opens: it would start from the old values.
-  function open(source: Source | null) { if (busy) return; toast = null; sheet = { source }; }
+  function open(source: Source | null) { if (busy) return; sheet = { source }; }
   // What opened the sheet may be gone with the source, so the focus then goes to Add source.
   async function closeSheet() {
     sheet = null;
@@ -153,15 +151,16 @@
     if (!list) return;
     const source = current(draft.id);
     if (source) list = withItem(list, result, result.item ?? { ...source, ...draft, priority: draft.priority ?? source.priority });
-    toast = source ? { text: `${draft.name} was saved. It applies now, without a restart.` }
-      : { text: `${draft.name} was added.`, link: { label: 'See its files', href: `#prompts/waiting/${encodeURIComponent(draft.id)}` } };
+    notify(source
+      ? { tone: 'success', text: `${draft.name} was saved. It applies now, without a restart.`, key: 'success:sources' }
+      : { tone: 'success', text: `${draft.name} was added.`, key: 'success:sources', link: { label: 'See its files', href: `#prompts/waiting/${encodeURIComponent(draft.id)}` } });
     // A new source can move the others, so their places are read instead of guessed.
     if (!source) await readAgain();
     await closeSheet();
   }
   async function removed(id: string, result: SourceMutation | null, note: string, queued: boolean) {
     if (list && result) list = { ...list, etag: result.etag, items: list.items.filter((item) => item.id !== id) };
-    toast = { text: note, ...(queued ? { link: { label: 'See the queue', href: '#prompts/queue' } } : {}) };
+    notify({ tone: 'success', text: note, key: 'success:sources', ...(queued ? { link: { label: 'See the queue', href: '#prompts/queue' } } : {}) });
     removing = null;
     await closeSheet();
   }
@@ -209,4 +208,3 @@
 {#if list && sheet}<SourceSheet {list} source={sheet.source} onclose={closeSheet} onlist={(next) => list = next} onsaved={saved} onremove={(source) => removing = source} />{/if}
 {#if switchingOff}<SwitchOffSource source={switchingOff.source} queued={switchingOff.queued} note={switchingOff.note} onclose={() => switchingOff = null} onconfirm={confirmOff} />{/if}
 {#if list && removing}<RemoveSource {list} source={removing} onclose={() => removing = null} onreload={reload} onremoved={removed} />{/if}
-{#if toast}<Toast message={toast.text} tone="success" ondismiss={() => toast = null}>{#if toast.link}<a class="btn-quiet flex-none text-accent" href={toast.link.href}>{toast.link.label}</a>{/if}</Toast>{/if}

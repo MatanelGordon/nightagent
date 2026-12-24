@@ -5,7 +5,7 @@ import { get } from 'svelte/store';
 import { dismiss, notices } from '../../lib/notices';
 import SourcesSettings from './SourcesSettings.svelte';
 import { goBack, visit } from '../../lib/ui/test-history';
-import { json, lab, MASK, service, share, team } from './source-test-data';
+import { json, kinds, lab, MASK, service, share, team } from './source-test-data';
 
 let server: ReturnType<typeof service>;
 const user = userEvent.setup();
@@ -129,6 +129,21 @@ describe('the source sheet', () => {
     await user.click(screen.getByRole('switch', { name: 'Read only' }));
     expect(screen.getByRole('radio', { name: /Remove it from the source/ })).toBeChecked();
     expect(screen.getByText('No changes')).toBeVisible();
+  });
+
+  it('sends future numeric fields as numbers when testing and saving', async () => {
+    const weightedKinds = structuredClone(kinds);
+    weightedKinds[0].fields.push({ key: 'weight', label: 'Weight', help: 'How strongly to use this source.', type: 'decimal', default: 0.25 });
+    server = service([share, { ...team, fields: { ...team.fields, weight: 0.25 } }, lab], weightedKinds);
+    vi.stubGlobal('fetch', server.fetcher);
+    const sheet = await edit('Team');
+    const weight = within(sheet).getByRole('spinbutton', { name: 'Weight' });
+    await user.clear(weight);
+    await user.type(weight, '0.5');
+    await press('Test connection');
+    await waitFor(() => expect(server.bodies('POST', 'sources/test').at(-1)?.fields.weight).toBe(0.5));
+    await press('Save');
+    await waitFor(() => expect(server.bodies('PUT', 'sources/team').at(-1)?.fields.weight).toBe(0.5));
   });
 });
 

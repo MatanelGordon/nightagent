@@ -6,7 +6,7 @@
   // onschedule: opens Add a prompt at step 2 with these kept copies as the file
   // (scheduling S13; several steps go to history_steps).
   import { onMount } from 'svelte';
-  import { notify, resolve } from '../../../lib/notices';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import { storedSource, sourceLabel } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
   import Button from '../../../lib/ui/Button.svelte';
@@ -25,6 +25,7 @@
 
   // sources is empty when only the share is configured, and also when the sources could not be read.
   export let sources: Source[] = [];
+  resolveLoadsOnDestroy('history');
 
   let items: HistoryEntry[] = [];
   let cursor = '';

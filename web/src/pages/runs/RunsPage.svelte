@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { notify, resolve } from '../../lib/notices';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { startProblem, startReason, type StartState } from '../../lib/runs';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
@@ -12,6 +12,7 @@
   export let title = 'Runs';
   export let fetcher: Fetcher | undefined = undefined;
   export let poll = true;
+  resolveLoadsOnDestroy('runs');
 
   let runs: Run[] = [];
   let cursor: string | null = '';

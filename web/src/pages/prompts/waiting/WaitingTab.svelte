@@ -6,7 +6,7 @@
   } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
   import { instant } from '../../../lib/format';
-  import { notify, resolve } from '../../../lib/notices';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Segmented from '../../../lib/ui/Segmented.svelte';
   import SourceNotice from '../SourceNotice.svelte';
@@ -25,6 +25,7 @@
   export let onschedule: (item: WaitingItem) => void = () => undefined;
   export let onimport: () => Promise<number> = async () => 0;
   export let onrefresh: () => Promise<void> = async () => undefined;
+  resolveLoadsOnDestroy('waiting');
 
   // editing tells the page that a prompt is open here.
   export let editing = false;

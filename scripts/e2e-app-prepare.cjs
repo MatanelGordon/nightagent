@@ -209,7 +209,7 @@ async function main() {
       'Schedule',
       'Budget & retries',
       'Harness',
-      'Report model',
+      'LLM models',
       'Logs',
       'Recurring prompts',
       'Folders',
@@ -330,12 +330,14 @@ async function main() {
       .locator('#panel-harness [role="status"]')
       .filter({hasText: /fake-claude/});
     await harnessResult.waitFor();
-    await section('Report model').click();
-    await page.getByRole('button', {name: 'Test connection'}).click();
-    await page
-      .getByRole('status')
-      .filter({hasText: /e2e-model/})
-      .waitFor();
+    await section('LLM models').click();
+    await page.getByRole('button', {name: 'Edit Default model'}).click();
+    const modelSheet = page.getByRole('dialog', {name: 'Edit Default model'});
+    await modelSheet.getByRole('button', {name: 'Test connection'}).click();
+    const connection = modelSheet.getByRole('status');
+    await connection.getByText('It works', {exact: true}).waitFor();
+    await connection.getByText(/The model answered successfully/).waitFor();
+    await modelSheet.getByRole('button', {name: 'Close'}).click();
     await section('Server').click();
     const portField = page.getByRole('spinbutton', {name: 'Port', exact: true});
     const savedPort = await portField.inputValue();

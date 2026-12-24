@@ -3,7 +3,7 @@
   import { writable } from 'svelte/store';
   import { APIError } from '../../lib/api';
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
-  import { actionErrorDetail, notify, resolve } from '../../lib/notices';
+  import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import Timeline from '../../lib/timeline/Timeline.svelte';
   import {
     controlRun, controlStep, elapsed, formatInstant, getRoutedRun, isTerminal, isTime,
@@ -24,6 +24,7 @@
   export let title = 'Run';
   export let fetcher: Fetcher | undefined = undefined;
   export let poll = true;
+  resolveLoadsOnDestroy('run');
 
   let run: Run | null = null;
   let runID = '';
