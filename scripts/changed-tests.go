@@ -272,6 +272,26 @@ func reachedFrom(current []declaration, start int, users, named map[string][]int
 	return tests
 }
 
+// testsNaming returns the tests reached from the declarations of these names.
+func testsNaming(names map[string]bool, current []declaration, users, named map[string][]int, every []string) []string {
+	found := map[string]bool{}
+	for name := range names {
+		if name == "init" {
+			continue
+		}
+		for _, id := range named[name] {
+			for test := range reachedFrom(current, id, users, named, every) {
+				found[test] = true
+			}
+		}
+	}
+	tests := make([]string, 0, len(found))
+	for test := range found {
+		tests = append(tests, test)
+	}
+	return tests
+}
+
 func reachedTests(current []declaration, changed []int) ([]choice, error) {
 	users := map[string][]int{}
 	named := map[string][]int{}
@@ -299,6 +319,11 @@ func reachedTests(current []declaration, changed []int) ([]choice, error) {
 		if len(reached) == 0 {
 			decl := current[id]
 			fallback := fileTests[decl.file]
+			if len(fallback) == 0 && decl.identity == "func:init" {
+				// Nothing calls an init function by its name, so the tests that
+				// use what it names stand for it.
+				fallback = testsNaming(decl.refs, current, users, named, every)
+			}
 			if len(fallback) == 0 {
 				if decl.tagged {
 					fmt.Fprintf(os.Stderr, "changed-tests: fallback for %s in %s: build-tagged variant has no top-level tests\n", decl.identity, decl.file)
@@ -306,7 +331,11 @@ func reachedTests(current []declaration, changed []int) ([]choice, error) {
 				}
 				return nil, fmt.Errorf("changed-tests: declaration %s in %s reaches no test and the file has no top-level tests", decl.identity, decl.file)
 			}
-			fmt.Fprintf(os.Stderr, "changed-tests: fallback for %s in %s: selecting every test in the file\n", decl.identity, decl.file)
+			if len(fileTests[decl.file]) == 0 {
+				fmt.Fprintf(os.Stderr, "changed-tests: fallback for %s in %s: selecting the tests of the names in it\n", decl.identity, decl.file)
+			} else {
+				fmt.Fprintf(os.Stderr, "changed-tests: fallback for %s in %s: selecting every test in the file\n", decl.identity, decl.file)
+			}
 			for _, name := range fallback {
 				reached[name] = 1
 			}
