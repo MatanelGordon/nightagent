@@ -105,15 +105,18 @@ func writeCompletion(w http.ResponseWriter, c call, text, finish string) {
 
 // sendEvent writes one server-sent event, "data: <json>", and flushes it. A
 // string is sent as it is.
-func sendEvent(w http.ResponseWriter, value any) {
+func sendEvent(w http.ResponseWriter, value any) error {
 	data, isText := value.(string)
 	if !isText {
 		data = encode(value)
 	}
-	fmt.Fprintf(w, "data: %s\n\n", data)
+	if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
+		return err
+	}
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
 	}
+	return nil
 }
 
 // stream sends text as vLLM streams an answer: one chunk per word, a chunk
@@ -129,7 +132,9 @@ func stream(w http.ResponseWriter, r *http.Request, c call, text, finish string)
 	}
 	if c.words.think {
 		for _, part := range thinking {
-			sendEvent(w, chunk(delta{ReasoningContent: part, Reasoning: part}, nil))
+			if err := sendEvent(w, chunk(delta{ReasoningContent: part, Reasoning: part}, nil)); err != nil {
+				return
+			}
 		}
 	}
 	var sent strings.Builder
@@ -137,21 +142,31 @@ func stream(w http.ResponseWriter, r *http.Request, c call, text, finish string)
 		if c.words.slow && !pause(r.Context(), slowWord) {
 			return
 		}
-		sendEvent(w, chunk(delta{Content: word + " "}, nil))
+		if err := sendEvent(w, chunk(delta{Content: word + " "}, nil)); err != nil {
+			return
+		}
 		sent.WriteString(word + " ")
 	}
 	switch {
 	case c.words.drop:
 		panic(http.ErrAbortHandler) // closes the connection without [DONE]
 	case c.words.errorLine:
-		sendEvent(w, streamError)
+		if err := sendEvent(w, streamError); err != nil {
+			return
+		}
 		return
 	}
-	sendEvent(w, chunk(delta{}, &finish))
-	if c.request.StreamOptions.IncludeUsage && !c.words.noUsage {
-		sendEvent(w, completion{ID: c.id, Object: chunkObject, Choices: []choice{}, Usage: usageOf(c, sent.String())})
+	if err := sendEvent(w, chunk(delta{}, &finish)); err != nil {
+		return
 	}
-	sendEvent(w, "[DONE]")
+	if c.request.StreamOptions.IncludeUsage && !c.words.noUsage {
+		if err := sendEvent(w, completion{ID: c.id, Object: chunkObject, Choices: []choice{}, Usage: usageOf(c, sent.String())}); err != nil {
+			return
+		}
+	}
+	if err := sendEvent(w, "[DONE]"); err != nil {
+		return
+	}
 }
 
 // streamWords are the words that a stream sends.

@@ -395,12 +395,12 @@ async function waitsForSql(t, width, night) {
   await page.close();
 }
 
-// No report model: one sentence and a link to the settings; the rest works.
+// No Logs inquiry model: one sentence and a link to the settings; the rest works.
 async function noModel(t, width, night) {
   await t.restart({report: {url: ''}});
   const page = await chatPage(t, width, night, {keys: true});
   await openAsk(page, width);
-  await page.getByText(/^No report model is set\./).waitFor();
+  await page.getByText('Choose a model for Logs inquiry in Settings › LLM models.', {exact: true}).waitFor();
   assert.equal(await page.locator('.chat-off a').getAttribute('href'), '#settings');
   assert.equal(await page.locator('#chat-question').isVisible(), false);
   assert.ok(await one(page, 'select count(*) from logs') > 0, 'the rows are not there without a model');
