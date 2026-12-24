@@ -2,7 +2,9 @@
   import { onMount } from 'svelte';
   import type { ComponentType } from 'svelte';
   import { createHashRouter, type RouteID } from './lib/router';
+  import NoticeHost from './lib/notices/NoticeHost.svelte';
   import IconSprite from './lib/ui/IconSprite.svelte';
+  import { installUILog } from './lib/uilog';
   import LogsPage from './pages/logs/LogsPage.svelte';
   import LogsRunPage from './pages/logs/LogsRunPage.svelte';
   import LogsStepPage from './pages/logs/LogsStepPage.svelte';
@@ -36,12 +38,17 @@
   $: document.title = `${route.title} · NightAgent`;
 
   onMount(() => {
+    const uninstallUILog = installUILog();
     router.start();
-    return () => router.stop();
+    return () => {
+      router.stop();
+      uninstallUILog();
+    };
   });
 </script>
 
 <IconSprite />
+<NoticeHost />
 <Shell {route}>
   {#if route.id === 'schedule' || route.id === 'schedule-edit'}
     {#key route.hash}

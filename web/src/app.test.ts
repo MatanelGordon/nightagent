@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(resolve(process.cwd(), 'src/app.css'), 'utf8');
+const app = readFileSync(resolve(process.cwd(), 'src/App.svelte'), 'utf8');
 
 describe('shared selected states', () => {
   it.each([
@@ -12,5 +13,11 @@ describe('shared selected states', () => {
     ['tab', 'aria-current', 'page']
   ])('styles .%s[%s="%s"]', (className, attribute, value) => {
     expect(css).toContain(`.${className}[${attribute}="${value}"]`);
+  });
+});
+
+describe('application feedback host', () => {
+  it('mounts exactly one shared notice host', () => {
+    expect(app.match(/<NoticeHost\s*\/>/g)).toHaveLength(1);
   });
 });

@@ -1,5 +1,9 @@
 import { requestJSON } from '../api';
+import { duration, elapsed, formatClock, formatInstant } from '../format';
 import type { ChainEdge, ChainLane, ChainNode, FlowState } from '../flow/types';
+import { startNow, type StartState } from '../runs';
+
+export { duration, elapsed, formatClock, formatInstant } from '../format';
 
 export type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
@@ -60,9 +64,10 @@ export type RecurringOverview = {
 
 export type StatusResponse = {
   runs: Run[];
-  next: string;
+  next?: string;
   timezone: string;
   healthy: boolean;
+  start?: StartState;
   schedule?: { start?: string; stop_after?: string; days?: string[] };
   recurring?: RecurringOverview;
 };
@@ -90,20 +95,6 @@ export function runState(run: Run): FlowState {
   return 'done';
 }
 
-export function duration(milliseconds: number): string {
-  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-}
-
-export function elapsed(start?: string, finish?: string, now = Date.now()): string {
-  if (!isTime(start)) return '—';
-  const end = isTime(finish) ? new Date(finish as string).valueOf() : now;
-  return duration(end - new Date(start as string).valueOf());
-}
-
 export function waitMilliseconds(step: RunStep, now = Date.now()): number {
   let total = 0;
   for (let index = 0; index < (step.events ?? []).length; index += 1) {
@@ -113,16 +104,6 @@ export function waitMilliseconds(step: RunStep, now = Date.now()): number {
     total += (isTime(next) ? new Date(next).valueOf() : now) - start;
   }
   return Math.max(0, total);
-}
-
-export function formatInstant(value?: string | null, options: Intl.DateTimeFormatOptions = {}): string {
-  if (!isTime(value)) return '—';
-  return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', ...options }).format(new Date(value as string));
-}
-
-export function formatClock(value?: string | null): string {
-  if (!isTime(value)) return '—';
-  return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(value as string));
 }
 
 export function runTrigger(run: Run): string {
@@ -205,6 +186,6 @@ export async function getRoutedRun(id: string, fetcher?: Fetcher): Promise<Run |
   if (live || status.runs.length === 0) return live ?? null;
   return getRun(id, fetcher);
 }
-export const startRun = (fetcher?: Fetcher) => requestJSON<Run>('runs', { ...options(fetcher), method: 'POST', body: {} });
+export const startRun = startNow;
 export const controlRun = (run: string, action: 'pause' | 'resume', fetcher?: Fetcher) => requestJSON<Run>(`runs/${encodeURIComponent(run)}/${action}`, { ...options(fetcher), method: 'POST', body: {} });
 export const controlStep = (run: string, step: string, action: 'cancel' | 'retry' | 'rerun' | 'report', fetcher?: Fetcher) => requestJSON<Run>(`runs/${encodeURIComponent(run)}/${encodeURIComponent(step)}/${action}`, { ...options(fetcher), method: 'POST', body: {} });

@@ -1,12 +1,30 @@
 export class APIError extends Error {
   readonly status: number;
   readonly response: Response;
+  readonly code: string;
 
-  constructor(message: string, response: Response) {
+  constructor(message: string, response: Response, code = '') {
     super(message);
     this.name = 'APIError';
     this.status = response.status;
     this.response = response;
+    this.code = code;
+  }
+}
+
+export type RequestFailure = { method: string; path: string; status: number; message: string };
+type RequestFailedListener = (failure: RequestFailure) => void;
+const requestFailedListeners = new Set<RequestFailedListener>();
+
+export function onRequestFailed(listener: RequestFailedListener): () => void {
+  requestFailedListeners.add(listener);
+  return () => { requestFailedListeners.delete(listener); };
+}
+
+function reportRequestFailed(failure: RequestFailure): void {
+  for (const listener of requestFailedListeners) {
+    try { listener(failure); }
+    catch { /* A diagnostic listener must not change the request result. */ }
   }
 }
 
@@ -36,20 +54,43 @@ export function apiURL(endpoint: string, baseURI: string = window.location.href)
 
 async function errorFor(response: Response): Promise<APIError> {
   let message = `${response.status} ${response.statusText}`.trim();
+  let code = '';
   try {
-    const body = await response.clone().json() as { error?: string; message?: string };
+    const body = await response.clone().json() as { error?: string; message?: string; code?: string };
     message = body.error || body.message || message;
+    code = body.code || '';
   } catch {
     const text = await response.clone().text().catch(() => '');
     if (text.trim()) message = text.trim();
   }
-  return new APIError(message, response);
+  return new APIError(message, response, code);
 }
 
 async function request(endpoint: string, options: BaseOptions & RequestInit): Promise<Response> {
   const { baseURI, fetcher = fetch, ...init } = options;
-  const response = await fetcher(apiURL(endpoint, baseURI), init);
-  if (!response.ok) throw await errorFor(response);
+  const url = apiURL(endpoint, baseURI);
+  const method = (init.method || 'GET').toUpperCase();
+  const path = new URL(url).pathname;
+  let response: Response;
+  try {
+    response = await fetcher(url, init);
+  } catch (error) {
+    const aborted = init.signal?.aborted || (
+      typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
+    );
+    if (!aborted) {
+      reportRequestFailed({
+        method, path, status: 0,
+        message: 'The request did not reach NightAgent. Check the connection and try again.'
+      });
+    }
+    throw error;
+  }
+  if (!response.ok) {
+    const error = await errorFor(response);
+    if (!init.signal?.aborted) reportRequestFailed({ method, path, status: response.status, message: error.message });
+    throw error;
+  }
   return response;
 }
 
