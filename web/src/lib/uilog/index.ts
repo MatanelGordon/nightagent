@@ -17,6 +17,7 @@ type SentEntry = UILogEntry & { page: string };
 const MAX_WAITING = 200;
 const MAX_BATCH = 20;
 const MAX_BODY = 64 * 1024;
+const MAX_KEEPALIVE = 64 * 1024;
 const FLUSH_AFTER = 2000;
 const DEDUPE_FOR = 10_000;
 
@@ -64,14 +65,15 @@ function schedule(): void {
   }, FLUSH_AFTER);
 }
 
-function takeBatch(): SentEntry[] {
+function takeBatch(maxBytes = MAX_BODY): { entries: SentEntry[]; body: string; bytes: number } | undefined {
   let count = Math.min(MAX_BATCH, waiting.length);
-  while (count > 1) {
+  while (count > 0) {
     const body = JSON.stringify({ entries: waiting.slice(0, count) });
-    if (new TextEncoder().encode(body).byteLength <= MAX_BODY) break;
+    const bytes = new TextEncoder().encode(body).byteLength;
+    if (bytes <= maxBytes) return { entries: waiting.splice(0, count), body, bytes };
     count--;
   }
-  return waiting.splice(0, count);
+  return undefined;
 }
 
 async function flush(keepalive = false): Promise<void> {
@@ -84,13 +86,17 @@ async function flush(keepalive = false): Promise<void> {
     schedule();
     return;
   }
-  const entries = takeBatch();
+  const batch = takeBatch();
+  if (!batch) {
+    waiting = [];
+    return;
+  }
   active++;
   try {
     await fetch(apiURL('logs/ui'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entries }),
+      body: batch.body,
       keepalive
     });
   } catch {
@@ -99,6 +105,29 @@ async function flush(keepalive = false): Promise<void> {
     active--;
   }
   if (waiting.length > 0) schedule();
+}
+
+function flushPagehide(): void {
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    timer = undefined;
+  }
+  let bytes = 0;
+  while (waiting.length > 0) {
+    const batch = takeBatch(MAX_KEEPALIVE - bytes - 1);
+    if (!batch) break;
+    bytes += batch.bytes;
+    active++;
+    void fetch(apiURL('logs/ui'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: batch.body,
+      keepalive: true
+    }).catch(() => {
+      // UI logging must never cause another visible or logged failure.
+    }).finally(() => { active--; });
+  }
+  waiting = [];
 }
 
 export function logUI(entry: UILogEntry): void {
@@ -165,7 +194,7 @@ export function installUILog(onFailed?: OnRequestFailed): () => void {
   installed = true;
   const onError = (event: ErrorEvent) => logUI({ event: 'ui.error', message: safeErrorMessage(event.error, event) });
   const onRejection = (event: PromiseRejectionEvent) => logUI({ event: 'ui.error', message: safeErrorMessage(event.reason) });
-  const onPageHide = () => { void flush(true); };
+  const onPageHide = flushPagehide;
   window.addEventListener('error', onError);
   window.addEventListener('unhandledrejection', onRejection);
   window.addEventListener('pagehide', onPageHide);

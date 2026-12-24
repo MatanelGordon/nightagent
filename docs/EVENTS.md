@@ -1116,7 +1116,7 @@ What to do: Reload the page. If it happens again, download this range and report
 
 ### `ui.request_failed`
 
-**warn**, folds. A call made by the page failed; aborted calls and calls that send these records are left out.
+**warn**, folds. A call made by the page failed; a call with form values records only a fixed refusal, its code and field names, never the server reason.
 
 Repeats fold when `run`, `step`, `schedule`, `err`, `method`, `path`, `status` and `page` are the same.
 
@@ -1132,7 +1132,7 @@ What to do: Try the action again. If it keeps failing, check nearby records for 
 
 ### `ui.notice`
 
-**warn**, folds. The page showed an error notice.
+**warn**, folds. The page showed an error notice; its fixed visible text is recorded without the notice detail.
 
 Repeats fold when `run`, `step`, `schedule`, `err` and `page` are the same.
 

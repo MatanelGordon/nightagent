@@ -12,6 +12,8 @@ export class APIError extends Error {
   }
 }
 
+const apiErrorFields = new WeakMap<APIError, string[]>();
+
 export type RequestFailure = { method: string; path: string; status: number; message: string };
 export const READ_TIMEOUT = 15_000;
 type RequestFailedListener = (failure: RequestFailure) => void;
@@ -61,20 +63,44 @@ export function apiURL(endpoint: string, baseURI: string = window.location.href)
 async function errorFor(response: Response): Promise<APIError> {
   let message = `${response.status} ${response.statusText}`.trim();
   let code = '';
+  let fields: string[] = [];
   try {
-    const body = await response.clone().json() as { error?: string; message?: string; code?: string };
+    const body = await response.clone().json() as { error?: string; message?: string; code?: string; fields?: unknown };
     message = body.error || body.message || message;
     code = body.code || '';
+    if (body.fields && typeof body.fields === 'object' && !Array.isArray(body.fields)) fields = Object.keys(body.fields);
   } catch {
     const text = await response.clone().text().catch(() => '');
     if (text.trim()) message = text.trim();
   }
-  return new APIError(message, response, code);
+  const error = new APIError(message, response, code);
+  apiErrorFields.set(error, fields);
+  return error;
 }
 
 const isUILogPath = (path: string) => /(?:^|\/)logs\/ui\/?$/.test(path);
 
 const timeoutMessage = 'NightAgent did not answer in time. Check the connection and try again.';
+const unreadableAnswer = 'NightAgent returned an answer the page could not read. Try again.';
+
+function bodyHasValues(body: BodyInit | null | undefined): boolean {
+  if (body === undefined || body === null) return false;
+  if (typeof body !== 'string') return true;
+  let value: unknown;
+  try { value = JSON.parse(body); }
+  catch { return true; }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return true;
+  const entries = Object.entries(value);
+  return entries.length > 0 && !entries.every(([key, item]) => key === 'dry_run' && typeof item === 'boolean');
+}
+
+function refusalMessage(error: APIError, body: BodyInit | null | undefined): string {
+  if (!bodyHasValues(body)) return error.message;
+  const code = error.code ? `: ${error.code}` : '';
+  const names = apiErrorFields.get(error) ?? [];
+  const fields = names.length ? ` (${names.join(', ')})` : '';
+  return `The request was refused${code}${fields}.`;
+}
 
 type SignalScope = {
   signal?: AbortSignal;
@@ -166,7 +192,7 @@ export async function requestResponse(endpoint: string, options: ResponseOptions
   }
   if (!response.ok && !isUILogPath(path) && !await ignoreFailure?.(response.clone())) {
     const error = await errorFor(response);
-    if (!init.signal?.aborted) reportFailure(error.message, response.status);
+    if (!init.signal?.aborted) reportFailure(refusalMessage(error, init.body), response.status);
   }
   return watchBody(response, (error) => {
     if (scope.timedOut()) {
@@ -198,7 +224,16 @@ export async function requestJSON<T>(endpoint: string, options: JSONOptions = {}
   if (etag) headers.set('If-Match', etag);
   const response = await request(endpoint, { ...rest, method, headers, body: encoded });
   if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
+  try {
+    return await response.json() as T;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    const path = new URL(apiURL(endpoint, rest.baseURI)).pathname;
+    if (!isUILogPath(path) && !rest.signal?.aborted) {
+      reportRequestFailed({ method: method.toUpperCase(), path, status: response.status, message: unreadableAnswer });
+    }
+    throw new Error(unreadableAnswer);
+  }
 }
 
 async function* textLines(body: ReadableStream<Uint8Array> | null): AsyncGenerator<string> {
