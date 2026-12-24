@@ -2,9 +2,11 @@
 
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 const test = require('node:test');
 const {assertE2ERunners, expected} = require('./check-e2e-target.cjs');
+const {helpers: chatHelpers} = require('./e2e-logs-chat.cjs');
 
 const script = (name) => readFileSync(path.join(__dirname, name), 'utf8');
 
@@ -36,8 +38,75 @@ test('compound text and Logs records use locators that include their child conte
   const logs = script('e2e-logs-uifix.cjs');
   assert.doesNotMatch(reruns, /getByText\('Nothing is scheduled', \{exact: true\}\)/);
   assert.match(reruns, /\^Nothing is scheduled · Add a prompt\$/);
-  assert.doesNotMatch(logs, /getByText\(UI_MESSAGE, \{exact: true\}\)/);
-  assert.match(logs, /const uiMessage = page\.locator\('\.logs-message'\)/);
+  assert.doesNotMatch(logs, /getByText\(UI_SAFE, \{exact: true\}\)/);
+  assert.match(logs, /const uiMessage = uiRow\.locator\('\.logs-message'\)/);
+});
+
+test('slow Logs questions wait for the first page request to reach the model', () => {
+  const chat = script('e2e-logs-chat.cjs');
+  const calls = script('e2e-logs-chat-calls.cjs');
+  assert.match(chat, /async function waitForModelCall\(t, page, sent\)/);
+  assert.match(chat, /await page\.waitForEvent\('request'/);
+  assert.match(chat, /await modelCalls\(t, false\)/);
+  assert.match(chat, /await waitForModelCall\(t, page, sent\)/);
+  assert.match(calls, /await waitForModelCall\(t, first, sent\)/);
+  assert.doesNotMatch(chat, /page\.chat\.requests\.length < 2/);
+  assert.doesNotMatch(calls, /first\.chat\.requests\.length < 2/);
+});
+
+test('the model receipt helper observes the page request and the fake server call', async (t) => {
+  let reads = 0;
+  const server = http.createServer((request, response) => {
+    assert.equal(request.url, '/calls');
+    assert.equal(request.method, 'GET');
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify(++reads === 1 ? [] : [{kind: 'action'}]));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(
+    () =>
+      new Promise((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      ),
+  );
+  const page = {
+    chat: {requests: []},
+    waitForEvent: async (event, options) => {
+      assert.equal(event, 'request');
+      const request = {url: () => 'http://example.com/api/logs/chat'};
+      assert.equal(options.predicate(request), true);
+      page.chat.requests.push({request});
+      return request;
+    },
+  };
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  await chatHelpers.waitForModelCall({modelPort: address.port}, page, 0);
+  assert.equal(reads, 2);
+});
+
+test('the second-tab refusal wait is armed before the question is sent', () => {
+  const calls = script('e2e-logs-chat-calls.cjs');
+  const armed = calls.indexOf('const refused = second.waitForResponse');
+  const sent = calls.indexOf('const waiting = ask(second, WHY)', armed);
+  const observed = calls.indexOf('await refused', sent);
+  assert.ok(
+    armed >= 0 && sent > armed && observed > sent,
+    'the 409 response can arrive before its wait',
+  );
+});
+
+test('the UI error flow expects safe text and rejects the private text from every loaded row', () => {
+  const logs = script('e2e-logs-uifix.cjs');
+  assert.match(logs, /const UI_PRIVATE = 'Browser-only filter record'/);
+  assert.match(logs, /const UI_SAFE = 'Error in the page'/);
+  assert.match(logs, /const uiRow = page\.locator\('\.logs-row'/);
+  assert.match(logs, /logsDB\.query\('select \* from logs'/);
+  assert.match(logs, /JSON\.stringify\(loadedRows\)\.includes\(UI_PRIVATE\)/);
+  assert.doesNotMatch(logs, /hasText: UI_PRIVATE/);
 });
 
 test('the notice runner owns every requested desktop and phone screenshot', () => {
