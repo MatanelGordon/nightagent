@@ -24,6 +24,7 @@ The installer never changes your own `settings.json`, and never replaces a value
 Static Linux x86-64 and ARM64 binaries, the Node 24 program for both, service and standalone installers, complete vendored Go source and embedded UI, which carries SQLite and the Monaco editor for the Logs page, templates, example prompts, Go 1.26.11 toolchain archives for both architectures, and checksums. The prebuilt NightAgent runs independently of Go, RPMs, Node, and Python packages. Only JavaScript schedules use Node. The installer adds the included one when the host has no working Node. NightAgent runs no Git: it works for the whole machine, in `harness.workdir` or the `workdir` of a prompt. The release carries no Claude and no vLLM: the harness and the model server come from your network.
 
 - [Configuration](CONFIG.md)
+- [Prompt sources](SOURCES.md): shared folders and [S3 storage](SOURCES-S3.md) with waiting prompts
 - [Operations and troubleshooting](OPERATIONS.md)
 - [Logs](LOGS.md): the Logs page, SQL and the chat, where NightAgent's own log is and how to read it, and [every event](EVENTS.md) in it
 - [Migrate an installed 0.1.1](MIGRATION.md), written for an AI model

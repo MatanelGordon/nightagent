@@ -15,7 +15,7 @@ The page masks secrets, displays environment overrides as read-only, and writes 
 
 ## Sources
 
-The optional top-level `sources` list describes places whose Markdown prompts can be scheduled. When the list is absent, NightAgent uses `folders.inbox` exactly as before. That implicit source has the ID `default`. You may include `default` in the list to set its display name, enabled state, priority or timeout, but its folder and scheduling behavior continue to come from `folders`.
+The optional top-level `sources` list describes places whose Markdown prompts can be scheduled, see [Prompt sources](SOURCES.md). When the list is absent, NightAgent uses `folders.inbox` exactly as before. That implicit source has the ID `default`. You may include `default` in the list to set its display name, enabled state, priority or timeout, but its folder and scheduling behavior continue to come from `folders`.
 
 ```yaml
 sources:
@@ -38,18 +38,47 @@ IDs begin with a lowercase letter, contain only lowercase letters, digits and hy
 | Key | Default | Effect |
 | --- | --- | --- |
 | `name` | The source ID | Display name. |
-| `enabled` | `true` | Whether the source can be listed or scheduled. |
-| `priority` | `50` | Display order, from 0 to 100. |
+| `enabled` | `true` | Whether the source can be listed or scheduled. While it is off, copies of answers to it are held. |
+| `priority` | `50` | Display order, from 0 to 100, highest first. The arrows in Settings write it. Starts follow the order of this list instead. |
 | `schedule_by_name` | `false` | Whether starts collect its prompt names automatically. The default source uses `folders.schedule_by_name`. |
 | `snapshot` | empty | `move`, `keep` or `copy`; empty uses `folders.snapshot`. Read-only sources always keep prompts. |
-| `read_only` | `false` | Never change this source. |
+| `read_only` | `false` | Never change its prompts. Answers are still copied to `outputs` unless that is empty. |
 | `timeout` | `30s` | Limit for one source operation, from 5 seconds to 5 minutes. |
 
-The `folder` kind adds `path`, a required root path; `inbox`, a relative folder below it (default `inbox`); and `outputs`, a separate relative folder for published copies (default `outputs`, empty to disable copies). NightAgent does not create a configured source root or inbox, so a missing mount stays visible as an error. Source folders cannot overlap one another or NightAgent's own share folders.
+The entry `default` takes only `name`, `enabled`, `priority` and `timeout`. Its name is **Share** unless you set another.
 
-Override a source key with `NIGHTAGENT_SOURCE_<ID>_<KEY>`, replacing hyphens in the ID with underscores. For example, `NIGHTAGENT_SOURCE_TEAM_ENABLED=false` and `NIGHTAGENT_SOURCE_TEAM_TIMEOUT=45s` override the example above. `nightagent validate` reports source environment names that match no configured source or field, which catches misspellings.
+The `folder` kind adds:
 
-Kinds may declare additional fields and mark some as secrets. Secret source values are omitted from diagnostics, hidden in logs and never returned in clear text by settings surfaces. Put secrets in the service environment when practical; their environment names use the same source-key rule.
+| Key | Default | Effect |
+| --- | --- | --- |
+| `path` | required | Root folder. A relative path starts at the configuration folder. |
+| `inbox` | `inbox` | Folder of the waiting prompts, below `path`. |
+| `outputs` | `outputs` | Separate folder for copies of the answers, below `path`. Empty makes no copies. |
+
+NightAgent does not create the root, the inbox or the outputs folder, so a missing mount stays visible as an error. Source folders cannot overlap one another or NightAgent's own share folders.
+
+The `s3` kind adds these keys. [S3 sources](SOURCES-S3.md) explains them, with the permissions a bucket needs.
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `endpoint` | empty | Address of the storage, `http` or `https` without a path. Empty is AWS in `region`. |
+| `region` | required | Region used to sign requests. |
+| `bucket` | required | Name of the bucket. |
+| `addressing` | `auto` | `path`, `virtual` or `auto`. |
+| `prefix` | empty | Root of this source in the bucket. |
+| `inbox` | `inbox/` | Prefix of the waiting prompts, below `prefix`. |
+| `outputs` | `outputs/` | Prefix for copies of the answers, below `prefix`. Empty makes no copies. |
+| `access_key_id` | empty | Access key. It and the secret may be empty only for a read-only source. |
+| `secret_access_key` | empty | Secret. |
+| `session_token` | empty | Secret. Only for temporary credentials. |
+| `ca_file` | empty | PEM file with more certificate authorities to trust. |
+| `refresh_interval` | `1m` | How long a list of waiting prompts is reused, from 10 seconds to 1 hour. |
+
+Override a source key with `NIGHTAGENT_SOURCE_<ID>_<KEY>`, in upper case and with hyphens in the ID as underscores. For example, `NIGHTAGENT_SOURCE_TEAM_ENABLED=false` and `NIGHTAGENT_SOURCE_TEAM_TIMEOUT=45s` override the example above, and `NIGHTAGENT_SOURCE_LAB_MINIO_SECRET_ACCESS_KEY` sets the secret of the source `lab-minio`. Every key in the tables above has such a variable, but not `id` and `kind`. A variable changes a source that is in the file. It cannot add one, and `path`, `region` and `bucket` must be in the file as well. `nightagent validate` fails on source variables that match no configured source or key, which catches misspellings.
+
+Secrets are left out of diagnostics, hidden in logs, and never returned in clear text by Settings or the API. Put them in the service environment when practical.
+
+Settings tests a connection before it saves it. What you write into the file by hand is only checked for its form, so run `nightagent doctor` afterwards. The file is the only place that holds your sources: see [Keep your sources when the VM is rebuilt](SOURCES.md#keep-your-sources-when-the-vm-is-rebuilt).
 
 ## Choose a harness
 
@@ -152,7 +181,7 @@ Two settings control the compatibility and join behavior:
 
 In `{answers}`, each parent gets a section that names its chain and prompt, in the order of the parents. A missing answer is marked as missing. An answer longer than 16 KiB, or a note that would pass 64 KiB, is cut, and the cut answer links to its saved result.
 
-`folders.schedule_by_name` deliberately defaults to true when an existing configuration lacks it, so an upgrade never silently stops running the inbox. The shipped example configurations set it to false for fresh installs. Keep it true until you have a scheduling client you intend to use. Changing it in Settings applies at the next start without a restart. The environment names are `NIGHTAGENT_FOLDERS_SCHEDULE_BY_NAME` and `NIGHTAGENT_HARNESS_JOIN_NOTE`.
+`folders.schedule_by_name` deliberately defaults to true when an existing configuration lacks it, so an upgrade never silently stops running the inbox. The shipped example configurations set it to false for fresh installs. Turn it off once you schedule waiting files on the Prompts page or through the API. Changing it in Settings applies at the next start without a restart. The environment names are `NIGHTAGENT_FOLDERS_SCHEDULE_BY_NAME` and `NIGHTAGENT_HARNESS_JOIN_NOTE`.
 
 When scheduling by name is on, the default name layout is `<step>[chain][-slug].md`. For example, `1a-review.md` and `2a-test.md` run sequentially, while `1b-docs.md` runs in its own chain. Files such as `notes.md` are listed as ignored. A duplicate numeric position in a chain blocks the run. Number exchanges preserve file content, slug, and chain suffix. When scheduling by name is off, any safe name ending in `.md` may wait in the inbox. `folders.snapshot` applies only to sources that schedule by name. Share folders should be on a filesystem that supports advisory locking, atomic rename, hard links (for putting a prompt back), and file synchronization.
 
