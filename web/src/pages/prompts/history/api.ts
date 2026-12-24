@@ -22,6 +22,7 @@ export type HistoryEntry = {
   page: boolean;
   output: unknown;
   links: { answer?: string; report?: string; page?: string };
+  files?: { count: number; bytes: number; digest: string };
 };
 
 export type HistoryDetail = HistoryEntry & {
