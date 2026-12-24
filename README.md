@@ -314,7 +314,7 @@ make docker-e2e     # the Docker image and SSH wrapper against a throwaway SSH s
 
 The unit-test check runs `make test`, and the tests of the log with the race detector, on GitHub. Run `make e2e` and `make docker-e2e` yourself, they are not part of that check.
 
-`make test-only TESTS="TestNight TestEventLog"` runs the Go tests whose names begin with those words, and `make test-race` does the same with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
+`make test-only TESTS="TestNight TestEventLog"` runs Go tests whose names begin with those words, and `make test-race` does the same with the race detector. `make test` runs top-level tests in separate processes, one per CPU by default; `JOBS=1` runs them serially, and `make test-changed` runs up to 60 tests reached from declarations changed since `origin/main`, 20 times with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
 
 `make e2e` uses Playwright Core and a local Chromium. Point `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` at them if they are not found. It also runs every browser part of the Logs page, `scripts/e2e-logs-*.cjs`, at the same time; `make e2e-logs PART=night` runs one, here the whole night against the real service.
 

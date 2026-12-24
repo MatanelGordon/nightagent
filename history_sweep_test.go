@@ -553,12 +553,19 @@ func TestHistorySweep(t *testing.T) {
 	})
 
 	t.Run("batches", func(t *testing.T) {
+		if defaultSweepBatchSize != 50 || defaultSweepMaxBatches != 10 {
+			t.Fatalf("the product sweep limits are %d by %d", defaultSweepBatchSize, defaultSweepMaxBatches)
+		}
+		previousSize, previousBatches := sweepBatchSize, sweepMaxBatches
+		sweepBatchSize, sweepMaxBatches = 2, 3
+		t.Cleanup(func() { sweepBatchSize, sweepMaxBatches = previousSize, previousBatches })
 		now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 		s := sweepSettings(t, 1, "UTC")
 		e := idleEngine(t, s)
 		writeHistorySince(t, s, "2020-01-01T00:00:00Z")
-		for i := 0; i < 5000; i++ {
-			sweepSeedRun(t, e, fmt.Sprintf("bulk-%04d", i), now.Add(-time.Duration(6000-i)*time.Minute))
+		runs := 2*sweepBatchSize*sweepMaxBatches + 1
+		for i := 0; i < runs; i++ {
+			sweepSeedRun(t, e, fmt.Sprintf("bulk-%04d", i), now.Add(-time.Duration(2000-i)*time.Minute))
 		}
 		previousRename, previousRemove := renameArchive, removeArchive
 		var renamed, sinceRemove, largest stdatomic.Int64
@@ -580,7 +587,8 @@ func TestHistorySweep(t *testing.T) {
 		}
 		t.Cleanup(func() { renameArchive, removeArchive = previousRename, previousRemove })
 		e.removeOldPrompts(now)
-		if renamed.Load() != 500 || largest.Load() > 50 {
+		perRound := int64(sweepBatchSize * sweepMaxBatches)
+		if renamed.Load() != perRound || largest.Load() > int64(sweepBatchSize) {
 			t.Fatalf("first round renamed %d runs, largest lock batch %d", renamed.Load(), largest.Load())
 		}
 		removed := 0
@@ -589,17 +597,17 @@ func TestHistorySweep(t *testing.T) {
 				removed++
 			}
 		}
-		if removed != 500 {
-			t.Fatalf("first round marked %d of 5000 runs", removed)
+		if removed != int(perRound) {
+			t.Fatalf("first round marked %d of %d runs", removed, runs)
 		}
-		for i := 0; i < 500; i++ {
+		for i := 0; i < int(perRound); i++ {
 			if e.getRun(fmt.Sprintf("bulk-%04d", i)).Archive == nil {
 				t.Fatalf("old run bulk-%04d was not in the first round", i)
 			}
 		}
 		e.removeOldPrompts(now)
-		if renamed.Load() != 1000 {
-			t.Fatalf("the next round did not resume at 500: %d total", renamed.Load())
+		if renamed.Load() != 2*perRound {
+			t.Fatalf("the next round did not resume at %d: %d total", perRound, renamed.Load())
 		}
 	})
 

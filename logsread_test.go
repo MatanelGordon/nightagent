@@ -24,7 +24,7 @@ var logReadTestDay = time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC)
 
 // logReadTestEngine is an engine without a loop and without the log of the
 // process, so the test alone writes the log files.
-func logReadTestEngine(t *testing.T, runs ...*run) (*engine, *settings) {
+func logReadTestEngine(t testing.TB, runs ...*run) (*engine, *settings) {
 	t.Helper()
 	s := testSettings(t, nil)
 	return &engine{s: s, runs: runs}, s
@@ -50,7 +50,7 @@ func logReadTestFile(t *testing.T, s *settings, first time.Time, lines ...string
 }
 
 // logReadTestRange reads a range and gives its state, its rows and its end.
-func logReadTestRange(t *testing.T, e *engine, q logQuery) (*logRangeState, []logRow, logEnd) {
+func logReadTestRange(t testing.TB, e *engine, q logQuery) (*logRangeState, []logRow, logEnd) {
 	t.Helper()
 	var state *logRangeState
 	var rows []logRow
@@ -232,7 +232,7 @@ func TestLogRangeState(t *testing.T) {
 // logReadTestSession writes the step log of a step with its times: ms[i] is the
 // time of line i, 0 for a line without an entry. Without ms there is no .times
 // file. The log was last changed at changed, when it is not zero.
-func logReadTestSession(t *testing.T, s *settings, at where, lines []string, ms []int64, changed time.Time) string {
+func logReadTestSession(t testing.TB, s *settings, at where, lines []string, ms []int64, changed time.Time) string {
 	t.Helper()
 	folder := filepath.Join(s.folder("results"), at.Run, ".state")
 	must(t, os.MkdirAll(folder, 0750))
@@ -450,6 +450,9 @@ func TestLogRangeSessions(t *testing.T) {
 // TestLogRangeLimit stops exactly at a limit, and the parts that go on behind
 // last are together the whole range, without a row twice.
 func TestLogRangeLimit(t *testing.T) {
+	if defaultLogsMaxRows != 200000 || defaultLogsMaxBytes != 100<<20 {
+		t.Fatalf("the product log limits are %d rows and %d bytes", defaultLogsMaxRows, defaultLogsMaxBytes)
+	}
 	at := where{Run: "2026-12-18_1700", Step: "01a-tests.md"}
 	other := where{Run: at.Run, Step: "02a-docs.md"}
 	moment := logReadTestDay.Add(time.Minute)
@@ -483,16 +486,16 @@ func TestLogRangeLimit(t *testing.T) {
 			}
 		}
 	}
-	t.Run("in the middle of 500 rows with the same time", func(t *testing.T) {
+	t.Run("in the middle of rows with the same time", func(t *testing.T) {
 		e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step, other.Step))
 		var records []string
-		for i := 0; i < 300; i++ {
+		for i := 0; i < 60; i++ {
 			records = append(records, logReadTestRecord(moment, "run.started", where{}, fmt.Sprint(i), nil))
 		}
 		logReadTestFile(t, s, moment, records...)
 		var lines, otherLines []string
 		var times, otherTimes []int64
-		for i := 0; i < 50; i++ {
+		for i := 0; i < 10; i++ {
 			call, result := logReadTestTool(fmt.Sprintf("c%d", i), "go test")
 			lines = append(lines, call, result) // a call gives two rows, a result one
 			times = append(times, moment.UnixMilli(), moment.UnixMilli())
@@ -503,14 +506,14 @@ func TestLogRangeLimit(t *testing.T) {
 		logReadTestSession(t, s, other, otherLines, otherTimes, time.Time{})
 		q := logQuery{From: logReadTestDay, App: true, AllSteps: true}
 		_, all, _ := logReadTestRange(t, e, q)
-		if len(all) != 300+150+50 {
+		if len(all) != 60+30+10 {
 			t.Fatalf("%d rows", len(all))
 		}
 		var whole []string
 		for _, row := range all {
 			whole = append(whole, row.Ref)
 		}
-		for _, limit := range []int{1, 7, 250, 299, 301, 499} {
+		for _, limit := range []int{1, 7, 50, 59, 61, 99} {
 			q.MaxRows = limit
 			refs, parts := collect(t, e, q)
 			if !reflect.DeepEqual(refs, whole) || parts != (len(whole)+limit-1)/limit {
@@ -536,48 +539,54 @@ func TestLogRangeLimit(t *testing.T) {
 			t.Fatalf("%d rows in all", len(refs))
 		}
 	})
-	t.Run("100 MB of text", func(t *testing.T) {
+	t.Run("a byte limit", func(t *testing.T) {
+		previous := logsMaxBytes
+		logsMaxBytes = 200 << 10
+		t.Cleanup(func() { logsMaxBytes = previous })
 		e, s := logReadTestEngine(t, logReadTestRun(at.Run, at.Step))
-		line := strings.Repeat("v", 1<<20-1)
+		line := strings.Repeat("v", 100<<10-1)
 		var lines []string
 		var times []int64
-		for i := 0; i < 101; i++ {
+		for i := 0; i < 3; i++ {
 			lines = append(lines, line)
 			times = append(times, moment.Add(time.Duration(i)*time.Second).UnixMilli())
 		}
 		logReadTestSession(t, s, at, lines, times, time.Time{})
-		q := logQuery{From: logReadTestDay, Steps: []where{at}, MaxRows: logsMaxRows, MaxBytes: logsMaxBytes}
+		q := logQuery{From: logReadTestDay, Steps: []where{at}, MaxRows: logsMaxRows, MaxBytes: int64(logsMaxBytes)}
 		_, rows, end := logReadTestRange(t, e, q)
-		if len(rows) != 100 || end.MoreFrom != logsStamp(moment.Add(100*time.Second)) {
-			t.Fatalf("%d rows of 1 MB, more from %s", len(rows), end.MoreFrom)
+		if len(rows) != 2 || end.MoreFrom != logsStamp(moment.Add(2*time.Second)) {
+			t.Fatalf("%d rows of 100 KiB, more from %s", len(rows), end.MoreFrom)
 		}
 		q.After = logReadTestAfter(t, end)
 		if _, rows, end = logReadTestRange(t, e, q); len(rows) != 1 || end.MoreFrom != "" {
 			t.Fatalf("the rest: %d rows, %+v", len(rows), end)
 		}
 	})
-	t.Run("200,000 rows", func(t *testing.T) {
+	t.Run("a maximum number of rows", func(t *testing.T) {
+		previous := logsMaxRows
+		logsMaxRows = 200
+		t.Cleanup(func() { logsMaxRows = previous })
 		e, s := logReadTestEngine(t)
 		var b strings.Builder
-		for i := 0; i < logsMaxRows+500; i++ {
+		for i := 0; i < logsMaxRows+100; i++ {
 			b.WriteString(logReadTestRecord(moment.Add(time.Duration(i)*time.Millisecond), "run.started", where{}, "r", nil))
 		}
 		logReadTestFile(t, s, moment, b.String())
-		q := logQuery{From: logReadTestDay, App: true, MaxRows: logsMaxRows, MaxBytes: logsMaxBytes}
+		q := logQuery{From: logReadTestDay, App: true, MaxRows: logsMaxRows, MaxBytes: int64(logsMaxBytes)}
 		count := 0
 		end, err := e.logRange(context.Background(), q, func(row logRow) error {
 			count++
 			return nil
 		})
 		must(t, err)
-		if count != logsMaxRows+1 || end.Rows != logsMaxRows || end.MoreFrom != logsStamp(moment.Add(logsMaxRows*time.Millisecond)) {
+		if count != logsMaxRows+1 || end.Rows != logsMaxRows || end.MoreFrom != logsStamp(moment.Add(time.Duration(logsMaxRows)*time.Millisecond)) {
 			t.Fatalf("%d lines, end %d rows, more from %s", count, end.Rows, end.MoreFrom)
 		}
 		after, err := parseLogRef(end.Last[0])
 		must(t, err)
 		q.After = []logRef{after}
 		_, rows, end := logReadTestRange(t, e, q)
-		if len(rows) != 500 || end.MoreFrom != "" || rows[0].TS != moment.Add(logsMaxRows*time.Millisecond).UnixMilli() {
+		if len(rows) != 100 || end.MoreFrom != "" || rows[0].TS != moment.Add(time.Duration(logsMaxRows)*time.Millisecond).UnixMilli() {
 			t.Fatalf("the rest: %d rows, %+v", len(rows), end)
 		}
 	})
