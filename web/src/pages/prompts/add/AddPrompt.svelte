@@ -81,7 +81,7 @@
   $: scheduling = when === 'schedule';
   $: rerun = origin === 'history' || origin === 'history_steps';
   $: hasWaitTarget = queue.entries.some((entry) => entry.last);
-  $: buttonLabel = when === 'immediate' ? 'Run now' : when === 'wait' ? 'Keep waiting' : 'Schedule';
+  const buttonLabel = 'Schedule';
   $: if (!hasWaitTarget && !chainChoiceMade && origin !== 'history_steps' && !newChain) {
     newChain = true;
     valid = false;

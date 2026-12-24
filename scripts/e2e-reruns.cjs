@@ -398,7 +398,7 @@ const path = require('node:path');
     const immediateResponse = page.waitForResponse(
       (reply) => reply.url().endsWith('/api/runs') && reply.request().method() === 'POST',
     );
-    await page.getByRole('button', {name: 'Run now', exact: true}).click();
+    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
     const immediateRun = await (await immediateResponse).json();
     await heading(immediateRun.id).waitFor();
     assert.deepEqual((await json('/queue')).entries, queueBeforeImmediate.entries);
@@ -422,7 +422,7 @@ const path = require('node:path');
     await goto(`step/${original.id}/skipped.md`);
     await page.getByRole('link', {name: 'Run again', exact: true}).click();
     await page.getByRole('radio', {name: 'Keep it waiting', exact: true}).check();
-    await page.getByRole('button', {name: 'Keep waiting', exact: true}).click();
+    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
     await page.getByRole('button', {name: 'Edit skipped.md', exact: true}).waitFor();
     assert.ok((await json('/queue/waiting')).items.some((item) => item.name === 'skipped.md'));
     assert.deepEqual((await json('/queue')).entries, []);
@@ -442,7 +442,7 @@ const path = require('node:path');
     const behindResponse = page.waitForResponse(
       (reply) => reply.url().endsWith('/api/runs') && reply.request().method() === 'POST',
     );
-    await page.getByRole('button', {name: 'Run now', exact: true}).click();
+    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
     const behind = await (await behindResponse).json();
     assert.equal(behind.behind, active.id);
     await heading(behind.id).waitFor();

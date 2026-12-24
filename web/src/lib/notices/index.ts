@@ -31,7 +31,11 @@ store.subscribe((value) => { current = value; });
 export const notices: Readable<Notice[]> = { subscribe: store.subscribe };
 
 export function actionErrorDetail(caught: unknown): string | undefined {
-  if (!(caught instanceof APIError) || caught.status < 400 || caught.status > 499) return undefined;
+  if (!(caught instanceof Error)) return undefined;
+  const status = caught instanceof APIError
+    ? caught.status
+    : 'status' in caught && typeof caught.status === 'number' ? caught.status : 0;
+  if (status < 400 || status > 499) return undefined;
   return caught.message.trim() || undefined;
 }
 

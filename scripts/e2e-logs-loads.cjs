@@ -101,7 +101,7 @@ async function failedAdd(t) {
   await note(page).filter({hasText: /could not be added|No command failed|The command/}).waitFor();
   assert.equal(await note(page).innerText(), 'The session of 02a-refactor could not be added: ' + BUSY);
   assert.equal(await banner(page).innerText(), '', 'the yellow line speaks of the range when only the session failed');
-  assert.deepEqual((await state(page)).sources, ['app'], 'a session that could not be added counts as loaded');
+  assert.deepEqual((await state(page)).sources, ['app', 'ui'], 'a session that could not be added counts as loaded');
   assert.deepEqual(await page.locator('[data-source]').evaluateAll(buttons => buttons.map(button => [button.dataset.source, button.getAttribute('aria-pressed')])), [['system', 'true'], ['ui', 'true'], ['agent', 'true']]);
   await listed(page, d.lines.length); // no filter of failed commands
   refuse = false;
@@ -318,7 +318,11 @@ async function comeBack(t) {
   const list = page.locator('[data-area=list]');
   await list.getByLabel('Search the rows').fill('number 1');
   await listed(page, 3); // 1, 10 and 11
-  assert.equal(await page.evaluate(() => location.hash), '#logs', 'the address still names the run after a new range');
+  assert.equal(
+    await page.evaluate(() => location.hash),
+    '#logs?range=week&sources=system,ui',
+    'the address did not keep the new range and sources',
+  );
   const kept = {load: await loads(page), ranges: page.seen.ranges.length};
   await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
