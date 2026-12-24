@@ -6,6 +6,7 @@ const {mkdir, mkdtemp, rm, writeFile} = require('node:fs/promises');
 const {homedir, tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {expectCount} = require('./e2e-locator.cjs');
 const {printPageState} = require('./e2e-page-diagnostics.cjs');
 const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
 
@@ -189,13 +190,18 @@ async function main() {
     const expectedEmptyControls = 2;
     const addPrompts = page.getByRole('link', {name: 'Add a prompt', exact: true});
     const reasons = page.locator('p').filter({hasText: /^Nothing is scheduled · Add a prompt$/});
-    assert.equal(await reasons.count(), expectedEmptyControls);
-    for (const reason of await reasons.all()) await reason.waitFor();
-    assert.equal(await addPrompts.count(), expectedEmptyControls);
-    for (const addPrompt of await addPrompts.all()) assert.equal(await addPrompt.isVisible(), true);
+    await expectCount(reasons, expectedEmptyControls);
+    for (let index = 0; index < expectedEmptyControls; index += 1)
+      await reasons.nth(index).waitFor();
+    await expectCount(addPrompts, expectedEmptyControls);
+    for (let index = 0; index < expectedEmptyControls; index += 1)
+      await addPrompts.nth(index).waitFor();
     const starts = page.getByRole('button', {name: 'Run now', exact: true});
-    assert.equal(await starts.count(), expectedEmptyControls);
-    for (const button of await starts.all()) assert.equal(await button.isDisabled(), true);
+    await expectCount(starts, expectedEmptyControls);
+    for (let index = 0; index < expectedEmptyControls; index += 1) {
+      const button = starts.nth(index);
+      await page.waitForFunction((element) => element.disabled, await button.elementHandle());
+    }
     await shotPair('runs-nothing-scheduled');
 
     await goto('tonight');
@@ -217,10 +223,15 @@ async function main() {
     await shotPair('run-again');
 
     await goto('tonight');
+    await heading('Tonight').waitFor();
     const tonight = page.locator('[data-route=tonight]');
     const retries = page.getByRole('button', {name: 'Retry', exact: true});
-    assert.equal(await retries.count(), 1);
-    await retries.waitFor();
+    await expectCount(retries, 1);
+    await page.locator('[data-flow-canvas]').waitFor();
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
     const before = await tonight.boundingBox();
     assert.ok(before, 'Tonight has no content box');
 

@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const {writeFile} = require('node:fs/promises');
 const path = require('node:path');
+const {expectCount} = require('./e2e-locator.cjs');
 const {settled, loads} = require('./logs-list-flows-common.cjs');
 
 const STEP = '1a-filter.md';
@@ -69,13 +70,8 @@ async function run(t) {
 
   // A preset survives a reload through the address, while Custom alone reveals Start and End.
   const range = page.getByLabel('Range', {exact: true});
-  assert.deepEqual(
-    [
-      await page.getByLabel('Start', {exact: true}).count(),
-      await page.getByLabel('End', {exact: true}).count(),
-    ],
-    [0, 0],
-  );
+  await expectCount(page.getByLabel('Start', {exact: true}), 0);
+  await expectCount(page.getByLabel('End', {exact: true}), 0);
   let before = await loads(page);
   await range.selectOption('hour');
   await settled(page, before);
@@ -90,6 +86,7 @@ async function run(t) {
   // UI off hides browser records and the address keeps that source choice.
   await uiMessage.waitFor();
   const ui = page.locator('[data-source=ui]');
+  await ui.waitFor();
   assert.equal(await ui.getAttribute('aria-pressed'), 'true');
   before = await loads(page);
   await ui.click();
@@ -99,8 +96,10 @@ async function run(t) {
   assert.match(new URL(page.url()).hash, /sources=system,agent/);
   await page.reload();
   await settled(page);
-  assert.equal(await page.locator('[data-source=ui]').getAttribute('aria-pressed'), 'false');
-  assert.equal(await uiMessage.count(), 0);
+  const reloadedUI = page.locator('[data-source=ui]');
+  await reloadedUI.waitFor();
+  assert.equal(await reloadedUI.getAttribute('aria-pressed'), 'false');
+  await expectCount(uiMessage, 0);
 
   await t.sideways(page);
   await page.close();

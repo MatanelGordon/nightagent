@@ -39,7 +39,9 @@ async function changeElsewhere(t, id, change) {
 async function openSettings(t, page) {
   await page.goto(t.url + '#settings/models');
   await page.getByRole('heading', {name: 'LLM models', exact: true}).waitFor();
-  assert.equal(await page.locator('#tab-models').getAttribute('aria-selected'), 'true');
+  const tab = page.locator('#tab-models');
+  await tab.waitFor();
+  assert.equal(await tab.getAttribute('aria-selected'), 'true');
   return page.getByRole('list', {name: 'LLM models', exact: true});
 }
 
@@ -59,6 +61,7 @@ async function noModel(page) {
     'Ask is off.',
   );
   const link = off.getByRole('link', {name: 'Choose a model for Logs inquiry', exact: true});
+  await link.waitFor();
   assert.equal(await link.getAttribute('href'), '#settings/models');
   return link;
 }
@@ -84,10 +87,10 @@ module.exports = {
       .fill('http://127.0.0.1:' + t.modelPort);
     await addSheet.getByRole('textbox', {name: 'Model ID', exact: true}).fill('logs-model');
     const add = addSheet.getByRole('button', {name: 'Add model', exact: true});
-    assert.equal(await add.isDisabled(), true, 'an untested model can be saved');
+    await page.waitForFunction((button) => button.disabled, await add.elementHandle());
     await addSheet.getByRole('checkbox', {name: 'Logs inquiry', exact: true}).click();
     await addSheet.getByText('Moves Logs inquiry from Default model.', {exact: true}).waitFor();
-    assert.equal(await add.isDisabled(), true, 'choosing a use enabled an untested model');
+    await page.waitForFunction((button) => button.disabled, await add.elementHandle());
     await addSheet.getByRole('button', {name: 'Test connection', exact: true}).click();
     const connection = addSheet.getByRole('status');
     await connection.getByText('It works', {exact: true}).waitFor();
@@ -170,7 +173,9 @@ module.exports = {
     await t.sideways(page);
     await settings.click();
     await page.waitForFunction(() => location.hash === '#settings/models');
-    assert.equal(await page.locator('#tab-models').getAttribute('aria-selected'), 'true');
+    const modelsTab = page.locator('#tab-models');
+    await modelsTab.waitFor();
+    assert.equal(await modelsTab.getAttribute('aria-selected'), 'true');
     await t.sideways(page);
     await page.goto(t.url + '#logs');
     await noModel(page);
