@@ -24,12 +24,17 @@ BIN=$(lint_fetch golangci-lint "$VERSION" "$BASE_URL/$ARCHIVE.tar.gz" "$SUM" "$A
 
 # The Makefile builds the same way: the local toolchain and the vendor tree.
 export GOTOOLCHAIN=local GOFLAGS=-mod=vendor
-
 files=()
 while IFS= read -r file; do files+=("$file"); done < <(lint_files '\.go$')
 if [ ${#files[@]} -eq 0 ]; then
   lint_report go 0
   exit
+fi
+
+# webassets.go embeds the built UI, so nothing here compiles without it.
+if [ ! -f web/dist/index.html ]; then
+  echo "lint go: web/dist is missing; run make ui first" >&2
+  exit 2
 fi
 
 if [ "$LINT_FIX" = 1 ]; then

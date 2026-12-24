@@ -26,6 +26,8 @@ type filesManifest struct {
 	Count  int    `json:"count"`
 	Bytes  int64  `json:"bytes"`
 	Digest string `json:"digest"`
+
+	objects []s3Object // what an S3 source read for it, never stored
 }
 
 type filesLimits struct {
@@ -328,6 +330,8 @@ func sameFilesManifest(a, b *filesManifest) bool {
 
 type folderFiles struct {
 	s       *settings
+	rootDir string
+	limits  filesLimits
 	folders map[string]bool
 }
 
@@ -343,7 +347,7 @@ func filesFromListing(s *settings, entries []os.DirEntry) folderFiles {
 			folders[entry.Name()] = true
 		}
 	}
-	return folderFiles{s, folders}
+	return folderFiles{s: s, folders: folders}
 }
 
 func (f folderFiles) root(ctx context.Context, name string) (string, error) {
@@ -353,7 +357,21 @@ func (f folderFiles) root(ctx context.Context, name string) (string, error) {
 	if !safeName(name) || !utf8.ValidString(name) {
 		return "", &filesError{Why: "bad_name", Path: name}
 	}
-	return filepath.Join(f.s.folder("inbox"), filesFolder(name)), nil
+	return filepath.Join(f.base(), filesFolder(name)), nil
+}
+
+func (f folderFiles) base() string {
+	if f.rootDir != "" {
+		return f.rootDir
+	}
+	return f.s.folder("inbox")
+}
+
+func (f folderFiles) fileLimits() filesLimits {
+	if f.limits.MaxCount != 0 {
+		return f.limits
+	}
+	return limitsOf(f.s)
 }
 
 func (f folderFiles) HasFiles(name string) bool {
@@ -365,7 +383,7 @@ func (f folderFiles) ListFiles(ctx context.Context, name string) ([]fileItem, er
 	if err != nil {
 		return nil, err
 	}
-	items, _, err := filesList(root, limitsOf(f.s))
+	items, _, err := filesList(root, f.fileLimits())
 	return items, err
 }
 
@@ -384,7 +402,7 @@ func (f folderFiles) PutFile(ctx context.Context, name, rel string, r io.Reader,
 	if issue := checkFilesName(rel); issue != nil {
 		return issue
 	}
-	tmp, err := os.CreateTemp(f.s.folder("inbox"), ".nightagent-upload-*")
+	tmp, err := os.CreateTemp(f.base(), ".nightagent-upload-*")
 	if err != nil {
 		return err
 	}
@@ -402,7 +420,7 @@ func (f folderFiles) PutFile(ctx context.Context, name, rel string, r io.Reader,
 	if err != nil {
 		return err
 	}
-	return placeFile(f.s.folder("inbox"), filesFolder(name), rel, tmp.Name())
+	return placeFile(f.base(), filesFolder(name), rel, tmp.Name())
 }
 
 func (f folderFiles) RemoveFiles(ctx context.Context, name, rel string) error {
@@ -459,7 +477,7 @@ func (f folderFiles) MoveFiles(ctx context.Context, from, to string) error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if _, _, err := filesList(source, limitsOf(f.s)); err != nil {
+	if _, _, err := filesList(source, f.fileLimits()); err != nil {
 		return err
 	}
 	return os.Rename(source, target)

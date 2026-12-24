@@ -1,0 +1,369 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { get } from 'svelte/store';
+import goConfig from '../../../../config.go?raw';
+import { dismiss, notices } from '../../lib/notices';
+import { helpFor, keysFor, labelFor, sections } from './metadata';
+import { goBack, visit } from '../../lib/ui/test-history';
+import SettingsPage from './SettingsPage.svelte';
+
+const values = {
+  schedule: { days: ['Monday'], start: '22:30', stop_after: '06:00', timezone: 'UTC' },
+  budget: { max_retries: 3, retry_minutes: 5 },
+  chains: { max_parallel_chains: 2, pattern: '^(\\d+)([a-z])(.+)$', branch_pattern: 'night/{date}/chain-{chain}' },
+  harness: { command: ['claude', '-p', '{prompt}'], extra_args: [], model: '', timeout: '2h', workdir: '/home/night/work' },
+  report: { url: '', model: '', token: '••••••••', context_window: 64000, reasoning_effort: '', reserved_output: 4096, temperature: 0.2, request_timeout: '2m', chars_per_token: 3, retry_interval: '1m', parallel: 2, map_template: 'map.txt', reduce_template: 'reduce.txt', final_template: 'final.txt', html_template: 'report.html' },
+  logs: { level: 'info', keep_days: 30 },
+  recurring: { enabled: true, scripts_enabled: true, scan_interval: '5s' },
+  folders: { share: 'share', inbox: 'inbox', scheduled: 'scheduled', results: 'results', responses: 'responses', logs: 'logs', schedule_by_name: true },
+  server: { bind: '127.0.0.1', port: 8080, username: '', password: '', base_path: '/night' },
+  history: { keep_days: 7 }
+};
+
+describe('SettingsPage', () => {
+  beforeEach(() => {
+    get(notices).forEach((notice) => dismiss(notice.id));
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('/api/models')) return new Response(JSON.stringify({
+      etag: '"models"', saved_in: '/srv/nightagent/config/nightagent.yaml',
+      kinds: [{ name: 'openai', label: 'OpenAI-compatible endpoint', fields: [] }],
+      uses: [{ name: 'report', label: 'Report generation' }, { name: 'logs', label: 'Logs inquiry' }], items: []
+    }), { headers: { 'Content-Type': 'application/json' } });
+    if (String(input).includes('/api/sources')) return new Response(JSON.stringify({
+      etag: '"sources"', saved_in: '/srv/nightagent/config/nightagent.yaml',
+      kinds: [{ name: 'folder', label: 'Shared folder', fields: [] }],
+      items: [{ id: 'default', kind: 'folder', name: 'Share', enabled: true, priority: 50, schedule_by_name: false, snapshot: '', read_only: false, timeout: '30s', fields: {}, builtin: true, environment: {}, status: { health: 'unknown', publishing: 0, copies_waiting: 0 } }]
+    }), { headers: { 'Content-Type': 'application/json' } });
+    if (String(input).includes('/api/test/')) return new Response(JSON.stringify({ result: 'Connected', model: 'qwen', latency_ms: 42 }), { headers: { 'Content-Type': 'application/json' } });
+    const body = init?.method === 'PUT' ? JSON.parse(String(init.body)) : {};
+    const resultValues = Object.fromEntries(Object.entries(values).map(([group, entries]) => [group, { ...entries, ...body[group] }]));
+    return new Response(JSON.stringify({ values: resultValues, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
+    }));
+  });
+  afterEach(() => { vi.unstubAllGlobals(); window.location.hash = ''; });
+
+  it('shows loading and error states', async () => {
+    let reject!: (reason: Error) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((_resolve, no) => { reject = no; }));
+    render(SettingsPage);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading settings');
+    reject(new Error('offline'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('offline');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'Schedule' })).toBeVisible();
+  });
+
+  it('lists every approved section, including History and Sources slots, with no Git section', async () => {
+    render(SettingsPage);
+    expect(await screen.findByRole('heading', { name: 'Schedule' })).toBeVisible();
+    const nav = screen.getByRole('navigation', { name: 'Settings sections' });
+    for (const section of ['Schedule', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources']) {
+      expect(nav).toHaveTextContent(section);
+    }
+    expect(nav).not.toHaveTextContent('Git');
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'History' }));
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('How long the exact prompts of each run are kept');
+    expect(screen.getByLabelText('Keep prompt copies for')).toHaveValue(7);
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Sources' }));
+    expect(await screen.findByText('Prompts come from the share only')).toBeVisible();
+  });
+
+  it('opens LLM models at its address', async () => {
+    window.location.hash = '#settings/models';
+    render(SettingsPage);
+    const models = await screen.findByRole('tab', { name: 'LLM models' });
+    expect(models).toHaveAttribute('id', 'tab-models');
+    expect(models).toHaveAttribute('aria-selected', 'true');
+    const panel = screen.getByRole('tabpanel', { name: 'LLM models' });
+    expect(panel).toBeVisible();
+    expect(within(panel).getByRole('heading', { name: 'Report generation' })).toBeVisible();
+    for (const name of ['Reports at the same time', 'Retry a failed report after', 'Part summary', 'Shorter summaries', 'Final summary', 'Report page']) {
+      expect(within(panel).getByLabelText(name)).toBeVisible();
+    }
+    expect(within(panel).queryByRole('textbox', { name: 'Server URL' })).toBeNull();
+    expect(window.location.hash).toBe('#settings/models');
+    expect(within(panel).getAllByText('Connections used for reports and questions about logs.')).toHaveLength(1);
+  });
+
+  it('does not send hidden report connection values after a model changes', async () => {
+    const user = userEvent.setup();
+    const writes: Array<{ path: string; body: Record<string, unknown> }> = [];
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname;
+      const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+      if (init?.method === 'PUT') writes.push({ path, body });
+      if (path.endsWith('/api/models') && (!init?.method || init.method === 'GET')) return new Response(JSON.stringify({
+        etag: '"models-one"', saved_in: 'nightagent.yaml',
+        kinds: [{ name: 'openai', label: 'OpenAI-compatible endpoint', fields: [] }],
+        uses: [{ name: 'report', label: 'Report generation' }, { name: 'logs', label: 'Logs inquiry' }],
+        items: [{ id: 'lab', kind: 'openai', name: 'Lab', uses: [], fields: {}, builtin: false, environment: {} }]
+      }), { headers: { 'Content-Type': 'application/json' } });
+      if (path.endsWith('/api/models/lab') && init?.method === 'PUT') return new Response(JSON.stringify({
+        etag: '"models-two"', moved: [],
+        items: [{ id: 'lab', kind: 'openai', name: String(body.name), uses: [], fields: {}, builtin: false, environment: {} }]
+      }), { headers: { 'Content-Type': 'application/json' } });
+      if (path.endsWith('/api/settings') && init?.method === 'PUT') {
+        const report = body.report as Record<string, unknown> | undefined;
+        return new Response(JSON.stringify({
+          values: { ...values, report: { ...values.report, ...report } }, environment: {}, harness_presets: [], restart_required: false
+        }), { headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ values, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
+    });
+    window.location.hash = '#settings/models';
+    render(SettingsPage);
+    await user.click(await screen.findByRole('button', { name: 'Edit Lab' }));
+    const modelName = screen.getByRole('textbox', { name: 'Name' });
+    await user.clear(modelName);
+    await user.type(modelName, 'Lab two');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit Lab' })).toBeNull());
+
+    const parallel = screen.getByRole('spinbutton', { name: 'Reports at the same time' });
+    await user.clear(parallel);
+    await user.type(parallel, '3');
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(writes.find((write) => write.path.endsWith('/api/settings'))?.body).toEqual({ report: { parallel: 3 } }));
+  });
+
+  it('opens on Sources at its address, and leaves that address with the section', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#settings/sources';
+    render(SettingsPage);
+    expect(await screen.findByRole('tab', { name: 'Sources' })).toHaveAttribute('aria-selected', 'true');
+    const length = window.history.length;
+    await user.click(screen.getByRole('tab', { name: 'Folders' }));
+    expect(screen.getByRole('tab', { name: 'Folders' })).toHaveAttribute('aria-selected', 'true');
+    expect(window.location.hash).toBe('#settings');
+    expect(window.history.length).toBe(length);
+  });
+
+  it('goes down to Sources on a phone once its list has its height', async () => {
+    const scrolled = vi.fn(() => expect(screen.getByText('Prompts come from the share only')).toBeVisible());
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      window.location.hash = '#settings/sources';
+      render(SettingsPage);
+      await waitFor(() => expect(scrolled).toHaveBeenCalledOnce());
+      expect(scrolled.mock.contexts[0]).toHaveTextContent('Sources');
+    } finally { Reflect.deleteProperty(Element.prototype, 'scrollIntoView'); }
+  });
+
+  it('follows the address between Settings and Sources without asking about unsaved settings', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#settings';
+    render(SettingsPage);
+    await user.type(await screen.findByRole('textbox', { name: 'Start' }), '0');
+    for (const [hash, tab] of [['#settings/sources', 'Sources'], ['#settings', 'Schedule']]) {
+      const link = document.createElement('a');
+      link.href = hash;
+      document.body.append(link);
+      await user.click(link);
+      link.remove();
+      await waitFor(() => expect(screen.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true'));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    }
+    expect(screen.getByRole('textbox', { name: 'Start' })).toHaveValue('22:300');
+  });
+
+  it('still asks before a link that leaves Settings', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#settings/sources';
+    render(SettingsPage);
+    await user.click(await screen.findByRole('tab', { name: 'Schedule' }));
+    await user.type(screen.getByRole('textbox', { name: 'Start' }), '0');
+    const link = document.createElement('a');
+    link.href = '#runs';
+    document.body.append(link);
+    await user.click(link);
+    link.remove();
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved settings?' })).toBeVisible();
+  });
+
+  it('asks before the Back button drops unsaved settings', async () => {
+    const user = userEvent.setup();
+    await visit('#logs', '#runs', '#settings');
+    render(SettingsPage);
+    await user.type(await screen.findByRole('textbox', { name: 'Start' }), '0');
+    await goBack();
+    expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved settings?' })).toBeVisible();
+    expect(window.location.hash).toBe('#settings');
+    expect(screen.getByRole('textbox', { name: 'Start' })).toHaveValue('22:300');
+    await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
+    await waitFor(() => expect(window.location.hash).toBe('#runs'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await goBack();
+    expect(window.location.hash).toBe('#logs');
+  });
+
+  it('has a place for every setting of the service', () => {
+    // The API sends the groups and keys of defaults() in config.go.
+    const defaults = /func defaults\(\) config \{([\s\S]*?)\n\}/.exec(goConfig)?.[1] ?? '';
+    const groups = [...defaults.matchAll(/^\t\t"([a-z]+)":\s*\{(.*)\},$/gm)];
+    const settings = Object.fromEntries(groups.map(([, group, keys]) => [group, Object.fromEntries([...keys.matchAll(/"([a-z_]+)":/g)].map(([, key]) => [key, '']))]));
+    const known = Object.entries(settings).flatMap(([group, keys]) => Object.keys(keys).map((key) => `${group}.${key}`));
+    expect(known).toEqual(expect.arrayContaining(['schedule.days', 'files.max_mb', 'files.max_count', 'server.password']));
+    const modelFields = ['report.url', 'report.model', 'report.token', 'report.context_window', 'report.reasoning_effort', 'report.reserved_output', 'report.temperature', 'report.request_timeout', 'report.chars_per_token'];
+    expect(sections.flatMap((section) => keysFor(settings, section.id)).sort()).toEqual(known.filter((key) => !modelFields.includes(key)).sort());
+    expect(sections.flatMap((section) => keysFor(settings, section.id))).toEqual(expect.not.arrayContaining(modelFields));
+    expect(labelFor('files.max_mb')).toBe('Files of one prompt up to');
+    expect(helpFor('files.max_mb')).toMatch(/MiB.*1 to 1024/);
+    expect(helpFor('files.max_count')).toMatch(/1 to 10000/);
+    expect(helpFor('harness.resume_command')).toBeUndefined();
+    for (const key of known) {
+      const text = helpFor(key);
+      if (!text) continue;
+      expect(text, key).not.toMatch(/^Configure\b/i);
+      const words = labelFor(key).toLowerCase().match(/[a-z0-9]+/g)?.join('\\s+') ?? '';
+      expect(text.toLowerCase(), key).not.toMatch(new RegExp(`\\b${words}\\b`));
+    }
+  });
+
+  it('keeps changes across sections and saves them together from the floating bar', async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await user.clear(await screen.findByRole('textbox', { name: 'Start' }));
+    await user.type(screen.getByRole('textbox', { name: 'Start' }), '21:30');
+    await user.click(screen.getByRole('tab', { name: 'Harness' }));
+    const model = screen.getByRole('textbox', { name: 'Model' });
+    await user.type(model, 'sonnet');
+    const bar = screen.getByRole('region', { name: 'Unsaved changes' });
+    expect(bar).toHaveTextContent('2 changes');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({ method: 'PUT' })));
+  });
+
+  it('keeps settings edited while a save is pending against the returned baseline', async () => {
+    const user = userEvent.setup();
+    let releasePut!: (response: Response) => void;
+    let signalPutStarted!: () => void;
+    const putStarted = new Promise<void>((resolve) => { signalPutStarted = resolve; });
+    const putResponse = new Promise<Response>((resolve) => { releasePut = resolve; });
+    vi.mocked(fetch).mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        signalPutStarted();
+        return putResponse;
+      }
+      return new Response(JSON.stringify({ values, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
+    });
+    render(SettingsPage);
+    const start = await screen.findByRole('textbox', { name: 'Start' });
+    await user.clear(start);
+    await user.type(start, '21:30');
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+    await putStarted;
+    await user.clear(start);
+    await user.type(start, '20:30');
+    releasePut(new Response(JSON.stringify({
+      values: { ...values, schedule: { ...values.schedule, start: '21:30' } },
+      environment: {}, harness_presets: [], restart_required: false
+    }), { headers: { 'Content-Type': 'application/json' } }));
+
+    expect(await screen.findByText('Settings saved.')).toBeVisible();
+    const bar = await screen.findByRole('region', { name: 'Unsaved changes' });
+    expect(start).toHaveValue('20:30');
+    expect(bar).toHaveTextContent('1 change');
+    await user.click(within(bar).getByRole('button', { name: 'Discard' }));
+    expect(start).toHaveValue('21:30');
+  });
+
+  it('does not let a preset replace environment-locked harness values', async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({
+      values,
+      environment: { 'harness.command': 'NIGHTAGENT_HARNESS_COMMAND' },
+      harness_presets: [{ name: 'Local agent', command: ['local-agent', 'run'], resume_command: ['local-agent', 'resume'], resume_args: ['{session}'] }],
+      restart_required: false
+    }), { headers: { 'Content-Type': 'application/json' } }));
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await user.click(await screen.findByRole('tab', { name: 'Harness' }));
+    const command = screen.getByRole('textbox', { name: 'Command' });
+    expect(command).toHaveAttribute('readonly');
+    expect(command).toHaveValue('claude -p {prompt}');
+    await user.click(screen.getByRole('button', { name: 'Local agent' }));
+
+    expect(command).toHaveValue('claude -p {prompt}');
+  });
+
+  it('keeps a numeric setting numeric after it is cleared and retyped', async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await user.click(await screen.findByRole('tab', { name: 'Budget & retries' }));
+    const retries = screen.getByRole('spinbutton', { name: 'Max retries' });
+    await user.clear(retries);
+    await user.type(retries, '1');
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+
+    expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ budget: { max_retries: 1 } })
+    }));
+  });
+
+  it('shows an action failure as a notice while the settings stay on screen', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') return new Response(JSON.stringify({ error: 'The settings file is not writable.' }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+      if (String(input).includes('/api/models')) return new Response(JSON.stringify({ etag: '"models"', saved_in: 'nightagent.yaml', kinds: [], uses: [], items: [] }), { headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ values, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
+    });
+    render(SettingsPage);
+    await user.type(await screen.findByRole('textbox', { name: 'Start' }), '0');
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(get(notices)[0]).toMatchObject({ tone: 'error', text: 'The settings were not saved. Try again.', detail: 'The settings file is not writable.' }));
+    expect(screen.getByRole('heading', { name: 'Schedule' })).toBeVisible();
+  });
+
+  it('shows a named save error at its field', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch).mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') return new Response(JSON.stringify({ error: 'schedule.start must use HH:MM.', code: 'invalid_settings' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ values, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
+    });
+    render(SettingsPage);
+    const start = await screen.findByRole('textbox', { name: 'Start' });
+    await user.type(start, '0');
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+
+    const problem = await screen.findByRole('alert');
+    expect(problem).toHaveTextContent('schedule.start must use HH:MM.');
+    expect(start.parentElement).toContainElement(problem);
+    expect(start).toHaveFocus();
+  });
+
+  it('shows info buttons only for useful help and closes one on Escape', async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await user.click(await screen.findByRole('button', { name: 'About Start' }));
+    expect(screen.getByRole('dialog', { name: 'Start' })).toBeVisible();
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Start' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Harness' }));
+    expect(screen.queryByRole('button', { name: 'About Resume command' })).toBeNull();
+  });
+
+  it('saves the folder scheduling switch with the approved explanation', async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await user.click(await screen.findByRole('tab', { name: 'Folders' }));
+    const toggle = screen.getByRole('switch', { name: 'Schedule new inbox files by their names' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await user.click(screen.getByRole('button', { name: 'About Schedule new inbox files by their names' }));
+    expect(screen.getByRole('dialog', { name: 'Schedule new inbox files by their names' })).toHaveTextContent("On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you schedule them on the Prompts page or through the API.");
+    await user.click(toggle);
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ folders: { schedule_by_name: false } })
+    }));
+    expect(await screen.findByText('Settings saved.')).toBeVisible();
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+    expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ folders: { schedule_by_name: true } })
+    }));
+  });
+});

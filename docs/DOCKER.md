@@ -66,6 +66,8 @@ Write prompts on the Prompts page, or copy one into the inbox as the container's
 docker compose exec -T nightagent sh -c 'cat > /share/inbox/1a-plan.md' < 1a-plan.md
 ```
 
+The volume `config` holds `nightagent.yaml`, with your sources and their keys. It survives a restart and a new image, but not `docker compose down -v` or a rebuilt Docker host. To keep it on other storage, see [Keep your sources when the VM is rebuilt](SOURCES.md#docker).
+
 The share is a named volume, so it works without any permission setup. To drop prompts into a folder on the Docker host instead, mount it with `./share:/share` and give user 10001 write access to it.
 
 Without Compose, the same container is:
@@ -80,7 +82,7 @@ docker run -d --name nightagent -p 127.0.0.1:8080:8080 \
   nightagent
 ```
 
-The image's default configuration already runs every prompt through `nightagent-ssh`. An empty `/config` volume gets it as `nightagent.yaml`, and the Settings page edits it there. `NIGHTAGENT_*` variables override it, as on any install, and Settings shows them as read-only. Set the schedule's time zone, the report model and Basic Auth there or in `docker-compose.yml`.
+The image's default configuration already runs every prompt through `nightagent-ssh`. An empty `/config` volume gets it as `nightagent.yaml`, and the Settings page edits it there. `NIGHTAGENT_*` variables override it, as on any install, and Settings shows them as read-only. Set the schedule's time zone, LLM models and Basic Auth there or in `docker-compose.yml`.
 
 `docker compose exec nightagent nightagent -config /config/nightagent.yaml doctor` checks the setup. It passes without Git: NightAgent runs no Git, and the prompts run on the remote machine.
 

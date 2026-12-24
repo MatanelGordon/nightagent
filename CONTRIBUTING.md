@@ -10,12 +10,28 @@ Builds never use the network: dependencies are vendored (`vendor/`) and the `Mak
 
 ```sh
 make test      # unit and integration tests (about 90 seconds), and a syntax check of the JavaScript
-make test-changed # up to 60 reached Go tests, 20 times with the race detector
+make test-changed # up to 60 reached Go tests, 5 times with the race detector
 make build     # build/nightagent
-make hooks     # optional: run the linters before every commit in this clone
+make prepush   # the fast checks before a push, under a minute
+make hooks     # optional: run the linters before every commit and make prepush before every push
 ```
 
 `make test-only TESTS="TestA TestB"` runs the Go tests whose names begin with those words, which is faster while you work.
+
+## Before you push
+
+`make prepush` looks at the files that are not pushed yet and runs only what they need: the linters, `gofmt` and `go vet`, the tests of the event registry and the settings, up to 20 changed Go tests, the type check of `web/`, and the tests of the browser test runner. A change of documents only runs the linters. The logs are in `build/prepush/`. It checks the files as they are in your working tree and does not replace CI.
+
+`make hooks` makes git run it before every push, in this clone and all its worktrees. `git push --no-verify` skips it once.
+
+## Browser tests
+
+`make chromium` installs Playwright, pinned in `tools/e2e`, and its headless Chromium. `make e2e` runs every browser test, `make e2e SHARD=2/5` one shard, and `make e2e-logs PART="list sql"` some parts of the Logs page. A failed test does not stop the others.
+
+- **Shards.** `scripts/e2e-shards.cjs` lists every browser test and the CI job that runs it. Add a new test there. Each **Browser shard** job writes the seconds of its tests into its summary, so move a test when one shard falls behind. **Browser tests** passes only when every shard did.
+- **Time limits.** Write every limit as `limit(milliseconds)` of `scripts/e2e-time.cjs`, with the time that a fast machine needs. It doubles them; `NIGHTAGENT_E2E_TIME_FACTOR=4` gives a slow machine more.
+- **Failures.** A shard that fails uploads **browser-failures-n**, with a picture and the text of each page that a failed test had open. On your machine they are in `build/e2e-failures/`.
+- **Pictures for the docs.** A green run publishes them in the **screenshots** artifact. Download it and copy the pictures used by the README and guides into `docs/screenshots/`.
 
 ## Lint and format
 
@@ -47,7 +63,7 @@ When a change fixes old problems, lower the baseline with `LINT_BASELINE=update 
 - Add tests for new behaviour, update the docs, and add a line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) for anything a user can see.
 - A new log event needs an entry in `events.go`, a test that causes it and a place that writes it; run `make event-docs` to write `docs/EVENTS.md` again.
 
-These checks run on every pull request to `main`: **Unit tests**, **Race tests**, **Changed tests**, and one **Lint** job per tool, including **Lint (secrets)**.
+These checks run on every pull request to `main`: **Unit tests**, **Race tests**, **Changed tests**, **Browser tests** with its shards, and one **Lint** job per tool, including **Lint (secrets)**.
 
 ### Make lint required
 

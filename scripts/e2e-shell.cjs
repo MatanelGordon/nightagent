@@ -1,0 +1,315 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const {spawn} = require('node:child_process');
+const {mkdir, mkdtemp, rm, writeFile} = require('node:fs/promises');
+const {tmpdir} = require('node:os');
+const path = require('node:path');
+const {launch} = require('./e2e-browser.cjs');
+const {timeoutFrom, timeoutMessage} = require('./e2e-shell-support.cjs');
+const {endsWithin, limit} = require('./e2e-time.cjs');
+
+const root = path.resolve(__dirname, '..');
+const timeout = timeoutFrom(process.env.NIGHTAGENT_E2E_TIMEOUT_MS);
+const appPolicy =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+const routes = [
+  ['', 'tonight', 'Tonight'],
+  ['#tonight', 'tonight', 'Tonight'],
+  ['#runs', 'runs', 'Runs'],
+  ['#run/2026-12-21_2239', 'run', 'Run'],
+  ['#step/2026-12-21_2239/1a-budget.md', 'step', 'Step'],
+  ['#step/2026-12-21_2239/1a-budget.md/rerun', 'step', 'Step'],
+  ['#report/2026-12-21_2239/1a-budget.md', 'report', 'Report'],
+  ['#page/2026-12-21_2239/1a-budget.md', 'page', 'Page'],
+  ['#raw/2026-12-21_2239/1a-budget.md', 'raw', 'Raw output'],
+  ['#night/2026-12-21_2239', 'night', 'Night report'],
+  ['#responses', 'responses', 'Reports'],
+  ['#prompts', 'prompts', 'Prompts'],
+  ['#schedules', 'schedules', 'Schedules'],
+  ['#schedules/new', 'schedule-new', 'New schedule'],
+  ['#schedules/shell', 'schedule', 'Schedule', 'Shell browser check'],
+  ['#schedules/shell/edit', 'schedule-edit', 'Edit schedule', 'Edit Shell browser check'],
+  ['#settings', 'settings', 'Settings'],
+  ['#logs', 'logs', 'Logs'],
+  ['#logs/run/2026-12-21_2239', 'logs-run', 'Logs'],
+  ['#logs/step/2026-12-21_2239/1a-budget.md', 'logs-step', 'Logs'],
+  ['#unknown/address', 'tonight', 'Tonight'],
+];
+const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+async function healthy(child, endpoint, output) {
+  const deadline = Date.now() + timeout;
+  let last = 'no response received';
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) throw new Error(output());
+    try {
+      const response = await fetch(endpoint);
+      if (response.ok) return;
+      last = `last health response: ${response.status} ${response.statusText}`;
+    } catch (error) {
+      last = `last health error: ${error instanceof Error ? error.message : String(error)}`;
+    }
+    await sleep(100);
+  }
+  throw new Error(
+    timeoutMessage(
+      `the service at ${endpoint}`,
+      timeout,
+      `${last}\nservice output:\n${output() || '(none)'}`,
+    ),
+  );
+}
+
+async function checkBase(browser, temp, port, basePath) {
+  const origin = 'http://127.0.0.1:' + port;
+  const address = origin + (basePath ? basePath + '/' : '/');
+  const config = path.join(temp, `nightagent-${port}.yaml`);
+  const share = path.join(temp, `share-${port}`);
+  await mkdir(path.join(share, 'inbox'), {recursive: true});
+  await writeFile(
+    path.join(share, 'inbox', '1a-shell.md'),
+    'Exercise Run again in the browser suite.',
+  );
+  await writeFile(
+    config,
+    JSON.stringify({
+      schedule: {days: [], stop_after: ''},
+      budget: {max_retries: 0},
+      folders: {share},
+      harness: {command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}']},
+      server: {bind: '127.0.0.1', port, base_path: basePath},
+    }),
+  );
+  let text = '';
+  const child = spawn(path.join(root, 'build', 'nightagent'), ['-config', config, 'serve'], {
+    cwd: root,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  child.stdout.on('data', (chunk) => {
+    text += chunk;
+  });
+  child.stderr.on('data', (chunk) => {
+    text += chunk;
+  });
+  const output = () => text;
+  try {
+    await healthy(child, origin + '/healthz', output);
+    const created = await fetch(address + 'api/schedules', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        id: 'shell',
+        prompt: 'Exercise the schedule pages without starting a run.',
+        settings: {
+          version: 1,
+          name: 'Shell browser check',
+          enabled: false,
+          timezone: 'UTC',
+          schedule: {type: 'daily', at: '09:00'},
+        },
+      }),
+    });
+    assert.equal(created.status, 201, `${basePath || '/'} could not create the shell schedule`);
+    assert.equal(
+      (await created.json()).id,
+      'shell',
+      `${basePath || '/'} created the wrong schedule`,
+    );
+    const response = await fetch(address);
+    assert.equal(response.status, 200, address + ' did not serve the shell');
+    assert.equal(
+      response.headers.get('content-security-policy'),
+      appPolicy,
+      address + ' did not use the app CSP',
+    );
+    assert.equal(response.headers.get('cache-control'), 'no-cache', address + ' cached index.html');
+
+    const context = await browser.newContext({viewport: {width: 1440, height: 900}});
+    const failures = [];
+    context.on('request', (request) => {
+      const requestURL = request.url();
+      if (!requestURL.startsWith(origin + '/') && !requestURL.startsWith('data:'))
+        failures.push('outside request: ' + requestURL);
+    });
+    context.on('response', (response) => {
+      if (response.status() >= 400)
+        failures.push(`${response.status()} response: ${response.url()}`);
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(timeout);
+    page.on('pageerror', (error) => failures.push('page error: ' + error));
+    page.on('console', (message) => {
+      if (message.type() === 'error') failures.push('console error: ' + message.text());
+    });
+    await page.addInitScript(() => {
+      window.__nightagentCSP = [];
+      document.addEventListener('securitypolicyviolation', (event) => {
+        window.__nightagentCSP.push(`${event.violatedDirective}: ${event.blockedURI}`);
+      });
+    });
+
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({width, height: width === 390 ? 844 : 900});
+      for (const [hash, route, title, heading] of routes) {
+        await page.goto(address + hash, {waitUntil: 'networkidle'});
+        await page.locator(`[data-route="${route}"]`).waitFor({state: 'attached'});
+        if (heading) await page.getByRole('heading', {name: heading, exact: true}).waitFor();
+        assert.equal(
+          await page.locator('[data-page-title]').innerText(),
+          title,
+          `${basePath || '/'} ${hash || '(empty)'}`,
+        );
+        assert.equal(await page.title(), `${title} · NightAgent`);
+        assert.deepEqual(await page.evaluate(() => window.__nightagentCSP), []);
+        if (width === 390) {
+          assert.ok(
+            await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+            `${basePath || '/'} ${hash || '(empty)'} overflows at 390px`,
+          );
+        }
+      }
+      // Control+k opens nothing, and the top bar has no search button.
+      const topBar = page.locator('header').first();
+      assert.equal(await topBar.getByRole('button', {name: /search|go to/i}).count(), 0);
+      const beforeShortcut = page.url();
+      await page.keyboard.press('Control+K');
+      assert.equal(page.url(), beforeShortcut);
+      assert.equal(await page.getByRole('dialog').count(), 0);
+    }
+
+    const started = await context.request.post(address + 'api/runs', {data: {}});
+    assert.ok(started.ok(), `${basePath || '/'} could not start the browser-test run`);
+    const runID = (await started.json()).id;
+    let run;
+    let status;
+    for (let end = Date.now() + timeout; Date.now() < end;) {
+      status = await (await context.request.get(address + 'api/status')).json();
+      run = status.runs.find((item) => item.id === runID);
+      if (run?.finished && !run.finished.startsWith('0001-')) break;
+      await sleep(100);
+    }
+    assert.ok(
+      run?.finished && !run.finished.startsWith('0001-'),
+      timeoutMessage(
+        `browser-test run ${runID} under ${basePath || '/'} to finish`,
+        timeout,
+        `last run: ${JSON.stringify(run ?? null)}\nservice output:\n${output() || '(none)'}`,
+      ),
+    );
+    assert.deepEqual(
+      status.runs.map((item) => item.id),
+      [runID],
+      `${basePath || '/'} the disabled shell schedule changed the manual run list`,
+    );
+    assert.equal(run.trigger, 'manual', `${basePath || '/'} the browser-test run was not manual`);
+    const refused = await fetch(address + 'api/runs', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: '{}',
+    });
+    assert.equal(refused.status, 409);
+    assert.deepEqual(await refused.json(), {
+      error: 'Nothing is scheduled. Add a prompt first.',
+      code: 'nothing_scheduled',
+      retryable: false,
+    });
+
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({width, height: width === 390 ? 844 : 900});
+      const expected = `#prompts/add/history/${runID}/1a-shell.md`;
+
+      await page.goto(address + `#run/${runID}`);
+      await page.getByRole('heading', {name: runID, exact: true}).waitFor();
+      await page.getByRole('button', {name: 'Run again', exact: true}).click();
+      await page
+        .getByRole('menu', {name: 'Run again'})
+        .getByRole('menuitem', {name: 'All prompts'})
+        .click();
+      assert.equal(
+        new URL(page.url()).hash,
+        expected,
+        `${basePath || '/'} Run page did not open Add`,
+      );
+
+      await page.goto(address + `#step/${runID}/1a-shell.md`);
+      await page.getByRole('heading', {name: '1a-shell.md', exact: true}).waitFor();
+      assert.equal(
+        await page.getByRole('link', {name: 'Run again', exact: true}).getAttribute('href'),
+        expected,
+        `${basePath || '/'} Step page has the wrong Run again target`,
+      );
+
+      await page.goto(address + '#runs');
+      const runRow = page
+        .getByRole('row')
+        .filter({has: page.getByRole('link', {name: runID, exact: true})});
+      await runRow.getByRole('link', {name: 'Run again', exact: true}).click();
+      assert.equal(
+        new URL(page.url()).hash,
+        expected,
+        `${basePath || '/'} Runs page did not open Add`,
+      );
+
+      await page.goto(address + '#settings');
+      await page.getByRole('tab', {name: 'Folders', exact: true}).click();
+      const byName = page.getByRole('switch', {name: 'Schedule new inbox files by their names'});
+      const before = await byName.getAttribute('aria-checked');
+      await byName.click();
+      await page
+        .getByRole('region', {name: 'Unsaved changes'})
+        .getByRole('button', {name: 'Save'})
+        .click();
+      await page.getByText('Settings saved.', {exact: true}).waitFor();
+      const settings = await (await context.request.get(address + 'api/settings')).json();
+      assert.equal(
+        String(settings.values.folders.schedule_by_name),
+        String(before !== 'true'),
+        `${basePath || '/'} folder scheduling switch was not saved`,
+      );
+      if (width === 390)
+        assert.ok(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          `${basePath || '/'} Settings switch overflows at 390px`,
+        );
+    }
+    assert.ok(
+      await page.evaluate(() => document.fonts.check('13px Inter')),
+      'the local UI font did not load',
+    );
+    await context.close();
+    assert.deepEqual(failures, []);
+  } finally {
+    if (child.exitCode === null) {
+      child.kill();
+      await endsWithin(new Promise((resolve) => child.once('exit', resolve)), limit(3000));
+    }
+  }
+}
+
+async function main() {
+  const temp = await mkdtemp(path.join(tmpdir(), 'nightagent-shell-'));
+  let browser;
+  try {
+    await mkdir(path.join(temp, 'share'), {recursive: true});
+    browser = await launch();
+    await checkBase(browser, temp, Number(process.env.NIGHTAGENT_E2E_SHELL_PORT || 18082), '');
+    await checkBase(
+      browser,
+      temp,
+      Number(process.env.NIGHTAGENT_E2E_SHELL_BASE_PORT || 18083),
+      '/night',
+    );
+    console.log(
+      `Shell loaded ${routes.length} routes at 1440px and 390px under / and /night/ with the real CSP and no outside requests.`,
+    );
+  } finally {
+    if (browser) await browser.close();
+    await rm(temp, {recursive: true, force: true});
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

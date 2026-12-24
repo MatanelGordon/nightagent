@@ -1,0 +1,171 @@
+<script context="module" lang="ts">
+  type StepView = 'report' | 'page' | 'raw';
+
+  let pendingViewFocus: StepView | null = null;
+</script>
+
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
+  import { documentURL, getRoutedRun, hashParts, isTerminal, stem, type Fetcher, type Run, type RunStep } from '../../lib/timeline/run-data';
+  import Button from '../../lib/ui/Button.svelte';
+  import Empty from '../../lib/ui/Empty.svelte';
+  import Icon from '../../lib/ui/Icon.svelte';
+
+  export let kind: 'report' | 'page' | 'raw' | 'night';
+  export let title: string;
+  export let fetcher: Fetcher | undefined = undefined;
+  export let poll = true;
+  resolveLoadsOnDestroy(() => kind);
+
+  let run: Run | null = null;
+  let step: RunStep | null = null;
+  let runID = '';
+  let stepName = '';
+  let loading = true;
+  let error = '';
+  let version = 0;
+  let appliedVersion = 0;
+  let active = true;
+  let activeFetcher = fetcher;
+  let pageElement: HTMLElement;
+
+  const ready = (candidate: RunStep, view = kind) => view === 'report' ? candidate.report === 'ready' : view === 'page' ? !!candidate.page : view === 'raw' ? isTerminal(candidate.status) || candidate.report === 'ready' : true;
+  const viewHash = (view: string, candidate: RunStep) => `#${view}/${encodeURIComponent(runID)}/${encodeURIComponent(candidate.name)}`;
+
+  function readRoute() {
+    const parts = hashParts();
+    const nextRun = parts[1] ?? '';
+    const nextStep = parts[2] ?? '';
+    if (nextRun === runID && nextStep === stepName) return;
+    // Next and Previous already have the destination step. Keep the header mounted while it refreshes.
+    step = nextRun === runID ? run?.steps.find((item) => item.name === nextStep) ?? null : null;
+    if (!step || !ready(step)) run = null;
+    runID = nextRun;
+    stepName = nextStep;
+    void load();
+  }
+
+  async function load() {
+    if (!runID) readRoute();
+    if (!runID) return;
+    const request = ++version;
+    const id = runID;
+    const name = stepName;
+    if (!run) loading = true;
+    try {
+      const next = await getRoutedRun(id, fetcher);
+      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+      appliedVersion = request;
+      run = next;
+      step = kind === 'night' ? null : next?.steps.find((item) => item.name === name) ?? null;
+      error = ''; loading = false; resolve(`load:${kind}`);
+      await restoreViewFocus();
+    } catch (caught) {
+      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+      appliedVersion = request; loading = false;
+      if (run) notify({ tone: 'error', text: `${title} could not be updated. Try again or check the Logs page.`, key: `load:${kind}` });
+      else error = caught instanceof Error ? caught.message : String(caught);
+      await restoreViewFocus();
+    }
+  }
+
+  function rememberViewFocus(event: MouseEvent, view: StepView) {
+    if (view === kind) return;
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (document.activeElement === event.currentTarget) pendingViewFocus = view;
+  }
+
+  async function restoreViewFocus() {
+    if (pendingViewFocus !== kind) return;
+    await tick();
+    if (pendingViewFocus !== kind) return;
+    const target = pageElement?.querySelector<HTMLAnchorElement>(`[data-view="${kind}"]`);
+    if (!target) return;
+    pendingViewFocus = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    target.focus();
+  }
+
+  async function refresh() {
+    const request = ++version;
+    const id = runID;
+    const name = stepName;
+    try {
+      const next = await getRoutedRun(id, fetcher);
+      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+      appliedVersion = request; run = next; step = kind === 'night' ? null : next?.steps.find((item) => item.name === name) ?? null; error = ''; loading = false; resolve(`load:${kind}`);
+      await restoreViewFocus();
+    } catch (caught) {
+      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+      appliedVersion = request; loading = false;
+      notify({ tone: 'error', text: `${title} could not be updated. Try again or check the Logs page.`, key: `load:${kind}` });
+      await restoreViewFocus();
+    }
+  }
+
+  function adoptLinks(event: Event) {
+    const frame = event.currentTarget as HTMLIFrameElement;
+    let links: NodeListOf<HTMLAnchorElement>;
+    try { if (!frame.contentDocument) return; links = frame.contentDocument.querySelectorAll<HTMLAnchorElement>('a[href]'); } catch { return; }
+    for (const anchor of links) {
+      const target = new URL(anchor.href);
+      const match = /\/(responses|pages|results)\/([^/]+)\/([^/]+)\.(html|md)$/.exec(target.pathname);
+      if (match) {
+        const view = { responses: 'report', pages: 'page', results: 'raw' }[match[1]];
+        const linkedRun = decodeURIComponent(match[2]);
+        const linkedStem = decodeURIComponent(match[3]);
+        const linkedStep = linkedRun === run?.id ? run.steps.find((item) => stem(item.name) === linkedStem) : undefined;
+        anchor.href = `${location.pathname}${location.search}#${view}/${encodeURIComponent(linkedRun)}/${encodeURIComponent(linkedStep?.name ?? linkedStem + '.md')}`;
+        anchor.target = '_top';
+      } else if (target.origin !== location.origin) { anchor.target = '_blank'; anchor.rel = 'noopener'; }
+      else { anchor.target = '_top'; }
+    }
+  }
+
+  onMount(() => {
+    active = true;
+    document.body.classList.add('viewing');
+    readRoute();
+    const hash = () => readRoute();
+    const visible = () => { if (!document.hidden) void refresh(); };
+    window.addEventListener('hashchange', hash);
+    document.addEventListener('visibilitychange', visible);
+    const timer = poll ? window.setInterval(visible, 1_500) : undefined;
+    return () => { active = false; document.body.classList.remove('viewing'); window.removeEventListener('hashchange', hash); document.removeEventListener('visibilitychange', visible); if (timer !== undefined) window.clearInterval(timer); };
+  });
+
+  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher; void load(); }
+  $: available = !!run && (kind === 'night' || !!step && ready(step));
+  $: documentTitle = kind === 'night' ? 'Night report' : step?.slug || step?.name || title;
+  $: url = !run ? '' : kind === 'night' ? documentURL(`responses/${encodeURIComponent(run.id)}/`) : !step ? '' : kind === 'report' ? documentURL(`responses/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.html`) : kind === 'page' ? documentURL(`pages/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.html`) : documentURL(`results/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.md`);
+  $: candidates = run && kind !== 'night' ? run.steps.filter((item) => ready(item)) : [];
+  $: index = step ? candidates.findIndex((item) => item.name === step!.name) : -1;
+  $: previous = index > 0 ? candidates[index - 1] : null;
+  $: next = index >= 0 && index < candidates.length - 1 ? candidates[index + 1] : null;
+  $: frameVersion = kind === 'night'
+    ? run?.steps.map((item) => `${item.status}:${item.report}:${item.report_at}`).join('|')
+    : kind === 'report' ? step?.report_at
+      : `${runID}/${stepName}/${kind}/${step?.status}/${step?.finished}/${step?.attempts}/${step?.page}/${step?.output?.state}/${step?.output?.at}`;
+</script>
+
+<section bind:this={pageElement} data-route={kind} aria-label={title} aria-busy={loading} class="min-w-0">
+  {#if loading && !run}
+    <h1 class="sr-only">{title}</h1><p class="py-12 text-center text-muted" role="status">Loading {title.toLocaleLowerCase()}</p>
+  {:else if error && !run}
+    <h1 class="sr-only">{title}</h1><div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>
+  {:else if !available}
+    <h1 class="sr-only">{title}</h1><Empty title={step && ['queued', 'generating'].includes(step.report ?? '') ? 'The report is being written' : 'Nothing to show here'} description="This view opens by itself as soon as it is ready."><a class="btn-quiet mt-3" href="#responses">Back to Reports</a></Empty>
+  {:else}
+    <div class="viewer min-w-0">
+      <header class="flex flex-wrap items-center gap-3 border-b border-line pb-3">
+        <div class="min-w-0 flex-1"><h1 class="truncate text-[15px] font-semibold">{documentTitle}</h1><p class="font-mono text-[11px] text-faint">{run?.id}</p></div>
+        {#if step}<nav class="tabs order-3 w-full overflow-x-auto tab:order-none tab:w-auto" aria-label="Views of this step">{#each ['report', 'page', 'raw'] as view}{#if ready(step, view as typeof kind)}<a class="tab" data-view={view} aria-current={kind === view ? 'page' : undefined} href={viewHash(view, step)} on:click={(event) => rememberViewFocus(event, view as StepView)}>{view === 'raw' ? 'Raw output' : view[0].toUpperCase() + view.slice(1)}</a>{/if}{/each}</nav>{/if}
+        <div class="flex flex-wrap items-center gap-1">{#if previous}<a class="btn-quiet" data-key="Previous" href={viewHash(kind, previous)}>Previous</a>{/if}{#if next}<a class="btn-quiet" data-key="Next" href={viewHash(kind, next)}>Next</a>{/if}{#if step}<a class="btn-quiet" href={`#step/${encodeURIComponent(run!.id)}/${encodeURIComponent(step.name)}`}>Step details</a>{/if}{#if kind !== 'night'}<a class="btn-quiet" href={`#night/${encodeURIComponent(run!.id)}`}>Night overview</a>{/if}<a class="btn-quiet" href={url} target="_blank" rel="noopener"><Icon name="open" />Open in new tab</a></div>
+      </header>
+      {#key frameVersion}
+        <iframe class="document mt-3 block h-[calc(100vh-12rem)] min-h-[480px] w-full rounded-panel border border-line bg-ink-950" src={url} title={`${title} for ${step?.name ?? run?.id}`} on:load={adoptLinks}></iframe>
+      {/key}
+    </div>
+  {/if}
+</section>

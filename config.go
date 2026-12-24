@@ -56,19 +56,32 @@ type settings struct {
 	env    map[string]string
 	zone   *time.Location
 	// An implicit context folder may overlap an upgraded layout.
-	contextSet bool
+	contextSet       bool
+	sources          []sourceConfig
+	storedSources    []map[string]any
+	sourceEnv        map[string]string
+	unknownSourceEnv []string
+	models           []modelConfig
+	storedModels     []map[string]any
+	modelEnv         map[string]string
+	unknownModelEnv  []string
 	// removed are the settings of earlier releases that this one ignores.
 	removed []removedKey
+	// missing says why there was no settings file to read, or is nil.
+	missing error
 }
 
 func loadSettings(path string) (*settings, error) {
 	values := defaults()
 	var found []removedKey
+	var storedSources []map[string]any
+	var storedModels []map[string]any
 	contextSet := false
+	var missing error
 	content, err := os.ReadFile(path)
 	if err == nil {
 		var input config
-		if err = yaml.Unmarshal(content, &input); err != nil {
+		if input, storedSources, storedModels, err = splitSettingsDocument(content); err != nil {
 			return nil, err
 		}
 		if err = merge(values, input); err != nil {
@@ -78,12 +91,15 @@ func loadSettings(path string) (*settings, error) {
 		found = removedInFile(input)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
+	} else {
+		missing = err
 	}
-	s, err := effectiveWith(path, values, contextSet)
+	s, err := effectiveWith(path, values, contextSet, storedSources, storedModels)
 	if err != nil {
 		return nil, err
 	}
 	s.removed = append(found, removedInEnvironment(os.LookupEnv)...)
+	s.missing = missing
 	return s, nil
 }
 
@@ -175,11 +191,25 @@ func envNames(section, key string) []string {
 }
 
 func effective(path string, stored config) (*settings, error) {
-	return effectiveWith(path, stored, stored["folders"]["context"] != "context")
+	return effectiveWith(path, stored, stored["folders"]["context"] != "context", nil)
 }
 
-func effectiveWith(path string, stored config, contextSet bool) (*settings, error) {
-	s := &settings{file: path, stored: stored, values: defaults(), env: map[string]string{}, contextSet: contextSet}
+func effectiveWith(path string, stored config, contextSet bool, lists ...[]map[string]any) (*settings, error) {
+	var sources, models []map[string]any
+	if len(lists) > 0 {
+		sources = lists[0]
+	}
+	if len(lists) > 1 {
+		models = lists[1]
+	} else if content, err := os.ReadFile(path); err == nil {
+		_, _, models, err = splitSettingsDocument(content)
+		if err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	s := &settings{file: path, stored: stored, values: defaults(), env: map[string]string{}, contextSet: contextSet, storedSources: cloneSourceMaps(sources), storedModels: cloneSourceMaps(models)}
 	for section, keys := range stored {
 		for key, value := range keys {
 			for _, name := range envNames(section, key) {
@@ -201,6 +231,9 @@ func effectiveWith(path string, stored config, contextSet bool) (*settings, erro
 			}
 			s.values[section][key] = value
 		}
+	}
+	if err := s.prepareModels(); err != nil {
+		return nil, err
 	}
 	return s, s.validate()
 }
@@ -385,7 +418,10 @@ func (s *settings) validate() error {
 	if !safeName(time.Now().Format(s.str("folders", "run_id_format"))) {
 		return errors.New("folders.run_id_format must produce a single filename")
 	}
-	return nil
+	if err = s.validateModels(); err != nil {
+		return err
+	}
+	return s.validateSources()
 }
 
 func outside(n, low, high int) bool { return n < low || n > high }

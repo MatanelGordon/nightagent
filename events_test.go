@@ -32,29 +32,29 @@ run.resumed info
 run.recovered warn steps? reports?
 run.state_failed error folds file
 run.overview_failed warn folds file
-step.started info chain attempt harness model? resuming note?
-step.done info duration_s attempts waits commits? files_changed? answer_bytes
-step.waiting warn exit_code? waits retry_at
-step.retrying warn phase git? exit_code? failures max_retries retry_at last_lines?
-step.failed error cause phase? git? exit_code? attempts waits duration_s answer_saved last_lines?
-step.skipped info chain because
-step.not_started warn chain stop_at
-step.canceled info was
-step.requeued info action leftover?
-step.interrupted warn attempt
-step.session_lost warn harness
+step.started info chain attempt harness model? resuming note? source?
+step.done info duration_s attempts waits commits? files_changed? answer_bytes source?
+step.waiting warn exit_code? waits retry_at source?
+step.retrying warn phase git? exit_code? failures max_retries retry_at last_lines? source?
+step.failed error cause phase? git? exit_code? attempts waits duration_s answer_saved last_lines? source?
+step.skipped info chain because source?
+step.not_started warn chain stop_at source?
+step.canceled info was source?
+step.requeued info action leftover? source?
+step.interrupted warn attempt source?
+step.session_lost warn harness source?
 step.diff_failed warn command
-step.log_failed warn file lost_lines
-step.log_full warn limit_mb
+step.log_failed warn file lost_lines source?
+step.log_full warn limit_mb source?
 worktree.created info chain repo branch path
 worktree.cleaned info removed
 worktree.kept warn count kept
 git.command debug command duration_ms ok
-prompt.saved info file was? created bytes
-prompt.deleted info file
-prompt.reordered info first second
-prompt.save_failed error file action
-prompt.kept warn file why
+prompt.saved info file source? was? created bytes
+prompt.deleted info file source?
+prompt.reordered info first second source?
+prompt.save_failed error file action source?
+prompt.kept warn file why source?
 report.ready info duration_s calls prompt_tokens? completion_tokens? model estimated_tokens
 report.failed warn folds retry_at calls status?
 report.incomplete warn missing
@@ -238,11 +238,25 @@ func TestFoldKey(t *testing.T) {
 	if requestFailed.foldKey(at, data) == key {
 		t.Error("another event gives the same key")
 	}
+	for _, d := range []*eventDef{uiError, uiNotice} {
+		first := fields{"err": "the page failed", "page": "#runs", "detail": "while loading"}
+		otherPage := fields{"err": "the page failed", "page": "#settings", "detail": "while loading"}
+		otherDetail := fields{"err": "the page failed", "page": "#runs", "detail": "after loading"}
+		if d.foldKey(where{}, first) == d.foldKey(where{}, otherPage) {
+			t.Errorf("%s folds the same error from another page", d.Name)
+		}
+		if d.foldKey(where{}, first) != d.foldKey(where{}, otherDetail) {
+			t.Errorf("%s uses detail as a folding cause", d.Name)
+		}
+	}
 	for _, d := range eventList {
 		causes := 0
 		for _, f := range d.Fields {
 			if f.Cause {
 				causes++
+			}
+			if f.Name == "page" && !strings.HasPrefix(d.Name, "ui.") {
+				t.Errorf("%s has a page field outside the UI area", d.Name)
 			}
 		}
 		if d.Folds && d.Name != "server.problem" && causes == 0 {

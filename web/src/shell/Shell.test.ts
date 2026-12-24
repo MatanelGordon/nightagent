@@ -1,0 +1,143 @@
+import { render, screen, waitFor } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Route } from '../lib/router';
+import Shell from './Shell.svelte';
+
+const route: Route = {
+  id: 'settings', title: 'Settings', section: 'settings', hash: '#settings', params: {}, unknown: false
+};
+
+const response = (runs: unknown[], healthy = true) => new Response(JSON.stringify({ runs, healthy }), {
+  headers: { 'Content-Type': 'application/json' }
+});
+
+afterEach(() => { window.location.hash = ''; vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+describe('Shell', () => {
+  it('has no search control or keyboard shortcut on desktop or phone', async () => {
+    render(Shell, { route });
+
+    expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument();
+    await userEvent.setup().keyboard('{Control>}k{/Control}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('lets dirty editors cancel compact More navigation', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#tonight';
+    const guard = vi.fn((event: MouseEvent) => {
+      const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href^="#"]');
+      if (anchor && anchor.hash !== window.location.hash) event.preventDefault();
+    });
+    document.addEventListener('click', guard, { capture: true });
+    render(Shell, { route });
+
+    await user.click(screen.getByRole('button', { name: 'More' }));
+
+    expect(guard).toHaveBeenCalled();
+    expect(window.location.hash).toBe('#tonight');
+    document.removeEventListener('click', guard, { capture: true });
+  });
+
+  it('keeps the current route and focuses main when the skip link is activated', async () => {
+    window.location.hash = route.hash;
+    render(Shell, { route });
+
+    const skip = screen.getByRole('link', { name: 'Skip to content' });
+    expect(skip).toHaveAttribute('href', route.hash);
+    await userEvent.setup().click(skip);
+
+    expect(window.location.hash).toBe(route.hash);
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
+
+  it('hides the active run chip when status has no live run', async () => {
+    const fetcher = vi.fn(async () => response([]));
+    vi.stubGlobal('fetch', fetcher);
+    render(Shell, { route });
+
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('link', { name: /Open active run/ })).not.toBeInTheDocument();
+    expect(await screen.findByText('Service online')).toBeVisible();
+  });
+
+  it('shows the live run from status with its actual progress', async () => {
+    const run = {
+      id: '2026-12-23_2200', started: '2026-12-23T22:00:00Z', finished: '', paused: false,
+      steps: [{ status: 'done' }, { status: 'failed' }, { status: 'running' }, { status: 'queued' }]
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => response([run])));
+    render(Shell, { route });
+
+    const chip = await screen.findByRole('link', { name: 'Open active run 2026-12-23_2200, 2 of 4 steps' });
+    expect(chip).toHaveAttribute('href', '#run/2026-12-23_2200');
+    expect(chip).toHaveTextContent('2026-12-23_2200');
+    expect(chip).toHaveTextContent('2/4');
+  });
+
+  it('shows the oldest unfinished run that owns the execution slot', async () => {
+    const queued = {
+      id: '2026-12-23_2300', started: '2026-12-23T23:00:00Z', finished: '', paused: false,
+      steps: [{ status: 'queued' }]
+    };
+    const owner = {
+      id: '2026-12-23_2200', started: '2026-12-23T22:00:00Z', finished: '', paused: false,
+      steps: [{ status: 'running' }, { status: 'queued' }]
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => response([queued, owner])));
+    render(Shell, { route });
+
+    const chip = await screen.findByRole('link', { name: /Open active run/ });
+    expect(chip).toHaveAttribute('href', '#run/2026-12-23_2200');
+  });
+
+  it('marks the service offline when the status poll fails', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+    render(Shell, { route });
+
+    expect(await screen.findByText('Service offline')).toBeVisible();
+    expect(screen.queryByRole('link', { name: /Open active run/ })).not.toBeInTheDocument();
+  });
+
+  it('marks the service offline when status reports an unhealthy engine', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => response([], false)));
+    render(Shell, { route });
+
+    expect(await screen.findByText('Service offline')).toBeVisible();
+  });
+
+  it('clears a failed poll state when the next status answer is healthy', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(response([]));
+    vi.stubGlobal('fetch', fetcher);
+    render(Shell, { route });
+
+    expect(await screen.findByText('Service offline')).toBeVisible();
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    expect(await screen.findByText('Service online')).toBeVisible();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts the next status poll only after the current request settles', async () => {
+    vi.useFakeTimers();
+    let finish!: (value: Response) => void;
+    const fetcher = vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    vi.stubGlobal('fetch', fetcher);
+    render(Shell, { route });
+    expect(fetcher).toHaveBeenCalledOnce();
+
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(fetcher).toHaveBeenCalledOnce();
+
+    finish(response([]));
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(1_499);
+    expect(fetcher).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+});

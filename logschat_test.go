@@ -31,7 +31,7 @@ const (
 	chatTestTemp    = 0.7
 )
 
-// chatTestEngine is a service whose report model is the stand-in at url, with
+// chatTestEngine is a service whose Logs inquiry model is the stand-in at url, with
 // the chat template of the repository.
 func chatTestEngine(t *testing.T, url string, extra func(config)) (*engine, *settings) {
 	t.Helper()
@@ -667,7 +667,7 @@ func TestLogChatTemplate(t *testing.T) {
 	missing := filepath.Join(folder, "missing.txt")
 	e, _ := chatTestEngine(t, "http://127.0.0.1:9", func(c config) { c["logs"]["chat_template"] = missing })
 	response := chatTestPost(t, e, chatTestAsk("action", nil))
-	if reply := chatTestDecode(t, response); response.Code != 503 || !strings.Contains(reply.Error, missing) {
+	if reply := chatTestDecode(t, response); response.Code != 503 || !strings.HasPrefix(reply.Error, "The chat template "+missing+" cannot be read: ") || !strings.HasSuffix(reply.Error, ". Set logs.chat_template in Settings › Logs.") {
 		t.Errorf("missing file: %d %s", response.Code, response.Body)
 	}
 	for _, word := range logChatWords {

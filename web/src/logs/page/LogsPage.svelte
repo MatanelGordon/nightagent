@@ -1,0 +1,698 @@
+<script context="module" lang="ts">
+  import { createLogsEngine } from '../engine';
+
+  const sharedEngine = createLogsEngine({ fetcher: window.fetch.bind(window), baseURI: window.location.href });
+  const loadedTargets = new WeakMap<object, {
+    address: string;
+    range: import('../engine').LogRange;
+  }>();
+  type ControlState = { view: 'list' | 'sql'; filter: import('../engine').LogFilter };
+  const controlStates = new WeakMap<object, ControlState>();
+
+  function controlStateFor(engine: object): ControlState {
+    const found = controlStates.get(engine);
+    if (found) return found;
+    const created: ControlState = { view: 'list', filter: {} };
+    controlStates.set(engine, created);
+    return created;
+  }
+
+  function sharedEngineFactory(_options?: Parameters<typeof createLogsEngine>[0]) {
+    return sharedEngine;
+  }
+</script>
+
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import { apiURL, requestJSON } from '../../lib/api';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
+  import { parseHash } from '../../lib/router';
+  import { getSources } from '../../lib/sources';
+  import type { OutputState, Run, StatusResponse } from '../../lib/timeline/run-data';
+  import Icon from '../../lib/ui/Icon.svelte';
+  import AskPanel from '../ask/AskPanel.svelte';
+  import type { ChatLoop } from '../ask';
+  import { type CountsResult, type LogFilter, type LogRange, type LogRow, type LogsDB, type LogsInfo, type LogsPageHooks } from '../engine';
+  import { loadMonaco } from '../monaco';
+  import SqlTab from '../sql/SqlTab.svelte';
+  import { logsHash, rangeFromAddress, sameAddressRange } from './address';
+  import Details from './Details.svelte';
+  import Filters from './Filters.svelte';
+  import LogList from './LogList.svelte';
+  import TimeBar from './TimeBar.svelte';
+  import { shortTime } from './time';
+
+  type Engine = { db: LogsDB; page: LogsPageHooks; chat: ChatLoop };
+  type Info = LogsInfo & { log?: { writable?: boolean; error?: string; since?: string; newest?: string }; chat?: Record<string, unknown> };
+  type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+  export let title = 'Logs';
+  export let route = 'logs';
+  export let scope: 'all' | 'run' | 'step' = 'all';
+  export let fetcher: Fetcher = window.fetch.bind(window);
+  export let poll = true;
+  export let engineFactory: (options?: Parameters<typeof sharedEngineFactory>[0]) => Engine = sharedEngineFactory;
+  resolveLoadsOnDestroy('logs', 'logs-info');
+
+  const engine = engineFactory({ fetcher, baseURI: window.location.href });
+  const sharesEngine = engineFactory === sharedEngineFactory;
+  const controlState = controlStateFor(engine);
+  const { db, page, chat } = engine;
+  const EMPTY_COUNTS: CountsResult = { levels: {}, events: {}, runs: {}, steps: {}, sources: {}, total: 0 };
+  const DAY = 86_400_000;
+  const openedAt = Date.now();
+  let info: Info | null = null;
+  let dbState = { ...db.state };
+  let counts = EMPTY_COUNTS;
+  let logRoute = parseHash(window.location.hash);
+  let filter: LogFilter = controlState.filter;
+  let selected: LogRow | null = null;
+  // sourceIDs is null until a row with a source is opened, and when the sources cannot be read.
+  let sourceIDs: string[] | null = null;
+  let loading = false;
+  let infoError = '';
+  let error = '';
+  let note = '';
+  let actionNote = '';
+  let view: 'list' | 'sql' = controlState.view;
+  let askOpen = false;
+  let following = false;
+  let followTimer: number | undefined;
+  let infoTimer: number | undefined;
+  let disposed = false;
+  let frame: HTMLElement;
+  let sqlSlot: HTMLElement;
+  let askSlot: HTMLElement;
+  let rawError = '';
+  let rawText = '';
+  let rawTitle = '';
+  let rawRow: LogRow | null = null;
+  let rawView: 'text' | 'line' = 'text';
+  let rawNext = 0;
+  let pending: { range: LogRange; filter: LogFilter } | null = null;
+  let downloadOpen = false;
+  let compact = window.innerWidth < 620;
+  let listRevision = 0;
+  let lastRun: { from: number; to: number | null } | undefined;
+  let lastRunID = '';
+  let stepOutputs: Record<string, OutputState> = {};
+  let selectedStepStart = 0;
+  let selectedStepEnd: number | null = null;
+  let selectedStepKey = '';
+  let selectedStepSession = '';
+  let hiddenSelected = false;
+  let requestedRange: LogRange | null = null;
+  let rangeRequest = 0;
+  let scopeLoaded = false;
+
+  $: zone = dbState.range?.zone || localStorage.getItem('nightagent.logs.zone') || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  $: range = dbState.range || ({ from: openedAt - DAY, to: openedAt, app: true, ui: true, allSteps: true, steps: [], preset: 'day', zone } satisfies LogRange);
+  $: controlRange = requestedRange || pending?.range || range;
+  $: displayedRange = { ...controlRange, ...(following ? { to: null } : {}) };
+  $: summary = dbState.load ? `${dbState.rows.toLocaleString('en-US')} ${dbState.rows === 1 ? 'row' : 'rows'} · loaded ${(dbState.bytes / 1_048_576).toFixed(1)} MB` : 'Nothing is loaded yet.';
+  $: routeFilter = scope === 'all' || logRoute.id === 'logs' ? {} : logRoute.params;
+  $: shownFilter = Object.keys(routeFilter).length ? { ...filter, ...routeFilter } : filter;
+  $: problemsOnly = shownFilter.levels?.length === 2 && shownFilter.levels.includes('error') && shownFilter.levels.includes('warn') && Object.keys(shownFilter).every((key) => key === 'levels');
+  $: newest = Date.parse(String(info?.log?.newest || ''));
+  $: emptyTitle = dbState.rows
+    ? problemsOnly ? 'No problems in this range' : 'No rows match'
+    : `No records between ${shortTime(range.from, zone)} and ${shortTime(range.to ?? Date.now(), zone)}.`;
+  $: emptyDescription = !dbState.rows && Number.isFinite(newest) ? `The newest record is from ${shortTime(newest, zone, true)}.` : '';
+  $: emptyAction = dbState.rows ? problemsOnly ? 'Show everything' : 'Clear filters' : Number.isFinite(newest) ? 'Load around it' : '';
+  $: selectedOutputNote = outputStatus(selected, stepOutputs, selectedStepKey, selectedStepSession, zone).message;
+  $: controlState.view = view;
+  $: controlState.filter = filter;
+
+  const options = () => ({ fetcher, baseURI: window.location.href });
+  const isTime = (value?: string) => Boolean(value && !value.startsWith('0001-') && Number.isFinite(Date.parse(value)));
+  const isActive = (origin: typeof logRoute) => !disposed && origin === logRoute;
+  const sync = () => dbState = { ...db.state };
+
+  function rememberLoaded(address: string, loadedRange: LogRange) {
+    loadedTargets.set(engine, {
+      address,
+      range: { ...loadedRange, steps: [...(loadedRange.steps || [])] }
+    });
+  }
+
+  function hashChanged() {
+    const next = parseHash(window.location.hash);
+    // The shell remounts other pages, but reuses this one between runs or steps.
+    const expected = scope === 'all' ? 'logs' : `logs-${scope}`;
+    if (next.id !== expected || next.hash === logRoute.hash) return;
+    logRoute = next;
+    scopeLoaded = false;
+    requestedRange = null;
+    pending = null;
+    error = '';
+    note = '';
+    void initial(false);
+  }
+
+  async function readInfo() {
+    const hadInfo = info !== null;
+    try {
+      const [answer, registry, status] = await Promise.all([
+        requestJSON<Info>('logs', options()), requestJSON<{ events: NonNullable<LogsInfo['events']> }>('logs/events', options()),
+        requestJSON<StatusResponse>('status?limit=20', options()).catch(() => null)
+      ]);
+      if (status?.runs) {
+        const latest = status.runs.filter(run => isTime(run.started)).sort((a, b) => Date.parse(b.started) - Date.parse(a.started))[0];
+        lastRun = latest ? { from: Date.parse(latest.started) - 60_000, to: isTime(latest.finished) ? Date.parse(latest.finished) + 60_000 : null } : undefined;
+        lastRunID = latest?.id || '';
+      }
+      stepOutputs = Object.fromEntries((status?.runs || []).flatMap((run) => run.steps.filter((step) => step.output).map((step) => [`${run.id}/${step.name}`, step.output!] as const)));
+      info = { ...answer, events: registry.events, step_outputs: stepOutputs };
+      page.setInfo(info);
+      infoError = info.log?.writable === false ? `NightAgent cannot write its log${info.log.since ? ` since ${shortTime(info.log.since, answer.timezone || zone)}` : ''}: ${info.log.error || 'unknown error'}` : '';
+      resolve('load:logs-info');
+    } catch (caught) {
+      if (hadInfo) notify({ tone: 'error', text: 'Log information could not be updated. Try again or check the Logs page.', key: 'load:logs-info' });
+      else infoError = caught instanceof Error ? caught.message : String(caught);
+    } finally {
+      if (poll && !disposed) infoTimer = window.setTimeout(readInfo, infoError ? 5_000 : 60_000);
+    }
+  }
+
+  async function routedRange({ run: runID, step: stepName }: LogFilter): Promise<{ range: LogRange; filter: LogFilter }> {
+    const fallback = { range: { from: openedAt - DAY, to: openedAt, app: true, ui: true, allSteps: true, steps: [], preset: 'day', zone } as LogRange, filter: {} };
+    if (!runID) return fallback;
+    const status = await requestJSON<StatusResponse>('status?limit=20', options());
+    let run = status.runs.find((item) => item.id === runID);
+    if (!run && status.runs.length) run = await requestJSON<Run>(`runs/${encodeURIComponent(runID)}`, options()).catch(() => undefined);
+    const step = stepName ? run?.steps.find((item) => item.name === stepName) : undefined;
+    if (!run || stepName && !step) throw new Error(stepName ? 'This step could not be found.' : 'This run could not be found.');
+    const subject = step || run;
+    const started = Date.parse(subject.started) || Date.parse(run.started) || Date.now();
+    const finished = isTime(subject.finished) ? Date.parse(subject.finished) : null;
+    return {
+      range: { from: started - 60_000, to: finished === null ? null : finished + 60_000, app: true, ui: true, allSteps: false, steps: step ? [`${run.id}/${step.name}`] : [], preset: 'custom', zone },
+      filter: step ? { run: run.id, step: step.name } : { run: run.id }
+    };
+  }
+
+  async function refreshCounts(origin = logRoute): Promise<boolean> {
+    const next = await db.counts({}).catch(() => counts);
+    if (!isActive(origin)) return false;
+    counts = next;
+    sync();
+    return true;
+  }
+
+  function rangeQuery(next: LogRange): string {
+    const query = new URLSearchParams({ from: new Date(Number(next.from)).toISOString() });
+    if (next.to !== null && next.to !== undefined && next.to !== '') query.set('to', new Date(Number(next.to)).toISOString());
+    if (next.app) query.set('app', '1');
+    if (next.ui) query.set('ui', '1');
+    if (next.allSteps) query.set('steps', 'all');
+    for (const step of next.steps || []) query.append('step', step);
+    return query.toString();
+  }
+
+  async function load(next: LogRange, nextFilter: LogFilter = {}, confirmed = false) {
+    const origin = logRoute;
+    const request = ++rangeRequest;
+    if (pending) { pending = null; note = ''; }
+    let estimate: { rows: number; bytes: number } | undefined;
+    if (!confirmed) {
+      try {
+        estimate = await requestJSON(`logs/size?${rangeQuery(next)}`, options());
+      } catch { /* Ask before loading an unknown amount of data. */ }
+    }
+    if (disposed || origin !== logRoute || request !== rangeRequest) return;
+    if (!confirmed && (!estimate || !Number.isFinite(estimate.rows) || !Number.isFinite(estimate.bytes))) {
+      note = 'The size of this range could not be estimated. Load it anyway?';
+      pending = { range: next, filter: nextFilter };
+      return;
+    }
+    if (estimate && (estimate.rows > 50_000 || estimate.bytes > 20 * 1_048_576)) {
+      const rows = Math.round(estimate.rows / 1000) * 1000;
+      note = `About ${rows.toLocaleString('en-US')} rows, ${Math.round(estimate.bytes / 1_048_576).toLocaleString('en-US')} MB to read on the server.`;
+      pending = { range: next, filter: nextFilter };
+      return;
+    }
+    pending = null;
+    if (!canFollow(next)) {
+      following = false;
+      if (followTimer) window.clearTimeout(followTimer);
+    }
+    loading = true;
+    const hadContent = scopeLoaded || dbState.rows > 0;
+    error = '';
+    note = '';
+    selected = null;
+    filter = nextFilter;
+    sync();
+    let loadFailed = false;
+    let outcome: Awaited<ReturnType<typeof page.load>> | undefined;
+    try {
+      const result = outcome = await page.load(next);
+      if (!isActive(origin) || request !== rangeRequest) return result;
+      if (result.reason === 'replaced') return result;
+      rememberLoaded(origin.hash, next);
+      if (result.reason) {
+        const until = result.moreFrom || db.state.moreFrom;
+        if (result.reason === 'stopped') note = `Stopped.${until ? ` Loaded up to ${shortTime(until, String(next.zone || zone))}.` : ''}`;
+        else if (result.reason === 'cut') note = until ? `Loaded up to ${shortTime(until, String(next.zone || zone))}.` : 'The connection broke off.';
+        else if (result.reason === 'limit') note = `Loaded ${shortTime(next.from, String(next.zone || zone))} to ${shortTime(until, String(next.zone || zone))}. The rest of the range is not loaded.`;
+        else {
+          loadFailed = true;
+          const message = result.message || `The range stopped: ${result.reason}.`;
+          if (hadContent || db.state.rows > 0) notify({ tone: 'error', text: 'The log range could not be loaded. Try again or choose a shorter range.', key: 'load:logs' });
+          else error = message;
+        }
+      }
+      await page.setFilter(filter);
+      if (!isActive(origin) || request !== rangeRequest) return result;
+      scopeLoaded = true;
+      if (!await refreshCounts(origin) || request !== rangeRequest) return result;
+      if (result.note) note = [note, result.note].filter(Boolean).join(' ');
+      if (result.damaged) note = [note, `${result.damaged.toLocaleString('en-US')} damaged ${result.damaged === 1 ? 'line was' : 'lines were'} skipped.`].filter(Boolean).join(' ');
+      if (!loadFailed) resolve('load:logs');
+    } catch (caught) {
+      if (isActive(origin)) {
+        if (hadContent || db.state.rows > 0) notify({ tone: 'error', text: 'The log range could not be loaded. Try again or choose a shorter range.', key: 'load:logs' });
+        else error = caught instanceof Error ? caught.message : String(caught);
+      }
+    } finally { if (isActive(origin)) { loading = db.state.loading; sync(); } }
+    return outcome;
+  }
+
+  async function initial(preserveLoaded = true) {
+    let origin = logRoute;
+    const address = origin.hash;
+    try {
+      const loaded = loadedTargets.get(engine);
+      if (preserveLoaded && db.state.load && address === '#logs') {
+        replaceLogsAddress(db.state.range ? logsHash(db.state.range) : '#logs');
+        origin = logRoute;
+        if (await refreshCounts(origin)) scopeLoaded = true;
+        return;
+      }
+      let target: { range: LogRange; filter: LogFilter };
+      if (origin.id === 'logs' && address.includes('?')) {
+        const addressed = rangeFromAddress(origin.params, zone, lastRun);
+        target = addressed ? { range: addressed, filter: {} } : await routedRange({});
+        const canonical = addressed ? logsHash(addressed) : '#logs';
+        if (canonical !== address) {
+          replaceLogsAddress(canonical);
+          origin = logRoute;
+        }
+        if (db.state.load && sameAddressRange(db.state.range, target.range)) {
+          if (await refreshCounts(origin)) scopeLoaded = true;
+          return;
+        }
+      } else {
+        if (db.state.load && loaded?.address === address && sameAddressRange(db.state.range, loaded.range)) {
+          if (await refreshCounts(origin)) scopeLoaded = true;
+          return;
+        }
+        target = await routedRange(origin.params);
+      }
+      if (disposed || origin !== logRoute) return;
+      await load(target.range, target.filter);
+    } catch (caught) {
+      if (origin === logRoute) {
+        if (scopeLoaded) notify({ tone: 'error', text: 'The log range could not be loaded. Try again or choose a shorter range.', key: 'load:logs' });
+        else error = caught instanceof Error ? caught.message : String(caught);
+      }
+    }
+  }
+
+  async function applyFilter(next: LogFilter, keepSelected = false) {
+    const origin = logRoute;
+    if (!isActive(origin)) return;
+    filter = next;
+    if (!keepSelected) selected = null;
+    actionNote = '';
+    try { await page.setFilter(filter); if (!isActive(origin)) return; resolve('filter:logs'); }
+    catch { if (isActive(origin)) notify({ tone: 'error', text: 'The log filter could not be applied. Try again or check the Logs page.', key: 'filter:logs' }); }
+  }
+
+  function narrow(next: LogFilter) {
+    void applyFilter(next, Boolean(next.from || next.to) && !compact);
+  }
+
+  async function stepMetadata(row: LogRow) {
+    if (!row.run || !row.step) return null;
+    const run = String(row.run).replaceAll("'", "''");
+    const step = String(row.step).replaceAll("'", "''");
+    const answer = await db.query(`select started, finished, session from steps where run = '${run}' and step = '${step}'`, { owner: 'page', limit: 1 }).catch(() => null);
+    return answer?.rows[0] || null;
+  }
+
+  async function readSourceIDs() {
+    try { sourceIDs = (await getSources(fetcher)).items.map((item) => item.id); }
+    catch { sourceIDs = null; } // The row then keeps its link; Settings says what is wrong with the sources.
+  }
+
+  async function selectRow(row: LogRow, hidden = false) {
+    rawError = '';
+    selected = row;
+    hiddenSelected = hidden;
+    selectedStepStart = 0;
+    selectedStepEnd = null;
+    selectedStepKey = '';
+    selectedStepSession = '';
+    if (row.source) void readSourceIDs();
+    if (!row.run || !row.step) return;
+    const metadata = await stepMetadata(row);
+    if (selected?.id === row.id) {
+      selectedStepStart = Number(metadata?.[0]) || 0;
+      selectedStepEnd = Number(metadata?.[1]) || null;
+      selectedStepKey = `${row.run}/${row.step}`;
+      selectedStepSession = String(metadata?.[2] || '');
+    }
+  }
+
+  function loadWholeStep(row: LogRow) {
+    if (!row.run || !row.step || !selectedStepStart) return;
+    const run = String(row.run);
+    const step = String(row.step);
+    void load({ ...range, from: selectedStepStart - 60_000, to: selectedStepEnd === null ? null : selectedStepEnd + 60_000, app: true, allSteps: false, steps: [`${run}/${step}`], preset: 'custom' }, { run, step });
+  }
+
+  function clearHidden() {
+    hiddenSelected = false;
+    void applyFilter({}, true);
+  }
+
+  function closeDetails() {
+    const id = selected?.id;
+    selected = null;
+    if (id !== undefined) void tick().then(() => frame.querySelector<HTMLElement>(`[data-area=list] [role=row][data-id="${id}"]`)?.focus());
+  }
+
+  function emptyAct() {
+    if (dbState.rows || !Number.isFinite(newest)) { void applyFilter({}); return; }
+    void load({ ...range, from: newest - 3_600_000, to: newest + 3_600_000, preset: 'custom' });
+  }
+
+  function replaceLogsAddress(hash: string) {
+    if (window.location.hash !== hash) window.history.replaceState(window.history.state, '', hash);
+    logRoute = parseHash(hash);
+  }
+
+  function leaveScope(next = range) {
+    if (!logRoute.params.run && logRoute.id === 'logs') {
+      replaceLogsAddress(logsHash(next));
+      return;
+    }
+    replaceLogsAddress(logsHash(next));
+    scopeLoaded = false;
+    loadedTargets.delete(engine);
+  }
+
+  function changeRange(next: LogRange) {
+    leaveScope(next);
+    const requested = requestedRange = next;
+    void load(requested).finally(() => { if (requestedRange === requested) requestedRange = null; });
+  }
+
+  function focusShorterRange() {
+    (frame.querySelector<HTMLElement>('[data-log=from]') || frame.querySelector<HTMLElement>('[data-log=preset]'))?.focus();
+  }
+
+  async function continueRange(kind: 'continue' | 'from') {
+    const origin = logRoute;
+    loading = true;
+    note = '';
+    try {
+      const result = await page.more(kind);
+      if (!isActive(origin)) return;
+      sync();
+      if (result.reason) {
+        const until = result.moreFrom || db.state.moreFrom;
+        note = result.reason === 'stopped'
+          ? `Stopped.${until ? ` Loaded up to ${shortTime(until, zone)}.` : ''}`
+          : until ? `Loaded up to ${shortTime(until, zone)}.` : result.message || `The range stopped: ${result.reason}.`;
+      }
+      await refreshCounts(origin);
+      resolve('continue:logs');
+    } catch { if (isActive(origin)) notify({ tone: 'error', text: 'More log rows could not be loaded. Try again or choose a shorter range.', key: 'continue:logs' }); }
+    finally { if (isActive(origin)) { loading = false; sync(); } }
+  }
+
+  function showSQL(wanted: LogFilter) {
+    view = 'sql';
+    page.openSql(db.sqlOf(wanted));
+  }
+
+  function showList() {
+    view = 'list';
+    askOpen = false;
+    selected = null;
+  }
+
+  function tabKey(event: KeyboardEvent, current: 'list' | 'sql') {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    view = event.key === 'Home' || event.key === 'ArrowLeft' && current === 'sql' ? 'list' : 'sql';
+    frame.querySelector<HTMLButtonElement>(`[data-log-tab="${view}"]`)?.focus();
+  }
+
+  async function tickFollow() {
+    const origin = logRoute;
+    if (!following) return;
+    if (document.hidden) { followTimer = window.setTimeout(tickFollow, 2_000); return; }
+    try {
+      const result = await page.more('follow');
+      if (!isActive(origin)) return;
+      sync();
+      if (result.reason === 'limit') {
+        following = false;
+        const until = result.moreFrom || db.state.moreFrom;
+        note = `Loaded ${shortTime(range.from, zone)} to ${shortTime(until, zone)}. The rest of the range is not loaded.`;
+      }
+      if (!await refreshCounts(origin)) return;
+    } catch (caught) { if (isActive(origin)) note = caught instanceof Error ? caught.message : String(caught); }
+    if (isActive(origin) && following) followTimer = window.setTimeout(tickFollow, 2_000);
+  }
+
+  function canFollow({ preset, to }: LogRange) {
+    if (preset === 'run') return to === null;
+    return preset === 'quarter' || preset === 'hour' || preset === 'six-hours' || preset === 'day' || preset === 'week'
+      || to === null || to === undefined || to === '' || Math.abs(Date.now() - Number(to)) <= 60_000;
+  }
+
+  function follow() {
+    if (!canFollow(range)) return;
+    following = !following;
+    if (followTimer) window.clearTimeout(followTimer);
+    if (following) void tickFollow();
+  }
+
+  async function saveRows(kind: 'csv' | 'jsonl') {
+    downloadOpen = false;
+    try {
+      const file = await db.export(db.sqlOf(filter), kind);
+      const href = URL.createObjectURL(file.blob);
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, (mark) => mark === 'T' ? '-' : '');
+      const link = document.createElement('a');
+      link.href = href; link.download = `nightagent-rows-${stamp}.${kind === 'csv' ? 'csv' : 'jsonl'}`; link.click();
+      URL.revokeObjectURL(href);
+      note = `${file.rows.toLocaleString('en-US')} ${file.rows === 1 ? 'row' : 'rows'} saved.`;
+      resolve('download:logs');
+    } catch { notify({ tone: 'error', text: 'The log rows could not be downloaded. Try again or check the Logs page.', key: 'download:logs' }); }
+  }
+
+  async function failedCommands(row: LogRow) {
+    const origin = logRoute;
+    actionNote = '';
+    let partialSession = '';
+    const run = String(row.run || '');
+    const step = String(row.step || '');
+    if (!run || !step) return;
+    const metadata = await stepMetadata(row);
+    if (!isActive(origin)) return;
+    const outputKey = `${run}/${step}`;
+    const output = outputStatus(row, stepOutputs, outputKey, String(metadata?.[2] || ''), zone);
+    selected = null;
+    if (output.state === 'removed' || output.state === 'none') { note = output.message; return; }
+    if (output.state === 'cut') partialSession = stepOutputs[outputKey] ? output.message : 'it reached its limit.';
+    const hasSession = await db.query(`select count(*) from logs where run = '${run.replaceAll("'", "''")}' and step = '${step.replaceAll("'", "''")}' and ref like 's:%'`, { owner: 'page', limit: 1 })
+      .then((answer) => Number(answer.rows[0]?.[0]) > 0, () => false);
+    if (!isActive(origin)) return;
+    if (!hasSession || db.state.partial.includes(`${run}/${step}`)) {
+      try {
+        const added = await page.addStep(run, step);
+        if (!isActive(origin)) return;
+        if (added.reason && !added.added) {
+          if (hasSession && db.state.partial.includes(`${run}/${step}`)) partialSession = added.message || added.reason;
+          else {
+            actionNote = `The session of ${step.replace(/\.md$/, '')} could not be added: ${String(added.message || added.reason).replace(/\.*$/, '')}.`;
+            return;
+          }
+        }
+        if (added.reason && added.added) partialSession = added.message || added.reason;
+        if (added.session === 'cut' && !partialSession) partialSession = 'it reached its limit.';
+      } catch (caught) {
+        if (!isActive(origin)) return;
+        actionNote = `The session of ${step.replace(/\.md$/, '')} could not be added: ${caught instanceof Error ? caught.message : String(caught)}`;
+        return;
+      }
+    }
+    let answer = await page.setFilter({ run, step, events: ['session.tool_failed'] });
+    if (!isActive(origin)) return;
+    filter = { run, step, events: ['session.tool_failed'] };
+    if (!answer.count) {
+      filter = { run, step, sql: `select id from logs where run = '${run.replaceAll("'", "''")}' and step = '${step.replaceAll("'", "''")}' and area = 'session' order by ts desc, id desc limit 20` };
+      answer = await page.setFilter(filter);
+      if (!isActive(origin)) return;
+      actionNote = partialSession
+        ? `No command failed in the part of this session that could be loaded. Its last 20 rows are shown instead. Only part of the session could be added: ${partialSession}`
+        : 'No command failed in this session. Its last 20 rows are shown instead.';
+    } else {
+      actionNote = `${answer.count === 1 ? 'The command' : `The ${answer.count} commands`} that failed in the session of ${step.replace(/\.md$/, '')}.`;
+      if (partialSession) actionNote += ` The session of this step was cut: ${partialSession}`;
+    }
+    if (!await refreshCounts(origin)) return;
+    await tick();
+    if (!isActive(origin)) return;
+    frame.querySelector<HTMLElement>('[data-area=list] [role=row][data-id]')?.focus();
+  }
+
+  async function raw(row: LogRow, kind: 'text' | 'line') {
+    try {
+      rawError = '';
+      const result = await db.raw({ ref: row.ref, view: kind, offset: 0, length: 262_144 });
+      if (selected !== row) return;
+      rawTitle = kind === 'text' ? 'Full text' : 'Raw line';
+      rawText = result.text;
+      rawRow = row;
+      rawView = kind;
+      rawNext = result.next;
+    } catch (caught) { if (selected === row) rawError = caught instanceof Error ? caught.message : String(caught); }
+  }
+
+  function outputStatus(row: LogRow | null, outputs: Record<string, OutputState>, fallbackKey: string, fallbackState: string, displayZone: string): { state: string; message: string } {
+    const key = row?.run && row.step ? `${row.run}/${row.step}` : '';
+    const output = key ? outputs[key] : undefined;
+    const state = output?.state || (key && key === fallbackKey ? fallbackState : '');
+    if (state === 'cut') {
+      if (!output) return { state, message: 'Only part of this step\'s session was stored.' };
+      const when = isTime(output.at) ? `, cut on ${shortTime(output.at, displayZone)}` : '';
+      return { state, message: `Stored up to ${output.limit_mb ?? 0} MB of an attempt${when}.` };
+    }
+    if (state === 'removed') {
+      if (!output) return { state, message: 'The session of this step is gone: Removed.' };
+      const retention = output.keep_days ? ` after ${output.keep_days} days` : '';
+      return { state, message: `The session of this step is gone: Removed${retention} (${shortTime(output.at, displayZone)}).` };
+    }
+    if (state === 'none') return { state, message: 'This step has no saved session output.' };
+    return { state, message: '' };
+  }
+
+  async function moreRaw() {
+    if (!rawRow || !rawNext) return;
+    try {
+      const result = await db.raw({ ref: rawRow.ref, view: rawView, offset: rawNext, length: 262_144 });
+      rawText += result.text;
+      rawNext = result.next;
+    } catch (caught) { rawText += `\n${caught instanceof Error ? caught.message : String(caught)}`; rawNext = 0; }
+  }
+
+  function closeAsk() {
+    askOpen = false;
+    void tick().then(() => frame.querySelector<HTMLElement>('[data-log=open-ask]')?.focus());
+  }
+
+  function windowKey(event: KeyboardEvent) {
+    downloadKey(event);
+    if (event.key === 'Escape' && askOpen) { event.preventDefault(); closeAsk(); }
+  }
+
+  function downloadKey(event: KeyboardEvent) {
+    const menu = frame.querySelector<HTMLElement>('details[open] [aria-label="Download"]');
+    if (!menu) return;
+    const items = [...menu.querySelectorAll<HTMLElement>('[role=menuitem]')];
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    const target = ({ ArrowDown: current < 0 ? Math.min(1, items.length - 1) : (current + 1) % items.length, ArrowUp: (current - 1 + items.length) % items.length, Home: 0, End: items.length - 1 } as Record<string, number>)[event.key];
+    if (target !== undefined) { event.preventDefault(); items[target]?.focus(); return; }
+    if (event.key === ' ' && document.activeElement?.tagName === 'A') { event.preventDefault(); (document.activeElement as HTMLElement).click(); return; }
+    if (event.key !== 'Escape' && event.key !== 'Tab') return;
+    if (event.key === 'Escape') event.preventDefault();
+    const disclosure = menu.closest('details');
+    if (disclosure) disclosure.open = false;
+    downloadOpen = false;
+    if (event.key === 'Escape') frame.querySelector<HTMLElement>('[data-log=download]')?.focus();
+  }
+
+  function downloadToggled(event: Event & { currentTarget: HTMLDetailsElement }) {
+    const disclosure = event.currentTarget;
+    const menu = disclosure.querySelector<HTMLElement>('[role=menu]');
+    if (disclosure.open && !menu?.contains(document.activeElement)) {
+      menu?.querySelector<HTMLElement>('[role=menuitem]')?.focus();
+    }
+  }
+
+  onMount(() => {
+    const off = [
+      page.on('load', () => {
+        loading = true;
+        const { sql, from, to, ...persistent } = filter;
+        filter = persistent;
+        sync();
+      }),
+      page.on('progress', () => sync()), page.on('reading', () => { sync(); loading = db.state.loading; }),
+      page.on('rows', () => { loading = false; sync(); void refreshCounts(); }),
+      page.on('filter', (event) => {
+        filter = (event as { filter: LogFilter }).filter;
+        const { run, step } = logRoute.params;
+        if (scopeLoaded && run && (filter.run !== run || step && filter.step !== step)) leaveScope();
+        actionNote = '';
+        listRevision++;
+        sync();
+      })
+    ];
+    page.register('list', { show(input) { const id = Number((input as { id?: number })?.id); if (Number.isFinite(id)) void Promise.all([db.row(id), db.place(id)]).then(([row, place]) => { if (row) void selectRow(row, place < 0); }); } });
+    page.mount('sql', sqlSlot, frame);
+    page.mount('ask', askSlot, frame);
+    page.enter();
+    const mountedRoute = logRoute;
+    void readInfo().then(() => { if (!disposed && mountedRoute === logRoute) void initial(); });
+    return () => {
+      off.forEach((stop) => stop());
+      page.leave();
+      if (followTimer) window.clearTimeout(followTimer);
+      if (infoTimer) window.clearTimeout(infoTimer);
+      disposed = true;
+      following = false;
+    };
+  });
+</script>
+
+<svelte:window on:hashchange={hashChanged} on:keydown={windowKey} on:resize={() => compact = window.innerWidth < 620} />
+<section bind:this={frame} data-route={route} data-log-page data-scope-loaded={scopeLoaded} aria-label={title} aria-busy={loading} class="min-w-0 desk:flex desk:min-h-[calc(100dvh-100px)] desk:flex-col">
+  <!-- On a wide screen the page fills the window below the top bar (52px) and inside the padding of main (48px); list and details take what the bars leave. -->
+  <div class="min-w-0">
+  <h1 class="sr-only">{title}</h1>
+  <div class="mb-3 flex flex-wrap items-center gap-2">
+    <div class="seg relative tab:z-[60]" role="tablist" aria-label="Views of the log"><button type="button" role="tab" id="logs-tab-list" data-log-tab="list" class="seg-item max-tab:h-9" aria-selected={view === 'list'} tabindex={view === 'list' ? 0 : -1} on:click={showList} on:keydown={(event) => tabKey(event, 'list')}><Icon name="list" />List</button><button type="button" role="tab" id="logs-tab-sql" data-log-tab="sql" class="seg-item max-tab:h-9" aria-selected={view === 'sql'} tabindex={view === 'sql' ? 0 : -1} on:click={() => view = 'sql'} on:keydown={(event) => tabKey(event, 'sql')}><Icon name="sql" />SQL</button></div>
+    <div class="ml-auto flex items-center gap-1 desk:order-last desk:shrink-0"><button type="button" data-log="open-ask" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-label="Ask about these rows" aria-expanded={askOpen} on:click={() => { askOpen = !askOpen; if (askOpen) page.ask(''); }}><Icon name="ask" size="text-accent" /><span class="sr-only tab:not-sr-only">Ask</span></button><button type="button" data-log="follow" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-pressed={following} disabled={!canFollow(controlRange)} on:click={follow}><Icon name="follow" /><span class="sr-only tab:not-sr-only">Follow</span></button><details class="relative" bind:open={downloadOpen} on:toggle={downloadToggled}><summary data-log="download" class="btn-icon max-tab:size-10 cursor-pointer list-none [&::-webkit-details-marker]:hidden" aria-label="Download this range"><Icon name="download" /></summary><div class="float absolute right-0 z-30 mt-1 w-64 p-1.5" role="menu" aria-label="Download" tabindex="-1" on:keydown={(event) => { event.stopPropagation(); downloadKey(event); }}><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('csv')}>These rows as CSV</button><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('jsonl')}>These rows as JSON lines</button><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=jsonl&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as JSON lines</a><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=text&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as plain text</a>{#each Object.keys(counts.runs) as run}<a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?run=${encodeURIComponent(run)}`)} on:click={() => downloadOpen = false}>Run {run} as ZIP</a>{/each}</div></details></div>
+    <TimeBar value={displayedRange} {lastRun} {loading} onstop={() => db.stopLoad()} onchange={changeRange} />
+  </div>
+
+  {#if info && !db.supported}<section class="panel mb-3 p-5"><h2 class="text-[15px] font-semibold">This browser cannot show the log</h2><p class="mt-1 text-muted">It has no WebAssembly or no web workers. NightAgent can still make files for you.</p><div class="mt-3 flex flex-wrap gap-2" data-log-downloads><a class="btn" download href={apiURL(`logs/download?format=jsonl&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1&ui=1`)}>The last 24 hours as JSON lines</a><a class="btn" download href={apiURL(`logs/download?format=text&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1&ui=1`)}>The last 24 hours as plain text</a>{#if lastRunID}<a class="btn" download href={apiURL(`logs/download?run=${encodeURIComponent(lastRunID)}`)}>Run {lastRunID} as ZIP</a>{/if}</div></section>{/if}
+  <div data-area="banner" class="mb-3 space-y-2 [overflow-wrap:anywhere]" aria-live="polite">
+    {#if infoError}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2" role="alert"><span class="text-bad">{infoError}</span><button type="button" class="btn ml-auto" on:click={readInfo}>Try again</button></div>{/if}
+    {#if error}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2" role="alert"><span class="text-bad">{error}</span><button type="button" class="btn ml-auto" on:click={() => initial(false)}>Try again</button></div>{/if}{#if note}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-warn/30 bg-warn/10 px-3 py-2 text-warn" role="status"><span>{note}</span>{#if pending}<button type="button" class="btn ml-auto" on:click={() => load(pending!.range, pending!.filter, true)}>Load</button>{:else if dbState.reason === 'stopped' || dbState.reason === 'cut'}<button type="button" class="btn ml-auto" on:click={() => continueRange('continue')}>Continue</button>{:else if dbState.reason === 'limit' && dbState.moreFrom}<button type="button" class="btn ml-auto" on:click={() => continueRange('from')}>Load from {shortTime(dbState.moreFrom, zone)}</button><button type="button" class="btn-quiet" on:click={focusShorterRange}>Choose a shorter range</button>{/if}</div>{/if}</div>
+  </div>
+  <div data-area="list" role="tabpanel" aria-labelledby="logs-tab-list" hidden={Boolean(info && !db.supported) || view !== 'list'} class="min-w-0 space-y-3 desk:flex desk:flex-1 desk:flex-col">
+    {#if actionNote}<p data-log="said" class="text-[12px] text-muted" role="status" aria-live="polite">{actionNote}</p>{/if}
+    <Filters {counts} value={shownFilter} {zone} onchange={applyFilter} onshowSql={showSQL} />
+    <div class={`desk:grid desk:min-h-[440px] desk:grow desk:basis-0 desk:grid-rows-[minmax(0,1fr)] desk:gap-4 ${selected ? 'desk:grid-cols-[minmax(0,1fr)_408px]' : 'desk:grid-cols-1'}`}>
+      <LogList {db} {zone} showSource={Object.keys(counts.sources).length > 0} count={dbState.shown} total={dbState.rows} rangeLoaded={dbState.range ? dbState.complete : null} revision={listRevision} {loading} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
+      <Details {zone} {rawError} row={selected} {info} filter={shownFilter} outputNote={selectedOutputNote} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} sourceGone={!!selected?.source && sourceIDs !== null && !sourceIDs.includes(String(selected.source))} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />
+    </div>
+  </div>
+
+  <div bind:this={sqlSlot} data-testid="logs-sql-slot" data-slot="sql">
+    <SqlTab {db} {page} {compact} loadedRows={dbState.rows} persist={sharesEngine} active={view === 'sql'} {loadMonaco} onactivate={() => view = 'sql'} onshowlist={() => view = 'list'} onopenrow={() => view = 'list'} />
+  </div>
+  <div bind:this={askSlot} data-testid="logs-ask-slot" data-slot="ask" data-area="ask">
+    <AskPanel {db} {page} {chat} open={askOpen} onclose={closeAsk} onopenrow={() => view = 'list'} onshowlist={() => view = 'list'} onopensql={() => view = 'sql'} />
+  </div>
+  {#if rawTitle}<div class="logs-raw fixed inset-0 z-50 grid place-items-center bg-ink-950/70 p-4" role="dialog" aria-modal="true" aria-label={rawTitle}><section class="float flex max-h-[80dvh] w-full max-w-4xl flex-col"><header class="flex h-12 items-center border-b border-line px-4"><h2 class="font-semibold">{rawTitle}</h2><button type="button" class="btn-icon ml-auto" aria-label="Close raw text" on:click={() => rawTitle = ''}><Icon name="x" /></button></header><pre class="min-h-0 overflow-auto whitespace-pre-wrap p-4 font-mono text-[12px] text-muted">{rawText}</pre>{#if rawNext}<footer class="border-t border-line p-3"><button type="button" class="btn" on:click={moreRaw}>More</button></footer>{/if}</section></div>{/if}
+  <p class="sr-only" id="logs-summary">{summary}</p>
+</section>

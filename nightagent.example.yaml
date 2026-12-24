@@ -85,7 +85,8 @@ claude:
   settings_prompt: templates/claude-settings-merge.txt
 
 report:
-  # vLLM server URL (root or /v1). VLLM_URL overrides.
+  # The built-in LLM model. Existing installations can keep these settings.
+  # Server URL (root or /v1). VLLM_URL overrides.
   url: ''
   # Optional bearer token. VLLM_TOKEN overrides.
   token: ''
@@ -115,6 +116,24 @@ report:
   # Go html/template file with the validated report data.
   html_template: templates/report.html
 
+# Additional OpenAI-compatible endpoints. IDs use lowercase letters, digits and hyphens.
+# Assign each use to at most one model. Settings tests a connection before saving it.
+models: []
+# models:
+#   - id: night-qwen
+#     kind: openai
+#     name: Night Qwen
+#     url: http://vllm:8000
+#     model: qwen/qwen3
+#     token: ''
+#     context_window: 64000
+#     reserved_output: 4096
+#     reasoning_effort: ''
+#     temperature: 0.2
+#     request_timeout: 2m
+#     chars_per_token: 3
+#     uses: [report, logs]
+
 logs:
   # NightAgent's own records, as JSON lines in folders.logs. None of these needs a restart.
   # error, warn, info or debug. debug adds every model call and request.
@@ -130,7 +149,7 @@ logs:
   # The output of steps is removed this many days after their run. Answers and reports stay. 0 keeps it.
   step_keep_days: 7
   # The most tokens one call of the chat on the Logs page may use, reply included. 8000 to 32000,
-  # and never more than report.context_window.
+  # and never more than the context window of the Logs inquiry model.
   chat_context: 16000
   # Lookups the model may do for one question before it must answer. 1 to 12.
   chat_rounds: 8
@@ -147,6 +166,42 @@ history:
 # files:
 #   max_mb: 64
 #   max_count: 1000
+
+# Extra libraries of waiting prompts. The default source remains folders.inbox.
+# Settings > Sources edits this list and tests each connection. This file is the only
+# place that holds it: docs/SOURCES.md says how to keep it when the VM is rebuilt.
+# Whoever can write to an inbox can run commands here. NightAgent does not create the
+# folders of a source. See docs/SOURCES-S3.md for S3 permissions and lifecycle rules.
+# sources:
+#   - id: team-share
+#     kind: folder
+#     name: Team share
+#     path: /mnt/team/nightagent
+#     inbox: inbox
+#     outputs: outputs
+#     schedule_by_name: false
+#     snapshot: move
+#     timeout: 30s
+#   - id: lab-minio
+#     kind: s3
+#     name: Lab MinIO
+#     endpoint: https://minio.example.com
+#     region: us-east-1
+#     bucket: nightagent
+#     addressing: path
+#     prefix: team-a/
+#     inbox: inbox/
+#     outputs: outputs/
+#     access_key_id: nightagent
+#     # Prefer NIGHTAGENT_SOURCE_LAB_MINIO_SECRET_ACCESS_KEY in the service environment.
+#     secret_access_key: ''
+#     session_token: ''
+#     ca_file: /etc/nightagent/minio-ca.pem
+#     refresh_interval: 1m
+#     read_only: false
+#     schedule_by_name: true
+#     snapshot: move
+#     timeout: 30s
 
 folders:
   # Root of the share. Relative paths start at the config directory.

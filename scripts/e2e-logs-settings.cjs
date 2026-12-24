@@ -1,15 +1,12 @@
 'use strict';
 
-// The Logs tab of Settings and the log folder, against the real service. See scripts/e2e-logs.cjs.
+// Settings coverage used by the logs browser partition against the real service.
 
 const assert = require('node:assert/strict');
 const {readFile} = require('node:fs/promises');
 
-const TABS = ['Schedule', 'Budget & retries', 'Chains', 'Harness', 'Claude setup', 'Report model', 'Logs', 'Recurring prompts', 'Folders', 'Server'];
+const SECTIONS = ['Schedule', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources'];
 const LOG_KEYS = ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'];
-const SAVED = 'Settings saved.';
-const RESTART = 'Settings saved. Restart NightAgent to apply listener or path changes.';
-const MAX_TAB_PRESSES = 40;
 
 async function values(t) {
   const response = await fetch(t.url + 'api/settings');
@@ -20,101 +17,121 @@ async function values(t) {
 async function settingsPage(t, width) {
   const page = await t.page({width});
   await page.goto(t.url + '#settings');
-  await page.getByRole('heading', {name: 'Settings', exact: true}).waitFor();
-  const tab = name => page.getByRole('tab', {name, exact: true});
+  await page.getByRole('heading', {name:'Settings', exact:true}).waitFor();
+  const section = name => page.getByRole('navigation', {name:'Settings sections'}).getByRole('tab', {name, exact:true});
   const opened = async name => {
-    assert.deepEqual(await page.locator('[role=tab][aria-selected=true]').allInnerTexts(), [name]);
-    assert.equal(await page.getByRole('tabpanel').count(), 1, 'more than one section shows');
+    assert.equal(await section(name).getAttribute('aria-current'), 'true');
+    await page.getByRole('heading', {name, exact:true}).last().waitFor();
   };
   const field = key => page.locator('[data-key="' + key + '"]');
-  const focused = key => field(key).evaluate(element => element === document.activeElement);
-  const notice = () => page.locator('#notice span').innerText();
-  const save = async expected => {
-    await page.getByRole('button', {name: 'Save settings'}).click();
-    await page.locator('#notice').getByText(expected, {exact: true}).waitFor();
+  const save = async () => {
+    await page.getByRole('region', {name:'Unsaved changes'}).getByRole('button', {name:'Save'}).click();
+    await page.getByText('Settings saved.', {exact:true}).waitFor();
   };
-  return {page, tab, opened, field, focused, notice, save};
+  return {page, section, opened, field, save};
 }
 
-// Every tab opens as before, and the Logs tab has every setting of the log, each with its "i".
-async function tabs(t, width) {
-  const {page, tab, opened, field} = await settingsPage(t, width);
-  assert.deepEqual(await page.getByRole('tab').allInnerTexts(), TABS);
-  for (const name of TABS) {
-    await tab(name).click();
+async function sectionsAndLogs(t, width) {
+  const {page, section, opened, field} = await settingsPage(t, width);
+  const nav = page.getByRole('navigation', {name:'Settings sections'});
+  assert.deepEqual(await nav.getByRole('tab').allInnerTexts().then(items => items.map(item => item.split('\n')[0])), SECTIONS);
+  assert.equal(await nav.getByRole('tab', {name:'Git', exact:true}).count(), 0);
+  for (const name of SECTIONS) {
+    await section(name).click();
     await opened(name);
     const fields = page.locator('[data-key]:visible');
-    assert.equal(await page.getByRole('button', {name: /^About /}).count(), await fields.count(), name + ' has a setting without an "i"');
+    const labels = await fields.evaluateAll((items) => items.map((item) => {
+      const label = item.id ? document.querySelector(`label[for="${CSS.escape(item.id)}"]`) : null;
+      return [item.dataset.key, label?.textContent?.trim() || ''];
+    }));
+    assert.deepEqual(
+      labels.filter(([, label]) => !label),
+      [],
+      name + ' has a setting without a label',
+    );
+    const help = page.locator(`#panel-${(await section(name).getAttribute('id')).replace('tab-', '')}`).getByRole('button', {name:/^About /});
+    for (let index = 0, count = await help.count(); index < count; index += 1) {
+      const button = help.nth(index);
+      const title = (await button.getAttribute('aria-label')).replace(/^About /, '');
+      await button.click();
+      const dialog = page.getByRole('dialog', {name: title, exact: true});
+      await dialog.waitFor();
+      assert.notEqual((await dialog.innerText()).trim(), '', title + ' has no help text');
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({state:'detached'});
+    }
     await t.sideways(page);
   }
-  await tab('Logs').click();
+  await section('Schedule').click();
+  const helpButton = page.locator('#panel-schedule').getByRole('button', {name:/^About /}).first();
+  const helpTitle = (await helpButton.getAttribute('aria-label')).replace(/^About /, '');
+  await helpButton.click();
+  const helpDialog = page.getByRole('dialog', {name:helpTitle, exact:true});
+  await helpDialog.waitFor();
+  const helpText = (await helpDialog.innerText()).trim();
+  const metadata = await readFile(t.root + '/web/src/pages/settings/metadata.ts', 'utf8');
+  assert.ok(metadata.includes(`'${helpText}'`), 'the shown help text is not in settings metadata');
+  await page.keyboard.press('Escape');
+  await helpDialog.waitFor({state:'detached'});
+  await section('Logs').click();
   assert.deepEqual(await page.locator('[data-key]:visible').evaluateAll(inputs => inputs.map(input => input.dataset.key)), LOG_KEYS);
-  await tab('Folders').click();
-  assert.ok(await field('folders.logs').isVisible(), 'the Folders tab has no log folder');
-  const texts = await page.locator('[data-key^="logs."], [data-key="folders.logs"]').evaluateAll(inputs =>
-    inputs.map(input => [input.dataset.key, document.getElementById(input.getAttribute('aria-describedby'))?.textContent || '']));
-  assert.equal(texts.length, LOG_KEYS.length + 1);
-  for (const [key, text] of texts) assert.ok(text.length >= 20, key + ' has no "i" text');
+  await section('Folders').click();
+  assert.ok(await field('folders.logs').isVisible(), 'the Folders section has no log folder');
   const shown = await values(t);
-  assert.deepEqual(LOG_KEYS.map(key => shown.logs[key.split('.')[1]]), ['info', 10, 30, 200, 200, 7, 16000, 8, 'templates/logs-chat.txt']);
+  assert.deepEqual(LOG_KEYS.map(key => shown.logs[key.split('.')[1]]), ['info', 10, 30, 200, 200, 7, 16000, 8, t.settings().logs.chat_template]);
   assert.equal(shown.folders.logs, 'logs');
-  await page.context().close(); // an open page would poll the service while the part restarts it
+  await page.context().close();
 }
 
-// A refused value opens its tab and stays in focus. The level needs no restart, the folder does.
 async function saves(t, width) {
-  const {page, tab, opened, field, focused, notice, save} = await settingsPage(t, width);
-  await tab('Logs').click();
+  const {page, section, opened, field, save} = await settingsPage(t, width);
+  await section('Logs').click();
   await field('logs.file_mb').fill('0');
-  await tab('Server').click();
-  await page.getByRole('button', {name: 'Save settings'}).click();
-  await page.locator('#notice').getByText(/^logs\.file_mb must be/).waitFor();
+  await section('Server').click();
+  await page.getByRole('region', {name:'Unsaved changes'}).getByRole('button', {name:'Save'}).click();
+  await page.getByRole('alert').getByText(/^logs\.file_mb must be/).waitFor();
   await opened('Logs');
-  assert.ok(await focused('logs.file_mb'), 'the refused file size is not in focus');
-  assert.match(await notice(), /^logs\.file_mb must be from 1 to 100$/);
+  assert.ok(await field('logs.file_mb').evaluate(element => element === document.activeElement), 'the refused file size is not in focus');
   await field('logs.file_mb').fill('10');
   await field('logs.level').fill('debug');
-  await save(SAVED);
-  assert.equal(await page.locator('#restart-note').count(), 0, 'the level asks for a restart');
+  await save();
+  assert.equal(await page.getByText(/Restart NightAgent/).count(), 0, 'the level asks for a restart');
   assert.equal((await values(t)).logs.level, 'debug');
   assert.match(await readFile(t.config, 'utf8'), /level: debug/);
-  await tab('Folders').click();
+  await section('Folders').click();
   await field('folders.logs').fill('other-logs');
-  await save(RESTART);
-  await page.locator('#restart-note').waitFor();
+  await save();
+  await page.getByText(/Restart NightAgent/).waitFor();
   assert.equal((await values(t)).folders.logs, 'other-logs');
   await t.sideways(page);
   await page.context().close();
 }
 
-// The same tab by keyboard alone: to the tabs, to Logs, into the level, and save with Enter.
 async function keyboard(t, width) {
-  const {page, opened, focused} = await settingsPage(t, width);
-  for (let i = 0; i < MAX_TAB_PRESSES && !await page.evaluate(() => document.activeElement.matches('[role=tab]')); i++) await page.keyboard.press('Tab');
-  await page.keyboard.press('End');
-  await opened('Server');
-  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
-  await opened('Logs');
-  for (let i = 0; i < MAX_TAB_PRESSES && !await focused('logs.level'); i++) await page.keyboard.press('Tab');
-  assert.ok(await focused('logs.level'), 'the keyboard does not reach the level');
-  await page.keyboard.press('End');
-  for (let i = 0; i < 'info'.length; i++) await page.keyboard.press('Backspace');
-  await page.keyboard.type('warn');
+  const {page, section, opened, field} = await settingsPage(t, width);
+  await section('Schedule').focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
+  assert.ok(await section('Logs').evaluate(element => element === document.activeElement), 'the keyboard does not reach Logs');
   await page.keyboard.press('Enter');
-  await page.locator('#notice').getByText(SAVED, {exact: true}).waitFor();
   await opened('Logs');
+  for (let i = 0; i < 40 && !await field('logs.level').evaluate(element => element === document.activeElement); i++) await page.keyboard.press('Tab');
+  assert.ok(await field('logs.level').evaluate(element => element === document.activeElement), 'the keyboard does not reach the level');
+  await field('logs.level').fill('warn');
+  for (let i = 0; i < 40 && !await page.getByRole('button', {name:'Save', exact:true}).isVisible(); i++) await page.keyboard.press('Tab');
+  await page.getByRole('region', {name:'Unsaved changes'}).getByRole('button', {name:'Save'}).press('Enter');
+  await page.getByText('Settings saved.', {exact:true}).waitFor();
   assert.equal((await values(t)).logs.level, 'warn');
   await page.context().close();
 }
 
 module.exports = {
   async run(t) {
-    t.allow(/status of 400/); // the refused file size
+    t.allow(/status of 400/);
     for (const width of [1440, 390]) {
-      await tabs(t, width);
+      await sectionsAndLogs(t, width);
       await keyboard(t, width);
       await saves(t, width);
-      await t.restart(); // the settings file as it was, for the other width
+      await t.restart();
     }
   }
 };

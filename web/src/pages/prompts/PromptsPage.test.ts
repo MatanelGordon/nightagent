@@ -1,0 +1,505 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
+import { get } from 'svelte/store';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { dismiss, notices } from '../../lib/notices';
+import { nightly } from '../../lib/format';
+import { parseHash } from '../../lib/router';
+import { runAgainHash } from '../run/presentation';
+import { goBack, visit } from '../../lib/ui/test-history';
+import PromptsPage from './PromptsPage.svelte';
+import '../../lib/flow/FlowCanvas.svelte';
+
+const revision = 'aaaaaaaaaaaaaaaa';
+const entries = [
+  { id: '1111111111111111', name: 'budget.md', chain: 'a', label: '1a', title: 'Fix the budget', after: [], last: false, digest: 'a', bytes: 20, added: '2026-12-22T20:00:00Z', from: 'source', file: 'budget.md', links: { raw: '/api/queue/1111111111111111/raw' } },
+  { id: '2222222222222222', name: 'follow-up.md', chain: 'a', label: '2a', title: 'Check the result', after: ['1111111111111111'], last: true, digest: 'b', bytes: 24, added: '2026-12-22T20:01:00Z', from: 'source', file: 'follow-up.md', links: { raw: '/api/queue/2222222222222222/raw' } },
+  { id: '3333333333333333', name: 'review.md', chain: 'b', label: '1b', title: 'Review independently', after: [], last: true, digest: 'c', bytes: 18, added: '2026-12-22T20:02:00Z', from: 'upload', links: { raw: '/api/queue/3333333333333333/raw' } }
+];
+const queue = {
+  revision,
+  chains: [{ id: 'a', entries: ['1111111111111111', '2222222222222222'] }, { id: 'b', entries: ['3333333333333333'] }],
+  entries,
+  by_name: { source: '', waiting: 2 },
+  issue: null
+};
+const waiting = {
+  source: '', by_name: false,
+  items: [
+    { name: 'merge.md', bytes: 42, modified: '2026-12-22T21:00:00Z', title: 'Merge both answers', issue: '', queued: false },
+    { name: 'budget.md', bytes: 20, modified: '2026-12-22T20:00:00Z', title: 'Fix the budget', issue: '', queued: true }
+  ]
+};
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ETag: `"${revision}"` } });
+}
+
+function mockAPI() {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/api/queue') && method === 'GET') return json(queue);
+    if (url.includes('/api/queue/waiting') && method === 'GET') return json(waiting);
+    if (url.endsWith('/api/status')) return json({ next: '2026-12-23T22:30:00Z' });
+    if (url.endsWith('/api/queue') && method === 'POST') {
+      const body = JSON.parse(String(init?.body));
+      return json({ entry: { ...entries[2], id: '4444444444444444', name: body.name ?? body.file ?? 'merge.md' }, queue }, body.dry_run ? 200 : 201);
+    }
+    if (url.endsWith('/api/queue/2222222222222222') && method === 'GET') return json({ ...entries[1], content: '# Follow up', utf8: true, too_large: false, options: {} });
+    if (url.endsWith('/api/queue/2222222222222222') && method === 'PUT') return json({ ...entries[1], name: 'renamed.md' });
+    if (url.endsWith('/api/queue/2222222222222222') && method === 'DELETE') return json({ ...queue, entries: [entries[0], entries[2]] });
+    if (url.endsWith('/api/prompts/merge.md') && method === 'GET') return json({ name: 'merge.md', content: '# Merge both answers' });
+    if (url.includes('/api/history?') && method === 'GET') return json({ items: [], next_cursor: '', keep_days: 7, kept_since: '2026-12-01T00:00:00Z' });
+    return json({});
+  });
+}
+
+describe('PromptsPage', () => {
+  beforeEach(() => {
+    location.hash = '#prompts';
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    vi.stubGlobal('fetch', mockAPI());
+  });
+  afterEach(() => {
+    for (const notice of get(notices)) dismiss(notice.id);
+    vi.unstubAllGlobals();
+  });
+
+  it('renders the queue graph, counts, join-ready tails, and route-backed tabs', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { poll: false } });
+    expect(await screen.findByRole('heading', { name: 'Next run queue' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Details 2a follow-up.md' })).toBeVisible();
+    expect(screen.getByRole('tab', { name: /Queue\s*3/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /Waiting\s*2/ })).toBeVisible();
+
+    await user.click(screen.getByRole('tab', { name: /Waiting\s*2/ }));
+    expect(location.hash).toBe('#prompts/waiting');
+    expect(await screen.findByRole('heading', { name: 'Waiting files' })).toBeVisible();
+
+    const waitingTab = screen.getByRole('tab', { name: /Waiting\s*2/ });
+    waitingTab.focus();
+    await fireEvent.keyDown(waitingTab, { key: 'End' });
+    expect(screen.getByRole('tab', { name: 'History' })).toHaveFocus();
+    await waitFor(() => expect(location.hash).toBe('#prompts/history'));
+  });
+
+  it('dry-runs every chain choice before scheduling a waiting file', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { poll: false } });
+    await screen.findByRole('button', { name: 'Details 2a follow-up.md' });
+    await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
+    expect(location.hash).toBe('#prompts/add');
+    const option = await screen.findByRole('option', { name: /merge\.md/ });
+    await user.click(option);
+    await waitFor(() => expect(screen.getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true'));
+    await user.click(screen.getByRole('switch', { name: 'New chain' }));
+    expect(screen.getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('starts a new chain'));
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
+
+    await waitFor(() => expect(location.hash).toBe('#prompts'));
+    const posts = vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).endsWith('/api/queue') && init?.method === 'POST');
+    expect(posts.length).toBeGreaterThanOrEqual(3);
+    expect(posts.slice(0, -1).every(([, init]) => JSON.parse(String(init?.body)).dry_run === true)).toBe(true);
+    expect(JSON.parse(String(posts.at(-1)?.[1]?.body)).dry_run).toBe(false);
+    expect(new Headers(posts.at(-1)?.[1]?.headers).get('If-Match')).toBe(`"${revision}"`);
+  });
+
+  it('keeps every run-again step name intact through the Add prompt route', async () => {
+    const names = ['1a-fix,tests.md', '2a-percent%.md', '3a-hash#.md', '4a-space name.md', '5a-שלום.md'];
+    const route = parseHash(runAgainHash({ id: '2026-12-21_2239' }, names.map((name) => ({ name }))));
+
+    render(PromptsPage, { props: { params: route.params, poll: false } });
+    await screen.findByRole('heading', { name: 'Run again' });
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+
+    const post = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body)).history_steps).toEqual({ run: '2026-12-21_2239', steps: names });
+  });
+
+  it('keeps old comma-separated run-again links working', async () => {
+    const names = ['1a-old.md', '2a-space name.md'];
+    const encoded = names.map(encodeURIComponent).join(',');
+    const route = parseHash(`#prompts/add/history/2026-12-21_2239/${encoded}`);
+
+    render(PromptsPage, { props: { params: route.params, poll: false } });
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+
+    const post = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body)).history_steps).toEqual({ run: '2026-12-21_2239', steps: names });
+  });
+
+  it('uses live status to explain when an immediate rerun can start', async () => {
+    const normal = mockAPI();
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/status')) return json({
+        runs: [{ id: '2026-12-24_1000', started: '2026-12-24T10:00:00Z', finished: '', stop: '', cutoff: '', paused: false, steps: [] }],
+        timezone: 'UTC', healthy: true
+      });
+      if (url.includes('/api/history/2026-12-21_2239/1a-old.md')) return json({
+        run: '2026-12-21_2239', step: '1a-old.md', title: 'Old prompt', bytes: 12, content: '# Old prompt', files: { count: 1 }
+      });
+      return normal(input, init);
+    });
+
+    render(PromptsPage, { props: { params: { tab: 'add', run: '2026-12-21_2239', steps: '1a-old.md' }, poll: false } });
+    expect(await screen.findByText('Starts as soon as run 2026-12-24_1000 finishes.')).toBeVisible();
+    expect(screen.getByRole('radio', { name: /Run immediately/ })).toBeChecked();
+  });
+
+  it("shows the next nightly run in the service's time zone", async () => {
+    const normal = mockAPI();
+    const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const timezone = localZone === 'America/Los_Angeles' ? 'Pacific/Auckland' : 'America/Los_Angeles';
+    const next = '2026-12-25T01:30:00Z';
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/status')) return json({ runs: [], next, timezone, healthy: true });
+      return normal(input, init);
+    });
+
+    render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
+
+    expect(timezone).not.toBe(localZone);
+    const expected = nightly(next, { timeZone: timezone });
+    expect(await screen.findByText(`Starts in the next nightly run, ${expected}.`)).toBeVisible();
+  });
+
+  it('opens kept text for editing and sends it only after it changes', async () => {
+    const user = userEvent.setup();
+    const normal = mockAPI();
+    const historical = {
+      run: '2026-12-21_2239', step: '1a-archived.md', chain: 'a', slug: 'archived', trigger: 'manual', schedule: '', source: '',
+      rerun_of: null, status: 'done', attempts: 1, started: '2026-12-21T22:39:00Z', finished: '2026-12-21T22:40:00Z',
+      run_finished: '2026-12-21T22:40:00Z', prompt: 'kept', removes_at: '2026-12-28T22:40:00Z', title: 'Archived prompt',
+      bytes: 11, report: '', page: false, output: null, links: {}, content: '# Archived', utf8: true, too_large: false,
+      digest: '1234567890abcdef', options: {}, issue: ''
+    };
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith(`/api/history/${historical.run}/${historical.step}`)) return json(historical);
+      return normal(input, init);
+    });
+    render(PromptsPage, { props: { params: { tab: 'history', run: historical.run, step: historical.step }, poll: false } });
+    const dialog = await screen.findByRole('dialog', { name: historical.step });
+    await user.click(await within(dialog).findByRole('button', { name: 'Edit, then run' }));
+
+    expect(await screen.findByRole('heading', { name: 'Run again' })).toBeVisible();
+    const editor = screen.getByLabelText('Prompt text');
+    expect(editor).toHaveValue('# Archived');
+    await user.click(screen.getByRole('switch', { name: 'New chain' }));
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+    let post = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').at(-1);
+    expect(JSON.parse(String(post?.[1]?.body)).history).toEqual({ run: historical.run, step: historical.step });
+
+    await user.type(editor, '\nChanged');
+    await waitFor(() => {
+      post = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').at(-1);
+      expect(JSON.parse(String(post?.[1]?.body)).history.content).toBe('# Archived\nChanged');
+    });
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
+    await waitFor(() => {
+      const final = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').at(-1);
+      const body = JSON.parse(String(final?.[1]?.body));
+      expect(body.dry_run).toBe(false);
+      expect(body.history.content).toBe('# Archived\nChanged');
+    });
+  });
+
+  it('carries a file dropped on the Queue tab into the Add flow', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { poll: false } });
+    await screen.findByRole('heading', { name: 'Next run queue' });
+    await user.upload(screen.getByLabelText('Add Markdown file to queue'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
+    expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
+    await user.click(screen.getByRole('switch', { name: 'New chain' }));
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('dropped.md starts a new chain'));
+  });
+
+  it('shows the uploaded prompt in the graph as soon as its file is read', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
+    const graph = await screen.findByRole('list', { name: /as a vertical flow/ });
+    await user.upload(screen.getByLabelText('Choose a Markdown file'), new File(['# Review'], 'notes.md', { type: 'text/markdown' }));
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('Pick at least one'));
+    expect(graph).toHaveTextContent('new notes.md');
+  });
+
+  it('draws the dependency arrow when the parent is picked before the file', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
+    const canvas = await screen.findByLabelText(/waits for flow canvas/);
+    await waitFor(() => expect(canvas.querySelector('[data-flow-canvas]')).toBeInTheDocument());
+    await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
+    expect(canvas.querySelector('marker')).toBeNull();
+    await user.click(screen.getByRole('option', { name: /merge\.md/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled());
+    // Only dependency arrows use SVG markers. The existing queue has no joins.
+    await waitFor(() => expect(canvas.querySelector('marker')).toBeInTheDocument());
+  });
+
+  it('describes and validates a multi-parent join on the accessible list', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
+    await screen.findByRole('heading', { name: 'Add a prompt' });
+    // jsdom applies no CSS, so the canvas's List view and the phone list are both present: each pick is the same toggle.
+    const tailA = () => screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' });
+    const tailB = () => screen.getAllByRole('button', { name: 'Run after 1b review.md' });
+    await user.click(tailA().at(-1)!);
+    await waitFor(() => tailA().forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'true')));
+    await user.click(tailB().at(-1)!);
+    await waitFor(() => tailB().forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'true')));
+    expect(screen.getAllByRole('button', { name: /cannot be picked: only the last step of a chain can/ })[0]).toBeDisabled();
+    const summary = screen.getByRole('status', { name: 'Schedule result' });
+    await waitFor(() => expect(summary).toHaveTextContent('A join. It waits for 2a and 1b'));
+    expect(summary).toHaveTextContent('new session given every one of their answers');
+    expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled();
+  });
+
+  it('offers only true queue tails in the phone parent picker after a join', async () => {
+    const joined = {
+      id: '4444444444444444', name: 'merge.md', chain: 'a', label: '3a', title: 'Merge both answers',
+      after: ['2222222222222222', '3333333333333333'], last: true, digest: 'd', bytes: 42,
+      added: '2026-12-22T20:03:00Z', from: 'source', file: 'merge.md', links: { raw: '/api/queue/4444444444444444/raw' }
+    };
+    const joinedQueue = {
+      ...queue,
+      chains: [{ id: 'a', entries: ['1111111111111111', '2222222222222222', joined.id] }, { id: 'b', entries: ['3333333333333333'] }],
+      entries: [...entries.map((entry) => ({ ...entry, last: false })), joined]
+    };
+    const normal = mockAPI();
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/api/queue') && (!init?.method || init.method === 'GET')) return json(joinedQueue);
+      return normal(input, init);
+    });
+
+    render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'budget.md' }, poll: false } });
+    await screen.findByRole('heading', { name: 'Add a prompt' });
+    expect(screen.queryByRole('button', { name: 'Run after 1b review.md' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Run after 3a merge.md' })).toHaveLength(2);
+  });
+
+  it('asks before leaving a waiting prompt with unsaved edits', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { params: { tab: 'waiting' }, poll: false } });
+    await user.click(await screen.findByRole('button', { name: `Edit ${waiting.items[0].name}` }));
+    const text = await screen.findByLabelText('Prompt text');
+    await user.type(text, ' and more');
+    const away = document.createElement('a');
+    away.href = '#runs';
+    away.textContent = 'Runs';
+    document.body.append(away);
+    await user.click(away);
+    expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    away.remove();
+  });
+
+  it('guards tab, add, and phone-back buttons while a waiting prompt is dirty', async () => {
+    const user = userEvent.setup();
+    location.hash = '#prompts/waiting';
+    render(PromptsPage, { props: { params: { tab: 'waiting' }, poll: false } });
+    await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
+    await user.type(await screen.findByLabelText('Prompt text'), ' and more');
+
+    await user.click(screen.getByRole('tab', { name: /Queue/ }));
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    expect(screen.getByLabelText('Prompt text')).toHaveValue('# Merge both answers and more');
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+
+    await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+
+    await user.click(screen.getByRole('button', { name: 'Back to waiting files' }));
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
+    expect(screen.queryByLabelText('Prompt text')).not.toBeInTheDocument();
+    expect(location.hash).toBe('#prompts/waiting');
+  });
+
+  it('guards a browser-history hash change while a waiting prompt is dirty', async () => {
+    const user = userEvent.setup();
+    await visit('#runs', '#prompts/waiting');
+    render(PromptsPage, { props: { poll: false } });
+    await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
+    await user.type(await screen.findByLabelText('Prompt text'), ' and more');
+
+    await goBack();
+
+    expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    expect(location.hash).toBe('#prompts/waiting');
+    await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
+    await waitFor(() => expect(location.hash).toBe('#runs'));
+  });
+
+  it('does not reuse permission from navigation to the current hash', async () => {
+    const user = userEvent.setup();
+    await visit('#prompts/waiting');
+    render(PromptsPage, { props: { poll: false } });
+    await screen.findByRole('heading', { name: 'Waiting files' });
+    await user.click(screen.getByRole('tab', { name: /Waiting/ }));
+    await tick();
+
+    await visit('#runs');
+    await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
+    await user.type(await screen.findByLabelText('Prompt text'), ' and more');
+
+    await goBack();
+
+    expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    expect(location.hash).toBe('#runs');
+  });
+
+  it('does not reuse permission from a cancelled navigation', async () => {
+    const user = userEvent.setup();
+    const cancelNavigation = (event: MouseEvent) => {
+      if ((event.target as HTMLAnchorElement | null)?.hidden) event.preventDefault();
+    };
+    window.addEventListener('click', cancelNavigation, { capture: true });
+    await visit('#prompts/waiting', '#prompts');
+    render(PromptsPage, { props: { poll: false } });
+    await screen.findByRole('heading', { name: 'Next run queue' });
+    await user.click(screen.getByRole('tab', { name: /Waiting/ }));
+    await tick();
+    window.removeEventListener('click', cancelNavigation, { capture: true });
+    expect(location.hash).toBe('#prompts');
+    await screen.findByRole('heading', { name: 'Waiting files' });
+
+    await visit('#runs');
+    await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
+    await user.type(await screen.findByLabelText('Prompt text'), ' and more');
+
+    await goBack();
+
+    expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    expect(location.hash).toBe('#runs');
+  });
+
+  it('preserves supported front matter when editing a waiting prompt body', async () => {
+    const user = userEvent.setup();
+    const normal = mockAPI();
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/api/prompts/merge.md') && (!init?.method || init.method === 'GET')) {
+        return json({
+          name: 'merge.md',
+          content: '---\nmodel: sonnet\nextra_args: [--safe, "two words"]\nskip_report: true\n---\n# Merge both answers'
+        });
+      }
+      return normal(input, init);
+    });
+    render(PromptsPage, { props: { params: { tab: 'waiting' }, poll: false } });
+    await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
+    await user.type(await screen.findByLabelText('Prompt text'), '\nKeep the evidence.');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/prompts/merge.md'), expect.objectContaining({ method: 'PUT' })));
+    const put = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/api/prompts/merge.md') && init?.method === 'PUT');
+    expect(JSON.parse(String(put?.[1]?.body)).content).toBe(
+      '---\nmodel: sonnet\nextra_args: [--safe, "two words"]\nskip_report: true\n---\n# Merge both answers\nKeep the evidence.'
+    );
+  });
+
+  it('edits and removes a queue entry with revision protection and an in-page confirmation', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { poll: false } });
+    await user.click(await screen.findByRole('button', { name: 'Details 2a follow-up.md' }));
+    const dialog = await screen.findByRole('dialog', { name: '2a follow-up.md' });
+    await user.clear(within(dialog).getByLabelText('Queued file name'));
+    await user.type(within(dialog).getByLabelText('Queued file name'), 'renamed.md');
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/queue/2222222222222222'), expect.objectContaining({ method: 'PUT' })));
+    const put = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('2222222222222222') && init?.method === 'PUT');
+    expect(new Headers(put?.[1]?.headers).get('If-Match')).toBe(`"${revision}"`);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Remove from queue' }));
+    const confirmation = within(dialog).getByRole('alertdialog', { name: 'Remove queued prompt' });
+    expect(confirmation).toHaveTextContent('Its next step will wait for what this one waited for');
+    await user.click(within(confirmation).getByRole('button', { name: 'Remove prompt' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/queue/2222222222222222'), expect.objectContaining({ method: 'DELETE' })));
+  });
+
+  it('keeps a choice and rechecks in place when the queue changed', async () => {
+    const user = userEvent.setup();
+    const normal = mockAPI();
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/api/queue') && method === 'POST') {
+        return json({ error: 'The queue changed.', code: 'queue_changed', retryable: false }, 412);
+      }
+      return normal(input, init);
+    });
+    render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
+    await screen.findByRole('heading', { name: 'Add a prompt' });
+    await user.click(screen.getByRole('switch', { name: 'New chain' }));
+    await waitFor(() => expect(get(notices)[0]?.text).toContain('The queue changed while you were choosing'));
+    expect(screen.getByRole('switch', { name: 'New chain' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('redraws the selected parent label after a queue refresh', async () => {
+    const user = userEvent.setup();
+    const normal = mockAPI();
+    const refreshed = {
+      ...queue,
+      revision: 'bbbbbbbbbbbbbbbb',
+      entries: queue.entries.map((entry) => entry.id === '2222222222222222' ? { ...entry, label: '9a' } : entry)
+    };
+    let validations = 0;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/api/queue') && method === 'GET' && validations > 0) return json(refreshed);
+      if (url.endsWith('/api/queue') && method === 'POST' && ++validations === 1) {
+        return json({ error: 'The queue changed.', code: 'queue_changed', retryable: false }, 412);
+      }
+      return normal(input, init);
+    });
+    render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
+    await screen.findByRole('heading', { name: 'Add a prompt' });
+    await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
+    await waitFor(() => expect(get(notices)[0]?.text).toContain('The queue changed while you were choosing'));
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('Runs after 9a'));
+    expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled();
+  });
+
+  it('drops a selected parent that is no longer a queue tail after refresh', async () => {
+    const user = userEvent.setup();
+    const normal = mockAPI();
+    const successor = {
+      id: '4444444444444444', name: 'new-tail.md', chain: 'a', label: '3a', title: 'Newest tail',
+      after: ['2222222222222222'], last: true, digest: 'd', bytes: 19,
+      added: '2026-12-22T20:03:00Z', from: 'upload', links: { raw: '/api/queue/4444444444444444/raw' }
+    };
+    const refreshed = {
+      ...queue,
+      revision: 'bbbbbbbbbbbbbbbb',
+      chains: [{ id: 'a', entries: ['1111111111111111', '2222222222222222', successor.id] }, queue.chains[1]],
+      entries: [...queue.entries.map((entry) => entry.id === '2222222222222222' ? { ...entry, last: false } : entry), successor]
+    };
+    let validations = 0;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/api/queue') && method === 'GET' && validations > 0) return json(refreshed);
+      if (url.endsWith('/api/queue') && method === 'POST' && ++validations === 1) {
+        return json({ error: 'The queue changed.', code: 'queue_changed', retryable: false }, 412);
+      }
+      return normal(input, init);
+    });
+
+    render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
+    await screen.findByRole('heading', { name: 'Add a prompt' });
+    await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
+    await waitFor(() => expect(get(notices)[0]?.text).toContain('The queue changed while you were choosing'));
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('Pick at least one last step'));
+    expect(screen.getByRole('button', { name: 'Schedule' })).toBeDisabled();
+
+    await user.click(screen.getAllByRole('button', { name: 'Run after 3a new-tail.md' }).at(-1)!);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled());
+    const posts = vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).endsWith('/api/queue') && init?.method === 'POST');
+    expect(JSON.parse(String(posts.at(-1)?.[1]?.body)).after).toEqual([successor.id]);
+  });
+});
