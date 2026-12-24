@@ -190,17 +190,16 @@ func sourceFilesSharer(entries []sourceEntry, name string, except ...string) str
 }
 
 func (e *engine) reorderSourcePrompts(w http.ResponseWriter, req *http.Request, sourceID string) {
-	s, src, err := e.waitingSource(sourceID)
+	_, src, err := e.waitingSource(sourceID)
 	if err != nil {
 		respondError(w, req, sourcePromptAPIError(err))
 		return
 	}
-	config := src.Config()
-	if config.ReadOnly {
+	if src.Config().ReadOnly {
 		respondError(w, req, sourceReadOnlyError())
 		return
 	}
-	dir, ok := folderInbox(config, s)
+	folder, ok := src.(interface{ underlyingSource() source }).underlyingSource().(*folderSource)
 	if !ok {
 		respondError(w, req, newScheduleError(http.StatusConflict, "unsupported", "This source does not support reordering."))
 		return
@@ -210,11 +209,21 @@ func (e *engine) reorderSourcePrompts(w http.ResponseWriter, req *http.Request, 
 		respondError(w, req, err)
 		return
 	}
-	if err = swapPromptsIn(dir, input.First, input.Second); err != nil {
+	ctx, cancel := sourceTimeout(req.Context(), src.Config().Timeout)
+	defer cancel()
+	err = e.swapSourcePrompts(ctx, src, folder, input.First, input.Second)
+	var left *leftBehindError
+	if errors.As(err, &left) { // They have changed places.
+		e.sourcePromptFailure(req, sourceID, input.First, "reorder", err)
+		err = nil
+	}
+	if err != nil {
 		var wrong wrongInput
 		if !errors.As(err, &wrong) {
 			e.sourcePromptFailure(req, sourceID, input.First, "reorder", err)
+			err = sourceWriteError(ctx, err)
 		}
+		invalidateSourceWaitingCache(e, sourceID)
 		respondError(w, req, sourcePromptAPIError(err))
 		return
 	}

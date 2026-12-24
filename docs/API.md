@@ -29,7 +29,7 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | POST /api/sources/reorder | Send `{"ids":["team","lab"]}` with `If-Match` to set the display order. |
 | POST /api/sources/test | Tests a draft source and returns its checks, and a `test_id` for saving it when all pass. This does not save the draft or block status requests. |
 | GET, PUT, DELETE /api/sources/{id}/prompts/{name} | Reads, saves, renames or removes one prompt in a source. The collection route lists that source's prompts. |
-| POST /api/sources/{id}/prompts/reorder | Send two names as for `/api/prompts/reorder`. Only folder sources support reordering. |
+| POST /api/sources/{id}/prompts/reorder | Send two names as for `/api/prompts/reorder`. Only folder sources support reordering. Answers 409 `prompt_held` while a start or another NightAgent has one of the prompts, `prompt_changed` when one was replaced meanwhile, and `name_taken` when a new name is in use. |
 | GET /api/settings | Effective saved values, environment override names, restart state, and `harness_presets`. Secrets are masked. The `logs` section and `folders.logs` are the settings of the [log](LOGS.md#settings). |
 | PUT /api/settings | Accepts a partial set of section and key values; returns saved values and `restart_required`. Older `claude.*` names are stored under `harness`; sending both names of one setting is an error. |
 | POST /api/test/harness | Send `{}`. Runs a tiny prompt with the saved settings. Returns the harness name, its answer and latency. `/api/test/claude` still works. |

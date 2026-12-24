@@ -103,3 +103,19 @@
 ## BLOCKED (p2-api)
 
 - `source_integration_test.go:20` must stop expecting `/api/sources` and `/api/sources/default/prompts` to return the Phase 1 stub's 404. The p2 API correctly returns 200, but this worker cannot edit that Phase 1 test under the exact file-map allowlist.
+
+# Gates: sources phases 2 and 3, engine, API, screens and review
+
+The decisions of 2026-12-24 are in `amendments.md`.
+
+- [x] Test before save, order, switching off, removal with a choice, Copy now and health work as the amendments say.
+      CHECK: make test-only TESTS="TestSources TestSourcesAPI TestQueuePublish"
+- [x] A night over several sources with one down, and two NightAgents on one folder and on one bucket, run each prompt once.
+      CHECK: make test-only TESTS="TestSourcesNight TestSourcesFolderClaims TestS3TwoInstances"
+- [x] No data race in the source code.
+      CHECK: make test-race TESTS="TestSource TestSources TestS3"
+- [x] A kept configuration folder keeps its sources and keys over a reinstall and on a new VM.
+      CHECK: sudo bash .plan/sources/gates/reinstall.sh
+- [x] The live contract passes against MinIO; it runs for each pull request that changes the S3 code.
+      CHECK: sh testdata/s3/e2e.sh
+- [x] Two rounds of review; every finding is fixed with a test or answered in the pull request.

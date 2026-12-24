@@ -134,6 +134,15 @@ func (f *folderSource) list(ctx context.Context) ([]sourceEntry, error) {
 	if err != nil {
 		return nil, f.explain("read", err)
 	}
+	settled, err := f.settleListedSwaps(ctx, entries)
+	if err != nil {
+		return nil, err
+	}
+	if settled {
+		if entries, err = readFolder(f.inbox); err != nil {
+			return nil, f.explain("read", err)
+		}
+	}
 	items := make([]sourceEntry, 0, len(entries))
 	folders := map[string]bool{}
 	f.mu.RLock()
