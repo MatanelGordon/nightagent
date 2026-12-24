@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { requestJSON } from '../../lib/api';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
-  import { parseHash } from '../../lib/router';
+  import { parseHash, settingsAddress, settingsLocation, type ModelsView } from '../../lib/router';
   import Button from '../../lib/ui/Button.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
@@ -18,12 +18,7 @@
   let data: SettingsResponse | null = null;
   let draft: SettingsValues = {};
   let saved: SettingsValues = {};
-  const addressed = () => {
-    const route = parseHash(window.location.hash);
-    const wanted = route.id === 'settings' ? route.params.section : undefined;
-    return wanted === 'sources' || wanted === 'models' ? wanted : 'schedule';
-  };
-  let section: SectionID = addressed();
+  let { section, modelsView } = settingsLocation(window.location.hash);
   let loading = true;
   let error = '';
   let fieldError: { key: string; text: string } | null = null;
@@ -190,14 +185,20 @@
   }
   function show(id: SectionID) {
     section = id;
-    const address = id === 'sources' || id === 'models' ? `#settings/${id}` : '#settings';
+    const address = settingsAddress(id, modelsView);
     if (window.location.hash !== address) window.history.replaceState(window.history.state, '', address);
+  }
+  function showModelsView(view: ModelsView) {
+    modelsView = view;
+    const address = settingsAddress('models', view);
+    if (window.location.hash !== address) window.location.hash = address;
   }
   function followAddress() {
     if (!/^#\/?settings(?:\/|$)/.test(window.location.hash)) return;
-    const next = addressed();
-    revealSection = next === 'sources' || next === 'models' ? next : null;
-    section = next;
+    const next = settingsLocation(window.location.hash);
+    revealSection = next.section === 'sources' || next.section === 'models' ? next.section : null;
+    section = next.section;
+    modelsView = next.modelsView;
   }
   // On a phone the sections stand above the panel, so a directly addressed list goes down to it once its
   // content is present. Before that the page is too short to go so far.
@@ -256,10 +257,12 @@
     <div class="grid gap-y-6 tab:grid-cols-[184px_minmax(0,1fr)] tab:gap-x-8 desk:grid-cols-[216px_minmax(0,1fr)] desk:gap-x-12">
       <nav class="min-w-0 tab:sticky tab:top-[76px] tab:self-start" aria-label="Settings sections"><ul role="tablist" aria-label="Settings" class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li role="presentation" class="border-b border-line/60 tab:border-0"><button type="button" role="tab" id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={section === item.id} tabindex={section === item.id ? 0 : -1} aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => show(item.id)} on:keydown={(event) => sectionKey(event, item.id)}><span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">{item.title}</span><span class="block truncate text-[12px] text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => changed.has(key))}<i class="dot bg-accent" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
       <div class="min-w-0">
-        <div role="tabpanel" id={`panel-${section}`} class={section === 'sources' || section === 'models' ? 'max-w-[760px]' : 'max-w-[600px]'} aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="scroll-mt-20 text-[18px] font-semibold tracking-tight">{current.title}</h2><p class="mt-1 text-[13px] text-muted">{current.description}</p>
+        <div role="tabpanel" id={`panel-${section}`} class={section === 'models' && modelsView === 'canvas' ? '' : section === 'sources' || section === 'models' ? 'max-w-[760px]' : 'max-w-[600px]'} aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="scroll-mt-20 text-[18px] font-semibold tracking-tight">{current.title}</h2><p class="mt-1 text-[13px] text-muted">{current.description}</p>
           {#if section === 'sources'}<SourcesSettings onready={() => sectionReady('sources')} onfolders={() => show('folders')} />
           {:else}
-            {#if section === 'models'}<ModelsSettings onready={() => sectionReady('models')} /><h3 class="mt-8 border-t border-line pt-6 font-semibold">Report generation</h3><p class="mt-1 text-[12px] text-muted">Timing and templates shared by every report.</p>{/if}
+            {#if section === 'models'}<ModelsSettings view={modelsView} onview={showModelsView} onready={() => sectionReady('models')} />{/if}
+            <div class={section === 'models' ? 'max-w-[760px]' : ''}>
+            {#if section === 'models'}<h3 class="mt-8 border-t border-line pt-6 font-semibold">Report generation</h3><p class="mt-1 text-[12px] text-muted">Timing and templates shared by every report.</p>{/if}
             {#if section === 'harness' && data.harness_presets.length}<div class="mt-5"><span class="label">Fill in a harness</span><div class="mt-1 flex flex-wrap gap-2">{#each data.harness_presets as preset}<button type="button" class="btn" on:click={() => applyPreset(preset)}>{preset.name}</button>{/each}</div></div>{/if}
             <div class="mt-6 grid gap-5 desk:grid-cols-2">{#each keysFor(draft, section) as key}
               {@const value = valueIn(draft, key)}{@const savedValue = valueIn(saved, key)}{@const locked = !!data.environment[key] || key === 'recurring.scripts_enabled'}{@const help = helpFor(key)}
@@ -272,6 +275,7 @@
               </div>
             {/each}</div>
             {#if section === 'harness'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('harness')}>Test harness</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
+            </div>
           {/if}
         </div>
         {#if restartRequired}<p id="restart-note" class="mt-4 text-warn" role="status">Restart NightAgent to apply listener or path changes.</p>{/if}

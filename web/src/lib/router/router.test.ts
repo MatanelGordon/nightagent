@@ -1,7 +1,7 @@
 import { render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { createHashRouter, parseHash } from './index';
+import { createHashRouter, parseHash, settingsAddress, settingsLocation } from './index';
 import RouterHarness from './RouterHarness.svelte';
 import { goBack, goForward, visit } from '../ui/test-history';
 
@@ -26,6 +26,7 @@ describe('parseHash', () => {
     ['#settings', 'settings', 'Settings'],
     ['#settings/sources', 'settings', 'Settings'],
     ['#settings/models', 'settings', 'Settings'],
+    ['#settings/models/canvas', 'settings', 'Settings'],
     ['#logs', 'logs', 'Logs'],
     ['#logs/run/2026-12-21_2239', 'logs-run', 'Logs'],
     ['#logs/step/run/1a-budget.md', 'logs-step', 'Logs']
@@ -53,7 +54,16 @@ describe('parseHash', () => {
     expect(parseHash('#settings').params).toEqual({});
     expect(parseHash('#settings/sources')).toMatchObject({ section: 'settings', params: { section: 'sources' } });
     expect(parseHash('#settings/models')).toMatchObject({ section: 'settings', params: { section: 'models' } });
+    expect(parseHash('#settings/models/canvas')).toMatchObject({ section: 'settings', params: { section: 'models', view: 'canvas' } });
     expect(parseHash('#settings/nope')).toMatchObject({ id: 'tonight', unknown: true });
+  });
+
+  it('builds and reads the Settings section and model view in one place', () => {
+    expect(settingsAddress('models', 'list')).toBe('#settings/models');
+    expect(settingsAddress('models', 'canvas')).toBe('#settings/models/canvas');
+    expect(settingsAddress('folders')).toBe('#settings');
+    expect(settingsLocation('#settings/models/canvas')).toEqual({ section: 'models', modelsView: 'canvas' });
+    expect(settingsLocation('#settings/models')).toEqual({ section: 'models', modelsView: 'list' });
   });
 
   it('accepts a query on the Logs page only', () => {
@@ -86,7 +96,7 @@ describe('parseHash', () => {
 describe('createHashRouter', () => {
   it('keeps the LLM models address through reload and Back and Forward', async () => {
     window.history.replaceState(null, '', '/#tonight');
-    await visit('#runs', '#settings/models', '#settings/sources');
+    await visit('#runs', '#settings/models', '#settings/models/canvas', '#settings/sources');
     const seen: Array<{ hash: string; section?: string }> = [];
     let router = createHashRouter(window);
     let stop = router.subscribe((route) => seen.push({ hash: route.hash, section: route.params.section }));
@@ -94,14 +104,14 @@ describe('createHashRouter', () => {
     expect(seen.at(-1)).toEqual({ hash: '#settings/sources', section: 'sources' });
 
     await goBack();
-    expect(seen.at(-1)).toEqual({ hash: '#settings/models', section: 'models' });
+    expect(seen.at(-1)).toEqual({ hash: '#settings/models/canvas', section: 'models' });
     router.stop();
     stop();
 
     router = createHashRouter(window);
     stop = router.subscribe((route) => seen.push({ hash: route.hash, section: route.params.section }));
     router.start();
-    expect(seen.at(-1)).toEqual({ hash: '#settings/models', section: 'models' });
+    expect(seen.at(-1)).toEqual({ hash: '#settings/models/canvas', section: 'models' });
     await goForward();
     expect(seen.at(-1)).toEqual({ hash: '#settings/sources', section: 'sources' });
     router.stop();

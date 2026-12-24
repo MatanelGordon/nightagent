@@ -84,6 +84,8 @@ Settings tests a connection before it saves it. What you write into the file by 
 
 The optional top-level `models` list adds OpenAI-compatible endpoints. Manage them in **Settings › LLM models**, whose app address is `#settings/models`. Each model can be used for **Report generation**, **Logs inquiry**, both, or neither. One use belongs to at most one model. Assigning it to another model moves only that use, names the model it moved from and leaves every other use where it was.
 
+Switch to **Canvas** to see models and their uses together. Drawing or removing an arrow saves that assignment at once.
+
 ```yaml
 models:
   - id: night-qwen

@@ -1,0 +1,103 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const {modelList, openModelSettings} = require('./e2e-models-support.cjs');
+
+async function drag(page, from, to) {
+  const start = await from.boundingBox();
+  const end = await to.boundingBox();
+  assert.ok(start && end, 'a model connection handle is not visible');
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, {steps: 8});
+  await page.mouse.up();
+}
+
+async function arrow(page, use, model) {
+  const edge = page.getByRole('button', {name: `${use} from ${model}`, exact: true});
+  await edge.waitFor();
+  return edge;
+}
+
+module.exports = {
+  async run(t) {
+    const page = await t.page({width: 1440});
+    await openModelSettings(t, page);
+    await page.getByRole('tab', {name: 'Canvas', exact: true}).click();
+    await page.waitForFunction(() => location.hash === '#settings/models/canvas');
+    await page.getByLabel('LLM models canvas', {exact: true}).waitFor();
+
+    await page.getByRole('button', {name: 'Add model', exact: true}).click();
+    const sheet = page.getByRole('dialog', {name: 'Add model', exact: true});
+    await sheet.getByRole('textbox', {name: 'Name', exact: true}).fill('Local model');
+    await sheet
+      .getByRole('textbox', {name: 'URL', exact: true})
+      .fill(`http://localhost:${t.modelPort}`);
+    await sheet.getByRole('textbox', {name: 'Model ID', exact: true}).fill('local-model');
+    await sheet.getByRole('button', {name: 'Test connection', exact: true}).click();
+    await sheet.getByRole('status').getByText('It works', {exact: true}).waitFor();
+    await sheet.getByRole('button', {name: 'Add model', exact: true}).click();
+
+    const local = page.getByRole('button', {name: 'Connect Local model', exact: true});
+    const logs = page.getByRole('button', {name: 'Connect Logs inquiry', exact: true});
+    const report = page.getByRole('button', {name: 'Connect Report generation', exact: true});
+    await local.waitFor();
+    await drag(page, local, logs);
+    await arrow(page, 'Logs inquiry', 'Local model');
+    await page
+      .getByRole('status')
+      .filter({
+        hasText: 'Logs inquiry now goes to Local model. Moved Logs inquiry from Default model.',
+      })
+      .waitFor();
+    let saved = await modelList(t);
+    assert.deepEqual(saved.items.find((model) => model.id === 'local-model').uses, ['logs']);
+    await t.sideways(page);
+    await t.shot(page, 'models-canvas-desktop');
+    await page.setViewportSize({width: 390, height: 844});
+    await t.sideways(page);
+    await t.shot(page, 'models-canvas-phone');
+    const phoneFont = await page
+      .locator('.model-canvas-node')
+      .first()
+      .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+    assert.ok(phoneFont >= 11, `model text is only ${phoneFont}px on the phone`);
+    await page.setViewportSize({width: 1440, height: 1000});
+
+    await drag(page, local, report);
+    await arrow(page, 'Report generation', 'Local model');
+    await page
+      .getByRole('status')
+      .filter({
+        hasText:
+          'Report generation now goes to Local model. Moved Report generation from Default model.',
+      })
+      .waitFor();
+    saved = await modelList(t);
+    assert.deepEqual(saved.items.find((model) => model.id === 'local-model').uses, [
+      'logs',
+      'report',
+    ]);
+
+    const logsArrow = await arrow(page, 'Logs inquiry', 'Local model');
+    await logsArrow.click();
+    await page
+      .getByRole('button', {name: 'Remove Logs inquiry from Local model', exact: true})
+      .click();
+    await page
+      .getByRole('status')
+      .filter({hasText: 'No model is used for Logs inquiry. Ask is off.'})
+      .waitFor();
+    saved = await modelList(t);
+    assert.deepEqual(saved.items.find((model) => model.id === 'local-model').uses, ['report']);
+
+    await page.reload();
+    await page.waitForFunction(() => location.hash === '#settings/models/canvas');
+    await arrow(page, 'Report generation', 'Local model');
+    await page.getByText('Ask is off.', {exact: true}).waitFor();
+    await t.sideways(page);
+    await page.setViewportSize({width: 390, height: 844});
+    await t.sideways(page);
+    await page.close();
+  },
+};
