@@ -6,6 +6,8 @@
   // onschedule: opens Add a prompt at step 2 with these kept copies as the file
   // (scheduling S13; several steps go to history_steps).
   import { onMount } from 'svelte';
+  import { storedSource, sourceLabel } from '../../../lib/queue';
+  import type { Source } from '../../../lib/sources';
   import Button from '../../../lib/ui/Button.svelte';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Icon from '../../../lib/ui/Icon.svelte';
@@ -19,6 +21,9 @@
 
   export let params: Record<string, string> = {};
   export let onschedule: (pick: { run: string; steps: string[]; content?: string }) => void = () => {};
+
+  // sources is empty when only the share is configured, and also when the sources could not be read.
+  export let sources: Source[] = [];
 
   let items: HistoryEntry[] = [];
   let cursor = '';
@@ -42,11 +47,17 @@
   let actionProblem: HistoryProblem | null = null;
   let retryRefs: HistoryRef[] = [];
   let rename = '';
-  let toast: { names: string[] } | null = null;
+  let retryInShare = false;
+  let sourceFilter: string | null = null;
+  let toast: { names: string[]; source: string }[] | null = null;
   // runFilter: #prompts/history/<run> lists only that run (Choose… under Run again). A details
   // route (run and step) keeps the filter it was opened from.
   let runFilter = '';
 
+  $: sourceOf = (entry: Pick<HistoryEntry, 'source'>) => storedSource(entry.source);
+  $: itemSources = sources.length ? [...new Set(items.map(sourceOf))] : [];
+  $: if (sourceFilter !== null && !itemSources.includes(sourceFilter)) sourceFilter = null;
+  $: shown = sourceFilter === null ? items : items.filter((entry) => sourceOf(entry) === sourceFilter);
   $: selectedEntries = items.filter((entry) => selected.has(historyKey(entry)));
   $: selectedRuns = new Set(selectedEntries.map((entry) => entry.run));
   $: routeKey = params.run && params.step ? historyKey({ run: params.run, step: params.step }) : '';
@@ -91,6 +102,12 @@
   function setStatus(next: typeof status) {
     status = next;
     void load(true);
+  }
+
+  // A prompt that the filter hides must not stay selected.
+  function filterSource(next: string | null) {
+    sourceFilter = next;
+    if (next !== null) selected = new Set(items.filter((entry) => sourceOf(entry) === next && selected.has(historyKey(entry))).map(historyKey));
   }
 
   function toggle(entry: HistoryEntry) {
@@ -148,18 +165,24 @@
     onschedule({ run: refs[0].run, steps: refs.map((ref) => ref.step), ...(content !== undefined ? { content } : {}) });
   }
 
-  async function putBack(refs: HistoryRef[], onConflict: 'fail' | 'rename' = 'fail') {
+  async function putBack(refs: HistoryRef[], onConflict: 'fail' | 'rename' = 'fail', inShare = false) {
     if (!refs.length) return;
     busy = true;
     actionProblem = null;
     retryRefs = refs;
+    retryInShare = inShare;
     try {
-      const request = refs.map((ref, index) => ({ run: ref.run, step: ref.step, source: '', ...(rename && index === 0 ? { name: rename } : {}) }));
+      const request = refs.map((ref, index) => ({ run: ref.run, step: ref.step, ...(inShare ? { source: '' } : {}), ...(rename && index === 0 ? { name: rename } : {}) }));
       const result = await enqueueHistory(request, onConflict);
       if (result.items.length) {
         const completed = new Set(result.items.map(historyKey));
         selected = new Set([...selected].filter((key) => !completed.has(key)));
-        toast = { names: result.items.map((item) => item.name || item.step) };
+        const places = new Map<string, string[]>();
+        for (const item of result.items) {
+          const place = storedSource(item.source);
+          places.set(place, [...places.get(place) ?? [], item.name || item.step]);
+        }
+        toast = [...places].map(([source, names]) => ({ source, names }));
       }
       if (result.failed) {
         const retry = refs[result.failed.index];
@@ -171,8 +194,12 @@
     } finally { busy = false; }
   }
 
+  // A prompt goes back to its own source. Only when that one cannot take it, the person may choose the share.
+  $: shareHelps = !retryInShare && (actionProblem?.code === 'source_gone' || actionProblem?.code === 'source_unavailable'
+    && retryRefs.some((ref) => sourceOf(items.find((item) => historyKey(item) === historyKey(ref)) ?? detail ?? { source: '' }) !== ''));
+
   function retryInInbox() {
-    void putBack(retryRefs.map((ref) => ({ ...ref, source: '' })), 'fail');
+    void putBack(retryRefs, 'fail', true);
   }
 
   onMount(() => {
@@ -200,6 +227,12 @@
       <span class="chip" aria-pressed="true">Run <span class="font-mono">{runFilter}</span><a class="-mr-1 grid place-items-center text-faint hover:text-fg" href="#prompts/history" aria-label="Show every run"><Icon name="x" /></a></span>
     {/if}
   </form>
+  {#if itemSources.length > 1}
+    <div class="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by source">
+      <button type="button" class="chip" aria-pressed={sourceFilter === null} on:click={() => filterSource(null)}>All sources</button>
+      {#each itemSources as id (id)}<button type="button" class="chip max-w-full" aria-pressed={sourceFilter === id} on:click={() => filterSource(id)}><span class="truncate">{sourceLabel(id, sources)}</span></button>{/each}
+    </div>
+  {/if}
 
   {#if retentionIssue}<p class="mt-3 rounded-ctl border border-warn/30 bg-warn/10 p-3 text-warn" role="alert">Prompt retention is paused: {retentionIssue}</p>{/if}
   {#if listError}<p class="mt-3 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">{listError}</p>{/if}
@@ -209,11 +242,11 @@
       {#if ['name_taken', 'position_taken', 'no_free_name', 'invalid_name', 'name_required'].includes(actionProblem.code)}
         <div class="mt-3 flex flex-wrap items-end gap-2">
           <label class="field min-w-48 flex-1"><span class="label">Another name</span><input class="input mt-1 font-mono" bind:value={rename} placeholder="1b-prompt.md" /></label>
-          <Button label="Try this name" disabled={!rename || busy} onclick={() => putBack(retryRefs, 'fail')} />
-          {#if actionProblem.code === 'name_taken' || actionProblem.code === 'position_taken'}<Button label="Add as a new chain" disabled={busy} onclick={() => putBack(retryRefs, 'rename')} />{/if}
+          <Button label="Try this name" disabled={!rename || busy} onclick={() => putBack(retryRefs, 'fail', retryInShare)} />
+          {#if actionProblem.code === 'name_taken' || actionProblem.code === 'position_taken'}<Button label="Add as a new chain" disabled={busy} onclick={() => putBack(retryRefs, 'rename', retryInShare)} />{/if}
         </div>
-      {:else if actionProblem.code === 'source_gone'}
-        <Button label="Put it in the inbox" disabled={busy} onclick={retryInInbox} />
+      {:else if shareHelps}
+        <Button label={retryRefs.length > 1 ? 'Put them in the share instead' : 'Put it in the share instead'} disabled={busy} onclick={retryInInbox} />
       {/if}
     </div>
   {/if}
@@ -227,20 +260,20 @@
       <table class="tbl" aria-label="Prompt history">
         <thead><tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Prompt</th><th scope="col">Run</th><th scope="col">State</th><th scope="col" class="hidden tab:table-cell">From</th><th scope="col" class="hidden tab:table-cell">Retention</th></tr></thead>
         <tbody>
-          {#each items as entry (historyKey(entry))}
+          {#each shown as entry (historyKey(entry))}
             <tr aria-selected={selected.has(historyKey(entry))}>
               <td><label class="grid size-11 cursor-pointer place-items-center"><input class="size-4 accent-accent" type="checkbox" checked={selected.has(historyKey(entry))} disabled={entry.prompt !== 'kept'} aria-label={`Select ${entry.step} from ${entry.run}`} on:change={() => toggle(entry)} /></label></td>
               <td class="min-w-52 py-2"><button type="button" class="block max-w-[36ch] text-left" on:click={() => openDetails(entry)}><span class="block truncate font-mono text-fg hover:text-accent">{entry.step}</span><span class="block truncate text-[12px] text-muted">{entry.title}</span></button>{#if entry.prompt !== 'kept'}<span class="mt-1 block text-[11px] text-bad">The kept copy is missing and cannot be scheduled.</span>{/if}</td>
-              <td class="whitespace-nowrap"><a class="font-mono text-fg hover:text-accent" href={`#run/${encodeURIComponent(entry.run)}`}>{entry.run}</a><span class="mt-1 block text-[11px] text-faint">{relative(entry.run_finished)}</span><span class="mt-1 block text-[11px] text-muted tab:hidden">{origin(entry)}{#if entry.source} · {entry.source}{/if}</span></td>
+              <td class="whitespace-nowrap"><a class="font-mono text-fg hover:text-accent" href={`#run/${encodeURIComponent(entry.run)}`}>{entry.run}</a><span class="mt-1 block text-[11px] text-faint">{relative(entry.run_finished)}</span><span class="mt-1 block text-[11px] text-muted tab:hidden">{origin(entry)}{#if sources.length} · {sourceLabel(sourceOf(entry), sources)}{:else if entry.source} · {entry.source}{/if}</span></td>
               <td><HistoryState state={entry.status} /></td>
-              <td class="hidden max-w-64 tab:table-cell"><span class="block truncate">{origin(entry)}</span>{#if entry.source}<span class="mt-1 block font-mono text-[11px] text-faint">{entry.source}</span>{/if}</td>
+              <td class="hidden max-w-64 tab:table-cell"><span class="block truncate">{origin(entry)}</span>{#if sources.length}<span class="mt-1 block truncate text-[11px] text-faint">{sourceLabel(sourceOf(entry), sources)}</span>{:else if entry.source}<span class="mt-1 block font-mono text-[11px] text-faint">{entry.source}</span>{/if}</td>
               <td class="hidden whitespace-nowrap text-[12px] text-faint tab:table-cell">{removesIn(entry.removes_at)}</td>
             </tr>
           {/each}
         </tbody>
       </table>
     </div>
-    <div class="mt-3 flex items-center justify-between gap-3"><p class="text-[12px] text-faint">Showing {items.length} {items.length === 1 ? 'prompt' : 'prompts'}</p>{#if cursor}<Button label={loadingMore ? 'Loading…' : 'Show 50 more'} variant="quiet" disabled={loadingMore} onclick={() => load(false)}><Icon name="chevron" /></Button>{/if}</div>
+    <div class="mt-3 flex items-center justify-between gap-3"><p class="text-[12px] text-faint">Showing {shown.length}{shown.length < items.length ? ` of the ${items.length} loaded` : ''} {items.length === 1 ? 'prompt' : 'prompts'}</p>{#if cursor}<Button label={loadingMore ? 'Loading…' : 'Show 50 more'} variant="quiet" disabled={loadingMore} onclick={() => load(false)}><Icon name="chevron" /></Button>{/if}</div>
   {/if}
 </section>
 
@@ -255,14 +288,14 @@
 {/if}
 
 <HistoryDetails
-  ref={detailRef} {detail} problem={detailProblem} loading={detailLoading} {busy}
+  ref={detailRef} {detail} {sources} problem={detailProblem} loading={detailLoading} {busy}
   onclose={closeDetails} onschedule={(ref, content) => schedule([ref], content)} onputback={(ref) => putBack([ref])}
 />
 
 {#if toast}
   <div class="float fixed right-4 top-16 z-50 flex max-w-[min(380px,calc(100vw-2rem))] items-center gap-3 px-3 py-2" role="status" aria-label="Put back complete">
     <i class="dot bg-ok" aria-hidden="true"></i>
-    <p class="min-w-0 flex-1"><span class="font-mono">{toast.names.join(', ')}</span> {toast.names.length === 1 ? 'is' : 'are'} waiting. <a class="text-accent hover:underline" href="#prompts">Open waiting prompts</a></p>
+<div class="min-w-0 flex-1 space-y-1">{#each toast as { names, source } (source)}<p><span class="font-mono">{names.join(', ')}</span> {names.length === 1 ? 'is' : 'are'} waiting{sources.length || source ? ` in ${sourceLabel(source, sources)}` : ''}. <a class="text-accent hover:underline" href={sources.length || source ? `#prompts/waiting${source ? `/${encodeURIComponent(source)}` : ''}` : '#prompts'}>{toast.length > 1 ? `Open ${sourceLabel(source, sources)}` : 'Open waiting prompts'}</a></p>{/each}</div>
     <button class="btn-icon" type="button" aria-label="Dismiss message" on:click={() => toast = null}><Icon name="x" /></button>
   </div>
 {/if}

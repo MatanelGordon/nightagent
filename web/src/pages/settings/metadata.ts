@@ -9,10 +9,10 @@ export const sections: Section[] = [
   { id: 'report', title: 'Report model', description: 'The model that reads sessions and writes reports.' },
   { id: 'logs', title: 'Logs', description: 'Retention, output limits and Ask on the Logs page.' },
   { id: 'recurring', title: 'Recurring prompts', description: 'Automatic schedule scanning and script capability.' },
-  { id: 'folders', title: 'Folders', description: 'Where prompts, runs, reports and logs are kept.' },
+  { id: 'folders', title: 'Folders', description: 'Where prompts, runs, reports and logs are kept, and how much a prompt may bring along.' },
   { id: 'server', title: 'Server', description: 'Listener, login and reverse-proxy path.' },
   { id: 'history', title: 'History', description: 'How long the exact prompts of each run are kept, so they can be scheduled again.' },
-  { id: 'sources', title: 'Sources', description: 'Folder and object-store connectors will appear here.' }
+  { id: 'sources', title: 'Sources', description: 'Places where prompts wait: shared folders and S3 buckets.' }
 ];
 
 const labels: Record<string, string> = {
@@ -25,6 +25,7 @@ const labels: Record<string, string> = {
   'logs.level': 'Level', 'logs.file_mb': 'Start a new file at', 'logs.keep_days': 'Keep log files for', 'logs.total_mb': 'All log files up to', 'logs.step_keep_days': 'Keep step output for', 'logs.step_max_mb': 'Output kept per attempt', 'logs.chat_context': 'Tokens per call', 'logs.chat_rounds': 'Lookups per question', 'logs.chat_template': 'Instructions',
   'recurring.enabled': 'Run recurring prompts', 'recurring.scripts_enabled': 'Allow script schedules', 'recurring.scan_interval': 'Look for changes every',
   'folders.share': 'Share folder', 'folders.inbox': 'Inbox', 'folders.scheduled': 'Recurring prompts', 'folders.results': 'Results', 'folders.responses': 'Reports', 'folders.archive': 'Archive', 'folders.logs': 'NightAgent’s logs', 'folders.snapshot': 'When a run starts, inbox prompts', 'folders.run_id_format': 'Run names', 'folders.schedule_by_name': 'Schedule new inbox files by their names',
+  'files.max_mb': 'Files of one prompt up to', 'files.max_count': 'Files per prompt',
   'history.keep_days': 'Keep prompt copies for', 'harness.join_note': 'Join note',
   'server.bind': 'Listen on', 'server.port': 'Port', 'server.username': 'User name', 'server.password': 'Password', 'server.base_path': 'Base path'
 };
@@ -41,6 +42,8 @@ const help: Record<string, string> = {
   'report.token': 'The bearer token. Leave the masked value unchanged to keep the saved secret.',
   'recurring.scripts_enabled': 'Only the host configuration may allow JavaScript schedules; this page shows its current value.',
   'folders.schedule_by_name': "On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you schedule them on the Prompts page or through the API.",
+  'files.max_mb': 'The most MiB that the files attached to one prompt may have together, from 1 to 1024.',
+  'files.max_count': 'The most files that may be attached to one prompt, from 1 to 10000.',
   'history.keep_days': 'Days after a run ends that its prompts are kept, byte for byte, so History can schedule them again. 0 keeps them forever. Answers, reports and run pages stay.',
   'harness.join_note': 'The text put before a join step\'s prompt, with {count} and {answers}. An empty path adds no note.',
   'server.password': 'The login password. Leave the masked value unchanged to keep the saved secret.'
@@ -55,6 +58,7 @@ export function helpFor(key: string) {
 export function sectionFor(section: string, key: string): SectionID {
   if (section === 'chains') return key === 'pattern' ? 'folders' : 'schedule';
   if (section === 'claude') return 'harness';
+  if (section === 'files') return 'folders';
   return section as SectionID;
 }
 
@@ -65,7 +69,7 @@ const order: Partial<Record<SectionID, string[]>> = {
   report: ['report.url', 'report.model', 'report.token', 'report.context_window', 'report.reasoning_effort', 'report.reserved_output', 'report.request_timeout', 'report.retry_interval', 'report.parallel', 'report.chars_per_token', 'report.map_template', 'report.reduce_template', 'report.final_template', 'report.html_template'],
   logs: ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'],
   recurring: ['recurring.enabled', 'recurring.scripts_enabled', 'recurring.scan_interval'],
-  folders: ['folders.share', 'folders.inbox', 'folders.scheduled', 'folders.results', 'folders.responses', 'folders.archive', 'folders.logs', 'folders.snapshot', 'folders.run_id_format', 'chains.pattern', 'folders.schedule_by_name'],
+  folders: ['folders.share', 'folders.inbox', 'folders.scheduled', 'folders.results', 'folders.responses', 'folders.archive', 'folders.logs', 'folders.snapshot', 'folders.run_id_format', 'chains.pattern', 'folders.schedule_by_name', 'files.max_mb', 'files.max_count'],
   history: ['history.keep_days'],
   server: ['server.bind', 'server.port', 'server.username', 'server.password', 'server.base_path']
 };

@@ -335,7 +335,7 @@ Every pull request to `main` runs `make test`, the log tests with the race detec
 
 `make test-only TESTS="TestNight TestEventLog"` runs Go tests whose names begin with those words, and `make test-race` does the same with the race detector. `make test` runs top-level tests in separate processes, one per CPU by default; `JOBS=1` runs them serially, and `make test-changed` runs up to 60 tests reached from declarations changed since `origin/main`, 20 times with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
 
-`make e2e` uses Playwright Core and a local Chromium. Point `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` at them if they are not found. It also runs every browser part of the Logs page, `scripts/e2e-logs-*.cjs`, at the same time; `make e2e-logs PART=night` runs one, here the whole night against the real service.
+`make e2e` uses Playwright Core and a local Chromium. Point `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` at them if they are not found. It also runs every browser part of the Logs page, `scripts/e2e-logs-*.cjs`, at the same time; `make e2e-logs PART=night` runs one, here the whole night against the real service. `make e2e-sources` runs the browser test of the prompt sources; set `NIGHTAGENT_SOURCES_SHOTS` to a folder to have it save pictures of the pages at 1280 and 390 pixels.
 
 <details>
 <summary><b>Project layout</b></summary>

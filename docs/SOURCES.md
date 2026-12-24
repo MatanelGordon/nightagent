@@ -46,6 +46,10 @@ only to people you would give the service account to.
 **Settings › Sources** lists the sources, the built-in one first. The page also
 names the settings file that holds them. Changes apply without a restart.
 
+**Add source** asks for the kind first: a shared folder or S3-compatible
+storage. Settings that rarely change, such as the inbox and outputs locations
+and the time limit, are under **More options**.
+
 A connection is tested before it is saved. A new source, or a change to where
 or how NightAgent connects, needs a successful test of exactly those values. A
 test counts for ten minutes and one save. The name, the on/off switch,

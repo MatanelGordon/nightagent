@@ -1,6 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import goConfig from '../../../../config.go?raw';
+import { helpFor, keysFor, labelFor, sections } from './metadata';
+import { goBack, visit } from '../../lib/ui/test-history';
 import SettingsPage from './SettingsPage.svelte';
 
 const values = {
@@ -18,6 +21,11 @@ const values = {
 
 describe('SettingsPage', () => {
   beforeEach(() => vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('/api/sources')) return new Response(JSON.stringify({
+      etag: '"sources"', saved_in: '/srv/nightagent/config/nightagent.yaml',
+      kinds: [{ name: 'folder', label: 'Shared folder', fields: [] }],
+      items: [{ id: 'default', kind: 'folder', name: 'Share', enabled: true, priority: 50, schedule_by_name: false, snapshot: '', read_only: false, timeout: '30s', fields: {}, builtin: true, environment: {}, status: { health: 'unknown', publishing: 0, copies_waiting: 0 } }]
+    }), { headers: { 'Content-Type': 'application/json' } });
     if (String(input).includes('/api/test/')) return new Response(JSON.stringify({ result: 'Connected', model: 'qwen', latency_ms: 42 }), { headers: { 'Content-Type': 'application/json' } });
     const body = init?.method === 'PUT' ? JSON.parse(String(init.body)) : {};
     const resultValues = Object.fromEntries(Object.entries(values).map(([group, entries]) => [group, { ...entries, ...body[group] }]));
@@ -46,7 +54,7 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('tabpanel')).toHaveTextContent('How long the exact prompts of each run are kept');
     expect(screen.getByLabelText('Keep prompt copies for')).toHaveValue(7);
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Sources' }));
-    expect(screen.getByText('No sources configured here yet')).toBeVisible();
+    expect(await screen.findByText('Prompts come from the share only')).toBeVisible();
   });
 
   it('opens the Report model tab from the Logs Ask settings link', async () => {
@@ -61,6 +69,93 @@ describe('SettingsPage', () => {
     expect(report).toHaveAttribute('id', 'tab-report');
     expect(report).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tabpanel', { name: 'Report model' })).toBeVisible();
+    // jsdom follows the link in a later task, which must not reach the next test.
+    await waitFor(() => expect(window.location.hash).toBe('#settings'));
+    link.remove();
+  });
+
+  it('opens on Sources at its address, and leaves that address with the section', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#settings/sources';
+    render(SettingsPage);
+    expect(await screen.findByRole('tab', { name: 'Sources' })).toHaveAttribute('aria-selected', 'true');
+    const length = window.history.length;
+    await user.click(screen.getByRole('tab', { name: 'Folders' }));
+    expect(screen.getByRole('tab', { name: 'Folders' })).toHaveAttribute('aria-selected', 'true');
+    expect(window.location.hash).toBe('#settings');
+    expect(window.history.length).toBe(length);
+  });
+
+  it('goes down to Sources on a phone once its list has its height', async () => {
+    const scrolled = vi.fn(() => expect(screen.getByText('Prompts come from the share only')).toBeVisible());
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      window.location.hash = '#settings/sources';
+      render(SettingsPage);
+      await waitFor(() => expect(scrolled).toHaveBeenCalledOnce());
+      expect(scrolled.mock.contexts[0]).toHaveTextContent('Sources');
+    } finally { Reflect.deleteProperty(Element.prototype, 'scrollIntoView'); }
+  });
+
+  it('follows the address between Settings and Sources without asking about unsaved settings', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#settings';
+    render(SettingsPage);
+    await user.type(await screen.findByRole('textbox', { name: 'Start' }), '0');
+    for (const [hash, tab] of [['#settings/sources', 'Sources'], ['#settings', 'Schedule']]) {
+      const link = document.createElement('a');
+      link.href = hash;
+      document.body.append(link);
+      await user.click(link);
+      link.remove();
+      await waitFor(() => expect(screen.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true'));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    }
+    expect(screen.getByRole('textbox', { name: 'Start' })).toHaveValue('22:300');
+  });
+
+  it('still asks before a link that leaves Settings', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#settings/sources';
+    render(SettingsPage);
+    await user.click(await screen.findByRole('tab', { name: 'Schedule' }));
+    await user.type(screen.getByRole('textbox', { name: 'Start' }), '0');
+    const link = document.createElement('a');
+    link.href = '#runs';
+    document.body.append(link);
+    await user.click(link);
+    link.remove();
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved settings?' })).toBeVisible();
+  });
+
+  it('asks before the Back button drops unsaved settings', async () => {
+    const user = userEvent.setup();
+    await visit('#logs', '#runs', '#settings');
+    render(SettingsPage);
+    await user.type(await screen.findByRole('textbox', { name: 'Start' }), '0');
+    await goBack();
+    expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved settings?' })).toBeVisible();
+    expect(window.location.hash).toBe('#settings');
+    expect(screen.getByRole('textbox', { name: 'Start' })).toHaveValue('22:300');
+    await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
+    await waitFor(() => expect(window.location.hash).toBe('#runs'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await goBack();
+    expect(window.location.hash).toBe('#logs');
+  });
+
+  it('has a place for every setting of the service', () => {
+    // The API sends the groups and keys of defaults() in config.go.
+    const defaults = /func defaults\(\) config \{([\s\S]*?)\n\}/.exec(goConfig)?.[1] ?? '';
+    const groups = [...defaults.matchAll(/^\t\t"([a-z]+)":\s*\{(.*)\},$/gm)];
+    const settings = Object.fromEntries(groups.map(([, group, keys]) => [group, Object.fromEntries([...keys.matchAll(/"([a-z_]+)":/g)].map(([, key]) => [key, '']))]));
+    const known = Object.entries(settings).flatMap(([group, keys]) => Object.keys(keys).map((key) => `${group}.${key}`));
+    expect(known).toEqual(expect.arrayContaining(['schedule.days', 'files.max_mb', 'files.max_count', 'server.password']));
+    expect(sections.flatMap((section) => keysFor(settings, section.id)).sort()).toEqual(known.sort());
+    expect(labelFor('files.max_mb')).toBe('Files of one prompt up to');
+    expect(helpFor('files.max_mb')).toMatch(/MiB.*1 to 1024/);
+    expect(helpFor('files.max_count')).toMatch(/1 to 10000/);
   });
 
   it('keeps changes across sections and saves them together from the floating bar', async () => {
