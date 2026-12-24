@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>{{.Summary.Title}} · NightAgent</title>
+<title>{{headline .Step.Status}} · {{.Step.Name}} · NightAgent</title>
 <style>
 {{.Font}}
 :root{color-scheme:dark;--ink-950:#090b18;--ink-900:#0e1022;--ink-850:#11142b;--ink-800:#161936;--ink-700:#1d2143;--line:#2b3055;--line-strong:#3a416c;--fg:#ecedf6;--muted:#a3a7c7;--faint:#6f74a0;--accent:#f2b84b;--accent-hi:#ffcd70;--accent-ink:#1a1722;--info:#9b9fff;--ok:#4fd18b;--bad:#ffa1a9;--warn:#ffd37d;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:var(--ink-900);color:var(--fg)}
@@ -16,13 +16,13 @@ a:hover{text-decoration:underline;text-underline-offset:3px}
 a:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
 p,h1,h2,h3,dl,dd,ol,ul{margin:0}
 p,li,dd,a{overflow-wrap:anywhere}
-.mono{font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.mono{font-family:"JetBrains Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
 .band{position:relative;overflow:hidden;border-bottom:1px solid var(--line);background:var(--ink-950)}
 .band::before{position:absolute;inset:0;content:"";pointer-events:none;background-image:linear-gradient(to right,rgba(43,48,85,.48) 1px,transparent 1px),linear-gradient(to bottom,rgba(43,48,85,.48) 1px,transparent 1px);background-position:-1px -1px;background-size:24px 24px;mask-image:linear-gradient(to bottom,#000 8%,transparent 92%)}
 .band-inner,.document{position:relative;width:min(100%,1000px);margin:0 auto;padding-right:32px;padding-left:32px}
 .band-inner{padding-top:12px;padding-bottom:44px}
 .nav{display:flex;min-height:44px;align-items:center;justify-content:space-between;gap:16px}
-.brand{display:inline-flex;min-height:44px;align-items:center;gap:10px;font-size:15px;font-weight:800;letter-spacing:-.02em}
+.brand{display:inline-flex;min-height:44px;align-items:center;gap:10px;font-family:"Space Grotesk",Inter,ui-sans-serif,sans-serif;font-size:15px;font-weight:800;letter-spacing:-.02em}
 .mark{display:grid;width:28px;height:28px;place-items:center;border:1px solid #625035;border-radius:8px;background:#2d2530;color:var(--accent)}
 .mark-icon{width:16px;height:16px;fill:currentColor}
 .report-label{font-size:11px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
@@ -40,7 +40,7 @@ p,li,dd,a{overflow-wrap:anywhere}
 .state.running .dot{background:var(--info)}.state.running .state-word{color:var(--info)}
 .state.waiting_for_budget .dot{background:var(--warn)}.state.waiting_for_budget .state-word{color:var(--warn)}
 .state.canceled .dot{background:var(--muted)}
-.hero h1{margin-top:12px;font-size:clamp(24px,4vw,34px);line-height:1.12;font-weight:800;letter-spacing:-.035em;overflow-wrap:anywhere}
+.hero h1{margin-top:12px;font-family:"Space Grotesk",Inter,ui-sans-serif,sans-serif;font-size:clamp(24px,4vw,34px);line-height:1.12;font-weight:800;letter-spacing:-.035em;overflow-wrap:anywhere}
 .prompt{margin-top:8px;color:var(--muted);font-size:14px}
 .meta{display:flex;flex-wrap:wrap;gap:2px 8px;margin-top:24px;font-size:11.5px;line-height:1.9;letter-spacing:.04em;color:var(--faint)}
 .meta strong{color:var(--fg);font-weight:500}.sep{color:var(--line-strong)}
@@ -51,6 +51,7 @@ p,li,dd,a{overflow-wrap:anywhere}
 .section-title{padding-top:3px;font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
 .section-content{min-width:0;max-width:68ch}
 .summary{border-left:2px solid var(--accent);border-radius:0 8px 8px 0;background:var(--ink-800);padding:16px 20px;font-size:15px;line-height:1.7}
+.summary h3{font-size:14px;font-weight:650}.summary h3+p{margin-top:5px}
 .timeline{display:flex;height:12px;overflow:hidden;border-radius:999px;background:var(--ink-700)}
 .timeline span{display:block;height:100%;min-width:1px}
 .timeline .work{background:var(--info)}.timeline .wait{background:repeating-linear-gradient(135deg,#8f682d 0 4px,var(--warn) 4px 8px)}.timeline .idle{background:var(--line-strong)}
@@ -92,10 +93,10 @@ p,li,dd,a{overflow-wrap:anywhere}
     <div class="hero">
       <div class="stamp mono">Report<strong>{{.Step.Finished.Format "02 Jan"}}</strong><strong>{{.Step.Finished.Format "15:04:05"}}</strong></div>
       <div class="hero-copy">
-        <p class="state {{.Step.Status}} mono"><i class="dot" aria-hidden="true"></i><span class="state-word">{{.Step.Status}}</span><span>· {{.Step.Attempts}} {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}} · {{.Step.Waits}} {{if eq .Step.Waits 1}}budget wait{{else}}budget waits{{end}}</span></p>
-        <h1>{{.Summary.Title}}</h1>
+        <p class="state {{.Step.Status}} mono"><i class="dot" aria-hidden="true"></i><span class="state-word">{{label .Step.Status}}</span><span>· {{.Step.Attempts}} {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}} · {{.Step.Waits}} {{if eq .Step.Waits 1}}budget wait{{else}}budget waits{{end}}</span></p>
+        <h1>{{headline .Step.Status}}</h1>
         <p class="prompt mono">{{.Step.Name}}</p>
-        <p class="meta mono"><span>RUN <strong>{{.Run}}</strong></span><span class="sep">·</span><span>STEP <strong>{{.Step.Slug}}</strong></span><span class="sep">·</span><span>ATTEMPT <strong>{{.Step.Attempts}}</strong></span><span class="sep">·</span><strong>{{.Step.Finished.Sub .Step.Started}}</strong><span class="sep">·</span><strong>{{.Model}}</strong></p>
+        <p class="meta mono"><span>RUN <strong>{{.Run}}</strong></span><span class="sep">·</span><span>STEP <strong>{{.Step.Slug}}</strong></span><span class="sep">·</span><span>ATTEMPT <strong>{{.Step.Attempts}}</strong></span><span class="sep">·</span><strong>{{duration (.Step.Finished.Sub .Step.Started)}}</strong><span class="sep">·</span><strong>{{.Model}}</strong></p>
         <div class="accent-rule" aria-hidden="true"></div>
       </div>
     </div>
@@ -105,7 +106,7 @@ p,li,dd,a{overflow-wrap:anywhere}
 <main class="document">
   <section class="section" aria-labelledby="what-happened">
     <h2 class="section-title mono" id="what-happened">What happened</h2>
-    <div class="section-content summary"><p>{{.Summary.TLDR}}</p></div>
+    <div class="section-content summary"><h3>{{.Summary.Title}}</h3><p>{{.Summary.TLDR}}</p></div>
   </section>
 
   <section class="section" aria-labelledby="timeline">
@@ -115,7 +116,7 @@ p,li,dd,a{overflow-wrap:anywhere}
       <div class="timeline" aria-label="Execution timeline">{{range .Timeline}}<span class="{{.Class}}" style="width:{{printf "%.4f" .Width}}%" role="img" aria-label="{{.Label}}" title="{{.Label}}"></span>{{end}}</div>
       <div class="legend"><span class="working">Working</span><span class="budget">Budget wait</span><span>Queued</span></div>
       {{else}}<p class="notes">No execution intervals recorded.</p>{{end}}
-      <div class="metrics"><span><strong>{{.Step.Attempts}}</strong> {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}}</span><span><strong>{{.Step.Waits}}</strong> {{if eq .Step.Waits 1}}budget wait{{else}}budget waits{{end}}</span><span><strong>{{.Step.Finished.Sub .Step.Started}}</strong> elapsed</span></div>
+      <div class="metrics"><span><strong>{{.Step.Attempts}}</strong> {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}}</span><span><strong>{{.Step.Waits}}</strong> {{if eq .Step.Waits 1}}budget wait{{else}}budget waits{{end}}</span><span><strong>{{duration (.Step.Finished.Sub .Step.Started)}}</strong> elapsed</span></div>
     </div>
   </section>
 
@@ -132,7 +133,7 @@ p,li,dd,a{overflow-wrap:anywhere}
   {{if or .Summary.NeedsAttention .Summary.LeftUndone}}<section class="section" aria-labelledby="follow-up">
     <h2 class="section-title mono" id="follow-up">Follow-up</h2>
     <div class="section-content">
-      {{if .Summary.NeedsAttention}}<p class="eyebrow attention mono"><i class="dot" aria-hidden="true"></i>Needs review</p><ol class="ordered">{{range .Summary.NeedsAttention}}<li>{{.}}</li>{{end}}</ol>{{end}}
+      {{if .Summary.NeedsAttention}}<p class="eyebrow attention mono"><i class="dot" aria-hidden="true"></i>{{if eq $.Step.Status "done"}}Worth a look{{else if eq $.Step.Status "failed"}}Failure to resolve{{else}}Needs review{{end}}</p><ol class="ordered">{{range .Summary.NeedsAttention}}<li>{{.}}</li>{{end}}</ol>{{end}}
       {{if .Summary.LeftUndone}}<p class="eyebrow open mono"><i class="dot" aria-hidden="true"></i>Still open</p><ol class="ordered">{{range .Summary.LeftUndone}}<li>{{.}}</li>{{end}}</ol>{{end}}
     </div>
   </section>{{end}}
@@ -144,7 +145,7 @@ p,li,dd,a{overflow-wrap:anywhere}
   <section class="section" aria-labelledby="source">
     <h2 class="section-title mono" id="source">Source</h2>
     <div class="section-content">
-      <dl class="details"><dt>Prompt</dt><dd><strong class="mono">{{.Step.Name}}</strong></dd><dt>Status</dt><dd>{{.Step.Status}}</dd><dt>Started</dt><dd class="mono">{{.Step.Started.Format "02 Jan · 15:04 MST"}}</dd><dt>Finished</dt><dd class="mono">{{.Step.Finished.Format "02 Jan · 15:04 MST"}}</dd>{{if .Step.Branch}}<dt>Legacy branch</dt><dd class="mono">{{.Step.Branch}}</dd>{{end}}{{if .Step.Harness}}<dt>Harness</dt><dd class="mono">{{.Step.Harness}}</dd>{{end}}{{if .Step.Session}}<dt>Session</dt><dd class="mono">{{.Step.Session}}</dd>{{end}}</dl>
+      <dl class="details"><dt>Prompt</dt><dd><strong class="mono">{{.Step.Name}}</strong></dd><dt>Status</dt><dd>{{label .Step.Status}}</dd><dt>Started</dt><dd class="mono">{{.Step.Started.Format "02 Jan · 15:04 MST"}}</dd><dt>Finished</dt><dd class="mono">{{.Step.Finished.Format "02 Jan · 15:04 MST"}}</dd>{{if .Step.Branch}}<dt>Legacy branch</dt><dd class="mono">{{.Step.Branch}}</dd>{{end}}{{if .Step.Harness}}<dt>Harness</dt><dd class="mono">{{.Step.Harness}}</dd>{{end}}{{if .Step.Session}}<dt>Session</dt><dd class="mono">{{.Step.Session}}</dd>{{end}}</dl>
       <p class="source-note">A local model wrote this report from the step output and log. Check anything you act on against the source.</p>
       <div class="actions"><a class="button" href="{{.Detail}}">Step details</a><a class="button" href="{{.Raw}}">Raw output</a>{{if .Patch}}<a class="button" href="{{.Patch}}">Working diff</a>{{end}}<a class="button" href="{{.Rerun}}">Rerun this step</a></div>
     </div>
