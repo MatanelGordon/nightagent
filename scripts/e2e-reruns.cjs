@@ -182,10 +182,13 @@ const path = require('node:path');
     for (const route of ['tonight', 'runs']) {
       await goto(route);
       await heading(route === 'tonight' ? 'Tonight' : 'Runs').waitFor();
-      await page.getByText('Nothing is scheduled', {exact: true}).first().waitFor();
-      assert.ok(
-        await page.getByRole('link', {name: 'Add a prompt', exact: true}).first().isVisible(),
-      );
+      const addPrompt = page.getByRole('link', {name: 'Add a prompt', exact: true}).first();
+      const reason = page
+        .locator('p')
+        .filter({has: addPrompt})
+        .filter({hasText: /^Nothing is scheduled · Add a prompt$/});
+      await reason.waitFor();
+      assert.ok(await addPrompt.isVisible());
       const starts = page.getByRole('button', {name: 'Run now', exact: true});
       assert.ok((await starts.count()) > 0);
       for (const button of await starts.all()) assert.equal(await button.isDisabled(), true);

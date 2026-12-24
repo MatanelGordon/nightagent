@@ -45,6 +45,17 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await page.getByRole('button', {name:'Enable', exact:true}).click();
   const enable = page.getByRole('alertdialog', {name:'Enable schedule'});
   await enable.getByText(/next occurrence/i).waitFor();
+  const scheduleEndpoint = url => url.pathname.endsWith('/api/schedules/monday-review');
+  await page.route(scheduleEndpoint, route => route.request().method() === 'PUT'
+    ? route.fulfill({status:409, contentType:'application/json', body:JSON.stringify({error:'The schedule changed for this browser check.', code:'revision_changed', retryable:false})})
+    : route.fallback());
+  await enable.getByRole('button', {name:'Enable', exact:true}).click();
+  const scheduleNotice = page.getByRole('alert').filter({hasText:'The schedule could not be changed. Try again or check the Logs page.'});
+  await scheduleNotice.waitFor();
+  await scheduleNotice.getByText('The schedule changed for this browser check.', {exact:true}).waitFor();
+  await scheduleNotice.getByRole('button', {name:'Dismiss message', exact:true}).click();
+  await scheduleNotice.waitFor({state:'detached'});
+  await page.unroute(scheduleEndpoint);
   await enable.getByRole('button', {name:'Enable', exact:true}).click();
   await page.locator('header').getByRole('button', {name:'Disable', exact:true}).waitFor();
 

@@ -102,7 +102,7 @@ async function main() {
     page.setDefaultTimeout(15000);
     page.on('pageerror', (error) => errors.push(String(error)));
     page.on('console', (message) => {
-      if (message.type() === 'error' && !/status of (400|404|409|412|422)/.test(message.text()))
+      if (message.type() === 'error' && !/status of (400|404|409|412|422|500)/.test(message.text()))
         errors.push(message.text());
     });
     const goto = (hash) => page.goto(url + '/night/' + (hash ? '#' + hash : ''));
@@ -245,6 +245,35 @@ async function main() {
     await section('Harness').click();
     await page.getByLabel('Model', {exact: true}).fill('two-sections');
     await page.getByLabel('Extra args', {exact: true}).fill('--note "two words"');
+    const settingsEndpoint = (requestURL) => requestURL.pathname.endsWith('/api/settings');
+    await page.route(
+      settingsEndpoint,
+      (route) =>
+        route.request().method() === 'PUT'
+          ? route.fulfill({
+              status: 500,
+              contentType: 'application/json',
+              body: JSON.stringify({
+                error: 'Settings storage is unavailable for this browser check.',
+              }),
+            })
+          : route.fallback(),
+      {times: 1},
+    );
+    await page
+      .getByRole('region', {name: 'Unsaved changes'})
+      .getByRole('button', {name: 'Save'})
+      .click();
+    const settingsNotice = page
+      .getByRole('alert')
+      .filter({hasText: 'The settings were not saved. Try again.'});
+    await settingsNotice.waitFor();
+    await settingsNotice
+      .getByText('Settings storage is unavailable for this browser check.', {exact: true})
+      .waitFor();
+    await settingsNotice.getByRole('button', {name: 'Dismiss message', exact: true}).click();
+    await settingsNotice.waitFor({state: 'detached'});
+    await page.unroute(settingsEndpoint);
     await page
       .getByRole('region', {name: 'Unsaved changes'})
       .getByRole('button', {name: 'Save'})

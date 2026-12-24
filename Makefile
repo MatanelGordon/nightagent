@@ -73,6 +73,7 @@ e2e: build fixtures
 	$(NODE) scripts/e2e-shell.cjs
 	$(NODE) scripts/e2e-app-runs.cjs
 	$(NODE) scripts/e2e-reruns.cjs
+	$(NODE) scripts/e2e-notices.cjs
 	$(NODE) scripts/e2e-app-prepare.cjs
 	$(NODE) scripts/e2e-history.cjs
 	$(NODE) scripts/e2e-schedule.cjs

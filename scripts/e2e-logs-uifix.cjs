@@ -42,7 +42,9 @@ async function run(t) {
 
   await page.goto(t.url + '#logs');
   await settled(page);
-  await page.getByText(UI_MESSAGE, {exact: true}).waitFor();
+  const uiMessage = page.locator('.logs-message').filter({hasText: UI_MESSAGE});
+  await uiMessage.waitFor();
+  assert.match(await uiMessage.innerText(), new RegExp(`^${UI_MESSAGE}(?:\\s|$)`));
 
   // Run and Step use normal controls: both match the search field's height and radius.
   const list = page.locator('[data-area=list]');
@@ -86,19 +88,19 @@ async function run(t) {
   await page.getByLabel('End', {exact: true}).waitFor();
 
   // UI off hides browser records and the address keeps that source choice.
-  await page.getByText(UI_MESSAGE, {exact: true}).waitFor();
+  await uiMessage.waitFor();
   const ui = page.locator('[data-source=ui]');
   assert.equal(await ui.getAttribute('aria-pressed'), 'true');
   before = await loads(page);
   await ui.click();
   await settled(page, before);
   assert.equal(await ui.getAttribute('aria-pressed'), 'false');
-  await page.getByText(UI_MESSAGE, {exact: true}).waitFor({state: 'detached'});
+  await uiMessage.waitFor({state: 'detached'});
   assert.match(new URL(page.url()).hash, /sources=system,agent/);
   await page.reload();
   await settled(page);
   assert.equal(await page.locator('[data-source=ui]').getAttribute('aria-pressed'), 'false');
-  assert.equal(await page.getByText(UI_MESSAGE, {exact: true}).count(), 0);
+  assert.equal(await uiMessage.count(), 0);
 
   await t.sideways(page);
   await page.close();

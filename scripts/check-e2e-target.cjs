@@ -6,6 +6,8 @@ const path = require('node:path');
 const expected = [
   'scripts/e2e-shell.cjs',
   'scripts/e2e-app-runs.cjs',
+  'scripts/e2e-reruns.cjs',
+  'scripts/e2e-notices.cjs',
   'scripts/e2e-app-prepare.cjs',
   'scripts/e2e-history.cjs',
   'scripts/e2e-schedule.cjs',
@@ -34,7 +36,7 @@ function main() {
   if (result.status !== 0)
     throw new Error(result.stderr || result.stdout || `make -n e2e exited ${result.status}`);
   assertE2ERunners(result.stdout);
-  console.log('make e2e contains all seven browser entry points exactly once.');
+  console.log(`make e2e contains all ${expected.length} browser entry points exactly once.`);
 }
 
 if (require.main === module) main();
