@@ -31,6 +31,8 @@ type fakeS3 struct {
 	failures       map[string]int
 	failureStatus  int
 	failureMessage string
+	failureCode    string                   // "Injected" when empty
+	before         func(method, key string) // called without the lock, before a request is served
 	region         string
 	dropPutReply   map[string]int
 }
@@ -60,7 +62,38 @@ func (f *fakeS3) put(key, value string) {
 	f.objects[key] = fakeS3Object{body: []byte(value), etag: s3SHA256([]byte(value))[:32], changed: time.Now().UTC().Truncate(time.Second)}
 }
 
+// keys are the names of the objects below prefix, in order.
+func (f *fakeS3) keys(prefix string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var found []string
+	for key := range f.objects {
+		if strings.HasPrefix(key, prefix) {
+			found = append(found, key)
+		}
+	}
+	sort.Strings(found)
+	return found
+}
+
+// object is the body of one object, nil when there is none.
+func (f *fakeS3) object(key string) []byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.objects[key].body
+}
+
+// fail makes the next requests of one kind fail, such as "GET LIST" or "PUT <key>".
+func (f *fakeS3) fail(request string, times, status int, code string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failures[request], f.failureStatus, f.failureCode = times, status, code
+}
+
 func (f *fakeS3) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	if f.before != nil {
+		f.before(r.Method, strings.TrimPrefix(r.URL.Path, "/bucket/"))
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.requests = append(f.requests, r.Method+" "+r.RequestURI)
@@ -74,7 +107,11 @@ func (f *fakeS3) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		if f.region != "" {
 			w.Header().Set("X-Amz-Bucket-Region", f.region)
 		}
-		f.writeError(w, f.failureStatus, "Injected", f.failureMessage)
+		code := f.failureCode
+		if code == "" {
+			code = "Injected"
+		}
+		f.writeError(w, f.failureStatus, code, f.failureMessage)
 		return
 	}
 	if r.URL.Query().Get("list-type") == "2" {
