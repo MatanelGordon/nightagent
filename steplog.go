@@ -227,7 +227,7 @@ func (e *engine) oldStepLogs(now time.Time) ([]stepOutput, int) {
 		return nil, 0
 	}
 	limit := now.AddDate(0, 0, -days)
-	reports := e.s.str("report", "url") != ""
+	_, reports := e.s.modelFor("report")
 	var due []stepOutput
 	for _, r := range e.runs {
 		if r.Finished.IsZero() || !r.Finished.Before(limit) {

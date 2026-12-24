@@ -318,7 +318,9 @@ func TestSourcesManualStartWhileScheduling(t *testing.T) {
 	e, src, _ := nightEngine(t, nil)
 	done := e.queueStagingBegin()
 	answer := post(e)
-	if answer.Code != http.StatusConflict || !strings.Contains(answer.Body.String(), "being scheduled") || !strings.Contains(answer.Body.String(), "again") {
+	var issue scheduleError
+	must(t, json.Unmarshal(answer.Body.Bytes(), &issue))
+	if answer.Code != http.StatusConflict || issue.Code != "start_busy" || issue.Message != "NightAgent is still collecting prompts. Try again in a moment." || !issue.Retryable {
 		t.Fatalf("answer %d %s", answer.Code, answer.Body)
 	}
 	refused := got.named("run.not_started")
@@ -326,7 +328,10 @@ func TestSourcesManualStartWhileScheduling(t *testing.T) {
 		t.Fatalf("record = %+v", refused)
 	}
 	src.config.ScheduleByName = false // nothing is collected, so nothing can run twice
-	if answer = post(e); strings.Contains(answer.Body.String(), "being scheduled") {
+	answer = post(e)
+	issue = scheduleError{}
+	must(t, json.Unmarshal(answer.Body.Bytes(), &issue))
+	if issue.Code == "start_busy" {
 		t.Fatalf("a start without by-name sources was refused: %s", answer.Body)
 	}
 	done()

@@ -68,7 +68,7 @@ test('Playwright is found in one place, from any folder', () => {
 });
 
 test('every time limit goes through limit() of e2e-time.cjs', () => {
-  const bare = /setDefaultTimeout\(\d|\btimeout: ('\d|\d{3})|Date\.now\(\) \+ \d{4}/;
+  const bare = /setDefaultTimeout\(\d|\btimeout: ('\d|\d{3})|Date\.now\(\) \+ \d{4}|\btimeout = \d/;
   const found = [...sources]
     .filter(([file]) => file !== 'logs-chat-check.cjs') // asks a real model, by hand
     .flatMap(([file, text]) =>

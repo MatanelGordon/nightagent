@@ -2,7 +2,7 @@
 
 NightAgent writes one record for every important moment of its work and for every error: a run started, a step failed and why, a report could not be made, a schedule was skipped. The records are lines of JSON in files on the share, so you can read them from any machine that sees the share, and the same records go to the system journal. [EVENTS.md](EVENTS.md) lists every event with its fields and what to do about it.
 
-The **Logs** page of the app shows these records together with what the agents did in their sessions, for a time range you choose. You can filter them, query them with SQL and ask the report model about them.
+The **Logs** page of the app shows these records together with what the agents did in their sessions, for a time range you choose. You can filter them, query them with SQL and use the Logs inquiry model to ask about them.
 
 This page covers where the files are, [the Logs page](#the-logs-page), [SQL](#sql), [the chat](#ask-the-model), how to find last night's problems from a terminal, what NightAgent keeps out of the log, and the settings.
 
@@ -49,14 +49,20 @@ One JSON object per line:
 
 A night of ten steps writes about 45 records at `info`. `service.started`, `service.stopped` and `service.failed` are written at every level, because the next start reads how the last one ended from them.
 
+### Errors from the page
+
+The page sends three kinds of record to the same log: `ui.error` for an uncaught error or unhandled promise rejection, `ui.request_failed` when an API call gets an error or no answer, and `ui.notice` when the page shows an error notice. They have the hash route in `page`; failed calls also have the method, path without its query and status, where 0 means no answer. UI records have `"origin":"ui"` when the Logs API returns them.
+
+The browser sends these records in batches. It does not send prompts, answers, tokens, form values, request bodies or query parameters. The server accepts them only through the authenticated, same-site API, limits their rate and size, and hides known secrets before writing them like every other record.
+
 ## The Logs page
 
-Open **Logs** in the navigation. The page loads NightAgent's records and agent sessions from the last 24 hours. Times use this browser's display zone, saved in the browser after you change it with the clock beside the range; until then it is the browser's current zone. The **Logs** button of a run or a step opens the same page for it:
+Open **Logs** in the navigation. The page loads NightAgent's records, errors reported by the page and agent sessions from the last 24 hours. Times use this browser's display zone, saved in the browser after you change it with the clock beside the range; until then it is the browser's current zone. The **Logs** button of a run or a step opens the same page for it:
 
 - **A step**: from a minute before it started to a minute after it ended, or until now, with NightAgent's records and the step's session in one time line, filtered to that step.
 - **A run**: NightAgent's records of that run, filtered to it. Sessions are large, so you add them when you need them.
 
-The addresses are `#logs`, `#logs/run/<run>` and `#logs/step/<run>/<step>`, and the browser's Back button returns to where you were. Leaving the page and coming back in the same tab keeps the rows, filters, query and chat. Closing or reloading the tab forgets them, except the recent queries of the SQL tab.
+The addresses are `#logs`, `#logs/run/<run>` and `#logs/step/<run>/<step>`, and the browser's Back button returns to where you were. The address keeps the range and sources. A preset range is relative to its first load; returning to the same preset and sources in the same tab keeps its loaded moments, rows, filters, query and chat. A custom range reloads when its exact moments differ. **Last run** also reloads when the run's end changes. Closing or reloading the tab forgets the rows, filters and chat, except the recent queries of the SQL tab.
 
 From 1,100 pixels wide **Ask** floats at the bottom right: a button until you open it, then a panel over the page that grows with the conversation up to a height that keeps the page's header clear. **Escape** or its **×** closes it. Below that width, **List**, **SQL** and **Ask** are three tabs. On a phone the details of a row cover the screen and have a **Back** button. Everything can be reached with the keyboard.
 
@@ -73,7 +79,7 @@ From 1,100 pixels wide **Ask** floats at the bottom right: a button until you op
 
 ### Range and sources
 
-Pick **Last hour**, **Last 24 hours**, **Last 7 days**, or **Custom range** with a start and an end. The start and end use the display zone chosen with the clock beside them. Then choose the sources: **System** for NightAgent's own records and **Agent** for every coding-agent session in the range; both are on initially, and at least one stays on.
+Pick **Last 15 minutes**, **Last hour**, **Last 6 hours**, **Last 24 hours**, **Last 7 days**, or **Custom…**. **Last run** also appears when there is one. Only **Custom…** shows the start and end, using the display zone chosen with the clock beside the range. Then choose the sources: **System** for NightAgent's own records, **UI** for errors reported by the page and **Agent** for every coding-agent session in the range. All three are on when you open Logs, and at least one stays on.
 
 Before it loads, the page asks the server how much that is. Up to 50,000 rows and 20 MB to read on the server load at once. A larger range shows its size and a **Load** button. While it loads, the count rises, and **Stop** keeps what has arrived.
 
@@ -138,7 +144,7 @@ Only `select`, `with` and `explain` work, and the database is read-only. A query
 ### The tables
 
 ```sql
-logs(id, ts, time, level, event, area, run, step, session, schedule, message, src, repeats, data, exact, bytes, ref, source)
+logs(id, ts, time, level, event, area, run, step, session, schedule, message, src, repeats, data, exact, bytes, ref, origin, source)
 runs(run, schedule, started, finished, paused, steps, done, failed, other)
 steps(run, step, chain, status, attempts, waits, started, finished, harness, branch, report, note, session)
 events(name, level, area, meaning, hint, fields)
@@ -146,6 +152,7 @@ events(name, level, area, meaning, hint, fields)
 
 - `logs` has one row per record and per session row. `id` is the number of the row in this load, as the chat names it (`#1204`). `ts` is the time in Unix milliseconds, and `time` the same time as text in the browser's saved display zone, such as `2026-12-18 21:04:05.123`. `area` is the part of the event before the dot.
 - `session` is the agent session that wrote the row, as its harness names it, and NULL on NightAgent's own records. An attempt has one, or two when its saved session was lost and the rest of it started fresh, see [Sessions of the rows](#sessions-of-the-rows). `steps.session` is something else: whether the step's output is `kept`, `cut`, `removed` or `none`.
+- `origin`: `ui` for errors reported by the page, and NULL for other rows.
 - `source` is the ID of the prompt source that the row is about, such as `team`. Only source, step, prompt and queue events have it. It is NULL for steps of the built-in inbox and on rows from before NightAgent recorded it.
 - `data` holds the fields as JSON: `data ->> 'exit_code'`. `repeats` counts the further records that a folded one stands for, so `sum(1 + repeats)` counts them all. `exact` is 0 for an estimated time.
 - `runs` and `steps` hold the runs that overlap the range, as they are now. `steps.session` is `kept`, `cut`, `removed` or `none`, and `note` is the text of the step's last state.
@@ -274,13 +281,13 @@ The JSON lines of a range and of a download, the text download and the details o
 
 ## Ask the model
 
-**Ask** answers questions about the loaded rows with the report model, `report.url` and `report.model`. It offers up to four questions made from the rows, such as "Why did 02a-refactor fail?". Type your own and press Enter.
+**Ask** answers questions about the loaded rows with the model assigned **Logs inquiry** in Settings › LLM models. It offers up to four questions made from the rows, such as "Why did 02a-refactor fail?". Type your own and press Enter.
 
 The model looks things up on its own. It knows the `session` column, so it can follow one agent session with `where session = '…'`. It runs SQL on the loaded rows, reads the full text of a row, and adds the session of a step in the range when it needs it. The chat shows each lookup while it happens, such as "Ran SQL: 6 rows" or "Added the session of 02a-refactor: 2,812 rows", and each opens to show the query and its result. The answer appears word by word. Its row numbers, such as #1204, are links that open the row in the list; a number the model was never shown stays plain text, marked "not checked". A query that the model recommends is checked by SQLite and comes with **Open in editor**, **Run** and **Show in list**. Under the answer you see how many lookups, calls and tokens it took.
 
 Follow-up questions know the last answers. **Stop** ends a question at once and keeps what was found, and **New chat** clears the conversation. A new range ends a running question; earlier answers stay readable under the line "Earlier range", without links. The conversation is kept only until the tab is reloaded.
 
-If no report model is set, or it cannot be reached, the panel says so and links to Settings. The rest of the page works. One call to the model runs at a time, for all browsers together. A call of another tab tries again every second, up to ten times, so two questions take turns call by call. When the other call takes longer, for example while its answer is still streaming, the question ends with "Another question is being answered. Try again in a moment." Each try counts as a call of the question.
+If no model has **Logs inquiry**, Ask is off and links to Settings › LLM models. If the assigned endpoint cannot be reached, the panel says so and the rest of the page keeps working. One call to the model runs at a time, for all browsers together. A call of another tab tries again every second, up to ten times, so two questions take turns call by call. When the other call takes longer, for example while its answer is still streaming, the question ends with "Another question is being answered. Try again in a moment." Each try counts as a call of the question.
 
 <table>
   <tr>
@@ -291,7 +298,7 @@ If no report model is set, or it cannot be reached, the panel says so and links 
 
 ### What reaches the model server
 
-Each call goes from your browser to NightAgent, and from NightAgent to `report.url` only, with the report's token and the same rules as the reports: no proxy and no redirects. The panel names that host. A call carries:
+Each call goes from your browser to NightAgent, and from NightAgent only to the URL of the model assigned **Logs inquiry**, with that model's token and the same rules as reports: no proxy and no redirects. The panel names that host. A call carries:
 
 - your question, up to 1,500 characters, and the last two questions and answers of this load, each answer cut to 1,200 characters;
 - an overview that the browser computes with SQL: the range, how many rows of each level, the 12 most frequent events with their counts, the steps and sessions in the range, up to 6 runs, and the last 4 failed steps with their error, cut to 160 characters;
@@ -307,7 +314,7 @@ The chat cannot change anything. Its queries run on the same read-only database 
 
 ### Limits
 
-One call uses at most `logs.chat_context` tokens, the reply included, and never more than `report.context_window`. One question does at most `logs.chat_rounds` lookups and at most 16 calls. A call that would be too long is not sent; the chat halves the results and tries once more. [Configuration](CONFIG.md#logs) has the settings.
+One call uses at most `logs.chat_context` tokens, the reply included, and never more than the assigned model's `context_window`. One question does at most `logs.chat_rounds` lookups and at most 16 calls. A call that would be too long is not sent; the chat halves the results and tries once more. [Configuration](CONFIG.md#logs) has the settings.
 
 **The chat has not been tried with a real model yet.** Its tests use a stand-in model server. The ten questions that a person asks a real vLLM before the release have not been asked, so compare its answers with the rows before you rely on them.
 
@@ -387,13 +394,13 @@ When the log folder is missing, full or read-only, the runs go on and the record
 
 ## Repeats
 
-Seven events can repeat many times for one cause: `report.failed`, `login.refused`, `request.failed`, `server.problem`, `run.state_failed`, `run.overview_failed` and `schedule.state_failed`. The first record is written at once. More of the same within ten minutes are counted instead: the same event, run, step, schedule, `err` and the fields that name the cause (`address`, `method`, `path`, `status`, `file`). After ten minutes, or when NightAgent stops, one more record follows with the latest fields, `repeats` and the times `since` and `until` of the first and last one counted. So the number of times is `1 + repeats`. Every other event is written each time.
+Ten events can repeat many times for one cause: `report.failed`, `login.refused`, `request.failed`, `server.problem`, `run.state_failed`, `run.overview_failed`, `schedule.state_failed`, `ui.error`, `ui.request_failed` and `ui.notice`. The first record is written at once. More of the same within ten minutes are counted instead: the same event, run, step, schedule, `err` and the fields that name the cause (`address`, `method`, `path`, `status`, `file`). After ten minutes, or when NightAgent stops, one more record follows with the latest fields, `repeats` and the times `since` and `until` of the first and last one counted. So the number of times is `1 + repeats`. Every other event is written each time.
 
 ## What is hidden, and what cannot be
 
 Before a record is written, and before anything leaves the server for the Logs page, a download or the model, NightAgent replaces these with `[hidden]`:
 
-- the values of `report.token` and `server.password`, from 4 characters;
+- every configured model token, including the built-in `report.token`, and `server.password`, from 4 characters;
 - the values of environment variables, and of `env` in the service account's Claude settings, whose names look secret, from 8 characters. A name looks secret when one of its words, split at `_`, `.` or `-`, is `TOKEN`, `TOKENS`, `SECRET`, `SECRETS`, `PASSWORD`, `PASSWORDS`, `PASSWD`, `PASSPHRASE`, `CREDENTIAL`, `CREDENTIALS`, `COOKIE`, `COOKIES` or `APIKEY`; or two of its words are `API`, `PRIVATE`, `ACCESS`, `SECRET` or `SESSION` followed by `KEY`; or its last word is `SESSION`; or it ends in `PASSWORD`, `PASSWD`, `TOKEN` or `SECRET`, as `PGPASSWORD` does. Case does not matter. So `ANTHROPIC_AUTH_TOKEN`, `GITHUB_TOKEN` and `AWS_SECRET_ACCESS_KEY` are secret, and `GIT_AUTHOR_NAME`, `SSH_AUTH_SOCK` or `DBUS_SESSION_BUS_ADDRESS` are not;
 - text that looks like a key of Anthropic, OpenAI, GitHub, GitLab, AWS or Slack, `Bearer` tokens (a word after `Bearer` is kept only when it is letters alone and shorter than 16, so ordinary text such as "bearer authentication" stays readable), `user:password@` in addresses, and private key blocks over all their lines, also when the harness prints them on standard error between lines of its other output.
 

@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import NoticeHost from '../lib/notices/NoticeHost.svelte';
+import { dismiss, notices } from '../lib/notices';
+import '../lib/flow/FlowCanvas.svelte'; globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
 import RunPage from './run/RunPage.svelte';
 import { graphForRun } from './run/graph';
 import RunsPage from './runs/RunsPage.svelte';
@@ -11,6 +15,7 @@ import PagePage from './viewer/PagePage.svelte';
 import RawPage from './viewer/RawPage.svelte';
 import ReportPage from './viewer/ReportPage.svelte';
 import { layoutChainGraph } from '../lib/flow/layout';
+import { clock, instant, nightly } from '../lib/format';
 
 const step = {
   name: '1a-budget.md', chain: 'a', slug: 'budget', status: 'failed', session: 'abc12345', harness: 'claude',
@@ -39,7 +44,12 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => { window.location.hash = ''; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  for (const notice of get(notices)) dismiss(notice.id);
+  window.location.hash = '';
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('run-flow pages', () => {
   it('lays out joined runs by graph depth and keeps older runs in chain order', () => {
@@ -81,12 +91,13 @@ describe('run-flow pages', () => {
 
   it('Tonight renders loading, empty, error and real run data', async () => {
     const pending = new Promise<Response>(() => undefined);
+    render(NoticeHost);
     const view = render(TonightPage, { fetcher: vi.fn(() => pending), poll: false });
     expect(screen.getByRole('status')).toHaveTextContent('Loading tonight');
     await view.rerender({ fetcher: fetcher({ ...status, runs: [] }), poll: false });
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Ready for the first run'));
     await view.rerender({ fetcher: fetcher(undefined, false), poll: false });
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('service unavailable'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Tonight could not be updated. Try again or check the Logs page.'));
     await view.rerender({ fetcher: fetcher(), poll: false });
     await waitFor(() => expect(screen.getByRole('link', { name: '2026-12-21_2239' })).toBeVisible());
     expect(screen.getByText('Needs attention')).toBeVisible();
@@ -104,6 +115,73 @@ describe('run-flow pages', () => {
     await screen.findAllByRole('link', { name: step.name });
     expect(screen.getAllByText(/retries in/)).toHaveLength(2);
     expect(screen.getByRole('img', { name: '1 retrying' })).toBeVisible();
+  });
+
+  it('separates the attempt total from the current attempt', async () => {
+    const retried = { ...run, steps: [{ ...step, options: { max_retries: 2 } }] };
+    window.location.hash = `#step/${run.id}/${step.name}`;
+    render(StepPage, { fetcher: fetcher(retried), poll: false, connect: () => (async function* () {})() });
+
+    const heading = await screen.findByRole('heading', { name: step.name });
+    const header = heading.closest('header')!;
+    expect(within(header).getByText((_text, element) => element?.textContent === 'Attempt 2 of 3')).toBeVisible();
+  });
+
+  it('Tonight fills the available flow width and keeps complete event times on one line', async () => {
+    render(TonightPage, { fetcher: fetcher(), poll: false });
+
+    const canvas = await waitFor(() => {
+      const element = document.querySelector<HTMLElement>('[data-flow-canvas]');
+      expect(element).toBeInTheDocument();
+      return element!;
+    });
+    expect(canvas).toHaveStyle({ width: '100%' });
+    expect(screen.getByText(clock(run.started), { selector: 'span' })).toBeVisible();
+    for (const time of screen.getAllByRole('time')) expect(time).toHaveClass('whitespace-nowrap');
+  });
+
+  it.each([undefined, '0001-01-01T00:00:00Z'])('Tonight links to schedule settings when the next nightly run is %s', async (next) => {
+    const withoutNext: Omit<typeof status, 'next'> & { next?: string } = { ...status, next };
+    render(TonightPage, { fetcher: fetcher(withoutNext), poll: false });
+
+    expect(await screen.findByText('No nightly run scheduled')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Set a schedule' })).toHaveAttribute('href', '#settings');
+    expect(screen.queryByText(nightly(status.next))).not.toBeInTheDocument();
+  });
+
+  it('Tonight formats the next nightly run in the configured time zone', async () => {
+    const zoned = { ...status, next: '2026-12-22T01:00:00Z', timezone: 'Pacific/Honolulu' };
+    render(TonightPage, { fetcher: fetcher(zoned), poll: false });
+
+    expect(await screen.findByText(nightly(zoned.next, { timeZone: zoned.timezone }))).toBeVisible();
+    expect(screen.queryByText(nightly(zoned.next))).not.toBeInTheDocument();
+  });
+
+  it('Tonight clears its failed poll notice on leave without clearing an action error', async () => {
+    const pollers: Array<() => Promise<void>> = [];
+    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
+      pollers.push(handler as () => Promise<void>);
+      return pollers.length as never;
+    });
+    let pollFails = false;
+    const api = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') return Promise.resolve(Response.json({ error: 'The step is locked.', code: 'step_locked' }, { status: 409 }));
+      return Promise.resolve(pollFails
+        ? Response.json({ error: 'The status could not be read.' }, { status: 503 })
+        : Response.json(status));
+    });
+    const view = render(TonightPage, { fetcher: api, poll: true });
+    await screen.findByRole('button', { name: 'Retry' });
+    pollFails = true;
+    await pollers[0]();
+    await waitFor(() => expect(get(notices).some(({ key }) => key === 'load:tonight')).toBe(true));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(get(notices).some(({ key }) => key?.startsWith('retry-step:'))).toBe(true));
+
+    view.unmount();
+
+    expect(get(notices).find(({ key }) => key === 'load:tonight')).toBeUndefined();
+    expect(get(notices).some(({ key }) => key?.startsWith('retry-step:'))).toBe(true);
   });
 
   it('Runs filters failures, opens a row and paginates with the real API shape', async () => {
@@ -398,13 +476,17 @@ describe('run-flow pages', () => {
     let resolveNewer!: (response: Response) => void;
     const older = new Promise<Response>((resolve) => { resolveOlder = resolve; });
     const newer = new Promise<Response>((resolve) => { resolveNewer = resolve; });
+    let polling = false;
     let pollCall = 0;
-    const load = vi.fn((input: RequestInfo | URL) => String(input).includes('/api/runs?')
-      ? Promise.resolve(Response.json({ items: [running], next_cursor: null }))
-      : ++pollCall === 1 ? older : newer);
+    const load = vi.fn((input: RequestInfo | URL) => {
+      if (String(input).includes('/api/runs?')) return Promise.resolve(Response.json({ items: [running], next_cursor: null }));
+      if (!polling) return Promise.resolve(Response.json({ ...status, runs: [running] }));
+      return ++pollCall === 1 ? older : newer;
+    });
     render(RunsPage, { fetcher: load, poll: true });
     await screen.findByRole('table', { name: 'Runs, newest first' });
 
+    polling = true;
     const olderPoll = pollers[0]();
     const newerPoll = pollers[0]();
     await waitFor(() => expect(pollCall).toBe(2));
@@ -520,7 +602,7 @@ describe('run-flow pages', () => {
   ] as const)('shows the timestamp of %s output before opening Details', async (output, prefix) => {
     window.location.hash = `#step/${run.id}/${step.name}`;
     const at = '2026-12-22T15:30:00Z';
-    const when = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(at));
+    const when = instant(at);
     render(StepPage, { fetcher: fetcher({ ...run, steps: [{ ...step, output: { ...output, at } }] }), poll: false, connect: () => (async function* () {})() });
     expect(await screen.findByText(prefix + when)).toBeVisible();
   });

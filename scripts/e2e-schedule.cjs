@@ -102,6 +102,10 @@ async function runCase(browser, basePath, port) {
     async function openUpload(name, content) {
       await page.getByRole('button', {name: 'Add a prompt'}).click();
       await page.getByRole('heading', {name: 'Add a prompt'}).waitFor();
+      const when = page.getByRole('radiogroup', {name: 'When it runs'});
+      await when.getByRole('radio', {name: /Next nightly run/}).check();
+      await page.getByText('Drop one, or pick a waiting file').waitFor();
+      await page.getByText('Drop a Markdown file here').waitFor();
       await page
         .getByLabel('Choose a Markdown file')
         .setInputFiles({name, mimeType: 'text/markdown', buffer: Buffer.from(content)});
@@ -113,14 +117,14 @@ async function runCase(browser, basePath, port) {
       .getByRole('status', {name: 'Schedule result'})
       .getByText(/starts a new chain/)
       .waitFor();
-    await page.getByRole('button', {name: 'Schedule as a new chain'}).click();
+    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
     await page.getByRole('button', {name: /Details .* first\.md/}).waitFor();
 
     await openUpload('second.md', '# Second\n\nContinue first.');
     const pickFirst = page.getByRole('button', {name: /^Run after .* first\.md$/});
     await pickFirst.click();
     assert.equal(await pickFirst.getAttribute('aria-pressed'), 'true');
-    await page.getByRole('button', {name: /Schedule after/}).click();
+    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
     await page.getByRole('button', {name: /Details .* second\.md/}).waitFor();
 
     await page.setViewportSize({width: 390, height: 844});
@@ -130,7 +134,7 @@ async function runCase(browser, basePath, port) {
     const joinSummary = page.getByRole('status', {name: 'Schedule result'});
     await joinSummary.getByText(/A join\. It waits for/).waitFor();
     await joinSummary.getByText(/new session given every one of their answers/).waitFor();
-    await page.getByRole('button', {name: 'Schedule the join'}).click();
+    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
     await page.getByRole('button', {name: /Details .* join\.md/}).waitFor();
     assert.ok(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

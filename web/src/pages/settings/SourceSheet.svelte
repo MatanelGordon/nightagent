@@ -12,11 +12,11 @@
   import Switch from '../../lib/ui/Switch.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
   import { modal } from '../../lib/ui/modal';
-  import SourceFieldControl from './SourceField.svelte';
-  import SourceTestResult from './SourceTestResult.svelte';
+  import ConnectionTestResult from './ConnectionTestResult.svelte';
+  import FieldInput from './FieldInput.svelte';
   import {
     changeNote, clone, connectionKey, draftFrom, draftProblems, healthDot, healthLabel, healthOf, idFromName, mergeDraft, newDraft,
-    plural, problemText, refusedField, relativeAge, seconds, took
+    plural, problemText, refusedField, relativeAge, seconds, submittedSource, took
   } from './source-utils';
 
   export let list: SourceList;
@@ -161,7 +161,7 @@
     const tested = connectionKey(draft);
     testing = true; result = null; testError = ''; testNote = '';
     try {
-      const answer = await testSource(draft);
+      const answer = await testSource(submittedSource(draft, list));
       if (connectionKey(draft) === tested) result = answer;
       else testNote = 'The connection changed during the test. Test it again.';
     } catch (reason) {
@@ -172,7 +172,7 @@
   async function save() {
     if (!canSave || !valid()) return;
     saving = true; alert = ''; testError = ''; conflict = false; note = '';
-    const submitted = { ...draft, name: draft.name.trim(), ...(needsTest && result?.test_id ? { test_id: result.test_id } : {}) };
+    const submitted = submittedSource({ ...draft, name: draft.name.trim(), ...(needsTest && result?.test_id ? { test_id: result.test_id } : {}) }, list);
     try {
       const { priority: _priority, ...withoutPriority } = submitted;
       await onsaved(isNew ? await createSource(withoutPriority, etag) : await updateSource(submitted, etag), draft);
@@ -266,15 +266,15 @@
     </section>{/if}
     {#if builtin}<p class="mb-5 rounded-panel border border-line bg-ink-800 p-3 text-muted">This is NightAgent’s own share. It is always listed first and cannot be removed. Its folder and “By name” are set in Settings › Folders.</p>{/if}
     <div class="grid min-w-0 gap-4 tab:grid-cols-2">
-      <div class="min-w-0"><label class="label" for="source-name">Name</label><input id="source-name" class="input mt-1" autocomplete="off" value={draft.name} disabled={!!locks.name} aria-invalid={!!fieldErrors.name} aria-describedby="source-name-help" data-problem={!!fieldErrors.name} on:input={(event) => setName(event.currentTarget.value)}><p id="source-name-help" class="help mt-1">{#if fieldErrors.name}<span class="text-bad">{fieldErrors.name}</span>{:else if locks.name}Locked · Environment · <span class="break-all font-mono">{locks.name}</span>{/if}</p></div>
+      <div class="min-w-0"><label class="label" for="source-name">Name</label><input id="source-name" class="input mt-1" autocomplete="off" value={draft.name} disabled={!!locks.name} aria-invalid={!!fieldErrors.name} aria-describedby="source-name-help" data-problem={!!fieldErrors.name} on:input={(event) => setName(event.currentTarget.value)}><p id="source-name-help" class="help mt-1">{#if fieldErrors.name}<span class="text-bad">{fieldErrors.name}</span>{:else if locks.name}Set by <span class="break-all font-mono">{locks.name}</span>{/if}</p></div>
       {#if isNew}<div class="min-w-0"><label class="label" for="source-id">ID</label><input id="source-id" class="input mt-1 font-mono" autocomplete="off" value={draft.id} aria-invalid={!!fieldErrors.id} aria-describedby="source-id-help" data-problem={!!fieldErrors.id} on:input={(event) => { idTyped = true; change({ ...draft, id: event.currentTarget.value }, 'id'); }}><p id="source-id-help" class="help mt-1">{#if fieldErrors.id}<span class="block text-bad">{fieldErrors.id}</span>{/if}It cannot be changed later.</p></div>{/if}
-      {#if !builtin}{#each mainFields as field (`${kind.name}/${field.key}`)}<SourceFieldControl {field} value={(draft.fields[field.key] ?? '') as string} saved={baseline.fields[field.key] === SOURCE_SECRET_MASK} cleared={!!cleared[field.key]} variable={locks[field.key] ?? ''} error={fieldErrors[field.key] ?? ''} onchange={(value, clear) => setField(field.key, value, clear)} />{/each}{/if}
-      {#if builtin}<div class="min-w-0"><label class="label" for="source-timeout">Time limit</label><input id="source-timeout" class="input mt-1 font-mono" autocomplete="off" value={draft.timeout} disabled={!!locks.timeout} aria-invalid={!!fieldErrors.timeout} aria-describedby="source-timeout-help" data-problem={!!fieldErrors.timeout} on:input={(event) => change({ ...draft, timeout: event.currentTarget.value }, 'timeout')}><p id="source-timeout-help" class="help mt-1">{#if fieldErrors.timeout}<span class="block text-bad">{fieldErrors.timeout}</span>{/if}{#if locks.timeout}Locked · Environment · <span class="break-all font-mono">{locks.timeout}</span>{:else}For one read or write. 5s to 5m.{/if}</p></div>{/if}
+      {#if !builtin}{#each mainFields as field (`${kind.name}/${field.key}`)}<FieldInput {field} value={(draft.fields[field.key] ?? '') as string} saved={baseline.fields[field.key] === SOURCE_SECRET_MASK} cleared={!!cleared[field.key]} variable={locks[field.key] ?? ''} error={fieldErrors[field.key] ?? ''} onchange={(value, clear) => setField(field.key, value, clear)} />{/each}{/if}
+      {#if builtin}<div class="min-w-0"><label class="label" for="source-timeout">Time limit</label><input id="source-timeout" class="input mt-1 font-mono" autocomplete="off" value={draft.timeout} disabled={!!locks.timeout} aria-invalid={!!fieldErrors.timeout} aria-describedby="source-timeout-help" data-problem={!!fieldErrors.timeout} on:input={(event) => change({ ...draft, timeout: event.currentTarget.value }, 'timeout')}><p id="source-timeout-help" class="help mt-1">{#if fieldErrors.timeout}<span class="block text-bad">{fieldErrors.timeout}</span>{/if}{#if locks.timeout}Set by <span class="break-all font-mono">{locks.timeout}</span>{:else}For one read or write. 5s to 5m.{/if}</p></div>{/if}
     </div>
     {#if !builtin}<details class="mt-5" bind:open={moreOpen}><summary class="cursor-pointer font-medium text-muted hover:text-fg">More options</summary>
       <div class="mt-4 grid min-w-0 gap-4 tab:grid-cols-2">
-        {#each moreFields as field (`${kind.name}/${field.key}`)}<SourceFieldControl {field} value={(draft.fields[field.key] ?? '') as string} saved={baseline.fields[field.key] === SOURCE_SECRET_MASK} cleared={!!cleared[field.key]} variable={locks[field.key] ?? ''} error={fieldErrors[field.key] ?? ''} onchange={(value, clear) => setField(field.key, value, clear)} />{/each}
-        <div class="min-w-0"><label class="label" for="source-timeout">Time limit</label><input id="source-timeout" class="input mt-1 font-mono" autocomplete="off" value={draft.timeout} disabled={!!locks.timeout} aria-invalid={!!fieldErrors.timeout} aria-describedby="source-timeout-help" data-problem={!!fieldErrors.timeout} on:input={(event) => change({ ...draft, timeout: event.currentTarget.value }, 'timeout')}><p id="source-timeout-help" class="help mt-1">{#if fieldErrors.timeout}<span class="block text-bad">{fieldErrors.timeout}</span>{/if}{#if locks.timeout}Locked · Environment · <span class="break-all font-mono">{locks.timeout}</span>{:else}For one read or write. 5s to 5m.{/if}</p></div>
+        {#each moreFields as field (`${kind.name}/${field.key}`)}<FieldInput {field} value={(draft.fields[field.key] ?? '') as string} saved={baseline.fields[field.key] === SOURCE_SECRET_MASK} cleared={!!cleared[field.key]} variable={locks[field.key] ?? ''} error={fieldErrors[field.key] ?? ''} onchange={(value, clear) => setField(field.key, value, clear)} />{/each}
+        <div class="min-w-0"><label class="label" for="source-timeout">Time limit</label><input id="source-timeout" class="input mt-1 font-mono" autocomplete="off" value={draft.timeout} disabled={!!locks.timeout} aria-invalid={!!fieldErrors.timeout} aria-describedby="source-timeout-help" data-problem={!!fieldErrors.timeout} on:input={(event) => change({ ...draft, timeout: event.currentTarget.value }, 'timeout')}><p id="source-timeout-help" class="help mt-1">{#if fieldErrors.timeout}<span class="block text-bad">{fieldErrors.timeout}</span>{/if}{#if locks.timeout}Set by <span class="break-all font-mono">{locks.timeout}</span>{:else}For one read or write. 5s to 5m.{/if}</p></div>
       </div>
     </details>{/if}
 
@@ -283,7 +283,7 @@
         <div class="mt-3"><button type="button" class="btn" aria-disabled={testing} on:click={runTest}>{testing ? 'Testing…' : 'Test connection'}</button></div>
         {#if testError}<p class="mt-3 break-words rounded-panel border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{testError}</p>{/if}
         {#if testNote}<p class="mt-3 text-warn" role="status">{testNote}</p>{/if}
-        {#if result}<SourceTestResult {result} />{/if}
+        {#if result}<ConnectionTestResult {result} />{/if}
       </section>
 
       <section class="mt-7 border-t border-line pt-5" aria-labelledby="source-use-title"><h3 id="source-use-title" class="font-semibold">How it is used</h3><div class="mt-3 space-y-4">

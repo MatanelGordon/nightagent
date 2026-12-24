@@ -169,6 +169,13 @@ async function checkBase(browser, temp, port, basePath) {
           );
         }
       }
+      // Control+k opens nothing, and the top bar has no search button.
+      const topBar = page.locator('header').first();
+      assert.equal(await topBar.getByRole('button', {name: /search|go to/i}).count(), 0);
+      const beforeShortcut = page.url();
+      await page.keyboard.press('Control+K');
+      assert.equal(page.url(), beforeShortcut);
+      assert.equal(await page.getByRole('dialog').count(), 0);
     }
 
     const started = await context.request.post(address + 'api/runs', {data: {}});
@@ -196,6 +203,17 @@ async function checkBase(browser, temp, port, basePath) {
       `${basePath || '/'} the disabled shell schedule changed the manual run list`,
     );
     assert.equal(run.trigger, 'manual', `${basePath || '/'} the browser-test run was not manual`);
+    const refused = await fetch(address + 'api/runs', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: '{}',
+    });
+    assert.equal(refused.status, 409);
+    assert.deepEqual(await refused.json(), {
+      error: 'Nothing is scheduled. Add a prompt first.',
+      code: 'nothing_scheduled',
+      retryable: false,
+    });
 
     for (const width of [1440, 390]) {
       await page.setViewportSize({width, height: width === 390 ? 844 : 900});

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { writable, type Writable } from 'svelte/store';
+  import { actionErrorDetail, notify, resolve } from '../../lib/notices';
   import { copyNow, type Fetcher, type Source } from '../../lib/sources';
   import { copyView, type CopyAttempt, type CopyKind } from './copy';
   import type { HistoryStep } from './presentation';
@@ -34,8 +35,10 @@
     if (busy) return;
     const id = key;
     note(id, { busy: true, problem: '' });
-    try { await copyNow(run, step.name, fetcher); }
-    catch (caught) { note(id, { problem: caught instanceof Error ? caught.message : String(caught) }); }
+    try { await copyNow(run, step.name, fetcher); resolve(`copy-answer:${id}`); }
+    catch (caught) {
+      notify({ tone: 'error', text: 'The answer could not be copied. Try again or check the Logs page.', detail: actionErrorDetail(caught), key: `copy-answer:${id}` });
+    }
     // Also after a refusal: it usually means that the state on screen is old.
     try { await onchanged(); } finally { note(id, { busy: false }); }
   }
@@ -47,5 +50,4 @@
     {#if view.canCopy}<button type="button" class={`btn-quiet relative z-10 text-accent disabled:opacity-60 max-tab:min-h-11 max-tab:min-w-11 ${brief ? '-ml-2.5' : ''}`} aria-label={`Copy the answer of ${step.name} now`} disabled={busy} on:click={copy}>{busy ? 'Asking…' : 'Copy now'}</button>{/if}
   </div>
   {#if view.detail && !brief}<p class="max-w-[60ch] break-words text-[12px] text-faint">{view.detail}</p>{/if}
-  {#if problem}<p class="max-w-[60ch] break-words text-[12px] text-bad" role="alert">{problem}</p>{/if}
 </div>

@@ -12,10 +12,10 @@
 
 const {spawn} = require('node:child_process');
 const {cp, mkdtemp, rm, writeFile} = require('node:fs/promises');
-const net = require('node:net');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
+const {allocatePorts} = require('./e2e-port.cjs');
 const {fixture} = require('./e2e-logs-chat.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -40,19 +40,6 @@ const QUESTIONS = [
 ];
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-// A port that nothing listens on: the one asked for, or any. Another service on
-// it would answer in place of this one.
-function freePort(wanted = 0) {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.on('error', error => reject(new Error('Port ' + wanted + ' is taken: ' + error.message)));
-    server.listen(wanted, '127.0.0.1', () => {
-      const {port} = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-}
 
 async function service(dir, port) {
   const share = path.join(dir, 'share');
@@ -122,7 +109,7 @@ async function main() {
     return;
   }
   const dir = await mkdtemp(path.join(tmpdir(), 'nightagent-chat-check-'));
-  const port = await freePort(Number(process.env.NIGHTAGENT_CHECK_PORT) || 0);
+  const [port] = await allocatePorts(1, {requested: [Number(process.env.NIGHTAGENT_CHECK_PORT) || 0]});
   let child = null;
   let browser = null;
   try {

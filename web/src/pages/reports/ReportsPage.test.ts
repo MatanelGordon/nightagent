@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { instant } from '../../lib/format';
 import ReportsPage from './ReportsPage.svelte';
 
 const run = { id: '2026-12-21_2239', started: '2026-12-21T22:39:00Z', finished: '2026-12-21T23:00:00Z', steps: [
@@ -32,5 +33,6 @@ describe('ReportsPage', () => {
     expect(screen.getByTitle('budget report')).toHaveAttribute('src', expect.stringContaining('responses/2026-12-21_2239/1a-budget.html'));
     expect(screen.getByText('Generating')).toBeVisible();
     expect(screen.getByRole('navigation', { name: 'Nights' })).toBeVisible();
+    expect(screen.getAllByText(instant(run.started)).length).toBeGreaterThan(0);
   });
 });

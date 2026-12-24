@@ -3,6 +3,7 @@
   // The state of the source on screen, for Waiting and for Add a prompt: where it is and how old its list is,
   // that it is being read, or why it has no list.
   import { sourceLabel, sourcePlace, type SourceBlock } from '../../lib/queue';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import type { Source } from '../../lib/sources';
   import Empty from '../../lib/ui/Empty.svelte';
   import { relative } from './history/format';
@@ -15,11 +16,26 @@
   export let error = '';
   export let errorCode = '';
   export let onrefresh: () => Promise<void> | void = () => undefined;
+  resolveLoadsOnDestroy(() => `waiting:${id}`);
 
   // asking is the source that Refresh or Try again reads now. The page also reads on its own every few seconds;
   // that must not take the button away from under the pointer.
   let asking: string | null = null;
   let actions: HTMLElement[] = [];
+  let feedbackState = '';
+  let feedbackKey = '';
+
+  $: {
+    const key = `load:waiting:${id}`;
+    const nextFeedback = `${listed}:${error}`;
+    if (key !== feedbackKey || nextFeedback !== feedbackState) {
+      if (feedbackKey && feedbackKey !== key) resolve(feedbackKey);
+      feedbackKey = key;
+      feedbackState = nextFeedback;
+      if (listed && error) notify({ tone: 'error', text: `${label || 'The source'} could not be updated`, detail: error, key, action: { label: 'Try again', run: () => void refresh() } });
+      else if (!error) resolve(key);
+    }
+  }
 
   async function refresh() {
     if (asking === id) return;
@@ -54,7 +70,7 @@
     {#if !error}<button bind:this={actions[0]} type="button" class="text-accent hover:underline aria-disabled:opacity-60" aria-disabled={asking === id} on:click={refresh}>{asking === id ? 'Refreshing…' : 'Refresh'}</button>{/if}
     {#if status?.health === 'slow'}<span class="text-warn">· slow{status.last_read_ms !== undefined ? `, the last read took ${took(status.last_read_ms)}` : ''}</span>{/if}
   </p>
-  {#if error}
+  {#if error && !listed}
     <div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert">
       <p class="font-medium text-bad">{label} cannot be {errorCode === 'source_unavailable' ? 'reached' : 'read'} now.</p>
       <p class="mt-1 text-[12.5px]">{reason}.{#if status?.last_read_at}{' '}Last read {relative(status.last_read_at)}{#if status.waiting !== undefined}, with {files(status.waiting)} waiting{/if}.{/if} The files are safe there; the other sources still work.</p>

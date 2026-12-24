@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -288,8 +289,14 @@ func TestQueueStart(t *testing.T) {
 		s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
 		e := idleEngine(t, s)
 		answer := queueCall(t, e, "POST", "/api/runs", "{}")
-		if answer.Code != http.StatusConflict || !strings.Contains(answer.Body.String(), "no runnable prompts: nothing is scheduled") {
-			t.Fatalf("answered %d %s", answer.Code, answer.Body)
+		var issue struct {
+			Code      string `json:"code"`
+			Error     string `json:"error"`
+			Retryable bool   `json:"retryable"`
+		}
+		must(t, json.Unmarshal(answer.Body.Bytes(), &issue))
+		if answer.Code != http.StatusConflict || issue.Code != "nothing_scheduled" || issue.Error != "Nothing is scheduled. Add a prompt first." || issue.Retryable {
+			t.Fatalf("answered %d %+v", answer.Code, issue)
 		}
 	})
 }

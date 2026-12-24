@@ -362,6 +362,32 @@ async function main() {
     const box = await copyNow.boundingBox();
     assert.ok(box.width >= 44 && box.height >= 44, 'Copy now is too small: ' + JSON.stringify(box));
     assert.equal(await overflows(page), false, 'the run page overflows at 390 px');
+    const copyEndpoint = (url) => url.pathname.endsWith('/copy');
+    await page.route(
+      copyEndpoint,
+      (route) =>
+        route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            error: 'The source refused this copy for the browser check.',
+            code: 'copy_refused',
+            retryable: false,
+          }),
+        }),
+      {times: 1},
+    );
+    await copyNow.click();
+    const copyNotice = page
+      .getByRole('alert')
+      .filter({hasText: 'The answer could not be copied. Try again or check the Logs page.'});
+    await copyNotice.waitFor();
+    await copyNotice
+      .getByText('The source refused this copy for the browser check.', {exact: true})
+      .waitFor();
+    await copyNotice.getByRole('button', {name: 'Dismiss message', exact: true}).click();
+    await copyNotice.waitFor({state: 'detached'});
+    await page.unroute(copyEndpoint);
     const asked = page.waitForResponse((response) => response.url().endsWith('/copy'));
     await copyNow.click();
     assert.equal((await asked).status(), 202);

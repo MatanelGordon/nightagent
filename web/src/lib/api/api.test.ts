@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { APIError, apiURL, requestJSON, streamNDJSON, streamSSE } from './index';
+import { APIError, apiURL, onRequestFailed, requestJSON, streamNDJSON, streamSSE } from './index';
 
 const stream = (...parts: string[]) => new ReadableStream<Uint8Array>({
   start(controller) {
@@ -47,8 +47,44 @@ describe('API client', () => {
       throw new Error('request unexpectedly succeeded');
     } catch (error) {
       expect(error).toBeInstanceOf(APIError);
-      expect(error).toMatchObject({ name: 'APIError', status: 412, message: 'schedule changed' });
+      expect(error).toMatchObject({ name: 'APIError', status: 412, code: '', message: 'schedule changed' });
     }
+  });
+
+  it('reports each response and connection failure once without query text', async () => {
+    const listener = vi.fn();
+    const unsubscribe = onRequestFailed(listener);
+    const refused = vi.fn(async () => new Response('{"error":"service unavailable","code":"start_busy"}', {
+      status: 503, headers: { 'Content-Type': 'application/json' }
+    }));
+    await expect(requestJSON('status?limit=20', {
+      method: 'POST', fetcher: refused, baseURI: 'https://example.com/night/'
+    })).rejects.toMatchObject({ code: 'start_busy' });
+    expect(listener).toHaveBeenLastCalledWith({
+      method: 'POST', path: '/night/api/status', status: 503, message: 'service unavailable'
+    });
+
+    const disconnected = vi.fn(async () => { throw new TypeError('private network detail'); });
+    await expect(requestJSON('runs?limit=50', {
+      fetcher: disconnected, baseURI: 'https://example.com/night/'
+    })).rejects.toThrow('private network detail');
+    expect(listener).toHaveBeenLastCalledWith({
+      method: 'GET', path: '/night/api/runs', status: 0,
+      message: 'The request did not reach NightAgent. Check the connection and try again.'
+    });
+    expect(listener).toHaveBeenCalledTimes(2);
+    unsubscribe();
+  });
+
+  it('does not report aborted requests', async () => {
+    const listener = vi.fn();
+    const unsubscribe = onRequestFailed(listener);
+    const controller = new AbortController();
+    controller.abort();
+    const fetcher = vi.fn(async () => { throw new DOMException('Aborted', 'AbortError'); });
+    await expect(requestJSON('status', { fetcher, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(listener).not.toHaveBeenCalled();
+    unsubscribe();
   });
 
   it('parses NDJSON across network chunk boundaries', async () => {

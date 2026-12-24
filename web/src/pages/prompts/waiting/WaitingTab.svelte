@@ -5,6 +5,8 @@
     type SourceBlock, type WaitingItem, type WaitingList
   } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
+  import { instant } from '../../../lib/format';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Segmented from '../../../lib/ui/Segmented.svelte';
   import SourceNotice from '../SourceNotice.svelte';
@@ -23,6 +25,7 @@
   export let onschedule: (item: WaitingItem) => void = () => undefined;
   export let onimport: () => Promise<number> = async () => 0;
   export let onrefresh: () => Promise<void> = async () => undefined;
+  resolveLoadsOnDestroy('waiting');
 
   // editing tells the page that a prompt is open here.
   export let editing = false;
@@ -47,6 +50,16 @@
   let shownSource = source;
   let editVersion = 0;
   let listElement: HTMLUListElement | undefined;
+  let feedbackState = '';
+
+  $: {
+    const nextFeedback = `${waiting !== null}:${error}`;
+    if (nextFeedback !== feedbackState) {
+      feedbackState = nextFeedback;
+      if (waiting && error && !sources.length) notify({ tone: 'error', text: 'Waiting files could not be updated. Try again or check the Logs page.', key: 'load:waiting' });
+      else if (!error) resolve('load:waiting');
+    }
+  }
 
   // Every field is named here, so a legacy-mode $: reruns on each keystroke (a call to content() would hide them).
   $: dirty = selected !== '' && compose(frontMatter, model, maxRetries, timeout, workdir, body) !== originalContent;
@@ -264,7 +277,6 @@
     <div class="min-w-0 flex-1"><h2 id="waiting-heading" class="font-display text-[20px] font-bold tracking-tight">Waiting files</h2><p class="mt-1 text-[13px] text-muted">A file waits in its source until you schedule it.</p></div>
     {#if waiting?.by_name && !block}<button type="button" class="btn" disabled={saving} on:click={scheduleAll}>Schedule all by name</button>{/if}
   </div>
-  {#if error && !sources.length}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
   {#if editorError}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{editorError}</p>{/if}
   {#if message}<p class="mt-3 text-[12px] text-muted" role="status">{message}</p>{/if}
   {#if waiting?.by_name}<p class="mt-3 rounded-ctl border border-info/30 bg-info/10 px-3 py-2 text-[12px] text-muted">{source ? 'Files here also run by their names at each start. Scheduling one here does not run it twice.' : 'Files here run by their names at each start (Settings › Folders).'}</p>{/if}
@@ -283,6 +295,7 @@
   <!-- An open prompt stays on screen whatever a later read says about its list or its source. -->
   {#if selected === '' && sources.length && !waiting}<!-- SourceNotice says why there is no list. -->
   {:else if selected === '' && loading && !waiting}<p class="py-12 text-center text-muted" role="status">Loading waiting files…</p>
+  {:else if selected === '' && error && !sources.length && !waiting}<div class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={onrefresh}>Try again</button></div>
   {:else if sources.length && visible.length === 0 && selected === ''}<Empty title={filter.trim() ? 'No file matches' : `Nothing waits in ${label}`} description={filter.trim() ? 'Try another word.' : place ? `Put a Markdown file into ${place}.` : 'Put a Markdown file into it, or use Add a prompt.'} />
   {:else if selected === '' && visible.length === 0}<Empty title="No waiting files" description="Drop a Markdown file here or use Add a prompt." />
   {:else}
@@ -291,7 +304,7 @@
         {#each visible as item (item.name)}
           <li class="border-b border-line/60 px-4 py-3 tab:px-6" data-file={item.name}>
             <div class="flex min-w-0 items-start gap-3">
-              <button type="button" class="min-w-0 flex-1 text-left" aria-label={`Edit ${item.name}`} on:click={() => edit(item)}><span class="block truncate font-mono text-[13px]">{item.name}</span><span class:text-bad={item.issue} class="mt-0.5 block truncate text-[12px] text-muted">{item.issue || item.title || 'No first line'}</span><span class="mt-1 block text-[11px] text-faint">{item.bytes.toLocaleString()} bytes · {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(item.modified))}{#if waiting?.by_name} · {byNameLabel(item.name)}{/if}</span></button>
+              <button type="button" class="min-w-0 flex-1 text-left" aria-label={`Edit ${item.name}`} on:click={() => edit(item)}><span class="block truncate font-mono text-[13px]">{item.name}</span><span class:text-bad={item.issue} class="mt-0.5 block truncate text-[12px] text-muted">{item.issue || item.title || 'No first line'}</span><span class="mt-1 block text-[11px] text-faint">{item.bytes.toLocaleString()} bytes · {instant(item.modified)}{#if waiting?.by_name}{' · '}{byNameLabel(item.name)}{/if}</span></button>
               <div class="flex flex-col items-end gap-1"><button type="button" class="btn" on:click={() => onschedule(item)}>Schedule…</button>{#if item.queued}<span class="text-[11px] text-ok">copy queued</span>{/if}{#if ordered && /^0*\d+[a-z][-_]/i.test(item.name)}<span class="flex gap-1"><button type="button" class="btn-icon disabled:opacity-40" aria-label={`Move ${item.name} earlier`} title="Earlier in its chain" disabled={readOnly || saving || dirty || !neighbour(item, -1)} on:click={() => move(item, -1)}>↑</button><button type="button" class="btn-icon disabled:opacity-40" aria-label={`Move ${item.name} later`} title="Later in its chain" disabled={readOnly || saving || dirty || !neighbour(item, 1)} on:click={() => move(item, 1)}>↓</button></span>{/if}</div>
             </div>
           </li>

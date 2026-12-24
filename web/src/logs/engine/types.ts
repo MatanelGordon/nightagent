@@ -2,6 +2,7 @@ export type TimeValue = string | number | Date | null | undefined;
 
 export type LogSources = {
   app?: boolean;
+  ui?: boolean;
   steps?: string[];
   allSteps?: boolean;
 };
@@ -68,6 +69,7 @@ export type LogRow = Record<string, unknown> & {
   message: string;
   ref: string;
   data: unknown;
+  origin?: string | null;
   session?: string | null;
   source?: string | null;
 };

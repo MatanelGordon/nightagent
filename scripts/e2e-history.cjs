@@ -200,7 +200,7 @@ async function checkCombination(browser, basePath, width, port) {
       expected: exact.toString('utf8'),
     });
     await details.getByText(/Done/).waitFor();
-    await details.getByText(/Run now|Nightly/).waitFor();
+    await details.getByText('Run now', {exact: true}).waitFor();
 
     const [download] = await Promise.all([
       page.waitForEvent('download'),
@@ -211,10 +211,13 @@ async function checkCombination(browser, basePath, width, port) {
 
     await table.getByRole('checkbox', {name: `Select ${otherName} from ${run.id}`}).check();
     await page.getByRole('button', {name: 'Put back as a waiting file'}).click();
-    const toast = page.getByRole('status', {name: 'Put back complete'});
-    await toast.waitFor();
+    const notice = page
+      .getByRole('region', {name: 'Notices'})
+      .getByRole('status')
+      .filter({hasText: `${otherName} is waiting`});
+    await notice.waitFor();
     assert.equal(
-      await toast.getByRole('link', {name: 'Open waiting prompts'}).getAttribute('href'),
+      await notice.getByRole('link', {name: 'Open waiting prompts'}).getAttribute('href'),
       '#prompts',
     );
     assert.equal(

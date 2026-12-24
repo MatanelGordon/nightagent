@@ -256,7 +256,7 @@ async function bytes(t) {
 }
 
 // page-16: D13's Agent source covers every session and remains selected when
-// System is turned off; addStep does not create a third source control.
+// System and UI are turned off; addStep does not create another source control.
 async function sources(t) {
   const start = Date.now() - 50 * MINUTE;
   const page = await opened(t, url => {
@@ -264,13 +264,18 @@ async function sources(t) {
     return body(stateLine(RUN, {started: start, finished: start + HOUR}, [{step: STEP, status: 'failed', session: 'kept'}]), lines);
   });
   const system = page.locator('[data-source=system]');
+  const ui = page.locator('[data-source=ui]');
   const agent = page.locator('[data-source=agent]');
-  assert.deepEqual([await system.getAttribute('aria-pressed'), await agent.getAttribute('aria-pressed')], ['true', 'true']);
+  assert.deepEqual([await system.getAttribute('aria-pressed'), await ui.getAttribute('aria-pressed'), await agent.getAttribute('aria-pressed')], ['true', 'true', 'true']);
   await page.evaluate(([run, step]) => logsPage.addStep(run, step), [RUN, STEP]);
-  const before = await loads(page);
+  let before = await loads(page);
   await system.click();
   await settled(page, before);
-  assert.deepEqual([lastRange(page).get('app'), lastRange(page).get('steps')], [null, 'all']);
+  assert.deepEqual([lastRange(page).get('app'), lastRange(page).get('ui'), lastRange(page).get('steps')], [null, '1', 'all']);
+  before = await loads(page);
+  await ui.click();
+  await settled(page, before);
+  assert.deepEqual([lastRange(page).get('app'), lastRange(page).get('ui'), lastRange(page).get('steps')], [null, null, 'all']);
   assert.equal(await agent.getAttribute('aria-disabled'), 'true');
   await page.close();
 }

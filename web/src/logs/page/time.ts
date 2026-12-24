@@ -1,14 +1,8 @@
 import type { TimeValue } from '../engine';
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const clocks = new Map<string, Intl.DateTimeFormat>();
+import { dateTimeParts } from '../../lib/format';
 
 export function partsOf(value: TimeValue, zone: string): Record<string, string> {
-  const milliseconds = value instanceof Date ? value.valueOf() : typeof value === 'number' ? value : Date.parse(String(value));
-  if (!clocks.has(zone)) clocks.set(zone, new Intl.DateTimeFormat('en-US', {
-    timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
-  }));
-  return Object.fromEntries(clocks.get(zone)!.formatToParts(new Date(milliseconds)).map(({ type, value: part }) => [type, part]));
+  return dateTimeParts(value, { timeZone: zone }) ?? {};
 }
 
 export function wallOf(value: TimeValue, zone: string): string {
@@ -30,12 +24,12 @@ export function timeOfWall(text: string, zone: string): number {
 
 export function shortTime(value: TimeValue, zone: string, seconds = false): string {
   const part = partsOf(value, zone);
-  return `${Number(part.day)} ${MONTHS[Number(part.month) - 1]} ${part.hour}:${part.minute}${seconds ? `:${part.second}` : ''}`;
+  return `${Number(part.day)} ${part.monthName} ${part.hour}:${part.minute}${seconds ? `:${part.second}` : ''}`;
 }
 
 export function clockTime(value: TimeValue, zone: string, milliseconds = false): string {
   const part = partsOf(value, zone);
-  const date = new Date(typeof value === 'number' ? value : String(value));
+  const date = value instanceof Date ? value : new Date(typeof value === 'number' ? value : String(value));
   return `${part.hour}:${part.minute}:${part.second}${milliseconds ? `.${String(date.getMilliseconds()).padStart(3, '0')}` : ''}`;
 }
 

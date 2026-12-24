@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { instant } from '../../../lib/format';
 import type { QueueState } from '../../../lib/queue';
 import QueueTab from './QueueTab.svelte';
 
@@ -29,6 +30,13 @@ describe('QueueTab', () => {
     }));
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it('uses the shared instant format for the time a prompt was added', async () => {
+    render(QueueTab, { props: { queue } });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Details 2a follow-up.md' }));
+
+    expect(await screen.findByText(instant(entry.added))).toBeVisible();
+  });
 
   it('saves with the detail ETag even after the displayed queue revision changes', async () => {
     const user = userEvent.setup();

@@ -240,10 +240,22 @@ const path = require('node:path');
       errors.length,
       ...errors.filter((text) => !/ERR_(ABORTED|TIMED_OUT|FAILED)/.test(text)),
     );
-    await page.getByRole('button', {name: 'Run now'}).click();
+    await page.getByRole('button', {name: 'Run now', exact: true}).click();
     const budgetLink = page.getByRole('link', {name: /1a-budget\.md/}).first();
     await budgetLink.waitFor();
     await waitForFile(path.join(temp, 'review.held'));
+    // Tonight canvas fills its container and is at least 100 px taller than the Run canvas.
+    const tonightCanvas = page.locator(
+      '[aria-label^="Tonight\'s run "][aria-label$=" flow canvas"] [data-flow-canvas]',
+    );
+    await tonightCanvas.waitFor();
+    const tonightCanvasBox = await tonightCanvas.boundingBox();
+    const tonightContainerBox = await tonightCanvas.locator('..').boundingBox();
+    assert.ok(tonightCanvasBox && tonightContainerBox, 'Tonight canvas has no layout box');
+    assert.ok(
+      Math.abs(tonightCanvasBox.width - tonightContainerBox.width) <= 2,
+      'Tonight canvas does not fill its container',
+    );
     await shot('tonight-desktop');
 
     // Updating node text must leave the focused link in place.
@@ -335,6 +347,14 @@ const path = require('node:path');
     await page.getByRole('link', {name: runID, exact: true}).first().click();
     await heading(runID).waitFor();
     const runRoute = new URL(page.url()).hash.slice(1);
+    const runCanvas = page.locator(`[aria-label="Run ${runID} flow canvas"] [data-flow-canvas]`);
+    await runCanvas.waitFor();
+    const runCanvasBox = await runCanvas.boundingBox();
+    assert.ok(runCanvasBox, 'Run canvas has no layout box');
+    assert.ok(
+      tonightCanvasBox.height >= runCanvasBox.height + 100,
+      'Tonight canvas is not 100 px taller than the Run canvas',
+    );
     await page.getByRole('button', {name: 'Run again', exact: true}).click();
     const runAgainMenu = page.getByRole('menu', {name: 'Run again'});
     await runAgainMenu.getByRole('menuitem', {name: 'All prompts'}).click();

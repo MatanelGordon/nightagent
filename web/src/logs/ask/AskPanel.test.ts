@@ -109,14 +109,14 @@ describe('AskPanel', () => {
     await userEvent.setup().type(screen.getByRole('textbox', { name: 'Your question' }), 'Try again{enter}');
     expect(screen.getByRole('dialog', { name: 'Ask' })).toHaveAttribute('aria-busy', 'true');
     getView().say('The model server answered 502.', { settings: true });
-    expect(await screen.findByRole('status')).toHaveTextContent('The model server answered 502');
+    expect((await screen.findByRole('status')).textContent).toBe('The model server answered 502. Open LLM models');
   });
 
   it('shows a settings link when Ask is unavailable and clears a conversation', async () => {
     const { db, page, chat } = harness();
-    (page as unknown as { info: unknown }).info = { chat: { ready: false, reason: 'No report model is set.' } };
+    (page as unknown as { info: unknown }).info = { chat: { ready: false, code: 'no_model', reason: 'Choose a model for Logs inquiry in Settings › LLM models.', limit: 0, reply: 0, chars_per_token: 0 } };
     render(AskPanel, { db, page, chat, open: true });
-    expect(screen.getByRole('link', { name: /Report model settings/ })).toHaveAttribute('href', '#settings');
+    expect(screen.getByRole('link', { name: 'Choose a model for Logs inquiry' })).toHaveAttribute('href', '#settings/models');
     expect(screen.queryByRole('textbox', { name: 'Your question' })).not.toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Clear the conversation' }));
     expect(chat.stop).toHaveBeenCalled();

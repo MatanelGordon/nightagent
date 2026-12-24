@@ -4,7 +4,7 @@
 // with its scrolling through 200,000 rows (F4, A11).
 
 const assert = require('node:assert/strict');
-const {ZONE, BIG, JUMPS, CAP_PX, MINUTE, HOUR, sleep, partsOf, wall, short, many, stateLine, body, logsPage, streamed, countBytes, bytesRead, state, loads, settled, lastRange, viewport, drawn, listed} = require('./logs-list-flows-common.cjs');
+const {BIG, JUMPS, CAP_PX, MINUTE, HOUR, sleep, partsOf, wall, short, many, stateLine, body, logsPage, streamed, countBytes, bytesRead, state, loads, settled, lastRange, viewport, drawn, listed} = require('./logs-list-flows-common.cjs');
 const {limit} = require('./e2e-time.cjs');
 
 const LIST_BUFFER = 30;
@@ -24,9 +24,8 @@ async function rangeFlow(t, width, run) {
   const from = page.getByLabel('Start', {exact: true});
   const to = page.getByLabel('End', {exact: true});
   assert.equal(await preset.inputValue(), 'day');
-  let asked = lastRange(page);
-  assert.equal(await from.inputValue(), wall(Date.parse(asked.get('from'))), 'the start is not shown in ' + ZONE);
-  assert.equal(await to.inputValue(), '', 'an open end is shown as now');
+  let asked;
+  assert.deepEqual([await from.count(), await to.count()], [0, 0], 'preset dates are shown before Custom is chosen');
   await page.locator('summary[aria-label="Time zone"]').click();
   const displayZone = await page.getByRole('combobox', {name: 'Time zone'}).inputValue();
   assert.equal(await page.locator('[data-area=range]').getByText(displayZone, {exact: true}).count() > 0, true);
@@ -49,6 +48,7 @@ async function rangeFlow(t, width, run) {
   const requests = () => page.seen.ranges.length + page.seen.sizes.length;
   const count = requests();
   await preset.selectOption('custom');
+  await from.waitFor();
   await from.fill(wall(Date.now() + 2 * HOUR));
   await to.fill('2026-12-18T09:00');
   await from.fill('2026-12-18T10:00');
@@ -75,14 +75,18 @@ async function rangeFlow(t, width, run) {
   asked = lastRange(page);
   assert.equal(asked.get('from'), new Date(Date.parse(wall(start) + ':00Z') - offsetOf(start)).toISOString());
   page.serve('size', () => ({bytes: 91000, rows: 412, sources: []}));
-  // D13 sources are two direct toggles. Both begin on, and the last one stays on.
+  // The three sources begin on, and the last one stays on.
   const system = page.locator('[data-source=system]');
+  const ui = page.locator('[data-source=ui]');
   const agent = page.locator('[data-source=agent]');
-  assert.deepEqual([await system.getAttribute('aria-pressed'), await agent.getAttribute('aria-pressed')], ['true', 'true']);
+  assert.deepEqual([await system.getAttribute('aria-pressed'), await ui.getAttribute('aria-pressed'), await agent.getAttribute('aria-pressed')], ['true', 'true', 'true']);
   before = await loads(page);
   await agent.click();
   await settled(page, before);
-  assert.deepEqual([lastRange(page).get('app'), lastRange(page).get('steps')], ['1', null]);
+  assert.deepEqual([lastRange(page).get('app'), lastRange(page).get('ui'), lastRange(page).get('steps')], ['1', '1', null]);
+  before = await loads(page);
+  await ui.click();
+  await settled(page, before);
   assert.equal(await system.getAttribute('aria-disabled'), 'true');
   const requestsBeforeLast = page.seen.ranges.length;
   await system.evaluate(button => button.click());
@@ -94,8 +98,11 @@ async function rangeFlow(t, width, run) {
   before = await loads(page);
   await system.click();
   await settled(page, before);
-  assert.deepEqual([lastRange(page).get('app'), lastRange(page).get('steps')], [null, 'all']);
+  assert.deepEqual([lastRange(page).get('app'), lastRange(page).get('ui'), lastRange(page).get('steps')], [null, null, 'all']);
   assert.equal(await agent.getAttribute('aria-disabled'), 'true');
+  before = await loads(page);
+  await ui.click();
+  await settled(page, before);
   before = await loads(page);
   await system.click();
   await settled(page, before);

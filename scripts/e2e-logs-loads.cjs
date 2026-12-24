@@ -102,8 +102,8 @@ async function failedAdd(t) {
   await note(page).filter({hasText: /could not be added|No command failed|The command/}).waitFor();
   assert.equal(await note(page).innerText(), 'The session of 02a-refactor could not be added: ' + BUSY);
   assert.equal(await banner(page).innerText(), '', 'the yellow line speaks of the range when only the session failed');
-  assert.deepEqual((await state(page)).sources, ['app'], 'a session that could not be added counts as loaded');
-  assert.deepEqual(await page.locator('[data-source]').evaluateAll(buttons => buttons.map(button => [button.dataset.source, button.getAttribute('aria-pressed')])), [['system', 'true'], ['agent', 'true']]);
+  assert.deepEqual((await state(page)).sources, ['app', 'ui'], 'a session that could not be added counts as loaded');
+  assert.deepEqual(await page.locator('[data-source]').evaluateAll(buttons => buttons.map(button => [button.dataset.source, button.getAttribute('aria-pressed')])), [['system', 'true'], ['ui', 'true'], ['agent', 'true']]);
   await listed(page, d.lines.length); // no filter of failed commands
   refuse = false;
   await failedCommands(page);
@@ -182,6 +182,8 @@ async function limitLine(t) {
   const line = 'Loaded ' + short(Number(loaded.range.from)) + ' to ' + short(start) + '. The rest of the range is not loaded.';
   await banner(page).getByText(line).waitFor().catch(async error => { throw new Error(error.message + '\nBanner: ' + JSON.stringify(await banner(page).innerText())); });
   assert.deepEqual(await banner(page).getByRole('button').allInnerTexts(), ['Load from ' + short(start), 'Choose a shorter range']);
+  await banner(page).getByRole('button', {name: 'Choose a shorter range'}).click();
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset?.log), 'preset', 'the preset range was not focused');
   await page.waitForFunction(() => document.querySelector('[data-log=follow]').getAttribute('aria-pressed') === 'false');
   const before = await loads(page);
   await banner(page).getByRole('button', {name: 'Load from ' + short(start)}).click();
@@ -317,14 +319,22 @@ async function comeBack(t) {
   const list = page.locator('[data-area=list]');
   await list.getByLabel('Search the rows').fill('number 1');
   await listed(page, 3); // 1, 10 and 11
-  assert.equal(await page.evaluate(() => location.hash), '#logs', 'the address still names the run after a new range');
-  const kept = {load: await loads(page), ranges: page.seen.ranges.length};
+  assert.equal(
+    await page.evaluate(() => location.hash),
+    '#logs?range=week&sources=system,ui',
+    'the address did not keep the new range and sources',
+  );
+  const kept = {load: await loads(page), ranges: page.seen.ranges.length, sizes: page.seen.sizes.length};
   await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
   await page.goBack();
-  await page.waitForFunction(() => document.querySelector('[data-log-page]')?.isConnected);
+  await page.waitForFunction(() => document.querySelector('[data-log-page]')?.dataset.scopeLoaded === 'true');
   await listed(page, 3);
-  assert.deepEqual([await loads(page), page.seen.ranges.length], [kept.load, kept.ranges], 'coming back loaded a range again');
+  assert.deepEqual(
+    [await loads(page), page.seen.ranges.length, page.seen.sizes.length],
+    [kept.load, kept.ranges, kept.sizes],
+    'coming back loaded a range again',
+  );
   assert.equal(await list.getByLabel('Search the rows').inputValue(), 'number 1');
   // The run's address still loads the run.
   before = await loads(page);

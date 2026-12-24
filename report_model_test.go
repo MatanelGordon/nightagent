@@ -43,6 +43,36 @@ func TestChunkingAndReportSchema(t *testing.T) {
 	}
 }
 
+func TestReportReductionFallbackText(t *testing.T) {
+	s := testSettings(t, nil)
+	model := newReportModel(s)
+	model.client.Transport = transportFunc(func(req *http.Request) (*http.Response, error) {
+		var payload struct {
+			Prompt   string
+			Messages []struct{ Content string }
+		}
+		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+			return nil, err
+		}
+		response := httptest.NewRecorder()
+		switch req.URL.Path {
+		case "/tokenize":
+			respond(response, map[string]int{"count": (len(payload.Prompt) + 2) / 3})
+		case "/v1/chat/completions":
+			respond(response, map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": payload.Messages[0].Content}}}})
+		default:
+			return nil, fmt.Errorf("unexpected model endpoint %s", req.URL.Path)
+		}
+		return response.Result(), nil
+	})
+
+	result, err := model.summarize(context.Background(), strings.Repeat("The source remains complete after reduction. ", 500))
+	must(t, err)
+	if result.Notes != "Report generation could not shorten the complete source. See raw output for full details." {
+		t.Fatalf("non-converging report note = %q", result.Notes)
+	}
+}
+
 func TestReportInputAndPullRequests(t *testing.T) {
 	source := "Health endpoint verified.\n\n```diff\n+ internal patch\n```\n\nStaging approval pending."
 	clean := reportText(source)

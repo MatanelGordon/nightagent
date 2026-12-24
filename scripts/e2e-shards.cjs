@@ -11,11 +11,20 @@
 // seconds of its tests into its summary; move a test when one shard falls behind.
 module.exports = [
   {
-    scripts: ['shell', 'app-runs', 'app-prepare', 'history', 'schedule', 'sources'],
-    logs: ['settings'],
+    scripts: [
+      'shell',
+      'app-runs',
+      'reruns',
+      'notices',
+      'app-prepare',
+      'history',
+      'schedule',
+      'sources',
+    ],
+    logs: [],
   },
   {scripts: [], logs: ['list']},
-  {scripts: [], logs: ['sql']},
-  {scripts: [], logs: ['chat', 'chat-calls', 'db']},
+  {scripts: [], logs: ['sql', 'settings', 'uifix']},
+  {scripts: [], logs: ['chat', 'chat-calls', 'db', 'models']},
   {scripts: [], logs: ['frame', 'night', 'loads']},
 ];

@@ -50,20 +50,10 @@ const definitions: RouteDefinition[] = [
   { id: 'schedule-edit', title: 'Edit schedule', section: 'schedules', pattern: /^schedules\/([^/]+)\/edit$/, params: ['schedule'] },
   { id: 'schedule', title: 'Schedule', section: 'schedules', pattern: /^schedules\/([^/]+)$/, params: ['schedule'] },
   { id: 'settings', title: 'Settings', section: 'settings', pattern: /^settings$/ },
-  { id: 'settings', title: 'Settings', section: 'settings', pattern: /^settings\/(sources)$/, params: ['section'] },
+  { id: 'settings', title: 'Settings', section: 'settings', pattern: /^settings\/(sources|models)$/, params: ['section'] },
   { id: 'logs', title: 'Logs', section: 'logs', pattern: /^logs$/ },
   { id: 'logs-run', title: 'Logs', section: 'logs', pattern: /^logs\/run\/([^/]+)$/, params: ['run'] },
   { id: 'logs-step', title: 'Logs', section: 'logs', pattern: /^logs\/step\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] }
-];
-
-export const paletteRoutes = [
-  { label: 'Tonight', href: '#tonight' },
-  { label: 'Runs', href: '#runs' },
-  { label: 'Logs', href: '#logs' },
-  { label: 'Prompts', href: '#prompts' },
-  { label: 'Schedules', href: '#schedules' },
-  { label: 'Reports', href: '#responses' },
-  { label: 'Settings', href: '#settings' }
 ];
 
 function tonight(unknown: boolean): Route {
@@ -73,14 +63,20 @@ function tonight(unknown: boolean): Route {
 export function parseHash(hash: string): Route {
   const raw = hash.replace(/^#\/?/, '');
   if (raw === '') return tonight(false);
+  const queryAt = raw.indexOf('?');
+  const path = queryAt < 0 ? raw : raw.slice(0, queryAt);
+  if (queryAt >= 0 && path !== 'logs') return tonight(true);
   for (const definition of definitions) {
-    const match = definition.pattern.exec(raw);
+    const match = definition.pattern.exec(path);
     if (!match) continue;
     const params: Record<string, string> = {};
     try {
       definition.params?.forEach((name, index) => {
         if (match[index + 1] !== undefined) params[name] = decodeURIComponent(match[index + 1]);
       });
+      if (queryAt >= 0) {
+        new URLSearchParams(raw.slice(queryAt + 1)).forEach((value, name) => { params[name] = value; });
+      }
     } catch {
       return tonight(true);
     }
