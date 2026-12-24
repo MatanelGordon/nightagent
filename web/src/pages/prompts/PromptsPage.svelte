@@ -22,6 +22,7 @@
   let queue: QueueState | null = null;
   let waiting: WaitingList | null = null;
   let nextStart = '';
+  let timezone = '';
   let activeRun = '';
   let loading = true;
   let queueError = '';
@@ -147,6 +148,7 @@
     else queueError = friendlyError(queueResult.reason);
     if (statusResult.status === 'fulfilled') {
       nextStart = statusResult.value.next ?? '';
+      timezone = statusResult.value.timezone ?? '';
       activeRun = statusResult.value.runs?.filter((run) => !isTime(run.finished)).at(-1)?.id ?? '';
     }
     loading = false;
@@ -258,7 +260,7 @@
 
   {#if tab === 'add' && queue && (waiting || sources.length)}
     <AddPrompt
-      {queue} {waiting} params={routeParams} initialFile={pendingFile} {initialHistoryContent} {nextStart} {activeRun}
+      {queue} {waiting} params={routeParams} initialFile={pendingFile} {initialHistoryContent} {nextStart} {timezone} {activeRun}
       {sources} waitingSource={source} {block} waitingLoading={waitingLoading} {waitingError} {waitingCode}
       onpicksource={(id) => { addSource = id; addressSource = id; }} onrefreshsource={() => loadWaiting(true)}
       onrefresh={async () => { await load(true); }} oncancel={() => { pendingFile = null; selectTab('queue'); }}

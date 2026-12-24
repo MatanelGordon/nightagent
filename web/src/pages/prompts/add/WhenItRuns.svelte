@@ -5,6 +5,7 @@
   export let rerun = false;
   export let value: RunChoice = 'schedule';
   export let nextStart = '';
+  export let timezone = '';
   export let activeRun = '';
   export let waitExplanation = '';
   export let onchange: (choice: RunChoice) => void = () => undefined;
@@ -18,7 +19,7 @@
     {
       value: 'schedule' as const,
       label: 'Next nightly run',
-      explanation: nextStart ? `Starts in the next nightly run, ${nightly(nextStart)}.` : ''
+      explanation: nextStart ? `Starts in the next nightly run, ${nightly(nextStart, { timeZone: timezone })}.` : ''
     },
     {
       value: 'wait' as const,
@@ -51,7 +52,7 @@
           <span class="block text-[13px] font-medium">{choice.label}</span>
           <span id={id} class="mt-0.5 block text-[12px] text-muted">
             {#if choice.value === 'schedule' && !nextStart}
-              No nightly run scheduled. It waits in the queue until you press Run now. <a class="text-accent hover:underline" href="#settings">Settings</a>
+              No nightly run scheduled. It waits in the queue until you press Run now. <a class="text-accent hover:underline" href="#settings">Set a schedule</a>
             {:else}{choice.explanation}{/if}
           </span>
         </span>

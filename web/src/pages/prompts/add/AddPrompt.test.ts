@@ -20,6 +20,11 @@ const waiting = {
   source: '', by_name: false,
   items: [{ name: 'next.md', bytes: 42, modified: '2026-12-22T21:00:00Z', title: 'Next prompt', issue: '', queued: false }]
 };
+const share = {
+  id: 'default', kind: 'folder', name: 'Share', enabled: true, priority: 50, schedule_by_name: false,
+  snapshot: 'move', read_only: false, timeout: '30s', fields: {}, builtin: true, environment: {},
+  status: { health: 'ok' as const, publishing: 0, copies_waiting: 0 }
+};
 
 const history = [
   {
@@ -141,7 +146,7 @@ describe('AddPrompt', () => {
     expect(radios[0]).toBeChecked();
     expect(screen.getByText('Starts as soon as run 2026-12-24_1000 finishes.')).toBeVisible();
     expect(screen.getByText('No nightly run scheduled. It waits in the queue until you press Run now.')).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '#settings');
+    expect(screen.getByRole('link', { name: 'Set a schedule' })).toHaveAttribute('href', '#settings');
     expect(screen.queryByRole('heading', { name: 'What it waits for' })).not.toBeInTheDocument();
 
     await user.type(await screen.findByLabelText('Prompt text'), '\nUse the latest figures.');
@@ -152,6 +157,24 @@ describe('AddPrompt', () => {
       history: { run: history[0].run, step: history[0].step, content: '# Check the budget\nUse the latest figures.' }
     });
     expect(get(notices)[0]).toMatchObject({ tone: 'info', text: 'This run starts after 2026-12-24_1000 finishes.' });
+  });
+
+  it('shows where an immediate rerun answer goes as section 3 and hides it while waiting', async () => {
+    const user = userEvent.setup();
+    render(AddPrompt, { props: props({
+      params: { run: history[0].run, steps: history[0].step }, sources: [share]
+    }) });
+
+    const scheduled = await screen.findByRole('heading', { name: 'Where the answer goes' });
+    expect(within(scheduled.closest('section')!).getByText('4')).toBeVisible();
+
+    await user.click(screen.getByRole('radio', { name: /Run immediately/ }));
+    expect(screen.queryByRole('heading', { name: 'What it waits for' })).not.toBeInTheDocument();
+    const immediate = screen.getByRole('heading', { name: 'Where the answer goes' });
+    expect(within(immediate.closest('section')!).getByText('3')).toBeVisible();
+
+    await user.click(screen.getByRole('radio', { name: /Keep it waiting/ }));
+    expect(screen.queryByRole('heading', { name: 'Where the answer goes' })).not.toBeInTheDocument();
   });
 
   it('reacts when the queue becomes empty but keeps a choice the person made', async () => {

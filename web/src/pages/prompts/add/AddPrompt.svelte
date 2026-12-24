@@ -33,6 +33,7 @@
   export let initialFile: File | null = null;
   export let initialHistoryContent: string | null = null;
   export let nextStart = '';
+  export let timezone = '';
   export let activeRun = '';
   export let onrefresh: () => Promise<void> = async () => undefined;
   export let ondone: (tab?: 'queue' | 'waiting', source?: string) => void = () => undefined;
@@ -159,7 +160,6 @@
   function pickedLabels() { return [...picked].map(labelFor); }
 
   function choiceSummary() {
-    if (!scheduling) return 'It stays in its source as a waiting file. Nothing runs it until you schedule it, here or through the API.';
     if (!origin) return 'Choose or drop a Markdown file first.';
     if (checking) return 'Checking this choice…';
     if (error) return '';
@@ -416,11 +416,11 @@
     />
   {/if}
 
-  <WhenItRuns {rerun} value={when} {nextStart} {activeRun} waitExplanation={origin === 'upload' && sources.length ? 'A dropped file waits in Share.' : ''} onchange={setWhen} />
+  <WhenItRuns {rerun} value={when} {nextStart} {timezone} {activeRun} waitExplanation={origin === 'upload' && sources.length ? 'A dropped file waits in Share.' : ''} onchange={setWhen} />
 
   {#if scheduling}<WhatItWaitsFor {queue} {newChain} fixed={origin === 'history_steps'} {picked} displayName={origin ? displayName : ''} {summary} ontogglechain={toggleNewChain} onpick={togglePick} />{/if}
 
-  {#if sources.length && scheduling}<section class="panel mt-4" aria-labelledby="add-answer"><header class="flex items-center gap-2 border-b border-line px-4 py-3"><span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-[11px]">4</span><h3 id="add-answer" class="text-[13px] font-semibold">Where the answer goes</h3></header><div class="px-4 py-3 text-[12.5px] text-muted">{#each answers as answer}<p>{answer}</p>{/each}</div></section>{/if}
+  {#if sources.length && when !== 'wait'}<section class="panel mt-4" aria-labelledby="add-answer"><header class="flex items-center gap-2 border-b border-line px-4 py-3"><span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-[11px]">{scheduling ? 4 : 3}</span><h3 id="add-answer" class="text-[13px] font-semibold">Where the answer goes</h3></header><div class="px-4 py-3 text-[12.5px] text-muted">{#each answers as answer}<p>{answer}</p>{/each}</div></section>{/if}
 
   <div class="mt-4 flex flex-wrap items-center justify-end gap-2"><button type="button" class="btn-quiet" on:click={oncancel}>Cancel</button><button type="button" class="btn-primary" disabled={busy || !origin || (scheduling && !valid)} on:click={submit}>{busy ? 'Working…' : buttonLabel}</button></div>
 </section>

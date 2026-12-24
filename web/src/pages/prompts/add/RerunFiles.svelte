@@ -45,7 +45,7 @@
   }
 
   function fileCount(detail: HistoryDetail) {
-    const count = (detail as HistoryDetail & { files?: { count: number } }).files?.count ?? 0;
+    const count = detail.files?.count ?? 0;
     return count ? `${count} ${count === 1 ? 'file' : 'files'}` : 'No files';
   }
 </script>

@@ -150,6 +150,25 @@ describe('PromptsPage', () => {
     expect(screen.getByRole('radio', { name: /Run immediately/ })).toBeChecked();
   });
 
+  it("shows the next nightly run in the service's time zone", async () => {
+    const normal = mockAPI();
+    const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const timezone = localZone === 'America/Los_Angeles' ? 'Pacific/Auckland' : 'America/Los_Angeles';
+    const next = '2026-12-25T01:30:00Z';
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/status')) return json({ runs: [], next, timezone, healthy: true });
+      return normal(input, init);
+    });
+
+    render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
+
+    expect(timezone).not.toBe(localZone);
+    const expected = new Intl.DateTimeFormat(undefined, {
+      weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: timezone
+    }).format(new Date(next));
+    expect(await screen.findByText(`Starts in the next nightly run, ${expected}.`)).toBeVisible();
+  });
+
   it('opens kept text for editing and sends it only after it changes', async () => {
     const user = userEvent.setup();
     const normal = mockAPI();
