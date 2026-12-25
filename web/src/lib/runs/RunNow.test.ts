@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -54,6 +54,22 @@ describe('RunNow', () => {
       tone: 'error', text: 'Nothing is scheduled. Add a prompt first.'
     }));
     expect(get(notices)[0].text).not.toContain('private server detail');
+  });
+
+  it('resolves the notice without calling the page after it was left', async () => {
+    let finish!: (response: Response) => void;
+    const fetcher = vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    const onstarted = vi.fn();
+    notify({ tone: 'error', text: 'Old refusal', key: 'start-run' });
+    const page = render(RunNow, { fetcher, onstarted });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Run now' }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    page.unmount();
+    finish(json(run, 201));
+
+    await waitFor(() => expect(get(notices).find(({ key }) => key === 'start-run')).toBeUndefined());
+    expect(onstarted).not.toHaveBeenCalled();
   });
 
   it('keeps the page callback outside start failure handling', () => {

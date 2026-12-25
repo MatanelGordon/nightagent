@@ -27,6 +27,8 @@
   let loading = true;
   let error = '';
   let start: StartState | undefined;
+  let startReads = 0;
+  let startAnswered = 0;
   let fieldError: { key: string; text: string } | null = null;
   let changed = new Set<string>();
   let saving = false;
@@ -36,6 +38,7 @@
   let leaveOpen = false;
   let pendingLeave: (() => void) | null = null;
   $: current = sections.find((item) => item.id === section) ?? sections[0];
+  $: if (section === 'schedule') void loadStart();
 
   function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)); }
   // The template passes draft itself, so a legacy-mode {@const} recomputes when draft changes.
@@ -110,9 +113,14 @@
     finally { if (pageActive()) loading = false; }
   }
 
+  // Only Schedule shows Run now. An answer is dropped when a later request was answered first.
   async function loadStart() {
-    try { start = (await readStatus(undefined, null)).start; }
-    catch { start = undefined; }
+    if (section !== 'schedule' || !pageActive()) return;
+    const read = ++startReads;
+    const next = await readStatus(undefined, null).then((status) => status.start, () => undefined);
+    if (read < startAnswered) return;
+    startAnswered = read;
+    start = next;
   }
 
   async function save() {
@@ -248,15 +256,15 @@
     await tick();
     document.getElementById(`tab-${next.id}`)?.focus();
   }
+  void load();
   onMount(() => {
     window.addEventListener('beforeunload', beforeUnload);
     const unguard = guardLeave({
       blocks: (hash) => changed.size > 0 && parseHash(hash).id !== 'settings',
       ask: (go) => { pendingLeave = go; leaveOpen = true; }
     });
-    void load();
-    void loadStart();
-    return () => { unguard(); window.removeEventListener('beforeunload', beforeUnload); };
+    const timer = window.setInterval(loadStart, 5_000);
+    return () => { window.clearInterval(timer); unguard(); window.removeEventListener('beforeunload', beforeUnload); };
   });
 </script>
 
