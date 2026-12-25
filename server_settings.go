@@ -28,7 +28,6 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 		}
 	}
 	input = currentNames(input)
-	stored := cloneConfig(e.pending.stored)
 	for section, keys := range input {
 		for key, v := range keys {
 			if s.env[section+"."+key] != "" || isSecretSetting(section, key) && v == maskedSecret {
@@ -36,22 +35,73 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 			}
 		}
 	}
-	if allowed, ok := input["recurring"]["scripts_enabled"]; ok && allowed != s.flag("recurring", "scripts_enabled") {
-		apiError(w, 400, errors.New("recurring.scripts_enabled can only be changed in the configuration file or environment"))
-		return
-	}
-	if err := merge(stored, input); err != nil {
+	if err := hostSettings(input, s, e.pending); err != nil {
 		apiError(w, 400, err)
 		return
+	}
+	restart, err := e.applySettings(input)
+	if err != nil {
+		var refused settingsRefused
+		if errors.As(err, &refused) {
+			apiError(w, 400, refused.error)
+			return
+		}
+		failedRequest(r, 500, err)
+		apiError(w, 500, err)
+		return
+	}
+	view := e.settingsView()
+	view["restart_required"] = restart
+	respond(w, view)
+}
+
+// hostSettings refuses what this API may not change: some settings belong to
+// whoever runs the computer, and the access tokens are made by api/connect.
+func hostSettings(input config, s, pending *settings) error {
+	if allowed, ok := input["recurring"]["scripts_enabled"]; ok && allowed != s.flag("recurring", "scripts_enabled") {
+		return errors.New("recurring.scripts_enabled can only be changed in the configuration file or environment")
+	}
+	if allowed, ok := input["mcp"]["hook_commands"]; ok && allowed != s.flag("mcp", "hook_commands") {
+		return errors.New("mcp.hook_commands can only be changed in the configuration file or environment")
+	}
+	for _, scope := range []string{"read", "write"} {
+		key := mcpTokenSetting(scope)
+		if digest, ok := input["mcp"][key]; ok && digest != pending.str("mcp", key) {
+			return fmt.Errorf("mcp.%s cannot be set here. Make a new token on Settings, Connect an AI", key)
+		}
+	}
+	if raw, ok := input["mcp"]["hooks"]; ok && !s.flag("mcp", "hook_commands") {
+		plain, err := json.Marshal(raw)
+		if err != nil {
+			return err
+		}
+		hooks, err := hookList(plain)
+		if err != nil {
+			return fmt.Errorf("mcp.hooks: %w", err)
+		}
+		if hookCommandsChanged(pending.hooks(), hooks) {
+			return errors.New("mcp.hooks: a hook may run a command only when mcp.hook_commands is true in the configuration file or environment. A url needs no permission")
+		}
+	}
+	return nil
+}
+
+// settingsRefused is a change that the settings do not allow.
+type settingsRefused struct{ error }
+
+// applySettings stores a change of the settings and uses it. It says whether a
+// part of it needs a restart. The caller holds e.mu.
+func (e *engine) applySettings(input config) (restart bool, err error) {
+	s, stored := e.s, cloneConfig(e.pending.stored)
+	if err = merge(stored, input); err != nil {
+		return false, settingsRefused{err}
 	}
 	_, supplied := input["folders"]["context"]
 	contextSet := e.pending.contextSet || supplied
 	next, err := effectiveWith(s.file, stored, contextSet, e.pending.storedSources, e.pending.storedModels)
 	if err != nil {
-		apiError(w, 400, err)
-		return
+		return false, settingsRefused{err}
 	}
-	restart := false
 	active := cloneConfig(stored)
 	for _, section := range []string{"folders", "server"} {
 		for key, v := range next.values[section] {
@@ -64,8 +114,7 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 	}
 	runtime, err := effectiveWith(s.file, active, contextSet, e.pending.storedSources, e.pending.storedModels)
 	if err != nil {
-		apiError(w, 400, err)
-		return
+		return false, settingsRefused{err}
 	}
 	// Saving an unrelated setting must not opt an upgraded layout into context.
 	disk := cloneConfig(stored)
@@ -83,9 +132,7 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 		}
 	}
 	if err != nil {
-		failedRequest(r, 500, err)
-		apiError(w, 500, err)
-		return
+		return false, err
 	}
 	changes := settingChanges(e.pending, next)
 	contextChanged := s.str("folders", "context") != runtime.str("folders", "context")
@@ -100,9 +147,7 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 		e.recurring.refresh(time.Now())
 	}
 	e.notify()
-	view := e.settingsView()
-	view["restart_required"] = restart
-	respond(w, view)
+	return restart, nil
 }
 
 // settingChanges lists each setting that differs, as key, from and to, in the
@@ -129,6 +174,7 @@ func settingChanges(before, after *settings) []map[string]any {
 		if isSecretSetting(section, key) {
 			from, to = hiddenValue(from), hiddenValue(to)
 		}
+		from, to = hookNames(from), hookNames(to)
 		changes = append(changes, map[string]any{"key": name, "from": from, "to": to})
 	}
 	return changes

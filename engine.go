@@ -154,6 +154,7 @@ type engine struct {
 	removedAt  time.Time
 	removedFor *settings
 	mcp        *mcpServer
+	hooks      *hookRunner
 }
 
 // openEngine is newEngine with its loop started at once, as the tests use it.
@@ -180,7 +181,7 @@ func newEngine(s *settings) (*engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &engine{s: s, pending: s, model: newReportModel, lock: lock, workers: map[job]context.CancelFunc{}, reports: map[job]bool{}, sourceStates: map[string]sourceState{}, wake: make(chan struct{}, 1), done: make(chan struct{}), stop: make(chan struct{}), mode: "run-now", opened: time.Now(), mcp: newMCPServer()}
+	e := &engine{s: s, pending: s, model: newReportModel, lock: lock, workers: map[job]context.CancelFunc{}, reports: map[job]bool{}, sourceStates: map[string]sourceState{}, wake: make(chan struct{}, 1), done: make(chan struct{}), stop: make(chan struct{}), mode: "run-now", opened: time.Now(), mcp: newMCPServer(), hooks: newHookRunner()}
 	if err = e.reopenSources(s); err != nil {
 		lock.Close()
 		return nil, err
@@ -207,6 +208,8 @@ func (e *engine) startLoop() {
 	e.looping = true
 	e.mu.Unlock()
 	go e.loop()
+	cursor := events.feed.cursor()
+	e.tasks.Go(func() { e.followHooks(cursor) })
 }
 
 // lockFile takes an exclusive advisory lock, held until the file is closed.

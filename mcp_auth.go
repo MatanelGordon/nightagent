@@ -176,5 +176,5 @@ func validateMCP(s *settings) error {
 	if s.str("mcp", "read_token_sha256") != "" && s.str("mcp", "read_token_sha256") == s.str("mcp", "write_token_sha256") {
 		return errors.New("mcp.write_token_sha256 must be another token than mcp.read_token_sha256")
 	}
-	return nil
+	return validateHooks(s.hooks())
 }

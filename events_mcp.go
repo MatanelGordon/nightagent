@@ -27,4 +27,26 @@ var (
 			field("status?", "The HTTP status of the model server, if it answered with an error"),
 			field("duration_ms", "How long it took"),
 		}})
+	hookDelivered = define(eventDef{Name: "hook.delivered", Level: "info",
+		Meaning: "A hook of Settings › Connect an AI was told of an event: its command ended well, or its address answered with a 2xx status",
+		Fields: []fieldDef{
+			field("hook", "The ID of the hook"),
+			field("type", "command or webhook"),
+			field("for", "The event, by its MCP name such as step_finished"),
+			field("test?", "true for a test from the page"),
+			field("status?", "The HTTP status of the address"),
+			field("duration_ms", "How long it took"),
+		}})
+	hookFailed = define(eventDef{Name: "hook.failed", Level: "warn",
+		Meaning: "A hook could not be told of an event. There is no second try. Never the command or the address",
+		Hint:    "Use Test on Settings › Connect an AI. A command needs its full path and mcp.hook_commands.",
+		Fields: []fieldDef{
+			field("hook", "The ID of the hook"),
+			field("type", "command or webhook"),
+			field("for", "The event, by its MCP name such as step_finished"),
+			field("test?", "true for a test from the page"),
+			field("kind", "timeout, unreachable, http_status, exit_status, not_started, commands_off, bad_argument or rate_limit"),
+			field("status?", "The HTTP status of the address"),
+			field("duration_ms", "How long it took"),
+		}})
 )

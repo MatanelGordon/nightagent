@@ -96,6 +96,8 @@ func assistRefusal(s *settings, key string) string {
 		return "The assistant does not change its own instructions."
 	case key == "recurring.scripts_enabled":
 		return "Only the configuration file or the environment can change it."
+	case section == "mcp":
+		return "It decides what other sessions and hooks may do. Change it on Settings, Connect an AI."
 	case section == "folders":
 		return "A folder path needs a restart. Change it by hand."
 	case section == "report":

@@ -368,7 +368,7 @@ var eventSections = []struct{ title, areas string }{
 	{"Reports, the model and the tests", "report model harness"},
 	{"The chat of the Logs page", "chat"},
 	{"Schedules", "schedule"},
-	{"MCP", "mcp"},
+	{"MCP and hooks", "mcp hook"},
 	{"The log itself", "log"},
 }
 

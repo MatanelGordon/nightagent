@@ -141,7 +141,7 @@ var eventTestAreas = map[string][]string{
 	"schedules": {"schedule"},
 	"sources":   {"source"},
 	"logs":      {"log"},
-	"mcp":       {"mcp"},
+	"mcp":       {"mcp", "hook"},
 }
 
 func eventTestArea(event string) string {
