@@ -17,7 +17,7 @@
       <p>{onVolume ? `To use ${volume?.host ? 'another folder' : 'a folder'} on the host, change the line` : 'To keep the Data folder on the host, add a volume'} in <span class="font-mono">docker-compose.yml</span> and run <code class="font-mono text-fg">docker compose up -d</code>:</p>
       <pre class="mt-1.5 overflow-x-auto rounded-ctl border border-line bg-ink-950 px-3 py-2 font-mono text-[12.5px] text-fg">volumes:
   - ./share:{volume?.path ?? data}</pre>
-      <p class="help mt-1.5">Copy the files over first. Give user 10001 write access to the folder.</p>
+      <p class="help mt-1.5">Stop NightAgent and copy the files over first. Give user 10001 write access to the folder.</p>
     {:else}<p>To use other storage, change the volume where the container is described.</p>{/if}
   </details>
 </div>

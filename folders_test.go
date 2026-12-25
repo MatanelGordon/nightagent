@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The tests decide themselves whether NightAgent is in a container, because
@@ -178,17 +180,68 @@ func TestFoldersReadOnly(t *testing.T) {
 
 // A share that does not answer gives its state in time, and holds up no other folder.
 func TestFoldersNoAnswer(t *testing.T) {
-	path := t.TempDir()
+	limit := folderCheckTime
+	t.Cleanup(func() { folderCheckTime = limit })
+	folderCheckTime = 50 * time.Millisecond
+	stuck, healthy := t.TempDir(), t.TempDir()
 	release, blocked := make(chan struct{}), make(chan struct{})
+	defer close(release)
 	go func() {
-		_ = folderChecks.answer(context.Background(), "check "+path, func() error { close(blocked); <-release; return nil })
+		_ = folderChecks.answer(context.Background(), "check "+stuck, func() error { close(blocked); <-release; return nil })
 	}()
 	<-blocked
+	found := make(chan map[string]folderFacts, 1)
+	go func() { found <- lookAtFolders(context.Background(), []string{stuck, healthy}) }()
+	select {
+	case facts := <-found:
+		if facts[stuck].state != folderNoAnswer || facts[healthy].state != folderReady {
+			t.Errorf("facts: %+v", facts)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the check waits for a share that does not answer")
+	}
+}
+
+// The rules of the settings resolve links, so they have a time limit too.
+func TestFolderRulesNoAnswer(t *testing.T) {
+	s := testSettings(t, nil)
+	release := make(chan struct{})
 	defer close(release)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if facts := lookAtFolders(ctx, []string{path})[path]; facts.state != folderNoAnswer {
-		t.Errorf("facts: %+v", facts)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	err := inRulesTime(ctx, s, func() error { <-release; return nil })
+	var issue *scheduleError
+	if !errors.As(err, &issue) || issue.Code != "no_answer" {
+		t.Errorf("rules that wait for a share: %v", err)
+	}
+}
+
+// An error stands at the folder that the draft changes, also when the cause is
+// a folder that stays, because only changed folders stop a save.
+func TestFoldersBlameTheChange(t *testing.T) {
+	outside := t.TempDir()
+	s := testSettings(t, func(c config) { c["folders"]["context"], c["folders"]["inbox"] = "shared", outside })
+	e := idleEngine(t, s)
+	share := s.path("share")
+	must(t, os.Symlink(filepath.Join(share, "elsewhere"), filepath.Join(share, "link")))
+	must(t, os.Mkdir(filepath.Join(share, "elsewhere"), 0750))
+	for _, c := range []struct{ name, key, value, text string }{
+		{"below the shared context", "results", "shared/out", "apart from the folder of Shared context"},
+		{"the shared context around another", "context", ".", "itself"},
+		{"the Data folder on the inbox", "share", outside, "Inbox uses this folder itself"},
+		{"history inside the history in use", "archive", "archive/old", "inside the History folder in use"},
+		{"history through a link", "archive", "link", "is a link"},
+		{"the shared context through a link", "context", "link", "is a link"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			report := folderNamed(t, checkDraft(t, e, map[string]string{c.key: c.value}), c.key)
+			if !strings.Contains(report.problem(), c.text) {
+				t.Errorf("%s = %q: %+v", c.key, c.value, report)
+			}
+			if code, body := saveFolders(t, e, map[string]any{c.key: c.value}); code != 400 {
+				t.Errorf("the save went through: %d %s", code, body)
+			}
+		})
 	}
 }
 

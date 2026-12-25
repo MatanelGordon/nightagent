@@ -17,7 +17,7 @@
   type Mode = 'in' | 'out' | 'off';
   const modeOf = (text: string): Mode => text === '' && folder.optional ? 'off' : isFullPath(text) || folder.key === 'share' ? 'out' : 'in';
   let mode = modeOf(value);
-  // Browse and Undo change the value from outside; typing keeps the kind of field that is open.
+  // Browse and Undo change the value from outside. Typing keeps the field that is open until it is left.
   let typed = value;
   $: if (value !== typed) { typed = value; mode = modeOf(value); }
   $: options = [
@@ -49,7 +49,7 @@
     <div class="mt-1 flex items-center gap-2">
       <div class="flex min-w-0 flex-1">
         {#if mode === 'in'}<span class="flex flex-none items-center rounded-l-ctl border border-r-0 border-line-strong bg-ink-800 px-2 font-mono text-[12px] text-faint" title={`${data}/`}>…/{lastName(data)}/</span>{/if}
-        <input bind:this={input} use:focus id={`folder-${folder.key}`} class={`input min-w-0 font-mono ${mode === 'in' ? 'rounded-l-none' : ''}`} value={typed} spellcheck="false" autocomplete="off" on:input={(event) => type(event.currentTarget.value)}>
+        <input bind:this={input} use:focus id={`folder-${folder.key}`} class={`input min-w-0 font-mono ${mode === 'in' ? 'rounded-l-none' : ''}`} value={typed} spellcheck="false" autocomplete="off" on:input={(event) => type(event.currentTarget.value)} on:change={() => mode = modeOf(typed)}>
       </div>
       <button type="button" class="btn flex-none" on:click={onbrowse}><Icon name="folder" />Browse</button>
     </div>

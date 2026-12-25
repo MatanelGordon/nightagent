@@ -40,10 +40,12 @@ const (
 	folderOff       = "off"        // no path, so the folder is not used
 	folderOffVolume = "off_volume" // in a container, but lost with it
 
-	folderCheckTime  = 2 * time.Second
 	folderCheckNames = 1000
 	folderSlow       = 500 * time.Millisecond
 )
+
+// folderCheckTime is how long one look at a folder may take. Tests shorten it.
+var folderCheckTime = 2 * time.Second
 
 // folderIssue is one sentence about a folder. An error stops a save that
 // changes the folder; a warning does not.
@@ -104,6 +106,7 @@ func folderPath(s *settings, key string) string {
 type folderFacts struct {
 	path      string
 	real      string // with links resolved
+	link      bool   // the path itself is a link, not a folder above it
 	state     string
 	entries   int
 	more      bool
@@ -117,6 +120,9 @@ type folderFacts struct {
 func lookAtFolder(path string) folderFacts {
 	started := time.Now()
 	facts := folderFacts{path: path, real: resolvedFolder(path)}
+	if own, err := os.Lstat(path); err == nil {
+		facts.link = own.Mode()&fs.ModeSymlink != 0
+	}
 	info, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -216,7 +222,7 @@ func lookAtFolders(ctx context.Context, paths []string) map[string]folderFacts {
 // the changes are compared with, and running are those in use.
 func checkFolders(ctx context.Context, s, before, running *settings) foldersView {
 	paths := []string{}
-	for _, item := range []*settings{s, before} {
+	for _, item := range []*settings{s, before, running} {
 		for _, key := range checkedFolders {
 			if path := folderPath(item, key); path != "" && !slices.Contains(paths, path) {
 				paths = append(paths, path)
@@ -249,11 +255,16 @@ func checkFolders(ctx context.Context, s, before, running *settings) foldersView
 				report.State, report.Entries, report.MoreEntries, report.CanCreate = folderDenied, 0, false, false
 				report.Issues = append(report.Issues, folderIssue{"error", "This folder holds keys for NightAgent. Choose another folder."})
 			} else {
-				// A folder inside a Data folder that is not on a volume says nothing new.
-				if c := view.Container; c != nil && !c.onVolume(found.real) && (key == "share" || !contains(data.real, found.real)) {
+				// A folder inside a Data folder that is not on a volume says nothing
+				// new, unless this save chooses it.
+				chosen := key == "share" || s.str("folders", key) != before.str("folders", key)
+				if c := view.Container; c != nil && !c.onVolume(found.real) && (chosen || !contains(data.real, found.real)) {
 					report.State, report.CanCreate = folderOffVolume, false
 				}
 				report.Issues = append(pathIssues(key, found, report, view), overlapIssues(s, key, facts)...)
+				if used := folderPath(running, "archive"); key == "archive" && path != used && facts[used].real != found.real && contains(facts[used].real, found.real) {
+					report.Issues = append(report.Issues, folderIssue{"error", fmt.Sprintf("It is inside the History folder in use, %s, and NightAgent copies that one here. Choose a folder outside it.", used)})
+				}
 			}
 		}
 		view.Folders = append(view.Folders, report)
@@ -273,6 +284,9 @@ func checkFolders(ctx context.Context, s, before, running *settings) foldersView
 
 // mustWrite are the folders that no run works without.
 var mustWrite = []string{"inbox", "results", "responses", "archive"}
+
+// noLink are the folders that are opened only when they are not a link.
+var noLink = []string{"context", "archive"}
 
 // pathIssues says what is wrong with the path of one folder by itself.
 func pathIssues(key string, found folderFacts, report folderReport, view foldersView) []folderIssue {
@@ -302,20 +316,30 @@ func pathIssues(key string, found folderFacts, report folderReport, view folders
 			add("error", "%s does not exist, and NightAgent cannot create it there. Create it yourself and give %s write access.", found.path, view.Account)
 		}
 	}
+	if found.link && slices.Contains(noLink, key) && (found.state == folderReady || found.state == folderReadOnly) {
+		add("error", "%s is a link, which NightAgent does not follow here. Choose the folder itself: %s.", found.path, found.real)
+	}
 	if report.Network != "" && found.took > folderSlow {
 		add("warning", "This network share (%s) took %.1f s to answer. Every run waits for it.", report.Network, found.took.Seconds())
 	}
 	return issues
 }
 
+const keepApart = " Keep them apart."
+
 // overlapIssues says which other folders are the same as this one, inside it
 // or around it. Only the Data folder may hold others.
 func overlapIssues(s *settings, key string, facts map[string]folderFacts) []folderIssue {
 	var issues []folderIssue
+	own := facts[folderPath(s, key)]
 	if key == "share" {
+		for _, other := range checkedFolders[1:] {
+			if path := folderPath(s, other); filepath.IsAbs(s.str("folders", other)) && facts[path].real == own.real {
+				issues = append(issues, folderIssue{"error", folderNames[other] + " uses this folder itself. Choose a folder that is around it, or another one."})
+			}
+		}
 		return issues
 	}
-	own := facts[folderPath(s, key)]
 	if own.real == facts[folderPath(s, "share")].real {
 		return append(issues, folderIssue{"error", "This is the Data folder itself. Choose a folder of its own for " + folderNames[key] + "."})
 	}
@@ -328,35 +352,42 @@ func overlapIssues(s *settings, key string, facts map[string]folderFacts) []fold
 		case real == own.real:
 			issues = append(issues, folderIssue{"error", fmt.Sprintf("%s uses this folder too. Each needs its own.", folderNames[other])})
 		case contains(real, own.real):
-			issues = append(issues, folderIssue{"warning", fmt.Sprintf("It is inside the folder of %s, %s. Keep them apart.", folderNames[other], path)})
+			issues = append(issues, folderIssue{"warning", fmt.Sprintf("It is inside the folder of %s, %s."+keepApart, folderNames[other], path)})
 		case contains(own.real, real):
-			issues = append(issues, folderIssue{"warning", fmt.Sprintf("The folder of %s, %s, is inside it. Keep them apart.", folderNames[other], path)})
+			issues = append(issues, folderIssue{"warning", fmt.Sprintf("The folder of %s, %s, is inside it."+keepApart, folderNames[other], path)})
 		}
 	}
 	return issues
 }
 
-var folderRule = regexp.MustCompile(`^folders\.([a-z]+) (must be separate from .*)$`)
+var folderRule = regexp.MustCompile(`^folders\.([a-z]+) must be separate from folders\.([a-z]+)$`)
 
-// refuse adds what the rules of the settings say about the draft. A rule about
-// a folder is an error of that folder.
+// refuse adds what the rules of the settings say about the draft. The rule that
+// two folders are apart is an error of the one that the draft changes, because
+// only that one can stop the save.
 func (view *foldersView) refuse(err error) {
 	if err == nil {
 		return
 	}
-	if rule := folderRule.FindStringSubmatch(err.Error()); rule != nil {
-		for i := range view.Folders {
-			report := &view.Folders[i]
-			if report.Key != rule[1] {
-				continue
-			}
-			if report.problem() == "" {
-				report.Issues = append(report.Issues, folderIssue{Level: "error", Text: "It " + rule[2] + "."})
-			}
-			return
+	rule := folderRule.FindStringSubmatch(err.Error())
+	if rule == nil {
+		view.Problem = err.Error()
+		return
+	}
+	at, other := rule[1], rule[2]
+	if !view.changes(at) && view.changes(other) {
+		at, other = other, at
+	}
+	for i := range view.Folders {
+		if report := &view.Folders[i]; report.Key == at && report.problem() == "" {
+			apart := slices.DeleteFunc(report.Issues, func(issue folderIssue) bool { return strings.HasSuffix(issue.Text, keepApart) })
+			report.Issues = append(apart, folderIssue{"error", fmt.Sprintf("It must be apart from the folder of %s: neither inside it nor around it.", folderNames[other])})
 		}
 	}
-	view.Problem = err.Error()
+}
+
+func (view *foldersView) changes(key string) bool {
+	return slices.ContainsFunc(view.Changes, func(change folderChange) bool { return change.Key == key })
 }
 
 func (r folderReport) problem() string {

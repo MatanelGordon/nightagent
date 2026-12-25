@@ -95,9 +95,10 @@ The image's default configuration already runs every prompt through `nightagent-
       - ./share:/share
 ```
 
-1. Copy the files first: `docker compose cp nightagent:/share ./share`.
-2. Give the container's user write access: `sudo chown -R 10001:10001 share`.
-3. Change the line and run `docker compose up -d`.
+1. Stop NightAgent, so that no run or queue changes during the copy: `docker compose stop nightagent`.
+2. Copy the files into a new, empty folder: `mkdir share && docker compose cp nightagent:/share/. ./share`.
+3. Give the container's user write access: `sudo chown -R 10001:10001 share`.
+4. Change the line and run `docker compose up -d`.
 
 The folders inside `/share` can be renamed on the page. A folder outside the volumes is refused, because it is lost when the container is made again. To put one on other storage, such as history on a larger disk, mount that storage as one more volume. The page then offers it.
 

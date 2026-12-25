@@ -683,7 +683,7 @@ What to do: Fix or remove the file and restart NightAgent; until then nothing st
 
 **warn**. folders.archive changed, but not all prompt copies of earlier runs could be copied to the new folder. The next start tries again.
 
-What to do: The copies are safe in the old folder. Check that both folders can be read and written and that there is free space, then restart NightAgent.
+What to do: The copies are safe in the old folder. Check that its disk is mounted, that both folders can be read and written and that there is free space, then restart NightAgent.
 
 | Field | Meaning |
 |---|---|

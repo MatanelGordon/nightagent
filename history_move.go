@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -25,87 +26,138 @@ var (
 		Fields:  []fieldDef{field("from", "The folder before"), field("to", "The folder now"), field("runs", "The runs copied")}})
 	historyCopyFailed = define(eventDef{Name: "history.copy_failed", Level: "warn",
 		Meaning: "folders.archive changed, but not all prompt copies of earlier runs could be copied to the new folder. The next start tries again",
-		Hint:    "The copies are safe in the old folder. Check that both folders can be read and written and that there is free space, then restart NightAgent.",
+		Hint:    "The copies are safe in the old folder. Check that its disk is mounted, that both folders can be read and written and that there is free space, then restart NightAgent.",
 		Fields:  []fieldDef{field("from", "The folder before"), field("to", "The folder now"), field("runs", "The runs copied before the problem")}})
 )
 
 // bringHistory runs before the loop and the server start, so nothing else uses
 // the archive.
 func (e *engine) bringHistory() {
-	marker := filepath.Join(e.s.folder("results"), historyFolderFile)
 	now := folderPath(e.s, "archive")
-	b, err := os.ReadFile(marker)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		e.historyNotCopied(marker, now, 0, err)
+	before, err := readHistoryMarker(e.s)
+	if err != nil {
+		e.historyMarkerFailed(err)
 		return
 	}
-	var left []string
-	for _, from := range strings.Split(string(b), "\n") {
-		if from == "" || from == now || slices.Contains(left, from) {
+	var left, without []string
+	for _, from := range before {
+		if from == now {
 			continue
 		}
-		copied, err := e.copyHistory(from, now)
-		if err != nil {
-			e.historyNotCopied(from, now, copied, err)
+		copied, found, err := e.copyHistory(from, now)
+		switch {
+		case err != nil:
+			e.historyNotCopied(from, copied, err)
 			left = append(left, from)
-		} else if copied > 0 {
+		case !found:
+			without = append(without, from)
+		case copied > 0:
 			events.emit(historyCopied, where{}, fmt.Sprintf("The prompt copies of %d runs were copied from %s to %s", copied, from, now), fields{"from": from, "to": now, "runs": copied})
 		}
 	}
-	wanted := strings.Join(append(left, now), "\n") + "\n"
-	if wanted == string(b) {
-		return
+	// The mount point of a disk that is away looks like an empty folder.
+	if missing := e.historyMissing(now); missing > 0 {
+		for _, from := range without {
+			e.historyNotCopied(from, 0, fmt.Errorf("it holds no prompt copies, and those of %d runs are missing", missing))
+			left = append(left, from)
+		}
 	}
-	if err = atomic(marker, []byte(wanted), 0600); err != nil {
-		e.historyNotCopied(marker, now, 0, savedError(marker, err))
+	if err = writeHistoryMarker(e.s, before, left); err != nil {
+		e.historyMarkerFailed(err)
 	}
 }
 
-func (e *engine) historyNotCopied(from, to string, copied int, err error) {
-	events.emit(historyCopyFailed, where{}, fmt.Sprintf("Some prompt copies are still only in %s, so History does not show them", from), fields{"from": from, "to": to, "runs": copied, "err": err})
+func historyMarker(s *settings) string { return filepath.Join(s.folder("results"), historyFolderFile) }
+
+func readHistoryMarker(s *settings) ([]string, error) {
+	b, err := os.ReadFile(historyMarker(s))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return strings.FieldsFunc(string(b), func(r rune) bool { return r == '\n' }), err
 }
 
-// copyHistory copies each run that history keeps and that to does not have yet.
-func (e *engine) copyHistory(from, to string) (copied int, err error) {
-	var wanted []string
-	for _, r := range e.runs {
-		if _, err = os.Lstat(filepath.Join(to, r.ID)); r.Archive == nil && errors.Is(err, fs.ErrNotExist) {
-			wanted = append(wanted, r.ID)
-		}
+// writeHistoryMarker names the folders with copies to fetch and the one in use,
+// unless before, what the marker says now, is the same.
+func writeHistoryMarker(s *settings, before, left []string) error {
+	now := folderPath(s, "archive")
+	wanted := append(slices.DeleteFunc(slices.Clone(left), func(path string) bool { return path == now }), now)
+	if slices.Equal(wanted, before) {
+		return nil
 	}
-	if len(wanted) == 0 {
-		return 0, nil
-	}
-	if _, err = os.Stat(from); err != nil { // Such as a disk that is not mounted.
-		return 0, err
-	}
-	for _, id := range wanted {
-		err = copyHistoryRun(filepath.Join(from, id), filepath.Join(to, id))
-		if errors.Is(err, errNotKept) {
-			continue
-		}
-		if err != nil {
-			return copied, err
-		}
-		copied++
-	}
-	return copied, nil
+	path := historyMarker(s)
+	return savedError(path, atomic(path, []byte(strings.Join(wanted, "\n")+"\n"), 0600))
 }
 
-var errNotKept = errors.New("the old folder has no copies of this run")
-
-// copyHistoryRun copies one run under a name that a later start removes, and
-// gives it its own name once every file is on the disk.
-func copyHistoryRun(from, to string) error {
-	if _, err := os.Lstat(from); errors.Is(err, fs.ErrNotExist) {
-		return errNotKept
-	}
-	tmp, err := os.MkdirTemp(filepath.Dir(to), ".snapshot-*")
+// recordHistoryFolder makes sure that the marker names the folder that a new run
+// writes its copies to. A later change of folders.archive finds them by it.
+func recordHistoryFolder(s *settings) error {
+	before, err := readHistoryMarker(s)
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
-	var folders []string
+	return writeHistoryMarker(s, before, before)
+}
+
+func (e *engine) historyNotCopied(from string, copied int, err error) {
+	events.emit(historyCopyFailed, where{}, fmt.Sprintf("Some prompt copies are still only in %s, so History does not show them", from), fields{"from": from, "to": folderPath(e.s, "archive"), "runs": copied, "err": err})
+}
+
+func (e *engine) historyMarkerFailed(err error) {
+	from := historyMarker(e.s)
+	events.emit(historyCopyFailed, where{}, fmt.Sprintf("%s, which names the earlier History folders, could not be read or written. No run starts until it can", from), fields{"from": from, "to": folderPath(e.s, "archive"), "runs": 0, "err": err})
+}
+
+// historyMissing counts the runs that history keeps and whose copies are not all
+// in root.
+func (e *engine) historyMissing(root string) (runs int) {
+	for _, r := range e.runs {
+		if r.Archive == nil && slices.ContainsFunc(r.Steps, func(p *step) bool {
+			_, err := os.Lstat(filepath.Join(root, r.ID, p.Name))
+			return err != nil
+		}) {
+			runs++
+		}
+	}
+	return runs
+}
+
+// copyHistory copies what from has of the runs that history keeps and to does
+// not have yet. It goes on after a problem with one run and returns the first.
+// found says whether from has any of these runs.
+func (e *engine) copyHistory(from, to string) (copied int, found bool, err error) {
+	switch real, target := resolvedFolder(from), resolvedFolder(to); {
+	case real == target:
+		return 0, true, nil
+	case contains(real, target): // The copy would copy itself.
+		return 0, true, fmt.Errorf("%s is inside it", to)
+	}
+	for _, r := range e.runs {
+		if r.Archive != nil {
+			continue
+		}
+		source := filepath.Join(from, r.ID)
+		if _, statErr := os.Lstat(source); errors.Is(statErr, fs.ErrNotExist) {
+			continue
+		}
+		found = true
+		files, runErr := copyHistoryRun(source, filepath.Join(to, r.ID))
+		if files > 0 && runErr == nil {
+			copied++
+		}
+		err = cmp.Or(err, runErr)
+	}
+	if found && err == nil {
+		err = syncRunFolder(to)
+	}
+	return copied, found, err
+}
+
+// copyHistoryRun copies the files of one run that to does not have, so it also
+// completes a copy that was cut short or made by hand. The files of a prompt
+// come before the prompt, which History shows as soon as it is there.
+func copyHistoryRun(from, to string) (copied int, err error) {
+	var folders, files []string
 	err = filepath.WalkDir(from, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -114,49 +166,89 @@ func copyHistoryRun(from, to string) error {
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(tmp, rel)
-		switch {
+		switch { // History shows no links or devices.
 		case entry.IsDir():
-			folders = append(folders, target)
-			return os.MkdirAll(target, 0750)
+			folders = append(folders, rel)
 		case entry.Type().IsRegular():
-			return copyHistoryFile(path, target)
+			files = append(files, rel)
 		}
-		return nil // History shows no links or devices.
+		return nil
 	})
 	if err != nil {
-		return err
+		return 0, err
 	}
-	slices.Reverse(folders)
-	for _, folder := range folders {
-		if err = syncRunFolder(folder); err != nil {
-			return err
+	for _, rel := range folders {
+		if err = os.MkdirAll(filepath.Join(to, rel), 0750); err != nil {
+			return 0, err
 		}
 	}
-	if err = os.Rename(tmp, to); err != nil {
-		return err
+	tmp, err := os.MkdirTemp(filepath.Dir(to), ".snapshot-*") // A later sweep removes it after a crash.
+	if err != nil {
+		return 0, err
 	}
-	return syncRunFolder(filepath.Dir(to))
+	defer os.RemoveAll(tmp)
+	ownFiles := func(rel string) int {
+		if strings.HasPrefix(rel, ".files"+string(filepath.Separator)) {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(files, func(a, b string) int { return ownFiles(a) - ownFiles(b) })
+	for _, rel := range files {
+		made, err := copyHistoryFile(filepath.Join(from, rel), filepath.Join(to, rel), filepath.Join(tmp, "copy"))
+		if err != nil {
+			return copied, err
+		}
+		if made {
+			copied++
+		}
+	}
+	slices.Reverse(folders)
+	for _, rel := range folders { // Also when nothing was missing: an earlier start can have failed here.
+		if err = syncRunFolder(filepath.Join(to, rel)); err != nil {
+			return copied, err
+		}
+	}
+	return copied, nil
 }
 
-func copyHistoryFile(from, to string) (err error) {
+// copyHistoryFile copies a file that is not there yet. It is written as tmp and
+// gets its name once it is on the disk.
+func copyHistoryFile(from, to, tmp string) (made bool, err error) {
 	source, err := os.Open(from)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer source.Close()
 	info, err := source.Stat()
 	if err != nil {
-		return err
+		return false, err
 	}
-	target, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, info.Mode().Perm())
+	there, err := os.Lstat(to)
+	if err == nil {
+		if !there.Mode().IsRegular() || there.Size() != info.Size() {
+			return false, fmt.Errorf("%s and %s differ. Remove the wrong one", from, to)
+		}
+		return false, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	if err = writeHistoryFile(source, info, tmp); err != nil {
+		return false, err
+	}
+	return true, os.Rename(tmp, to)
+}
+
+func writeHistoryFile(source io.Reader, info fs.FileInfo, path string) (err error) {
+	target, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, info.Mode().Perm())
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, target.Close()) }()
 	size, err := io.Copy(target, source)
 	if err == nil && size != info.Size() {
-		err = fmt.Errorf("copy %s: %d of %d bytes", from, size, info.Size())
+		err = fmt.Errorf("copy %s: %d of %d bytes", info.Name(), size, info.Size())
 	}
 	if err == nil {
 		err = target.Sync()

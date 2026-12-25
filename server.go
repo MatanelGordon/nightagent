@@ -257,8 +257,12 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		e.fsAPI(w, r, parts[1:])
 		return
 	}
-	if len(parts) == 1 && parts[0] == "settings" && r.Method == "PUT" && !e.settleFolders(w, r) {
-		return
+	if len(parts) == 1 && parts[0] == "settings" && r.Method == "PUT" {
+		done, ok := e.settleFolders(w, r)
+		defer done()
+		if !ok {
+			return
+		}
 	}
 	if len(parts) >= 3 && parts[0] == "prompts" && parts[2] == "files" {
 		e.filesAPI(w, r, "prompt", parts[1:])

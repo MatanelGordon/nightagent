@@ -24,3 +24,19 @@ func TestHistoryStorage(t *testing.T) {
 		t.Errorf("storage: %d %s", response.Code, response.Body)
 	}
 }
+
+// What cannot be read is not left out silently.
+func TestHistoryStorageUnreadable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	s := testSettings(t, nil)
+	e := idleEngine(t, s)
+	run := filepath.Join(s.folder("archive"), finishedHistoryRun(t, e, time.Now(), "manual", historyInboxPrompt(s, "010-a.md", "one")))
+	must(t, os.Chmod(run, 0))
+	t.Cleanup(func() { _ = os.Chmod(run, 0700) })
+	response, answer := historyCall(t, e, "GET", "/api/history/storage", "")
+	if response.Code != 200 || answer["partial"] != true {
+		t.Errorf("storage: %d %s", response.Code, response.Body)
+	}
+}

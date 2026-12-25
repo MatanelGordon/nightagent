@@ -58,11 +58,12 @@ export function storedValue(key: FolderKey, path: string, data: string) {
   return key !== 'share' && path.startsWith(root) ? path.slice(root.length) : path;
 }
 
-export function changeNotes(change: FolderChange): string[] {
+// History moves with its folder only while the Results folder, which lists the runs, stays.
+export function changeNotes(change: FolderChange, resultsMove = false): string[] {
   const notes = change.creates ? ['Save creates the new folder.'] : [];
   if (!change.stays || change.key === 'share') return notes;
   const one = change.stays === 1 && !change.more_entries;
-  return [...notes, change.key === 'archive'
+  return [...notes, change.key === 'archive' && !resultsMove
     ? 'At the restart NightAgent copies the past prompts to the new folder. The old folder stays as it is.'
     : `${entries(change.stays, change.more_entries)} ${one ? 'stays' : 'stay'} in the old folder. NightAgent does not move ${one ? 'it' : 'them'}.`];
 }

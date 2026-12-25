@@ -11,7 +11,7 @@ const answer = (value: unknown, status = 200) => new Response(JSON.stringify(val
 function service(options: { environment?: Record<string, string>; snapshot?: string; byName?: boolean; extra?: Partial<Record<FolderKey, Partial<FolderReport>>>; view?: (view: FoldersView) => FoldersView } = {}) {
   const calls: Call[] = [];
   const values = { folders: { ...names, snapshot: options.snapshot ?? 'move', run_id_format: '2006-01-02_1504', schedule_by_name: options.byName ?? true } as Record<string, unknown>, files: { max_mb: 64, max_count: 1000 }, history: { keep_days: 7 } as Record<string, unknown>, budget: { max_retries: 3 } };
-  const state = { extra: options.extra ?? {}, refuse: '', dirs: undefined as undefined | ((path: string) => Response) };
+  const state = { extra: options.extra ?? {}, refuse: '', check: undefined as undefined | (() => Promise<Response> | Response | undefined), dirs: undefined as undefined | ((path: string) => Response) };
   const view = (draft: Partial<Record<FolderKey, string>> = {}) => (options.view ?? ((same) => same))(foldersView(draft, state.extra));
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input)), path = url.pathname.replace(/^.*\/api\//, ''), method = init?.method ?? 'GET';
@@ -24,7 +24,7 @@ function service(options: { environment?: Record<string, string>; snapshot?: str
     }
     if (path === 'settings') return answer({ values, environment: options.environment ?? {}, harness_presets: [] });
     if (path === 'folders') return answer(view());
-    if (path === 'folders/check') return answer(view(body.folders));
+    if (path === 'folders/check') return (await state.check?.()) ?? answer(view(body.folders));
     if (path === 'history/storage') return answer({ path: `${data}/history`, keep_days: 7, runs: 12, prompts: 42, bytes: 1_363_149 });
     if (path === 'fs/dirs' && method === 'POST') return answer({ path: body.path }, 201);
     if (path === 'fs/dirs') return state.dirs?.(url.searchParams.get('path') ?? '') ?? answer(browseView(url.searchParams.get('path') || data, ['inbox', 'team']));
@@ -43,7 +43,10 @@ const plan = () => screen.findByRole('region', { name: 'What Save does' });
 const save = () => within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' });
 
 // Without a hashchange event, which would arrive later and go back to the first section.
-beforeEach(() => { window.history.replaceState(null, '', '#settings'); });
+beforeEach(() => {
+  window.history.replaceState(null, '', '#settings');
+  Element.prototype.scrollIntoView = vi.fn();
+});
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('Settings › Folders & history', () => {
@@ -83,9 +86,84 @@ describe('Settings › Folders & history', () => {
     await openFolders();
     await fireEvent.click(within(row('logs')).getByRole('button', { name: /^Change/ }));
     await fireEvent.input(within(row('logs')).getByLabelText('Folder name'), { target: { value: 'other' } });
+    await waitFor(() => expect(row('logs')).toHaveTextContent(`${data}/other`));
+    expect(await plan()).toHaveTextContent(`${data}/other`);
     await fireEvent.click(within(row('logs')).getByRole('button', { name: 'Undo this change' }));
     expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'What Save does' })).toBeNull();
+    expect(within(row('logs')).getByLabelText('Folder name')).toHaveValue('logs');
     await waitFor(() => expect(row('logs')).toHaveTextContent(`${data}/logs`));
+  });
+
+  it('saves only a draft that was checked, and goes on checking behind another section', async () => {
+    const { state } = service();
+    await openFolders();
+    let release = () => undefined as void;
+    state.check = () => new Promise((resolve) => { release = () => resolve(undefined as unknown as Response); });
+    await fireEvent.click(within(row('inbox')).getByRole('button', { name: 'Change Inbox' }));
+    await fireEvent.input(within(row('inbox')).getByLabelText('Folder name'), { target: { value: 'todo' } });
+    expect(save()).toBeDisabled();
+    await fireEvent.click(screen.getByRole('tab', { name: 'Budget & retries' }));
+    expect(save()).toBeDisabled();
+    await fireEvent.click(screen.getByRole('button', { name: 'What Save does' }));
+    expect(screen.queryByRole('region', { name: 'What Save does' })).toBeNull();
+    await waitFor(() => { release(); expect(save()).toBeEnabled(); });
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'What Save does' })).toHaveFocus());
+    await fireEvent.click(screen.getByRole('tab', { name: 'Budget & retries' }));
+    await fireEvent.click(save());
+    await screen.findByText('Settings saved.');
+    await fireEvent.input(document.querySelector('[data-key="budget.max_retries"]')!, { target: { value: '4' } });
+    expect(save()).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'What Save does' })).toBeNull();
+  });
+
+  it('keeps Save off when a check fails, and tries again', async () => {
+    const { state } = service();
+    await openFolders();
+    await fireEvent.click(within(row('inbox')).getByRole('button', { name: 'Change Inbox' }));
+    await fireEvent.input(within(row('inbox')).getByLabelText('Folder name'), { target: { value: 'todo' } });
+    await plan();
+    state.check = () => answer({ error: 'The service is busy.' }, 503);
+    await fireEvent.input(within(row('inbox')).getByLabelText('Folder name'), { target: { value: 'later' } });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The folders could not be checked. The service is busy.');
+    expect(save()).toBeDisabled();
+    expect(screen.queryByRole('region', { name: 'What Save does' })).toBeNull();
+    state.check = undefined;
+    await fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(async () => expect(await plan()).toHaveTextContent(`${data}/later`));
+    expect(save()).toBeEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps what is typed for the Data folder, and follows the kind of path that was typed', async () => {
+    service();
+    await openFolders();
+    await fireEvent.click(within(row('share')).getByRole('button', { name: 'Change Data folder' }));
+    const share = within(row('share')).getByLabelText('Full path');
+    await fireEvent.input(share, { target: { value: 'other' } });
+    await waitFor(() => expect(row('share')).toHaveTextContent('/opt/nightagent/config/other'));
+    expect(share).toHaveValue('other');
+    await fireEvent.click(within(row('share')).getByRole('button', { name: 'Undo this change' }));
+    expect(share).toHaveValue(data);
+    await fireEvent.click(within(row('inbox')).getByRole('button', { name: 'Change Inbox' }));
+    await fireEvent.click(within(row('inbox')).getByRole('button', { name: 'Somewhere else' }));
+    const path = within(row('inbox')).getByLabelText('Full path');
+    await fireEvent.input(path, { target: { value: 'todo' } });
+    await fireEvent.change(path);
+    expect(within(row('inbox')).getByLabelText('Folder name')).toHaveValue('todo');
+  });
+
+  it('does not promise that history follows when the Results folder moves too', async () => {
+    service();
+    await openFolders();
+    for (const [key, name, value] of [['results', 'Results', 'out'], ['archive', 'History folder', 'past']]) {
+      await fireEvent.click(within(row(key)).getByRole('button', { name: `Change ${name}` }));
+      await fireEvent.input(within(row(key)).getByLabelText('Folder name'), { target: { value } });
+    }
+    await waitFor(async () => expect(await plan()).toHaveTextContent(`${data}/past`));
+    expect(await plan()).toHaveTextContent('Runs, the queue and the list of past prompts stay in the old Results folder and no longer show here.');
+    expect(await plan()).not.toHaveTextContent('copies the past prompts');
   });
 
   it('turns Save off while a changed folder has an error, also from another section', async () => {
@@ -238,7 +316,7 @@ describe('Settings › Folders & history', () => {
   it('says when the inbox choice has no effect, and turns the shared context off', async () => {
     service({ byName: false });
     await openFolders();
-    expect(screen.getByText(/^Has no effect now/)).toBeInTheDocument();
+    expect(screen.getByText(/^The inbox does not use this now/)).toBeInTheDocument();
     await fireEvent.click(within(row('context')).getByRole('button', { name: 'Change Shared context' }));
     await fireEvent.click(within(row('context')).getByRole('button', { name: 'Not used' }));
     await waitFor(() => expect(row('context')).toHaveTextContent('No folder'));

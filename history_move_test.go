@@ -2,8 +2,10 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -121,17 +123,152 @@ func TestHistoryCopyIsTriedAgain(t *testing.T) {
 	}
 }
 
-// A copy that stops halfway leaves no run that looks complete.
-func TestHistoryCopyStopsHalfway(t *testing.T) {
-	e, _ := movedHistory(t, 1)
-	sync := syncRunFolder
-	t.Cleanup(func() { syncRunFolder = sync })
-	syncRunFolder = func(string) error { return errors.New("disk full") }
+// A run that was copied in part, by hand or by a start that was cut short, is
+// completed. What is in the new folder already stays.
+func TestHistoryCopyIsCompleted(t *testing.T) {
+	s := testSettings(t, nil)
+	e := idleEngine(t, s)
+	id := finishedHistoryRun(t, e, time.Now(), "manual", historyInboxPrompt(s, "010-a.md", "one"), historyInboxPrompt(s, "020-b.md", "two"))
+	useArchive(t, e, "history")
+	must(t, os.MkdirAll(filepath.Join(e.s.folder("archive"), id), 0750))
+	write(t, filepath.Join(e.s.folder("archive"), id, "010-a.md"), "ONE")
 	e.bringHistory()
-	entries, err := os.ReadDir(e.s.folder("archive"))
+	if a, b := string(archiveBytes(t, e.s, id, "010-a.md")), string(archiveBytes(t, e.s, id, "020-b.md")); a != "ONE" || b != "two" {
+		t.Errorf("copies: %q %q", a, b)
+	}
+	if got := historyFolders(t, e); len(got) != 1 {
+		t.Errorf("marker: %v", got)
+	}
+}
+
+// Whatever stands in the way of a copy, the old folder stays in the marker and
+// the next start tries again.
+func TestHistoryKeepsItsSource(t *testing.T) {
+	for name, c := range map[string]struct {
+		hinder, clear func(t *testing.T, now, old, id string)
+	}{
+		"the new folder cannot be read": {
+			hinder: func(t *testing.T, now, _, _ string) {
+				must(t, os.Remove(now))
+				must(t, os.Symlink(now, now))
+			},
+			clear: func(t *testing.T, now, _, _ string) { must(t, os.Remove(now)); must(t, os.Mkdir(now, 0750)) },
+		},
+		"a file has the name of the run": {
+			hinder: func(t *testing.T, now, _, id string) { write(t, filepath.Join(now, id), "x") },
+			clear:  func(t *testing.T, now, _, id string) { must(t, os.Remove(filepath.Join(now, id))) },
+		},
+		"a prompt was copied in part": {
+			hinder: func(t *testing.T, now, _, id string) {
+				must(t, os.Mkdir(filepath.Join(now, id), 0750))
+				write(t, filepath.Join(now, id, "010-a.md"), "pro")
+			},
+			clear: func(t *testing.T, now, _, id string) { must(t, os.Remove(filepath.Join(now, id, "010-a.md"))) },
+		},
+		"the disk of the old folder is away": {
+			hinder: func(t *testing.T, _, old, _ string) {
+				must(t, os.Rename(old, old+"-away"))
+				must(t, os.Mkdir(old, 0750))
+			},
+			clear: func(t *testing.T, _, old, _ string) { must(t, os.Remove(old)); must(t, os.Rename(old+"-away", old)) },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, old := movedHistory(t, 1)
+			now, id := e.s.folder("archive"), e.runs[0].ID
+			got := captureEvents(t)
+			c.hinder(t, now, old, id)
+			e.bringHistory()
+			if failed := got.named("history.copy_failed"); len(failed) != 1 || !is(failed[0], "from", old) {
+				t.Errorf("failed: %+v", failed)
+			}
+			if got := historyFolders(t, e); len(got) != 2 || got[0] != old {
+				t.Fatalf("marker after the problem: %v", got)
+			}
+			c.clear(t, now, old, id)
+			e.bringHistory()
+			if got := string(archiveBytes(t, e.s, id, "010-a.md")); got != "prompt" {
+				t.Errorf("copy: %q", got)
+			}
+			if got := historyFolders(t, e); len(got) != 1 || got[0] != now {
+				t.Errorf("marker at the end: %v", got)
+			}
+		})
+	}
+}
+
+// A copy counts only once its folders are on the disk, and the next start syncs
+// them again.
+func TestHistoryCopyIsSynced(t *testing.T) {
+	e, old := movedHistory(t, 1)
+	now, real := e.s.folder("archive"), syncRunFolder
+	t.Cleanup(func() { syncRunFolder = real })
+	failing := true
+	var synced []string
+	syncRunFolder = func(path string) error {
+		if failing && path == now {
+			return errors.New("input/output error")
+		}
+		synced = append(synced, path)
+		return real(path)
+	}
+	e.bringHistory()
+	if got := historyFolders(t, e); len(got) != 2 || got[0] != old {
+		t.Fatalf("marker after a failed sync: %v", got)
+	}
+	failing, synced = false, nil
+	e.bringHistory()
+	if !slices.Contains(synced, now) || !slices.Contains(synced, filepath.Join(now, e.runs[0].ID)) {
+		t.Errorf("synced: %v", synced)
+	}
+	if got := historyFolders(t, e); len(got) != 1 {
+		t.Errorf("marker: %v", got)
+	}
+}
+
+// A new folder inside the old one would copy itself.
+func TestHistoryInsideItself(t *testing.T) {
+	e, old := movedHistory(t, 1)
+	id := e.runs[0].ID
+	useArchive(t, e, filepath.Join("archive", id))
+	got := captureEvents(t)
+	e.bringHistory()
+	if failed := got.named("history.copy_failed"); len(failed) != 1 || !strings.Contains(fmt.Sprint(failed[0].Data["err"]), "is inside it") {
+		t.Errorf("failed: %+v", failed)
+	}
+	entries, err := os.ReadDir(filepath.Join(old, id))
 	must(t, err)
-	if len(entries) != 0 {
-		t.Errorf("after a failed copy: %v", entries)
+	if len(entries) != 1 {
+		t.Errorf("the old folder changed: %v", entries)
+	}
+	if got := historyFolders(t, e); len(got) != 2 || got[0] != old {
+		t.Errorf("marker: %v", got)
+	}
+}
+
+// No run writes its copies to a folder that the marker does not name, or a later
+// change of folders.archive would not find them.
+func TestHistoryFolderIsRecordedBeforeARun(t *testing.T) {
+	e, old := movedHistory(t, 1)
+	marker := filepath.Join(e.s.folder("results"), historyFolderFile)
+	must(t, os.Remove(marker))
+	must(t, os.Mkdir(marker, 0700))
+	e.bringHistory()
+	start := func() error {
+		_, err := e.writeRunWithToken("new", time.Now(), []prompt{historyInboxPrompt(e.s, "010-a.md", "new")}, nil, nil, "manual", "")
+		return err
+	}
+	if err := start(); err == nil {
+		t.Fatal("a run started")
+	}
+	if _, err := os.Stat(filepath.Join(e.s.folder("archive"), "new")); err == nil {
+		t.Error("the refused run left its copies")
+	}
+	must(t, os.Remove(marker))
+	write(t, marker, old+"\n")
+	must(t, start())
+	if got := historyFolders(t, e); len(got) != 2 || got[0] != old || got[1] != e.s.folder("archive") {
+		t.Errorf("marker: %v", got)
 	}
 }
 

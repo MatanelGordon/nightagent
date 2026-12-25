@@ -53,6 +53,15 @@ func TestContainerRuntime(t *testing.T) {
 	}
 }
 
+// volumesInTemp lets a volume be in the temporary folder of the tests, which is
+// below a system folder, whose volumes are left out.
+func volumesInTemp(t *testing.T) {
+	t.Helper()
+	systems := systemFolders
+	systemFolders = []string{"etc"}
+	t.Cleanup(func() { systemFolders = systems })
+}
+
 func TestFoldersInContainer(t *testing.T) {
 	s := testSettings(t, nil)
 	dir := filepath.Dir(s.file)
@@ -68,12 +77,7 @@ func TestFoldersInContainer(t *testing.T) {
 		mountPoint{Root: "/srv/extra", Path: extra, Type: "ext4"},
 		mountPoint{Root: "/srv/keys", Path: keys, Type: "ext4"},
 	)
-	// The temporary folder of the tests is below a system folder, whose volumes are left out.
-	if systemFolder(dir) {
-		systems := systemFolders
-		systemFolders = []string{"etc"}
-		t.Cleanup(func() { systemFolders = systems })
-	}
+	volumesInTemp(t)
 	e := idleEngine(t, s)
 	view := foldersCall(t, e, "GET", "/api/folders", "")
 	want := []containerVolume{{Path: share, Name: "nightagent_share"}, {Path: extra, Host: "/srv/extra"}}

@@ -29,6 +29,7 @@ describe('folder texts', () => {
     expect(changeNotes(change)).toEqual(['1 entry stays in the old folder. NightAgent does not move it.']);
     expect(changeNotes({ ...change, stays: 0, creates: true })).toEqual(['Save creates the new folder.']);
     expect(changeNotes({ ...change, key: 'archive' })[0]).toMatch(/copies the past prompts/);
+    expect(changeNotes({ ...change, key: 'archive' }, true)).toEqual(['1 entry stays in the old folder. NightAgent does not move it.']);
     expect(changeNotes({ ...change, key: 'share' })).toEqual([]);
   });
 });

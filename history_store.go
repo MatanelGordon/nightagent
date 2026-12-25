@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"net/http"
 	"os"
@@ -34,7 +35,8 @@ type historyUsage struct {
 	Runs    int   `json:"runs"`
 	Prompts int   `json:"prompts"`
 	Bytes   int64 `json:"bytes"`
-	// Partial says that counting took too long, so there is more.
+	// Partial says that there is more: counting took too long, or something
+	// could not be read.
 	Partial bool `json:"partial,omitempty"`
 }
 
@@ -51,7 +53,9 @@ func (h historyFolder) usage(ctx context.Context) (historyUsage, error) {
 			if path == h.root {
 				return err
 			}
-			return nil // Retention can remove a run while it is counted.
+			// Retention can remove a run while it is counted.
+			found.Partial = found.Partial || !errors.Is(err, fs.ErrNotExist)
+			return nil
 		}
 		rel, err := filepath.Rel(h.root, path)
 		if err != nil || rel == "." {
@@ -72,6 +76,7 @@ func (h historyFolder) usage(ctx context.Context) (historyUsage, error) {
 		}
 		info, err := entry.Info()
 		if err != nil || !info.Mode().IsRegular() {
+			found.Partial = found.Partial || err != nil && !errors.Is(err, fs.ErrNotExist)
 			return nil
 		}
 		found.Bytes += info.Size()
