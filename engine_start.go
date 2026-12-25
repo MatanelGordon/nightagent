@@ -642,14 +642,15 @@ func (e *engine) dispatchInbox(now time.Time) {
 		e.holdNight(night)
 		return
 	}
-	if failed != nil {
-		e.missNight(night.due(), failed.Reason)
-	}
 	e.nightly = night.key
 	if err = atomic(path, []byte(night.key), 0600); err != nil {
 		noteNightlyState(path, savedError(path, err))
 	}
 	e.releaseNight() // After the marker, so a crash between them cannot lose the night.
+	if failed != nil {
+		// The night must no longer count as a coming run while missNight polls.
+		e.missNight(night.due(), failed.Reason)
+	}
 }
 
 // holdNight lets the night wait, also over a restart.

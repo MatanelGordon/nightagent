@@ -46,10 +46,10 @@ async function readWaiting() {
 // queued prompts would be left without a nightly run or when the same settings changed elsewhere.
 export async function saveSettings<T extends Saved>(
   read: T, submitted: SettingsValues, keys: string[], live: () => SettingsValues
-): Promise<{ saved: T } | SaveQuestion<T>> {
+): Promise<{ saved: T; sent: string[] } | SaveQuestion<T>> {
   async function put(etag: string, fields: string[]) {
     const body = withValues({}, submitted, fields);
-    try { return { saved: await requestJSON<T>('settings', { method: 'PUT', body, etag }) }; }
+    try { return { saved: await requestJSON<T>('settings', { method: 'PUT', body, etag }), sent: fields }; }
     catch (reason) {
       if (!(reason instanceof APIError && reason.code === 'queue_waiting')) throw reason;
       const waiting = await readWaiting();
@@ -65,5 +65,5 @@ export async function saveSettings<T extends Saved>(
   if (changes.length) return { conflict: { latest, changes } };
   // Only retry submitted values that the form still asks to save.
   const retry = keys.filter((key) => same(valueIn(submitted, key), valueIn(draft, key)));
-  return retry.length ? put(latest.etag, retry) : { saved: latest };
+  return retry.length ? put(latest.etag, retry) : { saved: latest, sent: retry };
 }

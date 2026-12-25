@@ -7,7 +7,7 @@
     type QueueState, type WaitingItem
   } from '../../../lib/queue';
   import { runImmediately, startProblem } from '../../../lib/runs';
-  import { hasNextRun, noNextRun, noRunReason, noRunScheduled, unreadRun, willRun, type NextRun } from '../../../lib/runs/nightly';
+  import { hasNextRun, noNextRun, noRunReason, noRunScheduled, runNowFault, unreadRun, willRun, type NextRun } from '../../../lib/runs/nightly';
   import { openRun } from '../../../lib/runs/open';
   import type { Source } from '../../../lib/sources';
   import { chooseRunTiming } from '../../run/presentation';
@@ -279,12 +279,16 @@
     return timing;
   }
 
-  function refusedSchedule(caught: unknown) {
+  async function refusedSchedule(caught: unknown) {
     if (!(caught instanceof QueueClientError && caught.code === 'no_run')) return false;
-    // The refusal supersedes the last status until the page reads it again.
+    const version = checkVersion;
+    const timing = await refresh();
+    if (!pageActive() || version !== checkVersion) return true;
+    // A refusal still rules out scheduling if the status reports a next run.
+    if (timing.read) next = timing;
     if (hasNextRun(next)) next = { ...next, at: '', nightly: { ok: false } };
-    error = draftReason ? 'Nothing was scheduled. Choose Run now or open the schedule.'
-      : 'Nothing was scheduled. Choose Run now or Keep it as a draft.';
+    const advice = runNowFault(next) || (draftReason ? 'Choose Run now or open the schedule.' : 'Choose Run now or Keep it as a draft.');
+    error = `Nothing was scheduled. ${advice}`;
     return true;
   }
 
@@ -299,7 +303,7 @@
       await addQueueEntry(input, queue, true);
       if (version === checkVersion) valid = true;
     } catch (caught) {
-      if (version !== checkVersion || refusedSchedule(caught)) return;
+      if (version !== checkVersion || await refusedSchedule(caught)) return;
       error = errorMessage(caught);
       showRename = needsName(caught);
       if (recheck && queueChanged(caught)) {
@@ -397,7 +401,7 @@
       notify({ tone: 'success', text: updated.read ? `${label}: ${willRun(updated) || noRunScheduled}.` : `${label} was queued. ${unreadRun}`, key: 'add-prompt' });
       ondone('queue');
     } catch (caught) {
-      if (refusedSchedule(caught)) return;
+      if (await refusedSchedule(caught)) return;
       showActionProblem(caught);
       if (queueChanged(caught)) {
         await refresh();

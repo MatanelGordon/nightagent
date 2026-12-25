@@ -129,7 +129,7 @@
         {/if}
         <input id="prompt-device-file" bind:this={fileInput} class="sr-only" type="file" accept=".md,text/markdown" aria-label="Choose a Markdown file" on:change={(event) => { chooseDevice(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }}>
       </div>
-      {#if inboxEnabled && states['']?.error && !inbox.length}
+      {#if inboxEnabled && states['']?.error}
         <div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">The Inbox could not be read. Try again.</p><button type="button" class="btn mt-3" on:click={() => read('', 'refresh')}>Try again</button></div>
       {/if}
       {#if inboxGroups.length}

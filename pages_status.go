@@ -76,7 +76,9 @@ func (e *engine) nightlyView(now time.Time) (view statusNightlyView, next time.T
 		view.Behind = unfinished.ID
 	}
 	next = e.s.next(now)
-	if e.waitingNight != nil {
+	// A held start can still be finishing up after its attempt failed.
+	// It cannot authorize new scheduling once the last weekday is gone.
+	if e.waitingNight != nil && !next.IsZero() {
 		next = e.waitingNight.due()
 	}
 	switch {

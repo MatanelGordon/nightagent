@@ -127,3 +127,58 @@ func TestStatusFolderLock(t *testing.T) {
 		t.Fatal("status still waits for the folder")
 	}
 }
+
+func holdForManualStart(e *engine) {
+	e.startToken = "collecting"
+	dispatchNight(e, friday(e.s, "17:00:01"))
+	e.startToken = ""
+}
+
+func TestQueueRefusedNight(t *testing.T) {
+	s := nightlySettings(t)
+	e := idleEngine(t, s)
+	holdForManualStart(e)
+	unfinishedRun(t, e, "manual")
+	queueWant(t, queueCall(t, e, http.MethodPut, "/api/settings", `{"schedule":{"days":[]}}`), http.StatusOK, "")
+
+	// A refused night polls the Inbox without the engine lock to decide
+	// whether there was anything to miss.
+	list := readFolder
+	t.Cleanup(func() { readFolder = list })
+	polled := make(chan error, 1)
+	readFolder = func(dir string) ([]os.DirEntry, error) {
+		e.mu.Lock()
+		polled <- e.checkQueueRun(true)
+		e.mu.Unlock()
+		return list(dir)
+	}
+	dispatchNight(e, friday(s, "17:00:02"))
+	select {
+	case err := <-polled:
+		var issue *scheduleError
+		if !errors.As(err, &issue) || issue.Code != "no_run" {
+			t.Fatalf("scheduling during the poll = %v, want no_run", err)
+		}
+	default:
+		t.Fatal("the refused night did not poll the Inbox")
+	}
+}
+
+func TestQueueFailedNight(t *testing.T) {
+	s := nightlySettings(t)
+	src := finishingSource{memorySource: namedMemorySource("lab", time.Second), reached: make(chan struct{}), hold: make(chan struct{})}
+	e := withSources(t, s, src)
+	scheduleFile(t, s, "1a-empty.md", "")
+	holdForManualStart(e)
+
+	done := make(chan struct{})
+	go func() {
+		dispatchNight(e, friday(s, "17:00:02"))
+		close(done)
+	}()
+	defer func() { close(src.hold); <-done }()
+	waitReached(t, src.reached)
+	queueWant(t, queueCall(t, e, http.MethodPut, "/api/settings", `{"schedule":{"days":[]}}`), http.StatusOK, "")
+	body := queueUpload("plan.md", "Plan", `"new_chain":true,"require_run":true`)
+	queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", body), http.StatusConflict, "no_run")
+}

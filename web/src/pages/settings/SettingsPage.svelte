@@ -150,7 +150,7 @@
       resolve('action:settings-save');
       if (!pageActive()) return;
       // What was changed during the save, or could not be sent, stays in the form.
-      take(answer.saved, [...new Set([...keys, ...changed])].filter((key) => !keys.includes(key) || !same(valueIn(draft, key), valueIn(submitted, key))));
+      take(answer.saved, [...new Set([...keys, ...changed])].filter((key) => !answer.sent.includes(key) || !same(valueIn(draft, key), valueIn(submitted, key))));
       message = 'Settings saved.';
       await loadStart();
     } catch (reason) {

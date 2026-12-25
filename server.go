@@ -229,10 +229,6 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 			return
 		}
 	}
-	if r.Method != http.MethodGet && (len(parts) > 0 && parts[0] == "prompts" || len(parts) >= 3 && parts[0] == "sources" && parts[2] == "prompts") {
-		e.draftMu.RLock()
-		defer e.draftMu.RUnlock()
-	}
 	if len(parts) > 0 && parts[0] == "sources" { // Source handlers perform their own bounded I/O.
 		e.sourcesAPI(w, r, parts[1:])
 		return
@@ -255,6 +251,10 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 	}
 	if len(parts) >= 3 && parts[0] == "prompts" && parts[2] == "files" {
 		e.filesAPI(w, r, "prompt", parts[1:])
+		return
+	}
+	if len(parts) > 0 && parts[0] == "prompts" {
+		e.defaultSourcePromptsAPI(w, r, parts[1:])
 		return
 	}
 	if len(parts) == 1 && parts[0] == "runs" && r.Method == "POST" {
@@ -304,15 +304,6 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 			return
 		}
 		respond(w, run)
-		return
-	case key == "prompts" && r.Method == "GET":
-		e.promptListAPI(w, r, s)
-		return
-	case key == "prompts/reorder" && r.Method == "POST":
-		e.promptReorderAPI(w, r, s)
-		return
-	case len(parts) == 2 && parts[0] == "prompts":
-		e.promptAPI(w, r, parts[1])
 		return
 	case key == "settings" && r.Method == "GET":
 		respondSettings(w, e.settingsView())

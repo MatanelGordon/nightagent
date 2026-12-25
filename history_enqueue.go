@@ -83,7 +83,7 @@ type enqueueCandidate struct {
 
 // historyEnqueue puts archived prompts back as waiting files. It holds e.mu
 // only to find the run and copy the step and settings; it reads the archived
-// copy after e.mu is released. enqueuePrompt owns the check and write, and is
+// copy after e.mu is released. enqueueTracked owns the check and write, and is
 // always called after e.mu is released.
 func (e *engine) historyEnqueue(w http.ResponseWriter, req *http.Request, _ historyRef) (any, error) {
 	var input enqueueRequest
@@ -137,16 +137,17 @@ func (e *engine) enqueueItem(req *http.Request, input enqueueRequest, index int,
 	item := input.Items[index]
 	e.mu.Lock()
 	_, found, err := e.historyStep(item.Run, item.Step)
-	var st step
-	var s *settings
-	if err == nil {
-		st = *found
-		s = e.s
-	}
-	e.mu.Unlock()
 	if err != nil {
+		e.mu.Unlock()
 		return enqueueResult{}, enqueueIssue(req, err)
 	}
+	st, s := *found, e.s
+	target := st.Source
+	if item.Source != nil {
+		target = *item.Source
+	}
+	src, _ := e.sourceNamed(target)
+	e.mu.Unlock()
 	if st.Detached && item.Source == nil {
 		return enqueueResult{}, enqueueStorageIssue(errSourceGone, index, st.Name)
 	}
@@ -157,17 +158,13 @@ func (e *engine) enqueueItem(req *http.Request, input enqueueRequest, index int,
 	if item.Content != nil {
 		raw = []byte(*item.Content)
 	}
-	target := st.Source
-	if item.Source != nil {
-		target = *item.Source
-	}
 	pattern := regexp.MustCompile(s.str("chains", "pattern"))
 	byName := s.flag("folders", "schedule_by_name") && !input.Draft
 	base, issue := enqueueBase(pattern, st, item.Name, index, byName)
 	if issue != nil {
 		return enqueueResult{}, issue
 	}
-	if src, ok := e.sourceNamed(target); ok && input.Draft {
+	if src != nil && input.Draft {
 		base = draftName(pattern, src.Config().ScheduleByName, base)
 	}
 	baseChain, _, err := inboxPosition(pattern, base, byName)
@@ -194,7 +191,7 @@ func (e *engine) enqueueItem(req *http.Request, input enqueueRequest, index int,
 			files, err = archivedFilesDir(s, item.Run, item.Step)
 		}
 		if err == nil {
-			err = e.enqueuePrompt(req.Context(), target, candidate.name, raw, files, input.Draft)
+			err = e.enqueueTracked(req.Context(), src, candidate.name, raw, files, input.Draft, nil)
 		}
 		var refusal *filesError
 		if errors.As(err, &refusal) {

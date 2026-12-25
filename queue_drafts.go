@@ -127,11 +127,12 @@ func (e *engine) writeDraft(ctx context.Context, s *settings, entry queueEntry, 
 	if err != nil {
 		return folderTaken{}, err
 	}
-	draft := folderTaken{Size: entry.Bytes, Digest: entry.Digest, Files: entry.Files}
+	draft := folderTaken{Size: entry.Bytes, Digest: entry.Digest}
+	src, _ := e.sourceNamed("")
 	for {
 		free := freePromptName(name, used)
 		used[foldedName(free)] = true
-		if err = e.enqueueTracked(ctx, "", free, raw, files, true, &draft); !errors.Is(err, fs.ErrExist) {
+		if err = e.enqueueTracked(ctx, src, free, raw, files, true, &draft); !errors.Is(err, fs.ErrExist) {
 			return draft, err
 		}
 	}

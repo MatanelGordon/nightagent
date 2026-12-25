@@ -2,11 +2,8 @@ import type { requestJSON } from '../api';
 import { call, type Fetcher } from './client';
 import type {
   QueueAddInput, QueueAddResult, QueueDraftsResult, QueueEntry, QueueEntryDetail, QueueImportResult,
-  QueueState, WaitingList
+  QueueState
 } from './types';
-
-// A source can use the service's five-minute maximum; leave time for its answer to reach the page.
-const WAITING_READ_TIMEOUT = 315_000;
 
 async function callWithETag<T>(endpoint: string, options: Parameters<typeof requestJSON<T>>[1], fetcher: Fetcher) {
   let etag = '';
@@ -19,11 +16,6 @@ async function callWithETag<T>(endpoint: string, options: Parameters<typeof requ
 }
 
 function etag(queue: QueueState | string) { return typeof queue === 'string' ? queue : `"${queue.revision}"`; }
-
-export function getWaiting(source = '', fetcher?: Fetcher) {
-  const suffix = source ? `?source=${encodeURIComponent(source)}` : '';
-  return call<WaitingList>(`queue/waiting${suffix}`, { fetcher, timeout: WAITING_READ_TIMEOUT });
-}
 
 export function getQueueEntry(id: string, fetcher: Fetcher = fetch) {
   return callWithETag<QueueEntryDetail>(`queue/${encodeURIComponent(id)}`, {}, fetcher);
