@@ -26,7 +26,7 @@ func connectCall(t *testing.T, e *engine, method, path string, body any) (int, m
 	if body != nil {
 		text = string(encodeJSON(body, false))
 	}
-	response := send(e, method, path, text, nil)
+	response := send(e, method, path, text, func(r *http.Request) { r.Host = "127.0.0.1:8080" })
 	var answer map[string]any
 	if err := json.Unmarshal(response.Body.Bytes(), &answer); err != nil {
 		t.Fatalf("%s %s: %d %s", method, path, response.Code, response.Body)
@@ -63,7 +63,10 @@ func TestConnectMakesAndEndsTokens(t *testing.T) {
 		t.Errorf("records: %s", records)
 	}
 	// Another one ends the first.
-	_, answer = connectCall(t, e, "POST", "/api/connect/token", map[string]any{"scope": "write"})
+	if status, answer = connectCall(t, e, "POST", "/api/connect/token", map[string]any{"scope": "write"}); status != http.StatusConflict || answer["code"] != "exists" || !tokenWorks(e, token) {
+		t.Errorf("a token in use was replaced without a question: %d %v", status, answer)
+	}
+	_, answer = connectCall(t, e, "POST", "/api/connect/token", map[string]any{"scope": "write", "replace": true})
 	second, _ := answer["token"].(string)
 	if tokenWorks(e, token) || !tokenWorks(e, second) {
 		t.Error("the second token did not take the place of the first")
@@ -168,5 +171,49 @@ func TestConnectTestsAHook(t *testing.T) {
 	}
 	if _, view := connectCall(t, e, "GET", "/api/connect", nil); !strings.Contains(fmt.Sprint(view["hooks"]), "ok:true") {
 		t.Errorf("hooks: %v", view["hooks"])
+	}
+}
+
+// A stranger's page whose domain was pointed at this computer has the origin of
+// NightAgent in the eyes of the browser. Without a login it gets no token.
+func TestConnectTokenNeedsALoginOrAnAddress(t *testing.T) {
+	e := connectEngine(t, nil)
+	body := `{"scope":"write"}`
+	for host, status := range map[string]int{"evil.example.com:8080": 409, "evil.example.com": 409, "": 409, "192.0.2.7:8080": 200, "[::1]:8080": 200, "localhost": 200, "nightagent:8080": 200} {
+		answer := send(e, "POST", "/api/connect/token", body, func(r *http.Request) { r.Host = host })
+		if answer.Code != status || status == 409 && !strings.Contains(answer.Body.String(), "login_needed") {
+			t.Errorf("%q: %d %s, want %d", host, answer.Code, answer.Body, status)
+		}
+		connectCall(t, e, "POST", "/api/connect/revoke", map[string]any{"scope": "write"})
+	}
+	e = connectEngine(t, func(c config) { c["server"]["username"], c["server"]["password"] = "owner", "secret-word" })
+	if answer := send(e, "POST", "/api/connect/token", body, func(r *http.Request) { r.Host = "night.example.com"; r.SetBasicAuth("owner", "secret-word") }); answer.Code != 200 {
+		t.Errorf("with a login: %d %s", answer.Code, answer.Body)
+	}
+}
+
+// Many services put the key of a webhook into its path, so the page gets the
+// host only and sends the rest back as it came.
+func TestHookAddressIsHidden(t *testing.T) {
+	const secret = "https://chat.example.com/hooks/T0-very-secret?key=1"
+	e := connectEngine(t, func(c config) {
+		c["mcp"]["hooks"] = []hookConfig{{ID: "chat", Events: []string{"run_finished"}, URL: secret}, {ID: "plain", Events: []string{"run_finished"}, URL: "http://192.0.2.7:9000"}}
+	})
+	_, view := connectCall(t, e, "GET", "/api/settings", nil)
+	hooks := view["values"].(map[string]any)["mcp"].(map[string]any)["hooks"].([]any)
+	shown, _ := hooks[0].(map[string]any)["url"].(string)
+	if shown != "https://chat.example.com/"+maskedSecret || hooks[1].(map[string]any)["url"] != "http://192.0.2.7:9000" || strings.Contains(fmt.Sprint(view), "very-secret") {
+		t.Fatalf("hooks: %v", hooks)
+	}
+	hooks[0].(map[string]any)["off"] = true
+	if status, answer := connectCall(t, e, "PUT", "/api/settings", map[string]any{"mcp": map[string]any{"hooks": hooks}}); status != 200 || strings.Contains(fmt.Sprint(answer), "very-secret") {
+		t.Fatalf("save: %d %v", status, answer)
+	}
+	if kept := e.s.hooks()[0]; kept.URL != secret || !kept.Off {
+		t.Errorf("the saved hook: %+v", kept)
+	}
+	hooks[0].(map[string]any)["id"] = "other"
+	if status, answer := connectCall(t, e, "PUT", "/api/settings", map[string]any{"mcp": map[string]any{"hooks": hooks}}); status != 400 || !strings.Contains(fmt.Sprint(answer), "mcp.hooks: the address of other is hidden") {
+		t.Errorf("a hidden address without its hook: %d %v", status, answer)
 	}
 }

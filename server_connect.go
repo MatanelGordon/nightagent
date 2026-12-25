@@ -1,8 +1,10 @@
 package main
 
 import (
+	"net"
 	"net/http"
 	"slices"
+	"strings"
 )
 
 // The API of Settings › Connect an AI: what a session would see, making and
@@ -23,10 +25,11 @@ func (e *engine) connectAPI(w http.ResponseWriter, r *http.Request, parts []stri
 	switch parts[0] {
 	case "token", "revoke":
 		var input struct {
-			Scope string `json:"scope"`
+			Scope   string `json:"scope"`
+			Replace bool   `json:"replace"`
 		}
 		if err = readScheduleBody(w, r, &input); err == nil {
-			answer, err = e.changeMCPToken(input.Scope, parts[0] == "token")
+			answer, err = e.changeMCPToken(r, input.Scope, parts[0] == "token", input.Replace)
 		}
 	case "hook":
 		var input struct {
@@ -94,7 +97,9 @@ func (e *engine) connectView() map[string]any {
 
 // changeMCPToken makes a new token of a scope, or only ends the old one. The
 // token itself is in this answer and nowhere else; the settings keep its digest.
-func (e *engine) changeMCPToken(scope string, fresh bool) (any, error) {
+// A token in use is replaced only when replace says so: another tab may have
+// made it a moment ago.
+func (e *engine) changeMCPToken(r *http.Request, scope string, fresh, replace bool) (any, error) {
 	if !slices.Contains([]string{"read", "write"}, scope) {
 		return nil, newScheduleError(http.StatusBadRequest, "bad_request", "scope must be read or write.")
 	}
@@ -110,6 +115,12 @@ func (e *engine) changeMCPToken(scope string, fresh bool) (any, error) {
 	if name := e.s.env["mcp."+key]; name != "" {
 		return nil, newScheduleError(http.StatusConflict, "environment", "The environment variable "+name+" holds this token, so it cannot be changed here.")
 	}
+	if fresh && e.s.str("server", "username") == "" && !ownAddress(r.Host) {
+		return nil, newScheduleError(http.StatusConflict, "login_needed", "Without a login, a token can be made only when the page is opened by an IP address or a name without a dot. Another web page could pose as this one otherwise. Set a user name and password under Settings, Server first.")
+	}
+	if fresh && !replace && e.pending.str("mcp", key) != "" {
+		return nil, newScheduleError(http.StatusConflict, "exists", "There is a token of this kind already. Making a new one ends it.")
+	}
 	if _, err = e.applySettings(config{"mcp": {key: digest}}); err != nil {
 		return nil, err
 	}
@@ -118,6 +129,17 @@ func (e *engine) changeMCPToken(scope string, fresh bool) (any, error) {
 		answer["token"] = token
 	}
 	return answer, nil
+}
+
+// ownAddress says whether a Host cannot be the domain of a stranger that was
+// pointed at this computer (DNS rebinding): an IP address, or a name that no
+// public domain can have.
+func ownAddress(host string) bool {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	host = strings.Trim(host, "[]")
+	return net.ParseIP(host) != nil || host != "" && !strings.Contains(host, ".")
 }
 
 // testHook tells a saved hook of a made-up event.

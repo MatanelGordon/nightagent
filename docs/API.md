@@ -224,11 +224,11 @@ Deleting a model with locked environment fields answers 409 `locked_by_environme
 
 `GET /api/connect` returns `{enabled, path, login, tokens, environment, instructions, tools, events, hooks, hook_commands}` and either `assistant_model` or `assistant_problem`. `path` is that of the endpoint with the base path. `login` says whether the page asks for a password. `tokens` is `{"read":true,"write":false}`: which tokens exist, never the tokens. `environment` names the variable that holds a token. `tools` is what a session gets, each with `name`, `title`, `about`, `writes` and `hidden`. Each of `hooks` has its `id` and `last`, the outcome of its last delivery since the start: `{at,event,ok,test?,kind?,text,duration_ms}`.
 
-`POST /api/connect/token` with `{"scope":"read"}` or `{"scope":"write"}` makes a token, saves its SHA-256 and returns `{token,scope,tokens}`. This is the only answer that has the token. The earlier token of that scope ends at once. `POST /api/connect/revoke` with the same body takes the token back and returns `{scope,tokens}`. Both answer 409 `environment` when a variable holds the token.
+`POST /api/connect/token` with `{"scope":"read"}` or `{"scope":"write"}` makes a token, saves its SHA-256 and returns `{token,scope,tokens}`. This is the only answer that has the token. When that scope has a token already, the call answers 409 `exists`; add `"replace":true` to end the earlier token at once. Without a login it answers 409 `login_needed` unless the page was opened by an IP address or a name without a dot, because another web page could pose as NightAgent otherwise. `POST /api/connect/revoke` with the same body takes the token back and returns `{scope,tokens}`. Both answer 409 `environment` when a variable holds the token.
 
 `POST /api/connect/hook` with `{"id":"chat"}` sends a saved hook a test event and returns `{outcome,output}`; `output` is the end of what a command printed.
 
-Change `mcp.enabled`, `mcp.assistant` and `mcp.hooks` with `PUT /api/settings`. It refuses `mcp.hook_commands`, the token values, and a new hook command unless `mcp.hook_commands` is on.
+Change `mcp.enabled`, `mcp.assistant` and `mcp.hooks` with `PUT /api/settings`. It refuses `mcp.hook_commands`, the token values, and a new hook command unless `mcp.hook_commands` is on. `GET /api/settings` shows only the host of a hook's address, as `https://chat.example.com/••••••••`; sending that back with the same `id` keeps the saved address.
 
 ## Queue
 

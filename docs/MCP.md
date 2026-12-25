@@ -64,7 +64,7 @@ The file is read again for each request, so a new token needs no restart. For a 
 | `night_plan`    | Read and change | Prepares one change and says what it would do: `add`, `remove`, `start`, `rerun`, `pause`, `resume` or `cancel`. Changes nothing.                                                               |
 | `night_confirm` | Read and change | Does the change of a plan, once.                                                                                                                                                                |
 
-A plan holds for 15 minutes, belongs to the token that made it, and is lost at a restart. `night_confirm` refuses when what the plan showed has changed since, such as another entry in the queue. Confirming the same plan twice does it once and returns the same result, so a client may safely try again.
+A plan holds for 15 minutes, belongs to the token that made it, and is lost at a restart. `night_confirm` refuses when what the plan showed has changed since: another entry in the queue, another waiting file, other text or files, or a step that went on. Confirming the same plan twice does it once and returns the same result, so a client may safely try again.
 
 `night_plan` with `add` takes the prompt as text in `name` and `content`, with up to 50 `files` that travel with it, a waiting file as `source` and `file`, or a past prompt as `run` and `step`. The limits are `files.max_mb` and 1,000,000 characters of text. One request may be 4 MiB, so put larger files into a source instead. `after` names the entries that must finish first. Adding a prompt does not start a run.
 
@@ -113,19 +113,19 @@ mcp:
       url: https://chat.example.com/hooks/night
 ```
 
-| Key           | Effect                                                                                                          |
-| ------------- | --------------------------------------------------------------------------------------------------------------- |
-| `id`          | A name: a small letter, then small letters, digits or hyphens, at most 32.                                      |
-| `events`      | One or more of the events above.                                                                                |
-| `run`, `step` | Only this run, or steps with this name.                                                                         |
-| `url`         | Gets a POST with the event as JSON. A status from 200 to 299 counts as delivered. Redirects are not followed.   |
-| `command`     | A list of arguments. No shell reads it. `{event}`, `{run}`, `{step}`, `{status}` and `{message}` are filled in. |
-| `timeout`     | `1s` to `30s`, default `10s`.                                                                                   |
-| `off`         | `true` switches the hook off.                                                                                   |
+| Key           | Effect                                                                                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`          | A name: a small letter, then small letters, digits or hyphens, at most 32.                                                                                                                 |
+| `events`      | One or more of the events above.                                                                                                                                                           |
+| `run`, `step` | Only this run, or steps with this name.                                                                                                                                                    |
+| `url`         | Gets a POST with the event as JSON. The page shows only its host, because many services put a key into the path. A status from 200 to 299 counts as delivered. Redirects are not followed. |
+| `command`     | A list of arguments. No shell reads it. `{event}`, `{run}`, `{step}`, `{status}` and `{message}` are filled in.                                                                            |
+| `timeout`     | `1s` to `30s`, default `10s`.                                                                                                                                                              |
+| `off`         | `true` switches the hook off.                                                                                                                                                              |
 
 The JSON has `hook`, `event`, `time`, `status` and `message`, and `run`, `step`, `retry_at` and the counts of the steps when they apply. A command gets it on standard input, and as `NIGHTAGENT_EVENT`, `NIGHTAGENT_RUN`, `NIGHTAGENT_STEP`, `NIGHTAGENT_STATUS` and `NIGHTAGENT_MESSAGE`. It gets no other variables of the service apart from `PATH`, `HOME` and `LANG`, and runs as the service account.
 
-There are at most 8 hooks with 30 deliveries a minute each. Each event is tried once. The page shows the last delivery of each hook, and Logs has `hook.delivered` and `hook.failed`.
+There are at most 8 hooks with 30 deliveries a minute each. Each event is tried once. When NightAgent stops, what is still to be told gets 5 seconds. The page shows the last delivery of each hook, and Logs has `hook.delivered` and `hook.failed`.
 
 ## The helper model
 
@@ -142,7 +142,7 @@ There are at most 8 hooks with 30 deliveries a minute each. Each event is tried 
 
 - **Use https or a private network.** NightAgent speaks plain http. Behind a reverse proxy with a certificate, or inside a VPN, the token cannot be read on the way. The page and the bridge warn about plain http to another computer.
 - A reverse proxy must let `/mcp` through without its own login, pass on `Authorization`, and not buffer answers. For nginx: `proxy_buffering off; proxy_read_timeout 1h;`. NightAgent sends a sign of life every 20 seconds while a call waits.
-- **Set `server.username` and `server.password` first.** Without them, everyone who can open the page can make a token. Make new tokens after you set them.
+- **Set `server.username` and `server.password` first.** Without them, everyone who can open the page can make a token. For the same reason the page then makes one only when you open it by an IP address or a name without a dot. Make new tokens after you set them.
 - NightAgent keeps only the SHA-256 of a token. **Take back** or **Make a new one** ends the old token at once, also for calls that wait.
 - A token does not open the page or its API, and never shows settings, passwords or tokens. Known secrets are hidden in every result.
 - **A session with the read and change token can make the harness do anything that a prompt can.** Give it only to sessions that you would let write prompts. Texts of answers and reports come from what the harness read, so a session should treat them as data.

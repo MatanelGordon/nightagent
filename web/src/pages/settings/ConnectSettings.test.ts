@@ -83,6 +83,20 @@ describe('Connect an AI', () => {
     expect(calls.filter((call) => call.method === 'POST')).toMatchObject([{ path: '/api/connect/revoke', body: { scope: 'write' } }]);
   });
 
+  it('asks when another tab made a token meanwhile', async () => {
+    const user = userEvent.setup();
+    show();
+    const make = await screen.findByRole('button', { name: 'Make a token: Read' });
+    info.tokens.read = true;
+    vi.mocked(fetch).mockResolvedValueOnce(json({ code: 'exists', error: 'There is a token of this kind already.' }, 409));
+    await user.click(make);
+    const question = await screen.findByRole('alertdialog', { name: 'Make a new token?' });
+    expect(screen.queryByLabelText('the new token')).toBeNull();
+    await user.click(within(question).getByRole('button', { name: 'Make a new token' }));
+    expect(await screen.findByLabelText('the new token')).toHaveTextContent('nightagent_w_new');
+    expect(calls.filter((call) => call.method === 'POST').at(-1)?.body).toEqual({ scope: 'read', replace: true });
+  });
+
   it('warns without a login, and locks what the environment sets', async () => {
     info.login = false; info.environment = { write: 'NIGHTAGENT_MCP_WRITE_TOKEN_SHA256' };
     show({ environment: { 'mcp.enabled': 'NIGHTAGENT_MCP_ENABLED' } });

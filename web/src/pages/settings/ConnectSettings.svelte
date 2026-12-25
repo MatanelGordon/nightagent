@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { requestJSON } from '../../lib/api';
+  import { APIError, requestJSON } from '../../lib/api';
   import { notify, resolve } from '../../lib/notices';
   import Button from '../../lib/ui/Button.svelte';
   import Dialog from '../../lib/ui/Dialog.svelte';
@@ -39,14 +39,21 @@
   async function change(scope: Scope, end: boolean) {
     busy = true;
     try {
-      const answer = await requestJSON<{ token?: string; tokens: Record<Scope, boolean> }>(end ? 'connect/revoke' : 'connect/token', { method: 'POST', body: { scope } });
+      const answer = await requestJSON<{ token?: string; tokens: Record<Scope, boolean> }>(end ? 'connect/revoke' : 'connect/token', { method: 'POST', body: end ? { scope } : { scope, replace: info?.tokens[scope] === true } });
       if (info) info = { ...info, tokens: answer.tokens };
       if (answer.token) { fresh = { scope, token: answer.token }; testToken = answer.token; }
       else if (fresh?.scope === scope) { fresh = null; testToken = ''; }
       result = null;
       resolve('action:connect-token');
-    } catch (reason) { notify({ tone: 'error', text: end ? 'The token was not taken back. Try again.' : 'No token was made. Try again.', detail: words(reason), key: 'action:connect-token' }); }
-    finally { busy = false; asking = null; }
+    } catch (reason) {
+      if (reason instanceof APIError && reason.code === 'exists') { // Another tab made one meanwhile.
+        await load();
+        busy = false; asking = { scope, end };
+        return;
+      }
+      notify({ tone: 'error', text: end ? 'The token was not taken back. Try again.' : 'No token was made. Try again.', detail: words(reason), key: 'action:connect-token' });
+    }
+    busy = false; asking = null;
   }
   function want(scope: Scope, end: boolean) {
     if (info?.tokens[scope]) asking = { scope, end }; else void change(scope, end);

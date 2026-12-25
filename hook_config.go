@@ -134,6 +134,53 @@ func (h hookConfig) problem() string {
 	return ""
 }
 
+// publicHookURL is an address without what can be a secret in it. Many services
+// put the key of a webhook into its path.
+func publicHookURL(raw string) string {
+	address, err := url.Parse(raw)
+	if err != nil || address.Host == "" {
+		return maskedSecret
+	}
+	if address.User == nil && address.RawQuery == "" && address.Fragment == "" && strings.Trim(address.Path, "/") == "" {
+		return raw
+	}
+	return address.Scheme + "://" + address.Host + "/" + maskedSecret
+}
+
+func publicHooks(hooks []hookConfig) []hookConfig {
+	public := slices.Clone(hooks)
+	for i := range public {
+		if public[i].URL != "" {
+			public[i].URL = publicHookURL(public[i].URL)
+		}
+	}
+	return public
+}
+
+// withHookURLs puts the saved address back into each hook that was sent as the
+// page got it. A hidden address that belongs to no saved hook is refused.
+func withHookURLs(raw any, saved []hookConfig) ([]hookConfig, error) {
+	plain, err := json.Marshal(raw)
+	if err != nil {
+		return nil, err
+	}
+	hooks, err := hookList(plain)
+	if err != nil {
+		return nil, fmt.Errorf("mcp.hooks: %w", err)
+	}
+	for i := range hooks {
+		if !strings.Contains(hooks[i].URL, maskedSecret) {
+			continue
+		}
+		at := slices.IndexFunc(saved, func(old hookConfig) bool { return old.ID == hooks[i].ID && publicHookURL(old.URL) == hooks[i].URL })
+		if at < 0 {
+			return nil, fmt.Errorf("mcp.hooks: the address of %s is hidden, so write it in full", hooks[i].ID)
+		}
+		hooks[i].URL = saved[at].URL
+	}
+	return hooks, nil
+}
+
 // hookNames is the setting in the log: which hooks there are and what each does,
 // but no command and no address, which can hold a secret.
 func hookNames(value any) any {

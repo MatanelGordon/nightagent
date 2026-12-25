@@ -39,6 +39,14 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 			}
 		}
 	}
+	if raw, ok := input["mcp"]["hooks"]; ok {
+		hooks, err := withHookURLs(raw, e.pending.hooks())
+		if err != nil {
+			apiError(w, 400, err)
+			return
+		}
+		input["mcp"]["hooks"] = hooks
+	}
 	if err := hostSettings(input, s, e.pending); err != nil {
 		apiError(w, 400, err)
 		return
@@ -74,18 +82,8 @@ func hostSettings(input config, s, pending *settings) error {
 			return fmt.Errorf("mcp.%s cannot be set here. Make a new token on Settings, Connect an AI", key)
 		}
 	}
-	if raw, ok := input["mcp"]["hooks"]; ok && !s.flag("mcp", "hook_commands") {
-		plain, err := json.Marshal(raw)
-		if err != nil {
-			return err
-		}
-		hooks, err := hookList(plain)
-		if err != nil {
-			return fmt.Errorf("mcp.hooks: %w", err)
-		}
-		if hookCommandsChanged(pending.hooks(), hooks) {
-			return errors.New("mcp.hooks: a hook may run a command only when mcp.hook_commands is true in the configuration file or environment. A url needs no permission")
-		}
+	if hooks, ok := input["mcp"]["hooks"].([]hookConfig); ok && !s.flag("mcp", "hook_commands") && hookCommandsChanged(pending.hooks(), hooks) {
+		return errors.New("mcp.hooks: a hook may run a command only when mcp.hook_commands is true in the configuration file or environment. A url needs no permission")
 	}
 	return nil
 }
@@ -236,6 +234,7 @@ func (e *engine) settingsView() map[string]any {
 func settingsView(s *settings) map[string]any {
 	values := cloneConfig(s.values)
 	values["report"]["url"] = publicModelURL(fieldText(values["report"]["url"]))
+	values["mcp"]["hooks"] = publicHooks(s.hooks())
 	for _, key := range secretSettings {
 		if values[key[0]][key[1]] != "" {
 			values[key[0]][key[1]] = maskedSecret
