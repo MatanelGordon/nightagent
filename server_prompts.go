@@ -23,13 +23,17 @@ func (e *engine) promptListAPI(w http.ResponseWriter, r *http.Request, s *settin
 	respond(w, list)
 }
 
-func (e *engine) promptReorderAPI(w http.ResponseWriter, r *http.Request, s *settings) {
+func (e *engine) promptReorderAPI(w http.ResponseWriter, r *http.Request) {
 	var input struct{ First, Second string }
 	if err := readJSON(w, r, &input); err != nil {
 		apiError(w, 400, err)
 		return
 	}
-	if err := swapPrompts(s, input.First, input.Second); err != nil {
+	e.draftMu.RLock()
+	defer e.draftMu.RUnlock()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := swapPrompts(e.s, input.First, input.Second); err != nil {
 		var wrong wrongInput
 		if !errors.As(err, &wrong) {
 			promptFailed(input.First, "reorder", err)
@@ -41,11 +45,29 @@ func (e *engine) promptReorderAPI(w http.ResponseWriter, r *http.Request, s *set
 	respond(w, map[string]bool{"ok": true})
 }
 
+type promptInput struct {
+	Content, Original string
+	Draft             bool
+}
+
 func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) {
 	if !safeName(name) {
 		apiError(w, 400, errors.New("invalid prompt filename"))
 		return
 	}
+	var input promptInput
+	if r.Method == http.MethodPut {
+		if err := readJSON(w, r, &input); err != nil {
+			apiError(w, 400, err)
+			return
+		}
+	}
+	if r.Method != http.MethodGet {
+		e.draftMu.RLock()
+		defer e.draftMu.RUnlock()
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	dir := e.s.folder("inbox")
 	path := filepath.Join(dir, name)
 	exists, ok := promptExists(w, r, path)
@@ -64,7 +86,7 @@ func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) 
 		}
 		respond(w, map[string]string{"name": name, "content": string(b)})
 	case "PUT":
-		e.putPrompt(w, r, dir, name, exists)
+		e.putPrompt(w, r, dir, name, exists, input)
 	case "DELETE":
 		// The files folder is set aside before the prompt goes and put back if
 		// it cannot go (prompt_files_remove.go). A folder that another waiting
@@ -118,15 +140,7 @@ func promptExists(w http.ResponseWriter, r *http.Request, path string) (exists, 
 
 // putPrompt creates, changes or renames a prompt. original in the body is the
 // name before a rename. draft creates the prompt under its draft name.
-func (e *engine) putPrompt(w http.ResponseWriter, r *http.Request, dir, name string, exists bool) {
-	var input struct {
-		Content, Original string
-		Draft             bool
-	}
-	if err := readJSON(w, r, &input); err != nil {
-		apiError(w, 400, err)
-		return
-	}
+func (e *engine) putPrompt(w http.ResponseWriter, r *http.Request, dir, name string, exists bool, input promptInput) {
 	if input.Draft {
 		if input.Original != "" {
 			respondError(w, r, invalidRequest("Only a new prompt can be saved as a draft. Leave original empty."))
@@ -209,18 +223,28 @@ func (e *engine) putPrompt(w http.ResponseWriter, r *http.Request, dir, name str
 			return
 		}
 		saved["was"], saved["created"] = input.Original, false
-	case input.Original == "" && exists:
-		respondError(w, r, draftWriteError(name, "", fs.ErrExist))
-		return
-	case input.Draft:
-		e.mu.Unlock()
-		err := e.enqueuePrompt(r.Context(), "", name, []byte(input.Content), "", true)
-		e.mu.Lock()
+	case input.Original == "":
+		raw := []byte(input.Content)
+		var err error
+		switch {
+		case exists:
+			err = fs.ErrExist
+		case input.Draft:
+			e.mu.Unlock()
+			err = e.enqueuePrompt(r.Context(), "", name, raw, "", true)
+			e.mu.Lock()
+		default:
+			inbox := folderSource{inbox: dir}
+			err = inbox.Put(r.Context(), name, raw, false)
+			if err != nil && !errors.Is(err, fs.ErrExist) {
+				promptFailed(name, "save", err)
+			}
+		}
 		if err != nil {
 			respondError(w, r, draftWriteError(name, "", err))
 			return
 		}
-	case input.Original != "" && !exists:
+	case !exists:
 		apiError(w, 404, errors.New("original prompt no longer exists"))
 		return
 	default:

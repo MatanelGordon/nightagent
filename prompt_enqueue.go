@@ -13,11 +13,6 @@ import (
 	"time"
 )
 
-// Putting a prompt into a source for its next start. History writes through
-// enqueuePrompt and nothing else. This body knows one source, folders.inbox;
-// the sources feature replaces it with one for every source and keeps the
-// contract (binding decision X1 of the history and sources plans).
-
 var (
 	errPositionTaken = errors.New("another prompt has this step number in its chain")
 )
@@ -40,25 +35,27 @@ var linkPrompt = os.Link
 //
 // It returns once the file is durable. The content is not validated here; the
 // caller validates it first, and records what came of it.
-// Source selection is copied under e.mu; no source I/O is done while it is held.
+// The selected source is checked under e.mu before any source I/O.
 func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw []byte, files string, draft bool) error {
-	return e.enqueueTracked(ctx, sourceID, name, raw, files, draft, nil)
+	src, _ := e.sourceNamed(sourceID)
+	return e.enqueueTracked(ctx, src, name, raw, files, draft, nil)
 }
 
 // enqueueTracked can keep the identity of a new Inbox file for rollback.
-func (e *engine) enqueueTracked(ctx context.Context, sourceID, name string, raw []byte, files string, draft bool, created *folderTaken) error {
-	if sourceID == "" {
-		sourceID = defaultSourceID
+// Never redirect a write to a new source that reused the selected ID.
+func (e *engine) enqueueTracked(ctx context.Context, src source, name string, raw []byte, files string, draft bool, created *folderTaken) error {
+	if src == nil {
+		return errSourceGone
 	}
+	config := src.Config()
 	e.mu.Lock()
 	s := e.s
-	src, ok := e.sourceNamed(sourceID)
+	current, ok := e.sourceNamed(config.ID)
 	e.mu.Unlock()
-	if !ok || src.Config().ReadOnly {
-		return fmt.Errorf("%w: %q", errSourceGone, sourceID)
+	if !ok || config.ReadOnly || !sameSourceClient(src, current) {
+		return fmt.Errorf("%w: %q", errSourceGone, config.ID)
 	}
 	pattern := regexp.MustCompile(s.str("chains", "pattern"))
-	config := src.Config()
 	byName := config.ScheduleByName && !draft
 	chain, order, err := inboxPosition(pattern, name, byName)
 	if err == nil && draft {
