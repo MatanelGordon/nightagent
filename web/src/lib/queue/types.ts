@@ -36,6 +36,8 @@ export type WaitingItem = {
   title: string;
   issue: string;
   queued: boolean;
+  // runs: a start takes this file by its name.
+  runs?: boolean;
 };
 export type WaitingList = { source: string; by_name: boolean; items: WaitingItem[] };
 

@@ -34,7 +34,7 @@
     </div>
     <div class="mt-4 flex flex-wrap gap-2">
       <Button label="Run again" disabled />
-      <Button label="Put back as a waiting file" disabled />
+      <Button label="Put back as a draft" disabled />
     </div>
   {:else if detail && ref}
     <div class="flex h-[calc(100dvh-76px)] min-h-0 flex-col">
@@ -45,7 +45,7 @@
         </div>
         <dl class="kv mt-4">
           <dt>Run</dt><dd><a class="font-mono text-accent hover:underline" href={`#run/${encodeURIComponent(detail.run)}`}>{detail.run}</a></dd>
-          <dt>Ran from</dt><dd>{origin(detail)}{#if sources.length} · {sourceLabel(storedSource(detail.source), sources)}{:else if detail.source} · <span class="font-mono">{detail.source}</span>{/if}</dd>
+          <dt>Ran from</dt><dd>{origin(detail)}{#if sources.length}{' · '}{sourceLabel(storedSource(detail.source), sources)}{:else if detail.source}{' · '}<span class="font-mono">{detail.source}</span>{/if}</dd>
           <dt>Attempts</dt><dd>{detail.attempts}</dd>
           <dt>Original</dt><dd>{bytes(detail.bytes)} · <span class="font-mono">{detail.digest.slice(0, 12)}</span></dd>
         </dl>
@@ -64,9 +64,10 @@
           <p class="mt-2 rounded-panel border border-line bg-ink-950 p-3 text-muted">{detail.too_large ? 'The original is too large to show here. Download it instead.' : 'The original is not UTF-8 text. Download it to inspect its exact bytes.'}</p>
         {/if}
       </div>
+      <slot />
       <div class="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
         <Button label="Run again" variant="primary" disabled={cannotSchedule || busy} onclick={() => onschedule(ref)}><Icon name="play" /></Button>
-        <Button label="Put back as a waiting file" disabled={unavailable || busy} onclick={() => onputback(ref)}><Icon name="copy" /></Button>
+        <Button label="Put back as a draft" disabled={unavailable || busy} onclick={() => onputback(ref)}><Icon name="copy" /></Button>
         <Button label="Edit, then run" variant="quiet" disabled={cannotSchedule || !detail.utf8 || detail.too_large || busy} onclick={() => onschedule(ref, detail.content ?? undefined)}><Icon name="edit" /></Button>
         <a class="btn-quiet" download href={apiURL(historyPath(ref, 'raw'))}><Icon name="download" />Download original</a>
       </div>

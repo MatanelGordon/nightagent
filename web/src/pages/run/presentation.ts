@@ -36,8 +36,7 @@ export function historyRemovedReason(run: Run): string {
 export function runTriggerLabel(run: Run): string {
   const current = run as HistoryRun;
   if (current.origin) return current.origin.name || current.origin.schedule_id;
-  if (current.trigger === 'manual') return 'Run now';
-  if (current.trigger === 'immediate') return 'Run immediately';
+  if (current.trigger === 'manual' || current.trigger === 'immediate') return 'Run now';
   if (current.trigger === 'rerun') return 'Rerun';
   if (current.trigger === 'schedule') return 'Nightly';
   if (current.trigger === 'recurring') return 'Recurring';

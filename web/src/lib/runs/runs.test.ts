@@ -45,7 +45,8 @@ describe('run start client', () => {
     ['run_active', 'A run is already in progress.'],
     ['start_busy', 'NightAgent is still collecting prompts. Try again in a moment.'],
     ['start_failed', 'The run could not start. The Logs page has the details.'],
-    ['copy_missing', 'The saved prompt is no longer available.']
+    ['copy_missing', 'The saved prompt is no longer available.'],
+    ['fault', 'NightAgent could not save its state. Restart it.']
   ])('maps %s to safe guidance', (code, text) => {
     expect(startProblem(new APIError('raw server text', new Response(null, { status: 409 }), code))).toEqual({ code, text });
   });
@@ -77,5 +78,6 @@ describe('run start client', () => {
     expect(startReason({ ok: true })).toBe('');
     expect(startReason({ ok: false, code: 'nothing_scheduled' })).toBe('Nothing is scheduled');
     expect(startReason({ ok: false, code: 'run_active' })).toBe('A run is in progress');
+    expect(startReason({ ok: false, code: 'fault' })).toBe('NightAgent could not save its state. Restart it.');
   });
 });
