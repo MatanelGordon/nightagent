@@ -18,7 +18,7 @@ export function foldersView(draft: Partial<Record<FolderKey, string>> = {}, extr
   const folders = keys.map((key): FolderReport => {
     const path = pathOf(key, values);
     const missing = path !== pathOf(key, names);
-    return { key, value: values[key], path, state: !path ? 'off' : missing ? 'missing' : 'ready', entries: missing ? 0 : 3, free_bytes: 118 * 1024 ** 3, can_create: !!path && missing, issues: [], ...extra[key] };
+    return { key, value: values[key], path, state: !path ? 'off' : missing ? 'missing' : 'ready', entries: missing ? 0 : 3, free_bytes: 118 * 1024 ** 3, can_create: !!path && missing, in_use: missing ? pathOf(key, names) : undefined, issues: [], ...extra[key] };
   });
   return {
     account: 'nightagent', restart: 'sudo systemctl restart nightagent', container: null, folders,

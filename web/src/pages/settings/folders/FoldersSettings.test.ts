@@ -134,6 +134,11 @@ describe('Settings › Folders & history', () => {
     await waitFor(async () => expect(await plan()).toHaveTextContent(`${data}/later`));
     expect(save()).toBeEnabled();
     expect(screen.queryByRole('alert')).toBeNull();
+    // The same draft again: its earlier check no longer counts.
+    state.check = () => answer({ error: 'The service is busy.' }, 503);
+    await fireEvent.click(within(row('inbox')).getByRole('button', { name: /^Create / }));
+    await screen.findByRole('alert');
+    expect(save()).toBeDisabled();
   });
 
   it('keeps what is typed for the Data folder, and follows the kind of path that was typed', async () => {
@@ -163,6 +168,15 @@ describe('Settings › Folders & history', () => {
     }
     await waitFor(async () => expect(await plan()).toHaveTextContent(`${data}/past`));
     expect(await plan()).toHaveTextContent('Runs, the queue and the list of past prompts stay in the old Results folder and no longer show here.');
+    expect(await plan()).not.toHaveTextContent('copies the past prompts');
+  });
+
+  it('does not promise it either while an earlier move of the Results folder waits for the restart', async () => {
+    service({ extra: { results: { in_use: `${data}/earlier` } } });
+    await openFolders();
+    await fireEvent.click(within(row('archive')).getByRole('button', { name: 'Change History folder' }));
+    await fireEvent.input(within(row('archive')).getByLabelText('Folder name'), { target: { value: 'past' } });
+    expect(await plan()).toHaveTextContent('3 entries stay in the old folder. NightAgent does not move them.');
     expect(await plan()).not.toHaveTextContent('copies the past prompts');
   });
 

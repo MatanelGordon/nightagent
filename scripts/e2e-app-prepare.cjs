@@ -166,7 +166,7 @@ async function main() {
     await page.getByRole('button', {name: 'Cancel'}).click();
     await page.getByRole('tab', {name: /Waiting/}).click();
     await page
-      .getByText('Files here run by their names at each start (Settings › Folders).')
+      .getByText('Files here run by their names at each start (Settings › Folders & history).')
       .waitFor();
     await page.getByRole('button', {name: 'Edit 1a-budget.md'}).click();
     await waitForValue(page.getByLabel('Working folder'), '/home/night/work');

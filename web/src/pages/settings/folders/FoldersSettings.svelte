@@ -75,12 +75,13 @@
   }
   function schedule(next: string) {
     sent = next;
+    checked = '';
     clearTimeout(timer);
     timer = setTimeout(() => void check(next), base ? 300 : 0);
   }
   async function check(next: string) {
     const turn = ++asked;
-    error = '';
+    error = checked = '';
     const [draft, savedValues] = JSON.parse(next) as [Record<string, string>, string[]];
     try {
       if (!base || baseFor !== savedValues.join('\n')) {

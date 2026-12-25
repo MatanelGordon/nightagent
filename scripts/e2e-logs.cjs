@@ -113,7 +113,7 @@ async function harness(name, browser, ports) {
     async start(changes) {
       current = merged(current, changes);
       await writeFile(config, JSON.stringify(current, null, 2));
-      service = boot('nightagent', ['-config', config, 'serve'], {FAKE_CLAUDE_STATE: dir});
+      service = boot('nightagent', ['-config', config, 'serve'], {FAKE_CLAUDE_STATE: dir, NIGHTAGENT_CONTAINER: 'no'});
       t.url = 'http://127.0.0.1:' + port + (current.server.base_path || '') + '/';
       await answers(service, 'http://127.0.0.1:' + port + '/healthz');
     },

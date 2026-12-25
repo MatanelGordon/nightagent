@@ -220,13 +220,17 @@ func TestFolderRulesNoAnswer(t *testing.T) {
 // a folder that stays, because only changed folders stop a save.
 func TestFoldersBlameTheChange(t *testing.T) {
 	outside := t.TempDir()
-	s := testSettings(t, func(c config) { c["folders"]["context"], c["folders"]["inbox"] = "shared", outside })
+	s := testSettings(t, func(c config) {
+		c["folders"]["context"], c["folders"]["inbox"], c["recurring"]["enabled"] = "shared", outside, true
+	})
 	e := idleEngine(t, s)
 	share := s.path("share")
 	must(t, os.Symlink(filepath.Join(share, "elsewhere"), filepath.Join(share, "link")))
 	must(t, os.Mkdir(filepath.Join(share, "elsewhere"), 0750))
+	must(t, os.Symlink(filepath.Join(share, "results"), filepath.Join(share, "alias")))
 	for _, c := range []struct{ name, key, value, text string }{
-		{"below the shared context", "results", "shared/out", "apart from the folder of Shared context"},
+		{"below the shared context", "results", "shared/out", "inside the folder of Shared context"},
+		{"recurring prompts below the results, through a link", "scheduled", "alias/jobs", "inside the folder of Results"},
 		{"the shared context around another", "context", ".", "itself"},
 		{"the Data folder on the inbox", "share", outside, "Inbox uses this folder itself"},
 		{"history inside the history in use", "archive", "archive/old", "inside the History folder in use"},

@@ -156,7 +156,7 @@ describe('the source sheet', () => {
 describe('what happens to a file taken by name', () => {
   const removed = () => screen.getByRole('radio', { name: /^Remove it from the source/ });
   const kept = () => screen.getByRole('radio', { name: /^Keep it there/ });
-  const inherited = () => screen.queryByRole('radio', { name: /^As set in Settings › Folders/ });
+  const inherited = () => screen.queryByRole('radio', { name: /^As set in Settings › Folders & history/ });
   const show = async (snapshot: string, folders = 'move') => {
     server.state.items = [{ ...share, snapshot: folders }, { ...team, schedule_by_name: true, snapshot }];
     await edit('Team');
@@ -174,7 +174,7 @@ describe('what happens to a file taken by name', () => {
 
   it.each([
     ['move', /removed there and runs once/], ['keep', /stays there and runs again at every start/], ['copy', /stays there and runs again at every start/]
-  ])('follows Settings › Folders without a value of its own: %s', async (folders, now) => {
+  ])('follows Settings › Folders & history without a value of its own: %s', async (folders, now) => {
     await show('', folders);
     expect(inherited()).toBeChecked();
     expect(inherited()!.closest('label')).toHaveTextContent(now);

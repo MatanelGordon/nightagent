@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -32,13 +31,20 @@ func (e *engine) foldersAPI(w http.ResponseWriter, r *http.Request, parts []stri
 			respondError(w, r, err)
 			return
 		}
-		draft, rules, err := draftFolders(saved, input.Folders)
+		draft, err := draftFolders(saved, input.Folders)
 		if err != nil {
 			respondError(w, r, err)
 			return
 		}
 		view := checkFolders(r.Context(), draft, saved, running)
-		view.refuse(inRulesTime(r.Context(), draft, rules))
+		view.refuse(inRulesTime(r.Context(), draft, func() error {
+			values := map[string]any{}
+			for key, value := range input.Folders {
+				values[key] = value
+			}
+			_, err := draftSettings(saved, running, config{"folders": values})
+			return err
+		}))
 		respond(w, view)
 	default:
 		respondError(w, r, newScheduleError(http.StatusNotFound, "not_found", "This endpoint does not exist."))
@@ -56,69 +62,63 @@ func inRulesTime(ctx context.Context, draft *settings, rules func() error) error
 	return err
 }
 
-// draftFolders is the saved settings with other folders. rules says what the
-// rules of the settings refuse about them. A value that the environment sets stays.
-func draftFolders(saved *settings, folders map[string]string) (draft *settings, rules func() error, err error) {
-	stored := cloneConfig(saved.stored)
-	contextSet := saved.contextSet
-	copied := *saved
-	copied.values = cloneConfig(saved.values)
+// draftFolders is the saved settings with other folders, before the rules of the
+// settings looked at them. A value that the environment sets stays.
+func draftFolders(saved *settings, folders map[string]string) (*settings, error) {
+	draft := *saved
+	draft.values = cloneConfig(saved.values)
 	for key, value := range folders {
 		if !slices.Contains(checkedFolders, key) {
-			return nil, nil, invalidRequest(fmt.Sprintf("folders.%s is not a folder.", key))
+			return nil, invalidRequest(fmt.Sprintf("folders.%s is not a folder.", key))
 		}
-		if saved.env["folders."+key] != "" {
-			continue
+		if saved.env["folders."+key] == "" {
+			draft.values["folders"][key] = value
 		}
-		contextSet = contextSet || key == "context"
-		stored["folders"][key], copied.values["folders"][key] = value, value
+		draft.contextSet = draft.contextSet || key == "context"
 	}
-	return &copied, func() error {
-		_, err := effectiveWith(saved.file, stored, contextSet, saved.storedSources, saved.storedModels)
-		return err
-	}, nil
+	return &draft, nil
 }
 
 // settleFolders does the slow part of a save before the engine lock is taken: it
-// checks the folders that the save changes and creates those that are missing.
-// Everything else that is wrong with the request is left to saveSettings, which
-// reads the body again. ok says whether the save can go on, and done ends the
-// time in which no other save can change a folder.
+// checks the folders that the save changes and creates those that are missing,
+// unless the request is refused for another reason. saveSettings reads the body
+// again. ok says whether the save can go on, and done lets the next save begin.
 func (e *engine) settleFolders(w http.ResponseWriter, r *http.Request) (done func(), ok bool) {
-	nothing := func() {}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBytes))
+	var input config
+	if err == nil {
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		err = readJSON(w, r, &input)
+	}
 	if err != nil {
 		apiError(w, http.StatusBadRequest, err)
-		return nothing, false
+		return func() {}, false
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
-	var input config
-	if json.Unmarshal(body, &input) != nil || len(input["folders"]) == 0 {
-		return nothing, true
-	}
 	e.folderSaves.Lock()
+	done = e.folderSaves.Unlock
+	if len(input["folders"]) == 0 {
+		return done, true
+	}
 	e.mu.Lock()
 	saved, running := e.pending, e.s
 	e.mu.Unlock()
-	draft, _, err := draftFolders(saved, folderTexts(input["folders"]))
+	wanted, err := draftFolders(saved, folderTexts(input["folders"]))
+	if err == nil {
+		err = inRulesTime(r.Context(), wanted, func() error {
+			draft, err := draftSettings(saved, running, input)
+			wanted = draft.next
+			return err
+		})
+	}
+	if err == nil {
+		err = prepareFolders(r.Context(), wanted, saved, running)
+	}
 	if err != nil {
-		return e.folderSaves.Unlock, true
+		refuseSettings(w, r, err)
+		return done, false
 	}
-	var wanted savedDraft
-	var refused error
-	err = inRulesTime(r.Context(), draft, func() error { wanted, refused = draftSettings(saved, running, input); return nil })
-	if err != nil {
-		respondError(w, r, err)
-		return e.folderSaves.Unlock, false
-	}
-	if refused != nil {
-		return e.folderSaves.Unlock, true
-	}
-	if err = prepareFolders(r.Context(), wanted.next, saved, running); err != nil {
-		apiError(w, http.StatusBadRequest, err)
-		return e.folderSaves.Unlock, false
-	}
-	return e.folderSaves.Unlock, true
+	return done, true
 }
 
 // folderTexts are the values of a request that name folders.

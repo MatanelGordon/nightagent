@@ -76,7 +76,7 @@
   $: moreFields = kind.fields.filter((field) => rare.includes(field.key));
   $: dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
   $: needsTest = !builtin && (isNew || connectionKey(draft) !== connectionKey(baseline));
-  // A source without a value of its own does what Settings › Folders says; the share carries that value.
+  // A source without a value of its own does what Settings › Folders & history says; the share carries that value.
   // Only move takes a file away: copy leaves it there, as keep does.
   $: inheritedSnapshot = list.items.find((item) => item.builtin)?.snapshot || 'move';
   $: canSave = dirty && !saving && !reloading && (!needsTest || !!result?.ok && !!result.test_id);
@@ -264,7 +264,7 @@
       <p class="mt-2 text-[12px] text-muted">{#if shown.status.waiting !== undefined}{plural(shown.status.waiting, 'file')} waiting{health === 'down' ? ' when last read' : ''}{:else}Waiting files not counted yet{/if}{#if keepsAnswers(shown)}{' · '}{plural(shown.status.copies_waiting, 'answer')} still to copy back{/if}</p>
       {#if shown.status.publish_error}<p class="mt-2 break-words text-[12px] text-bad">The last copy failed: {shown.status.publish_error}</p>{/if}
     </section>{/if}
-    {#if builtin}<p class="mb-5 rounded-panel border border-line bg-ink-800 p-3 text-muted">This is NightAgent’s own share. It is always listed first and cannot be removed. Its folder and “By name” are set in Settings › Folders.</p>{/if}
+    {#if builtin}<p class="mb-5 rounded-panel border border-line bg-ink-800 p-3 text-muted">This is NightAgent’s own share. It is always listed first and cannot be removed. Its folder and “By name” are set in Settings › Folders & history.</p>{/if}
     <div class="grid min-w-0 gap-4 tab:grid-cols-2">
       <div class="min-w-0"><label class="label" for="source-name">Name</label><input id="source-name" class="input mt-1" autocomplete="off" value={draft.name} disabled={!!locks.name} aria-invalid={!!fieldErrors.name} aria-describedby="source-name-help" data-problem={!!fieldErrors.name} on:input={(event) => setName(event.currentTarget.value)}><p id="source-name-help" class="help mt-1">{#if fieldErrors.name}<span class="text-bad">{fieldErrors.name}</span>{:else if locks.name}Set by <span class="break-all font-mono">{locks.name}</span>{/if}</p></div>
       {#if isNew}<div class="min-w-0"><label class="label" for="source-id">ID</label><input id="source-id" class="input mt-1 font-mono" autocomplete="off" value={draft.id} aria-invalid={!!fieldErrors.id} aria-describedby="source-id-help" data-problem={!!fieldErrors.id} on:input={(event) => { idTyped = true; change({ ...draft, id: event.currentTarget.value }, 'id'); }}><p id="source-id-help" class="help mt-1">{#if fieldErrors.id}<span class="block text-bad">{fieldErrors.id}</span>{/if}It cannot be changed later.</p></div>{/if}
@@ -291,7 +291,7 @@
         {#if draft.schedule_by_name}<fieldset disabled={draft.read_only || !!locks.snapshot}><legend class="label">After a start takes a file by name</legend>
           <label class="mt-2 flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="source-snapshot" checked={draft.snapshot === 'move'} on:change={() => change({ ...draft, snapshot: 'move' })}><span>Remove it from the source <span class="block text-[12px] text-muted">It runs once.</span></span></label>
           <label class="mt-2 flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="source-snapshot" checked={draft.snapshot === 'keep' || draft.snapshot === 'copy'} on:change={() => change({ ...draft, snapshot: 'keep' })}><span>Keep it there <span class="block text-[12px] text-muted">It runs again at every start.</span></span></label>
-          {#if !baseline.snapshot || !draft.snapshot}<label class="mt-2 flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="source-snapshot" checked={!draft.snapshot} on:change={() => change({ ...draft, snapshot: '' })}><span>As set in Settings › Folders <span class="block text-[12px] text-muted">{inheritedSnapshot === 'move' ? 'Now it is removed there and runs once.' : 'Now it stays there and runs again at every start.'}</span></span></label>{/if}
+          {#if !baseline.snapshot || !draft.snapshot}<label class="mt-2 flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="source-snapshot" checked={!draft.snapshot} on:change={() => change({ ...draft, snapshot: '' })}><span>As set in Settings › Folders & history <span class="block text-[12px] text-muted">{inheritedSnapshot === 'move' ? 'Now it is removed there and runs once.' : 'Now it stays there and runs again at every start.'}</span></span></label>{/if}
         </fieldset>{/if}
         <div class="flex items-center justify-between gap-3"><div><p>Read only</p><p class="help">NightAgent never changes the prompts there: no edits, no deletes.</p></div><Switch label="Read only" checked={draft.read_only} disabled={!!locks.read_only} title={locks.read_only && `Set by ${locks.read_only}`} onchange={setReadOnly} /></div>
       </div><p class="mt-4 rounded-panel border border-warn/40 bg-warn/10 p-3 text-[12px] text-warn">Anyone who can write prompts here can make the configured harness run commands on this machine.</p></section>

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -39,26 +40,29 @@ func (e *engine) bringHistory() {
 		e.historyMarkerFailed(err)
 		return
 	}
-	var left, without []string
+	var left, read []string
 	for _, from := range before {
 		if from == now {
 			continue
 		}
-		copied, found, err := e.copyHistory(from, now)
-		switch {
-		case err != nil:
-			e.historyNotCopied(from, copied, err)
-			left = append(left, from)
-		case !found:
-			without = append(without, from)
-		case copied > 0:
+		copied, err := e.copyHistory(from, now)
+		if copied > 0 {
 			events.emit(historyCopied, where{}, fmt.Sprintf("The prompt copies of %d runs were copied from %s to %s", copied, from, now), fields{"from": from, "to": now, "runs": copied})
 		}
+		if err != nil {
+			e.historyNotCopied(fmt.Sprintf("Some prompt copies are still only in %s, so History does not show them", from), from, copied, err)
+			left = append(left, from)
+			continue
+		}
+		read = append(read, from)
 	}
-	// The mount point of a disk that is away looks like an empty folder.
+	// The mount point of a disk that is away looks like an empty folder, so a
+	// folder is done only once nothing is missing.
 	if missing := e.historyMissing(now); missing > 0 {
-		for _, from := range without {
-			e.historyNotCopied(from, 0, fmt.Errorf("it holds no prompt copies, and those of %d runs are missing", missing))
+		for _, from := range read {
+			if len(left) == 0 {
+				e.historyNotCopied(fmt.Sprintf("The prompt copies of %d runs are neither in %s nor in %s", missing, from, now), from, 0, errors.New("they are not there. If the folder is on a disk that is not mounted, mount it"))
+			}
 			left = append(left, from)
 		}
 	}
@@ -99,22 +103,23 @@ func recordHistoryFolder(s *settings) error {
 	return writeHistoryMarker(s, before, before)
 }
 
-func (e *engine) historyNotCopied(from string, copied int, err error) {
-	events.emit(historyCopyFailed, where{}, fmt.Sprintf("Some prompt copies are still only in %s, so History does not show them", from), fields{"from": from, "to": folderPath(e.s, "archive"), "runs": copied, "err": err})
+func (e *engine) historyNotCopied(message, from string, copied int, err error) {
+	events.emit(historyCopyFailed, where{}, message, fields{"from": from, "to": folderPath(e.s, "archive"), "runs": copied, "err": err})
 }
 
 func (e *engine) historyMarkerFailed(err error) {
 	from := historyMarker(e.s)
-	events.emit(historyCopyFailed, where{}, fmt.Sprintf("%s, which names the earlier History folders, could not be read or written. No run starts until it can", from), fields{"from": from, "to": folderPath(e.s, "archive"), "runs": 0, "err": err})
+	e.historyNotCopied(fmt.Sprintf("%s, which names the earlier History folders, could not be read or written. No run starts until it can", from), from, 0, err)
 }
 
 // historyMissing counts the runs that history keeps and whose copies are not all
 // in root.
 func (e *engine) historyMissing(root string) (runs int) {
 	for _, r := range e.runs {
+		folder := filepath.Join(root, r.ID)
 		if r.Archive == nil && slices.ContainsFunc(r.Steps, func(p *step) bool {
-			_, err := os.Lstat(filepath.Join(root, r.ID, p.Name))
-			return err != nil
+			info, err := os.Lstat(filepath.Join(folder, p.Name))
+			return err != nil || !info.Mode().IsRegular() || p.Files != nil && checkFilesShape(filepath.Join(folder, ".files", p.Name), p.Files) != nil
 		}) {
 			runs++
 		}
@@ -124,33 +129,25 @@ func (e *engine) historyMissing(root string) (runs int) {
 
 // copyHistory copies what from has of the runs that history keeps and to does
 // not have yet. It goes on after a problem with one run and returns the first.
-// found says whether from has any of these runs.
-func (e *engine) copyHistory(from, to string) (copied int, found bool, err error) {
+func (e *engine) copyHistory(from, to string) (copied int, err error) {
 	switch real, target := resolvedFolder(from), resolvedFolder(to); {
 	case real == target:
-		return 0, true, nil
+		return 0, nil
 	case contains(real, target): // The copy would copy itself.
-		return 0, true, fmt.Errorf("%s is inside it", to)
+		return 0, fmt.Errorf("%s is inside it", to)
 	}
 	for _, r := range e.runs {
-		if r.Archive != nil {
-			continue
-		}
 		source := filepath.Join(from, r.ID)
-		if _, statErr := os.Lstat(source); errors.Is(statErr, fs.ErrNotExist) {
+		if _, statErr := os.Lstat(source); r.Archive != nil || errors.Is(statErr, fs.ErrNotExist) {
 			continue
 		}
-		found = true
 		files, runErr := copyHistoryRun(source, filepath.Join(to, r.ID))
 		if files > 0 && runErr == nil {
 			copied++
 		}
 		err = cmp.Or(err, runErr)
 	}
-	if found && err == nil {
-		err = syncRunFolder(to)
-	}
-	return copied, found, err
+	return copied, cmp.Or(err, syncRunFolder(to))
 }
 
 // copyHistoryRun copies the files of one run that to does not have, so it also
@@ -224,20 +221,47 @@ func copyHistoryFile(from, to, tmp string) (made bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	there, err := os.Lstat(to)
-	if err == nil {
-		if !there.Mode().IsRegular() || there.Size() != info.Size() {
-			return false, fmt.Errorf("%s and %s differ. Remove the wrong one", from, to)
+	if there, err := os.Lstat(to); err == nil {
+		same := there.Mode().IsRegular() && there.Size() == info.Size()
+		if same {
+			same, err = sameContent(source, to)
 		}
-		return false, nil
-	}
-	if !errors.Is(err, fs.ErrNotExist) {
+		if err == nil && !same {
+			err = fmt.Errorf("%s and %s differ. Remove the wrong one", from, to)
+		}
+		return false, err
+	} else if !errors.Is(err, fs.ErrNotExist) {
 		return false, err
 	}
 	if err = writeHistoryFile(source, info, tmp); err != nil {
 		return false, err
 	}
 	return true, os.Rename(tmp, to)
+}
+
+// sameContent compares a file with another of the same size.
+func sameContent(source io.Reader, path string) (bool, error) {
+	other, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = other.Close() }()
+	a, b := make([]byte, 64<<10), make([]byte, 64<<10)
+	for {
+		n, err := io.ReadFull(source, a)
+		m, otherErr := io.ReadFull(other, b)
+		if !bytes.Equal(a[:n], b[:m]) {
+			return false, nil
+		}
+		for _, err := range []error{err, otherErr} {
+			if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+				return false, err
+			}
+		}
+		if err != nil {
+			return true, nil
+		}
+	}
 }
 
 func writeHistoryFile(source io.Reader, info fs.FileInfo, path string) (err error) {

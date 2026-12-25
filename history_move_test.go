@@ -124,16 +124,16 @@ func TestHistoryCopyIsTriedAgain(t *testing.T) {
 }
 
 // A run that was copied in part, by hand or by a start that was cut short, is
-// completed. What is in the new folder already stays.
+// completed.
 func TestHistoryCopyIsCompleted(t *testing.T) {
 	s := testSettings(t, nil)
 	e := idleEngine(t, s)
 	id := finishedHistoryRun(t, e, time.Now(), "manual", historyInboxPrompt(s, "010-a.md", "one"), historyInboxPrompt(s, "020-b.md", "two"))
 	useArchive(t, e, "history")
 	must(t, os.MkdirAll(filepath.Join(e.s.folder("archive"), id), 0750))
-	write(t, filepath.Join(e.s.folder("archive"), id, "010-a.md"), "ONE")
+	write(t, filepath.Join(e.s.folder("archive"), id, "010-a.md"), "one")
 	e.bringHistory()
-	if a, b := string(archiveBytes(t, e.s, id, "010-a.md")), string(archiveBytes(t, e.s, id, "020-b.md")); a != "ONE" || b != "two" {
+	if a, b := string(archiveBytes(t, e.s, id, "010-a.md")), string(archiveBytes(t, e.s, id, "020-b.md")); a != "one" || b != "two" {
 		t.Errorf("copies: %q %q", a, b)
 	}
 	if got := historyFolders(t, e); len(got) != 1 {
@@ -165,6 +165,13 @@ func TestHistoryKeepsItsSource(t *testing.T) {
 			},
 			clear: func(t *testing.T, now, _, id string) { must(t, os.Remove(filepath.Join(now, id, "010-a.md"))) },
 		},
+		"the new folder has another prompt of the same size": {
+			hinder: func(t *testing.T, now, _, id string) {
+				must(t, os.Mkdir(filepath.Join(now, id), 0750))
+				write(t, filepath.Join(now, id, "010-a.md"), "PROMPT")
+			},
+			clear: func(t *testing.T, now, _, id string) { must(t, os.Remove(filepath.Join(now, id, "010-a.md"))) },
+		},
 		"the disk of the old folder is away": {
 			hinder: func(t *testing.T, _, old, _ string) {
 				must(t, os.Rename(old, old+"-away"))
@@ -191,6 +198,38 @@ func TestHistoryKeepsItsSource(t *testing.T) {
 				t.Errorf("copy: %q", got)
 			}
 			if got := historyFolders(t, e); len(got) != 1 || got[0] != now {
+				t.Errorf("marker at the end: %v", got)
+			}
+		})
+	}
+}
+
+// One run that is away keeps the old folder in the marker, also when the others
+// are there. So do missing files of a prompt that is there.
+func TestHistoryWaitsForEveryRun(t *testing.T) {
+	for name, away := range map[string]string{"a run": "", "the files of a prompt": ".files"} {
+		t.Run(name, func(t *testing.T) {
+			e, old := movedHistory(t, 2)
+			r := e.runs[1]
+			files := filepath.Join(old, r.ID, ".files", "010-a.md")
+			must(t, os.MkdirAll(files, 0750))
+			write(t, filepath.Join(files, "data.txt"), "data")
+			manifest, err := filesManifestAt(files, filesLimits{})
+			must(t, err)
+			r.Steps[0].Files = manifest
+			path := filepath.Join(old, r.ID, away)
+			must(t, os.Rename(path, old+"-away"))
+			e.bringHistory()
+			archiveBytes(t, e.s, e.runs[0].ID, "010-a.md")
+			if got := historyFolders(t, e); len(got) != 2 || got[0] != old {
+				t.Fatalf("marker while it is away: %v", got)
+			}
+			must(t, os.Rename(old+"-away", path))
+			e.bringHistory()
+			if b, err := os.ReadFile(filepath.Join(e.s.folder("archive"), r.ID, ".files", "010-a.md", "data.txt")); err != nil || string(b) != "data" {
+				t.Errorf("files: %q %v", b, err)
+			}
+			if got := historyFolders(t, e); len(got) != 1 {
 				t.Errorf("marker at the end: %v", got)
 			}
 		})

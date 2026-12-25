@@ -11,7 +11,8 @@
   $: made = along.filter((change) => change.creates).length;
   $: bad = view.folders.filter((report) => hasError(report) && view.changes.some((change) => change.key === report.key));
   $: moved = own.find((change) => change.key === 'share') ?? own.find((change) => change.key === 'results');
-  $: resultsMove = view.changes.some((change) => change.key === 'results');
+  // Also when an earlier save, which waits for the restart, moved it.
+  $: resultsMove = !!view.folders.find((report) => report.key === 'results')?.in_use;
   $: names = bad.map((report) => nameOf(report.key)).join(', ');
 </script>
 

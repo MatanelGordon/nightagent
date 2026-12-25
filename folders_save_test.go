@@ -6,9 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	stdatomic "sync/atomic"
 	"testing"
-	"time"
 )
 
 func saveFolders(t *testing.T, e *engine, folders map[string]any) (int, string) {
@@ -98,6 +96,7 @@ func TestRefusedSaveCreatesNothing(t *testing.T) {
 	for name, body := range map[string]string{
 		"a locked setting": `{"folders":{"inbox":"todo"},"recurring":{"scripts_enabled":` + strconv.FormatBool(!s.flag("recurring", "scripts_enabled")) + `}}`,
 		"an old name":      `{"folders":{"inbox":"todo"},"claude":{"model":"a"},"harness":{"model":"b"}}`,
+		"a folder in use":  `{"folders":{"inbox":"todo","context":"inbox"}}`,
 		"a wrong value":    `{"folders":{"inbox":"todo"},"history":{"keep_days":-1}}`,
 	} {
 		if response := send(e, "PUT", "/api/settings", body, nil); response.Code != 400 {
@@ -109,37 +108,40 @@ func TestRefusedSaveCreatesNothing(t *testing.T) {
 	}
 }
 
-// Two saves that are fine by themselves cannot give two folders the same path.
+// Two saves that are fine by themselves could give two folders the same path, so
+// each checks and saves while no other can.
 func TestSaveFoldersOneAtATime(t *testing.T) {
 	s := testSettings(t, nil)
 	e := idleEngine(t, s)
-	second, checking := make(chan int, 1), make(chan struct{})
-	var looks stdatomic.Int32
-	points := mountPoints
+	points, checks := mountPoints, 0
 	t.Cleanup(func() { mountPoints = points })
 	mountPoints = func() []mountPoint {
-		switch looks.Add(1) {
-		case 1: // The first save is in its check when the second arrives.
-			go func() {
-				code, _ := saveFolders(t, e, map[string]any{"archive": "todo"})
-				second <- code
-			}()
-			select {
-			case <-checking:
-				t.Error("two saves check folders at once")
-			case <-time.After(100 * time.Millisecond):
-			}
-		default:
-			select {
-			case checking <- struct{}{}:
-			default:
-			}
+		checks++
+		if e.folderSaves.TryLock() {
+			e.folderSaves.Unlock()
+			t.Error("another save could begin during the check")
 		}
 		return points()
 	}
-	first, body := saveFolders(t, e, map[string]any{"inbox": "todo"})
-	if code := <-second; first != 200 || code != 400 {
-		t.Errorf("both saves: %d %d %s", first, code, body)
+	if code, body := saveFolders(t, e, map[string]any{"inbox": "todo"}); code != 200 || checks == 0 {
+		t.Errorf("save: %d %s, %d checks", code, body, checks)
+	}
+	for _, body := range []string{`{"folders":{"archive":"todo"}}`, `{"folders":1}`, `{"history":{"keep_days":3}}`} {
+		mountPoints = points
+		send(e, "PUT", "/api/settings", body, nil)
+		if !e.folderSaves.TryLock() {
+			t.Fatalf("%s: the next save would wait for ever", body)
+		}
+		e.folderSaves.Unlock()
+	}
+}
+
+// The page names a rule by the names that it shows.
+func TestFolderRuleInUse(t *testing.T) {
+	s := testSettings(t, nil)
+	view := checkDraft(t, idleEngine(t, s), map[string]string{"inbox": "todo", "context": "inbox"})
+	if view.Problem != "Shared context must be separate from Inbox, with the values that are in use until the restart" {
+		t.Errorf("problem: %q", view.Problem)
 	}
 }
 

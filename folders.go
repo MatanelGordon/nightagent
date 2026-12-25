@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -325,7 +326,18 @@ func pathIssues(key string, found folderFacts, report folderReport, view folders
 	return issues
 }
 
-const keepApart = " Keep them apart."
+// mustBeApart says whether NightAgent uses key only while it is neither inside
+// other nor around it. See checkScheduledFolder and checkedContextFolder.
+func mustBeApart(s *settings, key, other string) bool {
+	runs := slices.Contains(shareFolders, other)
+	switch key {
+	case "scheduled":
+		return runs && s.flag("recurring", "enabled")
+	case "context":
+		return (runs || other == "scheduled") && (s.contextSet || s.env["folders.context"] != "")
+	}
+	return false
+}
 
 // overlapIssues says which other folders are the same as this one, inside it
 // or around it. Only the Data folder may hold others.
@@ -343,6 +355,12 @@ func overlapIssues(s *settings, key string, facts map[string]folderFacts) []fold
 	if own.real == facts[folderPath(s, "share")].real {
 		return append(issues, folderIssue{"error", "This is the Data folder itself. Choose a folder of its own for " + folderNames[key] + "."})
 	}
+	level := func(other string) string {
+		if mustBeApart(s, key, other) || mustBeApart(s, other, key) {
+			return "error"
+		}
+		return "warning"
+	}
 	for _, other := range checkedFolders[1:] {
 		path := folderPath(s, other)
 		if other == key || path == "" {
@@ -352,42 +370,30 @@ func overlapIssues(s *settings, key string, facts map[string]folderFacts) []fold
 		case real == own.real:
 			issues = append(issues, folderIssue{"error", fmt.Sprintf("%s uses this folder too. Each needs its own.", folderNames[other])})
 		case contains(real, own.real):
-			issues = append(issues, folderIssue{"warning", fmt.Sprintf("It is inside the folder of %s, %s."+keepApart, folderNames[other], path)})
+			issues = append(issues, folderIssue{level(other), fmt.Sprintf("It is inside the folder of %s, %s. Keep them apart.", folderNames[other], path)})
 		case contains(own.real, real):
-			issues = append(issues, folderIssue{"warning", fmt.Sprintf("The folder of %s, %s, is inside it."+keepApart, folderNames[other], path)})
+			issues = append(issues, folderIssue{level(other), fmt.Sprintf("The folder of %s, %s, is inside it. Keep them apart.", folderNames[other], path)})
 		}
 	}
 	return issues
 }
 
-var folderRule = regexp.MustCompile(`^folders\.([a-z]+) must be separate from folders\.([a-z]+)$`)
+var folderKey = regexp.MustCompile(`folders\.([a-z]+)`)
 
-// refuse adds what the rules of the settings say about the draft. The rule that
-// two folders are apart is an error of the one that the draft changes, because
-// only that one can stop the save.
+// refuse adds what the rules of the settings say about the draft, unless a
+// folder that the draft changes says already what is wrong.
 func (view *foldersView) refuse(err error) {
 	if err == nil {
 		return
 	}
-	rule := folderRule.FindStringSubmatch(err.Error())
-	if rule == nil {
-		view.Problem = err.Error()
-		return
-	}
-	at, other := rule[1], rule[2]
-	if !view.changes(at) && view.changes(other) {
-		at, other = other, at
-	}
-	for i := range view.Folders {
-		if report := &view.Folders[i]; report.Key == at && report.problem() == "" {
-			apart := slices.DeleteFunc(report.Issues, func(issue folderIssue) bool { return strings.HasSuffix(issue.Text, keepApart) })
-			report.Issues = append(apart, folderIssue{"error", fmt.Sprintf("It must be apart from the folder of %s: neither inside it nor around it.", folderNames[other])})
+	for i, report := range view.Folders {
+		if report.problem() != "" && slices.ContainsFunc(view.Changes, func(change folderChange) bool { return change.Key == view.Folders[i].Key }) {
+			return
 		}
 	}
-}
-
-func (view *foldersView) changes(key string) bool {
-	return slices.ContainsFunc(view.Changes, func(change folderChange) bool { return change.Key == key })
+	view.Problem = folderKey.ReplaceAllStringFunc(err.Error(), func(key string) string {
+		return cmp.Or(folderNames[strings.TrimPrefix(key, "folders.")], key)
+	})
 }
 
 func (r folderReport) problem() string {
