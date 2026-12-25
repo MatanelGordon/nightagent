@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-var commandsWithArguments = []string{"claude-setup", "claude-import", "schedule"}
+var commandsWithArguments = []string{"claude-setup", "claude-import", "schedule", "mcp"}
 
 func main() {
 	if err := cli(); err != nil {
@@ -32,7 +32,7 @@ func cli() error {
 	file := flags.String("config", "nightagent.yaml", "configuration file")
 	environment := flags.String("environment", "", "file with NAME=value lines to run with, such as the nightagent.env that systemd reads")
 	flags.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: nightagent [-config PATH] [-environment PATH] {serve|run-now|validate|doctor|diagnostics|claude-setup [-dry-run] [-settings PATH]|claude-import [-settings-from PATH] [-env-from PATH]|schedule {list|add|enable|disable}|version}")
+		fmt.Fprintln(os.Stderr, "Usage: nightagent [-config PATH] [-environment PATH] {serve|run-now|validate|doctor|diagnostics|claude-setup [-dry-run] [-settings PATH]|claude-import [-settings-from PATH] [-env-from PATH]|schedule {list|add|enable|disable}|mcp --url URL --token-file PATH|version}")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(os.Args[1:]); err != nil {
@@ -49,6 +49,11 @@ func cli() error {
 	if command == "version" {
 		fmt.Println("NightAgent " + version)
 		return nil
+	}
+	if command == "mcp" { // It runs where the client is, which needs no configuration file.
+		ctx, cancel := stopContext()
+		defer cancel()
+		return runMCPBridge(ctx, flags.Args()[1:], os.Stdin, os.Stdout, os.Stderr)
 	}
 	path, err := filepath.Abs(*file)
 	if err != nil {

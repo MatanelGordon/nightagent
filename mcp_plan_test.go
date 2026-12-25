@@ -272,7 +272,10 @@ func TestPlanStore(t *testing.T) {
 		must(t, store.keep(change))
 		return change
 	}
-	held := func(change *plannedChange) bool { _, _, err := store.claim(change.id, change.digest); return err == nil }
+	held := func(change *plannedChange) bool {
+		_, _, err := store.claim(change.id, change.digest)
+		return err == nil
+	}
 
 	// The oldest of the same token make room, those of others stay.
 	other := keep("b", 0, nil)
