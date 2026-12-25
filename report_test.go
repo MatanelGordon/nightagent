@@ -115,6 +115,36 @@ func TestReportStatusOverridesHarnessWarning(t *testing.T) {
 	}
 }
 
+func TestReportPromptSaysWhatADecisionIs(t *testing.T) {
+	const sentence = " In decisions, list only a choice that the session itself made between alternatives, or that a person approved, with its reason; never the status, this instruction or that the work was finished. Use an empty list for a direct answer."
+	prompt, err := os.ReadFile("templates/final.txt")
+	must(t, err)
+	if strings.Count(string(prompt), sentence) != 1 {
+		t.Fatalf("final.txt does not say once what a decision is:\n%s", prompt)
+	}
+
+	// An install with the final.txt from before this sentence is updated without a question.
+	guide, err := os.ReadFile("docs/MIGRATION.md")
+	must(t, err)
+	_, step, found := strings.Cut(string(guide), "### 9. Update the report templates")
+	if !found {
+		t.Fatal("migration guide has no step 9 heading")
+	}
+	prefix, work, _ := migrationTemplateFixture(t)
+	installed := filepath.Join(prefix, "config", "templates", "final.txt")
+	write(t, installed, strings.Replace(string(prompt), sentence, "", 1))
+	write(t, filepath.Join(work, "release", "templates", "final.txt"), string(prompt))
+	runMigrationShell(t, migrationHeredoc(t, step, "<<'ROOT'", "ROOT"), prefix, work, nil)
+	updated, err := os.ReadFile(installed)
+	must(t, err)
+	if string(updated) != string(prompt) {
+		t.Fatalf("the earlier final.txt was not updated:\n%s", updated)
+	}
+	if _, err = os.Stat(installed + ".new"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the earlier final.txt was taken for an edited one: %v", err)
+	}
+}
+
 func TestReportDoneAttentionPreservesActionableStderr(t *testing.T) {
 	const approval = "Approval required before production deployment"
 	const migration = "Warning: run the database migration manually before restart"
