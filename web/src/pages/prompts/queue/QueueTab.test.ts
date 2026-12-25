@@ -49,7 +49,7 @@ describe('QueueTab', () => {
     render(QueueTab, { props: { queue, start: { ok: false, code: 'nothing_scheduled' } } });
 
     expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
-    expect(screen.getByRole('link', { name: 'Add a prompt' }).closest('p')).toHaveTextContent('Nothing is scheduled');
+    expect(screen.getByRole('link', { name: 'Add a prompt' }).closest('p')).toHaveTextContent('Nothing is queued · Add a prompt');
     expect(screen.queryByText(/Starts every prompt below now/)).toBeNull();
   });
 
@@ -120,6 +120,13 @@ describe('QueueTab', () => {
     render(QueueTab, { props: { queue: two, next: noDays, start: { ok: true } } });
     expect(screen.getAllByRole('button', { name: 'Run now: starts all 2 queued prompts' })).toHaveLength(2);
     expect(within(card()).getByText('Run now')).toBeVisible();
+  });
+
+  it('gives the size of a prompt of one byte', async () => {
+    vi.mocked(fetch).mockResolvedValue(json({ ...entry, bytes: 1, content: '#', utf8: true, options: {} }));
+    render(QueueTab, { props: { queue } });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Details 2a follow-up.md' }));
+    expect(await screen.findByText('1 byte')).toBeVisible();
   });
 
   it('uses the shared instant format for the time a prompt was added', async () => {

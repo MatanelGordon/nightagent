@@ -15,7 +15,7 @@ function source(id: string, name: string, more: Record<string, unknown> = {}, st
   return {
     id, kind: 'folder', name, enabled: true, priority: 50, schedule_by_name: false, snapshot: 'move', read_only: false, timeout: '30s',
     fields: { path: `/mnt/${id}`, inbox: 'inbox', outputs: 'outputs' }, builtin: id === 'default', environment: {},
-    status: { health: 'ok', publishing: 0, copies_waiting: 0, last_read_at: ago(3), listed_at: ago(3), ...status }, ...more
+    status: { health: 'ok', publishing: 0, copies_waiting: 0, last_read_at: ago(3), listed_at: ago(0.5), ...status }, ...more
   };
 }
 const share = source('default', 'Inbox', {}, { waiting: 1 });
@@ -100,7 +100,7 @@ describe('Waiting with several sources', () => {
     expect(location.hash).toBe('#prompts/waiting/lab');
     expect(pick(/Lab/)).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('/mnt/lab/inbox')).toBeVisible();
-    expect(screen.getByText(/listed 3 minutes ago/)).toBeVisible();
+    expect(screen.getByText(/listed 3\d seconds ago/)).toBeVisible();
 
     expect(calls('GET', '/api/queue/waiting?source=lab')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Refresh' }));

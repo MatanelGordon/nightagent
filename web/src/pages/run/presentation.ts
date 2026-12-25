@@ -1,3 +1,4 @@
+import { plural } from '../../lib/format';
 import type { Publish } from '../../lib/sources';
 import type { Run, RunStep } from '../../lib/timeline/run-data';
 
@@ -30,7 +31,7 @@ export function runAgainHash(run: Pick<Run, 'id'>, steps: Array<Pick<RunStep, 'n
 export function historyRemovedReason(run: Run): string {
   const archive = (run as HistoryRun).archive;
   if (archive?.state !== 'removed') return '';
-  return `Prompts removed after ${archive.keep_days ?? 0} days.`;
+  return `Prompts removed after ${plural(archive.keep_days ?? 0, 'day')}.`;
 }
 
 export function runTriggerLabel(run: Run): string {

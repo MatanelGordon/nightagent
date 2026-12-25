@@ -127,5 +127,6 @@ describe('shared formatting', () => {
   it('counts one thing in the singular and any other number in the plural', () => {
     expect([0, 1, 2].map((count) => plural(count, 'report'))).toEqual(['0 reports', '1 report', '2 reports']);
     expect([1, 2].map((count) => plural(count, 'retry', 'retries'))).toEqual(['1 retry', '2 retries']);
+    expect(plural(1234567, 'byte')).toBe('1,234,567 bytes');
   });
 });

@@ -1,31 +1,39 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { QueueState } from './types';
+import { dismiss, notices } from '../notices';
+import type { QueueEntry, QueueState } from './types';
 import NothingRunsThem from './NothingRunsThem.svelte';
 
-const queue: QueueState = { revision: 'aaaaaaaaaaaaaaaa', chains: [], entries: [], by_name: { source: '', waiting: 0 }, issue: null };
+const queued = (count: number): QueueState => ({
+  revision: 'aaaaaaaaaaaaaaaa', chains: [], by_name: { source: '', waiting: 0 }, issue: null,
+  entries: Array.from({ length: count }, (_, index) => ({ id: `${index}`, name: `${index}.md` }) as QueueEntry)
+});
 const run = { id: '2026-12-25_1200' };
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
 function show(more: Record<string, unknown> = {}) {
   const props = {
-    queue, count: 3, reason: 'No weekday is selected in the schedule.', start: { ok: true },
+    queue: queued(3), reason: 'No weekday is selected in the schedule.', start: { ok: true },
     onstarted: vi.fn(), onmoved: vi.fn(), ...more
   };
   return { ...render(NothingRunsThem, { props }), props };
 }
 const posts = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST');
 
-beforeEach(() => vi.stubGlobal('fetch', vi.fn(async () => json({ drafts: [], queue }))));
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => vi.stubGlobal('fetch', vi.fn(async () => json({ drafts: [], queue: queued(0) }))));
+afterEach(() => {
+  for (const notice of get(notices)) dismiss(notice.id);
+  vi.unstubAllGlobals();
+});
 
 describe('NothingRunsThem', () => {
   it('counts the prompts and gives the reason', async () => {
     const view = show();
-    expect(screen.getByText('3 prompts are queued and nothing will run them. No weekday is selected in the schedule.')).toBeVisible();
-    await view.rerender({ count: 1 });
-    expect(screen.getByText('1 prompt is queued and nothing will run it. No weekday is selected in the schedule.')).toBeVisible();
+    expect(screen.getByText('3 prompts are waiting and nothing will run them. No weekday is selected in the schedule.')).toBeVisible();
+    await view.rerender({ queue: queued(1) });
+    expect(screen.getByText('1 prompt is waiting and nothing will run it. No weekday is selected in the schedule.')).toBeVisible();
   });
 
   it('starts the queue and hands over the new run', async () => {
@@ -40,6 +48,21 @@ describe('NothingRunsThem', () => {
     show({ start: { ok: false, code: 'run_active' } });
     expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
     expect(screen.getByText('A run is in progress')).toBeVisible();
+  });
+
+  it('says why Run now failed right here, and in no notice, until the next try works', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch).mockResolvedValueOnce(json({ error: 'raw text', code: 'start_busy' }, 409));
+    const { props } = show();
+    await user.click(screen.getByRole('button', { name: 'Run now' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('NightAgent is still collecting prompts. Try again in a moment.');
+    expect(props.onstarted).not.toHaveBeenCalled();
+    expect(get(notices)).toEqual([]);
+
+    vi.mocked(fetch).mockResolvedValueOnce(json(run, 201));
+    await user.click(screen.getByRole('button', { name: 'Run now' }));
+    await waitFor(() => expect(props.onstarted).toHaveBeenCalledWith(run));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('asks before it moves the prompts to the drafts', async () => {
@@ -62,12 +85,19 @@ describe('NothingRunsThem', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
-  it('speaks of no order when there is only one prompt', async () => {
-    show({ count: 1 });
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Move to drafts' }));
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('Move 1 prompt to drafts?');
-    expect(screen.getByRole('alertdialog')).not.toHaveTextContent('order');
-    expect(screen.getByRole('button', { name: 'Move prompt' })).toBeVisible();
+  it('moves a single prompt at once, because no order is lost, and says why when it cannot', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(json({ error: 'The Inbox is read only.', code: 'read_only' }, 409));
+    const user = userEvent.setup();
+    const { props } = show({ queue: queued(1) });
+    await user.click(screen.getByRole('button', { name: 'Move to drafts' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was moved. The Inbox is read only.');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(props.onmoved).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Move to drafts' }));
+    await waitFor(() => expect(props.onmoved).toHaveBeenCalledOnce());
+    expect(posts()).toHaveLength(2);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it.each([
@@ -80,13 +110,9 @@ describe('NothingRunsThem', () => {
     const { props } = show();
     await user.click(screen.getByRole('button', { name: 'Move to drafts' }));
     await user.click(screen.getByRole('button', { name: 'Move prompts' }));
-    expect(await within(screen.getByRole('alertdialog')).findByRole('alert')).toHaveTextContent(text);
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(get(notices)).toEqual([]);
     expect(screen.getByRole('button', { name: 'Move prompts' })).toBeEnabled();
     expect(props.onmoved).not.toHaveBeenCalled();
-  });
-
-  it('cannot move a queue that was not read', () => {
-    show({ queue: null });
-    expect(screen.getByRole('button', { name: 'Move to drafts' })).toBeDisabled();
   });
 });

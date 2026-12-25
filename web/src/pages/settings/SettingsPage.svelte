@@ -3,8 +3,9 @@
   import { requestJSON } from '../../lib/api';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { readStatus } from '../../lib/page-reads';
-  import { navigateHash, parseHash, settingsAddress, settingsLocation, type ModelsView } from '../../lib/router';
+  import { parseHash, settingsAddress, settingsLocation, type ModelsView } from '../../lib/router';
   import type { StartState } from '../../lib/runs';
+  import { openRun } from '../../lib/runs/open';
   import RunNow from '../../lib/runs/RunNow.svelte';
   import NoWeekdayLeft from './NoWeekdayLeft.svelte';
   import SettingsConflict from './SettingsConflict.svelte';
@@ -302,7 +303,7 @@
                 {#if data.environment[key]}<p class="help mt-1">Set by <span class="font-mono">{data.environment[key]}</span></p>{/if}
               </div>
             {/each}</div>
-            {#if section === 'schedule'}<div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5"><p class="text-[13px] text-muted">Starts every scheduled prompt now instead of waiting for the next nightly run. Unsaved changes here don’t apply.</p><div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={(run) => navigateHash(`#run/${encodeURIComponent(run.id)}`)} /></div></div>{/if}
+            {#if section === 'schedule'}<div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5"><p class="text-[13px] text-muted">Starts every scheduled prompt now instead of waiting for the next nightly run. Unsaved changes here don’t apply.</p><div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={openRun} /></div></div>{/if}
             {#if section === 'harness'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('harness')}>Test harness</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
             </div>
           {/if}

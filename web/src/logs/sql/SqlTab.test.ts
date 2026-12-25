@@ -116,5 +116,7 @@ describe('SqlTab', () => {
     db.state.rows = 500;
     await view.rerender({ loadedRows: 500 });
     expect(screen.getByText(/over the 500 loaded rows/)).toBeInTheDocument();
+    await view.rerender({ loadedRows: 1 });
+    expect(screen.getByText(/over the 1 loaded row$/)).toBeInTheDocument();
   });
 });

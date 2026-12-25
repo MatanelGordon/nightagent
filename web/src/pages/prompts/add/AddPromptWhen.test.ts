@@ -154,6 +154,50 @@ describe('Add a prompt says what happened', () => {
   });
 });
 
+describe('An edited kept prompt', () => {
+  const edited = { params: { run: history[0].run, steps: history[0].step }, initialHistoryContent: history[0].content };
+  const item = { run: history[0].run, step: history[0].step };
+  const items = () => sent('POST', '/api/history/enqueue').map((body) => body.items);
+
+  it.each([
+    ['with the text that was changed', ' twice', { content: '# Check the budget twice' }],
+    ['as the exact copy when nothing was changed', '', {}]
+  ])('goes back as a draft %s', async (_name, more, content) => {
+    const user = userEvent.setup();
+    const ondone = vi.fn();
+    answer('POST', '/api/history/enqueue', () => json({ items: [{ ...item, name: 'budget.md', source: '', renamed: true, edited: true }], failed: null }));
+    render(AddPrompt, { props: props({ ...edited, ondone }) });
+    if (more) await user.type(await screen.findByLabelText('Prompt text'), more);
+    await user.click(radio('Keep it as a draft'));
+    await user.click(button('Keep as a draft'));
+    await waitFor(() => expect(ondone).toHaveBeenCalledWith('waiting', ''));
+    expect(items()).toEqual([[{ ...item, ...content }]]);
+  });
+
+  it.each([
+    ['the source is gone', 'source_gone', async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
+    }, { source: '' }],
+    ['the name is taken', 'name_taken', async (user: ReturnType<typeof userEvent.setup>) => {
+      const name = await screen.findByLabelText('Use another name');
+      await user.clear(name);
+      await user.type(name, 'other.md');
+      await user.click(button('Keep as a draft'));
+    }, { name: 'other.md' }]
+  ])('keeps the changed text for the next try when %s', async (_name, code, again, more) => {
+    const user = userEvent.setup();
+    answer('POST', '/api/history/enqueue', () => items().length === 1 ? json({ error: 'Refused.', code }, 409)
+      : json({ items: [{ ...item, name: 'other.md', source: '', renamed: false, edited: true }], failed: null }));
+    render(AddPrompt, { props: props(edited) });
+    await user.type(await screen.findByLabelText('Prompt text'), ' twice');
+    await user.click(radio('Keep it as a draft'));
+    await user.click(button('Keep as a draft'));
+    await again(user);
+    const content = '# Check the budget twice';
+    await waitFor(() => expect(items()).toEqual([[{ ...item, content }], [{ ...item, content, ...more }]]));
+  });
+});
+
 describe('A device file kept as a draft', () => {
   it('is saved as a draft and shown under the name it got', async () => {
     const user = userEvent.setup();

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import ChainGraph from '../../../lib/flow/ChainGraph.svelte';
-  import { instant } from '../../../lib/format';
+  import { instant, plural } from '../../../lib/format';
   import type { ChainEdge, ChainLane, ChainNode } from '../../../lib/flow/types';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import type { StartState } from '../../../lib/runs';
@@ -59,7 +59,7 @@
 
   $: entryByID = new Map(queue?.entries.map((entry) => [entry.id, entry]) ?? []);
   $: lanes = (queue?.chains ?? []).map((chain, order): ChainLane => ({
-    id: chain.id, label: `Chain ${chain.id}`, summary: `${chain.entries.length} ${chain.entries.length === 1 ? 'step' : 'steps'}`, order
+    id: chain.id, label: `Chain ${chain.id}`, summary: plural(chain.entries.length, 'step'), order
   }));
   $: nodes = (queue?.chains ?? []).flatMap((chain) => chain.entries.map((id, order): ChainNode | null => {
     const entry = entryByID.get(id);
@@ -79,7 +79,7 @@
   // Only what a start really takes; '' is nothing.
   function startTargetFor({ entries, by_name: { runs = 0 } }: QueueState) {
     const queued = entries.length ? 'every prompt below' : '';
-    const waiting = runs ? `${runs} waiting ${runs === 1 ? 'file that runs by its name' : 'files that run by their names'}` : '';
+    const waiting = runs ? plural(runs, 'waiting file that runs by its name', 'waiting files that run by their names') : '';
     return [queued, waiting].filter(Boolean).join(' and ');
   }
 
@@ -306,7 +306,7 @@
   {#if detailLoading}<p role="status">Loading queued prompt…</p>
   {:else if detail}
     {#if detailError}<p class="mb-3 rounded-ctl border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{detailError}</p>{/if}
-    <dl class="kv mb-4">{#if !entryUnavailable}<dt>When</dt><dd><RunStateText {state} /></dd>{/if}<dt>From</dt><dd>{origin(detail, sources)}</dd>{#if sources.length || detail.detached}<dt>Answer</dt><dd>{answerPlace(storedSource(detail.source), sources, detail.detached)}</dd>{/if}<dt>Added</dt><dd>{instant(detail.added)}</dd><dt>Size</dt><dd>{detail.bytes.toLocaleString()} bytes</dd></dl>
+    <dl class="kv mb-4">{#if !entryUnavailable}<dt>When</dt><dd><RunStateText {state} /></dd>{/if}<dt>From</dt><dd>{origin(detail, sources)}</dd>{#if sources.length || detail.detached}<dt>Answer</dt><dd>{answerPlace(storedSource(detail.source), sources, detail.detached)}</dd>{/if}<dt>Added</dt><dd>{instant(detail.added)}</dd><dt>Size</dt><dd>{plural(detail.bytes, 'byte')}</dd></dl>
     <label class="field block"><span class="label">Queued file name</span><input class="input mt-1 font-mono" bind:value={name}></label>
     {#if detail.content !== null}
       <label class="field mt-3 block"><span class="label">Prompt text</span><textarea class="input mt-1 min-h-[300px] resize-y bg-ink-950 py-3 font-mono text-[12px] leading-[1.65]" bind:value={content}></textarea></label>

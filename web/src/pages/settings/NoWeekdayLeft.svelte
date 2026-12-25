@@ -14,7 +14,7 @@
 
 <Dialog title="Save without a weekday?" {onclose}>
   <div class="mt-2 max-tab:[&_button]:min-h-11">
-    <NothingRunsThem {queue} count={queue.entries.length} reason="Without a weekday there is no nightly run." {start} onstarted={onsave} onmoved={onsave}><button type="button" class="btn" on:click={onkeep}>Keep schedule</button></NothingRunsThem>
+    <NothingRunsThem {queue} reason="Without a weekday there is no nightly run." {start} onstarted={onsave} onmoved={onsave}><button type="button" class="btn" on:click={onkeep}>Keep schedule</button></NothingRunsThem>
   </div>
   <svelte:fragment slot="actions"><button type="button" class="btn-quiet max-tab:min-h-11" data-autofocus on:click={onclose}>Cancel</button></svelte:fragment>
 </Dialog>

@@ -4,6 +4,9 @@ import { call, type Fetcher } from './client';
 // What the pages need to know about sources. With only the built-in Inbox
 // configured, configuredSources is empty and the pages show no source at all.
 
+// LIST_AGE is how old the count of a source may get while Prompts is open, and how long a source is then left alone.
+export const LIST_AGE = 60_000;
+
 export type SourceBlock = '' | 'off' | 'gone' | 'all-off';
 
 export function configuredSources(list: SourceList | null): Source[] {
@@ -52,6 +55,18 @@ export function waitingTotal(sources: Source[], shown: string, shownCount: numbe
     return total + ((isShown ? shownCount : undefined) ?? item.status.waiting ?? 0);
   }, 0);
 }
+
+// keepCounts gives a source without a count its last one: while a source is being listed, the service has none.
+export function keepCounts(sources: Source[], last: Source[]): Source[] {
+  return sources.map((item) => {
+    const before = last.find(({ id }) => id === item.id)?.status;
+    return { ...item, status: { waiting: before?.waiting, listed_at: before?.listed_at, ...item.status } };
+  });
+}
+
+// listIsOld: more than a minute. The clock here may be behind the service's, so a list from the future counts as old too.
+export const listIsOld = (source: Source, now: number): boolean =>
+  !(Math.abs(now - Date.parse(source.status.listed_at ?? '')) <= LIST_AGE);
 
 export function sourcePlace(source: Source, part: 'inbox' | 'outputs'): string {
   const text = (key: string) => typeof source.fields?.[key] === 'string' ? source.fields[key] as string : '';

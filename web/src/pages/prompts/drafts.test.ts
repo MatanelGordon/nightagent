@@ -6,6 +6,7 @@ describe('draft notices', () => {
   it('names one prompt and counts several', () => {
     expect(promptsLabel(['plan.md'])).toBe('plan.md');
     expect(promptsLabel(['one.md', 'two.md', 'three.md'])).toBe('3 prompts');
+    expect(promptsLabel([])).toBe('0 prompts');
   });
 
   it('says that nothing runs a draft, with a link to it', () => {

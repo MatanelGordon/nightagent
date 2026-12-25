@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Source, SourceList } from '../sources';
 import {
-  addressedSource, answerPlace, configuredSources, deletePrompt, readPrompt, relistSource, saveDraft, savePrompt,
+  addressedSource, answerPlace, configuredSources, deletePrompt, keepCounts, listIsOld, readPrompt, relistSource, saveDraft, savePrompt,
   sourceBlocked, sourceLabel, sourcePlace, storedSource, swapPrompts, usableSources, waitingTotal
 } from './sources';
 
@@ -60,6 +60,26 @@ describe('source helpers', () => {
   it('adds up waiting prompts without the sources that are off or down', () => {
     expect(waitingTotal([share, lab, bucket], 'lab', 1)).toBe(3);
     expect(waitingTotal([share, { ...lab, enabled: false }, bucket], '', undefined)).toBe(2);
+  });
+
+  it('keeps the last count of a source that is just being listed', () => {
+    const listed = (item: Source, waiting: number, listed_at: string) => ({ ...item, status: { ...item.status, waiting, listed_at } });
+    const without = { ...lab, status: { health: 'slow' as const, publishing: 0, copies_waiting: 1 } };
+    const before = [listed(share, 2, 'then'), listed(lab, 3, 'then')];
+    expect(keepCounts([listed(share, 0, 'now'), without], before)).toEqual([
+      listed(share, 0, 'now'), listed(without, 3, 'then')
+    ]);
+    expect(keepCounts([without], [])[0].status.waiting).toBeUndefined();
+  });
+
+  it.each([
+    ['half a minute', '2026-12-25T11:59:30Z', false],
+    ['more than a minute', '2026-12-25T11:58:59Z', true],
+    ['a clock that is a little ahead', '2026-12-25T12:00:20Z', false],
+    ['a clock that is far ahead', '2026-12-25T12:20:00Z', true],
+    ['no list yet', undefined, true]
+  ])('says whether a list is too old for its count: %s', (_name, listed_at, old) => {
+    expect(listIsOld({ ...lab, status: { ...lab.status, listed_at } }, Date.parse('2026-12-25T12:00:00Z'))).toBe(old);
   });
 
   it('shows places in folders and buckets, and where an answer goes', () => {

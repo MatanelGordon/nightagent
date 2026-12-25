@@ -259,7 +259,7 @@ describe('Settings without a weekday', () => {
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Server' }));
     await save();
     const dialog = await question();
-    expect(dialog).toHaveTextContent('3 prompts are waiting and nothing will run them');
+    expect(dialog).toHaveTextContent('3 prompts are waiting and nothing will run them. Without a weekday there is no nightly run.');
     expect(within(dialog).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Run now', 'Keep schedule', 'Move to drafts', 'Cancel']);
     expect(screen.getByRole('tab', { name: 'Schedule' })).toHaveAttribute('aria-selected', 'true');
     expect(puts()).toHaveLength(0);
@@ -280,7 +280,7 @@ describe('Settings without a weekday', () => {
 
   it.each([
     ['Run now', 'POST runs', { error: 'busy', code: 'start_busy' }, 'NightAgent is still collecting prompts. Try again in a moment.'],
-    ['Move to drafts', 'POST queue/drafts', { error: 'The Inbox is read only.', code: 'read_only' }, 'The Inbox is read only.']
+    ['Move to drafts', 'POST queue/drafts', { error: 'The Inbox is read only.', code: 'read_only' }, 'Nothing was moved. The Inbox is read only.']
   ])('saves nothing and says why in the dialog when %s fails', async (name, call, answer, reason) => {
     const { state, puts } = service(['one.md']);
     state.refuse[call] = () => json(answer, 409);
@@ -288,7 +288,21 @@ describe('Settings without a weekday', () => {
     const dialog = await question();
     await press(dialog, name);
     expect(await within(dialog).findByText(reason)).toBeVisible();
+    expect(get(notices)).toEqual([]);
     expect(puts()).toHaveLength(0);
+  });
+
+  it('asks about the lost order of several prompts before it moves them, and then saves', async () => {
+    const { sent, puts } = service(['one.md', 'two.md']);
+    await removeWeekdays();
+    await press(await question(), 'Move to drafts');
+    const order = screen.getByRole('alertdialog', { name: 'Move queued prompts to drafts' });
+    expect(order).toHaveTextContent('Move 2 prompts to drafts? The order between prompts is lost.');
+    expect(sent('POST queue/drafts')).toHaveLength(0);
+    await press(order, 'Move prompts');
+    await saved();
+    expect(sent('POST queue/drafts')).toHaveLength(1);
+    expect(puts()).toHaveLength(1);
   });
 
   it('disables Run now with the reason while a run is in progress', async () => {

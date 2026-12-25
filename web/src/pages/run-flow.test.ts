@@ -96,12 +96,14 @@ describe('run-flow pages', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading tonight');
     await view.rerender({ fetcher: fetcher({ ...status, runs: [] }), poll: false });
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Ready for the first run'));
+    expect(screen.getByText('Add a prompt and choose when it runs.')).toBeVisible();
     await view.rerender({ fetcher: fetcher(undefined, false), poll: false });
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Tonight could not be updated. Try again or check the Logs page.'));
     await view.rerender({ fetcher: fetcher(), poll: false });
     await waitFor(() => expect(screen.getByRole('link', { name: '2026-12-21_2239' })).toBeVisible());
     expect(screen.getByText('Needs attention')).toBeVisible();
     expect(screen.getByText('5 prompts · 2 chains · 1 join')).toBeVisible();
+    expect(screen.getByText((_text, element) => element?.textContent === '1 of 1 step finished')).toBeVisible();
   });
 
   it('Tonight includes retry backoff in attention and waiting counts', async () => {

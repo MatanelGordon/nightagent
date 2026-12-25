@@ -7,11 +7,12 @@
     type QueueState, type WaitingItem
   } from '../../../lib/queue';
   import { runImmediately, startProblem } from '../../../lib/runs';
-  import { hasNextRun, noNextRun, noRunReason, willRun, type NextRun } from '../../../lib/runs/nightly';
+  import { hasNextRun, noNextRun, noRunReason, noRunScheduled, willRun, type NextRun } from '../../../lib/runs/nightly';
+  import { openRun } from '../../../lib/runs/open';
   import type { Source } from '../../../lib/sources';
   import { chooseRunTiming } from '../../run/presentation';
   import { draftNotices, promptsLabel, type Draft } from '../drafts';
-  import { enqueueHistory, historyNeedsName, historyProblem, historyRetryRefs, type HistoryRef } from '../history/api';
+  import { enqueueHistory, historyNeedsName, historyProblem, historyRetryRefs } from '../history/api';
   import {
     answerPlaces, deviceChoice, fieldProblemCodes, historyStepNames, immediateInput, queueInput, runChoice, sourceProblem,
     type PromptOrigin, type RunChoice, type StepSource
@@ -167,11 +168,15 @@
     return `A join. It waits for ${parents}, then starts a new session given every one of their answers. If one of them fails, the join is skipped, as any step after a failed one is.`;
   }
 
-  function inputFor(): QueueAddInput | null {
-    return queueInput({
+  function choice() {
+    return {
       origin, run: historyRun, steps: historySteps, edited: editingHistory && historyContent !== historyOriginalContent,
-      content: historyContent, name, file, source, uploadContent, newChain, after: [...picked]
-    });
+      content: historyContent, name, file, source, uploadContent
+    };
+  }
+
+  function inputFor(): QueueAddInput | null {
+    return queueInput({ ...choice(), newChain, after: [...picked] });
   }
 
   async function chooseWaiting(item: WaitingItem, pickedSource: string) {
@@ -313,8 +318,9 @@
   }
 
   async function putBack(inInbox: boolean): Promise<Draft[]> {
-    const refs: HistoryRef[] = historySteps.map((step) => ({ run: historyRun, step }));
-    const items = historyRetryRefs(refs, historyRenameNeeded ? historyRename : '', inInbox ? '' : undefined);
+    const { run, steps, edited, content } = choice();
+    const refs = historyRetryRefs(steps.map((step) => ({ run, step })), historyRenameNeeded ? historyRename : '', inInbox ? '' : undefined);
+    const items = edited ? refs.map((ref) => ({ ...ref, content })) : refs;
     inboxOffered = false;
     try {
       const result = await enqueueHistory(items, 'fail');
@@ -346,17 +352,12 @@
   }
 
   async function startImmediately() {
-    const input = immediateInput({
-      origin, run: historyRun, steps: historySteps,
-      edited: editingHistory && historyContent !== historyOriginalContent, content: historyContent,
-      name, file, source, uploadContent
-    });
+    const input = immediateInput(choice());
     if (!input) return;
     try {
       const run = await runImmediately(input);
       resolve('add-prompt');
-      if (run.behind) notify({ tone: 'info', text: `This run starts after ${run.behind} finishes.`, key: `run-behind:${run.id}` });
-      location.hash = `#run/${encodeURIComponent(run.id)}`;
+      openRun(run);
     } catch (caught) {
       const problem = startProblem(caught);
       if (problem.code === 'invalid_prompt') error = problem.text;
@@ -377,7 +378,7 @@
       if (!input) return;
       await addQueueEntry(input, queue, false);
       await refresh();
-      notify({ tone: 'success', text: `${displayName}: ${willRun(next) || 'Waiting: no run scheduled'}.`, key: 'add-prompt' });
+      notify({ tone: 'success', text: `${displayName}: ${willRun(next) || noRunScheduled}.`, key: 'add-prompt' });
       ondone('queue');
     } catch (caught) {
       showActionProblem(caught);

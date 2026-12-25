@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { plural } from '../lib/format';
   import type { Route } from '../lib/router';
   import { navigateHash } from '../lib/router';
   import { isTerminal, type Run } from '../lib/timeline/run-data';
@@ -16,7 +17,7 @@
     <p class="truncate text-[15px] font-semibold" data-page-title>{route.title}</p>
   </div>
   {#if run}
-    <a href={`#run/${encodeURIComponent(run.id)}`} class="hidden h-8 items-center gap-2 rounded-full border border-line px-3 text-[12px] hover:border-line-strong tab:flex" aria-label={`Open active run ${run.id}, ${done} of ${run.steps.length} steps`}>
+    <a href={`#run/${encodeURIComponent(run.id)}`} class="hidden h-8 items-center gap-2 rounded-full border border-line px-3 text-[12px] hover:border-line-strong tab:flex" aria-label={`Open active run ${run.id}, ${done} of ${plural(run.steps.length, 'step')}`}>
       <i class="dot animate-pulse bg-info"></i><span class="font-mono">{run.id}</span><span class="text-faint">{done}/{run.steps.length}</span><Icon name={run.paused ? 'play' : 'pause'} size="size-3.5" />
     </a>
   {/if}

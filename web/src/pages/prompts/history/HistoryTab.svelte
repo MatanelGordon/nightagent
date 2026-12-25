@@ -6,6 +6,7 @@
   // onschedule: opens Add a prompt at step 2 with these kept copies as the file
   // (scheduling S13; several steps go to history_steps).
   import { onMount } from 'svelte';
+  import { plural } from '../../../lib/format';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import { storedSource, sourceLabel } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
@@ -266,7 +267,7 @@
   {:else if listError && !items.length}
     <div class="mt-3 rounded-ctl border border-bad/30 bg-bad/10 p-3" role="alert"><p class="text-bad">{listError}</p><Button label="Try again" variant="quiet" onclick={() => load(true)} /></div>
   {:else if !items.length && !listError}
-    <Empty title={query || status ? 'No matching prompts' : 'No prompt history yet'} description={query || status ? 'Try another search or filter.' : keepDays === 0 ? 'Prompts appear here after a run takes them, for as long as you keep them.' : `Prompts appear here after a run takes them, for ${keepDays} days (Settings › History).`} />
+    <Empty title={query || status ? 'No matching prompts' : 'No prompt history yet'} description={query || status ? 'Try another search or filter.' : keepDays === 0 ? 'Prompts appear here after a run takes them, for as long as you keep them.' : `Prompts appear here after a run takes them, for ${plural(keepDays, 'day')} (Settings › History).`} />
   {:else}
     <div class="mt-4 max-w-full overflow-x-auto">
       <table class="tbl" aria-label="Prompt history">

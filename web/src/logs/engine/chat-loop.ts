@@ -1,4 +1,5 @@
 import { requestResponse } from '../../lib/api';
+import { plural } from '../../lib/format';
 import { asData, build, cut, number, oneLine, overviewText, QUESTION_CHARS, room, tableResult, textResult, TOKENS,
   tokensOf, type BudgetQuestion, type ChatHistory, type ChatResult, type ChatWork } from './chat-budget';
 import type { ChatLimits, ChatView, Fetcher, LogsDB, LogsPageHooks } from './types';
@@ -262,7 +263,7 @@ export function createChatLoop(options: ChatLoopOptions) {
       failed: await rows("select id, step, ts, data ->> 'attempts', coalesce(data ->> 'err', message) from logs where event = 'step.failed' order by ts desc limit 4")
     };
     for (const [id] of found.failed) q.shown.add(Number(id));
-    step.set(`Looked over ${number(db.state.rows)} loaded rows`);
+    step.set(`Looked over ${plural(db.state.rows, 'loaded row')}`);
     return overviewText(db.state, db.state.range?.zone || page.info?.timezone || 'UTC', found);
   }
 
@@ -353,7 +354,7 @@ export function createChatLoop(options: ChatLoopOptions) {
     }
     const counts = (await until(q, db.query(`select event, count(*) from logs where event like 'session.%' and run = ${literal(run)} and step = ${literal(name)} group by event order by 2 desc`, { owner: 'chat', limit: 50 }))).rows;
     const rows = counts.reduce((sum, row) => sum + Number(row[1]), 0);
-    step.set(`Added the session of ${name.replace(/\.md$/, '')}: ${number(rows)} rows${note}`);
+    step.set(`Added the session of ${name.replace(/\.md$/, '')}: ${plural(rows, 'row')}${note}`);
     noted(q, `- load ${source}: ${number(rows)} rows${note}`, tableResult(`load ${source}, ${number(rows)} rows${note}`, ['event', 'rows'], counts, false));
   }
 
@@ -397,7 +398,7 @@ export function createChatLoop(options: ChatLoopOptions) {
       done += sent.ids.length;
     }
     const unread = ids.length - done;
-    step.set(`Scanned ${number(done)} rows${unread ? `, ${number(unread)} not read` : ''}`);
+    step.set(`Scanned ${plural(done, 'row')}${unread ? `, ${number(unread)} not read` : ''}`);
     if (notes.length) step.add({ type: 'code', text: notes.join('\n') });
     noted(q, `- scan ${oneLine(text)}: ${number(done)} of ${number(ids.length)} rows read`,
       textResult(`RESULT scan for "${lookFor}": ${number(done)} rows read in ${notes.length} parts, ${number(unread)} not read\n${notes.join('\n')}`), `- scan (query left out): ${number(done)} rows read`);

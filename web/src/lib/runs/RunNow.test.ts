@@ -19,7 +19,7 @@ describe('RunNow', () => {
 
     expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
     const link = screen.getByRole('link', { name: 'Add a prompt' });
-    expect(link.closest('p')).toHaveTextContent('Nothing is scheduled · Add a prompt');
+    expect(link.closest('p')).toHaveTextContent('Nothing is queued · Add a prompt');
     expect(link).toHaveAttribute('href', '#prompts/add');
   });
 
@@ -51,9 +51,18 @@ describe('RunNow', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Run now' }));
 
     await waitFor(() => expect(get(notices).find(({ key }) => key === 'start-run')).toMatchObject({
-      tone: 'error', text: 'Nothing is scheduled. Add a prompt first.'
+      tone: 'error', text: 'Nothing is queued. Add a prompt first.'
     }));
     expect(get(notices)[0].text).not.toContain('private server detail');
+  });
+
+  it('leaves the reason to a page that shows it itself', async () => {
+    const onproblem = vi.fn();
+    const fetcher = vi.fn(async () => json({ error: 'private server detail', code: 'run_active' }, 409));
+    render(RunNow, { fetcher, onproblem });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Run now' }));
+    await waitFor(() => expect(onproblem).toHaveBeenCalledWith('A run is already in progress.'));
+    expect(get(notices)).toEqual([]);
   });
 
   it('resolves the notice without calling the page after it was left', async () => {

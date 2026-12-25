@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { plural } from '../../lib/format';
   import type { LogRow, LogsDB } from '../engine';
   import { clockTime } from './time';
   import { virtualWindowTop } from './virtualizer';
@@ -188,5 +189,5 @@
       </div>
     {/if}
   </div>
-  <p class="flex h-10 flex-none items-center gap-2 border-t border-line px-4 text-[12px] text-faint tab:px-3 desk:h-8"><span><span class="font-mono text-muted">{count.toLocaleString('en-US')}</span> of {total.toLocaleString('en-US')} rows</span>{#if rangeLoaded !== null}<span aria-hidden="true">·</span><span class="truncate">{rangeLoaded ? 'range loaded' : 'partial range'}</span>{/if}</p>
+  <p class="flex h-10 flex-none items-center gap-2 border-t border-line px-4 text-[12px] text-faint tab:px-3 desk:h-8"><span><span class="font-mono text-muted">{count.toLocaleString('en-US')}</span> of {plural(total, 'row')}</span>{#if rangeLoaded !== null}<span aria-hidden="true">·</span><span class="truncate">{rangeLoaded ? 'range loaded' : 'partial range'}</span>{/if}</p>
 </div>

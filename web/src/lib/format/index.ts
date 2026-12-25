@@ -116,7 +116,7 @@ export function relative(value: TimeValue, now = Date.now()): string {
 }
 
 export function plural(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`;
+  return `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
 }
 
 export const formatClock = clock;

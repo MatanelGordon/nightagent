@@ -17,6 +17,7 @@ export type RunState = { text: string; reason: string };
 
 export const noNextRun: NextRun = { read: false, at: '', timezone: '' };
 export const unreadRun = 'The next run could not be read.';
+export const noRunScheduled = 'Waiting: no run scheduled';
 
 const noRunReasons: Record<string, string> = {
   no_days: 'No weekday is selected in the schedule.',
@@ -53,7 +54,7 @@ export function missedText(next: NextRun): string {
 // planned is what to say when a run comes.
 function runState(next: NextRun, planned: string): RunState {
   const reason = noRunReason(next);
-  return { text: !next.read ? unreadRun : reason ? 'Waiting: no run scheduled' : planned, reason };
+  return { text: !next.read ? unreadRun : reason ? noRunScheduled : planned, reason };
 }
 
 export function queuedState(next: NextRun): RunState {

@@ -11,7 +11,7 @@ export type RunInput = RerunInput
   | { source: string; file: string; name?: string };
 
 const startText: Record<string, string> = {
-  nothing_scheduled: 'Nothing is scheduled. Add a prompt first.',
+  nothing_scheduled: 'Nothing is queued. Add a prompt first.',
   run_active: 'A run is already in progress.',
   start_busy: 'NightAgent is still collecting prompts. Try again in a moment.',
   invalid_prompt: 'A prompt cannot run. Check it and try again.',
@@ -43,7 +43,7 @@ export function startProblem(caught: unknown): { code: string; text: string } {
 
 export function startReason(state?: StartState): string {
   if (!state || state.ok) return '';
-  if (state.code === 'nothing_scheduled') return 'Nothing is scheduled';
+  if (state.code === 'nothing_scheduled') return 'Nothing is queued';
   if (state.code === 'run_active') return 'A run is in progress';
   if (state.code === 'fault') return startText.fault;
   return '';
