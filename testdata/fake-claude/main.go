@@ -34,8 +34,12 @@ func main() {
 			panic(err)
 		}
 		session = filepath.Base(f.Name())
-		f.WriteString(body)
-		f.Close()
+		if _, err = f.WriteString(body); err != nil {
+			panic(err)
+		}
+		if err = f.Close(); err != nil {
+			panic(err)
+		}
 	} else {
 		saved, err := os.ReadFile(filepath.Join(state, filepath.Base(session)))
 		if err != nil {
@@ -62,7 +66,9 @@ func main() {
 		raw, _ := os.ReadFile(counter)
 		n, _ := strconv.Atoi(string(raw))
 		if n < target {
-			os.WriteFile(counter, []byte(strconv.Itoa(n+1)), 0600)
+			if err := os.WriteFile(counter, []byte(strconv.Itoa(n+1)), 0600); err != nil {
+				panic(err)
+			}
 			fmt.Fprintln(os.Stderr, "Usage limit reached")
 			write(map[string]any{"type": "result", "subtype": "error", "is_error": true, "session_id": session, "result": "Rate limit reached"})
 			os.Exit(1)
@@ -77,6 +83,15 @@ func main() {
 			write(map[string]any{"type": "assistant", "session_id": session, "message": map[string]any{"content": []map[string]string{{"type": "text", "text": strings.Repeat("A successful test decision was recorded. ", 100)}}}})
 		}
 	}
+	if strings.Contains(body, "[FILES]") {
+		folder := os.Getenv("NIGHTAGENT_RESULTS_DIR")
+		if err := os.MkdirAll(folder, 0750); err != nil {
+			panic(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "artifact.txt"), []byte("fake step artifact\n"), 0640); err != nil {
+			panic(err)
+		}
+	}
 	if strings.Contains(body, "[HTML]") {
 		write(map[string]any{"type": "result", "subtype": "success", "session_id": session, "result": "Here is the page.\n\n```html\n<!doctype html>\n<html lang=\"en\"><head><title>Status page</title><style>body{font:16px system-ui;margin:3rem}</style></head><body><h1>Claude made this page</h1><p id=\"script\">Waiting</p><script>document.querySelector('#script').textContent='Script ran';fetch('/api/status').then(()=>document.body.append('API reached'),()=>document.body.append('API blocked'))</script></body></html>\n```\n"})
 		return
@@ -87,7 +102,11 @@ func main() {
 // toolWord asks for a tool call: [TOOL:command] succeeds, [TOOLFAIL:command] fails.
 var toolWord = regexp.MustCompile(`\[(TOOL|TOOLFAIL):([^\]]+)\]`)
 
-func write(record any) { json.NewEncoder(os.Stdout).Encode(record) }
+func write(record any) {
+	if err := json.NewEncoder(os.Stdout).Encode(record); err != nil {
+		panic(err)
+	}
+}
 
 // writeTools prints a Bash call and its result for each tool word of the
 // prompt, in order, as Claude Code's stream-json does. Nothing runs.

@@ -66,6 +66,8 @@ Write prompts on the Prompts page, or copy one into the inbox as the container's
 docker compose exec -T nightagent sh -c 'cat > /share/inbox/1a-plan.md' < 1a-plan.md
 ```
 
+The volume `config` holds `nightagent.yaml`, with your sources and their keys. It survives a restart and a new image, but not `docker compose down -v` or a rebuilt Docker host. To keep it on other storage, see [Keep your sources when the VM is rebuilt](SOURCES.md#docker).
+
 The share is a named volume, so it works without any permission setup. To drop prompts into a folder on the Docker host instead, mount it with `./share:/share` and give user 10001 write access to it.
 
 Without Compose, the same container is:

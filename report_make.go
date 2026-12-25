@@ -56,6 +56,7 @@ func (e *engine) launchReport(r *run, p *step) {
 			p.ReportAt = time.Now()
 			p.ReportNext = time.Time{}
 			noteReportReady(p, s, model, gaps, start)
+			e.queuePublish(p)
 		}
 		e.persist(r)
 		e.updateIndex(r)

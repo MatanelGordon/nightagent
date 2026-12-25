@@ -148,6 +148,42 @@ history:
 #   max_mb: 64
 #   max_count: 1000
 
+# Extra libraries of waiting prompts. The default source remains folders.inbox.
+# Settings > Sources edits this list and tests each connection. This file is the only
+# place that holds it: docs/SOURCES.md says how to keep it when the VM is rebuilt.
+# Whoever can write to an inbox can run commands here. NightAgent does not create the
+# folders of a source. See docs/SOURCES-S3.md for S3 permissions and lifecycle rules.
+# sources:
+#   - id: team-share
+#     kind: folder
+#     name: Team share
+#     path: /mnt/team/nightagent
+#     inbox: inbox
+#     outputs: outputs
+#     schedule_by_name: false
+#     snapshot: move
+#     timeout: 30s
+#   - id: lab-minio
+#     kind: s3
+#     name: Lab MinIO
+#     endpoint: https://minio.example.com
+#     region: us-east-1
+#     bucket: nightagent
+#     addressing: path
+#     prefix: team-a/
+#     inbox: inbox/
+#     outputs: outputs/
+#     access_key_id: nightagent
+#     # Prefer NIGHTAGENT_SOURCE_LAB_MINIO_SECRET_ACCESS_KEY in the service environment.
+#     secret_access_key: ''
+#     session_token: ''
+#     ca_file: /etc/nightagent/minio-ca.pem
+#     refresh_interval: 1m
+#     read_only: false
+#     schedule_by_name: true
+#     snapshot: move
+#     timeout: 30s
+
 folders:
   # Root of the share. Relative paths start at the config directory.
   share: share
