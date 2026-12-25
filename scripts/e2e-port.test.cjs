@@ -103,8 +103,5 @@ test('an outgoing connection cannot take a new automatic choice', async (t) => {
 test('the default test target runs the port tests', async () => {
   const makefile = await readFile(path.join(__dirname, '..', 'Makefile'), 'utf8');
 
-  assert.match(
-    makefile,
-    /\$\(NODE\) --test scripts\/check-e2e-target\.test\.cjs scripts\/e2e-port\.test\.cjs scripts\/e2e-strict-locators\.test\.cjs/,
-  );
+  assert.match(makefile, /\$\(NODE\) --test scripts\/\*\.test\.cjs/);
 });

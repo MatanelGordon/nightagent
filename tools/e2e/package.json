@@ -1,0 +1,8 @@
+{
+  "name": "nightagent-e2e",
+  "private": true,
+  "description": "Pinned Playwright for the browser tests. Install it with make chromium; scripts/e2e-browser.cjs finds it here.",
+  "devDependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

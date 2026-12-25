@@ -1,8 +1,10 @@
 'use strict';
 
+const {limit} = require('./e2e-time.cjs');
+
 async function visibleText(locator) {
   try {
-    return await locator.innerText({timeout: 1000});
+    return await locator.innerText({timeout: limit(1000)});
   } catch {
     return '(unavailable)';
   }

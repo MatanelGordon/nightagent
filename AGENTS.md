@@ -9,7 +9,7 @@ NightAgent is a Go service with an embedded web UI. It runs Markdown prompts thr
 - Go code is in the repository root (package `main`): `engine*.go`, `runner*.go`, `server.go`, `eventlog*.go`, and so on. The README's "Project layout" table lists each file group.
 - `web/` is the UI (plain HTML, CSS and JavaScript, embedded in the binary). `web/vendor/` is third-party and untouched.
 - `templates/` holds prompt and report templates; `docs/` the guides; `remote/`, `docker/` and `Dockerfile` the SSH wrapper and image.
-- `scripts/` holds release, test and browser-test scripts. `scripts/lint/` holds the linters and `scripts/git-hooks/` the opt-in pre-commit hook.
+- `scripts/` holds release, test and browser-test scripts. `scripts/lint/` holds the linters and `scripts/git-hooks/` the opt-in pre-commit and pre-push hooks.
 - `testdata/` holds fakes (`fake-claude`, `fake-vllm`) and recorded output. `vendor/` is vendored Go code: never edit it by hand.
 
 ## Build, test, lint
@@ -22,7 +22,8 @@ Builds are offline: `-mod=vendor`, `GOPROXY=off`, `GOTOOLCHAIN=local`. Run build
 | All tests (about 2 min) | `make test`                           |
 | Some Go tests           | `make test-only TESTS="TestA TestB"`  |
 | Race detector           | `make test-race TESTS="TestEventLog"` |
-| Browser tests           | `make e2e`                            |
+| Browser tests           | `make e2e` (`SHARD=2/5` for one)      |
+| Fast checks before push | `make prepush`                        |
 | Lint changed files      | `make lint` (`TOOLS=go` for one tool) |
 | Lint every file         | `make lint-all`                       |
 | Format                  | `make fmt`                            |
@@ -49,4 +50,6 @@ Linters exist for Go, shell, Python, Dockerfiles, workflows and JavaScript, plus
 
 ## How a pull request is checked
 
-Every pull request to `main` runs **Unit tests** (`tests.yml`) and one **Lint** job per tool (`lint.yml`), including **Lint (secrets)**.
+Run `make prepush` before every push: it takes under a minute and finds what fails most often. Then every pull request to `main` runs **Unit tests**, **Race tests**, **Changed tests** and **Browser tests** (`tests.yml`) and one **Lint** job per tool (`lint.yml`), including **Lint (secrets)**.
+
+A new browser test goes into the list of `scripts/e2e-shards.cjs`, starts its browser with `launch()` of `scripts/e2e-browser.cjs`, and writes its time limits as `limit(ms)` of `scripts/e2e-time.cjs`. `make test-e2e-target` checks all three.

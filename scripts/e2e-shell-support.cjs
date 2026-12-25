@@ -1,6 +1,8 @@
 'use strict';
 
-const DEFAULT_TIMEOUT_MS = 30000;
+const {limit} = require('./e2e-time.cjs');
+
+const DEFAULT_TIMEOUT_MS = limit(30000);
 
 function timeoutFrom(value) {
   if (value === undefined || value === '') return DEFAULT_TIMEOUT_MS;

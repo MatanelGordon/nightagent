@@ -7,7 +7,7 @@ export GOPROXY = off
 export GOSUMDB = off
 export GOTOOLCHAIN = local
 
-.PHONY: build node-check ui ui-check ui-test test-node-version-message test-e2e-target fixtures test test-scripts test-only test-race test-changed event-docs e2e e2e-history e2e-schedule e2e-sources e2e-logs docker-e2e dist toolchains offline-check lint lint-all lint-test fmt hooks
+.PHONY: build node-check ui ui-check ui-test test-node-version-message test-e2e-target fixtures test test-scripts test-only test-race test-changed event-docs chromium e2e e2e-history e2e-schedule e2e-sources e2e-logs docker-e2e dist toolchains offline-check lint lint-all lint-test fmt prepush hooks
 
 node-check:
 	@version="$$( $(NODE) --version 2>/dev/null || true )"; \
@@ -18,6 +18,13 @@ node-check:
 
 ui: node-check
 	npm --prefix web run build
+
+# webassets.go embeds web/dist, which is build output and not in git, so nothing
+# of the root package compiles without it. Every target that compiles the package
+# names this file and builds it when it is missing. After a change in web/, run
+# make ui.
+web/dist/index.html:
+	@$(MAKE) --no-print-directory ui
 
 ui-test: node-check
 	npm --prefix web test
@@ -50,43 +57,43 @@ fixtures:
 	CGO_ENABLED=0 $(GO) build -mod=vendor -trimpath -o build/fake-claude ./testdata/fake-claude
 	CGO_ENABLED=0 $(GO) build -mod=vendor -trimpath -o build/fake-vllm ./testdata/fake-vllm
 
+# The tests of the browser tests themselves: every one is in a shard and in CI, and
+# the time limits and Playwright come from one place.
 test-e2e-target: node-check
-	$(NODE) --test scripts/check-e2e-target.test.cjs scripts/e2e-port.test.cjs scripts/e2e-strict-locators.test.cjs
-	$(NODE) scripts/check-e2e-target.cjs
+	$(NODE) --test scripts/*.test.cjs
 
-test: fixtures test-e2e-target
+test: web/dist/index.html fixtures test-e2e-target
 	GO="$(GO)" TESTARGS="$(TESTARGS)" sh scripts/test-parallel.sh
 	for file in scripts/*.cjs; do $(NODE) --check "$$file" || exit 1; done
 
 test-scripts:
 	GO="$(GO)" sh scripts/test-parallel_test.sh
 	GO="$(GO)" sh scripts/changed-tests_test.sh
+	sh scripts/prepush_test.sh
 
 # Go tests whose names begin with these words: make test-only TESTS="TestFullNight TestLogSettings"
-test-only: fixtures
+test-only: web/dist/index.html fixtures
 	GO="$(GO)" sh scripts/run-tests.sh $(TESTS)
 
 # The same with the race detector, which needs a C compiler.
-test-race: fixtures
+test-race: web/dist/index.html fixtures
 	CGO_ENABLED=1 GO="$(GO)" sh scripts/run-tests.sh -race $(TESTS)
 
-test-changed: fixtures
+test-changed: web/dist/index.html fixtures
 	GO="$(GO)" sh scripts/test-changed.sh "$(BASE_REF)"
 
 # Writes docs/EVENTS.md again from the registry in events.go and eventslogs.go.
-event-docs:
+event-docs: web/dist/index.html
 	$(GO) test -mod=vendor -count=1 -run '^TestEventDocs$$' . -args -update
 
+# Playwright and its headless Chromium for the browser tests, pinned in tools/e2e.
+chromium: node-check
+	NODE="$(NODE)" sh scripts/install-chromium.sh
+
+# Every browser test, or one shard of scripts/e2e-shards.cjs: make e2e SHARD=2/5
+# A failed test does not stop the others; the end lists all results.
 e2e: build fixtures
-	$(NODE) scripts/e2e-shell.cjs
-	$(NODE) scripts/e2e-app-runs.cjs
-	$(NODE) scripts/e2e-reruns.cjs
-	$(NODE) scripts/e2e-notices.cjs
-	$(NODE) scripts/e2e-app-prepare.cjs
-	$(NODE) scripts/e2e-history.cjs
-	$(NODE) scripts/e2e-schedule.cjs
-	$(NODE) scripts/e2e-logs.cjs
-	$(NODE) scripts/e2e-sources.cjs
+	$(NODE) scripts/e2e-run.cjs $(SHARD)
 
 e2e-history: build fixtures
 	$(NODE) scripts/e2e-history.cjs
@@ -97,7 +104,7 @@ e2e-schedule: build fixtures
 e2e-sources: build fixtures
 	$(NODE) scripts/e2e-sources.cjs
 
-# The browser parts of the Logs feature, all at once or one: make e2e-logs PART=settings
+# The browser parts of the Logs feature, all at once or some: make e2e-logs PART="settings sql"
 e2e-logs: build fixtures
 	$(NODE) scripts/e2e-logs.cjs $(PART)
 
@@ -130,6 +137,11 @@ lint-test:
 fmt:
 	scripts/lint/run.sh --fix $(TOOLS)
 
-# Runs make fmt's checks before every commit in this clone (opt in).
+# The fast checks before a push, for the files that are not pushed yet.
+prepush:
+	GO="$(GO)" scripts/prepush.sh
+
+# Runs the linters before every commit and make prepush before every push, in this
+# clone and all its worktrees (opt in).
 hooks:
 	git config core.hooksPath scripts/git-hooks

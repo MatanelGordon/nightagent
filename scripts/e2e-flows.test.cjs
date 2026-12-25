@@ -1,37 +1,16 @@
 'use strict';
 
+// Guards against mistakes that made the browser tests fail now and then: loose locators,
+// waits that start too late, and pictures that nobody takes.
+
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const test = require('node:test');
-const {assertE2ERunners, expected} = require('./check-e2e-target.cjs');
 const {helpers: chatHelpers} = require('./e2e-logs-chat.cjs');
 
 const script = (name) => readFileSync(path.join(__dirname, name), 'utf8');
-
-test('accepts every browser entry point exactly once', () => {
-  assert.doesNotThrow(() => assertE2ERunners(expected.map((file) => `node ${file}`).join('\n')));
-});
-
-test('expects the rerun, notice and Sources workflows', () => {
-  assert.ok(expected.includes('scripts/e2e-reruns.cjs'));
-  assert.ok(expected.includes('scripts/e2e-notices.cjs'));
-  assert.ok(expected.includes('scripts/e2e-sources.cjs'));
-  assert.equal(expected.length, 9);
-});
-
-test('rejects the round-one omission of every runner after the shell', () => {
-  assert.throws(
-    () => assertE2ERunners('node scripts/e2e-shell.cjs\n'),
-    /scripts\/e2e-app-runs\.cjs.*expected once, found 0/,
-  );
-});
-
-test('rejects duplicate browser runner lines', () => {
-  const output = [...expected, expected[0]].map((file) => `node ${file}`).join('\n');
-  assert.throws(() => assertE2ERunners(output), /scripts\/e2e-shell\.cjs.*expected once, found 2/);
-});
 
 test('compound text and Logs records use locators that include their child content', () => {
   const reruns = script('e2e-reruns.cjs');

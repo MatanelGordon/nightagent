@@ -5,15 +5,11 @@ const {spawn} = require('node:child_process');
 const {mkdir, mkdtemp, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
+const {launch} = require('./e2e-browser.cjs');
 const {timeoutFrom, timeoutMessage} = require('./e2e-shell-support.cjs');
+const {endsWithin, limit} = require('./e2e-time.cjs');
 
 const root = path.resolve(__dirname, '..');
-const playwrightPath =
-  process.env.NIGHTAGENT_PLAYWRIGHT ||
-  require.resolve('playwright-core', {
-    paths: [path.resolve(root, '..', 'tools'), path.join(root, 'web')],
-  });
-const {chromium} = require(playwrightPath);
 const timeout = timeoutFrom(process.env.NIGHTAGENT_E2E_TIMEOUT_MS);
 const appPolicy =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -286,7 +282,7 @@ async function checkBase(browser, temp, port, basePath) {
   } finally {
     if (child.exitCode === null) {
       child.kill();
-      await Promise.race([new Promise((resolve) => child.once('exit', resolve)), sleep(3000)]);
+      await endsWithin(new Promise((resolve) => child.once('exit', resolve)), limit(3000));
     }
   }
 }
@@ -296,9 +292,7 @@ async function main() {
   let browser;
   try {
     await mkdir(path.join(temp, 'share'), {recursive: true});
-    browser = await chromium.launch({
-      ...(process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {}),
-    });
+    browser = await launch();
     await checkBase(browser, temp, Number(process.env.NIGHTAGENT_E2E_SHELL_PORT || 18082), '');
     await checkBase(
       browser,

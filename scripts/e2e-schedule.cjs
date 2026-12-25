@@ -5,14 +5,15 @@ const {spawn} = require('node:child_process');
 const {cp, mkdir, mkdtemp, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
-const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {launch} = require('./e2e-browser.cjs');
+const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
 const root = path.resolve(__dirname, '..');
 const firstPort = Number(process.env.NIGHTAGENT_E2E_SCHEDULE_PORT || 18380);
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 async function healthy(child, endpoint, output) {
-  const end = Date.now() + 10000;
+  const end = Date.now() + limit(10000);
   while (Date.now() < end) {
     if (child.exitCode !== null) throw new Error(output());
     try {
@@ -28,7 +29,7 @@ async function healthy(child, endpoint, output) {
 async function stop(child) {
   if (!child || child.exitCode !== null) return;
   child.kill('SIGTERM');
-  await Promise.race([new Promise((resolve) => child.once('exit', resolve)), sleep(3000)]);
+  await endsWithin(new Promise((resolve) => child.once('exit', resolve)), limit(3000));
   if (child.exitCode === null) child.kill('SIGKILL');
 }
 
@@ -51,7 +52,7 @@ async function runCase(browser, basePath, port) {
         folders: {schedule_by_name: false},
         harness: {
           command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'],
-          timeout: '8s',
+          timeout: limitSetting(8),
         },
         server: {bind: '127.0.0.1', port, base_path: basePath},
       }),
@@ -80,7 +81,7 @@ async function runCase(browser, basePath, port) {
         external.push(request.url());
     });
     const page = await context.newPage();
-    page.setDefaultTimeout(18000);
+    page.setDefaultTimeout(limit(18000));
     page.on('pageerror', (error) => errors.push(String(error)));
     page.on('console', (message) => {
       if (message.type() === 'error' && !/status of (409|412)/.test(message.text()))
@@ -240,9 +241,7 @@ async function runCase(browser, basePath, port) {
 }
 
 async function main() {
-  const browser = await chromium.launch(
-    process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {},
-  );
+  const browser = await launch();
   try {
     await runCase(browser, '', firstPort);
     await runCase(browser, '/night', firstPort + 1);
