@@ -182,6 +182,25 @@ var (
 		Meaning: "The settings file does not exist, so NightAgent started with the defaults and has no prompt sources",
 		Hint:    "On a new installation, save the settings once. Otherwise check that the configuration folder is mounted, then restart NightAgent.",
 		Fields:  []fieldDef{field("path", "Where the settings file should be")}})
+	settingsAssistAsked = define(eventDef{Name: "settings.assist_asked", Level: "info",
+		Meaning: "The Settings assistant proposed changes to the form. Nothing was saved. Never the request, the instructions or the answer",
+		Fields: []fieldDef{
+			field("slot", "The use of the LLM models that was called: settings"),
+			field("request_chars", "How many characters the request had"),
+			field("changes", "How many changes were proposed"),
+			field("rejected", "How many proposals were left out because they were refused, unknown, invalid or no change"),
+			field("keys", "The settings of the proposed changes, never their values"),
+			field("duration_ms", "How long the model took"),
+		}})
+	settingsAssistFailed = define(eventDef{Name: "settings.assist_failed", Level: "warn",
+		Meaning: "The Settings assistant could not give changes. Never the request, the instructions or the answer",
+		Hint:    "Choose a model for Settings assistant in Settings › LLM models and test it there, or check that the model answers in JSON.",
+		Fields: []fieldDef{
+			field("slot", "The use of the LLM models that was called: settings"),
+			field("request_chars", "How many characters the request had"),
+			field("kind", "model_error, timeout, bad_answer or too_long"),
+			field("status?", "The HTTP status of the model server, if it answered"),
+		}})
 	settingsURLSecret = define(eventDef{Name: "settings.url_secret", Level: "warn",
 		Meaning: "A model URL contains credentials. It still works, but API answers hide the user information",
 		Hint:    "Move the credentials to the token field for that model.",
@@ -496,7 +515,7 @@ var (
 			field("duration_ms", "How long the call took"),
 			field("prompt_tokens?", "Tokens sent, as the server counted them"),
 			field("completion_tokens?", "Tokens of the answer, as the server counted them"),
-			field("purpose", "report, chat or test"),
+			field("purpose", "report, chat, settings or test"),
 		}})
 	modelTestPassed = define(eventDef{Name: "model.test_passed", Level: "info",
 		Meaning: "The connection test of the model worked",

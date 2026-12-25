@@ -15,7 +15,7 @@ export const fields: ModelField[] = [
 ];
 
 export const night: Model = {
-  id: 'night-qwen', kind: 'openai', name: 'Night Qwen', uses: ['report', 'logs'], builtin: false, environment: {},
+  id: 'night-qwen', kind: 'openai', name: 'Night Qwen', uses: ['report', 'logs', 'settings'], builtin: false, environment: {},
   fields: { url: 'http://vllm.example:8000/v1', model: 'qwen/qwen3', token: MASK, context_window: 64000, reserved_output: 4096, reasoning_effort: '', temperature: 0.2, request_timeout: '2m0s', chars_per_token: 3 }
 };
 
@@ -28,7 +28,7 @@ export function modelList(items: Model[] = [night, lab]): ModelList {
   return {
     etag: '"models-one"', saved_in: '/srv/nightagent/config/nightagent.yaml',
     kinds: [{ name: 'openai', label: 'OpenAI-compatible endpoint', fields }],
-    uses: [{ name: 'report', label: 'Report generation' }, { name: 'logs', label: 'Logs inquiry' }], items
+    uses: [{ name: 'report', label: 'Report generation' }, { name: 'logs', label: 'Logs inquiry' }, { name: 'settings', label: 'Settings assistant' }], items
   };
 }
 

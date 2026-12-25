@@ -1,0 +1,31 @@
+'use strict';
+
+// The one list of the browser tests, and which CI job runs them: shard n is
+// `make e2e SHARD=n/5` and the job "Browser shard n" of tests.yml. `make e2e` runs
+// every shard in turn. scripts/e2e-shards.test.cjs fails when a test is missing here.
+//
+//   scripts  scripts/e2e-<name>.cjs, one after the other
+//   logs     parts of the Logs feature, scripts/e2e-logs-<name>.cjs, all at once
+//
+// The slowest shard decides how long the browser tests take. Every job writes the
+// seconds of its tests into its summary; move a test when one shard falls behind.
+module.exports = [
+  {
+    scripts: [
+      'shell',
+      'app-runs',
+      'reruns',
+      'notices',
+      'app-prepare',
+      'history',
+      'schedule',
+      'queue-rule',
+      'sources',
+    ],
+    logs: [],
+  },
+  {scripts: [], logs: ['list']},
+  {scripts: [], logs: ['sql', 'settings', 'uifix']},
+  {scripts: [], logs: ['chat', 'chat-calls', 'db', 'models', 'models-canvas']},
+  {scripts: [], logs: ['frame', 'night', 'loads']},
+];

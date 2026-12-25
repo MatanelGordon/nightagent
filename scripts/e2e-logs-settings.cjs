@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const {readFile} = require('node:fs/promises');
 
-const SECTIONS = ['Schedule', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources'];
+const SECTIONS = ['Schedule', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources', 'Settings assistant'];
 const LOG_KEYS = ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'];
 
 async function values(t) {
@@ -41,7 +41,8 @@ async function sectionsAndLogs(t, width) {
     await opened(name);
     const fields = page.locator('[data-key]:visible');
     const labels = await fields.evaluateAll((items) => items.map((item) => {
-      const label = item.id ? document.querySelector(`label[for="${CSS.escape(item.id)}"]`) : null;
+      const label = item.id ? document.querySelector(`label[for="${CSS.escape(item.id)}"]`) ??
+        document.getElementById(item.getAttribute('aria-labelledby') ?? '') : null;
       return [item.dataset.key, label?.textContent?.trim() || ''];
     }));
     assert.deepEqual(

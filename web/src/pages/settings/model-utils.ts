@@ -69,7 +69,7 @@ export function usedFor(model: Pick<Model, 'uses'>, list: ModelList): string {
 }
 
 export function missingUse(use: ModelList['uses'][number]): { warning: string; effect: string } {
-  const knownEffect = use.name === 'report' ? 'No reports are made.' : use.name === 'logs' ? 'Ask is off.' : '';
+  const knownEffect = use.name === 'report' ? 'No reports are made.' : use.name === 'logs' ? 'Ask is off.' : use.name === 'settings' ? 'The assistant is off.' : '';
   return {
     warning: `No model is used for ${use.label}.${knownEffect ? ` ${knownEffect}` : ''}`,
     effect: knownEffect || 'No model is used.'

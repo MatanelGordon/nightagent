@@ -4,6 +4,10 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [svelte(), svelteTesting()],
+  // SettingsPage.test.ts reads ../config.go. Vite allows a file outside web/ only while it
+  // reads the import, and Vitest skips that for a test that is in its cache: a changed
+  // config.go was then refused, instead of being compared with the page.
+  server: { fs: { allow: ['..'] } },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test-setup.ts'],

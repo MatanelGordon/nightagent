@@ -19,8 +19,10 @@ const (
 	logReadHead      = 256      // bytes of a line that a bisection looks at
 	logReadMaxRecord = 1 << 20  // a line of NightAgent's own log above this is damaged
 	logReadMaxLine   = 32 << 20 // a session line above this is damaged: execute's scanner stops there
-	logReadKeepLine  = 1 << 20  // a buffer above this is let go once its line was used
 )
+
+// logReadKeepLine is the buffer size above which a used line is let go.
+var logReadKeepLine = 1 << 20
 
 // logReadBytes counts every byte the reader reads from the disk. The tests of
 // Follow use it.

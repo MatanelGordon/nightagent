@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {launch} = require('./e2e-browser.cjs');
 const {dailySchedule, withService} = require('./e2e-schedule-support.cjs');
 const {expectCount} = require('./e2e-locator.cjs');
 const {capture} = require('./e2e-screenshot-support.cjs');
@@ -9,7 +9,7 @@ const {printPageState} = require('./e2e-page-diagnostics.cjs');
 
 const role = (scope, kind, name) => scope.getByRole(kind, {name, exact: true});
 const button = (scope, name) => role(scope, 'button', name);
-const field = (page, name) => role(page, 'textbox', name);
+const field = (page, name) => page.getByLabel(name, {exact: true});
 const text = (scope, value) => scope.getByText(value, {exact: true});
 const saved = (page) => text(page, 'Settings saved.').waitFor();
 const reason = 'No weekday is selected in the schedule.';
@@ -226,8 +226,9 @@ async function exercise({context, host, app, api}) {
     await fits(page);
   };
   const noWeekday = role(page, 'alertdialog', 'Save without a weekday?');
+  const selectedDay = role(page, 'group', 'Runs on').locator('[data-day][aria-pressed=true]');
   const removeDay = async () => {
-    await field(page, 'Runs on').fill('[]');
+    await selectedDay.click();
     await button(page, 'Save').click();
     await text(
       noWeekday,
@@ -292,7 +293,7 @@ async function exercise({context, host, app, api}) {
     await shot(page, 'settings-no-weekday');
     await button(noWeekday, 'Keep schedule').click();
     await noWeekday.waitFor({state: 'detached'});
-    assert.deepEqual(JSON.parse(await field(page, 'Runs on').inputValue()), [weekday]);
+    assert.equal(await selectedDay.getAttribute('data-day'), weekday);
     assert.deepEqual((await schedule()).days, [weekday]);
     await queue('review.md');
     await removeDay();
@@ -349,9 +350,7 @@ async function exercise({context, host, app, api}) {
 }
 
 async function main() {
-  const browser = await chromium.launch(
-    process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {},
-  );
+  const browser = await launch();
   try {
     const port = Number(process.env.NIGHTAGENT_E2E_QUEUE_RULE_PORT || 18422);
     const schedule = {days: [], start: '22:00', stop_after: '', timezone: 'UTC'};

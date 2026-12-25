@@ -21,6 +21,8 @@ jobs:
     name: Unit tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      GOCACHE: /home/runner/.cache/go-build
     steps:
       # Git LFS stays off: the tests do not need the 150 MB release zip.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,7 +31,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.12' # the version that builds the releases
-          cache: false # dependencies are vendored
+          cache: true
+          cache-dependency-path: go.sum
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
           node-version: '24.24.0'
@@ -40,20 +43,43 @@ jobs:
       - run: npm --prefix web test
       - run: make ui
       - run: make test
-      # The log is written by many goroutines at once.
-      - run: make test-race TESTS="TestEventLog TestStepLog"
 
-  browser-tests:
-    name: Browser tests
+  race-tests:
+    name: Race tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
+      # Git LFS stays off: the tests do not need the 150 MB release zip.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.12'
+          go-version: '1.26.12' # the version that builds the releases
+          cache: false # the unit tests own the one cache entry of go.sum
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version: '24.24.0'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - run: make ui # Go embeds web/dist
+      # The log is written by many goroutines at once.
+      - run: make test-race TESTS="TestEventLog TestStepLog"
+      - run: make test-scripts
+
+  changed-tests:
+    name: Changed tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.12' # the version that builds the releases
           cache: false
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
@@ -61,19 +87,62 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
-      - name: Install Chromium
-        run: |
-          npm install --prefix ../tools --save-exact playwright-core@1.65.2
-          node ../tools/node_modules/playwright-core/cli.js install --with-deps chromium
-      - run: make e2e
+      - run: make ui # Go embeds web/dist
+      - run: make test-changed BASE_REF=origin/main
+
+  # The browser tests, one job for each shard of scripts/e2e-shards.cjs. A shard runs
+  # all of its tests and lists every failure at the end, so one round shows them all.
+  browser-shards:
+    name: Browser shard ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/browser-setup
+      - run: make e2e SHARD=${{ matrix.shard }}/5
         env:
-          NIGHTAGENT_PLAYWRIGHT: ${{ github.workspace }}/../tools/node_modules/playwright-core
           NIGHTAGENT_SCREENSHOTS: ${{ runner.temp }}/nightagent-screenshots
-      - name: Upload screenshots
-        if: success()
+          NIGHTAGENT_E2E_FAILURES: ${{ runner.temp }}/browser-failures
+      - name: Upload the pages of failed tests
+        if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: screenshots
+          name: browser-failures-${{ matrix.shard }}
+          path: ${{ runner.temp }}/browser-failures
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Upload screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: screenshots-${{ matrix.shard }}
           path: ${{ runner.temp }}/nightagent-screenshots
           retention-days: 7
-          if-no-files-found: error
+          if-no-files-found: ignore # not every shard takes pictures
+
+  # One check for all shards, with a name that stays when their number changes.
+  browser-tests:
+    name: Browser tests
+    needs: browser-shards
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check that every shard passed
+        env:
+          RESULT: ${{ needs.browser-shards.result }}
+        run: |
+          echo "The browser shards ended with: $RESULT"
+          test "$RESULT" = success
+      - name: Join the screenshots of the shards
+        uses: actions/upload-artifact/merge@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: screenshots
+          pattern: screenshots-*
+          delete-merged: true
+          retention-days: 7

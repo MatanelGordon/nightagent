@@ -275,7 +275,7 @@ schedule:
   timezone: UTC
   days: [Sunday, Monday, Tuesday, Wednesday, Thursday]
   start: '17:00'        # snapshot the inbox and start running
-  stop_after: '07:30'   # start no new attempts after this
+  stop_after: '07:30'   # start no new attempts after this; the next day when earlier than start (+1 in Settings)
 chains:
   max_parallel_chains: 2   # prompts that run at once
   branch_pattern: 'night/{date}/chain-{chain}'   # what {branch} becomes in a prompt
@@ -322,6 +322,7 @@ make ui-test        # run the UI unit tests with coverage
 make ui-check       # rebuild, type-check, and enforce the entry-bundle size limit
 make build          # rebuild the UI, then embed it in build/nightagent for this machine
 make test           # unit and integration tests against a fake Claude and a fake vLLM
+make chromium       # install the pinned Playwright and Chromium for the browser tests (needs network)
 make e2e            # browser run with desktop and phone screenshots (Node 24)
 make toolchains     # download the Go toolchains and Node for the zip (needs network)
 make dist           # production and -dev zips with Linux amd64 and arm64 binaries
@@ -331,11 +332,11 @@ make docker-e2e     # the Docker image and SSH wrapper against a throwaway SSH s
 
 Vite writes only `web/dist`; Go embeds that directory when it compiles, so a UI change reaches the program only after `make build` (or `make ui` followed by a Go build). `npm --prefix web run check` is the direct type-check command used by `make ui-check`. In the development zip, `test.sh` and `rebuild.sh` run `npm ci --offline` against the shipped npm cache before checking or building the UI.
 
-Every pull request to `main` runs `make test`, the log tests with the race detector, and `make e2e` in a separate browser job on GitHub. Run `make docker-e2e` yourself; the Docker and SSH-wrapper check is not part of pull-request CI.
+Every pull request to `main` runs `make test`, the log tests with the race detector, and `make e2e` in five parallel browser jobs on GitHub. Run `make docker-e2e` yourself; the Docker and SSH-wrapper check is not part of pull-request CI.
 
-`make test-only TESTS="TestNight TestEventLog"` runs the Go tests whose names begin with those words, and `make test-race` does the same with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
+`make test-only TESTS="TestNight TestEventLog"` runs Go tests whose names begin with those words, and `make test-race` does the same with the race detector. `make test` runs top-level tests in separate processes, one per CPU by default; `JOBS=1` runs them serially, and `make test-changed` runs up to 60 tests reached from declarations changed since `origin/main`, 5 times with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
 
-`make e2e` uses Playwright Core and a local Chromium. Point `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` at them if they are not found. It also runs every browser part of the Logs page, `scripts/e2e-logs-*.cjs`, at the same time; `make e2e-logs PART=night` runs one, here the whole night against the real service. `make e2e-sources` runs the browser test of the prompt sources; set `NIGHTAGENT_SOURCES_SHOTS` to a folder to have it save pictures of the pages at 1280 and 390 pixels.
+`make e2e` runs every browser test of `scripts/e2e-shards.cjs` with the Playwright and Chromium of `make chromium`; `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` name others. The browser parts of the Logs page, `scripts/e2e-logs-*.cjs`, run several at a time; `make e2e-logs PART=night` runs one, here the whole night against the real service. `make e2e-sources` runs the browser test of the prompt sources; set `NIGHTAGENT_SOURCES_SHOTS` to a folder to have it save pictures of the pages at 1280 and 390 pixels.
 
 <details>
 <summary><b>Project layout</b></summary>
@@ -364,7 +365,7 @@ Every pull request to `main` runs `make test`, the log tests with the race detec
 | `claudeimport.go`, `claudesources.go` | `claude-import` and the Claude settings check in `doctor` |
 | `web/` | The Svelte 5 and Tailwind CSS v4 UI. Vite builds `web/src/` into `web/dist/`, which Go embeds in the binary |
 | `web/vendor/sqljs-1.17.0/` | The still-vendored SQLite source and WebAssembly for the Logs worker. Monaco 0.58.0 is a locked npm dependency; their licences are in `LICENSES/` |
-| `templates/` | Night note, continue prompt, Claude settings, summary prompts, report template and the instructions of the chat (`logs-chat.txt`) |
+| `templates/` | Night note, continue prompt, Claude settings, summary prompts, report template the instructions of the chat (`logs-chat.txt`) and of the Settings assistant (`settings_assistant.txt`) |
 | `scripts/` | Release, toolchain and browser-test scripts |
 | `testdata/` | Fake Claude, fake vLLM, recorded harness output, the offline smoke test, and the night that the tests of the Logs page read (`testdata/logs`, see `make-night.py` there) |
 | `remote/` | `nightagent-ssh`, which runs the harness on another machine, and its Docker end-to-end test |

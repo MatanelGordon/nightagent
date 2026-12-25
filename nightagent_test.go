@@ -18,17 +18,17 @@ import (
 	"time"
 )
 
-func must(t *testing.T, err error) {
+func must(t testing.TB, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
 	}
 }
-func write(t *testing.T, path, contents string) {
+func write(t testing.TB, path, contents string) {
 	t.Helper()
 	must(t, os.WriteFile(path, []byte(contents), 0600))
 }
-func testSettings(t *testing.T, extra func(config)) *settings {
+func testSettings(t testing.TB, extra func(config)) *settings {
 	t.Helper()
 	cwd, err := os.Getwd()
 	must(t, err)

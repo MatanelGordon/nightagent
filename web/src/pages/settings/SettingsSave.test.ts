@@ -21,7 +21,7 @@ function service(queued: string[] = []) {
     tag: 1,
     queued,
     start: { ok: true } as { ok: boolean; code?: string },
-    refuse: {} as Record<string, () => Response>,
+    respond: {} as Record<string, () => Response>,
     beforePut: () => undefined as void,
     calls: [] as Array<{ call: string; body: unknown; tag: string | null }>
   };
@@ -39,7 +39,7 @@ function service(queued: string[] = []) {
     const tag = new Headers(init?.headers).get('If-Match');
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     state.calls.push({ call, body, tag });
-    if (state.refuse[call]) return state.refuse[call]();
+    if (state.respond[call]) return state.respond[call]();
     switch (call) {
       case 'GET settings': return settings();
       case 'PUT settings':
@@ -68,6 +68,7 @@ function service(queued: string[] = []) {
 }
 
 const field = (name: string) => screen.findByLabelText(name);
+const weekday = (name: string) => screen.findByRole('button', { name });
 const type = async (name: string, value: string) => fireEvent.input(await field(name), { target: { value } });
 const save = () => fireEvent.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
 const press = (dialog: HTMLElement, name: string) => userEvent.setup().click(within(dialog).getByRole('button', { name }));
@@ -188,7 +189,8 @@ describe('Settings saved in two tabs', () => {
     const { elsewhere, puts, state } = service();
     render(SettingsPage);
     await type('Start', '21:00');
-    await type('Runs on', '["Friday"]');
+    await fireEvent.click(await weekday('Monday'));
+    await fireEvent.click(await weekday('Friday'));
     await type('Stop after', '');
     elsewhere({ schedule: { start: '20:00', days: ['Monday', 'Sunday'], stop_after: '05:00' } });
     await save();
@@ -312,7 +314,7 @@ describe('Settings without a weekday', () => {
   async function removeWeekdays() {
     render(SettingsPage);
     await type('Start', '21:00');
-    await type('Runs on', '[]');
+    await fireEvent.click(await weekday('Monday'));
     await save();
   }
 
@@ -327,6 +329,23 @@ describe('Settings without a weekday', () => {
     expect(puts()).toHaveLength(attempt);
     expect(sent('GET queue')).toHaveLength(1);
     expect(state.values.schedule.days).toEqual(['Monday']);
+  });
+
+  it('checks the saved version and asks about waiting prompts for an assistant edit', async () => {
+    const { state, puts } = service(['one.md']);
+    state.respond['GET settings/assist'] = () => json({ ready: true });
+    state.respond['POST settings/assist'] = () => json({ changes: [{ key: 'schedule.days', value: [] }] });
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await user.click(await screen.findByText('Settings assistant', { selector: 'summary span span' }));
+    await user.type(screen.getByLabelText('What should the settings do?'), 'Clear all weekdays');
+    await user.click(screen.getByRole('button', { name: 'Generate' }));
+    await user.click(await screen.findByRole('button', { name: 'Apply to form (1)' }));
+    expect(await weekday('Monday')).toHaveAttribute('aria-pressed', 'false');
+    expect(puts()).toHaveLength(0);
+    await save();
+    await question();
+    expect(puts()).toMatchObject([{ tag: '"1"', body: { schedule: { days: [] } } }]);
   });
 
   it('saves at once when nothing is queued', async () => {
@@ -349,7 +368,7 @@ describe('Settings without a weekday', () => {
   it('asks before queued prompts are left behind, also from another section', async () => {
     const { puts } = service(['one.md', 'two.md', 'three.md']);
     render(SettingsPage);
-    await type('Runs on', '[]');
+    await fireEvent.click(await weekday('Monday'));
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Server' }));
     await save();
     const dialog = await question();
@@ -377,7 +396,7 @@ describe('Settings without a weekday', () => {
     ['Move to drafts', 'POST queue/drafts', { error: 'The Inbox is read only.', code: 'read_only' }, 'Nothing was moved. The Inbox is read only.']
   ])('saves nothing and says why in the dialog when %s fails', async (name, call, answer, reason) => {
     const { state, puts } = service(['one.md']);
-    state.refuse[call] = () => json(answer, 409);
+    state.respond[call] = () => json(answer, 409);
     await removeWeekdays();
     const dialog = await question();
     await press(dialog, name);
@@ -414,7 +433,7 @@ describe('Settings without a weekday', () => {
     await removeWeekdays();
     await press(await question(), 'Keep schedule');
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(await field('Runs on')).toHaveValue('["Monday"]');
+    expect(await weekday('Monday')).toHaveAttribute('aria-pressed', 'true');
     expect(await field('Start')).toHaveValue('21:00');
     expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('1 change');
     expect(puts()).toHaveLength(1);
@@ -428,14 +447,14 @@ describe('Settings without a weekday', () => {
     if (way === 'Escape') await userEvent.setup().keyboard('{Escape}');
     else await press(dialog, 'Cancel');
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(await field('Runs on')).toHaveValue('[]');
+    expect(await weekday('Monday')).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('2 changes');
     expect(puts()).toHaveLength(1);
   });
 
   it.each(['GET status', 'GET queue'])('stops with a notice when %s fails', async (call) => {
     const { state, puts } = service(['one.md']);
-    state.refuse[call] = () => new Response('Bad Gateway', { status: 502 });
+    state.respond[call] = () => new Response('Bad Gateway', { status: 502 });
     await removeWeekdays();
     expect(await notSaved()).toMatchObject({ detail: 'NightAgent could not read whether prompts are waiting.' });
     expect(puts()).toHaveLength(1);

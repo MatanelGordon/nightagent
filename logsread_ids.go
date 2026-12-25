@@ -124,6 +124,20 @@ func (ids *logIDs) scan(f *logReadFile, off int64) error {
 	}
 }
 
+// observe keeps the ID scan beside a range's main read, without reading the
+// same whole lines from disk again. Another reader may already be ahead.
+func (ids *logIDs) observe(line []byte, at, end int64, long bool) {
+	ids.mu.Lock()
+	defer ids.mu.Unlock()
+	if ids.scanned.Load() != at {
+		return
+	}
+	if !long && len(line) <= logIDsLine {
+		ids.line(line, at)
+	}
+	ids.scanned.Store(end)
+}
+
 // known says whether the session of the line at off is settled by what was
 // scanned: it is behind that line and the piece has an id or is closed.
 func (ids *logIDs) known(off int64) bool {

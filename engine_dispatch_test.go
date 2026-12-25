@@ -7,7 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -24,8 +26,17 @@ func TestCrashRecovery(t *testing.T) {
 		time.Sleep(20 * time.Second)
 		return
 	}
-	s := testSettings(t, func(c config) { c["report"]["url"] = "" })
-	prompts(t, s, map[string]string{"1a-recover.md": "---\nskip_report: true\n---\n[SLEEP:2s] Resume after recovery"})
+	dir := t.TempDir()
+	gate, first, pidFile := filepath.Join(dir, "gate"), filepath.Join(dir, "first"), filepath.Join(dir, "pid")
+	must(t, syscall.Mkfifo(gate, 0600))
+	harness := filepath.Join(dir, "harness")
+	script := "#!/bin/sh\necho $$ > '" + pidFile + "'\nif [ ! -e '" + first + "' ]; then touch '" + first + "'; echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"crash-session\"}'; read value < '" + gate + "'; else case \" $* \" in *' --resume crash-session '*) ;; *) echo 'missing resume arguments' >&2; exit 97;; esac; fi\necho '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"Done\"}'\n"
+	must(t, os.WriteFile(harness, []byte(script), 0700))
+	s := testSettings(t, func(c config) {
+		c["report"]["url"] = ""
+		c["harness"]["command"] = []string{harness, "{prompt}"}
+	})
+	prompts(t, s, map[string]string{"1a-recover.md": "---\nskip_report: true\n---\nResume after recovery"})
 	config, err := yaml.Marshal(s.stored)
 	must(t, err)
 	must(t, atomic(s.file, config, 0600))
@@ -59,6 +70,13 @@ func TestCrashRecovery(t *testing.T) {
 	must(t, child.Process.Kill())
 	if err = child.Wait(); err == nil {
 		t.Fatal("child did not crash")
+	}
+	rawPID, err := os.ReadFile(pidFile)
+	must(t, err)
+	harnessPID, err := strconv.Atoi(strings.TrimSpace(string(rawPID)))
+	must(t, err)
+	if err = syscall.Kill(-harnessPID, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("kill held harness: %v", err)
 	}
 	collected = true
 	e := engineFor(t, s)

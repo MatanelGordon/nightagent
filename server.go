@@ -229,6 +229,10 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 			return
 		}
 	}
+	if len(parts) == 2 && parts[0] == "settings" && parts[1] == "assist" { // The model call must not hold the engine lock.
+		e.settingsAssistAPI(w, r)
+		return
+	}
 	if len(parts) > 0 && parts[0] == "sources" { // Source handlers perform their own bounded I/O.
 		e.sourcesAPI(w, r, parts[1:])
 		return

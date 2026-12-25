@@ -5,9 +5,10 @@ const {spawn} = require('node:child_process');
 const {cp, mkdir, mkdtemp, readFile, rm, writeFile} = require('node:fs/promises');
 const {homedir, tmpdir} = require('node:os');
 const path = require('node:path');
-const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {launch} = require('./e2e-browser.cjs');
 const {desktopSchedules, phoneSchedules} = require('./e2e-schedules.cjs');
 const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
+const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
 const root = path.resolve(__dirname, '..');
 const port = process.env.NIGHTAGENT_E2E_PORT || '18080';
@@ -28,7 +29,7 @@ const MODEL_SETTING_KEYS = [
 ];
 
 async function healthy(child, endpoint, output) {
-  const end = Date.now() + 8000;
+  const end = Date.now() + limit(8000);
   while (Date.now() < end) {
     if (child.exitCode !== null) throw new Error(output());
     try {
@@ -78,7 +79,7 @@ async function main() {
         budget: {retry_minutes: 0.005, max_retries: 0, backoff: '100ms', exit_codes: null},
         harness: {
           command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'],
-          timeout: '8s',
+          timeout: limitSetting(8),
         },
         report: {url: 'http://127.0.0.1:' + modelPort, model: 'e2e-model', retry_interval: '250ms'},
         server: {bind: '127.0.0.1', port: Number(port), base_path: '/night'},
@@ -97,9 +98,7 @@ async function main() {
       FAKE_CLAUDE_STATE: temp,
     });
     await healthy(agent, url + '/healthz', output);
-    browser = await chromium.launch(
-      process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {},
-    );
+    browser = await launch();
     const context = await browser.newContext({
       locale: 'en-US',
       viewport: {width: 1440, height: 1000},
@@ -111,7 +110,7 @@ async function main() {
         external.push(request.url());
     });
     const page = await context.newPage();
-    page.setDefaultTimeout(15000);
+    page.setDefaultTimeout(limit(15000));
     page.on('pageerror', (error) => errors.push(String(error)));
     page.on('console', (message) => {
       if (message.type() === 'error' && !/status of (400|404|409|412|422|500)/.test(message.text()))
@@ -183,7 +182,7 @@ async function main() {
     await prompt.fill('# Budget\n\nA draft that survives refresh.');
     await prompt.focus();
     await writeFile(path.join(inbox, '1c-dropped.md'), 'Dropped into the Inbox.');
-    await page.getByRole('button', {name: 'Edit 1c-dropped.md'}).waitFor({timeout: 10000});
+    await page.getByRole('button', {name: 'Edit 1c-dropped.md'}).waitFor({timeout: limit(10000)});
     assert.equal(await prompt.inputValue(), '# Budget\n\nA draft that survives refresh.');
     assert.ok(
       await prompt.evaluate((element) => element === document.activeElement),
@@ -231,6 +230,7 @@ async function main() {
       'Server',
       'History',
       'Sources',
+      'Settings assistant',
     ];
     const nav = page.getByRole('navigation', {name: 'Settings sections'});
     const section = (name) => nav.getByRole('tab', {name, exact: true});
@@ -239,7 +239,7 @@ async function main() {
     const apiValues = (await (await context.request.get(url + '/night/api/settings')).json())
       .values;
     const shown = [];
-    for (const name of sections.slice(0, 9)) {
+    for (const name of sections.filter((name) => name !== 'Sources')) {
       await section(name).click();
       shown.push(
         ...(await page
@@ -402,7 +402,7 @@ async function main() {
     await page.waitForURL(/#run\//);
     const startedRun = {id: decodeURIComponent(new URL(page.url()).hash.slice('#run/'.length))};
     await heading(startedRun.id).waitFor();
-    const deadline = Date.now() + 35000;
+    const deadline = Date.now() + limit(35000);
     let latestStatus;
     let latestRun;
     while (Date.now() < deadline) {
@@ -475,7 +475,7 @@ async function main() {
     await page.getByRole('link', {name: 'Reports', exact: true}).click();
     await heading('Reports').waitFor();
     const report = page.locator('section[aria-labelledby="reports-night"] button').first();
-    await report.waitFor({timeout: 35000});
+    await report.waitFor({timeout: limit(35000)});
     await page.waitForFunction(
       (element) => !element.innerText.includes('Loading reports'),
       await page.locator('main').elementHandle(),
@@ -513,7 +513,7 @@ async function main() {
     for (const child of children) {
       if (child.exitCode === null) {
         child.kill();
-        await Promise.race([new Promise((resolve) => child.once('exit', resolve)), sleep(3000)]);
+        await endsWithin(new Promise((resolve) => child.once('exit', resolve)), limit(3000));
       }
     }
     await rm(temp, {recursive: true, force: true});

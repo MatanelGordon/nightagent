@@ -4,11 +4,13 @@ const {spawn} = require('node:child_process');
 const {cp, mkdir, mkdtemp, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
+const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
+
 const root = path.resolve(__dirname, '..');
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 async function healthy(child, endpoint, output) {
-  const end = Date.now() + 10000;
+  const end = Date.now() + limit(10000);
   while (Date.now() < end) {
     if (child.exitCode !== null) throw new Error(output());
     try {
@@ -24,7 +26,7 @@ async function healthy(child, endpoint, output) {
 async function stop(child) {
   if (!child || child.exitCode !== null) return;
   child.kill('SIGTERM');
-  await Promise.race([new Promise((resolve) => child.once('exit', resolve)), sleep(3000)]);
+  await endsWithin(new Promise((resolve) => child.once('exit', resolve)), limit(3000));
   if (child.exitCode === null) child.kill('SIGKILL');
 }
 
@@ -58,7 +60,7 @@ async function withService(browser, {basePath, port, schedule, viewport}, run) {
         folders: {schedule_by_name: false},
         harness: {
           command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'],
-          timeout: '8s',
+          timeout: limitSetting(8),
         },
         server: {bind: '127.0.0.1', port, base_path: basePath},
       }),
@@ -79,8 +81,8 @@ async function withService(browser, {basePath, port, schedule, viewport}, run) {
     });
     await healthy(child, host + '/healthz', () => output);
 
-    context = await browser.newContext({viewport});
-    context.setDefaultTimeout(18000);
+    context = await browser.newContext({locale: 'en-US', viewport});
+    context.setDefaultTimeout(limit(18000));
     await run({context, host, app, api});
   } finally {
     if (context) await context.close();

@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const {checkCanvas} = require('./e2e-screenshot-support.cjs');
 const {dailySchedule, withService} = require('./e2e-schedule-support.cjs');
-const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {launch} = require('./e2e-browser.cjs');
 
 const firstPort = Number(process.env.NIGHTAGENT_E2E_SCHEDULE_PORT || 18380);
 
@@ -174,9 +174,7 @@ async function runCase(browser, basePath, port) {
 }
 
 async function main() {
-  const browser = await chromium.launch(
-    process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {},
-  );
+  const browser = await launch();
   try {
     await runCase(browser, '', firstPort);
     await runCase(browser, '/night', firstPort + 1);

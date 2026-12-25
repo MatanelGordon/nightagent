@@ -23,15 +23,16 @@ describe('the LLM model canvas', () => {
     const graph = canvasGraph(list, null, 900, actions);
 
     expect(graph.nodes.map(({ id }) => id)).toEqual([
-      'model:night-qwen', 'model:lab', 'use:report', 'use:logs', 'use:review'
+      'model:night-qwen', 'model:lab', 'use:report', 'use:logs', 'use:settings', 'use:review'
     ]);
     expect(graph.nodes.filter(({ type }) => type === 'model').map(({ position }) => position)).toEqual([
-      { x: 24, y: 52 }, { x: 24, y: 156 }
+      { x: 24, y: 104 }, { x: 24, y: 208 }
     ]);
     expect(graph.nodes.filter(({ type }) => type === 'use').map(({ position }) => position)).toEqual([
-      { x: 636, y: 0 }, { x: 636, y: 104 }, { x: 636, y: 208 }
+      { x: 636, y: 0 }, { x: 636, y: 104 }, { x: 636, y: 208 }, { x: 636, y: 312 }
     ]);
     expect(graph.nodes.map(({ width, height, initialWidth, initialHeight }) => ({ width, height, initialWidth, initialHeight }))).toEqual([
+      { width: 240, height: 72, initialWidth: undefined, initialHeight: undefined },
       { width: 240, height: 72, initialWidth: undefined, initialHeight: undefined },
       { width: 240, height: 72, initialWidth: undefined, initialHeight: undefined },
       { width: 240, height: 72, initialWidth: undefined, initialHeight: undefined },

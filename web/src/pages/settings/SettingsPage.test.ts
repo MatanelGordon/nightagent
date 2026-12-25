@@ -4,13 +4,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import goConfig from '../../../../config.go?raw';
 import { dismiss, notices } from '../../lib/notices';
-import { helpFor, keysFor, labelFor, sections } from './metadata';
+import { describeFor, helpFor, keysFor, labelFor, sections } from './metadata';
 import { goBack, visit } from '../../lib/ui/test-history';
 import SettingsPage from './SettingsPage.svelte';
 
+// A time input takes a whole time at once, as a phone's picker gives it.
+const setTime = (field: HTMLElement, value: string) => fireEvent.input(field, { target: { value } });
+
+const assistInfo = { ready: true, model: 'qwen3', host: 'models.internal', default_prompt: 'Shipped instructions.', request_chars: 2000, prompt_chars: 20000, reply: 4096 };
+let assistAnswer: Record<string, unknown> = { changes: [], rejected: [], note: '' };
+
 const values = {
   schedule: { days: ['Monday'], start: '22:30', stop_after: '06:00', timezone: 'UTC' },
-  budget: { max_retries: 3, retry_minutes: 5 },
+  budget: { max_retries: 3, retry_minutes: 5, cutoff: '' },
   chains: { max_parallel_chains: 2, pattern: '^(\\d+)([a-z])(.+)$', branch_pattern: 'night/{date}/chain-{chain}' },
   harness: { command: ['claude', '-p', '{prompt}'], extra_args: [], model: '', timeout: '2h', workdir: '/home/night/work' },
   report: { url: '', model: '', token: '••••••••', context_window: 64000, reasoning_effort: '', reserved_output: 4096, temperature: 0.2, request_timeout: '2m', chars_per_token: 3, retry_interval: '1m', parallel: 2, map_template: 'map.txt', reduce_template: 'reduce.txt', final_template: 'final.txt', html_template: 'report.html' },
@@ -18,7 +24,8 @@ const values = {
   recurring: { enabled: true, scripts_enabled: true, scan_interval: '5s' },
   folders: { share: 'share', inbox: 'inbox', scheduled: 'scheduled', results: 'results', responses: 'responses', logs: 'logs', schedule_by_name: true },
   server: { bind: '127.0.0.1', port: 8080, username: '', password: '', base_path: '/night' },
-  history: { keep_days: 7 }
+  history: { keep_days: 7 },
+  assistant: { template: 'templates/settings_assistant.txt', prompt: '' }
 };
 
 describe('SettingsPage', () => {
@@ -28,13 +35,17 @@ describe('SettingsPage', () => {
     if (String(input).includes('/api/models')) return new Response(JSON.stringify({
       etag: '"models"', saved_in: '/srv/nightagent/config/nightagent.yaml',
       kinds: [{ name: 'openai', label: 'OpenAI-compatible endpoint', fields: [] }],
-      uses: [{ name: 'report', label: 'Report generation' }, { name: 'logs', label: 'Logs inquiry' }], items: []
+      uses: [{ name: 'report', label: 'Report generation' }, { name: 'logs', label: 'Logs inquiry' }, { name: 'settings', label: 'Settings assistant' }], items: []
     }), { headers: { 'Content-Type': 'application/json' } });
     if (String(input).includes('/api/sources')) return new Response(JSON.stringify({
       etag: '"sources"', saved_in: '/srv/nightagent/config/nightagent.yaml',
       kinds: [{ name: 'folder', label: 'Shared folder', fields: [] }],
       items: [{ id: 'default', kind: 'folder', name: 'Inbox', enabled: true, priority: 50, schedule_by_name: false, snapshot: '', read_only: false, timeout: '30s', fields: {}, builtin: true, environment: {}, status: { health: 'unknown', publishing: 0, copies_waiting: 0 } }]
     }), { headers: { 'Content-Type': 'application/json' } });
+    if (String(input).endsWith('/api/settings/assist')) {
+      if (init?.method === 'POST') return new Response(JSON.stringify(assistAnswer), { headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify(assistInfo), { headers: { 'Content-Type': 'application/json' } });
+    }
     if (String(input).includes('/api/status')) return new Response(JSON.stringify({ start: { ok: true } }), { headers: { 'Content-Type': 'application/json' } });
     if (String(input).endsWith('/api/runs') && init?.method === 'POST') return new Response(JSON.stringify({ id: '2026-12-25_0100' }), { status: 201, headers: { 'Content-Type': 'application/json' } });
     if (String(input).includes('/api/test/')) return new Response(JSON.stringify({ result: 'Connected', model: 'qwen', latency_ms: 42 }), { headers: { 'Content-Type': 'application/json' } });
@@ -60,7 +71,7 @@ describe('SettingsPage', () => {
     render(SettingsPage);
     expect(await screen.findByRole('heading', { name: 'Schedule' })).toBeVisible();
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-    for (const section of ['Schedule', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources']) {
+    for (const section of ['Schedule', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources', 'Settings assistant']) {
       expect(nav).toHaveTextContent(section);
     }
     expect(nav).not.toHaveTextContent('Git');
@@ -85,7 +96,7 @@ describe('SettingsPage', () => {
     }
     expect(within(panel).queryByRole('textbox', { name: 'Server URL' })).toBeNull();
     expect(window.location.hash).toBe('#settings/models');
-    expect(within(panel).getAllByText('Connections used for reports and questions about logs.')).toHaveLength(1);
+    expect(within(panel).getAllByText('Connections used for reports, questions about logs and the Settings assistant.')).toHaveLength(1);
   });
 
   it('keeps unsaved report settings while List, Canvas, Back and Forward follow the address', async () => {
@@ -119,7 +130,7 @@ describe('SettingsPage', () => {
       if (path.endsWith('/api/models') && (!init?.method || init.method === 'GET')) return new Response(JSON.stringify({
         etag: '"models-one"', saved_in: 'nightagent.yaml',
         kinds: [{ name: 'openai', label: 'OpenAI-compatible endpoint', fields: [] }],
-        uses: [{ name: 'report', label: 'Report generation' }, { name: 'logs', label: 'Logs inquiry' }],
+        uses: [{ name: 'report', label: 'Report generation' }, { name: 'logs', label: 'Logs inquiry' }, { name: 'settings', label: 'Settings assistant' }],
         items: [{ id: 'lab', kind: 'openai', name: 'Lab', uses: [], fields: {}, builtin: false, environment: {} }]
       }), { headers: { 'Content-Type': 'application/json' } });
       if (path.endsWith('/api/models/lab') && init?.method === 'PUT') return new Response(JSON.stringify({
@@ -182,7 +193,7 @@ describe('SettingsPage', () => {
     const user = userEvent.setup();
     window.location.hash = '#settings';
     render(SettingsPage);
-    await user.type(await screen.findByRole('textbox', { name: 'Start' }), '0');
+    setTime(await screen.findByLabelText('Start'), '22:45');
     for (const [hash, tab] of [['#settings/sources', 'Sources'], ['#settings', 'Schedule']]) {
       const link = document.createElement('a');
       link.href = hash;
@@ -192,7 +203,7 @@ describe('SettingsPage', () => {
       await waitFor(() => expect(screen.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true'));
       expect(screen.queryByRole('alertdialog')).toBeNull();
     }
-    expect(screen.getByRole('textbox', { name: 'Start' })).toHaveValue('22:300');
+    expect(screen.getByLabelText('Start')).toHaveValue('22:45');
   });
 
   it('still asks before a link that leaves Settings', async () => {
@@ -200,7 +211,7 @@ describe('SettingsPage', () => {
     window.location.hash = '#settings/sources';
     render(SettingsPage);
     await user.click(await screen.findByRole('tab', { name: 'Schedule' }));
-    await user.type(screen.getByRole('textbox', { name: 'Start' }), '0');
+    setTime(screen.getByLabelText('Start'), '22:45');
     const link = document.createElement('a');
     link.href = '#runs';
     document.body.append(link);
@@ -213,11 +224,11 @@ describe('SettingsPage', () => {
     const user = userEvent.setup();
     await visit('#logs', '#runs', '#settings');
     render(SettingsPage);
-    await user.type(await screen.findByRole('textbox', { name: 'Start' }), '0');
+    setTime(await screen.findByLabelText('Start'), '22:45');
     await goBack();
     expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved settings?' })).toBeVisible();
     expect(window.location.hash).toBe('#settings');
-    expect(screen.getByRole('textbox', { name: 'Start' })).toHaveValue('22:300');
+    expect(screen.getByLabelText('Start')).toHaveValue('22:45');
     await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
     await waitFor(() => expect(window.location.hash).toBe('#runs'));
     expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -239,6 +250,7 @@ describe('SettingsPage', () => {
     expect(helpFor('files.max_mb')).toMatch(/MiB.*1 to 1024/);
     expect(helpFor('files.max_count')).toMatch(/1 to 10000/);
     expect(helpFor('harness.resume_command')).toBeUndefined();
+    expect(describeFor('harness.resume_command')).toBe(labelFor('harness.resume_command'));
     for (const key of known) {
       const text = helpFor(key);
       if (!text) continue;
@@ -251,8 +263,7 @@ describe('SettingsPage', () => {
   it('keeps changes across sections and saves them together from the floating bar', async () => {
     const user = userEvent.setup();
     render(SettingsPage);
-    await user.clear(await screen.findByRole('textbox', { name: 'Start' }));
-    await user.type(screen.getByRole('textbox', { name: 'Start' }), '21:30');
+    setTime(await screen.findByLabelText('Start'), '21:30');
     await user.click(screen.getByRole('tab', { name: 'Harness' }));
     const model = screen.getByRole('textbox', { name: 'Model' });
     await user.type(model, 'sonnet');
@@ -276,13 +287,11 @@ describe('SettingsPage', () => {
       return new Response(JSON.stringify({ values, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
     });
     render(SettingsPage);
-    const start = await screen.findByRole('textbox', { name: 'Start' });
-    await user.clear(start);
-    await user.type(start, '21:30');
+    const start = await screen.findByLabelText('Start');
+    setTime(start, '21:30');
     await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
     await putStarted;
-    await user.clear(start);
-    await user.type(start, '20:30');
+    setTime(start, '20:30');
     releasePut(new Response(JSON.stringify({
       values: { ...values, schedule: { ...values.schedule, start: '21:30' } },
       environment: {}, harness_presets: [], restart_required: false
@@ -336,7 +345,7 @@ describe('SettingsPage', () => {
       return new Response(JSON.stringify({ values, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
     });
     render(SettingsPage);
-    await user.type(await screen.findByRole('textbox', { name: 'Start' }), '0');
+    await setTime(await screen.findByLabelText('Start'), '20:00');
     await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(get(notices)[0]).toMatchObject({ tone: 'error', text: 'The settings were not saved. Try again.', detail: 'The settings file is not writable.' }));
     expect(screen.getByRole('heading', { name: 'Schedule' })).toBeVisible();
@@ -356,7 +365,7 @@ describe('SettingsPage', () => {
       return new Response(JSON.stringify({ values, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
     });
     const view = render(SettingsPage);
-    await user.type(await screen.findByRole('textbox', { name: 'Start' }), '0');
+    await setTime(await screen.findByLabelText('Start'), '20:00');
     await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
     await putStarted;
 
@@ -395,21 +404,26 @@ describe('SettingsPage', () => {
     }));
   });
 
-  it('shows a named save error at its field', async () => {
+  it.each(['schedule.days', 'schedule.start', 'assistant.prompt'])('shows and clears a save error at %s', async (key) => {
     const user = userEvent.setup();
-    vi.mocked(fetch).mockImplementation(async (_input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === 'PUT') return new Response(JSON.stringify({ error: 'schedule.start must use HH:MM.', code: 'invalid_settings' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
-      return new Response(JSON.stringify({ values, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
-    });
     render(SettingsPage);
-    const start = await screen.findByRole('textbox', { name: 'Start' });
-    await user.type(start, '0');
+    await setTime(await screen.findByLabelText('Start'), '20:00');
+    const error = key + ' is invalid.';
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ error, code: 'invalid_settings' }), {
+      status: 400, headers: { 'Content-Type': 'application/json' }
+    }));
     await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
-
     const problem = await screen.findByRole('alert');
-    expect(problem).toHaveTextContent('schedule.start must use HH:MM.');
-    expect(start.parentElement).toContainElement(problem);
-    expect(start).toHaveFocus();
+    const field = document.querySelector<HTMLElement>(`[data-key="${key}"]`)!;
+    expect(problem).toHaveTextContent(error);
+    expect(field.closest('.min-w-0')).toContainElement(problem);
+    expect(field).toHaveFocus();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    if (key === 'schedule.days') expect(field).toHaveAccessibleDescription(error);
+    if (key === 'schedule.days') await user.click(screen.getByRole('button', { name: 'Friday' }));
+    else await fireEvent.input(field, { target: { value: key === 'schedule.start' ? '21:00' : 'New instructions' } });
+    expect(field).not.toHaveAttribute('aria-invalid');
+    expect(problem).not.toBeInTheDocument();
   });
 
   it('opens Schedule when an error names folders.schedule_by_name', async () => {
@@ -578,9 +592,7 @@ describe('SettingsPage', () => {
     const user = userEvent.setup();
     window.location.hash = '#settings';
     render(SettingsPage);
-    const start = await screen.findByRole('textbox', { name: 'Start' });
-    await user.clear(start);
-    await user.type(start, '21:00');
+    await setTime(await screen.findByLabelText('Start'), '21:00');
 
     await user.click(screen.getByRole('button', { name: 'Run now' }));
 
@@ -611,5 +623,297 @@ describe('SettingsPage', () => {
 
     expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
     expect(screen.getByRole('link', { name: 'Add a prompt' }).closest('p')).toHaveTextContent('Nothing is queued · Add a prompt');
+  });
+
+  describe('Schedule controls', () => {
+    const save = (user: ReturnType<typeof userEvent.setup>) => user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+
+    it('shows Runs on as weekday chips instead of a JSON text box, with the saved day pressed', async () => {
+      render(SettingsPage);
+      const group = await screen.findByRole('group', { name: 'Runs on' });
+      expect(screen.queryByRole('textbox', { name: 'Runs on' })).toBeNull();
+      expect(within(group).getByRole('button', { name: 'Monday' })).toHaveAttribute('aria-pressed', 'true');
+      expect(within(group).getByRole('button', { name: 'Sunday' })).toHaveAttribute('aria-pressed', 'false');
+      expect(group).toHaveTextContent('Mon');
+    });
+
+    it('saves the picked days as full English names in calendar order and marks the page changed', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('button', { name: 'Saturday' }));
+      await user.click(screen.getByRole('button', { name: 'Sunday' }));
+      expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('1 change');
+      await save(user);
+      expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+        method: 'PUT', body: JSON.stringify({ schedule: { days: ['Sunday', 'Monday', 'Saturday'] } })
+      }));
+    });
+
+    it('is not a change again when the days are put back', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('button', { name: 'Tuesday' }));
+      expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeVisible();
+      await user.click(screen.getByRole('button', { name: 'Tuesday' }));
+      expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+    });
+
+    it('allows no day at all and saves an empty list', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('button', { name: 'Monday' }));
+      expect(screen.getByText('Never: no nightly run')).toBeVisible();
+      expect(screen.getByText(/No nightly run will start/)).toBeVisible();
+      await save(user);
+      expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+        method: 'PUT', body: JSON.stringify({ schedule: { days: [] } })
+      }));
+    });
+
+    it('fills the days from a quick choice', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('button', { name: 'Sun-Thu' }));
+      await save(user);
+      expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+        method: 'PUT', body: JSON.stringify({ schedule: { days: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'] } })
+      }));
+    });
+
+    it('keeps Runs on read-only when an environment variable sets it', async () => {
+      vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({
+        values, environment: { 'schedule.days': 'NIGHTAGENT_DAYS' }, harness_presets: [], restart_required: false
+      }), { headers: { 'Content-Type': 'application/json' } }));
+      const user = userEvent.setup();
+      render(SettingsPage);
+      const chip = await screen.findByRole('button', { name: 'Friday' });
+      await user.click(chip);
+      await user.click(screen.getByRole('button', { name: 'Every day' }));
+      expect(chip).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+      expect(screen.getByText('NIGHTAGENT_DAYS')).toBeVisible();
+    });
+
+    it('shows +1 for a stop earlier than the start and follows both fields', async () => {
+      render(SettingsPage);
+      const note = () => document.querySelector('[data-note]');
+      const stop = await screen.findByLabelText('Stop after');
+      expect(stop).toHaveAttribute('type', 'time');
+      expect(stop).toHaveValue('06:00');
+      expect(document.querySelector('[data-next-day]')).toHaveTextContent('+1');
+      expect(note()).toHaveTextContent('Stops the next day at 06:00 · Runs 7h 30m');
+      setTime(stop, '23:30');
+      expect(document.querySelector('[data-next-day]')).toBeNull();
+      expect(note()).toHaveTextContent('Stops the same day at 23:30 · Runs 1h');
+      setTime(screen.getByLabelText('Start'), '23:45');
+      expect(document.querySelector('[data-next-day]')).toHaveTextContent('+1');
+      setTime(screen.getByLabelText('Start'), '23:30');
+      expect(note()).toHaveTextContent('Same minute as Start');
+    });
+
+    it('uses real time inputs for Start and Stop after that keep the plain HH:MM value', async () => {
+      render(SettingsPage);
+      for (const label of ['Start', 'Stop after']) {
+        const field = await screen.findByLabelText(label);
+        expect(field).toHaveAttribute('type', 'time');
+        expect(field).toHaveAttribute('step', '60');
+      }
+      expect(screen.getByLabelText('Start')).toHaveValue('22:30');
+    });
+
+    it('lets Stop after be cleared, says what that means, and saves an empty text', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('button', { name: 'Clear Stop after' }));
+      expect(screen.getByLabelText('Stop after')).toHaveValue('');
+      expect(document.querySelector('[data-next-day]')).toBeNull();
+      expect(document.querySelector('[data-note]')).toHaveTextContent('No stop time is set');
+      expect(screen.queryByRole('button', { name: 'Clear Stop after' })).toBeNull();
+      await save(user);
+      expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+        method: 'PUT', body: JSON.stringify({ schedule: { stop_after: '' } })
+      }));
+    });
+
+    it('keeps Start and Stop after read-only when the environment sets them', async () => {
+      vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({
+        values, environment: { 'schedule.start': 'NIGHTAGENT_SCHEDULE_START', 'schedule.stop_after': 'NIGHTAGENT_SCHEDULE_STOP_AFTER' }, harness_presets: [], restart_required: false
+      }), { headers: { 'Content-Type': 'application/json' } }));
+      render(SettingsPage);
+      const stop = await screen.findByLabelText('Stop after');
+      expect(stop).toHaveAttribute('readonly');
+      expect(screen.getByLabelText('Start')).toHaveAttribute('readonly');
+      expect(screen.queryByRole('button', { name: 'Clear Stop after' })).toBeNull();
+      expect(document.querySelector('[data-next-day]')).toHaveTextContent('+1');
+    });
+
+    it('uses the same time input for the cutoff, and may leave it empty', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('tab', { name: 'Budget & retries' }));
+      const cutoff = screen.getByLabelText('Cutoff');
+      expect(cutoff).toHaveAttribute('type', 'time');
+      expect(cutoff).toHaveValue('');
+      expect(document.querySelector('[data-note]')).toHaveTextContent('No cutoff is set.');
+      setTime(cutoff, '05:00');
+      expect(document.querySelector('[data-next-day]')).toHaveTextContent('+1');
+      expect(document.querySelector('[data-note]')).toHaveTextContent('Gives up the next day at 05:00');
+      await save(user);
+      expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+        method: 'PUT', body: JSON.stringify({ budget: { cutoff: '05:00' } })
+      }));
+    });
+
+    it('saves Stop after as the plain HH:MM text, without the +1', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      setTime(await screen.findByLabelText('Stop after'), '07:30');
+      await save(user);
+      expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+        method: 'PUT', body: JSON.stringify({ schedule: { stop_after: '07:30' } })
+      }));
+    });
+  });
+
+  describe('Settings assistant', () => {
+    const ask = async (user: ReturnType<typeof userEvent.setup>, text = 'Run every weekday from 10pm to 6am') => {
+      await user.click(await screen.findByText('Settings assistant', { selector: 'summary span span' }));
+      await user.type(screen.getByLabelText('What should the settings do?'), text);
+      await user.click(screen.getByRole('button', { name: 'Generate' }));
+    };
+    beforeEach(() => {
+      assistAnswer = {
+        changes: [
+          { key: 'schedule.days', value: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'], reason: 'Every weekday.' },
+          { key: 'schedule.start', value: '22:00', reason: 'From ten at night.' },
+          { key: 'budget.max_retries', value: 5, reason: 'Retry more.' }
+        ],
+        rejected: [{ key: 'server.port', kind: 'refused', reason: 'Change it by hand.' }], note: ''
+      };
+    });
+    const puts = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'PUT');
+
+    it('opens LLM models for an applied report proposal', async () => {
+      assistAnswer = { changes: [{ key: 'report.parallel', value: 4, reason: 'More reports.' }], rejected: [], note: '' };
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await ask(user, 'Write four reports at once');
+      await user.click(await screen.findByRole('button', { name: 'Apply to form (1)' }));
+      expect(screen.getByText(/in the form: LLM models/)).toBeVisible();
+      expect(screen.getByRole('tab', { name: 'LLM models' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByLabelText('Reports at the same time')).toHaveValue(4);
+    });
+
+    it('sits above every section and reads the assistant state when it is opened', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await screen.findByRole('heading', { name: 'Schedule' });
+      expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/api/settings/assist'))).toBe(false);
+      await user.click(screen.getByText('Settings assistant', { selector: 'summary span span' }));
+      expect(await screen.findByText(/It asks qwen3 at models.internal/)).toBeVisible();
+      await user.click(screen.getByRole('tab', { name: 'Harness' }));
+      expect(screen.getByLabelText('What should the settings do?')).toBeVisible();
+    });
+
+    it('fills the chosen values into the form as unsaved edits, and saves nothing', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await ask(user);
+      await user.click(await screen.findByRole('checkbox', { name: 'Apply Max retries' }));
+      await user.click(screen.getByRole('button', { name: 'Apply to form (2)' }));
+      expect(await screen.findByText(/2 changes are in the form: Schedule \(2\)/)).toBeVisible();
+      const bar = screen.getByRole('region', { name: 'Unsaved changes' });
+      expect(bar).toHaveTextContent('2 changes');
+      expect(screen.getByLabelText('Start')).toHaveValue('22:00');
+      expect(screen.getByRole('button', { name: 'Friday' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: 'Sunday' })).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('tab', { name: 'Schedule' })).toHaveTextContent('Schedule');
+      expect(puts()).toHaveLength(0);
+      await user.click(screen.getByRole('tab', { name: 'Budget & retries' }));
+      expect(screen.getByRole('spinbutton', { name: 'Max retries' })).toHaveValue(3);
+    });
+
+    it('puts the values into the body of the normal Save, in their stored form', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await ask(user);
+      await user.click(await screen.findByRole('button', { name: /Apply to form/ }));
+      await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+      expect(puts()).toHaveLength(1);
+      expect(JSON.parse(String(puts()[0][1]?.body))).toEqual({
+        schedule: { days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'], start: '22:00' }, budget: { max_retries: 5 }
+      });
+    });
+
+    it('discards what was applied like any other edit', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await ask(user);
+      await user.click(await screen.findByRole('button', { name: /Apply to form/ }));
+      await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Discard' }));
+      expect(screen.getByLabelText('Start')).toHaveValue('22:30');
+      expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+    });
+
+    it('does not fill in a setting that the environment holds', async () => {
+      vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+        if (url.endsWith('/api/settings/assist')) return json(init?.method === 'POST' ? assistAnswer : assistInfo);
+        return json({ values, environment: { 'schedule.start': 'NIGHTAGENT_SCHEDULE_START' }, harness_presets: [], restart_required: false });
+      });
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await ask(user);
+      const start = await screen.findByRole('checkbox', { name: 'Apply Start' });
+      expect(start).toBeDisabled();
+      await user.click(screen.getByRole('button', { name: /Apply to form/ }));
+      expect(screen.getByLabelText('Start')).toHaveValue('22:30');
+      expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('2 changes');
+    });
+
+    it('shows the error of the service and leaves the form alone', async () => {
+      vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+        if (url.endsWith('/api/settings/assist')) return init?.method === 'POST' ? json({ error: 'The model server failed: 500', code: 'model_error' }, 502) : json(assistInfo);
+        return json({ values, environment: {}, harness_presets: [], restart_required: false });
+      });
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await ask(user);
+      expect(await screen.findByRole('alert')).toHaveTextContent('The model server failed: 500');
+      expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+    });
+
+    it('has a tab for its instructions with the shipped text, Reset to default, and a dirty state', async () => {
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('tab', { name: 'Settings assistant' }));
+      const box = await screen.findByLabelText('Instructions');
+      await waitFor(() => expect(box).toHaveValue('Shipped instructions.'));
+      expect(screen.getByLabelText('Shipped instructions file')).toHaveValue('templates/settings_assistant.txt');
+      expect(await screen.findByText(/The assistant asks qwen3 at models.internal/)).toBeVisible();
+      await user.type(box, ' Mine.');
+      expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('1 change');
+      await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+      expect(JSON.parse(String(puts()[0][1]?.body))).toEqual({ assistant: { prompt: 'Shipped instructions. Mine.' } });
+    });
+
+    it('resets its instructions to the shipped ones', async () => {
+      vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+        if (url.endsWith('/api/settings/assist')) return json(assistInfo);
+        return json({ values: { ...values, assistant: { ...values.assistant, prompt: 'Own text.' } }, environment: {}, harness_presets: [], restart_required: false });
+      });
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('tab', { name: 'Settings assistant' }));
+      expect(await screen.findByLabelText('Instructions')).toHaveValue('Own text.');
+      await user.click(screen.getByRole('button', { name: 'Reset to default' }));
+      await waitFor(() => expect(screen.getByLabelText('Instructions')).toHaveValue('Shipped instructions.'));
+      expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('1 change');
+    });
   });
 });

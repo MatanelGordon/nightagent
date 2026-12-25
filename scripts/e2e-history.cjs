@@ -5,20 +5,21 @@ const {spawn} = require('node:child_process');
 const {mkdir, mkdtemp, readFile, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
-const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {launch} = require('./e2e-browser.cjs');
 const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
+const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
 const root = path.resolve(__dirname, '..');
 const startPort = Number(process.env.NIGHTAGENT_E2E_HISTORY_PORT || 18120);
 const screenshots = process.env.NIGHTAGENT_SCREENSHOTS || path.join(root, 'docs', 'screenshots');
-const timeout = 18000;
+const timeout = limit(18000);
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 const exact = Buffer.from(
   '---\r\nmodel: sonnet\r\n---\r\n# Keep these bytes\r\n\r\nTrailing spaces  \r\n',
 );
 
 async function healthy(child, endpoint, output) {
-  const deadline = Date.now() + 8000;
+  const deadline = Date.now() + limit(8000);
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(output());
     try {
@@ -36,7 +37,7 @@ async function stop(child) {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise((resolve) => child.once('exit', resolve));
   child.kill();
-  if (await Promise.race([exited.then(() => true), sleep(10000).then(() => false)])) return;
+  if (await endsWithin(exited, limit(10000))) return;
   child.kill('SIGKILL');
   await exited;
 }
@@ -53,7 +54,7 @@ async function json(url, method = 'GET', body) {
 }
 
 async function waitForRun(api, runID) {
-  const deadline = Date.now() + 30000;
+  const deadline = Date.now() + limit(30000);
   while (Date.now() < deadline) {
     const status = await json(api + '/status?limit=5');
     const run = status.runs?.find((item) => item.id === runID);
@@ -113,7 +114,7 @@ async function checkCombination(browser, basePath, width, port) {
         budget: {retry_minutes: 0.005, max_retries: 0, exit_codes: null},
         harness: {
           command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'],
-          timeout: '8s',
+          timeout: limitSetting(8),
         },
         folders: {schedule_by_name: false},
         history: {keep_days: 7},
@@ -254,9 +255,7 @@ async function checkCombination(browser, basePath, width, port) {
 }
 
 async function main() {
-  const browser = await chromium.launch(
-    process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {},
-  );
+  const browser = await launch();
   try {
     let port = startPort;
     for (const basePath of ['', '/night']) {

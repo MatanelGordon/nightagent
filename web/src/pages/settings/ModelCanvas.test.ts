@@ -168,7 +168,7 @@ describe('the LLM model canvas component', () => {
     expect(arrow).toHaveAttribute('tabindex', '0');
     await fireEvent.click(arrow);
     await fireEvent.click(screen.getByRole('button', { name: 'Remove Report generation from Night Qwen' }));
-    await waitFor(() => expect(server.state.requests.find(({ method }) => method === 'PUT')?.body.uses).toEqual(['logs']));
+    await waitFor(() => expect(server.state.requests.find(({ method }) => method === 'PUT')?.body.uses).toEqual(['logs', 'settings']));
 
     first.unmount();
     server = modelService();
@@ -177,7 +177,7 @@ describe('the LLM model canvas component', () => {
     const logs = await screen.findByRole('group', { name: 'Logs inquiry from Night Qwen' });
     await fireEvent.click(logs);
     await fireEvent.keyDown(logs, { key: 'Delete' });
-    await waitFor(() => expect(server.state.requests.find(({ method }) => method === 'PUT')?.body.uses).toEqual(['report']));
+    await waitFor(() => expect(server.state.requests.find(({ method }) => method === 'PUT')?.body.uses).toEqual(['report', 'settings']));
   });
 
   it('opens the existing sheet from a node and shows the list empty state without a canvas', async () => {
@@ -215,7 +215,7 @@ describe('the LLM model canvas component', () => {
 
     await connect('Night Qwen', 'Report generation');
 
-    expect(document.querySelectorAll('.svelte-flow__edge')).toHaveLength(2);
+    expect(document.querySelectorAll('.svelte-flow__edge')).toHaveLength(3);
     expect(server.state.requests.some(({ method }) => method === 'PUT')).toBe(false);
   });
 

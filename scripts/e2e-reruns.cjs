@@ -6,20 +6,21 @@ const {spawn} = require('node:child_process');
 const {access, mkdir, mkdtemp, rm, watch, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
-const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {launch} = require('./e2e-browser.cjs');
 const {expectCount} = require('./e2e-locator.cjs');
 const {printPageState} = require('./e2e-page-diagnostics.cjs');
+const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
 const root = path.resolve(__dirname, '..');
 const port = Number(process.env.NIGHTAGENT_E2E_RERUNS_PORT || 18420);
 const origin = 'http://127.0.0.1:' + port;
 const app = origin + '/night/';
 const api = app + 'api';
-const timeout = 18000;
+const timeout = limit(18000);
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 async function healthy(child, output) {
-  const deadline = Date.now() + 8000;
+  const deadline = Date.now() + limit(8000);
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(output());
     try {
@@ -53,7 +54,7 @@ async function waitForFile(filename) {
     }
   } catch (error) {
     if (controller.signal.aborted)
-      throw new Error('Timed out waiting for ' + path.basename(filename));
+      throw new Error('Timed out waiting for ' + path.basename(filename), {cause: error});
     throw error;
   } finally {
     clearTimeout(timer);
@@ -83,7 +84,7 @@ async function waitForRun(page, id) {
       return run?.finished && !run.finished.startsWith('0001-') ? run : false;
     },
     {endpoint: api + '/status?limit=20', runID: id},
-    {timeout: 30000},
+    {timeout: limit(30000)},
   );
 }
 
@@ -142,7 +143,7 @@ const path = require('node:path');
             '-p',
             '{prompt}',
           ],
-          timeout: '30s',
+          timeout: limitSetting(30),
         },
         server: {bind: '127.0.0.1', port, base_path: '/night'},
       }),
@@ -163,9 +164,7 @@ const path = require('node:path');
     });
     await healthy(child, () => outputText);
 
-    browser = await chromium.launch(
-      process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {},
-    );
+    browser = await launch();
     const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
     const errors = [];
     context.on('request', (request) => {
@@ -473,9 +472,9 @@ const path = require('node:path');
   } finally {
     if (browser) await browser.close();
     if (child && child.exitCode === null) {
+      const exited = new Promise((resolve) => child.once('exit', resolve));
       child.kill('SIGTERM');
-      await Promise.race([new Promise((resolve) => child.once('exit', resolve)), sleep(3000)]);
-      if (child.exitCode === null) child.kill('SIGKILL');
+      if (!(await endsWithin(exited, limit(3000)))) child.kill('SIGKILL');
     }
     await rm(temp, {recursive: true, force: true});
   }

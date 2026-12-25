@@ -30,6 +30,8 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | POST /api/sources/test | Tests a draft source and returns its checks, and a `test_id` for saving it when all pass. This does not save the draft or block status requests. |
 | GET, PUT, DELETE /api/sources/{id}/prompts/{name} | Reads, saves, renames or removes one prompt in a source. The collection route lists that source's prompts. |
 | POST /api/sources/{id}/prompts/reorder | Send two names as for `/api/prompts/reorder`. Only folder sources support reordering. Answers 409 `prompt_held` while a start or another NightAgent has one of the prompts, `prompt_changed` when one was replaced meanwhile, and `name_taken` when a new name is in use. |
+| GET /api/settings/assist | Whether the Settings assistant can be used, and the instructions that ship with NightAgent. `{ready, code?, reason?, model?, host?, default_prompt, request_chars, prompt_chars, reply, timeout?}`. |
+| POST /api/settings/assist | Turns a sentence into proposed values for the Settings form, see [Settings assistant](#settings-assistant). It saves nothing. |
 | GET /api/models | Returns model kinds, uses, effective items, environment locks, `saved_in`, and an `ETag`. Tokens and user information in legacy URLs are masked. |
 | POST /api/models | Adds a model. Send its successful `test_id` and the current models `ETag` in `If-Match`. |
 | PUT /api/models/{id} | Replaces a model. Its ID and kind cannot change. A changed URL, model ID or token needs a matching `test_id`. |
@@ -143,9 +145,45 @@ A step's `publish` is `{state,next,tries,error,at}`:
 
 For a source prompt, PUT accepts `{"content":"...","original":"..."}` as the default prompt API does. A rename shows the new name only once its prompt files are there. DELETE accepts `{}` and removes its prompt files. Both answer 409 `prompt_changed` when the prompt was replaced meanwhile, and a rename answers 409 `prompt_held` while a start or another NightAgent has the prompt. A read-only source answers 409 `read_only`; a duplicate name answers 409 `name_taken`; an unavailable source answers retryable 503 `source_unavailable`. Reordering is available only for folder sources.
 
+## Settings assistant
+
+`POST /api/settings/assist` turns a sentence of the owner into proposed values for the Settings form. It calls the model of the **Settings assistant** use of [LLM models](CONFIG.md#llm-models) and saves nothing: the browser puts the values into the form, and the owner saves them with `PUT /api/settings` as for any other edit. The route takes no `If-Match`, because it writes nothing.
+
+```json
+{"request":"Run every weekday from 10pm to 6am and retry 3 times","section":"schedule","describe":{"schedule.start":"Start. When the nightly run starts."}}
+```
+
+`request` is required and has at most 2,000 characters. `section` is the tab that is open, only a hint. `describe` may give a short text for a setting, which the form already shows; it is used only for settings the assistant may change. Any other field is refused, and the body is at most 64 KiB.
+
+```json
+{
+  "changes": [{"key": "schedule.days", "value": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], "reason": "Every weekday."}],
+  "rejected": [{"key": "server.port", "kind": "refused", "reason": "The listener, login and base path need a restart, and a wrong value can lock you out. Change them by hand."}],
+  "note": "Which time zone do you mean?",
+  "model": "qwen/qwen3",
+  "use": "settings"
+}
+```
+
+`changes` holds values as Save would store them. Each passed the check that Save uses, on top of the changes before it, so two values that are right alone and wrong together do not both come back. `rejected` lists what was left out, with a `kind` of `unknown` (not a setting), `refused` (secrets, listener, login and folder paths, commands, patterns, file names, settings that an environment variable holds, the model connection, the assistant's own instructions), `invalid` (the wrong type, or Save would refuse it), `unchanged` or `repeated`. The values of a refused proposal are never returned. `note` is the model's remark or question.
+
+The model gets the instructions (`assistant.prompt`, or else the file `assistant.template`), the request, and a schema of the settings it may change: key, type and what is accepted, with their current values. It never gets a secret, a setting that an environment variable holds, or any setting that is not in that list. A call asks for at most `min(reserved_output, 4096)` tokens and gives up after the model's `request_timeout`. Only one call runs at a time.
+
+`GET /api/settings/assist` returns `ready`, and when it is false a `code` and a `reason`; `model` and `host` of the model that would be asked; `default_prompt`, the text of the file `assistant.template`, which **Reset to default** on the Settings assistant tab brings back; and the limits `request_chars`, `prompt_chars` and `reply`.
+
+| HTTP | When |
+| --- | --- |
+| 400 | `request_empty`, `request_too_long` or `bad_request`: no request, a request that is too long, or a body that is not what is described above. |
+| 409 | `busy`: another call is being answered. |
+| 413 | `too_large` (the body) or `too_long`: the instructions and the request need more tokens than the model can take. |
+| 502 | `model_error`, `timeout` or `bad_answer`: the model server failed (the message has its words), did not answer in time, or did not answer with the JSON that the instructions ask for. |
+| 503 | `no_model`: no model is assigned to **Settings assistant**. `no_prompt`: the instructions cannot be read. |
+
+Errors are `{"error":"…","code":"…"}`. The log records `settings.assist_asked` and `settings.assist_failed` with lengths, the use and the keys, never the request, the instructions or the answer.
+
 ## Models
 
-`GET /api/models` returns an `ETag` header and the same quoted value in `etag`, plus `saved_in`, `kinds`, `uses` and `items`. The kinds registry currently has `openai`, labeled **OpenAI-compatible endpoint**. Uses are `report`, labeled **Report generation**, and `logs`, labeled **Logs inquiry**.
+`GET /api/models` returns an `ETag` header and the same quoted value in `etag`, plus `saved_in`, `kinds`, `uses` and `items`. The kinds registry currently has `openai`, labeled **OpenAI-compatible endpoint**. Uses are `report`, labeled **Report generation**, `logs`, labeled **Logs inquiry**, and `settings`, labeled **Settings assistant**.
 
 A model item has this shape:
 

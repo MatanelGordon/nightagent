@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-95 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+97 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -117,6 +117,33 @@ What to do: On a new installation, save the settings once. Otherwise check that 
 | Field | Meaning |
 |---|---|
 | `path` | Where the settings file should be. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `settings.assist_asked`
+
+**info**. The Settings assistant proposed changes to the form. Nothing was saved. Never the request, the instructions or the answer.
+
+| Field | Meaning |
+|---|---|
+| `slot` | The use of the LLM models that was called: settings. |
+| `request_chars` | How many characters the request had. |
+| `changes` | How many changes were proposed. |
+| `rejected` | How many proposals were left out because they were refused, unknown, invalid or no change. |
+| `keys` | The settings of the proposed changes, never their values. |
+| `duration_ms` | How long the model took. |
+
+### `settings.assist_failed`
+
+**warn**. The Settings assistant could not give changes. Never the request, the instructions or the answer.
+
+What to do: Choose a model for Settings assistant in Settings › LLM models and test it there, or check that the model answers in JSON.
+
+| Field | Meaning |
+|---|---|
+| `slot` | The use of the LLM models that was called: settings. |
+| `request_chars` | How many characters the request had. |
+| `kind` | model_error, timeout, bad_answer or too_long. |
+| `status` (optional) | The HTTP status of the model server, if it answered. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `settings.url_secret`
@@ -760,7 +787,7 @@ What to do: Open the answer on the step page. Regenerate the report if the cause
 | `duration_ms` | How long the call took. |
 | `prompt_tokens` (optional) | Tokens sent, as the server counted them. |
 | `completion_tokens` (optional) | Tokens of the answer, as the server counted them. |
-| `purpose` | report, chat or test. |
+| `purpose` | report, chat, settings or test. |
 
 ### `model.test_passed`
 

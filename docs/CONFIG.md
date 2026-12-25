@@ -13,7 +13,11 @@ The Settings page groups related values and shows an "i" when a setting needs an
 
 Settings that another tab or program saved in the meantime are kept. If the same setting changed there and here, the page shows both values and asks which one to keep. NightAgent checks the queue when it saves, including when it retries after a conflict. If removing the last weekday would leave prompts without a scheduled run, the current schedule stays in place. Choose **Run now**, **Keep schedule** or **Move to drafts**.
 
-The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. Settings › Schedule also has Run now, which starts the saved schedule immediately and uses the next occurrence of each configured cutoff time. Prompts that **Run now** starts by themselves, from Add a prompt, Run again or the Waiting tab, have no stop time and no cutoff. Running processes keep the configuration they started with.
+The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight.
+
+On the Settings page, **Schedule** shows **Runs on** as seven weekday buttons, Sunday first, with the quick choices Every day, Sun-Thu, Weekdays and Weekend, and shows **Start**, **Stop after** and the budget **Cutoff** as time inputs, so a phone opens its own time picker (the display follows the device's 12 or 24-hour setting, the saved value is always `HH:MM`). **Stop after** and **Cutoff** may be cleared, which means none is set. After **Stop after** the page shows a **+1** when the stop is on the day after the start, with the length of the window. The values are saved as before: `days` is a list of English weekday names, and `stop_after` is plain `HH:MM`. With no day picked, there is no nightly run.
+
+Settings › Schedule also has Run now, which starts the saved schedule immediately and uses the next occurrence of each configured cutoff time. Prompts that **Run now** starts by themselves, from Add a prompt, Run again or the Waiting tab, have no stop time and no cutoff. Running processes keep the configuration they started with.
 
 ## Sources
 
@@ -84,7 +88,7 @@ Settings tests a connection before it saves it. What you write into the file by 
 
 ## LLM models
 
-The optional top-level `models` list adds OpenAI-compatible endpoints. Manage them in **Settings › LLM models**, whose app address is `#settings/models`. Each model can be used for **Report generation**, **Logs inquiry**, both, or neither. One use belongs to at most one model. Assigning it to another model moves only that use, names the model it moved from and leaves every other use where it was.
+The optional top-level `models` list adds OpenAI-compatible endpoints. Manage them in **Settings › LLM models**, whose app address is `#settings/models`. Each model can be used for any combination of **Report generation**, **Logs inquiry** and **Settings assistant**, or for none. One use belongs to at most one model. Assigning it to another model moves only that use, names the model it moved from and leaves every other use where it was.
 
 Switch to **Canvas** to see models and their uses together. Drawing or removing an arrow saves that assignment at once.
 
@@ -102,7 +106,7 @@ models:
     temperature: 0.2
     request_timeout: 2m
     chars_per_token: 3
-    uses: [report, logs]
+    uses: [report, logs, settings]
 ```
 
 IDs follow the same rule as source IDs: a lowercase letter, then lowercase letters, digits or hyphens, at most 32 bytes. `openai` is currently the only kind. It means **OpenAI-compatible endpoint** and accepts these fields:
@@ -119,13 +123,13 @@ IDs follow the same rule as source IDs: a lowercase letter, then lowercase lette
 | `temperature` | `0.2` | Sampling temperature from 0 through 2. |
 | `request_timeout` | `2m` | Positive limit for one HTTP request. |
 | `chars_per_token` | `3` | Estimate used when `/tokenize` is unavailable. |
-| `uses` | empty | Any of `report` and `logs`. |
+| `uses` | empty | Any of `report`, `logs` and `settings`. `settings` is the **Settings assistant**. |
 
 Override a field with `NIGHTAGENT_MODEL_<ID>_<FIELD>`, uppercasing the ID and changing its hyphens to underscores. For example, `NIGHTAGENT_MODEL_NIGHT_QWEN_TOKEN` sets the token above, and `NIGHTAGENT_MODEL_NIGHT_QWEN_USES='[report, logs]'` sets its uses. An override locks that field in Settings. It changes a model already in the file; it does not add one. `nightagent validate` refuses variables that match no configured model or field.
 
 The built-in model has the ID `default`. Its endpoint and limits remain under `report.url`, `report.model`, `report.token`, `report.context_window`, `report.reserved_output`, `report.reasoning_effort`, `report.temperature`, `report.request_timeout` and `report.chars_per_token`. `VLLM_URL`, `VLLM_MODEL`, `VLLM_TOKEN` and the corresponding `NIGHTAGENT_REPORT_*` variables still override them. It appears in **LLM models** only when `report.url` is set.
 
-An optional entry for `default` may contain only `id`, `name` and `uses`. When it has no `uses`, the built-in model takes every use that no other model names. `uses: []` assigns it none. This is the compatibility rule: a settings file with the old `report.*` fields and no `models` list keeps using that endpoint for both Report generation and Logs inquiry without edits. When Settings moves a use away from that implicit default, it saves the remaining uses so removing the new model does not silently assign the use back.
+An optional entry for `default` may contain only `id`, `name` and `uses`. When it has no `uses`, the built-in model takes every use that no other model names. `uses: []` assigns it none. This is the compatibility rule: a settings file with the old `report.*` fields and no `models` list keeps using that endpoint for Report generation, Logs inquiry and the Settings assistant without edits. When Settings moves a use away from that implicit default, it saves the remaining uses so removing the new model does not silently assign the use back.
 
 Settings tests a new or changed URL, model ID or token before saving it. Limits and uses can change without another connection test. Changing to a non-empty URL requires the token again or an explicit empty token; clearing the URL keeps the saved token but sends nothing. A token from the environment can go only to an unchanged or environment-set URL. Settings refuses any user information inside a URL. An older configuration with it still starts and uses it, but API answers show the fixed form `https://…@host`; startup and `doctor` tell you to move the credential to the model's token field.
 
@@ -389,6 +393,25 @@ AFTER=2026-12-18T08:00:00Z TZ=Asia/Jerusalem node next.js
 A script gets 5 seconds, 64 MiB of JavaScript heap and 64 KiB of output. It runs on a copy in a temporary folder, so use full paths to read other files. It does not get NightAgent's passwords and tokens as variables, but it is not locked in: like a prompt, it can do whatever the service account can. If it fails, only that schedule stops. Fix it, or select **Recalculate**.
 
 NightAgent uses the `node` on the `PATH` of the service. If none works there, the installer adds Node 24 from the release as `nightagent-node` next to NightAgent, with no network. It removes that copy when you install again on a host that has a working Node. Any recent version works, but `import` needs Node 22.7 or newer, and a syntax error in a script that uses `import` may only show when you preview or enable the schedule.
+
+## Settings assistant
+
+The Settings page has a **Settings assistant** panel. The owner writes in plain words what the settings should do, for example "Run every weekday from 10pm to 6am and retry 3 times", and the assistant proposes values. **Apply to form** puts the chosen ones into the form as unsaved edits, and **Save** is still the owner's. The assistant never saves anything. Its API is described in [API](API.md#settings-assistant).
+
+It calls the model that **Settings assistant** names in [LLM models](#llm-models). That use belongs to the built-in model when no other model takes it, so it works with the model of the reports and the Logs inquiry and needs no more setup. It uses that model's address, token, timeout, reasoning effort and context window, and asks for at most `min(reserved_output, 4096)` tokens. The assistant is off, and says so, while no model has the use.
+
+The section `assistant` holds its instructions:
+
+| Setting | Default | Allowed | Effect |
+| --- | --- | --- | --- |
+| `template` | `templates/settings_assistant.txt` | path | The shipped instructions. A relative path starts at the folder of the configuration file. |
+| `prompt` | empty | up to 20,000 characters | The owner's own instructions. When it is not empty, it is used instead of the file. Empty means the file. |
+
+Edit them on the **Settings assistant** tab of Settings, where **Reset to default** empties `prompt`. The shipped instructions say that the model only proposes changes, must answer with one JSON object `{"changes":[{"key":…,"value":…,"reason":…}],"note":…}`, may use only the keys of the schema it is given, must keep each value in its stored form (the weekday names of `schedule.days`, the 24-hour `HH:MM` of `schedule.start` and `schedule.stop_after`, where an earlier `stop_after` means the next day), must ask in `note` when the request is ambiguous, and must never write a secret. Keep the JSON form in your own instructions, or the assistant cannot read the answer.
+
+It may change `schedule.*`, `budget.*` apart from the patterns, `chains.max_parallel_chains` and `chains.branch_pattern`, `harness.model` and `harness.timeout`, `report.parallel` and `report.retry_interval`, `logs.*` apart from the template, `recurring.enabled` and `recurring.scan_interval`, `folders.snapshot`, `folders.run_id_format` and `folders.schedule_by_name`, `history.keep_days` and `files.*`. It does not touch secrets, the listener, the login, the base path, folder paths, commands, regular expressions, file names, the model connection, `recurring.scripts_enabled` or its own instructions, and not a setting that an environment variable holds. It lists what it was asked for and did not change, with the reason. Each proposed value passes the same check as Save.
+
+Saving from Settings writes the section `assistant`, which releases before the assistant refuse. Remove it before you go back to such a release.
 
 ## Logs
 

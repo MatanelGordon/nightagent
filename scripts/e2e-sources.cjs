@@ -8,7 +8,8 @@ const {spawn} = require('node:child_process');
 const {cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
-const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {launch} = require('./e2e-browser.cjs');
+const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
 const root = path.resolve(__dirname, '..');
 const port = Number(process.env.NIGHTAGENT_E2E_SOURCES_PORT || 18420);
@@ -17,7 +18,7 @@ const shots = process.env.NIGHTAGENT_SOURCES_SHOTS || '';
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 async function healthy(child, endpoint, output) {
-  const deadline = Date.now() + 10000;
+  const deadline = Date.now() + limit(10000);
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(output());
     try {
@@ -35,7 +36,7 @@ async function stop(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise((resolve) => child.once('exit', resolve));
   child.kill('SIGTERM');
-  if (await Promise.race([exited.then(() => true), sleep(10000).then(() => false)])) return;
+  if (await endsWithin(exited, limit(10000))) return;
   child.kill('SIGKILL');
   await exited;
 }
@@ -52,7 +53,7 @@ async function request(url, method = 'GET', body) {
 }
 
 async function finishedRun(api, id) {
-  const deadline = Date.now() + 30000;
+  const deadline = Date.now() + limit(30000);
   while (Date.now() < deadline) {
     const {runs} = await request(api + '/status?limit=5');
     const run = runs?.find((item) => item.id === id);
@@ -243,7 +244,7 @@ async function main() {
       async () => {
         // A link to the page that is already open replaces its place in the history.
         await page.getByRole('link', {name: 'Settings', exact: true}).first().click();
-        const start = page.getByRole('textbox', {name: 'Start', exact: true});
+        const start = page.getByLabel('Start', {exact: true});
         await start.fill('21:15');
         return start;
       },
@@ -644,20 +645,18 @@ async function main() {
         folders: {share: path.join(temp, 'share'), schedule_by_name: false},
         harness: {
           command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'],
-          timeout: '8s',
+          timeout: limitSetting(8),
         },
         server: {bind: '127.0.0.1', port},
       }),
     );
     await start();
 
-    browser = await chromium.launch(
-      process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {},
-    );
+    browser = await launch();
     context = await browser.newContext({viewport: {width: 1280, height: 900}});
     const errors = [];
     page = await context.newPage();
-    page.setDefaultTimeout(18000);
+    page.setDefaultTimeout(limit(18000));
     page.on('pageerror', (error) => errors.push(String(error)));
     page.on('console', (message) => {
       // 503 is the answer for the source whose folder is gone.

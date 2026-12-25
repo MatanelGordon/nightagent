@@ -5,6 +5,7 @@
 
 const assert = require('node:assert/strict');
 const {BIG, JUMPS, CAP_PX, MINUTE, HOUR, sleep, partsOf, wall, short, many, stateLine, body, logsPage, streamed, countBytes, bytesRead, state, loads, settled, lastRange, viewport, drawn, listed} = require('./logs-list-flows-common.cjs');
+const {limit} = require('./e2e-time.cjs');
 
 const LIST_BUFFER = 30;
 const MAX_PAGE_CALLS_PER_JUMP = 2;
@@ -23,7 +24,7 @@ async function rangeFlow(t, width, run) {
   const from = page.getByLabel('Start', {exact: true});
   const to = page.getByLabel('End', {exact: true});
   assert.equal(await preset.inputValue(), 'day');
-  let asked = lastRange(page);
+  let asked;
   assert.deepEqual([await from.count(), await to.count()], [0, 0], 'preset dates are shown before Custom is chosen');
   await page.locator('summary[aria-label="Time zone"]').click();
   const displayZone = await page.getByRole('combobox', {name: 'Time zone'}).inputValue();
@@ -151,7 +152,7 @@ async function rangeFlow(t, width, run) {
     before = await loads(page);
     const read = await page.evaluate(() => window.bytesRead);
     await preset.selectOption('hour');
-    for (const deadline = Date.now() + 10000; !stream.urls.length; await sleep(20)) assert.ok(Date.now() < deadline, 'the range was not asked for');
+    for (const deadline = Date.now() + limit(10000); !stream.urls.length; await sleep(20)) assert.ok(Date.now() < deadline, 'the range was not asked for');
     await bytesRead(page, read + Buffer.byteLength(state0 + '\n' + rest.slice(0, 8).join('\n') + '\n')); // the eight rows reached the page
     await page.locator('[data-area=range]').getByRole('button', {name: 'Stop'}).click();
     await settled(page, before);

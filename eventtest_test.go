@@ -2,8 +2,13 @@ package main
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -128,12 +133,64 @@ func addEventCases(cases ...eventCase) bool {
 	return true
 }
 
-// TestEveryEvent runs every registered case as the subtest event/variant, with
-// a capture of its own, and fails it unless a record of its event was written.
-func TestEveryEvent(t *testing.T) {
+var eventTestAreas = map[string][]string{
+	"system":    {"service", "server", "settings", "login", "request", "harness", "ui"},
+	"runs":      {"run", "prompt", "history", "queue"},
+	"steps":     {"step"},
+	"reports":   {"report", "model", "chat"},
+	"schedules": {"schedule"},
+	"sources":   {"source"},
+	"logs":      {"log"},
+}
+
+func eventTestArea(event string) string {
+	prefix := event
+	if dot := strings.IndexByte(prefix, '.'); dot >= 0 {
+		prefix = prefix[:dot]
+	}
+	for area, prefixes := range eventTestAreas {
+		if slices.Contains(prefixes, prefix) {
+			return area
+		}
+	}
+	return ""
+}
+
+// TestEveryEventCoverage keeps a registered case from falling outside the
+// top-level groups below.
+func TestEveryEventCoverage(t *testing.T) {
+	for _, c := range eventCases {
+		if eventTestArea(c.event) == "" {
+			t.Errorf("the case %s/%s belongs to no TestEveryEvent group", c.event, c.variant)
+		}
+	}
+	set := token.NewFileSet()
+	file, err := parser.ParseFile(set, "eventtest_test.go", nil, 0)
+	must(t, err)
+	top := map[string]bool{}
+	for _, declaration := range file.Decls {
+		if function, ok := declaration.(*ast.FuncDecl); ok && strings.HasPrefix(function.Name.Name, "TestEveryEvent") {
+			top[function.Name.Name] = true
+		}
+	}
+	for area := range eventTestAreas {
+		name := "TestEveryEvent" + strings.ToUpper(area[:1]) + area[1:]
+		if !top[name] {
+			t.Errorf("the area %s has no top-level test %s", area, name)
+		}
+	}
+}
+
+// testEveryEvent runs one area of registered cases as the subtest
+// event/variant, with a capture of its own, and fails it unless a record of its
+// event was written.
+func testEveryEvent(t *testing.T, area string) {
 	var order []string
 	byEvent := map[string][]eventCase{}
 	for _, c := range eventCases {
+		if eventTestArea(c.event) != area {
+			continue
+		}
 		if byEvent[c.event] == nil {
 			order = append(order, c.event)
 		}
@@ -160,6 +217,14 @@ func TestEveryEvent(t *testing.T) {
 		})
 	}
 }
+
+func TestEveryEventSystem(t *testing.T)    { testEveryEvent(t, "system") }
+func TestEveryEventRuns(t *testing.T)      { testEveryEvent(t, "runs") }
+func TestEveryEventSteps(t *testing.T)     { testEveryEvent(t, "steps") }
+func TestEveryEventReports(t *testing.T)   { testEveryEvent(t, "reports") }
+func TestEveryEventSchedules(t *testing.T) { testEveryEvent(t, "schedules") }
+func TestEveryEventSources(t *testing.T)   { testEveryEvent(t, "sources") }
+func TestEveryEventLogs(t *testing.T)      { testEveryEvent(t, "logs") }
 
 // wantFolds fails the test unless the records belong to a folding event and
 // have one foldKey, so that the log will write them as one record.
