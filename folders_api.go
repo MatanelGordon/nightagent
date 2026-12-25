@@ -14,12 +14,6 @@ import (
 // The API of Settings › Folders & history. None of it holds the engine lock
 // while it looks at a folder.
 
-var (
-	folderCreated = define(eventDef{Name: "folder.created", Level: "info",
-		Meaning: "A folder was created from the Settings page, by the picker, by Create it or by a save",
-		Fields:  []fieldDef{field("path", "The new folder")}})
-)
-
 // foldersAPI answers GET /api/folders, for the saved settings, and POST
 // /api/folders/check, for a draft.
 func (e *engine) foldersAPI(w http.ResponseWriter, r *http.Request, parts []string) {

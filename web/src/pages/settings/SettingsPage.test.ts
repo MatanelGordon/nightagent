@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import goConfig from '../../../../config.go?raw';
 import { dismiss, notices } from '../../lib/notices';
+import { foldersView } from './folders/folder-test-data';
 import { helpFor, keysFor, labelFor, sections } from './metadata';
 import { goBack, visit } from '../../lib/ui/test-history';
 import SettingsPage from './SettingsPage.svelte';
@@ -35,6 +36,8 @@ describe('SettingsPage', () => {
       kinds: [{ name: 'folder', label: 'Shared folder', fields: [] }],
       items: [{ id: 'default', kind: 'folder', name: 'Share', enabled: true, priority: 50, schedule_by_name: false, snapshot: '', read_only: false, timeout: '30s', fields: {}, builtin: true, environment: {}, status: { health: 'unknown', publishing: 0, copies_waiting: 0 } }]
     }), { headers: { 'Content-Type': 'application/json' } });
+    if (String(input).includes('/api/folders')) return new Response(JSON.stringify(foldersView()), { headers: { 'Content-Type': 'application/json' } });
+    if (String(input).includes('/api/history/storage')) return new Response(JSON.stringify({ path: '/srv/history', keep_days: 7, runs: 0, prompts: 0, bytes: 0 }), { headers: { 'Content-Type': 'application/json' } });
     if (String(input).includes('/api/test/')) return new Response(JSON.stringify({ result: 'Connected', model: 'qwen', latency_ms: 42 }), { headers: { 'Content-Type': 'application/json' } });
     const body = init?.method === 'PUT' ? JSON.parse(String(init.body)) : {};
     const resultValues = Object.fromEntries(Object.entries(values).map(([group, entries]) => [group, { ...entries, ...body[group] }]));
@@ -54,17 +57,14 @@ describe('SettingsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Schedule' })).toBeVisible();
   });
 
-  it('lists every approved section, including History and Sources slots, with no Git section', async () => {
+  it('lists every approved section, including the Sources slot, with no Git section', async () => {
     render(SettingsPage);
     expect(await screen.findByRole('heading', { name: 'Schedule' })).toBeVisible();
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-    for (const section of ['Schedule', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources']) {
+    for (const section of ['Schedule', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders & history', 'Server', 'Sources']) {
       expect(nav).toHaveTextContent(section);
     }
     expect(nav).not.toHaveTextContent('Git');
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'History' }));
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('How long the exact prompts of each run are kept');
-    expect(screen.getByLabelText('Keep prompt copies for')).toHaveValue(7);
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Sources' }));
     expect(await screen.findByText('Prompts come from the share only')).toBeVisible();
   });
@@ -134,8 +134,8 @@ describe('SettingsPage', () => {
     render(SettingsPage);
     expect(await screen.findByRole('tab', { name: 'Sources' })).toHaveAttribute('aria-selected', 'true');
     const length = window.history.length;
-    await user.click(screen.getByRole('tab', { name: 'Folders' }));
-    expect(screen.getByRole('tab', { name: 'Folders' })).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('tab', { name: 'Folders & history' }));
+    expect(screen.getByRole('tab', { name: 'Folders & history' })).toHaveAttribute('aria-selected', 'true');
     expect(window.location.hash).toBe('#settings');
     expect(window.history.length).toBe(length);
   });
@@ -417,7 +417,7 @@ describe('SettingsPage', () => {
   it('saves the folder scheduling switch with the approved explanation', async () => {
     const user = userEvent.setup();
     render(SettingsPage);
-    await user.click(await screen.findByRole('tab', { name: 'Folders' }));
+    await user.click(await screen.findByRole('tab', { name: 'Folders & history' }));
     const toggle = screen.getByRole('switch', { name: 'Schedule new inbox files by their names' });
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     await user.click(screen.getByRole('button', { name: 'About Schedule new inbox files by their names' }));

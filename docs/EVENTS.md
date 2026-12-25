@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-97 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [Folders](#folders) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+96 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -1029,16 +1029,6 @@ What to do: Read the error, then restart NightAgent.
 | Field | Meaning |
 |---|---|
 | `err` | The full error text, at most 2,000 characters. |
-
-## Folders
-
-### `folder.created`
-
-**info**. A folder was created from the Settings page, by the picker, by Create it or by a save.
-
-| Field | Meaning |
-|---|---|
-| `path` | The new folder. |
 
 ## The log itself
 

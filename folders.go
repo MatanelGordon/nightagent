@@ -35,9 +35,10 @@ const (
 	folderMissing   = "missing"
 	folderReadOnly  = "read_only"
 	folderNotFolder = "not_folder"
-	folderDenied    = "denied"    // NightAgent may not open it
-	folderNoAnswer  = "no_answer" // the disk or its server does not respond
-	folderOff       = "off"       // no path, so the folder is not used
+	folderDenied    = "denied"     // NightAgent may not open it
+	folderNoAnswer  = "no_answer"  // the disk or its server does not respond
+	folderOff       = "off"        // no path, so the folder is not used
+	folderOffVolume = "off_volume" // in a container, but lost with it
 
 	folderCheckTime  = 2 * time.Second
 	folderCheckNames = 1000
@@ -248,7 +249,11 @@ func checkFolders(ctx context.Context, s, before, running *settings) foldersView
 				report.State, report.Entries, report.MoreEntries, report.CanCreate = folderDenied, 0, false, false
 				report.Issues = append(report.Issues, folderIssue{"error", "This folder holds keys for NightAgent. Choose another folder."})
 			} else {
-				report.Issues = append(pathIssues(key, found, report, view, data), overlapIssues(s, key, facts)...)
+				// A folder inside a Data folder that is not on a volume says nothing new.
+				if c := view.Container; c != nil && !c.onVolume(found.real) && (key == "share" || !contains(data.real, found.real)) {
+					report.State, report.CanCreate = folderOffVolume, false
+				}
+				report.Issues = append(pathIssues(key, found, report, view), overlapIssues(s, key, facts)...)
 			}
 		}
 		view.Folders = append(view.Folders, report)
@@ -270,7 +275,7 @@ func checkFolders(ctx context.Context, s, before, running *settings) foldersView
 var mustWrite = []string{"inbox", "results", "responses", "archive"}
 
 // pathIssues says what is wrong with the path of one folder by itself.
-func pathIssues(key string, found folderFacts, report folderReport, view foldersView, data folderFacts) []folderIssue {
+func pathIssues(key string, found folderFacts, report folderReport, view foldersView) []folderIssue {
 	issues := []folderIssue{}
 	add := func(level, text string, args ...any) {
 		issues = append(issues, folderIssue{Level: level, Text: fmt.Sprintf(text, args...)})
@@ -279,11 +284,9 @@ func pathIssues(key string, found folderFacts, report folderReport, view folders
 	if slices.Contains(mustWrite, key) {
 		writing = "error"
 	}
-	// A folder inside a Data folder that is not on a volume says nothing new.
-	if c := view.Container; c != nil && !c.onVolume(found.real) && (key == "share" || !contains(data.real, found.real)) {
-		add("error", "%s is not on a volume of the container. Files there are lost when the container is made again.%s", found.path, c.volumeHint())
-	}
-	switch found.state {
+	switch report.State {
+	case folderOffVolume:
+		add("error", "%s is not on a volume of the container. Files there are lost when the container is made again.%s", found.path, view.Container.volumeHint())
 	case folderNotFolder:
 		add("error", "%s is a file, or is below one. Choose a folder.", found.path)
 	case folderDenied:

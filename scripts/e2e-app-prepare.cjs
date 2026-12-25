@@ -221,9 +221,8 @@ async function main() {
       'LLM models',
       'Logs',
       'Recurring prompts',
-      'Folders',
+      'Folders & history',
       'Server',
-      'History',
       'Sources',
     ];
     const nav = page.getByRole('navigation', {name: 'Settings sections'});
@@ -233,8 +232,10 @@ async function main() {
     const apiValues = (await (await context.request.get(url + '/night/api/settings')).json())
       .values;
     const shown = [];
-    for (const name of sections.slice(0, 9)) {
+    for (const name of sections.slice(0, 8)) {
       await section(name).click();
+      if (name === 'Folders & history')
+        await page.locator('[data-key="folders.archive"]').waitFor();
       shown.push(
         ...(await page
           .locator('[data-key]:visible')
@@ -299,7 +300,7 @@ async function main() {
       await page.getByRole('checkbox', {name: 'Allow script schedules'}).isDisabled(),
       true,
     );
-    await section('Folders').click();
+    await section('Folders & history').click();
     const byName = page.getByRole('switch', {name: 'Schedule new inbox files by their names'});
     assert.equal(await byName.getAttribute('aria-checked'), 'true');
     await page.getByRole('button', {name: 'About Schedule new inbox files by their names'}).click();

@@ -29,7 +29,7 @@ var mountPoints = func() []mountPoint {
 	return parseMounts(string(b))
 }
 
-// parseMounts reads "36 35 98:0 /root /path opts [tags] - type source opts".
+// parseMounts reads "36 35 98:0 /folder /mounted-at opts [tags] - type source opts".
 func parseMounts(text string) []mountPoint {
 	var found []mountPoint
 	for _, line := range strings.Split(text, "\n") {

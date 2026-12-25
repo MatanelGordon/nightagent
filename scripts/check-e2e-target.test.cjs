@@ -18,7 +18,7 @@ test('expects the rerun, notice and Sources workflows', () => {
   assert.ok(expected.includes('scripts/e2e-reruns.cjs'));
   assert.ok(expected.includes('scripts/e2e-notices.cjs'));
   assert.ok(expected.includes('scripts/e2e-sources.cjs'));
-  assert.equal(expected.length, 9);
+  assert.equal(expected.length, 10);
 });
 
 test('rejects the round-one omission of every runner after the shell', () => {

@@ -10,6 +10,7 @@ const expected = [
   'scripts/e2e-notices.cjs',
   'scripts/e2e-app-prepare.cjs',
   'scripts/e2e-history.cjs',
+  'scripts/e2e-folders.cjs',
   'scripts/e2e-schedule.cjs',
   'scripts/e2e-logs.cjs',
   'scripts/e2e-sources.cjs',

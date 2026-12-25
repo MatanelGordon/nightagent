@@ -98,7 +98,6 @@ func TestBrowseManyFolders(t *testing.T) {
 func TestCreateFolder(t *testing.T) {
 	s := testSettings(t, nil)
 	e := idleEngine(t, s)
-	got := captureEvents(t)
 	share, outside := s.path("share"), t.TempDir()
 	must(t, os.Symlink(outside, filepath.Join(share, "out")))
 	write(t, filepath.Join(share, "file"), "x")
@@ -108,9 +107,6 @@ func TestCreateFolder(t *testing.T) {
 	}
 	if info, err := os.Stat(path); err != nil || !info.IsDir() {
 		t.Errorf("created: %v", err)
-	}
-	if records := got.named("folder.created"); len(records) != 1 || !is(records[0], "path", path) {
-		t.Errorf("events: %+v", records)
 	}
 	for name, c := range map[string]struct {
 		path string
@@ -138,7 +134,7 @@ func TestCreateFolder(t *testing.T) {
 }
 
 func TestFoldersRoutes(t *testing.T) {
-	e := idleEngine(t, testSettings(t, func(c config) { c["server"]["username"], c["server"]["password"] = "night", "agent" }))
+	e := idleEngine(t, testSettings(t, func(c config) { c["server"]["username"], c["server"]["password"] = "night", "browse-password" }))
 	for _, target := range []string{"/api/folders", "/api/fs/dirs", "/api/history/storage"} {
 		if response := send(e, "GET", target, "", nil); response.Code != 401 {
 			t.Errorf("%s without a login: %d", target, response.Code)

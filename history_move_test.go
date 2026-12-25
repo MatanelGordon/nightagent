@@ -10,18 +10,11 @@ import (
 )
 
 var _ = registerEventLines(
-	"folder.created info path",
 	"history.copied info from to runs",
 	"history.copy_failed warn from to runs",
 )
 
 var _ = addEventCases(
-	eventCase{event: "folder.created", cause: func(t *testing.T, got *capturedEvents) {
-		s := testSettings(t, nil)
-		if code, body := makeFolder(idleEngine(t, s), filepath.Join(s.path("share"), "new")); code != 201 {
-			t.Fatalf("create: %d %s", code, body)
-		}
-	}},
 	eventCase{event: "history.copied", cause: func(t *testing.T, got *capturedEvents) {
 		e, _ := movedHistory(t, 2)
 		e.bringHistory()

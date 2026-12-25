@@ -6,7 +6,9 @@
   import Button from '../../lib/ui/Button.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
-  import { helpFor, keysFor, labelFor, sections, type SectionID, type SettingsValues } from './metadata';
+  import FoldersSettings from './folders/FoldersSettings.svelte';
+  import type { FoldersState } from './folders/types';
+  import { helpFor, keysFor, labelFor, plainKeysFor, sections, type SectionID, type SettingsValues } from './metadata';
   import ModelsSettings from './ModelsSettings.svelte';
   import SourcesSettings from './SourcesSettings.svelte';
   import SettingFieldLabel from './SettingFieldLabel.svelte';
@@ -34,6 +36,7 @@
   let restartRequired = false;
   let leaveOpen = false;
   let pendingLeave: (() => void) | null = null;
+  let folderState: FoldersState = { blocked: false, paths: 0 };
   $: current = sections.find((item) => item.id === section) ?? sections[0];
 
   function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)); }
@@ -162,7 +165,18 @@
     } finally { if (pageActive()) saving = false; }
   }
 
-  function discard() { draft = clone(saved); changed = new Set(); fieldError = null; message = 'Changes discarded.'; }
+  function setFolderValue(key: string, value: unknown) {
+    setValue(key, value);
+    if (fieldError?.key === key) fieldError = null;
+  }
+  async function showSavePlan() {
+    show('folders');
+    await tick();
+    const plan = document.getElementById('folders-plan');
+    plan?.scrollIntoView({ block: 'start' });
+    plan?.focus({ preventScroll: true });
+  }
+  function discard() { draft = clone(saved); changed = new Set(); fieldError = null; message = 'Changes discarded.'; folderState = { blocked: false, paths: 0 }; }
   function applyPresetValue(key: string, value: unknown) {
     if (data?.environment[key] || key === 'recurring.scripts_enabled') return;
     setValue(key, value);
@@ -256,12 +270,13 @@
     <div class="grid gap-y-6 tab:grid-cols-[184px_minmax(0,1fr)] tab:gap-x-8 desk:grid-cols-[216px_minmax(0,1fr)] desk:gap-x-12">
       <nav class="min-w-0 tab:sticky tab:top-[76px] tab:self-start" aria-label="Settings sections"><ul role="tablist" aria-label="Settings" class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li role="presentation" class="border-b border-line/60 tab:border-0"><button type="button" role="tab" id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={section === item.id} tabindex={section === item.id ? 0 : -1} aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => show(item.id)} on:keydown={(event) => sectionKey(event, item.id)}><span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">{item.title}</span><span class="block truncate text-[12px] text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => changed.has(key))}<i class="dot bg-accent" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
       <div class="min-w-0">
-        <div role="tabpanel" id={`panel-${section}`} class={section === 'sources' || section === 'models' ? 'max-w-[760px]' : 'max-w-[600px]'} aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="scroll-mt-20 text-[18px] font-semibold tracking-tight">{current.title}</h2><p class="mt-1 text-[13px] text-muted">{current.description}</p>
+        <div role="tabpanel" id={`panel-${section}`} class={section === 'sources' || section === 'models' || section === 'folders' ? 'max-w-[760px]' : 'max-w-[600px]'} aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="scroll-mt-20 text-[18px] font-semibold tracking-tight">{current.title}</h2><p class="mt-1 text-[13px] text-muted">{current.description}</p>
           {#if section === 'sources'}<SourcesSettings onready={() => sectionReady('sources')} onfolders={() => show('folders')} />
           {:else}
             {#if section === 'models'}<ModelsSettings onready={() => sectionReady('models')} /><h3 class="mt-8 border-t border-line pt-6 font-semibold">Report generation</h3><p class="mt-1 text-[12px] text-muted">Timing and templates shared by every report.</p>{/if}
+            {#if section === 'folders'}<FoldersSettings values={draft} {saved} environment={data.environment} {fieldError} onvalue={setFolderValue} onstate={(state) => { if (state.blocked !== folderState.blocked || state.paths !== folderState.paths) folderState = state; }} /><h3 class="mt-8 border-t border-line pt-6 font-semibold">Names and limits</h3>{/if}
             {#if section === 'harness' && data.harness_presets.length}<div class="mt-5"><span class="label">Fill in a harness</span><div class="mt-1 flex flex-wrap gap-2">{#each data.harness_presets as preset}<button type="button" class="btn" on:click={() => applyPreset(preset)}>{preset.name}</button>{/each}</div></div>{/if}
-            <div class="mt-6 grid gap-5 desk:grid-cols-2">{#each keysFor(draft, section) as key}
+            <div class="mt-6 grid gap-5 desk:grid-cols-2">{#each plainKeysFor(draft, section) as key}
               {@const value = valueIn(draft, key)}{@const savedValue = valueIn(saved, key)}{@const locked = !!data.environment[key] || key === 'recurring.scripts_enabled'}{@const help = helpFor(key)}
               <div class:desk:col-span-2={isList(key, savedValue) || String(key).includes('pattern')} class="min-w-0"><SettingFieldLabel id={`setting-${key.replace('.', '-')}`} label={labelFor(key)} {help}>{#if locked}<span class="ml-auto text-[11px] text-faint">Locked</span>{/if}</SettingFieldLabel>
                 {#if key === 'folders.schedule_by_name'}<button id={`setting-${key.replace('.', '-')}`} data-key={key} type="button" role="switch" aria-checked={value === true} aria-label={labelFor(key)} aria-invalid={fieldError?.key === key ? 'true' : undefined} disabled={locked} class="group -ml-1.5 mt-1 inline-grid h-9 w-11 place-items-center rounded-ctl" on:click={() => inputValue(key, '', value !== true)}><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button>
@@ -278,7 +293,7 @@
         {#if message}<p class="mt-4 text-muted" role="status">{message}</p>{/if}
       </div>
     </div>
-    {#if changed.size}<div class="float fixed inset-x-4 bottom-[calc(72px+env(safe-area-inset-bottom))] z-20 flex items-center gap-2 px-2 py-2 pl-4 tab:bottom-6 tab:left-[304px] tab:right-6 tab:max-w-[600px] desk:left-[520px]" role="region" aria-label="Unsaved changes"><p class="min-w-0 flex-1 truncate"><span class="inline-flex items-center gap-2 font-medium"><i class="dot bg-accent"></i>{changed.size} {changed.size === 1 ? 'change' : 'changes'}</span></p><button type="button" class="btn-quiet" on:click={discard}>Discard</button><button type="button" class="btn-primary" disabled={saving} on:click={save}>Save</button></div>{/if}
+    {#if changed.size}<div class="float fixed inset-x-4 bottom-[calc(72px+env(safe-area-inset-bottom))] z-20 flex items-center gap-2 px-2 py-2 pl-4 tab:bottom-6 tab:left-[304px] tab:right-6 tab:max-w-[600px] desk:left-[520px]" role="region" aria-label="Unsaved changes"><p class="min-w-0 flex-1 truncate"><span class="inline-flex items-center gap-2 font-medium"><i class="dot bg-accent"></i>{changed.size} {changed.size === 1 ? 'change' : 'changes'}</span></p>{#if folderState.paths}<button type="button" class="btn-quiet" on:click={showSavePlan}>What Save does</button>{/if}<button type="button" class="btn-quiet" on:click={discard}>Discard</button><button type="button" class="btn-primary" disabled={saving || folderState.blocked} on:click={save}>Save</button></div>{/if}
     {#if leaveOpen}<div class="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-settings-title"><h2 id="leave-settings-title" class="font-semibold">Discard unsaved settings?</h2><p class="mt-2 text-muted">Changes across the settings sections have not been saved.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={() => leaveOpen = false}>Keep editing</button><button type="button" class="btn-primary" on:click={leave}>Discard and leave</button></div></div></div>{/if}
   {/if}
 </section>

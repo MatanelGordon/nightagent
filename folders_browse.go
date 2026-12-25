@@ -31,8 +31,7 @@ const (
 // folderPlace is a folder that the picker can start from.
 type folderPlace struct {
 	Name string `json:"name"`
-	Path string `json:"path"`
-	real string
+	Path string `json:"path"` // with links resolved
 }
 
 // folderPlaces are the Data folder, the folder of the settings file, the home of
@@ -41,9 +40,6 @@ type folderPlace struct {
 func folderPlaces(ctx context.Context, s *settings) []folderPlace {
 	var places []folderPlace
 	add := func(name, path string) {
-		if slices.ContainsFunc(places, func(p folderPlace) bool { return p.Path == path }) {
-			return
-		}
 		ctx, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
 		var real string
@@ -58,8 +54,8 @@ func folderPlaces(ctx context.Context, s *settings) []folderPlace {
 			real = resolvedFolder(path)
 			return nil
 		})
-		if err == nil {
-			places = append(places, folderPlace{Name: name, Path: path, real: real})
+		if err == nil && !slices.ContainsFunc(places, func(p folderPlace) bool { return p.Path == real }) {
+			places = append(places, folderPlace{Name: name, Path: real})
 		}
 	}
 	add("Data folder", folderPath(s, "share"))
@@ -108,14 +104,14 @@ var errPlaceRefused = newScheduleError(http.StatusForbidden, "place_refused", "T
 func placeOf(places []folderPlace, real string) (folderPlace, error) {
 	var best folderPlace
 	for _, place := range places {
-		if contains(place.real, real) && len(place.real) > len(best.real) {
+		if contains(place.Path, real) && len(place.Path) > len(best.Path) {
 			best = place
 		}
 	}
-	if best.real == "" {
+	if best.Path == "" {
 		return best, errPlaceRefused
 	}
-	rel, err := filepath.Rel(best.real, real)
+	rel, err := filepath.Rel(best.Path, real)
 	if err != nil {
 		return best, err
 	}
@@ -147,11 +143,11 @@ func openPlace(ctx context.Context, s *settings, path string) (*os.Root, string,
 			return nil, "", "", errPlaceRefused
 		}
 	}
-	rel, err := filepath.Rel(place.real, real)
+	rel, err := filepath.Rel(place.Path, real)
 	if err != nil {
 		return nil, "", "", err
 	}
-	root, err := os.OpenRoot(place.real)
+	root, err := os.OpenRoot(place.Path)
 	return root, rel, real, err
 }
 
@@ -201,7 +197,7 @@ func browseFolders(ctx context.Context, s *settings, path string) (browseView, e
 	if err != nil {
 		return browseView{}, err
 	}
-	view.Place = place.real
+	view.Place = place.Path
 	secrets := secretFolders(s)
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	for _, entry := range entries {
@@ -255,7 +251,6 @@ func createFolder(ctx context.Context, s *settings, path string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	events.emit(folderCreated, where{}, "The folder "+real+" was created from the Settings page", fields{"path": real})
 	return real, nil
 }
 

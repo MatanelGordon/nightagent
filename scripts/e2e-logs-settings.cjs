@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const {readFile} = require('node:fs/promises');
 
-const SECTIONS = ['Schedule', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources'];
+const SECTIONS = ['Schedule', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders & history', 'Server', 'Sources'];
 const LOG_KEYS = ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'];
 
 async function values(t) {
@@ -41,7 +41,8 @@ async function sectionsAndLogs(t, width) {
     await opened(name);
     const fields = page.locator('[data-key]:visible');
     const labels = await fields.evaluateAll((items) => items.map((item) => {
-      const label = item.id ? document.querySelector(`label[for="${CSS.escape(item.id)}"]`) : null;
+      const named = item.getAttribute('aria-labelledby');
+      const label = named ? document.getElementById(named) : item.id ? document.querySelector(`label[for="${CSS.escape(item.id)}"]`) : null;
       return [item.dataset.key, label?.textContent?.trim() || ''];
     }));
     assert.deepEqual(
@@ -75,8 +76,8 @@ async function sectionsAndLogs(t, width) {
   await helpDialog.waitFor({state:'detached'});
   await section('Logs').click();
   assert.deepEqual(await page.locator('[data-key]:visible').evaluateAll(inputs => inputs.map(input => input.dataset.key)), LOG_KEYS);
-  await section('Folders').click();
-  assert.ok(await field('folders.logs').isVisible(), 'the Folders section has no log folder');
+  await section('Folders & history').click();
+  await field('folders.logs').waitFor();
   const shown = await values(t);
   assert.deepEqual(LOG_KEYS.map(key => shown.logs[key.split('.')[1]]), ['info', 10, 30, 200, 200, 7, 16000, 8, t.settings().logs.chat_template]);
   assert.equal(shown.folders.logs, 'logs');
@@ -98,8 +99,9 @@ async function saves(t, width) {
   assert.equal(await page.getByText(/Restart NightAgent/).count(), 0, 'the level asks for a restart');
   assert.equal((await values(t)).logs.level, 'debug');
   assert.match(await readFile(t.config, 'utf8'), /level: debug/);
-  await section('Folders').click();
-  await field('folders.logs').fill('other-logs');
+  await section('Folders & history').click();
+  await field('folders.logs').getByRole('button', {name:/^Change/}).click();
+  await field('folders.logs').getByLabel('Folder name', {exact:true}).fill('other-logs');
   await save();
   await page.getByText(/Restart NightAgent/).waitFor();
   assert.equal((await values(t)).folders.logs, 'other-logs');
