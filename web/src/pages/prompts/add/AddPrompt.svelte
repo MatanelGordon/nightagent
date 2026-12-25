@@ -63,6 +63,7 @@
   let checkVersion = 0;
   let initializedFile: File | null = null;
   let inboxOffered = false;
+  let retryUsesInbox = false;
   // Where kept copies came from; null until known. Detached means its source was removed, even if its ID was reused.
   let stepSources: Record<string, StepSource> | null = null;
   let stepSourcesFor = '';
@@ -93,6 +94,7 @@
     initialized = signature;
     source = addressedSource(route.source, sources);
     inboxOffered = false;
+    retryUsesInbox = false;
     file = '';
     name = '';
     uploadContent = '';
@@ -309,17 +311,17 @@
     }
   }
 
-  function putBackProblem(code: string, message: string, inInbox: boolean, refusedName: string) {
-    inboxOffered = !inInbox && ['source_gone', 'source_unavailable'].includes(code);
+  function putBackProblem(code: string, message: string, refusedName: string) {
+    inboxOffered = !retryUsesInbox && ['source_gone', 'source_unavailable'].includes(code);
     historyRenameNeeded = historyNeedsName(code);
     if (historyRenameNeeded) historyRename = refusedName;
     if (fieldProblemCodes.has(code)) error = message;
     else notify({ tone: 'error', text: message, key: 'add-prompt' });
   }
 
-  async function putBack(inInbox: boolean): Promise<Draft[]> {
+  async function putBack(): Promise<Draft[]> {
     const { run, steps, edited, content } = choice();
-    const refs = historyRetryRefs(steps.map((step) => ({ run, step })), historyRenameNeeded ? historyRename : '', inInbox ? '' : undefined);
+    const refs = historyRetryRefs(steps.map((step) => ({ run, step })), historyRenameNeeded ? historyRename : '', retryUsesInbox ? '' : undefined);
     const items = edited ? refs.map((ref) => ({ ...ref, content })) : refs;
     inboxOffered = false;
     try {
@@ -329,26 +331,20 @@
       // The ones before it are back already; only the rest may be sent again.
       draftNotices(result.items, sources).forEach(notify);
       historySteps = historySteps.slice(result.failed.index);
-      putBackProblem(result.failed.code, `${result.items.length} of ${items.length} put back. ${result.failed.error}`, inInbox, result.failed.name || result.failed.step);
+      putBackProblem(result.failed.code, `${result.items.length} of ${items.length} put back. ${result.failed.error}`, result.failed.name || result.failed.step);
     } catch (caught) {
       const problem = await historyProblem(caught);
-      putBackProblem(problem.code, `Nothing was put back. ${problem.message}`, inInbox, historyRename || historySteps[0]);
+      putBackProblem(problem.code, `Nothing was put back. ${problem.message}`, historyRename || historySteps[0]);
     }
     return [];
   }
 
-  async function keepDraft(inInbox = false) {
-    const drafts = origin === 'upload' ? await saveUpload() : rerun ? await putBack(inInbox) : [{ name: file, source }];
+  async function keepDraft() {
+    const drafts = origin === 'upload' ? await saveUpload() : rerun ? await putBack() : [{ name: file, source }];
     if (!drafts.length) return;
     resolve('add-prompt');
     draftNotices(drafts, sources).forEach(notify);
     ondone('waiting', storedSource(drafts[0].source));
-  }
-
-  async function putInInbox() {
-    busy = true;
-    error = '';
-    try { await keepDraft(true); } finally { busy = false; }
   }
 
   async function startImmediately() {
@@ -400,7 +396,7 @@
     <button type="button" class="btn-quiet" on:click={oncancel}>Close</button>
   </div>
   {#if error}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
-  {#if inboxOffered}<button type="button" class="btn mt-3" disabled={busy} on:click={putInInbox}>Put it in the inbox instead</button>{/if}
+  {#if inboxOffered && when === 'draft'}<button type="button" class="btn mt-3" disabled={busy} on:click={() => { retryUsesInbox = true; void submit(); }}>Put it in the inbox instead</button>{/if}
   {#if historyRenameNeeded && when === 'draft'}
     <label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={historyRename} on:input={() => error = ''}></label>
   {:else if showRename}<label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={name} on:input={() => { error = ''; valid = false; if (scheduling) void validateChoice(); }}></label>{/if}
@@ -416,7 +412,7 @@
     />
   {/if}
 
-  <WhenItRuns value={when} {next} {activeRun} {takenByName} draftPlace={origin === 'upload' ? 'It is kept in the Inbox.' : rerun ? 'It goes back to where it came from.' : ''} onchange={setWhen} />
+  <WhenItRuns value={when} {next} {activeRun} {takenByName} draftPlace={origin === 'upload' || retryUsesInbox ? 'It is kept in the Inbox.' : rerun ? 'It goes back to where it came from.' : ''} onchange={setWhen} />
 
   {#if scheduling}<WhatItWaitsFor {queue} {newChain} fixed={origin === 'history_steps'} {picked} displayName={origin ? displayName : ''} {summary} ontogglechain={toggleNewChain} onpick={togglePick} />{/if}
 

@@ -18,7 +18,8 @@ test('expects the rerun, notice and Sources workflows', () => {
   assert.ok(expected.includes('scripts/e2e-reruns.cjs'));
   assert.ok(expected.includes('scripts/e2e-notices.cjs'));
   assert.ok(expected.includes('scripts/e2e-sources.cjs'));
-  assert.equal(expected.length, 9);
+  assert.ok(expected.includes('scripts/e2e-queue-rule.cjs'));
+  assert.equal(expected.length, 10);
 });
 
 test('rejects the round-one omission of every runner after the shell', () => {
@@ -36,8 +37,8 @@ test('rejects duplicate browser runner lines', () => {
 test('compound text and Logs records use locators that include their child content', () => {
   const reruns = script('e2e-reruns.cjs');
   const logs = script('e2e-logs-uifix.cjs');
-  assert.doesNotMatch(reruns, /getByText\('Nothing is scheduled', \{exact: true\}\)/);
-  assert.match(reruns, /\^Nothing is scheduled · Add a prompt\$/);
+  assert.doesNotMatch(reruns, /getByText\('Nothing is queued', \{exact: true\}\)/);
+  assert.match(reruns, /\^Nothing is queued · Add a prompt\$/);
   assert.doesNotMatch(logs, /getByText\(UI_SAFE, \{exact: true\}\)/);
   assert.match(logs, /const uiMessage = uiRow\.locator\('\.logs-message'\)/);
 });
@@ -123,4 +124,20 @@ test('the notice runner owns every requested desktop and phone screenshot', () =
     assert.match(notices, new RegExp(`'${name}'`));
   }
   assert.match(notices, /name}-\$\{width === 390 \? 'phone' : 'desktop'\}/);
+});
+
+test('the queue fixtures start hours from now, including across UTC midnight', () => {
+  const {dailySchedule} = require('./e2e-schedule-support.cjs');
+  const schedule = dailySchedule(new Date('2026-12-25T18:55:00Z'));
+  assert.equal(schedule.timezone, 'UTC');
+  assert.equal(schedule.start, '06:30');
+  assert.deepEqual(schedule.days, [
+    'Sunday',
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+  ]);
 });

@@ -11,6 +11,7 @@ const expected = [
   'scripts/e2e-app-prepare.cjs',
   'scripts/e2e-history.cjs',
   'scripts/e2e-schedule.cjs',
+  'scripts/e2e-queue-rule.cjs',
   'scripts/e2e-logs.cjs',
   'scripts/e2e-sources.cjs',
 ];
