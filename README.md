@@ -31,8 +31,8 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     <td align="center"><sub><b>Morning report</b> · timeline, decisions and what needs your attention</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/logs-list-desktop.png" alt="The Logs page: the Problems filter, a failed step and its details, with the chat beside them"></td>
-    <td><img src="docs/screenshots/logs-chat-desktop.png" alt="The chat of the Logs page: why a step failed, with its lookups and a link to the failed command"></td>
+    <td><img src="docs/screenshots/logs-list-desktop.png" alt="The Logs page: the Problems filter, failed events and the details of a failed step"></td>
+    <td><img src="docs/screenshots/logs-chat-desktop.png" alt="The chat of the Logs page: why a step failed, with its lookups and a link to the row it used"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>Logs</b> · from Problems to the failed command in three clicks</sub></td>
@@ -220,7 +220,7 @@ Review the project and write a short implementation plan.
 
 NightAgent keeps an exact copy of every prompt a run took for `history.keep_days`, 7 days by default. **Run again** shows the selected copies and lets you choose **Run immediately**, **Next nightly run** or **Keep it waiting**. Run immediately starts only those copies as a separate run and leaves the queue unchanged. Put back makes a waiting file and does not schedule or start it. See [History](docs/API.md#history).
 
-<img src="docs/screenshots/history-desktop.png" alt="The History page: exact prompt copies from a completed run, ready to inspect, download, restore or schedule again" width="100%">
+<img src="docs/screenshots/history-desktop.png" alt="The History page: two exact prompt copies from a completed run, with their state, origin and retention" width="100%">
 
 <p align="center"><sub><b>History</b> · inspect exact prompt copies and put selected prompts back in the inbox</sub></p>
 
@@ -333,6 +333,7 @@ make ui-test        # run the UI unit tests with coverage
 make ui-check       # rebuild, type-check, and enforce the entry-bundle size limit
 make build          # rebuild the UI, then embed it in build/nightagent for this machine
 make test           # unit and integration tests against a fake Claude and a fake vLLM
+make chromium       # install the pinned Playwright and Chromium for the browser tests (needs network)
 make e2e            # browser run with desktop and phone screenshots (Node 24)
 make toolchains     # download the Go toolchains and Node for the zip (needs network)
 make dist           # production and -dev zips with Linux amd64 and arm64 binaries
@@ -342,11 +343,11 @@ make docker-e2e     # the Docker image and SSH wrapper against a throwaway SSH s
 
 Vite writes only `web/dist`; Go embeds that directory when it compiles, so a UI change reaches the program only after `make build` (or `make ui` followed by a Go build). `npm --prefix web run check` is the direct type-check command used by `make ui-check`. In the development zip, `test.sh` and `rebuild.sh` run `npm ci --offline` against the shipped npm cache before checking or building the UI.
 
-Every pull request to `main` runs `make test`, the log tests with the race detector, and `make e2e` in a separate browser job on GitHub. Run `make docker-e2e` yourself; the Docker and SSH-wrapper check is not part of pull-request CI.
+Every pull request to `main` runs `make test`, the log tests with the race detector, and `make e2e` in five parallel browser jobs on GitHub. Run `make docker-e2e` yourself; the Docker and SSH-wrapper check is not part of pull-request CI.
 
-`make test-only TESTS="TestNight TestEventLog"` runs Go tests whose names begin with those words, and `make test-race` does the same with the race detector. `make test` runs top-level tests in separate processes, one per CPU by default; `JOBS=1` runs them serially, and `make test-changed` runs up to 60 tests reached from declarations changed since `origin/main`, 20 times with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
+`make test-only TESTS="TestNight TestEventLog"` runs Go tests whose names begin with those words, and `make test-race` does the same with the race detector. `make test` runs top-level tests in separate processes, one per CPU by default; `JOBS=1` runs them serially, and `make test-changed` runs up to 60 tests reached from declarations changed since `origin/main`, 5 times with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
 
-`make e2e` uses Playwright Core and a local Chromium. Point `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` at them if they are not found. It also runs every browser part of the Logs page, `scripts/e2e-logs-*.cjs`, at the same time; `make e2e-logs PART=night` runs one, here the whole night against the real service. `make e2e-sources` runs the browser test of the prompt sources; set `NIGHTAGENT_SOURCES_SHOTS` to a folder to have it save pictures of the pages at 1280 and 390 pixels.
+`make e2e` runs every browser test of `scripts/e2e-shards.cjs` with the Playwright and Chromium of `make chromium`; `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` name others. The browser parts of the Logs page, `scripts/e2e-logs-*.cjs`, run several at a time; `make e2e-logs PART=night` runs one, here the whole night against the real service. `make e2e-sources` runs the browser test of the prompt sources; set `NIGHTAGENT_SOURCES_SHOTS` to a folder to have it save pictures of the pages at 1280 and 390 pixels.
 
 <details>
 <summary><b>Project layout</b></summary>

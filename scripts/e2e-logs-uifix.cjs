@@ -7,7 +7,8 @@ const {expectCount} = require('./e2e-locator.cjs');
 const {settled, loads} = require('./logs-list-flows-common.cjs');
 
 const STEP = '1a-filter.md';
-const UI_MESSAGE = 'Browser-only filter record';
+const UI_PRIVATE = 'Browser-only filter record';
+const UI_SAFE = 'Error in the page';
 
 async function run(t) {
   const page = await t.page({width: 1440});
@@ -38,14 +39,34 @@ async function run(t) {
   );
   await page.evaluate((message) => {
     window.dispatchEvent(new ErrorEvent('error', {message}));
-  }, UI_MESSAGE);
+  }, UI_PRIVATE);
   await uiSent;
 
   await page.goto(t.url + '#logs');
   await settled(page);
-  const uiMessage = page.locator('.logs-message').filter({hasText: UI_MESSAGE});
+  const uiRow = page.locator('.logs-row', {
+    has: page.locator('.logs-event', {hasText: 'ui.error'}),
+  });
+  const uiMessage = uiRow.locator('.logs-message').filter({hasText: UI_SAFE});
   await uiMessage.waitFor();
-  assert.match(await uiMessage.innerText(), new RegExp(`^${UI_MESSAGE}(?:\\s|$)`));
+  assert.match(await uiMessage.innerText(), new RegExp(`^${UI_SAFE}(?:\\s|$)`));
+  const uiRecord = await page.evaluate(() =>
+    logsDB
+      .query(
+        "select event, message, origin from logs where event = 'ui.error' order by ts desc limit 1",
+        {owner: 'page'},
+      )
+      .then((answer) => answer.rows[0]),
+  );
+  assert.deepEqual(uiRecord, ['ui.error', UI_SAFE, 'ui']);
+  const loadedRows = await page.evaluate(() =>
+    logsDB.query('select * from logs', {owner: 'page'}).then((answer) => answer.rows),
+  );
+  assert.equal(
+    JSON.stringify(loadedRows).includes(UI_PRIVATE),
+    false,
+    'private error text reached the loaded rows',
+  );
 
   // Run and Step use normal controls: both match the search field's height and radius.
   const list = page.locator('[data-area=list]');

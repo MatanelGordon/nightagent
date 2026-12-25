@@ -188,6 +188,36 @@ func TestPostRunsErrors(t *testing.T) {
 }
 
 func TestRunImmediatelyFailureIsAtomic(t *testing.T) {
+	t.Run("cleanup leftover is recorded", func(t *testing.T) {
+		got := captureEvents(t)
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		realSave := saveNewRun
+		saveNewRun = func(*engine, *run) error { return errors.New("storage detail") }
+		t.Cleanup(func() { saveNewRun = realSave })
+		realRemove := removeFolder
+		removeFolder = func(path string) error {
+			if filepath.Dir(path) == s.folder("archive") {
+				return errors.New("the archive is locked")
+			}
+			return realRemove(path)
+		}
+		t.Cleanup(func() { removeFolder = realRemove })
+
+		status, answer := postRuns(t, e, `{"name":"work.md","content":"Work"}`)
+		if status != http.StatusInternalServerError || answer["code"] != "start_failed" {
+			t.Fatalf("failed start answered %d: %v", status, answer)
+		}
+		refused := got.named("run.not_started")
+		if len(refused) != 1 || !is(refused[0], "trigger", "immediate") || !is(refused[0], "reason", "error") || !is(refused[0], "err", "storage detail") {
+			t.Fatalf("not started: %+v", refused)
+		}
+		leftover := textList(refused[0].Data["leftover"])
+		if len(leftover) != 1 || filepath.Dir(leftover[0]) != s.folder("archive") {
+			t.Fatalf("leftover: %+v", refused[0].Data)
+		}
+	})
+
 	t.Run("save", func(t *testing.T) {
 		s := quietSettings(t, nil)
 		e := idleEngine(t, s)

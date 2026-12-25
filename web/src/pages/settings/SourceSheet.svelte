@@ -76,7 +76,7 @@
   $: moreFields = kind.fields.filter((field) => rare.includes(field.key));
   $: dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
   $: needsTest = !builtin && (isNew || connectionKey(draft) !== connectionKey(baseline));
-  // A source without a value of its own does what Settings › Folders says; the share carries that value.
+  // A source without a value of its own does what Settings › Folders says; the inbox carries that value.
   // Only move takes a file away: copy leaves it there, as keep does.
   $: inheritedSnapshot = list.items.find((item) => item.builtin)?.snapshot || 'move';
   $: canSave = dirty && !saving && !reloading && (!needsTest || !!result?.ok && !!result.test_id);
@@ -264,7 +264,7 @@
       <p class="mt-2 text-[12px] text-muted">{#if shown.status.waiting !== undefined}{plural(shown.status.waiting, 'file')} waiting{health === 'down' ? ' when last read' : ''}{:else}Waiting files not counted yet{/if}{#if keepsAnswers(shown)}{' · '}{plural(shown.status.copies_waiting, 'answer')} still to copy back{/if}</p>
       {#if shown.status.publish_error}<p class="mt-2 break-words text-[12px] text-bad">The last copy failed: {shown.status.publish_error}</p>{/if}
     </section>{/if}
-    {#if builtin}<p class="mb-5 rounded-panel border border-line bg-ink-800 p-3 text-muted">This is NightAgent’s own share. It is always listed first and cannot be removed. Its folder and “By name” are set in Settings › Folders.</p>{/if}
+    {#if builtin}<p class="mb-5 rounded-panel border border-line bg-ink-800 p-3 text-muted">This is NightAgent’s own inbox. It is always listed first and cannot be removed. Its folder is set in Settings › Folders. By name is set in Settings › Schedule.</p>{/if}
     <div class="grid min-w-0 gap-4 tab:grid-cols-2">
       <div class="min-w-0"><label class="label" for="source-name">Name</label><input id="source-name" class="input mt-1" autocomplete="off" value={draft.name} disabled={!!locks.name} aria-invalid={!!fieldErrors.name} aria-describedby="source-name-help" data-problem={!!fieldErrors.name} on:input={(event) => setName(event.currentTarget.value)}><p id="source-name-help" class="help mt-1">{#if fieldErrors.name}<span class="text-bad">{fieldErrors.name}</span>{:else if locks.name}Set by <span class="break-all font-mono">{locks.name}</span>{/if}</p></div>
       {#if isNew}<div class="min-w-0"><label class="label" for="source-id">ID</label><input id="source-id" class="input mt-1 font-mono" autocomplete="off" value={draft.id} aria-invalid={!!fieldErrors.id} aria-describedby="source-id-help" data-problem={!!fieldErrors.id} on:input={(event) => { idTyped = true; change({ ...draft, id: event.currentTarget.value }, 'id'); }}><p id="source-id-help" class="help mt-1">{#if fieldErrors.id}<span class="block text-bad">{fieldErrors.id}</span>{/if}It cannot be changed later.</p></div>{/if}

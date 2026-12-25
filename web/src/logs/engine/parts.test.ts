@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { onRequestFailed } from '../../lib/api';
 import {
   chosen, coversRange, isoOf, joined, partialAfter, rangeFrom, rangeQuery,
   rawPart, readBlocks, sourceOf, sqlOf, timeOf, viewOf
@@ -93,5 +94,18 @@ describe('database parts', () => {
     await expect(rawPart({ ref: 's:r/a:0:0', view: 'text', offset: 0, length: 20 }, undefined, { fetcher,
       baseURI: 'https://example.com/night/' })).rejects.toMatchObject({ status: 200, short: "not NightAgent's answer" });
     expect(String((fetcher.mock.calls as unknown[][])[0][0])).toMatch(/^https:\/\/example\.com\/night\/api\/logs\/raw\?/);
+  });
+
+  it('reports a failed raw-part request once without its ref', async () => {
+    const failed = vi.fn();
+    const unsubscribe = onRequestFailed(failed);
+    const fetcher = vi.fn(async () => Response.json({ error: 'The row text is unavailable.' }, { status: 503 }));
+    await expect(rawPart({ ref: 's:private/ref:0:0', view: 'text', offset: 0, length: 20 }, undefined, { fetcher,
+      baseURI: 'https://example.com/night/' })).rejects.toThrow('The row text is unavailable.');
+    expect(failed).toHaveBeenCalledOnce();
+    expect(failed).toHaveBeenCalledWith({
+      method: 'GET', path: '/night/api/logs/raw', status: 503, message: 'The row text is unavailable.'
+    });
+    unsubscribe();
   });
 });

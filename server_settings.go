@@ -28,6 +28,10 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 		}
 	}
 	input = currentNames(input)
+	if err := settingsReportCredentialsAllowed(e.pending, input); err != nil {
+		respondError(w, r, err)
+		return
+	}
 	for section, keys := range input {
 		for key, v := range keys {
 			if s.env[section+"."+key] != "" || isSecretSetting(section, key) && v == maskedSecret {
@@ -173,6 +177,8 @@ func settingChanges(before, after *settings) []map[string]any {
 		}
 		if isSecretSetting(section, key) {
 			from, to = hiddenValue(from), hiddenValue(to)
+		} else if section == "report" && key == "url" {
+			from, to = publicModelURL(fieldText(from)), publicModelURL(fieldText(to))
 		}
 		from, to = hookNames(from), hookNames(to)
 		changes = append(changes, map[string]any{"key": name, "from": from, "to": to})
@@ -229,10 +235,42 @@ func (e *engine) settingsView() map[string]any {
 }
 func settingsView(s *settings) map[string]any {
 	values := cloneConfig(s.values)
+	values["report"]["url"] = publicModelURL(fieldText(values["report"]["url"]))
 	for _, key := range secretSettings {
 		if values[key[0]][key[1]] != "" {
 			values[key[0]][key[1]] = maskedSecret
 		}
 	}
 	return map[string]any{"values": values, "environment": s.env, "harness_presets": harnessPresets()}
+}
+
+func settingsReportCredentialsAllowed(s *settings, input config) error {
+	report := input["report"]
+	if report == nil {
+		return nil
+	}
+	oldURL, oldSecret := s.str("report", "url"), s.str("report", "token")
+	if sent, ok := report["url"].(string); ok && retainedPublicModelURL(sent, oldURL) {
+		delete(report, "url")
+	}
+	newURL := oldURL
+	if sent, ok := report["url"].(string); ok {
+		if _, _, hasCredential := modelURLCredential(sent); hasCredential {
+			return fieldError("invalid_settings", "report.url", modelURLCredentialMessage)
+		}
+		if s.env["report.url"] == "" {
+			newURL = sent
+		}
+	}
+	rawToken, tokenSent := report["token"]
+	retained := !tokenSent || fieldText(rawToken) == maskedSecret
+	newSecret := oldSecret
+	if tokenSent && s.env["report.token"] == "" && !retained {
+		newSecret = fieldText(rawToken)
+	}
+	if newURL == "" {
+		return nil
+	}
+	return connectionCredentialsAllowed(oldURL, oldSecret, newURL, newSecret, retained,
+		s.env["report.token"], s.env["report.url"], "NIGHTAGENT_REPORT_URL")
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -40,6 +41,7 @@ type queueCandidate struct {
 	raw                                    []byte
 	rerun                                  *rerunOf
 	files                                  source
+	uploadFiles                            string      // the folder with the files of an upload, or ""
 	waiting                                fs.FileInfo // the waiting file as it was read
 }
 type queueBuild struct {
@@ -157,6 +159,15 @@ func queueNameError(name string) error {
 	issue.Fields = map[string]string{"name": issue.Message}
 	return issue
 }
+
+// origin names the prompt as the person chose it: the kept step, the waiting
+// file or the uploaded name.
+func (c queueCandidate) origin() string {
+	if c.rerun != nil {
+		return c.rerun.Step
+	}
+	return cmp.Or(c.file, c.name)
+}
 func validateQueuePrompt(candidate queueCandidate) error {
 	if err := queueNameError(candidate.name); err != nil {
 		return err
@@ -170,7 +181,7 @@ func validateQueuePrompt(candidate queueCandidate) error {
 	}
 	issue := newScheduleError(http.StatusUnprocessableEntity, "invalid_prompt", "The prompt cannot run: "+parsed.Issue)
 	issue.Fields = map[string]string{candidate.field: parsed.Issue}
-	return issue
+	return &startError{Reason: issue.Code, File: candidate.origin(), Err: issue}
 }
 func validateQueueLinks(input queuePostInput) error {
 	if input.NewChain == (len(input.After) > 0) {
@@ -218,15 +229,12 @@ func (e *engine) prepareQueuePost(ctx context.Context, input queuePostInput) ([]
 		canonical := canonicalWaitingSource(input.Source)
 		var raw []byte
 		var waiting fs.FileInfo
-		var src source
-		var err error
-		if canonical == "" {
+		_, src, err := e.waitingSource(canonical)
+		if err == nil && canonical == "" {
+			src = nil // the Inbox is read and copied by its path
 			raw, waiting, err = e.readWaitingPrompt("", input.File)
-		} else {
-			_, src, err = e.waitingSource(canonical)
-			if err == nil {
-				raw, _, err = readSourceWaiting(ctx, src, input.File)
-			}
+		} else if err == nil {
+			raw, _, err = readSourceWaiting(ctx, src, input.File)
 		}
 		if err != nil {
 			return nil, queueSourceError(err)

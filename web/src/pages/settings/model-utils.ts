@@ -62,6 +62,27 @@ export function modelHost(value: unknown): string {
   catch { return String(value || 'No URL'); }
 }
 
+export function usedFor(model: Pick<Model, 'uses'>, list: ModelList): string {
+  return model.uses.length
+    ? `Used for: ${model.uses.map((name) => list.uses.find((use) => use.name === name)?.label ?? name).join(', ')}`
+    : 'Not used';
+}
+
+export function missingUse(use: ModelList['uses'][number]): { warning: string; effect: string } {
+  const knownEffect = use.name === 'report' ? 'No reports are made.' : use.name === 'logs' ? 'Ask is off.' : use.name === 'settings' ? 'The assistant is off.' : use.name === 'mcp' ? 'AI sessions do not get night_ask.' : '';
+  return {
+    warning: `No model is used for ${use.label}.${knownEffect ? ` ${knownEffect}` : ''}`,
+    effect: knownEffect || 'No model is used.'
+  };
+}
+
+export function modelUseVariable(modelID: string, use: string, list: ModelList): string {
+  const model = list.items.find((item) => item.id === modelID);
+  return model?.environment.uses
+    ?? list.items.find((item) => item.id !== modelID && item.uses.includes(use))?.environment.uses
+    ?? '';
+}
+
 export function moveSentence(moves: ModelMove[], before: ModelList): string {
   if (!moves.length) return '';
   const parts = moves.map((move) => {

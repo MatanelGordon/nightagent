@@ -15,6 +15,7 @@ const {readFile, rename, rm, writeFile} = require('node:fs/promises');
 const path = require('node:path');
 const {inflateRawSync} = require('node:zlib');
 const {ZONE, short, api, settled, loads, state, listed, detailsOf} = require('./logs-list-flows-common.cjs');
+const {limit} = require('./e2e-time.cjs');
 
 const DONE = '1a-tests.md';
 const FAILED = '1b-refactor.md';
@@ -23,9 +24,9 @@ const PROMPTS = {[DONE]: '[TOOL:npm run lint] Write the missing tests of the car
 const WIDTHS = [1440, 390];
 const PHONE = 621; // below this the details cover the list
 const MINUTE = 60000;
-const FOLLOW_MS = 3000; // A21: a new record is on the page within this time
-const TIMEOUT_MS = 30000;
-const LOG_TICK_MS = 15000; // the log looks at its folder every 10 seconds
+const FOLLOW_MS = limit(3000); // A21: a new record is on the page within 3 seconds on a machine that does nothing else
+const TIMEOUT_MS = limit(30000);
+const LOG_TICK_MS = limit(15000); // the log looks at its folder every 10 seconds
 const POKE_MS = 1000;
 const JOURNAL_LINE = /^(DEBUG|INFO|WARN|ERROR) [a-z_]+\.[a-z_]+ /;
 const OFFLINE = /Failed to load resource: net::ERR_(CONNECTION_REFUSED|CONNECTION_RESET|EMPTY_RESPONSE)/;
@@ -104,6 +105,7 @@ const rowOf = (page, event, text = '') => rows(page).filter({has: page.locator('
 const one = (page, sql) => page.evaluate(text => logsDB.query(text, {owner: 'page'}).then(answer => answer.rows[0]?.[0] ?? null), sql);
 const failedCommandId = (page, run) => one(page, "select id from logs where event = 'session.tool_failed' and run = " + literal(run) + ' and step = ' + literal(FAILED) + ' order by ts, id limit 1');
 const shown = page => page.evaluate(async () => (await logsDB.page(0, logsDB.state.shown)));
+const scopeLoaded = (page, route) => page.locator(`[data-log-page][data-route="${route}"][data-scope-loaded="true"]`).waitFor();
 
 // Leaving the page and coming back reads GET api/logs again, as a reload does.
 async function revisit(page) {
@@ -274,6 +276,7 @@ async function fromStepAndRun(t, width, run) {
   await page.locator('main').getByRole('link', {name: 'Open in Logs', exact: true}).click();
   await page.waitForFunction(address => location.hash === address, '#logs/step/' + run.id + '/' + FAILED);
   await settled(page);
+  await scopeLoaded(page, 'logs-step');
   let asked = page.ranges.at(-1);
   assert.deepEqual([Date.parse(asked.get('from')), Date.parse(asked.get('to')), asked.get('app'), asked.getAll('step')],
     [Date.parse(step.started) - MINUTE, Date.parse(step.finished) + MINUTE, '1', [run.id + '/' + FAILED]]);
@@ -292,6 +295,7 @@ async function fromStepAndRun(t, width, run) {
   await page.locator('main').getByRole('link', {name: 'Open in Logs', exact: true}).click();
   await page.waitForFunction(address => location.hash === address, '#logs/run/' + run.id);
   await settled(page, before);
+  await scopeLoaded(page, 'logs-run');
   await page.waitForFunction(value => document.querySelector('[data-area=list] [data-log=run]')?.value === value && !document.querySelector('[data-area=list] [data-log=step]').value, run.id);
   asked = page.ranges.at(-1);
   assert.deepEqual([Date.parse(asked.get('from')), Date.parse(asked.get('to')), asked.get('app'), asked.getAll('step')],

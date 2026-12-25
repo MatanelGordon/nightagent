@@ -92,7 +92,7 @@ type run struct {
 	Steps    []*step   `json:"steps"`
 	// Origin is set on runs started by a recurring prompt.
 	Origin *origin `json:"origin,omitempty"`
-	// Trigger is what started the run: schedule, manual, recurring or rerun.
+	// Trigger is what started the run: schedule, manual, recurring, immediate or rerun.
 	// Runs from before this release have none.
 	Trigger string `json:"trigger,omitempty"`
 	// Archive is set once history.keep_days removed the run's prompt copies.

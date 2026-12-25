@@ -77,6 +77,7 @@
   let view: 'list' | 'sql' = controlState.view;
   let askOpen = false;
   let following = false;
+  let followReading = false;
   let followTimer: number | undefined;
   let infoTimer: number | undefined;
   let disposed = false;
@@ -104,6 +105,8 @@
   let requestedRange: LogRange | null = null;
   let rangeRequest = 0;
   let scopeLoaded = false;
+  let replacingRows = false;
+  let infoRequest = 0;
 
   $: zone = dbState.range?.zone || localStorage.getItem('nightagent.logs.zone') || Intl.DateTimeFormat().resolvedOptions().timeZone;
   $: range = dbState.range || ({ from: openedAt - DAY, to: openedAt, app: true, ui: true, allSteps: true, steps: [], preset: 'day', zone } satisfies LogRange);
@@ -150,12 +153,14 @@
   }
 
   async function readInfo() {
-    const hadInfo = info !== null;
+    const request = ++infoRequest;
+    const hadInfo = info !== null || db.state.rows > 0;
     try {
       const [answer, registry, status] = await Promise.all([
         requestJSON<Info>('logs', options()), requestJSON<{ events: NonNullable<LogsInfo['events']> }>('logs/events', options()),
         requestJSON<StatusResponse>('status?limit=20', options()).catch(() => null)
       ]);
+      if (disposed || request !== infoRequest) return;
       if (status?.runs) {
         const latest = status.runs.filter(run => isTime(run.started)).sort((a, b) => Date.parse(b.started) - Date.parse(a.started))[0];
         lastRun = latest ? { from: Date.parse(latest.started) - 60_000, to: isTime(latest.finished) ? Date.parse(latest.finished) + 60_000 : null } : undefined;
@@ -167,10 +172,11 @@
       infoError = info.log?.writable === false ? `NightAgent cannot write its log${info.log.since ? ` since ${shortTime(info.log.since, answer.timezone || zone)}` : ''}: ${info.log.error || 'unknown error'}` : '';
       resolve('load:logs-info');
     } catch (caught) {
+      if (disposed || request !== infoRequest) return;
       if (hadInfo) notify({ tone: 'error', text: 'Log information could not be updated. Try again or check the Logs page.', key: 'load:logs-info' });
       else infoError = caught instanceof Error ? caught.message : String(caught);
     } finally {
-      if (poll && !disposed) infoTimer = window.setTimeout(readInfo, infoError ? 5_000 : 60_000);
+      if (poll && !disposed && request === infoRequest) infoTimer = window.setTimeout(readInfo, infoError ? 5_000 : 60_000);
     }
   }
 
@@ -234,7 +240,8 @@
     pending = null;
     if (!canFollow(next)) {
       following = false;
-      if (followTimer) window.clearTimeout(followTimer);
+      if (followTimer !== undefined) window.clearTimeout(followTimer);
+      followTimer = undefined;
     }
     loading = true;
     const hadContent = scopeLoaded || dbState.rows > 0;
@@ -274,7 +281,13 @@
         if (hadContent || db.state.rows > 0) notify({ tone: 'error', text: 'The log range could not be loaded. Try again or choose a shorter range.', key: 'load:logs' });
         else error = caught instanceof Error ? caught.message : String(caught);
       }
-    } finally { if (isActive(origin)) { loading = db.state.loading; sync(); } }
+    } finally {
+      if (isActive(origin)) {
+        if (request === rangeRequest) replacingRows = false;
+        loading = db.state.loading;
+        sync();
+      }
+    }
     return outcome;
   }
 
@@ -369,7 +382,7 @@
     if (!row.run || !row.step || !selectedStepStart) return;
     const run = String(row.run);
     const step = String(row.step);
-    void load({ ...range, from: selectedStepStart - 60_000, to: selectedStepEnd === null ? null : selectedStepEnd + 60_000, app: true, allSteps: false, steps: [`${run}/${step}`], preset: 'custom' }, { run, step });
+    changeRange({ ...range, from: selectedStepStart - 60_000, to: selectedStepEnd === null ? null : selectedStepEnd + 60_000, app: true, allSteps: false, steps: [`${run}/${step}`], preset: 'custom' }, { run, step });
   }
 
   function clearHidden() {
@@ -385,12 +398,15 @@
 
   function emptyAct() {
     if (dbState.rows || !Number.isFinite(newest)) { void applyFilter({}); return; }
-    void load({ ...range, from: newest - 3_600_000, to: newest + 3_600_000, preset: 'custom' });
+    changeRange({ ...range, from: newest - 3_600_000, to: newest + 3_600_000, preset: 'custom' });
   }
 
-  function replaceLogsAddress(hash: string) {
-    if (window.location.hash !== hash) window.history.replaceState(window.history.state, '', hash);
-    logRoute = parseHash(hash);
+  function replaceLogsAddress(hash: string, keepActive = false) {
+    if (window.location.hash === hash) return;
+    window.history.replaceState(window.history.state, '', hash);
+    const next = parseHash(hash);
+    if (keepActive) Object.assign(logRoute, next);
+    else logRoute = next;
   }
 
   function leaveScope(next = range) {
@@ -403,10 +419,15 @@
     loadedTargets.delete(engine);
   }
 
-  function changeRange(next: LogRange) {
+  function changeRange(next: LogRange, nextFilter: LogFilter = {}) {
+    if (following && !canFollow(next)) {
+      following = false;
+      if (followTimer !== undefined) window.clearTimeout(followTimer);
+      followTimer = undefined;
+    }
     leaveScope(next);
     const requested = requestedRange = next;
-    void load(requested).finally(() => { if (requestedRange === requested) requestedRange = null; });
+    void load(requested, nextFilter).finally(() => { if (requestedRange === requested) requestedRange = null; });
   }
 
   function focusShorterRange() {
@@ -451,22 +472,35 @@
     frame.querySelector<HTMLButtonElement>(`[data-log-tab="${view}"]`)?.focus();
   }
 
+  function scheduleFollow() {
+    if (disposed || !following || followReading || followTimer !== undefined) return;
+    followTimer = window.setTimeout(() => {
+      followTimer = undefined;
+      void tickFollow();
+    }, 2_000);
+  }
+
   async function tickFollow() {
     const origin = logRoute;
-    if (!following) return;
-    if (document.hidden) { followTimer = window.setTimeout(tickFollow, 2_000); return; }
+    if (disposed || !following || followReading) return;
+    if (document.hidden) { scheduleFollow(); return; }
+    followReading = true;
     try {
       const result = await page.more('follow');
-      if (!isActive(origin)) return;
-      sync();
-      if (result.reason === 'limit') {
-        following = false;
-        const until = result.moreFrom || db.state.moreFrom;
-        note = `Loaded ${shortTime(range.from, zone)} to ${shortTime(until, zone)}. The rest of the range is not loaded.`;
+      if (isActive(origin)) {
+        sync();
+        if (result.reason === 'limit') {
+          following = false;
+          const until = result.moreFrom || db.state.moreFrom;
+          note = `Loaded ${shortTime(range.from, zone)} to ${shortTime(until, zone)}. The rest of the range is not loaded.`;
+        }
+        await refreshCounts(origin);
       }
-      if (!await refreshCounts(origin)) return;
     } catch (caught) { if (isActive(origin)) note = caught instanceof Error ? caught.message : String(caught); }
-    if (isActive(origin) && following) followTimer = window.setTimeout(tickFollow, 2_000);
+    finally {
+      followReading = false;
+      scheduleFollow();
+    }
   }
 
   function canFollow({ preset, to }: LogRange) {
@@ -478,8 +512,9 @@
   function follow() {
     if (!canFollow(range)) return;
     following = !following;
-    if (followTimer) window.clearTimeout(followTimer);
-    if (following) void tickFollow();
+    if (followTimer !== undefined) window.clearTimeout(followTimer);
+    followTimer = undefined;
+    if (following && !followReading) void tickFollow();
   }
 
   async function saveRows(kind: 'csv' | 'jsonl') {
@@ -629,13 +664,20 @@
   onMount(() => {
     const off = [
       page.on('load', () => {
+        replacingRows = true;
         loading = true;
         const { sql, from, to, ...persistent } = filter;
         filter = persistent;
         sync();
       }),
       page.on('progress', () => sync()), page.on('reading', () => { sync(); loading = db.state.loading; }),
-      page.on('rows', () => { loading = false; sync(); void refreshCounts(); }),
+      page.on('rows', () => {
+        loading = false;
+        sync();
+        if (!replacingRows && scopeLoaded && logRoute.id === 'logs' && db.state.range) replaceLogsAddress(logsHash(db.state.range), true);
+        replacingRows = false;
+        void refreshCounts();
+      }),
       page.on('filter', (event) => {
         filter = (event as { filter: LogFilter }).filter;
         const { run, step } = logRoute.params;
@@ -654,8 +696,9 @@
     return () => {
       off.forEach((stop) => stop());
       page.leave();
-      if (followTimer) window.clearTimeout(followTimer);
+      if (followTimer !== undefined) window.clearTimeout(followTimer);
       if (infoTimer) window.clearTimeout(infoTimer);
+      infoRequest++;
       disposed = true;
       following = false;
     };

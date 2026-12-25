@@ -201,6 +201,9 @@ func doctor(ctx context.Context, s *settings) error {
 	if warning := harnessWarning(s); warning != "" {
 		fmt.Println("WARN " + warning)
 	}
+	if warning := modelURLCredentialWarning(s); warning != "" {
+		fmt.Println("WARN " + warning)
+	}
 	if !otherHarness(s.list("harness", "command")) {
 		if target, err := settingsTarget(""); err != nil {
 			check("Claude settings", err)

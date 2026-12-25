@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const {createReadStream} = require('node:fs');
 const {readFile} = require('node:fs/promises');
 const path = require('node:path');
+const {limit} = require('./e2e-time.cjs');
 
 // Monaco is now an ESM lazy chunk emitted by Vite, with its module worker beside it.
 const MONACO = /\/assets\/(?:monaco|editor(?:\.api|\.worker)?)-[^/]+\.(?:js|css)$/;
@@ -17,7 +18,7 @@ const RESULT_ROWS = 10000; // shown of one result
 const BIG = 25000; // rows of the load that has more than that
 const EXPORT_CHARACTERS = 200 * 1024 * 1024; // of one download
 const QUERY_MS = 15000; // the time limit of the operator's queries
-const TIMEOUT_MS = 40000;
+const TIMEOUT_MS = limit(40000);
 const REFUSED = 'Only SELECT, WITH and EXPLAIN work here.';
 const ONE_STATEMENT = 'Only one statement works here.';
 // Every way round the guard of A15, and what the page says to it.
@@ -216,7 +217,7 @@ const markers = page => page.evaluate(() => logsPage.part('sql').test.markers()
   .map(({message, startLineNumber, startColumn, endLineNumber, endColumn}) => ({message, startLineNumber, startColumn, endLineNumber, endColumn})));
 
 async function markedAs(page, wanted) {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + limit(5000);
   let found;
   while (Date.now() < deadline) {
     found = await markers(page);
@@ -330,7 +331,7 @@ async function running(t, width, night) {
   result = await runQuery(page, SLOW);
   const took = Date.now() - started;
   assert.match(result.message, /ran longer than 15 seconds/);
-  assert.ok(took >= QUERY_MS && took < QUERY_MS + 5000, 'stopped after ' + took + ' ms');
+  assert.ok(took >= QUERY_MS && took < QUERY_MS + limit(5000), 'stopped after ' + took + ' ms');
   result = await runQuery(page, 'select count(*) from logs');
   assert.deepEqual([result.message, result.rows], ['', [[String(night.rows)]]]);
   // Stop does the same earlier.
@@ -339,11 +340,10 @@ async function running(t, width, night) {
   await part(page).locator('[data-log=sql-run]').click();
   const stop = part(page).locator('[data-log=sql-stop]');
   await page.waitForFunction(() => !document.querySelector('[data-log=sql-stop]').disabled);
-  await sleep(300);
   const stopping = Date.now();
   await stop.click();
   await finished(page);
-  assert.ok(Date.now() - stopping < 3000, 'Stop took ' + (Date.now() - stopping) + ' ms');
+  assert.ok(Date.now() - stopping < limit(3000), 'Stop took ' + (Date.now() - stopping) + ' ms');
   assert.match((await shown(page)).message, /stopped/);
   assert.equal(await stop.isDisabled(), true);
   result = await runQuery(page, 'select count(*) from logs');
@@ -359,11 +359,11 @@ async function running(t, width, night) {
   // A new range stops the query that runs and empties the result; the query stays.
   await setQuery(page, SLOW);
   await part(page).locator('[data-log=sql-run]').click();
-  await sleep(300);
+  await page.waitForFunction(() => !document.querySelector('[data-log=sql-stop]').disabled);
   const loading = Date.now();
   await page.evaluate(() => logsPage.load({...logsDB.state.range}));
   await page.waitForFunction(() => document.querySelector('.logs-sql').getAttribute('aria-busy') !== 'true');
-  assert.ok(Date.now() - loading < 5000, 'the new range waited ' + (Date.now() - loading) + ' ms for the query');
+  assert.ok(Date.now() - loading < limit(5000), 'the new range waited ' + (Date.now() - loading) + ' ms for the query');
   result = await shown(page);
   assert.deepEqual([result.message, result.status, result.columns], ['', '', []]);
   assert.equal(await getQuery(page), SLOW);
@@ -474,7 +474,6 @@ async function keyboard(t, width, night) {
   await finished(page);
   const result = await shown(page);
   assert.deepEqual([result.message, result.count], ['', night.errors]);
-  await sleep(300); // a completion that the last key started would show by now
   assert.equal(await part(page).locator('.suggest-widget.visible').count(), 0, 'Ctrl+Enter left the completion open');
   // Tab leaves the editor, Shift+Tab too.
   await page.keyboard.press('Tab');
@@ -482,6 +481,7 @@ async function keyboard(t, width, night) {
   assert.deepEqual([at.editor, at.sql], [false, true], 'Tab did not leave the editor: ' + JSON.stringify(at));
   await page.keyboard.press('Shift+Tab');
   assert.equal((await focus()).editor, true, 'Shift+Tab did not come back to the editor');
+  assert.equal(await part(page).locator('.suggest-widget.visible').count(), 0, 'Ctrl+Enter opened a completion after focus returned');
   await page.keyboard.press('Shift+Tab');
   at = await focus();
   assert.deepEqual([at.editor, at.sql], [false, true], 'Shift+Tab did not leave the editor');

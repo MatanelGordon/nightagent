@@ -1,33 +1,31 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
-  import { startProblem, type StartState } from '../../lib/runs';
-  import StartReason from '../../lib/runs/StartReason.svelte';
+  import { readRuns, readStatus } from '../../lib/page-reads';
+  import type { StartState } from '../../lib/runs';
+  import RunNow from '../../lib/runs/RunNow.svelte';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
-  import { elapsed, formatInstant, getRuns, getStatus, runState, startRun, stepState, type Fetcher, type Run } from '../../lib/timeline/run-data';
+  import { elapsed, formatInstant, runState, stepState, type Fetcher, type Run } from '../../lib/timeline/run-data';
   import { historyRemovedReason, runAgainHash, runTriggerLabel } from '../run/presentation';
 
   export let title = 'Runs';
   export let fetcher: Fetcher | undefined = undefined;
   export let poll = true;
-  resolveLoadsOnDestroy('runs');
+  const pageActive = resolveLoadsOnDestroy('runs');
 
   let runs: Run[] = [];
   let cursor: string | null = '';
   let loading = true;
   let loadingMore = false;
-  let starting = false;
   let error = '';
   let startState: StartState | undefined;
   let filter: 'all' | 'failed' | 'week' = 'all';
   let activeFetcher: Fetcher | null = null;
-  let version = 0;
-  let refreshVersion = 0;
-  let appliedRefreshVersion = 0;
-  let active = true;
+  let activeLoad: Promise<void> | null = null;
+  let fetcherVersion = 0;
 
   const merge = (incoming: Run[]) => {
     const map = new Map(runs.map((run) => [run.id, run]));
@@ -35,64 +33,68 @@
     runs = [...map.values()].sort((a, b) => new Date(b.started).valueOf() - new Date(a.started).valueOf());
   };
 
-  async function load(reset = false) {
-    const request = ++version;
-    if (reset) { runs = []; cursor = ''; loading = true; }
-    try {
-      const result = await getRuns('', fetcher);
-      if (request !== version) return;
-      runs = result.items;
-      cursor = result.next_cursor;
-      error = '';
-      resolve('load:runs');
-    } catch (caught) {
-      if (request === version) {
+  function scheduleLoad(operation: () => Promise<void>, polling = false): Promise<void> {
+    const previous = activeLoad;
+    if (polling && previous) return previous;
+    const current = (async () => {
+      if (previous) await previous;
+      if (pageActive()) await operation();
+    })();
+    activeLoad = current;
+    return current.finally(() => { if (activeLoad === current) activeLoad = null; });
+  }
+
+  function load(reset = false): Promise<void> {
+    const version = fetcherVersion;
+    return scheduleLoad(async () => {
+      if (reset) { runs = []; cursor = ''; loading = true; }
+      try {
+        const result = await readRuns('', fetcher);
+        if (!pageActive() || version !== fetcherVersion) return;
+        runs = result.items;
+        cursor = result.next_cursor;
+        error = '';
+        resolve('load:runs');
+      } catch (caught) {
+        if (!pageActive() || version !== fetcherVersion) return;
+        if (runs.length) notify({ tone: 'error', text: 'Runs could not be updated. Try again or check the Logs page.', key: 'load:runs' });
+        else error = caught instanceof Error ? caught.message : String(caught);
+      } finally { if (pageActive() && version === fetcherVersion) loading = false; }
+    });
+  }
+
+  function refresh(polling = false): Promise<void> {
+    const version = fetcherVersion;
+    return scheduleLoad(async () => {
+      try {
+        const next = await readStatus(fetcher);
+        if (!pageActive() || version !== fetcherVersion) return;
+        startState = next.start; merge(next.runs); error = ''; resolve('load:runs');
+      } catch (caught) {
+        if (!pageActive() || version !== fetcherVersion) return;
         if (runs.length) notify({ tone: 'error', text: 'Runs could not be updated. Try again or check the Logs page.', key: 'load:runs' });
         else error = caught instanceof Error ? caught.message : String(caught);
       }
-    } finally { if (request === version) loading = false; }
-  }
-
-  async function refresh() {
-    const request = ++refreshVersion;
-    try {
-      const next = await getStatus(fetcher);
-      if (!active || request <= appliedRefreshVersion) return;
-      appliedRefreshVersion = request; startState = next.start; merge(next.runs); error = ''; resolve('load:runs');
-    } catch (caught) {
-      if (!active || request <= appliedRefreshVersion) return;
-      appliedRefreshVersion = request;
-      if (runs.length) notify({ tone: 'error', text: 'Runs could not be updated. Try again or check the Logs page.', key: 'load:runs' });
-      else error = caught instanceof Error ? caught.message : String(caught);
-    }
+    }, polling);
   }
 
   async function more() {
     if (!cursor) return;
     loadingMore = true;
-    try { const result = await getRuns(cursor, fetcher); merge(result.items); cursor = result.next_cursor; resolve('more:runs'); }
-    catch { notify({ tone: 'error', text: 'More runs could not be loaded. Try again or check the Logs page.', key: 'more:runs' }); }
-    finally { loadingMore = false; }
-  }
-
-  async function begin() {
-    starting = true;
-    try { await startRun(fetcher); resolve('start-run'); await refresh(); }
-    catch (caught) { notify({ tone: 'error', text: startProblem(caught).text, key: 'start-run' }); }
-    finally { starting = false; }
+    try { const result = await readRuns(cursor, fetcher); if (pageActive()) { merge(result.items); cursor = result.next_cursor; resolve('more:runs'); } }
+    catch { if (pageActive()) notify({ tone: 'error', text: 'More runs could not be loaded. Try again or check the Logs page.', key: 'more:runs' }); }
+    finally { if (pageActive()) loadingMore = false; }
   }
 
   onMount(() => {
-    active = true;
-    const timer = poll ? window.setInterval(refresh, 1_500) : undefined;
-    return () => { active = false; if (timer !== undefined) window.clearInterval(timer); };
+    const timer = poll ? window.setInterval(() => refresh(true), 1_500) : undefined;
+    return () => { if (timer !== undefined) window.clearInterval(timer); };
   });
 
-  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; refreshVersion++; void load(true); void refresh(); }
+  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; fetcherVersion += 1; activeLoad = null; void refresh(); void load(true); }
   $: failedCount = runs.filter((run) => run.steps.some((step) => step.status === 'failed')).length;
   $: weekCount = runs.filter((run) => Date.now() - new Date(run.started).valueOf() < 7 * 24 * 60 * 60 * 1000).length;
   $: visible = runs.filter((run) => filter === 'all' || (filter === 'failed' ? run.steps.some((step) => step.status === 'failed') : Date.now() - new Date(run.started).valueOf() < 7 * 24 * 60 * 60 * 1000));
-  $: startUnavailable = startState?.ok === false;
   const color: Record<string, string> = { done: 'bg-ok', failed: 'bg-bad', skipped: 'bg-faint/60', not_started: 'bg-faint/60', running: 'bg-info', waiting_for_budget: 'bg-warn', retrying: 'bg-warn', canceled: 'bg-muted/60', queued: 'border border-faint' };
 </script>
 
@@ -108,15 +110,14 @@
       <p class="ml-auto text-[12px] text-faint">Newest first</p>
     </div>
     <div data-run-actions class="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 desk:w-auto">
-      <StartReason state={startState} />
-      <Button label="Run now" disabled={starting || startUnavailable} onclick={begin}><Icon name="play" /></Button>
+      <RunNow state={startState} {fetcher} variant="outline" onstarted={() => refresh()} />
     </div>
   </div>
   {#if error && !runs.length}<div class="mt-4 rounded-ctl border border-bad/30 bg-bad/10 p-3" role="alert"><p class="text-bad">{error}</p><Button label="Try again" variant="quiet" onclick={() => load(true)} /></div>{/if}
   {#if loading}
     <p class="py-12 text-center text-muted" role="status">Loading runs</p>
   {:else if !runs.length && !error}
-    <Empty title="No runs yet" description="Scheduled and manual runs will appear here."><div class="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1"><StartReason state={startState} /><Button label="Run now" variant="primary" disabled={starting || startUnavailable} onclick={begin}><Icon name="play" /></Button></div></Empty>
+    <Empty title="No runs yet" description="Scheduled and manual runs will appear here."><div class="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1"><RunNow state={startState} {fetcher} onstarted={() => refresh()} /></div></Empty>
   {:else if !visible.length}
     <Empty title="No matching runs" description="Choose another filter to see runs." />
   {:else}

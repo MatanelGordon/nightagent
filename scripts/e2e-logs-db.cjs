@@ -11,6 +11,10 @@
 
 const assert = require('node:assert/strict');
 const {ZONE, MINUTE, HOUR, sleep, wall, short, record, sessionRow, stateLine, endLine, body, logsPage, countReads, state, loads, settled, lastRange} = require('./logs-list-flows-common.cjs');
+const {limit} = require('./e2e-time.cjs');
+
+const STOP_MS = limit(1000); // Stop and a new range end what runs within a second on a machine that does nothing else
+const QUERY_MS = limit(60000);
 
 const RUN = '2026-12-18_1700';
 const STEP = '02a-refactor.md';
@@ -39,11 +43,11 @@ const overviewHead = page => page.evaluate(() => logsPage.part('ask').test.overv
 
 // A query that takes about ms on the rows now, and k times as long on k times the rows.
 async function slowQuery(page, ms) {
-  const perMillion = await page.evaluate(async () => {
+  const perMillion = await page.evaluate(async timeout => {
     const started = performance.now();
-    await logsDB.query('with recursive r(n) as (select 1 union all select n + 1 from r where n < 1000000) select count(*) from r', {owner: 'page', timeout: 60000});
+    await logsDB.query('with recursive r(n) as (select 1 union all select n + 1 from r where n < 1000000) select count(*) from r', {owner: 'page', timeout});
     return performance.now() - started;
-  });
+  }, QUERY_MS);
   const rows = (await state(page)).rows;
   const k = Math.max(1, Math.round(ms / perMillion * 1e6 / rows));
   return 'select id from logs where (with recursive r(n) as (select 1 union all select n + 1 from r where n < (select count(*) from logs) * ' + k + ') select count(*) from r) > 0';
@@ -112,7 +116,7 @@ async function race(t) {
     return {second: a.reason, follow: b.reason, third: c.reason, rows: c.rows, stopMs, most: window.rangeReads.most};
   }, HOUR);
   assert.deepEqual([out.second, out.follow, out.third, out.rows], ['replaced', 'replaced', 'stopped', 0], JSON.stringify(out));
-  assert.ok(out.stopMs < 1000, 'Stop took ' + out.stopMs + ' ms');
+  assert.ok(out.stopMs < STOP_MS, 'Stop took ' + out.stopMs + ' ms');
   assert.equal(out.most, 1, 'two ranges were read at once');
   // Stop still reaches the read that comes next.
   const again = await page.evaluate(async hour => {
@@ -139,7 +143,7 @@ async function newRange(t) {
   assert.deepEqual([result.reason, result.rows, result.complete], [null, 500, true], JSON.stringify(result));
   const started = Date.now();
   assert.equal(await page.evaluate(() => logsDB.query('select 1').then(answer => answer.rows[0][0])), 1);
-  assert.ok(Date.now() - started < 3000, 'a query waited ' + (Date.now() - started) + ' ms');
+  assert.ok(Date.now() - started < limit(3000), 'a query waited ' + (Date.now() - started) + ' ms');
   assert.equal((await state(page)).shown, 500);
   await page.close();
 }
@@ -148,11 +152,11 @@ async function newRange(t) {
 async function refill(t) {
   const start = Date.now() - 50 * MINUTE;
   const page = await opened(t, () => body(stateLine(RUN, {started: start, finished: start + HOUR}), rowsOf(5, start)));
-  const sql = await slowQuery(page, 2000);
-  await page.evaluate(async text => {
+  const sql = await slowQuery(page, 2 * STOP_MS); // a Stop that waited for it would be too late
+  await page.evaluate(async ([text, timeout]) => {
     await logsDB.view({sql: text}); // the list does not count by it, so nothing else runs it
-    await logsDB.query('select 1', {owner: 'page', timeout: 60000});
-  }, sql);
+    await logsDB.query('select 1', {owner: 'page', timeout});
+  }, [sql, QUERY_MS]);
   const out = await page.evaluate(async () => {
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     const endless = logsDB.query('with recursive r(n) as (select 1 union all select n + 1 from r) select count(*) from r', {owner: 'chat'}).catch(error => error.kind);
@@ -168,7 +172,7 @@ async function refill(t) {
     return {chat, stopped, afterStopMs: performance.now() - pressed, totalMs: performance.now() - asked};
   });
   assert.deepEqual([out.chat, out.stopped], ['stopped', 'stopped'], JSON.stringify(out));
-  assert.ok(out.afterStopMs < 1000, 'Stop during a refill took ' + Math.round(out.afterStopMs) + ' ms');
+  assert.ok(out.afterStopMs < STOP_MS, 'Stop during a refill took ' + Math.round(out.afterStopMs) + ' ms');
   const replaced = await page.evaluate(async () => {
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     const counts = logsDB.counts({}).then(() => 'ran', error => error.kind);
@@ -180,7 +184,7 @@ async function refill(t) {
     return {kind, waited, load: (await load).reason};
   });
   assert.equal(replaced.kind, 'replaced', JSON.stringify(replaced));
-  assert.ok(replaced.waited < 1000, 'a new range waited ' + Math.round(replaced.waited) + ' ms for a refill');
+  assert.ok(replaced.waited < STOP_MS, 'a new range waited ' + Math.round(replaced.waited) + ' ms for a refill');
   assert.equal(replaced.load, null);
   await page.close();
 }
@@ -193,17 +197,17 @@ async function wasm(t) {
   let blocked = true;
   await page.route(url => /\/sql-wasm(?:-[^/]+)?\.wasm$/.test(url.pathname), route => blocked ? route.abort() : route.continue());
   t.allow(/sql-wasm(?:-[^/]+)?\.wasm|ERR_FAILED|SQLite could not be loaded/);
-  const out = await page.evaluate(async () => {
+  const out = await page.evaluate(async answerMs => {
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     const within = (promise, ms) => Promise.race([promise, wait(ms).then(() => ({kind: 'still waiting'}))]);
     const endless = logsDB.query('with recursive r(n) as (select 1 union all select n + 1 from r) select count(*) from r', {owner: 'chat'}).catch(() => null);
     await wait(300);
     await logsDB.stopQuery('chat');
     await endless;
-    const query = await within(logsDB.query('select 1', {owner: 'sql'}).then(() => ({kind: 'ran'}), error => ({kind: error.kind, message: error.message})), 10000);
-    const load = await within(logsPage.load({from: Date.now() - 3600000, to: Date.now(), app: true, steps: [], allSteps: false}).then(result => ({kind: result.reason, message: result.message})), 10000);
+    const query = await within(logsDB.query('select 1', {owner: 'sql'}).then(() => ({kind: 'ran'}), error => ({kind: error.kind, message: error.message})), answerMs);
+    const load = await within(logsPage.load({from: Date.now() - 3600000, to: Date.now(), app: true, steps: [], allSteps: false}).then(result => ({kind: result.reason, message: result.message})), answerMs);
     return {query, load};
-  });
+  }, limit(10000));
   assert.equal(out.query.kind, 'sql', JSON.stringify(out));
   assert.match(out.query.message, /SQLite could not be loaded/);
   assert.equal(out.load.kind, 'error', JSON.stringify(out));

@@ -10,6 +10,7 @@
   } from '../../lib/timeline/run-data';
   import { streamSSE } from '../../lib/api';
   import { parseHash } from '../../lib/router';
+  import { createSerialLoader } from '../../lib/serial-loader';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -40,7 +41,8 @@
   let answerLoading = false;
   let answerFor = '';
   let answerVersion = 0;
-  let activeFetcher: Fetcher | null = null;
+  let activeFetcher = fetcher;
+  const loads = createSerialLoader();
   let version = 0;
   let appliedVersion = 0;
   let active = true;
@@ -55,45 +57,50 @@
     const nextRun = route.params.run ?? '';
     const nextStep = route.params.step ?? '';
     if (nextRun !== runID || nextStep !== stepName) {
+      loads.reset();
       runID = nextRun; stepName = nextStep; rerunIntent = route.params.rerun === 'rerun'; run = null; step = null; answer = ''; answerFor = ''; answerVersion++; previousFinished = undefined; void load();
     } else rerunIntent = route.params.rerun === 'rerun';
   }
 
-  async function load() {
-    if (!runID || !stepName) readRoute();
-    if (!runID || !stepName) return;
-    const request = ++version;
-    const id = runID;
-    const name = stepName;
-    if (!run) loading = true;
-    try {
-      const next = await getRoutedRun(id, fetcher);
-      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request;
-      run = next;
-      step = next?.steps.find((item) => item.name === name) ?? null;
-      error = ''; loading = false; resolve('load:step');
-    } catch (caught) {
-      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request; loading = false;
-      if (step) notify({ tone: 'error', text: 'The step could not be updated. Try again or check the Logs page.', key: 'load:step' });
-      else error = caught instanceof Error ? caught.message : String(caught);
-    }
+  function load(): Promise<void> {
+    return loads.run(async () => {
+      if (!runID || !stepName) readRoute();
+      if (!runID || !stepName) return;
+      const request = ++version;
+      const id = runID;
+      const name = stepName;
+      if (!run) loading = true;
+      try {
+        const next = await getRoutedRun(id, fetcher);
+        if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+        appliedVersion = request;
+        run = next;
+        step = next?.steps.find((item) => item.name === name) ?? null;
+        error = ''; loading = false; resolve('load:step');
+      } catch (caught) {
+        if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+        appliedVersion = request; loading = false;
+        if (step) notify({ tone: 'error', text: 'The step could not be updated. Try again or check the Logs page.', key: 'load:step' });
+        else error = caught instanceof Error ? caught.message : String(caught);
+      }
+    });
   }
 
-  async function refresh() {
-    const request = ++version;
-    const id = runID;
-    const name = stepName;
-    try {
-      const latest = await getRoutedRun(id, fetcher);
-      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request; run = latest; step = latest?.steps.find((item) => item.name === name) ?? null; error = ''; loading = false; resolve('load:step');
-    } catch (caught) {
-      if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
-      appliedVersion = request; loading = false;
-      notify({ tone: 'error', text: 'The step could not be updated. Try again or check the Logs page.', key: 'load:step' });
-    }
+  function refresh(polling = false): Promise<void> {
+    return loads.run(async () => {
+      const request = ++version;
+      const id = runID;
+      const name = stepName;
+      try {
+        const latest = await getRoutedRun(id, fetcher);
+        if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+        appliedVersion = request; run = latest; step = latest?.steps.find((item) => item.name === name) ?? null; error = ''; loading = false; resolve('load:step');
+      } catch (caught) {
+        if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
+        appliedVersion = request; loading = false;
+        notify({ tone: 'error', text: 'The step could not be updated. Try again or check the Logs page.', key: 'load:step' });
+      }
+    }, polling);
   }
 
   async function loadSources() {
@@ -131,9 +138,9 @@
       const response = await (fetcher ?? fetch)(documentURL(`results/${encodeURIComponent(runID)}/${encodeURIComponent(stem(step.name))}.md`));
       if (!response.ok) throw new Error((await response.text()).trim() || `Answer unavailable (${response.status})`);
       const text = await response.text();
-      if (request === answerVersion) { answer = text; answerFor = key; }
-    } catch (caught) { if (request === answerVersion) answerError = caught instanceof Error ? caught.message : String(caught); }
-    finally { if (request === answerVersion) answerLoading = false; }
+      if (active && request === answerVersion) { answer = text; answerFor = key; }
+    } catch (caught) { if (active && request === answerVersion) answerError = caught instanceof Error ? caught.message : String(caught); }
+    finally { if (active && request === answerVersion) answerLoading = false; }
   }
 
   async function moveFocusOnFinish(nextFinished: boolean) {
@@ -152,12 +159,12 @@
     readRoute();
     const hash = () => readRoute();
     window.addEventListener('hashchange', hash);
-    const timer = poll ? window.setInterval(refresh, 1_500) : undefined;
+    const timer = poll ? window.setInterval(() => refresh(true), 1_500) : undefined;
     const sourceTimer = poll ? window.setInterval(() => { if (sourcesAsked) void loadSources(); }, 6_000) : undefined;
     return () => { active = false; if (sourceTimer !== undefined) window.clearInterval(sourceTimer); window.removeEventListener('hashchange', hash); if (timer !== undefined) window.clearInterval(timer); };
   });
 
-  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; readRoute(); void load(); }
+  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher; loads.reset(); readRoute(); void load(); }
   $: if (tab === 'answer' && step) void loadAnswer();
   $: timeline = step?.events.map((event) => ({ at: event.at, status: stepState(event.status), title: event.status.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase()), note: event.note })) ?? [];
   $: finalReason = step?.events.at(-1)?.note ?? '';

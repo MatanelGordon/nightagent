@@ -10,6 +10,7 @@
     maxAttempts, runState, stepState, type Fetcher, type Run
   } from '../../lib/timeline/run-data';
   import { parseHash } from '../../lib/router';
+  import { createSerialLoader } from '../../lib/serial-loader';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -36,7 +37,8 @@
   let version = 0;
   let appliedVersion = 0;
   let active = true;
-  let activeFetcher: Fetcher | null = null;
+  let activeFetcher = fetcher;
+  const loads = createSerialLoader();
   let headingElement: HTMLHeadingElement;
   let actionsElement: HTMLDivElement;
   let previousFinished: boolean | undefined;
@@ -53,39 +55,43 @@
     const route = parseHash(window.location.hash);
     if (route.id !== 'run') return;
     const next = route.params.run ?? '';
-    if (next !== runID) { runID = next; run = null; previousFinished = undefined; void load(); }
+    if (next !== runID) { loads.reset(); runID = next; run = null; previousFinished = undefined; void load(); }
   }
 
-  async function load() {
-    if (!runID) readRoute();
-    if (!runID) return;
-    const request = ++version;
-    const id = runID;
-    if (!run) loading = true;
-    try {
-      const next = await getRoutedRun(id, fetcher);
-      if (!active || request <= appliedVersion || id !== runID) return;
-      appliedVersion = request; run = next; error = ''; loading = false; resolve('load:run');
-    } catch (caught) {
-      if (!active || request <= appliedVersion || id !== runID) return;
-      appliedVersion = request; loading = false;
-      if (run) notify({ tone: 'error', text: 'The run could not be updated. Try again or check the Logs page.', key: 'load:run' });
-      else error = caught instanceof Error ? caught.message : String(caught);
-    }
+  function load(): Promise<void> {
+    return loads.run(async () => {
+      if (!runID) readRoute();
+      if (!runID) return;
+      const request = ++version;
+      const id = runID;
+      if (!run) loading = true;
+      try {
+        const next = await getRoutedRun(id, fetcher);
+        if (!active || request <= appliedVersion || id !== runID) return;
+        appliedVersion = request; run = next; error = ''; loading = false; resolve('load:run');
+      } catch (caught) {
+        if (!active || request <= appliedVersion || id !== runID) return;
+        appliedVersion = request; loading = false;
+        if (run) notify({ tone: 'error', text: 'The run could not be updated. Try again or check the Logs page.', key: 'load:run' });
+        else error = caught instanceof Error ? caught.message : String(caught);
+      }
+    });
   }
 
-  async function refresh() {
-    const request = ++version;
-    const id = runID;
-    try {
-      const next = await getRoutedRun(id, fetcher);
-      if (!active || request <= appliedVersion || id !== runID) return;
-      appliedVersion = request; run = next; error = ''; loading = false; resolve('load:run');
-    } catch (caught) {
-      if (!active || request <= appliedVersion || id !== runID) return;
-      appliedVersion = request; loading = false;
-      notify({ tone: 'error', text: 'The run could not be updated. Try again or check the Logs page.', key: 'load:run' });
-    }
+  function refresh(polling = false): Promise<void> {
+    return loads.run(async () => {
+      const request = ++version;
+      const id = runID;
+      try {
+        const next = await getRoutedRun(id, fetcher);
+        if (!active || request <= appliedVersion || id !== runID) return;
+        appliedVersion = request; run = next; error = ''; loading = false; resolve('load:run');
+      } catch (caught) {
+        if (!active || request <= appliedVersion || id !== runID) return;
+        appliedVersion = request; loading = false;
+        notify({ tone: 'error', text: 'The run could not be updated. Try again or check the Logs page.', key: 'load:run' });
+      }
+    }, polling);
   }
 
   async function loadSources() {
@@ -150,12 +156,12 @@
     const hash = () => readRoute();
     window.addEventListener('hashchange', hash);
     wideScreen?.addEventListener('change', widthChanged);
-    const timer = poll ? window.setInterval(refresh, 1_500) : undefined;
+    const timer = poll ? window.setInterval(() => refresh(true), 1_500) : undefined;
     const sourceTimer = poll ? window.setInterval(() => { if (sourcesAsked) void loadSources(); }, 6_000) : undefined;
     return () => { active = false; if (sourceTimer !== undefined) window.clearInterval(sourceTimer); window.removeEventListener('hashchange', hash); wideScreen?.removeEventListener('change', widthChanged); if (timer !== undefined) window.clearInterval(timer); };
   });
 
-  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; readRoute(); void load(); }
+  $: if (fetcher !== activeFetcher) { activeFetcher = fetcher; loads.reset(); readRoute(); void load(); }
   $: if (run) void moveFocusOnFinish(isTime(run.finished));
   $: steps = (run?.steps ?? []) as HistoryStep[];
   $: if (!sourcesAsked && hasForeignSteps(steps)) { sourcesAsked = true; void loadSources(); }

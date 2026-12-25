@@ -8,13 +8,14 @@
 const assert = require('node:assert/strict');
 const {writeFile} = require('node:fs/promises');
 const path = require('node:path');
+const {limit} = require('./e2e-time.cjs');
 
 const STEP = '1a-check.md';
 const BIG = 200000; // rows of one full load
 const ENDLESS = 'with recursive r(n) as (select 1 union all select n + 1 from r) select count(*) from r';
 const QUERY_MS = 15000; // the time limit of the operator's queries
 const MEMORY_BYTES = 300e6;
-const TIMEOUT_MS = 60000;
+const TIMEOUT_MS = limit(60000);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // ---- Rows made by the test ----------------------------------------------------
@@ -100,8 +101,8 @@ async function logsPage(t, width, options = {}) {
 
 const state = page => page.evaluate(() => JSON.parse(JSON.stringify(logsDB.state)));
 const one = (page, sql, owner = 'sql') => page.evaluate(([text, by]) => logsDB.query(text, {owner: by}).then(answer => answer.rows[0][0]), [sql, owner]);
-// Waits until a load after the given one has ended.
-const settled = (page, after = 0) => page.waitForFunction(before => logsDB.state.load > before && !logsDB.state.loading, after, {timeout: TIMEOUT_MS});
+// Waits until a load after the given one has ended and its scope filter is ready.
+const settled = (page, after = 0) => page.waitForFunction(before => logsDB.state.load > before && !logsDB.state.loading && document.querySelector('[data-log-page][data-scope-loaded="true"]'), after, {timeout: TIMEOUT_MS});
 const loads = page => page.evaluate(() => logsDB.state.load);
 const sample = page => one(page, 'select group_concat(id || ref) from (select id, ref from logs where id % 5000 = 0 order by id)');
 
@@ -127,7 +128,7 @@ async function addresses(t, width, run) {
   await page.waitForFunction(() => /^40 rows · loaded 0\.0 MB$/.test(document.querySelector('#logs-summary').textContent));
   assert.equal(await page.getByRole('link', {name: 'Logs', exact: true}).getAttribute('aria-current'), 'page');
   assert.equal(await page.locator('header').first().getByText('Logs', {exact: true}).innerText(), 'Logs');
-  await page.waitForFunction(() => logsDB.state.shown === 40, undefined, {timeout: 5000}); // filtered to the run
+  await page.waitForFunction(() => logsDB.state.shown === 40, undefined, {timeout: limit(5000)}); // filtered to the run
   await t.sideways(page);
   await page.goBack();
   await page.getByRole('heading', {name: run.id}).waitFor();
@@ -147,15 +148,15 @@ async function addresses(t, width, run) {
   await page.getByRole('heading', {name: STEP, exact: true}).waitFor();
   await page.goForward();
   await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
-  await sleep(300);
+  await page.waitForFunction(() => document.querySelector('[data-log-page][data-route="logs-step"]')?.dataset.scopeLoaded === 'true');
   await page.getByRole('link', {name: 'Logs', exact: true}).click();
-  // The page adds its range to the bare address at once.
-  await page.waitForFunction(() => /^#logs(\?|$)/.test(location.hash));
+  await page.waitForFunction(() => document.querySelector('[data-log-page][data-route="logs"]')?.dataset.scopeLoaded === 'true');
+  assert.equal(await page.evaluate(() => location.hash), '#logs', 'the step range published an incomplete address');
   await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
-  await page.getByRole('link', {name: 'Logs', exact: true}).click();
-  await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
-  await sleep(300);
+  await page.goBack();
+  await page.waitForFunction(() => document.querySelector('[data-log-page][data-route="logs"]')?.dataset.scopeLoaded === 'true');
+  assert.equal(await page.evaluate(() => location.hash), '#logs', 'Back did not restore the plain Logs address');
   assert.equal(page.seen.ranges.length, requests, 'coming back loaded the range again');
   assert.equal((await state(page)).rows, 40);
   // A bare #logs in a new tab loads the last 24 hours from both D13 sources.
@@ -166,7 +167,7 @@ async function addresses(t, width, run) {
   assert.ok(fresh.seen.ranges.length, 'the bare address made no range request; requests: ' + fresh.seen.all.join(', ') + '; failed: ' + fresh.seen.failed.join(', ') + '; banner: ' + await fresh.locator('[data-area=banner]').innerText());
   const day = fresh.seen.ranges.at(-1).searchParams;
   const dayEnd = day.get('to') ? Date.parse(day.get('to')) : Date.now();
-  assert.ok(Math.abs(dayEnd - Date.parse(day.get('from')) - 24 * 3600 * 1000) < 5000, 'the default range is not the last 24 hours');
+  assert.ok(Math.abs(dayEnd - Date.parse(day.get('from')) - 24 * 3600 * 1000) < limit(5000), 'the default range is not the last 24 hours');
   assert.deepEqual([day.get('app'), day.getAll('step'), day.get('steps')], ['1', [], 'all']);
   await fresh.getByText(/^0 rows · loaded/).waitFor();
   await t.sideways(fresh);
@@ -222,7 +223,7 @@ async function endless(t, page, run, big) {
     return {stopped: await stopped, waited: await waiting, added: await loading};
   }, [ENDLESS, run.id + '/' + STEP]);
   assert.equal(result.stopped.kind, 'time', JSON.stringify(result.stopped));
-  assert.ok(result.stopped.ms >= QUERY_MS && result.stopped.ms < QUERY_MS + 3000, 'stopped after ' + Math.round(result.stopped.ms) + ' ms');
+  assert.ok(result.stopped.ms >= QUERY_MS && result.stopped.ms < QUERY_MS + limit(3000), 'stopped after ' + Math.round(result.stopped.ms) + ' ms');
   assert.match(result.stopped.message, /15 seconds/);
   assert.equal(result.waited, big.partRows, 'the call that waited did not run on the same rows');
   assert.equal(result.added.rows, big.sessionRows);
@@ -279,7 +280,7 @@ async function replaced(t, page, run, big) {
     return {stopped: await stopped, ms: performance.now() - started, next};
   }, [ENDLESS, {...range, to: range.to - 2000}]);
   assert.equal(query.stopped, 'replaced');
-  assert.ok(query.ms < 5000, 'the query ran on for ' + Math.round(query.ms) + ' ms');
+  assert.ok(query.ms < limit(5000), 'the query ran on for ' + Math.round(query.ms) + ' ms');
   assert.equal(query.next.rows, big.smallRows);
   assert.equal(await one(page, 'select count(*) from logs'), big.smallRows);
 }
@@ -355,7 +356,7 @@ async function contract(t, page, run) {
   assert.equal(answers.csv, 'formula,id,quoted\r\n\'=1+1,1,"a ""b"""\r\n\'=1+1,2,"a ""b"""\r\n\'=1+1,3,"a ""b"""\r\n');
   assert.deepEqual(answers.jsonl, {rows: 3, complete: true, text: '{"id":1}\n{"id":2}\n{"id":3}\n'});
   assert.equal(answers.stop, 'stopped');
-  assert.ok(answers.stopMs < 3000, 'Stop took ' + Math.round(answers.stopMs) + ' ms');
+  assert.ok(answers.stopMs < limit(3000), 'Stop took ' + Math.round(answers.stopMs) + ' ms');
   assert.deepEqual([answers.after, answers.shownAfter], [1000, answers.count], 'the rows or the view are not back after Stop');
   // A session added by the frame, and what a part gets from the frame.
   const big = {times: {started: Date.parse(run.started), finished: Date.parse(run.started) + 3600 * 1000}};

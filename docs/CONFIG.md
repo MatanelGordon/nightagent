@@ -11,7 +11,7 @@ Every YAML key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`. For example,
 
 The Settings page groups related values and shows an "i" when a setting needs an explanation. **Save settings** saves the changes in all sections.
 
-The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. On the Settings page, **Schedule** shows **Runs on** as seven weekday buttons, Sunday first, with the quick choices Every day, Sun-Thu, Weekdays and Weekend, and shows **Start**, **Stop after** and the budget **Cutoff** as time inputs, so a phone opens its own time picker (the display follows the device's 12 or 24-hour setting, the saved value is always `HH:MM`). **Stop after** and **Cutoff** may be cleared, which means none is set. After **Stop after** the page shows a **+1** when the stop is on the day after the start, with the length of the window. The values are saved as before: `days` is a list of English weekday names, and `stop_after` is plain `HH:MM`. With no day picked, there is no nightly run. Run now starts immediately and uses the next occurrence of each configured cutoff time. Run immediately from History has no cutoff. Running processes keep the configuration they started with.
+The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. On the Settings page, **Schedule** shows **Runs on** as seven weekday buttons, Sunday first, with the quick choices Every day, Sun-Thu, Weekdays and Weekend, and shows **Start**, **Stop after** and the budget **Cutoff** as time inputs, so a phone opens its own time picker (the display follows the device's 12 or 24-hour setting, the saved value is always `HH:MM`). **Stop after** and **Cutoff** may be cleared, which means none is set. After **Stop after** the page shows a **+1** when the stop is on the day after the start, with the length of the window. The values are saved as before: `days` is a list of English weekday names, and `stop_after` is plain `HH:MM`. With no day picked, there is no nightly run. Settings › Schedule also has Run now, which starts the saved schedule immediately and uses the next occurrence of each configured cutoff time. Run immediately from History has no cutoff. Running processes keep the configuration they started with.
 
 ## Sources
 
@@ -45,7 +45,7 @@ IDs begin with a lowercase letter, contain only lowercase letters, digits and hy
 | `read_only` | `false` | Never change its prompts. Answers are still copied to `outputs` unless that is empty. |
 | `timeout` | `30s` | Limit for one source operation, from 5 seconds to 5 minutes. |
 
-The entry `default` takes only `name`, `enabled`, `priority` and `timeout`. Its name is **Share** unless you set another.
+The entry `default` takes only `name`, `enabled`, `priority` and `timeout`. Its name is **Inbox** unless you set another.
 
 The `folder` kind adds:
 
@@ -84,6 +84,8 @@ Settings tests a connection before it saves it. What you write into the file by 
 
 The optional top-level `models` list adds OpenAI-compatible endpoints. Manage them in **Settings › LLM models**, whose app address is `#settings/models`. Each model can be used for any combination of **Report generation**, **Logs inquiry**, **Settings assistant** and **MCP assistant**, or for none. One use belongs to at most one model. Assigning it to another model moves only that use, names the model it moved from and leaves every other use where it was.
 
+Switch to **Canvas** to see models and their uses together. Drawing or removing an arrow saves that assignment at once.
+
 ```yaml
 models:
   - id: night-qwen
@@ -106,7 +108,7 @@ IDs follow the same rule as source IDs: a lowercase letter, then lowercase lette
 | Key | Default | Effect |
 | --- | --- | --- |
 | `name` | The model ID | Display name. |
-| `url` | required | HTTP or HTTPS server root, with or without `/v1`. |
+| `url` | required | HTTP or HTTPS server root, with or without `/v1`. Put credentials in `token`, not here. |
 | `model` | required | Model ID sent in requests. |
 | `token` | empty | Bearer token. Settings masks it. |
 | `context_window` | `64000` | Total tokens available to one request. |
@@ -123,7 +125,7 @@ The built-in model has the ID `default`. Its endpoint and limits remain under `r
 
 An optional entry for `default` may contain only `id`, `name` and `uses`. When it has no `uses`, the built-in model takes every use that no other model names. `uses: []` assigns it none. This is the compatibility rule: a settings file with the old `report.*` fields and no `models` list keeps using that endpoint for Report generation, Logs inquiry and the Settings assistant without edits. When Settings moves a use away from that implicit default, it saves the remaining uses so removing the new model does not silently assign the use back.
 
-Settings tests a new or changed URL, model ID or token before saving it. Limits and uses can change without another connection test. A token from the environment can go only to a URL that is unchanged or also set by the environment.
+Settings tests a new or changed URL, model ID or token before saving it. Limits and uses can change without another connection test. Changing to a non-empty URL requires the token again or an explicit empty token; clearing the URL keeps the saved token but sends nothing. A token from the environment can go only to an unchanged or environment-set URL. Settings refuses any user information inside a URL. An older configuration with it still starts and uses it, but API answers show the fixed form `https://…@host`; startup and `doctor` tell you to move the credential to the model's token field.
 
 ## Choose a harness
 
@@ -215,7 +217,7 @@ Earlier releases kept these settings under `claude`. `claude.command`, `NIGHTAGE
 
 ## Writing prompts
 
-Markdown files in `folders.inbox` are waiting files. Scheduling a file copies its exact bytes into the durable queue under `results/.queue`; editing or deleting the waiting file afterwards does not change that queued copy. A start takes the whole queue into one run. The Prompts page and queue API can upload text, schedule a waiting file, schedule a kept history copy, or import the runnable waiting files. From History, **Run again** offers **Run immediately**, **Next nightly run** and **Keep it waiting**. Run immediately starts the kept copies in a separate run without changing the queue or next nightly run; it waits behind an unfinished run and starts by itself when that run ends.
+Markdown files in `folders.inbox` are waiting files. Scheduling a file copies its exact bytes into the durable queue under `results/.queue`; editing or deleting the waiting file afterwards does not change that queued copy. A start takes the whole queue into one run. On **Prompts › Add a prompt**, **From this device** schedules or runs the chosen text without first saving it in the Inbox; **Keep it waiting** saves it there. **From a share or bucket** searches the waiting files of every added source that is on. The queue API can likewise upload text, schedule a waiting file, schedule a kept history copy, or import the runnable waiting files. **Run immediately**, for a new file or a kept history prompt, starts only that prompt in a separate run without changing the queue or next nightly run; it waits behind an unfinished run and starts by itself when that run ends.
 
 Two settings control the compatibility and join behavior:
 
@@ -226,7 +228,7 @@ Two settings control the compatibility and join behavior:
 
 In `{answers}`, each parent gets a section that names its chain and prompt, in the order of the parents. A missing answer is marked as missing. An answer longer than 16 KiB, or a note that would pass 64 KiB, is cut, and the cut answer links to its saved result.
 
-`folders.schedule_by_name` deliberately defaults to true when an existing configuration lacks it, so an upgrade never silently stops running the inbox. The shipped example configurations set it to false for fresh installs. Turn it off once you schedule waiting files on the Prompts page or through the API. Changing it in Settings applies at the next start without a restart. The environment names are `NIGHTAGENT_FOLDERS_SCHEDULE_BY_NAME` and `NIGHTAGENT_HARNESS_JOIN_NOTE`.
+`folders.schedule_by_name` deliberately defaults to true when an existing configuration lacks it, so an upgrade never silently stops running the inbox. The shipped example configurations set it to false for fresh installs. Turn it off once you schedule waiting files on the Prompts page or through the API. Its control is under Settings › Schedule, and changes apply at the next start without a restart. The environment names are `NIGHTAGENT_FOLDERS_SCHEDULE_BY_NAME` and `NIGHTAGENT_HARNESS_JOIN_NOTE`.
 
 When scheduling by name is on, the default name layout is `<step>[chain][-slug].md`. For example, `1a-review.md` and `2a-test.md` run sequentially, while `1b-docs.md` runs in its own chain. Files such as `notes.md` are listed as ignored. A duplicate numeric position in a chain blocks the run. Number exchanges preserve file content, slug, and chain suffix. When scheduling by name is off, any safe name ending in `.md` may wait in the inbox. `folders.snapshot` applies only to sources that schedule by name. Share folders should be on a filesystem that supports advisory locking, atomic rename, hard links (for putting a prompt back), and file synchronization.
 
@@ -433,7 +435,7 @@ The harness starts with the service's environment and three more variables: `NIG
 
 A saved session gets the text of `harness.continue_prompt` as its `{prompt}`. A missing session triggers a fresh attempt. NightAgent knows the messages of the four harnesses, and `budget.lost_session_pattern` adds yours.
 
-The summarizer JSON schema uses `title`, `tldr`, `decisions` with `what` and `why`, `needs_attention`, `left_undone`, and `notes`. Every model prompt starts with a block written by NightAgent that gives the authoritative step status, attempts and waits. The session labels stderr and output from earlier attempts as context. For a done step, NightAgent removes a `needs_attention` entry only when it repeats a stderr line; approvals and human checks remain.
+The summarizer JSON schema uses `title`, `tldr`, `decisions` with `what` and `why`, `needs_attention`, `left_undone`, and `notes`. Every model prompt starts with a block written by NightAgent that gives the authoritative step status, attempts and waits. The session labels stderr and output from earlier attempts as context. For a done step, NightAgent removes a title or `needs_attention` entry only when it repeats a recognized non-actionable harness diagnostic, such as a bracketed harness tag or a line beginning with `warning` or `deprecated`. Approvals and required human checks remain, including when they repeat stderr word for word.
 
 The Go HTML template receives run metadata, step state, a timeline, the validated summary, and report links. The report headline comes from the saved step status, not from the model. Its `duration` function formats a Go duration as the site does, such as `4.8 s` or `1 min 12 s`; older templates that do not call the function still work. HTML is escaped by Go's template package. Template edits influence new or regenerated reports.
 

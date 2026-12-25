@@ -1,4 +1,4 @@
-import { apiURL } from '../../lib/api';
+import { requestResponse } from '../../lib/api';
 import type { Fetcher, LogFilter, LogRange, LogSources, RawResult, TimeValue } from './types';
 
 const BLOCK_BYTES = 1024 * 1024;
@@ -92,9 +92,10 @@ export async function rawPart(
   input: { ref: string; view: string; offset: number; length: number }, signal?: AbortSignal,
   options: { fetcher?: Fetcher; baseURI?: string } = {}
 ): Promise<RawResult> {
-  const fetcher = options.fetcher || fetch;
   const query = new URLSearchParams({ ref: input.ref, view: input.view, offset: String(input.offset), length: String(input.length) });
-  const response = await fetcher(apiURL(`logs/raw?${query}`, options.baseURI), { signal, cache: 'no-store' });
+  const response = await requestResponse(`logs/raw?${query}`, {
+    fetcher: options.fetcher, baseURI: options.baseURI, signal, cache: 'no-store'
+  });
   const answer = await response.json().catch(() => null) as Partial<RawResult> & { error?: string } | null;
   const failed = (message: string, short: string) => Object.assign(new Error(message), { status: response.status, short });
   if (response.status === 404) throw failed('The file of this row has been removed.', '404');

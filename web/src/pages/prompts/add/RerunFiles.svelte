@@ -1,5 +1,6 @@
 <script lang="ts">
   import { apiURL } from '../../../lib/api';
+  import { resolveLoadsOnDestroy } from '../../../lib/notices';
   import { sourceLabel } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
   import { bytes } from '../history/format';
@@ -13,6 +14,7 @@
   export let sources: Source[] = [];
   export let stepSources: Record<string, StepSource> | null = null;
   export let onedit: (content: string) => void = () => undefined;
+  const pageActive = resolveLoadsOnDestroy();
 
   let loadedFor = '';
   let details: Record<string, HistoryDetail> = {};
@@ -30,10 +32,10 @@
     await Promise.all(steps.map(async (step) => {
       try {
         const detail = await readHistory({ run, step });
-        if (loadedFor === signature) details = { ...details, [step]: detail };
+        if (pageActive() && loadedFor === signature) details = { ...details, [step]: detail };
       } catch (caught) {
         const problem = await historyProblem(caught);
-        if (loadedFor === signature) problems = { ...problems, [step]: problem.message };
+        if (pageActive() && loadedFor === signature) problems = { ...problems, [step]: problem.message };
       }
     }));
   }

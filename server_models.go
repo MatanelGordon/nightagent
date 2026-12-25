@@ -107,7 +107,7 @@ func modelItem(s *settings, model modelConfig) modelAPIItem {
 		uses = []string{}
 	}
 	fields := map[string]any{
-		"url": model.URL, "model": model.Model, "token": model.Token,
+		"url": publicModelURL(model.URL), "model": model.Model, "token": model.Token,
 		"context_window": model.ContextWindow, "reserved_output": model.ReservedOutput,
 		"reasoning_effort": model.ReasoningEffort, "temperature": model.Temperature,
 		"request_timeout": model.RequestTimeout.String(), "chars_per_token": model.CharsPerToken,
@@ -220,23 +220,32 @@ func modelCredentialsAllowed(saved, draft *settings, input modelAPIInput) error 
 		return nil
 	}
 	old, existed := saved.modelNamed(input.ID)
-	urlChanged := !existed || old.URL != model.URL
-	masked := modelInputIsMask(input, "token")
-	if urlChanged && masked && old.Token != "" {
-		return credentialsRequired("Enter the token again before changing where it is sent.")
-	}
-	variable := draft.modelEnv[input.ID+".token"]
-	if variable != "" && model.Token != "" && urlChanged && draft.modelEnv[input.ID+".url"] == "" {
-		return credentialsRequired(fmt.Sprintf("The secret in %s goes only to a URL from the environment. Set %s too.", variable, modelEnvironmentName(input.ID, "url")))
-	}
-	return nil
+	return connectionCredentialsAllowed(old.URL, old.Token, model.URL, model.Token, !existed || modelInputRetainsSecret(input, "token"),
+		draft.modelEnv[input.ID+".token"], draft.modelEnv[input.ID+".url"], modelEnvironmentName(input.ID, "url"))
 }
 
-func modelInputIsMask(input modelAPIInput, key string) bool {
+func modelInputRetainsSecret(input modelAPIInput, key string) bool {
 	raw, ok := input.Fields[key]
 	if !ok {
-		return false
+		return true
 	}
 	var value string
 	return json.Unmarshal(raw, &value) == nil && value == maskedSecret
+}
+
+func connectionCredentialsAllowed(oldURL, oldSecret, newURL, newSecret string, retained bool, secretVariable, urlVariable, fallbackURLVariable string) error {
+	if oldURL == newURL {
+		return nil
+	}
+	if retained && oldSecret != "" {
+		return credentialsRequired("Enter the token again before changing where it is sent.")
+	}
+	if secretVariable != "" && newSecret != "" && urlVariable == "" {
+		urlName := fallbackURLVariable
+		if strings.HasSuffix(secretVariable, "_TOKEN") {
+			urlName = strings.TrimSuffix(secretVariable, "_TOKEN") + "_URL"
+		}
+		return credentialsRequired(fmt.Sprintf("The secret in %s goes only to a URL from the environment. Set %s too.", secretVariable, urlName))
+	}
+	return nil
 }

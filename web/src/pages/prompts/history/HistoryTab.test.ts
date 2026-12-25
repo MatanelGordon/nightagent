@@ -243,6 +243,44 @@ describe('HistoryTab', () => {
     });
   });
 
+  it('retries the refused prompt and every prompt after it across later conflicts', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const third = { ...kept[1], step: '3a-verify.md', title: 'Verify the result' };
+    const chosen = [kept[0], kept[1], third];
+    let posts = 0;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/api/history') && (!init?.method || init.method === 'GET')) return json(list(chosen, ''));
+      posts += 1;
+      const request = JSON.parse(String(init?.body)) as { items: Array<{ run: string; step: string; name?: string }> };
+      if (posts === 1) return json({
+        items: [{ run: chosen[0].run, step: chosen[0].step, name: chosen[0].step, source: '', renamed: false, edited: false }],
+        failed: { index: 1, run: chosen[1].run, step: chosen[1].step, code: 'name_taken', error: `${chosen[1].step} is already waiting.`, fields: {} }
+      });
+      if (posts === 2) {
+        expect(request.items.map(({ step }) => step)).toEqual([chosen[1].step, chosen[2].step]);
+        return json({
+          items: [{ run: chosen[1].run, step: chosen[1].step, name: '2b-follow-up.md', source: '', renamed: true, edited: false }],
+          failed: { index: 1, run: chosen[2].run, step: chosen[2].step, code: 'name_taken', error: `${chosen[2].step} is already waiting.`, fields: {} }
+        });
+      }
+      expect(request.items.map(({ step }) => step)).toEqual([chosen[2].step]);
+      return json({ items: [{ run: chosen[2].run, step: chosen[2].step, name: '3b-verify.md', source: '', renamed: true, edited: false }], failed: null });
+    });
+    render(HistoryTab);
+    for (const item of chosen) {
+      await user.click(await screen.findByRole('checkbox', { name: `Select ${item.step} from ${item.run}` }));
+    }
+
+    await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('1 of 3 put back');
+    await user.click(screen.getByRole('button', { name: 'Add as a new chain' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('1 of 2 put back');
+    await user.click(screen.getByRole('button', { name: 'Add as a new chain' }));
+
+    await waitFor(() => expect(posts).toBe(3));
+  });
+
   it('explains a retained route whose copy was removed and does not schedule it', async () => {
     const onschedule = vi.fn();
     vi.mocked(fetch).mockImplementation(async (input) => new URL(String(input)).pathname.endsWith('/api/history')

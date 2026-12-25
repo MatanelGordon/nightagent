@@ -302,8 +302,8 @@ func (e *engine) planRerun(args planArgs) (*plannedChange, error) {
 		when = "after run " + owner.ID
 	}
 	change := &plannedChange{steps: []string{fmt.Sprintf("Start a new run %s with %s of run %s: %s. The old answers stay.", when, plural(len(names), "prompt", "prompts"), r.ID, strings.Join(names, ", "))}}
-	change.do = func(context.Context) (map[string]any, error) {
-		body, err := e.startHistoryRun(input, func(items []prompt) error {
+	change.do = func(ctx context.Context) (map[string]any, error) {
+		body, err := e.startDirectRun(ctx, input, func(items []prompt) error {
 			for _, item := range items {
 				if item.RerunOf == nil || digests[item.RerunOf.Step] != digest(item.Raw) {
 					return errPlanChanged("a kept prompt changed")

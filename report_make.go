@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -266,18 +267,120 @@ func attentionText(text string) string {
 	return strings.ToLower(strings.Join(strings.Fields(text), " "))
 }
 
-// reportSummary removes only attention text that repeats harness stderr from a
-// done step. Other follow-up, including approvals and human checks, stays.
+func suppressibleHarnessTitle(text string) bool {
+	text = strings.TrimSpace(text)
+	lower := strings.ToLower(text)
+	if strings.Contains(lower, "approv") || strings.Contains(lower, "human check") || strings.Contains(lower, "human review") {
+		return false
+	}
+	if strings.HasPrefix(lower, "[") {
+		if end := strings.IndexByte(lower, ']'); end > 1 && !strings.ContainsAny(lower[1:end], " \t") {
+			return true
+		}
+	}
+	for _, prefix := range []string{"warning", "deprecated"} {
+		if lower == prefix {
+			return true
+		}
+		if !strings.HasPrefix(lower, prefix) {
+			continue
+		}
+		for _, next := range lower[len(prefix):] {
+			return strings.ContainsRune(":-–— ", next)
+		}
+	}
+	return false
+}
+
+func suppressibleHarnessDiagnostic(text string) bool {
+	text = strings.TrimSpace(text)
+	lower := strings.ToLower(text)
+	if strings.HasPrefix(lower, "npm warn deprecated") || strings.HasPrefix(lower, "deprecationwarning") || strings.HasPrefix(lower, "deprecated:") {
+		return true
+	}
+	if !strings.HasPrefix(text, "[") {
+		return false
+	}
+	end := strings.IndexByte(text, ']')
+	if end < 3 || strings.ContainsAny(text[1:end], " \t") {
+		return false
+	}
+	name, code, found := strings.Cut(text[1:end], ":")
+	if !found || name == "" || code == "" {
+		return false
+	}
+	rest := strings.TrimSpace(text[end+1:])
+	return rest == "" || json.Valid([]byte(rest))
+}
+
+func knownHarnessDiagnostic(text string) bool {
+	if suppressibleHarnessDiagnostic(text) {
+		return true
+	}
+	trimmed := strings.TrimSpace(text)
+	lower := strings.ToLower(trimmed)
+	if !strings.HasPrefix(lower, "warning") {
+		return false
+	}
+	rest := trimmed[len("warning"):]
+	if rest == "" {
+		return true
+	}
+	clean := strings.TrimLeft(rest, ":-–— \t")
+	if clean == rest {
+		return false
+	}
+	return suppressibleHarnessDiagnostic(clean)
+}
+
+func diagnosticReportTitle(text string) (string, bool) {
+	lower := strings.ToLower(strings.TrimSpace(text))
+	for _, prefix := range []string{"model error", "needs review"} {
+		if lower == prefix || strings.HasPrefix(lower, prefix+":") || strings.HasPrefix(lower, prefix+" -") {
+			return attentionText(strings.TrimLeft(strings.TrimSpace(text[len(prefix):]), ":-–— ")), true
+		}
+	}
+	return attentionText(text), false
+}
+
+// reportSummary removes only recognized, non-actionable harness diagnostics
+// from a done step. Other follow-up, including approvals and human checks, stays.
 func reportSummary(status string, data summary, warnings []string) summary {
 	if status != "done" || len(warnings) == 0 {
 		return data
 	}
 	fromStderr := make(map[string]bool, len(warnings))
+	fromTitle := make(map[string]bool, len(warnings))
+	allStderr := make(map[string]bool, len(warnings))
 	for _, warning := range warnings {
-		fromStderr[attentionText(warning)] = true
+		key := attentionText(warning)
+		allStderr[key] = true
+		if knownHarnessDiagnostic(warning) {
+			fromStderr[key] = true
+		}
+		if suppressibleHarnessTitle(warning) {
+			fromTitle[key] = true
+		}
 	}
-	title := attentionText(data.Title)
-	if fromStderr[title] {
+	title, diagnostic := diagnosticReportTitle(data.Title)
+	if fromTitle[title] || diagnostic && allStderr[title] {
+		if allStderr[title] && !fromStderr[title] {
+			found := false
+			for _, item := range data.NeedsAttention {
+				if attentionText(item) == title {
+					found = true
+					break
+				}
+			}
+			if !found {
+				for _, warning := range warnings {
+					if attentionText(warning) == title {
+						data.NeedsAttention = append(data.NeedsAttention, warning)
+						break
+					}
+				}
+			}
+		}
 		data.Title = "Completed work"
 	}
 	kept := make([]string, 0, len(data.NeedsAttention))
@@ -315,7 +418,7 @@ a{border:1px solid #2b3055;border-radius:6px;padding:7px 11px;color:#9b9fff;font
 <body>
 <main>
 <header><p>NightAgent · Night overview</p><h1>{{.ID}}</h1></header>
-{{range .Steps}}<article><div><strong>{{.Slug}}</strong><small>Chain {{.Chain}} · {{.Attempts}} {{if eq .Attempts 1}}attempt{{else}}attempts{{end}} · {{.Waits}} {{if eq .Waits 1}}budget wait{{else}}budget waits{{end}}{{if not .Finished.IsZero}} · {{duration (.Finished.Sub .Started)}}{{end}}</small></div>
+{{range .Steps}}<article><div><strong>{{.Slug}}</strong><small>Chain {{.Chain}} · {{.Attempts}} {{if eq .Attempts 1}}attempt{{else}}attempts{{end}} · {{.Waits}} {{if eq .Waits 1}}budget wait{{else}}budget waits{{end}}{{if and (not .Started.IsZero) (not .Finished.IsZero)}} · {{duration (.Finished.Sub .Started)}}{{end}}</small></div>
 <nav aria-label="{{.Slug}}"><span class="state {{.Status}}">{{label .Status}}</span>{{if eq .Report "ready"}}<a href="{{reportName .Name}}">Report</a>{{end}}{{if .Page}}<a href="../../pages/{{$.ID}}/{{reportName .Name}}">Page</a>{{end}}{{if eq .Status "done"}}<a href="../../results/{{$.ID}}/{{rawName .Name}}">Raw output</a>{{end}}</nav></article>
 {{end}}</main>
 </body>

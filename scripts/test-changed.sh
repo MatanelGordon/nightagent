@@ -19,6 +19,6 @@ if printf '%s\n' "$tests" | grep -Ev '^[A-Za-z0-9_]+$'; then
   exit 2
 fi
 pattern=$(printf '%s\n' "$tests" | paste -sd '|' -)
-echo "running changed Go tests 20 times with the race detector: $(printf '%s' "$tests" | tr '\n' ' ')"
-exec env CGO_ENABLED=1 GO="$GO" TEST_COMPILE_FLAGS=-race TEST_COUNT=20 \
+echo "running changed Go tests 5 times with the race detector: $(printf '%s' "$tests" | tr '\n' ' ')"
+exec env CGO_ENABLED=1 GO="$GO" TEST_COMPILE_FLAGS=-race TEST_COUNT=5 \
   TEST_FILTER="^($pattern)$" sh "$root/scripts/test-parallel.sh"

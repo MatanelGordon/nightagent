@@ -5,6 +5,7 @@
 
 const assert = require('node:assert/strict');
 const {BIG, JUMPS, CAP_PX, MINUTE, HOUR, sleep, partsOf, wall, short, many, stateLine, body, logsPage, streamed, countBytes, bytesRead, state, loads, settled, lastRange, viewport, drawn, listed} = require('./logs-list-flows-common.cjs');
+const {limit} = require('./e2e-time.cjs');
 
 const LIST_BUFFER = 30;
 const MAX_PAGE_CALLS_PER_JUMP = 2;
@@ -29,8 +30,33 @@ async function rangeFlow(t, width, run) {
   const displayZone = await page.getByRole('combobox', {name: 'Time zone'}).inputValue();
   assert.equal(await page.locator('[data-area=range]').getByText(displayZone, {exact: true}).count() > 0, true);
   await page.keyboard.press('Escape');
-  // Last hour: the size first, then the rows, because they are few.
+  // An open Custom range keeps its own address through reload and Back.
   let before = await loads(page);
+  await preset.selectOption('custom');
+  await from.fill(wall(Date.now() - 2 * HOUR));
+  await to.fill('');
+  await page.waitForFunction(load => {
+    const params = new URLSearchParams(location.hash.split('?')[1]);
+    return params.get('range') === 'custom' && params.has('from') && !params.has('to') &&
+      logsDB.state.load > load && logsDB.state.range?.to == null && !logsDB.state.loading;
+  }, before);
+  const openAddress = await page.evaluate(() => location.hash);
+  const openParams = new URLSearchParams(openAddress.split('?')[1]);
+  assert.equal(openParams.get('range'), 'custom');
+  assert.ok(openParams.get('from'));
+  assert.equal(openParams.has('to'), false, 'the open end was frozen in the address');
+  assert.equal(await page.getByRole('button', {name: 'Follow'}).isEnabled(), true);
+  await page.reload();
+  await settled(page);
+  assert.equal(await page.evaluate(() => location.hash), openAddress, 'reload changed the open Custom address');
+  assert.equal(lastRange(page).has('to'), false, 'reload gave the open range an end');
+  await page.getByRole('link', {name: 'Runs', exact: true}).click();
+  await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
+  await page.goBack();
+  await page.waitForFunction(address => location.hash === address && document.querySelector('[data-log-page]')?.dataset.scopeLoaded === 'true', openAddress);
+  assert.equal(await page.getByRole('button', {name: 'Follow'}).isEnabled(), true);
+  // Last hour: the size first, then the rows, because they are few.
+  before = await loads(page);
   const sizes = page.seen.sizes.length;
   await preset.selectOption('hour');
   await settled(page, before);
@@ -56,18 +82,22 @@ async function rangeFlow(t, width, run) {
   await from.fill(wall(Date.now() + 2 * HOUR));
   await to.fill(wall(Date.now() + 3 * HOUR));
   await page.getByText('This range is in the future.').waitFor();
-  await sleep(1200);
   assert.equal(requests(), count, 'a wrong range was asked for');
   // A large range: the page asks before it loads.
   page.serve('size', () => ({bytes: 325058560, rows: 180400, sources: [{source: 'app', bytes: 91000, rows: 412}]}));
   const start = Date.now() - 5 * HOUR;
+  const rangesBeforeLarge = page.seen.ranges.length;
   await from.fill(wall(start));
   await to.fill(wall(start + 3 * HOUR));
   await page.getByText('About 180,000 rows, 310 MB to read on the server.').waitFor();
   assert.equal(await from.getAttribute('aria-invalid'), null);
-  const ranges = page.seen.ranges.length;
-  await sleep(300);
-  assert.equal(page.seen.ranges.length, ranges, 'a large range was loaded without asking');
+  assert.equal(page.seen.ranges.length, rangesBeforeLarge, 'a large range was loaded without asking');
+  assert.equal(requests(), count + 1, 'a wrong range was asked for before the valid size request');
+  const wrong = [...page.seen.ranges, ...page.seen.sizes].filter(url => {
+    const [askedFrom, askedTo] = ['from', 'to'].map(name => Date.parse(url.searchParams.get(name)));
+    return Number.isFinite(askedFrom) && Number.isFinite(askedTo) && (askedFrom >= askedTo || askedFrom > Date.now() || askedTo > Date.now());
+  });
+  assert.deepEqual(wrong, [], 'a request carried one of the wrong ranges');
   before = await loads(page);
   await page.locator('[data-area=banner]').getByRole('button', {name: 'Load', exact: true}).click();
   await settled(page, before);
@@ -89,11 +119,11 @@ async function rangeFlow(t, width, run) {
   assert.equal(await system.getAttribute('aria-disabled'), 'true');
   const requestsBeforeLast = page.seen.ranges.length;
   await system.evaluate(button => button.click());
-  await sleep(100);
-  assert.equal(page.seen.ranges.length, requestsBeforeLast, 'the last source was turned off');
   before = await loads(page);
   await agent.click();
   await settled(page, before);
+  assert.equal(page.seen.ranges.length, requestsBeforeLast + 1, 'clicking the last source sent an extra request');
+  assert.deepEqual([lastRange(page).get('app'), lastRange(page).get('steps')], ['1', 'all'], 'the next load did not keep the last source');
   before = await loads(page);
   await system.click();
   await settled(page, before);
@@ -122,7 +152,7 @@ async function rangeFlow(t, width, run) {
     before = await loads(page);
     const read = await page.evaluate(() => window.bytesRead);
     await preset.selectOption('hour');
-    for (const deadline = Date.now() + 10000; !stream.urls.length; await sleep(20)) assert.ok(Date.now() < deadline, 'the range was not asked for');
+    for (const deadline = Date.now() + limit(10000); !stream.urls.length; await sleep(20)) assert.ok(Date.now() < deadline, 'the range was not asked for');
     await bytesRead(page, read + Buffer.byteLength(state0 + '\n' + rest.slice(0, 8).join('\n') + '\n')); // the eight rows reached the page
     await page.locator('[data-area=range]').getByRole('button', {name: 'Stop'}).click();
     await settled(page, before);

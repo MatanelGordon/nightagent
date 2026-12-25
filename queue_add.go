@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"errors"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"time"
 )
@@ -114,6 +112,9 @@ func (e *engine) addToQueue(ctx context.Context, add queueAddition) (queueAdditi
 	if err != nil {
 		return queueAdditionResult{}, err
 	}
+	for i := range candidates {
+		candidates[i].uploadFiles = add.files
+	}
 	queueSourceRead()
 	for {
 		e.mu.Lock()
@@ -133,63 +134,10 @@ func (e *engine) addToQueue(ctx context.Context, add queueAddition) (queueAdditi
 		if buildErr != nil {
 			return queueAdditionResult{}, buildErr
 		}
-		staged := map[string]string{}
-		for i, entry := range build.entries {
-			candidate := candidates[i]
-			if candidate.files != nil {
-				var manifest *filesManifest
-				staged[entry.ID], manifest, err = queueStageSource(ctx, s, candidate, input.DryRun)
-				if err != nil {
-					removeQueueAPIStages(s, staged)
-					var issue *filesError
-					if errors.As(err, &issue) {
-						return queueAdditionResult{}, invalidFiles(entry.File, entry.Source, err)
-					}
-					return queueAdditionResult{}, queueSourceError(waitingSourceError(ctx, err))
-				}
-				if input.DryRun {
-					delete(staged, entry.ID)
-				}
-				build.entries[i].Files = manifest
-				for j := range build.next.Entries {
-					if build.next.Entries[j].ID == entry.ID {
-						build.next.Entries[j].Files = manifest
-					}
-				}
-				continue
-			}
-			var path string
-			switch {
-			case entry.From == "source":
-				path = filepath.Join(s.folder("inbox"), filesFolder(entry.File))
-			case entry.From == "upload":
-				path = add.files
-			case candidate.historyFiles:
-				path, err = archivedFilesDir(s, entry.RerunOf.Run, entry.RerunOf.Step)
-			}
-			var manifest *filesManifest
-			if err == nil && input.DryRun {
-				if path != "" {
-					manifest, err = filesManifestAt(path, limitsOf(s))
-				}
-			} else if err == nil {
-				staged[entry.ID], manifest, err = queueStageFiles(s, candidate.raw, path, limitsOf(s))
-			}
-			if err == nil && candidate.historyFiles && manifest == nil {
-				err = &filesError{Why: "unreadable", Path: entry.RerunOf.Step}
-			}
-			if err != nil {
-				removeQueueAPIStages(s, staged)
-				return queueAdditionResult{}, invalidFiles(entry.File, entry.Source, err)
-			}
-			build.entries[i].Files = manifest
-			for j := range build.next.Entries {
-				if build.next.Entries[j].ID == entry.ID {
-					build.next.Entries[j].Files = manifest
-				}
-			}
+		staged, stageErr := stageQueueCandidates(ctx, s, candidates, &build, input.DryRun)
+		if stageErr != nil {
+			return queueAdditionResult{}, stageErr
 		}
-		queueFilesStaged()
 		if input.DryRun {
 			removeQueueAPIStages(s, staged)
 			return queueAdditionResult{s: s, base: revision, queue: build.next, entries: build.entries}, nil
@@ -210,13 +158,7 @@ func (e *engine) addToQueue(ctx context.Context, add queueAddition) (queueAdditi
 			}
 			continue
 		}
-		err = waitingSourcesKept(s.folder("inbox"), candidates, build.entries, limitsOf(s))
-		for i := 0; err == nil && i < len(candidates); i++ {
-			err = e.queueSourceKept(candidates[i].files)
-			if err == nil && candidates[i].from == "source" && ran(candidates[i].source, candidates[i].file, digest(candidates[i].raw)) {
-				err = errJustRan
-			}
-		}
+		err = e.queueCandidatesKept(s, candidates, build.entries, ran)
 		if err == nil && add.agree != nil {
 			err = add.agree(build.entries)
 		}

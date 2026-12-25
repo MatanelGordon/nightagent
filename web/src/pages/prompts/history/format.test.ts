@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { relative, removesIn } from './format';
+import { origin, relative, removesIn } from './format';
 
 describe('prompt history formatting', () => {
   it('keeps completion relative and explains when a copy goes', () => {
@@ -14,5 +14,9 @@ describe('prompt history formatting', () => {
   it('keeps empty values explicit', () => {
     expect(relative('')).toBe('Not finished');
     expect(removesIn(null)).toBe('');
+  });
+
+  it('calls an immediate prompt run Run immediately', () => {
+    expect(origin({ trigger: 'immediate', rerun_of: null, schedule: '' } as never)).toBe('Run immediately');
   });
 });

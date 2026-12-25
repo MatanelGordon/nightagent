@@ -3,9 +3,10 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {timeoutFrom, timeoutMessage} = require('./e2e-shell-support.cjs');
+const {limit} = require('./e2e-time.cjs');
 
 test('shell E2E timeout is CI-appropriate and configurable', () => {
-  assert.equal(timeoutFrom(undefined), 30000);
+  assert.equal(timeoutFrom(undefined), limit(30000));
   assert.equal(timeoutFrom('45000'), 45000);
   assert.throws(() => timeoutFrom('later'), /positive number/);
   assert.throws(() => timeoutFrom('0'), /positive number/);

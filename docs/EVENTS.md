@@ -146,6 +146,17 @@ What to do: Choose a model for Settings assistant in Settings › LLM models and
 | `status` (optional) | The HTTP status of the model server, if it answered. |
 | `err` | The full error text, at most 2,000 characters. |
 
+### `settings.url_secret`
+
+**warn**. A model URL contains credentials. It still works, but API answers hide the user information.
+
+What to do: Move the credentials to the token field for that model.
+
+| Field | Meaning |
+|---|---|
+| `settings` | The URL settings that contain credentials. |
+| `err` | The full error text, at most 2,000 characters. |
+
 ### `settings.key_removed`
 
 **warn**. A setting or a prompt option of an earlier release, such as chains.repo, was found. It is ignored.
@@ -167,7 +178,7 @@ What to do: Remove it from the configuration file, the environment or the prompt
 
 | Field | Meaning |
 |---|---|
-| `trigger` | What started it: schedule, manual, recurring, or rerun for prompts that History runs again. |
+| `trigger` | What started it: schedule, manual, recurring, immediate for one new prompt, or rerun for prompts that History runs again. |
 | `steps` | How many prompts it has. |
 | `chains` | How many chains it has. |
 | `joins` (optional) | How many steps wait for more than one parent. |
@@ -196,7 +207,7 @@ What to do:
 
 | Field | Meaning |
 |---|---|
-| `trigger` | What started it: schedule, manual, recurring, or rerun for prompts that History runs again. |
+| `trigger` | What started it: schedule, manual, recurring, immediate for one new prompt, or rerun for prompts that History runs again. |
 | `reason` | run_active: another run is working; invalid_prompt: a prompt has a mistake; error: the inbox or the share failed. |
 | `file` (optional) | The prompt with the mistake, for invalid_prompt. |
 | `leftover` (optional) | Folders of the failed start that could not be removed. |
@@ -275,7 +286,7 @@ What to do: Reports and answers are not affected. Check the share.
 | `model` (optional) | The model asked for, if one is set. |
 | `resuming` | Whether the attempt continues the saved session. |
 | `note` (optional) | Why a new session was needed. |
-| `source` (optional) | The source the prompt came from. Left out for the share's own inbox. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.done`
 
@@ -289,7 +300,7 @@ What to do: Reports and answers are not affected. Check the share.
 | `commits` (optional) | Commits on the chain branch, with a repository. |
 | `files_changed` (optional) | Files changed on the chain branch, with a repository. |
 | `answer_bytes` | The size of the saved answer. |
-| `source` (optional) | The source the prompt came from. Left out for the share's own inbox. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.waiting`
 
@@ -302,7 +313,7 @@ What to do: Nothing to do. It tries again at the time shown.
 | `exit_code` (optional) | The exit code of the harness, if it ended. |
 | `waits` | How often it has waited, this time included. |
 | `retry_at` | When it tries again. |
-| `source` (optional) | The source the prompt came from. Left out for the share's own inbox. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `step.retrying`
@@ -320,7 +331,7 @@ What to do: Nothing to do. It tries again at the time shown.
 | `max_retries` | How many retries are allowed. |
 | `retry_at` | When it tries again. |
 | `last_lines` (optional) | The last lines of the attempt's output, secrets hidden: at most 8 of 300 characters. |
-| `source` (optional) | The source the prompt came from. Left out for the share's own inbox. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `step.failed`
@@ -345,7 +356,7 @@ What to do:
 | `duration_s` | Seconds from the start of the first attempt. |
 | `answer_saved` | Whether an answer was saved. |
 | `last_lines` (optional) | The last lines of the attempt's output, secrets hidden: at most 8 of 300 characters. |
-| `source` (optional) | The source the prompt came from. Left out for the share's own inbox. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `step.skipped`
@@ -356,7 +367,7 @@ What to do:
 |---|---|
 | `chain` | The chain of the step. |
 | `because` | The step of the chain that failed or was canceled. |
-| `source` (optional) | The source the prompt came from. Left out for the share's own inbox. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.not_started`
 
@@ -368,7 +379,7 @@ What to do: Start earlier, or allow more chains at once.
 |---|---|
 | `chain` | The chain of the step. |
 | `stop_at` | The stop time of the run. |
-| `source` (optional) | The source the prompt came from. Left out for the share's own inbox. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `step.canceled`
@@ -378,7 +389,7 @@ What to do: Start earlier, or allow more chains at once.
 | Field | Meaning |
 |---|---|
 | `was` | Its state before. |
-| `source` (optional) | The source the prompt came from. Left out for the share's own inbox. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.requeued`
 
@@ -388,7 +399,7 @@ What to do: Start earlier, or allow more chains at once.
 |---|---|
 | `action` | retry or rerun. |
 | `leftover` (optional) | Old files of the step that could not be removed. |
-| `source` (optional) | The source the prompt came from. Left out for the share's own inbox. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.interrupted`
 
@@ -399,7 +410,7 @@ What to do: Nothing to do. The step continues after the start.
 | Field | Meaning |
 |---|---|
 | `attempt` | The attempt that was stopped. |
-| `source` (optional) | The source the prompt came from. Left out for the share's own inbox. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `step.session_lost`
@@ -411,7 +422,7 @@ What to do: Nothing to do. What the earlier session had in mind is gone, its fil
 | Field | Meaning |
 |---|---|
 | `harness` | The harness that lost it. |
-| `source` (optional) | The source the prompt came from. Left out for the share's own inbox. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `step.diff_failed`
@@ -435,7 +446,7 @@ What to do: Check the share. The session on the step page is incomplete.
 |---|---|
 | `file` | The step log. |
 | `lost_lines` | Lines that could not be written. |
-| `source` (optional) | The source the prompt came from. Left out for the share's own inbox. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `step.log_full`
@@ -447,7 +458,7 @@ What to do: Raise the limit on the Logs tab if you need the rest.
 | Field | Meaning |
 |---|---|
 | `limit_mb` | The limit for one attempt, in MB. |
-| `source` (optional) | The source the prompt came from. Left out for the share's own inbox. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ## Worktrees and Git
@@ -1198,7 +1209,7 @@ What to do: Check the source's output access and free space; NightAgent retries 
 
 ### `ui.error`
 
-**error**, folds. The page had an uncaught error or an unhandled promise rejection.
+**error**, folds. The page had an uncaught error or unhandled promise rejection; the record has its kind and source place, not its free text.
 
 Repeats fold when `run`, `step`, `schedule`, `err` and `page` are the same.
 
@@ -1212,7 +1223,7 @@ What to do: Reload the page. If it happens again, download this range and report
 
 ### `ui.request_failed`
 
-**warn**, folds. A call made by the page failed.
+**warn**, folds. A call made by the page failed; a call with form values records only a fixed refusal, its code and field names, never the server reason.
 
 Repeats fold when `run`, `step`, `schedule`, `err`, `method`, `path`, `status` and `page` are the same.
 
@@ -1228,7 +1239,7 @@ What to do: Try the action again. If it keeps failing, check nearby records for 
 
 ### `ui.notice`
 
-**warn**, folds. The page showed an error notice.
+**warn**, folds. The page showed an error notice; its fixed visible text is recorded without the notice detail.
 
 Repeats fold when `run`, `step`, `schedule`, `err` and `page` are the same.
 

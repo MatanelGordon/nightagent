@@ -50,7 +50,8 @@ const definitions: RouteDefinition[] = [
   { id: 'schedule-edit', title: 'Edit schedule', section: 'schedules', pattern: /^schedules\/([^/]+)\/edit$/, params: ['schedule'] },
   { id: 'schedule', title: 'Schedule', section: 'schedules', pattern: /^schedules\/([^/]+)$/, params: ['schedule'] },
   { id: 'settings', title: 'Settings', section: 'settings', pattern: /^settings$/ },
-  { id: 'settings', title: 'Settings', section: 'settings', pattern: /^settings\/(sources|models|mcp)$/, params: ['section'] },
+  { id: 'settings', title: 'Settings', section: 'settings', pattern: /^settings\/(models)(?:\/(canvas))?$/, params: ['section', 'view'] },
+  { id: 'settings', title: 'Settings', section: 'settings', pattern: /^settings\/(sources|mcp)$/, params: ['section'] },
   { id: 'logs', title: 'Logs', section: 'logs', pattern: /^logs$/ },
   { id: 'logs-run', title: 'Logs', section: 'logs', pattern: /^logs\/run\/([^/]+)$/, params: ['run'] },
   { id: 'logs-step', title: 'Logs', section: 'logs', pattern: /^logs\/step\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] }
@@ -90,6 +91,20 @@ export function parseHash(hash: string): Route {
     };
   }
   return tonight(true);
+}
+
+export type ModelsView = 'list' | 'canvas';
+
+export function settingsAddress(section: string, modelsView: ModelsView = 'list'): string {
+  if (section === 'models') return modelsView === 'canvas' ? '#settings/models/canvas' : '#settings/models';
+  return section === 'sources' || section === 'mcp' ? `#settings/${section}` : '#settings';
+}
+
+export function settingsLocation(hash: string): { section: 'schedule' | 'sources' | 'models' | 'mcp'; modelsView: ModelsView } {
+  const route = parseHash(hash);
+  const section = route.id === 'settings' && (route.params.section === 'sources' || route.params.section === 'models' || route.params.section === 'mcp')
+    ? route.params.section : 'schedule';
+  return { section, modelsView: route.params.view === 'canvas' ? 'canvas' : 'list' };
 }
 
 export type HashRouter = Readable<Route> & { start(): void; stop(): void; navigate(hash: string): void };

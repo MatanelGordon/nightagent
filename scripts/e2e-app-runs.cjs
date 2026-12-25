@@ -15,15 +15,16 @@ const {
 } = require('node:fs/promises');
 const {homedir, tmpdir} = require('node:os');
 const path = require('node:path');
-const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {launch} = require('./e2e-browser.cjs');
 const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
+const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
 const root = path.resolve(__dirname, '..');
 const port = process.env.NIGHTAGENT_E2E_PORT || '18080';
 const modelPort = process.env.NIGHTAGENT_E2E_VLLM_PORT || '18991';
 const url = 'http://127.0.0.1:' + port;
 const screenshots = process.env.NIGHTAGENT_SCREENSHOTS || path.join(root, 'docs', 'screenshots');
-const timeout = 18000;
+const timeout = limit(18000);
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 async function waitForFile(filename) {
@@ -54,9 +55,7 @@ async function waitForFile(filename) {
     }
   } catch (error) {
     if (controller.signal.aborted)
-      throw new Error('Timed out waiting for ' + path.basename(filename), {
-        cause: error,
-      });
+      throw new Error('Timed out waiting for ' + path.basename(filename), {cause: error});
     throw error;
   } finally {
     clearTimeout(timer);
@@ -65,7 +64,7 @@ async function waitForFile(filename) {
 }
 
 async function healthy(child, endpoint, lastOutput) {
-  const end = Date.now() + 6000;
+  const end = Date.now() + limit(6000);
   while (Date.now() < end) {
     if (child.exitCode !== null) throw new Error(lastOutput());
     try {
@@ -149,7 +148,7 @@ const path = require('node:path');
             '-p',
             '{prompt}',
           ],
-          timeout: '30s',
+          timeout: limitSetting(30),
         },
         report: {url: 'http://127.0.0.1:' + modelPort, model: 'e2e-model', retry_interval: '250ms'},
         server: {bind: '127.0.0.1', port: Number(port), base_path: '/night'},
@@ -179,9 +178,7 @@ const path = require('node:path');
       FAKE_CLAUDE_STATE: temp,
     });
     await healthy(agent, url + '/healthz', output);
-    browser = await chromium.launch(
-      process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {},
-    );
+    browser = await launch();
     const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
     const errors = [];
     const external = [];
@@ -223,12 +220,15 @@ const path = require('node:path');
     });
     await goto('tonight');
     await heading('Tonight').waitFor();
-    for (let end = Date.now() + 6000; statusCalls < 2 && Date.now() < end;) await sleep(100);
+    for (let end = Date.now() + limit(6000); statusCalls < 2 && Date.now() < end;) await sleep(100);
     assert.ok(statusCalls >= 2, `status did not poll (saw ${statusCalls} request)`);
     // A status request that never answers does not stop later polling.
     await page.route('**/api/status*', () => {}, {times: 1});
     const callsBeforeStall = statusCalls;
-    for (let end = Date.now() + 6000; statusCalls < callsBeforeStall + 2 && Date.now() < end;)
+    for (
+      let end = Date.now() + limit(6000);
+      statusCalls < callsBeforeStall + 2 && Date.now() < end;
+    )
       await sleep(100);
     assert.ok(
       statusCalls >= callsBeforeStall + 2,
@@ -539,7 +539,7 @@ const path = require('node:path');
     for (const child of children) {
       if (child.exitCode === null) {
         child.kill();
-        await Promise.race([new Promise((resolve) => child.once('exit', resolve)), sleep(3000)]);
+        await endsWithin(new Promise((resolve) => child.once('exit', resolve)), limit(3000));
       }
     }
     await rm(temp, {recursive: true, force: true});

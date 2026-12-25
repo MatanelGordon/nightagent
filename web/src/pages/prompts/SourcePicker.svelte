@@ -3,7 +3,7 @@
   import type { Source } from '../../lib/sources';
 
   export let sources: Source[];
-  // value: the source shown; '' is the share.
+  // value: the source shown; '' is the Inbox.
   export let value = '';
   // shownCount: how many files the list on screen has, which can be newer than the status.
   export let shownCount: number | undefined = undefined;

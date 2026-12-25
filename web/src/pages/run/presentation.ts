@@ -3,7 +3,7 @@ import type { Run, RunStep } from '../../lib/timeline/run-data';
 
 export type HistoryStep = RunStep & {
   after?: string[];
-  // source is absent for a prompt of the share and for an upload.
+  // source is absent for a prompt of the inbox and for an upload.
   source?: string;
   file?: string;
   detached?: boolean;
@@ -37,6 +37,7 @@ export function runTriggerLabel(run: Run): string {
   const current = run as HistoryRun;
   if (current.origin) return current.origin.name || current.origin.schedule_id;
   if (current.trigger === 'manual') return 'Run now';
+  if (current.trigger === 'immediate') return 'Run immediately';
   if (current.trigger === 'rerun') return 'Rerun';
   if (current.trigger === 'schedule') return 'Nightly';
   if (current.trigger === 'recurring') return 'Recurring';

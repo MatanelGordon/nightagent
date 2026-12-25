@@ -1,0 +1,35 @@
+name: Warm caches
+
+# A pull request reads the caches that main saved, but never those of another pull
+# request. The tests run only on pull requests, so without this workflow the first run
+# of each one would download Chromium and compile every Go package again.
+on:
+  push:
+    branches: [main]
+  # Only to try a change of the setup itself.
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/actions/browser-setup/**'
+      - '.github/workflows/warm-caches.yml'
+      - 'scripts/install-chromium.sh'
+      - 'tools/e2e/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warm-caches-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    name: Warm the browser test caches
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/browser-setup
+      - run: make build fixtures

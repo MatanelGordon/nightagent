@@ -8,6 +8,7 @@
 const {writeFile} = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
+const {limit} = require('./e2e-time.cjs');
 
 const ZONE = 'Asia/Jerusalem';
 const STEP = '1a-check.md';
@@ -16,7 +17,7 @@ const JUMPS = 20;
 const CAP_PX = 4000000; // the list is never higher than this, whatever the number of rows
 const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
-const TIMEOUT_MS = 30000;
+const TIMEOUT_MS = limit(30000);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // ---- Rows made by the test -------------------------------------------------------
@@ -202,8 +203,8 @@ const bytesRead = (page, bytes) => page.waitForFunction(n => window.bytesRead >=
 
 const state = page => page.evaluate(() => JSON.parse(JSON.stringify(logsDB.state)));
 const loads = page => page.evaluate(() => logsDB.state.load);
-// Waits until a load after the given one has ended.
-const settled = (page, after = 0) => page.waitForFunction(before => window.logsDB && logsDB.state.load > before && !logsDB.state.loading, after, {timeout: TIMEOUT_MS});
+// Waits until a load after the given one has ended and its scope filter is ready.
+const settled = (page, after = 0) => page.waitForFunction(before => window.logsDB && logsDB.state.load > before && !logsDB.state.loading && document.querySelector('[data-log-page][data-scope-loaded="true"]'), after, {timeout: TIMEOUT_MS});
 const lastRange = page => page.seen.ranges.at(-1).searchParams;
 const viewport = page => page.locator('[data-area=list] .logs-viewport');
 // The ids of the drawn rows, from the top.

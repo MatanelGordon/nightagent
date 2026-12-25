@@ -4,14 +4,7 @@
 // discovered by e2e-logs.cjs, so it gets isolated settings, ports and cleanup.
 
 const assert = require('node:assert/strict');
-
-const api = (t, path = '') => t.url + 'api/models' + path;
-
-async function modelList(t) {
-  const response = await fetch(api(t));
-  assert.equal(response.status, 200, 'the models could not be read');
-  return response.json();
-}
+const {modelAPI, modelList, openModelSettings} = require('./e2e-models-support.cjs');
 
 async function changeElsewhere(t, id, change) {
   const list = await modelList(t);
@@ -24,7 +17,7 @@ async function changeElsewhere(t, id, change) {
     uses: item.uses,
     fields: item.fields,
   };
-  const response = await fetch(api(t, '/' + encodeURIComponent(id)), {
+  const response = await fetch(modelAPI(t, '/' + encodeURIComponent(id)), {
     method: 'PUT',
     headers: {'Content-Type': 'application/json', 'If-Match': list.etag},
     body: JSON.stringify({...draft, ...change}),
@@ -34,15 +27,6 @@ async function changeElsewhere(t, id, change) {
     200,
     'the model could not be changed through the API: ' + (await response.text()),
   );
-}
-
-async function openSettings(t, page) {
-  await page.goto(t.url + '#settings/models');
-  await page.getByRole('heading', {name: 'LLM models', exact: true}).waitFor();
-  const tab = page.locator('#tab-models');
-  await tab.waitFor();
-  assert.equal(await tab.getAttribute('aria-selected'), 'true');
-  return page.getByRole('list', {name: 'LLM models', exact: true});
 }
 
 async function openAsk(page) {
@@ -70,7 +54,7 @@ module.exports = {
   async run(t) {
     t.allow(/status of 412/);
     const page = await t.page({width: 1440});
-    let list = await openSettings(t, page);
+    let list = await openModelSettings(t, page);
 
     // The report settings supplied by the logs harness are the built-in model.
     const builtIn = list.getByRole('button', {name: 'Open Default model', exact: true});
@@ -129,7 +113,7 @@ module.exports = {
     );
     await t.sideways(page);
 
-    await openSettings(t, page);
+    await openModelSettings(t, page);
     await page.getByRole('button', {name: 'Edit Logs model', exact: true}).click();
     const edit = page.getByRole('dialog', {name: 'Edit Logs model', exact: true});
     await edit.getByText('Limits', {exact: true}).click();

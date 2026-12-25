@@ -11,6 +11,7 @@
 // NIGHTAGENT_E2E_LOADS_ONLY=addAfterCut,limitLine runs only those flows. See scripts/e2e-logs.cjs.
 
 const assert = require('node:assert/strict');
+const {limit} = require('./e2e-time.cjs');
 const {ZONE, MINUTE, HOUR, sleep, short, record, sessionRow, stateLine, endLine, body, logsPage, streamed, countReads, countBytes, bytesRead, state, loads, settled,
   listed, reveal, detailsOf, followButton, finishedRun} = require('./logs-list-flows-common.cjs');
 
@@ -222,7 +223,7 @@ async function continueStop(t) {
     await stop.waitFor({state: 'detached'});
     const adding = addStep(page);
     await stop.waitFor();
-    for (const deadline = Date.now() + 10000; !stream.urls.some(asksStep); await sleep(20)) assert.ok(Date.now() < deadline, 'the session was not asked for');
+    for (const deadline = Date.now() + limit(10000); !stream.urls.some(asksStep); await sleep(20)) assert.ok(Date.now() < deadline, 'the session was not asked for');
     await stop.click();
     const added = await adding;
     assert.deepEqual([added.reason, added.added], ['stopped', false], JSON.stringify(added));
@@ -291,7 +292,7 @@ async function showSql(t) {
   await page.waitForFunction(run => document.querySelector('[data-area=list] [data-log=run]')?.value === run, RUN);
   const sql = await page.evaluate(run => logsDB.sqlOf({run}), RUN);
   await list.getByRole('button', {name: 'Show as SQL'}).click();
-  await page.waitForFunction(() => document.querySelector('.logs-sql')?.dataset.editor === 'monaco', undefined, {timeout: 30000});
+  await page.waitForFunction(() => document.querySelector('.logs-sql')?.dataset.editor === 'monaco', undefined, {timeout: limit(30000)});
   await page.waitForFunction(text => logsPage.part('sql').test.getText() === text, sql);
   // A query that runs has set aria-busy by now, and one that ended shows its result.
   assert.deepEqual(await page.evaluate(() => [document.querySelector('.logs-sql').getAttribute('aria-busy') === 'true', document.querySelector('.logs-sql-result:not([hidden])') !== null]),

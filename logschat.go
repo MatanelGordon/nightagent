@@ -190,6 +190,12 @@ func (e *engine) logChat(w http.ResponseWriter, r *http.Request) {
 	e.mu.Unlock()
 	info := logChatStatus(s)
 	if info.Reason != "" {
+		if info.Code != "" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": info.Reason, "code": info.Code})
+			return
+		}
 		apiError(w, http.StatusServiceUnavailable, errors.New(info.Reason))
 		return
 	}
