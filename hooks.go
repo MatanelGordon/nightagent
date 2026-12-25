@@ -51,7 +51,7 @@ type hookRunner struct {
 func newHookRunner() *hookRunner {
 	return &hookRunner{
 		stopWithin: 5 * time.Second,
-		last: map[string]hookOutcome{}, recent: map[string][]time.Time{}, full: map[string]bool{},
+		last:       map[string]hookOutcome{}, recent: map[string][]time.Time{}, full: map[string]bool{},
 		client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }
