@@ -7,7 +7,7 @@
   // (scheduling S13; several steps go to history_steps).
   import { onMount } from 'svelte';
   import { plural } from '../../../lib/format';
-  import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
+  import { actionBar, notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import { storedSource, sourceLabel } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
   import Button from '../../../lib/ui/Button.svelte';
@@ -291,7 +291,7 @@
 </section>
 
 {#if selected.size}
-  <div class="float fixed inset-x-4 bottom-20 z-30 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-2 p-2.5 tab:bottom-4 tab:left-auto tab:right-6" role="region" aria-label="Selected prompt actions">
+  <div use:actionBar class="float fixed inset-x-4 max-tab:[&_button]:min-h-11 bottom-20 z-30 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-2 p-2.5 tab:bottom-4 tab:left-auto tab:right-6" role="region" aria-label="Selected prompt actions">
     <span class="px-1 text-[12px] text-muted">{selected.size} selected</span>
     <Button label="Run again" variant="primary" disabled={busy || selectedRuns.size !== 1} onclick={() => schedule(selectedEntries)}><Icon name="play" /></Button>
     <Button label="Put back as a draft" disabled={busy} onclick={() => putBack(selectedEntries)}><Icon name="copy" /></Button>

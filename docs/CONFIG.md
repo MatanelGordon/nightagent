@@ -11,7 +11,7 @@ Every YAML key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`. For example,
 
 The Settings page groups related values and shows an "i" when a setting needs an explanation. **Save settings** saves the changes in all sections.
 
-Settings that another tab or program saved in the meantime are kept. If the same setting changed there and here, the page shows both values and asks which one to keep. A save that removes the last weekday while prompts are queued first asks whether to run them now, keep the schedule or move them to the drafts.
+Settings that another tab or program saved in the meantime are kept. If the same setting changed there and here, the page shows both values and asks which one to keep. NightAgent checks the queue when it saves, including when it retries after a conflict. If removing the last weekday would leave prompts without a scheduled run, the current schedule stays in place. Choose **Run now**, **Keep schedule** or **Move to drafts**.
 
 The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. Settings › Schedule also has Run now, which starts the saved schedule immediately and uses the next occurrence of each configured cutoff time. Prompts that **Run now** starts by themselves, from Add a prompt, Run again or the Waiting tab, have no stop time and no cutoff. Running processes keep the configuration they started with.
 
@@ -246,9 +246,13 @@ A queued prompt runs at the next start: the next nightly one, on a weekday of `s
 | **Add to the next scheduled run** | Puts the prompt in the queue. This needs a next nightly start. |
 | **Keep it as a draft** | Keeps the prompt as a waiting file. |
 
-A draft is a waiting file that no start takes. It is never in the queue, and nothing runs it until you press **Run now** or **Schedule…** beside it on **Prompts › Waiting**. Where files run by their names, a draft gets a name that does not fit: `1a-plan.md` becomes `plan.md`. A file whose name does fit is not a draft. The next start takes it, and the page says when.
+A draft is a waiting file that no start takes. It is never in the queue, and nothing runs it until you press **Run now** or **Schedule…** beside it on **Prompts › Waiting**. Where files run by their names, a draft gets a name that does not fit: `1a-plan.md` becomes `plan.md`. A file whose name fits can run by name. If a start would skip it for now, **Waiting** says so. It is still eligible once the problem clears.
 
-Without a weekday in `schedule.days` there is no nightly start. The page then offers only **Run now** and **Keep it as a draft**, and Settings asks before it saves a schedule that leaves queued prompts behind. If the queue still holds prompts that nothing will run, for example after a change in the settings file, **Prompts** says so on every tab, with the reason and three ways out: **Run now**, **Open schedule** and **Move to drafts**. Moving several prompts loses the order between them.
+**Schedule** and **Schedule all by name** check the next start before sending prompts. If the check fails, try again. Without a weekday in `schedule.days` there is no nightly start. Choose **Run now** or **Keep it as a draft** where available. If NightAgent could not save its state, restart it before starting a run. The Logs page has the details.
+
+If the queue still holds prompts that nothing will run, for example after a change in the settings file, **Prompts** says so on every tab, with the reason and three ways out: **Run now**, **Open schedule** and **Move to drafts**. Moving several prompts loses the order between them.
+
+**Move to drafts** leaves unchanged originals in their sources under their existing names. For example, if the source schedules by name, `1a-plan.md` can still run at the next start. NightAgent saves other queued copies as drafts in the Inbox.
 
 A nightly start can also be missed, for example because NightAgent was not running. **Prompts** then says which one and why, and the queue waits for the next start.
 

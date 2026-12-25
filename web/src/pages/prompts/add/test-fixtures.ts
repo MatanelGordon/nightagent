@@ -15,7 +15,7 @@ export const empty = { ...queued, chains: [], entries: [] };
 export const noTail: QueueState = { ...queued, entries: [{ ...tail, last: false }] };
 export const waiting = {
   source: '', by_name: false,
-  items: [{ name: 'next.md', bytes: 42, modified: '2026-12-22T21:00:00Z', title: 'Next prompt', issue: '', queued: false }]
+  items: [{ name: 'next.md', bytes: 42, modified: '2026-12-22T21:00:00Z', title: 'Next prompt', issue: '', queued: false, runs: false }]
 };
 export const share = {
   id: 'default', kind: 'folder', name: 'Inbox', enabled: true, priority: 50, schedule_by_name: false,
@@ -71,7 +71,7 @@ export const noDays: NextRun = { read: true, at: '', timezone: 'UTC', nightly: {
 
 export function props(overrides: Record<string, unknown> = {}) {
   return {
-    queue: queued, params: {}, next: nextNight, onrefresh: vi.fn(async () => undefined),
+    queue: queued, params: {}, next: nextNight, onrefresh: vi.fn(async () => nextNight),
     ondone: vi.fn(), oncancel: vi.fn(), ...overrides
   };
 }

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../lib/notices';
+import NoticeHost from '../../lib/notices/NoticeHost.svelte';
 import type { SettingsValues } from './metadata';
 import SettingsPage from './SettingsPage.svelte';
 
@@ -44,6 +45,9 @@ function service(queued: string[] = []) {
       case 'PUT settings':
         state.beforePut();
         if (tag !== `"${state.tag}"`) return json({ error: 'The settings changed elsewhere.', code: 'settings_changed' }, 412);
+        if (body.schedule?.days?.length === 0 && Array.isArray(state.values.schedule.days) && state.values.schedule.days.length && state.queued.length) {
+          return json({ error: 'Prompts are waiting.', code: 'queue_waiting' }, 409);
+        }
         elsewhere(body);
         return settings();
       case 'GET status': return json({ start: state.start });
@@ -79,6 +83,36 @@ afterEach(() => { vi.unstubAllGlobals(); window.location.hash = ''; });
 
 describe('Settings saved in two tabs', () => {
   const conflict = () => screen.findByRole('alertdialog', { name: 'These settings changed in another tab or program' });
+
+  it('raises notices while the Save bar is present and follows its height', async () => {
+    service();
+    let resize!: (height: number) => void;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private update: () => void) {}
+      observe(node: HTMLElement) {
+        if (node.getAttribute('aria-label') !== 'Unsaved changes') return;
+        resize = (height) => {
+          Object.defineProperty(node, 'offsetHeight', { configurable: true, value: height });
+          this.update();
+        };
+      }
+      disconnect() {}
+    });
+    render(NoticeHost);
+    render(SettingsPage);
+    const host = screen.getByRole('region', { name: 'Notices' });
+    expect(host).toHaveClass('mb-[var(--notice-lift)]');
+    const lift = () => host.style.getPropertyValue('--notice-lift');
+    expect(lift()).toBe('0px');
+    await type('Start', '21:00');
+    resize(62);
+    await waitFor(() => expect(lift()).toBe('78px'));
+    resize(50);
+    await waitFor(() => expect(lift()).toBe('66px'));
+    await save();
+    await saved();
+    expect(lift()).toBe('0px');
+  });
 
   it('sends the tag it read and only the changed settings, and goes on with the new tag', async () => {
     const { puts } = service();
@@ -153,6 +187,35 @@ describe('Settings saved in two tabs', () => {
     expect(puts().at(-1)).toMatchObject({ body: { schedule: { start: '21:00', days: ['Friday'], stop_after: '' } }, tag: '"2"' });
     expect(state.values.schedule).toEqual({ start: '21:00', days: ['Friday'], stop_after: '' });
     expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('shows conflicts in fields edited while the save was in flight', async () => {
+    const { state, elsewhere, puts } = service();
+    render(SettingsPage);
+    await type('Start', '21:00');
+    const stop = await field('Stop after');
+    elsewhere({ schedule: { start: '20:00', stop_after: '05:00' } });
+    state.beforePut = () => { void fireEvent.input(stop, { target: { value: '04:00' } }); };
+    await save();
+    const dialog = await conflict();
+    expect(dialog).toHaveTextContent('Stop after Latest 05:00 Mine 04:00');
+    expect(puts()).toHaveLength(1);
+    await press(dialog, 'Keep mine');
+    await saved();
+    expect(state.values.schedule.stop_after).toBe('04:00');
+  });
+
+  it('never retries a stale edit after the draft has caught up with the other tab', async () => {
+    const { state, elsewhere, puts } = service();
+    render(SettingsPage);
+    await type('Start', '21:00');
+    const start = await field('Start');
+    elsewhere({ schedule: { start: '20:00' } });
+    state.beforePut = () => { void fireEvent.input(start, { target: { value: '20:00' } }); };
+    await save();
+    await saved();
+    expect(state.values.schedule.start).toBe('20:00');
+    expect(puts()).toHaveLength(1);
   });
 
   it('Use the latest version drops only the settings in question and saves the rest', async () => {
@@ -236,10 +299,24 @@ describe('Settings without a weekday', () => {
     await save();
   }
 
+  it.each([1, 2])('asks if a prompt arrives at PUT number %i', async (attempt) => {
+    const { state, elsewhere, puts, sent } = service();
+    state.beforePut = () => {
+      if (puts().length === attempt) state.queued = ['one.md'];
+      else elsewhere({ budget: { max_retries: 4 } });
+    };
+    await removeWeekdays();
+    await question();
+    expect(puts()).toHaveLength(attempt);
+    expect(sent('GET queue')).toHaveLength(1);
+    expect(state.values.schedule.days).toEqual(['Monday']);
+  });
+
   it('saves at once when nothing is queued', async () => {
-    const { puts } = service();
+    const { puts, sent } = service();
     await removeWeekdays();
     await saved();
+    expect(sent('GET queue')).toHaveLength(0);
     expect(puts()).toMatchObject([{ body: { schedule: { start: '21:00', days: [] } } }]);
   });
 
@@ -262,7 +339,7 @@ describe('Settings without a weekday', () => {
     expect(dialog).toHaveTextContent('3 prompts are waiting and nothing will run them. Without a weekday there is no nightly run.');
     expect(within(dialog).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Run now', 'Keep schedule', 'Move to drafts', 'Cancel']);
     expect(screen.getByRole('tab', { name: 'Schedule' })).toHaveAttribute('aria-selected', 'true');
-    expect(puts()).toHaveLength(0);
+    expect(puts()).toHaveLength(1);
   });
 
   it.each([
@@ -274,7 +351,7 @@ describe('Settings without a weekday', () => {
     await press(await question(), name);
     await saved();
     const writes = state.calls.filter((item) => !item.call.startsWith('GET'));
-    expect(writes).toMatchObject([{ call, body: {}, tag }, { call: 'PUT settings', body: { schedule: { start: '21:00', days: [] } } }]);
+    expect(writes).toMatchObject([{ call: 'PUT settings' }, { call, body: {}, tag }, { call: 'PUT settings', body: { schedule: { start: '21:00', days: [] } } }]);
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
@@ -289,7 +366,7 @@ describe('Settings without a weekday', () => {
     await press(dialog, name);
     expect(await within(dialog).findByText(reason)).toBeVisible();
     expect(get(notices)).toEqual([]);
-    expect(puts()).toHaveLength(0);
+    expect(puts()).toHaveLength(1);
   });
 
   it('asks about the lost order of several prompts before it moves them, and then saves', async () => {
@@ -302,7 +379,7 @@ describe('Settings without a weekday', () => {
     await press(order, 'Move prompts');
     await saved();
     expect(sent('POST queue/drafts')).toHaveLength(1);
-    expect(puts()).toHaveLength(1);
+    expect(puts()).toHaveLength(2);
   });
 
   it('disables Run now with the reason while a run is in progress', async () => {
@@ -323,7 +400,7 @@ describe('Settings without a weekday', () => {
     expect(await field('Runs on')).toHaveValue('["Monday"]');
     expect(await field('Start')).toHaveValue('21:00');
     expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('1 change');
-    expect(puts()).toHaveLength(0);
+    expect(puts()).toHaveLength(1);
   });
 
   it.each(['Escape', 'Cancel'])('%s saves nothing and leaves the form as it is', async (way) => {
@@ -336,7 +413,7 @@ describe('Settings without a weekday', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(await field('Runs on')).toHaveValue('[]');
     expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('2 changes');
-    expect(puts()).toHaveLength(0);
+    expect(puts()).toHaveLength(1);
   });
 
   it.each(['GET status', 'GET queue'])('stops with a notice when %s fails', async (call) => {
@@ -344,7 +421,7 @@ describe('Settings without a weekday', () => {
     state.refuse[call] = () => new Response('Bad Gateway', { status: 502 });
     await removeWeekdays();
     expect(await notSaved()).toMatchObject({ detail: 'NightAgent could not read whether prompts are waiting.' });
-    expect(puts()).toHaveLength(0);
+    expect(puts()).toHaveLength(1);
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 });

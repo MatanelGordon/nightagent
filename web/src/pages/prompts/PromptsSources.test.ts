@@ -210,7 +210,7 @@ describe('Waiting with several sources', () => {
     files.vault = [item('1a-x.md'), item('2a-y.md')];
     show({ tab: 'waiting', source: 'vault' });
     expect(await screen.findByText(/Read only: you can schedule these files/)).toBeVisible();
-    expect(screen.getAllByRole('button', { name: 'Schedule…' })[0]).toBeEnabled();
+    expect((await screen.findAllByRole('button', { name: 'Schedule…' }))[0]).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Move 2a-y.md earlier' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Edit 1a-x.md' }));
     expect(await screen.findByRole('textbox', { name: 'Prompt text' })).toHaveAttribute('readonly');
@@ -232,6 +232,37 @@ describe('Waiting with several sources', () => {
     expect(JSON.parse(String(calls('POST', /reorder/)[0][1]?.body))).toEqual({ first: '2a-lab.md', second: '1a-lab.md' });
   });
 
+  it.each([
+    ['a failed read', down],
+    ['no weekdays', { body: { nightly: { ok: false, code: 'no_days' } } }]
+  ])('checks the schedule again before importing and stops after %s', async (_name, status) => {
+    sources = [share, { ...lab, schedule_by_name: true }];
+    show({ tab: 'waiting', source: 'lab' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule all by name' })).toBeEnabled());
+    handlers = [(url) => url.pathname === '/api/status' ? status : undefined];
+    await scheduleAll(userEvent.setup());
+    expect(calls('POST', '/api/queue/import')).toHaveLength(0);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was scheduled.');
+  });
+
+  it('offers the choices per file when the schedule changes during import', async () => {
+    sources = [share, { ...lab, schedule_by_name: true }];
+    handlers = [(url) => url.pathname === '/api/queue/import' ? { status: 409, body: { code: 'no_run', error: 'raw refusal' } } : undefined];
+    show({ tab: 'waiting', source: 'lab' });
+    await scheduleAll(userEvent.setup());
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Nothing was scheduled.*Run now.*Keep it as a draft/);
+  });
+
+  it('never sends Add with the old schedule after a failed status read', async () => {
+    sources = [share, lab];
+    show({ tab: 'add', source: 'lab', name: '1a-lab.md' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled());
+    handlers = [(url) => url.pathname === '/api/status' ? down : undefined];
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(calls('POST', '/api/queue').every(([, init]) => JSON.parse(String(init?.body)).dry_run)).toBe(true);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was scheduled.');
+  });
+
   it('schedules all files of the shown source by name', async () => {
     const user = userEvent.setup();
     sources = [share, { ...lab, schedule_by_name: true }, vault];
@@ -239,7 +270,7 @@ describe('Waiting with several sources', () => {
     show({ tab: 'waiting', source: 'lab' });
     await scheduleAll(user);
     expect(await screen.findByText('1 file scheduled by name.')).toBeVisible();
-    expect(JSON.parse(String(calls('POST', '/api/queue/import')[0][1]?.body))).toEqual({ source: 'lab' });
+    expect(JSON.parse(String(calls('POST', '/api/queue/import')[0][1]?.body))).toEqual({ source: 'lab', require_run: true });
     await user.click(pick(/Vault/));
     await screen.findByRole('button', { name: 'Edit vault.md' });
     expect(screen.queryByRole('button', { name: 'Schedule all by name' })).toBeNull();
