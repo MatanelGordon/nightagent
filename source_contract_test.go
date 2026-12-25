@@ -12,6 +12,11 @@ import (
 
 func TestSourceRegistry(t *testing.T) {
 	kind := sourceKind{Name: "contract-test", Label: "Contract test", Remote: true}
+	t.Cleanup(func() { // the registry is global, and the test may run more than once
+		sourceKinds.Lock()
+		defer sourceKinds.Unlock()
+		delete(sourceKinds.items, kind.Name)
+	})
 	registerSourceKind(kind)
 	got, ok := sourceKindNamed(kind.Name)
 	if !ok || got.Name != kind.Name || got.Label != kind.Label || !got.Remote {
