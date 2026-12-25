@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -275,3 +277,45 @@ var _ = addEventCases(
 		newHookRunner().deliver(t.Context(), quietSettings(t, nil), hook, hookSample(hook), true)
 	}},
 )
+
+// Hooks that are slow while much is still to be told do not hold the stop up.
+func TestHooksDoNotHoldTheStopUp(t *testing.T) {
+	old := hookStop
+	hookStop = 200 * time.Millisecond
+	t.Cleanup(func() { hookStop = old })
+	slow := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body) // Only then does the server notice that the caller is gone.
+		<-r.Context().Done()
+	}))
+	t.Cleanup(slow.Close)
+	e, _, _ := mcpTestEngine(t, func(c config) {
+		c["mcp"]["hooks"] = []hookConfig{{ID: "slow", Events: []string{"run_finished"}, URL: slow.URL}}
+	})
+	cursor := events.feed.cursor()
+	for i := range 20 {
+		events.feed.take(feedRecord("run.finished", fmt.Sprintf("slow-%d", i), "", nil))
+	}
+	began := time.Now()
+	close(e.stop)
+	e.followHooks(cursor)
+	e.stop = make(chan struct{})                         // for the end of the test engine
+	if took := time.Since(began); took > 5*time.Second { // One hook alone would take its 10 seconds.
+		t.Errorf("the stop took %s", took)
+	}
+}
+
+// Events that the feed dropped are named as lost and not passed over.
+func TestHookGapIsNoted(t *testing.T) {
+	e := hookEngine(t, false, hookConfig{ID: "busy", Events: []string{"step_done"}, URL: "http://127.0.0.1:9"}, hookConfig{ID: "off", Off: true, Events: []string{"step_done"}, URL: "http://127.0.0.1:9"})
+	got := captureEvents(t)
+	e.tellHooks(context.Background(), "00000000-1")
+	missed := 0
+	for _, r := range got.named("hook.failed") {
+		if r.Data["kind"] == "too_many" {
+			missed++
+		}
+	}
+	if missed != 1 {
+		t.Errorf("records: %v", got.named("hook.failed"))
+	}
+}

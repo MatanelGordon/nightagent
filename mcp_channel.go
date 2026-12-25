@@ -61,6 +61,9 @@ type channelEvent struct {
 
 func (e channelEvent) note() []byte {
 	meta := map[string]string{"event": e.Event, "status": e.Status}
+	if e.Event == "gap" {
+		return mcpNote("notifications/claude/channel", map[string]any{"content": "NightAgent restarted or much happened at once, so some events may be missing. Look with night_look.", "meta": map[string]string{"event": "gap"}})
+	}
 	next := ""
 	if e.Run != "" {
 		meta["run"] = e.Run
@@ -144,9 +147,13 @@ func (b *mcpBridge) waitOnce(ctx context.Context, cursor string) ([]channelEvent
 	var waited struct {
 		Events []channelEvent `json:"events"`
 		Cursor string         `json:"cursor"`
+		Gap    bool           `json:"gap"`
 	}
 	if err = json.Unmarshal([]byte(answer.Result.Content[0].Text), &waited); err != nil || waited.Cursor == "" {
 		return nil, "", errors.New("night_wait gave an answer that could not be read")
+	}
+	if waited.Gap && cursor != "" {
+		waited.Events = append([]channelEvent{{Event: "gap"}}, waited.Events...)
 	}
 	return waited.Events, waited.Cursor, nil
 }

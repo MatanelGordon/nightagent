@@ -98,6 +98,7 @@ func TestFeedTellsOneEnd(t *testing.T) {
 	if got, want := feedNamesOf(page.events), "step_finished:canceled report_ready:ready limit_hit:waiting step_finished:done run_finished:finished"; got != want {
 		t.Fatalf("events\n got: %s\nwant: %s", got, want)
 	}
+	f.take(feedRecord("run.finished", "r1", "", nil))
 	f.take(feedRecord("run.started", "r2", "", nil))
 	if len(f.ended) != 0 {
 		t.Errorf("ends of an earlier run are kept: %v", f.ended)
@@ -212,5 +213,20 @@ func TestFeedNamesAreComplete(t *testing.T) {
 		if kind.event != feedRunChanged && !slices.Contains(feedNames, kind.event) {
 			t.Errorf("%s has no public name", kind.event)
 		}
+	}
+}
+
+// A rerun can start behind a run that goes on. A step of that run whose end was
+// told does not end again.
+func TestFeedKeepsEndsOfOtherRuns(t *testing.T) {
+	f := newEventFeed()
+	f.take(feedRecord("step.not_started", "r1", "2a-y.md", nil))
+	start := f.cursor()
+	f.take(feedRecord("run.started", "r2", "", nil))
+	f.take(feedRecord("step.skipped", "r1", "2a-y.md", nil))
+	page, err := f.since(start, feedFilter{}, 50)
+	must(t, err)
+	if got := feedNamesOf(page.events); got != "run_started:started" && got != "run_started:running" {
+		t.Errorf("events: %s", got)
 	}
 }

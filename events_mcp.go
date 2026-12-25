@@ -45,7 +45,7 @@ var (
 			field("type", "command or webhook"),
 			field("for", "The event, by its MCP name such as step_finished"),
 			field("test?", "true for a test from the page"),
-			field("kind", "timeout, unreachable, http_status, exit_status, not_started, commands_off, bad_argument or rate_limit"),
+			field("kind", "timeout, unreachable, http_status, exit_status, not_started, commands_off, bad_argument, rate_limit or too_many"),
 			field("status?", "The HTTP status of the address"),
 			field("duration_ms", "How long it took"),
 		}})

@@ -187,3 +187,40 @@ func TestResources(t *testing.T) {
 		}
 	}
 }
+
+// More events than one page were waiting: all of them come at once, not one page
+// for each later event.
+func TestEventsStreamSendsEveryPage(t *testing.T) {
+	e, read, _ := mcpTestEngine(t, nil)
+	server := httptest.NewServer(e.handler())
+	defer server.Close()
+	start := events.feed.cursor()
+	const count = eventsPageMost + 5
+	for i := range count {
+		events.feed.take(feedRecord("step.done", "many", fmt.Sprintf("%d.md", i), nil))
+	}
+	messages, stop := openMCP(t, server, read, "events/stream", map[string]any{"name": "step_finished", "arguments": map[string]any{"run": "many"}, "cursor": start})
+	defer stop()
+	for seen := 0; seen < count; {
+		if message := nextMCP(t, messages); message["method"] == "notifications/events/event" {
+			seen++
+		}
+	}
+}
+
+// A file name can hold a secret. It is in no list and in no error.
+func TestResourcesHideSecretNames(t *testing.T) {
+	e, read, _ := mcpTestEngine(t, nil)
+	pastRun(t, e, "r1")
+	saved := events.secrets
+	events.secrets = map[string]bool{"hunter2-hunter2": true}
+	t.Cleanup(func() { events.secrets = saved })
+	e.mu.Lock()
+	e.runs[0].Steps[0].Name = "1a-hunter2-hunter2.md"
+	e.mu.Unlock()
+	_, list := askMCP(t, e, read, "resources/list", nil)
+	_, missing := askMCP(t, e, read, "resources/read", map[string]any{"uri": resourceText("r1", "none", "answer")})
+	if text := fmt.Sprint(list.Result, missing.Error); strings.Contains(text, "hunter2") || !strings.Contains(text, "has no step") {
+		t.Errorf("answers: %s", text)
+	}
+}

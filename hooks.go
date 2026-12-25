@@ -24,8 +24,10 @@ import (
 const (
 	hookEachMinute = 30
 	hookOutputMost = 4 << 10
-	hookStop       = 5 * time.Second // for what is still to be told when the service stops
 )
+
+// hookStop is the time for what is still to be told when the service stops.
+var hookStop = 5 * time.Second
 
 // hookOutcome is how one delivery went.
 type hookOutcome struct {
@@ -66,14 +68,27 @@ func (h *hookRunner) lastOf(id string) *hookOutcome {
 
 // followHooks delivers events from the cursor on, until the service stops.
 func (e *engine) followHooks(cursor string) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stop := e.stop
+	go func() { // A slow hook must not hold the stop up, whatever is still to be told.
+		select {
+		case <-stop:
+		case <-ctx.Done():
+			return
+		}
+		select {
+		case <-time.After(hookStop):
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 	for {
 		changed := events.feed.changes()
-		cursor = e.tellHooks(context.Background(), cursor)
+		cursor = e.tellHooks(ctx, cursor)
 		select {
 		case <-changed:
-		case <-e.stop:
-			ctx, cancel := context.WithTimeout(context.Background(), hookStop)
-			defer cancel()
+		case <-stop:
 			e.tellHooks(ctx, cursor)
 			return
 		}
@@ -89,7 +104,13 @@ func (e *engine) tellHooks(ctx context.Context, cursor string) string {
 			return events.feed.cursor()
 		}
 		cursor = page.cursor
+		if page.gap {
+			e.noteHookGap()
+		}
 		for _, event := range page.events {
+			if ctx.Err() != nil {
+				return cursor
+			}
 			e.mu.Lock()
 			s := e.s
 			e.mu.Unlock()
@@ -104,6 +125,19 @@ func (e *engine) tellHooks(ctx context.Context, cursor string) string {
 		}
 		if len(page.events) == 0 {
 			return cursor
+		}
+	}
+}
+
+// noteHookGap says that events were lost, because more came than the feed holds
+// while the hooks were busy.
+func (e *engine) noteHookGap() {
+	e.mu.Lock()
+	s := e.s
+	e.mu.Unlock()
+	for _, hook := range s.hooks() {
+		if !hook.Off {
+			e.hooks.note(hook, feedEvent{Event: feedRunChanged}, hookOutcome{Kind: "too_many", Text: "More events came at once than NightAgent keeps, so the hook may not have been told of some"})
 		}
 	}
 }

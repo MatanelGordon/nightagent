@@ -64,8 +64,9 @@ type eventFeed struct {
 	boot    string
 	last    uint64 // the sequence of the newest event; the first is 1
 	ring    []feedEvent
-	ended   map[job]bool  // the steps whose end was told and that did not begin again
-	changed chan struct{} // closed at the next event
+	ended   map[job]bool    // the steps whose end was told and that did not begin again
+	over    map[string]bool // the finished runs among them
+	changed chan struct{}   // closed at the next event
 }
 
 func newEventFeed() *eventFeed {
@@ -73,7 +74,7 @@ func newEventFeed() *eventFeed {
 	if _, err := rand.Read(boot[:]); err != nil {
 		panic(err)
 	}
-	return &eventFeed{boot: hex.EncodeToString(boot[:]), ended: map[job]bool{}, changed: make(chan struct{})}
+	return &eventFeed{boot: hex.EncodeToString(boot[:]), ended: map[job]bool{}, over: map[string]bool{}, changed: make(chan struct{})}
 }
 
 // take adds a record, if it is one that sessions are told of.
@@ -118,12 +119,15 @@ func (f *eventFeed) take(r record) {
 func (f *eventFeed) once(e *feedEvent) {
 	step := job{e.Run, e.Step}
 	switch {
-	case e.Event == "run_started":
+	case e.Event == "run_finished":
+		f.over[e.Run] = true
+	case e.Event == "run_started": // Steps of a finished run have no second record any more; another run can still go on.
 		for ended := range f.ended {
-			if ended.run != e.Run {
+			if f.over[ended.run] && ended.run != e.Run {
 				delete(f.ended, ended)
 			}
 		}
+		clear(f.over)
 	case e.Event == "step_finished" && f.ended[step]:
 		e.Event = feedRunChanged
 	case e.Event == "step_finished":

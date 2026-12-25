@@ -186,7 +186,8 @@ func (c *mcpCall) eventsStream() (map[string]any, error) {
 		return c.send(mcpNote("notifications/events/active", c.subscribed(map[string]any{"cursor": cursor, "truncated": gap, "heartbeatMs": beat.Milliseconds()})))
 	}
 	begun := false
-	return c.follow(beat, func() error {
+	var tell func() error
+	tell = func() error {
 		page, err := eventsAfter(params, at, filter, eventsPageMost)
 		if err != nil {
 			return err
@@ -212,8 +213,12 @@ func (c *mcpCall) eventsStream() (map[string]any, error) {
 			}
 		}
 		at = page.cursor
+		if page.more {
+			return tell()
+		}
 		return nil
-	}, func() error {
+	}
+	return c.follow(beat, tell, func() error {
 		return c.send(mcpNote("notifications/events/heartbeat", c.subscribed(map[string]any{"cursor": at})))
 	})
 }

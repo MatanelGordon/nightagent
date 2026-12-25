@@ -31,7 +31,8 @@ func (e *engine) resourceList() []map[string]any {
 	for _, r := range e.runs[:min(len(e.runs), resourceRuns)] {
 		list = append(list, map[string]any{"uri": resourceRun(r.ID), "name": "run " + r.ID, "mimeType": "application/json"})
 		for _, p := range r.Steps {
-			if p.Report == "ready" && len(list) < 50 {
+			// An address must be exact, so a name with a known secret in it is left out.
+			if p.Report == "ready" && len(list) < 50 && events.scrubber().text(p.Name) == p.Name {
 				list = append(list, map[string]any{"uri": resourceText(r.ID, p.Name, "report"), "name": "report of " + p.Name + ", run " + r.ID, "mimeType": "text/plain"})
 			}
 		}
@@ -83,7 +84,9 @@ func (c *mcpCall) noResource(uri, why string) error {
 	if why != "" {
 		issue.Message = why
 	}
-	issue.Data = map[string]any{"uri": uri}
+	hide := events.scrubber()
+	issue.Message = hide.text(issue.Message)
+	issue.Data = map[string]any{"uri": hide.text(uri)}
 	return issue
 }
 
