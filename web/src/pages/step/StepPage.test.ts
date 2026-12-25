@@ -28,6 +28,15 @@ describe('StepPage', () => {
     expect(header.getByRole('link', { name: '2026-12-20_2239/1a-work.md' })).toHaveAttribute('href', '#step/2026-12-20_2239/1a-work.md');
   });
 
+  it('starts the note under a button without a frame where its icon starts', async () => {
+    const header = await showStep();
+    const rerun = header.getByRole('button', { name: 'Rerun chain from here' });
+
+    expect(rerun).toHaveClass('btn-quiet');
+    expect(rerun.parentElement).toHaveClass('[&:has(>.btn-quiet)>span]:pl-2.5');
+    expect(rerun.nextElementSibling).toHaveTextContent('Runs now, in this run');
+  });
+
   it.each([[1, '1 retry', '1 day'], [2, '2 retries', '2 days']])('counts %i in words that fit', async (count, retries, days) => {
     const header = await showStep({ waits: count, output: { state: 'removed', at: '', keep_days: count } });
 

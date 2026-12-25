@@ -2,6 +2,7 @@
   import '@xyflow/svelte/dist/style.css';
   import { Background, BackgroundVariant, Controls, SvelteFlow, type Node } from '@xyflow/svelte';
   import type { NodeChangeset, Padding } from '@xyflow/system';
+  import FlowRefit from './FlowRefit.svelte';
 
   export let label: string;
   export let nodes: Node[] = [];
@@ -16,6 +17,7 @@
     $$restProps.onnodeschange?.(changes);
   }
 
+  $: fitViewOptions = { padding: fitPadding, maxZoom: 1 };
   $: shownNodes = nodes.map((node) => {
     const width = node.width ?? node.initialWidth;
     const height = node.height ?? node.initialHeight;
@@ -28,7 +30,7 @@
     id={`flow-${label.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`}
     nodes={shownNodes}
     fitView
-    fitViewOptions={{ padding: fitPadding, maxZoom: 1 }}
+    {fitViewOptions}
     nodesDraggable={false}
     nodesConnectable={false}
     nodesFocusable={false}
@@ -45,6 +47,7 @@
   >
     <Background variant={BackgroundVariant.Dots} gap={16} size={1} />
     <Controls />
+    <FlowRefit options={fitViewOptions} />
   </SvelteFlow>
 </div>
 

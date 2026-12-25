@@ -75,6 +75,8 @@
   $: byName = usableSources(sources).filter((item) => item.schedule_by_name);
   $: state = queuedState(next);
   $: startTarget = queue ? startTargetFor(queue) : '';
+  // The page's banner about prompts that nothing will run has Run now for the whole queue.
+  $: inBanner = Boolean(queue?.entries.length && state.reason);
 
   // Only what a start really takes; '' is nothing.
   function startTargetFor({ entries, by_name: { runs = 0 } }: QueueState) {
@@ -82,6 +84,9 @@
     const waiting = runs ? plural(runs, 'waiting file that runs by its name', 'waiting files that run by their names') : '';
     return [queued, waiting].filter(Boolean).join(' and ');
   }
+
+  // How many files of a source the next start takes by their names; 0 also when the page does not know.
+  $: takenBy = ({ id }: Source) => queue && storedSource(id) === storedSource(queue.by_name.source) ? queue.by_name.runs ?? 0 : 0;
 
   function messageFor(caught: unknown) {
     if (!(caught instanceof QueueClientError)) return caught instanceof Error ? caught.message : String(caught);
@@ -263,15 +268,17 @@
 <svelte:window on:click|capture={interceptNavigation} />
 
 <section class="mt-5 min-w-0" aria-labelledby="queue-heading" aria-busy={loading}>
-  <div class="flex flex-wrap items-start gap-3">
+  <div class="flex flex-col gap-3 tab:flex-row tab:flex-wrap tab:items-start">
     <div class="min-w-0 flex-1">
       <h2 id="queue-heading" class="font-display text-[20px] font-bold tracking-tight">Next run queue</h2>
       <p class="mt-1 text-[13px] text-muted">The next start takes this whole graph. A join waits for every line entering it.</p>
     </div>
-    <div class="flex flex-col items-end gap-1">
-      <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={openRun} /></div>
-      {#if start?.ok !== false && startTarget}<p class="text-right text-[12px] text-muted">Starts {startTarget} now{hasNextRun(next) ? ` instead of at ${runTime(next)}` : ''}.</p>{/if}
-    </div>
+    {#if !inBanner}
+      <div class="flex flex-col gap-1 tab:items-end">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 tab:justify-end"><RunNow state={start} onstarted={openRun} /></div>
+        {#if start?.ok !== false && startTarget}<p class="text-[12px] text-muted tab:text-right">Starts {startTarget} now{hasNextRun(next) ? ` instead of at ${runTime(next)}` : ''}.</p>{/if}
+      </div>
+    {/if}
   </div>
 
   <label class="mt-4 flex min-h-16 cursor-pointer items-center justify-center gap-3 rounded-panel border border-dashed border-line-strong bg-ink-950/40 px-4 py-3 text-center text-[13px] text-muted hover:border-accent/60 hover:text-fg" on:dragover|preventDefault on:drop|preventDefault={dropped}>
@@ -296,10 +303,12 @@
       </ol>
     </section>
   {/if}
-  {#each byName as item (item.id)}
-    {@const label = sourceLabel(storedSource(item.id), sources)}
-    <p class={`mt-3 rounded-ctl border px-3 py-2 text-[12px] ${item.status.health === 'down' ? 'border-warn/40 bg-warn/10 text-warn' : 'border-info/30 bg-info/10 text-muted'}`}>{#if item.status.health === 'down'}{label} is down. If it still is at the next start, that start skips it and its files keep waiting.{:else}The next start also takes the files in {label} by name{item.status.waiting === undefined ? '' : ` (${item.status.waiting} waiting)`}, after these chains.{/if}</p>
-  {/each}
+  {#if hasNextRun(next)}
+    {#each byName as item (item.id)}
+      {@const label = sourceLabel(storedSource(item.id), sources)}
+      <p class={`mt-3 rounded-ctl border px-3 py-2 text-[12px] ${item.status.health === 'down' ? 'border-warn/40 bg-warn/10 text-warn' : 'border-info/30 bg-info/10 text-muted'}`}>{#if item.status.health === 'down'}{label} is down. If it still is at the next start, that start skips it and its files keep waiting.{:else}The next start also takes the files in {label} by name{takenBy(item) ? ` (${takenBy(item)} so far)` : ''}, after these chains.{/if}</p>
+    {/each}
+  {/if}
 </section>
 
 <Sheet open={detail !== null || detailLoading} title={detail ? `${detail.label} ${detail.name}` : 'Queue entry'} onclose={close}>

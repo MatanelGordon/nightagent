@@ -49,6 +49,14 @@ func (e *engine) queueImport(ctx context.Context, sourceID, from string, require
 	var read map[string]fs.FileInfo
 	var src source
 	if sourceID == "" {
+		// An upgrade takes what a start by name ran before. Anyone else is
+		// refused as for one waiting file while the Inbox is switched off.
+		if why == "api" {
+			_, _, err = e.waitingSource("")
+		}
+		if err != nil {
+			return nil, nil, queueSourceError(err)
+		}
 		items, read, err = e.scanWaitingPrompts(s)
 	} else {
 		_, src, err = e.waitingSource(sourceID)

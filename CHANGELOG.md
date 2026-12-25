@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A step whose `workdir` does not exist fails with an error that names the folder, instead of blaming the harness. A missing harness program has its own error.
+- **Schedule all by name** (`POST /api/queue/import`) answers 409 `source_gone` while the Inbox is switched off, as scheduling one file does.
+- **Waiting** no longer shows a file that was removed a moment ago as a draft.
 - Scheduling with `require_run` returns 409 `no_run` if no run is scheduled. Saving settings with `If-Match` returns 409 `queue_waiting` if removing the last weekday would strand queued prompts.
 - **Waiting** says when a start would skip a file whose name fits (`blocked`).
 - **Run again** keeps the Inbox as the destination when a draft needs another name.
@@ -14,6 +17,11 @@
 - Removing the last weekday while prompts are queued asks first: run them now, keep the schedule or move them to the drafts.
 - Two tabs no longer overwrite each other's settings. `/api/settings` answers an `ETag`; a `PUT` with an old one in `If-Match` answers 412 `settings_changed` and saves nothing.
 - The text beside **Run now** on **Prompts › Queue** counts only the waiting files that a start really takes.
+- A flow canvas is centred again when its size changes, until you move or zoom it.
+- **Prompts › Queue** stacks its heading and **Run now** on a phone, and leaves **Run now** to the banner while nothing will run the queue. The note about sources that run by name shows only when a start will come, and counts only the files that the start takes.
+- The schedule editor keeps its time zone panel inside the editor, and **Name is required.** goes away once there is a name.
+- The note under a button without a frame starts where the button's icon starts.
+- **Settings** says **Settings saved.** only when something was saved; after a change in another tab during the save it asks to press **Save** again.
 - When you put a prompt back in **History** and its name is taken, you can choose another one inside the open details. A taken name is no error in the log.
 - The count of waiting files in a bucket or share is at most about a minute old while the Prompts page is open.
 - Flows use the full width on Run, Queue and Add a prompt. The buttons on Run and Step line up, and times and run names stay whole.
