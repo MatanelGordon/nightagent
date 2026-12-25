@@ -123,6 +123,9 @@ func (e *engine) waitingFiles(ctx context.Context, sourceID string) ([]waitingFi
 		}
 		item := waitingFile{Name: entry.Name, Bytes: entry.Size, Modified: entry.Changed}
 		raw, current, readErr := src.Read(ctx, entry)
+		if errors.Is(readErr, errPromptGone) {
+			continue // it went away after the listing: not a waiting file any more
+		}
 		if readErr != nil {
 			item.Issue = oneLine(readErr.Error())
 			items = append(items, item)
