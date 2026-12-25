@@ -123,7 +123,9 @@ func assignedNames(node ast.Node) map[string]bool {
 		var expressions []ast.Expr
 		switch value := child.(type) {
 		case *ast.AssignStmt:
-			expressions = value.Lhs
+			if value.Tok != token.DEFINE { // := declares a local variable
+				expressions = value.Lhs
+			}
 		case *ast.IncDecStmt:
 			expressions = []ast.Expr{value.X}
 		}
@@ -272,22 +274,35 @@ func reachedFrom(current []declaration, start int, users, named map[string][]int
 	return tests
 }
 
-// testsNaming returns the tests reached from the declarations of these names.
-func testsNaming(names map[string]bool, current []declaration, users, named map[string][]int, every []string) []string {
-	found := map[string]bool{}
-	for name := range names {
+// reachedFromInit returns the tests that use what an init function names, with
+// their distance from it. Nothing calls an init function by its name.
+func reachedFromInit(current []declaration, start int, users, named map[string][]int, every []string) map[string]int {
+	tests := map[string]int{}
+	follow := func(id int) {
+		for test, hops := range reachedFrom(current, id, users, named, every) {
+			if old, ok := tests[test]; !ok || hops+1 < old {
+				tests[test] = hops + 1
+			}
+		}
+	}
+	for name := range current[start].refs {
 		if name == "init" {
 			continue
 		}
 		for _, id := range named[name] {
-			for test := range reachedFrom(current, id, users, named, every) {
-				found[test] = true
-			}
+			follow(id)
 		}
 	}
-	tests := make([]string, 0, len(found))
-	for test := range found {
-		tests = append(tests, test)
+	for name := range current[start].writes {
+		if len(named[name]) != 0 {
+			continue
+		}
+		// Only the product code declares this variable.
+		for _, id := range users[name] {
+			if id != start {
+				follow(id)
+			}
+		}
 	}
 	return tests
 }
@@ -320,18 +335,16 @@ func reachedTests(current []declaration, changed []int) ([]choice, error) {
 			decl := current[id]
 			fallback := fileTests[decl.file]
 			if len(fallback) == 0 && decl.identity == "func:init" {
-				// Nothing calls an init function by its name, so the tests that
-				// use what it names stand for it.
-				fallback = testsNaming(decl.refs, current, users, named, every)
+				reached = reachedFromInit(current, id, users, named, every)
 			}
-			if len(fallback) == 0 {
+			if len(fallback) == 0 && len(reached) == 0 {
 				if decl.tagged {
 					fmt.Fprintf(os.Stderr, "changed-tests: fallback for %s in %s: build-tagged variant has no top-level tests\n", decl.identity, decl.file)
 					continue
 				}
 				return nil, fmt.Errorf("changed-tests: declaration %s in %s reaches no test and the file has no top-level tests", decl.identity, decl.file)
 			}
-			if len(fileTests[decl.file]) == 0 {
+			if len(fallback) == 0 {
 				fmt.Fprintf(os.Stderr, "changed-tests: fallback for %s in %s: selecting the tests of the names in it\n", decl.identity, decl.file)
 			} else {
 				fmt.Fprintf(os.Stderr, "changed-tests: fallback for %s in %s: selecting every test in the file\n", decl.identity, decl.file)
