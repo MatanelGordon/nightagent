@@ -4,6 +4,7 @@
   import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { readStatus } from '../../lib/page-reads';
   import RunNow from '../../lib/runs/RunNow.svelte';
+  import { hasNextRun, nextRunOf, noNextRun, noRunReason, runTime } from '../../lib/runs/nightly';
   import { clock, duration, elapsed, instant, nightly } from '../../lib/format';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
@@ -78,6 +79,7 @@
 
   $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; fetcherVersion += 1; activeLoad = null; void load(); }
   $: run = status?.runs.filter((item) => !isTime(item.finished)).at(-1) ?? status?.runs[0] ?? null;
+  $: nextRun = status ? nextRunOf(status) : noNextRun;
   $: graph = run ? graphForRun(run) : { nodes: [], edges: [], lanes: [] };
   $: attention = run?.steps.filter((step) => ['failed', 'waiting_for_budget', 'retrying', 'canceled', 'not_started'].includes(step.status)) ?? [];
   $: latestEvents = run ? run.steps.flatMap((step) => step.events.map((event) => ({ ...event, step: step.name }))).sort((a, b) => new Date(b.at).valueOf() - new Date(a.at).valueOf()).slice(0, 5) : [];
@@ -160,7 +162,7 @@
       <section aria-labelledby="next-heading" class="desk:col-start-2 desk:row-start-3">
         <h2 id="next-heading" class="text-[11px] font-semibold uppercase tracking-wider text-faint">Next</h2>
         <ul class="mt-2 divide-y divide-line/60 border-y border-line/60 text-[12.5px]">
-          <li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#prompts" class="font-medium text-fg hover:text-accent">Scheduled prompts</a><p class="text-faint">{status?.queue ? `${status.queue.entries} ${status.queue.entries === 1 ? 'prompt' : 'prompts'} · ${status.queue.chains} ${status.queue.chains === 1 ? 'chain' : 'chains'} · ${status.queue.joins} ${status.queue.joins === 1 ? 'join' : 'joins'}` : 'Queue unavailable'}</p></div>{#if isTime(status?.next)}<p class="font-mono text-fg">{nightly(status?.next, { timeZone: status?.timezone })}</p>{:else}<div class="text-right"><p class="text-fg">No nightly run scheduled</p><a class="text-accent hover:underline" href="#settings">Set a schedule</a></div>{/if}</li>
+          <li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#prompts" class="font-medium text-fg hover:text-accent">Scheduled prompts</a><p class="text-faint">{status?.queue ? `${status.queue.entries} ${status.queue.entries === 1 ? 'prompt' : 'prompts'} · ${status.queue.chains} ${status.queue.chains === 1 ? 'chain' : 'chains'} · ${status.queue.joins} ${status.queue.joins === 1 ? 'join' : 'joins'}` : 'Queue unavailable'}</p></div>{#if hasNextRun(nextRun)}<p class="font-mono text-fg">{runTime(nextRun)}</p>{:else}<div class="text-right"><p class="text-fg">{noRunReason(nextRun)}</p><a class="text-accent hover:underline" href="#settings">Open schedule</a></div>{/if}</li>
           {#if status?.recurring?.next_at}<li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#schedules" class="font-medium text-fg hover:text-accent">Recurring prompt</a><p class="text-faint">{status.recurring.waiting_count} waiting</p></div><p class="font-mono text-fg">{nightly(status.recurring.next_at, { timeZone: status.timezone })}</p></li>{/if}
         </ul>
       </section>

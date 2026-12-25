@@ -89,6 +89,11 @@ export function savePrompt(source: string, name: string, content: string, fetche
   return call<unknown>(promptPath(source, name), { method: 'PUT', body: { content, original: name }, fetcher });
 }
 
+// saveDraft adds a file to the Inbox under a name that no start takes, and answers that name.
+export function saveDraft(name: string, content: string, fetcher?: Fetcher) {
+  return call<{ name: string }>(promptPath('', name), { method: 'PUT', body: { content, original: '', draft: true }, fetcher });
+}
+
 export function deletePrompt(source: string, name: string, fetcher?: Fetcher) {
   return call<unknown>(promptPath(source, name), { method: 'DELETE', ...(source ? { body: {} } : {}), fetcher });
 }
