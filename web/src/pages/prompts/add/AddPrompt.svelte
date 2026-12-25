@@ -403,7 +403,7 @@
   <div class="flex flex-wrap items-start gap-3">
     <div class="min-w-0 flex-1">
       <h2 id="add-heading" class="font-display text-[20px] font-bold tracking-tight">{rerun ? 'Run again' : 'Add a prompt'}</h2>
-      <p class="mt-1 max-w-[70ch] text-[13px] text-muted">{rerun ? 'Choose when the kept prompt runs.' : 'A waiting file runs after you schedule it.'}</p>
+      {#if rerun}<p class="mt-1 max-w-[70ch] text-[13px] text-muted">Choose when the kept prompt runs.</p>{/if}
     </div>
     <button type="button" class="btn-quiet" on:click={oncancel}>Close</button>
   </div>
