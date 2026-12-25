@@ -23,7 +23,7 @@
   export let params: Record<string, string> = {};
   export let onschedule: (pick: { run: string; steps: string[]; content?: string }) => void = () => {};
 
-  // sources is empty when only the share is configured, and also when the sources could not be read.
+  // sources is empty when only the Inbox is configured, and also when the sources could not be read.
   export let sources: Source[] = [];
   const pageActive = resolveLoadsOnDestroy('history');
 
@@ -49,7 +49,7 @@
   let actionProblem: HistoryProblem | null = null;
   let retryRefs: HistoryRef[] = [];
   let rename = '';
-  let retryInShare = false;
+  let retryUsesInbox = false;
   let sourceFilter: string | null = null;
   // runFilter: #prompts/history/<run> lists only that run (Choose… under Run again). A details
   // route (run and step) keeps the filter it was opened from.
@@ -173,15 +173,15 @@
     onschedule({ run: refs[0].run, steps: refs.map((ref) => ref.step), ...(content !== undefined ? { content } : {}) });
   }
 
-  async function putBack(refs: HistoryRef[], onConflict: 'fail' | 'rename' = 'fail', inShare = false) {
+  async function putBack(refs: HistoryRef[], onConflict: 'fail' | 'rename' = 'fail', inInbox = false) {
     if (!refs.length) return;
     busy = true;
     const retryName = historyNeedsName(actionProblem?.code ?? '') ? rename : '';
     actionProblem = null;
     retryRefs = refs;
-    retryInShare = inShare;
+    retryUsesInbox = inInbox;
     try {
-      const request = historyRetryRefs(refs, retryName, inShare ? '' : undefined);
+      const request = historyRetryRefs(refs, retryName, inInbox ? '' : undefined);
       const result = await enqueueHistory(request, onConflict);
       if (result.items.length) {
         const completed = new Set(result.items.map(historyKey));
@@ -214,8 +214,8 @@
     } finally { busy = false; }
   }
 
-  // A prompt goes back to its own source. Only when that one cannot take it, the person may choose the share.
-  $: shareHelps = !retryInShare && (actionProblem?.code === 'source_gone' || actionProblem?.code === 'source_unavailable'
+  // A prompt goes back to its own source. Only when that one cannot take it, the person may choose the Inbox.
+  $: inboxHelps = !retryUsesInbox && (actionProblem?.code === 'source_gone' || actionProblem?.code === 'source_unavailable'
     && retryRefs.some((ref) => sourceOf(items.find((item) => historyKey(item) === historyKey(ref)) ?? detail ?? { source: '' }) !== ''));
 
   function retryInInbox() {
@@ -261,11 +261,11 @@
       {#if historyNeedsName(actionProblem.code)}
         <div class="mt-3 flex flex-wrap items-end gap-2">
           <label class="field min-w-48 flex-1"><span class="label">Another name</span><input class="input mt-1 font-mono" bind:value={rename} placeholder="1b-prompt.md" /></label>
-          <Button label="Try this name" disabled={!rename || busy} onclick={() => putBack(retryRefs, 'fail', retryInShare)} />
-          {#if actionProblem.code === 'name_taken' || actionProblem.code === 'position_taken'}<Button label="Add as a new chain" disabled={busy} onclick={() => putBack(retryRefs, 'rename', retryInShare)} />{/if}
+          <Button label="Try this name" disabled={!rename || busy} onclick={() => putBack(retryRefs, 'fail', retryUsesInbox)} />
+          {#if actionProblem.code === 'name_taken' || actionProblem.code === 'position_taken'}<Button label="Add as a new chain" disabled={busy} onclick={() => putBack(retryRefs, 'rename', retryUsesInbox)} />{/if}
         </div>
-      {:else if shareHelps}
-        <Button label={retryRefs.length > 1 ? 'Put them in the share instead' : 'Put it in the share instead'} disabled={busy} onclick={retryInInbox} />
+      {:else if inboxHelps}
+        <Button label={retryRefs.length > 1 ? 'Put them in the inbox instead' : 'Put it in the inbox instead'} disabled={busy} onclick={retryInInbox} />
       {/if}
     </div>
   {/if}

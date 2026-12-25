@@ -12,11 +12,11 @@
   export let onchange: (choice: RunChoice) => void = () => undefined;
 
   $: choices = [
-    ...(rerun ? [{
+    {
       value: 'immediate' as const,
       label: 'Run immediately',
       explanation: activeRun ? `Starts as soon as run ${activeRun} finishes.` : 'Starts now as its own run.'
-    }] : []),
+    },
     {
       value: 'schedule' as const,
       label: 'Next nightly run',

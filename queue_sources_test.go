@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -59,6 +60,24 @@ func TestQueueSourceRemovedWhileCopying(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestPrepareQueuePostRejectsDisabledDefaultSource(t *testing.T) {
+	for _, endpoint := range []struct {
+		name, path, body string
+	}{
+		{"queue", "/api/queue", `{"source":"","file":"waiting.md","new_chain":true}`},
+		{"run", "/api/runs", `{"source":"","file":"waiting.md"}`},
+	} {
+		t.Run(endpoint.name, func(t *testing.T) {
+			e := sourcesAPIEngine(t, "sources:\n  - id: default\n    enabled: false\n")
+			write(t, filepath.Join(e.s.folder("inbox"), "waiting.md"), "Waiting")
+			answer := send(e, http.MethodPost, endpoint.path, endpoint.body, nil)
+			if answer.Code != http.StatusConflict || !strings.Contains(answer.Body.String(), `"code":"source_gone"`) || len(e.queue.Entries) != 0 || len(e.runs) != 0 {
+				t.Fatalf("answered %d with %d queued and %d runs: %s", answer.Code, len(e.queue.Entries), len(e.runs), answer.Body.String())
+			}
+		})
 	}
 }
 

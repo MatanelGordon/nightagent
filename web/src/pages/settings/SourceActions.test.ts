@@ -52,13 +52,13 @@ describe('the list of sources', () => {
     expect(row('Team')).not.toHaveTextContent(/OK/);
   });
 
-  it('sends the by-name setting of the share to Folders', async () => {
-    const onfolders = vi.fn();
-    render(SourcesSettings, { onfolders });
+  it('sends the inbox by-name setting to Schedule', async () => {
+    const onschedule = vi.fn();
+    render(SourcesSettings, { onschedule });
     await screen.findByRole('button', { name: 'Edit Team' });
-    expect(within(row('Share')).queryByRole('switch', { name: /by name/ })).toBeNull();
-    await user.click(within(row('Share')).getByRole('button', { name: 'Off · Folders' }));
-    expect(onfolders).toHaveBeenCalledOnce();
+    expect(within(row('Inbox')).queryByRole('switch', { name: /by name/ })).toBeNull();
+    await user.click(within(row('Inbox')).getByRole('button', { name: 'Off · Schedule' }));
+    expect(onschedule).toHaveBeenCalledOnce();
   });
 
   it('locks a switch that the environment sets', async () => {

@@ -187,9 +187,59 @@ test('the audited runners have no raw count or all reads', () => {
     'e2e-notices.cjs',
     'e2e-logs-uifix.cjs',
     'e2e-logs-models.cjs',
+    'e2e-logs-models-canvas.cjs',
   ]) {
     assert.doesNotMatch(script(name), /\.(?:count|all)\(\)/, name);
   }
+});
+
+test('the models canvas checks effective phone text and handle sizes', () => {
+  const canvas = script('e2e-logs-models-canvas.cjs');
+  assert.match(canvas, /getBoundingClientRect\(\)\.width \/ node\.offsetWidth/);
+  assert.match(canvas, /parseFloat\(getComputedStyle\(node\)\.fontSize\)/);
+  assert.match(canvas, /model-handle/);
+  assert.match(canvas, /hit\.width >= 32 && hit\.height >= 32/);
+});
+
+test('the models canvas waits for attached arrows, verifies their endpoints, and clicks the path', () => {
+  const canvas = script('e2e-logs-models-canvas.cjs');
+  assert.match(canvas, /waitFor\(\{state: 'attached'\}\)/);
+  assert.match(canvas, /getScreenCTM\(\)/);
+  assert.match(canvas, /getPointAtLength\(0\)/);
+  assert.match(canvas, /getPointAtLength\(path\.getTotalLength\(\)\)/);
+  assert.match(canvas, /distance.*<= 9/);
+  assert.match(canvas, /page\.mouse\.click/);
+  assert.doesNotMatch(canvas, /logsArrow\.click\(\)/);
+});
+
+test('the prepare and Sources runners wait for sentences that their pages say', () => {
+  const settings = script('../web/src/pages/settings/SourcesSettings.svelte');
+  const [, onlyInbox] = /<Empty title="(Prompts come from [^"]+)"/.exec(settings) ?? [];
+  assert.ok(onlyInbox, 'the Sources settings have no text for the Inbox alone');
+  assert.ok(script('e2e-sources.cjs').includes(`getByText('${onlyInbox}')`), onlyInbox);
+
+  const files = 'waiting files that run by their names';
+  assert.ok(script('e2e-app-prepare.cjs').includes(`getByText('Starts 4 ${files} now.')`));
+});
+
+test('the prepare runner leaves the settings only after the last port is saved', () => {
+  const prepare = script('e2e-app-prepare.cjs');
+  const restored = prepare.indexOf('await portField.fill(savedPort);');
+  const saved = prepare.indexOf("await page.getByText('Settings saved.').waitFor();", restored);
+  assert.ok(restored >= 0, 'the port is not restored');
+  assert.ok(saved > restored, 'the restored port is not known to be saved');
+  assert.ok(saved < prepare.indexOf("await goto('prompts');", restored));
+});
+
+test('the Sources add flow tabs into a later group and keeps a device file in the Inbox', () => {
+  const sources = script('e2e-sources.cjs');
+  // The service refuses a change without a JSON body, and an empty Queue has a second Add a prompt.
+  assert.doesNotMatch(sources, /'DELETE'\)/);
+  assert.doesNotMatch(sources, /name: 'Add a prompt'[^)]*\}\)\s*\.click/);
+  assert.match(sources, /keyboard\.press\('Tab'\)/);
+  assert.match(sources, /activeElement/);
+  assert.match(sources, /kept-device\.md/);
+  assert.match(sources, /readdir\(inbox\)/);
 });
 
 test('rerun and notice failures print the page state before cleanup', () => {

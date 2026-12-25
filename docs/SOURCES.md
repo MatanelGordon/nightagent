@@ -15,9 +15,10 @@ a source only when that source has an outputs location.
 - [Keep your sources when the VM is rebuilt](#keep-your-sources-when-the-vm-is-rebuilt)
 - [Operations](#operations)
 
-The built-in source is named `default` and uses `folders.inbox`. A
-configuration without a top-level `sources` list behaves as before. Additional
-sources are declared in `nightagent.yaml`, by **Settings › Sources** or by hand:
+The built-in source has the ID `default` and uses `folders.inbox`. It is named
+**Inbox** unless its entry in `nightagent.yaml` has a `name`. A configuration
+without a top-level `sources` list behaves as before. Additional sources are
+declared in `nightagent.yaml`, by **Settings › Sources** or by hand:
 
 ```yaml
 sources:
@@ -80,6 +81,12 @@ The arrows change the order in which sources are shown. A new source goes last.
 The order is only for display: it writes `priority` and leaves the list in the
 file as it is. If the environment sets a `priority` that would have to change,
 the order cannot be saved.
+
+On **Prompts › Add a prompt**, **From this device** uses the chosen file
+directly for scheduling or an immediate run. It leaves no copy in the Inbox;
+**Keep it waiting** is the explicit way to save it there. **From a share or
+bucket** searches every added source that is on, grouped in this display order.
+The Inbox files waiting on this machine remain available on the device side.
 
 ## Health
 
