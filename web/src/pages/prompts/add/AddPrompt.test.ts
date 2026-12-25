@@ -1,5 +1,5 @@
 import { get } from 'svelte/store';
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../../lib/notices';
@@ -25,6 +25,8 @@ const share = {
   snapshot: 'move', read_only: false, timeout: '30s', fields: {}, builtin: true, environment: {},
   status: { health: 'ok' as const, publishing: 0, copies_waiting: 0 }
 };
+const inboxNamedSource = { ...share, id: 'inbox', name: 'Named inbox', builtin: false };
+const lab = { ...share, id: 'lab', name: 'Lab share', builtin: false };
 
 const history = [
   {
@@ -240,7 +242,7 @@ describe('AddPrompt', () => {
     expect(radios[1]).toHaveAccessibleName('Next nightly run');
     expect(radios[1]).toHaveAccessibleDescription('Starts in the next nightly run, Fri 25 Dec 22:30.');
     expect(radios[2]).toHaveAccessibleName('Keep it waiting');
-    expect(radios[2]).toHaveAccessibleDescription('Saves it in the Inbox until you schedule it.');
+    expect(radios[2]).toHaveAccessibleDescription('Stays as a waiting file until you schedule it.');
     for (const radio of radios) {
       const description = radio.getAttribute('aria-describedby');
       expect(description).toBeTruthy();
@@ -272,7 +274,7 @@ describe('AddPrompt', () => {
 
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), new File(['# Direct\nDo the work.'], 'direct.md', { type: 'text/markdown' }));
     expect(screen.getByText('direct.md')).toBeVisible();
-    expect(screen.getByText(/bytes · # Direct/)).toBeVisible();
+    expect(screen.getByText(/bytes · Direct/)).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Schedule' }));
 
     await waitFor(() => expect(ondone).toHaveBeenCalledWith('queue'));
@@ -312,12 +314,13 @@ describe('AddPrompt', () => {
     expect(radios[0]).toHaveAccessibleDescription('Starts as soon as run 2026-12-24_1000 finishes.');
     expect(radios[1]).toHaveAccessibleName('Next nightly run');
     expect(radios[1]).toHaveAccessibleDescription('No nightly run scheduled. It waits in the queue until you press Run now. Set a schedule');
-    expect(radios[1]).toBeChecked();
+    expect(radios[0]).toBeChecked();
     expect(screen.getByText('Starts as soon as run 2026-12-24_1000 finishes.')).toBeVisible();
     expect(screen.getByText('No nightly run scheduled. It waits in the queue until you press Run now.')).toBeVisible();
     const scheduleLink = screen.getByRole('link', { name: 'Set a schedule' });
     expect(scheduleLink).toHaveAttribute('href', '#settings');
     expect(scheduleLink.closest('label')).toBeNull();
+    await user.click(radios[1]);
     await user.click(scheduleLink);
     expect(radios[1]).toBeChecked();
     await user.click(radios[0]);
@@ -331,6 +334,50 @@ describe('AddPrompt', () => {
       history: { run: history[0].run, step: history[0].step, content: '# Check the budget\nUse the latest figures.' }
     });
     expect(get(notices)[0]).toMatchObject({ tone: 'info', text: 'This run starts after 2026-12-24_1000 finishes.' });
+  });
+
+  it('keeps a new prompt on the next nightly run but defaults a rerun without one to immediate', async () => {
+    const view = render(AddPrompt, { props: props({ queue: empty, nextStart: '' }) });
+    expect(await screen.findByRole('radio', { name: 'Next nightly run' })).toBeChecked();
+
+    await view.rerender(props({
+      queue: empty, params: { run: history[0].run, steps: history[0].step }, nextStart: '', statusRead: true
+    }));
+    expect(await screen.findByRole('radio', { name: 'Run immediately' })).toBeChecked();
+  });
+
+  it('keeps a shared file where it is and resolves an inbox address after sources arrive', async () => {
+    const user = userEvent.setup();
+    const view = render(AddPrompt, { props: props({
+      queue: empty, params: { source: 'inbox', name: 'next.md' }, sources: []
+    }) });
+    expect(await screen.findByRole('radio', { name: 'Keep it waiting' })).toHaveAccessibleDescription(
+      'Stays as a waiting file until you schedule it.'
+    );
+
+    await view.rerender(props({
+      queue: empty, params: { source: 'inbox', name: 'next.md' }, sources: [share, inboxNamedSource]
+    }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Schedule' }));
+    const posts = vi.mocked(fetch).mock.calls.filter(([url, init]) => new URL(String(url)).pathname.endsWith('/api/queue') && init?.method === 'POST');
+    expect(JSON.parse(String(posts.at(-1)?.[1]?.body))).toMatchObject({ source: 'inbox', file: 'next.md', dry_run: false });
+  });
+
+  it('reads an accepted device file once, derives its title, and never shows a refused file', async () => {
+    const user = userEvent.setup();
+    render(AddPrompt, { props: props({ queue: empty, sources: [share, lab] }) });
+    const markdown = new File(['---\nmodel: fast\n---\n\n## Device title\nMore'], 'device.md', { type: 'text/markdown' });
+    const text = vi.spyOn(markdown, 'text');
+    await user.upload(await screen.findByLabelText('Choose a Markdown file'), markdown);
+    expect(await screen.findByText(/bytes · Device title/)).toBeVisible();
+    expect(text).toHaveBeenCalledOnce();
+
+    const picker = screen.getByRole('heading', { name: 'The file' }).closest('section');
+    if (!picker) throw new Error('The file picker was not found.');
+    await fireEvent.drop(picker, { dataTransfer: { files: [new File(['pixels'], 'picture.png', { type: 'image/png' })] } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose a Markdown file whose name ends in .md.');
+    expect(screen.queryByText('picture.png')).not.toBeInTheDocument();
   });
 
   it('shows where an immediate rerun answer goes as section 3 and hides it while waiting', async () => {

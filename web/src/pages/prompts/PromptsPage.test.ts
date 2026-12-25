@@ -65,9 +65,21 @@ describe('PromptsPage', () => {
     vi.stubGlobal('fetch', mockAPI());
   });
   afterEach(() => {
+    vi.useRealTimers();
     for (const notice of get(notices)) dismiss(notice.id);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('refreshes the Inbox on other tabs so the Waiting count stays current', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(PromptsPage, { props: { poll: true } });
+    await screen.findByRole('heading', { name: 'Next run queue' });
+    const reads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/api/queue/waiting'));
+    await waitFor(() => expect(reads()).toHaveLength(1));
+
+    await vi.advanceTimersByTimeAsync(6000);
+    await waitFor(() => expect(reads().length).toBeGreaterThan(1));
   });
 
   it('uses the shared start state type', () => {
@@ -99,7 +111,7 @@ describe('PromptsPage', () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
 
-    expect(await screen.findByText('Starts every prompt below now instead of at Wed 23 Dec 22:30.')).toBeVisible();
+    expect(await screen.findByText('Starts every prompt below and 2 waiting files that run by their names now instead of at Wed 23 Dec 22:30.')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Run now' }));
 
     await waitFor(() => expect(location.hash).toBe('#run/2026-12-23_2230'));
@@ -128,13 +140,13 @@ describe('PromptsPage', () => {
     const pendingWaiting = new Promise<Response>((resolve) => { finishWaiting = resolve; });
     const normal = mockAPI();
     vi.mocked(fetch).mockImplementation((input, init) => String(input).includes('/api/queue/waiting')
-      ? pendingWaiting
+      ? pendingWaiting.then((response) => response.clone())
       : normal(input, init));
 
     render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
 
     expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
-    expect(screen.getByText('Reading the Inbox…')).toHaveAttribute('role', 'status');
+    expect(screen.queryByText('Reading the Inbox…')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Choose a Markdown file')).toBeEnabled();
     finishWaiting(json(waiting));
     expect(await screen.findByRole('option', { name: /merge\.md/ })).toBeVisible();
@@ -145,7 +157,7 @@ describe('PromptsPage', () => {
     const normal = mockAPI();
     let waitingReads = 0;
     vi.mocked(fetch).mockImplementation((input, init) => {
-      if (String(input).includes('/api/queue/waiting') && (init?.method ?? 'GET') === 'GET' && ++waitingReads === 1) return Promise.reject(new Error('offline'));
+      if (String(input).includes('/api/queue/waiting') && (init?.method ?? 'GET') === 'GET' && ++waitingReads <= 2) return Promise.reject(new Error('offline'));
       return normal(input, init);
     });
 
@@ -350,7 +362,7 @@ describe('PromptsPage', () => {
 
     render(PromptsPage, { props: { params: { tab: 'add', run: '2026-12-21_2239', steps: '1a-old.md' }, poll: false } });
     expect(await screen.findByText('Starts as soon as run 2026-12-24_1000 finishes.')).toBeVisible();
-    expect(screen.getByRole('radio', { name: /Next nightly run/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /Run immediately/ })).toBeChecked();
   });
 
   it("shows the next nightly run in the service's time zone", async () => {

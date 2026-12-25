@@ -3,12 +3,13 @@
   import { getWaiting, QueueClientError, relistSource, storedSource, type WaitingItem, type WaitingList } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
   import Segmented from '../../../lib/ui/Segmented.svelte';
-  import PromptSourceList, { type PromptSourceGroup } from './PromptSourceList.svelte';
+  import type { DeviceChoice, PromptSourceGroup } from './form';
+  import PromptSourceList from './PromptSourceList.svelte';
 
   export let sources: Source[] = [];
   export let selectedSource = '';
   export let selectedFile = '';
-  export let initialFile: File | null = null;
+  export let device: DeviceChoice | null = null;
   export let onwaiting: (item: WaitingItem, source: string) => void = () => undefined;
   export let onupload: (file?: File) => void = () => undefined;
   export let onclear: () => void = () => undefined;
@@ -20,19 +21,17 @@
   let query = '';
   let mounted = false;
   let loadedSignature = '';
-  let chosenFile: File | null = null;
-  let chosenFirstLine = '';
   let fileInput: HTMLInputElement;
 
   $: enabled = sources.filter((source) => source.enabled);
   $: inboxSource = enabled.find((source) => source.builtin);
   $: added = enabled.filter((source) => !source.builtin);
-  $: signature = ['', ...added.map((source) => storedSource(source.id))].join('\n');
+  $: inboxEnabled = !sources.length || !!inboxSource;
+  $: signature = JSON.stringify([...(inboxEnabled ? [''] : []), ...added.map((source) => storedSource(source.id))]);
   $: if (mounted && signature !== loadedSignature) loadAll(signature);
-  $: inbox = states['']?.waiting?.items ?? [];
+  $: inbox = inboxEnabled ? states['']?.waiting?.items ?? [] : [];
   $: inboxGroups = inbox.length ? [groupFor(inboxSource, '', states[''] ?? blank())] : [];
   $: sharedGroups = filterGroups(added.map((source) => groupFor(source, storedSource(source.id), states[storedSource(source.id)] ?? blank())), query);
-  $: if (initialFile && initialFile !== chosenFile) void showDevice(initialFile);
 
   function groupFor(source: Source | undefined, id: string, state: State): PromptSourceGroup {
     return {
@@ -58,7 +57,7 @@
 
   function loadAll(nextSignature: string) {
     loadedSignature = nextSignature;
-    for (const id of nextSignature.split('\n')) if (!states[id]) void read(id);
+    for (const id of JSON.parse(nextSignature) as string[]) if (!states[id]) void read(id);
   }
 
   async function read(id: string, refresh = false) {
@@ -80,32 +79,24 @@
     if (chosen === mode) return;
     mode = chosen;
     query = '';
-    chosenFile = null;
-    chosenFirstLine = '';
     onclear();
-  }
-
-  async function showDevice(file: File) {
-    chosenFile = file;
-    chosenFirstLine = (await file.text()).split(/\r?\n/, 1)[0] || 'No first line';
   }
 
   function chooseDevice(file?: File) {
     if (!file) return;
-    void showDevice(file);
+    mode = 'device';
+    query = '';
     onupload(file);
   }
 
   function chooseWaiting(item: WaitingItem, source: string) {
-    chosenFile = null;
-    chosenFirstLine = '';
     onwaiting(item, source);
   }
 
   onMount(() => { mounted = true; loadAll(signature); });
 </script>
 
-<section class="panel mt-5" aria-labelledby="add-file" on:dragover|preventDefault on:drop|preventDefault={(event) => { if (mode === 'device') chooseDevice(event.dataTransfer?.files?.[0]); }}>
+<section class="panel mt-5" aria-labelledby="add-file" on:dragover|preventDefault on:drop|preventDefault={(event) => chooseDevice(event.dataTransfer?.files?.[0])}>
   <header class="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
     <span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-[11px]">1</span>
     <h3 id="add-file" class="text-[13px] font-semibold">The file</h3>
@@ -116,20 +107,20 @@
     <div class="p-4">
       <div class="flex min-h-[170px] flex-col items-center justify-center gap-2 rounded-panel border border-dashed border-line-strong bg-ink-950/40 px-4 py-6 text-center">
         <span class="text-2xl text-muted">↑</span>
-        {#if chosenFile}
-          <span class="font-mono text-[13px] font-medium">{chosenFile.name}</span>
-          <span class="text-[12px] text-muted">{chosenFile.size.toLocaleString()} bytes · {chosenFirstLine}</span>
+        {#if device}
+          <span class="font-mono text-[13px] font-medium">{device.name}</span>
+          <span class="text-[12px] text-muted">{device.bytes.toLocaleString()} bytes · {device.title || 'No first line'}</span>
           <button type="button" class="btn mt-1" aria-label="Choose another file" on:click={() => fileInput.click()}>Choose another file</button>
         {:else}
           <span class="text-[13px] font-medium">Drop a Markdown file here</span>
           <span class="help">It is used directly unless you keep it waiting.</span>
           <label class="btn mt-1 cursor-pointer" for="prompt-device-file">Choose a file…</label>
         {/if}
-        <input id="prompt-device-file" bind:this={fileInput} class="sr-only" type="file" accept=".md,text/markdown" aria-label="Choose a Markdown file" on:change={(event) => chooseDevice(event.currentTarget.files?.[0])}>
+        <input id="prompt-device-file" bind:this={fileInput} class="sr-only" type="file" accept=".md,text/markdown" aria-label="Choose a Markdown file" on:change={(event) => { chooseDevice(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }}>
       </div>
-      {#if states['']?.error && !inbox.length}
+      {#if inboxEnabled && states['']?.error && !inbox.length}
         <div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">The Inbox could not be read. Try again.</p><button type="button" class="btn mt-3" on:click={() => read('', true)}>Try again</button></div>
-      {:else if states['']?.loading && !inbox.length}<p class="py-4 text-center text-muted" role="status">Reading the Inbox…</p>{/if}
+      {/if}
       {#if inboxGroups.length}
         <h4 class="mt-5 text-[13px] font-semibold">In the inbox</h4>
         <PromptSourceList groups={inboxGroups} {sources} {selectedSource} {selectedFile} showHeaders={false} onpick={chooseWaiting} onrefresh={(id) => read(id, true)} />

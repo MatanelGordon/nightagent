@@ -284,10 +284,6 @@ async function main() {
     };
     await writeFile(path.join(inbox, 'inbox-note.md'), '# Kept in the Inbox.\n');
     await writeFile(path.join(team, 'inbox', 'team-search.md'), '# Cobalt task from the team.\n');
-    await writeFile(
-      path.join(archive, 'inbox', 'archive-search.md'),
-      '# Amber task from the archive.\n',
-    );
 
     await page.goto(origin + '/#prompts/add');
     await page.getByRole('heading', {name: 'Add a prompt'}).waitFor();
@@ -314,13 +310,39 @@ async function main() {
     await request(api + '/queue/' + encodeURIComponent(device.id), 'DELETE');
 
     await page.getByRole('button', {name: 'Add a prompt'}).click();
+    await page.getByLabel('Choose a Markdown file').setInputFiles({
+      name: 'kept-device.md',
+      mimeType: 'text/markdown',
+      buffer: Buffer.from('# Kept from this device.\n'),
+    });
+    await page.getByRole('radio', {name: 'Keep it waiting', exact: true}).check();
+    await page.getByRole('button', {name: 'Keep it waiting', exact: true}).click();
+    await page.getByRole('heading', {name: 'Waiting files'}).waitFor();
+    assert.ok(
+      (await readdir(inbox)).includes('kept-device.md'),
+      'the device file was not kept in the Inbox',
+    );
+    await rm(path.join(inbox, 'kept-device.md'));
+
+    await page.getByRole('button', {name: 'Add a prompt'}).click();
     await page.getByRole('button', {name: 'From a share or bucket'}).click();
-    await page.getByRole('searchbox', {name: 'Search shared files'}).fill('cobalt');
     const teamGroup = page.getByRole('group', {name: 'Team share'});
-    await teamGroup.getByRole('option', {name: /team-search\.md/}).waitFor();
+    const teamOption = teamGroup.getByRole('option', {name: /team-search\.md/});
+    await teamOption.waitFor();
+    const sharedSearch = page.getByRole('searchbox', {name: 'Search shared files'});
+    await sharedSearch.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.getAttribute('aria-label')),
+      'team-search.md, Cobalt task from the team.',
+      'Tab did not reach the first file in a later source',
+    );
+    await sharedSearch.fill('cobalt');
     assert.equal(await page.getByRole('group', {name: 'Archive'}).count(), 0);
     await shot('add-share', teamGroup);
-    await teamGroup.getByRole('option', {name: /team-search\.md/}).click();
+    await teamOption.click();
     await useNewChain();
     await page.getByRole('button', {name: 'Schedule', exact: true}).click();
     await page.getByRole('heading', {name: 'Next run queue'}).waitFor();

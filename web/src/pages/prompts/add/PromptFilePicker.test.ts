@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Source } from '../../../lib/sources';
@@ -23,26 +23,71 @@ describe('PromptFilePicker', () => {
   it('keeps device files separate and shows an uploaded file before it is submitted', async () => {
     const user = userEvent.setup();
     vi.stubGlobal('fetch', vi.fn(async () => json({ source: '', by_name: false, items: [item('waiting.md', 'Inbox work')] })));
-    render(PromptFilePicker, { props: { sources } });
+    const view = render(PromptFilePicker, { props: { sources } });
 
     expect(screen.getByRole('button', { name: 'From this device' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByText('Lab share')).not.toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'In the inbox' })).toBeVisible();
     expect(screen.getByRole('option', { name: /waiting\.md/ })).toBeVisible();
 
-    await user.upload(screen.getByLabelText('Choose a Markdown file'), new File(['# Device title\nMore'], 'device.md', { type: 'text/markdown' }));
+    const input = screen.getByLabelText('Choose a Markdown file');
+    await user.upload(input, new File(['# Device title\nMore'], 'device.md', { type: 'text/markdown' }));
+    expect(input).toHaveValue('');
+    await view.rerender({
+      sources, device: { name: 'device.md', bytes: 19, title: 'Device title' }
+    });
     expect(screen.getByText('device.md')).toBeVisible();
-    expect(screen.getByText(/bytes · # Device title/)).toBeVisible();
+    expect(screen.getByText('19 bytes · Device title')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Choose another file' })).toBeVisible();
   });
 
-  it('previews the first line of a file dropped on the Queue tab', async () => {
+  it('shows the device choice supplied by Add a prompt', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ source: '', by_name: false, items: [] })));
-    const initialFile = new File(['# Arrived from Queue\nMore'], 'queued-drop.md', { type: 'text/markdown' });
 
-    render(PromptFilePicker, { props: { sources, initialFile } });
+    render(PromptFilePicker, { props: {
+      sources, device: { name: 'queued-drop.md', bytes: 25, title: 'Arrived from Queue' }
+    } });
 
-    expect(await screen.findByText(/bytes · # Arrived from Queue/)).toBeVisible();
+    expect(screen.getByText('25 bytes · Arrived from Queue')).toBeVisible();
+  });
+
+  it('takes a dropped device file even while shared files are shown', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const id = new URL(String(input)).searchParams.get('source') ?? '';
+      return json({ source: id, by_name: false, items: [] });
+    }));
+    const onupload = vi.fn();
+    render(PromptFilePicker, { props: { sources, onupload } });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'From a share or bucket' }));
+
+    const section = screen.getByRole('heading', { name: 'The file' }).closest('section');
+    if (!section) throw new Error('The file section was not found.');
+    const file = new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' });
+    await fireEvent.drop(section, { dataTransfer: { files: [file] } });
+
+    expect(screen.getByRole('button', { name: 'From this device' })).toHaveAttribute('aria-pressed', 'true');
+    expect(onupload).toHaveBeenCalledWith(file);
+  });
+
+  it('does not flash an Inbox read and does not read an Inbox that is switched off', async () => {
+    let finish!: (response: Response) => void;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; })));
+    const view = render(PromptFilePicker, { props: { sources: [] } });
+    expect(screen.queryByText('Reading the Inbox…')).not.toBeInTheDocument();
+    finish(json({ source: '', by_name: false, items: [] }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    view.unmount();
+
+    const disabled = [{ ...sources[0], enabled: false }, sources[1]];
+    vi.mocked(fetch).mockClear();
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const id = new URL(String(input)).searchParams.get('source') ?? '';
+      return id ? json({ source: id, by_name: false, items: [] }) : json({ error: 'off' }, 503);
+    });
+    render(PromptFilePicker, { props: { sources: disabled } });
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    expect(new URL(String(vi.mocked(fetch).mock.calls[0][0])).searchParams.get('source')).toBe('lab');
+    expect(screen.queryByText(/Inbox could not be read/)).not.toBeInTheDocument();
   });
 
   it('reads enabled shares concurrently, searches every group, and keeps source with the choice', async () => {

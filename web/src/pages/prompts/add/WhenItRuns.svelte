@@ -25,7 +25,7 @@
     {
       value: 'wait' as const,
       label: 'Keep it waiting',
-      explanation: waitExplanation || (rerun ? 'Puts the kept copy back as a waiting file.' : 'Saves it in the Inbox until you schedule it.')
+      explanation: waitExplanation || (rerun ? 'Puts the kept copy back as a waiting file.' : 'Stays as a waiting file until you schedule it.')
     }
   ];
 </script>

@@ -137,7 +137,7 @@
   // time the service itself reached it.
   function pollWaiting() {
     if (waitingFor === source) return;
-    if (tab !== 'waiting') return;
+    if (source && tab !== 'waiting') return;
     if (source && waitingError && !['ok', 'slow'].includes(sources.find((item) => item.id === source)?.status.health ?? '')) return;
     void loadWaiting();
   }

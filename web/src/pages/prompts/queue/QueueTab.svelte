@@ -71,6 +71,14 @@
 
   $: byName = usableSources(sources).filter((item) => item.schedule_by_name);
   $: nextStartLabel = nightly(nextStart, { timeZone: timezone || undefined });
+  $: startTarget = queue ? startTargetFor(queue) : 'every prompt below';
+
+  function startTargetFor(state: QueueState) {
+    const queued = state.entries.length ? 'every prompt below' : '';
+    const count = state.by_name.waiting;
+    const waiting = count ? `${count} waiting ${count === 1 ? 'file that runs by its name' : 'files that run by their names'}` : '';
+    return [queued, waiting].filter(Boolean).join(' and ') || 'every prompt below';
+  }
 
   function origin(entry: QueueEntry, all: Source[]) {
     if ((all.length || entry.detached) && entry.from === 'source') return sourceLabel(storedSource(entry.source), all, entry.detached);
@@ -268,7 +276,7 @@
     </div>
     <div class="flex flex-col items-end gap-1">
       <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={(run) => navigateHash(`#run/${encodeURIComponent(run.id)}`)} /></div>
-      {#if start?.ok !== false}<p class="text-right text-[12px] text-muted">{#if nextStartLabel}Starts every prompt below now instead of at {nextStartLabel}.{:else}Starts every prompt below now. No nightly run scheduled. <a class="text-info hover:underline" href="#settings">Set a schedule</a>{/if}</p>{/if}
+      {#if start?.ok !== false}<p class="text-right text-[12px] text-muted">{#if nextStartLabel}Starts {startTarget} now instead of at {nextStartLabel}.{:else}Starts {startTarget} now. No nightly run scheduled. <a class="text-info hover:underline" href="#settings">Set a schedule</a>{/if}</p>{/if}
     </div>
   </div>
 

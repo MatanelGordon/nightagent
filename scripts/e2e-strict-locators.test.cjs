@@ -201,6 +201,25 @@ test('the models canvas checks effective phone text and handle sizes', () => {
   assert.match(canvas, /hit\.width >= 32 && hit\.height >= 32/);
 });
 
+test('the models canvas waits for attached arrows, verifies their endpoints, and clicks the path', () => {
+  const canvas = script('e2e-logs-models-canvas.cjs');
+  assert.match(canvas, /waitFor\(\{state: 'attached'\}\)/);
+  assert.match(canvas, /getScreenCTM\(\)/);
+  assert.match(canvas, /getPointAtLength\(0\)/);
+  assert.match(canvas, /getPointAtLength\(path\.getTotalLength\(\)\)/);
+  assert.match(canvas, /distance.*<= 9/);
+  assert.match(canvas, /page\.mouse\.click/);
+  assert.doesNotMatch(canvas, /logsArrow\.click\(\)/);
+});
+
+test('the Sources add flow tabs into a later group and keeps a device file in the Inbox', () => {
+  const sources = script('e2e-sources.cjs');
+  assert.match(sources, /keyboard\.press\('Tab'\)/);
+  assert.match(sources, /activeElement/);
+  assert.match(sources, /kept-device\.md/);
+  assert.match(sources, /readdir\(inbox\)/);
+});
+
 test('rerun and notice failures print the page state before cleanup', () => {
   const diagnostics = script('e2e-page-diagnostics.cjs');
   assert.match(diagnostics, /--- browser address/);

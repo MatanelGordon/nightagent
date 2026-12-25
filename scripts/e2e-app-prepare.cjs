@@ -210,7 +210,7 @@ async function main() {
     await deletePrompt.getByText(/from the inbox/).waitFor();
     await deletePrompt.getByRole('button', {name: 'Keep file'}).click();
     await page.getByRole('tab', {name: /Queue/}).click();
-    await page.getByText(/Starts every prompt below now/).waitFor();
+    await page.getByText(/Starts every prompt below(?: and .* waiting files?)? now/).waitFor();
     await shot('prompts-desktop');
 
     // Settings retains drafts across sections, exposes every API field, and saves only on request.

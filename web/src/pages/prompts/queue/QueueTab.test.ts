@@ -47,6 +47,19 @@ describe('QueueTab', () => {
     expect(screen.queryByText(/Starts every prompt below now/)).toBeNull();
   });
 
+  it('names queued prompts, by-name waiting files, or both as what Run now starts', async () => {
+    const byName = { ...queue, chains: [], entries: [], by_name: { source: '', waiting: 2 } };
+    const view = render(QueueTab, { props: { queue: byName } });
+    expect(screen.getByText('Starts 2 waiting files that run by their names now. No nightly run scheduled.')).toBeVisible();
+    expect(screen.queryByText(/prompt below/)).not.toBeInTheDocument();
+
+    await view.rerender({ queue: { ...queue, by_name: { source: '', waiting: 2 } } });
+    expect(screen.getByText('Starts every prompt below and 2 waiting files that run by their names now. No nightly run scheduled.')).toBeVisible();
+
+    await view.rerender({ queue: { ...byName, by_name: { source: '', waiting: 0 } } });
+    expect(screen.getByText('Starts every prompt below now. No nightly run scheduled.')).toBeVisible();
+  });
+
   it('uses the shared instant format for the time a prompt was added', async () => {
     render(QueueTab, { props: { queue } });
     await userEvent.setup().click(screen.getByRole('button', { name: 'Details 2a follow-up.md' }));
