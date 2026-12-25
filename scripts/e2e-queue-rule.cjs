@@ -56,8 +56,10 @@ function watch(context, host) {
   });
   return () => {
     assert.deepEqual(errors, []);
-    // One taken name and three stale saves, including the one merged without a question.
+    // Three attempts to remove the last weekday with a prompt waiting, one taken name
+    // and three stale saves, including the one merged without a question.
     assert.deepEqual(refusals, [
+      ...Array(3).fill(['PUT', '/api/settings', 409]),
       ['POST', '/api/history/enqueue', 409],
       ...Array(3).fill(['PUT', '/api/settings', 412]),
     ]);
