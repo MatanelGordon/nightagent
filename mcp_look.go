@@ -194,13 +194,13 @@ func stepLookOf(p *step) stepLook {
 	if !terminal(p.Status) {
 		view.RetryAt = optionalTime(p.Next)
 	}
-	if slices.Contains(stepFailures, p.Status) {
+	if slices.Contains(stepFailures, p.Status) || p.Status == "retrying" || p.Status == "waiting_for_budget" {
 		view.Why = stepWhy(p)
 	}
 	return view
 }
 
-// stepWhy is the note of the end of a step. Notes of its report come later and
+// stepWhy is the note of the end of a step, or of its last attempt. Notes of its report come later and
 // say nothing about it.
 func stepWhy(p *step) string {
 	for i := len(p.Events) - 1; i >= 0; i-- {

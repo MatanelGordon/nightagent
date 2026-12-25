@@ -178,3 +178,24 @@ func TestMCPUnknownTool(t *testing.T) {
 		t.Errorf("%d %+v", status, answer.Error)
 	}
 }
+
+// A step that waits for its next attempt says why the last one ended.
+func TestLookStepSaysWhyItWaits(t *testing.T) {
+	made := func(status, note string, next time.Time) *step {
+		return &step{Name: "1a-fix.md", Status: status, Attempts: 1, Next: next, Events: []event{{Status: "running"}, {Status: status, Note: note}}}
+	}
+	soon := time.Now().Add(time.Minute)
+	for _, c := range []struct {
+		step *step
+		want string
+	}{
+		{made("retrying", "the harness reported: tests failed", soon), "the harness reported: tests failed"},
+		{made("waiting_for_budget", "Provider limit reached", soon), "Provider limit reached"},
+		{made("queued", "added", time.Time{}), ""},
+		{made("done", "all well", time.Time{}), ""},
+	} {
+		if view := stepLookOf(c.step); view.Why != c.want {
+			t.Errorf("a step that is %s says why %q, want %q", c.step.Status, view.Why, c.want)
+		}
+	}
+}
