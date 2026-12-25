@@ -311,7 +311,7 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		e.promptAPI(w, r, parts[1])
 		return
 	case key == "settings" && r.Method == "GET":
-		respond(w, e.settingsView())
+		respondSettings(w, e.settingsView())
 		return
 	case key == "settings" && r.Method == "PUT":
 		e.saveSettings(w, r, s)
