@@ -95,7 +95,7 @@ Two ways put an event into a session that is open but waits for nothing. Claude 
 
   `--events step_failed,run_finished` chooses other events than `step_finished`, `run_finished` and `start_failed`.
 
-- **MCP events.** With `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` Claude Code can subscribe to the events of an HTTP server by itself, when you ask it to. This needs no bridge.
+- **MCP events.** With `CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1` Claude Code can subscribe to the events of an HTTP server by itself. Ask it to, for example "Subscribe to run_finished of nightagent", and approve the subscription when Claude Code asks. Only a person at the terminal can. This needs no bridge.
 
 ### Hooks, without a session
 
