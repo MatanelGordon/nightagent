@@ -1,12 +1,33 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const {readFileSync} = require('node:fs');
+const {readFileSync, readdirSync} = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const {expectCount} = require('./e2e-locator.cjs');
 
 const script = (name) => readFileSync(path.join(__dirname, name), 'utf8');
+
+test('browser runners do not wait for the replaceable bare Logs address', () => {
+  const failures = [];
+  const runners = readdirSync(__dirname).filter(
+    (name) => name.endsWith('.cjs') && !name.endsWith('.test.cjs'),
+  );
+  for (const name of runners) {
+    const source = script(name);
+    if (/waitForFunction\([\s\S]{0,160}?location\.hash\s*===\s*['"]#logs['"]/.test(source))
+      failures.push(`${name} waits directly for #logs`);
+
+    const helpers = source.matchAll(
+      /const\s+(\w+)\s*=\s*\((\w+)\)\s*=>\s*[^;]*waitForFunction\(\s*\((\w+)\)\s*=>\s*location\.hash\s*===\s*\3\s*,\s*\2\s*\)/g,
+    );
+    for (const match of helpers) {
+      const call = new RegExp(`\\b${match[1]}\\(\\s*['"]#logs['"]\\s*\\)`);
+      if (call.test(source)) failures.push(`${name} waits for #logs through ${match[1]}()`);
+    }
+  }
+  assert.deepEqual(failures, []);
+});
 
 function fakeLocator(name, count, {waitError} = {}) {
   const waits = [];
@@ -88,6 +109,44 @@ test('the first failed status poll is watched before its route is installed', ()
   assert.ok(route < awaited, 'the first failed poll is awaited before the route is installed');
 });
 
+test('Logs load waits include the ready scope before filtered rows are read', () => {
+  for (const name of ['logs-list-flows-common.cjs', 'e2e-logs-frame.cjs']) {
+    const source = script(name);
+    assert.match(
+      source,
+      /logsDB\.state\.load > before && !logsDB\.state\.loading && document\.querySelector\('\[data-log-page\]\[data-scope-loaded="true"\]'\)/,
+      name,
+    );
+  }
+
+  const night = script('e2e-logs-night.cjs');
+  const stepRoute = night.indexOf("await scopeLoaded(page, 'logs-step');");
+  const stepRows = night.indexOf('const timeline = await shown(page);');
+  const runRoute = night.indexOf("await scopeLoaded(page, 'logs-run');");
+  const runRows = night.indexOf('const ofRun = await shown(page);');
+  assert.ok(
+    stepRoute >= 0 && stepRoute < stepRows,
+    'the step rows are read before their scope is ready',
+  );
+  assert.ok(
+    runRoute > stepRows && runRoute < runRows,
+    'the run rows are read before their scope is ready',
+  );
+});
+
+test('the notice picture waits for the service sidebar to recover', () => {
+  const notices = script('e2e-notices.cjs');
+  const failure = notices.indexOf('await actionNotice.waitFor();');
+  const online = notices.indexOf(
+    "await page.getByText('Service online', {exact: true}).waitFor();",
+    failure,
+  );
+  const picture = notices.indexOf("await shotPair('notice');", failure);
+  assert.ok(failure >= 0, 'the action notice is not shown');
+  assert.ok(online > failure, 'the service recovery is not awaited after the notice appears');
+  assert.ok(online < picture, 'the notice picture is taken before the service recovers');
+});
+
 test('retry checks state the expected helper and button counts', () => {
   const reruns = script('e2e-reruns.cjs');
   assert.match(reruns, /const expectedTimings = route\.startsWith\('step\/'\) \? 2 : 1;/);
@@ -128,9 +187,59 @@ test('the audited runners have no raw count or all reads', () => {
     'e2e-notices.cjs',
     'e2e-logs-uifix.cjs',
     'e2e-logs-models.cjs',
+    'e2e-logs-models-canvas.cjs',
   ]) {
     assert.doesNotMatch(script(name), /\.(?:count|all)\(\)/, name);
   }
+});
+
+test('the models canvas checks effective phone text and handle sizes', () => {
+  const canvas = script('e2e-logs-models-canvas.cjs');
+  assert.match(canvas, /getBoundingClientRect\(\)\.width \/ node\.offsetWidth/);
+  assert.match(canvas, /parseFloat\(getComputedStyle\(node\)\.fontSize\)/);
+  assert.match(canvas, /model-handle/);
+  assert.match(canvas, /hit\.width >= 32 && hit\.height >= 32/);
+});
+
+test('the models canvas waits for attached arrows, verifies their endpoints, and clicks the path', () => {
+  const canvas = script('e2e-logs-models-canvas.cjs');
+  assert.match(canvas, /waitFor\(\{state: 'attached'\}\)/);
+  assert.match(canvas, /getScreenCTM\(\)/);
+  assert.match(canvas, /getPointAtLength\(0\)/);
+  assert.match(canvas, /getPointAtLength\(path\.getTotalLength\(\)\)/);
+  assert.match(canvas, /distance.*<= 9/);
+  assert.match(canvas, /page\.mouse\.click/);
+  assert.doesNotMatch(canvas, /logsArrow\.click\(\)/);
+});
+
+test('the prepare and Sources runners wait for sentences that their pages say', () => {
+  const settings = script('../web/src/pages/settings/SourcesSettings.svelte');
+  const [, onlyInbox] = /<Empty title="(Prompts come from [^"]+)"/.exec(settings) ?? [];
+  assert.ok(onlyInbox, 'the Sources settings have no text for the Inbox alone');
+  assert.ok(script('e2e-sources.cjs').includes(`getByText('${onlyInbox}')`), onlyInbox);
+
+  const files = 'waiting files that run by their names';
+  assert.ok(script('e2e-app-prepare.cjs').includes(`getByText('Starts 4 ${files} now.')`));
+});
+
+test('the prepare runner leaves the settings only after the last port is saved', () => {
+  const prepare = script('e2e-app-prepare.cjs');
+  const restored = prepare.indexOf('await portField.fill(savedPort);');
+  const saved = prepare.indexOf("await page.getByText('Settings saved.').waitFor();", restored);
+  assert.ok(restored >= 0, 'the port is not restored');
+  assert.ok(saved > restored, 'the restored port is not known to be saved');
+  assert.ok(saved < prepare.indexOf("await goto('prompts');", restored));
+});
+
+test('the Sources add flow tabs into a later group and keeps a device file in the Inbox', () => {
+  const sources = script('e2e-sources.cjs');
+  // The service refuses a change without a JSON body, and an empty Queue has a second Add a prompt.
+  assert.doesNotMatch(sources, /'DELETE'\)/);
+  assert.doesNotMatch(sources, /name: 'Add a prompt'[^)]*\}\)\s*\.click/);
+  assert.match(sources, /keyboard\.press\('Tab'\)/);
+  assert.match(sources, /activeElement/);
+  assert.match(sources, /kept-device\.md/);
+  assert.match(sources, /readdir\(inbox\)/);
 });
 
 test('rerun and notice failures print the page state before cleanup', () => {

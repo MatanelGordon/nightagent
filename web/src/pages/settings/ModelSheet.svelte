@@ -14,7 +14,7 @@
   import RemoveModel from './RemoveModel.svelte';
   import {
     cloneModel, mergeModelDraft, modelChanged, modelChangeNote, modelConnectionKey, modelDeleteVariable, modelDraft,
-    modelID, modelProblem, modelProblems, modelRefusedFields, moveSentence, newModelDraft, plannedMoves, submittedModel
+    modelID, modelProblem, modelProblems, modelRefusedFields, modelUseVariable, moveSentence, newModelDraft, plannedMoves, submittedModel
   } from './model-utils';
 
   export let list: ModelList;
@@ -82,8 +82,7 @@
     change({ ...draft, uses });
   }
   function useVariable(name: string) {
-    if (locks.uses) return locks.uses;
-    return list.items.find((item) => item.id !== draft.id && item.uses.includes(name))?.environment.uses ?? '';
+    return modelUseVariable(draft.id, name, list);
   }
   async function showProblems(problems: Record<string, string>) {
     fieldErrors = { ...fieldErrors, ...problems };

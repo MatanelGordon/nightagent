@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -154,6 +155,77 @@ func TestModelErrorHidden(t *testing.T) {
 	if len(failed) != 1 || strings.Contains(fieldText(failed[0].Data["err"]), token) || !same(failed[0].Data["status"], 401) {
 		t.Fatalf("failed: %+v", failed)
 	}
+}
+
+func TestModelURLPasswordCompatibility(t *testing.T) {
+	const user = "model-user"
+	const password = "url-value-6248"
+	var authorized bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUser, gotPassword, ok := r.BasicAuth()
+		authorized = ok && gotUser == user && gotPassword == password
+		respond(w, map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": "NIGHTAGENT_OK"}}}})
+	}))
+	defer server.Close()
+	s := testSettings(t, func(c config) {
+		c["report"]["url"] = urlWithPassword(t, server.URL, user, password)
+		c["report"]["token"] = ""
+	})
+	if _, err := newReportModel(s).ask(context.Background(), "test", "Reply"); err != nil {
+		t.Fatal(err)
+	}
+	if !authorized {
+		t.Fatal("the model request did not retain URL credentials from existing configuration")
+	}
+}
+
+func TestModelURLUserInfoFailures(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	must(t, err)
+	address := listener.Addr().String()
+	must(t, listener.Close())
+	const decoded = "url/user-value-7359"
+	const written = "url%2Fuser-value-7359"
+	legacyURL := urlWithUser(t, "http://"+address, decoded)
+	s := testSettings(t, func(c config) {
+		c["report"]["url"] = legacyURL
+		c["report"]["token"] = ""
+	})
+	wantHidden := func(name, text string) {
+		t.Helper()
+		if strings.Contains(text, decoded) || strings.Contains(text, written) || !strings.Contains(text, hidden) {
+			t.Errorf("%s exposed model URL credentials: %s", name, text)
+		}
+	}
+
+	_, err = newReportModel(s).summarize(context.Background(), "A short completed task.")
+	if err == nil {
+		t.Fatal("report unexpectedly reached the closed model address")
+	}
+	wantHidden("report", err.Error())
+
+	e := engineFor(t, s)
+	defer e.close()
+	response := send(e, http.MethodPost, "/api/test/vllm", "{}", nil)
+	if response.Code != http.StatusBadGateway {
+		t.Fatalf("model test = %d: %s", response.Code, response.Body)
+	}
+	wantHidden("model test", response.Body.String())
+
+	chat, _ := chatTestEngine(t, legacyURL, nil)
+	response = chatTestPost(t, chat, chatTestAsk("action", nil))
+	if response.Code != http.StatusBadGateway {
+		t.Fatalf("Logs inquiry = %d: %s", response.Code, response.Body)
+	}
+	wantHidden("Logs inquiry", response.Body.String())
+
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	output := captureOutput(t, func() {
+		if doctorErr := doctor(context.Background(), s); doctorErr == nil {
+			t.Fatal("doctor unexpectedly reached the closed model address")
+		}
+	})
+	wantHidden("doctor", output)
 }
 
 // TestModelCall: send passes the reasoning effort in both forms, streams an

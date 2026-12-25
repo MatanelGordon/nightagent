@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lab, modelList } from './model-test-data';
-import { modelProblems } from './model-utils';
+import { missingUse, modelProblems } from './model-utils';
 
 describe('model numeric fields', () => {
   it('rejects non-numbers and empty numeric fields without defaults', () => {
@@ -15,6 +15,23 @@ describe('model numeric fields', () => {
     expect(modelProblems(draft, baseline, list, false, {})).toMatchObject({
       temperature: 'Enter a number.',
       context_window: 'Context window is needed.'
+    });
+  });
+});
+
+describe('missing model uses', () => {
+  it('keeps the warning and the visible effect in one place', () => {
+    const list = modelList();
+    expect(missingUse(list.uses[0])).toEqual({
+      warning: 'No model is used for Report generation. No reports are made.',
+      effect: 'No reports are made.'
+    });
+    expect(missingUse(list.uses[1])).toEqual({
+      warning: 'No model is used for Logs inquiry. Ask is off.',
+      effect: 'Ask is off.'
+    });
+    expect(missingUse({ name: 'review', label: 'Review replies' })).toEqual({
+      warning: 'No model is used for Review replies.', effect: 'No model is used.'
     });
   });
 });

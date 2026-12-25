@@ -13,6 +13,10 @@ import (
 )
 
 type runsPostInput struct {
+	Name         *string                 `json:"name"`
+	Content      *string                 `json:"content"`
+	Source       *string                 `json:"source"`
+	File         *string                 `json:"file"`
 	History      *queueHistoryInput      `json:"history"`
 	HistorySteps *queueHistoryStepsInput `json:"history_steps"`
 }
@@ -23,24 +27,37 @@ type immediateRunAnswer struct {
 }
 
 // postRuns starts either the ordinary inbox or a new run made directly from
-// kept History copies. Preparing a history selection reads its copies without
-// holding the engine lock; committing the run is serialized with every other
-// start.
+// one queue origin. Preparing an origin reads its source without holding the
+// engine lock; committing the run is serialized with every other start.
 func (e *engine) postRuns(w http.ResponseWriter, req *http.Request) {
 	var input runsPostInput
 	if err := readRunsPostBody(w, req, &input); err != nil {
 		respondError(w, req, err)
 		return
 	}
-	if input.History != nil && input.HistorySteps != nil {
-		respondError(w, req, invalidRequest("Choose history or history_steps, not both."))
-		return
-	}
-	if input.History == nil && input.HistorySteps == nil {
+	if !input.direct() {
 		e.postInboxRun(w, req)
 		return
 	}
-	e.postHistoryRun(w, req, input)
+	e.postDirectRun(w, req, input)
+}
+
+func (input runsPostInput) direct() bool {
+	return input.Name != nil || input.Content != nil || input.Source != nil || input.File != nil || input.History != nil || input.HistorySteps != nil
+}
+
+func (input runsPostInput) queueInput() queuePostInput {
+	value := queuePostInput{Content: input.Content, History: input.History, HistorySteps: input.HistorySteps, NewChain: true}
+	if input.Name != nil {
+		value.Name = *input.Name
+	}
+	if input.Source != nil {
+		value.Source = *input.Source
+	}
+	if input.File != nil {
+		value.File = *input.File
+	}
+	return value
 }
 
 func readRunsPostBody(w http.ResponseWriter, req *http.Request, input *runsPostInput) error {
@@ -82,43 +99,46 @@ func (e *engine) postInboxRun(w http.ResponseWriter, req *http.Request) {
 	respondCreatedRun(w, body)
 }
 
-func (e *engine) postHistoryRun(w http.ResponseWriter, req *http.Request, input runsPostInput) {
-	queueInput := queuePostInput{History: input.History, HistorySteps: input.HistorySteps, NewChain: true}
-	var candidates []queueCandidate
-	var err error
-	if input.History != nil {
-		candidates, err = e.prepareHistoryCandidate("", *input.History)
-	} else {
-		candidates, err = e.prepareHistoryCandidates(*input.HistorySteps)
+func (e *engine) postDirectRun(w http.ResponseWriter, req *http.Request, input runsPostInput) {
+	queueInput := input.queueInput()
+	trigger := "immediate"
+	if input.History != nil || input.HistorySteps != nil {
+		trigger = "rerun"
 	}
+	ran, end := e.scheduleWaiting()
+	defer end()
+	candidates, err := e.prepareQueuePost(req.Context(), queueInput)
 	if err != nil {
-		e.noteHistoryStartError(err)
+		e.noteStartError(trigger, err)
 		respondError(w, req, err)
 		return
 	}
 	empty := &queueState{Revision: newQueueRevision(), Chains: []string{}, Entries: []queueEntry{}}
 	build, err := e.buildQueueAdditions(empty, queueInput, candidates)
 	if err != nil {
-		e.noteHistoryStartError(err)
+		e.noteStartError(trigger, err)
 		respondError(w, req, err)
 		return
 	}
 	e.mu.Lock()
 	s := e.s
 	e.mu.Unlock()
-	items, err := immediatePrompts(s, candidates, build.entries)
+	staged, err := stageQueueCandidates(req.Context(), s, candidates, &build, false)
 	if err != nil {
-		e.noteHistoryStartError(err)
+		e.noteStartError(trigger, err)
 		respondError(w, req, err)
 		return
 	}
+	defer removeQueueAPIStages(s, staged)
+	items := directPrompts(candidates, build.entries, staged)
 
 	e.mu.Lock()
 	behind := e.slotOwner()
-	if e.stopping() {
+	err = e.queueCandidatesKept(s, candidates, build.entries, ran)
+	if err == nil && e.stopping() {
 		err = &startError{Reason: "error", Err: errStopping}
-	} else {
-		run, startErr := e.createRun(time.Now(), items, nil, nil, "rerun")
+	} else if err == nil {
+		run, startErr := e.createRun(time.Now(), items, nil, nil, trigger)
 		err = startErr
 		if err == nil {
 			answer := immediateRunAnswer{run: run}
@@ -134,9 +154,13 @@ func (e *engine) postHistoryRun(w http.ResponseWriter, req *http.Request, input 
 			err = encodeErr
 		}
 	}
-	e.noteStartError("rerun", err)
+	e.noteStartError(trigger, err)
 	e.mu.Unlock()
-	respondError(w, req, startAPIError(err))
+	var failed *startError
+	if errors.As(err, &failed) {
+		err = startAPIError(err)
+	}
+	respondError(w, req, err)
 }
 
 func respondCreatedRun(w http.ResponseWriter, body []byte) {
@@ -145,10 +169,9 @@ func respondCreatedRun(w http.ResponseWriter, body []byte) {
 	_, _ = w.Write(body)
 }
 
-// immediatePrompts turns the same empty-queue build used by POST /api/queue
-// into run prompts. Kept file folders are read before any new run folder is
-// made, so a damaged selection leaves nothing behind.
-func immediatePrompts(s *settings, candidates []queueCandidate, entries []queueEntry) ([]prompt, error) {
+// directPrompts turns the same staged empty-queue build used by
+// POST /api/queue into run prompts.
+func directPrompts(candidates []queueCandidate, entries []queueEntry, staged map[string]string) []prompt {
 	byID := map[string]queueEntry{}
 	for _, entry := range entries {
 		byID[entry.ID] = entry
@@ -166,23 +189,12 @@ func immediatePrompts(s *settings, candidates []queueCandidate, entries []queueE
 		for _, parent := range entry.After {
 			parsed.After = append(parsed.After, byID[parent].Name)
 		}
-		if candidate.historyFiles {
-			files, err := archivedFilesDir(s, entry.RerunOf.Run, entry.RerunOf.Step)
-			if err != nil {
-				return nil, invalidFiles(entry.File, entry.Source, err)
-			}
-			manifest, err := filesManifestAt(files, limitsOf(s))
-			if err != nil {
-				return nil, invalidFiles(entry.File, entry.Source, err)
-			}
-			if manifest == nil {
-				return nil, invalidFiles(entry.File, entry.Source, &filesError{Why: "unreadable", Path: entry.RerunOf.Step})
-			}
-			parsed.Files, parsed.FilesDir = manifest, files
+		if entry.Files != nil {
+			parsed.Files, parsed.FilesDir = entry.Files, filepath.Join(staged[entry.ID], "files")
 		}
 		items = append(items, parsed)
 	}
-	return items, nil
+	return items
 }
 
 // historyPromptDetached preserves the answer destination decision that a
@@ -199,15 +211,6 @@ func (e *engine) historyPromptDetached(p prompt) bool {
 		}
 	}
 	return canonicalWaitingSource(p.Source) != "" && e.currentSources().byID[p.Source] == nil
-}
-
-func (e *engine) noteHistoryStartError(err error) {
-	failed := &startError{Reason: "error", Err: err}
-	var issue *scheduleError
-	if errors.As(err, &issue) && issue.Code == "invalid_prompt" {
-		failed.Reason = "invalid_prompt"
-	}
-	e.noteStartError("rerun", failed)
 }
 
 func startAPIError(err error) *scheduleError {

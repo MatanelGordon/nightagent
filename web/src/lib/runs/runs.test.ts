@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { APIError } from '../api';
-import { runImmediately, startNow, startProblem, startReason, type RerunInput } from './index';
+import { runImmediately, startNow, startProblem, startReason, type RunInput } from './index';
 
 const run = { id: 'run-1', started: '', finished: '', stop: '', cutoff: '', paused: false, steps: [] };
 
@@ -21,10 +21,23 @@ describe('run start client', () => {
     const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify(answer), {
       status: 201, headers: { 'Content-Type': 'application/json' }
     }));
-    const input: RerunInput = { history_steps: { run: 'old', steps: ['one.md', 'two.md'] } };
+    const input: RunInput = { history_steps: { run: 'old', steps: ['one.md', 'two.md'] } };
 
     await expect(runImmediately(input, fetcher)).resolves.toEqual(answer);
     expect(fetcher.mock.calls[0][1]).toMatchObject({ method: 'POST', body: JSON.stringify(input) });
+  });
+
+  it('starts device text and waiting files with their distinct origins', async () => {
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify(run), {
+      status: 201, headers: { 'Content-Type': 'application/json' }
+    }));
+    const inputs: RunInput[] = [
+      { name: 'device.md', content: '# Device' },
+      { source: 'team', file: 'same.md', name: 'renamed.md' }
+    ];
+
+    for (const input of inputs) await runImmediately(input, fetcher);
+    expect(fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual(inputs);
   });
 
   it.each([

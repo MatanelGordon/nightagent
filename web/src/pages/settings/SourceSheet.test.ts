@@ -42,10 +42,11 @@ async function type(name: string, text: string) {
 }
 
 describe('the source sheet', () => {
-  it('saves the share by its name and time limit alone', async () => {
-    const sheet = await edit('Share');
+  it('saves the inbox by its name and time limit alone', async () => {
+    const sheet = await edit('Inbox');
     expect(within(sheet).queryByRole('textbox', { name: 'Folder' })).toBeNull();
     expect(within(sheet).queryByRole('switch')).toBeNull();
+    expect(within(sheet).getByText(/NightAgent’s own inbox/)).toHaveTextContent('Its folder is set in Settings › Folders. By name is set in Settings › Schedule.');
     await type('Name', 'Home');
     await press('Save');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

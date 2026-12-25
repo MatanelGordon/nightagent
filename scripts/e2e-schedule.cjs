@@ -103,12 +103,46 @@ async function runCase(browser, basePath, port) {
       await page.getByRole('heading', {name: 'Add a prompt'}).waitFor();
       const when = page.getByRole('radiogroup', {name: 'When it runs'});
       await when.getByRole('radio', {name: /Next nightly run/}).check();
-      await page.getByText('Drop one, or pick a waiting file').waitFor();
       await page.getByText('Drop a Markdown file here').waitFor();
       await page
         .getByLabel('Choose a Markdown file')
         .setInputFiles({name, mimeType: 'text/markdown', buffer: Buffer.from(content)});
     }
+
+    await openUpload('right-now.md', '# Right now\n\nRun only this file.');
+    await page.getByRole('radio', {name: 'Run immediately', exact: true}).check();
+    const immediateResponse = page.waitForResponse(
+      (reply) => reply.url().endsWith('/api/runs') && reply.request().method() === 'POST',
+    );
+    await page.getByRole('button', {name: 'Run immediately', exact: true}).click();
+    const immediate = await (await immediateResponse).json();
+    await page.getByRole('heading', {name: immediate.id, exact: true}).waitFor();
+    await page.waitForFunction(
+      async ({endpoint, id}) => {
+        const response = await fetch(endpoint + '/status?limit=5');
+        const status = await response.json();
+        const run = status.runs?.find((item) => item.id === id);
+        return (
+          run?.finished && run.steps?.every((step) => !['queued', 'running'].includes(step.status))
+        );
+      },
+      {endpoint: api, id: immediate.id},
+    );
+    const immediateRun = (
+      await (await context.request.get(api + '/status?limit=5')).json()
+    ).runs.find((run) => run.id === immediate.id);
+    assert.ok(immediateRun, 'the immediate run disappeared from status');
+    assert.deepEqual(
+      immediateRun.steps.map((step) => step.name),
+      ['right-now.md'],
+    );
+    const afterImmediate = await queueState();
+    assert.deepEqual(
+      afterImmediate.entries.map((entry) => entry.name),
+      ['baseline.md'],
+    );
+    await page.goto(app + '#prompts');
+    await page.getByRole('heading', {name: 'Next run queue'}).waitFor();
 
     await openUpload('first.md', '# First\n\nA new chain.');
     await page.getByRole('switch', {name: 'New chain'}).click();

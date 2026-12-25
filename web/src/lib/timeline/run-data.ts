@@ -1,6 +1,7 @@
-import { requestJSON } from '../api';
+import { READ_TIMEOUT, requestJSON } from '../api';
 import { duration, elapsed, formatClock, formatInstant } from '../format';
 import type { ChainEdge, ChainLane, ChainNode, FlowState } from '../flow/types';
+import { readStatus } from '../page-reads';
 import { startNow, type StartState } from '../runs';
 
 export { duration, elapsed, formatClock, formatInstant } from '../format';
@@ -177,11 +178,9 @@ export function documentURL(path: string, baseURI = window.location.href): strin
 export const stem = (name: string) => name.replace(/\.[^.]*$/, '');
 
 const options = (fetcher?: Fetcher) => ({ fetcher, baseURI: window.location.href });
-export const getStatus = (fetcher?: Fetcher) => requestJSON<StatusResponse>('status?limit=20', options(fetcher));
-export const getRuns = (cursor = '', fetcher?: Fetcher) => requestJSON<RunsResponse>(`runs?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, options(fetcher));
-export const getRun = (id: string, fetcher?: Fetcher) => requestJSON<Run>(`runs/${encodeURIComponent(id)}`, options(fetcher));
+export const getRun = (id: string, fetcher?: Fetcher) => requestJSON<Run>(`runs/${encodeURIComponent(id)}`, { ...options(fetcher), timeout: READ_TIMEOUT });
 export async function getRoutedRun(id: string, fetcher?: Fetcher): Promise<Run | null> {
-  const status = await getStatus(fetcher);
+  const status = await readStatus(fetcher);
   const live = status.runs.find((run) => run.id === id);
   if (live || status.runs.length === 0) return live ?? null;
   return getRun(id, fetcher);

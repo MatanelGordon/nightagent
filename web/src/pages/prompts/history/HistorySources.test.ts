@@ -17,7 +17,7 @@ const source = (id: string, name: string): Source => ({
   id, kind: 'folder', name, enabled: true, priority: 50, schedule_by_name: false, snapshot: 'move', read_only: false, timeout: '30s',
   fields: {}, builtin: id === 'default', environment: {}, status: { health: 'ok', publishing: 0, copies_waiting: 0 }
 });
-const sources = [source('default', 'Share'), source('lab', 'Lab')];
+const sources = [source('default', 'Inbox'), source('lab', 'Lab')];
 let refusal: { status: number; code: string; error: string } | null = null;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const sent = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)).items);
@@ -47,7 +47,7 @@ describe('History with several sources', () => {
     render(HistoryTab, { props: { sources } });
     const filter = await screen.findByRole('group', { name: 'Filter by source' });
     const line = (step: string) => screen.getByText(step).closest('tr')!;
-    expect(line('share.md')).toHaveTextContent('Share');
+    expect(line('share.md')).toHaveTextContent('Inbox');
     expect(line('lab.md')).toHaveTextContent('Lab');
     expect(line('old.md')).toHaveTextContent('gone (removed)');
     await user.click(screen.getByRole('checkbox', { name: 'Select share.md from r1' }));
@@ -79,7 +79,7 @@ describe('History with several sources', () => {
     await user.click(await screen.findByRole('checkbox', { name: 'Select lab.md from r1' }));
     await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('This source cannot take it now.');
-    await user.click(screen.getByRole('button', { name: 'Put it in the share instead' }));
+    await user.click(screen.getByRole('button', { name: 'Put it in the inbox instead' }));
     await waitFor(() => expect(sent()[1]).toEqual([{ run: 'r1', step: 'lab.md', source: '' }]));
   });
 
@@ -91,7 +91,7 @@ describe('History with several sources', () => {
     await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('no longer available');
     expect(sent()).toEqual([[{ run: 'r1', step: 'lab.md' }]]);
-    await user.click(screen.getByRole('button', { name: 'Put it in the share instead' }));
+    await user.click(screen.getByRole('button', { name: 'Put it in the inbox instead' }));
     await waitFor(() => expect(sent()[1]).toEqual([{ run: 'r1', step: 'lab.md', source: '' }]));
   });
 
@@ -102,7 +102,7 @@ describe('History with several sources', () => {
     await user.click(await screen.findByRole('checkbox', { name: 'Select share.md from r1' }));
     await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('cannot be reached now');
-    expect(screen.queryByRole('button', { name: /in the share instead/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /in the inbox instead/ })).toBeNull();
   });
 
   it('says for each source which prompts wait there', async () => {
@@ -114,9 +114,9 @@ describe('History with several sources', () => {
     await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
     const shown = await within(screen.getByRole('region', { name: 'Notices' })).findAllByRole('status');
     expect(shown).toHaveLength(2);
-    expect(shown.some((notice) => notice.textContent?.includes('share.md is waiting in Share.'))).toBe(true);
+    expect(shown.some((notice) => notice.textContent?.includes('share.md is waiting in Inbox.'))).toBe(true);
     expect(shown.some((notice) => notice.textContent?.includes('lab.md is waiting in Lab.'))).toBe(true);
-    expect(screen.getByRole('link', { name: 'Open Share' })).toHaveAttribute('href', '#prompts/waiting');
+    expect(screen.getByRole('link', { name: 'Open Inbox' })).toHaveAttribute('href', '#prompts/waiting');
     expect(screen.getByRole('link', { name: 'Open Lab' })).toHaveAttribute('href', '#prompts/waiting/lab');
   });
 

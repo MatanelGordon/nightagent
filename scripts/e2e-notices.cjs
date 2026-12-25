@@ -289,6 +289,7 @@ async function main() {
     await actionNotice
       .getByText('The retry was refused for this browser check.', {exact: true})
       .waitFor();
+    await page.getByText('Service online', {exact: true}).waitFor();
     await shotPair('notice');
     const successfulPolls = waitForResponses(
       page,

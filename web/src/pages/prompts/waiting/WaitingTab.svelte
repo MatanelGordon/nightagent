@@ -17,7 +17,7 @@
   export let error = '';
   export let errorCode = '';
   export let source = '';
-  // sources is empty when only the share is configured; the page then has no picker and no source state.
+  // sources is empty when only the Inbox is configured; the page then has no picker and no source state.
   export let sources: Source[] = [];
   export let block: SourceBlock = '';
   export let onpicksource: (id: string) => void = () => undefined;
@@ -279,7 +279,7 @@
   </div>
   {#if editorError}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{editorError}</p>{/if}
   {#if message}<p class="mt-3 text-[12px] text-muted" role="status">{message}</p>{/if}
-  {#if waiting?.by_name}<p class="mt-3 rounded-ctl border border-info/30 bg-info/10 px-3 py-2 text-[12px] text-muted">{source ? 'Files here also run by their names at each start. Scheduling one here does not run it twice.' : 'Files here run by their names at each start (Settings › Folders).'}</p>{/if}
+  {#if waiting?.by_name}<p class="mt-3 rounded-ctl border border-info/30 bg-info/10 px-3 py-2 text-[12px] text-muted">{source ? 'Files here also run by their names at each start. Scheduling one here does not run it twice.' : 'Files here run by their names at each start (Settings › Schedule).'}</p>{/if}
   {#if readOnly && !block}<p class="mt-3 rounded-ctl border border-line bg-ink-800 px-3 py-2 text-[12px] text-muted">Read only: you can schedule these files, but not edit or delete them here.</p>{/if}
 
   <div class="mt-4 flex flex-wrap items-center gap-2">

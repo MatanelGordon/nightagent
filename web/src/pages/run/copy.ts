@@ -11,11 +11,11 @@ export type CopyView = { kind: CopyKind; text: string; detail: string; canCopy: 
 export type CopyAttempt = { busy: boolean; problem: string };
 
 // RunSources is null until asked. items is null when the service could not list them: the copies are then shown
-// with the source's ID, and only a source that is off cannot be told apart. With only the share left, items is that
+// with the source's ID, and only a source that is off cannot be told apart. With only the inbox left, items is that
 // one: an old run then still says that its source was removed.
 export type RunSources = { items: Source[] | null };
 
-// Only a step of another source than the share has anything to show, so other runs never ask for the sources.
+// Only a step of another source than the inbox has anything to show, so other runs never ask for the sources.
 export const hasForeignSteps = (steps: HistoryStep[]) => steps.some((step) => storedSource(step.source) !== '' || !!step.publish);
 
 export async function loadRunSources(previous: RunSources | null, fetcher?: Fetcher): Promise<RunSources> {

@@ -115,6 +115,65 @@ func TestReportStatusOverridesHarnessWarning(t *testing.T) {
 	}
 }
 
+func TestReportDoneAttentionPreservesActionableStderr(t *testing.T) {
+	const approval = "Approval required before production deployment"
+	const migration = "Warning: run the database migration manually before restart"
+	const deploy = "[deploy] Apply the release after the database is ready"
+	data := summary{Title: approval, NeedsAttention: []string{approval, migration, deploy}}
+	got := reportSummary("done", data, []string{approval, migration, deploy})
+	if got.Title != approval || !same(got.NeedsAttention, data.NeedsAttention) {
+		t.Fatalf("actionable stderr was removed: title %q, attention %v", got.Title, got.NeedsAttention)
+	}
+	got = reportSummary("done", summary{Title: migration}, []string{migration})
+	if got.Title != "Completed work" || !same(got.NeedsAttention, []string{migration}) {
+		t.Fatalf("warning title was lost: title %q, attention %v", got.Title, got.NeedsAttention)
+	}
+	const noise = "Warning: npm WARN deprecated old-package"
+	got = reportSummary("done", summary{Title: noise}, []string{noise})
+	if got.Title != "Completed work" || len(got.NeedsAttention) != 0 {
+		t.Fatalf("known warning noise became follow-up: title %q, attention %v", got.Title, got.NeedsAttention)
+	}
+}
+
+func TestReportDoneAttentionSuppressesHarnessDiagnostics(t *testing.T) {
+	const tagged = `[claude-code:unrecognized_model] {"model":"qwen/qwen3.8-27b"}`
+	warnings := []string{tagged, "[codex:notice]", "npm WARN deprecated old-package", "DeprecationWarning: old API", "deprecated: old flag", "Warning: fallback was used", "[deploy]"}
+	data := summary{Title: tagged, NeedsAttention: append([]string(nil), warnings...)}
+	got := reportSummary("done", data, warnings)
+	if got.Title != "Completed work" || !same(got.NeedsAttention, []string{"Warning: fallback was used", "[deploy]"}) {
+		t.Fatalf("diagnostic suppression = title %q, attention %v", got.Title, got.NeedsAttention)
+	}
+	for _, title := range []string{"Model error: npm WARN deprecated old-package", "Needs review: Warning: fallback was used"} {
+		got = reportSummary("done", summary{Title: title, NeedsAttention: []string{"Warning: fallback was used"}}, warnings)
+		if got.Title != "Completed work" || !same(got.NeedsAttention, []string{"Warning: fallback was used"}) {
+			t.Errorf("done title %q was not corrected without dropping its action: %+v", title, got)
+		}
+	}
+}
+
+func TestReportDurationRequiresBothTimes(t *testing.T) {
+	finished := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
+	p := &step{Name: "1a-work.md", Slug: "work", Chain: "a", Status: "not_started", Finished: finished}
+	if got := timeline(*p); len(got) != 0 {
+		t.Fatalf("timeline without a start = %v", got)
+	}
+	var overview bytes.Buffer
+	if err := indexTemplate.Execute(&overview, &run{ID: "night", Steps: []*step{p}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(overview.String(), "budget waits ·") {
+		t.Fatalf("overview shows a duration without a start:\n%s", overview.String())
+	}
+	template, err := parseReportTemplate("templates/report.html")
+	must(t, err)
+	var report bytes.Buffer
+	err = template.Execute(&report, reportData{Run: "night", Step: *p, Summary: summary{Title: "Not started", TLDR: "No work began."}})
+	must(t, err)
+	if strings.Contains(report.String(), " elapsed") {
+		t.Fatalf("report shows a duration without a start:\n%s", report.String())
+	}
+}
+
 func TestHumanDuration(t *testing.T) {
 	for _, test := range []struct {
 		name string

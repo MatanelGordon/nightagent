@@ -74,7 +74,7 @@ export function notify(input: NoticeInput): string {
   if (input.tone === 'error') {
     clearTimer(id);
     if (!existing || existing.text !== input.text || existing.tone !== 'error') {
-      logUI({ event: 'ui.notice', message: input.text, detail: input.detail });
+      logUI({ event: 'ui.notice', message: input.text });
     }
   } else if (current.some((item) => item.id === id)) {
     startTimer(id);
@@ -92,10 +92,13 @@ export function resolve(key: string): void {
   if (match) dismiss(match.id);
 }
 
-export function resolveLoadsOnDestroy(...names: Array<string | (() => string)>): void {
+export function resolveLoadsOnDestroy(...names: Array<string | (() => string)>): () => boolean {
+  let active = true;
   onDestroy(() => {
+    active = false;
     for (const name of names) resolve(`load:${typeof name === 'function' ? name() : name}`);
   });
+  return () => active;
 }
 
 export function pause(id: string): void {

@@ -339,7 +339,6 @@ async function running(t, width, night) {
   await part(page).locator('[data-log=sql-run]').click();
   const stop = part(page).locator('[data-log=sql-stop]');
   await page.waitForFunction(() => !document.querySelector('[data-log=sql-stop]').disabled);
-  await sleep(300);
   const stopping = Date.now();
   await stop.click();
   await finished(page);
@@ -359,7 +358,7 @@ async function running(t, width, night) {
   // A new range stops the query that runs and empties the result; the query stays.
   await setQuery(page, SLOW);
   await part(page).locator('[data-log=sql-run]').click();
-  await sleep(300);
+  await page.waitForFunction(() => !document.querySelector('[data-log=sql-stop]').disabled);
   const loading = Date.now();
   await page.evaluate(() => logsPage.load({...logsDB.state.range}));
   await page.waitForFunction(() => document.querySelector('.logs-sql').getAttribute('aria-busy') !== 'true');
@@ -474,7 +473,6 @@ async function keyboard(t, width, night) {
   await finished(page);
   const result = await shown(page);
   assert.deepEqual([result.message, result.count], ['', night.errors]);
-  await sleep(300); // a completion that the last key started would show by now
   assert.equal(await part(page).locator('.suggest-widget.visible').count(), 0, 'Ctrl+Enter left the completion open');
   // Tab leaves the editor, Shift+Tab too.
   await page.keyboard.press('Tab');
@@ -482,6 +480,7 @@ async function keyboard(t, width, night) {
   assert.deepEqual([at.editor, at.sql], [false, true], 'Tab did not leave the editor: ' + JSON.stringify(at));
   await page.keyboard.press('Shift+Tab');
   assert.equal((await focus()).editor, true, 'Shift+Tab did not come back to the editor');
+  assert.equal(await part(page).locator('.suggest-widget.visible').count(), 0, 'Ctrl+Enter opened a completion after focus returned');
   await page.keyboard.press('Shift+Tab');
   at = await focus();
   assert.deepEqual([at.editor, at.sql], [false, true], 'Shift+Tab did not leave the editor');

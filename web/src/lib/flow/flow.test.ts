@@ -14,11 +14,20 @@ const nodes: ChainNode[] = [
   { id: 'two', lane: 'a', order: 1, label: '2a-follow-up.md', state: 'running', summary: 'resumed after a usage limit', attempts: 1, maxAttempts: 3 }
 ];
 const canvasSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/FlowCanvas.svelte'), 'utf8');
+const frameSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/FlowFrame.svelte'), 'utf8');
 const graphSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/ChainGraph.svelte'), 'utf8');
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('chain flow components', () => {
+  it('restores a usable ResizeObserver after a test removes its stub', () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    vi.unstubAllGlobals();
+
+    expect(typeof ResizeObserver).toBe('function');
+    expect(() => new ResizeObserver(() => undefined)).not.toThrow();
+  });
+
   it('lets a wide canvas fill its container and adds 100 pixels of height', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     const regular = render(FlowCanvas, {
@@ -38,7 +47,8 @@ describe('chain flow components', () => {
 
   it('keeps the graph border in its container and colors the zoom controls', () => {
     expect(canvasSource).toContain("wide ? 'w-full' : 'min-w-[616px] max-w-full'");
-    expect(canvasSource).toMatch(/\.svelte-flow__controls-button[^}]+color: var\(--color-muted\)/);
+    expect(frameSource).toMatch(/\.svelte-flow__controls-button[^}]+color: var\(--color-muted\)/);
+    expect(frameSource).toContain("fitPadding: Padding = '8%'");
   });
 
   it('lets a failed graph load be tried again', () => {

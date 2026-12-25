@@ -23,7 +23,7 @@
 
 <svelte:window on:keydown={keydown} />
 <!-- The host follows the content edge, above phone navigation. Its existing z-index keeps sheets and Ask in front. -->
-<section bind:this={host} class="pointer-events-none fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex max-h-[calc(100dvh-6rem-env(safe-area-inset-bottom))] w-[calc(100vw-2rem)] flex-col-reverse gap-2 overflow-y-auto overscroll-contain tab:bottom-4 tab:left-20 tab:max-h-[calc(100dvh-2rem)] tab:w-[min(360px,calc(100vw-6rem))] desk:left-[248px] desk:w-[360px]" aria-label="Notices">
+<section bind:this={host} class="pointer-events-none fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex max-h-[calc(100dvh-6rem-env(safe-area-inset-bottom))] w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto overscroll-contain tab:bottom-4 tab:left-20 tab:max-h-[calc(100dvh-2rem)] tab:w-[min(360px,calc(100vw-6rem))] desk:left-[248px] desk:w-[360px]" aria-label="Notices">
   {#each $notices as notice (notice.id)}
     <div
       class="float pointer-events-auto flex items-start gap-3 px-3 py-2"

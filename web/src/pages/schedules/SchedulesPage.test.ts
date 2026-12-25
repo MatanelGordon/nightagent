@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
+import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nightly, relative } from '../../lib/format';
+import { dismiss, notices } from '../../lib/notices';
 import EditSchedulePage from './EditSchedulePage.svelte';
 import NewSchedulePage from './NewSchedulePage.svelte';
 import SchedulePage from './SchedulePage.svelte';
@@ -28,7 +30,11 @@ describe('schedule pages', () => {
       return json({}, init?.method === 'POST' ? 201 : 200);
     }));
   });
-  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  afterEach(() => {
+    for (const notice of get(notices)) dismiss(notice.id);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it('lists real schedules, inline problems, and enabled switches', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -196,6 +202,37 @@ describe('schedule pages', () => {
     expect(location.hash).toBe('#schedules/build-check/edit');
     await user.click(screen.getByRole('link', { name: 'Cancel' }));
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved schedule changes?' })).toBeVisible();
+  });
+
+  it('keeps a refused schedule save as a notice after leaving the editor', async () => {
+    const user = userEvent.setup();
+    let releasePut!: (response: Response) => void;
+    let signalPutStarted!: () => void;
+    const putStarted = new Promise<void>((resolve) => { signalPutStarted = resolve; });
+    const putResponse = new Promise<Response>((resolve) => { releasePut = resolve; });
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/api/schedules/build-check') && init?.method === 'PUT') {
+        signalPutStarted();
+        return putResponse;
+      }
+      return normal(input, init);
+    });
+    location.hash = '#schedules/build-check/edit';
+    const view = render(EditSchedulePage);
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.type(name, 'Submitted name');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await putStarted;
+
+    view.unmount();
+    releasePut(json({ error: 'The schedule could not be saved.' }, 500));
+
+    await waitFor(() => expect(get(notices).find(({ key }) => key === 'action:schedule-save:build-check')).toMatchObject({
+      tone: 'error', text: 'The schedule could not be saved.'
+    }));
+    expect(location.hash).toBe('#schedules/build-check/edit');
   });
 
   it('merges concurrent enabled and script changes before retrying a save', async () => {

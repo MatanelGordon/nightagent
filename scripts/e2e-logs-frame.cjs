@@ -100,8 +100,8 @@ async function logsPage(t, width, options = {}) {
 
 const state = page => page.evaluate(() => JSON.parse(JSON.stringify(logsDB.state)));
 const one = (page, sql, owner = 'sql') => page.evaluate(([text, by]) => logsDB.query(text, {owner: by}).then(answer => answer.rows[0][0]), [sql, owner]);
-// Waits until a load after the given one has ended.
-const settled = (page, after = 0) => page.waitForFunction(before => logsDB.state.load > before && !logsDB.state.loading, after, {timeout: TIMEOUT_MS});
+// Waits until a load after the given one has ended and its scope filter is ready.
+const settled = (page, after = 0) => page.waitForFunction(before => logsDB.state.load > before && !logsDB.state.loading && document.querySelector('[data-log-page][data-scope-loaded="true"]'), after, {timeout: TIMEOUT_MS});
 const loads = page => page.evaluate(() => logsDB.state.load);
 const sample = page => one(page, 'select group_concat(id || ref) from (select id, ref from logs where id % 5000 = 0 order by id)');
 
@@ -147,15 +147,15 @@ async function addresses(t, width, run) {
   await page.getByRole('heading', {name: STEP, exact: true}).waitFor();
   await page.goForward();
   await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
-  await sleep(300);
+  await page.waitForFunction(() => document.querySelector('[data-log-page][data-route="logs-step"]')?.dataset.scopeLoaded === 'true');
   await page.getByRole('link', {name: 'Logs', exact: true}).click();
-  // The page adds its range to the bare address at once.
-  await page.waitForFunction(() => /^#logs(\?|$)/.test(location.hash));
+  await page.waitForFunction(() => document.querySelector('[data-log-page][data-route="logs"]')?.dataset.scopeLoaded === 'true');
+  assert.equal(await page.evaluate(() => location.hash), '#logs', 'the step range published an incomplete address');
   await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
-  await page.getByRole('link', {name: 'Logs', exact: true}).click();
-  await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
-  await sleep(300);
+  await page.goBack();
+  await page.waitForFunction(() => document.querySelector('[data-log-page][data-route="logs"]')?.dataset.scopeLoaded === 'true');
+  assert.equal(await page.evaluate(() => location.hash), '#logs', 'Back did not restore the plain Logs address');
   assert.equal(page.seen.ranges.length, requests, 'coming back loaded the range again');
   assert.equal((await state(page)).rows, 40);
   // A bare #logs in a new tab loads the last 24 hours from both D13 sources.

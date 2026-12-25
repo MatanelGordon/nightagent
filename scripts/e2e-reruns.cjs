@@ -202,14 +202,14 @@ const path = require('node:path');
       }
     }
 
-    // A normal add has no Run immediately. With an empty queue, New chain starts on and Schedule works.
+    // A normal add starts with the next nightly run. With an empty queue, New chain starts on and Schedule works.
     await goto('prompts/add');
     await heading('Add a prompt').waitFor();
     const normalWhen = page.getByRole('radiogroup', {name: 'When it runs', exact: true});
     const nextNight = normalWhen.getByRole('radio', {name: 'Next nightly run', exact: true});
     const keepWaiting = normalWhen.getByRole('radio', {name: 'Keep it waiting', exact: true});
     await nextNight.waitFor();
-    await expectCount(normalWhen.getByRole('radio', {name: 'Run immediately', exact: true}), 0);
+    await expectCount(normalWhen.getByRole('radio', {name: 'Run immediately', exact: true}), 1);
     await nextNight.focus();
     await page.keyboard.press('ArrowDown');
     await page.waitForFunction((radio) => radio.checked, await keepWaiting.elementHandle());
@@ -398,7 +398,7 @@ const path = require('node:path');
     const immediateResponse = page.waitForResponse(
       (reply) => reply.url().endsWith('/api/runs') && reply.request().method() === 'POST',
     );
-    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
+    await page.getByRole('button', {name: 'Run immediately', exact: true}).click();
     const immediateRun = await (await immediateResponse).json();
     await heading(immediateRun.id).waitFor();
     assert.deepEqual((await json('/queue')).entries, queueBeforeImmediate.entries);
@@ -422,7 +422,7 @@ const path = require('node:path');
     await goto(`step/${original.id}/skipped.md`);
     await page.getByRole('link', {name: 'Run again', exact: true}).click();
     await page.getByRole('radio', {name: 'Keep it waiting', exact: true}).check();
-    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
+    await page.getByRole('button', {name: 'Keep it waiting', exact: true}).click();
     await page.getByRole('button', {name: 'Edit skipped.md', exact: true}).waitFor();
     assert.ok((await json('/queue/waiting')).items.some((item) => item.name === 'skipped.md'));
     assert.deepEqual((await json('/queue')).entries, []);
@@ -442,7 +442,7 @@ const path = require('node:path');
     const behindResponse = page.waitForResponse(
       (reply) => reply.url().endsWith('/api/runs') && reply.request().method() === 'POST',
     );
-    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
+    await page.getByRole('button', {name: 'Run immediately', exact: true}).click();
     const behind = await (await behindResponse).json();
     assert.equal(behind.behind, active.id);
     await heading(behind.id).waitFor();
