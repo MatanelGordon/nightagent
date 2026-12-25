@@ -77,7 +77,7 @@ describe('run action feedback', () => {
     expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
     const firstTonightLink = screen.getByRole('link', { name: 'Add a prompt' });
     expect(firstTonightLink).toHaveAttribute('href', '#prompts/add');
-    expect(firstTonightLink.closest('p')?.textContent).toBe('Nothing is scheduled · Add a prompt');
+    expect(firstTonightLink.closest('p')?.textContent).toBe('Nothing is queued · Add a prompt');
     tonight.unmount();
 
     const finishedUnavailable = { ...baseStatus, start: { ok: false, code: 'nothing_scheduled' } };
@@ -85,7 +85,7 @@ describe('run action feedback', () => {
     expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
     const finishedTonightLink = screen.getByRole('link', { name: 'Add a prompt' });
     expect(finishedTonightLink).toHaveAttribute('href', '#prompts/add');
-    expect(finishedTonightLink.closest('p')?.textContent).toBe('Nothing is scheduled · Add a prompt');
+    expect(finishedTonightLink.closest('p')?.textContent).toBe('Nothing is queued · Add a prompt');
     finishedTonight.unmount();
 
     render(RunsPage, { fetcher: pageFetcher(unavailable, []), poll: false });
@@ -95,7 +95,7 @@ describe('run action feedback', () => {
     expect(links).toHaveLength(2);
     for (const link of links) {
       expect(link).toHaveAttribute('href', '#prompts/add');
-      expect(link.closest('p')?.textContent).toBe('Nothing is scheduled · Add a prompt');
+      expect(link.closest('p')?.textContent).toBe('Nothing is queued · Add a prompt');
     }
   });
 
@@ -143,7 +143,7 @@ describe('run action feedback', () => {
 
     await userEvent.setup().click(buttons[0]);
     await waitFor(() => expect(get(notices).find(({ key }) => key === 'start-run')?.text)
-      .toBe('Nothing is scheduled. Add a prompt first.'));
+      .toBe('Nothing is queued. Add a prompt first.'));
     expect(get(notices)[0].text).not.toContain('private server detail');
 
     refused = false;

@@ -43,6 +43,8 @@ export type HistoryList = {
 };
 
 export type HistoryRef = { run: string; step: string; name?: string; source?: string };
+// content replaces the kept text; without it the exact copy goes back.
+export type EnqueueRef = HistoryRef & { content?: string };
 export type EnqueuedItem = Required<HistoryRef> & { renamed: boolean; edited: boolean };
 export type EnqueueFailure = HistoryRef & { index: number; code: string; error: string; fields?: Record<string, string> };
 export type EnqueueResult = { items: EnqueuedItem[]; failed: EnqueueFailure | null };
@@ -71,7 +73,7 @@ export function readHistory(ref: HistoryRef) {
 }
 
 // Kept prompts go back as drafts: nothing runs them until a person chooses when.
-export function enqueueHistory(items: HistoryRef[], onConflict: 'fail' | 'rename') {
+export function enqueueHistory(items: EnqueueRef[], onConflict: 'fail' | 'rename') {
   return requestJSON<EnqueueResult>('history/enqueue', { method: 'POST', body: { items, on_conflict: onConflict, draft: true } });
 }
 

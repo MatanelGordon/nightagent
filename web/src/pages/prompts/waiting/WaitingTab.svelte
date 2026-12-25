@@ -4,6 +4,7 @@
     deletePrompt, findSource, readPrompt, savePrompt, sourceLabel, sourcePlace, swapPrompts,
     type SourceBlock, type WaitingItem, type WaitingList
   } from '../../../lib/queue';
+  import { plural } from '../../../lib/format';
   import type { Source } from '../../../lib/sources';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import { runImmediately, startProblem } from '../../../lib/runs';
@@ -227,7 +228,7 @@
 
   const scheduleAll = () => act(async (current) => {
     const count = await onimport();
-    if (current()) message = count ? `${count} ${count === 1 ? 'file' : 'files'} scheduled by name.` : 'No file was scheduled: none here has a name such as 1a-plan.md that is not queued yet.';
+    if (current()) message = count ? `${plural(count, 'file')} scheduled by name.` : 'No file was scheduled: none here has a name such as 1a-plan.md that is not queued yet.';
   });
 
   // runNow starts this file alone, as it was last saved.
@@ -315,7 +316,7 @@
           <header class="flex min-h-14 items-center gap-2 border-b border-line px-4 py-2 tab:px-6"><button type="button" class="btn-icon desk:hidden" aria-label="Back to waiting files" on:click={() => requestLeave(() => selected = '')}>←</button><div class="min-w-0 flex-1"><h3 id="prompt-editor-title" class="truncate font-mono text-[14px] font-medium">{selected}</h3><p class="st"><i class={`dot ${dirty ? 'bg-accent' : 'bg-ok'}`}></i>{readOnly ? 'Read only' : dirty ? 'Unsaved changes' : 'Saved'}</p></div><button type="button" class="btn-quiet disabled:opacity-50" disabled={readOnly} on:click={() => deleteOpen = true}>Delete</button><button type="button" class="btn-primary" disabled={!dirty || saving || readOnly} on:click={save}>Save</button></header>
           <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 tab:px-6">
             <div class="grid gap-3 tab:grid-cols-2 desk:max-w-[680px] desk:grid-cols-4"><label class="field"><span class="label">Model</span><input class="input mt-1 font-mono" readonly={readOnly} bind:value={model} placeholder="Harness default"></label><label class="field"><span class="label">Max retries</span><input class="input mt-1 font-mono" type="number" min="0" readonly={readOnly} bind:value={maxRetries}></label><label class="field"><span class="label">Timeout</span><input class="input mt-1 font-mono" readonly={readOnly} bind:value={timeout} placeholder="Harness default"></label><label class="field"><span class="label">Working folder</span><input class="input mt-1 font-mono" readonly={readOnly} bind:value={workdir} placeholder="Harness default"></label></div>
-            <div class="flex items-center justify-between gap-3"><Segmented label="Editor view" value={view} options={[{ value: 'write', label: 'Write' }, { value: 'preview', label: 'Preview' }]} onchange={(next) => view = next as typeof view} /><span class="font-mono text-[11px] text-faint">Markdown · {body.split(/\r?\n/).length} lines</span></div>
+            <div class="flex items-center justify-between gap-3"><Segmented label="Editor view" value={view} options={[{ value: 'write', label: 'Write' }, { value: 'preview', label: 'Preview' }]} onchange={(next) => view = next as typeof view} /><span class="font-mono text-[11px] text-faint">Markdown · {plural(body.split(/\r?\n/).length, 'line')}</span></div>
             {#if view === 'write'}<label class="block"><span class="sr-only">Prompt text</span><textarea class="input min-h-[360px] resize-y bg-ink-950 py-3 font-mono text-[12.5px] leading-[1.75]" readonly={readOnly} bind:value={body} aria-label="Prompt text"></textarea></label>{:else}<section class="min-h-[360px] rounded-panel border border-line bg-ink-800 px-5 py-4 text-[14px] leading-[1.7] [&_blockquote]:border-l-2 [&_blockquote]:border-line-strong [&_blockquote]:pl-3 [&_code]:font-mono [&_h1]:text-xl [&_h2]:text-lg [&_h3]:font-semibold [&_p]:my-2" aria-label="Markdown preview">{@html markdown(body)}</section>{/if}
             {#if dirty}<button type="button" class="btn-quiet" on:click={discard}>Discard changes</button>{/if}
           </div>

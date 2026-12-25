@@ -76,6 +76,12 @@ describe('Shell', () => {
     expect(chip).toHaveTextContent('2/4');
   });
 
+  it('names the progress of a run with one step', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => response([{ id: 'r1', started: '2026-12-23T22:00:00Z', finished: '', paused: false, steps: [{ status: 'running' }] }])));
+    render(Shell, { route });
+    expect(await screen.findByRole('link', { name: 'Open active run r1, 0 of 1 step' })).toBeVisible();
+  });
+
   it('shows the oldest unfinished run that owns the execution slot', async () => {
     const queued = {
       id: '2026-12-23_2300', started: '2026-12-23T23:00:00Z', finished: '', paused: false,

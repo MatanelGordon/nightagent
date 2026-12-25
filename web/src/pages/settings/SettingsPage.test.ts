@@ -610,6 +610,6 @@ describe('SettingsPage', () => {
     render(SettingsPage);
 
     expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
-    expect(screen.getByRole('link', { name: 'Add a prompt' }).closest('p')).toHaveTextContent('Nothing is scheduled · Add a prompt');
+    expect(screen.getByRole('link', { name: 'Add a prompt' }).closest('p')).toHaveTextContent('Nothing is queued · Add a prompt');
   });
 });

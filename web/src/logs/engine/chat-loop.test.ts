@@ -84,7 +84,7 @@ describe('chat loop', () => {
       .mockResolvedValueOnce(Response.json({ text: 'rows show one failure' }))
       .mockResolvedValueOnce(Response.json({ action: 'answer', note: 'enough' }))
       .mockResolvedValueOnce(ndjson({ text: 'The failure was found.' }, { end: true }));
-    const { loop, view, output, db, page } = harness(fetcher);
+    const { loop, view, output, steps, db, page } = harness(fetcher, 1);
     vi.mocked(db.row).mockResolvedValue({ id: 2, ts: 2, time: '00:00', level: 'error', event: 'session.failed', message: 'short',
       ref: 's:r/a.md:2:0', data: { exit_code: 1 }, step: 'a.md' });
     vi.mocked(db.raw).mockResolvedValue({ text: 'full failure output', next: 19, total: 19 });
@@ -96,7 +96,7 @@ describe('chat loop', () => {
       if (sql.includes('from steps order')) return { columns: ['run', 'step'], rows: [], more: false, ms: 1 };
       if (sql.includes('from runs order') || sql.includes("event = 'step.failed'")) return { columns: [], rows: [], more: false, ms: 1 };
       if (sql.startsWith('select session from steps')) return { columns: ['session'], rows: [['sess-a']], more: false, ms: 1 };
-      if (sql.includes("event like 'session.%'")) return { columns: ['event', 'n'], rows: [['session.failed', 2]], more: false, ms: 1 };
+      if (sql.includes("event like 'session.%'")) return { columns: ['event', 'n'], rows: [['session.failed', 1]], more: false, ms: 1 };
       if (sql.startsWith('select id, time')) return { columns: ['id', 'time', 'event', 'step', 'message', 'data'],
         rows: [[2, '00:00', 'session.failed', 'a.md', 'boom', '{"exit_code":1}']], more: false, ms: 1 };
       return { columns: ['id'], rows: [[2]], more: false, ms: 1 };
@@ -105,6 +105,7 @@ describe('chat loop', () => {
     await question.finished;
     expect(question.answered).toBe(true);
     expect(output).toContain('The failure was found.');
+    expect(steps).toEqual(expect.arrayContaining(['Looked over 1 loaded row', 'Added the session of a: 1 row, session sess-a', 'Scanned 1 row']));
     expect(db.raw).toHaveBeenCalledWith(expect.objectContaining({ ref: 's:r/a.md:2:0' }), expect.any(AbortSignal));
     expect(page.addStep).toHaveBeenCalledWith('r', 'a.md');
     expect(fetcher.mock.calls.map(call => JSON.parse(String(call[1]?.body)).kind)).toEqual(['action', 'action', 'action', 'notes', 'action', 'answer']);

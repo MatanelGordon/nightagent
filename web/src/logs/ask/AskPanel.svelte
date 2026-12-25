@@ -9,6 +9,7 @@
 
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
+  import { plural } from '../../lib/format';
   import { NEW_RANGE, QUESTION_CHARS, overviewText, type ChatView } from '../engine';
   import type { ChatQuestion } from '../engine/chat-loop';
   import AskEntry from './AskEntry.svelte';
@@ -43,7 +44,6 @@
   $: host = info.host ? `Your question and excerpts of the loaded rows go to the Logs inquiry model at ${info.host}${info.model ? ` (${info.model})` : ''}. Answers link the rows they used.` : 'Questions go to the Logs inquiry model. Answers link the rows they used.';
   $: if (open) void suggest();
 
-  const count = (value: number, word: string) => `${value.toLocaleString('en-US')} ${word}${value === 1 ? '' : 's'}`;
   const update = () => { entries = [...entries]; };
 
   function blankEntry(text: string): ChatEntry {
@@ -79,7 +79,7 @@
       history = [...history, { question: asked, answer: entry.text }];
       await recommend(entry);
     }
-    entry.usage = `${count(running.lookups, 'lookup')}, ${count(running.calls, 'call')}, ${(running.spent.prompt + running.spent.completion).toLocaleString('en-US')} tokens`;
+    entry.usage = [plural(running.lookups, 'lookup'), plural(running.calls, 'call'), plural(running.spent.prompt + running.spent.completion, 'token')].join(', ');
     if (current === running) current = null;
     update();
   }

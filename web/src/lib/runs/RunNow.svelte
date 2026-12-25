@@ -11,6 +11,8 @@
   // name is the accessible name where the two words on the button say too little.
   export let name = '';
   export let onstarted: (run: Run) => void | Promise<void> = () => undefined;
+  // onproblem gets why it did not start. By default a notice says it.
+  export let onproblem: (text: string) => void = (text) => notify({ tone: 'error', text, key: 'start-run' });
 
   const pageActive = resolveLoadsOnDestroy();
   let busy = false;
@@ -20,10 +22,7 @@
     try {
       let run: Run;
       try { run = await startNow(fetcher); }
-      catch (caught) {
-        notify({ tone: 'error', text: startProblem(caught).text, key: 'start-run' });
-        return;
-      }
+      catch (caught) { onproblem(startProblem(caught).text); return; }
       resolve('start-run');
       if (pageActive()) await onstarted(run);
     } finally { busy = false; }

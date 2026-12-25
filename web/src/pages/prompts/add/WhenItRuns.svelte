@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { hasNextRun, noRunReason, willRun, type NextRun } from '../../../lib/runs/nightly';
+  import { hasNextRun, noRunReason, unreadRun, willRun, type NextRun } from '../../../lib/runs/nightly';
   import { nothingRuns } from '../drafts';
   import type { RunChoice } from './form';
 
@@ -23,7 +23,7 @@
     {
       value: 'schedule' as const,
       label: 'Add to the next scheduled run',
-      explanation: hasNextRun(next) ? `${willRun(next)}.` : noRun || 'The next run could not be read. NightAgent tries again in a few seconds.',
+      explanation: hasNextRun(next) ? `${willRun(next)}.` : noRun || `${unreadRun} NightAgent tries again in a few seconds.`,
       disabled: !hasNextRun(next)
     },
     {

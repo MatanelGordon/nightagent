@@ -408,7 +408,7 @@ describe('Logs page frame', () => {
     render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
     const footer = document.querySelector('[data-area="list"] .logs-viewport')!.closest('[role="grid"]')!.nextElementSibling;
-    expect(footer).toHaveTextContent('1 of 1 rows');
+    expect(footer).toHaveTextContent('1 of 1 row');
     expect(footer).toHaveTextContent('partial range');
 
     await page.load(db.state.range!);

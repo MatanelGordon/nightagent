@@ -25,6 +25,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { apiURL, requestJSON } from '../../lib/api';
+  import { plural } from '../../lib/format';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { parseHash } from '../../lib/router';
   import { getSources } from '../../lib/sources';
@@ -611,7 +612,7 @@
     }
     if (state === 'removed') {
       if (!output) return { state, message: 'The session of this step is gone: Removed.' };
-      const retention = output.keep_days ? ` after ${output.keep_days} days` : '';
+      const retention = output.keep_days ? ` after ${plural(output.keep_days, 'day')}` : '';
       return { state, message: `The session of this step is gone: Removed${retention} (${shortTime(output.at, displayZone)}).` };
     }
     if (state === 'none') return { state, message: 'This step has no saved session output.' };

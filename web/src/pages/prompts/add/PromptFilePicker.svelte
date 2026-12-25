@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { plural } from '../../../lib/format';
   import { getWaiting, QueueClientError, relistSource, storedSource, type WaitingItem, type WaitingList } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
   import Segmented from '../../../lib/ui/Segmented.svelte';
@@ -112,7 +113,7 @@
         <span class="text-2xl text-muted">↑</span>
         {#if device}
           <span class="font-mono text-[13px] font-medium">{device.name}</span>
-          <span class="text-[12px] text-muted">{device.bytes.toLocaleString()} bytes · {device.title || 'No first line'}</span>
+          <span class="text-[12px] text-muted">{plural(device.bytes, 'byte')} · {device.title || 'No first line'}</span>
           <button type="button" class="btn mt-1" aria-label="Choose another file" on:click={() => fileInput.click()}>Choose another file</button>
         {:else}
           <span class="text-[13px] font-medium">Drop a Markdown file here</span>

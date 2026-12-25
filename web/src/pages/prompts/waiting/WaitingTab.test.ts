@@ -44,6 +44,14 @@ describe('WaitingTab', () => {
     expect(row('plan.md').getByText('Draft')).toBeVisible();
   });
 
+  it('counts one byte and one line in the singular', async () => {
+    render(WaitingTab, { props: { waiting: list([item('plan.md', { bytes: 1 }), item('long.md', { bytes: 1234 })]) } });
+    expect(row('plan.md').getByText(/^1 byte ·/)).toBeVisible();
+    expect(row('long.md').getByText(/^1,234 bytes ·/)).toBeVisible();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Edit plan.md' }));
+    expect(await screen.findByText('Markdown · 1 line')).toBeVisible();
+  });
+
   it('runs one file by itself and goes to its run', async () => {
     const user = userEvent.setup();
     render(WaitingTab, { props: { waiting: { ...list([item('plan.md')]), source: 'lab' }, source: 'lab', next: noDays } });

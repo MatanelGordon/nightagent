@@ -13,11 +13,12 @@ const entry = (id: string) => ({
 const three = ['a', 'b', 'c'].map(entry);
 const noDays = { runs: [], timezone: 'UTC', start: { ok: true }, nightly: { ok: false, code: 'no_days' } };
 const missed = { at: '2026-12-25T10:00:00Z', code: 'not_running' };
-const nothingRunsThem = '3 prompts are queued and nothing will run them. No weekday is selected in the schedule.';
+const nothingRunsThem = '3 prompts are waiting and nothing will run them. No weekday is selected in the schedule.';
 const missedLine = 'The run of Fri 25 Dec 10:00 did not start: NightAgent was not running.';
 
 let entries: ReturnType<typeof entry>[];
 let status: Record<string, unknown> | null;
+let refusal: { error: string; code: string } | null;
 
 const queue = () => ({
   revision: 'aaaaaaaaaaaaaaaa', chains: entries.map(({ id }) => ({ id, entries: [id] })), entries,
@@ -31,6 +32,7 @@ beforeEach(() => {
   location.hash = '#prompts';
   entries = three;
   status = noDays;
+  refusal = null;
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input)).pathname;
@@ -38,6 +40,7 @@ beforeEach(() => {
       if (!status) throw new Error('offline');
       return Response.json(status);
     }
+    if (path === '/api/runs' && init?.method === 'POST' && refusal) return Response.json(refusal, { status: 409 });
     if (path === '/api/runs' && init?.method === 'POST') return Response.json({ id: '2026-12-25_1200' }, { status: 201 });
     if (path === '/api/queue/drafts') {
       entries = [];
@@ -69,6 +72,16 @@ describe('Queued prompts that nothing will run', () => {
     await userEvent.setup().click(within(await banner()).getByRole('button', { name: 'Run now' }));
     await waitFor(() => expect(location.hash).toBe('#run/2026-12-25_1200'));
     expect(calls('POST', '/api/runs')[0][1]?.body).toBe('{}');
+  });
+
+  it('says why they could not be started in the banner, and nowhere else', async () => {
+    refusal = { error: 'busy', code: 'start_busy' };
+    render(PromptsPage, { props: { poll: false } });
+    const found = await banner();
+    await userEvent.setup().click(within(found).getByRole('button', { name: 'Run now' }));
+    expect(await within(found).findByRole('alert')).toHaveTextContent('NightAgent is still collecting prompts. Try again in a moment.');
+    expect(get(notices)).toEqual([]);
+    expect(location.hash).toBe('#prompts');
   });
 
   it('reads the queue and the waiting files again after they moved to the drafts', async () => {
