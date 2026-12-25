@@ -58,7 +58,7 @@ var _ = addEventCases(
 	eventCase{event: "queue.imported", cause: func(t *testing.T, got *capturedEvents) {
 		e, s := queueEventEngine(t)
 		scheduleFile(t, s, "1a-imported.md", "Imported")
-		_, _, err := e.queueImport(t.Context(), "", "import", "api", time.Now())
+		_, _, err := e.queueImport(t.Context(), "", "import", false, time.Now())
 		must(t, err)
 	}},
 	eventCase{event: "queue.save_failed", cause: func(t *testing.T, got *capturedEvents) {

@@ -122,6 +122,9 @@ type engine struct {
 	// queueStaging counts the queue changes that are staging prompts outside
 	// the lock; under mu.
 	queueStaging int
+	// draftMu excludes waiting edits during the final check and removal of
+	// queue copies. Acquire it before mu, never while holding mu.
+	draftMu sync.RWMutex
 	// enqueueMu orders the check and write of enqueuePrompt. Callers never hold
 	// mu; enqueuePrompt takes enqueueMu before its short commit under mu.
 	enqueueMu sync.Mutex

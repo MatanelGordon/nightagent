@@ -24,6 +24,7 @@ type waitingFile struct {
 	Issue      string         `json:"issue"`
 	Queued     bool           `json:"queued"`
 	Runs       bool           `json:"runs"` // a start takes this file by its name
+	Blocked    bool           `json:"blocked,omitempty"`
 	Files      map[string]any `json:"files,omitempty"`
 	FilesIssue string         `json:"files_issue,omitempty"`
 	parsed     prompt
@@ -135,12 +136,7 @@ func (e *engine) waitingFiles(ctx context.Context, sourceID string) ([]waitingFi
 			item.parsed = parsePrompt(snapshotPattern, "0"+entry.Name, raw)
 		}
 		item.Issue = item.parsed.Issue
-		canonical := canonicalWaitingSource(sourceID)
-		for _, queued := range q.Entries {
-			if canonicalWaitingSource(queued.Source) == canonical && queued.File == entry.Name && queued.Digest == digest(raw) {
-				item.Queued = true
-			}
-		}
+		item.Queued = q.holds(canonicalWaitingSource(sourceID), entry.Name, digest(raw))
 		if src.HasFiles(entry.Name) {
 			files, filesErr := src.ListFiles(ctx, entry.Name)
 			if filesErr != nil {
@@ -156,8 +152,17 @@ func (e *engine) waitingFiles(ctx context.Context, sourceID string) ([]waitingFi
 		items = append(items, item)
 	}
 	runs := startsByName(s, config, entries)
+	// Collection validates the whole available source before taking any step.
+	for _, item := range items {
+		if runs[item.Name] && (item.Issue != "" || !item.Queued && item.FilesIssue != "") {
+			runs = nil
+			break
+		}
+	}
 	for i := range items {
-		items[i].Runs = runs[items[i].Name] && !items[i].Queued
+		item := &items[i]
+		item.Runs = runs[item.Name] && !item.Queued
+		item.Blocked = config.ScheduleByName && !runs[item.Name] && pattern.MatchString(item.Name)
 	}
 	if config.ScheduleByName {
 		groups := map[string][]int{}

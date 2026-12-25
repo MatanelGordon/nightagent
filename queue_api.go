@@ -35,6 +35,7 @@ type queuePostInput struct {
 	After        []string                `json:"after"`
 	NewChain     bool                    `json:"new_chain"`
 	DryRun       bool                    `json:"dry_run"`
+	RequireRun   bool                    `json:"require_run"`
 }
 type queueCandidate struct {
 	name, from, source, file, chain, field string
@@ -427,12 +428,35 @@ func newQueueAPIEntry(q *queueState, candidate queueCandidate, chain string, aft
 	return queueEntry{ID: newQueueEntryID(q), Name: candidate.name, Chain: chain, Title: promptTitle(candidate.raw), After: slices.Clone(after),
 		Digest: digest(candidate.raw), Bytes: int64(len(candidate.raw)), Added: time.Now().UTC(), From: candidate.from, Source: candidate.source, File: candidate.file, RerunOf: candidate.rerun, Detached: candidate.detached}
 }
+
+// checkQueueRun checks the same start the page showed, under the queue lock.
+func (e *engine) checkQueueRun(required bool) error {
+	if !required {
+		return nil
+	}
+	nightly, _ := e.nightlyView(time.Now())
+	if nightly.OK {
+		return nil
+	}
+	message := "No weekday is selected in the schedule. Choose a weekday and try again."
+	if nightly.Code == "fault" {
+		message = "NightAgent could not save its state. Restart it and check the Logs page."
+	}
+	return newScheduleError(http.StatusConflict, "no_run", message)
+}
+
 func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any, int, error) {
 	var input queuePostInput
 	if err := readScheduleBody(w, r, &input); err != nil {
 		return nil, 0, err
 	}
 	tag, err := queueOptionalTag(r)
+	if err != nil {
+		return nil, 0, err
+	}
+	e.mu.Lock()
+	err = e.checkQueueRun(input.RequireRun)
+	e.mu.Unlock()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -465,12 +489,16 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 		if stageErr != nil {
 			return nil, 0, stageErr
 		}
-		if input.DryRun {
+		e.mu.Lock()
+		if err = e.checkQueueRun(input.RequireRun); err != nil || input.DryRun {
+			e.mu.Unlock()
 			removeQueueAPIStages(s, staged)
+			if err != nil {
+				return nil, 0, err
+			}
 			queueSetTag(w, build.next)
 			return e.queueAddAnswer(s, build.next, build.entries), http.StatusOK, nil
 		}
-		e.mu.Lock()
 		if e.queueFault != nil {
 			fault := e.queueFault
 			e.mu.Unlock()

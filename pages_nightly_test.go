@@ -177,6 +177,13 @@ func TestByNameRuns(t *testing.T) {
 		"a name that fits":       {true, map[string]string{"1a-plan.md": "Plan", "plan.md": "Draft"}, nil, []string{"1a-plan.md"}},
 		"no name fits":           {true, map[string]string{"plan.md": "Draft", "notes.txt": "Notes"}, nil, nil},
 		"a step twice stops all": {true, map[string]string{"1a-one.md": "One", "01a-two.md": "Two", "1b-other.md": "Other"}, nil, nil},
+		"empty prompt stops all": {true, map[string]string{"1a-empty.md": "", "1b-valid.md": "Valid"}, nil, nil},
+		"invalid replacement stops all": {true, map[string]string{"1a-plan.md": "   ", "1b-next.md": "Next"}, []queuedTestPrompt{
+			queuedPrompt(1, "1a-plan.md", "a", "source", "1a-plan.md", "New"),
+		}, nil},
+		"same size, different text": {true, map[string]string{"1a-plan.md": "Old"}, []queuedTestPrompt{
+			queuedPrompt(1, "1a-plan.md", "a", "source", "1a-plan.md", "New"),
+		}, []string{"1a-plan.md"}},
 		"a queued copy runs instead": {true, map[string]string{"1a-plan.md": "Plan", "1b-new.md": "Newer text"}, []queuedTestPrompt{
 			queuedPrompt(1, "1a-plan.md", "a", "source", "1a-plan.md", "Plan"), queuedPrompt(2, "1b-new.md", "b", "source", "1b-new.md", "New"),
 		}, []string{"1b-new.md"}},

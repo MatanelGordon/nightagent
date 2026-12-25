@@ -121,6 +121,10 @@ func waitingPromptCount(dir string) int {
 	if err != nil {
 		return 0
 	}
+	return countWaitingPrompts(entries)
+}
+
+func countWaitingPrompts(entries []os.DirEntry) int {
 	count := 0
 	for _, entry := range entries {
 		if safeName(entry.Name()) && entry.Type().IsRegular() && strings.HasSuffix(strings.ToLower(entry.Name()), ".md") {

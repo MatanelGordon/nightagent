@@ -134,10 +134,6 @@ func (e *engine) putPrompt(w http.ResponseWriter, r *http.Request, dir, name str
 		}
 		pattern, byName := regexp.MustCompile(e.s.str("chains", "pattern")), e.s.flag("folders", "schedule_by_name")
 		name = draftName(pattern, byName, name)
-		if err := checkDraftName(pattern, byName, name); err != nil {
-			respondError(w, r, enqueueFieldError(http.StatusUnprocessableEntity, "invalid_name", "name", err.Error()))
-			return
-		}
 		var ok bool
 		if exists, ok = promptExists(w, r, filepath.Join(dir, name)); !ok {
 			return
@@ -214,8 +210,16 @@ func (e *engine) putPrompt(w http.ResponseWriter, r *http.Request, dir, name str
 		}
 		saved["was"], saved["created"] = input.Original, false
 	case input.Original == "" && exists:
-		respondError(w, r, enqueueFieldError(http.StatusConflict, "name_taken", "name", waitingNameTaken(name)))
+		respondError(w, r, draftWriteError(name, "", fs.ErrExist))
 		return
+	case input.Draft:
+		e.mu.Unlock()
+		err := e.enqueuePrompt(r.Context(), "", name, []byte(input.Content), "", true)
+		e.mu.Lock()
+		if err != nil {
+			respondError(w, r, draftWriteError(name, "", err))
+			return
+		}
 	case input.Original != "" && !exists:
 		apiError(w, 404, errors.New("original prompt no longer exists"))
 		return

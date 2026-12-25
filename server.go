@@ -229,6 +229,10 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 			return
 		}
 	}
+	if r.Method != http.MethodGet && (len(parts) > 0 && parts[0] == "prompts" || len(parts) >= 3 && parts[0] == "sources" && parts[2] == "prompts") {
+		e.draftMu.RLock()
+		defer e.draftMu.RUnlock()
+	}
 	if len(parts) > 0 && parts[0] == "sources" { // Source handlers perform their own bounded I/O.
 		e.sourcesAPI(w, r, parts[1:])
 		return
