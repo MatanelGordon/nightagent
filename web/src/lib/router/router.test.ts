@@ -13,6 +13,11 @@ describe('parseHash', () => {
   it('does not import settings page types into the router library', () => {
     expect(routerSource).not.toContain('/pages/settings/');
   });
+
+  it('only owns the three settings locations it can return', () => {
+    expect(routerSource).not.toContain('type SettingsSection');
+    expect(routerSource).toMatch(/settingsLocation\(hash: string\): \{ section: 'schedule' \| 'sources' \| 'models'; modelsView: ModelsView \}/);
+  });
   it.each([
     ['', 'tonight', 'Tonight'],
     ['#tonight', 'tonight', 'Tonight'],

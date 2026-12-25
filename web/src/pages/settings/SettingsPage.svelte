@@ -21,7 +21,9 @@
   let data: SettingsResponse | null = null;
   let draft: SettingsValues = {};
   let saved: SettingsValues = {};
-  let { section, modelsView } = settingsLocation(window.location.hash);
+  const initialLocation = settingsLocation(window.location.hash);
+  let section: SectionID = initialLocation.section;
+  let modelsView = initialLocation.modelsView;
   let loading = true;
   let error = '';
   let start: StartState | undefined;
@@ -149,6 +151,7 @@
       changed = nextChanged;
       restartRequired = !!result.restart_required;
       message = 'Settings saved.';
+      await loadStart();
     } catch (reason) {
       const problem = reason instanceof Error ? reason.message : String(reason);
       if (!pageActive()) {
@@ -284,7 +287,7 @@
                 {#if data.environment[key]}<p class="help mt-1">Set by <span class="font-mono">{data.environment[key]}</span></p>{/if}
               </div>
             {/each}</div>
-            {#if section === 'schedule'}<div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5"><p class="text-[13px] text-muted">Starts the saved schedule now.</p><div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={(run) => navigateHash(`#run/${encodeURIComponent(run.id)}`)} /></div></div>{/if}
+            {#if section === 'schedule'}<div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5"><p class="text-[13px] text-muted">Starts every scheduled prompt now instead of waiting for the next nightly run. Unsaved changes here don’t apply.</p><div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={(run) => navigateHash(`#run/${encodeURIComponent(run.id)}`)} /></div></div>{/if}
             {#if section === 'harness'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('harness')}>Test harness</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
             </div>
           {/if}

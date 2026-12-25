@@ -323,7 +323,7 @@ describe('SettingsPage', () => {
     await user.type(retries, '1');
     await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
 
-    expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
       method: 'PUT', body: JSON.stringify({ budget: { max_retries: 1 } })
     }));
   });
@@ -459,7 +459,7 @@ describe('SettingsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Schedule' })).toBeVisible();
     const toggle = screen.getByRole('switch', { name: 'Schedule new inbox files by their names' });
     expect(screen.getByRole('button', { name: 'Run now' })).toBeEnabled();
-    expect(screen.getByText('Starts the saved schedule now.')).toBeVisible();
+    expect(screen.getByText('Starts every scheduled prompt now instead of waiting for the next nightly run. Unsaved changes here don’t apply.')).toBeVisible();
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     await user.click(screen.getByRole('button', { name: 'About Schedule new inbox files by their names' }));
     expect(screen.getByRole('dialog', { name: 'Schedule new inbox files by their names' })).toHaveTextContent("On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you schedule them on the Prompts page or through the API.");
@@ -473,11 +473,32 @@ describe('SettingsPage', () => {
     await user.click(toggle);
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
-    expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
       method: 'PUT', body: JSON.stringify({ folders: { schedule_by_name: true } })
     }));
     await user.click(screen.getByRole('tab', { name: 'Folders' }));
     expect(screen.queryByRole('switch', { name: 'Schedule new inbox files by their names' })).toBeNull();
+  });
+
+  it('reads whether Run now is available after saving by-name scheduling', async () => {
+    const user = userEvent.setup();
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    let statusReads = 0;
+    vi.mocked(fetch).mockImplementation((input, init) => {
+      if (!String(input).includes('/api/status')) return normal(input, init);
+      statusReads += 1;
+      return Promise.resolve(new Response(JSON.stringify({
+        start: statusReads === 1 ? { ok: true } : { ok: false, code: 'nothing_scheduled' }
+      }), { headers: { 'Content-Type': 'application/json' } }));
+    });
+    render(SettingsPage);
+    const toggle = await screen.findByRole('switch', { name: 'Schedule new inbox files by their names' });
+    await user.click(toggle);
+    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(statusReads).toBe(2));
+    expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'Add a prompt' })).toBeVisible();
   });
 
   it('starts with saved settings and asks before leaving an unsaved draft', async () => {

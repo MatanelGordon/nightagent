@@ -15,8 +15,36 @@ async function drag(page, from, to) {
 
 async function arrow(page, use, model) {
   const edge = page.getByRole('group', {name: `${use} from ${model}`, exact: true});
-  await edge.waitFor();
+  await edge.waitFor({state: 'attached'});
   return edge;
+}
+
+async function assertArrowEnds(edge, from, to) {
+  const [start, end, points] = await Promise.all([
+    from.boundingBox(),
+    to.boundingBox(),
+    edge.locator('.svelte-flow__edge-path').evaluate((path) => {
+      const matrix = path.getScreenCTM();
+      const screenPoint = (point) => new DOMPoint(point.x, point.y).matrixTransform(matrix);
+      return [
+        screenPoint(path.getPointAtLength(0)),
+        screenPoint(path.getPointAtLength(path.getTotalLength())),
+      ];
+    }),
+  ]);
+  assert.ok(start && end, 'a model connection handle is not visible');
+  const centre = (box) => ({x: box.x + box.width / 2, y: box.y + box.height / 2});
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  assert.ok(distance(points[0], centre(start)) <= 9, 'the arrow does not start on its model');
+  assert.ok(distance(points[1], centre(end)) <= 9, 'the arrow does not end on its use');
+}
+
+async function clickArrow(page, edge) {
+  const point = await edge.locator('.svelte-flow__edge-path').evaluate((path) => {
+    const middle = path.getPointAtLength(path.getTotalLength() / 2);
+    return new DOMPoint(middle.x, middle.y).matrixTransform(path.getScreenCTM());
+  });
+  await page.mouse.click(point.x, point.y);
 }
 
 module.exports = {
@@ -43,7 +71,8 @@ module.exports = {
     const report = page.getByRole('button', {name: 'Connect Report generation', exact: true});
     await local.waitFor();
     await drag(page, local, logs);
-    await arrow(page, 'Logs inquiry', 'Local model');
+    const logsEdge = await arrow(page, 'Logs inquiry', 'Local model');
+    await assertArrowEnds(logsEdge, local, logs);
     await page
       .getByRole('status')
       .filter({
@@ -81,7 +110,8 @@ module.exports = {
     await page.setViewportSize({width: 1440, height: 1000});
 
     await drag(page, local, report);
-    await arrow(page, 'Report generation', 'Local model');
+    const reportEdge = await arrow(page, 'Report generation', 'Local model');
+    await assertArrowEnds(reportEdge, local, report);
     await page
       .getByRole('status')
       .filter({
@@ -96,7 +126,7 @@ module.exports = {
     ]);
 
     const logsArrow = await arrow(page, 'Logs inquiry', 'Local model');
-    await logsArrow.click();
+    await clickArrow(page, logsArrow);
     await page
       .getByRole('button', {name: 'Remove Logs inquiry from Local model', exact: true})
       .click();

@@ -16,11 +16,14 @@
   async function start() {
     busy = true;
     try {
-      const run = await startNow(fetcher);
+      let run: Run;
+      try { run = await startNow(fetcher); }
+      catch (caught) {
+        notify({ tone: 'error', text: startProblem(caught).text, key: 'start-run' });
+        return;
+      }
       resolve('start-run');
       await onstarted(run);
-    } catch (caught) {
-      notify({ tone: 'error', text: startProblem(caught).text, key: 'start-run' });
     } finally { busy = false; }
   }
 </script>

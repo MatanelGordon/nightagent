@@ -46,7 +46,7 @@ export function canvasGraph(list: ModelList, pending: UseChange | null, width: n
     ...shown.map((model, index) => ({
       id: modelNodeID(model.id), type: 'model', position: { x: layout.left, y: y(list.items.length, index) },
       width: layout.model.width, height: layout.model.height, draggable: false, selectable: false,
-      data: { model, list: shownList, onopen: actions.open }
+      data: { model, list: shownList, onopen: () => actions.open(list.items[index]) }
     })),
     ...list.uses.map((use, index) => ({
       id: useNodeID(use.name), type: 'use', position: { x: layout.right, y: y(list.uses.length, index) },

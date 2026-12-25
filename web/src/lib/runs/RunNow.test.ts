@@ -4,6 +4,7 @@ import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices, notify } from '../notices';
 import RunNow from './RunNow.svelte';
+import runNowSource from './RunNow.svelte?raw';
 
 const run = { id: '2026-12-25_0100' };
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -53,5 +54,10 @@ describe('RunNow', () => {
       tone: 'error', text: 'Nothing is scheduled. Add a prompt first.'
     }));
     expect(get(notices)[0].text).not.toContain('private server detail');
+  });
+
+  it('keeps the page callback outside start failure handling', () => {
+    expect(runNowSource).toMatch(/catch \(caught\)[\s\S]*await onstarted\(run\)/);
+    expect(runNowSource).not.toMatch(/try \{[\s\S]*await onstarted\(run\);[\s\S]*\} catch \(caught\)/);
   });
 });
