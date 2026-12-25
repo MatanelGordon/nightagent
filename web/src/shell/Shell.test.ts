@@ -12,7 +12,7 @@ const response = (runs: unknown[], healthy = true) => new Response(JSON.stringif
   headers: { 'Content-Type': 'application/json' }
 });
 
-afterEach(() => { window.location.hash = ''; vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { window.location.hash = ''; vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Shell', () => {
   it('has no search control or keyboard shortcut on desktop or phone', async () => {
@@ -126,6 +126,18 @@ describe('Shell', () => {
 
     expect(await screen.findByText('Service online')).toBeVisible();
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('pauses status polls while the page is hidden', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn(async () => response([])));
+    render(Shell, { route });
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    await vi.advanceTimersByTimeAsync(4500);
+    expect(fetch).toHaveBeenCalledOnce();
+    hidden.mockReturnValue(false);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('starts the next status poll only after the current request settles', async () => {

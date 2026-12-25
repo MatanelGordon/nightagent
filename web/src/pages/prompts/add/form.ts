@@ -1,6 +1,6 @@
 import { answerPlace, sourceLabel, type QueueAddInput, type WaitingItem } from '../../../lib/queue';
 import type { RunInput } from '../../../lib/runs';
-import { hasNextRun, type NextRun } from '../../../lib/runs/nightly';
+import { blockedFile, hasNextRun, noRunReason, runNowFault, type NextRun } from '../../../lib/runs/nightly';
 import type { Source } from '../../../lib/sources';
 
 export type PromptOrigin = 'waiting' | 'upload' | 'history' | 'history_steps' | '';
@@ -16,10 +16,18 @@ export const fieldProblemCodes = new Set(['name_taken', 'invalid_name', 'name_re
 
 // The choice that counts: the person's own, or the next scheduled run before they chose. One that is not possible
 // counts as none, so that nothing is ever queued without a run or called a draft while a start takes it.
-export function runChoice(chosen: RunChoice | '', next: NextRun, takenByName: boolean): RunChoice | '' {
+export function runChoice(chosen: RunChoice | '', next: NextRun, draftDisabled: boolean): RunChoice | '' {
   const choice = chosen || 'schedule';
-  const possible = choice === 'schedule' ? hasNextRun(next) : choice === 'immediate' || !takenByName;
+  const possible = choice === 'schedule' ? hasNextRun(next) : choice === 'immediate' ? !runNowFault(next) : !draftDisabled;
   return possible ? choice : '';
+}
+
+export function draftProblem(item: WaitingItem | undefined, next: NextRun): string {
+  if (item?.queued) return 'A copy is already queued. Remove it from the queue first.';
+  if (item?.blocked) return blockedFile;
+  if (item?.runs) return noRunReason(next) ? 'Files here run by their names. This one waits because no run is scheduled.'
+    : 'Files here run by their names, so the next run takes it anyway.';
+  return item?.runs === false && item.queued === false ? '' : 'Draft status is unknown. Check Waiting and try again.';
 }
 
 export function historyStepNames(value: string, serialized: boolean): string[] {

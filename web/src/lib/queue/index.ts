@@ -31,7 +31,7 @@ export function getQueueEntry(id: string, fetcher: Fetcher = fetch) {
 
 export function addQueueEntry(input: QueueAddInput, queue: QueueState, dryRun: boolean, fetcher?: Fetcher) {
   return call<QueueAddResult>('queue', {
-    method: 'POST', body: { ...input, dry_run: dryRun }, etag: etag(queue), fetcher
+    method: 'POST', body: { ...input, require_run: true, dry_run: dryRun }, etag: etag(queue), fetcher
   });
 }
 
@@ -49,7 +49,7 @@ export function deleteQueueEntry(id: string, queue: QueueState | string, fetcher
 
 export function importWaiting(source: string, queue: QueueState, fetcher?: Fetcher) {
   return call<QueueImportResult>('queue/import', {
-    method: 'POST', body: { source }, etag: etag(queue), fetcher
+    method: 'POST', body: { source, require_run: true }, etag: etag(queue), fetcher
   });
 }
 

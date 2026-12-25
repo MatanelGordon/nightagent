@@ -35,11 +35,6 @@ function changesIn(body: SettingsValues, read: SettingsValues, latest: SettingsV
   })).filter(({ key, latest: now, mine }) => now === SECRET_MASK || !same(now, valueIn(read, key)) && !same(now, mine));
 }
 
-function takesLastWeekday(body: SettingsValues, read: SettingsValues) {
-  const left = (values: SettingsValues) => valueIn(values, 'schedule.days');
-  return same(left(body), []) && !same(left(read), []);
-}
-
 async function readWaiting() {
   try {
     const [status, queue] = await Promise.all([readStatus(undefined, null), readQueue()]);
@@ -47,17 +42,28 @@ async function readWaiting() {
   } catch { throw new Error('NightAgent could not read whether prompts are waiting.'); }
 }
 
-// saveSettings saves body, the settings changed since read. It answers with a question instead, and saves nothing, when
+// saveSettings saves the keys changed since read. It answers with a question instead, and saves nothing, when
 // queued prompts would be left without a nightly run or when the same settings changed elsewhere.
-export async function saveSettings<T extends Saved>(body: SettingsValues, read: T): Promise<{ saved: T } | SaveQuestion<T>> {
-  if (takesLastWeekday(body, read.values)) {
-    const waiting = await readWaiting();
-    if (waiting.queue.entries.length) return { waiting };
+export async function saveSettings<T extends Saved>(
+  read: T, submitted: SettingsValues, keys: string[], live: () => SettingsValues
+): Promise<{ saved: T } | SaveQuestion<T>> {
+  async function put(etag: string, fields: string[]) {
+    const body = withValues({}, submitted, fields);
+    try { return { saved: await requestJSON<T>('settings', { method: 'PUT', body, etag }) }; }
+    catch (reason) {
+      if (!(reason instanceof APIError && reason.code === 'queue_waiting')) throw reason;
+      const waiting = await readWaiting();
+      if (!waiting.queue.entries.length) throw new Error('The queue changed. Try saving again.');
+      return { waiting };
+    }
   }
-  const put = (etag: string) => requestJSON<T>('settings', { method: 'PUT', body, etag });
-  try { return { saved: await put(read.etag) }; }
+  try { return await put(read.etag, keys); }
   catch (reason) { if (!(reason instanceof APIError && reason.code === 'settings_changed')) throw reason; }
   const latest = await requestJSON<T>('settings');
-  const changes = changesIn(body, read.values, latest.values);
-  return changes.length ? { conflict: { latest, changes } } : { saved: await put(latest.etag) };
+  const draft = live();
+  const changes = changesIn(draft, read.values, latest.values);
+  if (changes.length) return { conflict: { latest, changes } };
+  // Only retry submitted values that the form still asks to save.
+  const retry = keys.filter((key) => same(valueIn(submitted, key), valueIn(draft, key)));
+  return retry.length ? put(latest.etag, retry) : { saved: latest };
 }

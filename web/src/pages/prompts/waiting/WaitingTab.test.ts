@@ -44,6 +44,13 @@ describe('WaitingTab', () => {
     expect(row('plan.md').getByText('Draft')).toBeVisible();
   });
 
+  it('distinguishes a blocked file from a draft', () => {
+    const waiting = list([item('1a-plan.md', { blocked: true })], true);
+    render(WaitingTab, { props: { waiting, next: planned } });
+    expect(row('1a-plan.md').queryByText('Draft')).toBeNull();
+    expect(row('1a-plan.md').getByText(/name fits.*skip/i)).toBeVisible();
+  });
+
   it('counts one byte and one line in the singular', async () => {
     render(WaitingTab, { props: { waiting: list([item('plan.md', { bytes: 1 }), item('long.md', { bytes: 1234 })]) } });
     expect(row('plan.md').getByText(/^1 byte ·/)).toBeVisible();
@@ -95,6 +102,13 @@ describe('WaitingTab', () => {
     expect(posts()).toHaveLength(1);
     // What was discarded is not shown on as if it had been saved.
     expect(screen.queryByRole('textbox', { name: 'Prompt text' })).toBeNull();
+  });
+
+  it('disables Run now and explains a state fault', () => {
+    const next = { ...noDays, nightly: { ok: false, code: 'fault' as const } };
+    render(WaitingTab, { props: { waiting: list([item('plan.md')]), next } });
+    expect(row('plan.md').getByRole('button', { name: 'Run now' })).toBeDisabled();
+    expect(screen.getByText(/Restart it/)).toBeVisible();
   });
 
   it('offers no Run now for a file that cannot run', () => {

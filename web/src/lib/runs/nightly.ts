@@ -45,6 +45,8 @@ export function noRunReason(next: NextRun): string {
   return noRunReasons[next.nightly?.code ?? ''] ?? 'No nightly run is scheduled.';
 }
 
+export const runNowFault = (next: NextRun) => next.nightly?.code === 'fault' ? noRunReasons.fault : '';
+
 export function missedText(next: NextRun): string {
   const missed = next.nightly?.missed;
   if (!missed) return '';
@@ -63,7 +65,10 @@ export function queuedState(next: NextRun): RunState {
     : `Runs at ${runTime(next)} (next run)`);
 }
 
-export function waitingState(item: Pick<WaitingItem, 'queued' | 'runs'>, next: NextRun): RunState {
+export const blockedFile = 'The name fits, but a start would skip this file for now.';
+
+export function waitingState(item: Pick<WaitingItem, 'queued' | 'runs' | 'blocked'>, next: NextRun): RunState {
   if (item.queued) return { text: 'copy queued', reason: '' };
+  if (item.blocked) return { text: blockedFile, reason: '' };
   return item.runs ? runState(next, willRun(next)) : { text: 'Draft', reason: '' };
 }

@@ -212,8 +212,8 @@ describe('AddPrompt', () => {
     await waitFor(() => expect(ondone).toHaveBeenCalledWith('queue'));
     const queuePosts = vi.mocked(fetch).mock.calls.filter(([url, init]) => new URL(String(url)).pathname.endsWith('/api/queue') && init?.method === 'POST');
     expect(queuePosts.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
-      { name: 'direct.md', content: '# Direct\nDo the work.', new_chain: true, dry_run: true },
-      { name: 'direct.md', content: '# Direct\nDo the work.', new_chain: true, dry_run: false }
+      { name: 'direct.md', content: '# Direct\nDo the work.', new_chain: true, require_run: true, dry_run: true },
+      { name: 'direct.md', content: '# Direct\nDo the work.', new_chain: true, require_run: true, dry_run: false }
     ]);
     expect(vi.mocked(fetch).mock.calls.some(([url, init]) => new URL(String(url)).pathname.endsWith('/api/prompts/direct.md') && init?.method === 'PUT')).toBe(false);
   });
@@ -280,9 +280,9 @@ describe('AddPrompt', () => {
     const view = render(AddPrompt, { props: props({
       queue: empty, params: { source: 'inbox', name: 'next.md' }, sources: []
     }) });
-    expect(await screen.findByRole('radio', { name: 'Keep it as a draft' })).toHaveAccessibleDescription(
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Keep it as a draft' })).toHaveAccessibleDescription(
       'Nothing runs it until you choose when.'
-    );
+    ));
 
     await view.rerender(props({
       queue: empty, params: { source: 'inbox', name: 'next.md' }, sources: [share, inboxNamedSource]
