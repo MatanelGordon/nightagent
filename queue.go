@@ -400,7 +400,7 @@ func queueEntryViewOf(s *settings, q *queueState, id string) (queueEntryView, bo
 	}
 	return queueEntryView{}, false
 }
-func queueView(s *settings, q *queueState) queueListView {
+func (e *engine) queueView(s *settings, q *queueState) queueListView {
 	chains := make([]queueChainView, 0, len(q.Chains))
 	for _, chain := range q.Chains {
 		view := queueChainView{ID: chain, Entries: []string{}}
@@ -413,6 +413,8 @@ func queueView(s *settings, q *queueState) queueListView {
 	}
 	return queueListView{
 		Revision: q.Revision, Chains: chains, Entries: queueEntryViews(s, q),
-		ByName: map[string]any{"source": "", "waiting": waitingPromptCount(s.folder("inbox"))}, Issue: nil,
+		ByName: map[string]any{
+			"source": "", "waiting": waitingPromptCount(s.folder("inbox")), "runs": byNameRuns(s, q, e.currentSources().byID[defaultSourceID]),
+		}, Issue: nil,
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -201,16 +200,6 @@ func committedPrompts(runs []*run) map[string]map[string]map[string]bool {
 	return took
 }
 
-// byNameSources says whether a start collects prompts from any source.
-func (e *engine) byNameSources() bool {
-	for _, src := range e.currentSources().list {
-		if config := src.Config(); config.Enabled && config.ScheduleByName {
-			return true
-		}
-	}
-	return false
-}
-
 // collectWithin is collectSource for a source that may never answer. What such
 // a source still takes after it was given up is released again, and until then no
 // other start asks it.
@@ -301,28 +290,15 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		item.skip("too_many", "", fmt.Errorf("source %s has more than %d prompts", config.ID, maxSourcePrompts))
 		return item
 	}
-	pattern := regexp.MustCompile(s.str("chains", "pattern"))
-	heldChains := map[string]bool{}
 	for _, entry := range entries {
 		if entry.Held {
 			item.held++
 			if entry.HeldBy != "" && !slices.Contains(item.heldBy, entry.HeldBy) {
 				item.heldBy = append(item.heldBy, entry.HeldBy)
 			}
-			parsed := parsePrompt(pattern, entry.Name, nil)
-			if !parsed.Ignored {
-				heldChains[parsed.Chain] = true
-			}
 		}
 	}
-	available := make([]sourceEntry, 0, len(entries))
-	for _, entry := range entries {
-		parsed := parsePrompt(pattern, entry.Name, nil)
-		if entry.Held || heldChains[parsed.Chain] {
-			continue
-		}
-		available = append(available, entry)
-	}
+	available := unheldEntries(s, entries)
 	current := map[string]sourceEntry{}
 	parsed, err := checkPrompts(s, available, func(entry sourceEntry) ([]byte, error) {
 		raw, read, readErr := src.Read(ctx, entry)
@@ -372,10 +348,10 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		}
 		p.Source, p.File = sourceID, p.Name
 		if sourceID != "" {
-			p.Name = sourceID + "." + p.Name
 			p.Chain = sourceID + "." + p.Chain
 		}
-		if len([]byte(p.Name)) > 200 {
+		var fits bool
+		if p.Name, fits = sourceStepName(sourceID, p.File); !fits {
 			item.release()
 			item.skip("invalid_prompt", p.File, fmt.Errorf("%s: its source-prefixed name is longer than 200 bytes", p.File))
 			return item

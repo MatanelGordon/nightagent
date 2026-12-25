@@ -137,6 +137,7 @@ func (e *engine) noteMissedNight(last, now time.Time) {
 		return
 	}
 	at := due.In(e.s.zone).Format("15:04")
+	e.missNight(due, "not_running")
 	events.emit(scheduleMissed, where{}, fmt.Sprintf("NightAgent was not running at %s on %s, so that nightly run was left out", at, due.In(e.s.zone).Format("2006-01-02")), fields{"due_at": due.UTC(), "last_record_at": last.UTC(), "err": "NightAgent was not running at " + at})
 }
 
@@ -267,6 +268,7 @@ func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, ski
 	if err != nil {
 		return nil, err
 	}
+	e.missed = nil
 	var ids []string
 	for _, p := range runnable {
 		if p.Entry != "" {
@@ -607,6 +609,9 @@ type nightlyStart struct {
 	at  time.Time
 }
 
+// due is the configured minute of the night, which at lies in.
+func (n *nightlyStart) due() time.Time { return n.at.Truncate(time.Minute) }
+
 // waitingScheduleFile holds the key of a night that waits, in the results folder.
 const waitingScheduleFile = ".waiting-schedule"
 
@@ -636,6 +641,9 @@ func (e *engine) dispatchInbox(now time.Time) {
 	if errors.Is(err, errStopping) { // A quick restart starts the night.
 		e.holdNight(night)
 		return
+	}
+	if failed != nil {
+		e.missNight(night.due(), failed.Reason)
 	}
 	e.nightly = night.key
 	if err = atomic(path, []byte(night.key), 0600); err != nil {
@@ -696,6 +704,7 @@ func (e *engine) resumeNight(last, now time.Time) bool {
 		return false
 	}
 	at := due.In(e.s.zone)
+	e.missNight(at, "not_running")
 	events.emit(scheduleMissed, where{}, fmt.Sprintf("NightAgent stopped while the nightly run of %s on %s waited to start, so it was left out", at.Format("15:04"), at.Format("2006-01-02")), fields{"due_at": due.UTC(), "last_record_at": last.UTC(), "err": "NightAgent stopped while the nightly run of " + at.Format("15:04") + " waited to start"})
 	return true
 }

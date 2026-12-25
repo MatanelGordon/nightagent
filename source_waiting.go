@@ -23,6 +23,7 @@ type waitingFile struct {
 	Title      string         `json:"title"`
 	Issue      string         `json:"issue"`
 	Queued     bool           `json:"queued"`
+	Runs       bool           `json:"runs"` // a start takes this file by its name
 	Files      map[string]any `json:"files,omitempty"`
 	FilesIssue string         `json:"files_issue,omitempty"`
 	parsed     prompt
@@ -153,6 +154,10 @@ func (e *engine) waitingFiles(ctx context.Context, sourceID string) ([]waitingFi
 			}
 		}
 		items = append(items, item)
+	}
+	runs := startsByName(s, config, entries)
+	for i := range items {
+		items[i].Runs = runs[items[i].Name] && !items[i].Queued
 	}
 	if config.ScheduleByName {
 		groups := map[string][]int{}
