@@ -188,8 +188,18 @@ func TestFeedWakesWaiters(t *testing.T) {
 	}
 }
 
+// forgetEnds lets the runs of a test end again. All tests share one feed, and
+// a test that is repeated has the same runs, which the service never has.
+func forgetEnds() {
+	events.feed.mu.Lock()
+	defer events.feed.mu.Unlock()
+	clear(events.feed.ended)
+	clear(events.feed.over)
+}
+
 // What the log writes reaches the feed at any level, and folded events too.
 func TestFeedTapsTheLog(t *testing.T) {
+	forgetEnds()
 	start := events.feed.cursor()
 	events.mu.Lock()
 	level := events.level

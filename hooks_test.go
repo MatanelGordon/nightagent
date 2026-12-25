@@ -280,9 +280,6 @@ var _ = addEventCases(
 
 // Hooks that are slow while much is still to be told do not hold the stop up.
 func TestHooksDoNotHoldTheStopUp(t *testing.T) {
-	old := hookStop
-	hookStop = 200 * time.Millisecond
-	t.Cleanup(func() { hookStop = old })
 	slow := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body) // Only then does the server notice that the caller is gone.
 		<-r.Context().Done()
@@ -291,6 +288,7 @@ func TestHooksDoNotHoldTheStopUp(t *testing.T) {
 	e, _, _ := mcpTestEngine(t, func(c config) {
 		c["mcp"]["hooks"] = []hookConfig{{ID: "slow", Events: []string{"run_finished"}, URL: slow.URL}}
 	})
+	e.hooks.stopWithin = 200 * time.Millisecond
 	cursor := events.feed.cursor()
 	for i := range 20 {
 		events.feed.take(feedRecord("run.finished", fmt.Sprintf("slow-%d", i), "", nil))

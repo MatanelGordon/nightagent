@@ -14,6 +14,7 @@ import (
 // mcpTestEngine is an idle engine with the endpoint on and both tokens made.
 func mcpTestEngine(t *testing.T, extra func(config)) (e *engine, read, write string) {
 	t.Helper()
+	forgetEnds()
 	read, readDigest, err := newMCPToken("read")
 	must(t, err)
 	write, writeDigest, err := newMCPToken("write")

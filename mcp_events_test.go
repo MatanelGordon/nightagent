@@ -91,7 +91,10 @@ func TestEventsStream(t *testing.T) {
 	defer stop()
 	next := func(method string) map[string]any {
 		t.Helper()
-		for {
+		for began := time.Now(); ; {
+			if time.Since(began) > 10*time.Second {
+				t.Fatalf("only heartbeats, want %s", method)
+			}
 			message := nextMCP(t, messages)
 			params, _ := message["params"].(map[string]any)
 			if message["method"] == "notifications/events/heartbeat" && method != "heartbeat" {

@@ -66,8 +66,8 @@ func checkNightRecords(t *testing.T, records []nightRecord, runs []nightRun) {
 
 // newerThanNight lists events added after the fixture night was recorded,
 // which the night cannot hold: history retention, putting a run back, a start
-// without a settings file, a model URL that contains credentials, and errors
-// reported by the web UI.
+// without a settings file, a model URL that contains credentials, errors
+// reported by the web UI, and MCP sessions and hooks.
 var newerThanNight = map[string]bool{
 	"history.removed":        true,
 	"history.remove_failed":  true,
@@ -80,6 +80,11 @@ var newerThanNight = map[string]bool{
 	"ui.request_failed":      true,
 	"ui.notice":              true,
 	"settings.url_secret":    true,
+	"mcp.confirmed":          true,
+	"mcp.asked":              true,
+	"mcp.ask_failed":         true,
+	"hook.delivered":         true,
+	"hook.failed":            true,
 }
 
 // checkNightEvents wants every event that can be in a file, apart from

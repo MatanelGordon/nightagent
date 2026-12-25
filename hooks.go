@@ -26,9 +26,6 @@ const (
 	hookOutputMost = 4 << 10
 )
 
-// hookStop is the time for what is still to be told when the service stops.
-var hookStop = 5 * time.Second
-
 // hookOutcome is how one delivery went.
 type hookOutcome struct {
 	At     time.Time `json:"at"`
@@ -43,15 +40,17 @@ type hookOutcome struct {
 }
 
 type hookRunner struct {
-	mu     sync.Mutex
-	last   map[string]hookOutcome
-	recent map[string][]time.Time // the deliveries of the last minute
-	full   map[string]bool        // it was said that the hook is over its limit
-	client *http.Client
+	stopWithin time.Duration // for what is still to be told when the service stops
+	mu         sync.Mutex
+	last       map[string]hookOutcome
+	recent     map[string][]time.Time // the deliveries of the last minute
+	full       map[string]bool        // it was said that the hook is over its limit
+	client     *http.Client
 }
 
 func newHookRunner() *hookRunner {
 	return &hookRunner{
+		stopWithin: 5 * time.Second,
 		last: map[string]hookOutcome{}, recent: map[string][]time.Time{}, full: map[string]bool{},
 		client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
@@ -78,7 +77,7 @@ func (e *engine) followHooks(cursor string) {
 			return
 		}
 		select {
-		case <-time.After(hookStop):
+		case <-time.After(e.hooks.stopWithin):
 			cancel()
 		case <-ctx.Done():
 		}
