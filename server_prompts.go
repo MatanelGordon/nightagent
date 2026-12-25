@@ -48,15 +48,8 @@ func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) 
 	}
 	dir := e.s.folder("inbox")
 	path := filepath.Join(dir, name)
-	info, existsErr := os.Lstat(path)
-	if existsErr != nil && !errors.Is(existsErr, fs.ErrNotExist) { // Not a wrong name: the inbox cannot be searched.
-		failedRequest(r, 500, existsErr)
-		apiError(w, 500, existsErr)
-		return
-	}
-	exists := existsErr == nil && info.Mode().IsRegular()
-	if existsErr == nil && !exists {
-		apiError(w, 400, errors.New("prompt must be a regular file"))
+	exists, ok := promptExists(w, r, path)
+	if !ok {
 		return
 	}
 	switch r.Method {
@@ -105,13 +98,50 @@ func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) 
 	}
 }
 
+// promptExists says whether a prompt has this path. When that cannot be told,
+// or something else has it, it answers the request and is not ok.
+func promptExists(w http.ResponseWriter, r *http.Request, path string) (exists, ok bool) {
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, true
+	case err != nil: // Not a wrong name: the inbox cannot be searched.
+		failedRequest(r, 500, err)
+		apiError(w, 500, err)
+	case !info.Mode().IsRegular():
+		apiError(w, 400, errors.New("prompt must be a regular file"))
+	default:
+		return true, true
+	}
+	return false, false
+}
+
 // putPrompt creates, changes or renames a prompt. original in the body is the
-// name before a rename.
+// name before a rename. draft creates the prompt under its draft name.
 func (e *engine) putPrompt(w http.ResponseWriter, r *http.Request, dir, name string, exists bool) {
-	var input struct{ Content, Original string }
+	var input struct {
+		Content, Original string
+		Draft             bool
+	}
 	if err := readJSON(w, r, &input); err != nil {
 		apiError(w, 400, err)
 		return
+	}
+	if input.Draft {
+		if input.Original != "" {
+			respondError(w, r, invalidRequest("Only a new prompt can be saved as a draft. Leave original empty."))
+			return
+		}
+		pattern, byName := regexp.MustCompile(e.s.str("chains", "pattern")), e.s.flag("folders", "schedule_by_name")
+		name = draftName(pattern, byName, name)
+		if err := checkDraftName(pattern, byName, name); err != nil {
+			respondError(w, r, enqueueFieldError(http.StatusUnprocessableEntity, "invalid_name", "name", err.Error()))
+			return
+		}
+		var ok bool
+		if exists, ok = promptExists(w, r, filepath.Join(dir, name)); !ok {
+			return
+		}
 	}
 	saved := fields{"file": name, "created": !exists, "bytes": len(input.Content)}
 	switch {
@@ -184,7 +214,7 @@ func (e *engine) putPrompt(w http.ResponseWriter, r *http.Request, dir, name str
 		}
 		saved["was"], saved["created"] = input.Original, false
 	case input.Original == "" && exists:
-		apiError(w, 409, errors.New("prompt already exists"))
+		respondError(w, r, enqueueFieldError(http.StatusConflict, "name_taken", "name", waitingNameTaken(name)))
 		return
 	case input.Original != "" && !exists:
 		apiError(w, 404, errors.New("original prompt no longer exists"))
@@ -197,7 +227,7 @@ func (e *engine) putPrompt(w http.ResponseWriter, r *http.Request, dir, name str
 		}
 	}
 	events.emit(promptSaved, where{}, "The prompt "+name+" was saved", saved)
-	respond(w, map[string]bool{"ok": true})
+	respond(w, map[string]any{"ok": true, "name": name})
 }
 
 // renamePrompt writes the prompt under its new name and removes the old one.

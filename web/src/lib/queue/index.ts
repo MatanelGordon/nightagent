@@ -1,7 +1,7 @@
 import type { requestJSON } from '../api';
 import { call, type Fetcher } from './client';
 import type {
-  QueueAddInput, QueueAddResult, QueueEntry, QueueEntryDetail, QueueImportResult,
+  QueueAddInput, QueueAddResult, QueueDraftsResult, QueueEntry, QueueEntryDetail, QueueImportResult,
   QueueState, WaitingList
 } from './types';
 
@@ -51,6 +51,11 @@ export function importWaiting(source: string, queue: QueueState, fetcher?: Fetch
   return call<QueueImportResult>('queue/import', {
     method: 'POST', body: { source }, etag: etag(queue), fetcher
   });
+}
+
+// moveToDrafts takes every prompt out of the queue, all or none.
+export function moveToDrafts(queue: QueueState, fetcher?: Fetcher) {
+  return call<QueueDraftsResult>('queue/drafts', { method: 'POST', body: {}, etag: etag(queue), fetcher });
 }
 
 export type {

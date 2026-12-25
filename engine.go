@@ -150,6 +150,8 @@ type engine struct {
 	// The nightly start that is due and waits for a prompt that is being scheduled
 	// or for another start that collects, or nil. waitingScheduleFile has its key.
 	waitingNight *nightlyStart
+	// The last nightly start that was given up, until a run takes the queue.
+	missed *missedNight
 	// The last removal of old step logs, and the settings it used.
 	removedAt  time.Time
 	removedFor *settings

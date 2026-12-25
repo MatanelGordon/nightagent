@@ -16,7 +16,7 @@ describe('prompt history formatting', () => {
     expect(removesIn(null)).toBe('');
   });
 
-  it('calls an immediate prompt run Run immediately', () => {
-    expect(origin({ trigger: 'immediate', rerun_of: null, schedule: '' } as never)).toBe('Run immediately');
+  it('calls an immediate prompt run Run now', () => {
+    expect(origin({ trigger: 'immediate', rerun_of: null, schedule: '' } as never)).toBe('Run now');
   });
 });

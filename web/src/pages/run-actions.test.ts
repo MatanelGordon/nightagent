@@ -77,7 +77,7 @@ describe('run action feedback', () => {
     expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
     const firstTonightLink = screen.getByRole('link', { name: 'Add a prompt' });
     expect(firstTonightLink).toHaveAttribute('href', '#prompts/add');
-    expect(firstTonightLink.closest('p')?.textContent).toBe('Nothing is scheduled · Add a prompt');
+    expect(firstTonightLink.closest('p')?.textContent).toBe('Nothing is queued · Add a prompt');
     tonight.unmount();
 
     const finishedUnavailable = { ...baseStatus, start: { ok: false, code: 'nothing_scheduled' } };
@@ -85,7 +85,7 @@ describe('run action feedback', () => {
     expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
     const finishedTonightLink = screen.getByRole('link', { name: 'Add a prompt' });
     expect(finishedTonightLink).toHaveAttribute('href', '#prompts/add');
-    expect(finishedTonightLink.closest('p')?.textContent).toBe('Nothing is scheduled · Add a prompt');
+    expect(finishedTonightLink.closest('p')?.textContent).toBe('Nothing is queued · Add a prompt');
     finishedTonight.unmount();
 
     render(RunsPage, { fetcher: pageFetcher(unavailable, []), poll: false });
@@ -95,7 +95,7 @@ describe('run action feedback', () => {
     expect(links).toHaveLength(2);
     for (const link of links) {
       expect(link).toHaveAttribute('href', '#prompts/add');
-      expect(link.closest('p')?.textContent).toBe('Nothing is scheduled · Add a prompt');
+      expect(link.closest('p')?.textContent).toBe('Nothing is queued · Add a prompt');
     }
   });
 
@@ -143,7 +143,7 @@ describe('run action feedback', () => {
 
     await userEvent.setup().click(buttons[0]);
     await waitFor(() => expect(get(notices).find(({ key }) => key === 'start-run')?.text)
-      .toBe('Nothing is scheduled. Add a prompt first.'));
+      .toBe('Nothing is queued. Add a prompt first.'));
     expect(get(notices)[0].text).not.toContain('private server detail');
 
     refused = false;
@@ -172,6 +172,24 @@ describe('run action feedback', () => {
     expect(screen.getAllByText('Runs now, in this run')).toHaveLength(2);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Rerun chain from here' }));
     expect(screen.getByRole('alertdialog', { name: 'Rerun chain' })).toHaveTextContent('Runs now, in this run');
+  });
+
+  it.each([
+    ['Run', RunPage, `#run/${finishedRun.id}`, ['Retry failed']],
+    ['Step', StepPage, `#step/${finishedRun.id}/${failedStep.name}`, ['Retry', 'Rerun chain from here']],
+    ['Step to rerun', StepPage, `#step/${finishedRun.id}/${failedStep.name}/rerun`, ['Retry', 'Rerun chain from here']]
+  ] as const)('%s keeps its buttons on one line and starts each explanation at the edge of its button', async (_name, Component, hash, labels) => {
+    window.location.hash = hash;
+    const { container } = render(Component, { fetcher: pageFetcher(), poll: false } as never);
+    await screen.findByRole('button', { name: labels[0] });
+
+    expect(container.querySelector('[data-run-actions]')).toHaveClass('items-start');
+    const explanations = screen.getAllByText('Runs now, in this run');
+    expect(explanations.map((text) => text.previousElementSibling?.textContent?.trim())).toEqual(labels);
+    for (const text of explanations) {
+      expect(text.parentElement).toHaveClass('flex-col', 'items-start');
+      expect(text.className).not.toMatch(/\b[pm][xl]-/);
+    }
   });
 
   it('keeps a Run action notice through a good refresh and resolves it when retry succeeds', async () => {

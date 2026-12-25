@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clock, duration, elapsed, formatClock, formatInstant, instant, nightly, relative } from './index';
+import { clock, duration, elapsed, formatClock, formatInstant, instant, nightly, plural, relative } from './index';
 
 const NativeDateTimeFormat = Intl.DateTimeFormat;
 
@@ -122,5 +122,11 @@ describe('shared formatting', () => {
     expect(relative('2026-12-21T12:00:00Z', now)).toBe('3 days ago');
     expect(relative('2026-12-24T17:00:00Z', now)).toBe('in 5 hours');
     expect(relative('', now)).toBe('');
+  });
+
+  it('counts one thing in the singular and any other number in the plural', () => {
+    expect([0, 1, 2].map((count) => plural(count, 'report'))).toEqual(['0 reports', '1 report', '2 reports']);
+    expect([1, 2].map((count) => plural(count, 'retry', 'retries'))).toEqual(['1 retry', '2 retries']);
+    expect(plural(1234567, 'byte')).toBe('1,234,567 bytes');
   });
 });

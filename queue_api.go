@@ -94,6 +94,8 @@ func (e *engine) queueRoutes(parts []string) (map[string]queueHandler, string) {
 		return map[string]queueHandler{"GET": e.queueWaitingFiles}, ""
 	case len(parts) == 1 && parts[0] == "import":
 		return map[string]queueHandler{"POST": e.queueImportAPI}, ""
+	case len(parts) == 1 && parts[0] == "drafts":
+		return map[string]queueHandler{"POST": e.queueDrafts}, ""
 	case len(parts) == 1:
 		return map[string]queueHandler{"GET": e.queueRead, "PUT": e.queuePut, "DELETE": e.queueDelete}, parts[0]
 	case len(parts) == 2 && parts[1] == "raw":
@@ -147,7 +149,7 @@ func (e *engine) queueList(w http.ResponseWriter, _ *http.Request, _ string) (an
 	q, s := cloneQueue(e.queue), e.s
 	e.mu.Unlock()
 	queueSetTag(w, q)
-	return queueView(s, q), 0, nil
+	return e.queueView(s, q), 0, nil
 }
 func validQueueName(name string) bool {
 	return safeName(name) && strings.HasSuffix(strings.ToLower(name), ".md") && len(name) <= 200
@@ -466,7 +468,7 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 		if input.DryRun {
 			removeQueueAPIStages(s, staged)
 			queueSetTag(w, build.next)
-			return queueAddAnswer(s, build.next, build.entries), http.StatusOK, nil
+			return e.queueAddAnswer(s, build.next, build.entries), http.StatusOK, nil
 		}
 		e.mu.Lock()
 		if e.queueFault != nil {
@@ -499,12 +501,12 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 			return nil, 0, err
 		}
 		queueSetTag(w, q)
-		return queueAddAnswer(s, q, build.entries), http.StatusCreated, nil
+		return e.queueAddAnswer(s, q, build.entries), http.StatusCreated, nil
 	}
 }
 
-func queueAddAnswer(s *settings, q *queueState, entries []queueEntry) map[string]any {
-	answer := map[string]any{"queue": queueView(s, q)}
+func (e *engine) queueAddAnswer(s *settings, q *queueState, entries []queueEntry) map[string]any {
+	answer := map[string]any{"queue": e.queueView(s, q)}
 	views := make([]queueEntryView, 0, len(entries))
 	for _, entry := range entries {
 		view, _ := queueEntryViewOf(s, q, entry.ID)
@@ -734,5 +736,5 @@ func (e *engine) queueDelete(w http.ResponseWriter, r *http.Request, id string) 
 		removeQueueAPIPath(s, folder, id)
 	}
 	queueSetTag(w, q)
-	return queueView(s, q), 0, nil
+	return e.queueView(s, q), 0, nil
 }

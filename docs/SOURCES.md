@@ -83,15 +83,19 @@ file as it is. If the environment sets a `priority` that would have to change,
 the order cannot be saved.
 
 On **Prompts › Add a prompt**, **From this device** uses the chosen file
-directly for scheduling or an immediate run. It leaves no copy in the Inbox;
-**Keep it waiting** is the explicit way to save it there. **From a share or
-bucket** searches every added source that is on, grouped in this display order.
+directly for **Run now** or the next scheduled run. It leaves no copy in the
+Inbox; **Keep it as a draft** is the explicit way to save it there. **From a
+share or bucket** searches every added source that is on, grouped in this
+display order.
 The Inbox files waiting on this machine remain available on the device side.
 
 ## Health
 
 NightAgent judges a source only by real use: listing its prompts, reading one,
-or collecting at a start. It never checks in the background.
+or collecting at a start. While the Prompts page is open and visible, it lists
+every source that is not on screen about once a minute, whatever its
+`refresh_interval` says, so that the counts of waiting files stay true. With no
+page open, nothing is checked in the background.
 
 | Health  | Meaning                                                               |
 | ------- | --------------------------------------------------------------------- |

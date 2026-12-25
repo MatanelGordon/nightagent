@@ -43,7 +43,9 @@ export type HistoryList = {
 };
 
 export type HistoryRef = { run: string; step: string; name?: string; source?: string };
-export type EnqueuedItem = HistoryRef & { renamed: boolean; edited: boolean };
+// content replaces the kept text; without it the exact copy goes back.
+export type EnqueueRef = HistoryRef & { content?: string };
+export type EnqueuedItem = Required<HistoryRef> & { renamed: boolean; edited: boolean };
 export type EnqueueFailure = HistoryRef & { index: number; code: string; error: string; fields?: Record<string, string> };
 export type EnqueueResult = { items: EnqueuedItem[]; failed: EnqueueFailure | null };
 export type HistoryProblem = { message: string; code: string; status: number; fields: Record<string, string> };
@@ -70,12 +72,13 @@ export function readHistory(ref: HistoryRef) {
   return requestJSON<HistoryDetail>(historyPath(ref));
 }
 
-export function enqueueHistory(items: HistoryRef[], onConflict: 'fail' | 'rename') {
-  return requestJSON<EnqueueResult>('history/enqueue', { method: 'POST', body: { items, on_conflict: onConflict } });
+// Kept prompts go back as drafts: nothing runs them until a person chooses when.
+export function enqueueHistory(items: EnqueueRef[], onConflict: 'fail' | 'rename') {
+  return requestJSON<EnqueueResult>('history/enqueue', { method: 'POST', body: { items, on_conflict: onConflict, draft: true } });
 }
 
 export function historyNeedsName(code: string) {
-  return ['name_taken', 'position_taken', 'no_free_name', 'invalid_name', 'name_required'].includes(code);
+  return ['name_taken', 'no_free_name', 'invalid_name', 'name_required'].includes(code);
 }
 
 export function historyRetryRefs(refs: HistoryRef[], name = '', source?: string): HistoryRef[] {

@@ -1,16 +1,20 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { APIError, requestJSON } from '../../../lib/api';
+  import { requestJSON } from '../../../lib/api';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import {
-    addQueueEntry, addressedSource, storedSource, QueueClientError, type QueueAddInput, type QueueEntry,
+    addQueueEntry, addressedSource, saveDraft, storedSource, QueueClientError, type QueueAddInput, type QueueEntry,
     type QueueState, type WaitingItem
   } from '../../../lib/queue';
   import { runImmediately, startProblem } from '../../../lib/runs';
+  import { hasNextRun, noNextRun, noRunReason, noRunScheduled, willRun, type NextRun } from '../../../lib/runs/nightly';
+  import { openRun } from '../../../lib/runs/open';
   import type { Source } from '../../../lib/sources';
-  import { enqueueHistory, historyNeedsName, historyProblem, historyRetryRefs, type HistoryRef } from '../history/api';
+  import { chooseRunTiming } from '../../run/presentation';
+  import { draftNotices, promptsLabel, type Draft } from '../drafts';
+  import { enqueueHistory, historyNeedsName, historyProblem, historyRetryRefs } from '../history/api';
   import {
-    answerPlaces, deviceChoice, fieldProblemCodes, historyStepNames, immediateInput, queueInput, sourceProblem,
+    answerPlaces, deviceChoice, fieldProblemCodes, historyStepNames, immediateInput, queueInput, runChoice, sourceProblem,
     type PromptOrigin, type RunChoice, type StepSource
   } from './form';
   import PromptFilePicker from './PromptFilePicker.svelte';
@@ -22,14 +26,15 @@
   export let params: Record<string, string> = {};
   export let initialFile: File | null = null;
   export let initialHistoryContent: string | null = null;
-  export let nextStart = '';
-  export let timezone = '';
+  export let next: NextRun = noNextRun;
   export let activeRun = '';
-  export let statusRead = true;
   export let onrefresh: () => Promise<void> = async () => undefined;
   export let ondone: (tab?: 'queue' | 'waiting', source?: string) => void = () => undefined;
   export let oncancel: () => void = () => undefined;
   const pageActive = resolveLoadsOnDestroy('add-prompt-sources');
+  const submitLabels: Record<RunChoice | '', string> = {
+    immediate: 'Run now', schedule: 'Schedule', draft: 'Keep as a draft', '': chooseRunTiming
+  };
   let initialized = '';
   let source = '';
   let file = '';
@@ -41,7 +46,9 @@
   let editingHistory = false;
   let historyOriginalContent = '';
   let historyContent = '';
-  let when: RunChoice = 'schedule';
+  // chosen is what the person picked; when is the choice that counts now.
+  let chosen: RunChoice | '' = '';
+  let selectedItem: WaitingItem | undefined;
   let newChain = false;
   let chainChoiceMade = false;
   let picked = new Set<string>();
@@ -66,11 +73,13 @@
   $: if (initialFile && initialFile !== initializedFile) { initializedFile = initialFile; void chooseUpload(initialFile); }
   $: device = origin === 'upload' ? deviceChoice(name, uploadContent) : null;
   $: entryByID = new Map(queue.entries.map((entry) => [entry.id, entry]));
-  $: displayName = origin === 'history_steps' ? `${historySteps.length} kept prompts` : name || file || 'The prompt';
+  $: displayName = origin === 'history_steps' ? promptsLabel(historySteps) : name || file || 'The prompt';
+  $: takenByName = origin === 'waiting' && !!selectedItem?.runs;
+  $: when = runChoice(chosen, next, takenByName);
   $: scheduling = when === 'schedule';
   $: rerun = origin === 'history' || origin === 'history_steps';
   $: hasWaitTarget = queue.entries.some((entry) => entry.last);
-  $: buttonLabel = when === 'immediate' ? 'Run immediately' : when === 'wait' ? 'Keep it waiting' : 'Schedule';
+  $: if (scheduling && initialized) void validateChoice();
   $: if (!hasWaitTarget && !chainChoiceMade && origin !== 'history_steps' && !newChain) {
     newChain = true;
     valid = false;
@@ -93,7 +102,7 @@
     historyOriginalContent = initialHistoryContent ?? '';
     historyContent = historyOriginalContent;
     picked = new Set();
-    when = route.run && historySteps.length && statusRead && !nextStart ? 'immediate' : 'schedule';
+    chosen = '';
     chainChoiceMade = false;
     error = '';
     valid = false;
@@ -114,7 +123,6 @@
       origin = '';
       newChain = !queue.entries.some((entry) => entry.last);
     }
-    if (origin && newChain && when === 'schedule') void tick().then(() => validateChoice());
   }
 
   function clearChoice() {
@@ -160,11 +168,15 @@
     return `A join. It waits for ${parents}, then starts a new session given every one of their answers. If one of them fails, the join is skipped, as any step after a failed one is.`;
   }
 
-  function inputFor(): QueueAddInput | null {
-    return queueInput({
+  function choice() {
+    return {
       origin, run: historyRun, steps: historySteps, edited: editingHistory && historyContent !== historyOriginalContent,
-      content: historyContent, name, file, source, uploadContent, newChain, after: [...picked]
-    });
+      content: historyContent, name, file, source, uploadContent
+    };
+  }
+
+  function inputFor(): QueueAddInput | null {
+    return queueInput({ ...choice(), newChain, after: [...picked] });
   }
 
   async function chooseWaiting(item: WaitingItem, pickedSource: string) {
@@ -221,16 +233,17 @@
     void validateChoice();
   }
 
-  function setWhen(next: RunChoice) {
-    when = next;
+  function setWhen(choice: RunChoice) {
+    chosen = choice;
     error = '';
-    valid = next !== 'schedule';
-    if (next === 'schedule') void validateChoice();
   }
+
+  const queueChanged = (caught: unknown) => caught instanceof QueueClientError && ['queue_changed', 'not_last_step'].includes(caught.code);
+  const needsName = (caught: unknown) => caught instanceof QueueClientError && historyNeedsName(caught.code);
 
   function errorMessage(caught: unknown) {
     if (!(caught instanceof QueueClientError)) return 'The prompt could not be scheduled. Try again or check the Logs page.';
-    if (caught.code === 'queue_changed' || caught.code === 'not_last_step') return 'The queue changed while you were choosing. Selections that are no longer last steps were removed while NightAgent redraws and checks again.';
+    if (queueChanged(caught)) return 'The queue changed while you were choosing. Selections that are no longer last steps were removed while NightAgent redraws and checks again.';
     if (caught.code === 'name_taken') return 'That name is already in the queue. Choose another name.';
     if (sources.length && (caught.code === 'source_unavailable' || caught.code === 'source_gone')) {
       return sourceProblem(caught.code, origin, source, sources);
@@ -243,7 +256,7 @@
     const message = text || errorMessage(caught);
     if (caught instanceof QueueClientError && fieldProblemCodes.has(caught.code)) {
       error = message;
-      showRename = caught.code === 'name_taken';
+      showRename = needsName(caught);
       return;
     }
     notify({ tone: 'error', text: message, key: 'add-prompt' });
@@ -255,9 +268,15 @@
     if (next.size !== picked.size) picked = next;
   }
 
-  async function validateChoice(recheck = true, submitAction = false): Promise<boolean> {
+  // Reads the queue and the next run again; the props have them afterwards.
+  async function refresh() {
+    await onrefresh();
+    await tick();
+  }
+
+  async function validateChoice(recheck = true): Promise<void> {
     const input = inputFor();
-    if (!scheduling || !input || (!newChain && picked.size === 0)) { valid = !scheduling; return valid; }
+    if (!scheduling || !input || (!newChain && picked.size === 0)) { valid = false; return; }
     const version = ++checkVersion;
     checking = true;
     valid = false;
@@ -265,107 +284,80 @@
     try {
       await addQueueEntry(input, queue, true);
       if (version === checkVersion) valid = true;
-      return true;
     } catch (caught) {
-      if (version !== checkVersion) return false;
-      const fieldProblem = caught instanceof QueueClientError && fieldProblemCodes.has(caught.code);
-      if (submitAction && !fieldProblem) {
-        error = '';
-        showRename = false;
-        showActionProblem(caught);
-      } else {
-        error = errorMessage(caught);
-        showRename = caught instanceof QueueClientError && caught.code === 'name_taken';
-      }
-      if (recheck && caught instanceof QueueClientError && (caught.code === 'queue_changed' || caught.code === 'not_last_step')) {
+      if (version !== checkVersion) return;
+      error = errorMessage(caught);
+      showRename = needsName(caught);
+      if (recheck && queueChanged(caught)) {
         notify({ tone: 'error', text: error, key: 'add-prompt' });
-        await onrefresh();
-        await tick();
+        await refresh();
         prunePickedToTails();
         error = '';
-        return validateChoice(false);
+        await validateChoice(false);
       }
-      return false;
     } finally { if (version === checkVersion) checking = false; }
   }
 
-  async function saveUpload() {
+  async function saveUpload(): Promise<Draft[]> {
     try {
-      await requestJSON(`prompts/${encodeURIComponent(name)}`, { method: 'PUT', body: { content: uploadContent, original: '' } });
-      file = name;
-      origin = 'waiting';
-      await onrefresh();
-      return true;
+      const saved = await saveDraft(name, uploadContent);
+      return [{ name: saved.name, source: '' }];
     } catch (caught) {
-      if (caught instanceof APIError && caught.status === 409) {
-        showRename = true;
-        error = `A waiting file named ${name} already exists. Choose a different name.`;
-      } else showActionProblem(caught, 'The waiting file could not be saved. Try again or check the Logs page.');
-      return false;
+      // A refused name comes with a sentence that names the file and says what to do.
+      showActionProblem(caught, needsName(caught) ? (caught as QueueClientError).message : 'The draft could not be saved. Try again or check the Logs page.');
+      return [];
     }
   }
 
-  async function keepWaiting(inInbox = false): Promise<boolean> {
-    if (origin === 'upload') {
-      if (!await saveUpload()) return false;
-      ondone('waiting', '');
-      return true;
-    }
-    if (origin === 'history' || origin === 'history_steps') {
-      const refs: HistoryRef[] = historySteps.map((step) => ({ run: historyRun, step }));
-      const items = historyRetryRefs(refs, historyRenameNeeded ? historyRename : '', inInbox ? '' : undefined);
-      inboxOffered = false;
-      try {
-        const result = await enqueueHistory(items, 'fail');
-        if (result?.failed) {
-          // The ones before it are back already; only the rest may be sent again.
-          historySteps = historySteps.slice(result.failed.index);
-          inboxOffered = !inInbox && canUseInbox(result.failed.code);
-          const message = `${result.items.length} of ${items.length} put back. ${result.failed.error}`;
-          historyRenameNeeded = historyNeedsName(result.failed.code);
-          if (historyRenameNeeded) historyRename = result.failed.name || result.failed.step;
-          if (fieldProblemCodes.has(result.failed.code)) error = message;
-          else notify({ tone: 'error', text: message, key: 'add-prompt' });
-          return false;
-        }
-        historyRenameNeeded = false;
-        ondone('waiting', storedSource(result?.items?.[0]?.source));
-        return true;
-      } catch (caught) {
-        const problem = await historyProblem(caught);
-        inboxOffered = !inInbox && canUseInbox(problem.code);
-        historyRenameNeeded = historyNeedsName(problem.code);
-        if (historyRenameNeeded && !historyRename) historyRename = historySteps[0] ?? '';
-        const message = `Nothing was put back. ${problem.message}`;
-        if (fieldProblemCodes.has(problem.code)) error = message;
-        else notify({ tone: 'error', text: message, key: 'add-prompt' });
-        return false;
-      }
-    }
-    ondone('waiting', source);
-    return true;
+  function putBackProblem(code: string, message: string, inInbox: boolean, refusedName: string) {
+    inboxOffered = !inInbox && ['source_gone', 'source_unavailable'].includes(code);
+    historyRenameNeeded = historyNeedsName(code);
+    if (historyRenameNeeded) historyRename = refusedName;
+    if (fieldProblemCodes.has(code)) error = message;
+    else notify({ tone: 'error', text: message, key: 'add-prompt' });
   }
 
-  const canUseInbox = (code: string) => ['source_gone', 'source_unavailable'].includes(code);
+  async function putBack(inInbox: boolean): Promise<Draft[]> {
+    const { run, steps, edited, content } = choice();
+    const refs = historyRetryRefs(steps.map((step) => ({ run, step })), historyRenameNeeded ? historyRename : '', inInbox ? '' : undefined);
+    const items = edited ? refs.map((ref) => ({ ...ref, content })) : refs;
+    inboxOffered = false;
+    try {
+      const result = await enqueueHistory(items, 'fail');
+      historyRenameNeeded = false;
+      if (!result.failed) return result.items;
+      // The ones before it are back already; only the rest may be sent again.
+      draftNotices(result.items, sources).forEach(notify);
+      historySteps = historySteps.slice(result.failed.index);
+      putBackProblem(result.failed.code, `${result.items.length} of ${items.length} put back. ${result.failed.error}`, inInbox, result.failed.name || result.failed.step);
+    } catch (caught) {
+      const problem = await historyProblem(caught);
+      putBackProblem(problem.code, `Nothing was put back. ${problem.message}`, inInbox, historyRename || historySteps[0]);
+    }
+    return [];
+  }
+
+  async function keepDraft(inInbox = false) {
+    const drafts = origin === 'upload' ? await saveUpload() : rerun ? await putBack(inInbox) : [{ name: file, source }];
+    if (!drafts.length) return;
+    resolve('add-prompt');
+    draftNotices(drafts, sources).forEach(notify);
+    ondone('waiting', storedSource(drafts[0].source));
+  }
 
   async function putInInbox() {
     busy = true;
     error = '';
-    try { if (await keepWaiting(true)) resolve('add-prompt'); } finally { busy = false; }
+    try { await keepDraft(true); } finally { busy = false; }
   }
 
   async function startImmediately() {
-    const input = immediateInput({
-      origin, run: historyRun, steps: historySteps,
-      edited: editingHistory && historyContent !== historyOriginalContent, content: historyContent,
-      name, file, source, uploadContent
-    });
+    const input = immediateInput(choice());
     if (!input) return;
     try {
       const run = await runImmediately(input);
       resolve('add-prompt');
-      if (run.behind) notify({ tone: 'info', text: `This run starts after ${run.behind} finishes.`, key: `run-behind:${run.id}` });
-      location.hash = `#run/${encodeURIComponent(run.id)}`;
+      openRun(run);
     } catch (caught) {
       const problem = startProblem(caught);
       if (problem.code === 'invalid_prompt') error = problem.text;
@@ -379,19 +371,19 @@
     error = '';
     try {
       if (when === 'immediate') { await startImmediately(); return; }
-      if (when === 'wait') { if (await keepWaiting()) resolve('add-prompt'); return; }
-      if (!await validateChoice(false, true)) return;
+      if (when === 'draft') { await keepDraft(); return; }
+      await refresh();
+      if (!hasNextRun(next)) { error = `Nothing was scheduled. ${noRunReason(next)} ${chooseRunTiming}.`; return; }
       const input = inputFor();
       if (!input) return;
       await addQueueEntry(input, queue, false);
-      await onrefresh();
-      resolve('add-prompt');
+      await refresh();
+      notify({ tone: 'success', text: `${displayName}: ${willRun(next) || noRunScheduled}.`, key: 'add-prompt' });
       ondone('queue');
     } catch (caught) {
       showActionProblem(caught);
-      if (caught instanceof QueueClientError && (caught.code === 'queue_changed' || caught.code === 'not_last_step')) {
-        await onrefresh();
-        await tick();
+      if (queueChanged(caught)) {
+        await refresh();
         prunePickedToTails();
         await validateChoice(false);
       }
@@ -409,9 +401,9 @@
   </div>
   {#if error}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
   {#if inboxOffered}<button type="button" class="btn mt-3" disabled={busy} on:click={putInInbox}>Put it in the inbox instead</button>{/if}
-  {#if historyRenameNeeded && when === 'wait'}
+  {#if historyRenameNeeded && when === 'draft'}
     <label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={historyRename} on:input={() => error = ''}></label>
-  {:else if showRename}<label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={name} on:input={() => { showRename = false; error = ''; valid = false; if (scheduling) void validateChoice(); }}></label>{/if}
+  {:else if showRename}<label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={name} on:input={() => { error = ''; valid = false; if (scheduling) void validateChoice(); }}></label>{/if}
 
   {#if rerun}
     <RerunFiles run={historyRun} steps={historySteps} editable={editingHistory} editContent={historyContent} {sources} {stepSources} onedit={(content) => { historyContent = content; valid = false; if (newChain || picked.size) void validateChoice(); }} />
@@ -419,15 +411,16 @@
     <PromptFilePicker
       {sources} {device}
       selectedSource={origin === 'waiting' ? source : ''} selectedFile={origin === 'waiting' ? file : ''}
+      bind:selectedItem
       onwaiting={chooseWaiting} onupload={chooseUpload} onclear={clearChoice}
     />
   {/if}
 
-  <WhenItRuns {rerun} value={when} {nextStart} {timezone} {activeRun} {statusRead} waitExplanation={origin === 'upload' ? 'Saves it in the Inbox until you schedule it.' : ''} onchange={setWhen} />
+  <WhenItRuns value={when} {next} {activeRun} {takenByName} draftPlace={origin === 'upload' ? 'It is kept in the Inbox.' : rerun ? 'It goes back to where it came from.' : ''} onchange={setWhen} />
 
   {#if scheduling}<WhatItWaitsFor {queue} {newChain} fixed={origin === 'history_steps'} {picked} displayName={origin ? displayName : ''} {summary} ontogglechain={toggleNewChain} onpick={togglePick} />{/if}
 
-  {#if sources.length && when !== 'wait'}<section class="panel mt-4" aria-labelledby="add-answer"><header class="flex items-center gap-2 border-b border-line px-4 py-3"><span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-[11px]">{scheduling ? 4 : 3}</span><h3 id="add-answer" class="text-[13px] font-semibold">Where the answer goes</h3></header><div class="px-4 py-3 text-[12.5px] text-muted">{#each answers as answer}<p>{answer}</p>{/each}</div></section>{/if}
+  {#if sources.length && when !== 'draft'}<section class="panel mt-4" aria-labelledby="add-answer"><header class="flex items-center gap-2 border-b border-line px-4 py-3"><span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-[11px]">{scheduling ? 4 : 3}</span><h3 id="add-answer" class="text-[13px] font-semibold">Where the answer goes</h3></header><div class="px-4 py-3 text-[12.5px] text-muted">{#each answers as answer}<p>{answer}</p>{/each}</div></section>{/if}
 
-  <div class="mt-4 flex flex-wrap items-center justify-end gap-2"><button type="button" class="btn-quiet" on:click={oncancel}>Cancel</button><button type="button" class="btn-primary" disabled={busy || !origin || (scheduling && !valid)} on:click={submit}>{busy ? 'Working…' : buttonLabel}</button></div>
+  <div class="mt-4 flex flex-wrap items-center justify-end gap-2"><button type="button" class="btn-quiet" on:click={oncancel}>Cancel</button><button type="button" class="btn-primary" disabled={busy || !origin || !when || (scheduling && !valid)} on:click={submit}>{busy ? 'Working…' : submitLabels[when]}</button></div>
 </section>

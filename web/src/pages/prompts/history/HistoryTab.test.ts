@@ -42,6 +42,16 @@ function detail() {
   return { ...kept[0], content: exact, utf8: true, too_large: false, digest: '1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef', options: { model: 'sonnet' }, issue: '' };
 }
 
+// refuseNames answers a Put back with a taken name as long as refused says so.
+function refuseNames(refused: (body: { on_conflict: string; items: { name?: string }[] }) => boolean) {
+  const normal = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (input, init) => (
+    String(input).endsWith('/api/history/enqueue') && refused(JSON.parse(String(init?.body)))
+      ? json({ error: 'A waiting file already has this name.', code: 'name_taken', retryable: false }, 409)
+      : normal(input, init)
+  ));
+}
+
 describe('HistoryTab', () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -96,6 +106,12 @@ describe('HistoryTab', () => {
     expect(screen.queryByRole('table', { name: 'Prompt history' })).toBeNull();
   });
 
+  it.each([[1, '1 day'], [7, '7 days']])('says how long prompts are kept when there are none: %i', async (keep_days, text) => {
+    vi.mocked(fetch).mockResolvedValueOnce(json({ items: [], keep_days }));
+    render(HistoryTab);
+    expect(await screen.findByText(`Prompts appear here after a run takes them, for ${text} (Settings › History).`)).toBeVisible();
+  });
+
   it('hands selected kept steps from one run to the scheduler', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const onschedule = vi.fn();
@@ -116,7 +132,7 @@ describe('HistoryTab', () => {
     await within(dialog).findByText('Original prompt');
     expect(within(dialog).getByText('Original prompt').nextElementSibling?.textContent).toBe(exact);
     expect(within(dialog).getByText('1234567890ab')).toBeVisible();
-    expect(within(dialog).getByText('Nightly audit')).toBeVisible();
+    expect(within(dialog).getByText('Ran from').nextElementSibling).toHaveTextContent(/^Nightly audit$/);
     expect(within(dialog).getByText(/Done/)).toBeVisible();
     expect(within(dialog).getByRole('link', { name: 'Download original' })).toHaveAttribute('href', expect.stringContaining('/api/history/2026-12-22_2300/1a-budget.md/raw'));
     expect(within(dialog).getByRole('link', { name: 'Answer' })).toHaveAttribute('href', kept[0].links.answer);
@@ -181,20 +197,63 @@ describe('HistoryTab', () => {
     expect(await within(secondDialog).findByText('# Follow up')).toBeVisible();
   });
 
-  it('puts exact archived bytes back by omitting content and links the notice to Prompts', async () => {
+  it('puts exact archived bytes back by omitting content and links the notice to Waiting', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(NoticeHost);
     render(HistoryTab);
     await screen.findByText(kept[0].step);
     await user.click(screen.getByRole('checkbox', { name: `Select ${kept[0].step} from ${kept[0].run}` }));
-    await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
+    await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/history/enqueue'), expect.objectContaining({
-      method: 'POST', body: JSON.stringify({ items: [{ run: kept[0].run, step: kept[0].step }], on_conflict: 'fail' })
+      method: 'POST', body: JSON.stringify({ items: [{ run: kept[0].run, step: kept[0].step }], on_conflict: 'fail', draft: true })
     })));
     const notice = await within(screen.getByRole('region', { name: 'Notices' })).findByRole('status');
-    expect(notice).toHaveTextContent(`${kept[0].step} is waiting`);
-    expect(within(notice).getByRole('link', { name: 'Open waiting prompts' })).toHaveAttribute('href', '#prompts');
+    expect(notice).toHaveTextContent(`${kept[0].step} is a draft. Nothing runs it until you choose when.`);
+    expect(within(notice).getByRole('link', { name: 'Open Waiting' })).toHaveAttribute('href', '#prompts/waiting');
     expect(screen.queryByLabelText('Put back complete')).toBeNull();
+  });
+
+  it('shows a conflict with its buttons in the open details, and on the page once they are closed', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    refuseNames((body) => !body.items[0].name);
+    render(HistoryTab, { props: { params: { run: kept[0].run, step: kept[0].step } } });
+    const dialog = await screen.findByRole('dialog', { name: kept[0].step });
+    await user.click(await within(dialog).findByRole('button', { name: 'Put back as a draft' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('A waiting file already has this name.');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('A waiting file already has this name.');
+    await user.type(screen.getByLabelText('Another name'), 'budget-2.md');
+    await user.click(screen.getByRole('button', { name: 'Try this name' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body)).items).toEqual([
+      { run: kept[0].run, step: kept[0].step, name: 'budget-2.md' }
+    ]);
+  });
+
+  it('solves a conflict inside the details and leaves them open', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    refuseNames((body) => body.on_conflict === 'fail');
+    render(HistoryTab, { props: { params: { run: kept[0].run, step: kept[0].step } } });
+    const dialog = await screen.findByRole('dialog', { name: kept[0].step });
+    await user.click(await within(dialog).findByRole('button', { name: 'Put back as a draft' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Use a free name' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(dialog).toBeVisible();
+  });
+
+  it('does not carry a conflict over to the details of another prompt', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    refuseNames(() => true);
+    const view = render(HistoryTab);
+    await user.click(await screen.findByRole('checkbox', { name: `Select ${kept[1].step} from ${kept[1].run}` }));
+    await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('A waiting file already has this name.');
+    await view.rerender({ params: { run: kept[0].run, step: kept[0].step } });
+    const dialog = await screen.findByRole('dialog', { name: kept[0].step });
+    await within(dialog).findByText('Original prompt');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('keeps conflicts in place and retries with a server-chosen free name', async () => {
@@ -210,10 +269,10 @@ describe('HistoryTab', () => {
     render(HistoryTab);
     await screen.findByText(kept[0].step);
     await user.click(screen.getByRole('checkbox', { name: `Select ${kept[0].step} from ${kept[0].run}` }));
-    await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
+    await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('already in the inbox');
-    await user.click(within(alert).getByRole('button', { name: 'Add as a new chain' }));
+    await user.click(within(alert).getByRole('button', { name: 'Use a free name' }));
     await waitFor(() => expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/history/enqueue'), expect.objectContaining({ body: expect.stringContaining('"on_conflict":"rename"') })));
   });
 
@@ -234,9 +293,9 @@ describe('HistoryTab', () => {
     await screen.findByText(kept[0].step);
     await user.click(screen.getByRole('checkbox', { name: `Select ${kept[0].step} from ${kept[0].run}` }));
     await user.click(screen.getByRole('checkbox', { name: `Select ${kept[1].step} from ${kept[1].run}` }));
-    await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
+    await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('1 of 2 put back');
-    await user.click(screen.getByRole('button', { name: 'Add as a new chain' }));
+    await user.click(screen.getByRole('button', { name: 'Use a free name' }));
     await waitFor(() => {
       const body = JSON.parse(String(vi.mocked(fetch).mock.calls.at(-1)?.[1]?.body));
       expect(body.items).toEqual([{ run: kept[1].run, step: kept[1].step }]);
@@ -272,11 +331,11 @@ describe('HistoryTab', () => {
       await user.click(await screen.findByRole('checkbox', { name: `Select ${item.step} from ${item.run}` }));
     }
 
-    await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
+    await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('1 of 3 put back');
-    await user.click(screen.getByRole('button', { name: 'Add as a new chain' }));
+    await user.click(screen.getByRole('button', { name: 'Use a free name' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('1 of 2 put back');
-    await user.click(screen.getByRole('button', { name: 'Add as a new chain' }));
+    await user.click(screen.getByRole('button', { name: 'Use a free name' }));
 
     await waitFor(() => expect(posts).toBe(3));
   });
@@ -290,7 +349,7 @@ describe('HistoryTab', () => {
     const dialog = await screen.findByRole('dialog', { name: '1a-old.md' });
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('removed 3 days after it ended');
     expect(within(dialog).getByRole('button', { name: 'Run again' })).toBeDisabled();
-    expect(within(dialog).getByRole('button', { name: 'Put back as a waiting file' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Put back as a draft' })).toBeDisabled();
     expect(onschedule).not.toHaveBeenCalled();
   });
 });

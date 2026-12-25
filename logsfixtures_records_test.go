@@ -69,15 +69,16 @@ func checkNightRecords(t *testing.T, records []nightRecord, runs []nightRun) {
 // without a settings file, a model URL that contains credentials, and errors
 // reported by the web UI.
 var newerThanNight = map[string]bool{
-	"history.removed":       true,
-	"history.remove_failed": true,
-	"prompt.enqueued":       true,
-	"prompt.enqueue_failed": true,
-	"settings.file_missing": true,
-	"settings.url_secret":   true,
-	"ui.error":              true,
-	"ui.request_failed":     true,
-	"ui.notice":             true,
+	"history.removed":        true,
+	"history.remove_failed":  true,
+	"prompt.enqueued":        true,
+	"prompt.enqueue_failed":  true,
+	"prompt.enqueue_refused": true,
+	"settings.file_missing":  true,
+	"settings.url_secret":    true,
+	"ui.error":               true,
+	"ui.request_failed":      true,
+	"ui.notice":              true,
 }
 
 // checkNightEvents wants every event that can be in a file, apart from

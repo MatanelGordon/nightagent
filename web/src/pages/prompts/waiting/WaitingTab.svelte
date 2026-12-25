@@ -4,13 +4,17 @@
     deletePrompt, findSource, readPrompt, savePrompt, sourceLabel, sourcePlace, swapPrompts,
     type SourceBlock, type WaitingItem, type WaitingList
   } from '../../../lib/queue';
+  import { plural } from '../../../lib/format';
   import type { Source } from '../../../lib/sources';
-  import { instant } from '../../../lib/format';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
+  import { runImmediately, startProblem } from '../../../lib/runs';
+  import { hasNextRun, noNextRun, noRunReason, unreadRun, waitingState, type NextRun } from '../../../lib/runs/nightly';
+  import { openRun } from '../../../lib/runs/open';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Segmented from '../../../lib/ui/Segmented.svelte';
   import SourceNotice from '../SourceNotice.svelte';
   import SourcePicker from '../SourcePicker.svelte';
+  import WaitingRow from './WaitingRow.svelte';
 
   export let waiting: WaitingList | null = null;
   export let loading = false;
@@ -20,12 +24,13 @@
   // sources is empty when only the Inbox is configured; the page then has no picker and no source state.
   export let sources: Source[] = [];
   export let block: SourceBlock = '';
+  export let next: NextRun = noNextRun;
   export let onpicksource: (id: string) => void = () => undefined;
   export let onrelist: () => Promise<void> = async () => undefined;
   export let onschedule: (item: WaitingItem) => void = () => undefined;
   export let onimport: () => Promise<number> = async () => 0;
   export let onrefresh: () => Promise<void> = async () => undefined;
-  resolveLoadsOnDestroy('waiting');
+  const pageActive = resolveLoadsOnDestroy('waiting');
 
   // editing tells the page that a prompt is open here.
   export let editing = false;
@@ -71,6 +76,7 @@
   $: readOnly = !!current?.read_only;
   $: label = sources.length ? sourceLabel(source, sources) : 'the inbox';
   $: place = current ? sourcePlace(current, 'inbox') : '';
+  $: noRun = hasNextRun(next) ? '' : noRunReason(next) || unreadRun;
   $: ordered = !!waiting?.by_name && current?.kind === 'folder';
 
   // The open prompt, its messages and its late answers belong to the source that was shown.
@@ -134,11 +140,6 @@
     }).join('');
   }
 
-  function byNameLabel(name: string) {
-    const match = /^0*(\d+)([a-z])[-_]/i.exec(name);
-    return match ? `chain ${match[2].toLowerCase()}, step ${Number(match[1])}` : 'name does not select a chain';
-  }
-
   async function edit(item: WaitingItem) {
     if (dirty) { message = 'Save or discard the open draft before editing another prompt.'; return; }
     if (moving) { message = 'Wait until the new order is saved, then open a file.'; return; }
@@ -194,48 +195,50 @@
     finally { if (from === source) { saving = false; moving = false; } }
   }
 
-  async function save() {
-    const from = source, name = selected;
-    saving = true;
-    editorError = '';
-    try {
-      const next = content();
-      await savePrompt(from, name, next);
-      if (from !== source) return;
-      if (selected === name) originalContent = next;
-      message = 'Prompt saved.';
-      await onrefresh();
-    } catch (caught) { if (from === source) editorError = problem(caught); }
-    finally { if (from === source) saving = false; }
-  }
-
-  async function remove() {
+  // act does one thing with the source shown. Once another source is picked, its end changes nothing here.
+  async function act(work: (current: () => boolean) => Promise<void>, explain = problem) {
     const from = source;
-    saving = true;
-    editorError = '';
-    try {
-      await deletePrompt(from, selected);
-      if (from !== source) return;
-      selected = '';
-      originalContent = '';
-      deleteOpen = false;
-      message = 'Waiting file deleted.';
-      await onrefresh();
-    } catch (caught) { if (from === source) editorError = problem(caught); }
-    finally { if (from === source) saving = false; }
-  }
-
-  async function scheduleAll() {
-    const from = source;
+    const current = () => from === source;
     saving = true;
     editorError = '';
     message = '';
-    try {
-      const count = await onimport();
-      if (from === source) message = count ? `${count} ${count === 1 ? 'file' : 'files'} scheduled by name.` : 'No file was scheduled: none here has a name such as 1a-plan.md that is not queued yet.';
-    } catch (caught) { if (from === source) editorError = problem(caught); }
-    finally { if (from === source) saving = false; }
+    try { await work(current); }
+    catch (caught) { if (current()) editorError = explain(caught); }
+    finally { if (current()) saving = false; }
   }
+
+  const save = () => act(async (current) => {
+    const name = selected, next = content();
+    await savePrompt(source, name, next);
+    if (!current()) return;
+    if (selected === name) originalContent = next;
+    message = 'Prompt saved.';
+    await onrefresh();
+  });
+
+  const remove = () => act(async (current) => {
+    await deletePrompt(source, selected);
+    if (!current()) return;
+    selected = '';
+    originalContent = '';
+    deleteOpen = false;
+    message = 'Waiting file deleted.';
+    await onrefresh();
+  });
+
+  const scheduleAll = () => act(async (current) => {
+    const count = await onimport();
+    if (current()) message = count ? `${plural(count, 'file')} scheduled by name.` : 'No file was scheduled: none here has a name such as 1a-plan.md that is not queued yet.';
+  });
+
+  // runNow starts this file alone, as it was last saved.
+  const runNow = (item: WaitingItem) => requestLeave(() => {
+    selected = '';
+    void act(async () => {
+      const run = await runImmediately({ source, file: item.name });
+      if (pageActive()) openRun(run);
+    }, (caught) => startProblem(caught).text);
+  });
 
   // A deletion that was asked for cannot be called off.
   function closeDelete() { if (!saving) deleteOpen = false; }
@@ -274,8 +277,8 @@
 
 <section class="mt-5" aria-labelledby="waiting-heading" aria-busy={loading}>
   <div class="flex flex-wrap items-start gap-3">
-    <div class="min-w-0 flex-1"><h2 id="waiting-heading" class="font-display text-[20px] font-bold tracking-tight">Waiting files</h2><p class="mt-1 text-[13px] text-muted">A file waits in its source until you schedule it.</p></div>
-    {#if waiting?.by_name && !block}<button type="button" class="btn" disabled={saving} on:click={scheduleAll}>Schedule all by name</button>{/if}
+    <div class="min-w-0 flex-1"><h2 id="waiting-heading" class="font-display text-[20px] font-bold tracking-tight">Waiting files</h2><p class="mt-1 text-[13px] text-muted">A file marked Draft waits in its source. Nothing runs it until you choose when.</p></div>
+    {#if waiting?.by_name && !block}<div class="flex flex-col items-end gap-1"><button type="button" class="btn" disabled={saving || noRun !== ''} aria-describedby={noRun ? 'schedule-all-reason' : undefined} on:click={scheduleAll}>Schedule all by name</button>{#if noRun}<p id="schedule-all-reason" class="text-right text-[12px] text-muted">{noRun}</p>{/if}</div>{/if}
   </div>
   {#if editorError}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{editorError}</p>{/if}
   {#if message}<p class="mt-3 text-[12px] text-muted" role="status">{message}</p>{/if}
@@ -302,12 +305,9 @@
     <div class="-mx-4 mt-4 desk:grid desk:h-[calc(100dvh-220px)] desk:grid-cols-[minmax(340px,430px)_minmax(0,1fr)] tab:-mx-6">
       <ul bind:this={listElement} class:hidden={selected !== ''} class="min-w-0 overflow-y-auto desk:!block desk:border-r desk:border-line" aria-label="Waiting files">
         {#each visible as item (item.name)}
-          <li class="border-b border-line/60 px-4 py-3 tab:px-6" data-file={item.name}>
-            <div class="flex min-w-0 items-start gap-3">
-              <button type="button" class="min-w-0 flex-1 text-left" aria-label={`Edit ${item.name}`} on:click={() => edit(item)}><span class="block truncate font-mono text-[13px]">{item.name}</span><span class:text-bad={item.issue} class="mt-0.5 block truncate text-[12px] text-muted">{item.issue || item.title || 'No first line'}</span><span class="mt-1 block text-[11px] text-faint">{item.bytes.toLocaleString()} bytes · {instant(item.modified)}{#if waiting?.by_name}{' · '}{byNameLabel(item.name)}{/if}</span></button>
-              <div class="flex flex-col items-end gap-1"><button type="button" class="btn" on:click={() => onschedule(item)}>Schedule…</button>{#if item.queued}<span class="text-[11px] text-ok">copy queued</span>{/if}{#if ordered && /^0*\d+[a-z][-_]/i.test(item.name)}<span class="flex gap-1"><button type="button" class="btn-icon disabled:opacity-40" aria-label={`Move ${item.name} earlier`} title="Earlier in its chain" disabled={readOnly || saving || dirty || !neighbour(item, -1)} on:click={() => move(item, -1)}>↑</button><button type="button" class="btn-icon disabled:opacity-40" aria-label={`Move ${item.name} later`} title="Later in its chain" disabled={readOnly || saving || dirty || !neighbour(item, 1)} on:click={() => move(item, 1)}>↓</button></span>{/if}</div>
-            </div>
-          </li>
+          <WaitingRow {item} state={waitingState(item, next)} byName={!!waiting?.by_name} busy={saving} onedit={() => edit(item)} onrun={() => runNow(item)} onschedule={() => onschedule(item)}>
+            {#if ordered && /^0*\d+[a-z][-_]/i.test(item.name)}<span class="flex gap-1"><button type="button" class="btn-icon disabled:opacity-40" aria-label={`Move ${item.name} earlier`} title="Earlier in its chain" disabled={readOnly || saving || dirty || !neighbour(item, -1)} on:click={() => move(item, -1)}>↑</button><button type="button" class="btn-icon disabled:opacity-40" aria-label={`Move ${item.name} later`} title="Later in its chain" disabled={readOnly || saving || dirty || !neighbour(item, 1)} on:click={() => move(item, 1)}>↓</button></span>{/if}
+          </WaitingRow>
         {/each}
       </ul>
 
@@ -316,7 +316,7 @@
           <header class="flex min-h-14 items-center gap-2 border-b border-line px-4 py-2 tab:px-6"><button type="button" class="btn-icon desk:hidden" aria-label="Back to waiting files" on:click={() => requestLeave(() => selected = '')}>←</button><div class="min-w-0 flex-1"><h3 id="prompt-editor-title" class="truncate font-mono text-[14px] font-medium">{selected}</h3><p class="st"><i class={`dot ${dirty ? 'bg-accent' : 'bg-ok'}`}></i>{readOnly ? 'Read only' : dirty ? 'Unsaved changes' : 'Saved'}</p></div><button type="button" class="btn-quiet disabled:opacity-50" disabled={readOnly} on:click={() => deleteOpen = true}>Delete</button><button type="button" class="btn-primary" disabled={!dirty || saving || readOnly} on:click={save}>Save</button></header>
           <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 tab:px-6">
             <div class="grid gap-3 tab:grid-cols-2 desk:max-w-[680px] desk:grid-cols-4"><label class="field"><span class="label">Model</span><input class="input mt-1 font-mono" readonly={readOnly} bind:value={model} placeholder="Harness default"></label><label class="field"><span class="label">Max retries</span><input class="input mt-1 font-mono" type="number" min="0" readonly={readOnly} bind:value={maxRetries}></label><label class="field"><span class="label">Timeout</span><input class="input mt-1 font-mono" readonly={readOnly} bind:value={timeout} placeholder="Harness default"></label><label class="field"><span class="label">Working folder</span><input class="input mt-1 font-mono" readonly={readOnly} bind:value={workdir} placeholder="Harness default"></label></div>
-            <div class="flex items-center justify-between gap-3"><Segmented label="Editor view" value={view} options={[{ value: 'write', label: 'Write' }, { value: 'preview', label: 'Preview' }]} onchange={(next) => view = next as typeof view} /><span class="font-mono text-[11px] text-faint">Markdown · {body.split(/\r?\n/).length} lines</span></div>
+            <div class="flex items-center justify-between gap-3"><Segmented label="Editor view" value={view} options={[{ value: 'write', label: 'Write' }, { value: 'preview', label: 'Preview' }]} onchange={(next) => view = next as typeof view} /><span class="font-mono text-[11px] text-faint">Markdown · {plural(body.split(/\r?\n/).length, 'line')}</span></div>
             {#if view === 'write'}<label class="block"><span class="sr-only">Prompt text</span><textarea class="input min-h-[360px] resize-y bg-ink-950 py-3 font-mono text-[12.5px] leading-[1.75]" readonly={readOnly} bind:value={body} aria-label="Prompt text"></textarea></label>{:else}<section class="min-h-[360px] rounded-panel border border-line bg-ink-800 px-5 py-4 text-[14px] leading-[1.7] [&_blockquote]:border-l-2 [&_blockquote]:border-line-strong [&_blockquote]:pl-3 [&_code]:font-mono [&_h1]:text-xl [&_h2]:text-lg [&_h3]:font-semibold [&_p]:my-2" aria-label="Markdown preview">{@html markdown(body)}</section>{/if}
             {#if dirty}<button type="button" class="btn-quiet" on:click={discard}>Discard changes</button>{/if}
           </div>

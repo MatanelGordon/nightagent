@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { plural } from '../../../lib/format';
   import { getWaiting, QueueClientError, relistSource, storedSource, type WaitingItem, type WaitingList } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
   import Segmented from '../../../lib/ui/Segmented.svelte';
@@ -10,6 +11,8 @@
   export let selectedSource = '';
   export let selectedFile = '';
   export let device: DeviceChoice | null = null;
+  // selectedItem tells the page what the lists say about the selected file.
+  export let selectedItem: WaitingItem | undefined = undefined;
   export let onwaiting: (item: WaitingItem, source: string) => void = () => undefined;
   export let onupload: (file?: File) => void = () => undefined;
   export let onclear: () => void = () => undefined;
@@ -30,6 +33,7 @@
   $: signature = JSON.stringify([...(inboxEnabled ? [''] : []), ...added.map((source) => storedSource(source.id))]);
   $: if (mounted && signature !== loadedSignature) loadAll(signature);
   $: inbox = inboxEnabled ? states['']?.waiting?.items ?? [] : [];
+  $: selectedItem = states[selectedSource]?.waiting?.items.find((item) => item.name === selectedFile);
   $: inboxGroups = inbox.length ? [groupFor(inboxSource, '', states[''] ?? blank())] : [];
   $: sharedGroups = filterGroups(added.map((source) => groupFor(source, storedSource(source.id), states[storedSource(source.id)] ?? blank())), query);
 
@@ -109,7 +113,7 @@
         <span class="text-2xl text-muted">↑</span>
         {#if device}
           <span class="font-mono text-[13px] font-medium">{device.name}</span>
-          <span class="text-[12px] text-muted">{device.bytes.toLocaleString()} bytes · {device.title || 'No first line'}</span>
+          <span class="text-[12px] text-muted">{plural(device.bytes, 'byte')} · {device.title || 'No first line'}</span>
           <button type="button" class="btn mt-1" aria-label="Choose another file" on:click={() => fileInput.click()}>Choose another file</button>
         {:else}
           <span class="text-[13px] font-medium">Drop a Markdown file here</span>

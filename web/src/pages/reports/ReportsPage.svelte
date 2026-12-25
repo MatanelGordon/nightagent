@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { instant } from '../../lib/format';
+  import { instant, plural } from '../../lib/format';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { readStatus } from '../../lib/page-reads';
   import Empty from '../../lib/ui/Empty.svelte';
@@ -26,6 +26,7 @@
   $: reports = run?.steps ?? [];
   $: step = reports.find((item) => item.name === selectedStep) ?? reports.find((item) => item.report === 'ready');
 
+  const readyReports = (steps: Step[]) => plural(steps.filter((item) => item.report === 'ready').length, 'report');
   function stem(name: string) { return name.replace(/\.[^.]+$/, ''); }
   function uiState(state: string): StepState {
     if (['running', 'queued', 'waiting', 'done', 'failed', 'skipped', 'canceled'].includes(state)) return state as StepState;
@@ -94,7 +95,7 @@
         <ul class="space-y-0.5 px-2 pb-6">
           {#each runs as item (item.id)}
             <li><button type="button" class={`block w-full rounded-ctl px-2.5 py-2 text-left hover:bg-ink-800 ${item.id === run?.id ? 'bg-ink-700 shadow-[inset_2px_0_0_var(--color-accent)]' : ''}`} aria-current={item.id === run?.id ? 'true' : undefined} on:click={() => chooseRun(item.id)}>
-              <span class="flex items-baseline justify-between gap-2"><span class="text-[13px] font-medium">{instant(item.started)}</span><span class="font-mono text-[11px] text-faint">{item.steps.filter((entry) => entry.report === 'ready').length} reports</span></span>
+              <span class="flex items-baseline justify-between gap-2"><span class="text-[13px] font-medium">{instant(item.started)}</span><span class="font-mono text-[11px] text-faint">{readyReports(item.steps)}</span></span>
               <span class="block truncate font-mono text-[11.5px] text-faint">{item.id}</span>
             </button></li>
           {/each}
@@ -113,7 +114,7 @@
             <h2 id="reports-night" class="font-mono text-[12px]">{run.id}</h2>
             <a href={`#run/${encodeURIComponent(run.id)}`} class="btn-quiet">Open run<Icon name="chevron-right" size="size-3.5" /></a>
           </div>
-          <p class="px-4 text-[12px] text-muted tab:px-6">Started {instant(run.started)} · {reports.filter((item) => item.report === 'ready').length} reports</p>
+          <p class="px-4 text-[12px] text-muted tab:px-6">Started {instant(run.started)} · {readyReports(reports)}</p>
           {#each Object.entries(reports.reduce<Record<string, Step[]>>((all, item) => { (all[item.chain || 'default'] ||= []).push(item); return all; }, {})) as [chain, items]}
             <h3 class="px-4 pb-1 pt-5 text-[11px] font-semibold uppercase tracking-wider text-faint tab:px-6">Chain {chain}</h3>
             <ul>

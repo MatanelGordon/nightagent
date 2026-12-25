@@ -111,6 +111,15 @@ describe('schedule pages', () => {
     await fireEvent(window, new Event('beforeunload', { cancelable: true }));
   });
 
+  it('leaves the width of the time field to the browser, whose clock can have 12 or 24 hours', async () => {
+    location.hash = '#schedules/new';
+    render(NewSchedulePage);
+
+    const at = await screen.findByLabelText('At');
+    expect(at).toHaveClass('w-auto', 'flex-none');
+    expect(at.className).not.toMatch(/\bw-\[/);
+  });
+
   it('shows preview dates in the schedule time zone', async () => {
     location.hash = '#schedules/build-check/edit';
     render(EditSchedulePage);

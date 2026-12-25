@@ -6,12 +6,14 @@
   // onschedule: opens Add a prompt at step 2 with these kept copies as the file
   // (scheduling S13; several steps go to history_steps).
   import { onMount } from 'svelte';
+  import { plural } from '../../../lib/format';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import { storedSource, sourceLabel } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
   import Button from '../../../lib/ui/Button.svelte';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Icon from '../../../lib/ui/Icon.svelte';
+  import { draftNotices } from '../drafts';
   import HistoryDetails from './HistoryDetails.svelte';
   import HistoryState from './HistoryState.svelte';
   import {
@@ -132,6 +134,7 @@
     detailRef = ref;
     detail = null;
     detailProblem = null;
+    actionProblem = null;
     detailLoading = true;
     if (updateRoute) {
       loadedRoute = historyKey(ref);
@@ -186,23 +189,7 @@
       if (result.items.length) {
         const completed = new Set(result.items.map(historyKey));
         selected = new Set([...selected].filter((key) => !completed.has(key)));
-        const places = new Map<string, string[]>();
-        for (const item of result.items) {
-          const place = storedSource(item.source);
-          places.set(place, [...places.get(place) ?? [], item.name || item.step]);
-        }
-        for (const [source, names] of places) {
-          const label = sourceLabel(source, sources);
-          notify({
-            tone: 'success',
-            text: `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} waiting${sources.length || source ? ` in ${label}` : ''}.`,
-            key: `history-put-back:${source}`,
-            link: {
-              href: sources.length || source ? `#prompts/waiting${source ? `/${encodeURIComponent(source)}` : ''}` : '#prompts',
-              label: places.size > 1 ? `Open ${label}` : 'Open waiting prompts'
-            }
-          });
-        }
+        draftNotices(result.items, sources).forEach(notify);
       }
       if (result.failed) {
         retryRefs = refs.slice(result.failed.index);
@@ -230,6 +217,24 @@
   });
 </script>
 
+<!-- Shown where the person is: in the open details, otherwise on the page. -->
+{#snippet putBackProblem()}
+  {#if actionProblem}
+    <div class="mt-3 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">
+      <p>{actionProblem.message}</p>
+      {#if historyNeedsName(actionProblem.code)}
+        <div class="mt-3 flex flex-wrap items-end gap-2">
+          <label class="field min-w-48 flex-1"><span class="label">Another name</span><input class="input mt-1 font-mono" bind:value={rename} placeholder="prompt-2.md" /></label>
+          <Button label="Try this name" disabled={!rename || busy} onclick={() => putBack(retryRefs, 'fail', retryUsesInbox)} />
+          {#if actionProblem.code === 'name_taken'}<Button label="Use a free name" disabled={busy} onclick={() => putBack(retryRefs, 'rename', retryUsesInbox)} />{/if}
+        </div>
+      {:else if inboxHelps}
+        <Button label={retryRefs.length > 1 ? 'Put them in the inbox instead' : 'Put it in the inbox instead'} disabled={busy} onclick={retryInInbox} />
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 <section class="min-w-0" aria-busy={loading} aria-label="Prompt history">
   <form class="flex flex-wrap items-center gap-2" role="search" on:submit|preventDefault={applySearch}>
     <label class="relative min-w-[min(100%,260px)] flex-1 tab:max-w-[420px]">
@@ -255,27 +260,14 @@
   {/if}
 
   {#if retentionIssue}<p class="mt-3 rounded-ctl border border-warn/30 bg-warn/10 p-3 text-warn" role="alert">Prompt retention is paused: {retentionIssue}</p>{/if}
-  {#if actionProblem}
-    <div class="mt-3 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">
-      <p>{actionProblem.message}</p>
-      {#if historyNeedsName(actionProblem.code)}
-        <div class="mt-3 flex flex-wrap items-end gap-2">
-          <label class="field min-w-48 flex-1"><span class="label">Another name</span><input class="input mt-1 font-mono" bind:value={rename} placeholder="1b-prompt.md" /></label>
-          <Button label="Try this name" disabled={!rename || busy} onclick={() => putBack(retryRefs, 'fail', retryUsesInbox)} />
-          {#if actionProblem.code === 'name_taken' || actionProblem.code === 'position_taken'}<Button label="Add as a new chain" disabled={busy} onclick={() => putBack(retryRefs, 'rename', retryUsesInbox)} />{/if}
-        </div>
-      {:else if inboxHelps}
-        <Button label={retryRefs.length > 1 ? 'Put them in the inbox instead' : 'Put it in the inbox instead'} disabled={busy} onclick={retryInInbox} />
-      {/if}
-    </div>
-  {/if}
+  {#if !detail}{@render putBackProblem()}{/if}
 
   {#if loading}
     <p class="py-12 text-center text-muted" role="status">Loading prompt history…</p>
   {:else if listError && !items.length}
     <div class="mt-3 rounded-ctl border border-bad/30 bg-bad/10 p-3" role="alert"><p class="text-bad">{listError}</p><Button label="Try again" variant="quiet" onclick={() => load(true)} /></div>
   {:else if !items.length && !listError}
-    <Empty title={query || status ? 'No matching prompts' : 'No prompt history yet'} description={query || status ? 'Try another search or filter.' : keepDays === 0 ? 'Prompts appear here after a run takes them, for as long as you keep them.' : `Prompts appear here after a run takes them, for ${keepDays} days (Settings › History).`} />
+    <Empty title={query || status ? 'No matching prompts' : 'No prompt history yet'} description={query || status ? 'Try another search or filter.' : keepDays === 0 ? 'Prompts appear here after a run takes them, for as long as you keep them.' : `Prompts appear here after a run takes them, for ${plural(keepDays, 'day')} (Settings › History).`} />
   {:else}
     <div class="mt-4 max-w-full overflow-x-auto">
       <table class="tbl" aria-label="Prompt history">
@@ -302,7 +294,7 @@
   <div class="float fixed inset-x-4 bottom-20 z-30 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-2 p-2.5 tab:bottom-4 tab:left-auto tab:right-6" role="region" aria-label="Selected prompt actions">
     <span class="px-1 text-[12px] text-muted">{selected.size} selected</span>
     <Button label="Run again" variant="primary" disabled={busy || selectedRuns.size !== 1} onclick={() => schedule(selectedEntries)}><Icon name="play" /></Button>
-    <Button label="Put back as a waiting file" disabled={busy} onclick={() => putBack(selectedEntries)}><Icon name="copy" /></Button>
+    <Button label="Put back as a draft" disabled={busy} onclick={() => putBack(selectedEntries)}><Icon name="copy" /></Button>
     <button class="btn-icon" type="button" aria-label="Clear selection" on:click={() => selected = new Set()}><Icon name="x" /></button>
     {#if selectedRuns.size > 1}<p class="basis-full px-1 text-[11px] text-warn">Choose prompts from one run to run them again.</p>{/if}
   </div>
@@ -311,4 +303,4 @@
 <HistoryDetails
   ref={detailRef} {detail} {sources} problem={detailProblem} loading={detailLoading} {busy}
   onclose={closeDetails} onschedule={(ref, content) => schedule([ref], content)} onputback={(ref) => putBack([ref])}
-/>
+>{@render putBackProblem()}</HistoryDetails>

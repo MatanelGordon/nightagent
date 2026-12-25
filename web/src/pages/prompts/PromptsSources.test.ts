@@ -15,7 +15,7 @@ function source(id: string, name: string, more: Record<string, unknown> = {}, st
   return {
     id, kind: 'folder', name, enabled: true, priority: 50, schedule_by_name: false, snapshot: 'move', read_only: false, timeout: '30s',
     fields: { path: `/mnt/${id}`, inbox: 'inbox', outputs: 'outputs' }, builtin: id === 'default', environment: {},
-    status: { health: 'ok', publishing: 0, copies_waiting: 0, last_read_at: ago(3), listed_at: ago(3), ...status }, ...more
+    status: { health: 'ok', publishing: 0, copies_waiting: 0, last_read_at: ago(3), listed_at: ago(0.5), ...status }, ...more
   };
 }
 const share = source('default', 'Inbox', {}, { waiting: 1 });
@@ -63,6 +63,12 @@ function calls(method: string, path: RegExp | string) {
 }
 const picker = () => screen.getByRole('group', { name: 'Source' });
 const pick = (name: RegExp) => within(picker()).getByRole('button', { name });
+// It waits for the status: without a next run there is nothing to schedule the files for.
+async function scheduleAll(user: ReturnType<typeof userEvent.setup>) {
+  const button = await screen.findByRole('button', { name: 'Schedule all by name' });
+  await waitFor(() => expect(button).toBeEnabled());
+  await user.click(button);
+}
 function show(params: Record<string, string> = {}, poll = false) { return render(PromptsPage, { props: { params, poll } }); }
 
 beforeEach(() => {
@@ -94,7 +100,7 @@ describe('Waiting with several sources', () => {
     expect(location.hash).toBe('#prompts/waiting/lab');
     expect(pick(/Lab/)).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('/mnt/lab/inbox')).toBeVisible();
-    expect(screen.getByText(/listed 3 minutes ago/)).toBeVisible();
+    expect(screen.getByText(/listed 3\d seconds ago/)).toBeVisible();
 
     expect(calls('GET', '/api/queue/waiting?source=lab')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
@@ -231,7 +237,7 @@ describe('Waiting with several sources', () => {
     sources = [share, { ...lab, schedule_by_name: true }, vault];
     handlers = [(url) => url.pathname === '/api/queue/import' ? { body: { entries: [entry('1a-lab', { source: 'lab' })], queue: { revision, chains: [], entries: [], by_name: { source: 'lab', waiting: 1 }, issue: null } } } : undefined];
     show({ tab: 'waiting', source: 'lab' });
-    await user.click(await screen.findByRole('button', { name: 'Schedule all by name' }));
+    await scheduleAll(user);
     expect(await screen.findByText('1 file scheduled by name.')).toBeVisible();
     expect(JSON.parse(String(calls('POST', '/api/queue/import')[0][1]?.body))).toEqual({ source: 'lab' });
     await user.click(pick(/Vault/));
@@ -245,12 +251,12 @@ describe('Waiting with several sources', () => {
     let reply: Reply = { status: 409, body: { error: 'The queue is full.', code: 'queue_full' } };
     handlers = [(url) => url.pathname === '/api/queue/import' ? reply : undefined];
     show({ tab: 'waiting', source: 'lab' });
-    await user.click(await screen.findByRole('button', { name: 'Schedule all by name' }));
+    await scheduleAll(user);
     expect(await screen.findByRole('alert')).toHaveTextContent('The queue is full.');
     expect(screen.queryByText(/scheduled by name\./)).toBeNull();
     expect(screen.queryByText(/Lab cannot be/)).toBeNull();
     reply = { body: { entries: [], queue: {} } };
-    await user.click(screen.getByRole('button', { name: 'Schedule all by name' }));
+    await scheduleAll(user);
     expect(await screen.findByText('No file was scheduled: none here has a name such as 1a-plan.md that is not queued yet.')).toBeVisible();
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -426,10 +432,11 @@ describe('Scheduling from any source', () => {
     await screen.findByRole('button', { name: 'Edit 1a-lab.md' });
     await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
-    await user.click(screen.getByRole('radio', { name: /Keep it waiting/ }));
-    expect(screen.getByText(/Saves it in the Inbox/)).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Keep it waiting' }));
+    await user.click(screen.getByRole('radio', { name: 'Keep it as a draft' }));
+    expect(screen.getByText(/Nothing runs it until you choose when\./)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Keep as a draft' }));
     await waitFor(() => expect(calls('PUT', '/api/prompts/dropped.md')).toHaveLength(1));
+    expect(JSON.parse(String(calls('PUT', '/api/prompts/dropped.md')[0][1]?.body))).toMatchObject({ draft: true });
     expect(calls('PUT', /\/api\/sources\//)).toHaveLength(0);
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
     expect(location.hash).toBe('#prompts/waiting');
@@ -449,8 +456,8 @@ describe('Scheduling from any source', () => {
     }];
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
     expect(await screen.findByText('From Lab')).toBeVisible();
-    await user.click(screen.getByRole('radio', { name: /Keep it waiting/ }));
-    await user.click(screen.getByRole('button', { name: 'Keep it waiting' }));
+    await user.click(screen.getByRole('radio', { name: 'Keep it as a draft' }));
+    await user.click(screen.getByRole('button', { name: 'Keep as a draft' }));
     await waitFor(() => expect(refused).toBe(true));
     await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
@@ -497,8 +504,8 @@ describe('Put back with only the share left', () => {
         : { body: { items: [{ run: 'r1', step: '1a-old.md', name: '1a-old.md', source: '' }], failed: null } };
     }];
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
-    await user.click(await screen.findByRole('radio', { name: /Keep it waiting/ }));
-    await user.click(screen.getByRole('button', { name: 'Keep it waiting' }));
+    await user.click(await screen.findByRole('radio', { name: 'Keep it as a draft' }));
+    await user.click(screen.getByRole('button', { name: 'Keep as a draft' }));
     await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
   });

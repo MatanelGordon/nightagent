@@ -3,9 +3,13 @@
   import { requestJSON } from '../../lib/api';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { readStatus } from '../../lib/page-reads';
-  import { navigateHash, parseHash, settingsAddress, settingsLocation, type ModelsView } from '../../lib/router';
+  import { parseHash, settingsAddress, settingsLocation, type ModelsView } from '../../lib/router';
   import type { StartState } from '../../lib/runs';
+  import { openRun } from '../../lib/runs/open';
   import RunNow from '../../lib/runs/RunNow.svelte';
+  import NoWeekdayLeft from './NoWeekdayLeft.svelte';
+  import SettingsConflict from './SettingsConflict.svelte';
+  import { clone, same, saveSettings, valueIn, withValues, type SaveQuestion } from './settings-save';
   import Button from '../../lib/ui/Button.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
@@ -15,7 +19,7 @@
   import SettingFieldLabel from './SettingFieldLabel.svelte';
 
   type Preset = { name: string; command: string[]; resume_command: string[]; resume_args: string[]; unattended?: string };
-  type SettingsResponse = { values: SettingsValues; environment: Record<string, string>; harness_presets: Preset[]; restart_required?: boolean };
+  type SettingsResponse = { values: SettingsValues; environment: Record<string, string>; harness_presets: Preset[]; restart_required?: boolean; etag: string };
   export let title = 'Settings';
   const pageActive = resolveLoadsOnDestroy();
   let data: SettingsResponse | null = null;
@@ -32,6 +36,7 @@
   let fieldError: { key: string; text: string } | null = null;
   let changed = new Set<string>();
   let saving = false;
+  let question: SaveQuestion<SettingsResponse> | null = null;
   let message = '';
   let testMessage = '';
   let restartRequired = false;
@@ -40,9 +45,7 @@
   $: current = sections.find((item) => item.id === section) ?? sections[0];
   $: if (section === 'schedule') void loadStart();
 
-  function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)); }
-  // The template passes draft itself, so a legacy-mode {@const} recomputes when draft changes.
-  function valueIn(values: SettingsValues, key: string) { const [group, name] = key.split('.'); return values[group]?.[name]; }
+  // The template calls valueIn with draft itself, so a legacy-mode {@const} recomputes when draft changes.
   function valueFor(key: string) { return valueIn(draft, key); }
   function setValue(key: string, value: unknown) {
     const [group, name] = key.split('.');
@@ -97,16 +100,21 @@
     } catch (reason) { fieldError = { key, text: `${labelFor(key)} ${reason instanceof Error ? reason.message : String(reason)}` }; }
   }
 
+  // take shows the settings of an answer, with what the form says about keys on top.
+  function take(next: SettingsResponse, keys: string[] = []) {
+    data = next;
+    saved = next.values;
+    draft = withValues(saved, draft, keys);
+    changed = new Set(keys.filter((key) => !same(valueIn(draft, key), valueIn(saved, key))));
+    restartRequired = !!next.restart_required;
+  }
+
   async function load() {
     loading = true;
     try {
       const next = await requestJSON<SettingsResponse>('settings');
       if (!pageActive()) return;
-      data = next;
-      draft = clone(data.values);
-      saved = clone(data.values);
-      changed = new Set();
-      restartRequired = !!data.restart_required;
+      take(next);
       error = '';
       fieldError = null;
     } catch (reason) { if (pageActive()) error = reason instanceof Error ? reason.message : String(reason); }
@@ -123,41 +131,25 @@
     start = next;
   }
 
+  // Everything that saves goes through here, also when it goes on after a question.
   async function save() {
+    if (!data) return;
     saving = true;
+    question = null;
     fieldError = null;
     const submitted = clone(draft);
-    const submittedChanged = new Set(changed);
-    const submittedKeys = new Set<string>();
-    const body: SettingsValues = {};
-    for (const key of changed) {
-      if (data?.environment[key] || key === 'recurring.scripts_enabled') continue;
-      const [group, name] = key.split('.');
-      (body[group] ||= {})[name] = draft[group][name];
-      submittedKeys.add(key);
-    }
+    const keys = [...changed].filter((key) => !data?.environment[key] && key !== 'recurring.scripts_enabled');
     try {
-      const result = await requestJSON<SettingsResponse>('settings', { method: 'PUT', body });
+      const answer = await saveSettings(withValues({}, submitted, keys), data);
+      if (!('saved' in answer)) {
+        if (!pageActive()) throw new Error('Saving them needs an answer on the Settings page.');
+        ask(answer);
+        return;
+      }
       resolve('action:settings-save');
       if (!pageActive()) return;
-      const live = clone(draft);
-      const nextSaved = clone(result.values);
-      const nextDraft = clone(result.values);
-      const nextChanged = new Set<string>();
-      for (const [group, values] of Object.entries(live)) {
-        for (const [name, value] of Object.entries(values)) {
-          const key = `${group}.${name}`;
-          const changedDuringSave = JSON.stringify(value) !== JSON.stringify(valueIn(submitted, key));
-          const skippedAtSubmit = submittedChanged.has(key) && !submittedKeys.has(key);
-          if (!(changedDuringSave || skippedAtSubmit) || JSON.stringify(value) === JSON.stringify(valueIn(nextSaved, key))) continue;
-          (nextDraft[group] ||= {})[name] = value;
-          nextChanged.add(key);
-        }
-      }
-      saved = nextSaved;
-      draft = nextDraft;
-      changed = nextChanged;
-      restartRequired = !!result.restart_required;
+      // What was changed during the save, or could not be sent, stays in the form.
+      take(answer.saved, [...new Set([...keys, ...changed])].filter((key) => !keys.includes(key) || !same(valueIn(draft, key), valueIn(submitted, key))));
       message = 'Settings saved.';
       await loadStart();
     } catch (reason) {
@@ -175,6 +167,22 @@
         document.querySelector<HTMLElement>(`[data-key="${named}"]`)?.focus();
       } else notify({ tone: 'error', text: 'The settings were not saved. Try again.', detail: problem, key: 'action:settings-save' });
     } finally { if (pageActive()) saving = false; }
+  }
+
+  function ask(next: SaveQuestion<SettingsResponse>) {
+    question = next;
+    if (!('waiting' in next)) return;
+    startAnswered = ++startReads;
+    start = next.waiting.start;
+    show('schedule');
+  }
+  function keepSchedule() { question = null; setValue('schedule.days', valueIn(saved, 'schedule.days')); }
+  // settle puts what is kept of the form on top of the latest settings and goes on with the save.
+  function settle(latest: SettingsResponse, kept: string[]) {
+    question = null;
+    take(latest, kept);
+    if (changed.size) void save();
+    else message = 'The form shows the latest settings. Nothing was saved.';
   }
 
   function discard() { draft = clone(saved); changed = new Set(); fieldError = null; message = 'Changes discarded.'; }
@@ -295,7 +303,7 @@
                 {#if data.environment[key]}<p class="help mt-1">Set by <span class="font-mono">{data.environment[key]}</span></p>{/if}
               </div>
             {/each}</div>
-            {#if section === 'schedule'}<div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5"><p class="text-[13px] text-muted">Starts every scheduled prompt now instead of waiting for the next nightly run. Unsaved changes here don’t apply.</p><div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={(run) => navigateHash(`#run/${encodeURIComponent(run.id)}`)} /></div></div>{/if}
+            {#if section === 'schedule'}<div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5"><p class="text-[13px] text-muted">Starts every scheduled prompt now instead of waiting for the next nightly run. Unsaved changes here don’t apply.</p><div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={openRun} /></div></div>{/if}
             {#if section === 'harness'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('harness')}>Test harness</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
             </div>
           {/if}
@@ -306,5 +314,7 @@
     </div>
     {#if changed.size}<div class="float fixed inset-x-4 bottom-[calc(72px+env(safe-area-inset-bottom))] z-20 flex items-center gap-2 px-2 py-2 pl-4 tab:bottom-6 tab:left-[304px] tab:right-6 tab:max-w-[600px] desk:left-[520px]" role="region" aria-label="Unsaved changes"><p class="min-w-0 flex-1 truncate"><span class="inline-flex items-center gap-2 font-medium"><i class="dot bg-accent"></i>{changed.size} {changed.size === 1 ? 'change' : 'changes'}</span></p><button type="button" class="btn-quiet" on:click={discard}>Discard</button><button type="button" class="btn-primary" disabled={saving} on:click={save}>Save</button></div>{/if}
     {#if leaveOpen}<div class="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-settings-title"><h2 id="leave-settings-title" class="font-semibold">Discard unsaved settings?</h2><p class="mt-2 text-muted">Changes across the settings sections have not been saved.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={() => leaveOpen = false}>Keep editing</button><button type="button" class="btn-primary" on:click={leave}>Discard and leave</button></div></div></div>{/if}
+    {#if question && 'waiting' in question}<NoWeekdayLeft queue={question.waiting.queue} {start} onclose={() => question = null} onkeep={keepSchedule} onsave={save} />
+    {:else if question}{@const { latest, changes } = question.conflict}<SettingsConflict {changes} onclose={() => question = null} onlatest={() => settle(latest, [...changed].filter((key) => !changes.some((change) => change.key === key)))} onmine={() => settle(latest, [...changed])} />{/if}
   {/if}
 </section>

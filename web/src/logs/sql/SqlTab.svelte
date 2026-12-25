@@ -6,6 +6,7 @@
 
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
+  import { plural } from '../../lib/format';
   import type { QueryResult } from '../engine';
   import { DEFAULT_SQL, recentQueries, rememberQuery, SQL_EXAMPLES } from './examples';
   import type { Monaco, MonacoEditor, MonacoLoader, SqlTabProps } from './contracts';
@@ -233,7 +234,7 @@
       <button type="button" class="btn" data-log="sql-stop" disabled={!owner} on:click={stop}>Stop</button>
       <SqlMenu name="examples" label="Examples" items={SQL_EXAMPLES.map(example => ({ label: example.title, detail: example.sql.split('\n')[0], value: example.sql }))} onselect={(sql) => { setSQL(sql); void run(sql); }} />
       <SqlMenu name="recent" label="Recent" items={recent.map(recentItem)} empty="No queries yet. The last 20 that ran are kept in this browser." onselect={(sql) => { setSQL(sql); void run(sql); }} />
-      <span class="ml-auto hidden pr-2 text-[12px] text-faint tab:inline">Read only · over the {loadedRows.toLocaleString('en-US')} loaded rows</span>
+      <span class="ml-auto hidden pr-2 text-[12px] text-faint tab:inline">Read only · over the {plural(loadedRows, 'loaded row')}</span>
     </div>
     <label class="sr-only" for="logs-sql-text">SQL query</label>
     <textarea bind:this={plain} bind:value id="logs-sql-text" class="logs-sql-plain min-h-[170px] w-full resize-y bg-ink-950 px-3 py-2 font-mono text-[13px] leading-relaxed text-fg focus:outline-none" class:hidden={editorKind === 'monaco'} rows="7" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>

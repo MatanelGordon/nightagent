@@ -233,7 +233,9 @@ func (e *engine) statusView(r *http.Request) (any, error) {
 		}
 	}
 	view := map[string]any{"runs": runs, "timezone": s.str("schedule", "timezone"), "pattern": s.str("chains", "pattern"), "healthy": e.fault == nil, "schedule": s.values["schedule"], "recurring": e.recurringOverview(now), "queue": queue, "start": e.startView()}
-	if next := s.next(now); !next.IsZero() {
+	nightly, next := e.nightlyView(now)
+	view["nightly"] = nightly
+	if nightly.OK {
 		view["next"] = next
 	}
 	return view, nil

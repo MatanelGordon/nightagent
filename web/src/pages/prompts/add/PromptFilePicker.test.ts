@@ -45,11 +45,13 @@ describe('PromptFilePicker', () => {
   it('shows the device choice supplied by Add a prompt', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ source: '', by_name: false, items: [] })));
 
-    render(PromptFilePicker, { props: {
+    const view = render(PromptFilePicker, { props: {
       sources, device: { name: 'queued-drop.md', bytes: 25, title: 'Arrived from Queue' }
     } });
 
     expect(screen.getByText('25 bytes · Arrived from Queue')).toBeVisible();
+    await view.rerender({ device: { name: 'tiny.md', bytes: 1, title: 'Tiny' } });
+    expect(screen.getByText('1 byte · Tiny')).toBeVisible();
   });
 
   it('takes a dropped device file even while shared files are shown', async () => {
