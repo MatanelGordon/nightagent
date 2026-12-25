@@ -93,7 +93,7 @@ func (b *mcpBridge) push(ctx context.Context) {
 			return
 		}
 		if !told { // Once for each time it breaks.
-			fmt.Fprintln(b.log, "nightagent mcp: events are not followed:", err)
+			_, _ = fmt.Fprintln(b.log, "nightagent mcp: events are not followed:", err)
 			told = true
 		}
 		select {

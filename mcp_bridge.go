@@ -56,7 +56,7 @@ func runMCPBridge(ctx context.Context, args []string, in io.Reader, out, log io.
 	channel := flags.Bool("channel", false, "also push events into the running Claude Code session (research preview)")
 	names := flags.String("events", "step_finished,run_finished,start_failed", "events to push with --channel")
 	flags.Usage = func() {
-		fmt.Fprintln(log, bridgeUsage)
+		_, _ = fmt.Fprintln(log, bridgeUsage)
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -83,7 +83,7 @@ func runMCPBridge(ctx context.Context, args []string, in io.Reader, out, log io.
 		return err
 	}
 	if target.Scheme == "http" && !loopbackHost(target.Hostname()) {
-		fmt.Fprintln(log, "nightagent mcp: the address is plain http, so everyone on the way can read the token. Use https or a private network such as a VPN.")
+		_, _ = fmt.Fprintln(log, "nightagent mcp: the address is plain http, so everyone on the way can read the token. Use https or a private network such as a VPN.")
 	}
 	return b.serve(ctx, in)
 }
@@ -356,7 +356,7 @@ func (b *mcpBridge) say(message []byte) {
 	b.write.Lock()
 	defer b.write.Unlock()
 	if _, err := b.out.Write(append(message, '\n')); err != nil {
-		fmt.Fprintln(b.log, "nightagent mcp: the client does not read any more:", err)
+		_, _ = fmt.Fprintln(b.log, "nightagent mcp: the client does not read any more:", err)
 	}
 }
 
