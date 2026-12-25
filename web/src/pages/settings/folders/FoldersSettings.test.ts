@@ -60,7 +60,7 @@ describe('Settings › Folders & history', () => {
     expect(await screen.findByText('Now: 42 prompts from 12 runs, 1.3 MB.')).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'History' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'What Save does' })).toBeNull();
-    expect(document.querySelectorAll('[data-key]')).toHaveLength(14);
+    expect(document.querySelectorAll('[data-key]')).toHaveLength(13);
   });
 
   it('checks a new name, says what Save does and saves only that key', async () => {

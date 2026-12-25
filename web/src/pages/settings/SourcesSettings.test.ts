@@ -21,7 +21,7 @@ const kinds = [
 ] satisfies SourceList['kinds'];
 
 const share = {
-  id: 'default', kind: 'folder', name: 'Share', enabled: true, priority: 50,
+  id: 'default', kind: 'folder', name: 'Inbox', enabled: true, priority: 50,
   schedule_by_name: false, snapshot: '', read_only: false, timeout: '30s', builtin: true,
   fields: { path: 'share', inbox: 'inbox', outputs: '' }, environment: {},
   status: { health: 'ok', last_read_at: '2026-12-24T11:59:50Z', last_read_ms: 2, publishing: 0, copies_waiting: 0, waiting: 2 }
@@ -76,16 +76,16 @@ describe('SourcesSettings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('offline');
     vi.mocked(fetch).mockResolvedValueOnce(json({ ...list(), items: [share] }));
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('Prompts come from the share only')).toBeVisible();
+    expect(await screen.findByText('Prompts come from the inbox only')).toBeVisible();
     expect(screen.getByText(/kept across restarts and reinstalls/i)).toBeVisible();
     view.unmount();
   });
 
-  it('renders Share first, source state, reading age, waiting copies, switches and arrow-only order', async () => {
+  it('renders Inbox first, source state, reading age, waiting copies, switches and arrow-only order', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(SourcesSettings);
     const rows = await screen.findAllByRole('listitem');
-    expect(rows[0]).toHaveTextContent('Share');
+    expect(rows[0]).toHaveTextContent('Inbox');
     expect(rows[1]).toHaveTextContent(/Slow.*1 min ago.*3 waiting.*2 answers to copy/i);
     expect(within(rows[0]).queryByRole('button', { name: /move/i })).not.toBeInTheDocument();
     expect(within(rows[1]).getByRole('button', { name: 'Move Team share up' })).toBeDisabled();

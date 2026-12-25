@@ -256,7 +256,7 @@ async function checkBase(browser, temp, port, basePath) {
       );
 
       await page.goto(address + '#settings');
-      await page.getByRole('tab', {name: 'Folders & history', exact: true}).click();
+      await page.getByRole('tab', {name: 'Schedule', exact: true}).click();
       const byName = page.getByRole('switch', {name: 'Schedule new inbox files by their names'});
       const before = await byName.getAttribute('aria-checked');
       await byName.click();

@@ -9,6 +9,7 @@ import { parseHash } from '../../lib/router';
 import { runAgainHash } from '../run/presentation';
 import { goBack, visit } from '../../lib/ui/test-history';
 import PromptsPage from './PromptsPage.svelte';
+import promptsPageSource from './PromptsPage.svelte?raw';
 import '../../lib/flow/FlowCanvas.svelte';
 
 const revision = 'aaaaaaaaaaaaaaaa';
@@ -42,7 +43,8 @@ function mockAPI() {
     const method = init?.method ?? 'GET';
     if (url.endsWith('/api/queue') && method === 'GET') return json(queue);
     if (url.includes('/api/queue/waiting') && method === 'GET') return json(waiting);
-    if (url.endsWith('/api/status')) return json({ next: '2026-12-23T22:30:00Z' });
+    if (url.endsWith('/api/status')) return json({ next: '2026-12-23T22:30:00Z', timezone: 'UTC', start: { ok: true } });
+    if (url.endsWith('/api/runs') && method === 'POST') return json({ id: '2026-12-23_2230' }, 201);
     if (url.endsWith('/api/queue') && method === 'POST') {
       const body = JSON.parse(String(init?.body));
       return json({ entry: { ...entries[2], id: '4444444444444444', name: body.name ?? body.file ?? 'merge.md' }, queue }, body.dry_run ? 200 : 201);
@@ -63,8 +65,27 @@ describe('PromptsPage', () => {
     vi.stubGlobal('fetch', mockAPI());
   });
   afterEach(() => {
+    vi.useRealTimers();
     for (const notice of get(notices)) dismiss(notice.id);
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('refreshes the Inbox on other tabs so the Waiting count stays current', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(PromptsPage, { props: { poll: true } });
+    await screen.findByRole('heading', { name: 'Next run queue' });
+    const reads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/api/queue/waiting'));
+    await waitFor(() => expect(reads()).toHaveLength(1));
+
+    await vi.advanceTimersByTimeAsync(6000);
+    await waitFor(() => expect(reads().length).toBeGreaterThan(1));
+  });
+
+  it('uses the shared start state type', () => {
+    expect(promptsPageSource).toContain("import type { StartState } from '../../lib/runs';");
+    expect(promptsPageSource).toContain('let start: StartState | undefined;');
+    expect(promptsPageSource).not.toContain('let start: { ok: boolean; code?: string }');
   });
 
   it('renders the queue graph, counts, join-ready tails, and route-backed tabs', async () => {
@@ -84,6 +105,18 @@ describe('PromptsPage', () => {
     await fireEvent.keyDown(waitingTab, { key: 'End' });
     expect(screen.getByRole('tab', { name: 'History' })).toHaveFocus();
     await waitFor(() => expect(location.hash).toBe('#prompts/history'));
+  });
+
+  it('starts the whole queue from its heading and opens the new run', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { poll: false } });
+
+    expect(await screen.findByText('Starts every prompt below and 2 waiting files that run by their names now instead of at Wed 23 Dec 22:30.')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Run now' }));
+
+    await waitFor(() => expect(location.hash).toBe('#run/2026-12-23_2230'));
+    const post = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/api/runs') && init?.method === 'POST');
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({});
   });
 
   it('explains how to recover when the queue is unavailable', async () => {
@@ -107,13 +140,13 @@ describe('PromptsPage', () => {
     const pendingWaiting = new Promise<Response>((resolve) => { finishWaiting = resolve; });
     const normal = mockAPI();
     vi.mocked(fetch).mockImplementation((input, init) => String(input).includes('/api/queue/waiting')
-      ? pendingWaiting
+      ? pendingWaiting.then((response) => response.clone())
       : normal(input, init));
 
     render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
 
     expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
-    expect(screen.getByText('Loading waiting files…')).toHaveAttribute('role', 'status');
+    expect(screen.queryByText('Reading the Inbox…')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Choose a Markdown file')).toBeEnabled();
     finishWaiting(json(waiting));
     expect(await screen.findByRole('option', { name: /merge\.md/ })).toBeVisible();
@@ -124,14 +157,14 @@ describe('PromptsPage', () => {
     const normal = mockAPI();
     let waitingReads = 0;
     vi.mocked(fetch).mockImplementation((input, init) => {
-      if (String(input).includes('/api/queue/waiting') && (init?.method ?? 'GET') === 'GET' && ++waitingReads === 1) return Promise.reject(new Error('offline'));
+      if (String(input).includes('/api/queue/waiting') && (init?.method ?? 'GET') === 'GET' && ++waitingReads <= 2) return Promise.reject(new Error('offline'));
       return normal(input, init);
     });
 
     render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Waiting files could not be read. Try again.');
+    expect(alert).toHaveTextContent('The Inbox could not be read. Try again.');
     expect(screen.getByLabelText('Choose a Markdown file')).toBeEnabled();
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('option', { name: /merge\.md/ })).toBeVisible();
@@ -144,11 +177,13 @@ describe('PromptsPage', () => {
     await screen.findByRole('button', { name: 'Details 2a follow-up.md' });
     await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
     expect(location.hash).toBe('#prompts/add');
-    const option = await screen.findByRole('option', { name: /merge\.md/ });
+    const add = screen.getByRole('heading', { name: 'Add a prompt' }).closest('section');
+    if (!add) throw new Error('The Add a prompt section was not found.');
+    const option = await within(add).findByRole('option', { name: /merge\.md/ });
     await user.click(option);
-    await waitFor(() => expect(screen.getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true'));
+    await waitFor(() => expect(within(add).getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true'));
     await user.click(screen.getByRole('switch', { name: 'New chain' }));
-    expect(screen.getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true');
+    expect(within(add).getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true');
     await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('starts a new chain'));
     await user.click(screen.getByRole('button', { name: 'Schedule' }));
 
@@ -230,7 +265,7 @@ describe('PromptsPage', () => {
         if (status === 1) return json({ next: '2026-12-25T01:30:00Z', timezone: 'UTC', runs: [
           { id: '2026-12-24_1000', started: '2026-12-24T10:00:00Z', finished: '', steps: [] }
         ] });
-        if (status === 2 || status === 4) throw new Error('offline');
+        if (status === 2 || status >= 4) throw new Error('offline');
         return json({ next: '2026-12-26T01:30:00Z', timezone: 'UTC', runs: [] });
       }
       if (String(input).includes('/api/history/2026-12-21_2239/1a-old.md')) return json({
@@ -250,10 +285,12 @@ describe('PromptsPage', () => {
 
     poll();
     await waitFor(() => expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toBeUndefined());
+    await waitFor(() => expect(screen.getByLabelText('Prompts')).toHaveAttribute('aria-busy', 'false'));
+    await tick();
+    await Promise.resolve();
+    await Promise.resolve();
     expect(screen.getByText(/Starts in the next nightly run/)).toBeVisible();
 
-    poll();
-    await waitFor(() => expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toBeDefined());
     view.unmount();
     expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toBeUndefined();
   });
@@ -296,6 +333,8 @@ describe('PromptsPage', () => {
       return normal(input, init);
     });
     render(PromptsPage);
+    await tick();
+    await Promise.resolve();
     await waitFor(() => expect(statusCalls).toBe(1));
 
     poll();

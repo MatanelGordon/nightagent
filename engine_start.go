@@ -24,12 +24,15 @@ func (e *engine) slotOwner() *run {
 	return nil
 }
 
+// startedDirectly says which triggers make a run without taking the inbox.
+func startedDirectly(trigger string) bool { return trigger == "rerun" || trigger == "immediate" }
+
 // unfinishedInbox returns the inbox run that is active or waiting for the slot.
-// A run of a schedule is not one, and neither is a run that History started
-// again: the nightly snapshot waits behind those.
+// A run of a schedule is not one, and neither is a run started directly: the
+// nightly snapshot waits behind those.
 func (e *engine) unfinishedInbox() *run {
 	for _, r := range e.runs {
-		if r.Finished.IsZero() && r.Origin == nil && r.Trigger != "rerun" {
+		if r.Finished.IsZero() && r.Origin == nil && !startedDirectly(r.Trigger) {
 			return r
 		}
 	}
@@ -53,7 +56,7 @@ func (e *startError) Unwrap() error { return e.Err }
 // trigger starts the inbox, by the schedule or by hand. It is the one way to do
 // it: the nightly start, POST runs and run-now call it. Any unfinished run
 // blocks a manual start. The nightly snapshot waits behind a recurring run and
-// behind a rerun.
+// behind a directly started run.
 func (e *engine) trigger(by string, now time.Time) (*run, error) {
 	r, err := e.triggerOnce(by, now, false)
 	if err != nil {
@@ -418,7 +421,7 @@ func (e *engine) newRunID(now time.Time) (string, error) {
 
 // createRun archives the prompts and commits run.json, which is the moment the
 // run exists. audit holds extra private files to keep beside run.json. by is
-// what started it: schedule, manual, recurring or rerun.
+// what started it: schedule, manual, recurring, immediate or rerun.
 func (e *engine) createRun(now time.Time, items []prompt, source *origin, audit map[string][]byte, by string) (*run, error) {
 	return e.createRunWithToken(now, items, source, audit, by, "")
 }

@@ -18,7 +18,7 @@ function source(id: string, name: string, more: Record<string, unknown> = {}, st
     status: { health: 'ok', publishing: 0, copies_waiting: 0, last_read_at: ago(3), listed_at: ago(3), ...status }, ...more
   };
 }
-const share = source('default', 'Share', {}, { waiting: 1 });
+const share = source('default', 'Inbox', {}, { waiting: 1 });
 const lab = source('lab', 'Lab', {}, { waiting: 2 });
 const vault = source('vault', 'Vault', { read_only: true }, { waiting: 1 });
 const broken = source('broken', 'Broken', {}, { health: 'down', waiting: 4, last_error: 'connection refused' });
@@ -284,7 +284,7 @@ describe('Waiting with several sources', () => {
     await user.type(await screen.findByRole('textbox', { name: 'Prompt text' }), ' more');
     sources = [{ ...share, enabled: false }, lab];
     await vi.advanceTimersByTimeAsync(13_000);
-    expect(await screen.findByText('Share is switched off')).toBeVisible();
+    expect(await screen.findByText('Inbox is switched off')).toBeVisible();
     expect(screen.getAllByRole('status').map((line) => line.textContent)).toContain('share.md is still open below, with your changes.');
     expect(screen.getByRole('textbox', { name: 'Prompt text' })).toHaveValue('# Text more');
     await user.click(pick(/Lab/));
@@ -292,7 +292,7 @@ describe('Waiting with several sources', () => {
     await user.click(screen.getByRole('button', { name: 'Keep editing' }));
     sources = [share, lab];
     await vi.advanceTimersByTimeAsync(13_000);
-    expect(screen.queryByText('Share is switched off')).toBeNull();
+    expect(screen.queryByText('Inbox is switched off')).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Prompt text' })).toHaveValue('# Text more');
   });
 
@@ -307,7 +307,7 @@ describe('Waiting with several sources', () => {
     await vi.advanceTimersByTimeAsync(13_000);
     expect(pick(/Lab/)).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('textbox', { name: 'Prompt text' })).toHaveValue('# Text more');
-    await user.click(pick(/Share/));
+    await user.click(pick(/Inbox/));
     await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
   });
@@ -323,7 +323,7 @@ describe('Waiting with several sources', () => {
     await user.type(await screen.findByRole('textbox', { name: 'Prompt text' }), ' more');
     offline = false;
     await vi.advanceTimersByTimeAsync(13_000);
-    expect(await screen.findByText('Share is switched off')).toBeVisible();
+    expect(await screen.findByText('Inbox is switched off')).toBeVisible();
     expect(screen.getByRole('textbox', { name: 'Prompt text' })).toHaveValue('# Text more');
   });
 
@@ -376,7 +376,7 @@ describe('Waiting with several sources', () => {
     handlers = [(url) => url.pathname === '/api/sources' ? { status: 500, body: { error: 'The sources cannot be read.' } } : undefined];
     show({ tab: 'waiting' });
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
-    expect(await screen.findByText(/The sources cannot be read\. Only the share is shown\./)).toBeVisible();
+    expect(await screen.findByText(/The sources cannot be read\. Only the Inbox is shown\./)).toBeVisible();
   });
 });
 
@@ -400,13 +400,12 @@ describe('Scheduling from any source', () => {
     await user.click(await screen.findByRole('option', { name: /share\.md/ }));
     expect(screen.getByRole('switch', { name: 'New chain' })).toBeChecked();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled());
-    await user.click(pick(/Lab/));
-    expect(await screen.findByRole('option', { name: /1a-lab\.md/ })).toHaveAttribute('aria-selected', 'false');
+    await user.click(screen.getByRole('button', { name: 'From a share or bucket' }));
+    const labGroup = await screen.findByRole('group', { name: 'Lab' });
+    expect(within(labGroup).getByRole('option', { name: /1a-lab\.md/ })).toHaveAttribute('aria-selected', 'false');
     expect(screen.getByRole('button', { name: 'Schedule' })).toBeDisabled();
-    await user.click(pick(/Broken/));
     expect(await screen.findByRole('alert')).toHaveTextContent('Broken cannot be reached now.');
-    await user.click(pick(/Vault/));
-    expect(await screen.findByRole('option', { name: /vault\.md/ })).toBeVisible();
+    expect(within(screen.getByRole('group', { name: 'Vault' })).getByRole('option', { name: /vault\.md/ })).toBeVisible();
   });
 
   it('says that nothing was scheduled when the source does not answer', async () => {
@@ -414,7 +413,9 @@ describe('Scheduling from any source', () => {
     handlers = [(url, init) => url.pathname === '/api/queue' && init?.method === 'POST' ? down : undefined];
     show({ tab: 'add', source: 'lab', name: '1a-lab.md' });
     await user.click(await screen.findByRole('switch', { name: 'New chain' }));
-    const alert = await screen.findByRole('alert');
+    const message = await screen.findByText(/Nothing was scheduled\. Lab did not answer/);
+    const alert = message.closest('[role="alert"]');
+    if (!alert) throw new Error('The scheduling error was not shown as an alert.');
     expect(alert).toHaveTextContent('Nothing was scheduled. Lab did not answer');
     expect(alert).not.toHaveTextContent('restart');
   });
@@ -426,8 +427,8 @@ describe('Scheduling from any source', () => {
     await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
     await user.click(screen.getByRole('radio', { name: /Keep it waiting/ }));
-    expect(screen.getByText(/A dropped file waits in Share\./)).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/Saves it in the Inbox/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Keep it waiting' }));
     await waitFor(() => expect(calls('PUT', '/api/prompts/dropped.md')).toHaveLength(1));
     expect(calls('PUT', /\/api\/sources\//)).toHaveLength(0);
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
@@ -449,9 +450,9 @@ describe('Scheduling from any source', () => {
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
     expect(await screen.findByText('From Lab')).toBeVisible();
     await user.click(screen.getByRole('radio', { name: /Keep it waiting/ }));
-    await user.click(screen.getByRole('button', { name: 'Schedule' }));
+    await user.click(screen.getByRole('button', { name: 'Keep it waiting' }));
     await waitFor(() => expect(refused).toBe(true));
-    await user.click(await screen.findByRole('button', { name: 'Put it in the share instead' }));
+    await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
     expect(JSON.parse(String(calls('POST', '/api/history/enqueue')[1][1]?.body)).items[0].source).toBe('');
   });
@@ -497,8 +498,8 @@ describe('Put back with only the share left', () => {
     }];
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
     await user.click(await screen.findByRole('radio', { name: /Keep it waiting/ }));
-    await user.click(screen.getByRole('button', { name: 'Schedule' }));
-    await user.click(await screen.findByRole('button', { name: 'Put it in the share instead' }));
+    await user.click(screen.getByRole('button', { name: 'Keep it waiting' }));
+    await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
   });
 });
@@ -514,7 +515,7 @@ describe('The queue with several sources', () => {
     const row = async (name: string) => (await screen.findByRole('button', { name })).closest('li')!;
     await waitFor(async () => expect(await row('Details 1a a.md')).toHaveTextContent('Lab'));
     expect(await row('Details 1a a.md')).toHaveTextContent('Answer goes back to Lab');
-    expect(await row('Details 1b b.md')).toHaveTextContent('ShareAnswer stays in NightAgent');
+    expect(await row('Details 1b b.md')).toHaveTextContent('InboxAnswer stays in NightAgent');
     expect(await row('Details 1c c.md')).toHaveTextContent('Uploaded');
     expect(await row('Details 1d d.md')).toHaveTextContent('gone (removed)');
     expect(await row('Details 1d d.md')).toHaveTextContent('Source removed: answer stays in NightAgent');
@@ -561,8 +562,8 @@ describe('With only the share', () => {
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Schedule…' }));
     expect(location.hash).toBe('#prompts/add/waiting/inbox/share.md');
-    expect(await screen.findByText('Inbox · 1 waiting')).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'In the inbox' })).toBeVisible();
     expect(screen.queryByText('Where the answer goes')).toBeNull();
-    expect(within(screen.getByRole('group', { name: 'Source' })).getAllByRole('button')).toHaveLength(1);
+    expect(within(screen.getByRole('group', { name: 'File source' })).getAllByRole('button')).toHaveLength(2);
   });
 });

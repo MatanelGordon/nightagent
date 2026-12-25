@@ -11,7 +11,7 @@ const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core
 
 const root = path.resolve(__dirname, '..');
 const port = Number(process.env.NIGHTAGENT_E2E_SOURCES_PORT || 18420);
-// With NIGHTAGENT_SOURCES_SHOTS set to a folder, the script also takes pictures at 1280 and 390 px.
+// With NIGHTAGENT_SOURCES_SHOTS set to a folder, the script also takes pictures at 1440 and 390 px.
 const shots = process.env.NIGHTAGENT_SOURCES_SHOTS || '';
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -111,7 +111,7 @@ async function main() {
     if (!shots) return;
     const size = page.viewportSize();
     for (const [width, height] of [
-      [1280, 900],
+      [1440, 1000],
       [390, 844],
     ]) {
       await page.setViewportSize({width, height});
@@ -153,7 +153,7 @@ async function main() {
   // A missing folder fails its test and cannot be saved; once it exists, nothing is typed again.
   const addAndOrder = async () => {
     await settings();
-    await page.getByText('Prompts come from the share only').waitFor();
+    await page.getByText('Prompts come from the inbox only').waitFor();
     const sheet = await addFolder('Team share', 'team', team);
     const add = sheet.getByRole('button', {name: 'Add source'});
     assert.equal(await add.isDisabled(), true);
@@ -273,6 +273,78 @@ async function main() {
     await shot('sheet-s3-more', sheet.getByLabel('Time limit', {exact: true}));
     await sheet.getByRole('button', {name: 'Cancel'}).click();
     await sheet.waitFor({state: 'detached'});
+  };
+
+  // Device files are used directly. Added sources are searched together and keep their identity.
+  const addPromptSources = async () => {
+    const inbox = path.join(temp, 'share', 'inbox');
+    // The button of the page's header; an empty Queue offers a second one.
+    const openAdd = () =>
+      page.getByRole('button', {name: 'Add a prompt', exact: true}).first().click();
+    const chooseDevice = (name, text) =>
+      page
+        .getByLabel('Choose a Markdown file')
+        .setInputFiles({name, mimeType: 'text/markdown', buffer: Buffer.from(text)});
+    // The queue is empty each time, so New chain is on already. Its new entry is taken out again.
+    const schedule = async (name) => {
+      await page.getByRole('button', {name: 'Schedule', exact: true}).click();
+      await page.getByRole('heading', {name: 'Next run queue'}).waitFor();
+      const {entries} = await request(api + '/queue');
+      const entry = entries.find((item) => item.name === name);
+      assert.ok(entry, name + ' was not scheduled');
+      await request(api + '/queue/' + encodeURIComponent(entry.id), 'DELETE', {});
+      return entry;
+    };
+    await writeFile(path.join(inbox, 'inbox-note.md'), '# Kept in the Inbox.\n');
+    await writeFile(path.join(team, 'inbox', 'team-search.md'), '# Cobalt task from the team.\n');
+
+    await page.goto(origin + '/#prompts/add');
+    await page.getByRole('heading', {name: 'Add a prompt'}).waitFor();
+    await page.getByRole('button', {name: 'From this device'}).waitFor();
+    assert.equal(await page.getByRole('group', {name: 'Team share'}).count(), 0);
+    await page.getByRole('heading', {name: 'In the inbox'}).waitFor();
+    await shot('add-device', page.getByRole('button', {name: 'From this device'}));
+    await chooseDevice('device.md', '# From this device.\n');
+    await schedule('device.md');
+    assert.equal(
+      (await readdir(inbox)).includes('device.md'),
+      false,
+      'the device file was left in the Inbox',
+    );
+
+    await openAdd();
+    await chooseDevice('kept-device.md', '# Kept from this device.\n');
+    await page.getByRole('radio', {name: 'Keep it waiting', exact: true}).check();
+    await page.getByRole('button', {name: 'Keep it waiting', exact: true}).click();
+    await page.getByRole('heading', {name: 'Waiting files'}).waitFor();
+    assert.ok(
+      (await readdir(inbox)).includes('kept-device.md'),
+      'the device file was not kept in the Inbox',
+    );
+    await rm(path.join(inbox, 'kept-device.md'));
+
+    await openAdd();
+    await page.getByRole('button', {name: 'From a share or bucket'}).click();
+    const teamGroup = page.getByRole('group', {name: 'Team share'});
+    const teamOption = teamGroup.getByRole('option', {name: /team-search\.md/});
+    await teamOption.waitFor();
+    const sharedSearch = page.getByRole('searchbox', {name: 'Search shared files'});
+    await sharedSearch.focus();
+    // Archive is empty, so Tab meets its Refresh, the Refresh of Team share, and then the file.
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.getAttribute('aria-label')),
+      'team-search.md, Cobalt task from the team.',
+      'Tab did not reach the first file in a later source',
+    );
+    await sharedSearch.fill('cobalt');
+    assert.equal(await page.getByRole('group', {name: 'Archive'}).count(), 0);
+    await shot('add-share', teamGroup);
+    await teamOption.click();
+    const shared = await schedule('team-search.md');
+    assert.equal(shared.source, 'team', 'the file was scheduled from the wrong source');
   };
 
   // One source whose folder is gone says so; the other still lists its files.
@@ -482,7 +554,7 @@ async function main() {
       .getByRole('list', {name: 'Sources'})
       .getByRole('button', {name: /^Edit /})
       .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')));
-    assert.deepEqual(names, ['Edit Share', 'Edit Archive', 'Edit Team share']);
+    assert.deepEqual(names, ['Edit Inbox', 'Edit Archive', 'Edit Team share']);
   };
 
   // The queued prompt forces the choice between keeping and dropping it, and the source does not come back.
@@ -565,6 +637,7 @@ async function main() {
     });
 
     await addAndOrder();
+    await addPromptSources();
     await backAsks();
     if (shots) await storageSheet();
     await waitingWithOneDown();
