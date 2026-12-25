@@ -78,7 +78,7 @@ e2e: build fixtures
 	-$(NODE) scripts/e2e-history.cjs
 	-$(NODE) scripts/e2e-schedule.cjs
 	-$(NODE) scripts/e2e-logs.cjs
-	-$(NODE) scripts/e2e-sources.cjs
+	-NIGHTAGENT_SOURCES_SHOTS="$$NIGHTAGENT_SCREENSHOTS" $(NODE) scripts/e2e-sources.cjs
 
 e2e-history: build fixtures
 	$(NODE) scripts/e2e-history.cjs
@@ -87,7 +87,7 @@ e2e-schedule: build fixtures
 	$(NODE) scripts/e2e-schedule.cjs
 
 e2e-sources: build fixtures
-	$(NODE) scripts/e2e-sources.cjs
+	NIGHTAGENT_SOURCES_SHOTS="$$NIGHTAGENT_SCREENSHOTS" $(NODE) scripts/e2e-sources.cjs
 
 # The browser parts of the Logs feature, all at once or one: make e2e-logs PART=settings
 e2e-logs: build fixtures
