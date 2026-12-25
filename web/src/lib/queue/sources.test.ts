@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Source, SourceList } from '../sources';
 import {
-  addressedSource, answerPlace, configuredSources, deletePrompt, readPrompt, relistSource, savePrompt,
+  addressedSource, answerPlace, configuredSources, deletePrompt, readPrompt, relistSource, saveDraft, savePrompt,
   sourceBlocked, sourceLabel, sourcePlace, storedSource, swapPrompts, usableSources, waitingTotal
 } from './sources';
 
@@ -85,6 +85,7 @@ describe('source helpers', () => {
     await deletePrompt('lab', 'a.md', fetcher);
     await swapPrompts('lab', '1a-a.md', '2a-b.md', fetcher);
     await relistSource('lab', fetcher);
+    await saveDraft('1a-plan.md', 'x', fetcher);
     expect(fetcher.mock.calls.map(([url, init]) => [init?.method, new URL(String(url)).pathname + new URL(String(url)).search, init?.body])).toEqual([
       ['GET', '/api/prompts/a%20b.md', undefined],
       ['PUT', '/api/prompts/a.md', '{"content":"x","original":"a.md"}'],
@@ -93,7 +94,13 @@ describe('source helpers', () => {
       ['PUT', '/api/sources/lab/prompts/a.md', '{"content":"x","original":"a.md"}'],
       ['DELETE', '/api/sources/lab/prompts/a.md', '{}'],
       ['POST', '/api/sources/lab/prompts/reorder', '{"first":"1a-a.md","second":"2a-b.md"}'],
-      ['GET', '/api/sources/lab/prompts?refresh=1', undefined]
+      ['GET', '/api/sources/lab/prompts?refresh=1', undefined],
+      ['PUT', '/api/prompts/1a-plan.md', '{"content":"x","original":"","draft":true}']
     ]);
+  });
+
+  it('answers the name a draft was saved under', async () => {
+    const fetcher = vi.fn(async () => Response.json({ name: 'plan.md' }));
+    await expect(saveDraft('1a-plan.md', 'x', fetcher)).resolves.toEqual({ name: 'plan.md' });
   });
 });

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { notify, resolve, resolveLoadsOnDestroy } from '../notices';
-  import Button from '../ui/Button.svelte';
   import Icon from '../ui/Icon.svelte';
   import type { Run } from '../timeline/run-data';
   import { startNow, startProblem, type Fetcher, type StartState } from './index';
@@ -9,6 +8,8 @@
   export let state: StartState | undefined = undefined;
   export let fetcher: Fetcher | undefined = undefined;
   export let variant: 'primary' | 'outline' = 'primary';
+  // name is the accessible name where the two words on the button say too little.
+  export let name = '';
   export let onstarted: (run: Run) => void | Promise<void> = () => undefined;
 
   const pageActive = resolveLoadsOnDestroy();
@@ -30,4 +31,4 @@
 </script>
 
 <StartReason {state} />
-<Button label="Run now" {variant} disabled={busy || state?.ok === false} onclick={start}><Icon name="play" /></Button>
+<button type="button" class={variant === 'primary' ? 'btn-primary' : 'btn'} aria-label={name || undefined} disabled={busy || state?.ok === false} on:click={start}><Icon name="play" />Run now</button>

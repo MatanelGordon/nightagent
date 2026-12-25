@@ -8,7 +8,10 @@
     sourceBlocked, storedSource, usableSources, waitingTotal, type QueueState, type WaitingItem, type WaitingList
   } from '../../lib/queue';
   import { getSources, type Source, type SourceList } from '../../lib/sources';
+  import NothingRunsThem from '../../lib/queue/NothingRunsThem.svelte';
   import type { StartState } from '../../lib/runs';
+  import { missedText, nextRunOf, noNextRun, noRunReason, type NextRun } from '../../lib/runs/nightly';
+  import { openRun } from '../../lib/runs/open';
   import { isTime } from '../../lib/timeline/run-data';
   import { guardLeave } from '../../lib/ui/leave-guard';
   import Tabs from '../../lib/ui/Tabs.svelte';
@@ -25,11 +28,10 @@
 
   let queue: QueueState | null = null;
   let waiting: WaitingList | null = null;
-  let nextStart = '';
+  // next is what was last read: a status that cannot be read again changes nothing.
+  let next: NextRun = noNextRun;
   let start: StartState | undefined;
-  let timezone = '';
   let activeRun = '';
-  let statusRead = false;
   let loading = true;
   let queueError = '';
   let waitingError = '';
@@ -66,6 +68,10 @@
   $: source = sourceToShow(routeParams, tab, chosen, sources, editing);
   $: block = sourceBlocked(source, sources);
   $: showSource(source);
+  $: queued = queue?.entries ?? [];
+  $: noRun = queued.length ? noRunReason(next) : '';
+  // A missed night explains only the prompts that were there for it.
+  $: missed = queued.some((entry) => Date.parse(entry.added) < Date.parse(next.nightly?.missed?.at ?? '')) ? missedText(next) : '';
   $: waitingCount = sources.length ? waitingTotal(sources, source, waiting?.items.length) : waiting?.items.length ?? queue?.by_name.waiting;
 
   // An address that names a source shows that one, also when it is off. Only without a name may the first source
@@ -157,11 +163,9 @@
       if (queueResult.status === 'fulfilled') { queue = queueResult.value; queueError = ''; }
       else queueError = friendlyError(queueResult.reason);
       if (statusResult.status === 'fulfilled') {
-        nextStart = statusResult.value.next ?? '';
+        next = nextRunOf(statusResult.value);
         start = statusResult.value.start;
-        timezone = statusResult.value.timezone ?? '';
         activeRun = statusResult.value.runs?.filter((run) => !isTime(run.finished)).at(-1)?.id ?? '';
-        statusRead = true;
         resolve('load:prompts-status');
       } else notify({ tone: 'error', text: 'Prompt timing could not be updated. Try again or check the Logs page.', key: 'load:prompts-status' });
       loading = false;
@@ -228,6 +232,8 @@
     go(hash, parseHash(hash).params);
   }
 
+  async function rereadAll() { await Promise.all([load(true, false), loadWaiting()]); }
+
   // importByName answers how many files it scheduled. The Waiting tab shows why it failed.
   async function importByName(): Promise<number> {
     if (!queue) throw new Error('The queue has not been read yet. Try again in a moment.');
@@ -237,7 +243,7 @@
       const files = caught instanceof QueueClientError ? Object.entries(caught.fields).map(([name, issue]) => ` ${name}: ${issue}`) : [];
       throw new Error(friendlyError(caught) + files.join(''));
     }
-    await Promise.all([load(true), loadWaiting()]);
+    await rereadAll();
     return added;
   }
 
@@ -267,27 +273,34 @@
 <section data-route="prompts" aria-label={title} aria-busy={loading || (tab === 'waiting' && waitingLoading)} class="min-w-0 px-4 py-5 tab:px-6 tab:py-6">
   <h1 class="sr-only">{title}</h1>
   <div class="flex flex-wrap items-end justify-between gap-3">
-    <Tabs label="Prompt views" value={tab === 'add' ? 'waiting' : tab} tabs={[{ value: 'queue', label: 'Queue', count: queue?.entries.length ?? 0 }, { value: 'waiting', label: 'Waiting', count: waitingCount }, { value: 'history', label: 'History' }]} onchange={selectTab} />
+    <Tabs label="Prompt views" value={tab === 'add' ? 'waiting' : tab} tabs={[{ value: 'queue', label: 'Queue', count: queued.length }, { value: 'waiting', label: 'Waiting', count: waitingCount }, { value: 'history', label: 'History' }]} onchange={selectTab} />
     {#if tab !== 'add'}<button type="button" class="btn-primary" on:click={() => openAdd()}>Add a prompt</button>{/if}
   </div>
 
   {#if sourcesError && !sourceList}<p class="mt-3 text-[12px] text-warn" role="status">{sourcesError} Only the Inbox is shown.</p>{/if}
 
+  {#if noRun}
+    <div class="mt-4 rounded-panel border border-warn/40 bg-warn/10 px-4 py-3 text-warn" role="status">
+      <NothingRunsThem {queue} count={queued.length} reason={noRun} {start} onstarted={openRun} onmoved={rereadAll}><a class="btn" href="#settings">Open schedule</a></NothingRunsThem>
+      {#if missed}<p class="mt-3 text-[12px]">{missed}</p>{/if}
+    </div>
+  {:else if missed}<p class="mt-3 text-[12px] text-muted" role="status">{missed}</p>{/if}
+
   {#if tab === 'add' && queue}
     <AddPrompt
-      {queue} params={routeParams} initialFile={pendingFile} {initialHistoryContent} {nextStart} {timezone} {activeRun} {statusRead} {sources}
+      {queue} params={routeParams} initialFile={pendingFile} {initialHistoryContent} {next} {activeRun} {sources}
       onrefresh={async () => { await load(true); }} oncancel={() => { pendingFile = null; selectTab('queue'); }}
       ondone={finishAdd}
     />
   {:else if tab === 'waiting'}
     <WaitingTab
-      bind:this={waitingTab} bind:editing {waiting} loading={waitingLoading} error={waitingError} errorCode={waitingCode} {source} {sources} {block}
+      bind:this={waitingTab} bind:editing {waiting} loading={waitingLoading} error={waitingError} errorCode={waitingCode} {source} {sources} {block} {next}
       onpicksource={showWaiting} onrelist={() => loadWaiting(true)}
       onschedule={scheduleWaiting} onimport={importByName} onrefresh={() => loadWaiting()}
     />
   {:else if tab === 'history'}
     <div class="mt-5"><HistoryTab params={routeParams} {sources} onschedule={scheduleHistory} /></div>
   {:else}
-    <QueueTab bind:this={queueTab} {queue} {sources} {start} {nextStart} {timezone} loading={loading} error={queueError} onadd={openAdd} onrefresh={() => load(true)} />
+    <QueueTab bind:this={queueTab} {queue} {sources} {start} {next} loading={loading} error={queueError} onadd={openAdd} onrefresh={() => load(true)} />
   {/if}
 </section>

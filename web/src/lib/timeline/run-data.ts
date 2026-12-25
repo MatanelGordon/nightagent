@@ -3,6 +3,7 @@ import { duration, elapsed, formatClock, formatInstant } from '../format';
 import type { ChainEdge, ChainLane, ChainNode, FlowState } from '../flow/types';
 import { readStatus } from '../page-reads';
 import { startNow, type StartState } from '../runs';
+import type { Nightly } from '../runs/nightly';
 
 export { duration, elapsed, formatClock, formatInstant } from '../format';
 
@@ -69,6 +70,7 @@ export type StatusResponse = {
   timezone: string;
   healthy: boolean;
   start?: StartState;
+  nightly?: Nightly;
   schedule?: { start?: string; stop_after?: string; days?: string[] };
   recurring?: RecurringOverview;
 };

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { instant } from '../../../lib/format';
 import type { QueueState } from '../../../lib/queue';
+import type { NextRun } from '../../../lib/runs/nightly';
 import QueueTab from './QueueTab.svelte';
 
 const entry = {
@@ -13,10 +14,14 @@ const queue: QueueState = {
   revision: 'aaaaaaaaaaaaaaaa', chains: [{ id: 'a', entries: [entry.id] }], entries: [entry],
   by_name: { source: '', waiting: 0 }, issue: null
 };
+const planned: NextRun = { read: true, at: '2026-12-26T10:00:00Z', timezone: 'UTC', nightly: { ok: true } };
+const noDays: NextRun = { read: true, at: '', timezone: 'UTC', nightly: { ok: false, code: 'no_days' } };
 
 function json(body: unknown, etag = `"${queue.revision}"`) {
   return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json', ETag: etag } });
 }
+
+const card = () => screen.getByRole('button', { name: 'Details 2a follow-up.md' }).closest('li')!;
 
 describe('QueueTab', () => {
   beforeEach(() => {
@@ -31,12 +36,13 @@ describe('QueueTab', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('keeps Run now usable when status could not be read and explains a missing nightly run', () => {
+  it('keeps Run now usable when status could not be read, and says so on the prompt', () => {
     render(QueueTab, { props: { queue } });
 
     expect(screen.getByRole('button', { name: 'Run now' })).toBeEnabled();
-    expect(screen.getByText('Starts every prompt below now. No nightly run scheduled.')).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Set a schedule' })).toHaveAttribute('href', '#settings');
+    expect(screen.getByText('Starts every prompt below now.')).toBeVisible();
+    expect(card()).toHaveTextContent('The next run could not be read.');
+    expect(screen.queryByRole('link', { name: 'Open schedule' })).toBeNull();
   });
 
   it('hides the start helper when nothing can start', () => {
@@ -47,17 +53,73 @@ describe('QueueTab', () => {
     expect(screen.queryByText(/Starts every prompt below now/)).toBeNull();
   });
 
-  it('names queued prompts, by-name waiting files, or both as what Run now starts', async () => {
-    const byName = { ...queue, chains: [], entries: [], by_name: { source: '', waiting: 2 } };
-    const view = render(QueueTab, { props: { queue: byName } });
-    expect(screen.getByText('Starts 2 waiting files that run by their names now. No nightly run scheduled.')).toBeVisible();
-    expect(screen.queryByText(/prompt below/)).not.toBeInTheDocument();
+  it('names only what Run now really takes, also of the waiting files', async () => {
+    const empty = { ...queue, chains: [], entries: [] };
+    const view = render(QueueTab, { props: { queue: { ...empty, by_name: { source: '', waiting: 5, runs: 2 } } } });
+    expect(screen.getByText('Starts 2 waiting files that run by their names now.')).toBeVisible();
 
-    await view.rerender({ queue: { ...queue, by_name: { source: '', waiting: 2 } } });
-    expect(screen.getByText('Starts every prompt below and 2 waiting files that run by their names now. No nightly run scheduled.')).toBeVisible();
+    await view.rerender({ queue: { ...queue, by_name: { source: '', waiting: 5, runs: 1 } }, next: planned });
+    expect(screen.getByText('Starts every prompt below and 1 waiting file that runs by its name now instead of at Sat 26 Dec 10:00.')).toBeVisible();
 
-    await view.rerender({ queue: { ...byName, by_name: { source: '', waiting: 0 } } });
-    expect(screen.getByText('Starts every prompt below now. No nightly run scheduled.')).toBeVisible();
+    await view.rerender({ queue: { ...queue, by_name: { source: '', waiting: 5, runs: 0 } } });
+    expect(screen.getByText('Starts every prompt below now instead of at Sat 26 Dec 10:00.')).toBeVisible();
+
+    await view.rerender({ queue: { ...empty, by_name: { source: '', waiting: 5, runs: 0 } } });
+    expect(screen.queryByText(/^Starts/)).toBeNull();
+  });
+
+  it('calls an empty queue empty, not unscheduled', () => {
+    render(QueueTab, { props: { queue: { ...queue, chains: [], entries: [] }, next: planned } });
+    expect(screen.getByRole('heading', { name: 'Nothing is queued' })).toBeVisible();
+    expect(screen.queryByText('Nothing is scheduled')).toBeNull();
+  });
+
+  it.each([
+    ['a next start', planned, 'Runs at Sat 26 Dec 10:00 (next run)'],
+    ['a run that goes on without it', { ...planned, nightly: { ok: true, behind: '2026-12-25_1000' } }, 'Waits for a run: the next one starts Sat 26 Dec 10:00']
+  ])('says on the card and in its details when a prompt runs, with %s', async (_name, next, text) => {
+    render(QueueTab, { props: { queue, next } });
+    expect(within(card()).getByText(text)).toBeVisible();
+    expect(within(card()).queryByRole('button', { name: /Run now/ })).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Details 2a follow-up.md' }));
+    expect(within(await screen.findByRole('dialog', { name: '2a follow-up.md' })).getByText(text)).toBeVisible();
+  });
+
+  it('says that nothing runs a prompt, why, and what to do, on its card', async () => {
+    vi.mocked(fetch).mockResolvedValue(json({ id: '2026-12-25_1200' }));
+    const user = userEvent.setup();
+    render(QueueTab, { props: { queue, next: noDays, start: { ok: true } } });
+    expect(within(card()).getByText('Waiting: no run scheduled')).toBeVisible();
+    expect(within(card()).getByText('No weekday is selected in the schedule.')).toBeVisible();
+    expect(within(card()).getByRole('link', { name: 'Open schedule' })).toHaveAttribute('href', '#settings');
+    await user.click(within(card()).getByRole('button', { name: 'Run now' }));
+    await waitFor(() => expect(location.hash).toBe('#run/2026-12-25_1200'));
+    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/api\/runs$/), expect.objectContaining({ method: 'POST', body: '{}' }));
+  });
+
+  it('says in the details that nothing runs a prompt, until the prompt has left the queue', async () => {
+    const user = userEvent.setup();
+    render(QueueTab, { props: { queue, next: noDays } });
+    await user.click(screen.getByRole('button', { name: 'Details 2a follow-up.md' }));
+    const dialog = await screen.findByRole('dialog', { name: '2a follow-up.md' });
+    expect(within(dialog).getByText('Waiting: no run scheduled')).toBeVisible();
+    expect(within(dialog).getByText('No weekday is selected in the schedule.')).toBeVisible();
+
+    vi.mocked(fetch).mockImplementation(async (_input, init) => new Response(JSON.stringify(init?.method === 'PUT'
+      ? { error: 'The queue changed.', code: 'queue_changed' } : { error: 'Gone.', code: 'not_found' }), {
+      status: init?.method === 'PUT' ? 412 : 404, headers: { 'Content-Type': 'application/json' }
+    }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('may have started or been removed');
+    expect(within(dialog).queryByText('Waiting: no run scheduled')).toBeNull();
+  });
+
+  it('says that Run now on one card starts the whole queue', () => {
+    const second = { ...entry, id: '3333333333333333', name: 'review.md', chain: 'b', label: '1b' };
+    const two = { ...queue, chains: [...queue.chains, { id: 'b', entries: [second.id] }], entries: [entry, second] };
+    render(QueueTab, { props: { queue: two, next: noDays, start: { ok: true } } });
+    expect(screen.getAllByRole('button', { name: 'Run now: starts all 2 queued prompts' })).toHaveLength(2);
+    expect(within(card()).getByText('Run now')).toBeVisible();
   });
 
   it('uses the shared instant format for the time a prompt was added', async () => {
