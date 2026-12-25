@@ -1,5 +1,6 @@
 import type { Source, SourceList } from '../sources';
 import { call, type Fetcher } from './client';
+import type { WaitingList } from './types';
 
 // What the pages need to know about sources. With only the built-in Inbox
 // configured, configuredSources is empty and the pages show no source at all.
@@ -118,7 +119,15 @@ export function swapPrompts(source: string, first: string, second: string, fetch
   return call<unknown>(promptPath(source, 'reorder'), { method: 'POST', body: { first, second }, fetcher });
 }
 
+// A source can use the service's five-minute maximum. Leave time for its answer to reach the page.
+const WAITING_READ_TIMEOUT = 315_000;
+
+export function getWaiting(source = '', fetcher?: Fetcher) {
+  const suffix = source ? `?source=${encodeURIComponent(source)}` : '';
+  return call<WaitingList>(`queue/waiting${suffix}`, { fetcher, timeout: WAITING_READ_TIMEOUT });
+}
+
 // relistSource asks for a listing that does not come from the service's cache.
 export function relistSource(source: string, fetcher?: Fetcher) {
-  return call<unknown>(`sources/${encodeURIComponent(source)}/prompts?refresh=1`, { fetcher });
+  return call<unknown>(`sources/${encodeURIComponent(source)}/prompts?refresh=1`, { fetcher, timeout: WAITING_READ_TIMEOUT });
 }
