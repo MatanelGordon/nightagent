@@ -3,7 +3,7 @@ import type { Run, RunStep } from '../../lib/timeline/run-data';
 
 export type HistoryStep = RunStep & {
   after?: string[];
-  // source is absent for a prompt of the share and for an upload.
+  // source is absent for a prompt of the inbox and for an upload.
   source?: string;
   file?: string;
   detached?: boolean;

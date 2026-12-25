@@ -153,7 +153,7 @@ async function main() {
   // A missing folder fails its test and cannot be saved; once it exists, nothing is typed again.
   const addAndOrder = async () => {
     await settings();
-    await page.getByText('Prompts come from the share only').waitFor();
+    await page.getByText('Prompts come from the inbox only').waitFor();
     const sheet = await addFolder('Team share', 'team', team);
     const add = sheet.getByRole('button', {name: 'Add source'});
     assert.equal(await add.isDisabled(), true);
@@ -278,9 +278,22 @@ async function main() {
   // Device files are used directly. Added sources are searched together and keep their identity.
   const addPromptSources = async () => {
     const inbox = path.join(temp, 'share', 'inbox');
-    const useNewChain = async () => {
-      const control = page.getByRole('switch', {name: 'New chain'});
-      if ((await control.getAttribute('aria-checked')) !== 'true') await control.click();
+    // The button of the page's header; an empty Queue offers a second one.
+    const openAdd = () =>
+      page.getByRole('button', {name: 'Add a prompt', exact: true}).first().click();
+    const chooseDevice = (name, text) =>
+      page
+        .getByLabel('Choose a Markdown file')
+        .setInputFiles({name, mimeType: 'text/markdown', buffer: Buffer.from(text)});
+    // The queue is empty each time, so New chain is on already. Its new entry is taken out again.
+    const schedule = async (name) => {
+      await page.getByRole('button', {name: 'Schedule', exact: true}).click();
+      await page.getByRole('heading', {name: 'Next run queue'}).waitFor();
+      const {entries} = await request(api + '/queue');
+      const entry = entries.find((item) => item.name === name);
+      assert.ok(entry, name + ' was not scheduled');
+      await request(api + '/queue/' + encodeURIComponent(entry.id), 'DELETE', {});
+      return entry;
     };
     await writeFile(path.join(inbox, 'inbox-note.md'), '# Kept in the Inbox.\n');
     await writeFile(path.join(team, 'inbox', 'team-search.md'), '# Cobalt task from the team.\n');
@@ -291,30 +304,16 @@ async function main() {
     assert.equal(await page.getByRole('group', {name: 'Team share'}).count(), 0);
     await page.getByRole('heading', {name: 'In the inbox'}).waitFor();
     await shot('add-device', page.getByRole('button', {name: 'From this device'}));
-    await page.getByLabel('Choose a Markdown file').setInputFiles({
-      name: 'device.md',
-      mimeType: 'text/markdown',
-      buffer: Buffer.from('# From this device.\n'),
-    });
-    await useNewChain();
-    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
-    await page.getByRole('heading', {name: 'Next run queue'}).waitFor();
-    let queue = await request(api + '/queue');
-    const device = queue.entries.find((entry) => entry.name === 'device.md');
-    assert.ok(device, 'the device file was not scheduled');
+    await chooseDevice('device.md', '# From this device.\n');
+    await schedule('device.md');
     assert.equal(
       (await readdir(inbox)).includes('device.md'),
       false,
       'the device file was left in the Inbox',
     );
-    await request(api + '/queue/' + encodeURIComponent(device.id), 'DELETE');
 
-    await page.getByRole('button', {name: 'Add a prompt'}).click();
-    await page.getByLabel('Choose a Markdown file').setInputFiles({
-      name: 'kept-device.md',
-      mimeType: 'text/markdown',
-      buffer: Buffer.from('# Kept from this device.\n'),
-    });
+    await openAdd();
+    await chooseDevice('kept-device.md', '# Kept from this device.\n');
     await page.getByRole('radio', {name: 'Keep it waiting', exact: true}).check();
     await page.getByRole('button', {name: 'Keep it waiting', exact: true}).click();
     await page.getByRole('heading', {name: 'Waiting files'}).waitFor();
@@ -324,13 +323,14 @@ async function main() {
     );
     await rm(path.join(inbox, 'kept-device.md'));
 
-    await page.getByRole('button', {name: 'Add a prompt'}).click();
+    await openAdd();
     await page.getByRole('button', {name: 'From a share or bucket'}).click();
     const teamGroup = page.getByRole('group', {name: 'Team share'});
     const teamOption = teamGroup.getByRole('option', {name: /team-search\.md/});
     await teamOption.waitFor();
     const sharedSearch = page.getByRole('searchbox', {name: 'Search shared files'});
     await sharedSearch.focus();
+    // Archive is empty, so Tab meets its Refresh, the Refresh of Team share, and then the file.
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
@@ -343,13 +343,8 @@ async function main() {
     assert.equal(await page.getByRole('group', {name: 'Archive'}).count(), 0);
     await shot('add-share', teamGroup);
     await teamOption.click();
-    await useNewChain();
-    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
-    await page.getByRole('heading', {name: 'Next run queue'}).waitFor();
-    queue = await request(api + '/queue');
-    const shared = queue.entries.find((entry) => entry.name === 'team-search.md');
-    assert.equal(shared?.source, 'team', 'the file was scheduled from the wrong source');
-    await request(api + '/queue/' + encodeURIComponent(shared.id), 'DELETE');
+    const shared = await schedule('team-search.md');
+    assert.equal(shared.source, 'team', 'the file was scheduled from the wrong source');
   };
 
   // One source whose folder is gone says so; the other still lists its files.

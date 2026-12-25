@@ -16,7 +16,7 @@
   import Sheet from '../../../lib/ui/Sheet.svelte';
 
   export let queue: QueueState | null = null;
-  // sources is empty when only the share is configured; entries then look as they always did.
+  // sources is empty when only the inbox is configured; entries then look as they always did.
   export let sources: Source[] = [];
   export let start: StartState | undefined = undefined;
   export let nextStart = '';
