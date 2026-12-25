@@ -19,11 +19,13 @@ const (
 	lookMaxChars = 32_000
 )
 
-// lookKinds are what night_look shows, with the arguments that fit each.
-var lookKinds = []struct {
+type lookKind struct {
 	name string
 	args []string
-}{
+}
+
+// lookKinds are what night_look shows, with the arguments that fit each.
+var lookKinds = []lookKind{
 	{"status", nil},
 	{"runs", []string{"limit", "cursor"}},
 	{"run", []string{"run"}},
@@ -87,33 +89,13 @@ var lookTool = &mcpTool{
 	},
 }
 
-// lookArgsOf reads the arguments and refuses those that do not belong to what
-// is looked at, since the caller would take the answer for something else.
 func lookArgsOf(raw json.RawMessage) (lookArgs, error) {
 	args := lookArgs{What: "status", Limit: 10, MaxChars: lookChars}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return args, badArgument("The arguments could not be read.")
 	}
-	given := map[string]json.RawMessage{}
-	if err := json.Unmarshal(raw, &given); err != nil {
-		return args, badArgument("The arguments could not be read.")
-	}
-	fits := lookKinds[slices.IndexFunc(lookKinds, func(k struct {
-		name string
-		args []string
-	}) bool {
-		return k.name == args.What
-	})].args
-	for _, name := range keysOfRaw(given) {
-		if name == "what" || slices.Contains(fits, name) {
-			continue
-		}
-		if len(fits) == 0 {
-			return args, badArgument("what=%s takes no %s.", args.What, name)
-		}
-		return args, badArgument("what=%s takes no %s. It takes %s.", args.What, name, strings.Join(fits, ", "))
-	}
-	return args, nil
+	at := slices.IndexFunc(lookKinds, func(kind lookKind) bool { return kind.name == args.What })
+	return args, onlyArgs(raw, "what", args.What, lookKinds[at].args)
 }
 
 func keysOfRaw(values map[string]json.RawMessage) []string {

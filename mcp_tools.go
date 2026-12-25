@@ -38,7 +38,7 @@ func (t *mcpTool) schema() map[string]any {
 }
 
 // mcpTools are in the order that clients show them.
-func mcpTools() []*mcpTool { return []*mcpTool{lookTool, waitTool} }
+func mcpTools() []*mcpTool { return []*mcpTool{lookTool, waitTool, planTool, confirmTool} }
 
 func (c *mcpCall) toolList() []map[string]any {
 	list := []map[string]any{}

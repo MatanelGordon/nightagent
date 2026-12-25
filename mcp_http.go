@@ -34,10 +34,11 @@ Changes take two calls: night_plan shows what would happen, night_confirm does i
 
 // mcpServer is what the endpoint keeps between requests.
 type mcpServer struct {
-	gate *mcpGate
+	gate  *mcpGate
+	plans *planStore
 }
 
-func newMCPServer() *mcpServer { return &mcpServer{gate: newMCPGate()} }
+func newMCPServer() *mcpServer { return &mcpServer{gate: newMCPGate(), plans: newPlanStore()} }
 
 // mcpCall is one request that was let in.
 type mcpCall struct {
