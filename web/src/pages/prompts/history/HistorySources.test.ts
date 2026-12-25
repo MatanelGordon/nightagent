@@ -65,11 +65,20 @@ describe('History with several sources', () => {
     render(NoticeHost);
     render(HistoryTab, { props: { sources } });
     await user.click(await screen.findByRole('checkbox', { name: 'Select lab.md from r1' }));
-    await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
+    await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     const notice = await within(screen.getByRole('region', { name: 'Notices' })).findByRole('status');
     expect(sent()).toEqual([[{ run: 'r1', step: 'lab.md' }]]);
-    expect(notice).toHaveTextContent('lab.md is waiting in Lab.');
-    expect(within(notice).getByRole('link')).toHaveAttribute('href', '#prompts/waiting/lab');
+    expect(notice).toHaveTextContent('lab.md is a draft. Nothing runs it until you choose when.');
+    expect(within(notice).getByRole('link', { name: 'Open Lab' })).toHaveAttribute('href', '#prompts/waiting/lab');
+  });
+
+  it.each([
+    ['with several sources', sources, 'Nightly · Lab'],
+    ['with only the Inbox', [], 'Nightly · lab']
+  ])('separates the source from what started the run in the details %s', async (_when, known, text) => {
+    render(HistoryTab, { props: { sources: known, params: { run: 'r1', step: 'lab.md' } } });
+    const dialog = await screen.findByRole('dialog', { name: 'lab.md' });
+    expect((await within(dialog).findByText('Ran from')).nextElementSibling?.textContent).toBe(text);
   });
 
   it.each([['source_gone', 409], ['source_unavailable', 503]])('offers the share when the source answers %s', async (code, status) => {
@@ -77,7 +86,7 @@ describe('History with several sources', () => {
     refusal = { status, code, error: 'This source cannot take it now.' };
     render(HistoryTab, { props: { sources } });
     await user.click(await screen.findByRole('checkbox', { name: 'Select lab.md from r1' }));
-    await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
+    await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('This source cannot take it now.');
     await user.click(screen.getByRole('button', { name: 'Put it in the inbox instead' }));
     await waitFor(() => expect(sent()[1]).toEqual([{ run: 'r1', step: 'lab.md', source: '' }]));
@@ -88,7 +97,7 @@ describe('History with several sources', () => {
     refusal = { status: 409, code: 'source_gone', error: 'This source is no longer available for waiting files.' };
     render(HistoryTab);
     await user.click(await screen.findByRole('checkbox', { name: 'Select lab.md from r1' }));
-    await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
+    await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('no longer available');
     expect(sent()).toEqual([[{ run: 'r1', step: 'lab.md' }]]);
     await user.click(screen.getByRole('button', { name: 'Put it in the inbox instead' }));
@@ -100,22 +109,22 @@ describe('History with several sources', () => {
     refusal = { status: 503, code: 'source_unavailable', error: 'This source cannot be reached now.' };
     render(HistoryTab, { props: { sources } });
     await user.click(await screen.findByRole('checkbox', { name: 'Select share.md from r1' }));
-    await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
+    await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('cannot be reached now');
     expect(screen.queryByRole('button', { name: /in the inbox instead/ })).toBeNull();
   });
 
-  it('says for each source which prompts wait there', async () => {
+  it('says for each source which prompts are drafts there', async () => {
     const user = userEvent.setup();
     render(NoticeHost);
     render(HistoryTab, { props: { sources } });
     await user.click(await screen.findByRole('checkbox', { name: 'Select share.md from r1' }));
     await user.click(screen.getByRole('checkbox', { name: 'Select lab.md from r1' }));
-    await user.click(screen.getByRole('button', { name: 'Put back as a waiting file' }));
+    await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     const shown = await within(screen.getByRole('region', { name: 'Notices' })).findAllByRole('status');
     expect(shown).toHaveLength(2);
-    expect(shown.some((notice) => notice.textContent?.includes('share.md is waiting in Inbox.'))).toBe(true);
-    expect(shown.some((notice) => notice.textContent?.includes('lab.md is waiting in Lab.'))).toBe(true);
+    expect(shown.some((notice) => notice.textContent?.includes('share.md is a draft.'))).toBe(true);
+    expect(shown.some((notice) => notice.textContent?.includes('lab.md is a draft.'))).toBe(true);
     expect(screen.getByRole('link', { name: 'Open Inbox' })).toHaveAttribute('href', '#prompts/waiting');
     expect(screen.getByRole('link', { name: 'Open Lab' })).toHaveAttribute('href', '#prompts/waiting/lab');
   });

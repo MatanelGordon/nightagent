@@ -13,7 +13,6 @@ const nodes: ChainNode[] = [
   { id: 'one', lane: 'a', order: 0, label: '1a-budget.md', state: 'done', attempts: 1, maxAttempts: 3, duration: '6m 48s', href: '#step/run/1a-budget.md', logHref: '#step/run/1a-budget.md', reportHref: '#report/run/1a-budget.md', selectable: true },
   { id: 'two', lane: 'a', order: 1, label: '2a-follow-up.md', state: 'running', summary: 'resumed after a usage limit', attempts: 1, maxAttempts: 3 }
 ];
-const canvasSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/FlowCanvas.svelte'), 'utf8');
 const frameSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/FlowFrame.svelte'), 'utf8');
 const graphSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/ChainGraph.svelte'), 'utf8');
 
@@ -28,25 +27,40 @@ describe('chain flow components', () => {
     expect(() => new ResizeObserver(() => undefined)).not.toThrow();
   });
 
-  it('lets a wide canvas fill its container and adds 100 pixels of height', () => {
+  it('fills its container with one step and with many, and adds 100 pixels of height only when it is tall', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-    const regular = render(FlowCanvas, {
-      label: 'Regular run', nodes, lanes: [{ id: 'a', label: 'Chain a' }], edges: []
-    });
-    const regularCanvas = regular.container.querySelector<HTMLElement>('[data-flow-canvas]')!;
-    const regularHeight = Number.parseFloat(regularCanvas.style.height);
-    expect(regularCanvas.style.width).not.toBe('100%');
-    regular.unmount();
+    const canvasStyle = (shown: ChainNode[], tall?: boolean) => {
+      const view = render(FlowCanvas, { label: 'Run', nodes: shown, lanes: [{ id: 'a', label: 'Chain a' }], edges: [], tall });
+      const { width, height } = view.container.querySelector<HTMLElement>('[data-flow-canvas]')!.style;
+      view.unmount();
+      return { width, height: Number.parseFloat(height) };
+    };
+    const many = Array.from({ length: 12 }, (_, order) => ({ ...nodes[0], id: String(order), order }));
+    const regular = canvasStyle(nodes.slice(0, 1));
 
-    const wide = render(FlowCanvas, {
-      label: 'Tonight', nodes, lanes: [{ id: 'a', label: 'Chain a' }], edges: [], wide: true
-    });
-    const wideCanvas = wide.container.querySelector<HTMLElement>('[data-flow-canvas]')!;
-    expect(wideCanvas).toHaveStyle({ width: '100%', height: `${regularHeight + 100}px` });
+    expect(regular.width).toBe('100%');
+    expect(canvasStyle(many)).toEqual(regular);
+    expect(canvasStyle(nodes, true)).toEqual({ width: '100%', height: regular.height + 100 });
+  });
+
+  it('fits the graph again when it gets another column or chain, and keeps it for anything else', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    const lanes = [{ id: 'a', label: 'Chain a' }];
+    const view = render(FlowCanvas, { label: 'Queue', nodes: nodes.slice(0, 1), lanes, edges: [] });
+    const canvas = () => view.container.querySelector('[data-flow-canvas]');
+
+    const first = canvas();
+    await view.rerender({ nodes: [{ ...nodes[0], selected: true, summary: 'picked' }] });
+    expect(canvas()).toBe(first);
+    await view.rerender({ nodes });
+    const second = canvas();
+    expect(second).not.toBe(first);
+    await view.rerender({ lanes: [...lanes, { id: 'b', label: 'Chain b' }] });
+    expect(canvas()).not.toBe(second);
   });
 
   it('keeps the graph border in its container and colors the zoom controls', () => {
-    expect(canvasSource).toContain("wide ? 'w-full' : 'min-w-[616px] max-w-full'");
+    expect(frameSource).toContain('overflow-hidden rounded-panel border');
     expect(frameSource).toMatch(/\.svelte-flow__controls-button[^}]+color: var\(--color-muted\)/);
     expect(frameSource).toContain("fitPadding: Padding = '8%'");
   });
@@ -84,6 +98,16 @@ describe('chain flow components', () => {
     expect(screen.getByRole('button', { name: /cannot be picked: only the last step of a chain can/ })).toHaveClass('nodrag', 'nopan');
     expect(screen.getByRole('button', { name: /cannot be picked: only the last step of a chain can/ })).toBeDisabled();
     expect(container.querySelector('article')).toHaveClass('opacity-50');
+  });
+
+  it('never breaks a duration or a wait; the source gives way', () => {
+    const node = { ...nodes[0], chip: 'A bucket with a long name', duration: '28 s', wait: '1 min 20 s' };
+    render(ChainNodeView, { id: 'one', data: { node }, selected: false, standalone: true });
+
+    expect(screen.getByText('28 s')).toHaveClass('whitespace-nowrap');
+    expect(screen.getByTitle('Budget wait')).toHaveClass('whitespace-nowrap');
+    expect(screen.getByTitle('Budget wait').parentElement?.textContent).toBe('28 s · 1 min 20 s');
+    expect(screen.getByText('A bucket with a long name')).toHaveClass('min-w-0', 'truncate');
   });
 
   it('switches to the screen-reader List view with the keyboard', async () => {

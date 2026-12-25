@@ -176,7 +176,7 @@ docker compose up -d --build
 
 ## Writing prompts
 
-A prompt is Markdown. The queue may receive uploaded text, a waiting inbox file, or a kept history copy. Scheduling copies the exact bytes into `results/.queue`, so a later edit or deletion of the waiting file does not change the queued prompt. The next manual or nightly start takes the whole queue into one run.
+A prompt is Markdown. The queue may receive uploaded text, a waiting inbox file, or a kept history copy. Scheduling copies the exact bytes into `results/.queue`, so a later edit or deletion of the waiting file does not change the queued prompt. The next manual or nightly start takes the whole queue into one run. See [When a prompt runs](docs/CONFIG.md#when-a-prompt-runs).
 
 Put files for `report.md` in `report.files/` beside it. NightAgent refuses links and special files, checks count and size limits, and carries that one folder through the queue, run archive, history and Put back. The harness receives its archived path as `NIGHTAGENT_FILES_DIR`. Reference material in `share/context/` is read live and offered as `NIGHTAGENT_CONTEXT_DIR` whenever the folder holds a visible entry. See [Prompt files and Context folder](docs/CONFIG.md#prompt-files).
 
@@ -218,7 +218,7 @@ Review the project and write a short implementation plan.
 | `extra_args` | Extra arguments for this prompt's command. |
 | `skip_report` | Skip the automatic report. You can still ask for one later. |
 
-NightAgent keeps an exact copy of every prompt a run took for `history.keep_days`, 7 days by default. **Run again** shows the selected copies and lets you choose **Run immediately**, **Next nightly run** or **Keep it waiting**. Run immediately starts only those copies as a separate run and leaves the queue unchanged. Put back makes a waiting file and does not schedule or start it. See [History](docs/API.md#history).
+NightAgent keeps an exact copy of every prompt a run took for `history.keep_days`, 7 days by default. **Run again** shows the selected copies and lets you choose **Run now**, **Add to the next scheduled run** or **Keep it as a draft**. Run now starts only those copies as a separate run and leaves the queue unchanged. **Put back as a draft** makes a waiting file that nothing runs until you choose when. See [History](docs/API.md#history).
 
 <img src="docs/screenshots/history-desktop.png" alt="The History page: two exact prompt copies from a completed run, with their state, origin and retention" width="100%">
 

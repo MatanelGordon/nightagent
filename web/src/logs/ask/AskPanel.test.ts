@@ -97,6 +97,17 @@ describe('AskPanel', () => {
     expect(screen.getByText(/1 lookup, 2 calls, 120 tokens/)).toBeVisible();
   });
 
+  it('counts one token, and many, as the other pages do', async () => {
+    const { db, page, chat, question } = harness();
+    render(AskPanel, { db, page, chat, open: true });
+    question.spent = { prompt: 1, completion: 0, ms: 1 };
+    await userEvent.setup().type(screen.getByRole('textbox'), 'One?{enter}');
+    expect(await screen.findByText(/1 lookup, 2 calls, 1 token$/)).toBeVisible();
+    question.spent = { prompt: 1200, completion: 34, ms: 1 };
+    await userEvent.setup().type(screen.getByRole('textbox'), 'Many?{enter}');
+    expect(await screen.findByText(/1 lookup, 2 calls, 1,234 tokens$/)).toBeVisible();
+  });
+
   it('reports no rows, running and model error states', async () => {
     const { db, page, chat, question, getView } = harness();
     (db.state as { rows: number }).rows = 0;

@@ -40,7 +40,11 @@ describe('SettingsAssistant', () => {
     expect(document.querySelector('details')).not.toHaveAttribute('open');
     await open(user);
     expect(onopen).toHaveBeenCalledTimes(1);
-    expect(screen.getByLabelText('What should the settings do?')).toBeVisible();
+    const request = screen.getByLabelText('What should the settings do?');
+    expect(request).toBeVisible();
+    expect(request).toHaveAccessibleDescription(
+      expect.stringContaining('It asks qwen3 at models.internal. Only the settings')
+    );
     expect(screen.getByRole('button', { name: 'Generate' })).toBeDisabled();
   });
 

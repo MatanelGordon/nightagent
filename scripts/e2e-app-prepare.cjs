@@ -99,7 +99,10 @@ async function main() {
     });
     await healthy(agent, url + '/healthz', output);
     browser = await launch();
-    const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
+    const context = await browser.newContext({
+      locale: 'en-US',
+      viewport: {width: 1440, height: 1000},
+    });
     const errors = [];
     const external = [];
     context.on('request', (request) => {
@@ -456,7 +459,7 @@ async function main() {
     await page.waitForFunction((button) => button.disabled, await unavailableStart.elementHandle());
     await page
       .locator('p')
-      .filter({hasText: /^Nothing is scheduled · Add a prompt$/})
+      .filter({hasText: /^Nothing is queued · Add a prompt$/})
       .waitFor();
     const refused = await fetch(url + '/night/api/runs', {
       method: 'POST',

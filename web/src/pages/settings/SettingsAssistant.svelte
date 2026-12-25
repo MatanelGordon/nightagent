@@ -79,7 +79,7 @@
     <textarea id="assistant-request" class="input mt-1 h-auto min-h-[84px] resize-y py-2" rows="3" maxlength={limit} bind:value={request} on:keydown={keydown} placeholder="Run every weekday from 10pm to 6am and retry 3 times" aria-describedby="assistant-help"></textarea>
     <div class="mt-2 flex flex-wrap items-center gap-2">
       <button type="button" class="btn-primary" disabled={!canAsk} on:click={generate}>{busy ? 'Generating…' : 'Generate'}</button>
-      <p id="assistant-help" class="help min-w-0 flex-1">{#if info?.model}It asks {info.model}{info.host ? ` at ${info.host}` : ''}. {/if}Only the settings it may change, with their values, are sent. Never a secret.
+      <p id="assistant-help" class="help min-w-0 flex-1">{#if info?.model}It asks {info.model}{info.host ? ` at ${info.host}` : ''}.{' '}{/if}Only the settings it may change, with their values, are sent. Never a secret.
         <button type="button" class="underline hover:text-fg" on:click={onprompt}>Edit its instructions</button></p>
     </div>
     <div aria-live="polite">

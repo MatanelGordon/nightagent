@@ -110,3 +110,25 @@ func TestSourceWaitingQueue(t *testing.T) {
 		t.Fatalf("source_unavailable is not retryable: %v", unavailable)
 	}
 }
+
+// staleListSource lists one file more than it holds: a file that went away
+// after the listing was read.
+type staleListSource struct{ *memorySource }
+
+func (s staleListSource) List(ctx context.Context) ([]sourceEntry, error) {
+	items, err := s.memorySource.List(ctx)
+	return append(items, sourceEntry{Name: "gone.md"}), err
+}
+
+// A file that is gone is no draft: the list leaves it out.
+func TestSourceWaitingLeavesOutGoneFile(t *testing.T) {
+	s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
+	memory := newMemorySource(sourceConfig{ID: "remote", Kind: "memory", Enabled: true, Timeout: time.Second, Fields: map[string]any{}})
+	e := withSources(t, s, staleListSource{memory})
+	must(t, memory.Put(context.Background(), "kept.md", []byte("Kept"), false))
+	items, err := e.waitingFiles(context.Background(), "remote")
+	must(t, err)
+	if len(items) != 1 || items[0].Name != "kept.md" {
+		t.Fatalf("waiting files = %+v", items)
+	}
+}

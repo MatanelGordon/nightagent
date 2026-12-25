@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import ChainGraph from '../../../lib/flow/ChainGraph.svelte';
-  import { instant, nightly } from '../../../lib/format';
+  import { instant, plural } from '../../../lib/format';
   import type { ChainEdge, ChainLane, ChainNode } from '../../../lib/flow/types';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
-  import { navigateHash } from '../../../lib/router';
   import type { StartState } from '../../../lib/runs';
+  import { hasNextRun, noNextRun, queuedState, runTime, type NextRun } from '../../../lib/runs/nightly';
+  import { openRun } from '../../../lib/runs/open';
   import RunNow from '../../../lib/runs/RunNow.svelte';
   import {
     answerPlace, storedSource, deleteQueueEntry, getQueueEntry, QueueClientError, sourceLabel, updateQueueEntry, usableSources,
@@ -14,13 +15,15 @@
   import type { Source } from '../../../lib/sources';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Sheet from '../../../lib/ui/Sheet.svelte';
+  import { origin } from './origin';
+  import QueueCard from './QueueCard.svelte';
+  import RunStateText from './RunStateText.svelte';
 
   export let queue: QueueState | null = null;
   // sources is empty when only the inbox is configured; entries then look as they always did.
   export let sources: Source[] = [];
   export let start: StartState | undefined = undefined;
-  export let nextStart = '';
-  export let timezone = '';
+  export let next: NextRun = noNextRun;
   export let loading = false;
   export let error = '';
   export let onadd: (file?: File) => void = () => undefined;
@@ -56,7 +59,7 @@
 
   $: entryByID = new Map(queue?.entries.map((entry) => [entry.id, entry]) ?? []);
   $: lanes = (queue?.chains ?? []).map((chain, order): ChainLane => ({
-    id: chain.id, label: `Chain ${chain.id}`, summary: `${chain.entries.length} ${chain.entries.length === 1 ? 'step' : 'steps'}`, order
+    id: chain.id, label: `Chain ${chain.id}`, summary: plural(chain.entries.length, 'step'), order
   }));
   $: nodes = (queue?.chains ?? []).flatMap((chain) => chain.entries.map((id, order): ChainNode | null => {
     const entry = entryByID.get(id);
@@ -70,24 +73,20 @@
   })));
 
   $: byName = usableSources(sources).filter((item) => item.schedule_by_name);
-  $: nextStartLabel = nightly(nextStart, { timeZone: timezone || undefined });
-  $: startTarget = queue ? startTargetFor(queue) : 'every prompt below';
+  $: state = queuedState(next);
+  $: startTarget = queue ? startTargetFor(queue) : '';
+  // The page's banner about prompts that nothing will run has Run now for the whole queue.
+  $: inBanner = Boolean(queue?.entries.length && state.reason);
 
-  function startTargetFor(state: QueueState) {
-    const queued = state.entries.length ? 'every prompt below' : '';
-    const count = state.by_name.waiting;
-    const waiting = count ? `${count} waiting ${count === 1 ? 'file that runs by its name' : 'files that run by their names'}` : '';
-    return [queued, waiting].filter(Boolean).join(' and ') || 'every prompt below';
+  // Only what a start really takes; '' is nothing.
+  function startTargetFor({ entries, by_name: { runs = 0 } }: QueueState) {
+    const queued = entries.length ? 'every prompt below' : '';
+    const waiting = runs ? plural(runs, 'waiting file that runs by its name', 'waiting files that run by their names') : '';
+    return [queued, waiting].filter(Boolean).join(' and ');
   }
 
-  function origin(entry: QueueEntry, all: Source[]) {
-    if ((all.length || entry.detached) && entry.from === 'source') return sourceLabel(storedSource(entry.source), all, entry.detached);
-    if (entry.from === 'history' && entry.rerun_of) return `History · ${entry.rerun_of.run}/${entry.rerun_of.step}`;
-    if (entry.from === 'source') return entry.source ? `Source ${entry.source}` : 'Inbox';
-    if (entry.from === 'upload') return 'Uploaded';
-    if (entry.from === 'upgrade') return 'Imported on upgrade';
-    return 'Imported';
-  }
+  // How many files of a source the next start takes by their names; 0 also when the page does not know.
+  $: takenBy = ({ id }: Source) => queue && storedSource(id) === storedSource(queue.by_name.source) ? queue.by_name.runs ?? 0 : 0;
 
   function messageFor(caught: unknown) {
     if (!(caught instanceof QueueClientError)) return caught instanceof Error ? caught.message : String(caught);
@@ -269,15 +268,17 @@
 <svelte:window on:click|capture={interceptNavigation} />
 
 <section class="mt-5 min-w-0" aria-labelledby="queue-heading" aria-busy={loading}>
-  <div class="flex flex-wrap items-start gap-3">
+  <div class="flex flex-col gap-3 tab:flex-row tab:flex-wrap tab:items-start">
     <div class="min-w-0 flex-1">
       <h2 id="queue-heading" class="font-display text-[20px] font-bold tracking-tight">Next run queue</h2>
       <p class="mt-1 text-[13px] text-muted">The next start takes this whole graph. A join waits for every line entering it.</p>
     </div>
-    <div class="flex flex-col items-end gap-1">
-      <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={(run) => navigateHash(`#run/${encodeURIComponent(run.id)}`)} /></div>
-      {#if start?.ok !== false}<p class="text-right text-[12px] text-muted">{#if nextStartLabel}Starts {startTarget} now instead of at {nextStartLabel}.{:else}Starts {startTarget} now. No nightly run scheduled. <a class="text-info hover:underline" href="#settings">Set a schedule</a>{/if}</p>{/if}
-    </div>
+    {#if !inBanner}
+      <div class="flex flex-col gap-1 tab:items-end">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 tab:justify-end"><RunNow state={start} onstarted={openRun} /></div>
+        {#if start?.ok !== false && startTarget}<p class="text-[12px] text-muted tab:text-right">Starts {startTarget} now{hasNextRun(next) ? ` instead of at ${runTime(next)}` : ''}.</p>{/if}
+      </div>
+    {/if}
   </div>
 
   <label class="mt-4 flex min-h-16 cursor-pointer items-center justify-center gap-3 rounded-panel border border-dashed border-line-strong bg-ink-950/40 px-4 py-3 text-center text-[13px] text-muted hover:border-accent/60 hover:text-fg" on:dragover|preventDefault on:drop|preventDefault={dropped}>
@@ -288,7 +289,7 @@
   {#if loading && !queue}<p class="py-12 text-center text-muted" role="status">Loading queue…</p>
   {:else if error && !queue}<div class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={onrefresh}>Try again</button></div>
   {:else if !queue || queue.entries.length === 0}
-    <Empty title="Nothing is scheduled" description="Add a prompt, or schedule a waiting file."><button type="button" class="btn mt-4" on:click={() => onadd()}>Add a prompt</button></Empty>
+    <Empty title="Nothing is queued" description="Add a prompt, or choose when a waiting file runs."><button type="button" class="btn mt-4" on:click={() => onadd()}>Add a prompt</button></Empty>
   {:else}
     <div class="panel mt-4 min-w-0 p-3 tab:p-4">
       <ChainGraph label="Next run queue" {nodes} {edges} {lanes} />
@@ -297,26 +298,24 @@
       <h3 id="queue-entries-heading" class="text-[11px] font-semibold uppercase tracking-wider text-faint">Queue entries</h3>
       <ol class="mt-2 grid gap-2 tab:grid-cols-2 desk:grid-cols-3">
         {#each queue.entries as entry (entry.id)}
-          <li class="panel min-w-0 p-3">
-            <div class="flex items-center gap-2"><span class="font-mono text-[11px] text-faint">{entry.label}</span><span class="min-w-0 flex-1 truncate font-mono text-[13px]">{entry.name}</span>{#if (entry.after?.length ?? 0) > 1}<span class="text-[11px] text-accent">join</span>{/if}</div>
-            <p class="mt-1 truncate text-[12px] text-muted">{entry.title || 'No first line'}</p>
-            <div class="mt-2 flex items-center justify-between gap-2"><span class="min-w-0 break-words text-[11px] text-faint">{origin(entry, sources)}{#if sources.length || entry.detached}{#if entry.from === 'history' && entry.source}<span> · from {sourceLabel(storedSource(entry.source), sources, entry.detached)}</span>{/if}<span class="block">{answerPlace(storedSource(entry.source), sources, entry.detached)}</span>{/if}</span><button type="button" class="btn-quiet" aria-label={`Details ${entry.label} ${entry.name}`} on:click={() => open(entry)}>Details</button></div>
-          </li>
+          <QueueCard {entry} {sources} {state} {start} queued={queue.entries.length} onopen={() => open(entry)} />
         {/each}
       </ol>
     </section>
   {/if}
-  {#each byName as item (item.id)}
-    {@const label = sourceLabel(storedSource(item.id), sources)}
-    <p class={`mt-3 rounded-ctl border px-3 py-2 text-[12px] ${item.status.health === 'down' ? 'border-warn/40 bg-warn/10 text-warn' : 'border-info/30 bg-info/10 text-muted'}`}>{#if item.status.health === 'down'}{label} is down. If it still is at the next start, that start skips it and its files keep waiting.{:else}The next start also takes the files in {label} by name{item.status.waiting === undefined ? '' : ` (${item.status.waiting} waiting)`}, after these chains.{/if}</p>
-  {/each}
+  {#if hasNextRun(next)}
+    {#each byName as item (item.id)}
+      {@const label = sourceLabel(storedSource(item.id), sources)}
+      <p class={`mt-3 rounded-ctl border px-3 py-2 text-[12px] ${item.status.health === 'down' ? 'border-warn/40 bg-warn/10 text-warn' : 'border-info/30 bg-info/10 text-muted'}`}>{#if item.status.health === 'down'}{label} is down. If it still is at the next start, that start skips it and its files keep waiting.{:else}The next start also takes the files in {label} by name{takenBy(item) ? ` (${takenBy(item)} so far)` : ''}, after these chains.{/if}</p>
+    {/each}
+  {/if}
 </section>
 
 <Sheet open={detail !== null || detailLoading} title={detail ? `${detail.label} ${detail.name}` : 'Queue entry'} onclose={close}>
   {#if detailLoading}<p role="status">Loading queued prompt…</p>
   {:else if detail}
     {#if detailError}<p class="mb-3 rounded-ctl border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{detailError}</p>{/if}
-    <dl class="kv mb-4"><dt>From</dt><dd>{origin(detail, sources)}</dd>{#if sources.length || detail.detached}<dt>Answer</dt><dd>{answerPlace(storedSource(detail.source), sources, detail.detached)}</dd>{/if}<dt>Added</dt><dd>{instant(detail.added)}</dd><dt>Size</dt><dd>{detail.bytes.toLocaleString()} bytes</dd></dl>
+    <dl class="kv mb-4">{#if !entryUnavailable}<dt>When</dt><dd><RunStateText {state} /></dd>{/if}<dt>From</dt><dd>{origin(detail, sources)}</dd>{#if sources.length || detail.detached}<dt>Answer</dt><dd>{answerPlace(storedSource(detail.source), sources, detail.detached)}</dd>{/if}<dt>Added</dt><dd>{instant(detail.added)}</dd><dt>Size</dt><dd>{plural(detail.bytes, 'byte')}</dd></dl>
     <label class="field block"><span class="label">Queued file name</span><input class="input mt-1 font-mono" bind:value={name}></label>
     {#if detail.content !== null}
       <label class="field mt-3 block"><span class="label">Prompt text</span><textarea class="input mt-1 min-h-[300px] resize-y bg-ink-950 py-3 font-mono text-[12px] leading-[1.65]" bind:value={content}></textarea></label>

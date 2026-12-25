@@ -13,11 +13,6 @@ import (
 	"time"
 )
 
-// Putting a prompt into a source for its next start. History writes through
-// enqueuePrompt and nothing else. This body knows one source, folders.inbox;
-// the sources feature replaces it with one for every source and keeps the
-// contract (binding decision X1 of the history and sources plans).
-
 var (
 	errPositionTaken = errors.New("another prompt has this step number in its chain")
 )
@@ -29,32 +24,43 @@ var linkPrompt = os.Link
 // start. files is a local folder copied beside it, or empty. The caller must
 // NOT hold e.mu (binding decision X1). The bounded copy is staged first; the
 // folder rename and prompt link are committed while enqueueMu is held. It
-// never replaces a prompt or a files folder. Errors:
+// never replaces a prompt or a files folder. A draft needs a name that no start
+// takes; any other prompt needs one that its start takes. Errors:
 //   - errors.Is(err, fs.ErrExist) when the name is taken;
 //   - errors.Is(err, errPositionTaken) when another prompt has the same chain and number;
 //   - errors.Is(err, errSourceGone) for a source that is unknown, disabled or read-only;
-//   - errors.As(err, &wrongInput{}) for a name that is unsafe or does not match chains.pattern;
+//   - errors.As(err, &wrongInput{}) for a name that is unsafe or does not match chains.pattern, or of a draft that does;
 //   - errors.Is(err, errSourceUnavailable) when a remote source cannot be reached;
 //   - anything else is a storage failure.
 //
 // It returns once the file is durable. The content is not validated here; the
-// caller validates it first, and records prompt.enqueued or prompt.enqueue_failed.
-// Source selection is copied under e.mu; no source I/O is done while it is held.
-func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw []byte, files string) error {
-	if sourceID == "" {
-		sourceID = defaultSourceID
+// caller validates it first, and records what came of it.
+// The selected source is checked under e.mu before any source I/O.
+func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw []byte, files string, draft bool) error {
+	src, _ := e.sourceNamed(sourceID)
+	return e.enqueueTracked(ctx, src, name, raw, files, draft, nil)
+}
+
+// enqueueTracked can keep the identity of a new Inbox file for rollback.
+// Never redirect a write to a new source that reused the selected ID.
+func (e *engine) enqueueTracked(ctx context.Context, src source, name string, raw []byte, files string, draft bool, created *folderTaken) error {
+	if src == nil {
+		return errSourceGone
 	}
+	config := src.Config()
 	e.mu.Lock()
 	s := e.s
-	src, ok := e.sourceNamed(sourceID)
+	current, ok := e.sourceNamed(config.ID)
 	e.mu.Unlock()
-	if !ok || src.Config().ReadOnly {
-		return fmt.Errorf("%w: %q", errSourceGone, sourceID)
+	if !ok || config.ReadOnly || !sameSourceClient(src, current) {
+		return fmt.Errorf("%w: %q", errSourceGone, config.ID)
 	}
 	pattern := regexp.MustCompile(s.str("chains", "pattern"))
-	config := src.Config()
-	byName := config.ScheduleByName
+	byName := config.ScheduleByName && !draft
 	chain, order, err := inboxPosition(pattern, name, byName)
+	if err == nil && draft {
+		err = checkDraftName(pattern, config.ScheduleByName, name)
+	}
 	if err != nil {
 		return err
 	}
@@ -80,7 +86,7 @@ func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw [
 	}
 	if err == nil {
 		if folder, ok := src.(*folderSource); ok {
-			err = folder.putPrompt(ctx, name, raw, files)
+			err = folder.putPrompt(ctx, name, raw, files, created)
 		} else {
 			err = putSourcePrompt(ctx, src, s, name, raw, files)
 		}
@@ -107,6 +113,11 @@ func sourceFree(src source, entries []sourceEntry, pattern *regexp.Regexp, name,
 		}
 	}
 	return nil
+}
+
+// waitingNameTaken tells a person that a waiting file has this name already.
+func waitingNameTaken(name string) string {
+	return "A waiting file named " + name + " already exists. Choose another name."
 }
 
 // newPromptPutter is a source that can put a new prompt with its files while

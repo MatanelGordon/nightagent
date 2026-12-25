@@ -4,9 +4,11 @@
   import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { readStatus } from '../../lib/page-reads';
   import RunNow from '../../lib/runs/RunNow.svelte';
-  import { clock, duration, elapsed, instant, nightly } from '../../lib/format';
+  import { hasNextRun, nextRunOf, noNextRun, noRunReason, runTime } from '../../lib/runs/nightly';
+  import { clock, duration, elapsed, instant, nightly, plural } from '../../lib/format';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
+  import HintedAction from '../../lib/ui/HintedAction.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import {
@@ -78,6 +80,7 @@
 
   $: if (fetcher !== activeFetcher) { activeFetcher = fetcher ?? null; fetcherVersion += 1; activeLoad = null; void load(); }
   $: run = status?.runs.filter((item) => !isTime(item.finished)).at(-1) ?? status?.runs[0] ?? null;
+  $: nextRun = status ? nextRunOf(status) : noNextRun;
   $: graph = run ? graphForRun(run) : { nodes: [], edges: [], lanes: [] };
   $: attention = run?.steps.filter((step) => ['failed', 'waiting_for_budget', 'retrying', 'canceled', 'not_started'].includes(step.status)) ?? [];
   $: latestEvents = run ? run.steps.flatMap((step) => step.events.map((event) => ({ ...event, step: step.name }))).sort((a, b) => new Date(b.at).valueOf() - new Date(a.at).valueOf()).slice(0, 5) : [];
@@ -97,14 +100,14 @@
     <div class="panel p-5" role="alert"><p class="text-bad">{error}</p><div class="mt-3"><Button label="Try again" onclick={() => load()} /></div></div>
   {:else if status && !run}
     <div data-run-actions class="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 desk:w-auto"><RunNow state={status.start} {fetcher} onstarted={() => load()} /></div>
-    <Empty title="Ready for the first run" description="Add prompts to the shared inbox. They will appear here as soon as the run starts."><a class="btn-quiet mt-3" href="#prompts">Open prompts</a></Empty>
+    <Empty title="Ready for the first run" description="Add a prompt and choose when it runs."><a class="btn-quiet mt-3" href="#prompts">Open prompts</a></Empty>
   {:else if run}
     <section aria-label="Tonight's run" class="border-b border-line pb-6">
       <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
         <div data-run-summary class="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 desk:w-auto desk:flex-1">
           <Status state={runState(run)} detail={run.paused ? 'Paused' : ''} />
           <a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-[13px] text-fg underline decoration-line-strong underline-offset-4 hover:decoration-accent">{run.id}</a>
-          <span class="text-[12px] text-faint">{runTriggerLabel(run)} · {run.steps.length} {run.steps.length === 1 ? 'step' : 'steps'} in {graph.lanes.length} {graph.lanes.length === 1 ? 'chain' : 'chains'}</span>
+          <span class="text-[12px] text-faint">{runTriggerLabel(run)} · {plural(run.steps.length, 'step')} in {plural(graph.lanes.length, 'chain')}</span>
         </div>
         <div data-run-actions class="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 desk:w-auto">
           {#if live(run)}
@@ -120,7 +123,7 @@
           <div class="mt-2.5 h-1.5 overflow-hidden rounded-full bg-ink-700" role="img" aria-label={`Run started ${instant(run.started)}`}><div class="h-full bg-muted/35" style={`width:${Math.min(100, Math.max(4, (Date.now() - new Date(run.started).valueOf()) / (8 * 60 * 60 * 10)))}%`}></div></div>
         </div>
         <div>
-          <div class="flex items-baseline justify-between gap-3 text-[12px] text-muted"><span><span class="font-mono text-fg">{finished}</span> of <span class="font-mono text-fg">{run.steps.length}</span> steps finished</span><span>{run.paused ? 'paused' : runState(run)}</span></div>
+          <div class="flex items-baseline justify-between gap-3 text-[12px] text-muted"><span><span class="font-mono text-fg">{finished}</span> of {plural(run.steps.length, 'step')} finished</span><span>{run.paused ? 'paused' : runState(run)}</span></div>
           <div class="mt-2.5 flex h-1.5 gap-[3px]" role="img" aria-label={statusCounts.filter((item) => item.count).map((item) => `${item.count} ${describe(item.state)}`).join(', ')}>
             {#each run.steps as step}<span class={`flex-1 ${stateColor(step.status)}`}></span>{/each}
           </div>
@@ -134,7 +137,7 @@
     <div class="mt-6 grid min-w-0 gap-9 desk:grid-cols-[minmax(0,1fr)_340px] desk:grid-rows-[auto_auto_1fr] desk:gap-x-10">
       <section aria-labelledby="chains-heading" class="min-w-0 desk:col-span-2 desk:row-start-1">
         <div class="mb-2 flex flex-wrap items-baseline gap-x-3"><h2 id="chains-heading" class="text-[11px] font-semibold uppercase tracking-wider text-faint">Chains</h2><p class="text-[12px] text-faint">Steps run in order</p></div>
-        <ChainGraph label={`Tonight's run ${run.id}`} nodes={graph.nodes} edges={graph.edges} lanes={graph.lanes} wide />
+        <ChainGraph label={`Tonight's run ${run.id}`} nodes={graph.nodes} edges={graph.edges} lanes={graph.lanes} tall />
       </section>
 
       <section aria-labelledby="attention-heading" class="desk:col-start-2 desk:row-start-2">
@@ -145,7 +148,7 @@
               <li class="py-3">
                 <div class="flex items-center justify-between gap-3"><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="min-w-0 truncate font-mono text-fg hover:text-accent">{step.name}</a><Status state={stepState(step.status)} detail={['waiting_for_budget', 'retrying'].includes(step.status) && isTime(step.next) ? `retries in ${duration(new Date(step.next).valueOf() - Date.now())}` : ''} /></div>
                 <p class="mt-1 text-[12.5px] text-muted">{step.events.at(-1)?.note ?? 'Open the step to see what happened.'}</p>
-                <div class="mt-1 -ml-2.5 flex flex-wrap items-start"><a class="btn-quiet" href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>Log</a>{#if step.report === 'ready'}<a class="btn-quiet" href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>Report</a>{/if}{#if ['failed', 'skipped', 'not_started', 'canceled'].includes(step.status)}<div class="inline-flex flex-col items-start"><Button label="Retry" variant="quiet" disabled={busy === step.name} onclick={() => runAction(step.name, 'retry', () => controlStep(run!.id, step.name, 'retry', fetcher))}><Icon name="retry" /></Button><span class="px-2.5 text-[11px] text-faint">{inPlaceTiming}</span></div>{/if}</div>
+                <div class="mt-1 -ml-2.5 flex flex-wrap items-start"><a class="btn-quiet" href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>Log</a>{#if step.report === 'ready'}<a class="btn-quiet" href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>Report</a>{/if}{#if ['failed', 'skipped', 'not_started', 'canceled'].includes(step.status)}<HintedAction hint={inPlaceTiming}><Button label="Retry" variant="quiet" disabled={busy === step.name} onclick={() => runAction(step.name, 'retry', () => controlStep(run!.id, step.name, 'retry', fetcher))}><Icon name="retry" /></Button></HintedAction>{/if}</div>
               </li>
             {/each}
           </ul>
@@ -160,7 +163,7 @@
       <section aria-labelledby="next-heading" class="desk:col-start-2 desk:row-start-3">
         <h2 id="next-heading" class="text-[11px] font-semibold uppercase tracking-wider text-faint">Next</h2>
         <ul class="mt-2 divide-y divide-line/60 border-y border-line/60 text-[12.5px]">
-          <li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#prompts" class="font-medium text-fg hover:text-accent">Scheduled prompts</a><p class="text-faint">{status?.queue ? `${status.queue.entries} ${status.queue.entries === 1 ? 'prompt' : 'prompts'} · ${status.queue.chains} ${status.queue.chains === 1 ? 'chain' : 'chains'} · ${status.queue.joins} ${status.queue.joins === 1 ? 'join' : 'joins'}` : 'Queue unavailable'}</p></div>{#if isTime(status?.next)}<p class="font-mono text-fg">{nightly(status?.next, { timeZone: status?.timezone })}</p>{:else}<div class="text-right"><p class="text-fg">No nightly run scheduled</p><a class="text-accent hover:underline" href="#settings">Set a schedule</a></div>{/if}</li>
+          <li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#prompts" class="font-medium text-fg hover:text-accent">Scheduled prompts</a><p class="text-faint">{status?.queue ? [plural(status.queue.entries, 'prompt'), plural(status.queue.chains, 'chain'), plural(status.queue.joins, 'join')].join(' · ') : 'Queue unavailable'}</p></div>{#if hasNextRun(nextRun)}<p class="font-mono text-fg">{runTime(nextRun)}</p>{:else}<div class="text-right"><p class="text-fg">{noRunReason(nextRun)}</p><a class="text-accent hover:underline" href="#settings">Open schedule</a></div>{/if}</li>
           {#if status?.recurring?.next_at}<li class="flex items-start justify-between gap-4 py-2.5"><div><a href="#schedules" class="font-medium text-fg hover:text-accent">Recurring prompt</a><p class="text-faint">{status.recurring.waiting_count} waiting</p></div><p class="font-mono text-fg">{nightly(status.recurring.next_at, { timeZone: status.timezone })}</p></li>{/if}
         </ul>
       </section>

@@ -17,7 +17,7 @@ func schedulingWays(e *engine) map[string]func() bool {
 			return answer.Code == http.StatusCreated
 		},
 		"import": func() bool {
-			_, _, err := e.queueImport(context.Background(), "remote", "import", "api", time.Now())
+			_, _, err := e.queueImport(context.Background(), "remote", "import", false, time.Now())
 			return err == nil
 		},
 	}

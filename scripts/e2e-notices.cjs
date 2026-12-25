@@ -3,12 +3,12 @@
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
 const {mkdir, mkdtemp, rm, writeFile} = require('node:fs/promises');
-const {homedir, tmpdir} = require('node:os');
+const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
 const {expectCount} = require('./e2e-locator.cjs');
 const {printPageState} = require('./e2e-page-diagnostics.cjs');
-const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
+const {capture} = require('./e2e-screenshot-support.cjs');
 const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -91,7 +91,6 @@ async function main() {
 
   try {
     await mkdir(path.join(share, 'inbox'), {recursive: true});
-    if (screenshots) await mkdir(screenshots, {recursive: true});
     const config = path.join(temp, 'nightagent.yaml');
     await writeFile(
       config,
@@ -160,18 +159,7 @@ async function main() {
     const shot = async (name, width, height) => {
       if (!screenshots) return;
       await page.setViewportSize({width, height});
-      await page.evaluate(async () => {
-        await document.fonts.ready;
-        window.scrollTo(0, 0);
-      });
-      const text = await page.locator('body').innerText();
-      assert.ok(!text.includes(homedir()), name + ' shows the home folder');
-      await page.screenshot({
-        path: path.join(screenshots, `${name}-${width === 390 ? 'phone' : 'desktop'}.png`),
-        fullPage: true,
-        animations: 'disabled',
-        style: DOCUMENTATION_SCREENSHOT_STYLE,
-      });
+      await capture(page, `${name}-${width === 390 ? 'phone' : 'desktop'}`);
     };
     const shotPair = async (name) => {
       assert.ok(requiredShots.includes(name), 'unknown documentation screenshot: ' + name);
@@ -188,7 +176,7 @@ async function main() {
     await heading('Runs').waitFor();
     const expectedEmptyControls = 2;
     const addPrompts = page.getByRole('link', {name: 'Add a prompt', exact: true});
-    const reasons = page.locator('p').filter({hasText: /^Nothing is scheduled · Add a prompt$/});
+    const reasons = page.locator('p').filter({hasText: /^Nothing is queued · Add a prompt$/});
     await expectCount(reasons, expectedEmptyControls);
     for (let index = 0; index < expectedEmptyControls; index += 1)
       await reasons.nth(index).waitFor();

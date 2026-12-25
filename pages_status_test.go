@@ -52,7 +52,11 @@ func TestStatusStartState(t *testing.T) {
 		if start := statusStart(t, e); start["ok"] != false {
 			t.Fatalf("non-Markdown start = %v", start)
 		}
-		scheduleFile(t, s, "anything.md", "contents are not read")
+		scheduleFile(t, s, "plan.md", "no start takes this name")
+		if start := statusStart(t, e); start["ok"] != false || start["code"] != "nothing_scheduled" {
+			t.Fatalf("draft start = %v", start)
+		}
+		scheduleFile(t, s, "1a-anything.md", "contents are not read")
 		if start := statusStart(t, e); start["ok"] != true || start["code"] != nil {
 			t.Fatalf("waiting prompt start = %v", start)
 		}

@@ -21,7 +21,7 @@ func (e *engine) queueImportOnce(now time.Time) {
 		return
 	}
 	if len(e.runs) > 0 {
-		if _, _, err := e.queueImport(context.Background(), "", "upgrade", "upgrade", now); err != nil {
+		if _, _, err := e.queueImport(context.Background(), "", "upgrade", false, now); err != nil {
 			return
 		}
 	}
@@ -30,17 +30,33 @@ func (e *engine) queueImportOnce(now time.Time) {
 
 // queueImport copies the waiting prompts of a source into the queue. The caller
 // does not hold e.mu: a remote source is read and copied within ctx.
-func (e *engine) queueImport(ctx context.Context, sourceID, from, why string, now time.Time) (added []queueEntry, left []string, err error) {
+func (e *engine) queueImport(ctx context.Context, sourceID, from string, requireRun bool, now time.Time) (added []queueEntry, left []string, err error) {
+	why := "api"
+	if from == "upgrade" {
+		why = "upgrade"
+	}
 	sourceID = canonicalWaitingSource(sourceID)
 	ran, end := e.scheduleWaiting()
 	defer end()
 	e.mu.Lock()
 	s := e.s
+	err = e.checkQueueRun(requireRun)
 	e.mu.Unlock()
+	if err != nil {
+		return nil, nil, err
+	}
 	var items []prompt
 	var read map[string]fs.FileInfo
 	var src source
 	if sourceID == "" {
+		// An upgrade takes what a start by name ran before. Anyone else is
+		// refused as for one waiting file while the Inbox is switched off.
+		if why == "api" {
+			_, _, err = e.waitingSource("")
+		}
+		if err != nil {
+			return nil, nil, queueSourceError(err)
+		}
 		items, read, err = e.scanWaitingPrompts(s)
 	} else {
 		_, src, err = e.waitingSource(sourceID)
@@ -98,7 +114,7 @@ func (e *engine) queueImport(ctx context.Context, sourceID, from, why string, no
 		revision := e.queue.Revision
 		var pending []prompt
 		for _, item := range runnable {
-			if !e.queueHolds(sourceID, item.File, digest(item.Raw)) {
+			if !e.queue.holds(sourceID, item.File, digest(item.Raw)) {
 				pending = append(pending, item)
 			}
 		}
@@ -124,10 +140,12 @@ func (e *engine) queueImport(ctx context.Context, sourceID, from, why string, no
 				}
 			}
 		}
-		e.mu.Unlock()
 		if len(entries) == 0 {
-			return nil, left, nil
+			err = e.checkQueueRun(requireRun)
+			e.mu.Unlock()
+			return nil, left, err
 		}
+		e.mu.Unlock()
 		staged := map[string]string{}
 		for i, entry := range entries {
 			var manifest *filesManifest
@@ -186,7 +204,9 @@ func (e *engine) queueImport(ctx context.Context, sourceID, from, why string, no
 			}
 			return nil, left, err
 		}
-		err = e.queueCommit(next, staged)
+		if err = e.checkQueueRun(requireRun); err == nil {
+			err = e.queueCommit(next, staged)
+		}
 		e.mu.Unlock()
 		if err != nil {
 			for _, path := range staged {
@@ -297,12 +317,13 @@ func noteImported(why string, added []queueEntry, left []string, message string)
 
 func (e *engine) queueImportAPI(w http.ResponseWriter, r *http.Request, _ string) (any, int, error) {
 	var input struct {
-		Source string `json:"source"`
+		Source     string `json:"source"`
+		RequireRun bool   `json:"require_run"`
 	}
 	if err := readScheduleBody(w, r, &input); err != nil {
 		return nil, 0, err
 	}
-	added, _, err := e.queueImport(r.Context(), input.Source, "import", "api", time.Now())
+	added, _, err := e.queueImport(r.Context(), input.Source, "import", input.RequireRun, time.Now())
 	if err != nil {
 		return nil, 0, err
 	}
@@ -315,7 +336,7 @@ func (e *engine) queueImportAPI(w http.ResponseWriter, r *http.Request, _ string
 		views = append(views, view)
 	}
 	queueSetTag(w, q)
-	return map[string]any{"entries": views, "queue": queueView(s, q)}, 0, nil
+	return map[string]any{"entries": views, "queue": e.queueView(s, q)}, 0, nil
 }
 
 // queueFromNames is q with items added as by-name chains, or the error of the

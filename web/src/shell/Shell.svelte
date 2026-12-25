@@ -31,7 +31,7 @@
     let stopped = false;
     let timer: number | undefined;
     async function poll() {
-      await loadStatus();
+      if (!document.hidden) await loadStatus();
       if (!stopped) timer = window.setTimeout(poll, 1_500);
     }
     void poll();

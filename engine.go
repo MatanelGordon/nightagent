@@ -122,6 +122,9 @@ type engine struct {
 	// queueStaging counts the queue changes that are staging prompts outside
 	// the lock; under mu.
 	queueStaging int
+	// draftMu excludes waiting edits during the final check and removal of
+	// queue copies. Acquire it before mu, never while holding mu.
+	draftMu sync.RWMutex
 	// enqueueMu orders the check and write of enqueuePrompt. Callers never hold
 	// mu; enqueuePrompt takes enqueueMu before its short commit under mu.
 	enqueueMu sync.Mutex
@@ -150,6 +153,8 @@ type engine struct {
 	// The nightly start that is due and waits for a prompt that is being scheduled
 	// or for another start that collects, or nil. waitingScheduleFile has its key.
 	waitingNight *nightlyStart
+	// The last nightly start that was given up, until a run takes the queue.
+	missed *missedNight
 	// The last removal of old step logs, and the settings it used.
 	removedAt  time.Time
 	removedFor *settings

@@ -210,15 +210,15 @@ async function checkCombination(browser, basePath, width, port) {
     await details.getByRole('button', {name: 'Close'}).click();
 
     await table.getByRole('checkbox', {name: `Select ${otherName} from ${run.id}`}).check();
-    await page.getByRole('button', {name: 'Put back as a waiting file'}).click();
+    await page.getByRole('button', {name: 'Put back as a draft', exact: true}).click();
     const notice = page
       .getByRole('region', {name: 'Notices'})
       .getByRole('status')
-      .filter({hasText: `${otherName} is waiting`});
+      .filter({hasText: `${otherName} is a draft.`});
     await notice.waitFor();
     assert.equal(
-      await notice.getByRole('link', {name: 'Open waiting prompts'}).getAttribute('href'),
-      '#prompts',
+      await notice.getByRole('link', {name: 'Open Waiting', exact: true}).getAttribute('href'),
+      '#prompts/waiting',
     );
     assert.equal(
       await readFile(path.join(temp, 'share', 'inbox', otherName), 'utf8'),

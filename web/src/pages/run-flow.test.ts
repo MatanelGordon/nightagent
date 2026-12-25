@@ -96,12 +96,14 @@ describe('run-flow pages', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading tonight');
     await view.rerender({ fetcher: fetcher({ ...status, runs: [] }), poll: false });
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Ready for the first run'));
+    expect(screen.getByText('Add a prompt and choose when it runs.')).toBeVisible();
     await view.rerender({ fetcher: fetcher(undefined, false), poll: false });
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Tonight could not be updated. Try again or check the Logs page.'));
     await view.rerender({ fetcher: fetcher(), poll: false });
     await waitFor(() => expect(screen.getByRole('link', { name: '2026-12-21_2239' })).toBeVisible());
     expect(screen.getByText('Needs attention')).toBeVisible();
     expect(screen.getByText('5 prompts · 2 chains · 1 join')).toBeVisible();
+    expect(screen.getByText((_text, element) => element?.textContent === '1 of 1 step finished')).toBeVisible();
   });
 
   it('Tonight includes retry backoff in attention and waiting counts', async () => {
@@ -140,12 +142,16 @@ describe('run-flow pages', () => {
     for (const time of screen.getAllByRole('time')) expect(time).toHaveClass('whitespace-nowrap');
   });
 
-  it.each([undefined, '0001-01-01T00:00:00Z'])('Tonight links to schedule settings when the next nightly run is %s', async (next) => {
-    const withoutNext: Omit<typeof status, 'next'> & { next?: string } = { ...status, next };
-    render(TonightPage, { fetcher: fetcher(withoutNext), poll: false });
+  it.each([
+    [undefined, undefined, 'No nightly run is scheduled.'],
+    ['0001-01-01T00:00:00Z', undefined, 'No nightly run is scheduled.'],
+    [undefined, { ok: false, code: 'no_days' }, 'No weekday is selected in the schedule.'],
+    [undefined, { ok: false, code: 'fault' }, 'NightAgent could not save its state. Restart it; the Logs page has the details.']
+  ])('Tonight says why no nightly run comes and links to the schedule, with next %s and nightly %o', async (next, nightlyState, reason) => {
+    render(TonightPage, { fetcher: fetcher({ ...status, next, nightly: nightlyState }), poll: false });
 
-    expect(await screen.findByText('No nightly run scheduled')).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Set a schedule' })).toHaveAttribute('href', '#settings');
+    expect(await screen.findByText(reason)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open schedule' })).toHaveAttribute('href', '#settings');
     expect(screen.queryByText(nightly(status.next))).not.toBeInTheDocument();
   });
 

@@ -16,7 +16,11 @@ const {
 const {homedir, tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
-const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
+const {
+  DOCUMENTATION_SCREENSHOT_STYLE,
+  capture,
+  checkCanvas,
+} = require('./e2e-screenshot-support.cjs');
 const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -75,6 +79,32 @@ async function healthy(child, endpoint, lastOutput) {
     await sleep(100);
   }
   throw new Error('Service unavailable at ' + endpoint + '\n' + lastOutput());
+}
+
+async function checkStep(page, runID) {
+  const size = page.viewportSize();
+  await page.setViewportSize({width: 1280, height: 900});
+  const header = page.locator('[data-route=step] > header');
+  const button = (name) => header.getByRole('button', {name, exact: true});
+  await button('Regenerate report').waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const retry = await button('Retry').boundingBox();
+  const report = await button('Regenerate report').boundingBox();
+  assert.equal(retry.y, report.y, 'Retry and Regenerate report have different tops');
+  for (const name of ['Retry', 'Rerun chain from here']) {
+    // The note starts where the button is seen to start: its frame, or its icon when it has none.
+    const starts = await button(name).evaluate((action) => {
+      const words = document.createRange();
+      words.selectNodeContents(action.nextElementSibling);
+      const seen = action.classList.contains('btn-quiet') ? action.querySelector('svg') : action;
+      return [seen, words].map((item) => item.getBoundingClientRect().x);
+    });
+    assert.ok(Math.abs(starts[0] - starts[1]) <= 1, name + ' and its note start at ' + starts);
+  }
+  const run = header.getByRole('link', {name: runID, exact: true});
+  assert.equal(await run.evaluate((link) => link.getClientRects().length), 1, 'run name wraps');
+  await capture(page, 'step-1280');
+  await page.setViewportSize(size);
 }
 
 async function main() {
@@ -311,6 +341,7 @@ const path = require('node:path');
     assert.equal(await follow.getAttribute('aria-pressed'), 'false');
     await page.getByRole('button', {name: 'Resume following'}).waitFor();
     await shot('step-desktop');
+    await checkStep(page, runID);
     const stepRoute = new URL(page.url()).hash.slice(1);
     assert.equal(stepRoute.split('/')[1], runID);
 
@@ -349,6 +380,7 @@ const path = require('node:path');
     const runRoute = new URL(page.url()).hash.slice(1);
     const runCanvas = page.locator(`[aria-label="Run ${runID} flow canvas"] [data-flow-canvas]`);
     await runCanvas.waitFor();
+    await checkCanvas(page, runCanvas, 'run-1280');
     const runCanvasBox = await runCanvas.boundingBox();
     assert.ok(runCanvasBox, 'Run canvas has no layout box');
     assert.ok(

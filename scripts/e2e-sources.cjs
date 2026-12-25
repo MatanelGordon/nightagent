@@ -3,6 +3,7 @@
 // Settings > Sources browser workflow. This script is intentionally standalone.
 
 const assert = require('node:assert/strict');
+const {dailySchedule} = require('./e2e-schedule-support.cjs');
 const {spawn} = require('node:child_process');
 const {cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
@@ -315,8 +316,8 @@ async function main() {
 
     await openAdd();
     await chooseDevice('kept-device.md', '# Kept from this device.\n');
-    await page.getByRole('radio', {name: 'Keep it waiting', exact: true}).check();
-    await page.getByRole('button', {name: 'Keep it waiting', exact: true}).click();
+    await page.getByRole('radio', {name: 'Keep it as a draft', exact: true}).check();
+    await page.getByRole('button', {name: 'Keep as a draft', exact: true}).click();
     await page.getByRole('heading', {name: 'Waiting files'}).waitFor();
     assert.ok(
       (await readdir(inbox)).includes('kept-device.md'),
@@ -584,6 +585,34 @@ async function main() {
     assert.equal(entries.length, 0, 'a prompt of the removed source is still queued');
   };
 
+  // The folder changes outside NightAgent while the Inbox stays selected.
+  const unselectedCount = async () => {
+    const file = path.join(archive, 'inbox', 'transient.md');
+    await writeFile(file, '# Temporary review.\n');
+    const before = (await request(api + '/sources/archive/prompts?refresh=1')).length;
+    const inbox = (await request(api + '/queue/waiting')).items.length;
+    await page.goto('about:blank');
+    await page.clock.install();
+    await page.goto(origin + '/#prompts/waiting');
+    const picker = page.getByRole('group', {name: 'Source', exact: true});
+    const counts = async (count) => {
+      const other = picker.getByRole('button', {name: /^Archive/});
+      await other.getByText(String(count), {exact: true}).waitFor();
+      assert.equal(await other.getAttribute('aria-pressed'), 'false');
+      await page
+        .getByRole('tab', {name: /^Waiting/})
+        .getByText(String(inbox + count), {exact: true})
+        .waitFor();
+    };
+    await counts(before);
+    await rm(file);
+    const refresh = page.waitForResponse(api + '/sources/archive/prompts?refresh=1');
+    // A six-second poll after the list is more than a minute old.
+    await page.clock.fastForward(66_000);
+    assert.ok((await refresh).ok(), 'Archive could not be refreshed');
+    await counts(before - 1);
+  };
+
   const phone = async () => {
     await page.setViewportSize({width: 390, height: 844});
     await settings();
@@ -611,7 +640,7 @@ async function main() {
     await writeFile(
       config,
       JSON.stringify({
-        schedule: {days: [], start: '22:30', stop_after: '', timezone: 'UTC'},
+        schedule: dailySchedule(),
         budget: {retry_minutes: 0.005, max_retries: 0, exit_codes: null},
         folders: {share: path.join(temp, 'share'), schedule_by_name: false},
         harness: {
@@ -645,6 +674,7 @@ async function main() {
     await sourcesSurviveRestart();
     await removeForGood();
     await phone();
+    await unselectedCount();
     assert.deepEqual(errors, []);
     console.log('Sources settings browser workflow passed.');
   } catch (error) {

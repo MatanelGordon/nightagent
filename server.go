@@ -257,6 +257,10 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		e.filesAPI(w, r, "prompt", parts[1:])
 		return
 	}
+	if len(parts) > 0 && parts[0] == "prompts" {
+		e.defaultSourcePromptsAPI(w, r, parts[1:])
+		return
+	}
 	if len(parts) == 1 && parts[0] == "runs" && r.Method == "POST" {
 		e.postRuns(w, r)
 		return
@@ -305,17 +309,8 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		}
 		respond(w, run)
 		return
-	case key == "prompts" && r.Method == "GET":
-		e.promptListAPI(w, r, s)
-		return
-	case key == "prompts/reorder" && r.Method == "POST":
-		e.promptReorderAPI(w, r, s)
-		return
-	case len(parts) == 2 && parts[0] == "prompts":
-		e.promptAPI(w, r, parts[1])
-		return
 	case key == "settings" && r.Method == "GET":
-		respond(w, e.settingsView())
+		respondSettings(w, e.settingsView())
 		return
 	case key == "settings" && r.Method == "PUT":
 		e.saveSettings(w, r, s)

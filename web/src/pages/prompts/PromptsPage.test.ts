@@ -22,7 +22,7 @@ const queue = {
   revision,
   chains: [{ id: 'a', entries: ['1111111111111111', '2222222222222222'] }, { id: 'b', entries: ['3333333333333333'] }],
   entries,
-  by_name: { source: '', waiting: 2 },
+  by_name: { source: '', waiting: 2, runs: 1 },
   issue: null
 };
 const waiting = {
@@ -111,7 +111,7 @@ describe('PromptsPage', () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
 
-    expect(await screen.findByText('Starts every prompt below and 2 waiting files that run by their names now instead of at Wed 23 Dec 22:30.')).toBeVisible();
+    expect(await screen.findByText('Starts every prompt below and 1 waiting file that runs by its name now instead of at Wed 23 Dec 22:30.')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Run now' }));
 
     await waitFor(() => expect(location.hash).toBe('#run/2026-12-23_2230'));
@@ -157,7 +157,7 @@ describe('PromptsPage', () => {
     const normal = mockAPI();
     let waitingReads = 0;
     vi.mocked(fetch).mockImplementation((input, init) => {
-      if (String(input).includes('/api/queue/waiting') && (init?.method ?? 'GET') === 'GET' && ++waitingReads <= 2) return Promise.reject(new Error('offline'));
+      if (String(input).includes('/api/queue/waiting') && (init?.method ?? 'GET') === 'GET' && ++waitingReads === 1) return Promise.reject(new Error('offline'));
       return normal(input, init);
     });
 
@@ -168,7 +168,7 @@ describe('PromptsPage', () => {
     expect(screen.getByLabelText('Choose a Markdown file')).toBeEnabled();
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('option', { name: /merge\.md/ })).toBeVisible();
-    expect(waitingReads).toBeGreaterThan(1);
+    expect(waitingReads).toBe(2);
   });
 
   it('dry-runs every chain choice before scheduling a waiting file', async () => {
@@ -189,7 +189,7 @@ describe('PromptsPage', () => {
 
     await waitFor(() => expect(location.hash).toBe('#prompts'));
     const posts = vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).endsWith('/api/queue') && init?.method === 'POST');
-    expect(posts.length).toBeGreaterThanOrEqual(3);
+    expect(posts.length).toBeGreaterThanOrEqual(2);
     expect(posts.slice(0, -1).every(([, init]) => JSON.parse(String(init?.body)).dry_run === true)).toBe(true);
     expect(JSON.parse(String(posts.at(-1)?.[1]?.body)).dry_run).toBe(false);
     expect(new Headers(posts.at(-1)?.[1]?.headers).get('If-Match')).toBe(`"${revision}"`);
@@ -281,7 +281,7 @@ describe('PromptsPage', () => {
       text: 'Prompt timing could not be updated. Try again or check the Logs page.'
     }));
     expect(screen.getByText('Starts as soon as run 2026-12-24_1000 finishes.')).toBeVisible();
-    expect(screen.getByText(/Starts in the next nightly run/)).toBeVisible();
+    expect(screen.getByText('Will run Fri 25 Dec 01:30.')).toBeVisible();
 
     poll();
     await waitFor(() => expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toBeUndefined());
@@ -289,7 +289,7 @@ describe('PromptsPage', () => {
     await tick();
     await Promise.resolve();
     await Promise.resolve();
-    expect(screen.getByText(/Starts in the next nightly run/)).toBeVisible();
+    expect(screen.getByText('Will run Sat 26 Dec 01:30.')).toBeVisible();
 
     view.unmount();
     expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toBeUndefined();
@@ -307,9 +307,9 @@ describe('PromptsPage', () => {
 
     render(PromptsPage, { props: { params: { tab: 'add', run: '2026-12-21_2239', steps: '1a-old.md' }, poll: false } });
 
-    expect(await screen.findByText('The next nightly run could not be read.')).toBeVisible();
-    expect(screen.getByRole('radio', { name: /Next nightly run/ })).toBeChecked();
-    expect(screen.queryByText(/No nightly run scheduled/)).toBeNull();
+    expect(await screen.findByText(/^The next run could not be read\./)).toBeVisible();
+    expect(screen.getByRole('radio', { name: 'Add to the next scheduled run' })).toBeDisabled();
+    expect(screen.queryByText('No nightly run is scheduled.')).toBeNull();
     expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toMatchObject({
       text: 'Prompt timing could not be updated. Try again or check the Logs page.'
     });
@@ -362,7 +362,7 @@ describe('PromptsPage', () => {
 
     render(PromptsPage, { props: { params: { tab: 'add', run: '2026-12-21_2239', steps: '1a-old.md' }, poll: false } });
     expect(await screen.findByText('Starts as soon as run 2026-12-24_1000 finishes.')).toBeVisible();
-    expect(screen.getByRole('radio', { name: /Run immediately/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Run now' })).not.toBeChecked();
   });
 
   it("shows the next nightly run in the service's time zone", async () => {
@@ -379,7 +379,7 @@ describe('PromptsPage', () => {
 
     expect(timezone).not.toBe(localZone);
     const expected = nightly(next, { timeZone: timezone });
-    expect(await screen.findByText(`Starts in the next nightly run, ${expected}.`)).toBeVisible();
+    expect(await screen.findByText(`Will run ${expected}.`)).toBeVisible();
   });
 
   it('opens kept text for editing and sends it only after it changes', async () => {

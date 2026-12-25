@@ -35,6 +35,7 @@ type queuePostInput struct {
 	After        []string                `json:"after"`
 	NewChain     bool                    `json:"new_chain"`
 	DryRun       bool                    `json:"dry_run"`
+	RequireRun   bool                    `json:"require_run"`
 }
 type queueCandidate struct {
 	name, from, source, file, chain, field string
@@ -94,6 +95,8 @@ func (e *engine) queueRoutes(parts []string) (map[string]queueHandler, string) {
 		return map[string]queueHandler{"GET": e.queueWaitingFiles}, ""
 	case len(parts) == 1 && parts[0] == "import":
 		return map[string]queueHandler{"POST": e.queueImportAPI}, ""
+	case len(parts) == 1 && parts[0] == "drafts":
+		return map[string]queueHandler{"POST": e.queueDrafts}, ""
 	case len(parts) == 1:
 		return map[string]queueHandler{"GET": e.queueRead, "PUT": e.queuePut, "DELETE": e.queueDelete}, parts[0]
 	case len(parts) == 2 && parts[1] == "raw":
@@ -147,7 +150,7 @@ func (e *engine) queueList(w http.ResponseWriter, _ *http.Request, _ string) (an
 	q, s := cloneQueue(e.queue), e.s
 	e.mu.Unlock()
 	queueSetTag(w, q)
-	return queueView(s, q), 0, nil
+	return e.queueView(s, q), 0, nil
 }
 func validQueueName(name string) bool {
 	return safeName(name) && strings.HasSuffix(strings.ToLower(name), ".md") && len(name) <= 200
@@ -425,12 +428,35 @@ func newQueueAPIEntry(q *queueState, candidate queueCandidate, chain string, aft
 	return queueEntry{ID: newQueueEntryID(q), Name: candidate.name, Chain: chain, Title: promptTitle(candidate.raw), After: slices.Clone(after),
 		Digest: digest(candidate.raw), Bytes: int64(len(candidate.raw)), Added: time.Now().UTC(), From: candidate.from, Source: candidate.source, File: candidate.file, RerunOf: candidate.rerun, Detached: candidate.detached}
 }
+
+// checkQueueRun checks the same start the page showed, under the queue lock.
+func (e *engine) checkQueueRun(required bool) error {
+	if !required {
+		return nil
+	}
+	nightly, _ := e.nightlyView(time.Now())
+	if nightly.OK {
+		return nil
+	}
+	message := "No weekday is selected in the schedule. Choose a weekday and try again."
+	if nightly.Code == "fault" {
+		message = "NightAgent could not save its state. Restart it and check the Logs page."
+	}
+	return newScheduleError(http.StatusConflict, "no_run", message)
+}
+
 func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any, int, error) {
 	var input queuePostInput
 	if err := readScheduleBody(w, r, &input); err != nil {
 		return nil, 0, err
 	}
 	tag, err := queueOptionalTag(r)
+	if err != nil {
+		return nil, 0, err
+	}
+	e.mu.Lock()
+	err = e.checkQueueRun(input.RequireRun)
+	e.mu.Unlock()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -463,12 +489,16 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 		if stageErr != nil {
 			return nil, 0, stageErr
 		}
-		if input.DryRun {
-			removeQueueAPIStages(s, staged)
-			queueSetTag(w, build.next)
-			return queueAddAnswer(s, build.next, build.entries), http.StatusOK, nil
-		}
 		e.mu.Lock()
+		if err = e.checkQueueRun(input.RequireRun); err != nil || input.DryRun {
+			e.mu.Unlock()
+			removeQueueAPIStages(s, staged)
+			if err != nil {
+				return nil, 0, err
+			}
+			queueSetTag(w, build.next)
+			return e.queueAddAnswer(s, build.next, build.entries), http.StatusOK, nil
+		}
 		if e.queueFault != nil {
 			fault := e.queueFault
 			e.mu.Unlock()
@@ -499,12 +529,12 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 			return nil, 0, err
 		}
 		queueSetTag(w, q)
-		return queueAddAnswer(s, q, build.entries), http.StatusCreated, nil
+		return e.queueAddAnswer(s, q, build.entries), http.StatusCreated, nil
 	}
 }
 
-func queueAddAnswer(s *settings, q *queueState, entries []queueEntry) map[string]any {
-	answer := map[string]any{"queue": queueView(s, q)}
+func (e *engine) queueAddAnswer(s *settings, q *queueState, entries []queueEntry) map[string]any {
+	answer := map[string]any{"queue": e.queueView(s, q)}
 	views := make([]queueEntryView, 0, len(entries))
 	for _, entry := range entries {
 		view, _ := queueEntryViewOf(s, q, entry.ID)
@@ -734,5 +764,5 @@ func (e *engine) queueDelete(w http.ResponseWriter, r *http.Request, id string) 
 		removeQueueAPIPath(s, folder, id)
 	}
 	queueSetTag(w, q)
-	return queueView(s, q), 0, nil
+	return e.queueView(s, q), 0, nil
 }

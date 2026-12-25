@@ -16,6 +16,8 @@
 
   let loading = true;
   let error = '';
+  // Save was tried: a missing name is said until there is one.
+  let nameAsked = false;
   let capabilities: Capabilities | null = null;
   let etag = '';
   let name = '';
@@ -65,6 +67,7 @@
     dirty = !loading && snapshot() !== original;
   }
   $: rule = buildRule();
+  $: shownError = nameAsked && !name.trim() ? 'Name is required.' : error;
 
   function snapshot() {
     return JSON.stringify({ name, id, enabled, timezone, ruleType, at, days, expression, everyCount, everyUnit, anchor, script, prompt, rawSettings });
@@ -155,7 +158,8 @@
   function submit() {
     error = '';
     conflict = null;
-    if (!name.trim()) { error = 'Name is required.'; return; }
+    nameAsked = true;
+    if (!name.trim()) return;
     if (mode === 'edit' && loadedHadScript && ruleType !== 'script' && !scriptRemovalConfirmed) {
       removeScriptOpen = true;
       return;
@@ -264,7 +268,7 @@
     <div class="min-h-0 flex-1 overflow-y-auto px-4 py-5 tab:px-5">
       {#if loading}<p class="py-12 text-center text-muted" role="status">Loading schedule…</p>
       {:else}
-        {#if error}<p class="mb-4 rounded-panel border border-bad/40 bg-bad/10 px-3 py-2 text-bad" role="alert">{error}</p>{/if}
+        {#if shownError}<p class="mb-4 rounded-panel border border-bad/40 bg-bad/10 px-3 py-2 text-bad" role="alert">{shownError}</p>{/if}
         {#if rawSettings}<section class="panel mb-5 p-4"><label class="label" for="schedule-raw">settings.json as stored</label><textarea id="schedule-raw" class="input mt-1 min-h-32 font-mono" bind:value={rawSettings}></textarea><button class="btn mt-3" type="button" on:click={readRaw}>Read into form</button></section>{/if}
         <div class="grid gap-4 tab:grid-cols-[minmax(0,1fr)_auto]">
           <label><span class="label">Name</span><input class="input mt-1" value={name} on:input={(event) => nameInput(event.currentTarget.value)} maxlength="120"></label>
@@ -277,7 +281,7 @@
           <div class="mt-1 overflow-x-auto pb-1"><Segmented label="Repeats" value={ruleType} options={[{value:'daily',label:'Daily'},{value:'weekly',label:'Weekly'},{value:'cron',label:'Cron'},{value:'interval',label:'Interval'},{value:'script',label:'Script'}]} onchange={(next) => { ruleType = next; requestPreview(); }} /></div>
           {#if ruleType === 'daily' || ruleType === 'weekly'}
             {#if ruleType === 'weekly'}<fieldset class="mt-5"><legend class="label">On</legend><div class="mt-1 grid grid-cols-7 gap-1">{#each weekdays as day}<button type="button" class="h-11 rounded-ctl border border-line text-[11px] aria-pressed:border-accent aria-pressed:bg-accent/10" aria-pressed={days.includes(day)} aria-label={day.slice(0, 3)} on:click={() => toggleDay(day)}>{day.slice(0, 2)}</button>{/each}</div></fieldset>{/if}
-            <label class="label mt-5 block" for="schedule-at">At</label><div class="mt-1 flex items-center gap-1"><input id="schedule-at" class="input w-[112px] font-mono" type="time" bind:value={at} on:change={() => requestPreview()}><TimeZone id="schedule-timezone" mode="rule" time={at} value={timezone} zones={zones()} onchange={(next) => { timezone = next; requestPreview(); }} /></div>
+            <label class="label mt-5 block" for="schedule-at">At</label><div class="relative mt-1 flex items-center gap-1 [&_[data-tz]]:static [&_[data-tz]>div]:left-0 [&_[data-tz]>div]:right-auto [&_[data-tz]>div]:top-full [&_[data-tz]>div]:mt-1"><input id="schedule-at" class="input w-auto flex-none font-mono" type="time" bind:value={at} on:change={() => requestPreview()}><TimeZone id="schedule-timezone" mode="rule" time={at} value={timezone} zones={zones()} onchange={(next) => { timezone = next; requestPreview(); }} /></div>
           {:else if ruleType === 'cron'}
             <label class="label mt-5 block" for="schedule-cron">Cron expression</label><input id="schedule-cron" class="input mt-1 font-mono" bind:value={expression} on:change={() => requestPreview()}>
           {:else if ruleType === 'interval'}

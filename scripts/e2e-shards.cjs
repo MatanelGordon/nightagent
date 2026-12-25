@@ -19,6 +19,7 @@ module.exports = [
       'app-prepare',
       'history',
       'schedule',
+      'queue-rule',
       'sources',
     ],
     logs: [],

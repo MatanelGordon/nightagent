@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { getWaiting, QueueClientError, relistSource, storedSource, type WaitingItem, type WaitingList } from '../../../lib/queue';
+  import { plural } from '../../../lib/format';
+  import { QueueClientError, storedSource, type WaitingItem, type WaitingList } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
+  import { waitingLoaders } from '../waiting-loader';
   import Segmented from '../../../lib/ui/Segmented.svelte';
   import type { DeviceChoice, PromptSourceGroup } from './form';
   import PromptSourceList from './PromptSourceList.svelte';
@@ -10,12 +12,15 @@
   export let selectedSource = '';
   export let selectedFile = '';
   export let device: DeviceChoice | null = null;
+  // selectedItem tells the page what the lists say about the selected file.
+  export let selectedItem: WaitingItem | undefined = undefined;
   export let onwaiting: (item: WaitingItem, source: string) => void = () => undefined;
   export let onupload: (file?: File) => void = () => undefined;
   export let onclear: () => void = () => undefined;
 
   type State = { waiting: WaitingList | null; loading: boolean; error: string; errorCode: string };
   const blank = (): State => ({ waiting: null, loading: true, error: '', errorCode: '' });
+  const loader = waitingLoaders();
   let states: Record<string, State> = {};
   let mode: 'device' | 'shared' = selectedSource ? 'shared' : 'device';
   let query = '';
@@ -30,6 +35,9 @@
   $: signature = JSON.stringify([...(inboxEnabled ? [''] : []), ...added.map((source) => storedSource(source.id))]);
   $: if (mounted && signature !== loadedSignature) loadAll(signature);
   $: inbox = inboxEnabled ? states['']?.waiting?.items ?? [] : [];
+  $: listing = states[selectedSource];
+  $: selectedItem = listing && !listing.loading && !listing.error && (selectedSource ? added.some(({ id }) => id === selectedSource) : inboxEnabled)
+    ? listing.waiting?.items.find((item) => item.name === selectedFile) : undefined;
   $: inboxGroups = inbox.length ? [groupFor(inboxSource, '', states[''] ?? blank())] : [];
   $: sharedGroups = filterGroups(added.map((source) => groupFor(source, storedSource(source.id), states[storedSource(source.id)] ?? blank())), query);
 
@@ -60,18 +68,21 @@
     for (const id of JSON.parse(nextSignature) as string[]) if (!states[id]) void read(id);
   }
 
-  async function read(id: string, refresh = false) {
+  async function read(id: string, mode?: 'refresh') {
     update(id, { loading: true, error: '', errorCode: '' });
     try {
-      if (refresh && id) await relistSource(id);
-      update(id, { waiting: await getWaiting(id), loading: false });
+      update(id, { waiting: await loader(id).read(mode), loading: false });
     } catch (caught) {
       update(id, {
         loading: false,
-        error: caught instanceof Error ? caught.message : 'This source could not be read. Try again.',
+        error: caught instanceof QueueClientError && caught.status < 500 ? caught.message : 'This source could not be read. Try again.',
         errorCode: caught instanceof QueueClientError ? caught.code : ''
       });
     }
+  }
+
+  export function refreshSelected() {
+    return read(selectedSource, 'refresh');
   }
 
   function chooseMode(next: string) {
@@ -109,7 +120,7 @@
         <span class="text-2xl text-muted">↑</span>
         {#if device}
           <span class="font-mono text-[13px] font-medium">{device.name}</span>
-          <span class="text-[12px] text-muted">{device.bytes.toLocaleString()} bytes · {device.title || 'No first line'}</span>
+          <span class="text-[12px] text-muted">{plural(device.bytes, 'byte')} · {device.title || 'No first line'}</span>
           <button type="button" class="btn mt-1" aria-label="Choose another file" on:click={() => fileInput.click()}>Choose another file</button>
         {:else}
           <span class="text-[13px] font-medium">Drop a Markdown file here</span>
@@ -118,12 +129,12 @@
         {/if}
         <input id="prompt-device-file" bind:this={fileInput} class="sr-only" type="file" accept=".md,text/markdown" aria-label="Choose a Markdown file" on:change={(event) => { chooseDevice(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }}>
       </div>
-      {#if inboxEnabled && states['']?.error && !inbox.length}
-        <div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">The Inbox could not be read. Try again.</p><button type="button" class="btn mt-3" on:click={() => read('', true)}>Try again</button></div>
+      {#if inboxEnabled && states['']?.error}
+        <div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">The Inbox could not be read. Try again.</p><button type="button" class="btn mt-3" on:click={() => read('', 'refresh')}>Try again</button></div>
       {/if}
       {#if inboxGroups.length}
         <h4 class="mt-5 text-[13px] font-semibold">In the inbox</h4>
-        <PromptSourceList groups={inboxGroups} {sources} {selectedSource} {selectedFile} showHeaders={false} onpick={chooseWaiting} onrefresh={(id) => read(id, true)} />
+        <PromptSourceList groups={inboxGroups} {sources} {selectedSource} {selectedFile} showHeaders={false} onpick={chooseWaiting} onrefresh={(id) => read(id, 'refresh')} />
       {/if}
     </div>
   {:else}
@@ -133,7 +144,7 @@
       {:else}
         <label><span class="sr-only">Search shared files</span><input class="input" type="search" bind:value={query} placeholder="Search by file, first line, or source"></label>
         {#if query.trim() && sharedGroups.length === 0}<p class="mt-4 text-[13px] text-muted">No file or source matches.</p>
-        {:else}<PromptSourceList groups={sharedGroups} {sources} {selectedSource} {selectedFile} onpick={chooseWaiting} onrefresh={(id) => read(id, true)} />{/if}
+        {:else}<PromptSourceList groups={sharedGroups} {sources} {selectedSource} {selectedFile} onpick={chooseWaiting} onrefresh={(id) => read(id, 'refresh')} />{/if}
       {/if}
     </div>
   {/if}

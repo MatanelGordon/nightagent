@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import HintedAction from './HintedAction.svelte';
   import Icon from './Icon.svelte';
 
   type MenuItem = { value: string; label: string; disabled?: boolean };
@@ -46,13 +47,14 @@
 </script>
 
 <svelte:window on:keydown={keydown} />
-<div class="relative inline-flex flex-col items-start">
-  <button type="button" class="btn-quiet" aria-label={label} aria-haspopup="menu" aria-expanded={open} on:click={toggle}>
-    {label}<Icon name="chevron" size="size-3.5" />
-  </button>
-  {#if hint}<span class="px-2.5 text-[11px] font-normal text-faint" aria-hidden="true">{hint}</span>{/if}
+<div class="relative inline-flex">
+  <HintedAction {hint}>
+    <button type="button" class="btn-quiet" aria-label={label} aria-haspopup="menu" aria-expanded={open} on:click={toggle}>
+      {label}<Icon name="chevron" size="size-3.5" />
+    </button>
+  </HintedAction>
   {#if open}
-    <div bind:this={menu} class="float absolute right-0 top-full z-30 mt-1 min-w-40 p-1" role="menu" aria-label={label}>
+    <div bind:this={menu} class="float absolute left-0 top-full desk:left-auto desk:right-0 z-30 mt-1 min-w-40 p-1" role="menu" aria-label={label}>
       {#each items as item}
         <button
           type="button"

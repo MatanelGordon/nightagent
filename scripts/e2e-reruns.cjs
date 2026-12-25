@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const {dailySchedule} = require('./e2e-schedule-support.cjs');
 const {spawn} = require('node:child_process');
 const {access, mkdir, mkdtemp, rm, watch, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
@@ -130,7 +131,7 @@ const path = require('node:path');
     await writeFile(
       config,
       JSON.stringify({
-        schedule: {days: [], stop_after: '', timezone: 'UTC'},
+        schedule: dailySchedule(),
         folders: {share, schedule_by_name: false},
         history: {keep_days: 7},
         budget: {max_retries: 0},
@@ -180,13 +181,13 @@ const path = require('node:path');
     const goto = (hash) => page.goto(app + '#' + hash);
     const heading = (name) => page.getByRole('heading', {name, exact: true}).first();
 
-    // Nothing scheduled on Tonight and Runs: both pages explain why before a click.
+    // Nothing queued on Tonight and Runs: both pages explain why before a click.
     for (const route of ['tonight', 'runs']) {
       await goto(route);
       await heading(route === 'tonight' ? 'Tonight' : 'Runs').waitFor();
       const expectedEmptyControls = route === 'runs' ? 2 : 1;
       const addPrompts = page.getByRole('link', {name: 'Add a prompt', exact: true});
-      const reasons = page.locator('p').filter({hasText: /^Nothing is scheduled · Add a prompt$/});
+      const reasons = page.locator('p').filter({hasText: /^Nothing is queued · Add a prompt$/});
       await expectCount(reasons, expectedEmptyControls);
       for (let index = 0; index < expectedEmptyControls; index += 1)
         await reasons.nth(index).waitFor();
@@ -205,13 +206,16 @@ const path = require('node:path');
     await goto('prompts/add');
     await heading('Add a prompt').waitFor();
     const normalWhen = page.getByRole('radiogroup', {name: 'When it runs', exact: true});
-    const nextNight = normalWhen.getByRole('radio', {name: 'Next nightly run', exact: true});
-    const keepWaiting = normalWhen.getByRole('radio', {name: 'Keep it waiting', exact: true});
-    await nextNight.waitFor();
-    await expectCount(normalWhen.getByRole('radio', {name: 'Run immediately', exact: true}), 1);
+    const nextNight = normalWhen.getByRole('radio', {
+      name: 'Add to the next scheduled run',
+      exact: true,
+    });
+    const keepDraft = normalWhen.getByRole('radio', {name: 'Keep it as a draft', exact: true});
+    await page.waitForFunction((radio) => radio.checked, await nextNight.elementHandle());
+    await expectCount(normalWhen.getByRole('radio', {name: 'Run now', exact: true}), 1);
     await nextNight.focus();
     await page.keyboard.press('ArrowDown');
-    await page.waitForFunction((radio) => radio.checked, await keepWaiting.elementHandle());
+    await page.waitForFunction((radio) => radio.checked, await keepDraft.elementHandle());
     await page.keyboard.press('ArrowUp');
     await page.waitForFunction((radio) => radio.checked, await nextNight.elementHandle());
     await page.getByRole('option', {name: /normal\.md, Normal prompt/}).click();
@@ -251,7 +255,7 @@ const path = require('node:path');
     await enabledStart.click();
     const refusal = page
       .getByRole('alert')
-      .filter({hasText: 'Nothing is scheduled. Add a prompt first.'});
+      .filter({hasText: 'Nothing is queued. Add a prompt first.'});
     await refusal.waitFor();
     assert.doesNotMatch(await refusal.innerText(), /status of|409|Conflict/i);
     await page.unroute('**/api/runs');
@@ -269,13 +273,15 @@ const path = require('node:path');
     const original = await json('/runs', 'POST', {});
     await waitForRun(page, original.id);
 
-    // No nightly run scheduled remains explicit after a run, with its Settings link.
+    // Removing every weekday leaves the reason and a link on Tonight.
+    await json('/settings', 'PUT', {schedule: {days: []}});
     await goto('tonight');
-    await page.getByText('No nightly run scheduled', {exact: true}).waitFor();
-    const scheduleLink = page.getByRole('link', {name: 'Set a schedule', exact: true});
+    await page.getByText('No weekday is selected in the schedule.', {exact: true}).waitFor();
+    const scheduleLink = page.getByRole('link', {name: 'Open schedule', exact: true});
     await scheduleLink.waitFor();
     assert.equal(await scheduleLink.getAttribute('href'), '#settings');
 
+    await json('/settings', 'PUT', {schedule: dailySchedule()});
     const normalRoute = `step/${original.id}/normal.md`;
     await goto(normalRoute);
     await heading('normal.md').waitFor();
@@ -291,20 +297,20 @@ const path = require('node:path');
     await expectCount(page.getByText('Drop one, or pick a waiting file'), 0);
     await expectCount(page.locator('input[type=file]'), 0);
     const rerunWhen = page.getByRole('radiogroup', {name: 'When it runs', exact: true});
-    const immediate = rerunWhen.getByRole('radio', {name: 'Run immediately', exact: true});
+    const immediate = rerunWhen.getByRole('radio', {name: 'Run now', exact: true});
     await immediate.focus();
     await page.keyboard.press('ArrowDown');
     const rerunNextNight = rerunWhen.getByRole('radio', {
-      name: 'Next nightly run',
+      name: 'Add to the next scheduled run',
       exact: true,
     });
     await page.waitForFunction((radio) => radio.checked, await rerunNextNight.elementHandle());
     await page.keyboard.press('ArrowDown');
-    const rerunKeepWaiting = rerunWhen.getByRole('radio', {
-      name: 'Keep it waiting',
+    const rerunKeepDraft = rerunWhen.getByRole('radio', {
+      name: 'Keep it as a draft',
       exact: true,
     });
-    await page.waitForFunction((radio) => radio.checked, await rerunKeepWaiting.elementHandle());
+    await page.waitForFunction((radio) => radio.checked, await rerunKeepDraft.elementHandle());
     const explanations = await rerunWhen
       .locator('[aria-describedby]')
       .evaluateAll((radios) =>
@@ -391,21 +397,21 @@ const path = require('node:path');
       .click();
     await heading('Run again').waitFor();
 
-    // Run immediately starts a new run and leaves the queue unchanged.
+    // Run now starts a new run and leaves the queue unchanged.
     const queueBeforeImmediate = await json('/queue');
-    await page.getByRole('radio', {name: 'Run immediately', exact: true}).check();
+    await page.getByRole('radio', {name: 'Run now', exact: true}).check();
     const immediateResponse = page.waitForResponse(
       (reply) => reply.url().endsWith('/api/runs') && reply.request().method() === 'POST',
     );
-    await page.getByRole('button', {name: 'Run immediately', exact: true}).click();
+    await page.getByRole('button', {name: 'Run now', exact: true}).click();
     const immediateRun = await (await immediateResponse).json();
     await heading(immediateRun.id).waitFor();
     assert.deepEqual((await json('/queue')).entries, queueBeforeImmediate.entries);
     await waitForRun(page, immediateRun.id);
 
-    // Next nightly run adds the kept prompts to the queue.
+    // Scheduling adds the kept prompts to the queue.
     await runAgainChoice('Failed and skipped');
-    await page.getByRole('radio', {name: 'Next nightly run', exact: true}).check();
+    await page.getByRole('radio', {name: 'Add to the next scheduled run', exact: true}).check();
     await page.getByRole('button', {name: 'Schedule', exact: true}).click();
     await page.getByRole('heading', {name: 'Next run queue', exact: true}).waitFor();
     let queued = await json('/queue');
@@ -417,16 +423,16 @@ const path = require('node:path');
       queued = await json('/queue/' + encodeURIComponent(entry.id), 'DELETE', {});
     }
 
-    // Keep it waiting restores a waiting file instead of changing the queue.
+    // Keeping a draft restores a waiting file instead of changing the queue.
     await goto(`step/${original.id}/skipped.md`);
     await page.getByRole('link', {name: 'Run again', exact: true}).click();
-    await page.getByRole('radio', {name: 'Keep it waiting', exact: true}).check();
-    await page.getByRole('button', {name: 'Keep it waiting', exact: true}).click();
+    await page.getByRole('radio', {name: 'Keep it as a draft', exact: true}).check();
+    await page.getByRole('button', {name: 'Keep as a draft', exact: true}).click();
     await page.getByRole('button', {name: 'Edit skipped.md', exact: true}).waitFor();
     assert.ok((await json('/queue/waiting')).items.some((item) => item.name === 'skipped.md'));
     assert.deepEqual((await json('/queue')).entries, []);
 
-    // Run immediately waits behind the active run and says so without touching the queue.
+    // Run now waits behind the active run and says so without touching the queue.
     await json('/queue', 'POST', {
       name: 'active.md',
       content: '# Active prompt\n\n[HOLD:active]\n',
@@ -437,11 +443,12 @@ const path = require('node:path');
     await goto(`step/${original.id}/normal.md`);
     await page.getByRole('link', {name: 'Run again', exact: true}).click();
     await page.getByText(`Starts as soon as run ${active.id} finishes.`, {exact: true}).waitFor();
+    await page.getByRole('radio', {name: 'Run now', exact: true}).check();
     const beforeBehind = await json('/queue');
     const behindResponse = page.waitForResponse(
       (reply) => reply.url().endsWith('/api/runs') && reply.request().method() === 'POST',
     );
-    await page.getByRole('button', {name: 'Run immediately', exact: true}).click();
+    await page.getByRole('button', {name: 'Run now', exact: true}).click();
     const behind = await (await behindResponse).json();
     assert.equal(behind.behind, active.id);
     await heading(behind.id).waitFor();

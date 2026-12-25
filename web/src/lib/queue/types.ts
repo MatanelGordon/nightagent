@@ -25,7 +25,8 @@ export type QueueState = {
   revision: string;
   chains: QueueChain[];
   entries: QueueEntry[];
-  by_name: { source: string; waiting: number };
+  // runs counts the Inbox files that the next start takes by their names; waiting counts all of them.
+  by_name: { source: string; waiting: number; runs?: number };
   issue: unknown;
 };
 
@@ -36,6 +37,9 @@ export type WaitingItem = {
   title: string;
   issue: string;
   queued: boolean;
+  // runs: a start takes this file by its name.
+  runs?: boolean;
+  blocked?: boolean;
 };
 export type WaitingList = { source: string; by_name: boolean; items: WaitingItem[] };
 
@@ -60,3 +64,4 @@ export type QueueAddInput = {
 };
 export type QueueAddResult = { entry?: QueueEntry; entries?: QueueEntry[]; queue: QueueState };
 export type QueueImportResult = { entries: QueueEntry[]; queue: QueueState };
+export type QueueDraftsResult = { drafts: { source: string; name: string }[]; queue: QueueState };

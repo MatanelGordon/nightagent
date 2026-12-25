@@ -11,7 +11,13 @@ Every YAML key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`. For example,
 
 The Settings page groups related values and shows an "i" when a setting needs an explanation. **Save settings** saves the changes in all sections.
 
-The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. On the Settings page, **Schedule** shows **Runs on** as seven weekday buttons, Sunday first, with the quick choices Every day, Sun-Thu, Weekdays and Weekend, and shows **Start**, **Stop after** and the budget **Cutoff** as time inputs, so a phone opens its own time picker (the display follows the device's 12 or 24-hour setting, the saved value is always `HH:MM`). **Stop after** and **Cutoff** may be cleared, which means none is set. After **Stop after** the page shows a **+1** when the stop is on the day after the start, with the length of the window. The values are saved as before: `days` is a list of English weekday names, and `stop_after` is plain `HH:MM`. With no day picked, there is no nightly run. Settings › Schedule also has Run now, which starts the saved schedule immediately and uses the next occurrence of each configured cutoff time. Run immediately from History has no cutoff. Running processes keep the configuration they started with.
+Settings that another tab or program saved in the meantime are kept. If the same setting changed there and here, the page shows both values and asks which one to keep. NightAgent checks the queue when it saves, including when it retries after a conflict. If removing the last weekday would leave prompts without a scheduled run, the current schedule stays in place. Choose **Run now**, **Keep schedule** or **Move to drafts**.
+
+The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight.
+
+On the Settings page, **Schedule** shows **Runs on** as seven weekday buttons, Sunday first, with the quick choices Every day, Sun-Thu, Weekdays and Weekend, and shows **Start**, **Stop after** and the budget **Cutoff** as time inputs, so a phone opens its own time picker (the display follows the device's 12 or 24-hour setting, the saved value is always `HH:MM`). **Stop after** and **Cutoff** may be cleared, which means none is set. After **Stop after** the page shows a **+1** when the stop is on the day after the start, with the length of the window. The values are saved as before: `days` is a list of English weekday names, and `stop_after` is plain `HH:MM`. With no day picked, there is no nightly run.
+
+Settings › Schedule also has Run now, which starts the saved schedule immediately and uses the next occurrence of each configured cutoff time. Prompts that **Run now** starts by themselves, from Add a prompt, Run again or the Waiting tab, have no stop time and no cutoff. Running processes keep the configuration they started with.
 
 ## Sources
 
@@ -72,7 +78,7 @@ The `s3` kind adds these keys. [S3 sources](SOURCES-S3.md) explains them, with t
 | `secret_access_key` | empty | Secret. |
 | `session_token` | empty | Secret. Only for temporary credentials. |
 | `ca_file` | empty | PEM file with more certificate authorities to trust. |
-| `refresh_interval` | `1m` | How long a list of waiting prompts is reused, from 10 seconds to 1 hour. |
+| `refresh_interval` | `1m` | How long a list of waiting prompts is reused, from 10 seconds to 1 hour. The Prompts page may ask [more often](SOURCES.md#health). |
 
 Override a source key with `NIGHTAGENT_SOURCE_<ID>_<KEY>`, in upper case and with hyphens in the ID as underscores. For example, `NIGHTAGENT_SOURCE_TEAM_ENABLED=false` and `NIGHTAGENT_SOURCE_TEAM_TIMEOUT=45s` override the example above, and `NIGHTAGENT_SOURCE_LAB_MINIO_SECRET_ACCESS_KEY` sets the secret of the source `lab-minio`. Every key in the tables above has such a variable, but not `id` and `kind`. A variable changes a source that is in the file. It cannot add one, and `path`, `region` and `bucket` must be in the file as well. `nightagent validate` fails on source variables that match no configured source or key, which catches misspellings.
 
@@ -217,7 +223,7 @@ Earlier releases kept these settings under `claude`. `claude.command`, `NIGHTAGE
 
 ## Writing prompts
 
-Markdown files in `folders.inbox` are waiting files. Scheduling a file copies its exact bytes into the durable queue under `results/.queue`; editing or deleting the waiting file afterwards does not change that queued copy. A start takes the whole queue into one run. On **Prompts › Add a prompt**, **From this device** schedules or runs the chosen text without first saving it in the Inbox; **Keep it waiting** saves it there. **From a share or bucket** searches the waiting files of every added source that is on. The queue API can likewise upload text, schedule a waiting file, schedule a kept history copy, or import the runnable waiting files. **Run immediately**, for a new file or a kept history prompt, starts only that prompt in a separate run without changing the queue or next nightly run; it waits behind an unfinished run and starts by itself when that run ends.
+Markdown files in `folders.inbox` are waiting files. Scheduling a file copies its exact bytes into the durable queue under `results/.queue`; editing or deleting the waiting file afterwards does not change that queued copy. A start takes the whole queue into one run. On **Prompts › Add a prompt**, **From this device** schedules or runs the chosen text without first saving it in the Inbox; **Keep it as a draft** saves it there. **From a share or bucket** searches the waiting files of every added source that is on. The queue API can likewise upload text, schedule a waiting file, schedule a kept history copy, or import the runnable waiting files. [When a prompt runs](#when-a-prompt-runs) explains the choices.
 
 Two settings control the compatibility and join behavior:
 
@@ -231,6 +237,28 @@ In `{answers}`, each parent gets a section that names its chain and prompt, in t
 `folders.schedule_by_name` deliberately defaults to true when an existing configuration lacks it, so an upgrade never silently stops running the inbox. The shipped example configurations set it to false for fresh installs. Turn it off once you schedule waiting files on the Prompts page or through the API. Its control is under Settings › Schedule, and changes apply at the next start without a restart. The environment names are `NIGHTAGENT_FOLDERS_SCHEDULE_BY_NAME` and `NIGHTAGENT_HARNESS_JOIN_NOTE`.
 
 When scheduling by name is on, the default name layout is `<step>[chain][-slug].md`. For example, `1a-review.md` and `2a-test.md` run sequentially, while `1b-docs.md` runs in its own chain. Files such as `notes.md` are listed as ignored. A duplicate numeric position in a chain blocks the run. Number exchanges preserve file content, slug, and chain suffix. When scheduling by name is off, any safe name ending in `.md` may wait in the inbox. `folders.snapshot` applies only to sources that schedule by name. Share folders should be on a filesystem that supports advisory locking, atomic rename, hard links (for putting a prompt back), and file synchronization.
+
+### When a prompt runs
+
+A queued prompt runs at the next start: the next nightly one, on a weekday of `schedule.days`, or **Run now** on **Prompts › Queue**, which starts the whole queue. Each queued prompt says when that is.
+
+**Add a prompt** and **Run again** always ask for one of these:
+
+| Choice | Effect |
+| --- | --- |
+| **Run now** | Starts only this prompt, in a run of its own. The queue stays as it is. While another run is unfinished, this one waits and starts by itself when that run ends. |
+| **Add to the next scheduled run** | Puts the prompt in the queue. This needs a next nightly start. |
+| **Keep it as a draft** | Keeps the prompt as a waiting file. |
+
+A draft is a waiting file that no start takes. It is never in the queue, and nothing runs it until you press **Run now** or **Schedule…** beside it on **Prompts › Waiting**. Where files run by their names, a draft gets a name that does not fit: `1a-plan.md` becomes `plan.md`. A file whose name fits can run by name. If a start would skip it for now, **Waiting** says so. It is still eligible once the problem clears.
+
+**Schedule** and **Schedule all by name** check the next start before sending prompts. If the check fails, try again. Without a weekday in `schedule.days` there is no nightly start. Choose **Run now** or **Keep it as a draft** where available. If NightAgent could not save its state, restart it before starting a run. The Logs page has the details.
+
+If the queue still holds prompts that nothing will run, for example after a change in the settings file, **Prompts** says so on every tab, with the reason and three ways out: **Run now**, **Open schedule** and **Move to drafts**. Moving several prompts loses the order between them.
+
+**Move to drafts** leaves unchanged originals in their sources under their existing names. For example, if the source schedules by name, `1a-plan.md` can still run at the next start. NightAgent saves other queued copies as drafts in the Inbox.
+
+A nightly start can also be missed, for example because NightAgent was not running. **Prompts** then says which one and why, and the queue waits for the next start.
 
 ### Prompt files
 
@@ -263,7 +291,7 @@ A prompt may start with YAML front matter between two `---` lines.
 
 | Field | Effect |
 | --- | --- |
-| `workdir` | The folder the harness works in: an absolute path or a path relative to the configuration directory. Without it, `harness.workdir` is used. |
+| `workdir` | The folder the harness works in: an absolute path or a path relative to the configuration directory. Without it, `harness.workdir` is used. The folder must exist: NightAgent does not make it, and the step fails with an error that names it. |
 | `model` | Model to pass using `--model`. |
 | `extra_args` | Additional literal argv entries after the global extras and model. |
 | `timeout` | Attempt time as a Go duration, for example `25m` or `1h15m`. |
@@ -407,7 +435,7 @@ Releases before the log, such as 0.1.1, do not know the section `logs` or the se
 
 ## History
 
-Every run copies the prompts it takes into `folders.archive`, as `archive/<run>/<prompt>`, byte for byte: front matter, line endings, a BOM and any encoding stay as they were. With `folders.snapshot: move`, the default, that copy is the only one left, because the original leaves the inbox. The copies are the history of your prompts. The [HTTP API](API.md#history) lists them, reads or downloads one, and puts one back into the inbox as a waiting file for the next night, with the same or edited text. Putting a prompt back starts no run and never changes the run it came from.
+Every run copies the prompts it takes into `folders.archive`, as `archive/<run>/<prompt>`, byte for byte: front matter, line endings, a BOM and any encoding stay as they were. With `folders.snapshot: move`, the default, that copy is the only one left, because the original leaves the inbox. The copies are the history of your prompts. The [HTTP API](API.md#history) lists them, reads or downloads one, and puts one back as a waiting file, with the same or edited text. **Put back as a draft** on **Prompts › History** gives it a name that no start takes. Putting a prompt back starts no run and never changes the run it came from.
 
 | Setting | Default | Allowed | Effect |
 | --- | --- | --- | --- |

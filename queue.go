@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -328,11 +329,11 @@ func queueWithout(q *queueState, id string) *queueState {
 	return next
 }
 
-func (e *engine) queueHolds(source, file, sum string) bool {
-	if e.queue == nil {
+func (q *queueState) holds(source, file, sum string) bool {
+	if q == nil {
 		return false
 	}
-	for _, entry := range e.queue.Entries {
+	for _, entry := range q.Entries {
 		if entry.Source == source && entry.File == file && entry.Digest == sum {
 			return true
 		}
@@ -402,7 +403,7 @@ func queueEntryViewOf(s *settings, q *queueState, id string) (queueEntryView, bo
 	}
 	return queueEntryView{}, false
 }
-func queueView(s *settings, q *queueState) queueListView {
+func (e *engine) queueView(s *settings, q *queueState) queueListView {
 	chains := make([]queueChainView, 0, len(q.Chains))
 	for _, chain := range q.Chains {
 		view := queueChainView{ID: chain, Entries: []string{}}
@@ -413,8 +414,9 @@ func queueView(s *settings, q *queueState) queueListView {
 		}
 		chains = append(chains, view)
 	}
+	waiting, runs := byNameCounts(context.Background(), s, q, e.currentSources().byID[defaultSourceID])
 	return queueListView{
 		Revision: q.Revision, Chains: chains, Entries: queueEntryViews(s, q),
-		ByName: map[string]any{"source": "", "waiting": waitingPromptCount(s.folder("inbox"))}, Issue: nil,
+		ByName: map[string]any{"source": "", "waiting": waiting, "runs": runs},
 	}
 }

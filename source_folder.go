@@ -143,6 +143,10 @@ func (f *folderSource) list(ctx context.Context) ([]sourceEntry, error) {
 			return nil, f.explain("read", err)
 		}
 	}
+	return f.listed(ctx, entries)
+}
+
+func (f *folderSource) listed(ctx context.Context, entries []os.DirEntry) ([]sourceEntry, error) {
 	items := make([]sourceEntry, 0, len(entries))
 	folders := map[string]bool{}
 	f.mu.RLock()
@@ -312,9 +316,15 @@ func (f *folderSource) Put(ctx context.Context, name string, raw []byte, replace
 	return syncFolder(f.inbox)
 }
 
+// syncInboxFolder is replaced in tests to model a folder that cannot be synced.
+var syncInboxFolder = syncFolder
+
 // putPrompt commits a prompt and its files as one visible folder-source pair.
 // A hard link is the no-replace operation for the prompt name.
-func (f *folderSource) putPrompt(ctx context.Context, name string, raw []byte, files string) error {
+func (f *folderSource) putPrompt(ctx context.Context, name string, raw []byte, files string, created *folderTaken) error {
+	if created == nil {
+		created = &folderTaken{Size: int64(len(raw)), Digest: digest(raw)}
+	}
 	stagedFiles := ""
 	if files != "" {
 		staging, err := os.MkdirTemp(f.inbox, ".nightagent-enqueue-*")
@@ -330,6 +340,7 @@ func (f *folderSource) putPrompt(ctx context.Context, name string, raw []byte, f
 		if manifest == nil {
 			return &filesError{Why: "unreadable", Path: filepath.Base(files)}
 		}
+		created.Files = manifest
 	}
 	targetFiles := filepath.Join(f.inbox, filesFolder(name))
 	if _, err := os.Lstat(targetFiles); err == nil {
@@ -354,6 +365,11 @@ func (f *folderSource) putPrompt(ctx context.Context, name string, raw []byte, f
 	if err = ctx.Err(); err != nil {
 		return err
 	}
+	info, err := os.Lstat(tmp)
+	if err != nil {
+		return err
+	}
+	created.Name, created.ChangedNS, created.created = name, info.ModTime().UnixNano(), info
 	if stagedFiles != "" {
 		if err = os.Rename(stagedFiles, targetFiles); err != nil {
 			return err
@@ -368,7 +384,10 @@ func (f *folderSource) putPrompt(ctx context.Context, name string, raw []byte, f
 		}
 		return fmt.Errorf("%w; the inbox folder must support hard links, so that a prompt put back never replaces a file", err)
 	}
-	return syncFolder(f.inbox)
+	if err = syncInboxFolder(f.inbox); err != nil { // What failed must not wait for a start.
+		return errors.Join(err, f.removeDraft(*created))
+	}
+	return nil
 }
 
 func (f *folderSource) Remove(ctx context.Context, name string) error {

@@ -21,6 +21,8 @@ func (e *engine) deleteSourcePrompt(w http.ResponseWriter, req *http.Request, so
 		respondError(w, req, err)
 		return
 	}
+	e.draftMu.RLock()
+	defer e.draftMu.RUnlock()
 	ctx, cancel := sourceTimeout(req.Context(), src.Config().Timeout)
 	defer cancel()
 	entries, err := src.List(ctx)

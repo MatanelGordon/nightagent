@@ -9,10 +9,12 @@
     maxAttempts, stem, stepState, type Fetcher, type Run, type RunStep
   } from '../../lib/timeline/run-data';
   import { streamSSE } from '../../lib/api';
+  import { plural } from '../../lib/format';
   import { parseHash } from '../../lib/router';
   import { createSerialLoader } from '../../lib/serial-loader';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
+  import HintedAction from '../../lib/ui/HintedAction.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import Tabs from '../../lib/ui/Tabs.svelte';
@@ -176,7 +178,7 @@
   $: when = isTime(output?.at) ? formatInstant(output?.at) : '';
   $: outputNote = output?.state === 'cut'
     ? `Stored up to ${output.limit_mb ?? 0} MB of an attempt${when ? ', cut on ' + when : '.'}`
-    : output?.state === 'removed' ? `Removed after ${output.keep_days ?? 0} days${when ? ', on ' + when : '.'}` : '';
+    : output?.state === 'removed' ? `Removed after ${plural(output.keep_days ?? 0, 'day')}${when ? ', on ' + when : '.'}` : '';
   $: removedReason = run ? historyRemovedReason(run) : '';
   $: sourceStep = step as HistoryStep | null;
   $: if (!sourcesAsked && sourceStep && hasForeignSteps([sourceStep])) { sourcesAsked = true; void loadSources(); }
@@ -194,18 +196,18 @@
     <header class="grid gap-y-2 border-b border-line pb-5 desk:grid-cols-[minmax(0,max-content)_minmax(0,1fr)_auto] desk:items-center desk:gap-x-3">
       <h1 class="min-w-0 break-all font-mono text-[18px] font-medium tracking-tight" title={step.name}>{step.name}</h1>
       <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><Status state={stepState(step.status)} /><span class="text-[12px] text-faint">Attempt <span class="font-mono text-muted">{step.attempts}</span>{#if maximumAttempts !== undefined}{' of '}<span class="font-mono text-muted">{maximumAttempts}</span>{/if}</span></p>
-      <div bind:this={actionsElement} data-run-actions class="mt-1 flex w-full flex-wrap items-center gap-1 desk:col-start-3 desk:row-span-3 desk:row-start-1 desk:mt-0 desk:ml-5 desk:w-auto desk:self-start">
+      <div bind:this={actionsElement} data-run-actions class="mt-1 flex w-full flex-wrap items-start gap-1 max-tab:[&_a]:min-h-11 max-tab:[&_button]:min-h-11 desk:col-start-3 desk:row-span-3 desk:row-start-1 desk:mt-0 desk:ml-5 desk:w-auto desk:self-start">
         {#if finished}
-          <div class="inline-flex flex-col items-start"><Button label="Retry" variant={rerunIntent ? 'quiet' : 'primary'} disabled={!!busy || !!removedReason} onclick={() => act('retry')}><Icon name="retry" /></Button><span class="px-2.5 text-[11px] text-faint">{inPlaceTiming}</span></div>
-          <div class="inline-flex flex-col items-start"><Button label="Rerun chain from here" variant={rerunIntent ? 'primary' : 'quiet'} disabled={!!busy || !!removedReason} onclick={() => confirmAction = 'rerun'}><Icon name="retry" /></Button><span class="px-2.5 text-[11px] text-faint">{inPlaceTiming}</span></div>
+          <HintedAction hint={inPlaceTiming}><Button label="Retry" variant={rerunIntent ? 'quiet' : 'primary'} disabled={!!busy || !!removedReason} onclick={() => act('retry')}><Icon name="retry" /></Button></HintedAction>
+          <HintedAction hint={inPlaceTiming}><Button label="Rerun chain from here" variant={rerunIntent ? 'primary' : 'quiet'} disabled={!!busy || !!removedReason} onclick={() => confirmAction = 'rerun'}><Icon name="retry" /></Button></HintedAction>
           <Button label={step.report === 'ready' ? 'Regenerate report' : 'Generate report'} variant="quiet" disabled={!!busy || !step.attempts || ['queued', 'generating'].includes(step.report ?? '')} onclick={() => act('report')}><Icon name="reports" /></Button>
           {#if removedReason}<Button label="Run again" variant="quiet" disabled={true}><Icon name="play" /></Button>{:else}<a class="btn-quiet" href={runAgainHash(run, [step])}><Icon name="play" />Run again</a>{/if}
         {:else}<Button label="Cancel" disabled={!!busy} onclick={() => confirmAction = 'cancel'}><Icon name="x" /></Button>{/if}
         <a class="btn-quiet" href={`#logs/step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}><Icon name="logs" />Open in Logs</a>
       </div>
       {#if finalReason}<p class="mt-1 max-w-[80ch] text-[13px] text-muted desk:col-span-2">{finalReason}</p>{/if}
-      {#if rerunOf}<p class="text-[12px] text-faint desk:col-span-2">Rerun of <a class="font-mono text-muted hover:text-fg" href={`#step/${encodeURIComponent(rerunOf.run)}/${encodeURIComponent(rerunOf.step)}`}>{rerunOf.run}/{rerunOf.step}</a>{rerunOf.edited ? ' · edited' : ''}</p>{/if}
-      <p class="text-[12px] text-faint desk:col-span-2">Chain {step.chain || 'default'} · {isTime(step.finished) ? `ended ${formatClock(step.finished)} after ${elapsed(step.started, step.finished)}` : `started ${formatClock(step.started)}`} · run <a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-muted hover:text-fg">{run.id}</a></p>
+      {#if rerunOf}<p class="text-[12px] text-faint desk:col-span-2">Rerun of <a class="font-mono text-muted hover:text-fg" href={`#step/${encodeURIComponent(rerunOf.run)}/${encodeURIComponent(rerunOf.step)}`}><span class="whitespace-nowrap">{rerunOf.run}</span>/{rerunOf.step}</a>{rerunOf.edited ? ' · edited' : ''}</p>{/if}
+      <p class="text-[12px] text-faint desk:col-span-2">Chain {step.chain || 'default'} · {isTime(step.finished) ? `ended ${formatClock(step.finished)} after ${elapsed(step.started, step.finished)}` : `started ${formatClock(step.started)}`} · run <a href={`#run/${encodeURIComponent(run.id)}`} class="whitespace-nowrap font-mono text-muted hover:text-fg">{run.id}</a></p>
       {#if copies && sourceStep}<div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-[12px] text-faint desk:col-span-2" role="group" aria-label="Answer back at the source"><span class="min-w-0 break-words">From <span class="text-muted">{stepSourceLabel(sourceStep, sources)}</span>{#if sourceStep.file && sourceStep.file !== sourceStep.name}{' '}<span class="break-all font-mono">{sourceStep.file}</span>{/if}</span>{#key `${run.id}/${sourceStep.name}`}<CopyState run={run.id} step={sourceStep} {sources} {fetcher} onchanged={copyChanged} />{/key}</div>{/if}
       <div id="detail-facts" class="text-[12px] text-warn desk:col-span-2 empty:hidden">{#if outputNote}<p>{outputNote}</p>{/if}</div>
     </header>
@@ -230,7 +232,7 @@
           </div>
         {/if}
       </div>
-      <aside class="hidden min-w-0 desk:block" aria-label="Step details"><h2 class="mb-3 text-[11px] font-semibold uppercase tracking-wider text-faint">Details</h2><dl class="kv text-[12.5px]"><dt>Run</dt><dd><a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-info">{run.id}</a></dd><dt>Chain</dt><dd>{step.chain || 'default'}</dd>{#if copies && sourceStep}<dt>Source</dt><dd>{stepSourceLabel(sourceStep, sources)}</dd>{/if}<dt>Harness</dt><dd class="font-mono">{step.harness || '—'}</dd><dt>Attempt</dt><dd>{step.attempts}{#if maximumAttempts !== undefined}{' of '}{maximumAttempts}{/if}</dd><dt>Ran</dt><dd>{elapsed(step.started, step.finished)}</dd><dt>Waited</dt><dd>{step.waits} retries</dd><dt>Session</dt><dd class="font-mono">{step.session || '—'}</dd></dl><h2 class="mb-3 mt-8 text-[11px] font-semibold uppercase tracking-wider text-faint">Timeline</h2><Timeline label="Step history" events={timeline} /></aside>
+      <aside class="hidden min-w-0 desk:block" aria-label="Step details"><h2 class="mb-3 text-[11px] font-semibold uppercase tracking-wider text-faint">Details</h2><dl class="kv text-[12.5px]"><dt>Run</dt><dd><a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-info">{run.id}</a></dd><dt>Chain</dt><dd>{step.chain || 'default'}</dd>{#if copies && sourceStep}<dt>Source</dt><dd>{stepSourceLabel(sourceStep, sources)}</dd>{/if}<dt>Harness</dt><dd class="font-mono">{step.harness || '—'}</dd><dt>Attempt</dt><dd>{step.attempts}{#if maximumAttempts !== undefined}{' of '}{maximumAttempts}{/if}</dd><dt>Ran</dt><dd>{elapsed(step.started, step.finished)}</dd><dt>Waited</dt><dd>{plural(step.waits, 'retry', 'retries')}</dd><dt>Session</dt><dd class="font-mono">{step.session || '—'}</dd></dl><h2 class="mb-3 mt-8 text-[11px] font-semibold uppercase tracking-wider text-faint">Timeline</h2><Timeline label="Step history" events={timeline} /></aside>
     </div>
   {/if}
 </section>

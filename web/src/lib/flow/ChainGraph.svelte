@@ -8,7 +8,7 @@
   export let edges: ChainEdge[] = [];
   export let lanes: ChainLane[] = [];
   export let selectable = false;
-  export let wide = false;
+  export let tall = false;
   export let onselect: (id: string) => void = () => undefined;
   export let initialView: 'flow' | 'list' = 'flow';
 
@@ -49,14 +49,14 @@
     <Segmented label="Show chains as" value={view} options={[{ value: 'flow', label: 'Flow' }, { value: 'list', label: 'List' }]} onchange={(next) => view = next as 'flow' | 'list'} />
   </div>
   {#if view === 'flow'}
-    <div class="mt-3 hidden max-w-full overflow-x-auto tab:block" aria-label={`${label} flow canvas`}>
+    <div class="mt-3 hidden tab:block" aria-label={`${label} flow canvas`}>
       {#if loadError}
         <div class="p-4" role="alert">
           <p class="text-bad">{loadError}</p>
           <button type="button" class="btn mt-3" on:click={loadCanvas}>Try again</button>
         </div>
       {:else if FlowCanvas}
-        <svelte:component this={FlowCanvas} {label} {nodes} {edges} {lanes} {selectable} {wide} {onselect} />
+        <svelte:component this={FlowCanvas} {label} {nodes} {edges} {lanes} {selectable} {tall} {onselect} />
       {:else}
         <p class="p-4 text-muted" role="status">Loading chain graph</p>
       {/if}

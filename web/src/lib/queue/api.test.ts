@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addQueueEntry, deleteQueueEntry, getWaiting, QueueClientError, updateQueueEntry } from './index';
+import { addQueueEntry, deleteQueueEntry, getWaiting, moveToDrafts, QueueClientError, relistSource, updateQueueEntry } from './index';
 import type { QueueState } from './types';
 
 const queue: QueueState = { revision: 'aaaaaaaaaaaaaaaa', chains: [], entries: [], by_name: { source: '', waiting: 0 }, issue: null };
@@ -7,12 +7,15 @@ const queue: QueueState = { revision: 'aaaaaaaaaaaaaaaa', chains: [], entries: [
 afterEach(() => vi.useRealTimers());
 
 describe('queue client', () => {
-  it('lets a waiting source use its full five-minute service limit', async () => {
+  it.each([
+    ['a waiting list', getWaiting, ''],
+    ['a source refresh', relistSource, 'lab']
+  ] as const)('lets %s use the full five-minute service limit, then times out', async (_label, read, source) => {
     vi.useFakeTimers();
     const fetcher = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
       init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
     }));
-    const reading = getWaiting('', fetcher);
+    const reading = read(source, fetcher);
     const timedOut = expect(reading).rejects.toMatchObject({ name: 'TimeoutError' });
 
     await vi.advanceTimersByTimeAsync(300_000);
@@ -27,8 +30,11 @@ describe('queue client', () => {
     await addQueueEntry({ name: 'one.md', content: 'One', new_chain: true }, queue, true, fetcher);
     await updateQueueEntry('one', { name: 'renamed.md' }, queue, fetcher);
     await deleteQueueEntry('one', queue, fetcher);
+    await moveToDrafts(queue, fetcher);
     for (const [, init] of fetcher.mock.calls) expect(new Headers(init?.headers).get('If-Match')).toBe('"aaaaaaaaaaaaaaaa"');
     expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toMatchObject({ dry_run: true, new_chain: true });
+    const [moved, init] = fetcher.mock.calls[3];
+    expect([init?.method, new URL(String(moved)).pathname, init?.body]).toEqual(['POST', '/api/queue/drafts', '{}']);
   });
 
   it('keeps stable queue error codes, fields, and retryability', async () => {

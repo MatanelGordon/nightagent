@@ -30,6 +30,15 @@ store.subscribe((value) => { current = value; });
 
 export const notices: Readable<Notice[]> = { subscribe: store.subscribe };
 
+// Only one page action bar is mounted at a time. Leave room for it even when its buttons wrap.
+export const noticeLift = writable(0);
+
+export function actionBar(node: HTMLElement) {
+  const observer = new ResizeObserver(() => noticeLift.set(node.offsetHeight + 16));
+  observer.observe(node);
+  return { destroy() { observer.disconnect(); noticeLift.set(0); } };
+}
+
 export function actionErrorDetail(caught: unknown): string | undefined {
   if (!(caught instanceof Error)) return undefined;
   const status = caught instanceof APIError

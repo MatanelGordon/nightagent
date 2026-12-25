@@ -111,6 +111,34 @@ describe('schedule pages', () => {
     await fireEvent(window, new Event('beforeunload', { cancelable: true }));
   });
 
+  it('leaves the width of the time field to the browser, whose clock can have 12 or 24 hours', async () => {
+    location.hash = '#schedules/new';
+    render(NewSchedulePage);
+
+    const at = await screen.findByLabelText('At');
+    expect(at).toHaveClass('w-auto', 'flex-none');
+    expect(at.className).not.toMatch(/\bw-\[/);
+  });
+
+  it('opens the time zone panel inside the editor, from the left edge of the row', async () => {
+    location.hash = '#schedules/new';
+    render(NewSchedulePage);
+
+    const row = (await screen.findByLabelText('At')).parentElement!;
+    expect(row).toHaveClass('relative', '[&_[data-tz]]:static', '[&_[data-tz]>div]:left-0', '[&_[data-tz]>div]:right-auto');
+  });
+
+  it('asks for a name only until there is one', async () => {
+    const user = userEvent.setup();
+    location.hash = '#schedules/new';
+    render(NewSchedulePage);
+
+    await user.click(await screen.findByRole('button', { name: 'Create schedule' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Name is required.');
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'M');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('shows preview dates in the schedule time zone', async () => {
     location.hash = '#schedules/build-check/edit';
     render(EditSchedulePage);

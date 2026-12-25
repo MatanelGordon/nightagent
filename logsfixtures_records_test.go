@@ -73,13 +73,14 @@ var newerThanNight = map[string]bool{
 	"history.remove_failed":  true,
 	"prompt.enqueued":        true,
 	"prompt.enqueue_failed":  true,
+	"prompt.enqueue_refused": true,
 	"settings.file_missing":  true,
 	"settings.assist_asked":  true,
 	"settings.assist_failed": true,
+	"settings.url_secret":    true,
 	"ui.error":               true,
 	"ui.request_failed":      true,
 	"ui.notice":              true,
-	"settings.url_secret":    true,
 }
 
 // checkNightEvents wants every event that can be in a file, apart from

@@ -12,7 +12,7 @@ const response = (runs: unknown[], healthy = true) => new Response(JSON.stringif
   headers: { 'Content-Type': 'application/json' }
 });
 
-afterEach(() => { window.location.hash = ''; vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { window.location.hash = ''; vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Shell', () => {
   it('has no search control or keyboard shortcut on desktop or phone', async () => {
@@ -76,6 +76,12 @@ describe('Shell', () => {
     expect(chip).toHaveTextContent('2/4');
   });
 
+  it('names the progress of a run with one step', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => response([{ id: 'r1', started: '2026-12-23T22:00:00Z', finished: '', paused: false, steps: [{ status: 'running' }] }])));
+    render(Shell, { route });
+    expect(await screen.findByRole('link', { name: 'Open active run r1, 0 of 1 step' })).toBeVisible();
+  });
+
   it('shows the oldest unfinished run that owns the execution slot', async () => {
     const queued = {
       id: '2026-12-23_2300', started: '2026-12-23T23:00:00Z', finished: '', paused: false,
@@ -120,6 +126,18 @@ describe('Shell', () => {
 
     expect(await screen.findByText('Service online')).toBeVisible();
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('pauses status polls while the page is hidden', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn(async () => response([])));
+    render(Shell, { route });
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    await vi.advanceTimersByTimeAsync(4500);
+    expect(fetch).toHaveBeenCalledOnce();
+    hidden.mockReturnValue(false);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('starts the next status poll only after the current request settles', async () => {

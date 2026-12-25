@@ -1,12 +1,9 @@
 import type { requestJSON } from '../api';
 import { call, type Fetcher } from './client';
 import type {
-  QueueAddInput, QueueAddResult, QueueEntry, QueueEntryDetail, QueueImportResult,
-  QueueState, WaitingList
+  QueueAddInput, QueueAddResult, QueueDraftsResult, QueueEntry, QueueEntryDetail, QueueImportResult,
+  QueueState
 } from './types';
-
-// A source can use the service's five-minute maximum; leave time for its answer to reach the page.
-const WAITING_READ_TIMEOUT = 315_000;
 
 async function callWithETag<T>(endpoint: string, options: Parameters<typeof requestJSON<T>>[1], fetcher: Fetcher) {
   let etag = '';
@@ -20,18 +17,13 @@ async function callWithETag<T>(endpoint: string, options: Parameters<typeof requ
 
 function etag(queue: QueueState | string) { return typeof queue === 'string' ? queue : `"${queue.revision}"`; }
 
-export function getWaiting(source = '', fetcher?: Fetcher) {
-  const suffix = source ? `?source=${encodeURIComponent(source)}` : '';
-  return call<WaitingList>(`queue/waiting${suffix}`, { fetcher, timeout: WAITING_READ_TIMEOUT });
-}
-
 export function getQueueEntry(id: string, fetcher: Fetcher = fetch) {
   return callWithETag<QueueEntryDetail>(`queue/${encodeURIComponent(id)}`, {}, fetcher);
 }
 
 export function addQueueEntry(input: QueueAddInput, queue: QueueState, dryRun: boolean, fetcher?: Fetcher) {
   return call<QueueAddResult>('queue', {
-    method: 'POST', body: { ...input, dry_run: dryRun }, etag: etag(queue), fetcher
+    method: 'POST', body: { ...input, require_run: true, dry_run: dryRun }, etag: etag(queue), fetcher
   });
 }
 
@@ -49,8 +41,13 @@ export function deleteQueueEntry(id: string, queue: QueueState | string, fetcher
 
 export function importWaiting(source: string, queue: QueueState, fetcher?: Fetcher) {
   return call<QueueImportResult>('queue/import', {
-    method: 'POST', body: { source }, etag: etag(queue), fetcher
+    method: 'POST', body: { source, require_run: true }, etag: etag(queue), fetcher
   });
+}
+
+// moveToDrafts takes every prompt out of the queue, all or none.
+export function moveToDrafts(queue: QueueState, fetcher?: Fetcher) {
+  return call<QueueDraftsResult>('queue/drafts', { method: 'POST', body: {}, etag: etag(queue), fetcher });
 }
 
 export type {

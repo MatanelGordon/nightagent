@@ -1,8 +1,12 @@
 import type { Source, SourceList } from '../sources';
 import { call, type Fetcher } from './client';
+import type { WaitingList } from './types';
 
 // What the pages need to know about sources. With only the built-in Inbox
 // configured, configuredSources is empty and the pages show no source at all.
+
+// LIST_AGE is how old the count of a source may get while Prompts is open, and how long a source is then left alone.
+export const LIST_AGE = 60_000;
 
 export type SourceBlock = '' | 'off' | 'gone' | 'all-off';
 
@@ -53,6 +57,18 @@ export function waitingTotal(sources: Source[], shown: string, shownCount: numbe
   }, 0);
 }
 
+// keepCounts gives a source without a count its last one: while a source is being listed, the service has none.
+export function keepCounts(sources: Source[], last: Source[]): Source[] {
+  return sources.map((item) => {
+    const before = last.find(({ id }) => id === item.id)?.status;
+    return { ...item, status: { waiting: before?.waiting, listed_at: before?.listed_at, ...item.status } };
+  });
+}
+
+// listIsOld: more than a minute. The clock here may be behind the service's, so a list from the future counts as old too.
+export const listIsOld = (source: Source, now: number): boolean =>
+  !(Math.abs(now - Date.parse(source.status.listed_at ?? '')) <= LIST_AGE);
+
 export function sourcePlace(source: Source, part: 'inbox' | 'outputs'): string {
   const text = (key: string) => typeof source.fields?.[key] === 'string' ? source.fields[key] as string : '';
   const trim = (value: string) => value.replace(/^\/+|\/+$/g, '');
@@ -89,6 +105,11 @@ export function savePrompt(source: string, name: string, content: string, fetche
   return call<unknown>(promptPath(source, name), { method: 'PUT', body: { content, original: name }, fetcher });
 }
 
+// saveDraft adds a file to the Inbox under a name that no start takes, and answers that name.
+export function saveDraft(name: string, content: string, fetcher?: Fetcher) {
+  return call<{ name: string }>(promptPath('', name), { method: 'PUT', body: { content, original: '', draft: true }, fetcher });
+}
+
 export function deletePrompt(source: string, name: string, fetcher?: Fetcher) {
   return call<unknown>(promptPath(source, name), { method: 'DELETE', ...(source ? { body: {} } : {}), fetcher });
 }
@@ -98,7 +119,15 @@ export function swapPrompts(source: string, first: string, second: string, fetch
   return call<unknown>(promptPath(source, 'reorder'), { method: 'POST', body: { first, second }, fetcher });
 }
 
+// A source can use the service's five-minute maximum. Leave time for its answer to reach the page.
+const WAITING_READ_TIMEOUT = 315_000;
+
+export function getWaiting(source = '', fetcher?: Fetcher) {
+  const suffix = source ? `?source=${encodeURIComponent(source)}` : '';
+  return call<WaitingList>(`queue/waiting${suffix}`, { fetcher, timeout: WAITING_READ_TIMEOUT });
+}
+
 // relistSource asks for a listing that does not come from the service's cache.
 export function relistSource(source: string, fetcher?: Fetcher) {
-  return call<unknown>(`sources/${encodeURIComponent(source)}/prompts?refresh=1`, { fetcher });
+  return call<unknown>(`sources/${encodeURIComponent(source)}/prompts?refresh=1`, { fetcher, timeout: WAITING_READ_TIMEOUT });
 }
