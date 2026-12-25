@@ -83,6 +83,17 @@ func (e *engine) postInboxRun(w http.ResponseWriter, req *http.Request) {
 }
 
 func (e *engine) postHistoryRun(w http.ResponseWriter, req *http.Request, input runsPostInput) {
+	body, err := e.startHistoryRun(input, nil)
+	if err != nil {
+		respondError(w, req, err)
+		return
+	}
+	respondCreatedRun(w, body)
+}
+
+// startHistoryRun begins a run of kept copies and gives it as JSON. agree, when
+// it is set, has a last look at what would run.
+func (e *engine) startHistoryRun(input runsPostInput, agree func([]prompt) error) ([]byte, error) {
 	queueInput := queuePostInput{History: input.History, HistorySteps: input.HistorySteps, NewChain: true}
 	var candidates []queueCandidate
 	var err error
@@ -93,15 +104,13 @@ func (e *engine) postHistoryRun(w http.ResponseWriter, req *http.Request, input 
 	}
 	if err != nil {
 		e.noteHistoryStartError(err)
-		respondError(w, req, err)
-		return
+		return nil, err
 	}
 	empty := &queueState{Revision: newQueueRevision(), Chains: []string{}, Entries: []queueEntry{}}
 	build, err := e.buildQueueAdditions(empty, queueInput, candidates)
 	if err != nil {
 		e.noteHistoryStartError(err)
-		respondError(w, req, err)
-		return
+		return nil, err
 	}
 	e.mu.Lock()
 	s := e.s
@@ -109,11 +118,16 @@ func (e *engine) postHistoryRun(w http.ResponseWriter, req *http.Request, input 
 	items, err := immediatePrompts(s, candidates, build.entries)
 	if err != nil {
 		e.noteHistoryStartError(err)
-		respondError(w, req, err)
-		return
+		return nil, err
+	}
+	if agree != nil {
+		if err = agree(items); err != nil {
+			return nil, err
+		}
 	}
 
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	behind := e.slotOwner()
 	if e.stopping() {
 		err = &startError{Reason: "error", Err: errStopping}
@@ -127,16 +141,13 @@ func (e *engine) postHistoryRun(w http.ResponseWriter, req *http.Request, input 
 			}
 			body, encodeErr := json.Marshal(answer)
 			if encodeErr == nil {
-				e.mu.Unlock()
-				respondCreatedRun(w, body)
-				return
+				return body, nil
 			}
 			err = encodeErr
 		}
 	}
 	e.noteStartError("rerun", err)
-	e.mu.Unlock()
-	respondError(w, req, startAPIError(err))
+	return nil, startAPIError(err)
 }
 
 func respondCreatedRun(w http.ResponseWriter, body []byte) {
