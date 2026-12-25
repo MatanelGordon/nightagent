@@ -157,7 +157,7 @@ describe('PromptsPage', () => {
     const normal = mockAPI();
     let waitingReads = 0;
     vi.mocked(fetch).mockImplementation((input, init) => {
-      if (String(input).includes('/api/queue/waiting') && (init?.method ?? 'GET') === 'GET' && ++waitingReads <= 2) return Promise.reject(new Error('offline'));
+      if (String(input).includes('/api/queue/waiting') && (init?.method ?? 'GET') === 'GET' && ++waitingReads === 1) return Promise.reject(new Error('offline'));
       return normal(input, init);
     });
 
@@ -168,7 +168,7 @@ describe('PromptsPage', () => {
     expect(screen.getByLabelText('Choose a Markdown file')).toBeEnabled();
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('option', { name: /merge\.md/ })).toBeVisible();
-    expect(waitingReads).toBeGreaterThan(1);
+    expect(waitingReads).toBe(2);
   });
 
   it('dry-runs every chain choice before scheduling a waiting file', async () => {

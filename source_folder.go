@@ -143,6 +143,10 @@ func (f *folderSource) list(ctx context.Context) ([]sourceEntry, error) {
 			return nil, f.explain("read", err)
 		}
 	}
+	return f.listed(ctx, entries)
+}
+
+func (f *folderSource) listed(ctx context.Context, entries []os.DirEntry) ([]sourceEntry, error) {
 	items := make([]sourceEntry, 0, len(entries))
 	folders := map[string]bool{}
 	f.mu.RLock()
@@ -174,25 +178,6 @@ func (f *folderSource) list(ctx context.Context) ([]sourceEntry, error) {
 	f.folders = folders
 	f.mu.Unlock()
 	return items, nil
-}
-
-// names is a listing with nothing but the names and who is held. It looks at no
-// file and settles nothing. A folder that cannot be read has none.
-func (f *folderSource) names() []sourceEntry {
-	entries, err := readFolder(f.inbox)
-	if err != nil {
-		return nil
-	}
-	f.mu.RLock()
-	defer f.mu.RUnlock()
-	items := make([]sourceEntry, 0, len(entries))
-	for _, entry := range entries {
-		if safeName(entry.Name()) && entry.Type().IsRegular() {
-			_, held := f.held[entry.Name()]
-			items = append(items, sourceEntry{Name: entry.Name(), Held: held})
-		}
-	}
-	return items
 }
 
 func (f *folderSource) Read(ctx context.Context, entry sourceEntry) ([]byte, sourceEntry, error) {
@@ -336,7 +321,7 @@ var syncInboxFolder = syncFolder
 
 // putPrompt commits a prompt and its files as one visible folder-source pair.
 // A hard link is the no-replace operation for the prompt name.
-func (f *folderSource) putPrompt(ctx context.Context, name string, raw []byte, files string) error {
+func (f *folderSource) putPrompt(ctx context.Context, name string, raw []byte, files string, created *folderTaken) error {
 	stagedFiles := ""
 	if files != "" {
 		staging, err := os.MkdirTemp(f.inbox, ".nightagent-enqueue-*")
@@ -376,6 +361,13 @@ func (f *folderSource) putPrompt(ctx context.Context, name string, raw []byte, f
 	if err = ctx.Err(); err != nil {
 		return err
 	}
+	if created != nil {
+		info, err := os.Lstat(tmp)
+		if err != nil {
+			return err
+		}
+		created.Name, created.ChangedNS, created.created = name, info.ModTime().UnixNano(), info
+	}
 	if stagedFiles != "" {
 		if err = os.Rename(stagedFiles, targetFiles); err != nil {
 			return err
@@ -391,6 +383,9 @@ func (f *folderSource) putPrompt(ctx context.Context, name string, raw []byte, f
 		return fmt.Errorf("%w; the inbox folder must support hard links, so that a prompt put back never replaces a file", err)
 	}
 	if err = syncInboxFolder(f.inbox); err != nil { // What failed must not wait for a start.
+		if created != nil {
+			return errors.Join(err, f.removeDraft(*created))
+		}
 		return errors.Join(err, f.removePromptAndFiles(context.WithoutCancel(ctx), name))
 	}
 	return nil

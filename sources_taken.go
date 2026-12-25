@@ -13,6 +13,7 @@ import (
 )
 
 type folderTaken struct {
+	created   fs.FileInfo    // original hard link for draft rollback only
 	Name      string         `json:"name"`
 	Size      int64          `json:"size"`
 	ChangedNS int64          `json:"changed_ns"`

@@ -141,6 +141,33 @@ describe('The count of waiting files', () => {
     await count(1);
   });
 
+  it('stops every poll while a selected bucket is hidden', async () => {
+    places.bucket = place(['b.md'], 1, 0);
+    show({ tab: 'waiting', source: 'bucket' });
+    await screen.findByRole('button', { name: 'Edit b.md' });
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const reads = vi.mocked(fetch).mock.calls.length;
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(fetch).toHaveBeenCalledTimes(reads);
+    hidden.mockReturnValue(false);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(lists('bucket')).toBe(2);
+  });
+
+  it('shares an outstanding bucket listing with Add a prompt', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    let answer!: (value: Response) => void;
+    refuse = (id) => id === 'bucket' ? new Promise((resolve) => { answer = resolve; }) : undefined;
+    show({ tab: 'waiting', source: 'bucket' });
+    await screen.findByText(/Reading bucket…/);
+    await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
+    await user.click(await screen.findByRole('button', { name: 'From a share or bucket' }));
+    expect(lists('bucket')).toBe(1);
+    answer(Response.json({ source: 'bucket', by_name: false, items: [] }));
+    expect(await screen.findByText('No waiting files.')).toBeVisible();
+    expect(lists('bucket')).toBe(1);
+  });
+
   it('leaves the sources to the file picker while that one shows them all', async () => {
     show({ tab: 'add' });
     await screen.findByRole('heading', { name: 'Add a prompt' });

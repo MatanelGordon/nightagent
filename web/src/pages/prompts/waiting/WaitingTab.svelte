@@ -8,7 +8,7 @@
   import type { Source } from '../../../lib/sources';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import { runImmediately, startProblem } from '../../../lib/runs';
-  import { hasNextRun, noNextRun, noRunReason, unreadRun, waitingState, type NextRun } from '../../../lib/runs/nightly';
+  import { hasNextRun, noNextRun, noRunReason, runNowFault, unreadRun, waitingState, type NextRun } from '../../../lib/runs/nightly';
   import { openRun } from '../../../lib/runs/open';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Segmented from '../../../lib/ui/Segmented.svelte';
@@ -76,6 +76,7 @@
   $: readOnly = !!current?.read_only;
   $: label = sources.length ? sourceLabel(source, sources) : 'the inbox';
   $: place = current ? sourcePlace(current, 'inbox') : '';
+  $: fault = runNowFault(next);
   $: noRun = hasNextRun(next) ? '' : noRunReason(next) || unreadRun;
   $: ordered = !!waiting?.by_name && current?.kind === 'folder';
 
@@ -280,6 +281,7 @@
     <div class="min-w-0 flex-1"><h2 id="waiting-heading" class="font-display text-[20px] font-bold tracking-tight">Waiting files</h2><p class="mt-1 text-[13px] text-muted">A file marked Draft waits in its source. Nothing runs it until you choose when.</p></div>
     {#if waiting?.by_name && !block}<div class="flex flex-col items-end gap-1"><button type="button" class="btn" disabled={saving || noRun !== ''} aria-describedby={noRun ? 'schedule-all-reason' : undefined} on:click={scheduleAll}>Schedule all by name</button>{#if noRun}<p id="schedule-all-reason" class="text-right text-[12px] text-muted">{noRun}</p>{/if}</div>{/if}
   </div>
+  {#if fault && !waiting?.by_name}<p class="mt-3 text-warn">{fault}</p>{/if}
   {#if editorError}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{editorError}</p>{/if}
   {#if message}<p class="mt-3 text-[12px] text-muted" role="status">{message}</p>{/if}
   {#if waiting?.by_name}<p class="mt-3 rounded-ctl border border-info/30 bg-info/10 px-3 py-2 text-[12px] text-muted">{source ? 'Files here also run by their names at each start. Scheduling one here does not run it twice.' : 'Files here run by their names at each start (Settings › Schedule).'}</p>{/if}
@@ -305,7 +307,7 @@
     <div class="-mx-4 mt-4 desk:grid desk:h-[calc(100dvh-220px)] desk:grid-cols-[minmax(340px,430px)_minmax(0,1fr)] tab:-mx-6">
       <ul bind:this={listElement} class:hidden={selected !== ''} class="min-w-0 overflow-y-auto desk:!block desk:border-r desk:border-line" aria-label="Waiting files">
         {#each visible as item (item.name)}
-          <WaitingRow {item} state={waitingState(item, next)} byName={!!waiting?.by_name} busy={saving} onedit={() => edit(item)} onrun={() => runNow(item)} onschedule={() => onschedule(item)}>
+          <WaitingRow {item} state={waitingState(item, next)} byName={!!waiting?.by_name} busy={saving || !!fault} onedit={() => edit(item)} onrun={() => runNow(item)} onschedule={() => onschedule(item)}>
             {#if ordered && /^0*\d+[a-z][-_]/i.test(item.name)}<span class="flex gap-1"><button type="button" class="btn-icon disabled:opacity-40" aria-label={`Move ${item.name} earlier`} title="Earlier in its chain" disabled={readOnly || saving || dirty || !neighbour(item, -1)} on:click={() => move(item, -1)}>↑</button><button type="button" class="btn-icon disabled:opacity-40" aria-label={`Move ${item.name} later`} title="Later in its chain" disabled={readOnly || saving || dirty || !neighbour(item, 1)} on:click={() => move(item, 1)}>↓</button></span>{/if}
           </WaitingRow>
         {/each}

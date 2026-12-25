@@ -242,10 +242,10 @@ func TestSourceFolderEnqueueTwoInstances(t *testing.T) {
 	var other error
 	linkPrompt = func(from, to string) error {
 		linkPrompt = link
-		other = two.putPrompt(ctx, "1a-new.md", []byte("Two"), localFiles(t, "a.txt", "two", "c.txt", "two"))
+		other = two.putPrompt(ctx, "1a-new.md", []byte("Two"), localFiles(t, "a.txt", "two", "c.txt", "two"), nil)
 		return link(from, to)
 	}
-	must(t, one.putPrompt(ctx, "1a-new.md", []byte("One"), localFiles(t, "a.txt", "one")))
+	must(t, one.putPrompt(ctx, "1a-new.md", []byte("One"), localFiles(t, "a.txt", "one"), nil))
 	if !errors.Is(other, fs.ErrExist) {
 		t.Fatalf("the second one got %v", other)
 	}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Scheduling with `require_run` returns 409 `no_run` if no run is scheduled. Saving settings with `If-Match` returns 409 `queue_waiting` if removing the last weekday would strand queued prompts.
+- **Waiting** says when a start would skip a file whose name fits (`blocked`).
+- **Run again** keeps the Inbox as the destination when a draft needs another name.
+- Notices no longer cover **Save** or the actions for selected prompts in History.
 - **Run again** shows the kept prompts it will use and offers **Run now**, **Add to the next scheduled run** and **Keep it as a draft**. Run now makes a separate run without changing the queue or waiting files; when another run is unfinished, it starts after that run. If a waiting file already has the name, Keep it as a draft asks for another name. Putting several prompts back continues with the remaining prompts after a name conflict. **Retry** and **Rerun** still run inside the same run. **Run now** is disabled with a reason when nothing can start, pages no longer show a date when no nightly run is scheduled, and the Add a prompt form stays available when waiting files cannot be read.
 - **Prompts › Add a prompt** keeps files from this device apart from files of a share or bucket. **From this device** takes a dropped or chosen file, or one from the inbox. **From a share or bucket** lists the waiting files of every added source that is on, with one search. A new prompt can also start with **Run now**: by itself, without the queue.
 - **Run now** is also on **Prompts › Queue** and in **Settings › Schedule**. The switch **Schedule new inbox files by their names** moved from Settings › Folders to Settings › Schedule.

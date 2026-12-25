@@ -85,6 +85,18 @@ describe('NothingRunsThem', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
+  it('names even a single original that can still run by name before moving it', async () => {
+    const queue = queued(1);
+    show({ queue: { ...queue, entries: [{ ...queue.entries[0], file: '1a-plan.md', from: 'source' }] } });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Move to drafts' }));
+    expect(posts()).toHaveLength(0);
+    const question = screen.getByRole('alertdialog');
+    expect(question).toHaveTextContent('1a-plan.md');
+    expect(question).toHaveTextContent(/unchanged/i);
+    expect(question).toHaveTextContent(/still run by name/);
+    expect(question).not.toHaveTextContent('Nothing runs');
+  });
+
   it('moves a single prompt at once, because no order is lost, and says why when it cannot', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(json({ error: 'The Inbox is read only.', code: 'read_only' }, 409));
     const user = userEvent.setup();

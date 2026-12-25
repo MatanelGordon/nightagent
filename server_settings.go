@@ -78,6 +78,10 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 		apiError(w, 400, err)
 		return
 	}
+	if r.Header.Get("If-Match") != "" && len(e.queue.Entries) > 0 && len(s.list("schedule", "days")) > 0 && len(runtime.list("schedule", "days")) == 0 {
+		respondError(w, r, newScheduleError(http.StatusConflict, "queue_waiting", "Prompts are waiting in the queue. Keep a weekday or empty the queue before saving."))
+		return
+	}
 	// Saving an unrelated setting must not opt an upgraded layout into context.
 	disk := cloneConfig(stored)
 	if !contextSet {

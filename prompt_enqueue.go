@@ -42,6 +42,11 @@ var linkPrompt = os.Link
 // caller validates it first, and records what came of it.
 // Source selection is copied under e.mu; no source I/O is done while it is held.
 func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw []byte, files string, draft bool) error {
+	return e.enqueueTracked(ctx, sourceID, name, raw, files, draft, nil)
+}
+
+// enqueueTracked can keep the identity of a new Inbox file for rollback.
+func (e *engine) enqueueTracked(ctx context.Context, sourceID, name string, raw []byte, files string, draft bool, created *folderTaken) error {
 	if sourceID == "" {
 		sourceID = defaultSourceID
 	}
@@ -84,7 +89,7 @@ func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw [
 	}
 	if err == nil {
 		if folder, ok := src.(*folderSource); ok {
-			err = folder.putPrompt(ctx, name, raw, files)
+			err = folder.putPrompt(ctx, name, raw, files, created)
 		} else {
 			err = putSourcePrompt(ctx, src, s, name, raw, files)
 		}

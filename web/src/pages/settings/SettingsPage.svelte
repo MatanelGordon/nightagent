@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { requestJSON } from '../../lib/api';
-  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
+  import { actionBar, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { readStatus } from '../../lib/page-reads';
   import { parseHash, settingsAddress, settingsLocation, type ModelsView } from '../../lib/router';
   import type { StartState } from '../../lib/runs';
@@ -138,9 +138,10 @@
     question = null;
     fieldError = null;
     const submitted = clone(draft);
-    const keys = [...changed].filter((key) => !data?.environment[key] && key !== 'recurring.scripts_enabled');
+    const editable = () => [...changed].filter((key) => !data?.environment[key] && key !== 'recurring.scripts_enabled');
+    const keys = editable();
     try {
-      const answer = await saveSettings(withValues({}, submitted, keys), data);
+      const answer = await saveSettings(data, submitted, keys, () => withValues({}, draft, editable()));
       if (!('saved' in answer)) {
         if (!pageActive()) throw new Error('Saving them needs an answer on the Settings page.');
         ask(answer);
@@ -312,7 +313,7 @@
         {#if message}<p class="mt-4 text-muted" role="status">{message}</p>{/if}
       </div>
     </div>
-    {#if changed.size}<div class="float fixed inset-x-4 bottom-[calc(72px+env(safe-area-inset-bottom))] z-20 flex items-center gap-2 px-2 py-2 pl-4 tab:bottom-6 tab:left-[304px] tab:right-6 tab:max-w-[600px] desk:left-[520px]" role="region" aria-label="Unsaved changes"><p class="min-w-0 flex-1 truncate"><span class="inline-flex items-center gap-2 font-medium"><i class="dot bg-accent"></i>{changed.size} {changed.size === 1 ? 'change' : 'changes'}</span></p><button type="button" class="btn-quiet" on:click={discard}>Discard</button><button type="button" class="btn-primary" disabled={saving} on:click={save}>Save</button></div>{/if}
+    {#if changed.size}<div use:actionBar class="float fixed inset-x-4 max-tab:[&_button]:min-h-11 bottom-[calc(72px+env(safe-area-inset-bottom))] z-20 flex items-center gap-2 px-2 py-2 pl-4 tab:bottom-6 tab:left-[304px] tab:right-6 tab:max-w-[600px] desk:left-[520px]" role="region" aria-label="Unsaved changes"><p class="min-w-0 flex-1 truncate"><span class="inline-flex items-center gap-2 font-medium"><i class="dot bg-accent"></i>{changed.size} {changed.size === 1 ? 'change' : 'changes'}</span></p><button type="button" class="btn-quiet" on:click={discard}>Discard</button><button type="button" class="btn-primary" disabled={saving} on:click={save}>Save</button></div>{/if}
     {#if leaveOpen}<div class="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-settings-title"><h2 id="leave-settings-title" class="font-semibold">Discard unsaved settings?</h2><p class="mt-2 text-muted">Changes across the settings sections have not been saved.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={() => leaveOpen = false}>Keep editing</button><button type="button" class="btn-primary" on:click={leave}>Discard and leave</button></div></div></div>{/if}
     {#if question && 'waiting' in question}<NoWeekdayLeft queue={question.waiting.queue} {start} onclose={() => question = null} onkeep={keepSchedule} onsave={save} />
     {:else if question}{@const { latest, changes } = question.conflict}<SettingsConflict {changes} onclose={() => question = null} onlatest={() => settle(latest, [...changed].filter((key) => !changes.some((change) => change.key === key)))} onmine={() => settle(latest, [...changed])} />{/if}

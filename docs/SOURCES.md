@@ -88,14 +88,16 @@ Inbox; **Keep it as a draft** is the explicit way to save it there. **From a
 share or bucket** searches every added source that is on, grouped in this
 display order.
 The Inbox files waiting on this machine remain available on the device side.
+For a waiting file, **Keep it as a draft** is available only after the list
+confirms that no copy is queued and no start takes the file by name.
 
 ## Health
 
 NightAgent judges a source only by real use: listing its prompts, reading one,
 or collecting at a start. While the Prompts page is open and visible, it lists
 every source that is not on screen about once a minute, whatever its
-`refresh_interval` says, so that the counts of waiting files stay true. With no
-page open, nothing is checked in the background.
+`refresh_interval` says, so that the counts of waiting files stay true. Opening **Add a prompt** shares
+any listing already in progress. Polling stops while the page is hidden.
 
 | Health  | Meaning                                                               |
 | ------- | --------------------------------------------------------------------- |
@@ -118,7 +120,8 @@ order of the list in `nightagent.yaml`, whatever their display order.
 Every runnable prompt is collected; there is no per-start limit. A prompt from
 another source is named `<source>.<file>` in the run, while its original source
 and filename remain recorded. A waiting file already held by the queue is not
-collected a second time.
+collected a second time. If a name fits but a start would skip the file for
+now, **Waiting** explains that it is blocked. It can still run by name later.
 
 A source that is unavailable, too slow, or contains an invalid prompt is
 skipped until the next start. Other sources still run. The event log records

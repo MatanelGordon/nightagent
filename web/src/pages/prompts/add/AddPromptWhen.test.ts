@@ -52,6 +52,85 @@ describe('Add a prompt without a next run', () => {
     expect(button('Run now')).toBeEnabled();
   });
 
+  it('withdraws Run now during a state fault and explains the restart', async () => {
+    const view = render(AddPrompt, { props: props({ params: nextFile }) });
+    await userEvent.setup().click(radio('Run now'));
+    await view.rerender(props({ params: nextFile, next: { ...noDays, nightly: { ok: false, code: 'fault' } } }));
+    expect(radio('Run now')).toBeDisabled();
+    expect(radio('Run now')).toHaveAccessibleDescription(/Restart it/);
+    expect(button('Choose when it runs')).toBeDisabled();
+  });
+
+  it.each(['check', 'save'])('offers the other choices when the server refuses the %s with no_run', async (step) => {
+    const user = userEvent.setup();
+    answer('POST', '/api/queue', (init) => step === 'save' && JSON.parse(String(init?.body)).dry_run
+      ? json({}) : json({ error: 'raw refusal', code: 'no_run' }, 409));
+    render(AddPrompt, { props: props({ queue: empty }) });
+    await user.upload(await screen.findByLabelText('Choose a Markdown file'), markdown('plan.md'));
+    if (step === 'save') {
+      await waitFor(() => expect(button('Schedule')).toBeEnabled());
+      await user.click(button('Schedule'));
+    }
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Nothing was scheduled.*Run now.*Keep it as a draft/);
+    expect(radio('Add to the next scheduled run')).toBeDisabled();
+    expect(button('Choose when it runs')).toBeDisabled();
+    await user.click(radio('Keep it as a draft'));
+    expect(button('Keep as a draft')).toBeEnabled();
+  });
+
+  it('keeps the submitted file while the schedule is being checked', async () => {
+    const user = userEvent.setup();
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    render(AddPrompt, { props: props({ queue: empty, onrefresh: async () => { await pending; return nextNight; } }) });
+    await user.upload(await screen.findByLabelText('Choose a Markdown file'), markdown('plan.md'));
+    await waitFor(() => expect(button('Schedule')).toBeEnabled());
+    await user.click(button('Schedule'));
+    const other = screen.getByRole('option', { name: /next.md/ });
+    await user.click(other);
+    expect.soft(other).toBeDisabled();
+    release();
+    await waitFor(() => expect(sent('POST', '/api/queue').at(-1)).toMatchObject({ name: 'plan.md', dry_run: false }));
+  });
+
+  it.each([
+    ['has a queued copy', [{ ...waiting.items[0], runs: false, queued: true }], /already queued/],
+    ['is blocked', [{ ...waiting.items[0], runs: false, blocked: true }], /name fits.*skip/i],
+    ['is missing', [], /Check Waiting/]
+  ] as const)('cannot call a file a draft when it %s', async (_label, items, reason) => {
+    answer('GET', '/api/queue/waiting', () => json({ ...waiting, items }));
+    render(AddPrompt, { props: props({ params: nextFile }) });
+    await waitFor(() => expect(radio('Keep it as a draft')).toHaveAccessibleDescription(reason));
+    expect(radio('Keep it as a draft')).toBeDisabled();
+  });
+
+  it.each([
+    ['does not report a draft if a copy was queued since the file was picked',
+      () => json({ ...waiting, items: [{ ...waiting.items[0], queued: true }] }), /already queued/],
+    ['does not claim a draft when the final listing fails', () => json({ error: 'raw error' }, 500), /Check Waiting/]
+  ] as const)('%s', async (_label, reply, reason) => {
+    const user = userEvent.setup();
+    const ondone = vi.fn();
+    render(AddPrompt, { props: props({ params: nextFile, ondone }) });
+    await waitFor(() => expect(radio('Keep it as a draft')).toBeEnabled());
+    await user.click(radio('Keep it as a draft'));
+    answer('GET', '/api/queue/waiting', reply);
+    await user.click(button('Keep as a draft'));
+    await waitFor(() => expect(radio('Keep it as a draft')).toHaveAccessibleDescription(reason));
+    expect(radio('Keep it as a draft')).toBeDisabled();
+    expect(ondone).not.toHaveBeenCalled();
+    expect(get(notices)).toEqual([]);
+  });
+
+  it('waits for the listing before offering to keep a draft', async () => {
+    let finish!: (value: Response) => void;
+    vi.mocked(fetch).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    render(AddPrompt, { props: props({ params: nextFile, next: noDays }) });
+    expect(radio('Keep it as a draft')).toBeDisabled();
+    finish(json(waiting));
+    await waitFor(() => expect(radio('Keep it as a draft')).toBeEnabled());
+  });
+
   it('takes the choice back when the next run disappears, and checks the prompt when there is one again', async () => {
     const user = userEvent.setup();
     const shown = { queue: empty, params: nextFile };
@@ -82,7 +161,7 @@ describe('Add a prompt without a next run', () => {
     const user = userEvent.setup();
     const ondone = vi.fn();
     const shown = { queue: empty, params: nextFile, ondone };
-    const onrefresh = vi.fn(async () => { await view.rerender(props({ ...shown, next: noDays })); });
+    const onrefresh = vi.fn(async () => { await view.rerender(props({ ...shown, next: noDays })); return noDays; });
     const view = render(AddPrompt, { props: props({ ...shown, onrefresh }) });
     await waitFor(() => expect(button('Schedule')).toBeEnabled());
     await user.click(button('Schedule'));
@@ -283,8 +362,8 @@ describe('A waiting file that a start takes by its name', () => {
     [noDays, 'Files here run by their names. This one waits because no run is scheduled.']
   ])('cannot be kept as a draft', async (next, reason) => {
     render(AddPrompt, { props: props({ params: nextFile, next }) });
-    await waitFor(() => expect(radio('Keep it as a draft')).toBeDisabled());
-    expect(radio('Keep it as a draft')).toHaveAccessibleDescription(reason);
+    await waitFor(() => expect(radio('Keep it as a draft')).toHaveAccessibleDescription(reason));
+    expect(radio('Keep it as a draft')).toBeDisabled();
   });
 
   it('takes a draft choice back when such a file is picked', async () => {

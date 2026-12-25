@@ -4,15 +4,15 @@
   import { readQueue, readStatus } from '../../lib/page-reads';
   import { navigateHash, parseHash } from '../../lib/router';
   import {
-    configuredSources, getWaiting, importWaiting, keepCounts, LIST_AGE, listIsOld, QueueClientError, relistSource,
+    configuredSources, importWaiting, keepCounts, LIST_AGE, listIsOld, QueueClientError,
     sourceBlocked, storedSource, usableSources, waitingTotal, type QueueState, type WaitingItem, type WaitingList
   } from '../../lib/queue';
   import { getSources, type Source, type SourceList } from '../../lib/sources';
   import NothingRunsThem from '../../lib/queue/NothingRunsThem.svelte';
   import type { StartState } from '../../lib/runs';
-  import { missedText, nextRunOf, noNextRun, noRunReason, type NextRun } from '../../lib/runs/nightly';
+  import { hasNextRun, missedText, nextRunOf, noNextRun, noRunReason, unreadRun, type NextRun } from '../../lib/runs/nightly';
   import { openRun } from '../../lib/runs/open';
-  import { createSerialLoader, type SerialLoader } from '../../lib/serial-loader';
+  import { waitingLoaders, type WaitingRead } from './waiting-loader';
   import { isTime } from '../../lib/timeline/run-data';
   import { guardLeave } from '../../lib/ui/leave-guard';
   import Tabs from '../../lib/ui/Tabs.svelte';
@@ -43,8 +43,7 @@
   let sourceList: SourceList | null = null;
   let sourcesError = '';
   let sourcesVersion = 0;
-  // turns: never two requests at a time for one source. askedAt: when a source that is not shown was last asked.
-  const turns = new Map<string, SerialLoader>();
+  const loader = waitingLoaders();
   const askedAt = new Map<string, number>();
   // chosen is the source last shown in Waiting.
   let chosen = '';
@@ -64,7 +63,8 @@
   let waitingTab: WaitingTab | undefined;
   let queueTab: QueueTab | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
-  let activeLoad: Promise<QueueState | undefined> | null = null;
+  type PageRead = { queue?: QueueState; next: NextRun };
+  let activeLoad: Promise<PageRead> | null = null;
 
   $: if (params !== receivedParams) { receivedParams = params; explicitParams = Object.keys(params).length > 0; routeParams = { ...params }; }
   $: tab = routeParams.tab === 'waiting' || routeParams.tab === 'history' || routeParams.tab === 'add' ? routeParams.tab : 'queue';
@@ -121,16 +121,10 @@
     }
   }
 
-  function turnOf(id: string) {
-    const turn = turns.get(id) ?? createSerialLoader();
-    turns.set(id, turn);
-    return turn;
-  }
-
   async function listAgain(id: string) {
-    try { await turnOf(id).run(async () => { await (id ? relistSource(id) : getWaiting(id)); }, true); }
+    try { await loader(id).count(); }
     catch { /* The source keeps its last count, and its health says that it failed. */ }
-    if (pageActive()) await loadSources();
+    if (pageActive() && !document.hidden) await loadSources();
   }
 
   // A source that is not shown is listed again when its list is old, so that its count stays true.
@@ -146,56 +140,50 @@
     }
   }
 
-  // fresh asks the source itself, not the service's kept list.
-  async function loadWaiting(fresh = false) {
+  async function loadWaiting(mode?: WaitingRead) {
     const id = source;
     if (sourceBlocked(id, sources)) { waitingVersion += 1; waitingFor = null; waitingLoading = false; waiting = null; return; }
     const version = ++waitingVersion;
     const current = () => pageActive() && version === waitingVersion;
     waitingFor = id;
     waitingLoading = true;
-    await turnOf(id).run(async () => {
+    try {
+      const next = await loader(id).read(mode);
       if (!current()) return;
-      try {
-        if (fresh && id) await relistSource(id);
-        const next = await getWaiting(id);
-        if (!current()) return;
-        waiting = next;
-        waitingError = '';
-        waitingCode = '';
-      } catch (caught) {
-        if (!current()) return;
-        waitingError = friendlyError(caught);
-        waitingCode = caught instanceof QueueClientError ? caught.code : '';
-      }
-    });
-    if (!current()) return;
+      waiting = next;
+      waitingError = '';
+      waitingCode = '';
+    } catch (caught) {
+      if (!current()) return;
+      waitingError = friendlyError(caught);
+      waitingCode = caught instanceof QueueClientError ? caught.code : '';
+    }
     waitingFor = null;
     waitingLoading = false;
     // The read may have changed the source's health and the age of its list.
-    if (sources.length) await loadSources();
+    if (sources.length && !document.hidden) await loadSources();
   }
 
   // Polls never queue up behind a slow source, and leave a source that failed to Try again, or to the next
   // time the service itself reached it.
   function pollWaiting() {
-    if (waitingFor === source || !polled) return;
+    if (picking || waitingFor === source || !polled) return;
     if (source && waitingError && !['ok', 'slow'].includes(sources.find((item) => item.id === source)?.status.health ?? '')) return;
     void loadWaiting();
   }
 
   // load answers when the queue is read: a slow source never holds up the rest of the page.
-  function load(background = false, withWaiting = true, polling = false): Promise<QueueState | undefined> {
+  function load(background = false, withWaiting = true, polling = false): Promise<PageRead> {
     const previous = activeLoad;
     if (polling && previous) return previous;
     const current = (async () => {
       if (previous) await previous;
-      if (!pageActive()) return undefined;
+      if (!pageActive()) return { next: noNextRun };
       if (!background) loading = true;
       if (withWaiting) pollWaiting();
       void loadSources().then(listOthers);
       const [queueResult, statusResult] = await Promise.allSettled([readQueue(), readStatus(undefined, null)]);
-      if (!pageActive()) return undefined;
+      if (!pageActive()) return { next: noNextRun };
       if (queueResult.status === 'fulfilled') { queue = queueResult.value; queueError = ''; }
       else queueError = friendlyError(queueResult.reason);
       if (statusResult.status === 'fulfilled') {
@@ -205,7 +193,10 @@
         resolve('load:prompts-status');
       } else notify({ tone: 'error', text: 'Prompt timing could not be updated. Try again or check the Logs page.', key: 'load:prompts-status' });
       loading = false;
-      return queueResult.status === 'fulfilled' ? queueResult.value : undefined;
+      return {
+        queue: queueResult.status === 'fulfilled' ? queueResult.value : undefined,
+        next: statusResult.status === 'fulfilled' ? next : noNextRun
+      };
     })();
     activeLoad = current;
     return current.finally(() => { if (activeLoad === current) activeLoad = null; });
@@ -255,7 +246,7 @@
   function finishAdd(next?: 'queue' | 'waiting', from = chosen) {
     pendingFile = null;
     if (next !== 'waiting') { selectTab('queue'); return; }
-    if (from === source) void loadWaiting();
+    if (from === source) void loadWaiting('afterWrite');
     showWaiting(from);
   }
   function scheduleWaiting(item: WaitingItem) {
@@ -268,14 +259,22 @@
     go(hash, parseHash(hash).params);
   }
 
-  async function rereadAll() { await Promise.all([load(true, false), loadWaiting()]); }
+  async function rereadAll() { await Promise.all([load(true, false), loadWaiting('afterWrite')]); }
 
   // importByName answers how many files it scheduled. The Waiting tab shows why it failed.
   async function importByName(): Promise<number> {
     if (!queue) throw new Error('The queue has not been read yet. Try again in a moment.');
+    const from = source;
+    const fresh = await load(true, false);
+    if (!hasNextRun(fresh.next)) throw new Error(`Nothing was scheduled. ${noRunReason(fresh.next) || unreadRun} Check the schedule and try again.`);
+    if (source !== from || tab !== 'waiting') return 0;
     let added: number;
-    try { added = (await importWaiting(waiting?.source ?? '', queue)).entries.length; }
+    try { added = (await importWaiting(from, queue)).entries.length; }
     catch (caught) {
+      if (caught instanceof QueueClientError && caught.code === 'no_run') {
+        await load(true, false);
+        throw new Error('Nothing was scheduled. Choose Schedule… beside a file for Run now or Keep it as a draft, if available.');
+      }
       const files = caught instanceof QueueClientError ? Object.entries(caught.fields).map(([name, issue]) => ` ${name}: ${issue}`) : [];
       throw new Error(friendlyError(caught) + files.join(''));
     }
@@ -301,7 +300,7 @@
     });
     const hash = () => { if (!explicitParams) readRoute(); reload(); };
     window.addEventListener('hashchange', hash, { capture: true });
-    if (poll) timer = setInterval(() => load(true, true, true), 6000);
+    if (poll) timer = setInterval(() => { if (!document.hidden) void load(true, true, true); }, 6000);
     return () => { unguard(); window.removeEventListener('hashchange', hash, { capture: true }); if (timer) clearInterval(timer); };
   });
 </script>
@@ -325,18 +324,18 @@
   {#if tab === 'add' && queue}
     <AddPrompt
       {queue} params={routeParams} initialFile={pendingFile} {initialHistoryContent} {next} {activeRun} {sources}
-      onrefresh={async () => { await load(true); }} oncancel={() => { pendingFile = null; selectTab('queue'); }}
+      onrefresh={async () => (await load(true, false)).next} oncancel={() => { pendingFile = null; selectTab('queue'); }}
       ondone={finishAdd}
     />
   {:else if tab === 'waiting'}
     <WaitingTab
       bind:this={waitingTab} bind:editing {waiting} loading={waitingLoading} error={waitingError} errorCode={waitingCode} {source} {sources} {block} {next}
-      onpicksource={showWaiting} onrelist={() => loadWaiting(true)}
-      onschedule={scheduleWaiting} onimport={importByName} onrefresh={() => loadWaiting()}
+      onpicksource={showWaiting} onrelist={() => loadWaiting('refresh')}
+      onschedule={scheduleWaiting} onimport={importByName} onrefresh={() => loadWaiting('afterWrite')}
     />
   {:else if tab === 'history'}
     <div class="mt-5"><HistoryTab params={routeParams} {sources} onschedule={scheduleHistory} /></div>
   {:else}
-    <QueueTab bind:this={queueTab} {queue} {sources} {start} {next} loading={loading} error={queueError} onadd={openAdd} onrefresh={() => load(true)} />
+    <QueueTab bind:this={queueTab} {queue} {sources} {start} {next} loading={loading} error={queueError} onadd={openAdd} onrefresh={async () => (await load(true)).queue} />
   {/if}
 </section>

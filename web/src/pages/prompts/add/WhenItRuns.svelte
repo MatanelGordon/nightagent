@@ -1,38 +1,35 @@
 <script lang="ts">
-  import { hasNextRun, noRunReason, unreadRun, willRun, type NextRun } from '../../../lib/runs/nightly';
+  import { hasNextRun, noRunReason, runNowFault, unreadRun, willRun, type NextRun } from '../../../lib/runs/nightly';
   import { nothingRuns } from '../drafts';
   import type { RunChoice } from './form';
 
   export let value: RunChoice | '';
   export let next: NextRun;
   export let activeRun = '';
-  // takenByName: a start takes the chosen file by its name, so it cannot be a draft.
-  export let takenByName = false;
+  export let draftReason = '';
   // draftPlace says where a draft is kept, when that is not obvious.
   export let draftPlace = '';
   export let onchange: (choice: RunChoice) => void;
 
-  $: noRun = noRunReason(next);
+  $: fault = runNowFault(next);
   $: choices = [
     {
       value: 'immediate' as const,
       label: 'Run now',
-      explanation: activeRun ? `Starts as soon as run ${activeRun} finishes.` : 'Starts now as its own run.',
-      disabled: false
+      explanation: fault || (activeRun ? `Starts as soon as run ${activeRun} finishes.` : 'Starts now as its own run.'),
+      disabled: !!fault
     },
     {
       value: 'schedule' as const,
       label: 'Add to the next scheduled run',
-      explanation: hasNextRun(next) ? `${willRun(next)}.` : noRun || `${unreadRun} NightAgent tries again in a few seconds.`,
+      explanation: hasNextRun(next) ? `${willRun(next)}.` : noRunReason(next) || `${unreadRun} NightAgent tries again in a few seconds.`,
       disabled: !hasNextRun(next)
     },
     {
       value: 'draft' as const,
       label: 'Keep it as a draft',
-      explanation: !takenByName ? `${nothingRuns()} ${draftPlace}`
-        : noRun ? 'Files here run by their names. This one waits because no run is scheduled.'
-          : 'Files here run by their names, so the next run takes it anyway.',
-      disabled: takenByName
+      explanation: draftReason || `${nothingRuns()} ${draftPlace}`,
+      disabled: !!draftReason
     }
   ];
 </script>

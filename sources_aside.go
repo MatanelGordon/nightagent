@@ -63,6 +63,15 @@ func (f *folderSource) removeTaken(ctx context.Context, instance string, taken f
 // checkAside moves the files folder after its prompt, and compares both with
 // what the run took.
 func (f *folderSource) checkAside(ctx context.Context, dir string, taken folderTaken) error {
+	if taken.created != nil {
+		info, err := os.Lstat(filepath.Join(dir, taken.Name))
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(info, taken.created) {
+			return errTakenChanged
+		}
+	}
 	aside := &folderSource{config: f.config, s: f.s, inbox: dir, limits: f.limits}
 	_, entry, err := aside.read(ctx, sourceEntry{Name: taken.Name})
 	if err != nil {
