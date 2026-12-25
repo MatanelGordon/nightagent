@@ -41,6 +41,21 @@ async function checkCanvas(page, canvas, name) {
     return [element, element.parentElement].map((item) => item.getBoundingClientRect().width);
   });
   assert.ok(Math.abs(widths[0] - widths[1]) <= 1, name + ' canvas and parent widths: ' + widths);
+  // The page was laid out at another width: the graph is centred again for this one.
+  await page
+    .waitForFunction(
+      (element) => {
+        const sides = Array.from(element.querySelectorAll('.svelte-flow__node'), (node) =>
+          node.getBoundingClientRect(),
+        );
+        const frame = element.getBoundingClientRect();
+        const left = Math.min(...sides.map((side) => side.left)) - frame.left;
+        const right = frame.right - Math.max(...sides.map((side) => side.right));
+        return Math.abs(left - right) <= 2;
+      },
+      await canvas.elementHandle(),
+    )
+    .catch((error) => assert.fail(name + ' graph is not centred at 1280 px: ' + error.message));
   await capture(page, name);
   await page.setViewportSize(size);
 }

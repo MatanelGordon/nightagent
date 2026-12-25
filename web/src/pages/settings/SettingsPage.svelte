@@ -44,6 +44,7 @@
   let changed = new Set<string>();
   let saving = false;
   let question: SaveQuestion<SettingsResponse> | null = null;
+  const latestShown = 'The form shows the latest settings. Nothing was saved.';
   let message = '';
   let testMessage = '';
   let restartRequired = false;
@@ -196,12 +197,14 @@
         ask(answer);
         return;
       }
-      resolve('action:settings-save');
+      // Nothing was sent when another tab saved meanwhile and every submitted value was changed again here.
+      const sent = answer.sent.length > 0;
+      if (sent) resolve('action:settings-save');
       if (!pageActive()) return;
       // What was changed during the save, or could not be sent, stays in the form.
       take(answer.saved, [...new Set([...keys, ...changed])].filter((key) => !answer.sent.includes(key) || !same(valueIn(draft, key), valueIn(submitted, key))));
-      message = 'Settings saved.';
-      await loadStart();
+      message = sent ? 'Settings saved.' : changed.size ? 'Nothing was saved yet: press Save again.' : latestShown;
+      if (sent) await loadStart();
     } catch (reason) {
       const problem = reason instanceof Error ? reason.message : String(reason);
       if (!pageActive()) {
@@ -232,7 +235,7 @@
     question = null;
     take(latest, kept);
     if (changed.size) void save();
-    else message = 'The form shows the latest settings. Nothing was saved.';
+    else message = latestShown;
   }
 
   function discard() { draft = clone(saved); changed = new Set(); fieldError = null; message = 'Changes discarded.'; }

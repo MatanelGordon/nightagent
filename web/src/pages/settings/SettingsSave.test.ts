@@ -232,7 +232,8 @@ describe('Settings saved in two tabs', () => {
     elsewhere({ schedule: { start: '20:00' } });
     state.beforePut = () => { void fireEvent.input(start, { target: { value: '20:00' } }); };
     await save();
-    await saved();
+    expect(await screen.findByText('The form shows the latest settings. Nothing was saved.')).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
     expect(state.values.schedule.start).toBe('20:00');
     expect(puts()).toHaveLength(1);
   });
@@ -294,6 +295,24 @@ describe('Settings saved in two tabs', () => {
     expect(document.body.innerHTML).not.toContain('my-new-password');
     expect(dialog.innerHTML).not.toContain('•');
     expect(puts()).toHaveLength(1);
+  });
+
+  it('says that nothing was saved yet when the value was changed again during a save that another tab crossed', async () => {
+    const { elsewhere, puts, state } = service();
+    render(SettingsPage);
+    await type('Start', '21:00');
+    const start = await field('Start');
+    state.beforePut = () => {
+      elsewhere({ budget: { max_retries: 4 } });
+      void fireEvent.input(start, { target: { value: '21:30' } });
+    };
+    await save();
+    expect(await screen.findByText('Nothing was saved yet: press Save again.')).toBeVisible();
+    expect(screen.queryByText('Settings saved.')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeVisible();
+    expect(start).toHaveValue('21:30');
+    expect(puts()).toHaveLength(1);
+    expect(state.values.schedule.start).toBe('22:30');
   });
 
   it('says so in a notice when the page was left before the question', async () => {

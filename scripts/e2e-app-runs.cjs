@@ -92,9 +92,14 @@ async function checkStep(page, runID) {
   const report = await button('Regenerate report').boundingBox();
   assert.equal(retry.y, report.y, 'Retry and Regenerate report have different tops');
   for (const name of ['Retry', 'Rerun chain from here']) {
-    const action = button(name);
-    const hint = action.locator('..').getByText('Runs now, in this run', {exact: true});
-    assert.equal((await action.boundingBox()).x, (await hint.boundingBox()).x, name + ' hint');
+    // The note starts where the button is seen to start: its frame, or its icon when it has none.
+    const starts = await button(name).evaluate((action) => {
+      const words = document.createRange();
+      words.selectNodeContents(action.nextElementSibling);
+      const seen = action.classList.contains('btn-quiet') ? action.querySelector('svg') : action;
+      return [seen, words].map((item) => item.getBoundingClientRect().x);
+    });
+    assert.ok(Math.abs(starts[0] - starts[1]) <= 1, name + ' and its note start at ' + starts);
   }
   const run = header.getByRole('link', {name: runID, exact: true});
   assert.equal(await run.evaluate((link) => link.getClientRects().length), 1, 'run name wraps');

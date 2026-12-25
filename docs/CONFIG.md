@@ -291,7 +291,7 @@ A prompt may start with YAML front matter between two `---` lines.
 
 | Field | Effect |
 | --- | --- |
-| `workdir` | The folder the harness works in: an absolute path or a path relative to the configuration directory. Without it, `harness.workdir` is used. |
+| `workdir` | The folder the harness works in: an absolute path or a path relative to the configuration directory. Without it, `harness.workdir` is used. The folder must exist: NightAgent does not make it, and the step fails with an error that names it. |
 | `model` | Model to pass using `--model`. |
 | `extra_args` | Additional literal argv entries after the global extras and model. |
 | `timeout` | Attempt time as a Go duration, for example `25m` or `1h15m`. |
