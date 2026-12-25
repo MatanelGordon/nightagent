@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"regexp"
-	"slices"
 )
 
 // What a start takes from a source by the names of its files, as far as a
@@ -111,17 +110,13 @@ func byNameCounts(ctx context.Context, s *settings, q *queueState, src source) (
 	return waiting, runs
 }
 
-// Only a possible match in the queue needs a digest.
+// One invalid prompt stops collection from the whole source, even when
+// the queue is empty. Read only the files a start would take.
 func (f *folderSource) byNameRuns(ctx context.Context, s *settings, q *queueState, entries []sourceEntry) (int, error) {
 	runs := startsByName(s, f.config, entries)
-	if q == nil || len(q.Entries) == 0 {
-		return len(runs), nil
-	}
 	sourceID := canonicalWaitingSource(f.config.ID)
 	for _, file := range entries {
-		if !runs[file.Name] || !slices.ContainsFunc(q.Entries, func(entry queueEntry) bool {
-			return entry.Source == sourceID && entry.File == file.Name && entry.Bytes == file.Size
-		}) {
+		if !runs[file.Name] {
 			continue
 		}
 		raw, current, err := f.read(ctx, file)

@@ -29,14 +29,13 @@ func (e *engine) sourcePromptsAPI(w http.ResponseWriter, req *http.Request, sour
 // The default source deliberately uses the original handlers, including their
 // status codes, prompt-files rules and event text.
 func (e *engine) defaultSourcePromptsAPI(w http.ResponseWriter, req *http.Request, parts []string) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	s := e.s
 	switch {
 	case len(parts) == 0 && req.Method == http.MethodGet:
-		e.promptListAPI(w, req, s)
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.promptListAPI(w, req, e.s)
 	case len(parts) == 1 && parts[0] == "reorder" && req.Method == http.MethodPost:
-		e.promptReorderAPI(w, req, s)
+		e.promptReorderAPI(w, req)
 	case len(parts) == 1:
 		e.promptAPI(w, req, parts[0])
 	default:
@@ -122,6 +121,8 @@ func (e *engine) putSourcePrompt(w http.ResponseWriter, req *http.Request, sourc
 		respondError(w, req, invalidRequest("Invalid original prompt filename."))
 		return
 	}
+	e.draftMu.RLock()
+	defer e.draftMu.RUnlock()
 	ctx, cancel := sourceTimeout(req.Context(), src.Config().Timeout)
 	defer cancel()
 	entries, err := src.List(ctx)
@@ -209,6 +210,8 @@ func (e *engine) reorderSourcePrompts(w http.ResponseWriter, req *http.Request, 
 		respondError(w, req, err)
 		return
 	}
+	e.draftMu.RLock()
+	defer e.draftMu.RUnlock()
 	ctx, cancel := sourceTimeout(req.Context(), src.Config().Timeout)
 	defer cancel()
 	err = e.swapSourcePrompts(ctx, src, folder, input.First, input.Second)

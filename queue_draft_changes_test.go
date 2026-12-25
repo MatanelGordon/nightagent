@@ -121,3 +121,23 @@ func TestHistoryDetachedDraft(t *testing.T) {
 		t.Fatal("the prompt and its files belong only in the Inbox")
 	}
 }
+
+func TestHistoryReusedSource(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := withSources(t, s, namedMemorySource("lab", time.Second))
+	run := enqueueRun(t, e, s, historyInboxPrompt(s, "1a-plan.md", "Plan"))
+	e.getRun(run).Steps[0].Source = "lab"
+	replacement := namedMemorySource("lab", time.Second)
+	open := openArchived
+	t.Cleanup(func() { openArchived = open })
+	openArchived = func(s *settings, runID, stepName string) (*os.File, os.FileInfo, error) {
+		installSource(e, replacement)
+		return open(s, runID, stepName)
+	}
+	body := `{"draft":true,"items":[{"run":"` + run + `","step":"1a-plan.md"}]}`
+	reply := queueCall(t, e, http.MethodPost, "/api/history/enqueue", body)
+	if len(replacement.prompts) != 0 {
+		t.Error("the replacement source received the archived prompt")
+	}
+	queueWant(t, reply, http.StatusConflict, "source_gone")
+}
