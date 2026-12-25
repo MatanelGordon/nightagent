@@ -11,6 +11,8 @@ Every YAML key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`. For example,
 
 The Settings page groups related values and shows an "i" when a setting needs an explanation. **Save settings** saves the changes in all sections.
 
+Settings that another tab or program saved in the meantime are kept. If the same setting changed there and here, the page shows both values and asks which one to keep. A save that removes the last weekday while prompts are queued first asks whether to run them now, keep the schedule or move them to the drafts.
+
 The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight. Settings › Schedule also has Run now, which starts the saved schedule immediately and uses the next occurrence of each configured cutoff time. Run immediately from History has no cutoff. Running processes keep the configuration they started with.
 
 ## Sources

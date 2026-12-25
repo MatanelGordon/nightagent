@@ -53,6 +53,13 @@ export function importWaiting(source: string, queue: QueueState, fetcher?: Fetch
   });
 }
 
+// moveToDrafts takes every prompt out of the queue and keeps each as a draft, all or none.
+export function moveToDrafts(queue: QueueState, fetcher?: Fetcher) {
+  return call<{ drafts: Array<{ source: string; name: string }>; queue: QueueState }>('queue/drafts', {
+    method: 'POST', body: {}, etag: etag(queue), fetcher
+  });
+}
+
 export type {
   QueueAddInput, QueueAddResult, QueueEntry, QueueEntryDetail, QueueImportResult,
   QueueState, WaitingItem, WaitingList
