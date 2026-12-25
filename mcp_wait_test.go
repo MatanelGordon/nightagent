@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -62,6 +64,9 @@ func TestWaitReturnsWhatAlreadyHappened(t *testing.T) {
 		{map[string]any{"run": "r1", "step": "1a-plan", "events": []string{"report_ready"}}, "report:ready"},
 		{map[string]any{"run": "r1", "step": "1b-build", "events": []string{"report_ready"}}, ""},
 		{map[string]any{"run": "r1", "events": []string{"report_ready"}}, ""},
+		{map[string]any{"run": "r1", "step": "1b-build", "events": []string{"step_done", "report_ready"}}, ""},
+		{map[string]any{"run": "r1", "step": "1b-build", "events": []string{"step_failed", "report_ready"}}, "why:exit status 1"},
+		{map[string]any{"run": "r1", "events": []string{"run_finished", "report_ready"}}, "state:finished"},
 		{map[string]any{"run": "latest", "events": []string{"run_started"}}, "run:r2"},
 		{map[string]any{"run": "r2"}, ""},
 		{map[string]any{"run": "r2", "step": "1a-plan"}, ""},
@@ -230,4 +235,32 @@ func swapSettings(t *testing.T, e *engine, change func(config)) {
 	must(t, copied.prepareModels())
 	must(t, copied.validateModels())
 	e.s = &copied
+}
+
+// A token that was taken back while the body of its request was on the way, or
+// while its call was at work, gets nothing any more.
+func TestTokenTakenBackInTheMiddle(t *testing.T) {
+	e, _, write := mcpTestEngine(t, nil)
+	plan := planned(t, e, write, map[string]any{"action": "add", "name": "late.md", "content": "text"})
+	params := map[string]any{"name": "night_confirm", "arguments": map[string]any{"plan": plan["plan"]}}
+	body, sending := io.Pipe()
+	answer := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		request := httptest.NewRequest("POST", "/mcp", body)
+		modernHeaders(request, write, "tools/call", params)
+		e.handler().ServeHTTP(answer, request)
+	}()
+	text := modernBody("tools/call", params)
+	_, err := io.WriteString(sending, text[:10]) // It returns when the service reads, so the token was let in.
+	must(t, err)
+	swapSettings(t, e, func(c config) { c["mcp"]["write_token_sha256"] = "" })
+	_, err = io.WriteString(sending, text[10:])
+	must(t, err)
+	must(t, sending.Close())
+	<-done
+	if answer.Code != http.StatusUnauthorized || queueNames(e) != "" {
+		t.Errorf("answer %d %s, queue %q", answer.Code, answer.Body, queueNames(e))
+	}
 }

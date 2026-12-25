@@ -47,6 +47,13 @@ func lookStep(what string, more map[string]any) map[string]any {
 }
 
 // spoken is all that the model was sent, in every call.
+// The last lines of a harness can be the answer itself.
+func TestAskViewHasNoLastLines(t *testing.T) {
+	if view := askView(stepLook{Step: "1a-x.md", Why: "exit status 1", Lines: []string{"the answer"}}).(stepLook); view.Lines != nil || view.Why == "" {
+		t.Errorf("view: %+v", view)
+	}
+}
+
 func spoken(model *assistStandIn) string {
 	var all strings.Builder
 	for _, call := range model.calls() {

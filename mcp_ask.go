@@ -432,8 +432,13 @@ func (a *asking) look(ctx context.Context, next askStep) (any, error) {
 	return askView(view), nil
 }
 
-// askView leaves out the titles, which are the first words of the prompts.
+// askView leaves out the titles, which are the first words of the prompts, and
+// the last lines of a step, which can be its answer.
 func askView(view any) any {
+	if one, ok := view.(stepLook); ok {
+		one.Lines = nil
+		return one
+	}
 	found, ok := view.(map[string]any)
 	if !ok {
 		return view

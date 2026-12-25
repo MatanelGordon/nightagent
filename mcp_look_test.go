@@ -199,3 +199,23 @@ func TestLookStepSaysWhyItWaits(t *testing.T) {
 		}
 	}
 }
+
+// 1a-x.md.md and 1a-x.md can be in one run. A full name is taken as it is.
+func TestLookedUpStepTakesTheExactName(t *testing.T) {
+	e, _, _ := mcpTestEngine(t, nil)
+	r := openRun(t, e, "r1")
+	r.Steps[0].Name, r.Steps[1].Name = "1a-x.md.md", "1a-x.md"
+	for name, want := range map[string]string{"1a-x.md": "1a-x.md", "1a-x": "1a-x.md", "1a-x.md.md": "1a-x.md.md"} {
+		if _, p, err := e.lookedUpStep("r1", name); err != nil || p.Name != want {
+			t.Errorf("%s found %+v, %v", name, p, err)
+		}
+	}
+}
+
+// Half of a JSON text is none, so a result that is too large says so.
+func TestToolValueTooLarge(t *testing.T) {
+	text := toolValue(map[string]any{"list": strings.Repeat("x", mcpResultChars)})
+	if view := decodedObject(t, text); view["error"].(map[string]any)["code"] != "too_large" {
+		t.Errorf("value: %.200s", text)
+	}
+}

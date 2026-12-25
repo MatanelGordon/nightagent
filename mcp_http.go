@@ -55,6 +55,7 @@ type mcpCall struct {
 	accepts   bool // the client takes an event stream
 	streaming bool // one was begun
 	notes     int  // progress notes so far
+	changed   bool // something was done, so the caller must learn of it
 }
 
 func (e *engine) serveMCP(w *answerWriter, r *http.Request, s *settings) {
@@ -123,7 +124,21 @@ func (e *engine) serveMCP(w *answerWriter, r *http.Request, s *settings) {
 	}()
 	c := &mcpCall{e: e, w: w, ctx: ctx, req: req, caller: caller, leave: leave, release: func() {}, accepts: strings.Contains(r.Header.Get("Accept"), "text/event-stream")}
 	defer func() { c.release() }()
-	c.finish(c.dispatch())
+	if !caller.stillValid(c.settings()) { // The body can take its time.
+		c.finish(nil, errMCPTokenGone)
+		return
+	}
+	result, err := c.dispatch()
+	if err == nil && !c.changed && !c.ended(result) && !caller.stillValid(c.settings()) {
+		result, err = nil, errMCPTokenGone
+	}
+	c.finish(result, err)
+}
+
+// ended says whether a result carries nothing of NightAgent: a refusal, or the
+// end of a subscription, which says by itself that the token is gone.
+func (c *mcpCall) ended(result map[string]any) bool {
+	return result == nil || result["isError"] == true || c.req.Method == "events/stream" || c.req.Method == "subscriptions/listen"
 }
 
 func writeMCP(w http.ResponseWriter, status int, message []byte) {
@@ -238,8 +253,9 @@ func (c *mcpCall) send(message []byte) error {
 }
 
 var (
-	errMCPRevoked = errors.New("this access token is no longer valid")
-	errMCPGone    = errors.New("the client went away")
+	errMCPRevoked   = errors.New("this access token is no longer valid")
+	errMCPTokenGone = mcpFail(http.StatusUnauthorized, mcpForbidden, "This access token was taken back. Ask the user for the new one.")
+	errMCPGone      = errors.New("the client went away")
 )
 
 // subscribe moves a request from the open ones to the subscriptions.

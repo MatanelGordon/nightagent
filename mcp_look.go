@@ -286,10 +286,13 @@ func (e *engine) lookedUpStep(runID, name string) (*run, *step, error) {
 		return nil, nil, err
 	}
 	names := make([]string, 0, len(r.Steps))
+	if p := r.getStep(name); p != nil {
+		return r, p, nil
+	}
+	if p := r.getStep(name + ".md"); p != nil {
+		return r, p, nil
+	}
 	for _, p := range r.Steps {
-		if p.Name == name || p.Name == name+".md" {
-			return r, p, nil
-		}
 		names = append(names, p.Name)
 	}
 	if len(r.Steps) == 1 && name == "" {

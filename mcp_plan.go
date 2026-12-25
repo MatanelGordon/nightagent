@@ -65,7 +65,7 @@ func (p *planStore) keep(change *plannedChange) error {
 			continue
 		}
 		bytes += old.bytes
-		if old.digest == change.digest && old.running == nil {
+		if old.digest == change.digest && old.running == nil && !old.spent { // A spent one holds only its result.
 			own = append(own, old)
 		}
 	}
@@ -290,7 +290,10 @@ func (c *mcpCall) confirm(id string) (any, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.ctx), confirmWithin)
 	defer cancel()
 	cursor := events.feed.cursor()
-	result, err := change.do(ctx)
+	result, err := map[string]any(nil), error(errMCPRevoked)
+	if c.caller.stillValid(c.settings()) { // It may have been taken back while the request was on its way.
+		result, err = change.do(ctx)
+	}
 	if err == nil {
 		result["done"], result["cursor"] = change.action, cursor
 		data := fields{"action": change.action}
@@ -301,6 +304,7 @@ func (c *mcpCall) confirm(id string) (any, error) {
 		if entry, ok := result["entry"].(string); ok {
 			data["entry"] = entry
 		}
+		c.changed = true
 		events.emit(mcpConfirmed, at, "A session made a change over MCP: "+change.action, data)
 	}
 	plans.settle(change, result, err)

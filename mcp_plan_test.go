@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -162,7 +163,7 @@ func TestPlanStart(t *testing.T) {
 	notConfirmed(t, e, write, old, "plan_changed")
 	done := confirmed(t, e, write, planned(t, e, write, map[string]any{"action": "start"}))
 	id, _ := done["run"].(string)
-	if id == "" || len(done["steps"].([]any)) != 2 || done["not_in_the_plan"] != nil || done["left_out"] != nil {
+	if id == "" || len(done["steps"].([]any)) != 2 {
 		t.Fatalf("done: %v", done)
 	}
 	if text, failed := callTool(t, e, write, "night_plan", map[string]any{"action": "start"}); !failed || !strings.Contains(text, "run_active") || !strings.Contains(text, id) {
@@ -219,6 +220,83 @@ func TestPlanRerun(t *testing.T) {
 	r := e.getRun(done["run"].(string))
 	if r == nil || len(r.Steps) != 1 || r.Steps[0].RerunOf == nil || r.Steps[0].RerunOf.Run != "r1" {
 		t.Fatalf("done: %v, run %+v", done, r)
+	}
+}
+
+// The files that travel with a kept prompt count like its text.
+func TestPlanRerunComparesFiles(t *testing.T) {
+	e, _, write := mcpTestEngine(t, nil)
+	done := confirmed(t, e, write, planned(t, e, write, map[string]any{"action": "add", "name": "with.md", "content": "text", "files": []map[string]any{{"path": "a.txt", "text": "one"}}}))
+	if done["entry"] == nil {
+		t.Fatalf("add: %v", done)
+	}
+	run, _ := confirmed(t, e, write, planned(t, e, write, map[string]any{"action": "start"}))["run"].(string)
+	plan := planned(t, e, write, map[string]any{"action": "rerun", "run": run})
+	var file string
+	must(t, filepath.WalkDir(filepath.Join(e.s.folder("archive"), run), func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.Name() == "a.txt" {
+			file = path
+		}
+		return err
+	}))
+	must(t, os.Chmod(file, 0600))
+	must(t, os.WriteFile(file, []byte("two"), 0600))
+	notConfirmed(t, e, write, plan, "plan_changed")
+}
+
+// What was collected is compared, not what a listing said a moment before.
+func TestPlanStartComparesWhatIsCollected(t *testing.T) {
+	for name, change := range map[string]func(e *engine){
+		"another file": func(e *engine) { prompts(t, e.s, map[string]string{"1b-late.md": "# Late\n"}) },
+		"another text": func(e *engine) { prompts(t, e.s, map[string]string{"1a-named.md": "# Another\n"}) },
+		"its files": func(e *engine) {
+			folder := filepath.Join(e.s.folder("inbox"), "1a-named.files")
+			must(t, os.MkdirAll(folder, 0755))
+			must(t, os.WriteFile(filepath.Join(folder, "a.txt"), []byte("one"), 0600))
+		},
+		"gone": func(e *engine) { must(t, os.Remove(filepath.Join(e.s.folder("inbox"), "1a-named.md"))) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, _, write := mcpTestEngine(t, nil)
+			prompts(t, e.s, map[string]string{"1a-named.md": "# Named\n"})
+			confirmed(t, e, write, planned(t, e, write, map[string]any{"action": "add", "name": "queued.md", "content": "text"}))
+			plan := planned(t, e, write, map[string]any{"action": "start"})
+			got := captureEvents(t)
+			change(e)
+			notConfirmed(t, e, write, plan, "plan_changed")
+			if len(e.runs) != 0 || queueNames(e) != "queued.md" || len(got.named("run.not_started")) != 0 {
+				t.Errorf("runs %d, queue %q, records %v", len(e.runs), queueNames(e), got.named("run.not_started"))
+			}
+			confirmed(t, e, write, planned(t, e, write, map[string]any{"action": "start"}))
+		})
+	}
+}
+
+// A cancel is for the attempt that the plan showed.
+func TestPlanCancelOfAStepThatWentOn(t *testing.T) {
+	e, _, write := mcpTestEngine(t, nil)
+	r := openRun(t, e, "r1")
+	queued := planned(t, e, write, map[string]any{"action": "cancel", "run": "r1", "step": "1b-build"})
+	e.mu.Lock()
+	r.Steps[1].Status = "running"
+	e.mu.Unlock()
+	notConfirmed(t, e, write, queued, "plan_changed")
+	if r.Steps[1].Status != "running" {
+		t.Errorf("the step is %s", r.Steps[1].Status)
+	}
+}
+
+// The result of a confirm is there for as long as the plan would have been,
+// however many plans come after it.
+func TestPlanResultOutlivesLaterPlans(t *testing.T) {
+	e, _, write := mcpTestEngine(t, nil)
+	plan := planned(t, e, write, map[string]any{"action": "add", "name": "first.md", "content": "text"})
+	entry := confirmed(t, e, write, plan)["entry"]
+	for i := range plansOfToken + 2 {
+		planned(t, e, write, map[string]any{"action": "add", "name": fmt.Sprintf("n%d.md", i), "content": "text"})
+	}
+	if again := confirmed(t, e, write, plan); again["entry"] != entry || again["repeated"] != true {
+		t.Errorf("again: %v", again)
 	}
 }
 

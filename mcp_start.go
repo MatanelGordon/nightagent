@@ -1,7 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,7 +15,14 @@ import (
 // collection of a real start claims files and settles earlier claims.
 
 // startFile is a waiting file that a start would take by its name.
-type startFile struct{ source, file, digest string }
+type startFile struct {
+	source, file, digest string
+	files                string // how many files travel with it, and their size
+}
+
+func filesInWords(count int, bytes int64) string {
+	return fmt.Sprintf("%d files, %d bytes", count, bytes)
+}
 
 func (e *engine) planStart(ctx context.Context) (*plannedChange, error) {
 	e.mu.Lock()
@@ -44,20 +53,11 @@ func (e *engine) planStart(ctx context.Context) (*plannedChange, error) {
 	if len(named) > 0 {
 		var files []string
 		for _, file := range named {
-			files = append(files, file.source+"/"+file.file)
+			files = append(files, orDefault(file.source)+"/"+file.file)
 		}
 		change.steps = append(change.steps, "Waiting files taken by their names: "+namesInLine(files)+".")
 	}
-	change.do = func(ctx context.Context) (map[string]any, error) {
-		now, _, err := e.namedFiles(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if !slices.Equal(now, named) {
-			return nil, errPlanChanged("the waiting files changed")
-		}
-		return e.startPlanned(q, named)
-	}
+	change.do = func(context.Context) (map[string]any, error) { return e.startPlanned(q, named) }
 	return change, nil
 }
 
@@ -81,56 +81,79 @@ func (e *engine) namedFiles(ctx context.Context) (files []startFile, warnings []
 		if err != nil {
 			return nil, nil, queueSourceError(err)
 		}
+		var usable []startFile
+		whole := true
 		for _, item := range items {
 			switch {
 			case item.parsed.Ignored || item.Queued:
 			case item.Issue != "" || item.FilesIssue != "":
+				whole = false
 				warnings = append(warnings, fmt.Sprintf("%s in source %s cannot run (%s), so the start leaves this source out.", item.Name, config.ID, strings.TrimSuffix(item.Issue+item.FilesIssue, ".")))
 			default:
-				files = append(files, startFile{config.ID, item.Name, digest(item.parsed.Raw)})
+				file := startFile{source: canonicalWaitingSource(config.ID), file: item.Name, digest: digest(item.parsed.Raw)}
+				if item.Files != nil {
+					file.files = filesInWords(item.Files["count"].(int), item.Files["bytes"].(int64))
+				}
+				usable = append(usable, file)
 			}
+		}
+		if whole {
+			files = append(files, usable...)
 		}
 	}
 	return files, warnings, nil
 }
 
-// startPlanned starts the run and says what it took. Between the last look and
-// the start a source can still change; the answer names the difference.
+// startPlanned starts the run with what the plan named and nothing else. The
+// queue and the sources can change until the prompts are collected, so they are
+// compared after that.
 func (e *engine) startPlanned(q *queueState, named []startFile) (map[string]any, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := queueCheckTag(e.queue, q.Revision); err != nil {
 		return nil, planIssue(err)
 	}
-	r, err := e.trigger("manual", time.Now())
+	r, err := e.triggerAgreed("manual", time.Now(), func(items []prompt) error {
+		if err := queueCheckTag(e.queue, q.Revision); err != nil {
+			return planIssue(err)
+		}
+		if !slices.Equal(collectedFiles(items), sortedFiles(named)) {
+			return errPlanChanged("the waiting files changed")
+		}
+		return nil
+	})
+	var refused *toolError
+	if errors.As(err, &refused) {
+		return nil, refused
+	}
 	if err != nil {
 		return nil, startAPIError(err)
 	}
-	planned := map[string]bool{}
-	for _, entry := range q.Entries {
-		planned[entry.ID] = true
-	}
-	for _, file := range named {
-		planned[canonicalWaitingSource(file.source)+"/"+file.file] = true
-	}
-	steps, extra := []string{}, []string{}
+	steps := make([]string, 0, len(r.Steps))
 	for _, p := range r.Steps {
 		steps = append(steps, p.Name)
-		key := p.Entry
-		if key == "" {
-			key = canonicalWaitingSource(p.Source) + "/" + p.sourceFile()
+	}
+	return map[string]any{"run": r.ID, "steps": steps}, nil
+}
+
+// collectedFiles are the prompts of a start that came from a source by name.
+func collectedFiles(items []prompt) []startFile {
+	var files []startFile
+	for _, item := range items {
+		if item.Entry != "" {
+			continue
 		}
-		if !planned[key] {
-			extra = append(extra, p.Name)
+		file := startFile{source: canonicalWaitingSource(item.Source), file: cmp.Or(item.File, item.Name), digest: digest(item.Raw)}
+		if item.Files != nil {
+			file.files = filesInWords(item.Files.Count, item.Files.Bytes)
 		}
-		delete(planned, key)
+		files = append(files, file)
 	}
-	result := map[string]any{"run": r.ID, "steps": steps}
-	if len(extra) > 0 {
-		result["not_in_the_plan"] = extra
-	}
-	if len(planned) > 0 {
-		result["left_out"] = len(planned)
-	}
-	return result, nil
+	return sortedFiles(files)
+}
+
+func sortedFiles(files []startFile) []startFile {
+	return slices.SortedFunc(slices.Values(files), func(a, b startFile) int {
+		return cmp.Or(cmp.Compare(a.source, b.source), cmp.Compare(a.file, b.file))
+	})
 }

@@ -26,7 +26,7 @@ func (e *engine) prepareChange(ctx context.Context, args planArgs) (*plannedChan
 	case "start":
 		return e.planStart(ctx)
 	case "rerun":
-		return e.planRerun(args)
+		return e.planRerun(ctx, args)
 	}
 	return e.planControl(args)
 }
@@ -269,7 +269,7 @@ func (e *engine) planRemove(args planArgs) (*plannedChange, error) {
 }
 
 // planRerun runs kept copies of an earlier run again, as a run of their own.
-func (e *engine) planRerun(args planArgs) (*plannedChange, error) {
+func (e *engine) planRerun(ctx context.Context, args planArgs) (*plannedChange, error) {
 	e.mu.Lock()
 	r, err := e.lookedUpRun(args.Run)
 	var names []string
@@ -283,7 +283,7 @@ func (e *engine) planRerun(args planArgs) (*plannedChange, error) {
 			names = append(names, p.Name)
 		}
 	}
-	owner := e.slotOwner()
+	owner, s := e.slotOwner(), e.s
 	e.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -293,9 +293,16 @@ func (e *engine) planRerun(args planArgs) (*plannedChange, error) {
 	if err != nil {
 		return nil, err
 	}
-	digests := map[string]string{}
-	for _, candidate := range candidates {
-		digests[candidate.rerun.Step] = digest(candidate.raw)
+	build, err := e.buildQueueAdditions(&queueState{Revision: newQueueRevision()}, input.queueInput(), candidates)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = stageQueueCandidates(ctx, s, candidates, &build, true); err != nil {
+		return nil, err
+	}
+	kept := map[string]queueEntry{}
+	for _, entry := range build.entries {
+		kept[entry.RerunOf.Step] = entry
 	}
 	when := "now"
 	if owner != nil {
@@ -305,8 +312,8 @@ func (e *engine) planRerun(args planArgs) (*plannedChange, error) {
 	change.do = func(ctx context.Context) (map[string]any, error) {
 		body, err := e.startDirectRun(ctx, input, func(items []prompt) error {
 			for _, item := range items {
-				if item.RerunOf == nil || digests[item.RerunOf.Step] != digest(item.Raw) {
-					return errPlanChanged("a kept prompt changed")
+				if item.RerunOf == nil || kept[item.RerunOf.Step].Digest != digest(item.Raw) || !sameFilesManifest(kept[item.RerunOf.Step].Files, item.Files) {
+					return errPlanChanged("a kept prompt or its files changed")
 				}
 			}
 			return nil
@@ -371,9 +378,9 @@ func (e *engine) planControl(args planArgs) (*plannedChange, error) {
 			change.steps = append(change.steps, "These steps wait for it and are skipped: "+strings.Join(skipped, ", ")+".")
 		}
 	}
-	name := ""
+	name, status, attempts := "", "", 0
 	if p != nil {
-		name = p.Name
+		name, status, attempts = p.Name, p.Status, p.Attempts
 	}
 	change.do = func(context.Context) (map[string]any, error) {
 		e.mu.Lock()
@@ -386,6 +393,9 @@ func (e *engine) planControl(args planArgs) (*plannedChange, error) {
 		if name != "" {
 			if p = r.getStep(name); p == nil || terminal(p.Status) {
 				return nil, errPlanChanged("the step ended")
+			}
+			if p.Status != status || p.Attempts != attempts {
+				return nil, errPlanChanged("the step went on, it is now " + stepState(p.Status))
 			}
 		} else if r.Paused != paused {
 			return nil, errPlanChanged("the run was paused or resumed")

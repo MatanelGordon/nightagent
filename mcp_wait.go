@@ -193,8 +193,15 @@ func (e *engine) settled(args waitArgs) any {
 		return nil
 	}
 	only := func(name string) bool { return len(args.Events) == 1 && args.Events[0] == name }
+	// A report comes after the end. It is waited for when nothing else that was
+	// asked for is true already.
 	reported := func(p *step) bool {
-		return !only("report_ready") || p.Report != "queued" && p.Report != "generating"
+		if p.Report != "queued" && p.Report != "generating" || !slices.Contains(args.Events, "report_ready") {
+			return true
+		}
+		return slices.ContainsFunc(args.Events, func(name string) bool {
+			return name != "report_ready" && feedNamed(name, feedEvent{Event: "step_finished", Status: stepState(p.Status)})
+		})
 	}
 	if args.Step != "" {
 		p := r.getStep(args.Step)
@@ -208,7 +215,7 @@ func (e *engine) settled(args waitArgs) any {
 	if only("run_started") { // It has an ID, so it did.
 		return e.runLookOf(r)
 	}
-	if r.Finished.IsZero() || slices.ContainsFunc(r.Steps, func(p *step) bool { return !reported(p) }) {
+	if r.Finished.IsZero() || !slices.Contains(args.Events, "run_finished") && slices.ContainsFunc(r.Steps, func(p *step) bool { return !reported(p) }) {
 		return nil
 	}
 	return e.runLookOf(r)
