@@ -1,78 +1,16 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const {spawn} = require('node:child_process');
-const {cp, mkdir, mkdtemp, rm, writeFile} = require('node:fs/promises');
-const {tmpdir} = require('node:os');
-const path = require('node:path');
+const {checkCanvas} = require('./e2e-screenshot-support.cjs');
+const {dailySchedule, withService} = require('./e2e-schedule-support.cjs');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
 
-const root = path.resolve(__dirname, '..');
 const firstPort = Number(process.env.NIGHTAGENT_E2E_SCHEDULE_PORT || 18380);
-const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
-
-async function healthy(child, endpoint, output) {
-  const end = Date.now() + 10000;
-  while (Date.now() < end) {
-    if (child.exitCode !== null) throw new Error(output());
-    try {
-      if ((await fetch(endpoint)).ok) return;
-    } catch {
-      // The service may not have opened its port yet.
-    }
-    await sleep(100);
-  }
-  throw new Error('Service unavailable at ' + endpoint + '\n' + output());
-}
-
-async function stop(child) {
-  if (!child || child.exitCode !== null) return;
-  child.kill('SIGTERM');
-  await Promise.race([new Promise((resolve) => child.once('exit', resolve)), sleep(3000)]);
-  if (child.exitCode === null) child.kill('SIGKILL');
-}
 
 async function runCase(browser, basePath, port) {
-  const temp = await mkdtemp(path.join(tmpdir(), 'nightagent-schedule-e2e-'));
-  const host = 'http://127.0.0.1:' + port;
-  const app = host + (basePath ? basePath + '/' : '/');
-  const api = host + basePath + '/api';
-  let child;
-  let context;
-  let output = '';
-  try {
-    await mkdir(path.join(temp, 'share', 'inbox'), {recursive: true});
-    await cp(path.join(root, 'templates'), path.join(temp, 'templates'), {recursive: true});
-    const config = path.join(temp, 'nightagent.yaml');
-    await writeFile(
-      config,
-      JSON.stringify({
-        schedule: {days: [], start: '22:30', stop_after: '', timezone: 'UTC'},
-        folders: {schedule_by_name: false},
-        harness: {
-          command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'],
-          timeout: '8s',
-        },
-        server: {bind: '127.0.0.1', port, base_path: basePath},
-      }),
-    );
-    child = spawn(path.join(root, 'build', 'nightagent'), ['-config', config, 'serve'], {
-      cwd: root,
-      env: {...process.env, FAKE_CLAUDE_STATE: temp},
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    child.stdout.on('data', (chunk) => {
-      output += chunk;
-    });
-    child.stderr.on('data', (chunk) => {
-      output += chunk;
-    });
-    child.on('error', (error) => {
-      output += error.message;
-    });
-    await healthy(child, host + '/healthz', () => output);
-
-    context = await browser.newContext({viewport: {width: 1440, height: 1000}});
+  const viewport = {width: 1440, height: 1000};
+  const options = {basePath, port, schedule: dailySchedule(), viewport};
+  await withService(browser, options, async ({context, host, app, api}) => {
     const errors = [];
     const external = [];
     context.on('request', (request) => {
@@ -80,7 +18,6 @@ async function runCase(browser, basePath, port) {
         external.push(request.url());
     });
     const page = await context.newPage();
-    page.setDefaultTimeout(18000);
     page.on('pageerror', (error) => errors.push(String(error)));
     page.on('console', (message) => {
       if (message.type() === 'error' && !/status of (409|412)/.test(message.text()))
@@ -102,7 +39,7 @@ async function runCase(browser, basePath, port) {
       await page.getByRole('button', {name: 'Add a prompt'}).click();
       await page.getByRole('heading', {name: 'Add a prompt'}).waitFor();
       const when = page.getByRole('radiogroup', {name: 'When it runs'});
-      await when.getByRole('radio', {name: /Next nightly run/}).check();
+      await when.getByRole('radio', {name: 'Add to the next scheduled run', exact: true}).check();
       await page.getByText('Drop a Markdown file here').waitFor();
       await page
         .getByLabel('Choose a Markdown file')
@@ -110,11 +47,11 @@ async function runCase(browser, basePath, port) {
     }
 
     await openUpload('right-now.md', '# Right now\n\nRun only this file.');
-    await page.getByRole('radio', {name: 'Run immediately', exact: true}).check();
+    await page.getByRole('radio', {name: 'Run now', exact: true}).check();
     const immediateResponse = page.waitForResponse(
       (reply) => reply.url().endsWith('/api/runs') && reply.request().method() === 'POST',
     );
-    await page.getByRole('button', {name: 'Run immediately', exact: true}).click();
+    await page.getByRole('button', {name: 'Run now', exact: true}).click();
     const immediate = await (await immediateResponse).json();
     await page.getByRole('heading', {name: immediate.id, exact: true}).waitFor();
     await page.waitForFunction(
@@ -185,6 +122,7 @@ async function runCase(browser, basePath, port) {
       (minimum) => document.querySelectorAll('.svelte-flow__edge').length >= minimum,
       join.after.length + 1,
     );
+    await checkCanvas(page, page.locator('[data-flow-canvas]'), 'queue-1280');
     await page.getByRole('button', {name: `Details ${join.label} join.md`}).click();
     const detail = page.getByRole('dialog', {name: `${join.label} join.md`});
     await detail.getByLabel('Prompt text').fill('# Join edited\n\nCombine the answers carefully.');
@@ -232,11 +170,7 @@ async function runCase(browser, basePath, port) {
     );
     assert.deepEqual(external, []);
     assert.deepEqual(errors, []);
-  } finally {
-    if (context) await context.close();
-    await stop(child);
-    await rm(temp, {recursive: true, force: true});
-  }
+  });
 }
 
 async function main() {

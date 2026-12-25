@@ -77,6 +77,7 @@ e2e: build fixtures
 	-$(NODE) scripts/e2e-app-prepare.cjs
 	-$(NODE) scripts/e2e-history.cjs
 	-$(NODE) scripts/e2e-schedule.cjs
+	-$(NODE) scripts/e2e-queue-rule.cjs
 	-$(NODE) scripts/e2e-logs.cjs
 	-NIGHTAGENT_SOURCES_SHOTS="$$NIGHTAGENT_SCREENSHOTS" $(NODE) scripts/e2e-sources.cjs
 

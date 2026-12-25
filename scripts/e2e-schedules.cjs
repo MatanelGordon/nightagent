@@ -5,6 +5,7 @@
 const assert = require('node:assert/strict');
 const {readFile, writeFile} = require('node:fs/promises');
 const path = require('node:path');
+const {capture} = require('./e2e-screenshot-support.cjs');
 
 async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   const settingsFile = id => path.join(scheduled, id, 'settings.json');
@@ -125,6 +126,23 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
 }
 
 async function phoneSchedules({page, goto, heading, shot}) {
+  await page.setViewportSize({width:390, height:844});
+  await goto('schedules/new');
+  const time = page.locator('#schedule-at');
+  await time.waitFor();
+  const widths = await time.evaluate(async input => {
+    await document.fonts.ready;
+    const clone = input.cloneNode();
+    clone.value = input.value;
+    clone.style.cssText = 'position: absolute; visibility: hidden; width: auto';
+    input.after(clone);
+    const natural = clone.clientWidth;
+    clone.remove();
+    return {natural, shown:input.clientWidth, scroll:input.scrollWidth};
+  });
+  assert.ok(widths.shown >= Math.max(widths.scroll, widths.natural), 'At clips the time: ' + JSON.stringify(widths));
+  await capture(page, 'schedule-new-390');
+
   const pages = [
     ['schedules', 'schedules', 'Schedules'],
     ['schedule', 'schedules/monday-review', 'Team review'],
