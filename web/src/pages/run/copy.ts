@@ -1,5 +1,5 @@
 import { findSource, keepsAnswers, sourceLabel, storedSource } from '../../lib/queue';
-import { clock } from '../../lib/format';
+import { clock, plural } from '../../lib/format';
 import { getSources, type Fetcher, type Source } from '../../lib/sources';
 import { formatInstant, isTerminal, isTime } from '../../lib/timeline/run-data';
 import type { HistoryStep } from './presentation';
@@ -46,7 +46,7 @@ export function copyView(step: HistoryStep, sources: Source[] | null, now = Date
   }
   if (publish.state === 'publishing') return view('copying', 'Copying…');
   if (publish.state === 'skipped') return view('skipped', 'Not copied', publish.error);
-  const detail = publish.error ? `Tried ${publish.tries} ${publish.tries === 1 ? 'time' : 'times'}: ${publish.error}` : '';
+  const detail = publish.error ? `Tried ${plural(publish.tries, 'time')}: ${publish.error}` : '';
   if (source && !source.enabled) return view('held', `Waits · ${sourceLabel(id, sources ?? [])} is off`, detail);
   const next = isTime(publish.next) && new Date(publish.next!).valueOf() > now ? ` · next try ${clock(publish.next!)}` : '';
   if (detail) return view('failed', `Copy failed${next || ' · trying again'}`, detail, true);
@@ -63,7 +63,7 @@ export function copyNotes(steps: HistoryStep[], sources: Source[] | null): strin
     counts.set(key, { label: stepSourceLabel(step, sources), kind, count: (counts.get(key)?.count ?? 0) + 1 });
   }
   return [...counts.values()].map(({ label, kind, count }) => {
-    const answers = `${count} ${count === 1 ? 'answer' : 'answers'}`;
+    const answers = plural(count, 'answer');
     return kind === 'failed'
       ? `${answers} could not be copied to ${label} yet. You can read ${count === 1 ? 'it' : 'them'} here; NightAgent keeps trying.`
       : `${answers} ${count === 1 ? 'waits' : 'wait'} because ${label} is switched off. ${count === 1 ? 'It is' : 'They are'} copied when it is on again.`;

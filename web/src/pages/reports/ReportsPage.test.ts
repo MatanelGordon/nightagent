@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -40,6 +40,18 @@ describe('ReportsPage', () => {
     expect(screen.getByText('Generating')).toBeVisible();
     expect(screen.getByRole('navigation', { name: 'Nights' })).toBeVisible();
     expect(screen.getAllByText(instant(run.started)).length).toBeGreaterThan(0);
+  });
+
+  it('says 1 report for a night with one, and 2 reports for a night with two', async () => {
+    const two = { ...run, id: '2026-12-20_2239', steps: run.steps.map((step) => ({ ...step, report: 'ready' })) };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ runs: [run, two] })));
+    render(ReportsPage);
+    const nights = within(await screen.findByRole('navigation', { name: 'Nights' }));
+
+    expect(nights.getByText('1 report')).toBeVisible();
+    expect(screen.getByText(`Started ${instant(run.started)} · 1 report`)).toBeVisible();
+    await userEvent.setup().click(nights.getByText('2 reports'));
+    expect(screen.getByText(`Started ${instant(two.started)} · 2 reports`)).toBeVisible();
   });
 
   it('ignores a poll failure that arrives after leaving Reports', async () => {

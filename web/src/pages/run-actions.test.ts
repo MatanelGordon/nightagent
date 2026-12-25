@@ -174,6 +174,24 @@ describe('run action feedback', () => {
     expect(screen.getByRole('alertdialog', { name: 'Rerun chain' })).toHaveTextContent('Runs now, in this run');
   });
 
+  it.each([
+    ['Run', RunPage, `#run/${finishedRun.id}`, ['Retry failed']],
+    ['Step', StepPage, `#step/${finishedRun.id}/${failedStep.name}`, ['Retry', 'Rerun chain from here']],
+    ['Step to rerun', StepPage, `#step/${finishedRun.id}/${failedStep.name}/rerun`, ['Retry', 'Rerun chain from here']]
+  ] as const)('%s keeps its buttons on one line and starts each explanation at the edge of its button', async (_name, Component, hash, labels) => {
+    window.location.hash = hash;
+    const { container } = render(Component, { fetcher: pageFetcher(), poll: false } as never);
+    await screen.findByRole('button', { name: labels[0] });
+
+    expect(container.querySelector('[data-run-actions]')).toHaveClass('items-start');
+    const explanations = screen.getAllByText('Runs now, in this run');
+    expect(explanations.map((text) => text.previousElementSibling?.textContent?.trim())).toEqual(labels);
+    for (const text of explanations) {
+      expect(text.parentElement).toHaveClass('flex-col', 'items-start');
+      expect(text.className).not.toMatch(/\b[pm][xl]-/);
+    }
+  });
+
   it('keeps a Run action notice through a good refresh and resolves it when retry succeeds', async () => {
     let retryFails = true;
     let poller: (() => Promise<void>) | undefined;

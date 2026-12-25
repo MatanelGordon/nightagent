@@ -11,7 +11,7 @@
   export let edges: ChainEdge[] = [];
   export let lanes: ChainLane[] = [];
   export let selectable = false;
-  export let wide = false;
+  export let tall = false;
   export let onselect: (id: string) => void = () => undefined;
 
   const nodeTypes = { chain: ChainNodeView };
@@ -44,14 +44,16 @@
   }));
 </script>
 
-<FlowFrame
-  label={`Chain ${label}`}
-  nodes={flowNodes}
-  edges={flowEdges}
-  {nodeTypes}
-  className={wide ? 'w-full' : 'min-w-[616px] max-w-full'}
-  style={`width:${wide ? '100%' : `${layout.width}px`};height:${Math.min(Math.max(layout.height, 260), 620) + (wide ? 100 : 0)}px;`}
-/>
+<!-- The graph is fitted only when the canvas is made, so another column or chain makes a new one. -->
+{#key `${layout.width}x${layout.height}`}
+  <FlowFrame
+    label={`Chain ${label}`}
+    nodes={flowNodes}
+    edges={flowEdges}
+    {nodeTypes}
+    style={`width:100%;height:${Math.min(Math.max(layout.height, 260), 620) + (tall ? 100 : 0)}px;`}
+  />
+{/key}
 
 <style>
   :global(.svelte-flow__node-chain) { border: 0; background: transparent; padding: 0; }

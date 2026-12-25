@@ -115,5 +115,9 @@ export function relative(value: TimeValue, now = Date.now()): string {
   return new Intl.RelativeTimeFormat(undefined, { numeric: 'always' }).format(Math.round(delta / divisor), unit);
 }
 
+export function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
 export const formatClock = clock;
 export const formatInstant = instant;

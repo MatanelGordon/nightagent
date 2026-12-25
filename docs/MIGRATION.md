@@ -442,15 +442,16 @@ Leave the `NIGHTAGENT_CLAUDE_...` names in `nightagent.env` as they are. They ke
 
 ### 9. Update the report templates
 
-The installer never overwrites an existing template. The backup from step 5 holds the templates in the default folder, including any edits. Step 9 separately backs up every configured template path before it changes anything there, and rollback restores those paths. These are the SHA-256 hashes of the templates in the three 0.1.1 packages:
+The installer never overwrites an existing template. The backup from step 5 holds the templates in the default folder, including any edits. Step 9 separately backs up every configured template path before it changes anything there, and rollback restores those paths. These are the SHA-256 hashes of the templates in the three 0.1.1 packages, and of the one that changed since the earlier builds of 0.2.0:
 
 | Package | `final.txt` | `map.txt` | `reduce.txt` | `report.html` |
 | --- | --- | --- | --- | --- |
 | old | `ead9aebdf4a4d5b87fc89a5df9373479a3b97cb4fba28bc437b61329ec1d3e3b` | `5f93b58d6884f4270c2ae92baefef4c7ab438390272cde3cb94ccb4c243fc001` | `6f4f8a68313aba72ec9380de11ff32a549f9298ce2361c40b4fb1fda69bda6bf` | `ffb3949cde918ba0c97104c4ffff75053f56fc0689c661330124ead93169b2d9` |
 | middle | `ead9aebdf4a4d5b87fc89a5df9373479a3b97cb4fba28bc437b61329ec1d3e3b` | `5f93b58d6884f4270c2ae92baefef4c7ab438390272cde3cb94ccb4c243fc001` | `6f4f8a68313aba72ec9380de11ff32a549f9298ce2361c40b4fb1fda69bda6bf` | `eacf51cb76c27b07f6b1656267f479891226eb84340649045d471eca5cd824ff` |
 | last | `ead9aebdf4a4d5b87fc89a5df9373479a3b97cb4fba28bc437b61329ec1d3e3b` | `5f93b58d6884f4270c2ae92baefef4c7ab438390272cde3cb94ccb4c243fc001` | `6f4f8a68313aba72ec9380de11ff32a549f9298ce2361c40b4fb1fda69bda6bf` | `eacf51cb76c27b07f6b1656267f479891226eb84340649045d471eca5cd824ff` |
+| 0.2.0 build | `5271b7bb9d14383d7b3517ca8da0ef4d1ad42a1afd43b1ff9fe6126e741116f1` | as in the release | as in the release | as in the release |
 
-Set `FROM` to `old`, `middle` or `last`, using step 3, not the zip's name. Without other edits, this block uses the four default paths. It replaces only a file with that package's hash. It leaves an edited file in place, writes `<path>.new`, and shows the difference. It records every effective path and its original file for rollback.
+Set `FROM` to `old`, `middle` or `last`, using step 3, not the zip's name; for an earlier build of 0.2.0, use `last`. Without other edits, this block uses the four default paths. It replaces only a file with a hash from this table. It leaves an edited file in place, writes `<path>.new`, and shows the difference. It records every effective path and its original file for rollback.
 
 ```sh
 sudo env P=/opt/nightagent W=/root/nightagent-migration \
@@ -568,7 +569,7 @@ while IFS="$(printf '\t')" read -r name path; do
     sum=${sum%% *}
   fi
   case "$file:$sum:$from" in
-    final.txt:ead9aebdf4a4d5b87fc89a5df9373479a3b97cb4fba28bc437b61329ec1d3e3b:*|map.txt:5f93b58d6884f4270c2ae92baefef4c7ab438390272cde3cb94ccb4c243fc001:*|reduce.txt:6f4f8a68313aba72ec9380de11ff32a549f9298ce2361c40b4fb1fda69bda6bf:*|report.html:ffb3949cde918ba0c97104c4ffff75053f56fc0689c661330124ead93169b2d9:old|report.html:eacf51cb76c27b07f6b1656267f479891226eb84340649045d471eca5cd824ff:later) known=1 ;;
+    final.txt:ead9aebdf4a4d5b87fc89a5df9373479a3b97cb4fba28bc437b61329ec1d3e3b:*|final.txt:5271b7bb9d14383d7b3517ca8da0ef4d1ad42a1afd43b1ff9fe6126e741116f1:*|map.txt:5f93b58d6884f4270c2ae92baefef4c7ab438390272cde3cb94ccb4c243fc001:*|reduce.txt:6f4f8a68313aba72ec9380de11ff32a549f9298ce2361c40b4fb1fda69bda6bf:*|report.html:ffb3949cde918ba0c97104c4ffff75053f56fc0689c661330124ead93169b2d9:old|report.html:eacf51cb76c27b07f6b1656267f479891226eb84340649045d471eca5cd824ff:later) known=1 ;;
     *) known= ;;
   esac
   if [ ! -e "$T" ]; then
