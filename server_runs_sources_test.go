@@ -238,6 +238,41 @@ func TestPostRunsImmediateEvents(t *testing.T) {
 	}
 }
 
+func TestDirectStartInvalidPromptEventFile(t *testing.T) {
+	const invalid = "---\nmodel: broken"
+	for _, origin := range []string{"upload", "waiting", "history", "selection"} {
+		t.Run(origin, func(t *testing.T) {
+			got := captureEvents(t)
+			s := quietSettings(t, nil)
+			e := idleEngine(t, s)
+			file, body := origin+".md", ""
+			switch origin {
+			case "upload":
+				body = `{"name":"upload.md","content":"---\nmodel: broken"}`
+			case "waiting":
+				write(t, filepath.Join(s.folder("inbox"), file), invalid)
+				body = `{"source":"","file":"waiting.md"}`
+			case "history":
+				oldID := finishedHistoryRun(t, e, time.Now().Add(-time.Hour), "manual", historyInboxPrompt(s, file, "Work"))
+				body = fmt.Sprintf(`{"history":{"run":%q,"step":%q,"content":%q}}`, oldID, file, invalid)
+			case "selection":
+				oldID := finishedHistoryRun(t, e, time.Now().Add(-time.Hour), "manual", historyInboxPrompt(s, "good.md", "Work"), historyInboxPrompt(s, file, "Work"))
+				write(t, filepath.Join(s.folder("archive"), oldID, file), invalid)
+				body = fmt.Sprintf(`{"history_steps":{"run":%q,"steps":["good.md",%q]}}`, oldID, file)
+			}
+
+			status, _ := postRuns(t, e, body)
+			refused := got.named("run.not_started")
+			if status != http.StatusUnprocessableEntity || len(refused) != 1 || !is(refused[0], "reason", "invalid_prompt") || !is(refused[0], "file", file) {
+				t.Fatalf("invalid %s answered %d and recorded %+v", origin, status, refused)
+			}
+			if strings.Contains(fmt.Sprint(refused[0].Data), invalid) {
+				t.Fatalf("record contains prompt content: %+v", refused[0])
+			}
+		})
+	}
+}
+
 func TestPostRunsInvalidWaitingPrompt(t *testing.T) {
 	s := quietSettings(t, nil)
 	e := idleEngine(t, s)

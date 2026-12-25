@@ -43,7 +43,7 @@ describe('SettingsPage', () => {
     return new Response(JSON.stringify({ values: resultValues, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
     }));
   });
-  afterEach(() => { vi.unstubAllGlobals(); window.location.hash = ''; });
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); window.location.hash = ''; });
 
   it('shows loading and error states', async () => {
     let reject!: (reason: Error) => void;
@@ -499,6 +499,79 @@ describe('SettingsPage', () => {
     await waitFor(() => expect(statusReads).toBe(2));
     expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
     expect(screen.getByRole('link', { name: 'Add a prompt' })).toBeVisible();
+  });
+
+  it('refreshes Run now only while Schedule is shown and stops after leaving', async () => {
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    let statusReads = 0;
+    vi.mocked(fetch).mockImplementation((input, init) => {
+      if (!String(input).includes('/api/status')) return normal(input, init);
+      statusReads += 1;
+      return Promise.resolve(new Response(JSON.stringify({
+        start: statusReads === 1 ? { ok: false, code: 'run_active' } : { ok: true }
+      }), { headers: { 'Content-Type': 'application/json' } }));
+    });
+    // waitFor takes intervals too: the page's own is the first.
+    const pollers: Array<() => void> = [];
+    const interval = vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
+      pollers.push(handler as () => void);
+      return pollers.length as never;
+    });
+    const clear = vi.spyOn(window, 'clearInterval');
+    const page = render(SettingsPage);
+    await screen.findByRole('heading', { name: 'Schedule' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled());
+    expect(statusReads).toBe(1);
+
+    pollers[0]();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run now' })).toBeEnabled());
+    expect(statusReads).toBe(2);
+    await fireEvent.click(screen.getByRole('tab', { name: 'Harness' }));
+    pollers[0]();
+    await Promise.resolve();
+    expect(statusReads).toBe(2);
+
+    await fireEvent.click(screen.getByRole('tab', { name: 'Schedule' }));
+    await waitFor(() => expect(statusReads).toBe(3));
+    page.unmount();
+    pollers[0]();
+    await Promise.resolve();
+    expect(statusReads).toBe(3);
+    expect(interval.mock.calls.filter(([, delay]) => Number(delay) >= 1_000)).toHaveLength(1);
+    expect(clear).toHaveBeenCalledWith(1);
+  });
+
+  it('ignores a Schedule status answer overtaken after returning to the section', async () => {
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    let statusReads = 0;
+    let finishOld!: (response: Response) => void;
+    vi.mocked(fetch).mockImplementation((input, init) => {
+      if (!String(input).includes('/api/status')) return normal(input, init);
+      statusReads += 1;
+      if (statusReads === 2) return new Promise<Response>((resolve) => { finishOld = resolve; });
+      return Promise.resolve(new Response(JSON.stringify({
+        start: statusReads === 3 ? { ok: false, code: 'nothing_scheduled' } : { ok: true }
+      }), { headers: { 'Content-Type': 'application/json' } }));
+    });
+    const pollers: Array<() => void> = [];
+    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
+      pollers.push(handler as () => void);
+      return pollers.length as never;
+    });
+    const page = render(SettingsPage);
+    await screen.findByRole('heading', { name: 'Schedule' });
+    expect(statusReads).toBe(1);
+    pollers[0]();
+    await waitFor(() => expect(statusReads).toBe(2));
+
+    await fireEvent.click(screen.getByRole('tab', { name: 'Harness' }));
+    await fireEvent.click(screen.getByRole('tab', { name: 'Schedule' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled());
+    expect(statusReads).toBe(3);
+    finishOld(new Response(JSON.stringify({ start: { ok: true } }), { headers: { 'Content-Type': 'application/json' } }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
+    page.unmount();
   });
 
   it('starts with saved settings and asks before leaving an unsaved draft', async () => {

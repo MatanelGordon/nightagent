@@ -15,9 +15,10 @@ a source only when that source has an outputs location.
 - [Keep your sources when the VM is rebuilt](#keep-your-sources-when-the-vm-is-rebuilt)
 - [Operations](#operations)
 
-The built-in source is named **Inbox**, has the ID `default`, and uses `folders.inbox`. A
-configuration without a top-level `sources` list behaves as before. Additional
-sources are declared in `nightagent.yaml`, by **Settings › Sources** or by hand:
+The built-in source has the ID `default` and uses `folders.inbox`. It is named
+**Inbox** unless its entry in `nightagent.yaml` has a `name`. A configuration
+without a top-level `sources` list behaves as before. Additional sources are
+declared in `nightagent.yaml`, by **Settings › Sources** or by hand:
 
 ```yaml
 sources:

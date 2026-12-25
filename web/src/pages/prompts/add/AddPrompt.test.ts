@@ -236,6 +236,8 @@ describe('AddPrompt', () => {
     render(AddPrompt, { props: props({ queue: empty }) });
 
     const group = await screen.findByRole('radiogroup', { name: 'When it runs' });
+    expect(screen.getByRole('heading', { name: 'Add a prompt' })).toBeVisible();
+    expect(screen.queryByText('A waiting file runs after you schedule it.')).not.toBeInTheDocument();
     const radios = within(group).getAllByRole('radio');
     expect(radios.map((radio) => radio.getAttribute('value'))).toEqual(['immediate', 'schedule', 'wait']);
     expect(radios[0]).toHaveAccessibleName('Run immediately');

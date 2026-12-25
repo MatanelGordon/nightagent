@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { notify, resolve } from '../notices';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../notices';
   import Button from '../ui/Button.svelte';
   import Icon from '../ui/Icon.svelte';
   import type { Run } from '../timeline/run-data';
@@ -11,6 +11,7 @@
   export let variant: 'primary' | 'outline' = 'primary';
   export let onstarted: (run: Run) => void | Promise<void> = () => undefined;
 
+  const pageActive = resolveLoadsOnDestroy();
   let busy = false;
 
   async function start() {
@@ -23,7 +24,7 @@
         return;
       }
       resolve('start-run');
-      await onstarted(run);
+      if (pageActive()) await onstarted(run);
     } finally { busy = false; }
   }
 </script>

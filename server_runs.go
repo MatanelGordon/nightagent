@@ -109,14 +109,14 @@ func (e *engine) postDirectRun(w http.ResponseWriter, req *http.Request, input r
 	defer end()
 	candidates, err := e.prepareQueuePost(req.Context(), queueInput)
 	if err != nil {
-		e.noteDirectStartError(trigger, err)
+		e.noteStartError(trigger, err)
 		respondError(w, req, err)
 		return
 	}
 	empty := &queueState{Revision: newQueueRevision(), Chains: []string{}, Entries: []queueEntry{}}
 	build, err := e.buildQueueAdditions(empty, queueInput, candidates)
 	if err != nil {
-		e.noteDirectStartError(trigger, err)
+		e.noteStartError(trigger, err)
 		respondError(w, req, err)
 		return
 	}
@@ -125,7 +125,7 @@ func (e *engine) postDirectRun(w http.ResponseWriter, req *http.Request, input r
 	e.mu.Unlock()
 	staged, err := stageQueueCandidates(req.Context(), s, candidates, &build, false)
 	if err != nil {
-		e.noteDirectStartError(trigger, err)
+		e.noteStartError(trigger, err)
 		respondError(w, req, err)
 		return
 	}
@@ -154,7 +154,7 @@ func (e *engine) postDirectRun(w http.ResponseWriter, req *http.Request, input r
 			err = encodeErr
 		}
 	}
-	e.noteDirectStartError(trigger, err)
+	e.noteStartError(trigger, err)
 	e.mu.Unlock()
 	var failed *startError
 	if errors.As(err, &failed) {
@@ -211,20 +211,6 @@ func (e *engine) historyPromptDetached(p prompt) bool {
 		}
 	}
 	return canonicalWaitingSource(p.Source) != "" && e.currentSources().byID[p.Source] == nil
-}
-
-func (e *engine) noteDirectStartError(trigger string, err error) {
-	var failed *startError
-	if errors.As(err, &failed) {
-		e.noteStartError(trigger, err)
-		return
-	}
-	failed = &startError{Reason: "error", Err: err}
-	var issue *scheduleError
-	if errors.As(err, &issue) && issue.Code == "invalid_prompt" {
-		failed.Reason = "invalid_prompt"
-	}
-	e.noteStartError(trigger, failed)
 }
 
 func startAPIError(err error) *scheduleError {

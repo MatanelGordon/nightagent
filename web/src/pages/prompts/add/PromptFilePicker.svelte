@@ -113,7 +113,7 @@
           <button type="button" class="btn mt-1" aria-label="Choose another file" on:click={() => fileInput.click()}>Choose another file</button>
         {:else}
           <span class="text-[13px] font-medium">Drop a Markdown file here</span>
-          <span class="help">It is used directly unless you keep it waiting.</span>
+          <span class="help">NightAgent copies it to its own machine, never to a share or bucket.</span>
           <label class="btn mt-1 cursor-pointer" for="prompt-device-file">Choose a file…</label>
         {/if}
         <input id="prompt-device-file" bind:this={fileInput} class="sr-only" type="file" accept=".md,text/markdown" aria-label="Choose a Markdown file" on:change={(event) => { chooseDevice(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }}>

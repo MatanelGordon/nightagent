@@ -210,7 +210,8 @@ async function main() {
     await deletePrompt.getByText(/from the inbox/).waitFor();
     await deletePrompt.getByRole('button', {name: 'Keep file'}).click();
     await page.getByRole('tab', {name: /Queue/}).click();
-    await page.getByText(/Starts every prompt below(?: and .* waiting files?)? now/).waitFor();
+    // Nothing is queued, and the four files of the Inbox run by their names.
+    await page.getByText('Starts 4 waiting files that run by their names now.').waitFor();
     await shot('prompts-desktop');
 
     // Settings retains drafts across sections, exposes every API field, and saves only on request.
@@ -383,6 +384,8 @@ async function main() {
       .getByRole('region', {name: 'Unsaved changes'})
       .getByRole('button', {name: 'Save'})
       .click();
+    // Leaving with an unsaved change would open a question instead of the queue.
+    await page.getByText('Settings saved.').waitFor();
     await section('Schedule').click();
     await shot('settings-desktop');
 

@@ -27,6 +27,7 @@ describe('PromptFilePicker', () => {
 
     expect(screen.getByRole('button', { name: 'From this device' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByText('Lab share')).not.toBeInTheDocument();
+    expect(screen.getByText('NightAgent copies it to its own machine, never to a share or bucket.')).toBeVisible();
     expect(await screen.findByRole('heading', { name: 'In the inbox' })).toBeVisible();
     expect(screen.getByRole('option', { name: /waiting\.md/ })).toBeVisible();
 
