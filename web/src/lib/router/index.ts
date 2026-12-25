@@ -50,7 +50,7 @@ const definitions: RouteDefinition[] = [
   { id: 'schedule-edit', title: 'Edit schedule', section: 'schedules', pattern: /^schedules\/([^/]+)\/edit$/, params: ['schedule'] },
   { id: 'schedule', title: 'Schedule', section: 'schedules', pattern: /^schedules\/([^/]+)$/, params: ['schedule'] },
   { id: 'settings', title: 'Settings', section: 'settings', pattern: /^settings$/ },
-  { id: 'settings', title: 'Settings', section: 'settings', pattern: /^settings\/(sources|models)$/, params: ['section'] },
+  { id: 'settings', title: 'Settings', section: 'settings', pattern: /^settings\/(sources|models|mcp)$/, params: ['section'] },
   { id: 'logs', title: 'Logs', section: 'logs', pattern: /^logs$/ },
   { id: 'logs-run', title: 'Logs', section: 'logs', pattern: /^logs\/run\/([^/]+)$/, params: ['run'] },
   { id: 'logs-step', title: 'Logs', section: 'logs', pattern: /^logs\/step\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] }

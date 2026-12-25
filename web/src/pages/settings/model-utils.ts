@@ -115,3 +115,11 @@ export function modelDeleteVariable(model: Model): string {
   const keys = model.builtin ? ['url', 'model', 'token'] : Object.keys(model.environment);
   return keys.map((key) => model.environment[key]).find(Boolean) ?? '';
 }
+
+const lost: Record<string, string> = { report: 'reports stop', logs: 'Ask turns off', settings: 'the Settings assistant turns off', mcp: 'AI sessions lose night_ask' };
+/** What stops when the model with these uses goes, as the begin of a sentence. */
+export function lostUses(uses: string[]) {
+  const parts = uses.map((use) => lost[use] ?? `${use} stops`);
+  const text = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] ?? '';
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

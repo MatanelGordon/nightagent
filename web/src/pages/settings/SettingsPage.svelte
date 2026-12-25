@@ -8,6 +8,7 @@
   import { guardLeave } from '../../lib/ui/leave-guard';
   import Popover from '../../lib/ui/Popover.svelte';
   import { helpFor, keysFor, labelFor, sectionFor, sections, type SectionID, type SettingsValues } from './metadata';
+  import ConnectSettings from './ConnectSettings.svelte';
   import ModelsSettings from './ModelsSettings.svelte';
   import SourcesSettings from './SourcesSettings.svelte';
 
@@ -27,7 +28,7 @@
   const addressed = () => {
     const route = parseHash(window.location.hash);
     const wanted = route.id === 'settings' ? route.params.section : undefined;
-    return wanted === 'sources' || wanted === 'models' ? wanted : 'schedule';
+    return wanted === 'sources' || wanted === 'models' || wanted === 'mcp' ? wanted : 'schedule';
   };
   let section: SectionID = addressed();
   let loading = true;
@@ -230,7 +231,7 @@
   }
   function show(id: SectionID) {
     section = id;
-    const address = id === 'sources' || id === 'models' ? `#settings/${id}` : '#settings';
+    const address = id === 'sources' || id === 'models' || id === 'mcp' ? `#settings/${id}` : '#settings';
     if (window.location.hash !== address) window.history.replaceState(window.history.state, '', address);
   }
   function followAddress() {
@@ -295,8 +296,9 @@
     <div class="grid gap-y-6 tab:grid-cols-[184px_minmax(0,1fr)] tab:gap-x-8 desk:grid-cols-[216px_minmax(0,1fr)] desk:gap-x-12">
       <nav class="min-w-0 tab:sticky tab:top-[76px] tab:self-start" aria-label="Settings sections"><ul role="tablist" aria-label="Settings" class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li role="presentation" class="border-b border-line/60 tab:border-0"><button type="button" role="tab" id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={section === item.id} tabindex={section === item.id ? 0 : -1} aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => show(item.id)} on:keydown={(event) => sectionKey(event, item.id)}><span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">{item.title}</span><span class="block truncate text-[12px] text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => changed.has(key))}<i class="dot bg-accent" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
       <div class="min-w-0">
-        <div role="tabpanel" id={`panel-${section}`} class={section === 'sources' || section === 'models' ? 'max-w-[760px]' : 'max-w-[600px]'} aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="scroll-mt-20 text-[18px] font-semibold tracking-tight">{current.title}</h2><p class="mt-1 text-[13px] text-muted">{current.description}</p>
+        <div role="tabpanel" id={`panel-${section}`} class={section === 'sources' || section === 'models' || section === 'mcp' ? 'max-w-[760px]' : 'max-w-[600px]'} aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="scroll-mt-20 text-[18px] font-semibold tracking-tight">{current.title}</h2><p class="mt-1 text-[13px] text-muted">{current.description}</p>
           {#if section === 'sources'}<SourcesSettings onready={sourcesReady} onfolders={() => show('folders')} />
+          {:else if section === 'mcp'}<ConnectSettings values={draft.mcp ?? {}} changed={new Set([...changed].filter((key) => key.startsWith('mcp.')))} environment={data.environment} refused={fieldError?.key.startsWith('mcp.') ? fieldError : null} onchange={setValue} />
           {:else}
             {#if section === 'models'}<ModelsSettings /><h3 class="mt-8 border-t border-line pt-6 font-semibold">Report generation</h3><p class="mt-1 text-[12px] text-muted">Timing and templates shared by every report.</p>{/if}
             {#if section === 'assistant'}<p class="mt-4 text-[13px] text-muted" data-assist-status>{#if assist?.ready}The assistant asks {assist.model}{assist.host ? ` at ${assist.host}` : ''}. Choose another model with the use Settings assistant in Settings › LLM models.{:else if assist}{assist.reason}{:else if assistError}{assistError}{:else}Looking for its model…{/if}</p>{/if}

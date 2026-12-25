@@ -26,6 +26,7 @@ describe('parseHash', () => {
     ['#settings', 'settings', 'Settings'],
     ['#settings/sources', 'settings', 'Settings'],
     ['#settings/models', 'settings', 'Settings'],
+    ['#settings/mcp', 'settings', 'Settings'],
     ['#logs', 'logs', 'Logs'],
     ['#logs/run/2026-12-21_2239', 'logs-run', 'Logs'],
     ['#logs/step/run/1a-budget.md', 'logs-step', 'Logs']

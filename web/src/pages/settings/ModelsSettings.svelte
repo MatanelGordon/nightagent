@@ -56,7 +56,7 @@
   {:else if error}<div class="mt-5 rounded-panel border border-bad/40 bg-bad/10 p-4" role="alert"><p class="font-semibold">The models could not be read.</p><p class="mt-1 break-words text-muted">{error}. Nothing was changed.</p><div class="mt-3"><Button label="Try again" onclick={load} /></div></div>
   {:else if list}
     <div class="mt-5 flex justify-end"><button type="button" class="btn-primary" data-add-model on:click={() => open(null)}><Icon name="plus" />Add model</button></div>
-    {#each missing as use}<p class="mt-3 rounded-panel border border-warn/40 bg-warn/10 p-3 text-warn">No model is used for {use.label}. {use.name === 'report' ? 'No reports are made.' : use.name === 'logs' ? 'Ask is off.' : use.name === 'settings' ? 'The assistant is off.' : ''}</p>{/each}
+    {#each missing as use}<p class="mt-3 rounded-panel border border-warn/40 bg-warn/10 p-3 text-warn">No model is used for {use.label}. {use.name === 'report' ? 'No reports are made.' : use.name === 'logs' ? 'Ask is off.' : use.name === 'settings' ? 'The assistant is off.' : use.name === 'mcp' ? 'AI sessions do not get night_ask.' : ''}</p>{/each}
     {#if items.length === 0}<Empty title="No LLM models" description="Add an OpenAI-compatible endpoint, then choose what NightAgent uses it for." />
     {:else}<ul class="mt-5 divide-y divide-line overflow-hidden rounded-panel border border-line" aria-label="LLM models">{#each items as model (model.id)}
       <li class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 bg-ink-850 p-4">
