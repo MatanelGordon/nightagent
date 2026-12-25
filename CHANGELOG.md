@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A step whose `workdir` does not exist fails with an error that names the folder, instead of blaming the harness. A missing harness program has its own error.
+- **Schedule all by name** (`POST /api/queue/import`) answers 409 `source_gone` while the Inbox is switched off, as scheduling one file does.
+- **Waiting** no longer shows a file that was removed a moment ago as a draft.
 - Scheduling with `require_run` returns 409 `no_run` if no run is scheduled. Saving settings with `If-Match` returns 409 `queue_waiting` if removing the last weekday would strand queued prompts.
 - **Waiting** says when a start would skip a file whose name fits (`blocked`).
 - **Run again** keeps the Inbox as the destination when a draft needs another name.

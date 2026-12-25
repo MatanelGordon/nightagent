@@ -69,6 +69,7 @@ func TestPrepareQueuePostRejectsDisabledDefaultSource(t *testing.T) {
 	}{
 		{"queue", "/api/queue", `{"source":"","file":"waiting.md","new_chain":true}`},
 		{"run", "/api/runs", `{"source":"","file":"waiting.md"}`},
+		{"import", "/api/queue/import", `{}`},
 	} {
 		t.Run(endpoint.name, func(t *testing.T) {
 			e := sourcesAPIEngine(t, "sources:\n  - id: default\n    enabled: false\n")
