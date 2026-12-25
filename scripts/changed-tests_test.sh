@@ -157,6 +157,70 @@ grep -q 'func:orphan in orphan_test.go reaches no test' "$work/orphan-error"
 sed 's/return 2/return 1/' "$work/orphan_test.go" >"$work/orphan-restored"
 mv "$work/orphan-restored" "$work/orphan_test.go"
 
+cat >"$work/double_test.go" <<'EOF'
+package main
+var kinds []string
+func newDouble() string { return "double" }
+func init() { kinds = append(kinds, newDouble()) }
+EOF
+cat >"$work/uses_double_test.go" <<'EOF'
+package main
+import "testing"
+func TestDouble(t *testing.T) { _ = newDouble() }
+EOF
+commit_repo init-base
+sed 's/append(kinds, newDouble())/append(kinds, newDouble(), "two")/' "$work/double_test.go" >"$work/double-changed"
+mv "$work/double-changed" "$work/double_test.go"
+if [ "$(cd "$work" && sh scripts/changed-tests.sh HEAD 2>"$work/init-error")" != TestDouble ]; then
+  echo "changed-tests did not follow the names in an init function" >&2
+  exit 1
+fi
+grep -q 'fallback for func:init in double_test.go: selecting the tests of the names in it' "$work/init-error"
+
+# The tests nearest to the init function come first, so the cap keeps them.
+{
+  echo 'package main'
+  echo 'import "testing"'
+  echo 'func far() string { return newDouble() }'
+  i=1
+  while [ "$i" -le 65 ]; do
+    printf 'func TestAFar%02d(t *testing.T) { _ = far() }\n' "$i"
+    i=$((i + 1))
+  done
+} >"$work/far_test.go"
+commit_repo init-cap-base
+sed 's/"two"/"three"/' "$work/double_test.go" >"$work/double-changed"
+mv "$work/double-changed" "$work/double_test.go"
+(cd "$work" && sh scripts/changed-tests.sh HEAD) >"$work/init-capped" 2>/dev/null
+if [ "$(wc -l <"$work/init-capped" | tr -d ' ')" -ne 60 ] || [ "$(head -1 "$work/init-capped")" != TestDouble ]; then
+  echo "changed-tests did not put the test nearest to an init function first" >&2
+  exit 1
+fi
+
+# An init function may set a variable that only the product code declares.
+cat >"$work/hook.go" <<'EOF'
+package main
+var readHook = func() int { return 0 }
+EOF
+cat >"$work/hook_test.go" <<'EOF'
+package main
+func init() { local := 1; readHook = func() int { return local } }
+EOF
+cat >"$work/uses_hook_test.go" <<'EOF'
+package main
+import "testing"
+func TestHook(t *testing.T) { _ = readHook() }
+func TestLocal(t *testing.T) { local := 1; _ = local }
+EOF
+commit_repo hook-base
+sed 's/local := 1/local := 2/' "$work/hook_test.go" >"$work/hook-changed"
+mv "$work/hook-changed" "$work/hook_test.go"
+if [ "$(cd "$work" && sh scripts/changed-tests.sh HEAD 2>"$work/hook-error")" != TestHook ]; then
+  echo "changed-tests did not follow a product variable that an init function sets" >&2
+  cat "$work/hook-error" >&2
+  exit 1
+fi
+
 cat >"$work/variant_race_test.go" <<'EOF'
 //go:build race
 
