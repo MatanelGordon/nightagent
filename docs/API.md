@@ -36,7 +36,7 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | DELETE /api/models/{id} | Send `{}` with `If-Match`. Deleting `default` clears `report.url`, `report.model` and `report.token`. |
 | POST /api/models/test | Tests a draft model and returns `{ok,message,latency_ms,test_id?}`. It does not save the draft. |
 | GET /api/settings | Effective saved values, environment override names, restart state, and `harness_presets`. Secrets are masked. The `logs` section and `folders.logs` are the settings of the [log](LOGS.md#settings). Answers an `ETag`, also as `etag`, for the settings of the Settings page; sources and models have their own. |
-| PUT /api/settings | Accepts a partial set of section and key values; returns saved values and `restart_required`. Changing to a non-empty `report.url` requires `report.token` again or an explicit empty token; clearing the URL keeps the saved token. Older `claude.*` names are stored under `harness`; sending both names of one setting is an error. Send that `ETag` in `If-Match` to save only if nothing changed since: an old one answers 412 `settings_changed` and saves nothing. Without `If-Match` it saves as before. The answer has the new `ETag`. |
+| PUT /api/settings | Accepts a partial set of section and key values; returns saved values and `restart_required`. Changing to a non-empty `report.url` requires `report.token` again or an explicit empty token; clearing the URL keeps the saved token. Older `claude.*` names are stored under `harness`; sending both names of one setting is an error. Send that `ETag` in `If-Match` to save only if nothing changed since: an old one answers 412 `settings_changed` and saves nothing. With `If-Match`, removing the last weekday while prompts are queued answers 409 `queue_waiting` and saves nothing. Without `If-Match` it saves as before. The answer has the new `ETag`. |
 | POST /api/test/harness | Send `{}`. Runs a tiny prompt with the saved settings. Returns the harness name, its answer and latency. `/api/test/claude` still works. |
 | POST /api/test/vllm | Send `{}`. Returns model name, connection result, and latency. |
 | GET /results/{run}/{file}.md | Serves the harness's final output as plain text. The same route also serves the `.diff` files that runs of earlier releases saved. |
@@ -198,7 +198,7 @@ The queue is a durable schedule for the next run. Adding an entry copies its exa
 
 | Method and path | Request and response |
 | --- | --- |
-| GET /api/queue | Returns `{revision, chains, entries, by_name, issue}` and an `ETag`. Each entry includes its stable `id`, current `label`, `last`, `title`, origin, links, byte metadata and, when present, a prompt-files manifest; listing does not read file content. `by_name` is `{source, waiting, runs}`: `waiting` counts the Markdown files of the Inbox, and `runs` those that the next start takes by their names, 0 while `folders.schedule_by_name` or the Inbox is off. |
+| GET /api/queue | Returns `{revision, chains, entries, by_name, issue}` and an `ETag`. Each entry includes its stable `id`, current `label`, `last`, `title`, origin, links, byte metadata and, when present, a prompt-files manifest. When an Inbox file matches a queued file in name and size, NightAgent compares their digests. Only an identical copy is left out of the count. `by_name` is `{source, waiting, runs}`: `waiting` counts the Markdown files of the Inbox, and `runs` those that the next start takes by their names, 0 while `folders.schedule_by_name` or the Inbox is off. |
 | POST /api/queue | Schedules one upload, waiting file, kept history copy, or linked set of history steps. A waiting or history source carries its prompt files as `files` (`count`, `bytes`, `digest`). A refused folder answers 422 `invalid_files` and stays waiting. A waiting file renamed, removed or changed while it is scheduled, or whose files change meanwhile (a file uploaded or deleted, or the folder made, moved or removed), schedules nothing: 404 when the file is gone, 400 `invalid_request` otherwise. Returns HTTP 201 with `entry`, `queue`, and an `ETag`; `dry_run: true` validates and returns HTTP 200 without writing. Answers 409 `already_running` when a run took the prompt at that moment. |
 | GET /api/queue/{id} | Returns one entry plus `content` (null when not UTF-8 or over 8 MiB), `utf8`, `digest`, and parsed `options`. |
 | GET /api/queue/{id}/raw | Downloads the exact bytes as `text/markdown; charset=utf-8`. |
@@ -206,8 +206,8 @@ The queue is a durable schedule for the next run. Adding an entry copies its exa
 | PUT /api/queue/{id} | Send `{"content":"…","name":"…"}` with either or both fields. The links stay. Returns the changed entry and records `queue.changed`. |
 | DELETE /api/queue/{id} | Send `{}`. Removes the entry and splices its parents into its successor's `after`; returns the queue and records `queue.removed`. |
 | POST /api/queue/import | Send `{"source":""}`. Adds every runnable waiting inbox file by its existing chain and step names, all or nothing, skipping an identical source file already held. Each file is read as `file` reads one, so a file over 8 MiB or saved again while it is read counts as an issue of its chain, as does a name over 200 bytes; `fields` names each file of such a chain, with its own issue where it has one. As with `file`, a waiting file or its files changed, renamed or removed during the import imports nothing: 404 when a file is gone, 400 `invalid_request` otherwise. Returns the entries and records `queue.imported`. Answers 409 `already_running` when a run took the prompt at that moment. |
-| POST /api/queue/drafts | Send `{}`. Moves every queued prompt to the [drafts](#drafts), all or none. A prompt whose own waiting file is still in its source, unchanged and with the same files, only leaves the queue. Every other one is written to the Inbox with its files, byte for byte, under a free draft name: `plan.md`, then `plan-2.md`, `plan-3.md`. Links between the prompts are lost. Returns `{"drafts":[{"source":"","name":"plan.md"}],"queue":{…}}` in the order of the queue, and an `ETag`. When the queue changes meanwhile, it answers 412 `queue_changed`, also without `If-Match`. After an error the queue and the Inbox are as they were, except when `queue.json` could not be synced (see below): then the drafts stay, so that no prompt is lost. |
-| GET /api/queue/waiting | Returns `{source:"", by_name, items}` for waiting inbox files. Each item has `name`, `bytes`, `modified`, `title`, `issue`, `queued`, `runs` (true when a start takes this file by its name), and a `files` summary (`count`, `bytes`) when present or `files_issue` on refusal. The summary reads metadata only. |
+| POST /api/queue/drafts | Send `{}`. Moves every queued prompt to the [drafts](#drafts), all or none. A prompt whose own waiting file is still in its source, unchanged and with the same files, only leaves the queue. Every other one is written to the Inbox with its files, byte for byte, under a free draft name: `plan.md`, then `plan-2.md`, `plan-3.md`. Links between the prompts are lost. Returns `{"drafts":[{"source":"","name":"plan.md"}],"queue":{…}}` in the order of the queue, and an `ETag`. When the queue changes meanwhile, it answers 412 `queue_changed`, also without `If-Match`. If a retained original or its files change during the move, the queue stays intact. Rollback removes only unchanged drafts created by this request. If `queue.json` could not be synced, all drafts stay. |
+| GET /api/queue/waiting | Returns `{source:"", by_name, items}` for waiting inbox files. Each item has `name`, `bytes`, `modified`, `title`, `issue`, `queued`, `runs` (true when a start takes this file by its name), and a `files` summary (`count`, `bytes`) when present or `files_issue` on refusal. The summary reads metadata only. A matching name gets `blocked: true` and `runs: false` while its chain is held or a validation error prevents collection from that source. An identical queued copy alone sets `queued: true` and `runs: false`. |
 
 ### Drafts
 
@@ -215,13 +215,15 @@ A **draft** is a waiting file that no start takes. It has the name of the prompt
 
 ### Add to the queue
 
+Send `"require_run":true` with `POST /api/queue` or `POST /api/queue/import` to require a nightly start. NightAgent checks `nightly.ok` again when saving, including for a preview with `dry_run`. Omit `require_run` to allow a queue with no nightly start.
+
 `POST /api/queue` accepts this strict JSON body, at most 8 MiB:
 
 ```json
 {"name":"merge-report.md","content":"…","source":"","file":"merge-report.md",
  "history":{"run":"2026-12-18_1700","step":"2a-x.md","content":"…"},
  "history_steps":{"run":"2026-12-18_1700","steps":["1a-x.md","2a-y.md"]},
- "after":["2a","2b"],"new_chain":false,"dry_run":false}
+ "after":["2a","2b"],"new_chain":false,"dry_run":false,"require_run":true}
 ```
 
 Choose exactly one origin:
@@ -245,6 +247,8 @@ Without `If-Match`, labels resolve against the current queue. With it, an old re
 | 409 | `files_shared` | Another waiting file has the same stem, such as `report.txt` or `Report.txt` beside `report.md` (stems are compared in any case or Unicode form, as for `name_taken`), so their files folder belongs to neither and cannot be changed through either. Rename one of them. |
 | 409 | `unknown_step` | A parent ID or label names no entry. |
 | 409 | `source_gone` | The Inbox is switched off or read-only, so it cannot take the drafts of `POST /api/queue/drafts`. |
+| 409 | `no_run` | With `require_run: true`, no nightly start is due. Nothing was added. |
+| 409 | `waiting_changed` | A waiting file, its attachments or its source changed during a move to drafts. Check the Waiting tab and try again. |
 | 409 | `queue_full` | The queue already has 1,000 entries, or an import would go past them; nothing was added. |
 | 410 | `prompt_removed`, `prompt_missing` | A kept history copy was removed or is missing. |
 | 412 | `queue_changed` | `If-Match` names an older revision, or the queue changed while its prompts were moved to the drafts. Read and merge the current queue. |
@@ -267,7 +271,7 @@ These endpoints read the prompts that runs took, from the archive and `run.json`
 | GET /api/history | Prompts whose copies are kept, newest run first, the steps of a run in their order. Each includes its `files` manifest when present. Accepts `limit` (1 to 200, default 50), `cursor`, `q` (run ID, step name, slug, schedule ID or source, any case), `status` (a step state such as `done` or `failed`), `run` (one run ID) and `recurring` (`true` or `false`). Returns `items`, `next_cursor`, `keep_days`, `kept_since` and, when `results/.history-since` cannot be read or written, `retention_issue`, which says why no copies are removed until it can. |
 | GET /api/history/{run}/{step} | One entry, plus `content` (the text, or null when it is not UTF-8 or is over 8 MiB), `utf8`, `too_large`, `digest` (SHA-256 in hex), `options` (its front matter), `issue` (why it would not run with today's settings, or empty), and its prompt-files manifest when present. |
 | GET /api/history/{run}/{step}/raw | The original bytes, as `Content-Type: text/markdown; charset=utf-8` with `Content-Disposition: attachment`. |
-| POST /api/history/enqueue | Send `{"items":[{"run":"…","step":"…","content":"…","name":"…","source":"…"}],"on_conflict":"fail","draft":true}`. All but `run` and `step` are optional; `on_conflict` is `fail` or `rename`. With `draft`, every item goes back under its [draft](#drafts) name. Puts each prompt and its kept files into the inbox and returns `{"items":[{"run","step","name","source","renamed","edited"}],"failed":null}`. |
+| POST /api/history/enqueue | Send `{"items":[{"run":"…","step":"…","content":"…","name":"…","source":"…"}],"on_conflict":"fail","draft":true}`. All but `run` and `step` are optional; `on_conflict` is `fail` or `rename`. With `draft`, every item goes back under its [draft](#drafts) name. For a detached step, supply a destination explicitly or the item fails with 409 `source_gone`. Send `"source":""` for the Inbox. The request puts each prompt and its kept files in the chosen source and returns `{"items":[{"run","step","name","source","renamed","edited"}],"failed":null}`. |
 | GET /api/history/{run}/{step}/files, /api/history/{run}/{step}/files/{path...} | Lists a kept step's copied files or downloads one as an attachment. These routes are read-only and answer 410 after `history.keep_days` removes the run's prompt copies. |
 
 An entry:

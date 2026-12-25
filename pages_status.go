@@ -1,6 +1,9 @@
 package main
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 type statusStartView struct {
 	OK   bool   `json:"ok"`
@@ -22,30 +25,42 @@ type missedNight struct {
 	Code string    `json:"code"`
 }
 
-// startView is a cheap answer for the Run now control. The caller holds e.mu.
-func (e *engine) startView() statusStartView {
+// startView releases e.mu for folder I/O, before status takes its snapshot.
+func (e *engine) startView(ctx context.Context) statusStartView {
+	byName := false
+	if e.fault == nil && e.slotOwner() == nil && len(e.queue.Entries) == 0 {
+		byName = e.pollByName(ctx)
+	}
 	switch {
 	case e.fault != nil:
 		return statusStartView{Code: "fault"}
 	case e.slotOwner() != nil:
 		return statusStartView{Code: "run_active"}
-	case !e.anythingScheduled():
+	case len(e.queue.Entries) == 0 && !byName:
 		return statusStartView{Code: "nothing_scheduled"}
 	}
 	return statusStartView{OK: true}
 }
 
-// anythingScheduled says whether a start has something to take. Local sources
-// are listed by file name only; a remote one is never contacted here, so it
-// counts. The caller holds e.mu.
-func (e *engine) anythingScheduled() bool {
-	if len(e.queue.Entries) > 0 {
-		return true
-	}
+// pollByName is for callers holding e.mu. Startup needs no lock.
+func (e *engine) pollByName(ctx context.Context) bool {
+	s := e.s
+	e.mu.Unlock()
+	defer e.mu.Lock()
+	return e.scheduledByName(ctx, s)
+}
+
+// A remote source counts without contacting it. The queue is empty.
+func (e *engine) scheduledByName(ctx context.Context, s *settings) bool {
 	for _, src := range e.currentSources().list {
 		config := src.Config()
-		kind, _ := sourceKindNamed(config.Kind)
-		if kind.Remote && config.Enabled && config.ScheduleByName || byNameRuns(e.s, e.queue, src) > 0 {
+		if !config.Enabled || !config.ScheduleByName {
+			continue
+		}
+		if kind, _ := sourceKindNamed(config.Kind); kind.Remote {
+			return true
+		}
+		if _, runs := byNameCounts(ctx, s, nil, src); runs > 0 {
 			return true
 		}
 	}
@@ -81,8 +96,12 @@ func (e *engine) missNight(due time.Time, code string) {
 	switch code {
 	case "nothing":
 		return
-	case "run_active", "not_running": // No start has looked for prompts.
-		if !e.anythingScheduled() {
+	case "run_active":
+		if len(e.queue.Entries) == 0 && !e.pollByName(context.Background()) {
+			return
+		}
+	case "not_running":
+		if len(e.queue.Entries) == 0 && !e.scheduledByName(context.Background(), e.s) {
 			return
 		}
 	case "error":

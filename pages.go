@@ -221,6 +221,7 @@ func (e *engine) runView(parts []string) func(*http.Request) (any, error) {
 }
 
 func (e *engine) statusView(r *http.Request) (any, error) {
+	start := e.startView(r.Context())
 	runs, err := e.recentRuns(r.URL.Query().Get("limit"))
 	if err != nil {
 		return nil, err
@@ -232,7 +233,7 @@ func (e *engine) statusView(r *http.Request) (any, error) {
 			queue["joins"]++
 		}
 	}
-	view := map[string]any{"runs": runs, "timezone": s.str("schedule", "timezone"), "pattern": s.str("chains", "pattern"), "healthy": e.fault == nil, "schedule": s.values["schedule"], "recurring": e.recurringOverview(now), "queue": queue, "start": e.startView()}
+	view := map[string]any{"runs": runs, "timezone": s.str("schedule", "timezone"), "pattern": s.str("chains", "pattern"), "healthy": e.fault == nil, "schedule": s.values["schedule"], "recurring": e.recurringOverview(now), "queue": queue, "start": start}
 	nightly, next := e.nightlyView(now)
 	view["nightly"] = nightly
 	if nightly.OK {

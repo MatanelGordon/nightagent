@@ -1,14 +1,13 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
+	"context"
 	"regexp"
 	"slices"
 )
 
 // What a start takes from a source by the names of its files, as far as a
-// listing tells without reading any file. The start itself (collectSource) and
+// listing tells before a run. The start itself (collectSource) and
 // everything that shows it beforehand decide here.
 
 // byNameSources says whether a start collects prompts from any source.
@@ -57,7 +56,12 @@ func startsByName(s *settings, config sourceConfig, entries []sourceEntry) map[s
 	if !config.ScheduleByName || len(entries) > maxSourcePrompts {
 		return nil
 	}
-	unread := func(sourceEntry) ([]byte, error) { return []byte("not read"), nil }
+	unread := func(entry sourceEntry) ([]byte, error) {
+		if entry.Size == 0 {
+			return nil, nil
+		}
+		return []byte("not read"), nil
+	}
 	items, err := checkPrompts(s, unheldEntries(s, entries), unread, folderFiles{})
 	if err != nil {
 		return nil
@@ -75,26 +79,61 @@ func startsByName(s *settings, config sourceConfig, entries []sourceEntry) map[s
 	return taken
 }
 
-// byNameRuns counts the files that the next start takes from the folder of src
-// by their names. It is for the polls: it reads names only, and the size of a
-// file that is also in the queue, to tell whether the queued copy runs instead.
-func byNameRuns(s *settings, q *queueState, src source) int {
+// byNameCounts bounds the whole poll, even for the built-in Inbox. Both
+// counts use one listing, without settling swaps or contacting remote sources.
+func byNameCounts(ctx context.Context, s *settings, q *queueState, src source) (int, int) {
 	folder, ok := src.(*folderSource)
-	if !ok || !folder.config.Enabled || !folder.config.ScheduleByName {
-		return 0
+	if !ok {
+		return 0, 0
 	}
-	sourceID, count := canonicalWaitingSource(folder.config.ID), 0
-	for name := range startsByName(s, folder.config, folder.names()) {
-		queued := slices.ContainsFunc(q.Entries, func(entry queueEntry) bool {
-			if entry.Source != sourceID || entry.File != name {
-				return false
-			}
-			info, err := os.Lstat(filepath.Join(folder.inbox, name))
-			return err == nil && info.Size() == entry.Bytes
-		})
-		if !queued {
-			count++
+	ctx, cancel := sourceTimeout(ctx, folder.config.Timeout)
+	defer cancel()
+	waiting, runs := 0, 0
+	err := folderWork.answer(ctx, "by name "+folder.inbox, func() error {
+		list, err := readFolder(folder.inbox)
+		if err != nil {
+			return err
+		}
+		waiting = countWaitingPrompts(list)
+		if !folder.config.Enabled || !folder.config.ScheduleByName {
+			return nil
+		}
+		entries, err := folder.listed(ctx, list)
+		if err != nil {
+			return err
+		}
+		runs, err = folder.byNameRuns(ctx, s, q, entries)
+		return err
+	})
+	if err != nil {
+		return 0, 0 // The operation may still be running.
+	}
+	return waiting, runs
+}
+
+// Only a possible match in the queue needs a digest.
+func (f *folderSource) byNameRuns(ctx context.Context, s *settings, q *queueState, entries []sourceEntry) (int, error) {
+	runs := startsByName(s, f.config, entries)
+	if q == nil || len(q.Entries) == 0 {
+		return len(runs), nil
+	}
+	sourceID := canonicalWaitingSource(f.config.ID)
+	for _, file := range entries {
+		if !runs[file.Name] || !slices.ContainsFunc(q.Entries, func(entry queueEntry) bool {
+			return entry.Source == sourceID && entry.File == file.Name && entry.Bytes == file.Size
+		}) {
+			continue
+		}
+		raw, current, err := f.read(ctx, file)
+		if err != nil {
+			return 0, err
+		}
+		if !validSourcePrompt(s, f.config, file.Name, raw) {
+			return 0, nil
+		}
+		if q.holds(sourceID, file.Name, current.Digest) {
+			delete(runs, file.Name)
 		}
 	}
-	return count
+	return len(runs), nil
 }

@@ -147,6 +147,9 @@ func (e *engine) enqueueItem(req *http.Request, input enqueueRequest, index int,
 	if err != nil {
 		return enqueueResult{}, enqueueIssue(req, err)
 	}
+	if st.Detached && item.Source == nil {
+		return enqueueResult{}, enqueueStorageIssue(errSourceGone, index, st.Name)
+	}
 	raw, _, err := historyCopy(s, item.Run, item.Step, 0)
 	if err != nil {
 		return enqueueResult{}, enqueueIssue(req, err)
@@ -311,7 +314,7 @@ func enqueueStorageIssue(err error, index int, name string) *scheduleError {
 	case errors.Is(err, errPositionTaken):
 		return enqueueFieldError(http.StatusConflict, "position_taken", field, "Another waiting file already has this step position.")
 	case errors.Is(err, errSourceGone):
-		return enqueueFieldError(http.StatusConflict, "source_gone", enqueueField(index, "source"), "This source is no longer available for waiting files.")
+		return enqueueFieldError(http.StatusConflict, "source_gone", enqueueField(index, "source"), "This source is no longer available. Choose the Inbox and try again.")
 	case errors.Is(err, errSourceUnavailable):
 		issue := enqueueFieldError(http.StatusServiceUnavailable, "source_unavailable", enqueueField(index, "source"), "This source cannot be reached now. Try putting the waiting file back later.")
 		issue.Retryable = true
