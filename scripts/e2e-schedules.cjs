@@ -33,6 +33,12 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await page.locator('#schedule-at').fill('08:30');
   await page.locator('#schedule-at').dispatchEvent('change');
   await page.locator('summary[aria-label="Time zone"]').click();
+  const zoneEdges = await page.locator('[data-tz] > div').evaluate((panel) =>
+    [panel, panel.closest('form')].map((item) => item.getBoundingClientRect()).map(({left, right}) => [left, right]));
+  assert.ok(
+    zoneEdges[0][0] >= zoneEdges[1][0] && zoneEdges[0][1] <= zoneEdges[1][1],
+    'the time zone panel leaves the editor, left and right edges of panel and editor: ' + zoneEdges,
+  );
   await page.locator('#schedule-timezone').selectOption('Asia/Jerusalem');
   await page.waitForFunction(() => document.querySelectorAll('section[aria-labelledby="next-dates"] li').length === 5);
   await shot('schedule-edit-desktop');

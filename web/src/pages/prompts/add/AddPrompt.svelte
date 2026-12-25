@@ -159,7 +159,7 @@
   function pickedLabels() { return [...picked].map(labelFor); }
 
   function choiceSummary() {
-    if (!origin) return 'Choose or drop a Markdown file first.';
+    if (!origin) return 'Choose a file first.';
     if (checking) return 'Checking this choice…';
     if (error) return '';
     if (newChain) return valid ? `${displayName} starts a new chain, side by side with the others, in a session of its own.` : 'Checking this choice…';

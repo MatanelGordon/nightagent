@@ -32,6 +32,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('Add a prompt before a file is chosen', () => {
+  it('asks for the file in words that fit both lists', async () => {
+    const user = userEvent.setup();
+    render(AddPrompt, { props: props({ sources: [share, lab] }) });
+    await user.click(radio('Add to the next scheduled run'));
+    await user.click(button('From a share or bucket'));
+
+    expect(screen.getByText('Choose a file first.')).toBeVisible();
+    expect(screen.queryByText(/drop a Markdown file first/)).toBeNull();
+  });
+});
+
 describe('Add a prompt without a next run', () => {
   it.each([
     ['no weekday is selected', noDays, 'No weekday is selected in the schedule. Open schedule'],
