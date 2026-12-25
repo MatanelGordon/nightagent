@@ -112,8 +112,8 @@ func TestModelUsesMoveFromImplicitDefault(t *testing.T) {
 	e := modelsAPIEngine(t, "report:\n  url: "+server.URL+"\n  model: built-in\n")
 
 	created := createModelWithUses(t, e, server.URL, "lab", []string{"logs"})
-	assertModelUseState(t, e, created, map[string]string{"report": defaultModelID, "settings": defaultModelID, "logs": "lab"}, "logs:default")
-	if uses, raw, ok := storedModelUses(t, e.s, defaultModelID); !ok || !reflect.DeepEqual(uses, []string{"report", "settings"}) || len(raw) != 2 {
+	assertModelUseState(t, e, created, map[string]string{"report": defaultModelID, "settings": defaultModelID, "mcp": defaultModelID, "logs": "lab"}, "logs:default")
+	if uses, raw, ok := storedModelUses(t, e.s, defaultModelID); !ok || !reflect.DeepEqual(uses, []string{"report", "settings", "mcp"}) || len(raw) != 2 {
 		t.Fatalf("stored default after move = %v", raw)
 	}
 
@@ -121,7 +121,7 @@ func TestModelUsesMoveFromImplicitDefault(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("delete lab = %d: %s", status, raw)
 	}
-	assertModelUseState(t, e, deleted, map[string]string{"report": defaultModelID, "settings": defaultModelID})
+	assertModelUseState(t, e, deleted, map[string]string{"report": defaultModelID, "settings": defaultModelID, "mcp": defaultModelID})
 }
 
 func TestModelUsesMoveFromDefaultWithoutStoredUses(t *testing.T) {
@@ -137,9 +137,9 @@ models:
     model: lab
 `)
 	answer := replaceModelUses(t, e, "lab", []string{"logs"})
-	assertModelUseState(t, e, answer, map[string]string{"report": defaultModelID, "settings": defaultModelID, "logs": "lab"}, "logs:default")
+	assertModelUseState(t, e, answer, map[string]string{"report": defaultModelID, "settings": defaultModelID, "mcp": defaultModelID, "logs": "lab"}, "logs:default")
 	uses, raw, _ := storedModelUses(t, e.s, defaultModelID)
-	if !reflect.DeepEqual(uses, []string{"report", "settings"}) || raw["name"] != "Primary" {
+	if !reflect.DeepEqual(uses, []string{"report", "settings", "mcp"}) || raw["name"] != "Primary" {
 		t.Fatalf("stored default = %v", raw)
 	}
 }
@@ -154,10 +154,10 @@ models:
     url: http://lab.example
     model: lab
 `)
-	answer := replaceModelUses(t, e, "lab", []string{"report", "logs", "settings"})
-	assertModelUseState(t, e, answer, map[string]string{"report": "lab", "logs": "lab", "settings": "lab"}, "report:default", "logs:default", "settings:default")
+	answer := replaceModelUses(t, e, "lab", []string{"report", "logs", "settings", "mcp"})
+	assertModelUseState(t, e, answer, map[string]string{"report": "lab", "logs": "lab", "settings": "lab", "mcp": "lab"}, "report:default", "logs:default", "settings:default", "mcp:default")
 	if uses, raw, ok := storedModelUses(t, e.s, defaultModelID); !ok || len(uses) != 0 || len(raw) != 2 {
-		t.Fatalf("stored default after all three moves = %v", raw)
+		t.Fatalf("stored default after all moves = %v", raw)
 	}
 }
 
@@ -172,7 +172,7 @@ models:
     model: lab
 `)
 	away := replaceModelUses(t, e, "lab", []string{"logs"})
-	assertModelUseState(t, e, away, map[string]string{"report": defaultModelID, "settings": defaultModelID, "logs": "lab"}, "logs:default")
+	assertModelUseState(t, e, away, map[string]string{"report": defaultModelID, "settings": defaultModelID, "mcp": defaultModelID, "logs": "lab"}, "logs:default")
 	back := replaceModelUses(t, e, defaultModelID, []string{"report", "logs"})
 	assertModelUseState(t, e, back, map[string]string{"report": defaultModelID, "logs": defaultModelID}, "logs:lab")
 	if uses, _, _ := storedModelUses(t, e.s, "lab"); len(uses) != 0 {

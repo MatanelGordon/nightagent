@@ -511,7 +511,7 @@ var (
 			field("duration_ms", "How long the call took"),
 			field("prompt_tokens?", "Tokens sent, as the server counted them"),
 			field("completion_tokens?", "Tokens of the answer, as the server counted them"),
-			field("purpose", "report, chat, settings or test"),
+			field("purpose", "report, chat, settings, mcp or test"),
 		}})
 	modelTestPassed = define(eventDef{Name: "model.test_passed", Level: "info",
 		Meaning: "The connection test of the model worked",

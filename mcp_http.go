@@ -36,6 +36,7 @@ Changes take two calls: night_plan shows what would happen, night_confirm does i
 type mcpServer struct {
 	gate  *mcpGate
 	plans *planStore
+	asks  askGate
 }
 
 func newMCPServer() *mcpServer { return &mcpServer{gate: newMCPGate(), plans: newPlanStore()} }

@@ -38,7 +38,7 @@ func (t *mcpTool) schema() map[string]any {
 }
 
 // mcpTools are in the order that clients show them.
-func mcpTools() []*mcpTool { return []*mcpTool{lookTool, waitTool, planTool, confirmTool} }
+func mcpTools() []*mcpTool { return []*mcpTool{lookTool, waitTool, askTool, planTool, confirmTool} }
 
 func (c *mcpCall) toolList() []map[string]any {
 	list := []map[string]any{}
@@ -75,7 +75,7 @@ var toolNext = map[string]string{
 	"run_active":        "Wait for the active run with night_wait, or see it with night_look what=run run=latest.",
 	"nothing_scheduled": "Add a prompt first, with night_plan action=add.",
 	"start_busy":        "Try again in a few seconds.",
-	"name_taken":        "Choose another name with new_name.",
+	"name_taken":        "Choose another name.",
 }
 
 // callTool runs a tool. What the tool refuses is a result with isError, so that

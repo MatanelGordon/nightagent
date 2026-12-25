@@ -227,5 +227,7 @@ func swapSettings(t *testing.T, e *engine, change func(config)) {
 	copied := *e.s
 	copied.values = cloneConfig(e.s.values)
 	change(copied.values)
+	must(t, copied.prepareModels())
+	must(t, copied.validateModels())
 	e.s = &copied
 }

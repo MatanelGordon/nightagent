@@ -121,7 +121,7 @@ sources:
 	if kinds, _ := list["kinds"].([]any); len(kinds) != 1 || kinds[0].(map[string]any)["name"] != "openai" {
 		t.Fatalf("kinds = %v", list["kinds"])
 	}
-	if uses, _ := list["uses"].([]any); len(uses) != 3 || uses[2].(map[string]any)["name"] != "settings" || uses[2].(map[string]any)["label"] != "Settings assistant" {
+	if uses, _ := list["uses"].([]any); len(uses) != 4 || uses[3].(map[string]any)["name"] != "mcp" || uses[2].(map[string]any)["name"] != "settings" || uses[2].(map[string]any)["label"] != "Settings assistant" {
 		t.Fatalf("uses = %v", list["uses"])
 	}
 

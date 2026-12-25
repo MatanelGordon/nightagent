@@ -435,6 +435,16 @@ func (e *engine) lookWaiting(ctx context.Context, source string) (any, error) {
 	return view, nil
 }
 
+type pastLook struct {
+	Run      string     `json:"run"`
+	Step     string     `json:"step"`
+	State    string     `json:"state"`
+	Title    string     `json:"title,omitempty"`
+	Finished *time.Time `json:"finished,omitempty"`
+	Source   string     `json:"source,omitempty"`
+	Kept     bool       `json:"prompt_kept"`
+}
+
 func (e *engine) lookHistory(args lookArgs) (any, error) {
 	query := pageQuery(args)
 	for name, value := range map[string]string{"q": args.Query, "run": args.Run, "status": args.Status} {
@@ -455,15 +465,6 @@ func (e *engine) lookHistory(args lookArgs) (any, error) {
 	answer, err := e.historyList(nil, &http.Request{URL: &url.URL{RawQuery: query.Encode()}}, historyRef{})
 	if err != nil {
 		return nil, err
-	}
-	type pastLook struct {
-		Run      string     `json:"run"`
-		Step     string     `json:"step"`
-		State    string     `json:"state"`
-		Title    string     `json:"title,omitempty"`
-		Finished *time.Time `json:"finished,omitempty"`
-		Source   string     `json:"source,omitempty"`
-		Kept     bool       `json:"prompt_kept"`
 	}
 	found := answer.(map[string]any)
 	list := []pastLook{}
