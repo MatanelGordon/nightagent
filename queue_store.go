@@ -39,7 +39,34 @@ func saveQueue(s *settings, q *queueState) error {
 	return atomic(queuePath(s), b, 0600)
 }
 
+// queueEntryDetached says whether the queued prompt id lost its source. The
+// caller holds e.mu.
+func (e *engine) queueEntryDetached(id string) bool {
+	if id == "" || e.queue == nil {
+		return false
+	}
+	entry, _ := queueFind(e.queue, id)
+	return entry.Detached
+}
+
+// loadQueue reads the queue at the start, before anything is dispatched. It also
+// finishes the removal of a source that a crash cut off.
 func (e *engine) loadQueue() error {
+	removal, err := e.unfinishedRemoval()
+	if err != nil {
+		e.failQueueState(err)
+		return err
+	}
+	if removal == nil {
+		return e.loadQueueState(nil)
+	}
+	if err = errors.Join(e.replayRemovalRuns(removal), e.loadQueueState(removal)); err != nil {
+		return err
+	}
+	return deleteRemoval(e.s)
+}
+
+func (e *engine) loadQueueState(removal *sourceRemoval) error {
 	dir := queueDir(e.s)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		e.failQueueState(err)
@@ -81,7 +108,12 @@ func (e *engine) loadQueue() error {
 		}
 		if err == nil {
 			e.queue = q
-			err = e.dropTakenQueueEntries()
+			if removal != nil {
+				err = e.replayRemovalQueue(removal)
+			}
+			if err == nil {
+				err = e.dropTakenQueueEntries()
+			}
 			if err == nil {
 				err = recoverQueueCopies(e.s, e.queue)
 			}

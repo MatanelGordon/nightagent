@@ -46,9 +46,9 @@ var logsHealth = func() logHealth { return events.health() }
 var logsParameters = map[string][]string{
 	"":         nil,
 	"events":   nil,
-	"size":     {"from", "to", "app", "step", "steps"},
-	"range":    {"from", "to", "app", "step", "steps", "after", "max_rows", "max_bytes"},
-	"download": {"from", "to", "app", "step", "steps", "format", "run"},
+	"size":     {"from", "to", "app", "ui", "step", "steps"},
+	"range":    {"from", "to", "app", "ui", "step", "steps", "after", "max_rows", "max_bytes"},
+	"download": {"from", "to", "app", "ui", "step", "steps", "format", "run"},
 	"raw":      {"ref", "view", "offset", "length", "download"},
 }
 
@@ -70,6 +70,10 @@ func logsMistake(format string, a ...any) error { return logsBadInput(fmt.Sprint
 func (e *engine) logsAPI(w http.ResponseWriter, r *http.Request, parts []string) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := strings.Join(parts, "/")
+	if name == "ui" {
+		e.logsUI(w, r)
+		return
+	}
 	if name == "chat" {
 		e.logsChat(w, r)
 		return
@@ -266,11 +270,15 @@ func (e *engine) logsSources(values url.Values, q *logQuery) error {
 	if err != nil || app != "" && app != "0" && app != "1" {
 		return logsMistake("app must be 1 for NightAgent's own records, or 0")
 	}
+	ui, err := logsOne(values, "ui")
+	if err != nil || ui != "" && ui != "0" && ui != "1" {
+		return logsMistake("ui must be 1 for records from the page, or 0")
+	}
 	steps, err := logsOne(values, "steps")
 	if err != nil || steps != "" && steps != "all" {
 		return logsMistake("steps must be all, for every session in the range")
 	}
-	q.App, q.AllSteps = app == "1", steps == "all"
+	q.App, q.UI, q.AllSteps = app == "1", ui == "1", steps == "all"
 	for _, name := range values["step"] {
 		run, step, _ := strings.Cut(name, "/")
 		if step == "" || !e.logsKnown(run, step) {
@@ -278,8 +286,8 @@ func (e *engine) logsSources(values url.Values, q *logQuery) error {
 		}
 		q.Steps = append(q.Steps, where{Run: run, Step: step})
 	}
-	if !q.App && !q.AllSteps && len(q.Steps) == 0 {
-		return logsMistake("source is missing: give app=1, step=<run>/<step> or steps=all")
+	if !q.App && !q.UI && !q.AllSteps && len(q.Steps) == 0 {
+		return logsMistake("source is missing: give app=1, ui=1, step=<run>/<step> or steps=all")
 	}
 	return nil
 }
@@ -291,7 +299,7 @@ func (e *engine) logsAfter(values url.Values, q *logQuery) error {
 		if err != nil {
 			return logsMistake("after %v", err)
 		}
-		chosen := ref.App() && q.App || !ref.App() && (q.AllSteps || logsChosen(q.Steps, ref))
+		chosen := ref.App() && (q.App || q.UI) || !ref.App() && (q.AllSteps || logsChosen(q.Steps, ref))
 		if !ref.App() && !e.logsKnown(ref.Run, ref.Step) || !chosen {
 			return logsMistake("after %q names a source that is not in the range", text)
 		}

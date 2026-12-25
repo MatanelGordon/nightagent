@@ -83,6 +83,7 @@ func TestScrub(t *testing.T) {
 			{"Bearer with underscores", "bearer my_secret_tok", "bearer [hidden]"},
 			{"Bearer with a slash", "Bearer abc/defgh", "Bearer [hidden]"},
 			{"user:password@", "clone https://night:hunter2@git.example.com/repo.git failed", "clone https://[hidden]@git.example.com/repo.git failed"},
+			{"user@", "Post https://url-user-value-3915@git.example.com/repo.git failed", "Post https://[hidden]@git.example.com/repo.git failed"},
 		} {
 			if got := s.line(c.text); got != c.want {
 				t.Errorf("%s: %q, want %q", c.name, got, c.want)

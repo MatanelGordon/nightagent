@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
@@ -97,6 +96,14 @@ func parseSummary(raw string) (summary, error) {
 	return data, json.Unmarshal([]byte(raw), &data)
 }
 func (m *reportModel) summarize(ctx context.Context, source string) (summary, error) {
+	return m.summarizeWithFacts(ctx, "", source)
+}
+
+func (m *reportModel) summarizeStep(ctx context.Context, p step, source string) (summary, error) {
+	return m.summarizeWithFacts(ctx, reportStatus(p), source)
+}
+
+func (m *reportModel) summarizeWithFacts(ctx context.Context, facts, source string) (summary, error) {
 	templates := map[string]string{}
 	for _, key := range []string{"map", "reduce", "final"} {
 		b, err := os.ReadFile(m.s.path(m.s.str("report", key+"_template")))
@@ -110,15 +117,21 @@ func (m *reportModel) summarize(ctx context.Context, source string) (summary, er
 	}
 	limit := m.s.integer("report", "context_window") - m.s.integer("report", "reserved_output") - 64
 	count := func(text string) int { return m.tokens(ctx, text) }
+	withFacts := func(text string) string {
+		if facts == "" {
+			return text
+		}
+		return facts + text
+	}
 	pass := func(key, input string) (string, error) {
 		pattern := templates[key]
-		chunks, err := chunk(input, limit, func(part string) int { return count(strings.ReplaceAll(pattern, "{input}", part)) })
+		chunks, err := chunk(input, limit, func(part string) int { return count(withFacts(strings.ReplaceAll(pattern, "{input}", part))) })
 		if err != nil {
 			return "", err
 		}
 		var results []string
 		for _, part := range chunks {
-			text, err := m.complete(ctx, strings.ReplaceAll(pattern, "{input}", part))
+			text, err := m.complete(ctx, withFacts(strings.ReplaceAll(pattern, "{input}", part)))
 			if err != nil {
 				return "", err
 			}
@@ -127,7 +140,7 @@ func (m *reportModel) summarize(ctx context.Context, source string) (summary, er
 		return strings.Join(results, "\n\n"), nil
 	}
 	final := templates["final"]
-	render := func(input string) string { return strings.ReplaceAll(final, "{input}", input) }
+	render := func(input string) string { return withFacts(strings.ReplaceAll(final, "{input}", input)) }
 	mapped := source
 	if count(render(source)) > limit-200 {
 		var err error
@@ -149,7 +162,7 @@ func (m *reportModel) summarize(ctx context.Context, source string) (summary, er
 			if err != nil {
 				return summary{}, err
 			}
-			return summary{Title: "Step summary", TLDR: pieces[0], Notes: "The report model did not compress the complete source. See raw output for full details.", plain: true}, nil
+			return summary{Title: "Step summary", TLDR: pieces[0], Notes: "Report generation could not shorten the complete source. See raw output for full details.", plain: true}, nil
 		}
 		mapped = reduced
 	}
@@ -194,6 +207,9 @@ type reportData struct {
 
 func timeline(p step) []span {
 	var result []span
+	if p.Started.IsZero() || p.Finished.IsZero() {
+		return result
+	}
 	total := p.Finished.Sub(p.Started)
 	if total <= 0 {
 		return result
@@ -211,14 +227,26 @@ func timeline(p step) []span {
 		if a.Status == "waiting_for_budget" {
 			class, label = "wait", "Waiting for budget"
 		}
-		result = append(result, span{fmt.Sprintf("%s · %s", label, duration.Round(time.Second)), class, 100 * float64(duration) / float64(total)})
+		result = append(result, span{fmt.Sprintf("%s · %s", label, humanDuration(duration)), class, 100 * float64(duration) / float64(total)})
 	}
 	return result
 }
 func reportFont() template.CSS {
-	b, err := assets.ReadFile("web/fonts/inter.woff2")
-	if err != nil {
-		return ""
+	fonts := []struct {
+		name, path, weight string
+		fs                 interface{ ReadFile(string) ([]byte, error) }
+	}{
+		{"Inter", "web/fonts/inter.woff2", "400 700", assets},
+		{"JetBrains Mono", "web/fonts/jetbrains-mono.woff2", "400 500", reportFonts},
+		{"Space Grotesk", "web/fonts/space-grotesk.woff2", "500 700", reportFonts},
 	}
-	return template.CSS("@font-face{font-family:Inter;src:url(data:font/woff2;base64," + base64.StdEncoding.EncodeToString(b) + ") format('woff2');font-weight:100 900;font-display:swap}")
+	var css strings.Builder
+	for _, font := range fonts {
+		b, err := font.fs.ReadFile(font.path)
+		if err != nil {
+			continue
+		}
+		fmt.Fprintf(&css, "@font-face{font-family:%s;src:url(data:font/woff2;base64,%s) format('woff2');font-weight:%s;font-display:swap}", font.name, base64.StdEncoding.EncodeToString(b), font.weight)
+	}
+	return template.CSS(css.String())
 }

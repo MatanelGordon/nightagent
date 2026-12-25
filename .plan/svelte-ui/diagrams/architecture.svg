@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 400" font-family="Inter, system-ui, sans-serif" font-size="13">
+  <title>How the Svelte UI is built by Vite, embedded in the Go binary, shipped in two offline zips and served under the CSP</title>
+  <rect width="880" height="400" fill="#0e1022"/>
+  <text x="24" y="34" fill="#ecedf6" font-size="16" font-weight="600">How the new UI is built, shipped and served</text>
+
+  <rect x="24" y="64" width="250" height="140" rx="10" fill="#161936" stroke="#2b3055"/>
+  <text x="40" y="90" fill="#f2b84b" font-weight="600">web/ (source)</text>
+  <text x="40" y="114" fill="#ecedf6">Svelte 5 pages and components</text>
+  <text x="40" y="134" fill="#ecedf6">Tailwind v4 tokens (the sketch)</text>
+  <text x="40" y="154" fill="#ecedf6">logs engine + SQLite worker (TS)</text>
+  <text x="40" y="174" fill="#ecedf6">Monaco and sql.js from npm</text>
+  <text x="40" y="194" fill="#a3a7c7">package-lock pins every version</text>
+
+  <rect x="314" y="64" width="250" height="140" rx="10" fill="#161936" stroke="#2b3055"/>
+  <text x="330" y="90" fill="#f2b84b" font-weight="600">vite build → web/dist</text>
+  <text x="330" y="114" fill="#ecedf6">static files, relative URLs</text>
+  <text x="330" y="134" fill="#ecedf6">no inline script, no eval</text>
+  <text x="330" y="154" fill="#ecedf6">assets/logs-worker.js (wasm)</text>
+  <text x="330" y="174" fill="#a3a7c7">built by CI on every merge to main,</text>
+  <text x="330" y="194" fill="#a3a7c7">committed there as NightAgent</text>
+
+  <rect x="604" y="64" width="252" height="140" rx="10" fill="#161936" stroke="#2b3055"/>
+  <text x="620" y="90" fill="#f2b84b" font-weight="600">Go binary (go:embed web/dist)</text>
+  <text x="620" y="114" fill="#ecedf6">same API, same hash addresses</text>
+  <text x="620" y="134" fill="#ecedf6">strict CSP; wasm only on the worker</text>
+  <text x="620" y="154" fill="#ecedf6">works under /night/ base path</text>
+  <text x="620" y="174" fill="#a3a7c7">go build needs only Go</text>
+
+  <path d="M274 134h36" stroke="#a3a7c7" stroke-width="1.6" marker-end="url(#a)"/>
+  <path d="M564 134h36" stroke="#a3a7c7" stroke-width="1.6" marker-end="url(#a)"/>
+
+  <rect x="24" y="244" width="400" height="132" rx="10" fill="#161936" stroke="#2b3055"/>
+  <text x="40" y="270" fill="#4fd18b" font-weight="600">nightagent-0.2.0.zip  (production, offline)</text>
+  <text x="40" y="294" fill="#ecedf6">NightAgent for x86-64 and ARM64, with the UI inside</text>
+  <text x="40" y="314" fill="#ecedf6">Node for JavaScript schedules, installers, docs</text>
+  <text x="40" y="334" fill="#a3a7c7">install and run with no network</text>
+  <text x="40" y="354" fill="#a3a7c7">about 140 MB</text>
+
+  <rect x="456" y="244" width="400" height="132" rx="10" fill="#161936" stroke="#2b3055"/>
+  <text x="472" y="270" fill="#9b9fff" font-weight="600">nightagent-0.2.0-dev.zip  (develop, offline)</text>
+  <text x="472" y="294" fill="#ecedf6">everything above + src/ (Go and UI source)</text>
+  <text x="472" y="314" fill="#ecedf6">Go toolchains + npm cache for Linux x64/ARM64</text>
+  <text x="472" y="334" fill="#a3a7c7">test.sh and rebuild.sh change Go and UI</text>
+  <text x="472" y="354" fill="#a3a7c7">with no network; about 350 MB</text>
+
+  <path d="M730 204v36" stroke="#a3a7c7" stroke-width="1.6" marker-end="url(#a)"/>
+  <path d="M700 204 C700 224 230 220 230 240" fill="none" stroke="#a3a7c7" stroke-width="1.6" marker-end="url(#a)"/>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#a3a7c7"/></marker></defs>
+</svg>

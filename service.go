@@ -70,7 +70,23 @@ func serve(ctx context.Context, s *settings, listen func(network, address string
 // recovery, and before any work.
 func (e *engine) started(address, message string) {
 	events.emit(serviceStarted, where{}, message, fields{"version": version, "mode": e.mode, "address": address, "previous_stop": e.previous.Stop, "runs": len(e.runs)})
+	e.noteMissingSettings()
+	e.noteModelURLCredential()
 	noteRemoved(where{}, e.s.removed)
+}
+
+func (e *engine) noteModelURLCredential() {
+	if warning := modelURLCredentialWarning(e.s); warning != "" {
+		events.emit(settingsURLSecret, where{}, warning, fields{"settings": modelURLCredentialFields(e.s), "err": warning})
+	}
+}
+
+// noteMissingSettings warns when there is no settings file. That is allowed,
+// but it is also how an unmounted configuration folder looks.
+func (e *engine) noteMissingSettings() {
+	if err := e.s.missing; err != nil {
+		events.emit(settingsFileMissing, where{}, "There is no settings file at "+e.s.file+", so the defaults are used", fields{"path": e.s.file, "err": err})
+	}
 }
 
 // startFailed records an error that came before there was an engine. Without
@@ -197,7 +213,7 @@ func (e *engine) await(ctx context.Context, r *run) error {
 		case <-tick.C:
 			e.mu.Lock()
 			finished := !r.Finished.IsZero()
-			if e.s.str("report", "url") != "" {
+			if _, reports := e.s.modelFor("report"); reports {
 				for _, p := range r.Steps {
 					if p.Report == "generating" || p.Report == "queued" && p.ReportNext.IsZero() {
 						finished = false

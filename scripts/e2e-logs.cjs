@@ -2,9 +2,9 @@
 
 // Runs the browser parts of the Logs feature, scripts/e2e-logs-<part>.cjs, all at the same time:
 //   node scripts/e2e-logs.cjs         every part
-//   node scripts/e2e-logs.cjs list    one part (make e2e-logs PART=list)
-// Each part gets its own folder, share, service and free ports. NIGHTAGENT_E2E_LOGS_PORT gives a first
-// port instead, from which each part takes two. A part file exports:
+//   node scripts/e2e-logs.cjs list    this part, or these (make e2e-logs PART=list)
+// Each part gets its own folder, share, service and checked ports. NIGHTAGENT_E2E_LOGS_PORT gives a first
+// app port. NIGHTAGENT_E2E_LOGS_MODEL_PORT defaults to the following port. A part file exports:
 //   settings  optional: what its service starts with, merged section by section into the settings below
 //   run(t)    the test. t has
 //     name, root, dir, share, config, port, modelPort
@@ -16,49 +16,42 @@
 //     page({width, ...}) a new page, 1440 or 390 pixels wide, in a context of its own (the rest goes to
 //                        browser.newContext). Its console errors fail the part, except those of allow()
 //     allow(pattern)     accepts console errors that match from now on, such as a refusal the test provokes
+//     runFlows(flows)    runs independent {name, run} flows, reporting all failures and closing their pages
 //     sideways(page)     fails if the page can be scrolled sideways
 //     shot(page, name)   a screenshot in NIGHTAGENT_SCREENSHOTS, or else docs/screenshots
 
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
 const {mkdir, mkdtemp, readdir, rm, writeFile} = require('node:fs/promises');
-const net = require('node:net');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
-const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {launch} = require('./e2e-browser.cjs');
+const {allocatePorts} = require('./e2e-port.cjs');
+const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
+const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
 const root = path.resolve(__dirname, '..');
 const screenshots = process.env.NIGHTAGENT_SCREENSHOTS || path.join(root, 'docs', 'screenshots');
 const firstPort = Number(process.env.NIGHTAGENT_E2E_LOGS_PORT || 0);
+const firstModelPort = Number(process.env.NIGHTAGENT_E2E_LOGS_MODEL_PORT || (firstPort ? firstPort + 1 : 0));
 const PART_FILE = /^e2e-logs-([a-z0-9-]+)\.cjs$/;
 const HEIGHTS = {390: 844, 1440: 1000};
-const READY_MS = 8000;
-const STOP_MS = 5000;
-const TIMEOUT_MS = 15000;
+const READY_MS = limit(8000);
+const STOP_MS = limit(5000);
+const TIMEOUT_MS = limit(15000);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const {port} = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-}
 
 function defaults(dir, port, modelPort) {
   const template = name => path.join(root, 'templates', name);
   return {
     schedule: {days: [], stop_after: ''},
     budget: {retry_minutes: 0.005, max_retries: 0},
-    harness: {command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'], timeout: '8s', night_note: template('night-note.txt'), continue_prompt: template('continue.txt')},
+    harness: {command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'], timeout: limitSetting(8), night_note: template('night-note.txt'), continue_prompt: template('continue.txt')},
     claude: {settings_wanted: template('claude-settings.json'), settings_prompt: template('claude-settings-merge.txt')},
     report: {url: 'http://127.0.0.1:' + modelPort, model: 'e2e-model', retry_interval: '250ms', map_template: template('map.txt'), reduce_template: template('reduce.txt'), final_template: template('final.txt'), html_template: template('report.html')},
+    logs: {chat_template: template('logs-chat.txt')},
     folders: {share: path.join(dir, 'share')},
-    server: {bind: '127.0.0.1', port}
+    server: {bind: '127.0.0.1', port, base_path: '/night'}
   };
 }
 
@@ -84,7 +77,7 @@ async function end(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise(resolve => child.once('exit', resolve));
   child.kill('SIGTERM');
-  if (await Promise.race([exited.then(() => true), sleep(STOP_MS)])) return;
+  if (await endsWithin(exited, STOP_MS)) return;
   child.kill('SIGKILL');
   await exited;
 }
@@ -135,20 +128,50 @@ async function harness(name, browser, ports) {
       page.setDefaultTimeout(TIMEOUT_MS);
       const failed = text => { if (!allowed.some(pattern => pattern.test(text))) errors.push(width + 'px: ' + text); };
       page.on('pageerror', error => failed(String(error)));
-      page.on('console', message => { if (message.type() === 'error') failed(message.text()); });
+      page.on('console', message => {
+        if (message.type() !== 'error') return;
+        const location = message.location().url;
+        failed(message.text() + (location ? ' at ' + location : ''));
+      });
       return page;
     },
+    async runFlows(flows) {
+      const failures = [];
+      for (const flow of flows) {
+        try {
+          await flow.run();
+        } catch (caught) {
+          const error = caught instanceof Error ? caught : new Error(String(caught));
+          error.message = flow.name + ': ' + error.message;
+          console.error('FAIL ' + (error.stack || error));
+          failures.push(flow.name);
+        } finally {
+          const open = contexts.splice(0);
+          for (const context of open) await context.close().catch(() => {});
+        }
+      }
+      if (failures.length) throw new Error('Failed flows:\n' + failures.map(name => '- ' + name).join('\n'));
+    },
     async sideways(page) {
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page scrolls sideways at ' + page.viewportSize().width + ' pixels');
+      const layout = await page.evaluate(() => ({
+        fits: document.documentElement.scrollWidth <= innerWidth,
+        width: document.documentElement.scrollWidth,
+        offenders: [...document.querySelectorAll('body *')].map(element => ({element, rect: element.getBoundingClientRect()}))
+          .filter(({rect}) => rect.right > innerWidth + 1 || rect.left < -1)
+          .sort((a, b) => b.rect.right - a.rect.right)
+          .slice(0, 5)
+          .map(({element, rect}) => ({tag: element.tagName, class: element.className, left: Math.round(rect.left), right: Math.round(rect.right), width: Math.round(rect.width)}))
+      }));
+      assert.ok(layout.fits, 'the page scrolls sideways at ' + page.viewportSize().width + ' pixels: ' + JSON.stringify(layout));
     },
     async shot(page, file) {
       await mkdir(screenshots, {recursive: true});
       await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0, 0); });
-      await page.screenshot({path: path.join(screenshots, file + '.png'), fullPage: true, animations: 'disabled'});
+      await page.screenshot({path: path.join(screenshots, file + '.png'), fullPage: true, animations: 'disabled', style: DOCUMENTATION_SCREENSHOT_STYLE});
     }
   };
   t.finish = async () => {
-    for (const context of contexts) await context.close().catch(() => {});
+    for (const context of contexts.splice(0)) await context.close().catch(() => {});
     await end(service?.child);
     await end(model.child);
     await rm(dir, {recursive: true, force: true});
@@ -173,16 +196,19 @@ async function runPart(name, browser, ports) {
 }
 
 async function main() {
-  const wanted = process.argv[2] || '';
+  const wanted = process.argv.slice(2);
   const parts = (await readdir(__dirname)).map(file => PART_FILE.exec(file)?.[1]).filter(Boolean).sort();
   if (!parts.length) throw new Error('No browser parts: there is no scripts/e2e-logs-<part>.cjs');
-  if (wanted && !parts.includes(wanted)) throw new Error('No part ' + wanted + '. The parts are: ' + parts.join(', '));
-  const chosen = wanted ? [wanted] : parts;
-  const ports = [];
+  const unknown = wanted.filter(name => !parts.includes(name));
+  if (unknown.length) throw new Error('No part ' + unknown.join(', ') + '. The parts are: ' + parts.join(', '));
+  const chosen = wanted.length ? wanted : parts;
+  const requested = [];
   for (let i = 0; i < chosen.length; i++) {
-    ports.push(firstPort ? [firstPort + 2 * i, firstPort + 2 * i + 1] : [await freePort(), await freePort()]);
+    requested.push(firstPort ? firstPort + 2 * i : 0, firstModelPort ? firstModelPort + 2 * i : 0);
   }
-  const browser = await chromium.launch(process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {});
+  const allocated = await allocatePorts(chosen.length * 2, {requested});
+  const ports = chosen.map((_, index) => allocated.slice(index * 2, index * 2 + 2));
+  const browser = await launch();
   try {
     const results = await Promise.allSettled(chosen.map((name, i) => runPart(name, browser, ports[i])));
     let failed = 0;

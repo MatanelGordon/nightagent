@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	syncatomic "sync/atomic"
 	"syscall"
 	"time"
 )
@@ -59,6 +60,10 @@ type step struct {
 	Entry string `json:"entry,omitempty"`
 	// Files is the manifest of the archived folder that travels with this step.
 	Files *filesManifest `json:"files,omitempty"`
+	// Publish is the state of copying this step's outputs back to its source.
+	Publish *publishState `json:"publish,omitempty"`
+	// Detached keeps a queued prompt local after its source is removed.
+	Detached bool `json:"detached,omitempty"`
 }
 
 // rerunOf names the step of an earlier run whose archived prompt a step runs
@@ -87,11 +92,13 @@ type run struct {
 	Steps    []*step   `json:"steps"`
 	// Origin is set on runs started by a recurring prompt.
 	Origin *origin `json:"origin,omitempty"`
-	// Trigger is what started the run: schedule, manual, recurring or rerun.
+	// Trigger is what started the run: schedule, manual, recurring, immediate or rerun.
 	// Runs from before this release have none.
 	Trigger string `json:"trigger,omitempty"`
 	// Archive is set once history.keep_days removed the run's prompt copies.
 	Archive *outputState `json:"archive,omitempty"`
+	// Token identifies the source claims made for this start.
+	Token string `json:"token,omitempty"`
 }
 type job struct{ run, step string }
 type engine struct {
@@ -118,6 +125,16 @@ type engine struct {
 	// enqueueMu orders the check and write of enqueuePrompt. Callers never hold
 	// mu; enqueuePrompt takes enqueueMu before its short commit under mu.
 	enqueueMu sync.Mutex
+	// sources is an immutable snapshot. sourceStates is protected by mu.
+	sources      syncatomic.Pointer[sourceSet]
+	sourceStates map[string]sourceState
+	// sourceTests has a lock of its own.
+	sourceTests sourceTestPasses
+	// startToken is copied into the first run.json written for a collected start.
+	startToken string
+	// stuckCollections has the connections of sources whose collection was given
+	// up and has not ended yet. It has a lock of its own.
+	stuckCollections sync.Map
 	// recurring is nil unless this process schedules recurring prompts.
 	recurring *recurring
 	// For the records of the start and the stop: serve or run-now, when the log
@@ -127,11 +144,17 @@ type engine struct {
 	previous lastRecord
 	looping  bool // the loop runs, guarded by mu
 	ending   sync.Once
-	// The nightly start that began in this process, when its marker could not be written.
+	// The nightly start that this process settled last: it began, or was refused
+	// for good. Its marker holds the same, unless that could not be written.
 	nightly string
+	// The nightly start that is due and waits for a prompt that is being scheduled
+	// or for another start that collects, or nil. waitingScheduleFile has its key.
+	waitingNight *nightlyStart
 	// The last removal of old step logs, and the settings it used.
 	removedAt  time.Time
 	removedFor *settings
+	mcp        *mcpServer
+	hooks      *hookRunner
 }
 
 // openEngine is newEngine with its loop started at once, as the tests use it.
@@ -158,7 +181,11 @@ func newEngine(s *settings) (*engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &engine{s: s, pending: s, model: newReportModel, lock: lock, workers: map[job]context.CancelFunc{}, reports: map[job]bool{}, wake: make(chan struct{}, 1), done: make(chan struct{}), stop: make(chan struct{}), mode: "run-now", opened: time.Now()}
+	e := &engine{s: s, pending: s, model: newReportModel, lock: lock, workers: map[job]context.CancelFunc{}, reports: map[job]bool{}, sourceStates: map[string]sourceState{}, wake: make(chan struct{}, 1), done: make(chan struct{}), stop: make(chan struct{}), mode: "run-now", opened: time.Now(), mcp: newMCPServer(), hooks: newHookRunner()}
+	if err = e.reopenSources(s); err != nil {
+		lock.Close()
+		return nil, err
+	}
 	e.previous = events.open(s)
 	e.prepareContext()
 	e.sweepPromptFileLeftovers(e.opened, true)
@@ -169,7 +196,9 @@ func newEngine(s *settings) (*engine, error) {
 	}
 	_ = e.loadQueue()
 	e.queueImportOnce(e.opened)
-	e.noteMissedNight(e.previous.At, e.opened)
+	if !e.resumeNight(e.previous.At, e.opened) {
+		e.noteMissedNight(e.previous.At, e.opened)
+	}
 	return e, nil
 }
 
@@ -179,6 +208,8 @@ func (e *engine) startLoop() {
 	e.looping = true
 	e.mu.Unlock()
 	go e.loop()
+	cursor := events.feed.cursor()
+	e.tasks.Go(func() { e.followHooks(cursor) })
 }
 
 // lockFile takes an exclusive advisory lock, held until the file is closed.
@@ -218,6 +249,7 @@ func (e *engine) recover() error {
 			return fmt.Errorf("invalid run ID in %s", entry.Name())
 		}
 		var steps, reports []string
+		publishes := 0
 		for _, p := range r.Steps {
 			if !safeName(p.Name) { // A step name becomes a path, as in the API.
 				return fmt.Errorf("invalid step name %q in %s", p.Name, entry.Name())
@@ -230,13 +262,27 @@ func (e *engine) recover() error {
 				p.Report = "queued"
 				reports = append(reports, p.Name)
 			}
+			if p.Publish != nil {
+				if _, exists := e.currentSources().byID[p.Source]; !exists && (p.Publish.State == "queued" || p.Publish.State == "publishing") {
+					p.Publish.State = "skipped"
+					p.Publish.Next = time.Time{}
+					p.Publish.Error = errSourceGone.Error()
+					publishes++
+				} else if p.Publish.State == "publishing" {
+					p.Publish.State = "queued"
+					p.Publish.Next = time.Now()
+					publishes++
+				}
+			}
 			if terminal(p.Status) {
 				p.Page = e.answerHasPage(&r, p)
 			}
 		}
 		e.runs = append(e.runs, &r)
-		if len(steps)+len(reports) > 0 { // Writing every old run again would slow down each start.
-			noteRecovered(&r, steps, reports)
+		if len(steps)+len(reports)+publishes > 0 { // Writing every old run again would slow down each start.
+			if len(steps)+len(reports) > 0 {
+				noteRecovered(&r, steps, reports)
+			}
 			if err = e.persist(&r); err != nil {
 				return err
 			}
@@ -347,8 +393,15 @@ func (e *engine) loop() {
 func (e *engine) sweepPromptFileLeftovers(now time.Time, startup bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	inbox, archive := e.s.folder("inbox"), e.s.folder("archive")
+	inbox := ""
+	if src, ok := e.sourceNamed(defaultSourceID); ok {
+		inbox, _ = folderInbox(src.Config(), e.s)
+	}
+	archive := e.s.folder("archive")
 	for _, root := range []string{inbox, archive} {
+		if root == "" {
+			continue
+		}
 		entries, err := os.ReadDir(root)
 		if err != nil {
 			continue

@@ -5,6 +5,10 @@ if [ "$(uname -s)" != Linux ]; then
   echo 'Linux is required to run the packaged binaries and installer.' >&2
   exit 1
 fi
+seed=$(printf '%s\n' "$archive" | cksum | awk '{print $1}')
+: "${NIGHTAGENT_SMOKE_PORT:=$((18080 + seed % 1000))}"
+: "${NIGHTAGENT_SMOKE_VLLM_PORT:=$((19080 + seed % 1000))}"
+export NIGHTAGENT_SMOKE_PORT NIGHTAGENT_SMOKE_VLLM_PORT
 temp=$(mktemp -d "${TMPDIR:-/tmp}/nightagent-offline.XXXXXX")
 model=
 agent=
@@ -15,8 +19,12 @@ cleanup() {
   rm -rf "$temp"
 }
 trap cleanup EXIT HUP INT TERM
-"$archive/install.sh" --prefix "$temp/install" --no-systemd
-"$archive/install.sh" --prefix "$temp/install" --no-systemd
+test -d "$archive/npm-cache/_cacache" || { echo 'The development archive has no npm cache.' >&2; exit 1; }
+test -s "$archive/src/web/dist/index.html" || { echo 'The development archive has no built UI.' >&2; exit 1; }
+set --
+if [ -n "${NIGHTAGENT_OFFLINE_PROGRAM:-}" ]; then set -- --program "$NIGHTAGENT_OFFLINE_PROGRAM"; fi
+"$archive/install.sh" --prefix "$temp/install" --no-systemd "$@"
+"$archive/install.sh" --prefix "$temp/install" --no-systemd "$@"
 bin="$temp/install/bin"
 [ ! -e "$bin/fake-claude" ] && [ ! -e "$bin/fake-vllm" ] || { echo 'The installer put stand-ins for Claude or vLLM in bin/.' >&2; exit 1; }
 # The release carries no Claude and no vLLM. Their stand-ins are built from its source.
@@ -77,6 +85,8 @@ test -f "$root"/responses/*/1c-long.html
 agent=$!
 sleep 1
 curl --noproxy '*' -fsS "http://127.0.0.1:${NIGHTAGENT_SMOKE_PORT:-18080}/healthz" | grep -q '"ok"'
+curl --noproxy '*' -fsS "http://127.0.0.1:${NIGHTAGENT_SMOKE_PORT:-18080}/" > "$temp/ui.html"
+grep -q '<script type="module"' "$temp/ui.html" || { echo 'The rebuilt UI did not load.' >&2; exit 1; }
 night=$(basename "$(dirname "$root"/responses/*/1a-budget.html)")
 # The Logs page: the state of the log, and one range of the small night with its sessions.
 logs="http://127.0.0.1:${NIGHTAGENT_SMOKE_PORT:-18080}/api/logs"
@@ -102,4 +112,4 @@ until grep -qs '"schedule_id": "minutely"' "$root"/results/*/.state/run.json; do
   [ "$tries" -lt 90 ] || { echo 'The recurring prompt did not run.' >&2; cat "$temp/nightagent.log" >&2; exit 1; }
   sleep 1
 done
-printf '%s\n' 'Offline install, repeat installation, doctor, simulated night, its log and its range on the Logs page, report fonts, HTTP health, report pages, and a recurring prompt passed.'
+printf '%s\n' 'Offline install, repeat installation, doctor, simulated night, its log and range, rebuilt UI, report fonts and pages, HTTP health, and a recurring prompt passed.'

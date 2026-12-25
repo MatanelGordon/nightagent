@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 	_ "time/tzdata"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -36,7 +37,9 @@ func defaults() config {
 		"recurring": {"enabled": false, "scripts_enabled": false, "scan_interval": "5s"},
 		"logs":      {"level": "info", "file_mb": 10, "keep_days": 30, "total_mb": 200, "step_max_mb": 200, "step_keep_days": 7, "chat_context": 16000, "chat_rounds": 8, "chat_template": "templates/logs-chat.txt"},
 		"history":   {"keep_days": 7},
+		"assistant": {"template": "templates/settings_assistant.txt", "prompt": ""},
 		"files":     {"max_mb": 64, "max_count": 1000},
+		"mcp":       {"enabled": false, "read_token_sha256": "", "write_token_sha256": "", "assistant": true, "hooks": []hookConfig{}, "hook_commands": false},
 	}
 }
 
@@ -56,19 +59,32 @@ type settings struct {
 	env    map[string]string
 	zone   *time.Location
 	// An implicit context folder may overlap an upgraded layout.
-	contextSet bool
+	contextSet       bool
+	sources          []sourceConfig
+	storedSources    []map[string]any
+	sourceEnv        map[string]string
+	unknownSourceEnv []string
+	models           []modelConfig
+	storedModels     []map[string]any
+	modelEnv         map[string]string
+	unknownModelEnv  []string
 	// removed are the settings of earlier releases that this one ignores.
 	removed []removedKey
+	// missing says why there was no settings file to read, or is nil.
+	missing error
 }
 
 func loadSettings(path string) (*settings, error) {
 	values := defaults()
 	var found []removedKey
+	var storedSources []map[string]any
+	var storedModels []map[string]any
 	contextSet := false
+	var missing error
 	content, err := os.ReadFile(path)
 	if err == nil {
 		var input config
-		if err = yaml.Unmarshal(content, &input); err != nil {
+		if input, storedSources, storedModels, err = splitSettingsDocument(content); err != nil {
 			return nil, err
 		}
 		if err = merge(values, input); err != nil {
@@ -78,12 +94,15 @@ func loadSettings(path string) (*settings, error) {
 		found = removedInFile(input)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
+	} else {
+		missing = err
 	}
-	s, err := effectiveWith(path, values, contextSet)
+	s, err := effectiveWith(path, values, contextSet, storedSources, storedModels)
 	if err != nil {
 		return nil, err
 	}
 	s.removed = append(found, removedInEnvironment(os.LookupEnv)...)
+	s.missing = missing
 	return s, nil
 }
 
@@ -158,6 +177,8 @@ func valueAs(old any, b []byte) (any, error) {
 		var x []int
 		err := yaml.Unmarshal(b, &x)
 		return x, err
+	case []hookConfig:
+		return hookList(b)
 	}
 	return nil, fmt.Errorf("unsupported type")
 }
@@ -175,11 +196,25 @@ func envNames(section, key string) []string {
 }
 
 func effective(path string, stored config) (*settings, error) {
-	return effectiveWith(path, stored, stored["folders"]["context"] != "context")
+	return effectiveWith(path, stored, stored["folders"]["context"] != "context", nil)
 }
 
-func effectiveWith(path string, stored config, contextSet bool) (*settings, error) {
-	s := &settings{file: path, stored: stored, values: defaults(), env: map[string]string{}, contextSet: contextSet}
+func effectiveWith(path string, stored config, contextSet bool, lists ...[]map[string]any) (*settings, error) {
+	var sources, models []map[string]any
+	if len(lists) > 0 {
+		sources = lists[0]
+	}
+	if len(lists) > 1 {
+		models = lists[1]
+	} else if content, err := os.ReadFile(path); err == nil {
+		_, _, models, err = splitSettingsDocument(content)
+		if err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	s := &settings{file: path, stored: stored, values: defaults(), env: map[string]string{}, contextSet: contextSet, storedSources: cloneSourceMaps(sources), storedModels: cloneSourceMaps(models)}
 	for section, keys := range stored {
 		for key, value := range keys {
 			for _, name := range envNames(section, key) {
@@ -201,6 +236,9 @@ func effectiveWith(path string, stored config, contextSet bool) (*settings, erro
 			}
 			s.values[section][key] = value
 		}
+	}
+	if err := s.prepareModels(); err != nil {
+		return nil, err
 	}
 	return s, s.validate()
 }
@@ -356,10 +394,15 @@ func (s *settings) validate() error {
 		{outside(s.integer("logs", "chat_context"), 8000, 32000), "logs.chat_context must be from 8000 to 32000"},
 		{outside(s.integer("logs", "chat_rounds"), 1, 12), "logs.chat_rounds must be from 1 to 12"},
 		{s.str("logs", "chat_template") == "", "logs.chat_template must name a file"},
+		{s.str("assistant", "template") == "", "assistant.template must name a file"},
+		{utf8.RuneCountInString(s.str("assistant", "prompt")) > assistPromptChars, fmt.Sprintf("assistant.prompt must have at most %d characters", assistPromptChars)},
 	} {
 		if limit.wrong {
 			return errors.New(limit.text)
 		}
+	}
+	if err = validateMCP(s); err != nil {
+		return err
 	}
 	if effort := s.str("report", "reasoning_effort"); !slices.Contains([]string{"", "none", "minimal", "low", "medium", "high", "xhigh"}, effort) {
 		return errors.New("report.reasoning_effort must be empty, none, minimal, low, medium, high or xhigh")
@@ -385,7 +428,10 @@ func (s *settings) validate() error {
 	if !safeName(time.Now().Format(s.str("folders", "run_id_format"))) {
 		return errors.New("folders.run_id_format must produce a single filename")
 	}
-	return nil
+	if err = s.validateModels(); err != nil {
+		return err
+	}
+	return s.validateSources()
 }
 
 func outside(n, low, high int) bool { return n < low || n > high }

@@ -134,12 +134,14 @@ func addEventCases(cases ...eventCase) bool {
 }
 
 var eventTestAreas = map[string][]string{
-	"system":    {"service", "server", "settings", "login", "request", "harness"},
+	"system":    {"service", "server", "settings", "login", "request", "harness", "ui"},
 	"runs":      {"run", "prompt", "history", "queue"},
 	"steps":     {"step"},
 	"reports":   {"report", "model", "chat"},
 	"schedules": {"schedule"},
+	"sources":   {"source"},
 	"logs":      {"log"},
+	"mcp":       {"mcp", "hook"},
 }
 
 func eventTestArea(event string) string {
@@ -222,7 +224,9 @@ func TestEveryEventRuns(t *testing.T)      { testEveryEvent(t, "runs") }
 func TestEveryEventSteps(t *testing.T)     { testEveryEvent(t, "steps") }
 func TestEveryEventReports(t *testing.T)   { testEveryEvent(t, "reports") }
 func TestEveryEventSchedules(t *testing.T) { testEveryEvent(t, "schedules") }
+func TestEveryEventSources(t *testing.T)   { testEveryEvent(t, "sources") }
 func TestEveryEventLogs(t *testing.T)      { testEveryEvent(t, "logs") }
+func TestEveryEventMcp(t *testing.T)       { testEveryEvent(t, "mcp") }
 
 // wantFolds fails the test unless the records belong to a folding event and
 // have one foldKey, so that the log will write them as one record.

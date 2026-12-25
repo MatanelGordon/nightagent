@@ -79,7 +79,7 @@ var (
 		}})
 	chatFailed = define(eventDef{Name: "chat.failed", Level: "warn",
 		Meaning: "A model call of the chat failed",
-		Hint:    "Check address, token and model on the Report model tab with Test.",
+		Hint:    "Test the Logs inquiry connection in Settings › LLM models.",
 		Fields: []fieldDef{
 			field("status?", "The HTTP status of the model server, if it answered"),
 			field("kind", "The kind of the call: action, notes or answer"),

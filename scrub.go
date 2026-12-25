@@ -123,15 +123,17 @@ var secretForms = []secretForm{
 	// GitHub and GitLab
 	form(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`, "", "gh", "github_pat_"),
 	form(`\bgl(?:pat|dt|rt|ptt|cbt|imt|soat|ft|oas|agent)-[A-Za-z0-9_-]{20,}`, "", "gl"),
+	// NightAgent's own tokens for its MCP endpoint
+	form(`\bnightagent_r[ow]_[A-Za-z0-9_-]{16,}`, "", "nightagent_r"),
 	// AWS: an access key, and a secret key with its name
 	form(`\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b`, "", "AKIA", "ASIA", "ABIA", "ACCA"),
 	form(`(?i)(aws_?secret_?access_?key["']?\s*[:=]\s*["']?)[A-Za-z0-9/+=]{20,}`, "${1}"+hidden, "aws", "AWS", "Aws"),
 	// Slack tokens and webhooks
 	form(`\bx(?:ox[abposre]|app)-[A-Za-z0-9-]{10,}`, "", "xox", "xapp-"),
 	form(`(hooks\.slack\.com/services/)[A-Za-z0-9_/-]+`, "${1}"+hidden, "hooks.slack.com"),
-	// Authorization: Bearer …, and user:password@ in an address
+	// Authorization: Bearer …, and user information in an address
 	form(`(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}`, "${1}"+hidden, "earer", "EARER").unless(plainBearer),
-	form(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#@:"'<>]+:[^\s/?#@"'<>]+@`, "${1}"+hidden+"@", "://"),
+	form(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#@:"'<>]+(?::[^\s/?#@"'<>]+)?@`, "${1}"+hidden+"@", "://"),
 }
 
 var (

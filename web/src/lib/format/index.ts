@@ -1,0 +1,119 @@
+type TimeValue = string | number | Date | null | undefined;
+type Zoned = { timeZone?: string };
+type DateTimeParts = Record<string, string>;
+
+const DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
+  weekday: 'short', year: 'numeric', month: 'short', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+};
+const MONTH_NUMBER: Record<string, string> = {
+  Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06',
+  Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12'
+};
+const DATE_TIME_FORMATS = new Map<string, Intl.DateTimeFormat>();
+const INVALID_TIME_ZONES = new Set<string>();
+
+function dateFor(value: TimeValue): Date | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'string' && value.startsWith('0001-')) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.valueOf()) ? null : date;
+}
+
+export function duration(milliseconds: number): string {
+  const safe = Math.max(0, milliseconds);
+  const precision = safe < 10_000 ? 100 : safe < 3_600_000 ? 1000 : 60_000;
+  const rounded = Math.round(safe / precision) * precision;
+  if (rounded < 10_000) {
+    const seconds = rounded / 1000;
+    return `${Number.isInteger(seconds) ? seconds.toFixed(0) : seconds.toFixed(1)} s`;
+  }
+  const seconds = Math.floor(rounded / 1000);
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) {
+    const remaining = seconds % 60;
+    return remaining ? `${minutes} min ${remaining} s` : `${minutes} min`;
+  }
+  const hours = Math.floor(minutes / 60);
+  const remaining = minutes % 60;
+  return remaining ? `${hours} h ${remaining} min` : `${hours} h`;
+}
+
+export function elapsed(start?: string, finish?: string, now = Date.now()): string {
+  const started = dateFor(start);
+  if (!started || start?.startsWith('0001-')) return '—';
+  const finished = dateFor(finish);
+  const end = finished && !finish?.startsWith('0001-') ? finished.valueOf() : now;
+  return duration(end - started.valueOf());
+}
+
+export function clock(value: TimeValue, options: { seconds?: boolean } = {}): string {
+  const parts = dateTimeParts(value);
+  if (!parts) return '—';
+  return `${parts.hour}:${parts.minute}${options.seconds ? `:${parts.second}` : ''}`;
+}
+
+function browserFormatter(): Intl.DateTimeFormat {
+  const key = `browser:${new Date(0).toString()}`;
+  let formatter = DATE_TIME_FORMATS.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', DATE_TIME_OPTIONS);
+    DATE_TIME_FORMATS.set(key, formatter);
+  }
+  return formatter;
+}
+
+function formatterFor(timeZone?: string): Intl.DateTimeFormat {
+  if (!timeZone || INVALID_TIME_ZONES.has(timeZone)) return browserFormatter();
+  const key = `zone:${timeZone}`;
+  const cached = DATE_TIME_FORMATS.get(key);
+  if (cached) return cached;
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', { ...DATE_TIME_OPTIONS, timeZone });
+    DATE_TIME_FORMATS.set(key, formatter);
+    return formatter;
+  } catch {
+    INVALID_TIME_ZONES.add(timeZone);
+    return browserFormatter();
+  }
+}
+
+function partsFor(date: Date, timeZone?: string): DateTimeParts {
+  const parts = Object.fromEntries(formatterFor(timeZone)
+    .formatToParts(date).map(({ type, value }) => [type, value]));
+  return { ...parts, monthName: parts.month, month: MONTH_NUMBER[parts.month] };
+}
+
+export function dateTimeParts(value: TimeValue, options: Zoned = {}): DateTimeParts | null {
+  const date = dateFor(value);
+  return date ? partsFor(date, options.timeZone) : null;
+}
+
+export function instant(value: TimeValue, options: Zoned = {}): string {
+  const parts = dateTimeParts(value, options);
+  return parts ? `${Number(parts.day)} ${parts.monthName} ${parts.hour}:${parts.minute}` : '—';
+}
+
+export function nightly(value?: TimeValue, options: Zoned = {}): string {
+  const parts = dateTimeParts(value, options);
+  return parts ? `${parts.weekday} ${Number(parts.day)} ${parts.monthName} ${parts.hour}:${parts.minute}` : '';
+}
+
+export function relative(value: TimeValue, now = Date.now()): string {
+  const date = dateFor(value);
+  if (!date) return '';
+  const delta = date.valueOf() - now;
+  const absolute = Math.abs(delta);
+  const [divisor, unit] = absolute >= 86_400_000
+    ? [86_400_000, 'day' as const]
+    : absolute >= 3_600_000
+      ? [3_600_000, 'hour' as const]
+      : absolute >= 60_000
+        ? [60_000, 'minute' as const]
+        : [1000, 'second' as const];
+  return new Intl.RelativeTimeFormat(undefined, { numeric: 'always' }).format(Math.round(delta / divisor), unit);
+}
+
+export const formatClock = clock;
+export const formatInstant = instant;

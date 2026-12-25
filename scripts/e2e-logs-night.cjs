@@ -15,6 +15,7 @@ const {readFile, rename, rm, writeFile} = require('node:fs/promises');
 const path = require('node:path');
 const {inflateRawSync} = require('node:zlib');
 const {ZONE, short, api, settled, loads, state, listed, detailsOf} = require('./logs-list-flows-common.cjs');
+const {limit} = require('./e2e-time.cjs');
 
 const DONE = '1a-tests.md';
 const FAILED = '1b-refactor.md';
@@ -22,11 +23,10 @@ const COMMAND = 'npm test';
 const PROMPTS = {[DONE]: '[TOOL:npm run lint] Write the missing tests of the cart.', [FAILED]: '[TOOL:git status] [TOOLFAIL:' + COMMAND + '] [FAIL] Refactor the cart.'};
 const WIDTHS = [1440, 390];
 const PHONE = 621; // below this the details cover the list
-const WIDE = 1100; // from this on the chat is a column
 const MINUTE = 60000;
-const FOLLOW_MS = 3000; // A21: a new record is on the page within this time
-const TIMEOUT_MS = 30000;
-const LOG_TICK_MS = 15000; // the log looks at its folder every 10 seconds
+const FOLLOW_MS = limit(3000); // A21: a new record is on the page within 3 seconds on a machine that does nothing else
+const TIMEOUT_MS = limit(30000);
+const LOG_TICK_MS = limit(15000); // the log looks at its folder every 10 seconds
 const POKE_MS = 1000;
 const JOURNAL_LINE = /^(DEBUG|INFO|WARN|ERROR) [a-z_]+\.[a-z_]+ /;
 const OFFLINE = /Failed to load resource: net::ERR_(CONNECTION_REFUSED|CONNECTION_RESET|EMPTY_RESPONSE)/;
@@ -47,13 +47,25 @@ async function waitFor(what, test, timeout = TIMEOUT_MS) {
   throw new Error('waited in vain for ' + what);
 }
 
-// Starts a run of the prompts and waits until it has finished.
-async function night(t, prompts) {
+// Starts a run of the prompts and waits until its finish state is visible. When
+// the log is writable, it also waits for the finish record.
+async function night(t, prompts, finishRecord = true) {
   for (const [name, text] of Object.entries(prompts)) await writeFile(path.join(t.share, 'inbox', name), text);
   const started = await api(t, 'runs', {method: 'POST', body: '{}'});
-  return waitFor('the run ' + started.id + ' to finish', async () => {
+  const expected = finishRecord ? ' to finish and write its finish record' : ' to finish';
+  return waitFor('the run ' + started.id + expected, async () => {
     const run = (await api(t, 'status')).runs.find(item => item.id === started.id);
-    return run && !run.finished.startsWith('0001-') ? run : null;
+    const finished = run && !run.finished.startsWith('0001-');
+    if (!finished) return null;
+    if (!finishRecord) return run;
+    const query = new URLSearchParams({from: run.started, app: '1'});
+    const response = await fetch(t.url + 'api/logs/range?' + query);
+    assert.ok(response.ok, 'The Logs range could not be read while waiting for the finish record.');
+    const rows = (await response.text()).trimEnd().split('\n').filter(Boolean).map(line => JSON.parse(line));
+    const hasFinishRecord = rows.some(
+      row => row.event === 'run.finished' && row.run === started.id,
+    );
+    return hasFinishRecord ? run : null;
   }, 2 * TIMEOUT_MS);
 }
 
@@ -61,7 +73,12 @@ async function night(t, prompts) {
 async function poke(t) {
   const at = Date.now();
   const response = await fetch(t.url + 'api/runs', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
-  await response.arrayBuffer();
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), {
+    error: 'Nothing is scheduled. Add a prompt first.',
+    code: 'nothing_scheduled',
+    retryable: false,
+  });
   return at;
 }
 
@@ -88,6 +105,7 @@ const rowOf = (page, event, text = '') => rows(page).filter({has: page.locator('
 const one = (page, sql) => page.evaluate(text => logsDB.query(text, {owner: 'page'}).then(answer => answer.rows[0]?.[0] ?? null), sql);
 const failedCommandId = (page, run) => one(page, "select id from logs where event = 'session.tool_failed' and run = " + literal(run) + ' and step = ' + literal(FAILED) + ' order by ts, id limit 1');
 const shown = page => page.evaluate(async () => (await logsDB.page(0, logsDB.state.shown)));
+const scopeLoaded = (page, route) => page.locator(`[data-log-page][data-route="${route}"][data-scope-loaded="true"]`).waitFor();
 
 // Leaving the page and coming back reads GET api/logs again, as a reload does.
 async function revisit(page) {
@@ -97,7 +115,7 @@ async function revisit(page) {
     window.infoCounted = true;
     location.hash = '#runs';
   });
-  await page.locator('#page h1').first().waitFor();
+  await page.locator('main h1').first().waitFor();
   await page.evaluate(() => { location.hash = '#logs'; });
   await page.waitForFunction(() => window.infoReads > 0);
 }
@@ -132,7 +150,7 @@ async function looseText(details, where) {
 // The list after Failed commands of this step: the step's session is loaded and
 // only its failed command is shown.
 async function atFailingCommand(page, run) {
-  await list(page).getByText('The command that failed in the session of ' + stepName(FAILED) + '.', {exact: false}).waitFor();
+  await page.locator('[data-log=said]').getByText('The command that failed in the session of ' + stepName(FAILED) + '.', {exact: false}).waitFor();
   await listed(page, 1);
   const row = rowOf(page, 'session.tool_failed', COMMAND);
   await row.waitFor();
@@ -151,8 +169,8 @@ async function threeClicks(t, width, run) {
   const failed = rowOf(page, 'step.failed', slug(FAILED));
   await click(failed);
   const details = detailsOf(page);
-  await details.getByRole('heading', {name: /^step\.failed · /}).waitFor();
-  await details.getByText('What to do: ', {exact: false}).waitFor();
+  await details.getByRole('heading', {name: 'step.failed', exact: true}).waitFor();
+  await details.getByRole('heading', {name: 'What to do', exact: true}).waitFor();
   await looseText(details, 'the details of step.failed');
   await t.sideways(page);
   await t.shot(page, 'logs-list-' + (width < PHONE ? 'phone' : 'desktop'));
@@ -168,15 +186,15 @@ async function threeClicks(t, width, run) {
 
 async function byKeyboard(t, width, run) {
   const page = await logsPage(t, width);
-  await tabTo(page, focus => focus.text === 'Problems', 'Problems');
+  await tabTo(page, focus => focus.text.startsWith('Problems'), 'Problems');
   await page.keyboard.press('Enter');
   await listed(page, await one(page, "select count(*) from logs where level in ('error', 'warn')"));
   await tabTo(page, focus => !!focus.id, 'a row');
   const wanted = String(await one(page, "select id from logs where event = 'step.failed' and step = " + literal(FAILED)));
   await tabTo(page, focus => focus.id === wanted, 'the failed step', 'ArrowDown');
   await page.keyboard.press('Enter');
-  await detailsOf(page).getByRole('heading', {name: /^step\.failed · /}).waitFor();
-  await tabTo(page, focus => focus.text === 'Failed commands of this step', 'Failed commands of this step');
+  await detailsOf(page).getByRole('heading', {name: 'step.failed', exact: true}).waitFor();
+  await tabTo(page, focus => focus.text.startsWith('Failed commands'), 'Failed commands of this step');
   await page.keyboard.press('Enter');
   await atFailingCommand(page, run);
   await page.waitForFunction(() => document.activeElement?.closest?.('[role=row]'));
@@ -186,26 +204,16 @@ async function byKeyboard(t, width, run) {
 // ---- The same row by SQL, and the chat's link to it ---------------------------------
 
 // Puts text into the editor: Monaco on a desktop, the plain field on a phone.
-const setQuery = (page, text) => page.evaluate(text => new Promise((resolve, reject) => {
-  if (document.querySelector('.logs-sql').dataset.editor !== 'monaco') {
-    const plain = document.querySelector('.logs-sql-plain');
-    plain.value = text;
-    plain.focus();
-    resolve();
-    return;
-  }
-  require(['vs/editor'], monaco => {
-    const editor = monaco.editor.getEditors()[0];
-    editor.setValue(text);
-    editor.focus();
-    resolve();
-  }, reject);
-}), text);
+const setQuery = (page, text) => page.evaluate(text => {
+  logsPage.part('sql').test.setText(text);
+}, text);
 
 // On a phone the details cover the screen until Back.
 async function closeDetails(page, width) {
   if (width >= PHONE || await detailsOf(page).isHidden()) return;
-  await detailsOf(page).getByRole('button', {name: '← Back'}).click();
+  const closeAsk = page.locator('[data-log=close-ask]');
+  if (await closeAsk.isVisible()) await closeAsk.click();
+  await detailsOf(page).getByRole('button', {name: 'Back', exact: true}).click();
   await detailsOf(page).waitFor({state: 'hidden'});
 }
 
@@ -229,17 +237,16 @@ async function bySql(t, page, width, run, id) {
 }
 
 // Ask is a tab on a narrow screen. On a wide one it floats, starts closed, and its launcher opens it.
-async function openAsk(page, width) {
-  if (width < WIDE) return page.locator('[data-log-tab=ask]').click();
+async function openAsk(page) {
   const launcher = page.locator('[data-log="open-ask"]');
   if (await launcher.isVisible()) await launcher.click();
 }
 
 async function byChat(t, page, width, id) {
   await closeDetails(page, width);
-  await openAsk(page, width);
+  await openAsk(page);
   const question = 'Why did ' + stepName(FAILED) + ' fail?';
-  await page.locator('.chat-host').getByText('Questions and excerpts of the log go to 127.0.0.1:' + t.modelPort, {exact: false}).waitFor();
+  await page.locator('.chat-host').getByText('Logs inquiry model at 127.0.0.1:' + t.modelPort, {exact: false}).waitFor();
   await page.locator('.chat-suggestion', {hasText: question}).click();
   await page.waitForFunction(() => {
     const entry = [...document.querySelectorAll('.chat-entry')].pop();
@@ -265,14 +272,16 @@ async function fromStepAndRun(t, width, run) {
   });
   const step = run.steps.find(item => item.name === FAILED);
   await page.goto(t.url + '#step/' + run.id + '/' + FAILED);
-  await page.getByRole('heading', {name: slug(FAILED), exact: true}).waitFor();
-  await page.locator('#page').getByRole('link', {name: 'Logs', exact: true}).click();
+  await page.getByRole('heading', {name: FAILED, exact: true}).waitFor();
+  await page.locator('main').getByRole('link', {name: 'Open in Logs', exact: true}).click();
   await page.waitForFunction(address => location.hash === address, '#logs/step/' + run.id + '/' + FAILED);
   await settled(page);
+  await scopeLoaded(page, 'logs-step');
   let asked = page.ranges.at(-1);
   assert.deepEqual([Date.parse(asked.get('from')), Date.parse(asked.get('to')), asked.get('app'), asked.getAll('step')],
     [Date.parse(step.started) - MINUTE, Date.parse(step.finished) + MINUTE, '1', [run.id + '/' + FAILED]]);
-  await page.waitForFunction(value => document.querySelector('[data-area=list] [data-log=step]')?.value === value, run.id + '/' + FAILED);
+  const stepFilter = page.locator('[data-area=list] [data-log=step]');
+  assert.equal(await stepFilter.inputValue(), run.id + '/' + FAILED, JSON.stringify(await stepFilter.locator('option').evaluateAll(items => items.map(item => [item.value, item.textContent]))));
   const timeline = await shown(page);
   const events = timeline.map(row => row.event);
   assert.ok(events.includes('step.failed') && events.includes('session.tool_failed'), 'the records and the session are not in one time line: ' + events.join(', '));
@@ -281,10 +290,12 @@ async function fromStepAndRun(t, width, run) {
   assert.ok(times.every((ts, i) => i === 0 || ts <= times[i - 1]) || times.every((ts, i) => i === 0 || ts >= times[i - 1]), 'the time line is out of order');
   await t.sideways(page);
   await page.evaluate(address => { location.hash = address; }, '#run/' + run.id);
+  await page.getByRole('tab', {name: /^Events/}).click();
   const before = await loads(page);
-  await page.locator('#page').getByRole('link', {name: 'Logs', exact: true}).click();
+  await page.locator('main').getByRole('link', {name: 'Open in Logs', exact: true}).click();
   await page.waitForFunction(address => location.hash === address, '#logs/run/' + run.id);
   await settled(page, before);
+  await scopeLoaded(page, 'logs-run');
   await page.waitForFunction(value => document.querySelector('[data-area=list] [data-log=run]')?.value === value && !document.querySelector('[data-area=list] [data-log=step]').value, run.id);
   asked = page.ranges.at(-1);
   assert.deepEqual([Date.parse(asked.get('from')), Date.parse(asked.get('to')), asked.get('app'), asked.getAll('step')],
@@ -320,7 +331,7 @@ function unzip(buffer) {
 
 async function downloads(t, page, width, run, id) {
   await closeDetails(page, width);
-  const menu = page.getByRole('button', {name: 'Download ▾'});
+  const menu = page.getByLabel('Download this range');
   const save = async name => {
     await menu.click();
     const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', {name}).click()]);
@@ -364,15 +375,15 @@ async function settingsLevel(page, level) {
   await page.evaluate(() => { location.hash = '#settings'; });
   await page.getByRole('tab', {name: 'Logs', exact: true}).click();
   await page.locator('[data-key="logs.level"]').fill(level);
-  await page.getByRole('button', {name: 'Save settings'}).click();
-  await page.locator('#notice').getByText('Settings saved.', {exact: true}).waitFor();
+  await page.getByRole('region', {name: 'Unsaved changes'}).getByRole('button', {name: 'Save', exact: true}).click();
+  await page.getByText('Settings saved.', {exact: true}).waitFor();
   assert.equal(await page.locator('#restart-note').count(), 0, 'the level asks for a restart');
   await page.evaluate(() => { location.hash = '#logs'; });
   await page.locator('[data-area=list]').waitFor();
 }
 
-async function askAnything(page, width) {
-  await openAsk(page, width);
+async function askAnything(page) {
+  await openAsk(page);
   const before = await page.locator('.chat-entry').count();
   await page.locator('#chat-question').fill('What happened tonight?');
   await page.locator('[data-chat="ask"]').click();
@@ -380,7 +391,7 @@ async function askAnything(page, width) {
     const entries = document.querySelectorAll('.chat-entry');
     return entries.length > n && entries[entries.length - 1].querySelector('.chat-usage').textContent !== '' && document.querySelector('[data-chat="stop"]').hidden;
   }, before, {timeout: 2 * TIMEOUT_MS});
-  await page.locator('[data-log-tab=list]').click();
+  await page.locator('[data-log="close-ask"]').click();
 }
 
 const modelCalled = (page, since) => one(page, "select count(*) from logs where event = 'model.called' and ts >= " + since);
@@ -391,14 +402,14 @@ async function levels(t, [wide, phone]) {
   for (const page of [wide, phone]) assert.equal(await modelCalled(page, 0), 0, 'model.called at the level info');
   let since = Date.now();
   await settingsLevel(wide, 'debug');
-  await askAnything(wide, 1440);
+  await askAnything(wide);
   await reload(wide);
   const debug = await modelCalled(wide, since);
   assert.ok(debug >= 2, 'debug added ' + debug + ' model.called');
   assert.ok(await one(wide, "select count(*) from logs where event = 'model.called' and data ->> 'purpose' = 'chat' and ts >= " + since) >= 2);
   since = Date.now();
   await settingsLevel(phone, 'info');
-  await askAnything(phone, 390);
+  await askAnything(phone);
   await reload(phone);
   assert.equal(await modelCalled(phone, since), 0, 'model.called after the level went back to info');
   assert.equal(t.output().match(/INFO service\.started/g).length, starts, 'the service was restarted');
@@ -454,9 +465,12 @@ async function following(t, pages) {
   // Nothing twice and nothing missing: the page holds what the server has for the same range.
   for (const page of pages) {
     const {range} = await state(page);
-    const query = new URLSearchParams({from: new Date(range.from).toISOString(), app: '1'});
-    const server = (await (await fetch(t.url + 'api/logs/range?' + query)).text()).trimEnd().split('\n').map(line => JSON.parse(line)).filter(item => item.ref).map(item => item.ref);
+    assert.deepEqual([range.app, range.ui, range.allSteps], [true, true, true]);
+    // With the rows of the page itself: it can report the restart as a request that failed.
+    const query = new URLSearchParams({from: new Date(range.from).toISOString(), app: '1', ui: '1', steps: 'all'});
+    // The page first: Follow goes on, so a record written between the two is on the server only.
     const mine = await page.evaluate(() => logsDB.query('select ref from logs order by ts, id', {owner: 'page', limit: 100000}).then(answer => answer.rows.map(row => row[0])));
+    const server = (await (await fetch(t.url + 'api/logs/range?' + query)).text()).trimEnd().split('\n').map(line => JSON.parse(line)).filter(item => item.ref).map(item => item.ref);
     assert.deepEqual(mine, server.slice(0, mine.length), 'Follow lost or repeated a row');
     assert.equal(await one(page, "select count(*) from logs where event = 'run.nothing_to_start'"), 2);
     await page.getByRole('button', {name: 'Follow'}).click();
@@ -476,7 +490,7 @@ async function unwritable(t, pages) {
     await sleep(POKE_MS);
     return false;
   }, LOG_TICK_MS);
-  const run = await night(t, {'2a-docs.md': 'Write the docs while the log cannot be written.'});
+  const run = await night(t, {'2a-docs.md': 'Write the docs while the log cannot be written.'}, false);
   assert.ok(run.steps.every(step => step.status === 'done'), 'the run did not finish its step');
   const {since, error} = await health(t);
   for (const page of pages) {

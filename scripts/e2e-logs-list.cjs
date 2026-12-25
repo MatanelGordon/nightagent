@@ -34,16 +34,9 @@ module.exports = {
       ['step', width => stepPage(t, width, run)],
       ['night', width => night(t, width)]
     ];
-    for (const width of [1440, 390]) {
-      for (const [name, flow] of flows) {
-        if (only.size && !only.has(name)) continue;
-        try {
-          await flow(width);
-        } catch (error) {
-          error.message = name + ' at ' + width + ' pixels: ' + error.message;
-          throw error;
-        }
-      }
-    }
+    const selected = [1440, 390].flatMap(width => flows
+      .filter(([name]) => !only.size || only.has(name))
+      .map(([name, flow]) => ({name: name + ' at ' + width + ' pixels', run: () => flow(width)})));
+    await t.runFlows(selected);
   }
 };
