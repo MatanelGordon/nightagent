@@ -29,12 +29,12 @@
   <span class="st"><i class={`dot ${checking ? 'bg-faint' : status.tone}`}></i>{checking ? 'Checking…' : status.label}</span>
   {#if editable}<button type="button" class="btn" aria-expanded={open} aria-label={`${open ? 'Done with' : 'Change'} ${folder.name}`} on:click={ontoggle}>{open ? 'Done' : 'Change'}</button>{/if}
 </div>
-<p class="break-all text-[13px]"><span class="font-mono">{report.path || 'No folder'}</span>{#if detail}<span class="text-faint"> · {detail}</span>{/if}</p>
-<p class="mt-1.5 text-[13px] text-muted">{folder.job}{#if folder.example}{' '}Example: <span class="break-all font-mono text-[12.5px] text-fg">{folder.example}</span>{/if}</p>
+<p class="text-[13px] [overflow-wrap:anywhere]"><span class="font-mono">{report.path || 'No folder'}</span>{#if detail}{' '}<span class="text-faint">· {detail}</span>{/if}</p>
+<p class="mt-1.5 text-[13px] text-muted">{folder.job}{#if folder.example}{' '}Example: <span class="inline-block max-w-full break-words font-mono text-[12.5px] text-fg">{folder.example}</span>{/if}</p>
 {#if folder.who}<p class="help mt-1">{folder.who} {folder.does}</p>{/if}
 {#if fixed}<p class="help mt-1">{fixed}</p>{/if}
 {#if report.environment}<p class="help mt-1">Set by <span class="font-mono">{report.environment}</span>. Change it where NightAgent’s environment is set.</p>{/if}
-{#if report.in_use && value === saved}<p class="mt-1 break-words text-[12px] text-warn">Until the restart, NightAgent uses <span class="break-all font-mono">{report.in_use}</span>.</p>{/if}
+{#if report.in_use && value === saved}<p class="mt-1 break-words text-[12px] text-warn">Until the restart, NightAgent uses <span class="font-mono [overflow-wrap:anywhere]">{report.in_use}</span>.</p>{/if}
 {#if open && editable}<FolderEditor {folder} {value} {saved} {data} {onlyInside} path={report.path} {onvalue} {onbrowse} />{/if}
 {#each report.issues as issue}<p class={`mt-2 break-words text-[12px] ${issue.level === 'error' ? 'text-bad' : 'text-warn'}`}>{issue.text}</p>{/each}
 {#if problem}<p class="mt-2 break-words text-[12px] text-bad" role="alert">{problem}</p>{/if}

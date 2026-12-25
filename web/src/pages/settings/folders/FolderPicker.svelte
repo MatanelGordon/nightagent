@@ -73,6 +73,6 @@
     {:else if loading}<p class="py-10 text-center text-muted" role="status">Loading folders…</p>{/if}
     {#if error}<p class="mt-2 text-[12px] text-bad" role="alert">{error}</p>{/if}
     <div class="mt-4 flex flex-wrap items-center gap-2"><button type="button" class="btn" disabled={!view?.writable || naming} on:click={startNaming}><Icon name="plus" />New folder</button><span class="flex-1"></span><button type="button" class="btn-quiet" on:click={onclose}>Cancel</button><button type="button" class="btn-primary" disabled={!view || loading} on:click={() => view && onuse(view.path, view.places[0]?.path ?? '')}>Use this folder</button></div>
-    {#if view}<p class="mt-2 break-all text-right font-mono text-[12px] text-faint">{view.path}{#if !view.writable}<span class="font-sans text-warn"> · NightAgent cannot write here</span>{/if}</p>{/if}
+    {#if view}<p class="mt-2 break-all text-right font-mono text-[12px] text-faint">{view.path}{#if !view.writable}{' '}<span class="font-sans text-warn">· NightAgent cannot write here</span>{/if}</p>{/if}
   </div>
 </div>

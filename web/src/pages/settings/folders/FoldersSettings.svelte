@@ -26,6 +26,7 @@
   let picking: FolderText | null = null;
   let problems: Partial<Record<FolderKey, string>> = {};
   let checked = '';
+  let baseFor = ''; // the saved values that base describes
   let asked = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let alive = true;
@@ -43,7 +44,9 @@
   $: savedData = base?.folders.find((report) => report.key === 'share')?.path ?? '';
   $: shown = (from: SettingsValues, key: FolderKey, path: string) => key === 'share' && !folderValue(from, key).startsWith('/') ? path : folderValue(from, key);
   $: container = view?.container ?? null;
-  $: fixedData = container ? (container.runtime === 'Docker' ? 'A Docker volume. Change it in docker-compose.yml, not here.' : 'A volume of the container. Change it where the container is described.') : '';
+  // A Data folder that is not on a volume can still be put on one of them.
+  $: onVolume = !!container && reports.get('share')?.state !== 'off_volume';
+  $: fixedData = container && onVolume ? (container.runtime === 'Docker' ? 'A Docker volume. Change it in docker-compose.yml, not here.' : 'A volume of the container. Change it where the container is described.') : '';
   $: onlyInside = container?.volumes.length === 1 ? 'This container has one volume, so a folder anywhere else would be lost with the container.' : '';
   $: snapshot = String(values.folders?.snapshot ?? 'move');
   $: byName = values.folders?.schedule_by_name !== false;
@@ -63,14 +66,17 @@
   }
   async function check(next: string) {
     const turn = ++asked;
-    const [draft] = JSON.parse(next) as [Record<string, string>];
+    const [draft, savedValues] = JSON.parse(next) as [Record<string, string>, string[]];
     try {
-      const found = Object.keys(draft).length
-        ? await requestJSON<FoldersView>('folders/check', { method: 'POST', body: { folders: draft } })
-        : await requestJSON<FoldersView>('folders');
+      if (!base || baseFor !== savedValues.join('\n')) {
+        const found = await requestJSON<FoldersView>('folders');
+        if (!alive || turn !== asked) return;
+        base = found;
+        baseFor = savedValues.join('\n');
+      }
+      const found = Object.keys(draft).length ? await requestJSON<FoldersView>('folders/check', { method: 'POST', body: { folders: draft } }) : base;
       if (!alive || turn !== asked) return;
       view = found;
-      if (!Object.keys(draft).length) base = found;
       checked = next;
       error = '';
     } catch (reason) { if (alive && turn === asked) { error = text(reason); checked = next; } }
@@ -83,6 +89,7 @@
     problems = { ...problems, [key]: '' };
     try { await requestJSON('fs/dirs', { method: 'POST', body: { path } }); }
     catch (reason) { if (alive) problems = { ...problems, [key]: text(reason) }; }
+    baseFor = '';
     if (alive) await check(wanted);
   }
   function set(key: FolderKey, value: string) {
@@ -111,7 +118,7 @@
   <p class="mt-1 text-[13px] text-muted">NightAgent runs as <span class="font-mono text-fg">{view.account}</span>, so that account needs access to every folder.</p>
   {#if error}<p class="mt-3 text-[12px] text-bad" role="alert">{error}</p>{/if}
   <div class="mt-5 space-y-3">
-    {#if container}<ContainerNote {container} {data} />{/if}
+    {#if container}<ContainerNote {container} {data} {onVolume} />{/if}
     <section class="panel px-4 py-3 outline-none" aria-labelledby="folder-name-share" data-key="folders.share" tabindex="-1" on:focus={focusField}>{@render row(dataFolder, reports.get('share')!)}</section>
     <ul class="panel divide-y divide-line/60" aria-label="Folders">{#each folders as folder (folder.key)}<li class="px-4 py-3 outline-none" data-key={`folders.${folder.key}`} aria-labelledby={`folder-name-${folder.key}`} tabindex="-1" on:focus={focusField}>{@render row(folder, reports.get(folder.key)!)}</li>{/each}</ul>
   </div>
@@ -120,7 +127,7 @@
   <p class="mt-0.5 text-[13px] text-muted">What happens to an inbox file that the run takes.</p>
   {#if !byName}<p class="mt-2 rounded-panel border border-info/30 bg-info/10 px-3 py-2 text-[12px] text-muted">Has no effect now: a run takes inbox files by itself only while “Schedule new inbox files by their names” is on. A file you schedule on the Prompts page stays in the inbox.</p>{/if}
   <div class="mt-2 space-y-2" role="radiogroup" aria-labelledby="folders-start" data-key="folders.snapshot" tabindex="-1">
-    <label class="flex items-start gap-2.5"><input class="mt-0.5" type="radio" name="folders-snapshot" value="move" checked={snapshot === 'move'} disabled={!!environment['folders.snapshot']} on:change={() => onvalue('folders.snapshot', 'move')}><span><span class="font-medium">Move it to History</span><span class="text-[12px] text-ok"> · recommended</span><span class="mt-0.5 block text-[13px] text-muted">The file leaves the inbox, so the prompt runs once. You can put it back from History.</span></span></label>
+    <label class="flex items-start gap-2.5"><input class="mt-0.5" type="radio" name="folders-snapshot" value="move" checked={snapshot === 'move'} disabled={!!environment['folders.snapshot']} on:change={() => onvalue('folders.snapshot', 'move')}><span><span class="font-medium">Move it to History</span>{' '}<span class="text-[12px] text-ok">· recommended</span><span class="mt-0.5 block text-[13px] text-muted">The file leaves the inbox, so the prompt runs once. You can put it back from History.</span></span></label>
     <label class="flex items-start gap-2.5"><input class="mt-0.5" type="radio" name="folders-snapshot" value="keep" checked={snapshot !== 'move'} disabled={!!environment['folders.snapshot']} on:change={() => onvalue('folders.snapshot', saved.folders?.snapshot === 'copy' ? 'copy' : 'keep')}><span><span class="font-medium">Leave it in the inbox</span><span class="mt-0.5 block text-[13px] text-muted">The file stays, so the same prompt runs again at every start until you delete it. History still gets a copy.</span></span></label>
     {#if environment['folders.snapshot']}<p class="help">Set by <span class="font-mono">{environment['folders.snapshot']}</span>. Change it where NightAgent’s environment is set.</p>{/if}
     {#if refused?.key === ('snapshot' as FolderKey)}<p class="text-[12px] text-bad" role="alert">{refused.text}</p>{/if}

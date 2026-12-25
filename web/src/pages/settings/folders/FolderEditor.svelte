@@ -43,7 +43,7 @@
 </script>
 
 <div class="mt-3 rounded-ctl border border-line-strong bg-ink-850 p-3">
-  {#if folder.key !== 'share'}<Segmented label={`Where ${folder.name} is`} value={mode} {options} onchange={choose} />{#if onlyInside}<p class="help mt-2">{onlyInside}</p>{/if}{/if}
+  {#if folder.key !== 'share'}<div class="[&_.seg-item]:whitespace-nowrap [&_.seg]:flex-wrap"><Segmented label={`Where ${folder.name} is`} value={mode} {options} onchange={choose} /></div>{#if onlyInside}<p class="help mt-2">{onlyInside}</p>{/if}{/if}
   {#if mode !== 'off'}
     <label class="label mt-3 block" for={`folder-${folder.key}`}>{mode === 'in' ? 'Folder name' : 'Full path'}</label>
     <div class="mt-1 flex items-center gap-2">

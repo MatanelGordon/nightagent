@@ -183,6 +183,18 @@ describe('Settings › Folders & history', () => {
     expect(row('inbox')).toHaveTextContent('This container has one volume');
   });
 
+  it('in a container lets a Data folder that would be lost move to a volume', async () => {
+    service({
+      extra: { share: { state: 'off_volume', issues: [{ level: 'error', text: 'It is not on a volume.' }] } },
+      view: (view) => ({ ...view, container: { runtime: 'Docker', volumes: [{ path: '/data', name: 'data' }] } })
+    });
+    await openFolders();
+    expect(row('share')).toHaveTextContent('Outside the volume');
+    expect(row('share')).not.toHaveTextContent('Change it in docker-compose.yml');
+    expect(within(row('share')).getByRole('button', { name: 'Change Data folder' })).toBeInTheDocument();
+    expect(screen.getByText(/^To keep the Data folder on the host, add a volume/)).toBeInTheDocument();
+  });
+
   it('locks what the environment sets', async () => {
     service({ environment: { 'folders.results': 'NIGHTAGENT_FOLDERS_RESULTS', 'history.keep_days': 'NIGHTAGENT_HISTORY_KEEP_DAYS' }, extra: { results: { environment: 'NIGHTAGENT_FOLDERS_RESULTS' } } });
     await openFolders();

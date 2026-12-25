@@ -25,7 +25,7 @@ async function settingsPage(t, width) {
   };
   const field = key => page.locator('[data-key="' + key + '"]');
   const save = async () => {
-    await page.getByRole('region', {name:'Unsaved changes'}).getByRole('button', {name:'Save'}).click();
+    await page.getByRole('region', {name:'Unsaved changes'}).getByRole('button', {name:'Save', exact:true}).click();
     await page.getByText('Settings saved.', {exact:true}).waitFor();
   };
   return {page, section, opened, field, save};
@@ -89,7 +89,7 @@ async function saves(t, width) {
   await section('Logs').click();
   await field('logs.file_mb').fill('0');
   await section('Server').click();
-  await page.getByRole('region', {name:'Unsaved changes'}).getByRole('button', {name:'Save'}).click();
+  await page.getByRole('region', {name:'Unsaved changes'}).getByRole('button', {name:'Save', exact:true}).click();
   await page.getByRole('alert').getByText(/^logs\.file_mb must be/).waitFor();
   await opened('Logs');
   assert.ok(await field('logs.file_mb').evaluate(element => element === document.activeElement), 'the refused file size is not in focus');
@@ -120,7 +120,7 @@ async function keyboard(t, width) {
   assert.ok(await field('logs.level').evaluate(element => element === document.activeElement), 'the keyboard does not reach the level');
   await field('logs.level').fill('warn');
   for (let i = 0; i < 40 && !await page.getByRole('button', {name:'Save', exact:true}).isVisible(); i++) await page.keyboard.press('Tab');
-  await page.getByRole('region', {name:'Unsaved changes'}).getByRole('button', {name:'Save'}).press('Enter');
+  await page.getByRole('region', {name:'Unsaved changes'}).getByRole('button', {name:'Save', exact:true}).press('Enter');
   await page.getByText('Settings saved.', {exact:true}).waitFor();
   assert.equal((await values(t)).logs.level, 'warn');
   await page.context().close();

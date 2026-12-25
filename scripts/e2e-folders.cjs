@@ -184,7 +184,9 @@ async function main() {
     await openFolders();
     await page.getByText('NightAgent runs in Docker.', {exact: true}).waitFor();
     await row('share').getByText('Outside the volume', {exact: true}).waitFor();
-    assert.equal(await row('share').getByRole('button', {name: /^Change/}).count(), 0);
+    await row('share')
+      .getByText(/is not on a volume of the container/)
+      .waitFor();
     await page.getByText('Where the files are on the Docker host', {exact: true}).click();
     await page.getByText(/docker compose up -d/).waitFor();
     await shot('container');

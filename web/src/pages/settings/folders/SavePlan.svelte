@@ -15,7 +15,7 @@
 <section class="panel mt-3 px-4 py-1" aria-labelledby="folders-plan">
   <ul class="divide-y divide-line/60">
     {#each own as change (change.key)}<li class="py-3"><p class="font-semibold">{nameOf(change.key)}</p>
-      <p class="mt-1 break-all font-mono text-[12.5px]"><span class="text-faint">{change.from || 'No folder'}</span><br><span aria-hidden="true">→</span><span class="sr-only">to</span>{' '}{change.to || 'No folder'}</p>
+      <p class="mt-1 font-mono text-[12.5px] [overflow-wrap:anywhere]"><span class="text-faint">{change.from || 'No folder'}</span><br><span aria-hidden="true">→</span><span class="sr-only">to</span>{' '}{change.to || 'No folder'}</p>
       {#each changeNotes(change) as note}<p class="help mt-1">{note}</p>{/each}</li>{/each}
     {#if along.length}<li class="py-3"><p class="font-semibold">The folders inside it</p><p class="help mt-1">{along.map((change) => nameOf(change.key)).join(', ')} {along.length === 1 ? 'is' : 'are'} then in the new Data folder.{made ? ` Save creates ${made === 1 ? 'the one that is' : `the ${made} that are`} missing.` : ''}</p></li>{/if}
   </ul>
