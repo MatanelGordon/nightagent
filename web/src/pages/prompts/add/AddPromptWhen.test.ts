@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../../lib/notices';
-import { noNextRun } from '../../../lib/runs/nightly';
+import { noNextRun, type NextRun } from '../../../lib/runs/nightly';
 import AddPrompt from './AddPrompt.svelte';
 import { api, empty, history, historyThree, json, lab, nextNight, noDays, props, sent, share, waiting } from './test-fixtures';
 
@@ -11,6 +11,7 @@ const radio = (name: 'Run now' | 'Add to the next scheduled run' | 'Keep it as a
 const button = (name: string) => screen.getByRole('button', { name });
 const markdown = (name: string) => new File(['# Plan'], name, { type: 'text/markdown' });
 const nextFile = { source: 'inbox', name: 'next.md' };
+const fault: NextRun = { ...noDays, nightly: { ok: false, code: 'fault' } };
 
 // answer replaces the service's answers for one method and address.
 function answer(method: string, path: string, reply: (init?: RequestInit) => Response) {
@@ -55,16 +56,20 @@ describe('Add a prompt without a next run', () => {
   it('withdraws Run now during a state fault and explains the restart', async () => {
     const view = render(AddPrompt, { props: props({ params: nextFile }) });
     await userEvent.setup().click(radio('Run now'));
-    await view.rerender(props({ params: nextFile, next: { ...noDays, nightly: { ok: false, code: 'fault' } } }));
+    await view.rerender(props({ params: nextFile, next: fault }));
     expect(radio('Run now')).toBeDisabled();
     expect(radio('Run now')).toHaveAccessibleDescription(/Restart it/);
     expect(button('Choose when it runs')).toBeDisabled();
   });
 
-  it.each(['check', 'save'])('offers the other choices when the server refuses the %s with no_run', async (step) => {
-    const user = userEvent.setup();
+  function refuseSchedule(step: string) {
     answer('POST', '/api/queue', (init) => step === 'save' && JSON.parse(String(init?.body)).dry_run
       ? json({}) : json({ error: 'raw refusal', code: 'no_run' }, 409));
+  }
+
+  it.each(['check', 'save'])('offers the other choices when the server refuses the %s with no_run', async (step) => {
+    const user = userEvent.setup();
+    refuseSchedule(step);
     render(AddPrompt, { props: props({ queue: empty }) });
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), markdown('plan.md'));
     if (step === 'save') {
@@ -76,6 +81,21 @@ describe('Add a prompt without a next run', () => {
     expect(button('Choose when it runs')).toBeDisabled();
     await user.click(radio('Keep it as a draft'));
     expect(button('Keep as a draft')).toBeEnabled();
+  });
+
+  it('explains the restart when a state fault stops the save after the last check', async () => {
+    const user = userEvent.setup();
+    const onrefresh = vi.fn(async () => fault).mockResolvedValueOnce(nextNight);
+    refuseSchedule('save');
+    render(AddPrompt, { props: props({ queue: empty, params: nextFile, onrefresh }) });
+    await waitFor(() => expect(button('Schedule')).toBeEnabled());
+    await user.click(button('Schedule'));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/Nothing was scheduled.*Restart it/);
+    expect(alert).not.toHaveTextContent(/Run now/);
+    expect(radio('Run now')).toBeDisabled();
+    expect(radio('Add to the next scheduled run')).toHaveAccessibleDescription(/Restart it/);
+    expect(onrefresh).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the submitted file while the schedule is being checked', async () => {
@@ -106,20 +126,28 @@ describe('Add a prompt without a next run', () => {
 
   it.each([
     ['does not report a draft if a copy was queued since the file was picked',
-      () => json({ ...waiting, items: [{ ...waiting.items[0], queued: true }] }), /already queued/],
-    ['does not claim a draft when the final listing fails', () => json({ error: 'raw error' }, 500), /Check Waiting/]
-  ] as const)('%s', async (_label, reply, reason) => {
+      json({ ...waiting, items: [{ ...waiting.items[0], queued: true }] }), /already queued/],
+    ['does not claim a draft and offers Try again when the final listing fails', json({ error: 'raw error' }, 500), /Check Waiting/]
+  ] as const)('%s', async (_label, result, reason) => {
     const user = userEvent.setup();
     const ondone = vi.fn();
     render(AddPrompt, { props: props({ params: nextFile, ondone }) });
     await waitFor(() => expect(radio('Keep it as a draft')).toBeEnabled());
     await user.click(radio('Keep it as a draft'));
-    answer('GET', '/api/queue/waiting', reply);
+    answer('GET', '/api/queue/waiting', () => result);
     await user.click(button('Keep as a draft'));
     await waitFor(() => expect(radio('Keep it as a draft')).toHaveAccessibleDescription(reason));
     expect(radio('Keep it as a draft')).toBeDisabled();
     expect(ondone).not.toHaveBeenCalled();
     expect(get(notices)).toEqual([]);
+    if (!result.ok) {
+      expect(screen.getByRole('alert')).toHaveTextContent('The Inbox could not be read.');
+      expect(screen.getByRole('option', { name: /next.md/ })).toBeVisible();
+      answer('GET', '/api/queue/waiting', () => json(waiting));
+      await user.click(button('Try again'));
+      await waitFor(() => expect(button('Keep as a draft')).toBeEnabled());
+      expect(screen.queryByRole('alert')).toBeNull();
+    }
   });
 
   it('waits for the listing before offering to keep a draft', async () => {

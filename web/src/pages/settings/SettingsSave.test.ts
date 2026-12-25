@@ -142,6 +142,23 @@ describe('Settings saved in two tabs', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
+  it('keeps an edit restored during a retry that omitted it', async () => {
+    const { state, elsewhere, puts } = service();
+    render(SettingsPage);
+    await type('Start', '21:00');
+    await type('Stop after', '04:00');
+    const start = await field('Start');
+    elsewhere({ budget: { max_retries: 4 } });
+    state.beforePut = () => { void fireEvent.input(start, { target: { value: puts().length === 1 ? '20:00' : '21:00' } }); };
+    await save();
+    await saved();
+    expect(puts()[1].body).toEqual({ schedule: { stop_after: '04:00' } });
+    expect(start).toHaveValue('21:00');
+    expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('1 change');
+    await save();
+    await waitFor(() => expect(puts()[2].body).toEqual({ schedule: { start: '21:00' } }));
+  });
+
   it('does not ask when the other tab saved the same value', async () => {
     const { elsewhere, puts } = service();
     render(SettingsPage);
