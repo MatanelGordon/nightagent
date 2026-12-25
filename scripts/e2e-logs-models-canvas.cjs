@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const {modelList, openModelSettings} = require('./e2e-models-support.cjs');
 
 async function drag(page, from, to) {
+  await Promise.all([from.waitFor(), to.waitFor()]);
   const start = await from.boundingBox();
   const end = await to.boundingBox();
   assert.ok(start && end, 'a model connection handle is not visible');
@@ -108,6 +109,8 @@ module.exports = {
       });
     assert.ok(hit.width >= 32 && hit.height >= 32, 'a connection target is smaller than 32px');
     await page.setViewportSize({width: 1440, height: 1000});
+    // The canvas is built again for the new size, and its handles with it.
+    await page.locator('[data-model-canvas].wide-canvas').waitFor();
 
     await drag(page, local, report);
     const reportEdge = await arrow(page, 'Report generation', 'Local model');
