@@ -132,7 +132,7 @@ models: []
 #     temperature: 0.2
 #     request_timeout: 2m
 #     chars_per_token: 3
-#     uses: [report, logs, settings]
+#     uses: [report, logs, settings, mcp]
 
 logs:
   # NightAgent's own records, as JSON lines in folders.logs. None of these needs a restart.
@@ -162,6 +162,26 @@ assistant:
   template: templates/settings_assistant.txt
   # Your own instructions, written on the Settings assistant tab. When set, they replace the file.
   # prompt: ''
+
+mcp:
+  # Let AI sessions such as Claude Code connect at /mcp. See docs/MCP.md. Needs a token below.
+  enabled: false
+  # SHA-256 of each access token. Settings › Connect an AI makes the tokens and fills these in.
+  read_token_sha256: ''
+  write_token_sha256: ''
+  # Offer night_ask, which answers plain words with the model that has the use mcp (MCP assistant).
+  assistant: true
+  # Let hooks run commands as the service account. Only here or in the environment, never from the page.
+  hook_commands: false
+  # Call an address or run a command when something happened. They work without enabled, too.
+  hooks: []
+  # hooks:
+  #   - id: tell-me
+  #     events: [step_failed, run_finished]
+  #     command: [/usr/local/bin/notify, '{message}']
+  #   - id: chat
+  #     events: [run_finished]
+  #     url: https://chat.example.com/hooks/night
 
 history:
   # The exact copy of every prompt a run took stays in folders.archive, so it can run again.

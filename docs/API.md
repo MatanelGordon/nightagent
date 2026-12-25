@@ -32,6 +32,9 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | POST /api/sources/{id}/prompts/reorder | Send two names as for `/api/prompts/reorder`. Only folder sources support reordering. Answers 409 `prompt_held` while a start or another NightAgent has one of the prompts, `prompt_changed` when one was replaced meanwhile, and `name_taken` when a new name is in use. |
 | GET /api/settings/assist | Whether the Settings assistant can be used, and the instructions that ship with NightAgent. `{ready, code?, reason?, model?, host?, default_prompt, request_chars, prompt_chars, reply, timeout?}`. |
 | POST /api/settings/assist | Turns a sentence into proposed values for the Settings form, see [Settings assistant](#settings-assistant). It saves nothing. |
+| GET /api/connect | What Settings › Connect an AI shows, see [Connect an AI](#connect-an-ai). |
+| POST /api/connect/{token\|revoke\|hook} | Makes or takes back an access token, or tests a hook. |
+| POST /mcp | The MCP endpoint, with its own access tokens instead of HTTP Basic Auth. See [Connect an AI session](MCP.md). |
 | GET /api/models | Returns model kinds, uses, effective items, environment locks, `saved_in`, and an `ETag`. Tokens are masked. |
 | POST /api/models | Adds a model. Send its successful `test_id` and the current models `ETag` in `If-Match`. |
 | PUT /api/models/{id} | Replaces a model. Its ID and kind cannot change. A changed URL, model ID or token needs a matching `test_id`. |
@@ -183,7 +186,7 @@ Errors are `{"error":"…","code":"…"}`. The log records `settings.assist_aske
 
 ## Models
 
-`GET /api/models` returns an `ETag` header and the same quoted value in `etag`, plus `saved_in`, `kinds`, `uses` and `items`. The kinds registry currently has `openai`, labeled **OpenAI-compatible endpoint**. Uses are `report`, labeled **Report generation**, `logs`, labeled **Logs inquiry**, and `settings`, labeled **Settings assistant**.
+`GET /api/models` returns an `ETag` header and the same quoted value in `etag`, plus `saved_in`, `kinds`, `uses` and `items`. The kinds registry currently has `openai`, labeled **OpenAI-compatible endpoint**. Uses are `report`, labeled **Report generation**, `logs`, labeled **Logs inquiry**, `settings`, labeled **Settings assistant**, and `mcp`, labeled **MCP assistant**.
 
 A model item has this shape:
 
@@ -216,6 +219,16 @@ Giving a use to a model removes it from its previous model. A successful POST or
 `POST /api/models/test` accepts the create or replace body without `If-Match`. It returns HTTP 200 with `ok`, a plain `message`, `latency_ms`, and `test_id` only on success. A pass lasts 10 minutes, can be used once, is lost at restart, and matches the effective ID, kind, URL, model ID and token. A new model or changed connection answers 409 `model_test_required` without it. A masked saved token cannot be sent to a changed URL; an environment token can go only to a URL that is unchanged or environment-locked. Those cases answer 409 `credentials_required`.
 
 Deleting a model with locked environment fields answers 409 `locked_by_environment`. For `default`, the lock applies to its URL, model ID or token. Tokens are masked in every answer and in `settings.changed` records.
+
+## Connect an AI
+
+`GET /api/connect` returns `{enabled, path, login, tokens, environment, instructions, tools, events, hooks, hook_commands}` and either `assistant_model` or `assistant_problem`. `path` is that of the endpoint with the base path. `login` says whether the page asks for a password. `tokens` is `{"read":true,"write":false}`: which tokens exist, never the tokens. `environment` names the variable that holds a token. `tools` is what a session gets, each with `name`, `title`, `about`, `writes` and `hidden`. Each of `hooks` has its `id` and `last`, the outcome of its last delivery since the start: `{at,event,ok,test?,kind?,text,duration_ms}`.
+
+`POST /api/connect/token` with `{"scope":"read"}` or `{"scope":"write"}` makes a token, saves its SHA-256 and returns `{token,scope,tokens}`. This is the only answer that has the token. The earlier token of that scope ends at once. `POST /api/connect/revoke` with the same body takes the token back and returns `{scope,tokens}`. Both answer 409 `environment` when a variable holds the token.
+
+`POST /api/connect/hook` with `{"id":"chat"}` sends a saved hook a test event and returns `{outcome,output}`; `output` is the end of what a command printed.
+
+Change `mcp.enabled`, `mcp.assistant` and `mcp.hooks` with `PUT /api/settings`. It refuses `mcp.hook_commands`, the token values, and a new hook command unless `mcp.hook_commands` is on.
 
 ## Queue
 

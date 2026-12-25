@@ -226,6 +226,7 @@ async function main() {
       'History',
       'Sources',
       'Settings assistant',
+      'Connect an AI',
     ];
     const nav = page.getByRole('navigation', {name: 'Settings sections'});
     const section = (name) => nav.getByRole('tab', {name, exact: true});
@@ -236,6 +237,8 @@ async function main() {
     const shown = [];
     for (const name of sections.filter((name) => name !== 'Sources')) {
       await section(name).click();
+      if (name === 'Connect an AI')
+        await page.getByRole('list', {name: 'Access tokens', exact: true}).waitFor();
       shown.push(
         ...(await page
           .locator('[data-key]:visible')
