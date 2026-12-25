@@ -142,7 +142,7 @@ func sameValue(a, b any) bool {
 
 // secretSettings are the settings whose values are secrets: masked in the
 // browser, hidden in settings.changed.
-var secretSettings = [][2]string{{"report", "token"}, {"server", "password"}}
+var secretSettings = [][2]string{{"report", "token"}, {"server", "password"}, {"mcp", "read_token_sha256"}, {"mcp", "write_token_sha256"}}
 
 func isSecretSetting(section, key string) bool {
 	return slices.Contains(secretSettings, [2]string{section, key})

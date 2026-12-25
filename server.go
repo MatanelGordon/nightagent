@@ -107,6 +107,10 @@ func (e *engine) route(w *answerWriter, r *http.Request, base string) (quiet boo
 	e.mu.Lock()
 	s := e.s
 	e.mu.Unlock()
+	if r.URL.Path == base+"/mcp" { // It has tokens of its own instead of the login.
+		e.serveMCP(w, r, s)
+		return true
+	}
 	if !authorized(w, r, s) {
 		return false
 	}
