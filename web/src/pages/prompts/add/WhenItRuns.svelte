@@ -1,31 +1,38 @@
 <script lang="ts">
-  import { nightly } from '../../../lib/format';
+  import { hasNextRun, noRunReason, willRun, type NextRun } from '../../../lib/runs/nightly';
+  import { nothingRuns } from '../drafts';
   import type { RunChoice } from './form';
 
-  export let rerun = false;
-  export let value: RunChoice = 'schedule';
-  export let nextStart = '';
-  export let timezone = '';
+  export let value: RunChoice | '';
+  export let next: NextRun;
   export let activeRun = '';
-  export let statusRead = true;
-  export let waitExplanation = '';
-  export let onchange: (choice: RunChoice) => void = () => undefined;
+  // takenByName: a start takes the chosen file by its name, so it cannot be a draft.
+  export let takenByName = false;
+  // draftPlace says where a draft is kept, when that is not obvious.
+  export let draftPlace = '';
+  export let onchange: (choice: RunChoice) => void;
 
+  $: noRun = noRunReason(next);
   $: choices = [
     {
       value: 'immediate' as const,
-      label: 'Run immediately',
-      explanation: activeRun ? `Starts as soon as run ${activeRun} finishes.` : 'Starts now as its own run.'
+      label: 'Run now',
+      explanation: activeRun ? `Starts as soon as run ${activeRun} finishes.` : 'Starts now as its own run.',
+      disabled: false
     },
     {
       value: 'schedule' as const,
-      label: 'Next nightly run',
-      explanation: nextStart ? `Starts in the next nightly run, ${nightly(nextStart, { timeZone: timezone })}.` : ''
+      label: 'Add to the next scheduled run',
+      explanation: hasNextRun(next) ? `${willRun(next)}.` : noRun || 'The next run could not be read. NightAgent tries again in a few seconds.',
+      disabled: !hasNextRun(next)
     },
     {
-      value: 'wait' as const,
-      label: 'Keep it waiting',
-      explanation: waitExplanation || (rerun ? 'Puts the kept copy back as a waiting file.' : 'Stays as a waiting file until you schedule it.')
+      value: 'draft' as const,
+      label: 'Keep it as a draft',
+      explanation: !takenByName ? `${nothingRuns()} ${draftPlace}`
+        : noRun ? 'Files here run by their names. This one waits because no run is scheduled.'
+          : 'Files here run by their names, so the next run takes it anyway.',
+      disabled: takenByName
     }
   ];
 </script>
@@ -39,25 +46,23 @@
     <legend class="sr-only">When it runs</legend>
     {#each choices as choice}
       {@const id = `run-choice-${choice.value}`}
-      <div class="relative flex cursor-pointer items-start gap-3 px-4 py-3">
+      <div class="relative flex items-start gap-3 px-4 py-3">
         <input
           id={`${id}-input`}
-          class="field-radio relative z-10 mt-0.5"
+          class="field-radio relative z-10 mt-0.5 disabled:opacity-50"
           type="radio"
           name="run-choice"
           value={choice.value}
           checked={value === choice.value}
+          disabled={choice.disabled}
           aria-describedby={id}
           on:change={() => onchange(choice.value)}
         />
         <span class="min-w-0">
-          <label class="block cursor-pointer text-[13px] font-medium after:absolute after:inset-0" for={`${id}-input`}>{choice.label}</label>
+          <label class={`block text-[13px] font-medium after:absolute after:inset-0 ${choice.disabled ? 'cursor-not-allowed text-muted' : 'cursor-pointer'}`} for={`${id}-input`}>{choice.label}</label>
           <span id={id} class="mt-0.5 block text-[12px] text-muted">
-            {#if choice.value === 'schedule' && !statusRead}
-              The next nightly run could not be read.
-            {:else if choice.value === 'schedule' && !nextStart}
-              No nightly run scheduled. It waits in the queue until you press Run now. <a class="relative z-10 text-accent hover:underline" href="#settings">Set a schedule</a>
-            {:else}{choice.explanation}{/if}
+            {choice.explanation}
+            {#if choice.value === 'schedule' && choice.disabled}<a class="relative z-10 text-accent hover:underline" href="#settings">Open schedule</a>{/if}
           </span>
         </span>
       </div>

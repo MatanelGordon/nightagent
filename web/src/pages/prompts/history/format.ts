@@ -23,8 +23,7 @@ export function bytes(value: number) {
 export function origin(entry: HistoryEntry) {
   if (entry.rerun_of) return `Rerun of ${entry.rerun_of.run}/${entry.rerun_of.step}${entry.rerun_of.edited ? ' · edited' : ''}`;
   if (entry.schedule) return entry.schedule;
-  if (entry.trigger === 'manual') return 'Run now';
-  if (entry.trigger === 'immediate') return 'Run immediately';
+  if (entry.trigger === 'manual' || entry.trigger === 'immediate') return 'Run now';
   if (entry.trigger === 'recurring') return 'Recurring prompt';
   if (entry.trigger === 'rerun') return 'Run again';
   return 'Nightly';

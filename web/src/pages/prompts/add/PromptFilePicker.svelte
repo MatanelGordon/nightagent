@@ -10,6 +10,8 @@
   export let selectedSource = '';
   export let selectedFile = '';
   export let device: DeviceChoice | null = null;
+  // selectedItem tells the page what the lists say about the selected file.
+  export let selectedItem: WaitingItem | undefined = undefined;
   export let onwaiting: (item: WaitingItem, source: string) => void = () => undefined;
   export let onupload: (file?: File) => void = () => undefined;
   export let onclear: () => void = () => undefined;
@@ -30,6 +32,7 @@
   $: signature = JSON.stringify([...(inboxEnabled ? [''] : []), ...added.map((source) => storedSource(source.id))]);
   $: if (mounted && signature !== loadedSignature) loadAll(signature);
   $: inbox = inboxEnabled ? states['']?.waiting?.items ?? [] : [];
+  $: selectedItem = states[selectedSource]?.waiting?.items.find((item) => item.name === selectedFile);
   $: inboxGroups = inbox.length ? [groupFor(inboxSource, '', states[''] ?? blank())] : [];
   $: sharedGroups = filterGroups(added.map((source) => groupFor(source, storedSource(source.id), states[storedSource(source.id)] ?? blank())), query);
 

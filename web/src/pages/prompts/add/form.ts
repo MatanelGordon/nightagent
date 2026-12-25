@@ -1,10 +1,11 @@
 import { answerPlace, sourceLabel, type QueueAddInput, type WaitingItem } from '../../../lib/queue';
 import type { RunInput } from '../../../lib/runs';
+import { hasNextRun, type NextRun } from '../../../lib/runs/nightly';
 import type { Source } from '../../../lib/sources';
 
 export type PromptOrigin = 'waiting' | 'upload' | 'history' | 'history_steps' | '';
 export type StepSource = { id: string; detached: boolean };
-export type RunChoice = 'immediate' | 'schedule' | 'wait';
+export type RunChoice = 'immediate' | 'schedule' | 'draft';
 export type DeviceChoice = { name: string; bytes: number; title: string };
 export type PromptSourceGroup = {
   id: string; name: string; items: WaitingItem[]; listed: boolean;
@@ -12,6 +13,14 @@ export type PromptSourceGroup = {
 };
 
 export const fieldProblemCodes = new Set(['name_taken', 'invalid_name', 'name_required', 'invalid_prompt', 'invalid_files', 'too_large']);
+
+// The choice that counts: the person's own, or the next scheduled run before they chose. One that is not possible
+// counts as none, so that nothing is ever queued without a run or called a draft while a start takes it.
+export function runChoice(chosen: RunChoice | '', next: NextRun, takenByName: boolean): RunChoice | '' {
+  const choice = chosen || 'schedule';
+  const possible = choice === 'schedule' ? hasNextRun(next) : choice === 'immediate' || !takenByName;
+  return possible ? choice : '';
+}
 
 export function historyStepNames(value: string, serialized: boolean): string[] {
   if (!serialized) return value.split(',').filter(Boolean);
