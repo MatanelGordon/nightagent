@@ -16,7 +16,11 @@ const {
 const {homedir, tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
-const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
+const {
+  DOCUMENTATION_SCREENSHOT_STYLE,
+  capture,
+  checkCanvas,
+} = require('./e2e-screenshot-support.cjs');
 
 const root = path.resolve(__dirname, '..');
 const port = process.env.NIGHTAGENT_E2E_PORT || '18080';
@@ -74,6 +78,27 @@ async function healthy(child, endpoint, lastOutput) {
     await sleep(100);
   }
   throw new Error('Service unavailable at ' + endpoint + '\n' + lastOutput());
+}
+
+async function checkStep(page, runID) {
+  const size = page.viewportSize();
+  await page.setViewportSize({width: 1280, height: 900});
+  const header = page.locator('[data-route=step] > header');
+  const button = (name) => header.getByRole('button', {name, exact: true});
+  await button('Regenerate report').waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const retry = await button('Retry').boundingBox();
+  const report = await button('Regenerate report').boundingBox();
+  assert.equal(retry.y, report.y, 'Retry and Regenerate report have different tops');
+  for (const name of ['Retry', 'Rerun chain from here']) {
+    const action = button(name);
+    const hint = action.locator('..').getByText('Runs now, in this run', {exact: true});
+    assert.equal((await action.boundingBox()).x, (await hint.boundingBox()).x, name + ' hint');
+  }
+  const run = header.getByRole('link', {name: runID, exact: true});
+  assert.equal(await run.evaluate((link) => link.getClientRects().length), 1, 'run name wraps');
+  await capture(page, 'step-1280');
+  await page.setViewportSize(size);
 }
 
 async function main() {
@@ -309,6 +334,7 @@ const path = require('node:path');
     assert.equal(await follow.getAttribute('aria-pressed'), 'false');
     await page.getByRole('button', {name: 'Resume following'}).waitFor();
     await shot('step-desktop');
+    await checkStep(page, runID);
     const stepRoute = new URL(page.url()).hash.slice(1);
     assert.equal(stepRoute.split('/')[1], runID);
 
@@ -347,6 +373,7 @@ const path = require('node:path');
     const runRoute = new URL(page.url()).hash.slice(1);
     const runCanvas = page.locator(`[aria-label="Run ${runID} flow canvas"] [data-flow-canvas]`);
     await runCanvas.waitFor();
+    await checkCanvas(page, runCanvas, 'run-1280');
     const runCanvasBox = await runCanvas.boundingBox();
     assert.ok(runCanvasBox, 'Run canvas has no layout box');
     assert.ok(

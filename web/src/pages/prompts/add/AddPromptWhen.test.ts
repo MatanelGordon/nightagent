@@ -175,26 +175,32 @@ describe('An edited kept prompt', () => {
   });
 
   it.each([
-    ['the source is gone', 'source_gone', async (user: ReturnType<typeof userEvent.setup>) => {
-      await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
-    }, { source: '' }],
-    ['the name is taken', 'name_taken', async (user: ReturnType<typeof userEvent.setup>) => {
-      const name = await screen.findByLabelText('Use another name');
-      await user.clear(name);
-      await user.type(name, 'other.md');
-      await user.click(button('Keep as a draft'));
-    }, { name: 'other.md' }]
-  ])('keeps the changed text for the next try when %s', async (_name, code, again, more) => {
+    ['the source is gone', ['source_gone'], [{ source: '' }]],
+    ['the name is taken', ['name_taken'], [{ name: 'other.md' }]],
+    ['the Inbox also needs another name', ['source_gone', 'name_taken'], [{ source: '' }, { source: '', name: 'other.md' }]]
+  ] as const)('keeps the changed text and destination when %s', async (_name, codes, retries) => {
     const user = userEvent.setup();
-    answer('POST', '/api/history/enqueue', () => items().length === 1 ? json({ error: 'Refused.', code }, 409)
-      : json({ items: [{ ...item, name: 'other.md', source: '', renamed: false, edited: true }], failed: null }));
+    answer('POST', '/api/history/enqueue', () => {
+      const code = codes[items().length - 1];
+      return code ? json({ error: 'Refused.', code }, 409)
+        : json({ items: [{ ...item, name: 'other.md', source: '', renamed: false, edited: true }], failed: null });
+    });
     render(AddPrompt, { props: props(edited) });
     await user.type(await screen.findByLabelText('Prompt text'), ' twice');
     await user.click(radio('Keep it as a draft'));
     await user.click(button('Keep as a draft'));
-    await again(user);
+    for (const code of codes) {
+      if (code === 'source_gone') {
+        await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
+      } else {
+        const name = await screen.findByLabelText('Use another name');
+        await user.clear(name);
+        await user.type(name, 'other.md');
+        await user.click(button('Keep as a draft'));
+      }
+    }
     const content = '# Check the budget twice';
-    await waitFor(() => expect(items()).toEqual([[{ ...item, content }], [{ ...item, content, ...more }]]));
+    expect(items()).toEqual([{}, ...retries].map((more) => [{ ...item, content, ...more }]));
   });
 });
 
