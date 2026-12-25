@@ -142,6 +142,4 @@ export function checkLabel(name: string): string {
   } as Record<string, string>)[name] ?? name.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
 }
 
-export function plural(count: number, singular: string, pluralWord = `${singular}s`): string {
-  return `${count} ${count === 1 ? singular : pluralWord}`;
-}
+export { plural } from '../../lib/format';

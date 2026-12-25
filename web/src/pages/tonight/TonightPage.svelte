@@ -8,6 +8,7 @@
   import { clock, duration, elapsed, instant, nightly } from '../../lib/format';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
+  import HintedAction from '../../lib/ui/HintedAction.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import {
@@ -136,7 +137,7 @@
     <div class="mt-6 grid min-w-0 gap-9 desk:grid-cols-[minmax(0,1fr)_340px] desk:grid-rows-[auto_auto_1fr] desk:gap-x-10">
       <section aria-labelledby="chains-heading" class="min-w-0 desk:col-span-2 desk:row-start-1">
         <div class="mb-2 flex flex-wrap items-baseline gap-x-3"><h2 id="chains-heading" class="text-[11px] font-semibold uppercase tracking-wider text-faint">Chains</h2><p class="text-[12px] text-faint">Steps run in order</p></div>
-        <ChainGraph label={`Tonight's run ${run.id}`} nodes={graph.nodes} edges={graph.edges} lanes={graph.lanes} wide />
+        <ChainGraph label={`Tonight's run ${run.id}`} nodes={graph.nodes} edges={graph.edges} lanes={graph.lanes} tall />
       </section>
 
       <section aria-labelledby="attention-heading" class="desk:col-start-2 desk:row-start-2">
@@ -147,7 +148,7 @@
               <li class="py-3">
                 <div class="flex items-center justify-between gap-3"><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="min-w-0 truncate font-mono text-fg hover:text-accent">{step.name}</a><Status state={stepState(step.status)} detail={['waiting_for_budget', 'retrying'].includes(step.status) && isTime(step.next) ? `retries in ${duration(new Date(step.next).valueOf() - Date.now())}` : ''} /></div>
                 <p class="mt-1 text-[12.5px] text-muted">{step.events.at(-1)?.note ?? 'Open the step to see what happened.'}</p>
-                <div class="mt-1 -ml-2.5 flex flex-wrap items-start"><a class="btn-quiet" href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>Log</a>{#if step.report === 'ready'}<a class="btn-quiet" href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>Report</a>{/if}{#if ['failed', 'skipped', 'not_started', 'canceled'].includes(step.status)}<div class="inline-flex flex-col items-start"><Button label="Retry" variant="quiet" disabled={busy === step.name} onclick={() => runAction(step.name, 'retry', () => controlStep(run!.id, step.name, 'retry', fetcher))}><Icon name="retry" /></Button><span class="px-2.5 text-[11px] text-faint">{inPlaceTiming}</span></div>{/if}</div>
+                <div class="mt-1 -ml-2.5 flex flex-wrap items-start"><a class="btn-quiet" href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>Log</a>{#if step.report === 'ready'}<a class="btn-quiet" href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>Report</a>{/if}{#if ['failed', 'skipped', 'not_started', 'canceled'].includes(step.status)}<HintedAction hint={inPlaceTiming}><Button label="Retry" variant="quiet" disabled={busy === step.name} onclick={() => runAction(step.name, 'retry', () => controlStep(run!.id, step.name, 'retry', fetcher))}><Icon name="retry" /></Button></HintedAction>{/if}</div>
               </li>
             {/each}
           </ul>
