@@ -557,7 +557,7 @@ describe('The queue with several sources', () => {
     expect(await row('Details 1c c.md')).toHaveTextContent('Uploaded');
     expect(await row('Details 1d d.md')).toHaveTextContent('gone (removed)');
     expect(await row('Details 1d d.md')).toHaveTextContent('Source removed: answer stays in NightAgent');
-    expect(screen.getByText(/The next start also takes the files in Lab by name \(2 waiting\)/)).toBeVisible();
+    expect(screen.getByText(/The next start also takes the files in Lab by name, after/)).toBeVisible();
   });
 });
 

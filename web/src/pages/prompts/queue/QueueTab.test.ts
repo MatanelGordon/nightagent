@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { instant } from '../../../lib/format';
 import type { QueueState } from '../../../lib/queue';
 import type { NextRun } from '../../../lib/runs/nightly';
+import { share, team } from '../../settings/source-test-data';
 import QueueTab from './QueueTab.svelte';
 
 const entry = {
@@ -66,6 +67,36 @@ describe('QueueTab', () => {
 
     await view.rerender({ queue: { ...empty, by_name: { source: '', waiting: 5, runs: 0 } } });
     expect(screen.queryByText(/^Starts/)).toBeNull();
+  });
+
+  it('leaves Run now for the whole queue to the banner while nothing will run the prompts', async () => {
+    const view = render(QueueTab, { props: { queue, next: noDays, start: { ok: true } } });
+    expect(screen.getAllByRole('button', { name: 'Run now' })).toEqual([within(card()).getByRole('button', { name: 'Run now' })]);
+    expect(screen.queryByText(/^Starts/)).toBeNull();
+
+    await view.rerender({ queue: { ...queue, chains: [], entries: [], by_name: { source: '', waiting: 1, runs: 1 } } });
+    expect(screen.getByRole('button', { name: 'Run now' })).toBeEnabled();
+    expect(screen.getByText('Starts 1 waiting file that runs by its name now.')).toBeVisible();
+  });
+
+  it('stacks the heading and Run now on a phone', () => {
+    render(QueueTab, { props: { queue } });
+    const top = screen.getByRole('heading', { name: 'Next run queue' }).parentElement!.parentElement!;
+    expect(top).toHaveClass('flex-col', 'tab:flex-row');
+    expect(screen.getByText('Starts every prompt below now.').parentElement).toHaveClass('tab:items-end');
+  });
+
+  it('says which sources a start takes by name only when a start comes, with the number only where it is known', async () => {
+    const sources = [{ ...share, schedule_by_name: true }, { ...team, schedule_by_name: true }];
+    const counted = { ...queue, by_name: { source: '', waiting: 5, runs: 2 } };
+    const view = render(QueueTab, { props: { queue: counted, sources, next: planned } });
+    expect(screen.getByText('The next start also takes the files in Inbox by name (2 so far), after these chains.')).toBeVisible();
+    expect(screen.getByText('The next start also takes the files in Team by name, after these chains.')).toBeVisible();
+
+    await view.rerender({ queue });
+    expect(screen.getByText('The next start also takes the files in Inbox by name, after these chains.')).toBeVisible();
+    await view.rerender({ queue: counted, next: noDays });
+    expect(screen.queryByText(/The next start also takes/)).toBeNull();
   });
 
   it('calls an empty queue empty, not unscheduled', () => {
