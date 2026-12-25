@@ -78,10 +78,10 @@ func TestS3EnqueueTwoInstances(t *testing.T) {
 				fake.before = func(method, key string) {
 					if method == http.MethodPut && key == inbox+at && !raced {
 						raced = true
-						won = winner.enqueuePrompt(ctx, "bucket", name, []byte("Winner"), winnerFiles)
+						won = winner.enqueuePrompt(ctx, "bucket", name, []byte("Winner"), winnerFiles, false)
 					}
 				}
-				err := loser.enqueuePrompt(ctx, "bucket", name, []byte("Loser"), localFiles(t, "a.txt", "loser a", "b.txt", "loser b"))
+				err := loser.enqueuePrompt(ctx, "bucket", name, []byte("Loser"), localFiles(t, "a.txt", "loser a", "b.txt", "loser b"), false)
 				if !raced {
 					t.Fatal("there was no race")
 				}
@@ -109,7 +109,7 @@ func TestS3EnqueueFailures(t *testing.T) {
 	enqueue := func(t *testing.T, fake *fakeS3) error {
 		s := quietSettings(t, nil)
 		e := withSources(t, s, nightS3(t, s, fake, "bucket"))
-		return e.enqueuePrompt(ctx, "bucket", "1a-new.md", []byte("New"), localFiles(t, "a.txt", "a", "b.txt", "b"))
+		return e.enqueuePrompt(ctx, "bucket", "1a-new.md", []byte("New"), localFiles(t, "a.txt", "a", "b.txt", "b"), false)
 	}
 	for _, key := range []string{a, b, prompt} {
 		t.Run("a lost answer for "+key, func(t *testing.T) {

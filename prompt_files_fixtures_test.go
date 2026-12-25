@@ -560,7 +560,7 @@ func TestPromptFilesEnqueue(t *testing.T) {
 			write(t, to, "Other")
 			return original(from, to)
 		}
-		err := e.enqueuePrompt(context.Background(), "", "1a-back.md", []byte("Back"), source)
+		err := e.enqueuePrompt(context.Background(), "", "1a-back.md", []byte("Back"), source, false)
 		if !errors.Is(err, fs.ErrExist) || exists(promptFilesPath(s, "1a-back.md")) {
 			t.Fatalf("failed link left the folder: %v", err)
 		}
@@ -580,7 +580,7 @@ func TestPromptFilesEnqueue(t *testing.T) {
 		e := idleEngine(t, s)
 		source := filepath.Join(t.TempDir(), "kept")
 		writeFilesTree(t, source, map[string][]byte{"data.txt": []byte("data")})
-		if err := e.enqueuePrompt(context.Background(), "", "1a-again.md", []byte("Again"), source); err != nil {
+		if err := e.enqueuePrompt(context.Background(), "", "1a-again.md", []byte("Again"), source, false); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := os.ReadFile(filepath.Join(promptFilesPath(s, "1a-again.md"), "data.txt")); err != nil || string(got) != "data" {
@@ -594,7 +594,7 @@ func TestPromptFilesEnqueue(t *testing.T) {
 		source := filepath.Join(t.TempDir(), "kept")
 		writeFilesTree(t, source, map[string][]byte{"data.txt": []byte("data")})
 		must(t, os.Mkdir(promptFilesPath(s, "1a-again.md"), 0750))
-		err := e.enqueuePrompt(context.Background(), "", "1a-again.md", []byte("Again"), source)
+		err := e.enqueuePrompt(context.Background(), "", "1a-again.md", []byte("Again"), source, false)
 		if !errors.Is(err, fs.ErrExist) || exists(filepath.Join(s.folder("inbox"), "1a-again.md")) {
 			t.Fatalf("taken folder: %v", err)
 		}
@@ -606,7 +606,7 @@ func TestPromptFilesEnqueue(t *testing.T) {
 		source := filepath.Join(t.TempDir(), "kept")
 		writeFilesTree(t, source, map[string][]byte{"data.txt": []byte("data")})
 		scheduleFile(t, s, "1a-again.md", "Existing")
-		err := e.enqueuePrompt(context.Background(), "", "1a-again.md", []byte("Again"), source)
+		err := e.enqueuePrompt(context.Background(), "", "1a-again.md", []byte("Again"), source, false)
 		if !errors.Is(err, fs.ErrExist) || exists(promptFilesPath(s, "1a-again.md")) {
 			t.Fatalf("taken prompt: %v, folder=%t", err, exists(promptFilesPath(s, "1a-again.md")))
 		}

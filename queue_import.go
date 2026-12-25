@@ -315,7 +315,7 @@ func (e *engine) queueImportAPI(w http.ResponseWriter, r *http.Request, _ string
 		views = append(views, view)
 	}
 	queueSetTag(w, q)
-	return map[string]any{"entries": views, "queue": queueView(s, q)}, 0, nil
+	return map[string]any{"entries": views, "queue": e.queueView(s, q)}, 0, nil
 }
 
 // queueFromNames is q with items added as by-name chains, or the error of the

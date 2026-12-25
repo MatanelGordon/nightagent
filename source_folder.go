@@ -176,6 +176,25 @@ func (f *folderSource) list(ctx context.Context) ([]sourceEntry, error) {
 	return items, nil
 }
 
+// names is a listing with nothing but the names and who is held. It looks at no
+// file and settles nothing. A folder that cannot be read has none.
+func (f *folderSource) names() []sourceEntry {
+	entries, err := readFolder(f.inbox)
+	if err != nil {
+		return nil
+	}
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	items := make([]sourceEntry, 0, len(entries))
+	for _, entry := range entries {
+		if safeName(entry.Name()) && entry.Type().IsRegular() {
+			_, held := f.held[entry.Name()]
+			items = append(items, sourceEntry{Name: entry.Name(), Held: held})
+		}
+	}
+	return items
+}
+
 func (f *folderSource) Read(ctx context.Context, entry sourceEntry) ([]byte, sourceEntry, error) {
 	var raw []byte
 	var current sourceEntry
@@ -312,6 +331,9 @@ func (f *folderSource) Put(ctx context.Context, name string, raw []byte, replace
 	return syncFolder(f.inbox)
 }
 
+// syncInboxFolder is replaced in tests to model a folder that cannot be synced.
+var syncInboxFolder = syncFolder
+
 // putPrompt commits a prompt and its files as one visible folder-source pair.
 // A hard link is the no-replace operation for the prompt name.
 func (f *folderSource) putPrompt(ctx context.Context, name string, raw []byte, files string) error {
@@ -368,7 +390,10 @@ func (f *folderSource) putPrompt(ctx context.Context, name string, raw []byte, f
 		}
 		return fmt.Errorf("%w; the inbox folder must support hard links, so that a prompt put back never replaces a file", err)
 	}
-	return syncFolder(f.inbox)
+	if err = syncInboxFolder(f.inbox); err != nil { // What failed must not wait for a start.
+		return errors.Join(err, f.removePromptAndFiles(context.WithoutCancel(ctx), name))
+	}
+	return nil
 }
 
 func (f *folderSource) Remove(ctx context.Context, name string) error {

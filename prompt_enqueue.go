@@ -29,18 +29,19 @@ var linkPrompt = os.Link
 // start. files is a local folder copied beside it, or empty. The caller must
 // NOT hold e.mu (binding decision X1). The bounded copy is staged first; the
 // folder rename and prompt link are committed while enqueueMu is held. It
-// never replaces a prompt or a files folder. Errors:
+// never replaces a prompt or a files folder. A draft needs a name that no start
+// takes; any other prompt needs one that its start takes. Errors:
 //   - errors.Is(err, fs.ErrExist) when the name is taken;
 //   - errors.Is(err, errPositionTaken) when another prompt has the same chain and number;
 //   - errors.Is(err, errSourceGone) for a source that is unknown, disabled or read-only;
-//   - errors.As(err, &wrongInput{}) for a name that is unsafe or does not match chains.pattern;
+//   - errors.As(err, &wrongInput{}) for a name that is unsafe or does not match chains.pattern, or of a draft that does;
 //   - errors.Is(err, errSourceUnavailable) when a remote source cannot be reached;
 //   - anything else is a storage failure.
 //
 // It returns once the file is durable. The content is not validated here; the
-// caller validates it first, and records prompt.enqueued or prompt.enqueue_failed.
+// caller validates it first, and records what came of it.
 // Source selection is copied under e.mu; no source I/O is done while it is held.
-func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw []byte, files string) error {
+func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw []byte, files string, draft bool) error {
 	if sourceID == "" {
 		sourceID = defaultSourceID
 	}
@@ -53,8 +54,11 @@ func (e *engine) enqueuePrompt(ctx context.Context, sourceID, name string, raw [
 	}
 	pattern := regexp.MustCompile(s.str("chains", "pattern"))
 	config := src.Config()
-	byName := config.ScheduleByName
+	byName := config.ScheduleByName && !draft
 	chain, order, err := inboxPosition(pattern, name, byName)
+	if err == nil && draft {
+		err = checkDraftName(pattern, config.ScheduleByName, name)
+	}
 	if err != nil {
 		return err
 	}
@@ -107,6 +111,11 @@ func sourceFree(src source, entries []sourceEntry, pattern *regexp.Regexp, name,
 		}
 	}
 	return nil
+}
+
+// waitingNameTaken tells a person that a waiting file has this name already.
+func waitingNameTaken(name string) string {
+	return "A waiting file named " + name + " already exists. Choose another name."
 }
 
 // newPromptPutter is a source that can put a new prompt with its files while
