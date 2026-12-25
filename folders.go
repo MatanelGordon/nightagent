@@ -158,7 +158,7 @@ func (f *folderFacts) read(path string, info fs.FileInfo) string {
 	if err != nil {
 		return folderDenied
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }()
 	names, err := dir.Readdirnames(folderCheckNames + 1)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return folderDenied

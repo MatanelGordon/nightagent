@@ -182,12 +182,12 @@ func browseFolders(ctx context.Context, s *settings, path string) (browseView, e
 	if err != nil {
 		return browseView{}, err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	dir, err := root.Open(rel)
 	if err != nil {
 		return browseView{}, browseError(err)
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }()
 	entries, err := dir.ReadDir(browseRead)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return browseView{}, browseError(err)
@@ -234,7 +234,7 @@ func createFolder(ctx context.Context, s *settings, path string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	if info, err := root.Lstat(rel); err == nil {
 		if info.IsDir() {
 			return "", newScheduleError(http.StatusConflict, "exists", "This folder is already there.")

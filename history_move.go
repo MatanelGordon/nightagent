@@ -186,7 +186,7 @@ func copyHistoryRun(from, to string) (copied int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { _ = os.RemoveAll(tmp) }()
 	ownFiles := func(rel string) int {
 		if strings.HasPrefix(rel, ".files"+string(filepath.Separator)) {
 			return 0
@@ -219,7 +219,7 @@ func copyHistoryFile(from, to, tmp string) (made bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	defer source.Close()
+	defer func() { _ = source.Close() }()
 	info, err := source.Stat()
 	if err != nil {
 		return false, err

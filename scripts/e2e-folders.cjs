@@ -6,7 +6,16 @@
 
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
-const {access, mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile} = require('node:fs/promises');
+const {
+  access,
+  mkdir,
+  mkdtemp,
+  readdir,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
@@ -167,7 +176,9 @@ async function main() {
     );
     await openFolders();
     await row('inbox').getByText(path.join(share, 'to do'), {exact: true}).waitFor();
-    await row('archive').getByText(path.join(share, 'past', 'prompts'), {exact: true}).waitFor();
+    await row('archive')
+      .getByText(path.join(share, 'past', 'prompts'), {exact: true})
+      .waitFor();
 
     await page.setViewportSize({width: 390, height: 844});
     await row('inbox').getByRole('button', {name: 'Change Inbox', exact: true}).click();
