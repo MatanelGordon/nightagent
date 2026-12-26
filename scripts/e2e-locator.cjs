@@ -38,4 +38,23 @@ async function until(label, ask, timeoutMs = DEFAULT_TIMEOUT_MS) {
   }
 }
 
-module.exports = {expectCount, until};
+// atRest looks again and again and answers what look() gave once two looks in a row agree and nothing is
+// missing from it (a null box in a list is a control that is not shown yet). Use it before a place on the
+// page is used: a flow canvas is built and fitted anew a moment after its window, view or list changes.
+async function atRest(label, look, timeoutMs) {
+  let last;
+  return until(
+    label + ' to be there and stand still',
+    async () => {
+      const now = await look();
+      const text = JSON.stringify(now);
+      const rests =
+        Boolean(now) && !(Array.isArray(now) && now.some((item) => !item)) && text === last;
+      last = text;
+      return rests && now;
+    },
+    timeoutMs,
+  );
+}
+
+module.exports = {expectCount, until, atRest};
