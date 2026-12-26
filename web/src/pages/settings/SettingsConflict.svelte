@@ -1,7 +1,7 @@
 <script lang="ts">
   import Dialog from '../../lib/ui/Dialog.svelte';
-  import { showValue } from './assistant';
-  import { rowsInForce } from './hours-windows';
+  import { rowText, rowsText } from '../../lib/runs/hours';
+  import { formatWindow, rowFromSimple, rowsInForce } from './hours-windows';
   import { labelFor, type SettingsValues } from './metadata';
   import { valueIn, type SettingChange } from './settings-save';
 
@@ -14,9 +14,12 @@
   export let onlatest: () => void;
   export let onmine: () => void;
 
-  // The working hours are one entry, said as the rows in force: the rows, or Simple as its one row.
+  // The working hours are one entry, said as the rows in force: the rows, or Simple as its one row. Without a
+  // weekday none is in force, and the times are said all the same, because they may be what differs.
+  const hoursText = (schedule: Record<string, unknown> = {}) => rowsText(rowsInForce(schedule))
+    || `No weekday, ${rowText(formatWindow(rowFromSimple(schedule))).trim()}`;
   const text = ({ keys: [key, ...more] }: SettingChange, values: SettingsValues) => {
-    if (more.length) return showValue('schedule.windows', rowsInForce(values.schedule));
+    if (more.length) return hoursText(values.schedule);
     const value = valueIn(values, key);
     return (Array.isArray(value) ? value.join(', ') : String(value ?? '')) || 'Empty';
   };

@@ -39,6 +39,7 @@ func defaults() config {
 		"history":   {"keep_days": 7},
 		"assistant": {"template": "templates/settings_assistant.txt", "prompt": ""},
 		"files":     {"max_mb": 64, "max_count": 1000},
+		"mcp":       {"enabled": false, "read_token_sha256": "", "write_token_sha256": "", "assistant": true, "hooks": []hookConfig{}, "hook_commands": false},
 	}
 }
 
@@ -194,6 +195,8 @@ func valueAs(old any, b []byte) (any, error) {
 		var x []int
 		err := yaml.Unmarshal(b, &x)
 		return x, err
+	case []hookConfig:
+		return hookList(b)
 	}
 	return nil, fmt.Errorf("unsupported type")
 }
@@ -419,6 +422,9 @@ func (s *settings) validate() error {
 		if limit.wrong {
 			return errors.New(limit.text)
 		}
+	}
+	if err = validateMCP(s); err != nil {
+		return err
 	}
 	if effort := s.str("report", "reasoning_effort"); !slices.Contains([]string{"", "none", "minimal", "low", "medium", "high", "xhigh"}, effort) {
 		return errors.New("report.reasoning_effort must be empty, none, minimal, low, medium, high or xhigh")

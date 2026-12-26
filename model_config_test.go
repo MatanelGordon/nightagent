@@ -33,7 +33,7 @@ func TestModelConfigCompatibility(t *testing.T) {
   chars_per_token: 2.5
 `)
 		must(t, err)
-		for _, use := range []string{"report", "logs", "settings"} {
+		for _, use := range []string{"report", "logs", "settings", "mcp"} {
 			model, ok := s.modelFor(use)
 			if !ok || model.ID != defaultModelID || model.Name != "Default model" || model.URL != "http://old-model.example/v1" || model.Model != "old-model" || model.Token != "old-model-token" || model.ContextWindow != 24000 || model.ReservedOutput != 3000 || model.ReasoningEffort != "low" || model.Temperature != 0.4 || model.RequestTimeout != 45*time.Second || model.CharsPerToken != 2.5 {
 				t.Fatalf("%s model = %+v, %t", use, model, ok)
@@ -88,7 +88,7 @@ func TestModelConfigCompatibility(t *testing.T) {
 	t.Run("explicit empty built in uses", func(t *testing.T) {
 		s, err := loadModelSettings(t, "report:\n  url: http://model.example\n  model: built-in\nmodels:\n  - id: default\n    uses: []\n")
 		must(t, err)
-		for _, use := range []string{"report", "logs", "settings"} {
+		for _, use := range []string{"report", "logs", "settings", "mcp"} {
 			if _, ok := s.modelFor(use); ok {
 				t.Errorf("%s was assigned", use)
 			}

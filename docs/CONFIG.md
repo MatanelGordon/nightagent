@@ -100,7 +100,7 @@ Settings tests a connection before it saves it. What you write into the file by 
 
 ## LLM models
 
-The optional top-level `models` list adds OpenAI-compatible endpoints. Manage them in **Settings › LLM models**, whose app address is `#settings/models`. Each model can be used for any combination of **Report generation**, **Logs inquiry** and **Settings assistant**, or for none. One use belongs to at most one model. Assigning it to another model moves only that use, names the model it moved from and leaves every other use where it was.
+The optional top-level `models` list adds OpenAI-compatible endpoints. Manage them in **Settings › LLM models**, whose app address is `#settings/models`. Each model can be used for any combination of **Report generation**, **Logs inquiry**, **Settings assistant** and **MCP assistant**, or for none. One use belongs to at most one model. Assigning it to another model moves only that use, names the model it moved from and leaves every other use where it was.
 
 Switch to **Canvas** to see models and their uses together. Drawing or removing an arrow saves that assignment at once.
 
@@ -118,7 +118,7 @@ models:
     temperature: 0.2
     request_timeout: 2m
     chars_per_token: 3
-    uses: [report, logs, settings]
+    uses: [report, logs, settings, mcp]
 ```
 
 IDs follow the same rule as source IDs: a lowercase letter, then lowercase letters, digits or hyphens, at most 32 bytes. `openai` is currently the only kind. It means **OpenAI-compatible endpoint** and accepts these fields:
@@ -135,7 +135,7 @@ IDs follow the same rule as source IDs: a lowercase letter, then lowercase lette
 | `temperature` | `0.2` | Sampling temperature from 0 through 2. |
 | `request_timeout` | `2m` | Positive limit for one HTTP request. |
 | `chars_per_token` | `3` | Estimate used when `/tokenize` is unavailable. |
-| `uses` | empty | Any of `report`, `logs` and `settings`. `settings` is the **Settings assistant**. |
+| `uses` | empty | Any of `report`, `logs`, `settings` and `mcp`. `settings` is the **Settings assistant**, `mcp` the [helper model of AI sessions](MCP.md#the-helper-model). |
 
 Override a field with `NIGHTAGENT_MODEL_<ID>_<FIELD>`, uppercasing the ID and changing its hyphens to underscores. For example, `NIGHTAGENT_MODEL_NIGHT_QWEN_TOKEN` sets the token above, and `NIGHTAGENT_MODEL_NIGHT_QWEN_USES='[report, logs]'` sets its uses. An override locks that field in Settings. It changes a model already in the file; it does not add one. `nightagent validate` refuses variables that match no configured model or field.
 
@@ -533,6 +533,12 @@ It may change `schedule.*`, `budget.*` apart from the patterns, `chains.max_para
 When a request gives different hours for different days, the assistant proposes only `schedule.windows`, with one row for each group of days that share their hours. "on sunday-thursday 18:30-07:30 but on friday-saturday 00:00-23:00" becomes the rows `Sun-Thu 18:30-07:30` and `Fri-Sat 00:00-23:00`. When a request gives the same hours for all its days and there are rows, it proposes `schedule.windows` as `[]` together with `schedule.days`, `schedule.start` and `schedule.stop_after`. While the rows stay, a proposal for one of those three is listed as refused, because the setting is not in use. A proposed row comes back in the exact form, and a wrong row is listed with its reason and not proposed. See [Different hours on different days](#different-hours-on-different-days).
 
 Saving from Settings writes the section `assistant`, which releases before the assistant refuse. Remove it before you go back to such a release.
+
+## Connect an AI
+
+The section `mcp` lets Claude Code and other MCP clients connect, and tells a command or an address of events. [Connect an AI session](MCP.md) explains it, with [all its settings](MCP.md#settings). Edit it under **Settings › Connect an AI**.
+
+Releases before it refuse the section `mcp`, which saving from Settings writes, and the use `mcp` of a model. Remove both before you go back to such a release.
 
 ## Logs
 

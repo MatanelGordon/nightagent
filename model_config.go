@@ -25,6 +25,7 @@ var modelUses = []modelUse{
 	{Name: "report", Label: "Report generation"},
 	{Name: "logs", Label: "Logs inquiry"},
 	{Name: "settings", Label: "Settings assistant"},
+	{Name: askUse, Label: "MCP assistant"},
 }
 
 type modelField struct {

@@ -231,6 +231,7 @@ async function main() {
       'Server',
       'Sources',
       'Settings assistant',
+      'Connect an AI',
     ];
     const nav = page.getByRole('navigation', {name: 'Settings sections'});
     const section = (name) => nav.getByRole('tab', {name, exact: true});
@@ -243,6 +244,8 @@ async function main() {
       await section(name).click();
       if (name === 'Folders & history')
         await page.locator('[data-key="folders.archive"]').waitFor();
+      if (name === 'Connect an AI')
+        await page.getByRole('list', {name: 'Access tokens', exact: true}).waitFor();
       shown.push(
         ...(await page
           .locator('[data-key]:visible')

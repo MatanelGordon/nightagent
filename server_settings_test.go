@@ -100,6 +100,8 @@ func TestSettingsTagCoversWhatThePageChanges(t *testing.T) {
 		{"password", login + "hunter2\n", login + "hunter3\n", true},
 		{"built-in model", "", "report:\n  url: http://model.example\n  model: qwen\n  token: hunter2\n", false},
 		{"model", "", "models:\n  - id: lab\n    kind: openai\n    name: Lab\n    url: http://lab.example\n    model: qwen\n    uses: [report]\n", false},
+		{"access token", "", "mcp:\n  read_token_sha256: " + strings.Repeat("ab", 32) + "\n", false},
+		{"MCP", "", "mcp:\n  enabled: true\n", true},
 		{"source", "", "sources:\n  - id: default\n    priority: 40\n", false},
 	} {
 		if changed := settingsETag(load(test.before)) != settingsETag(load(test.after)); changed != test.changes {

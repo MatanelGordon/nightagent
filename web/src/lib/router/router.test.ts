@@ -14,9 +14,9 @@ describe('parseHash', () => {
     expect(routerSource).not.toContain('/pages/settings/');
   });
 
-  it('only owns the three settings locations it can return', () => {
+  it('only owns the settings locations it can return', () => {
     expect(routerSource).not.toContain('type SettingsSection');
-    expect(routerSource).toMatch(/settingsLocation\(hash: string\): \{ section: 'schedule' \| 'sources' \| 'models'; modelsView: ModelsView \}/);
+    expect(routerSource).toMatch(/settingsLocation\(hash: string\): \{ section: 'schedule' \| 'sources' \| 'models' \| 'mcp'; modelsView: ModelsView \}/);
   });
   it.each([
     ['', 'prompts', 'Prompts'],
@@ -38,6 +38,7 @@ describe('parseHash', () => {
     ['#settings', 'settings', 'Settings'],
     ['#settings/sources', 'settings', 'Settings'],
     ['#settings/models', 'settings', 'Settings'],
+    ['#settings/mcp', 'settings', 'Settings'],
     ['#settings/models/canvas', 'settings', 'Settings'],
     ['#logs', 'logs', 'Logs'],
     ['#logs/run/2026-12-21_2239', 'logs-run', 'Logs'],

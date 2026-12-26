@@ -95,10 +95,14 @@ async function conflicts(first, app, request) {
     for (const choice of ['Use the latest version', 'Keep mine']) {
       await startPair();
       await edit(second, 'Start', '20:00');
-      const start = dialog.getByRole('listitem').filter({has: text(second, 'Start')});
-      await start.waitFor();
-      assert.deepEqual(await start.locator('dt').allTextContents(), ['Latest', 'Mine']);
-      assert.deepEqual(await start.locator('dd').allTextContents(), ['21:00', '20:00']);
+      // The settings of the working hours are one question.
+      const hours = dialog.getByRole('listitem').filter({has: text(second, 'Working hours')});
+      await hours.waitFor();
+      assert.deepEqual(await hours.locator('dt').allTextContents(), ['Latest', 'Mine']);
+      assert.deepEqual(await hours.locator('dd').allTextContents(), [
+        'No weekday, 24 hours from 21:00',
+        'No weekday, 24 hours from 20:00',
+      ]);
       if (choice === 'Use the latest version') await shot(second, 'settings-conflict');
       else await fits(second);
       await button(dialog, choice).click();
@@ -115,12 +119,12 @@ async function conflicts(first, app, request) {
       }
     }
     await startPair();
-    await edit(second, 'Stop after', '05:00');
+    await edit(second, 'Branch name', 'night/{date}/{chain}');
     await saved(second);
     assert.equal(await dialog.isVisible(), false);
-    const {schedule} = (await request('/settings')).values;
+    const {schedule, chains} = (await request('/settings')).values;
     assert.equal(schedule.start, '21:00');
-    assert.equal(schedule.stop_after, '05:00');
+    assert.equal(chains.branch_pattern, 'night/{date}/{chain}');
     assert.equal(await field(second, 'Start').inputValue(), schedule.start);
     await fits(second);
   } catch (error) {

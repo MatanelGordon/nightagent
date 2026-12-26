@@ -293,14 +293,14 @@ describe('Working hours with rows', () => {
     expect(bar()).toHaveTextContent('1 change');
   });
 
-  it('asks about the working hours as one, and says them in words: Simple as its row, none without a weekday', async () => {
+  it('asks about the working hours as one, and says them in words: Simple as its row, its times also without a weekday', async () => {
     const user = userEvent.setup();
     const { elsewhere, state } = service({ windows: owner });
     render(SettingsPage);
     await user.click(within(await screen.findByRole('group', { name: 'Hours 1' })).getByRole('button', { name: 'Remove hours 1' }));
     elsewhere({ schedule: { windows: [], days: [] } });
     await save();
-    expect(within(await conflict()).getByRole('listitem')).toHaveTextContent('Working hours Latest none Mine Fri–Sat 00:00–23:00');
+    expect(within(await conflict()).getByRole('listitem')).toHaveTextContent('Working hours Latest No weekday, 17:00–07:30 Mine Fri–Sat 00:00–23:00');
     await user.keyboard('{Escape}');
     elsewhere({ schedule: { days: sunToThu } });
     await save();

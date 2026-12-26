@@ -69,7 +69,7 @@ export function usedFor(model: Pick<Model, 'uses'>, list: ModelList): string {
 }
 
 export function missingUse(use: ModelList['uses'][number]): { warning: string; effect: string } {
-  const knownEffect = use.name === 'report' ? 'No reports are made.' : use.name === 'logs' ? 'Ask is off.' : use.name === 'settings' ? 'The assistant is off.' : '';
+  const knownEffect = use.name === 'report' ? 'No reports are made.' : use.name === 'logs' ? 'Ask is off.' : use.name === 'settings' ? 'The assistant is off.' : use.name === 'mcp' ? 'AI sessions do not get night_ask.' : '';
   return {
     warning: `No model is used for ${use.label}.${knownEffect ? ` ${knownEffect}` : ''}`,
     effect: knownEffect || 'No model is used.'
@@ -135,4 +135,12 @@ export function modelChangeNote(before: Model, after: Model, list: ModelList): s
 export function modelDeleteVariable(model: Model): string {
   const keys = model.builtin ? ['url', 'model', 'token'] : Object.keys(model.environment);
   return keys.map((key) => model.environment[key]).find(Boolean) ?? '';
+}
+
+const lost: Record<string, string> = { report: 'reports stop', logs: 'Ask turns off', settings: 'the Settings assistant turns off', mcp: 'AI sessions lose night_ask' };
+/** What stops when the model with these uses goes, as the begin of a sentence. */
+export function lostUses(uses: string[]) {
+  const parts = uses.map((use) => lost[use] ?? `${use} stops`);
+  const text = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] ?? '';
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

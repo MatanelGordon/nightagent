@@ -15,7 +15,7 @@ import (
 
 // eventAreas are the words before the dot. The retired events of the Git
 // support keep their old areas, which no new event may use.
-var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "source", "queue", "history", "report", "model", "harness", "schedule", "log", "session", "chat", "ui"}
+var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "source", "queue", "history", "report", "model", "harness", "schedule", "log", "session", "chat", "ui", "mcp", "hook"}
 
 // causeFields name the cause of a repeat. Records of a folding event are only
 // summed up when these, and run, step, schedule and err, are the same.
@@ -524,7 +524,7 @@ var (
 			field("duration_ms", "How long the call took"),
 			field("prompt_tokens?", "Tokens sent, as the server counted them"),
 			field("completion_tokens?", "Tokens of the answer, as the server counted them"),
-			field("purpose", "report, chat, settings or test"),
+			field("purpose", "report, chat, settings, mcp or test"),
 		}})
 	modelTestPassed = define(eventDef{Name: "model.test_passed", Level: "info",
 		Meaning: "The connection test of the model worked",
