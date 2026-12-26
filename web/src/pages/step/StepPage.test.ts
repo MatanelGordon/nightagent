@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HistoryStep } from '../run/presentation';
 import StepPage from './StepPage.svelte';
+import { moreActions } from './test-actions';
 
 const zero = '0001-01-01T00:00:00Z';
 const step: HistoryStep = {
@@ -9,9 +10,9 @@ const step: HistoryStep = {
   started: '2026-12-21T22:39:04Z', finished: '2026-12-21T22:45:52Z', next: zero, events: [], options: {}
 };
 
-async function showStep(more: Partial<HistoryStep> = {}) {
+async function showStep(more: Partial<HistoryStep> = {}, address = '') {
   const run = { id: '2026-12-21_2239', started: step.started, finished: step.finished, stop: zero, cutoff: zero, paused: false, steps: [{ ...step, ...more }] };
-  window.location.hash = `#step/${run.id}/${step.name}`;
+  window.location.hash = `#step/${run.id}/${step.name}${address}`;
   const fetcher = vi.fn(async () => Response.json({ runs: [run], next: '', timezone: 'UTC', healthy: true }));
   render(StepPage, { fetcher, poll: false, connect: () => (async function* () {})() });
   return within((await screen.findByRole('heading', { name: step.name })).closest('header')!);
@@ -28,13 +29,34 @@ describe('StepPage', () => {
     expect(header.getByRole('link', { name: '2026-12-20_2239/1a-work.md' })).toHaveAttribute('href', '#step/2026-12-20_2239/1a-work.md');
   });
 
-  it('starts the note under a button without a frame where its icon starts', async () => {
-    const header = await showStep();
-    const rerun = header.getByRole('button', { name: 'Rerun chain from here' });
+  it.each([
+    ['', 'Retry', ['Rerun chain from here', 'Regenerate report', 'Run again', 'Open in Logs']],
+    ['/rerun', 'Rerun chain from here', ['Retry', 'Regenerate report', 'Run again', 'Open in Logs']]
+  ])('shows one action at the address "%s" and keeps the others under More actions', async (address, shown, hidden) => {
+    const header = await showStep({ report: 'ready' }, address);
+    const actions = within(header.getByRole('heading').parentElement!.querySelector<HTMLElement>('[data-run-actions]')!);
 
-    expect(rerun).toHaveClass('btn-quiet');
-    expect(rerun.parentElement).toHaveClass('[&:has(>.btn-quiet)>span]:pl-2.5');
-    expect(rerun.nextElementSibling).toHaveTextContent('Runs now, in this run');
+    expect(actions.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent?.trim())).toEqual([shown, 'More actions']);
+    expect(actions.getByRole('button', { name: shown })).toHaveClass('btn-primary');
+    expect(actions.getByRole('button', { name: shown })).toHaveAccessibleDescription('Runs now, in this run');
+    expect(actions.getByRole('button', { name: shown })).toHaveAttribute('title', 'Runs now, in this run');
+    expect(header.queryByText('Runs now, in this run')).toBeNull();
+    expect(actions.queryByRole('link')).toBeNull();
+
+    const entries = (await moreActions()).getAllByRole('menuitem');
+    expect(actions.getByRole('menu')).toBeVisible();
+    expect(entries.map((entry) => entry.textContent?.trim())).toEqual(hidden);
+    expect(entries.map((entry) => entry.querySelector('use')?.getAttribute('href'))).toEqual(['#i-retry', '#i-reports', '#i-play', '#i-logs']);
+    expect(entries.at(-2)).toHaveAttribute('href', '#prompts/add/history/2026-12-21_2239/1a-work.md');
+    expect(entries.at(-1)).toHaveAttribute('href', '#logs/step/2026-12-21_2239/1a-work.md');
+  });
+
+  it('keeps Cancel and Open in Logs of a running step outside a menu', async () => {
+    const header = await showStep({ status: 'running', finished: zero });
+
+    expect(header.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expect(header.getByRole('link', { name: 'Open in Logs' })).toHaveAttribute('href', '#logs/step/2026-12-21_2239/1a-work.md');
+    expect(header.queryByRole('button', { name: 'More actions' })).toBeNull();
   });
 
   it('says that a step went on in the chain, and offers nothing that would run it a second time', async () => {
@@ -43,7 +65,8 @@ describe('StepPage', () => {
     expect(header.getByRole('status')).toHaveTextContent('Went on in the chain');
     expect(header.getByRole('link', { name: 'See it on the chain' })).toHaveAttribute('href', '#prompts');
     for (const name of ['Retry', 'Rerun chain from here', 'Cancel']) expect(header.queryByRole('button', { name })).toBeNull();
-    expect(header.queryByRole('link', { name: 'Run again' })).toBeNull();
+    expect(header.getByRole('link', { name: 'Open in Logs' })).toBeVisible();
+    expect(header.queryByRole('button', { name: 'More actions' })).toBeNull();
   });
 
   it.each([[1, '1 retry', '1 day'], [2, '2 retries', '2 days']])('counts %i in words that fit', async (count, retries, days) => {

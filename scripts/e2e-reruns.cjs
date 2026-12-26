@@ -10,6 +10,7 @@ const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
 const {expectCount, until} = require('./e2e-locator.cjs');
 const {printPageState} = require('./e2e-page-diagnostics.cjs');
+const {moreAction} = require('./e2e-step-actions.cjs');
 const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -240,7 +241,7 @@ async function main() {
     const normalRoute = `step/${original.id}/normal.md`;
     await goto(normalRoute);
     await heading('normal.md').waitFor();
-    await page.getByRole('link', {name: 'Run again', exact: true}).click();
+    await (await moreAction(page, 'Run again')).click();
 
     // Run again page keeps the known prompt, says when it starts and offers the two other choices.
     await heading('Run again').waitFor();
@@ -257,7 +258,8 @@ async function main() {
     async function retryFrom(route, buttonName, comment) {
       // Retry from Step, Run and the chain stays in the same run and starts at once.
       await goto(route);
-      const expectedTimings = route.startsWith('step/') ? 2 : 1;
+      // The step page says it in the tooltip of its button, the others in a line under theirs.
+      const expectedTimings = route.startsWith('step/') ? 0 : 1;
       const expectedHeading = route.startsWith('step/')
         ? route.slice(route.lastIndexOf('/') + 1)
         : route.startsWith('run/')
@@ -275,6 +277,8 @@ async function main() {
       );
       const buttons = page.getByRole('button', {name: buttonName, exact: true});
       await expectCount(buttons, 1);
+      if (!expectedTimings)
+        assert.equal(await buttons.getAttribute('title'), 'Runs now, in this run', comment);
       await buttons.click();
       assert.equal((await (await response).json()).id, original.id, comment);
       await waitForRun(page, original.id);
@@ -286,7 +290,7 @@ async function main() {
 
     // Rerun chain uses the same run and starts at once.
     await goto(normalRoute);
-    await page.getByRole('button', {name: 'Rerun chain from here', exact: true}).click();
+    await (await moreAction(page, 'Rerun chain from here')).click();
     const rerunDialog = page.getByRole('alertdialog', {name: 'Rerun chain', exact: true});
     await rerunDialog.getByText(/Runs now, in this run/).waitFor();
     const rerunResponse = page.waitForResponse((reply) => reply.url().endsWith('/normal.md/rerun'));
@@ -361,7 +365,7 @@ async function main() {
 
     // Keeping a draft restores a waiting file instead of changing the chain.
     await goto(`step/${original.id}/skipped.md`);
-    await page.getByRole('link', {name: 'Run again', exact: true}).click();
+    await (await moreAction(page, 'Run again')).click();
     await page.waitForFunction((button) => !button.disabled, await keepAsDraft.elementHandle());
     await keepAsDraft.click();
     await page.getByRole('button', {name: 'Edit skipped.md', exact: true}).waitFor();
@@ -377,7 +381,7 @@ async function main() {
     const active = await json('/runs', 'POST', {});
     await held(temp, 'active', timeout);
     await goto(`step/${original.id}/normal.md`);
-    await page.getByRole('link', {name: 'Run again', exact: true}).click();
+    await (await moreAction(page, 'Run again')).click();
     await page.getByText(`Starts as soon as run ${active.id} finishes.`, {exact: true}).waitFor();
     const beforeBehind = await json('/queue');
     const behindResponse = page.waitForResponse(

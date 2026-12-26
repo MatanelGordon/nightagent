@@ -215,6 +215,19 @@ describe('Add a prompt says what happened', () => {
     await waitFor(() => expect(get(notices)).toMatchObject([{ tone: 'success', text: 'next.md was added. Starts right away.' }]));
   });
 
+  it('says the same when its run has begun before the answer', async () => {
+    const user = userEvent.setup();
+    const service = api({ code: 'next' });
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const adds = String(input).endsWith('/api/queue') && String(init?.body).includes('"dry_run":false');
+      return adds ? json({ entry: { name: 'next.md' } }) : service(input, init);
+    });
+    render(AddPrompt, { props: props({ queue: empty, params: nextFile }) });
+    await waitFor(() => expect(button('Add prompt')).toBeEnabled());
+    await user.click(button('Add prompt'));
+    await waitFor(() => expect(get(notices)).toMatchObject([{ tone: 'success', text: 'next.md was added. Starts right away.' }]));
+  });
+
   it('counts several added prompts', async () => {
     const user = userEvent.setup();
     answer('POST', '/api/queue', () => json({ entries: historyThree.map((item) => ({ name: item.step, when: { code: 'hours', at: nextNight.at } })) }));

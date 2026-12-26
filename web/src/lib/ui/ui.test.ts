@@ -205,6 +205,62 @@ describe('shared UI', () => {
     expect(screen.getByRole('menu', { name: 'Run again' })).toBeVisible();
   });
 
+  it('Menu behind three dots holds icons, links and a disabled entry with its reason', async () => {
+    render(Menu, {
+      label: 'More actions', dots: true,
+      items: [
+        { value: 'retry', label: 'Retry', icon: 'retry' },
+        { href: '#logs', label: 'Open in Logs', icon: 'logs' },
+        { href: '#prompts/add', label: 'Run again', disabled: true, reason: 'Prompts removed after 7 days.' }
+      ]
+    });
+    const trigger = screen.getByRole('button', { name: 'More actions' });
+    expect(trigger).toHaveAttribute('title', 'More actions');
+    expect(trigger).toHaveClass('btn-icon');
+    expect(trigger).toHaveTextContent('');
+    expect(trigger.querySelector('svg')).toHaveClass('rotate-90');
+    expect(trigger.querySelector('use')).toHaveAttribute('href', '#i-more');
+
+    await userEvent.setup().click(trigger);
+    const [retry, logs, again] = screen.getAllByRole('menuitem');
+    expect(retry.querySelector('use')).toHaveAttribute('href', '#i-retry');
+    expect(logs.tagName).toBe('A');
+    expect(logs).toHaveAttribute('href', '#logs');
+    expect(again.tagName).toBe('BUTTON');
+    expect(again).toBeDisabled();
+    expect(again).toHaveAttribute('title', 'Prompts removed after 7 days.');
+    for (const item of [retry, logs, again]) expect(item).toHaveClass('max-tab:min-h-11');
+    expect(screen.getByRole('menu', { name: 'More actions' })).toHaveClass('right-0', 'max-w-[calc(100vw-1.5rem)]');
+  });
+
+  it('Menu closes on a click outside, when the focus leaves it, and on Escape with the focus back on its trigger', async () => {
+    const select = vi.fn();
+    const user = userEvent.setup();
+    render(Menu, { label: 'Actions', items: [{ value: 'retry', label: 'Retry' }], onselect: select });
+    const trigger = screen.getByRole('button', { name: 'Actions' });
+    const outside = document.body.appendChild(document.createElement('button'));
+
+    await user.click(trigger);
+    await user.click(outside);
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    await user.click(trigger);
+    expect(screen.getByRole('menuitem', { name: 'Retry' })).toHaveFocus();
+    await user.tab();
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+    await user.click(trigger);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger).toHaveFocus();
+
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: 'Retry' }));
+    expect(select).toHaveBeenCalledWith('retry');
+    expect(trigger).toHaveFocus();
+    outside.remove();
+  });
+
   it('Popover tracks expanded state and closes with Escape', async () => {
     const user = userEvent.setup();
     render(Popover, { label: 'About retries', title: 'Retries', text: 'Ordinary failures may retry.' });

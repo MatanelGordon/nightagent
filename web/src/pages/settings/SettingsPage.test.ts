@@ -9,14 +9,14 @@ import { describeFor, helpFor, keysFor, labelFor, sections } from './metadata';
 import { goBack, visit } from '../../lib/ui/test-history';
 import SettingsPage from './SettingsPage.svelte';
 
-// A time input takes a whole time at once, as a phone's picker gives it.
+// A whole time at once, as somebody pastes it.
 const setTime = (field: HTMLElement, value: string) => fireEvent.input(field, { target: { value } });
 
 const assistInfo = { ready: true, model: 'qwen3', host: 'models.internal', default_prompt: 'Shipped instructions.', request_chars: 2000, prompt_chars: 20000, reply: 4096 };
 let assistAnswer: Record<string, unknown> = { changes: [], rejected: [], note: '' };
 
 const values = {
-  schedule: { days: ['Monday'], start: '22:30', stop_after: '06:00', timezone: 'UTC' },
+  schedule: { windows: [], days: ['Monday'], start: '22:30', stop_after: '06:00', timezone: 'UTC' },
   budget: { max_retries: 3, retry_minutes: 5, cutoff: '' },
   chains: { max_parallel_chains: 2, pattern: '^(\\d+)([a-z])(.+)$', branch_pattern: 'night/{date}/chain-{chain}' },
   harness: { command: ['claude', '-p', '{prompt}'], extra_args: [], model: '', timeout: '2h', workdir: '/home/night/work' },
@@ -465,10 +465,12 @@ describe('SettingsPage', () => {
   it('shows info buttons only for useful help and closes one on Escape', async () => {
     const user = userEvent.setup();
     render(SettingsPage);
-    await user.click(await screen.findByRole('button', { name: 'About Start' }));
-    expect(screen.getByRole('dialog', { name: 'Start' })).toBeVisible();
+    await user.click(await screen.findByRole('button', { name: 'About Branch name' }));
+    expect(screen.getByRole('dialog', { name: 'Branch name' })).toBeVisible();
     await fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByRole('dialog', { name: 'Start' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Branch name' })).not.toBeInTheDocument();
+    // The form of the working hours has no titles, so it has no info buttons either.
+    for (const name of ['Start', 'End', 'Time zone']) expect(screen.queryByRole('button', { name: `About ${name}` })).toBeNull();
     await user.click(screen.getByRole('tab', { name: 'Harness' }));
     expect(screen.queryByRole('button', { name: 'About Resume command' })).toBeNull();
   });
@@ -648,13 +650,13 @@ describe('SettingsPage', () => {
   describe('Working hours controls', () => {
     const save = (user: ReturnType<typeof userEvent.setup>) => user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
 
-    it('shows Runs on as weekday chips instead of a JSON text box, with the saved day pressed', async () => {
+    it('shows the days as buttons instead of a JSON text box, with the saved day pressed', async () => {
       render(SettingsPage);
-      const group = await screen.findByRole('group', { name: 'Runs on' });
-      expect(screen.queryByRole('textbox', { name: 'Runs on' })).toBeNull();
+      const group = await screen.findByRole('group', { name: 'Days' });
+      expect(screen.queryByRole('textbox', { name: 'Days' })).toBeNull();
       expect(within(group).getByRole('button', { name: 'Monday' })).toHaveAttribute('aria-pressed', 'true');
       expect(within(group).getByRole('button', { name: 'Sunday' })).toHaveAttribute('aria-pressed', 'false');
-      expect(group).toHaveTextContent('Mon');
+      expect(screen.getByRole('group', { name: 'Mon 22:30–06:00' })).toContainElement(group);
     });
 
     it('saves the picked days as full English names in calendar order and marks the page changed', async () => {
@@ -682,112 +684,78 @@ describe('SettingsPage', () => {
       const user = userEvent.setup();
       render(SettingsPage);
       await user.click(await screen.findByRole('button', { name: 'Monday' }));
-      expect(screen.getByText('Never: no working hours')).toBeVisible();
-      expect(screen.getByText(/Without a weekday there are no working hours/)).toBeVisible();
+      expect(screen.getByText('No day picked: nothing starts by itself.')).toBeVisible();
       await save(user);
       expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
         method: 'PUT', body: JSON.stringify({ schedule: { days: [] } })
       }));
     });
 
-    it('fills the days from a quick choice', async () => {
-      const user = userEvent.setup();
+    it('says how long the hours are, and follows both times', async () => {
       render(SettingsPage);
-      await user.click(await screen.findByRole('button', { name: 'Sun-Thu' }));
-      await save(user);
-      expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
-        method: 'PUT', body: JSON.stringify({ schedule: { days: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'] } })
-      }));
-    });
-
-    it('keeps Runs on read-only when an environment variable sets it', async () => {
-      vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({
-        values, environment: { 'schedule.days': 'NIGHTAGENT_DAYS' }, harness_presets: [], restart_required: false
-      }), { headers: { 'Content-Type': 'application/json' } }));
-      const user = userEvent.setup();
-      render(SettingsPage);
-      const chip = await screen.findByRole('button', { name: 'Friday' });
-      await user.click(chip);
-      await user.click(screen.getByRole('button', { name: 'Every day' }));
-      expect(chip).toHaveAttribute('aria-pressed', 'false');
-      expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
-      expect(screen.getByText('NIGHTAGENT_DAYS')).toBeVisible();
-    });
-
-    it('shows +1 for a stop earlier than the start and follows both fields', async () => {
-      render(SettingsPage);
-      const note = () => document.querySelector('[data-note]');
-      const stop = await screen.findByLabelText('Stop after');
-      expect(stop).toHaveAttribute('type', 'time');
-      expect(stop).toHaveValue('06:00');
-      expect(document.querySelector('[data-next-day]')).toHaveTextContent('+1');
-      expect(note()).toHaveTextContent('Stops the next day at 06:00 · Working hours last 7h 30m');
-      setTime(stop, '23:30');
-      expect(document.querySelector('[data-next-day]')).toBeNull();
-      expect(note()).toHaveTextContent('Stops the same day at 23:30 · Working hours last 1h');
+      const length = () => document.querySelector('[data-length]');
+      const end = await screen.findByLabelText('End');
+      expect(end).toHaveValue('06:00');
+      expect(length()).toHaveTextContent(/^7h 30m, to the next day$/);
+      setTime(end, '23:30');
+      await waitFor(() => expect(length()).toHaveTextContent(/^1h$/));
       setTime(screen.getByLabelText('Start'), '23:45');
-      expect(document.querySelector('[data-next-day]')).toHaveTextContent('+1');
+      await waitFor(() => expect(length()).toHaveTextContent(/^23h 45m, to the next day$/));
       setTime(screen.getByLabelText('Start'), '23:30');
-      expect(note()).toHaveTextContent('Same minute as Start');
+      await waitFor(() => expect(length()).toHaveTextContent(/^24h$/));
+      expect(document.querySelector('[data-next-day]')).toBeNull();
     });
 
-    it('uses real time inputs for Start and Stop after that keep the plain HH:MM value', async () => {
+    it('uses text fields on the 24-hour clock for Start and End, not the time input of the browser', async () => {
       render(SettingsPage);
-      for (const label of ['Start', 'Stop after']) {
+      for (const label of ['Start', 'End']) {
         const field = await screen.findByLabelText(label);
-        expect(field).toHaveAttribute('type', 'time');
-        expect(field).toHaveAttribute('step', '60');
+        expect(field).toHaveAttribute('type', 'text');
+        expect(field).toHaveAttribute('inputmode', 'numeric');
       }
       expect(screen.getByLabelText('Start')).toHaveValue('22:30');
     });
 
-    it('lets Stop after be cleared, says what that means, and saves an empty text', async () => {
+    it('reads an empty End as 24 hours and saves it as the start again', async () => {
       const user = userEvent.setup();
       render(SettingsPage);
-      await user.click(await screen.findByRole('button', { name: 'Clear Stop after' }));
-      expect(screen.getByLabelText('Stop after')).toHaveValue('');
-      expect(document.querySelector('[data-next-day]')).toBeNull();
-      expect(document.querySelector('[data-note]')).toHaveTextContent('No stop time is set');
-      expect(screen.queryByRole('button', { name: 'Clear Stop after' })).toBeNull();
+      const end = await screen.findByLabelText('End');
+      setTime(end, '');
+      await fireEvent.blur(end);
+      expect(end).toHaveValue('22:30');
+      expect(document.querySelector('[data-length]')).toHaveTextContent(/^24h$/);
+      expect(screen.queryByRole('button', { name: /^Clear/ })).toBeNull();
       await save(user);
       expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
-        method: 'PUT', body: JSON.stringify({ schedule: { stop_after: '' } })
+        method: 'PUT', body: JSON.stringify({ schedule: { stop_after: '22:30' } })
       }));
     });
 
-    it('keeps Start and Stop after read-only when the environment sets them', async () => {
-      vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({
-        values, environment: { 'schedule.start': 'NIGHTAGENT_SCHEDULE_START', 'schedule.stop_after': 'NIGHTAGENT_SCHEDULE_STOP_AFTER' }, harness_presets: [], restart_required: false
-      }), { headers: { 'Content-Type': 'application/json' } }));
-      render(SettingsPage);
-      const stop = await screen.findByLabelText('Stop after');
-      expect(stop).toHaveAttribute('readonly');
-      expect(screen.getByLabelText('Start')).toHaveAttribute('readonly');
-      expect(screen.queryByRole('button', { name: 'Clear Stop after' })).toBeNull();
-      expect(document.querySelector('[data-next-day]')).toHaveTextContent('+1');
-    });
-
-    it('uses the same time input for the cutoff, and may leave it empty', async () => {
+    it('uses the same time field for the cutoff, and may leave it empty', async () => {
       const user = userEvent.setup();
       render(SettingsPage);
       await user.click(await screen.findByRole('tab', { name: 'Budget & retries' }));
       const cutoff = screen.getByLabelText('Cutoff');
-      expect(cutoff).toHaveAttribute('type', 'time');
+      expect(cutoff).toHaveAttribute('type', 'text');
       expect(cutoff).toHaveValue('');
-      expect(document.querySelector('[data-note]')).toHaveTextContent('No cutoff is set.');
-      setTime(cutoff, '05:00');
-      expect(document.querySelector('[data-next-day]')).toHaveTextContent('+1');
-      expect(document.querySelector('[data-note]')).toHaveTextContent('Gives up the next day at 05:00');
+      expect(document.querySelector('[data-note]')).toBeNull();
+      setTime(cutoff, '25:00');
+      await fireEvent.blur(cutoff);
+      expect(document.querySelector('[data-note]')).toHaveTextContent('“25:00” is not a time. Write it like 18:30.');
+      setTime(cutoff, '5');
+      await fireEvent.blur(cutoff);
+      expect(cutoff).toHaveValue('05:00');
+      expect(document.querySelector('[data-note]')).toBeNull();
       await save(user);
       expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
         method: 'PUT', body: JSON.stringify({ budget: { cutoff: '05:00' } })
       }));
     });
 
-    it('saves Stop after as the plain HH:MM text, without the +1', async () => {
+    it('saves End as the plain HH:MM text', async () => {
       const user = userEvent.setup();
       render(SettingsPage);
-      setTime(await screen.findByLabelText('Stop after'), '07:30');
+      setTime(await screen.findByLabelText('End'), '0730');
       await save(user);
       expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
         method: 'PUT', body: JSON.stringify({ schedule: { stop_after: '07:30' } })

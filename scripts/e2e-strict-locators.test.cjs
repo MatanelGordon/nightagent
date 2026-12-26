@@ -149,7 +149,7 @@ test('the notice picture waits for the service sidebar to recover', () => {
 
 test('retry checks state the expected helper and button counts', () => {
   const reruns = script('e2e-reruns.cjs');
-  assert.match(reruns, /const expectedTimings = route\.startsWith\('step\/'\) \? 2 : 1;/);
+  assert.match(reruns, /const expectedTimings = route\.startsWith\('step\/'\) \? 0 : 1;/);
   assert.match(reruns, /await heading\(expectedHeading\)\.waitFor\(\);/);
   assert.match(reruns, /await expectCount\(timings, expectedTimings\);/);
   assert.match(reruns, /await expectCount\(buttons, 1\);/);

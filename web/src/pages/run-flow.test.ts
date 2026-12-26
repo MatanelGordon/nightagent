@@ -9,6 +9,7 @@ import RunPage from './run/RunPage.svelte';
 import { graphForRun } from './run/graph';
 import RunsPage from './runs/RunsPage.svelte';
 import StepPage from './step/StepPage.svelte';
+import { moreActions } from './step/test-actions';
 import NightPage from './viewer/NightPage.svelte';
 import PagePage from './viewer/PagePage.svelte';
 import RawPage from './viewer/RawPage.svelte';
@@ -194,9 +195,11 @@ describe('run-flow pages', () => {
     const openLogs = await screen.findByRole('link', { name: 'Open in Logs' });
     openLogs.focus();
     await stepView.rerender({ fetcher: fetcher(doneRun), poll: false, connect: () => (async function* () {})() });
+    // Open in Logs went into the menu, so the focus goes to the first action that is left.
     const retry = await screen.findByRole('button', { name: 'Retry' });
-    expect(openLogs).toHaveFocus();
-    retry.focus();
+    await waitFor(() => expect(retry).toHaveFocus());
+    await userEvent.setup().click((await moreActions()).getByRole('menuitem', { name: 'Regenerate report' }));
+    expect(screen.getByRole('button', { name: 'More actions' })).toHaveFocus();
     await stepView.rerender({ fetcher: fetcher(liveRun), poll: false, connect: () => (async function* () {})() });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus());
   });
@@ -540,26 +543,29 @@ describe('run-flow pages', () => {
     const view = render(StepPage, { fetcher: load, poll: false, connect: () => (async function* () {})() });
     await waitFor(() => expect(screen.getByRole('heading', { name: step.name })).toBeVisible());
     expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Rerun chain from here' })).toBeVisible();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Regenerate report' }));
+    expect((await moreActions()).getByRole('menuitem', { name: 'Run again' })).toHaveAttribute('href', `#prompts/add/history/${run.id}/${step.name}`);
+    await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Regenerate report' }));
     await waitFor(() => expect(load.mock.calls.some(([input, init]) => init?.method === 'POST' && String(input).endsWith('/report'))).toBe(true));
-    expect(screen.getByRole('link', { name: 'Run again' })).toHaveAttribute('href', `#prompts/add/history/${run.id}/${step.name}`);
+    await userEvent.setup().click((await moreActions()).getByRole('menuitem', { name: 'Rerun chain from here' }));
+    expect(screen.getByRole('alertdialog', { name: 'Rerun chain' })).toBeVisible();
     view.unmount();
 
     window.location.hash = `#step/${run.id}/${step.name}/rerun`;
     const rerunView = render(StepPage, { fetcher: fetcher(run), poll: false, connect: () => (async function* () {})() });
     await waitFor(() => expect(screen.getByRole('heading', { name: step.name })).toBeVisible());
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Rerun chain from here' })).toBeVisible();
+    expect((await moreActions()).getAllByRole('menuitem')[0]).toHaveTextContent('Retry');
     rerunView.unmount();
 
     window.location.hash = `#step/${run.id}/${step.name}`;
     render(StepPage, { fetcher: fetcher({ ...run, archive: { state: 'removed', at: '2026-12-29T00:00:00Z', keep_days: 7 } }), poll: false, connect: () => (async function* () {})() });
     await waitFor(() => expect(screen.getByRole('heading', { name: step.name })).toBeVisible());
     expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Rerun chain from here' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Regenerate report' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Run again' })).toBeDisabled();
+    const more = await moreActions();
+    expect(more.getByRole('menuitem', { name: 'Rerun chain from here' })).toBeDisabled();
+    expect(more.getByRole('menuitem', { name: 'Regenerate report' })).toBeEnabled();
+    expect(more.getByRole('menuitem', { name: 'Run again' })).toBeDisabled();
+    expect(more.getByRole('menuitem', { name: 'Run again' })).toHaveAttribute('title', 'Prompts removed after 7 days.');
     expect(screen.getByText('Prompts removed after 7 days.')).toBeVisible();
   });
 

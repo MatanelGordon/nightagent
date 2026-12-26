@@ -4,12 +4,13 @@ import { describe, expect, it, vi } from 'vitest';
 import HoursForm from './HoursForm.svelte';
 
 const sunToThu = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
-const simple = { days: sunToThu, start: '17:00', stop_after: '07:30', windows: [] as string[] };
+const simple = { days: sunToThu, start: '17:00', stop_after: '07:30', timezone: 'Asia/Jerusalem', windows: [] as string[] };
 const owner = ['Sun-Thu 18:30-07:30', 'Fri-Sat 00:00-23:00'];
-const advanced = { ...simple, windows: owner };
+const two = { ...simple, windows: owner };
+type Props = { environment?: Record<string, string>; error?: { key: string; text: string } | null };
 
 // mount shows the form over a schedule that takes what the form sets, as the Settings page does.
-function mount(schedule: Record<string, unknown>, props: { locked?: boolean; error?: string } = {}) {
+function mount(schedule: Record<string, unknown>, props: Props = {}) {
   const state = { schedule };
   const onset = vi.fn((key: string, value: unknown) => {
     state.schedule = { ...state.schedule, [key.split('.')[1]]: value };
@@ -19,279 +20,328 @@ function mount(schedule: Record<string, unknown>, props: { locked?: boolean; err
   return { onset, state, view };
 }
 
-const choice = (name: string) => within(screen.getByRole('group', { name: 'Hours' })).getByRole('button', { name });
-const row = (number: number) => screen.getByRole('group', { name: `Hours ${number}` });
-const day = (number: number, name: string) => within(row(number)).getByRole('button', { name });
-const pressed = (number: number) => within(row(number)).queryAllByRole('button', { pressed: true }).map((item) => item.getAttribute('data-day')).filter(Boolean);
-const time = (number: number, name: string) => within(row(number)).getByLabelText(name);
-const setTime = (number: number, name: string, value: string) => fireEvent.input(time(number, name), { target: { value } });
-const words = () => document.querySelector('[data-hours-words]');
-const note = () => document.querySelector('[data-form-note]');
-const dialog = () => screen.getByRole('alertdialog', { name: 'Switch to Simple?' });
-const lastWindows = (onset: ReturnType<typeof mount>['onset']) => onset.mock.calls.filter(([key]) => key === 'schedule.windows').at(-1)?.[1];
+const lines = () => [...document.querySelectorAll<HTMLElement>('[data-row]')];
+const line = (number: number) => lines()[number - 1];
+const day = (number: number, name: string) => within(line(number)).getByRole('button', { name });
+const pressed = (number: number) => within(line(number)).queryAllByRole('button', { pressed: true }).map((item) => item.getAttribute('data-day'));
+const time = (number: number, name: string) => within(line(number)).getByLabelText(name);
+const setTime = async (number: number, name: string, value: string) => {
+  await fireEvent.focus(time(number, name));
+  await fireEvent.input(time(number, name), { target: { value } });
+  await fireEvent.blur(time(number, name));
+};
+const lengthOf = (number: number) => line(number).querySelector('[data-length]');
+const add = () => screen.queryByRole('button', { name: 'Other days, other hours' });
+const zone = () => screen.getByLabelText('Time zone');
+const windowsOf = (onset: ReturnType<typeof mount>['onset']) => onset.mock.calls.filter(([key]) => key === 'schedule.windows').at(-1)?.[1];
 
 describe('HoursForm', () => {
-  it('opens on Simple while there are no rows, and shows nothing of Advanced', () => {
+  it('shows the days, both times and the length in one line, without a label, a title or a choice', () => {
     mount(simple);
-    expect(choice('Simple')).toHaveAttribute('aria-pressed', 'true');
-    expect(choice('Advanced')).toHaveAttribute('aria-pressed', 'false');
-    expect(note()).toHaveTextContent(/^Simple: the same hours on every chosen day\.$/);
-    expect(screen.queryByRole('group', { name: 'Hours 1' })).toBeNull();
-    expect(words()).toBeNull();
-    expect(screen.queryByRole('img')).toBeNull();
-    const root = document.querySelector('[data-key="schedule.windows"]');
-    expect(root).toHaveAttribute('tabindex', '-1');
-    expect(root).toHaveAccessibleName('Hours');
-    expect(root).toContainElement(choice('Simple'));
-  });
-
-  it('opens on Advanced while there are rows, with the rows, their words and the picture of the week', () => {
-    mount(advanced);
-    expect(choice('Advanced')).toHaveAttribute('aria-pressed', 'true');
-    expect(choice('Simple')).toHaveAttribute('aria-pressed', 'false');
-    expect(note()).toHaveTextContent(/^Advanced: different hours on different days\.$/);
-    expect(pressed(1)).toEqual(sunToThu);
-    expect(time(1, 'Start')).toHaveValue('18:30');
-    expect(time(1, 'Stop after')).toHaveValue('07:30');
-    expect(within(row(1)).getByText('Stops the next day at 07:30 · Working hours last 13h')).toBeVisible();
-    expect(row(1).querySelector('[data-next-day]')).not.toBeNull();
-    expect(pressed(2)).toEqual(['Friday', 'Saturday']);
-    expect(time(2, 'Start')).toHaveValue('00:00');
-    expect(time(2, 'Stop after')).toHaveValue('23:00');
-    expect(row(2).querySelector('[data-next-day]')).toBeNull();
-    expect(within(row(1)).getByText('Runs on')).toBeVisible();
-    expect(row(1).querySelector('[data-summary]')).toBeNull();
-    expect(row(1)).toHaveAttribute('data-row', '0');
-    expect(row(2)).toHaveAttribute('data-row', '1');
-    expect(words()).toHaveTextContent(/^Sun–Thu 18:30–07:30, Fri–Sat 00:00–23:00$/);
-    expect(words()).toHaveAttribute('aria-live', 'polite');
-    const picture = screen.getByRole('img', { name: /^Open: Sun 18:30 to Mon 07:30; .* Thu 18:30 to Fri 23:00; Sat 00:00 to 23:00\.$/ });
-    expect(picture).toHaveAttribute('data-week');
-    expect(picture).not.toHaveAttribute('tabindex');
-    expect([...picture.querySelectorAll('[data-line]')].map((line) => `${line.getAttribute('data-line')} ${line.querySelectorAll('[data-open]').length}`))
-      .toEqual(['Sun 1', 'Mon 2', 'Tue 2', 'Wed 2', 'Thu 2', 'Fri 1', 'Sat 1']);
-    expect(picture.querySelector('[data-line="Fri"] [data-open]')).toHaveStyle({ left: '0%' });
-    expect(picture.querySelector('[data-axis]')).toHaveTextContent(/^00\s*06\s*12\s*18\s*24$/);
-  });
-
-  it('starts Advanced from what Simple says, and Simple takes that row back without a question', async () => {
-    const user = userEvent.setup();
-    const { onset } = mount(simple);
-    await user.click(choice('Advanced'));
-    expect(onset.mock.calls).toEqual([['schedule.windows', ['Sun-Thu 17:00-07:30']]]);
-    expect(choice('Advanced')).toHaveAttribute('aria-pressed', 'true');
+    expect(lines()).toHaveLength(1);
+    expect(line(1)).toHaveAccessibleName('Sun–Thu 17:00–07:30');
     expect(pressed(1)).toEqual(sunToThu);
     expect(time(1, 'Start')).toHaveValue('17:00');
-    expect(time(1, 'Stop after')).toHaveValue('07:30');
-    await user.click(choice('Advanced'));
-    expect(onset).toHaveBeenCalledTimes(1);
-    await user.click(choice('Simple'));
-    expect(onset.mock.calls.slice(1)).toEqual([['schedule.windows', []]]);
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(choice('Simple')).toHaveAttribute('aria-pressed', 'true');
+    expect(time(1, 'End')).toHaveValue('07:30');
+    expect(lengthOf(1)).toHaveTextContent(/^14h 30m, to the next day$/);
+    for (const gone of ['Hours', 'Hours 1', 'Runs on', 'Stop after', 'Simple', 'Advanced', 'Locked']) expect(screen.queryByText(gone)).toBeNull();
+    for (const gone of ['Simple', 'Advanced', 'Every day', 'Weekend', 'Add hours']) expect(screen.queryByRole('button', { name: gone })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    expect(document.querySelector('[data-next-day]')).toBeNull();
+    const root = document.querySelector('[data-key="schedule.windows"]');
+    expect(root).toHaveAttribute('tabindex', '-1');
+    expect(root).toContainElement(line(1));
+    // The one line is the three settings, so that what Save says about one of them finds its field.
+    expect(within(line(1)).getByRole('group', { name: 'Days' })).toHaveAttribute('data-key', 'schedule.days');
+    expect(time(1, 'Start')).toHaveAttribute('data-key', 'schedule.start');
+    expect(time(1, 'End')).toHaveAttribute('data-key', 'schedule.stop_after');
   });
 
-  it('starts Advanced with 24 hours when Simple has no stop time', async () => {
-    const { onset } = mount({ ...simple, stop_after: '' });
-    await userEvent.setup().click(choice('Advanced'));
-    expect(onset.mock.calls).toEqual([['schedule.windows', ['Sun-Thu 17:00-17:00']]]);
-    expect(words()).toHaveTextContent(/^Sun–Thu 24 hours from 17:00$/);
+  it('draws the week as one strip: a block from evening to morning, midnight lines and the day names', () => {
+    mount(two);
+    const strip = screen.getByRole('img', { name: /^Open: Sun 18:30 to Mon 07:30; .* Thu 18:30 to Fri 23:00; Sat 00:00 to 23:00\.$/ });
+    expect(strip).not.toHaveAttribute('tabindex');
+    const blocks = [...strip.querySelectorAll<HTMLElement>('[data-open]')];
+    expect(blocks).toHaveLength(6);
+    // Sunday 18:30 is minute 1110 of the 10080 of a week, and Monday 07:30 is 780 minutes later.
+    expect(parseFloat(blocks[0].style.left)).toBeCloseTo(1110 / 100.8, 3);
+    expect(parseFloat(blocks[0].style.width)).toBeCloseTo(780 / 100.8, 3);
+    expect(blocks[0]).toHaveClass('transition-[left,width]', 'duration-150');
+    expect(strip.querySelectorAll('[data-midnight]')).toHaveLength(6);
+    expect(strip.querySelector('[data-bar]')).toHaveClass('h-5', 'max-tab:h-6');
+    expect([...document.querySelectorAll('[data-day-names] span')].map((name) => name.textContent)).toEqual(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
   });
 
-  it('sends every row in the exact form when one is edited', async () => {
-    const user = userEvent.setup();
-    const { onset } = mount(advanced);
-    await user.click(day(1, 'Friday'));
-    expect(onset).toHaveBeenLastCalledWith('schedule.windows', ['Sun-Fri 18:30-07:30', 'Fri-Sat 00:00-23:00']);
-    await user.click(within(row(2)).getByRole('button', { name: 'Every day' }));
-    expect(onset).toHaveBeenLastCalledWith('schedule.windows', ['Sun-Fri 18:30-07:30', 'Every day 00:00-23:00']);
-    await user.click(within(row(2)).getByRole('button', { name: 'Weekend' }));
-    await setTime(2, 'Start', '09:05');
-    expect(onset).toHaveBeenLastCalledWith('schedule.windows', ['Sun-Fri 18:30-07:30', 'Sat-Sun 09:05-23:00']);
-    await setTime(1, 'Stop after', '18:30');
-    expect(onset).toHaveBeenLastCalledWith('schedule.windows', ['Sun-Fri 18:30-18:30', 'Sat-Sun 09:05-23:00']);
-    expect(words()).toHaveTextContent(/^Sun–Fri 24 hours from 18:30, Sat–Sun 09:05–23:00$/);
-    expect(screen.getByRole('img')).toHaveAccessibleName('Open: Sun 09:05 to Sat 23:00.');
+  it('shows what runs over the end of the week at its beginning too', () => {
+    mount({ ...simple, days: ['Saturday'], start: '22:00', stop_after: '06:00' });
+    const blocks = [...screen.getByRole('img', { name: 'Open: Sat 22:00 to Sun 06:00.' }).querySelectorAll<HTMLElement>('[data-open]')];
+    expect(blocks.map((block) => Math.round(parseFloat(block.style.left) * 100.8))).toEqual([0, (6 * 24 + 22) * 60]);
+    expect(blocks.map((block) => Math.round(parseFloat(block.style.width) * 100.8))).toEqual([6 * 60, 2 * 60]);
   });
 
-  it('keeps a row that is not finished, says what it lacks, and leaves it out of the words and the picture', async () => {
-    const user = userEvent.setup();
-    const { onset } = mount(advanced);
-    await user.click(day(2, 'Friday'));
-    await user.click(day(2, 'Saturday'));
-    expect(onset).toHaveBeenLastCalledWith('schedule.windows', ['Sun-Thu 18:30-07:30', ' 00:00-23:00']);
-    expect(pressed(2)).toEqual([]);
-    expect(row(2).querySelector('[data-none]')).toHaveTextContent(/^Pick at least one day\.$/);
+  it('shows a line for every row, each with its length and its ×', () => {
+    mount(two);
+    expect(lines().map((item) => item.getAttribute('aria-label'))).toEqual(['Sun–Thu 18:30–07:30', 'Fri–Sat 00:00–23:00']);
+    expect(pressed(2)).toEqual(['Friday', 'Saturday']);
     expect(time(2, 'Start')).toHaveValue('00:00');
-    await setTime(1, 'Start', '');
-    expect(onset).toHaveBeenLastCalledWith('schedule.windows', ['Sun-Thu -07:30', ' 00:00-23:00']);
-    expect(within(row(1)).getByText('Pick a time.')).toBeVisible();
-    expect(pressed(1)).toEqual(sunToThu);
-    expect(words()).toHaveTextContent(/^$/);
-    expect(screen.getByRole('img')).toHaveAccessibleName('Never open.');
+    expect(time(2, 'End')).toHaveValue('23:00');
+    expect(lengthOf(1)).toHaveTextContent(/^13h, to the next day$/);
+    expect(lengthOf(2)).toHaveTextContent(/^23h$/);
+    expect(within(line(1)).getByRole('button', { name: 'Remove Sun–Thu 18:30–07:30' })).toBeVisible();
+    expect(within(line(2)).getByRole('button', { name: 'Remove Fri–Sat 00:00–23:00' })).toBeVisible();
+    expect(time(1, 'Start')).toHaveAttribute('data-key', 'schedule.windows.0.start');
   });
 
-  it('adds a row for the days no row has, with the times of the last one, and puts the focus on it', async () => {
+  it('saves one line as days, start and stop_after, and never as a row', async () => {
     const user = userEvent.setup();
-    const { onset } = mount({ ...simple, windows: ['Sun-Thu 18:30-07:30'] });
-    const add = screen.getByRole('button', { name: 'Add hours' });
-    expect(add).toHaveAttribute('data-add-hours');
-    await user.click(add);
+    const { onset } = mount(simple);
+    await user.click(day(1, 'Friday'));
+    expect(onset.mock.calls).toEqual([['schedule.days', [...sunToThu, 'Friday']]]);
+    await setTime(1, 'Start', '1830');
+    expect(onset).toHaveBeenLastCalledWith('schedule.start', '18:30');
+    await setTime(1, 'End', '8');
+    expect(onset).toHaveBeenLastCalledWith('schedule.stop_after', '08:00');
+    expect(windowsOf(onset)).toBeUndefined();
+    expect(line(1)).toHaveAccessibleName('Sun–Fri 18:30–08:00');
+    expect(lengthOf(1)).toHaveTextContent('13h 30m, to the next day');
+    expect(screen.getByRole('img')).toHaveAccessibleName(/^Open: Sun 18:30 to Mon 08:00; /);
+  });
+
+  it('adds a line with the days nobody has and the times of the line above, and puts the focus on it', async () => {
+    const user = userEvent.setup();
+    const { onset } = mount({ ...simple, start: '18:30' });
+    expect(add()).toHaveTextContent(/^\s*Other days, other hours$/);
+    await user.click(add() as HTMLElement);
     expect(onset.mock.calls).toEqual([['schedule.windows', ['Sun-Thu 18:30-07:30', 'Fri-Sat 18:30-07:30']]]);
     expect(pressed(2)).toEqual(['Friday', 'Saturday']);
-    expect(row(2)).toHaveFocus();
-    await user.click(screen.getByRole('button', { name: 'Add hours' }));
-    expect(lastWindows(onset)).toEqual(['Sun-Thu 18:30-07:30', 'Fri-Sat 18:30-07:30', ' 18:30-07:30']);
-    expect(row(3)).toHaveFocus();
-    expect(row(3).querySelector('[data-none]')).toHaveTextContent('Pick at least one day.');
+    expect(line(2)).toHaveFocus();
+    await setTime(2, 'Start', '00:00');
+    await setTime(2, 'End', '23:00');
+    expect(windowsOf(onset)).toEqual(owner);
+    expect(lines().every((item) => within(item).queryByRole('button', { name: /^Remove/ }))).toBe(true);
   });
 
-  it('removes a row and puts the focus on Add hours; the last row cannot be removed', async () => {
+  it('lets a day belong to one line: picking it takes it from the line that had it', async () => {
     const user = userEvent.setup();
-    const { onset } = mount(advanced);
-    expect(within(row(2)).getByRole('button', { name: 'Remove hours 2' })).toHaveTextContent(/^Remove$/);
-    await user.click(within(row(1)).getByRole('button', { name: 'Remove hours 1' }));
-    expect(onset.mock.calls).toEqual([['schedule.windows', ['Fri-Sat 00:00-23:00']]]);
-    expect(pressed(1)).toEqual(['Friday', 'Saturday']);
-    expect(screen.queryByRole('group', { name: 'Hours 2' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Add hours' })).toHaveFocus();
-    expect(screen.queryByRole('button', { name: /^Remove hours/ })).toBeNull();
+    const { onset } = mount(two);
+    await user.click(day(1, 'Friday'));
+    expect(onset).toHaveBeenLastCalledWith('schedule.windows', ['Sun-Fri 18:30-07:30', 'Sat 00:00-23:00']);
+    expect(pressed(2)).toEqual(['Saturday']);
+    await user.click(day(1, 'Monday'));
+    expect(onset).toHaveBeenLastCalledWith('schedule.windows', ['Sun,Tue-Fri 18:30-07:30', 'Sat 00:00-23:00']);
   });
 
-  it('takes 14 rows at most and says so', async () => {
+  it('shows a day that a file has in two rows as it is', () => {
+    mount({ ...simple, windows: ['Mon-Tue 08:00-10:00', 'Tue 14:00-16:00'] });
+    expect(pressed(1)).toEqual(['Monday', 'Tuesday']);
+    expect(pressed(2)).toEqual(['Tuesday']);
+  });
+
+  it('gives the days that are dragged over to the line, and takes them from the other', async () => {
+    const { onset } = mount(two);
+    await fireEvent.pointerDown(day(2, 'Wednesday'), { button: 0 });
+    await fireEvent.pointerOver(day(2, 'Thursday'));
+    await fireEvent.pointerUp(window);
+    expect(windowsOf(onset)).toEqual(['Sun-Tue 18:30-07:30', 'Wed-Sat 00:00-23:00']);
+  });
+
+  it('hides the add line while a line has no day, and tells that line to pick its days', async () => {
+    const user = userEvent.setup();
+    const { onset } = mount(two);
+    await user.click(add() as HTMLElement);
+    expect(windowsOf(onset)).toEqual([...owner, ' 00:00-23:00']);
+    expect(line(3)).toHaveFocus();
+    expect(lengthOf(3)).toHaveTextContent(/^Pick its days$/);
+    expect(line(3)).toHaveAccessibleName('Hours without a day');
+    expect(add()).toBeNull();
+    await user.click(day(3, 'Saturday'));
+    expect(windowsOf(onset)).toEqual(['Sun-Thu 18:30-07:30', 'Fri 00:00-23:00', 'Sat 00:00-23:00']);
+    expect(add()).not.toBeNull();
+  });
+
+  it('says that nothing starts by itself when the only line has no day', async () => {
+    const { onset } = mount({ ...simple, days: ['Monday'] });
+    await userEvent.setup().click(day(1, 'Monday'));
+    expect(onset.mock.calls).toEqual([['schedule.days', []]]);
+    expect(lengthOf(1)).toHaveTextContent(/^No day picked: nothing starts by itself\.$/);
+    expect(screen.getByRole('img')).toHaveAccessibleName('Never open.');
+    expect(add()).toBeNull();
+  });
+
+  it('takes 14 lines at most', async () => {
     const thirteen = Array.from({ length: 13 }, (_, index) => `Mon ${String(index).padStart(2, '0')}:00-${String(index).padStart(2, '0')}:30`);
-    const { onset } = mount({ ...simple, windows: thirteen });
-    const add = () => screen.getByRole('button', { name: 'Add hours' });
-    expect(add()).toBeEnabled();
-    expect(screen.queryByText('14 is the most.')).toBeNull();
-    await userEvent.setup().click(add());
-    expect(lastWindows(onset)).toHaveLength(14);
-    expect(add()).toBeDisabled();
-    expect(screen.getByText('14 is the most.')).toBeVisible();
-    expect(row(14)).toHaveFocus();
+    const { onset } = mount({ ...simple, windows: [...thirteen.slice(0, 12), 'Tue 12:00-12:30'] });
+    await userEvent.setup().click(add() as HTMLElement);
+    expect(windowsOf(onset)).toHaveLength(14);
+    expect(lines()).toHaveLength(14);
+    expect(add()).toBeNull();
   });
 
-  it('sets the keys of Simple from the one row, in the order days, start, stop, and then drops the rows', async () => {
+  it('removes a line and puts the focus on the add line; the last line has no ×', async () => {
+    const user = userEvent.setup();
+    const { onset } = mount({ ...simple, windows: [...owner, 'Mon 12:00-13:00'] });
+    await user.click(screen.getByRole('button', { name: 'Remove Mon 12:00–13:00' }));
+    expect(onset.mock.calls).toEqual([['schedule.windows', owner]]);
+    expect(add()).toHaveFocus();
+    // The line that is left is the three settings again, and the rows go.
+    await user.click(screen.getByRole('button', { name: 'Remove Sun–Thu 18:30–07:30' }));
+    expect(onset.mock.calls.slice(1)).toEqual([
+      ['schedule.days', ['Friday', 'Saturday']], ['schedule.start', '00:00'], ['schedule.stop_after', '23:00'], ['schedule.windows', []]
+    ]);
+    expect(lines()).toHaveLength(1);
+    expect(pressed(1)).toEqual(['Friday', 'Saturday']);
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    expect(add()).toHaveFocus();
+  });
+
+  it('shows a file with one row as it is, and makes it the three settings when somebody changes it', async () => {
     const { onset } = mount({ ...simple, windows: ['Fri-Sat 00:00-23:00'] });
-    await userEvent.setup().click(choice('Simple'));
-    expect(onset.mock.calls).toEqual([
-      ['schedule.days', ['Friday', 'Saturday']], ['schedule.start', '00:00'], ['schedule.stop_after', '23:00'], ['schedule.windows', []]
-    ]);
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(choice('Simple')).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('asks which hours Simple keeps when there are several rows, and names what goes', async () => {
-    const user = userEvent.setup();
-    const { onset } = mount(advanced);
-    await user.click(choice('Simple'));
-    expect(within(dialog()).getByText('Simple has the same hours on every chosen day. Choose the hours it keeps.')).toBeVisible();
-    const keep = within(dialog()).getByRole('radiogroup', { name: 'Hours to keep' });
-    const first = within(keep).getByRole('radio', { name: 'Sun–Thu 18:30–07:30' });
-    const second = within(keep).getByRole('radio', { name: 'Fri–Sat 00:00–23:00' });
-    expect(within(keep).getAllByRole('radio')).toEqual([first, second]);
-    expect(first).toBeChecked();
-    const lost = dialog().querySelector('[data-lost]');
-    expect(lost).toHaveTextContent(/^Removed when you save: Fri–Sat 00:00–23:00\.$/);
-    expect(lost).toHaveAttribute('aria-live', 'polite');
-    expect(within(dialog()).getByRole('button', { name: 'Stay in Advanced' })).toHaveFocus();
-    await user.click(second);
-    expect(second).toBeChecked();
-    expect(first).not.toBeChecked();
-    expect(lost).toHaveTextContent(/^Removed when you save: Sun–Thu 18:30–07:30\.$/);
+    expect(lines()).toHaveLength(1);
+    expect(pressed(1)).toEqual(['Friday', 'Saturday']);
+    expect(time(1, 'Start')).toHaveValue('00:00');
     expect(onset).not.toHaveBeenCalled();
-    expect(choice('Advanced')).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('changes nothing with Stay in Advanced or Escape', async () => {
-    const user = userEvent.setup();
-    const { onset } = mount(advanced);
-    await user.click(choice('Simple'));
-    await user.click(within(dialog()).getByRole('button', { name: 'Stay in Advanced' }));
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    await user.click(choice('Simple'));
-    expect(within(dialog()).getByRole('radio', { name: 'Sun–Thu 18:30–07:30' })).toBeChecked();
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(onset).not.toHaveBeenCalled();
-    expect(choice('Advanced')).toHaveAttribute('aria-pressed', 'true');
-    expect(pressed(2)).toEqual(['Friday', 'Saturday']);
-  });
-
-  it('switches to Simple with the chosen row', async () => {
-    const user = userEvent.setup();
-    const { onset } = mount(advanced);
-    await user.click(choice('Simple'));
-    await user.click(within(dialog()).getByRole('radio', { name: 'Fri–Sat 00:00–23:00' }));
-    await user.click(within(dialog()).getByRole('button', { name: 'Switch to Simple' }));
+    await setTime(1, 'End', '22:00');
     expect(onset.mock.calls).toEqual([
-      ['schedule.days', ['Friday', 'Saturday']], ['schedule.start', '00:00'], ['schedule.stop_after', '23:00'], ['schedule.windows', []]
+      ['schedule.days', ['Friday', 'Saturday']], ['schedule.start', '00:00'], ['schedule.stop_after', '22:00'], ['schedule.windows', []]
     ]);
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(choice('Simple')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('group', { name: 'Hours 1' })).toBeNull();
   });
 
-  it('keeps the first row unless another is chosen, and names every other row as removed', async () => {
+  it('is read-only when the environment holds the rows, and names the variable', async () => {
     const user = userEvent.setup();
-    const { onset } = mount({ ...simple, windows: [...owner, 'Fri 09:00-09:00'] });
-    await user.click(choice('Simple'));
-    expect(dialog().querySelector('[data-lost]')).toHaveTextContent(/^Removed when you save: Fri–Sat 00:00–23:00, Fri 24 hours from 09:00\.$/);
-    await user.click(within(dialog()).getByRole('button', { name: 'Switch to Simple' }));
-    expect(onset.mock.calls).toEqual([['schedule.start', '18:30'], ['schedule.windows', []]]);
-  });
-
-  it('is read-only when the environment holds it', async () => {
-    const user = userEvent.setup();
-    const { onset, view } = mount(advanced, { locked: true });
-    expect(choice('Simple')).toBeDisabled();
-    expect(choice('Advanced')).toBeDisabled();
-    expect(choice('Advanced')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('Locked')).toBeVisible();
-    expect(screen.queryByRole('button', { name: /^Remove hours/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Add hours' })).toBeNull();
+    const { onset } = mount(two, { environment: { 'schedule.windows': 'NIGHTAGENT_SCHEDULE_WINDOWS', 'schedule.timezone': 'TZ' } });
+    expect(screen.getByText('NIGHTAGENT_SCHEDULE_WINDOWS')).toBeVisible();
+    expect(screen.getByText('TZ')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    expect(add()).toBeNull();
     expect(day(1, 'Friday')).toHaveAttribute('aria-disabled', 'true');
     expect(time(1, 'Start')).toHaveAttribute('readonly');
-    expect(time(2, 'Stop after')).toHaveAttribute('readonly');
+    expect(time(2, 'End')).toHaveAttribute('readonly');
+    expect(zone()).toHaveAttribute('readonly');
     await user.click(day(1, 'Friday'));
-    await user.click(choice('Simple'));
+    await fireEvent.keyDown(time(1, 'Start'), { key: 'ArrowUp' });
     expect(onset).not.toHaveBeenCalled();
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    view.unmount();
-    mount(simple, { locked: true });
-    expect(choice('Simple')).toBeDisabled();
-    expect(choice('Advanced')).toBeDisabled();
-    expect(choice('Simple')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('puts what Save said about a row at that row, as a sentence', () => {
-    mount(advanced, { error: 'schedule.windows: row 2: pick at least one day' });
-    expect(row(2)).toHaveAttribute('aria-invalid', 'true');
-    expect(row(1)).not.toHaveAttribute('aria-invalid');
+  it('keeps a time that is not one under its line, and out of the three settings', async () => {
+    const { onset } = mount(simple);
+    await setTime(1, 'Start', '25:00');
+    expect(time(1, 'Start')).toHaveValue('25:00');
+    expect(time(1, 'Start')).toHaveAttribute('aria-invalid', 'true');
+    const alert = within(line(1)).getByRole('alert');
+    expect(alert).toHaveTextContent(/^“25:00” is not a time\. Write it like 18:30\.$/);
+    expect(time(1, 'Start')).toHaveAccessibleDescription('“25:00” is not a time. Write it like 18:30.');
+    // The line waits as a row with a gap, which Save refuses: 17:00 is not saved in its place.
+    expect(onset.mock.calls).toEqual([['schedule.windows', ['Sun-Thu -07:30']]]);
+    expect(lengthOf(1)).toHaveTextContent(/^$/);
+    expect(screen.getByRole('img')).toHaveAccessibleName('Never open.');
+    await setTime(1, 'Start', '18.30');
+    expect(onset.mock.calls.slice(1)).toEqual([['schedule.start', '18:30'], ['schedule.windows', []]]);
+    expect(within(line(1)).queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps an end that is not a time out of the rows too', async () => {
+    const { onset } = mount(two);
+    await setTime(2, 'End', '6:30 xm');
+    expect(windowsOf(onset)).toEqual(['Sun-Thu 18:30-07:30', 'Fri-Sat 00:00-']);
+    expect(within(line(2)).getByRole('alert')).toHaveTextContent('“6:30 xm” is not a time. Write it like 18:30.');
+    expect(within(line(1)).queryByRole('alert')).toBeNull();
+    await setTime(2, 'End', '6:30 pm');
+    expect(windowsOf(onset)).toEqual(['Sun-Thu 18:30-07:30', 'Fri-Sat 00:00-18:30']);
+  });
+
+  it('reads an empty end as 24 hours, and keeps a line of 24 hours at 24 hours when its start changes', async () => {
+    const { onset } = mount(two);
+    await setTime(1, 'End', '');
+    expect(windowsOf(onset)).toEqual(['Sun-Thu 18:30-18:30', 'Fri-Sat 00:00-23:00']);
+    expect(time(1, 'End')).toHaveValue('18:30');
+    expect(lengthOf(1)).toHaveTextContent(/^24h$/);
+    expect(line(1)).toHaveAccessibleName('Sun–Thu 24 hours from 18:30');
+    await setTime(1, 'Start', '9');
+    expect(windowsOf(onset)).toEqual(['Sun-Thu 09:00-09:00', 'Fri-Sat 00:00-23:00']);
+    expect(within(line(1)).queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the end when the start passes through it on its way', async () => {
+    const { onset } = mount(two);
+    await setTime(1, 'End', '01:00');
+    await fireEvent.focus(time(1, 'Start'));
+    for (const value of ['1', '12', '123', '1230']) await fireEvent.input(time(1, 'Start'), { target: { value } });
+    expect(windowsOf(onset)).toEqual(['Sun-Thu 12:30-01:00', 'Fri-Sat 00:00-23:00']);
+    await setTime(1, 'End', '13:30');
+    await fireEvent.focus(time(1, 'Start'));
+    for (let press = 0; press < 4; press += 1) await fireEvent.keyDown(time(1, 'Start'), { key: 'ArrowUp' });
+    expect(windowsOf(onset)).toEqual(['Sun-Thu 14:30-13:30', 'Fri-Sat 00:00-23:00']);
+  });
+
+  it('shows 24 hours for the three settings without a stop, and leaves the stop empty when the start changes', async () => {
+    const { onset } = mount({ ...simple, stop_after: '' });
+    expect(time(1, 'End')).toHaveValue('17:00');
+    expect(lengthOf(1)).toHaveTextContent(/^24h$/);
+    await setTime(1, 'Start', '09:00');
+    expect(onset.mock.calls).toEqual([['schedule.start', '09:00']]);
+    expect(time(1, 'End')).toHaveValue('09:00');
+  });
+
+  it('puts what Save said about a row under that line, as a sentence', () => {
+    mount(two, { error: { key: 'schedule.windows', text: 'schedule.windows: row 2: pick at least one day' } });
+    expect(line(2)).toHaveAttribute('aria-invalid', 'true');
+    expect(line(1)).not.toHaveAttribute('aria-invalid');
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent(/^Pick at least one day\.$/);
-    expect(row(2)).toContainElement(alert);
-    expect(row(2)).toHaveAccessibleDescription('Pick at least one day.');
+    expect(line(2)).toContainElement(alert);
+    expect(line(2)).toHaveAccessibleDescription('Pick at least one day.');
     expect(document.body).not.toHaveTextContent('schedule.windows');
   });
 
   it('puts what Save said about all rows under them', () => {
-    mount(advanced, { error: 'schedule.windows: at most 14 rows' });
+    mount(two, { error: { key: 'schedule.windows', text: 'schedule.windows: at most 14 rows' } });
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent(/^At most 14 rows\.$/);
-    expect(row(1)).not.toContainElement(alert);
-    expect(row(2)).not.toContainElement(alert);
-    expect(row(2)).not.toHaveAttribute('aria-invalid');
-    expect(row(2).compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(lines().some((item) => item.contains(alert) || item.hasAttribute('aria-invalid'))).toBe(false);
+    expect(line(2).compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('gives a finger 44 px on a phone: the choice, Remove, Add hours and the answers of the question', async () => {
-    mount(advanced);
-    expect(choice('Simple').closest('.max-tab\\:\\[\\&_\\.seg-item\\]\\:min-h-11')).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Remove hours 1' })).toHaveClass('max-tab:min-h-11');
-    expect(screen.getByRole('button', { name: 'Add hours' })).toHaveClass('max-tab:min-h-11');
-    await userEvent.setup().click(choice('Simple'));
-    for (const name of ['Stay in Advanced', 'Switch to Simple']) expect(within(dialog()).getByRole('button', { name })).toHaveClass('max-tab:min-h-11');
-    for (const radio of within(dialog()).getAllByRole('radio')) expect(radio.closest('label')).toHaveClass('max-tab:min-h-11');
+  it.each([
+    ['schedule.days', () => within(line(1)).getByRole('group', { name: 'Days' })],
+    ['schedule.start', () => time(1, 'Start')],
+    ['schedule.stop_after', () => time(1, 'End')]
+  ])('puts what Save said about %s under the one line, at its field', (key, field) => {
+    mount(simple, { error: { key, text: `${key} is refused.` } });
+    const alert = within(line(1)).getByRole('alert');
+    expect(alert).toHaveTextContent(`${key} is refused.`);
+    expect(field()).toHaveAttribute('aria-invalid', 'true');
+    expect(field()).toHaveAccessibleDescription(`${key} is refused.`);
+  });
+
+  it('has the time zone at the end of the add line: text until it is used, and a setting like the others', async () => {
+    const { onset } = mount(simple, { error: { key: 'schedule.timezone', text: 'schedule.timezone: unknown time zone Mars/Olympus' } });
+    expect(zone()).toHaveValue('Asia/Jerusalem');
+    expect(zone()).toHaveAttribute('data-key', 'schedule.timezone');
+    expect(zone()).toHaveClass('border-transparent', 'bg-transparent', 'hover:border-line-strong');
+    expect(zone().closest('label')?.querySelector('use')).toHaveAttribute('href', '#i-globe');
+    expect(zone()).toHaveAttribute('aria-invalid', 'true');
+    expect(zone()).toHaveAccessibleDescription('schedule.timezone: unknown time zone Mars/Olympus');
+    expect(add()?.parentElement).toContainElement(zone());
+    await fireEvent.input(zone(), { target: { value: 'UTC' } });
+    expect(onset.mock.calls).toEqual([['schedule.timezone', 'UTC']]);
+  });
+
+  it('names an entry of schedule.days that is not a weekday, and drops it with the next change of the days', async () => {
+    const { onset } = mount({ ...simple, days: ['Monday', 'Funday'] });
+    expect(pressed(1)).toEqual(['Monday']);
+    expect(document.querySelector('[data-others]')).toHaveTextContent(/^Not a weekday: Funday\. A change of the days removes it\.$/);
+    await userEvent.setup().click(day(1, 'Tuesday'));
+    expect(onset.mock.calls).toEqual([['schedule.days', ['Monday', 'Tuesday']]]);
+    expect(document.querySelector('[data-others]')).toBeNull();
+  });
+
+  it('gives a finger 44 px on a phone: the days, the times, × and the add line, with the time zone under it', () => {
+    mount(two);
+    expect(day(1, 'Monday')).toHaveClass('max-tab:h-11');
+    expect(time(1, 'Start').parentElement).toHaveClass('max-tab:h-11');
+    expect(screen.getByRole('button', { name: 'Remove Sun–Thu 18:30–07:30' })).toHaveClass('max-tab:size-11');
+    expect(add()).toHaveClass('max-tab:min-h-11');
+    expect(zone()).toHaveClass('max-tab:h-11');
+    expect(add()?.parentElement).toHaveClass('max-tab:flex-col');
   });
 });

@@ -75,7 +75,7 @@ describe('SettingsAssistant', () => {
     const list = await screen.findByRole('list', { name: 'Proposed changes' });
     const rows = within(list).getAllByRole('listitem');
     expect(rows).toHaveLength(4);
-    expect(rows[0]).toHaveTextContent('Runs on');
+    expect(rows[0]).toHaveTextContent('Weekdays');
     expect(rows[0]).toHaveTextContent('schedule.days');
     expect(rows[0].querySelector('[data-from]')).toHaveTextContent('Sun-Thu');
     expect(rows[0].querySelector('[data-to]')).toHaveTextContent('Mon-Fri');

@@ -1,4 +1,4 @@
-// Pure helpers for the Working hours section: the stop time with its "+1", and the weekday picker.
+// Pure helpers for the Working hours section: times of day and weekdays.
 
 export const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 export type Weekday = (typeof weekdays)[number];
@@ -22,49 +22,13 @@ export function durationText(minutes: number): string {
   return [hours ? `${hours}h` : '', rest || !hours ? `${rest}m` : ''].filter(Boolean).join(' ');
 }
 
-export type StopWindow = {
-  /** The time is on the day after the start: it is earlier than the start. */
-  nextDay: boolean;
-  /** The time and the start are the same minute. Working hours then last 24 hours. */
-  same: boolean;
-  /** Minutes from the start to the time, 0 when they are the same minute. */
-  minutes: number;
-  /** The time as HH:MM. */
-  stop: string;
-  /** "Stops the next day at 07:30 · Working hours last 14h 30m". */
-  text: string;
-};
-
-export type WindowOptions = {
-  /** What the time does: "Stops" for Stop after, "Gives up" for the cutoff. */
-  verb?: string;
-  /** Whether the length of the working hours follows, as for Stop after. */
-  length?: boolean;
-};
-
-/** What a time means next to the Start time, or null while either is not a valid time. */
-export function stopWindow(start: unknown, stop: unknown, options: WindowOptions = {}): StopWindow | null {
-  const { verb = 'Stops', length = true } = options;
-  const from = minutesOf(start), to = minutesOf(stop);
-  if (from === null || to === null) return null;
-  const nextDay = to < from, same = to === from;
-  const minutes = same ? 0 : (to - from + DAY) % DAY;
-  const at = clockText(to);
-  const text = same
-    ? 'Same minute as Start' + (length ? ', so working hours last 24 hours' : '')
-    : `${verb} the ${nextDay ? 'next' : 'same'} day at ${at}${length ? ` · Working hours last ${durationText(minutes)}` : ''}`;
-  return { nextDay, same, minutes, stop: at, text };
-}
-
-/** The text a time input takes: "7:30" becomes "07:30", anything else that is not a time stays as it is. */
-export function timeInputValue(value: unknown): string {
-  const minutes = minutesOf(value);
-  return minutes === null ? String(value ?? '') : clockText(minutes);
-}
-
-/** What a time input gave: "HH:MM", also when a browser adds seconds. */
-export function timeFromInput(text: string): string {
-  return /^\d\d:\d\d:\d\d(\.\d+)?$/.test(text) ? text.slice(0, 5) : text;
+/** What somebody typed as "HH:MM": 1830, 18:30, 18.30, 7 and 6:30 pm are times. null for anything else. */
+export function timeOf(text: string): string | null {
+  const match = /^(\d{1,2})[:.]?(\d{2})?\s*(?:([ap])\.?(?:m\.?)?)?$/i.exec(text.trim());
+  if (!match) return null;
+  const [hours, minutes, half] = [Number(match[1]), Number(match[2] ?? 0), match[3]?.toLowerCase()];
+  if (minutes > 59 || (half ? hours < 1 || hours > 12 : hours > 23)) return null;
+  return clockText((half ? hours % 12 + (half === 'p' ? 12 : 0) : hours) * 60 + minutes);
 }
 
 /** The picked weekday names in calendar order (Sunday first). Names that are not weekdays are ignored. */
@@ -82,13 +46,6 @@ export function otherEntries(value: unknown): unknown[] {
 export function daysValue(picked: readonly Weekday[], others: readonly unknown[] = []): unknown[] {
   return [...weekdays.filter((day) => picked.includes(day)), ...others];
 }
-
-export const dayPresets: { id: string; label: string; days: Weekday[] }[] = [
-  { id: 'every', label: 'Every day', days: [...weekdays] },
-  { id: 'sun-thu', label: 'Sun-Thu', days: weekdays.slice(0, 5) },
-  { id: 'weekdays', label: 'Weekdays', days: weekdays.slice(1, 6) },
-  { id: 'weekend', label: 'Weekend', days: ['Sunday', 'Saturday'] }
-];
 
 export function samePicks(left: readonly Weekday[], right: readonly Weekday[]): boolean {
   return left.length === right.length && left.every((day) => right.includes(day));

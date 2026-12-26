@@ -3,7 +3,7 @@ export type SectionID = 'schedule' | 'appearance' | 'budget' | 'harness' | 'mode
 export type Section = { id: SectionID; title: string; description: string };
 
 export const sections: Section[] = [
-  { id: 'schedule', title: 'Working hours', description: 'When prompts of the chain start by themselves. Also parallel prompts and branch placeholders.' },
+  { id: 'schedule', title: 'Working hours', description: 'When prompts start by themselves.' },
   { id: 'appearance', title: 'Appearance', description: '' },
   { id: 'budget', title: 'Budget & retries', description: 'Usage-limit waits and ordinary failure retries.' },
   { id: 'harness', title: 'Harness', description: 'The coding agent, resuming and Claude Code setup.' },
@@ -18,7 +18,7 @@ export const sections: Section[] = [
 ];
 
 const labels: Record<string, string> = {
-  'schedule.windows': 'Advanced hours', 'schedule.days': 'Runs on', 'schedule.start': 'Start', 'schedule.stop_after': 'Stop after', 'schedule.timezone': 'Time zone',
+  'schedule.windows': 'Hours by day', 'schedule.days': 'Weekdays', 'schedule.start': 'Start', 'schedule.stop_after': 'End', 'schedule.timezone': 'Time zone',
   'budget.retry_minutes': 'Try again after', 'budget.cutoff': 'Cutoff', 'budget.max_retries': 'Max retries', 'budget.backoff': 'First retry after', 'budget.lost_session_pattern': 'Lost session message',
   'chains.max_parallel_chains': 'Prompts at once', 'chains.branch_pattern': 'Branch name', 'chains.pattern': 'Prompt file names',
   'harness.command': 'Command', 'harness.extra_args': 'Extra args', 'harness.resume_command': 'Resume command', 'harness.resume_args': 'Resume args', 'harness.model': 'Model', 'harness.timeout': 'Time per attempt', 'harness.workdir': 'Working folder', 'harness.night_note': 'Night note', 'harness.continue_prompt': 'Continue message',
@@ -35,10 +35,10 @@ const labels: Record<string, string> = {
 };
 
 const help: Record<string, string> = {
-  'schedule.windows': 'Rows of days with their own start and stop. While there is at least one, they are the working hours, and Runs on, Start and Stop after are kept and not used.',
+  'schedule.windows': 'Rows of days with their own start and end, for hours that differ by day. While there is at least one, they are the working hours, and Weekdays, Start and End are kept and not used.',
   'schedule.days': 'The days on which working hours begin.',
   'schedule.start': 'When working hours begin, on a 24-hour clock. From then on the prompts in the chain run by themselves, one after the other.',
-  'schedule.stop_after': 'When working hours end; it may be past midnight, on the next day. Empty means 24 hours. Then nothing new begins, and a step that is running may finish. Prompts still in the chain run in the next working hours.',
+  'schedule.stop_after': 'When working hours stop; it may be past midnight, on the next day. Empty means 24 hours. Then nothing new begins, and a step that is running may finish. Prompts still in the chain run in the next working hours.',
   'schedule.timezone': 'Working hours keep this zone, so their local times stay the same across daylight saving time.',
   'budget.max_retries': 'How many more times an ordinary failure is tried. Usage-limit waits do not count.',
   'budget.cutoff': 'When prompts still waiting for a usage limit give up and fail.',

@@ -1,57 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { dayPresets, dayRuns, daysSummary, daysValue, durationText, minutesOf, otherEntries, pickedDays, stopWindow, timeFromInput, timeInputValue, weekdays } from './schedule-window';
+import { dayRuns, daysSummary, daysValue, durationText, minutesOf, otherEntries, pickedDays, timeOf, weekdays } from './schedule-window';
 
-describe('stopWindow', () => {
-  it('marks a stop earlier than the start as the next day', () => {
-    expect(stopWindow('17:00', '07:30')).toMatchObject({ nextDay: true, same: false, minutes: 14 * 60 + 30, stop: '07:30', text: 'Stops the next day at 07:30 · Working hours last 14h 30m' });
-    expect(stopWindow('10:00', '07:30')).toMatchObject({ nextDay: true, minutes: 21 * 60 + 30 });
+describe('a time of day', () => {
+  it('reads what somebody types as HH:MM', () => {
+    const typed: Record<string, string> = {
+      '1830': '18:30', '18:30': '18:30', '18.30': '18:30', '7': '07:00', '730': '07:30', '0730': '07:30', '7:05': '07:05', '0': '00:00', '23:59': '23:59',
+      '6:30 pm': '18:30', '6:30pm': '18:30', '6 PM': '18:00', '12am': '00:00', '12:15 a.m.': '00:15', '12 pm': '12:00', '7a': '07:00', ' 18:30 ': '18:30'
+    };
+    for (const [text, time] of Object.entries(typed)) expect(timeOf(text), text).toBe(time);
   });
 
-  it('marks a stop later than the start as the same day', () => {
-    expect(stopWindow('10:00', '12:00')).toMatchObject({ nextDay: false, same: false, minutes: 120, text: 'Stops the same day at 12:00 · Working hours last 2h' });
+  it('is nothing for what is not a time', () => {
+    for (const text of ['', ' ', '24:00', '25:00', '12:60', '1860', '13 pm', '0 am', '18:3', '18:300', '6:30 xm', 'noon', '-1', '18:30-07:30']) expect(timeOf(text), text).toBeNull();
   });
 
-  it('treats the same minute as 24 hours with no +1', () => {
-    expect(stopWindow('07:30', '07:30')).toMatchObject({ nextDay: false, same: true, minutes: 0, text: 'Same minute as Start, so working hours last 24 hours' });
-  });
-
-  it('handles midnight and the last minute of the day', () => {
-    expect(stopWindow('10:00', '00:00')).toMatchObject({ nextDay: true, minutes: 14 * 60 });
-    expect(stopWindow('00:00', '23:59')).toMatchObject({ nextDay: false, minutes: 23 * 60 + 59, text: 'Stops the same day at 23:59 · Working hours last 23h 59m' });
-    expect(stopWindow('23:59', '00:00')).toMatchObject({ nextDay: true, minutes: 1, text: 'Stops the next day at 00:00 · Working hours last 1m' });
-    expect(stopWindow('00:00', '00:00')).toMatchObject({ same: true });
-  });
-
-  it('accepts a one-digit hour like the server and shows two digits', () => {
-    expect(stopWindow('17:00', '7:30')).toMatchObject({ nextDay: true, stop: '07:30' });
-  });
-
-  it('gives nothing while a time is not a valid 24-hour time', () => {
-    for (const bad of ['', '24:00', '12:60', '7', '07:3', '07:300', '7:30pm', ' 07:30', undefined, null, 730]) {
-      expect(stopWindow('17:00', bad)).toBeNull();
-      expect(stopWindow(bad, '07:30')).toBeNull();
-    }
+  it('counts the minutes of a time as the service writes it, and of nothing else', () => {
     expect(minutesOf('23:59')).toBe(1439);
+    expect(minutesOf('7:30')).toBe(450);
+    for (const bad of ['', '24:00', '12:60', '7', '07:3', '07:300', '7:30pm', ' 07:30', undefined, null, 730]) expect(minutesOf(bad)).toBeNull();
   });
 
   it('writes lengths plainly', () => {
     expect([0, 1, 59, 60, 61, 870].map(durationText)).toEqual(['0m', '1m', '59m', '1h', '1h 1m', '14h 30m']);
-  });
-});
-
-describe('time input helpers', () => {
-  it('words a window without a length, for the cutoff', () => {
-    expect(stopWindow('17:00', '06:00', { verb: 'Gives up', length: false })?.text).toBe('Gives up the next day at 06:00');
-    expect(stopWindow('10:00', '10:00', { length: false })?.text).toBe('Same minute as Start');
-  });
-
-  it('pads the hour for the input and cuts seconds that a browser adds', () => {
-    expect(timeInputValue('7:30')).toBe('07:30');
-    expect(timeInputValue('')).toBe('');
-    expect(timeInputValue('nonsense')).toBe('nonsense');
-    expect(timeFromInput('08:15:00')).toBe('08:15');
-    expect(timeFromInput('08:15')).toBe('08:15');
-    expect(timeFromInput('')).toBe('');
   });
 });
 
@@ -67,15 +37,6 @@ describe('weekday picks', () => {
     expect(daysValue(['Saturday', 'Monday', 'Sunday'])).toEqual(['Sunday', 'Monday', 'Saturday']);
     expect(daysValue([])).toEqual([]);
     expect(daysValue(['Monday'], ['x'])).toEqual(['Monday', 'x']);
-  });
-
-  it('has presets that match the plain names', () => {
-    const byId = Object.fromEntries(dayPresets.map((preset) => [preset.id, preset]));
-    expect(dayPresets.map((preset) => preset.label)).toEqual(['Every day', 'Sun-Thu', 'Weekdays', 'Weekend']);
-    expect(byId.every.days).toEqual([...weekdays]);
-    expect(byId['sun-thu'].days).toEqual(['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday']);
-    expect(byId.weekdays.days).toEqual(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']);
-    expect(byId.weekend.days).toEqual(['Sunday', 'Saturday']);
   });
 
   it('finds the runs of days that follow each other, also over the end of the week', () => {
