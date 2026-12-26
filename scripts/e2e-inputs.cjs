@@ -6,8 +6,8 @@ const assert = require('node:assert/strict');
 const {capture} = require('./e2e-screenshot-support.cjs');
 
 const WIDTHS = [1440, 390];
-// 10 px from the edge, the 14 px chevron, and 6 px before the text.
-const CHEVRON_ROOM = 30;
+// 10 px from the edge, the 16 px chevron, and 6 px before the text.
+const CHEVRON_ROOM = 32;
 
 const shownSelects = (page) =>
   page.evaluate(() =>

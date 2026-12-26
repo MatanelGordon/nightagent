@@ -49,7 +49,7 @@ const boxes = (page) =>
       ),
     ])) {
       const box = element.getBoundingClientRect();
-      if (!box.width || !box.height) continue;
+      if (!box.width || !box.height || !element.checkVisibility()) continue; // not what a closed menu holds
       const name =
         element.dataset.log ||
         element.dataset.source ||
@@ -161,7 +161,10 @@ async function still(t, width) {
   assert.deepEqual(cut, [], 'cut off at ' + width + ' pixels');
   if (width < 620) {
     const small = Object.entries(loaded)
-      .filter(([key, box]) => /^(pick|input)/.test(key) && box.height < 44)
+      .filter(
+        ([key, box]) =>
+          /^(pick|input|button (All|Problems|error|warn|info|debug)$)/.test(key) && box.height < 44,
+      )
       .map(([key, box]) => key + ' ' + box.height);
     assert.deepEqual(small, [], 'too low for a finger');
   }

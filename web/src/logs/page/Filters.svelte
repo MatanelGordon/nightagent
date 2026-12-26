@@ -7,6 +7,8 @@
   import { shortTime } from './time';
 
   export let counts: CountsResult = { levels: {}, events: {}, runs: {}, steps: {}, sources: {}, total: 0 };
+  // False until the first counts arrive: a count then keeps its room but says nothing, since 0 would be untrue.
+  export let counted = true;
   export let value: LogFilter = {};
   export let onchange: (filter: LogFilter) => void = () => undefined;
   export let onshowSql: (filter: LogFilter) => void = () => undefined;
@@ -86,14 +88,14 @@
 <!-- Every control is here from the start and keeps its place: a count has room for four characters, and a list without choices is switched off, not left out. -->
 <div data-filters class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 min-[800px]:grid-cols-[auto_minmax(0,1fr)_auto]">
   <div class="seg col-span-2 grid grid-cols-3 border-line-strong min-[800px]:col-span-1 min-[800px]:col-start-1 min-[800px]:row-start-1 min-[800px]:flex" role="group" aria-label="Level">
-    {#each levelButtons(counts, value.levels) as level (level.label)}<button type="button" class="seg-item justify-start gap-1 pl-[7px] pr-1 max-tab:h-10 tab:h-[30px]" aria-label={`${level.label} ${number(level.count)}`} title={level.count > 999 ? number(level.count) : undefined} aria-pressed={level.pressed} on:click={() => emit({ ...value, levels: level.levels })}>{#if level.dots.length}<span class="flex -space-x-0.5" aria-hidden="true">{#each level.dots as dot}<i class={`dot ${dot}`}></i>{/each}</span>{/if}{level.label}<span data-count={compact(level.count)} class="w-[4ch] flex-none text-left font-mono text-[10.5px] text-faint after:content-[attr(data-count)]" aria-hidden="true"></span></button>{/each}
+    {#each levelButtons(counts, value.levels) as level (level.label)}<button type="button" class="seg-item justify-start gap-1 pl-[7px] pr-1 max-tab:h-11 tab:h-[30px]" aria-label={counted ? `${level.label} ${number(level.count)}` : level.label} title={level.count > 999 ? number(level.count) : undefined} aria-pressed={level.pressed} on:click={() => emit({ ...value, levels: level.levels })}>{#if level.dots.length}<span class="flex -space-x-0.5" aria-hidden="true">{#each level.dots as dot}<i class={`dot ${dot}`}></i>{/each}</span>{/if}{level.label}<span data-count={counted ? compact(level.count) : ''} class="w-[4ch] flex-none text-left font-mono text-[10.5px] text-faint after:content-[attr(data-count)]" aria-hidden="true"></span></button>{/each}
   </div>
   <div class="col-span-2 flex min-w-0 items-center gap-2 min-[800px]:col-start-1 min-[800px]:row-start-2">
     <Pick data-log="run" label="Run" all="All runs" value={value.run || ''} options={runChoices(counts, value)} onchange={(run) => emit({ ...value, run, step: '' })} />
     <Pick data-log="step" label="Step" all="All steps" value={stepKey(value)} options={stepChoices(counts, value)} onchange={(key) => { const [run, ...step] = key.split('/'); emit(key ? { ...value, run, step: step.join('/') } : { ...value, step: '' }); }} />
     <Pick data-log="source" label="Source" all="All sources" value={value.source || ''} options={sourceChoices(counts, value)} onchange={(source) => emit({ ...value, source })} />
     <details class="relative flex-none">
-      <summary data-pick data-set={value.events?.length ? '' : undefined} class={`${pickLook} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>Events{value.events?.length ? `: ${value.events.length}` : ''}<Icon name="chevron" size="size-3.5 text-faint" /></summary>
+      <summary data-pick data-set={value.events?.length ? '' : undefined} class={`${pickLook} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>Events{value.events?.length ? `: ${value.events.length}` : ''}<Icon name="chevron" size="text-muted" /></summary>
       <div class="float absolute right-0 z-30 mt-1 max-h-72 w-72 overflow-y-auto p-2" role="group" aria-label="Events">
         {#each eventCounts as [event, count]}<label class="flex min-h-9 items-center gap-2 rounded-ctl px-2 hover:bg-ink-700"><input type="checkbox" checked={eventSelection.has(event)} aria-label={`${event} ${number(count)}`} on:change={(change) => { const events = new Set(value.events || []); change.currentTarget.checked ? events.add(event) : events.delete(event); emit({ ...value, events: [...events] }); }} /><span class="min-w-0 flex-1 truncate font-mono text-[12px]">{event}</span><span class="font-mono text-[11px] text-faint">{number(count)}</span></label>{:else}<p class="help px-2 py-1.5">No events in this range.</p>{/each}
       </div>
