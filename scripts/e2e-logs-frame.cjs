@@ -119,16 +119,16 @@ async function addresses(t, width, run) {
   await page.getByRole('tab', {name: /^Events/}).click();
   await page.locator('main').getByRole('link', {name: 'Open in Logs', exact: true}).click();
   await page.waitForFunction(id => location.hash === '#logs/run/' + id, run.id);
-  await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
+  await page.getByRole('heading', {name: 'Activity', exact: true}).waitFor();
   await settled(page);
   assert.ok(page.seen.ranges.length, 'the run address made no range request; requests: ' + page.seen.all.join(', ') + '; failed: ' + page.seen.failed.join(', ') + '; banner: ' + await page.locator('[data-area=banner]').innerText());
   let asked = page.seen.ranges.at(-1).searchParams;
   assert.deepEqual([asked.get('app'), asked.get('steps')], ['1', null]);
   assert.equal(Date.parse(asked.get('from')), times.started - 60000, 'the range of a run begins a minute before it');
   assert.equal(Date.parse(asked.get('to')), times.finished + 60000, 'the range of a run ends a minute after it');
-  await page.waitForFunction(() => /^40 rows · loaded 0\.0 MB$/.test(document.querySelector('#logs-summary').textContent));
-  assert.equal(await page.getByRole('link', {name: 'Logs', exact: true}).getAttribute('aria-current'), 'page');
-  assert.equal(await page.locator('header').first().getByText('Logs', {exact: true}).innerText(), 'Logs');
+  await page.waitForFunction(() => /^40 rows · loaded 21 KB$/.test(document.querySelector('#logs-summary').textContent));
+  assert.equal(await page.getByRole('link', {name: 'Activity', exact: true}).getAttribute('aria-current'), 'page');
+  assert.equal(await page.locator('header').first().getByText('Activity', {exact: true}).innerText(), 'Activity');
   await page.waitForFunction(() => logsDB.state.shown === 40, undefined, {timeout: limit(5000)}); // filtered to the run
   await t.sideways(page);
   await page.goBack();
@@ -148,9 +148,9 @@ async function addresses(t, width, run) {
   await page.goBack();
   await page.getByRole('heading', {name: STEP, exact: true}).waitFor();
   await page.goForward();
-  await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
+  await page.getByRole('heading', {name: 'Activity', exact: true}).waitFor();
   await page.waitForFunction(() => document.querySelector('[data-log-page][data-route="logs-step"]')?.dataset.scopeLoaded === 'true');
-  await page.getByRole('link', {name: 'Logs', exact: true}).click();
+  await page.getByRole('link', {name: 'Activity', exact: true}).click();
   await page.waitForFunction(() => document.querySelector('[data-log-page][data-route="logs"]')?.dataset.scopeLoaded === 'true');
   assert.equal(await page.evaluate(() => location.hash), '#logs', 'the step range published an incomplete address');
   await page.getByRole('link', {name: 'Runs', exact: true}).click();
@@ -444,9 +444,9 @@ async function based(t, width, run) {
   const requests = [];
   page.on('request', request => requests.push(request.url()));
   await page.goto(t.url + '#logs/run/' + run.id);
-  await page.getByRole('heading', {name: 'Logs', exact: true}).waitFor();
+  await page.getByRole('heading', {name: 'Activity', exact: true}).waitFor();
   await settled(page);
-  await page.getByText(/^[\d,]+ rows? · loaded [\d.]+ MB$/).waitFor();
+  await page.getByText(/^[\d,]+ rows? · loaded [\d.]+ (?:B|KB|MB|GB)$/).waitFor();
   assert.ok(await one(page, 'select count(*) from events') > 80, 'the registry did not arrive');
   await page.waitForFunction(() => logsPage.info?.timezone && logsPage.info.chat);
   for (const file of ['assets/logs-worker.js', 'assets/sql-wasm-', 'api/logs/range?', 'api/logs/events', 'api/logs']) {

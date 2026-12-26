@@ -15,5 +15,5 @@
     {#each weekdays.slice(1) as _, index}<i data-midnight class="absolute inset-y-0 w-px bg-line" style={`left: ${percent((index + 1) * 1440)}`}></i>{/each}
     {#each weekBars(rows) as [from, to]}<i data-open class="absolute inset-y-0 bg-accent transition-[left,width] duration-150" style={`left: ${percent(from)}; width: ${percent(to - from)}`}></i>{/each}
   </div>
-  <div data-day-names class="mt-[7px] grid grid-cols-7 text-[11px] leading-none text-muted">{#each weekdays as day}<span>{shortDay(day)}</span>{/each}</div>
+  <div data-day-names class="mt-[7px] grid grid-cols-7 text-xs leading-none text-muted">{#each weekdays as day}<span>{shortDay(day)}</span>{/each}</div>
 </div>

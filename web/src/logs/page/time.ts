@@ -1,5 +1,5 @@
 import type { TimeValue } from '../engine';
-import { dateTimeParts } from '../../lib/format';
+import { clock, dateTimeParts, instant } from '../../lib/format';
 
 export function partsOf(value: TimeValue, zone: string): Record<string, string> {
   return dateTimeParts(value, { timeZone: zone }) ?? {};
@@ -23,14 +23,11 @@ export function timeOfWall(text: string, zone: string): number {
 }
 
 export function shortTime(value: TimeValue, zone: string, seconds = false): string {
-  const part = partsOf(value, zone);
-  return `${Number(part.day)} ${part.monthName} ${part.hour}:${part.minute}${seconds ? `:${part.second}` : ''}`;
+  return instant(value, { timeZone: zone, seconds });
 }
 
 export function clockTime(value: TimeValue, zone: string, milliseconds = false): string {
-  const part = partsOf(value, zone);
-  const date = value instanceof Date ? value : new Date(typeof value === 'number' ? value : String(value));
-  return `${part.hour}:${part.minute}:${part.second}${milliseconds ? `.${String(date.getMilliseconds()).padStart(3, '0')}` : ''}`;
+  return clock(value, { timeZone: zone, seconds: true, milliseconds, abbreviation: false });
 }
 
 export function availableZones(): string[] {

@@ -11,7 +11,7 @@ import PickButton from './PickButton.svelte';
 import type { ChainNode } from './types';
 
 const nodes: ChainNode[] = [
-  { id: 'one', lane: 'a', order: 0, label: '1a-budget.md', state: 'done', attempts: 1, maxAttempts: 3, duration: '6m 48s', href: '#step/run/1a-budget.md', logHref: '#step/run/1a-budget.md', reportHref: '#report/run/1a-budget.md', selectable: true },
+  { id: 'one', lane: 'a', order: 0, label: '1a-budget.md', state: 'done', attempts: 1, maxAttempts: 3, duration: '6 m 48 s', href: '#step/run/1a-budget.md', logHref: '#step/run/1a-budget.md', reportHref: '#report/run/1a-budget.md', selectable: true },
   { id: 'two', lane: 'a', order: 1, label: '2a-follow-up.md', state: 'running', summary: 'resumed after a usage limit', attempts: 1, maxAttempts: 3 }
 ];
 const frameSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/FlowFrame.svelte'), 'utf8');
@@ -75,7 +75,7 @@ describe('chain flow components', () => {
     const button = screen.getByRole('button', { name: 'Run after 1a budget.md' });
     expect(button).toHaveTextContent(/^Pick$/);
     expect(button).toHaveAttribute('aria-pressed', 'false');
-    expect(button).toHaveClass('border', 'bg-ink-700', 'px-3', 'h-8', 'max-tab:min-h-11', 'nodrag', 'nopan');
+    expect(button).toHaveClass('border', 'bg-ink-700', 'px-3', 'h-9', 'max-tab:min-h-11', 'nodrag', 'nopan');
     expect(button.querySelector('svg')).toBeNull();
     await userEvent.setup().click(button);
     expect(pick).toHaveBeenCalledWith('one');
@@ -98,7 +98,7 @@ describe('chain flow components', () => {
     expect(screen.queryByRole('button')).toBeNull();
     const mark = screen.getByText('Picked');
     expect(mark).toHaveAttribute('aria-hidden', 'true');
-    expect(mark).toHaveClass('border-accent', 'h-8');
+    expect(mark).toHaveClass('border-accent', 'h-9');
     expect(mark.querySelector('svg')).toBeInTheDocument();
     await view.rerender({ node: nodes[0], mark: true });
     expect(screen.getByText('Pick')).toHaveClass('border-line-strong', 'bg-ink-700');
@@ -165,7 +165,7 @@ describe('chain flow components', () => {
     expect(screen.queryByRole('button', { name: /select|run after/i })).toBeNull();
     expect(screen.getByRole('button', { name: /cannot be picked: only the last step of a chain can/ })).toHaveClass('nodrag', 'nopan');
     expect(screen.getByRole('button', { name: /cannot be picked: only the last step of a chain can/ })).toBeDisabled();
-    expect(container.querySelector('article')).toHaveClass('opacity-50');
+    expect(container.querySelector('article')).toHaveClass('border-dashed');
   });
 
   it('ChainNode says where a step stands, with what the step is about under it', () => {
@@ -188,12 +188,12 @@ describe('chain flow components', () => {
   });
 
   it('never breaks a duration or a wait; the source gives way', () => {
-    const node = { ...nodes[0], chip: 'A bucket with a long name', duration: '28 s', wait: '1 min 20 s' };
+    const node = { ...nodes[0], chip: 'A bucket with a long name', duration: '28 s', wait: '1 m 20 s' };
     render(ChainNodeView, { id: 'one', data: { node }, selected: false, standalone: true });
 
     expect(screen.getByText('28 s')).toHaveClass('whitespace-nowrap');
     expect(screen.getByTitle('Budget wait')).toHaveClass('whitespace-nowrap');
-    expect(screen.getByTitle('Budget wait').parentElement?.textContent).toBe('28 s · 1 min 20 s');
+    expect(screen.getByTitle('Budget wait').parentElement?.textContent).toBe('28 s · 1 m 20 s');
     expect(screen.getByText('A bucket with a long name')).toHaveClass('min-w-0', 'truncate');
   });
 
@@ -207,7 +207,7 @@ describe('chain flow components', () => {
     expect(list).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('list', { name: 'Run graph as a list' })).toBeVisible();
     const first = within(screen.getByRole('list', { name: 'Chain a steps, in order' })).getAllByRole('listitem')[0];
-    expect(first.querySelector('.font-mono.text-\\[11\\.5px\\]')?.textContent).toBe('1/3 · 6m 48s · waited 20 s');
+    expect(within(first).getByText('1/3 · 6 m 48 s · waited 20 s')).toHaveClass('font-mono', 'text-xs');
   });
 
   it('keeps a focused node visible across fresh status data', async () => {

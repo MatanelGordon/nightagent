@@ -12,7 +12,7 @@
 
   $: available = node.selectable === true;
   $: picked = available && (chosen || !!node.selected);
-  $: look = `inline-flex h-8 shrink-0 items-center gap-1.5 rounded-ctl border px-3 text-[12.5px] font-medium ${picked
+  $: look = `inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ctl border px-3 text-xs font-medium ${picked
     ? 'border-accent bg-accent/15 text-accent'
     : available ? 'border-line-strong bg-ink-700 text-fg' : 'border-line text-faint'}`;
 </script>

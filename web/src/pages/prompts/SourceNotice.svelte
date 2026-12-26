@@ -6,7 +6,7 @@
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import type { Source } from '../../lib/sources';
   import Empty from '../../lib/ui/Empty.svelte';
-  import { relative } from './history/format';
+  import { relative, duration } from '../../lib/format';
 
   export let sources: Source[];
   export let id = '';
@@ -55,7 +55,6 @@
   $: status = source?.status;
   $: reason = ((errorCode === 'source_unavailable' && status?.last_error) || error).replace(/\.\s*$/, '');
 
-  const took = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(1).replace(/\.0$/, '')} s` : `${ms} ms`;
   const files = (count: number) => `${count} ${count === 1 ? 'file' : 'files'}`;
 </script>
 
@@ -68,14 +67,14 @@
   <p class="help mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1">
     {#if place}<span>{place.startsWith('s3://') ? 'Bucket' : 'Folder'} <span class="break-all font-mono text-muted">{place}</span></span>{/if}
     {#if listed && status?.listed_at}<span>{place ? '· ' : ''}listed {relative(status.listed_at)}</span>{/if}
-    {#if !error}<button bind:this={actions[0]} type="button" class="text-accent hover:underline aria-disabled:opacity-60" aria-disabled={asking === id} on:click={refresh}>{asking === id ? 'Refreshing…' : 'Refresh'}</button>{/if}
-    {#if status?.health === 'slow'}<span class="text-warn">· slow{status.last_read_ms !== undefined ? `, the last read took ${took(status.last_read_ms)}` : ''}</span>{/if}
+    {#if !error}<button bind:this={actions[0]} type="button" class="text-link hover:underline aria-disabled:text-faint" aria-disabled={asking === id} on:click={refresh}>{asking === id ? 'Refreshing…' : 'Refresh'}</button>{/if}
+    {#if status?.health === 'slow'}<span class="text-warn">· slow{status.last_read_ms !== undefined ? `, the last read took ${duration(status.last_read_ms)}` : ''}</span>{/if}
   </p>
   {#if error && !listed}
     <div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert">
       <p class="font-medium text-bad">{label} cannot be {errorCode === 'source_unavailable' ? 'reached' : 'read'} now.</p>
-      <p class="mt-1 text-[12.5px]">{reason}.{#if status?.last_read_at}{' '}Last read {relative(status.last_read_at)}{#if status.waiting !== undefined}, with {files(status.waiting)} waiting{/if}.{/if} The files are safe there; the other sources still work.</p>
-      <div class="mt-3 flex flex-wrap gap-2"><button bind:this={actions[1]} type="button" class="btn aria-disabled:opacity-60" aria-disabled={asking === id} on:click={refresh}>{asking === id ? 'Trying…' : 'Try again'}</button><a class="btn-quiet" href="#settings/sources">Open Settings</a></div>
+      <p class="mt-1 text-xs">{reason}.{#if status?.last_read_at}{' '}Last read {relative(status.last_read_at)}{#if status.waiting !== undefined}, with {files(status.waiting)} waiting{/if}.{/if} The files are safe there; the other sources still work.</p>
+      <div class="mt-3 flex flex-wrap gap-2"><button bind:this={actions[1]} type="button" class="btn aria-disabled:text-faint" aria-disabled={asking === id} on:click={refresh}>{asking === id ? 'Trying…' : 'Try again'}</button><a class="btn-quiet" href="#settings/sources">Open Settings</a></div>
     </div>
   {:else if loading && !listed}
     <p class="py-10 text-center text-muted" role="status">Reading {label}… NightAgent waits at most {source?.timeout || '30s'}.</p>

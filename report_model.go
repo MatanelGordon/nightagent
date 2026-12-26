@@ -369,7 +369,7 @@ func (u modelUsage) CostLabel() string {
 	if u.Cost == nil {
 		return ""
 	}
-	return fmt.Sprintf("%.8f", *u.Cost)
+	return humanCost(*u.Cost)
 }
 
 func (m *reportModel) complete(ctx context.Context, text string) (string, error) {

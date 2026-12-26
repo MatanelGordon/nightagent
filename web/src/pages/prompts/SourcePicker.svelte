@@ -18,7 +18,7 @@
       <span class="min-w-0 truncate">{sourceLabel(id, sources)}</span>
       {#if source.status.health === 'down'}<i class="dot bg-bad" aria-hidden="true"></i><span class="sr-only">down</span>
       {:else}
-        {#if count !== undefined}<span class="font-mono text-[11px] text-faint">{count}</span>{/if}
+        {#if count !== undefined}<span class="font-mono text-xs text-faint">{count}</span>{/if}
         {#if source.status.health === 'slow'}<i class="dot bg-warn" aria-hidden="true"></i><span class="sr-only">slow</span>{/if}
       {/if}
     </button>

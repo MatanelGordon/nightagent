@@ -84,7 +84,7 @@ describe('The bars above the list of Logs', () => {
   it('names a time or query limit in the row of the filters, where it can be taken away', async () => {
     const change = vi.fn();
     render(Filters, { counts: EMPTY, zone: 'UTC', value: { from: Date.parse('2026-12-21T22:00:05Z'), to: Date.parse('2026-12-21T22:04:06Z'), sql: 'select id from logs' }, onchange: change });
-    expect(screen.getByText('Rows from 21 Dec 22:00:05 to 21 Dec 22:04:06').closest('[data-filters] > div')).toContainElement(screen.getByRole('combobox', { name: 'Run' }));
+    expect(screen.getByText('Rows from 21 Dec 22:00:05 UTC to 21 Dec 22:04:06 UTC').closest('[data-filters] > div')).toContainElement(screen.getByRole('combobox', { name: 'Run' }));
     await fireEvent.click(screen.getByRole('button', { name: 'All times' }));
     expect(change).toHaveBeenLastCalledWith({ sql: 'select id from logs' });
     expect(screen.getByText('Only the rows of a query')).toBeVisible();

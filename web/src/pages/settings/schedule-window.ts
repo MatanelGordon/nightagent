@@ -17,11 +17,6 @@ export function clockText(minutes: number): string {
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
-export function durationText(minutes: number): string {
-  const hours = Math.floor(minutes / 60), rest = minutes % 60;
-  return [hours ? `${hours}h` : '', rest || !hours ? `${rest}m` : ''].filter(Boolean).join(' ');
-}
-
 /** What somebody typed as "HH:MM": 1830, 18:30, 18.30, 7 and 6:30 pm are times. null for anything else. */
 export function timeOf(text: string): string | null {
   const match = /^(\d{1,2})[:.]?(\d{2})?\s*(?:([ap])\.?(?:m\.?)?)?$/i.exec(text.trim());

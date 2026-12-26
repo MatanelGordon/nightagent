@@ -48,7 +48,7 @@
     <label class="label mt-3 block" for={`folder-${folder.key}`}>{mode === 'in' ? 'Folder name' : 'Full path'}</label>
     <div class="mt-1 flex items-center gap-2">
       <div class="flex min-w-0 flex-1">
-        {#if mode === 'in'}<span class="flex flex-none items-center rounded-l-ctl border border-r-0 border-line-strong bg-ink-800 px-2 font-mono text-[12px] text-faint" title={`${data}/`}>…/{lastName(data)}/</span>{/if}
+        {#if mode === 'in'}<span class="flex flex-none items-center rounded-l-ctl border border-r-0 border-line-strong bg-ink-800 px-2 font-mono text-xs text-faint" title={`${data}/`}>…/{lastName(data)}/</span>{/if}
         <input bind:this={input} use:focus id={`folder-${folder.key}`} class={`input min-w-0 font-mono ${mode === 'in' ? 'rounded-l-none' : ''}`} value={typed} spellcheck="false" autocomplete="off" on:input={(event) => type(event.currentTarget.value)} on:change={() => mode = modeOf(typed)}>
       </div>
       <button type="button" class="btn flex-none" on:click={onbrowse}><Icon name="folder" />Browse</button>

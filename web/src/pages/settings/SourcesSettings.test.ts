@@ -86,7 +86,7 @@ describe('SourcesSettings', () => {
     render(SourcesSettings);
     const rows = await screen.findAllByRole('listitem');
     expect(rows[0]).toHaveTextContent('Inbox');
-    expect(rows[1]).toHaveTextContent(/Slow.*1 min ago.*3 waiting.*2 answers to copy/i);
+    expect(rows[1]).toHaveTextContent(/Slow.*1 minute ago.*3 waiting.*2 answers to copy/i);
     expect(within(rows[0]).queryByRole('button', { name: /move/i })).not.toBeInTheDocument();
     expect(within(rows[1]).getByRole('button', { name: 'Move Team share up' })).toBeDisabled();
     expect(screen.queryByText(/priority/i)).not.toBeInTheDocument();
@@ -154,7 +154,7 @@ describe('SourcesSettings', () => {
     await user.click(screen.getByRole('button', { name: 'Test connection' }));
     expect(await screen.findByText('It works')).toBeVisible();
     expect(screen.getByText('Reach the source')).toBeVisible();
-    expect(screen.getByText('4 ms')).toBeVisible();
+    expect(screen.getByText('0 s')).toBeVisible();
     expect(screen.getByText('Plain HTTP is not private.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
     await user.click(screen.getByRole('button', { name: 'Save' }));

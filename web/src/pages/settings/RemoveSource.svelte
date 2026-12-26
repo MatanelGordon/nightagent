@@ -79,11 +79,11 @@
     <p class="mt-4 font-semibold">{plural(queue.names.length, 'prompt')} in the chain came from it</p>
     <QueuedNames names={queue.names} />
     <fieldset class="mt-3 space-y-3" disabled={busy}><legend class="sr-only">What happens to them</legend>
-      <label class="choice"><input type="radio" name="queued-source-prompts" value="keep" bind:group={choice}><span><b class="font-medium">Let them run</b><span class="block text-[12px] text-muted">The chain has its own copies. The answers stay in NightAgent and are not copied back.</span></span></label>
-      <label class="choice"><input type="radio" name="queued-source-prompts" value="drop" bind:group={choice}><span><b class="font-medium">Take them out of the chain</b><span class="block text-[12px] text-muted">Files that still wait in {place} stay there.</span></span></label>
+      <label class="choice"><input type="radio" name="queued-source-prompts" value="keep" bind:group={choice}><span><b class="font-medium">Let them run</b><span class="block text-xs text-muted">The chain has its own copies. The answers stay in NightAgent and are not copied back.</span></span></label>
+      <label class="choice"><input type="radio" name="queued-source-prompts" value="drop" bind:group={choice}><span><b class="font-medium">Take them out of the chain</b><span class="block text-xs text-muted">Files that still wait in {place} stay there.</span></span></label>
     </fieldset>
   {/if}
   {#if copies}<p class="mt-3 text-warn">{plural(copies, 'answer')} not copied back yet will not be copied. You can still read {copies === 1 ? 'it' : 'them'} in NightAgent.</p>{/if}
   {#if error}<p class="mt-3 rounded-panel border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{error}</p>{/if}
-  <svelte:fragment slot="actions"><button type="button" class="btn" data-autofocus disabled={busy} on:click={close}>Keep the source</button><button type="button" class="btn-primary" disabled={busy || !queue} on:click={remove}>{busy ? 'Removing…' : 'Remove source'}</button></svelte:fragment>
+  <svelte:fragment slot="actions"><button type="button" class="btn" data-autofocus disabled={busy} on:click={close}>Keep the source</button><button type="button" class="btn-danger" disabled={busy || !queue} on:click={remove}>{busy ? 'Removing…' : 'Remove source'}</button></svelte:fragment>
 </Dialog>

@@ -1,17 +1,63 @@
 <script lang="ts">
+  import Empty from './Empty.svelte';
+
   export let label: string;
   export let columns: string[] = [];
   export let rows: Array<Array<string | number>> = [];
+  export let selected: number[] = [];
+  export let onselect: ((selected: number[]) => void) | undefined = undefined;
+  export let onrowclick: ((index: number) => void) | undefined = undefined;
+  export let loading = false;
+  export let error = '';
+
+  $: all = rows.length > 0 && rows.every((_, index) => selected.includes(index));
+  $: partial = !all && rows.some((_, index) => selected.includes(index));
+
+  function toggle(index: number) {
+    onselect?.(selected.includes(index) ? selected.filter(value => value !== index) : [...selected, index]);
+  }
+
+  function clickRow(event: MouseEvent, index: number) {
+    if (!(event.target instanceof Element) || !event.target.closest('a,button,input,select,textarea,label')) onrowclick?.(index);
+  }
 </script>
 
-<div class="overflow-x-auto">
-  <table class="tbl" aria-label={label}>
-    <thead><tr>{#each columns as column}<th scope="col">{column}</th>{/each}</tr></thead>
-    <tbody>
-      {#each rows as row}
-        <tr>{#each row as cell}<td>{cell}</td>{/each}</tr>
-      {/each}
-      <slot />
-    </tbody>
-  </table>
-</div>
+{#if loading}
+  <slot name="loading"><Empty title="Loading…" state="loading" /></slot>
+{:else if error}
+  <slot name="error"><Empty title={error} state="error" /></slot>
+{:else if !rows.length && !$$slots.default}
+  <slot name="empty"><Empty title="No items" /></slot>
+{:else}
+  <div class="overflow-auto tab:max-h-[70vh]">
+    <!-- svelte-ignore a11y_no_redundant_roles (CSS cards need explicit table semantics.) -->
+    <table class="tbl card-table" aria-label={label} role="table">
+      <!-- svelte-ignore a11y_no_redundant_roles -->
+      <thead role="rowgroup">
+        <!-- svelte-ignore a11y_no_redundant_roles -->
+        <tr role="row">
+        {#if onselect}<!-- svelte-ignore a11y_no_redundant_roles --><th scope="col" role="columnheader"><label class="inline-flex min-h-7 min-w-7 items-center justify-center max-[800px]:min-h-11 max-[800px]:min-w-11"><input type="checkbox" aria-label="Select all" checked={all} indeterminate={partial} on:change={() => onselect?.(all ? [] : rows.map((_, index) => index))}></label></th>{/if}
+        {#each columns as column}<!-- svelte-ignore a11y_no_redundant_roles --><th scope="col" role="columnheader">{column}</th>{/each}
+        </tr>
+      </thead>
+      <!-- svelte-ignore a11y_no_redundant_roles -->
+      <tbody role="rowgroup">
+        {#each rows as row, index}
+          <!-- svelte-ignore a11y_no_redundant_roles a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions (The first cell has the keyboard action.) -->
+          <tr role="row" class:cursor-pointer={onrowclick} on:click={(event) => clickRow(event, index)}>
+            {#if onselect}<!-- svelte-ignore a11y_no_redundant_roles --><td role="cell"><label class="inline-flex min-h-7 min-w-7 items-center justify-center max-[800px]:min-h-11 max-[800px]:min-w-11"><input type="checkbox" aria-label={`Select ${row[0]}`} checked={selected.includes(index)} on:change={() => toggle(index)}></label></td>{/if}
+            {#each row as cell, column}
+              <!-- svelte-ignore a11y_no_redundant_roles -->
+              <td role="cell" data-column={columns[column]}>
+                <slot name="cell" {cell} {row} {column} {index}>
+                  {#if column === 0 && onrowclick}<button type="button" class="min-h-7 w-full text-left text-link hover:underline max-[800px]:min-h-11" on:click={() => onrowclick?.(index)}>{cell}</button>{:else}{cell}{/if}
+                </slot>
+              </td>
+            {/each}
+          </tr>
+        {/each}
+        <slot />
+      </tbody>
+    </table>
+  </div>
+{/if}

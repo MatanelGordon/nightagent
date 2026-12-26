@@ -144,7 +144,7 @@ test('the working hours of the fixtures open hours from now, including across UT
   assert.equal(schedule.stop_after, '07:30');
   assert.deepEqual(
     {...opening(now), date: opening(now).date.toISOString()},
-    {date: '2026-12-26T06:30:00.000Z', weekday: 'Saturday', text: 'Sat 26 Dec 06:30'},
+    {date: '2026-12-26T06:30:00.000Z', weekday: 'Saturday', text: 'Sat 26 Dec 06:30 UTC'},
   );
   assert.equal(dailySchedule(new Date('2026-12-25T11:05:00Z')).stop_after, '00:30');
   assert.deepEqual(schedule.days, [

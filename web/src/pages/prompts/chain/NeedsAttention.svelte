@@ -29,12 +29,12 @@
 
 {#if attention.length}
   <section class="mt-6" aria-labelledby="attention-heading">
-    <h3 id="attention-heading" class="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-faint">Needs attention <span class="font-mono text-muted">{attention.length}</span></h3>
+    <h3 id="attention-heading" class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-faint">Needs attention <span class="font-mono text-muted">{attention.length}</span></h3>
     <ul class="mt-2 divide-y divide-line/60 border-y border-line/60">
       {#each attention as { run, step, key, path } (key)}
         <li class="py-3">
-          <div class="flex items-center justify-between gap-3"><a href={`#step/${path}`} class="min-w-0 truncate font-mono text-fg hover:text-accent">{step.name}</a><Status live="off" state={stepState(step.status)} detail={['waiting_for_budget', 'retrying'].includes(step.status) && isTime(step.next) ? `retries in ${duration(new Date(step.next).valueOf() - Date.now())}` : ''} /></div>
-          <p class="mt-1 text-[12.5px] text-muted">{step.events.at(-1)?.note ?? 'Open the step to see what happened.'}</p>
+          <div class="flex items-center justify-between gap-3"><a href={`#step/${path}`} class="min-w-0 truncate font-mono text-fg hover:text-link">{step.name}</a><Status live="off" state={stepState(step.status)} detail={['waiting_for_budget', 'retrying'].includes(step.status) && isTime(step.next) ? `retries in ${duration(new Date(step.next).valueOf() - Date.now())}` : ''} /></div>
+          <p class="mt-1 text-xs text-muted">{step.events.at(-1)?.note ?? 'Open the step to see what happened.'}</p>
           <div class="mt-1 -ml-2.5 flex flex-wrap items-start max-tab:[&_.btn-quiet]:min-h-11"><a class="btn-quiet" href={`#step/${path}`}>Log</a>{#if step.report === 'ready'}<a class="btn-quiet" href={`#report/${path}`}>Report</a>{/if}{#if ['failed', 'not_started', 'canceled'].includes(step.status)}<HintedAction hint={inPlaceTiming}><Button label="Retry" variant="quiet" disabled={busy === key} onclick={() => retry(run, step.name, key)}><Icon name="retry" /></Button></HintedAction>{/if}</div>
         </li>
       {/each}

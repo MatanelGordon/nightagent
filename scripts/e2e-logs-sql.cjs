@@ -294,7 +294,7 @@ async function examples(t, width, night) {
   const requests = monacoRequests(page).length;
   await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.waitForFunction(() => location.hash === '#runs');
-  await page.getByRole('link', {name: 'Logs', exact: true}).click();
+  await page.getByRole('link', {name: 'Activity', exact: true}).click();
   await part(page).waitFor();
   assert.equal(await getQuery(page), query);
   assert.deepEqual((await shown(page)).rows, answers[answers.length - 1].rows);

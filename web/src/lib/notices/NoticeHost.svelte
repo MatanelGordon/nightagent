@@ -33,14 +33,14 @@
       on:focusin={(event) => focusIn(notice.id, event)}
       on:focusout={(event) => focusOut(notice.id, event)}
     >
-      <i class={`dot mt-1.5 ${notice.tone === 'error' ? 'bg-bad' : notice.tone === 'success' ? 'bg-ok' : 'bg-info'}`} aria-hidden="true"></i>
+      <i class={`dot mt-1.5 ${notice.tone === 'error' ? 'bg-bad' : notice.tone === 'success' ? 'bg-ok' : 'bg-faint'}`} aria-hidden="true"></i>
       <div class="min-w-0 flex-1">
         <p>{notice.text}</p>
-        {#if notice.detail}<p class="mt-0.5 text-[12px] text-muted">{notice.detail}</p>{/if}
+        {#if notice.detail}<p class="mt-0.5 text-xs text-muted">{notice.detail}</p>{/if}
         {#if notice.link || notice.action}
-          <div class="mt-1.5 flex flex-wrap gap-3 text-[12px]">
-            {#if notice.link}<a class="text-info hover:underline" href={notice.link.href}>{notice.link.label}</a>{/if}
-            {#if notice.action}<button class="text-info hover:underline" type="button" on:click={notice.action.run}>{notice.action.label}</button>{/if}
+          <div class="mt-1.5 flex flex-wrap gap-3 text-xs">
+            {#if notice.link}<a class="text-link hover:underline" href={notice.link.href}>{notice.link.label}</a>{/if}
+            {#if notice.action}<button class="text-link hover:underline" type="button" on:click={notice.action.run}>{notice.action.label}</button>{/if}
           </div>
         {/if}
       </div>

@@ -325,7 +325,7 @@
   });
 </script>
 
-<section data-route="prompts" aria-label={title} aria-busy={loading || (tab === 'waiting' && waitingLoading)} class="min-w-0 px-4 py-5 tab:px-6 tab:py-6">
+<section data-route="prompts" aria-label={title} aria-busy={loading || (tab === 'waiting' && waitingLoading)} class="min-w-0">
   <h1 class="sr-only">{title}</h1>
   <div class="flex flex-wrap items-end justify-between gap-3">
     <Tabs label="Prompt views" value={shownTab} tabs={[{ value: 'chain', label: 'Chain', count: queued.length }, { value: 'waiting', label: 'Waiting', count: waitingCount }, { value: 'history', label: 'History' }]} onchange={selectTab} />
@@ -338,14 +338,14 @@
     {/if}
   </div>
 
-  {#if sourcesError && !sourceList}<p class="mt-3 text-[12px] text-warn" role="status">{sourcesError} Only the Inbox is shown.</p>{/if}
+  {#if sourcesError && !sourceList}<p class="mt-3 text-xs text-warn" role="status">{sourcesError} Only the Inbox is shown.</p>{/if}
 
   {#if queue && noRun}
     <div class="mt-4 rounded-panel border border-warn/40 bg-warn/10 px-4 py-3 text-warn" role="status">
       <NothingRunsThem {queue} reason={noRun} {start} onstarted={showRun} onmoved={rereadAll}><a class="btn" href="#settings">Open settings</a></NothingRunsThem>
-      {#if missed}<p class="mt-3 text-[12px]">{missed}</p>{/if}
+      {#if missed}<p class="mt-3 text-xs">{missed}</p>{/if}
     </div>
-  {:else if missed}<p class="mt-3 text-[12px] text-muted" role="status">{missed}</p>{/if}
+  {:else if missed}<p class="mt-3 text-xs text-muted" role="status">{missed}</p>{/if}
 
   {#if tab === 'add' && queue}
     <AddPrompt

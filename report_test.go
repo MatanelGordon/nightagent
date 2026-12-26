@@ -102,7 +102,7 @@ func TestReportStatusOverridesHarnessWarning(t *testing.T) {
 	rendered, err := os.ReadFile(filepath.Join(s.folder("responses"), runID, outputName(name, ".html")))
 	must(t, err)
 	html := string(rendered)
-	if strings.Contains(html, "Needs review") || strings.Contains(html, "Model error") || !strings.Contains(html, "<h1>Step completed</h1>") || !strings.Contains(html, "Completed work") || !strings.Contains(html, "The step finished successfully.") || !strings.Contains(html, ">done<") || !strings.Contains(html, "1 min 12 s") {
+	if strings.Contains(html, "Needs review") || strings.Contains(html, "Model error") || !strings.Contains(html, "<h1>Step completed</h1>") || !strings.Contains(html, "Completed work") || !strings.Contains(html, "The step finished successfully.") || !strings.Contains(html, ">done<") || !strings.Contains(html, "1 m 12 s") {
 		t.Fatalf("done report was flagged or lost its facts: %s", html)
 	}
 	kept := reportSummary("done", summary{NeedsAttention: []string{"Model error: " + warning, "Approve the release.", "Check the migration output."}}, []string{warning})
@@ -205,33 +205,28 @@ func TestReportDurationRequiresBothTimes(t *testing.T) {
 }
 
 func TestHumanDuration(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		in   time.Duration
-		want string
-	}{
-		{"negative", -time.Second, "0 s"},
-		{"zero", 0, "0 s"},
-		{"fraction", 4800 * time.Millisecond, "4.8 s"},
-		{"whole_under_ten", 4 * time.Second, "4 s"},
-		{"below_ten_seconds", 9940 * time.Millisecond, "9.9 s"},
-		{"at_ten_seconds", 9960 * time.Millisecond, "10 s"},
-		{"seconds", 48 * time.Second, "48 s"},
-		{"below_one_minute", 59400 * time.Millisecond, "59 s"},
-		{"at_one_minute", 59600 * time.Millisecond, "1 min"},
-		{"minutes", 72 * time.Second, "1 min 12 s"},
-		{"whole_minutes", 2 * time.Minute, "2 min"},
-		{"below_one_hour", 59*time.Minute + 59400*time.Millisecond, "59 min 59 s"},
-		{"at_one_hour", 59*time.Minute + 59700*time.Millisecond, "1 h"},
-		{"hours", 64 * time.Minute, "1 h 4 min"},
-		{"whole_hours", 2 * time.Hour, "2 h"},
-		{"round_hours", time.Hour + 59*time.Minute + 40*time.Second, "2 h"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			if got := humanDuration(test.in); got != test.want {
-				t.Fatalf("humanDuration(%s) = %q, want %q", test.in, got, test.want)
-			}
-		})
+	var cases struct {
+		Durations []struct {
+			MS   int64
+			Want string
+		}
+		Costs []struct {
+			USD  float64
+			Want string
+		}
+	}
+	data, err := os.ReadFile("testdata/display-format.json")
+	must(t, err)
+	must(t, json.Unmarshal(data, &cases))
+	for _, test := range cases.Durations {
+		if got := humanDuration(time.Duration(test.MS) * time.Millisecond); got != test.Want {
+			t.Errorf("duration %d: got %q, want %q", test.MS, got, test.Want)
+		}
+	}
+	for _, test := range cases.Costs {
+		if got := (modelUsage{Cost: &test.USD}).CostLabel(); got != test.Want {
+			t.Errorf("cost %g: got %q, want %q", test.USD, got, test.Want)
+		}
 	}
 }
 
@@ -335,7 +330,7 @@ func TestReportTemplateIsDarkOfflineAndComplete(t *testing.T) {
 			LeftUndone:     []string{"Restore the public exports."},
 			Notes:          "Check <script>alert(1)</script> against the log.",
 		},
-		Timeline:     []span{{Label: "Working · 4 min 12 s", Class: "work", Width: 75}, {Label: "Waiting for budget · 1 min", Class: "wait", Width: 25}},
+		Timeline:     []span{{Label: "Working · 4 m 12 s", Class: "work", Width: 75}, {Label: "Waiting for budget · 1 m", Class: "wait", Width: 25}},
 		Model:        "qwen3.8-27b",
 		Calls:        2,
 		Raw:          "../../results/2026-12-21_2239/1b-refactor.md",
@@ -358,8 +353,8 @@ func TestReportTemplateIsDarkOfflineAndComplete(t *testing.T) {
 		"Restore the public exports.", "Check &lt;script&gt;alert(1)&lt;/script&gt; against the log.",
 		"2026-12-21_2239", "1b-refactor.md", "failed", "2 attempts", "1 budget wait",
 		"21 Dec · 22:39 UTC", "21 Dec · 22:43 UTC", "night/legacy", "codex", "session-123",
-		"Working · 4 min 12 s", "Waiting for budget · 1 min", "<strong>4 min 12 s</strong> elapsed", "qwen3.8-27b", "2 model calls",
-		"120 input tokens / 30 output tokens", "USD 0.12500000",
+		"Working · 4 m 12 s", "Waiting for budget · 1 m", "<strong>4 m 12 s</strong> elapsed", "qwen3.8-27b", "2 model calls",
+		"120 input tokens / 30 output tokens", "USD 0.125",
 		`href="../../results/2026-12-21_2239/1b-refactor.md"`,
 		`href="/night/#step/2026-12-21_2239/1b-refactor.md"`,
 		`href="/night/#step/2026-12-21_2239/1b-refactor.md/rerun"`,
@@ -407,7 +402,7 @@ func TestNightOverviewMatchesSite(t *testing.T) {
 	var output bytes.Buffer
 	must(t, indexTemplate.Execute(&output, night))
 	html := output.String()
-	for _, want := range []string{"color-scheme:dark", "#090b18", "#0e1022", "#2b3055", "#ecedf6", "font-family:Space Grotesk", "font-family:JetBrains Mono", "waiting for budget", "not started", "1 min 12 s"} {
+	for _, want := range []string{"color-scheme:dark", "#090b18", "#0e1022", "#2b3055", "#ecedf6", "font-family:Space Grotesk", "font-family:JetBrains Mono", "waiting for budget", "not started", "1 m 12 s"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("night overview is missing %q", want)
 		}

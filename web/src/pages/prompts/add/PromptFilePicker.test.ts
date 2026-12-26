@@ -38,7 +38,7 @@ describe('PromptFilePicker', () => {
       sources, device: { name: 'device.md', bytes: 19, title: 'Device title' }
     });
     expect(screen.getByText('device.md')).toBeVisible();
-    expect(screen.getByText('19 bytes · Device title')).toBeVisible();
+    expect(screen.getByText('19 B · Device title')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Choose another file' })).toBeVisible();
   });
 
@@ -49,9 +49,9 @@ describe('PromptFilePicker', () => {
       sources, device: { name: 'queued-drop.md', bytes: 25, title: 'Arrived from Queue' }
     } });
 
-    expect(screen.getByText('25 bytes · Arrived from Queue')).toBeVisible();
+    expect(screen.getByText('25 B · Arrived from Queue')).toBeVisible();
     await view.rerender({ device: { name: 'tiny.md', bytes: 1, title: 'Tiny' } });
-    expect(screen.getByText('1 byte · Tiny')).toBeVisible();
+    expect(screen.getByText('1 B · Tiny')).toBeVisible();
   });
 
   it('takes a dropped device file even while shared files are shown', async () => {

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Dialog from '../../lib/ui/Dialog.svelte';
+  import { displayZone } from '../../lib/format';
   import { onMount, tick } from 'svelte';
   import { writable } from 'svelte/store';
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
@@ -181,10 +183,10 @@
   {:else}
     <header class="flex flex-wrap items-start gap-x-8 gap-y-4 border-b border-line pb-5">
       <div data-run-summary class="w-full min-w-0 desk:w-auto desk:flex-1">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><h1 bind:this={headingElement} tabindex="-1" class="font-mono text-[18px] font-medium tracking-tight">{run.id}</h1><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /></div>
-        <dl class="mt-2.5 flex flex-wrap gap-x-6 gap-y-1.5 text-[12px]">
-          <div class="flex gap-1.5"><dt class="text-faint">Started</dt><dd class="text-muted">{formatInstant(run.started)}</dd></div>
-          <div class="flex gap-1.5"><dt class="text-faint">Finished</dt><dd class="text-muted">{isTime(run.finished) ? formatInstant(run.finished) : 'not yet'}</dd></div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><h1 bind:this={headingElement} tabindex="-1" class="font-mono text-xl font-medium tracking-tight">{run.id}</h1><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /></div>
+        <dl class="mt-2.5 flex flex-wrap gap-x-6 gap-y-1.5 text-xs">
+          <div class="flex gap-1.5"><dt class="text-faint">Started</dt><dd class="text-muted">{formatInstant(run.started, { timeZone: $displayZone })}</dd></div>
+          <div class="flex gap-1.5"><dt class="text-faint">Finished</dt><dd class="text-muted">{isTime(run.finished) ? formatInstant(run.finished, { timeZone: $displayZone }) : 'not yet'}</dd></div>
           <div class="flex gap-1.5"><dt class="text-faint">Duration</dt><dd class="font-mono text-fg">{elapsed(run.started, run.finished)}</dd></div>
           <div class="flex gap-1.5"><dt class="text-faint">Trigger</dt><dd class="text-muted">{runTriggerLabel(run)}</dd></div>
           <div class="flex gap-1.5"><dt class="text-faint">Steps</dt><dd class="text-muted"><span class="font-mono text-fg">{run.steps.filter((step) => isTerminal(step.status)).length}/{run.steps.length}</span> finished</dd></div>
@@ -197,25 +199,25 @@
         {#if !isTime(run.finished)}<Button label={run.paused ? 'Resume' : 'Pause'} variant="quiet" disabled={!!busy} onclick={() => act('pause', () => controlRun(run!.id, run!.paused ? 'resume' : 'pause', fetcher))}><Icon name={run.paused ? 'play' : 'pause'} /></Button><Button label="Cancel" variant="quiet" disabled={!!busy} onclick={() => confirmingCancel = true}><Icon name="x" /></Button>{/if}
       </div>
     </header>
-    {#if removedReason}<p class="mt-3 text-[12px] text-warn" role="status">{removedReason}</p>{/if}
+    {#if removedReason}<p class="mt-3 text-xs text-warn" role="status">{removedReason}</p>{/if}
 
-    {#each notes as note}<p class="mt-3 rounded-ctl border border-warn/30 bg-warn/10 px-3 py-2 text-[12.5px] text-warn">{note}</p>{/each}
+    {#each notes as note}<p class="mt-3 rounded-ctl border border-warn/30 bg-warn/10 px-3 py-2 text-xs text-warn">{note}</p>{/each}
 
     {#if confirmingCancel}
-      <div class="float mt-3 flex flex-wrap items-center gap-3 p-3" role="alertdialog" aria-label="Cancel active steps" aria-describedby="cancel-run-help"><p id="cancel-run-help" class="min-w-0 flex-1 text-muted">Cancel every active step in this run? Finished work is kept.</p><Button label="Keep running" variant="quiet" onclick={() => confirmingCancel = false} /><Button label="Cancel active steps" disabled={busy === 'cancel'} onclick={cancelActive} /></div>
+      <Dialog title="Cancel active steps" cancel="Keep running" confirm="Cancel active steps" danger busy={busy === 'cancel'} onclose={() => confirmingCancel = false} onconfirm={cancelActive}><p class="mt-2 text-muted">Cancel every active step in this run? Finished work is kept.</p></Dialog>
     {/if}
 
     <section aria-labelledby="run-chains" class="mt-6 min-w-0">
-      <div class="mb-2 flex flex-wrap items-baseline gap-x-3"><h2 id="run-chains" class="text-[11px] font-semibold uppercase tracking-wider text-faint">Chains</h2><p class="text-[12px] text-faint">Steps run in order</p></div>
+      <div class="mb-2 flex flex-wrap items-baseline gap-x-3"><h2 id="run-chains" class="text-xs font-semibold uppercase tracking-wider text-faint">Chains</h2><p class="text-xs text-faint">Steps run in order</p></div>
       <ChainGraph label={`Run ${run.id}`} nodes={graph.nodes} edges={graph.edges} lanes={graph.lanes} />
-      <ul class="mt-2.5 flex flex-wrap gap-x-5 gap-y-1 text-[12px] text-faint" aria-label="Legend"><li><i class="dot bg-ok"></i> Done</li><li><i class="dot bg-info"></i> Running</li><li><i class="dot bg-bad"></i> Blocked</li><li><i class="dot border border-info"></i> Dependency</li></ul>
+      <ul class="mt-2.5 flex flex-wrap gap-x-5 gap-y-1 text-xs text-faint" aria-label="Legend"><li><i class="dot bg-ok"></i> Done</li><li><i class="dot bg-running"></i> Running</li><li><i class="dot bg-bad"></i> Blocked</li><li><i class="dot border border-muted"></i> Dependency</li></ul>
     </section>
 
     <div class="mt-10 min-w-0">
       <Tabs label="Run details" value={tab} tabs={[{ value: 'steps', label: 'Steps', count: run.steps.length }, { value: 'events', label: 'Events', count: events.length }]} onchange={(next) => tab = next as 'steps' | 'events'} />
       {#if tab === 'steps'}
-        <div role="tabpanel" aria-label="Steps" tabindex="0" class="min-w-0"><p class="py-2.5 text-[12px] text-faint">Duration is running time; waits are usage-limit pauses</p><div class="max-w-full overflow-x-auto"><table class="tbl"><caption class="sr-only">Steps of run {run.id}. Each row opens the step.</caption><thead><tr><th scope="col">Step</th><th scope="col" class="hidden tab:table-cell">Chain</th>{#if copies}<th scope="col" class="hidden tab:table-cell">Source</th>{/if}<th scope="col">State</th>{#if copies}<th scope="col" class="hidden tab:table-cell">Answer back at the source</th>{/if}<th scope="col" class="text-right">Attempts</th><th scope="col" class="hidden text-right tab:table-cell">Waits</th><th scope="col" class="hidden text-right tab:table-cell">Duration</th><th scope="col"><span class="sr-only">Report</span></th></tr></thead><tbody>
-          {#each steps as step (step.name)}<tr class="relative"><td><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="font-mono whitespace-nowrap text-fg after:absolute after:inset-0 hover:text-accent">{step.name}</a>{#if copies}<span class="block text-[11.5px] text-faint tab:hidden">{stepSourceLabel(step, sources)}</span>{#if !wide}<div class="pb-1"><CopyState brief run={run.id} {step} {sources} {fetcher} {attempts} onchanged={copyChanged} /></div>{/if}{/if}</td><td class="hidden font-mono text-muted tab:table-cell">{step.chain || 'default'}</td>{#if copies}<td class="hidden max-w-48 truncate text-muted tab:table-cell">{stepSourceLabel(step, sources)}</td>{/if}<td><Status state={stepState(step.status)} /></td>{#if copies}<td class="hidden py-1 tab:table-cell">{#if wide}<CopyState run={run.id} {step} {sources} {fetcher} {attempts} onchanged={copyChanged} />{/if}</td>{/if}<td class="text-right font-mono text-muted">{step.attempts}{#if maxAttempts(step) !== undefined}/{maxAttempts(step)}{/if}</td><td class="hidden text-right font-mono text-muted tab:table-cell">{step.waits || '—'}</td><td class="hidden whitespace-nowrap text-right font-mono tab:table-cell">{elapsed(step.started, step.finished)}</td><td class="text-right">{#if step.report === 'ready'}<a href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="relative z-10 text-[12px] text-info hover:underline">Report</a>{:else}<span class="text-faint">—</span>{/if}</td></tr>{/each}
+        <div role="tabpanel" aria-label="Steps" tabindex="0" class="min-w-0"><p class="py-2.5 text-xs text-faint">Duration is running time; waits are usage-limit pauses</p><div class="max-w-full overflow-x-auto"><table class="tbl"><caption class="sr-only">Steps of run {run.id}. Each row opens the step.</caption><thead><tr><th scope="col">Step</th><th scope="col" class="hidden tab:table-cell">Chain</th>{#if copies}<th scope="col" class="hidden tab:table-cell">Source</th>{/if}<th scope="col">State</th>{#if copies}<th scope="col" class="hidden tab:table-cell">Answer back at the source</th>{/if}<th scope="col" class="text-right">Attempts</th><th scope="col" class="hidden text-right tab:table-cell">Waits</th><th scope="col" class="hidden text-right tab:table-cell">Duration</th><th scope="col"><span class="sr-only">Report</span></th></tr></thead><tbody>
+          {#each steps as step (step.name)}<tr class="relative"><td><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="font-mono whitespace-nowrap text-fg after:absolute after:inset-0 hover:text-link">{step.name}</a>{#if copies}<span class="block text-xs text-faint tab:hidden">{stepSourceLabel(step, sources)}</span>{#if !wide}<div class="pb-1"><CopyState brief run={run.id} {step} {sources} {fetcher} {attempts} onchanged={copyChanged} /></div>{/if}{/if}</td><td class="hidden font-mono text-muted tab:table-cell">{step.chain || 'default'}</td>{#if copies}<td class="hidden max-w-48 truncate text-muted tab:table-cell">{stepSourceLabel(step, sources)}</td>{/if}<td><Status state={stepState(step.status)} /></td>{#if copies}<td class="hidden py-1 tab:table-cell">{#if wide}<CopyState run={run.id} {step} {sources} {fetcher} {attempts} onchanged={copyChanged} />{/if}</td>{/if}<td class="text-right font-mono text-muted">{step.attempts}{#if maxAttempts(step) !== undefined}/{maxAttempts(step)}{/if}</td><td class="hidden text-right font-mono text-muted tab:table-cell">{step.waits || '—'}</td><td class="hidden whitespace-nowrap text-right font-mono tab:table-cell">{elapsed(step.started, step.finished)}</td><td class="text-right">{#if step.report === 'ready'}<a href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="relative z-10 text-xs text-link hover:underline">Report</a>{:else}<span class="text-faint">—</span>{/if}</td></tr>{/each}
         </tbody></table></div></div>
       {:else}
         <div role="tabpanel" aria-label="Events" tabindex="0" class="pt-4"><div class="mb-2 flex justify-end"><a class="btn-quiet" href={`#logs/run/${encodeURIComponent(run.id)}`}>Open in Logs<Icon name="arrow" /></a></div><Timeline label={`Events of run ${run.id}`} {events} /></div>

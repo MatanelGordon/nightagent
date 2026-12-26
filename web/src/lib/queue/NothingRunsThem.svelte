@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from '../ui/Dialog.svelte';
   // Prompts of the chain that nothing will run: why, and what can be done about it. The slot is the page's own action.
   // What fails is said right here: a dialog covers the notices at the edge of the page.
   import { plural } from '../format';
@@ -54,15 +55,13 @@
     <button type="button" class="btn" disabled={moving} on:click={() => single && !originals.length ? move() : ask(true)}>Move to drafts</button>
   </div>
   {#if asking}
-    <div class="float mt-4 p-4 text-fg" role="alertdialog" aria-label="Move the prompts to drafts">
-      <h3 class="font-semibold">Move {prompts} to drafts?</h3>
+    <Dialog title={`Move ${prompts} to drafts?`} cancel="Keep in the chain" confirm="Move prompts" busy={moving} onclose={() => ask(false)} onconfirm={move}>
       {#if !single}<p class="mt-2 text-muted">The order between prompts is lost.</p>{/if}
       {#if originals.length}
         <p class="mt-2 text-muted">Unchanged files keep their names in their sources. Those whose names fit still run by name.</p>
-        <ul class="mt-2 font-mono text-[12px] [overflow-wrap:anywhere]">{#each originals as file}<li>{file}</li>{/each}</ul>
+        <ul class="mt-2 font-mono text-xs [overflow-wrap:anywhere]">{#each originals as file}<li>{file}</li>{/each}</ul>
       {/if}
-      <div class="mt-4 flex flex-wrap justify-end gap-2"><button type="button" class="btn" disabled={moving} on:click={() => ask(false)}>Keep in the chain</button><button type="button" class="btn-primary" disabled={moving} on:click={move}>Move prompts</button></div>
-    </div>
+    </Dialog>
   {/if}
   {#if error}<p class="mt-3 text-bad" role="alert">{error}</p>{/if}
 </div>

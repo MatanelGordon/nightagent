@@ -23,14 +23,14 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 // ---- Rows made by the test -------------------------------------------------------
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const clock = new Intl.DateTimeFormat('en-US', {timeZone: ZONE, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'});
+const clock = new Intl.DateTimeFormat('en-US', {timeZone: ZONE, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short'});
 const partsOf = ms => Object.fromEntries(clock.formatToParts(new Date(ms)).map(({type, value}) => [type, value]));
 // The value of a datetime-local field for a time, in NightAgent's timezone.
 const wall = ms => { const p = partsOf(ms); return p.year + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute; };
 // 17 Dec 08:00: how the Svelte page names a time in a sentence.
 function short(ms) {
   const p = partsOf(ms);
-  return Number(p.day) + ' ' + MONTHS[p.month - 1] + ' ' + p.hour + ':' + p.minute;
+  return Number(p.day) + ' ' + MONTHS[p.month - 1] + ' ' + p.hour + ':' + p.minute + ' ' + p.timeZoneName;
 }
 
 // A record of NightAgent, or with ref s:… a session row, with what over says.
@@ -260,7 +260,7 @@ const number = n => n.toLocaleString('en-US');
 // 17 Dec 08:00, as the list names a time in a sentence.
 function whenText(ms, seconds = false) {
   const p = partsOf(ms);
-  return Number(p.day) + ' ' + MONTHS[p.month - 1] + ' ' + p.hour + ':' + p.minute + (seconds ? ':' + p.second : '');
+  return Number(p.day) + ' ' + MONTHS[p.month - 1] + ' ' + p.hour + ':' + p.minute + (seconds ? ':' + p.second : '') + ' ' + p.timeZoneName;
 }
 
 module.exports = {

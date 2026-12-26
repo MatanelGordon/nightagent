@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"math"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -35,16 +36,33 @@ func humanDuration(d time.Duration) string {
 	if seconds < 60*60 {
 		minutes := seconds / 60
 		if seconds %= 60; seconds == 0 {
-			return fmt.Sprintf("%d min", minutes)
+			return fmt.Sprintf("%d m", minutes)
 		}
-		return fmt.Sprintf("%d min %d s", minutes, seconds)
+		return fmt.Sprintf("%d m %d s", minutes, seconds)
 	}
 	minutes := int64(math.Round(d.Minutes()))
 	hours := minutes / 60
 	if minutes %= 60; minutes == 0 {
 		return fmt.Sprintf("%d h", hours)
 	}
-	return fmt.Sprintf("%d h %d min", hours, minutes)
+	return fmt.Sprintf("%d h %02d m", hours, minutes)
+}
+
+func humanCost(usd float64) string {
+	if usd == 0 {
+		return "0"
+	}
+	places := 3 - int(math.Floor(math.Log10(math.Abs(usd))))
+	scale := math.Pow10(places)
+	if math.IsInf(scale, 0) || scale == 0 {
+		return strconv.FormatFloat(usd, 'g', 4, 64)
+	}
+	rounded := math.Round(usd*scale) / scale
+	label := strconv.FormatFloat(rounded, 'f', max(0, places), 64)
+	if places > 0 {
+		label = strings.TrimRight(strings.TrimRight(label, "0"), ".")
+	}
+	return label
 }
 
 func statusLabel(status string) string { return strings.ReplaceAll(status, "_", " ") }

@@ -24,10 +24,10 @@ describe('the chain as one graph', () => {
     });
 
     expect(told(view)).toEqual([
-      ['1a-old.md', 'Done Fri 25 Dec 00:40', 0],
-      ['1a-plan.md', 'Done 00:12', 1], ['2a-build.md', 'Running since 00:14', 2], ['3a-tests.md', 'After 2a-build.md', 3],
+      ['1a-old.md', 'Done Fri 25 Dec 00:40 UTC', 0],
+      ['1a-plan.md', 'Done 00:12 UTC', 1], ['2a-build.md', 'Running since 00:14 UTC', 2], ['3a-tests.md', 'After 2a-build.md', 3],
       ['4a prompt-4.md', 'Next', 4], ['5a prompt-5.md', 'After 4a prompt-4.md', 5],
-      ['Every day', 'Sun 27 Dec 06:00', 6], ['Every week', 'Mon 28 Dec 06:00', 7]
+      ['Every day', 'Sun 27 Dec 06:00 UTC', 6], ['Every week', 'Mon 28 Dec 06:00 UTC', 7]
     ]);
     expect(view.lanes.map(({ label, summary }) => [label, summary])).toEqual([
       ['Finished', '2026-12-25_0000 · 1 of 1 step finished'], ['Running', '2026-12-26_0000 · 1 of 3 steps finished'],
@@ -80,9 +80,9 @@ describe('the chain as one graph', () => {
   });
 
   it.each([
-    ['the hours are closed', closed, { code: 'hours', at: closed.at } as const, 'Sun 27 Dec 00:00', 'queued'],
+    ['the hours are closed', closed, { code: 'hours', at: closed.at } as const, 'Sun 27 Dec 00:00 UTC', 'queued'],
     ['a prompt cannot run', open, { code: 'blocked', issue: 'The prompt is empty' } as const, 'Cannot run: The prompt is empty', 'failed'],
-    ['its start failed', open, { code: 'retry', at: '2026-12-26T00:25:00Z' } as const, 'Tries again 00:25', 'queued']
+    ['its start failed', open, { code: 'retry', at: '2026-12-26T00:25:00Z' } as const, 'Tries again 00:25 UTC', 'queued']
   ])('says what a prompt ahead waits for when %s', (_name, next, when, standing, state) => {
     const view = graphOf({ queue: chainOf([entry(1, { when })]), next });
     expect(view.nodes.map((node) => [node.standing, node.state])).toEqual([[standing, state]]);

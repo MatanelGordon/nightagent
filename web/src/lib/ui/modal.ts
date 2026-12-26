@@ -21,7 +21,11 @@ function keydown(event: KeyboardEvent) {
     return;
   }
   if (event.key !== 'Tab') return;
-  const stops = [...top.node.querySelectorAll<HTMLElement>(reachable)];
+  const stops = [...top.node.querySelectorAll<HTMLElement>(reachable)].filter(element =>
+    element.tabIndex >= 0 && !element.closest('[hidden], [inert]') &&
+    (typeof element.checkVisibility !== 'function' || element.checkVisibility()) &&
+    getComputedStyle(element).display !== 'none' && getComputedStyle(element).visibility !== 'hidden' &&
+    (!element.closest('details:not([open])') || element.matches('summary')));
   const first = stops[0] ?? top.node, last = stops.at(-1) ?? top.node;
   const active = document.activeElement;
   const outside = !top.node.contains(active);
@@ -38,7 +42,7 @@ export function modal(node: HTMLElement, options: Options) {
   const layer: Layer = { node, onescape: options.onescape };
   if (!layers.length) window.addEventListener('keydown', keydown, true);
   layers.push(layer);
-  (node.querySelector<HTMLElement>('[data-autofocus]') ?? node).focus();
+  (node.querySelector<HTMLElement>('[data-autofocus]:not(:disabled)') ?? node).focus();
 
   return {
     update(next: Options) { layer.onescape = next.onescape; },

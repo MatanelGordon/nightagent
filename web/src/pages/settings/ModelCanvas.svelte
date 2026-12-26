@@ -65,10 +65,10 @@
 
 <style>
   :global(.svelte-flow__node-model), :global(.svelte-flow__node-use) { border: 0; background: transparent; padding: 0; }
-  :global(.model-canvas-node) { position: relative; display: flex; width: 100%; min-height: 100%; flex-direction: column; justify-content: center; overflow: hidden; border: 1px solid var(--color-line); border-radius: var(--radius-panel); background: var(--color-ink-800); padding: 8px 10px; text-align: left; font-size: 11px; }
-  :global(.wide-canvas .model-canvas-node) { font-size: 13px; }
-  :global(.model-canvas-subtext) { font-size: 11px; }
-  :global(.wide-canvas .model-canvas-subtext) { font-size: 12px; }
+  :global(.model-canvas-node) { position: relative; display: flex; width: 100%; min-height: 100%; flex-direction: column; justify-content: center; overflow: hidden; border: 1px solid var(--color-line); border-radius: var(--radius-panel); background: var(--color-ink-800); padding: 8px 10px; text-align: left; font-size: var(--text-xs); }
+  :global(.wide-canvas .model-canvas-node) { font-size: var(--text-sm); }
+  :global(.model-canvas-subtext) { font-size: var(--text-xs); }
+  :global(.wide-canvas .model-canvas-subtext) { font-size: var(--text-xs); }
   :global(.model-canvas-node.warning) { border-color: color-mix(in srgb, var(--color-warn) 45%, transparent); background: color-mix(in srgb, var(--color-warn) 10%, var(--color-ink-800)); }
   :global(.model-handle) { width: 14px !important; height: 14px !important; border: 2px solid var(--color-ink-950) !important; background: var(--color-accent) !important; }
   :global(.model-handle::before) { content: ''; position: absolute; inset: -9px; }

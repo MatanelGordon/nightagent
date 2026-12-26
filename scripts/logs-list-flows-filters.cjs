@@ -98,7 +98,7 @@ async function filters(t, width) {
   const requests = page.seen.ranges.length;
   await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
-  await page.getByRole('link', {name: 'Logs', exact: true}).click();
+  await page.getByRole('link', {name: 'Activity', exact: true}).click();
   await listed(page, kept);
   assert.equal(await list.getByLabel('Step', {exact: true}).inputValue(), runs[1] + '/' + STEPS[2]);
   assert.equal(await list.locator('summary', {hasText: 'Events'}).innerText(), 'Events: 2');

@@ -27,7 +27,7 @@ describe('WeekdayPicker', () => {
 
   it('is 30 px with a mouse, and 44 px high and as wide as the line on a phone', () => {
     mount([]);
-    expect(day('Monday')).toHaveClass('size-[30px]', 'max-tab:h-11', 'max-tab:w-auto', 'max-tab:flex-1');
+    expect(day('Monday')).toHaveClass('size-7', 'max-tab:h-11', 'max-tab:w-auto', 'max-tab:flex-1');
     expect(screen.getByRole('group', { name: 'Days' })).toHaveClass('max-tab:w-full');
   });
 

@@ -2,9 +2,9 @@
 
 NightAgent writes one record for every important moment of its work and for every error: a run started, a step failed and why, a report could not be made, a schedule was skipped. The records are lines of JSON in files on the share, so you can read them from any machine that sees the share, and the same records go to the system journal. [EVENTS.md](EVENTS.md) lists every event with its fields and what to do about it.
 
-The **Logs** page of the app shows these records together with what the agents did in their sessions, for a time range you choose. You can filter them, query them with SQL and use the Logs inquiry model to ask about them.
+The **Activity** page of the app shows these records together with what the agents did in their sessions, for a time range you choose. You can filter them, query them with SQL and use the Logs inquiry model to ask about them.
 
-This page covers where the files are, [the Logs page](#the-logs-page), [SQL](#sql), [the chat](#ask-the-model), how to find last night's problems from a terminal, what NightAgent keeps out of the log, and the settings.
+This page covers where the files are, [the Activity page](#the-logs-page), [SQL](#sql), [the chat](#ask-the-model), how to find last night's problems from a terminal, what NightAgent keeps out of the log, and the settings.
 
 ## Where the files are
 
@@ -55,9 +55,11 @@ The page sends three kinds of record to the same log: `ui.error` for an uncaught
 
 The browser sends these records in batches. It does not send prompts, answers, tokens, form values, request bodies or query parameters. The field names in a refusal are API property paths, not their contents. An unexpected error sends its kind and the file, line and column in NightAgent's page code, without a URL query. Only a fixed, safe description of a browser TypeError, ReferenceError or RangeError is added; arbitrary Error text is left out. The server accepts the records only through the authenticated, same-site API, limits their rate and size, and hides known secrets before writing them like every other record.
 
-## The Logs page
+<a id="the-logs-page"></a>
 
-Open **Logs** in the navigation. The page loads NightAgent's records, errors reported by the page and agent sessions from the last 24 hours. Times use this browser's display zone, saved in the browser after you change it with the globe beside the range; until then it is the browser's current zone. The **Logs** button of a run or a step opens the same page for it:
+## The Activity page
+
+Open **Activity** in the navigation. The page loads NightAgent's records, errors reported by the page and agent sessions from the last 24 hours. Times use this browser's display zone, saved in the browser after you change it with the globe beside the range; until then it is the browser's current zone. The **Logs** button of a run or a step opens the same page for it:
 
 - **A step**: from a minute before it started to a minute after it ended, or until now, with NightAgent's records and the step's session in one time line, filtered to that step.
 - **A run**: NightAgent's records of that run, filtered to it. Sessions are large, so you add them when you need them.
@@ -68,7 +70,7 @@ From 1,100 pixels wide **Ask** floats at the bottom right: a button until you op
 
 <table>
   <tr>
-    <td width="70%"><img src="screenshots/logs-list-desktop.png" alt="The Logs page: the time bar, the failed step and its details, with the narrowing group and the actions under them"></td>
+    <td width="70%"><img src="screenshots/logs-list-desktop.png" alt="The Activity page: the time bar, the failed step and its details, with the narrowing group and the actions under them"></td>
     <td width="30%"><img src="screenshots/logs-list-phone.png" alt="The details of a failed step on a phone"></td>
   </tr>
   <tr>
@@ -79,7 +81,7 @@ From 1,100 pixels wide **Ask** floats at the bottom right: a button until you op
 
 ### Range and sources
 
-Pick **Last 15 minutes**, **Last hour**, **Last 6 hours**, **Last 24 hours**, **Last 7 days**, or **Custom…**. **Last run** also appears when there is one. Only **Custom…** shows the start and end, using the display zone chosen with the globe beside the range. Then choose the sources: **System** for NightAgent's own records, **UI** for errors reported by the page and **Agent** for every coding-agent session in the range. All three are on when you open Logs, and at least one stays on.
+Pick **Last 15 minutes**, **Last hour**, **Last 6 hours**, **Last 24 hours**, **Last 7 days**, or **Custom…**. **Last run** also appears when there is one. Only **Custom…** shows the start and end, using the display zone chosen with the globe beside the range. Then choose the sources: **System** for NightAgent's own records, **UI** for errors reported by the page and **Agent** for every coding-agent session in the range. All three are on when you open Activity, and at least one stays on.
 
 Before it loads, the page asks the server how much that is. Up to 50,000 rows and 20 MB to read on the server load at once. A larger range shows its size and a **Load** button. While it loads, the count rises. A load that takes longer than a second says **Loading…** under the list, with **Stop**, which keeps what has arrived.
 
@@ -322,7 +324,7 @@ One call uses at most `logs.chat_context` tokens, the reply included, and never 
 
 ## Find last night's problems
 
-On the Logs page: **Problems**, the row of the failed step, **Failed commands of this step**. The rest of this section is for a terminal on the VM.
+On the Activity page: **Problems**, the row of the failed step, **Failed commands of this step**. The rest of this section is for a terminal on the VM.
 
 Use `grep`, or `jq` if the VM has it. Only the service account and its group can open the log folder, and your own shell cannot expand a `*` in it, so this function prints every record, oldest first, through `sudo`:
 
@@ -392,7 +394,7 @@ sudo journalctl -u nightagent -f -o cat
 
 ### When the files cannot be written
 
-When the log folder is missing, full or read-only, the runs go on and the records go to the journal only. One `log.write_failed` record says why. NightAgent tries again every ten seconds, and once the files can be written, `log.write_resumed` says how many records are only in the journal. The Logs page shows a yellow line, such as "NightAgent cannot write its log since 21:04: no space left on device", from the next time it asks the server, which it does every minute and whenever you open the page.
+When the log folder is missing, full or read-only, the runs go on and the records go to the journal only. One `log.write_failed` record says why. NightAgent tries again every ten seconds, and once the files can be written, `log.write_resumed` says how many records are only in the journal. The Activity page shows a yellow line, such as "NightAgent cannot write its log since 21:04: no space left on device", from the next time it asks the server, which it does every minute and whenever you open the page.
 
 ## Repeats
 
@@ -400,7 +402,7 @@ Ten events can repeat many times for one cause: `report.failed`, `login.refused`
 
 ## What is hidden, and what cannot be
 
-Before a record is written, and before anything leaves the server for the Logs page, a download or the model, NightAgent replaces these with `[hidden]`:
+Before a record is written, and before anything leaves the server for the Activity page, a download or the model, NightAgent replaces these with `[hidden]`:
 
 - every configured model token, including the built-in `report.token`, and `server.password`, from 4 characters;
 - the values of environment variables, and of `env` in the service account's Claude settings, whose names look secret, from 8 characters. A name looks secret when one of its words, split at `_`, `.` or `-`, is `TOKEN`, `TOKENS`, `SECRET`, `SECRETS`, `PASSWORD`, `PASSWORDS`, `PASSWD`, `PASSPHRASE`, `CREDENTIAL`, `CREDENTIALS`, `COOKIE`, `COOKIES` or `APIKEY`; or two of its words are `API`, `PRIVATE`, `ACCESS`, `SECRET` or `SESSION` followed by `KEY`; or its last word is `SESSION`; or it ends in `PASSWORD`, `PASSWD`, `TOKEN` or `SECRET`, as `PGPASSWORD` does. Case does not matter. So `ANTHROPIC_AUTH_TOKEN`, `GITHUB_TOKEN` and `AWS_SECRET_ACCESS_KEY` are secret, and `GIT_AUTHOR_NAME`, `SSH_AUTH_SOCK` or `DBUS_SESSION_BUS_ADDRESS` are not;

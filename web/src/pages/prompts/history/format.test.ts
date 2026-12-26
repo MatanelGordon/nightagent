@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { origin, relative, removesIn } from './format';
+import { relative } from '../../../lib/format';
+import { origin, removesIn } from './format';
 
 describe('prompt history formatting', () => {
   it('keeps completion relative and explains when a copy goes', () => {
@@ -12,7 +13,7 @@ describe('prompt history formatting', () => {
   });
 
   it('keeps empty values explicit', () => {
-    expect(relative('')).toBe('Not finished');
+    expect(relative('')).toBe('');
     expect(removesIn(null)).toBe('');
   });
 

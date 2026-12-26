@@ -160,8 +160,8 @@
     else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onselect(row); }
   }
 
-  const levelClass = (level: string) => level === 'error' ? 'text-bad' : level === 'warn' ? 'text-warn' : level === 'info' ? 'text-info' : 'text-faint';
-  const dotClass = (level: string) => level === 'error' ? 'bg-bad' : level === 'warn' ? 'bg-warn' : level === 'info' ? 'bg-info' : 'bg-faint';
+  const levelClass = (level: string) => level === 'error' ? 'text-bad' : level === 'warn' ? 'text-warn' : level === 'info' ? 'text-muted' : 'text-faint';
+  const dotClass = (level: string) => level === 'error' ? 'bg-bad' : level === 'warn' ? 'bg-warn' : level === 'info' ? 'bg-faint' : 'bg-faint';
   const fields = (row: LogRow, inColumn: boolean) => Object.entries(row.data && typeof row.data === 'object' ? row.data as Record<string, unknown> : {}).filter(([key, value]) => !['last_lines', 'err', 'message'].includes(key) && !(key === 'source' && inColumn && row.source) && value !== null && typeof value !== 'object').slice(0, 4).map(([key, value]) => `${key}=${String(value).slice(0, 80)}`).join(' ');
 
   // On a phone the source stands after the event, so a row keeps its two lines and its height.
@@ -175,19 +175,19 @@
 <div class="-mx-4 flex min-h-[360px] flex-col overflow-hidden border-y border-line bg-ink-950 tab:mx-0 tab:rounded-panel tab:border desk:min-h-0">
   <div role="grid" aria-readonly="true" aria-label="Log rows" aria-rowcount={count + 1} class="flex min-h-0 flex-1 flex-col">
     <div role="rowgroup" class="sr-only desk:not-sr-only">
-      <div role="row" aria-rowindex="1" class={`grid h-8 items-center gap-x-3 border-b border-line px-3 text-[11px] font-semibold uppercase tracking-wider text-faint ${deskColumns}`}><span role="columnheader">Time</span><span role="columnheader">Level</span><span role="columnheader">Event</span><span role="columnheader">Step</span>{#if showSource}<span role="columnheader">Source</span>{/if}<span role="columnheader">Session</span><span role="columnheader">Message</span></div>
+      <div role="row" aria-rowindex="1" class={`grid h-8 items-center gap-x-3 border-b border-line px-3 text-xs font-semibold uppercase tracking-wider text-faint ${deskColumns}`}><span role="columnheader">Time</span><span role="columnheader">Level</span><span role="columnheader">Event</span><span role="columnheader">Step</span>{#if showSource}<span role="columnheader">Source</span>{/if}<span role="columnheader">Session</span><span role="columnheader">Message</span></div>
     </div>
-    {#if error}<div class="grid flex-1 place-items-center p-6 text-center" role="alert"><div><h2 class="text-[15px] font-semibold text-bad">The log could not be loaded</h2><p class="mt-1 text-muted">{error}</p><button type="button" class="btn mt-3" on:click={onretry}>Try again</button></div></div>
+    {#if error}<div class="grid flex-1 place-items-center p-6 text-center" role="alert"><div><h2 class="text-base font-semibold text-bad">The log could not be loaded</h2><p class="mt-1 text-muted">{error}</p><button type="button" class="btn mt-3" on:click={onretry}>Try again</button></div></div>
     {:else if loading && !count}<div class="grid flex-1 place-items-center p-6 text-muted" role="status">Loading log rows</div>
     {:else}
       <div bind:this={viewport} role="rowgroup" class={`logs-viewport [overflow-anchor:none] relative max-h-[60vh] min-h-0 flex-1 overflow-y-auto ${selected ? 'desk:max-h-[360px]' : 'desk:max-h-none'}`} on:scroll={scroll}>
-        {#if !count}<div class="grid min-h-[320px] place-items-center p-6 text-center" role="status"><div><h2 class="text-[15px] font-semibold text-fg">{emptyTitle}</h2>{#if emptyDescription}<p class="mt-1 text-muted">{emptyDescription}</p>{/if}{#if emptyAction}<button type="button" class="btn mt-3" on:click={onemptyaction}>{emptyAction}</button>{/if}</div></div>
+        {#if !count}<div class="grid min-h-[320px] place-items-center p-6 text-center" role="status"><div><h2 class="text-base font-semibold text-fg">{emptyTitle}</h2>{#if emptyDescription}<p class="mt-1 text-muted">{emptyDescription}</p>{/if}{#if emptyAction}<button type="button" class="btn mt-3" on:click={onemptyaction}>{emptyAction}</button>{/if}</div></div>
         {:else}<div class="logs-space relative" style={`height:${height}px`}>
           <div class="logs-rows absolute inset-x-0" style={`transform:translateY(${offset}px)`}>
             {#each rows as row, index (row.id)}
               {@const place = first + index}
-              <div role="row" aria-rowindex={place + 2} aria-selected={selected?.id === row.id} data-id={row.id} data-place={place} tabindex={place === active ? 0 : -1} on:focus={() => active = place} on:click={() => onselect(row)} on:keydown={(event) => keydown(event, place, row)} class={`logs-row grid min-h-11 min-w-0 cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:min-h-0 desk:items-center desk:py-0 ${phoneColumns} ${deskColumns}`}>
-                <span role="gridcell" class="logs-time text-faint" title={row.exact === 0 ? 'The time is estimated' : undefined}>{row.exact === 0 ? '≈ ' : ''}{clockTime(row.ts, zone)}{#if row.exact !== 0}<span class="hidden text-faint/70 desk:inline">.{String(new Date(row.ts).getMilliseconds()).padStart(3, '0')}</span>{/if}</span>
+              <div role="row" aria-rowindex={place + 2} aria-selected={selected?.id === row.id} data-id={row.id} data-place={place} tabindex={place === active ? 0 : -1} on:focus={() => active = place} on:click={() => onselect(row)} on:keydown={(event) => keydown(event, place, row)} class={`logs-row grid min-h-11 min-w-0 cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-xs hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:min-h-0 desk:items-center desk:py-0 ${phoneColumns} ${deskColumns}`}>
+                <span role="gridcell" class="logs-time text-faint" title={row.exact === 0 ? 'The time is estimated' : undefined}>{row.exact === 0 ? '≈ ' : ''}{clockTime(row.ts, zone)}{#if row.exact !== 0}<span class="hidden text-faint desk:inline">.{String(new Date(row.ts).getMilliseconds()).padStart(3, '0')}</span>{/if}</span>
                 <span role="gridcell" class={`logs-level inline-flex items-center gap-1.5 uppercase ${levelClass(row.level)}`}><i class={`dot ${dotClass(row.level)}`} aria-hidden="true"></i>{row.level}</span>
                 <span role="gridcell" class="logs-event truncate text-fg">{row.event}</span>
                 <span role="gridcell" class="logs-step col-span-2 truncate text-muted desk:col-span-1">{String(row.step || row.schedule || '').replace(/\.md$/, '') || '—'}</span>
@@ -198,9 +198,9 @@
             {/each}
           </div>
         </div>{/if}
-        {#if unseen}<button type="button" class="logs-newest sticky bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-line-strong bg-ink-700 px-3 py-1.5 text-[12px] text-fg shadow-float" on:click={() => { unseen = 0; void go(0); }}>{unseen} newer {unseen === 1 ? 'row' : 'rows'} ↑</button>{/if}
+        {#if unseen}<button type="button" class="logs-newest sticky bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-line-strong bg-ink-700 px-3 py-1.5 text-xs text-fg shadow-float" on:click={() => { unseen = 0; void go(0); }}>{unseen} newer {unseen === 1 ? 'row' : 'rows'} ↑</button>{/if}
       </div>
     {/if}
   </div>
-  <p class="flex h-10 flex-none items-center gap-2 border-t border-line px-4 text-[12px] text-faint tab:px-3 desk:h-8"><span><span class="font-mono text-muted">{count.toLocaleString('en-US')}</span> of {plural(total, 'row')}</span>{#if rangeLoaded !== null}<span aria-hidden="true">·</span><span class="truncate">{rangeLoaded ? 'range loaded' : 'partial range'}</span>{/if}{#if slow}<span class="ml-auto flex h-full flex-none items-center gap-1"><span role="status">Loading…</span><button type="button" data-log="stop" class="h-full rounded-ctl px-2 font-medium text-muted hover:text-fg" on:click={onstop}>Stop</button></span>{/if}</p>
+  <p class="flex h-10 flex-none items-center gap-2 border-t border-line px-4 text-xs text-faint tab:px-3 desk:h-8"><span><span class="font-mono text-muted">{count.toLocaleString('en-US')}</span> of {plural(total, 'row')}</span>{#if rangeLoaded !== null}<span aria-hidden="true">·</span><span class="truncate">{rangeLoaded ? 'range loaded' : 'partial range'}</span>{/if}{#if slow}<span class="ml-auto flex h-full flex-none items-center gap-1"><span role="status">Loading…</span><button type="button" data-log="stop" class="h-full rounded-ctl px-2 font-medium text-muted hover:text-fg" on:click={onstop}>Stop</button></span>{/if}</p>
 </div>

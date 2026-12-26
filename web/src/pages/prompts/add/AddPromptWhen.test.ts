@@ -9,7 +9,7 @@ import { api, empty, history, historyThree, json, lab, nextNight, noDays, props,
 
 const button = (name: string) => screen.getByRole('button', { name });
 const whenItStarts = () => screen.getByRole('status', { name: 'When it starts' });
-const atTheOpening = 'Starts Fri 25 Dec 22:30, when working hours begin.';
+const atTheOpening = 'Starts Fri 25 Dec 22:30 UTC, when working hours begin.';
 const markdown = (name: string) => new File(['# Plan'], name, { type: 'text/markdown' });
 const nextFile = { source: 'inbox', name: 'next.md' };
 const fault: NextRun = { ...noDays, nightly: { ok: false, code: 'fault' } };

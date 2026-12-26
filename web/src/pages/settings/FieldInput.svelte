@@ -32,7 +32,7 @@
 <div bind:this={root} data-field={field.key} class={`min-w-0 ${field.secret || field.key === 'path' || field.key === 'endpoint' || field.key === 'url' ? 'tab:col-span-2' : ''}`}>
   <label class="label" for={id}>{field.label}{#if !field.required && !field.secret}{' '}<span class="font-normal text-faint">optional</span>{/if}</label>
   {#if field.secret && (locked || value === secretMask)}
-    <div class="mt-1 flex min-h-8 min-w-0 flex-wrap items-center gap-2"><span class="font-mono text-muted">{secretMask}</span><span class="text-[11px] text-faint">Set</span>
+    <div class="mt-1 flex min-h-8 min-w-0 flex-wrap items-center gap-2"><span class="font-mono text-muted">{secretMask}</span><span class="text-xs text-faint">Set</span>
       {#if !locked}<button {id} type="button" class="btn ml-auto" aria-label={`Replace ${field.label}`} aria-describedby={described} data-problem={!!error} on:click={() => setSecret('')}>Replace</button><button type="button" class="btn-quiet" aria-label={`Clear ${field.label}`} on:click={() => setSecret('', true)}>Clear</button>{/if}
     </div>
   {:else if field.secret && cleared}

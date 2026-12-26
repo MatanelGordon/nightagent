@@ -84,7 +84,7 @@ describe('Logs page time control ownership', () => {
     await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
     await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Range' }), 'custom');
     finish();
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Logs' })).toHaveAttribute('aria-busy', 'false'));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Activity' })).toHaveAttribute('aria-busy', 'false'));
     expect(screen.getByRole('combobox', { name: 'Range' })).toHaveValue('custom');
     expect(screen.getByLabelText('Start')).toBeVisible();
   });

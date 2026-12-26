@@ -19,8 +19,8 @@ describe('Logs time formatting', () => {
     const { clockTime, shortTime, wallOf } = await import('./time');
     const value = '2026-12-24T16:03:38.893Z';
 
-    expect(shortTime(value, 'UTC')).toBe('24 Dec 16:03');
-    expect(shortTime(value, 'UTC', true)).toBe('24 Dec 16:03:38');
+    expect(shortTime(value, 'UTC')).toBe('24 Dec 16:03 UTC');
+    expect(shortTime(value, 'UTC', true)).toBe('24 Dec 16:03:38 UTC');
     expect(clockTime(value, 'UTC')).toBe('16:03:38');
     expect(clockTime(value, 'UTC', true)).toBe('16:03:38.893');
     expect(clockTime(new Date(value), 'UTC', true)).toBe('16:03:38.893');
@@ -33,7 +33,7 @@ describe('Logs time formatting', () => {
     const { clockTime, partsOf, shortTime } = await import('./time');
     const value = '2026-12-24T00:00:05.007Z';
 
-    expect(shortTime(value, 'UTC', true)).toBe('24 Dec 00:00:05');
+    expect(shortTime(value, 'UTC', true)).toBe('24 Dec 00:00:05 UTC');
     expect(clockTime(value, 'UTC', true)).toBe('00:00:05.007');
     expect(partsOf(value, 'UTC').hour).toBe('00');
   });

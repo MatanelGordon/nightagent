@@ -34,9 +34,9 @@ const routes = [
   ['#schedules/shell', 'schedule', 'Schedule', 'Shell browser check'],
   ['#schedules/shell/edit', 'schedule-edit', 'Edit schedule', 'Edit Shell browser check'],
   ['#settings', 'settings', 'Settings'],
-  ['#logs', 'logs', 'Logs'],
-  ['#logs/run/2026-12-21_2239', 'logs-run', 'Logs'],
-  ['#logs/step/2026-12-21_2239/1a-budget.md', 'logs-step', 'Logs'],
+  ['#logs', 'logs', 'Activity'],
+  ['#logs/run/2026-12-21_2239', 'logs-run', 'Activity'],
+  ['#logs/step/2026-12-21_2239/1a-budget.md', 'logs-step', 'Activity'],
   ['#unknown/address', 'prompts', 'Prompts'],
 ];
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -66,7 +66,7 @@ async function healthy(child, endpoint, output) {
 
 const navigation = [
   ['#runs', 'runs', 'Runs'],
-  ['#logs', 'logs', 'Logs'],
+  ['#logs', 'logs', 'Activity'],
   ['#schedules', 'schedules', 'Schedules'],
   ['#responses', 'responses', 'Reports'],
   ['#settings', 'settings', 'Settings'],
@@ -239,6 +239,7 @@ async function checkBase(browser, temp, port, basePath) {
 
     for (const width of [1440, 390]) {
       await page.setViewportSize({width, height: width === 390 ? 844 : 900});
+      let pageOrigin;
       for (const [hash, route, title, heading] of routes) {
         await page.goto(address + hash, {waitUntil: 'networkidle'});
         await page.locator(`[data-route="${route}"]`).waitFor({state: 'attached'});
@@ -249,6 +250,41 @@ async function checkBase(browser, temp, port, basePath) {
           `${basePath || '/'} ${hash || '(empty)'}`,
         );
         assert.equal(await page.title(), `${title} · NightAgent`);
+        const layout = await page.locator('main').evaluate((main) => {
+          const style = getComputedStyle(main);
+          const box = main.getBoundingClientRect();
+          const routeBox = main.querySelector('[data-route]').getBoundingClientRect();
+          const sizes = new Set();
+          const text = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+          while (text.nextNode()) {
+            const parent = text.currentNode.parentElement;
+            if (
+              text.currentNode.textContent.trim() &&
+              parent.getClientRects().length &&
+              !parent.closest('script, style, [aria-hidden="true"]') &&
+              getComputedStyle(parent).visibility !== 'hidden'
+            ) {
+              sizes.add(parseFloat(getComputedStyle(parent).fontSize));
+            }
+          }
+          return {
+            origin: [box.x + parseFloat(style.paddingLeft), box.y + parseFloat(style.paddingTop)],
+            routeOrigin: [routeBox.x, routeBox.y],
+            sizes: [...sizes],
+          };
+        });
+        pageOrigin ??= layout.origin;
+        assert.deepEqual(layout.origin, pageOrigin, hash + ' has a different page gutter');
+        assert.deepEqual(
+          layout.routeOrigin,
+          pageOrigin,
+          hash + ' offsets its page inside the shell',
+        );
+        assert.deepEqual(
+          layout.sizes.filter((size) => ![12, 14, 16, 20, 24].includes(size)),
+          [],
+          hash + ' has an off-scale text size',
+        );
         assert.deepEqual(await page.evaluate(() => window.__nightagentCSP), []);
         if (width === 390) {
           assert.ok(
@@ -362,7 +398,7 @@ async function checkBase(browser, temp, port, basePath) {
         );
     }
     assert.ok(
-      await page.evaluate(() => document.fonts.check('13px Inter')),
+      await page.evaluate(() => document.fonts.check('14px Inter')),
       'the local UI font did not load',
     );
     await page.setViewportSize({width: 1440, height: 900});

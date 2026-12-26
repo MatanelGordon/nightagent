@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { instant, plural } from '../../../lib/format';
+  import { displayZone, instant, bytes } from '../../../lib/format';
   import type { WaitingItem } from '../../../lib/queue';
   import type { RunState } from '../../../lib/runs/hours';
 
@@ -18,9 +18,9 @@
 </script>
 
 <li class="border-b border-line/60 px-4 py-3 tab:px-6" data-file={item.name}>
-  <button type="button" class="block w-full min-w-0 text-left" aria-label={`Edit ${item.name}`} on:click={onedit}><span class="block truncate font-mono text-[13px]">{item.name}</span><span class:text-bad={item.issue} class="mt-0.5 block truncate text-[12px] text-muted">{item.issue || item.title || 'No first line'}</span><span class="mt-1 block text-[11px] text-faint">{plural(item.bytes, 'byte')} · {instant(item.modified)}{#if byName}{' · '}{byNameLabel(item.name)}{/if}</span></button>
+  <button type="button" class="block w-full min-w-0 text-left" aria-label={`Edit ${item.name}`} on:click={onedit}><span class="block truncate font-mono text-sm">{item.name}</span><span class:text-bad={item.issue} class="mt-0.5 block truncate text-xs text-muted">{item.issue || item.title || 'No first line'}</span><span class="mt-1 block text-xs text-faint">{bytes(item.bytes)} · {instant(item.modified, { timeZone: $displayZone })}{#if byName}{' · '}{byNameLabel(item.name)}{/if}</span></button>
   <div class="mt-2 flex flex-wrap items-center justify-end gap-2 max-tab:[&_.btn]:min-h-11">
-    <span class={`mr-auto text-[12px] ${state.reason ? 'text-warn' : item.queued ? 'text-ok' : 'text-muted'}`}>{state.text}</span>
+    <span class={`mr-auto text-xs ${state.reason ? 'text-warn' : item.queued ? 'text-ok' : 'text-muted'}`}>{state.text}</span>
     <slot />
     {#if !item.issue}<button type="button" class="btn" disabled={busy} on:click={onrun}>Run now</button>{/if}
     <button type="button" class="btn" on:click={onschedule}>Add to the chain…</button>

@@ -10,6 +10,6 @@
 </script>
 
 <div class="mt-2 min-w-0">
-  <pre class="max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-ctl border border-line bg-ink-950 p-3 font-mono text-[12px] leading-[1.6]" aria-label={label}>{text}</pre>
+  <pre class="max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-ctl border border-line bg-ink-950 p-3 font-mono text-xs leading-[1.6]" aria-label={label}>{text}</pre>
   <div class="mt-1 flex items-center gap-2"><button type="button" class="btn" aria-label={`Copy ${label}`} on:click={copy}>Copy</button><span class="help" role="status">{note}</span></div>
 </div>

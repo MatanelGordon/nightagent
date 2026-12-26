@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { displayZone } from '../lib/format';
   import { readStatus } from '../lib/page-reads';
   import type { Route } from '../lib/router';
   import { isTime, type Run, type StatusResponse } from '../lib/timeline/run-data';
@@ -16,6 +17,7 @@
       const next = await readStatus();
       if (!active) return;
       status = next;
+      displayZone.set(next.timezone || undefined);
       online = next.healthy;
     } catch {
       if (!active) return;
@@ -55,7 +57,7 @@
   <Rail {route} {online} />
   <div class="min-w-0 pb-16 tab:pb-0">
     <TopBar {route} run={activeRun} />
-    <main id="main" class="min-w-0 px-4 py-5 tab:px-6 tab:py-6" tabindex="-1" aria-busy="false">
+    <main id="main" class="page-container" tabindex="-1" aria-busy="false">
       <slot />
     </main>
   </div>

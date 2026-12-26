@@ -35,7 +35,7 @@ describe('WaitingTab', () => {
     const view = render(WaitingTab, { props: { waiting, next: planned } });
     expect(screen.getAllByText(draftLine)).toHaveLength(1);
     expect(row('plan.md').getByText('Draft')).toBeVisible();
-    expect(row('1a-plan.md').getByText('Starts Sat 26 Dec 10:00')).toBeVisible();
+    expect(row('1a-plan.md').getByText('Starts Sat 26 Dec 10:00 UTC')).toBeVisible();
     expect(row('copied.md').getByText('copy in the chain')).toBeVisible();
     expect(row('copied.md').queryByText('Draft')).toBeNull();
 
@@ -51,10 +51,10 @@ describe('WaitingTab', () => {
     expect(row('1a-plan.md').getByText(/name fits.*skip/i)).toBeVisible();
   });
 
-  it('counts one byte and one line in the singular', async () => {
+  it('formats byte sizes and counts one line in the singular', async () => {
     render(WaitingTab, { props: { waiting: list([item('plan.md', { bytes: 1 }), item('long.md', { bytes: 1234 })]) } });
-    expect(row('plan.md').getByText(/^1 byte ·/)).toBeVisible();
-    expect(row('long.md').getByText(/^1,234 bytes ·/)).toBeVisible();
+    expect(row('plan.md').getByText(/^1 B ·/)).toBeVisible();
+    expect(row('long.md').getByText(/^1\.2 KB ·/)).toBeVisible();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Edit plan.md' }));
     expect(await screen.findByText('Markdown · 1 line')).toBeVisible();
   });

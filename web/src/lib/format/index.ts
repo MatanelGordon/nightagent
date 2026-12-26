@@ -1,10 +1,14 @@
+import { get, writable } from 'svelte/store';
+
+export const displayZone = writable<string | undefined>(undefined);
+
 type TimeValue = string | number | Date | null | undefined;
 type Zoned = { timeZone?: string };
 type DateTimeParts = Record<string, string>;
 
 const DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
   weekday: 'short', year: 'numeric', month: 'short', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZoneName: 'short'
 };
 const MONTH_NUMBER: Record<string, string> = {
   Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06',
@@ -33,11 +37,11 @@ export function duration(milliseconds: number): string {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) {
     const remaining = seconds % 60;
-    return remaining ? `${minutes} min ${remaining} s` : `${minutes} min`;
+    return remaining ? `${minutes} m ${remaining} s` : `${minutes} m`;
   }
   const hours = Math.floor(minutes / 60);
   const remaining = minutes % 60;
-  return remaining ? `${hours} h ${remaining} min` : `${hours} h`;
+  return remaining ? `${hours} h ${String(remaining).padStart(2, '0')} m` : `${hours} h`;
 }
 
 export function elapsed(start?: string, finish?: string, now = Date.now()): string {
@@ -48,10 +52,10 @@ export function elapsed(start?: string, finish?: string, now = Date.now()): stri
   return duration(end - started.valueOf());
 }
 
-export function clock(value: TimeValue, options: { seconds?: boolean } = {}): string {
-  const parts = dateTimeParts(value);
+export function clock(value: TimeValue, options: Zoned & { seconds?: boolean; milliseconds?: boolean; abbreviation?: boolean } = {}): string {
+  const parts = dateTimeParts(value, options);
   if (!parts) return '—';
-  return `${parts.hour}:${parts.minute}${options.seconds ? `:${parts.second}` : ''}`;
+  return `${parts.hour}:${parts.minute}${options.seconds || options.milliseconds ? `:${parts.second}` : ''}${options.milliseconds ? `.${String(dateFor(value)!.getMilliseconds()).padStart(3, '0')}` : ''}${options.abbreviation === false ? '' : ` ${parts.timeZoneName}`}`;
 }
 
 function browserFormatter(): Intl.DateTimeFormat {
@@ -87,17 +91,17 @@ function partsFor(date: Date, timeZone?: string): DateTimeParts {
 
 export function dateTimeParts(value: TimeValue, options: Zoned = {}): DateTimeParts | null {
   const date = dateFor(value);
-  return date ? partsFor(date, options.timeZone) : null;
+  return date ? partsFor(date, options.timeZone || get(displayZone)) : null;
 }
 
-export function instant(value: TimeValue, options: Zoned = {}): string {
+export function instant(value: TimeValue, options: Zoned & { seconds?: boolean; milliseconds?: boolean } = {}): string {
   const parts = dateTimeParts(value, options);
-  return parts ? `${Number(parts.day)} ${parts.monthName} ${parts.hour}:${parts.minute}` : '—';
+  return parts ? `${Number(parts.day)} ${parts.monthName} ${clock(value, options)}` : '—';
 }
 
 export function nightly(value?: TimeValue, options: Zoned = {}): string {
   const parts = dateTimeParts(value, options);
-  return parts ? `${parts.weekday} ${Number(parts.day)} ${parts.monthName} ${parts.hour}:${parts.minute}` : '';
+  return parts ? `${parts.weekday} ${instant(value, options)}` : '';
 }
 
 // near is a time close to now: the clock on the same day, with the day on another.
@@ -106,7 +110,7 @@ export function near(value?: TimeValue, options: Zoned = {}, now: TimeValue = Da
   const today = dateTimeParts(now, options);
   if (!parts) return '';
   const sameDay = today && ['day', 'month', 'year'].every((part) => parts[part] === today[part]);
-  return sameDay ? `${parts.hour}:${parts.minute}` : nightly(value, options);
+  return sameDay ? clock(value, options) : nightly(value, options);
 }
 
 export function relative(value: TimeValue, now = Date.now()): string {
@@ -121,7 +125,7 @@ export function relative(value: TimeValue, now = Date.now()): string {
       : absolute >= 60_000
         ? [60_000, 'minute' as const]
         : [1000, 'second' as const];
-  return new Intl.RelativeTimeFormat(undefined, { numeric: 'always' }).format(Math.round(delta / divisor), unit);
+  return new Intl.RelativeTimeFormat('en', { numeric: 'always' }).format(Math.round(delta / divisor), unit);
 }
 
 export function plural(count: number, one: string, many = `${one}s`): string {
@@ -130,3 +134,15 @@ export function plural(count: number, one: string, many = `${one}s`): string {
 
 export const formatClock = clock;
 export const formatInstant = instant;
+
+export function cost(usd: number): string {
+  if (usd === 0) return '0';
+  return new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4, useGrouping: false }).format(usd);
+}
+
+export function bytes(value: number): string {
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 ** 2) return `${(value / 1024).toFixed(value < 10 * 1024 ? 1 : 0)} KB`;
+  if (value < 1024 ** 3) return `${(value / 1024 ** 2).toFixed(1)} MB`;
+  return `${(value / 1024 ** 3).toFixed(value < 10 * 1024 ** 3 ? 1 : 0)} GB`;
+}

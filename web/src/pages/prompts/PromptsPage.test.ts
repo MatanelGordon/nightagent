@@ -157,7 +157,7 @@ describe('PromptsPage', () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
 
-    expect(await screen.findByText(/^Working hours open Wed 23 Dec 22:30\./)).toBeVisible();
+    expect(await screen.findByText(/^Working hours open Wed 23 Dec 22:30 UTC\./)).toBeVisible();
     expect(screen.getByText(/Run now starts every prompt of the chain and 1 waiting file that runs by its name\./)).toBeVisible();
     // Run now stands beside Add a prompt: on a phone both on one line under the tabs, each 44 px high.
     const actions = document.querySelector<HTMLElement>('[data-page-actions]')!;
@@ -265,11 +265,11 @@ describe('PromptsPage', () => {
     await user.click(option);
     await waitFor(() => expect(within(add).getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true'));
     await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
-    expect(whenItStarts()).toHaveTextContent('Starts Wed 23 Dec 22:30, when working hours begin.');
+    expect(whenItStarts()).toHaveTextContent('Starts Wed 23 Dec 22:30 UTC, when working hours begin.');
     await user.click(addPrompt());
 
     await waitFor(() => expect(location.hash).toBe('#prompts'));
-    expect(get(notices)).toMatchObject([{ tone: 'success', text: 'merge.md was added. Starts Wed 23 Dec 22:30, when working hours begin.' }]);
+    expect(get(notices)).toMatchObject([{ tone: 'success', text: 'merge.md was added. Starts Wed 23 Dec 22:30 UTC, when working hours begin.' }]);
     const posts = vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).endsWith('/api/queue') && init?.method === 'POST');
     expect(posts.length).toBeGreaterThanOrEqual(2);
     expect(posts.slice(0, -1).every(([, init]) => JSON.parse(String(init?.body)).dry_run === true)).toBe(true);
@@ -699,7 +699,7 @@ describe('PromptsPage', () => {
     expect(new Headers(put?.[1]?.headers).get('If-Match')).toBe(`"${revision}"`);
 
     await user.click(within(dialog).getByRole('button', { name: 'Remove from the chain' }));
-    const confirmation = within(dialog).getByRole('alertdialog', { name: 'Remove the prompt' });
+    const confirmation = within(dialog).getByRole('alertdialog', { name: 'Remove renamed.md?' });
     expect(confirmation).toHaveTextContent('Its next step will wait for what this one waited for');
     await user.click(within(confirmation).getByRole('button', { name: 'Remove prompt' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/queue/2222222222222222'), expect.objectContaining({ method: 'DELETE' })));

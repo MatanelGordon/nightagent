@@ -13,7 +13,7 @@ describe('ChainStatus', () => {
   it('says the hours of the week in short words after when they open', () => {
     render(ChainStatus, { next: withRows({ ...closed, at: '2026-12-27T18:30:00Z' }) });
     expect(week()).toHaveTextContent(new RegExp(`^${words.replace('.', '\\.')}$`));
-    expect(screen.getByRole('status')).toHaveTextContent(`Working hours open Sun 27 Dec 18:30. ${words} Open settings`);
+    expect(screen.getByRole('status')).toHaveTextContent(`Working hours open Sun 27 Dec 18:30 UTC. ${words} Open settings`);
   });
 
   it('says them while the hours are open, and before what Run now starts', () => {
@@ -25,7 +25,7 @@ describe('ChainStatus', () => {
   it('says nothing about the week without rows from the status', () => {
     const view = render(ChainStatus, { next: closed });
     expect(week()).toBeNull();
-    expect(screen.getByRole('status')).toHaveTextContent(/^Working hours open Sun 27 Dec 00:00\. Open settings$/);
+    expect(screen.getByRole('status')).toHaveTextContent(/^Working hours open Sun 27 Dec 00:00 UTC\. Open settings$/);
     view.unmount();
     render(ChainStatus, { next: withRows(noDays, []) });
     expect(week()).toBeNull();

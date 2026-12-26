@@ -127,14 +127,14 @@
       <label class="relative flex min-w-0 flex-1 items-center">
         <span class="sr-only">Search the log</span>
         <span class="pointer-events-none absolute left-2 text-faint"><Icon name="search" /></span>
-        <input bind:value={query} on:keydown={(event) => event.key === 'Enter' && moveMatch(event.shiftKey ? -1 : 1)} type="search" class="input h-7 pr-16 pl-8 font-mono text-[12px]" aria-label="Search the log" />
-        {#if query}<span class="pointer-events-none absolute right-2 font-mono text-[11px] text-faint">{matches.length ? match + 1 : 0} of {matches.length}</span>{/if}
+        <input bind:value={query} on:keydown={(event) => event.key === 'Enter' && moveMatch(event.shiftKey ? -1 : 1)} type="search" class="input h-7 pr-16 pl-8 font-mono text-xs" aria-label="Search the log" />
+        {#if query}<span class="pointer-events-none absolute right-2 font-mono text-xs text-faint">{matches.length ? match + 1 : 0} of {matches.length}</span>{/if}
       </label>
       <IconButton label="Previous match" icon="chevron" onclick={() => moveMatch(-1)} />
       <IconButton label="Next match" icon="chevron" onclick={() => moveMatch(1)} />
     </div>
     {#if attempts > 1}
-      <div class="rounded-ctl border border-line px-2 py-1 text-[11px] text-muted" role="group" aria-label="Attempts" title={`Latest attempt ${currentAttempt}`}>
+      <div class="rounded-ctl border border-line px-2 py-1 text-xs text-muted" role="group" aria-label="Attempts" title={`Latest attempt ${currentAttempt}`}>
         Attempts 1–{attempts} · combined log
       </div>
     {/if}
@@ -144,7 +144,7 @@
       <IconButton label="Download the log" icon="download" onclick={download} />
     </div>
   </div>
-  <div class="flex items-center justify-between gap-3 border-b border-line/60 px-3 py-1.5 text-[11.5px] text-faint">
+  <div class="flex items-center justify-between gap-3 border-b border-line/60 px-3 py-1.5 text-xs text-faint">
     <span>Lines <span class="font-mono text-muted">{lines.length ? `1–${lines.length}` : '0'}</span> of <span class="font-mono text-muted">{lines.length}</span></span>
     {#if !follow}<button type="button" class="btn-quiet h-7" on:click={() => { follow = true; logElement.scrollTop = logElement.scrollHeight; }}>Resume following</button>{/if}
   </div>
@@ -161,7 +161,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
   <div
     bind:this={logElement}
-    class={`h-[62vh] min-h-[320px] overflow-auto py-1 font-mono text-[12px] leading-5 desk:h-[540px] ${wrap ? '' : 'whitespace-pre'}`}
+    class={`h-[62vh] min-h-[320px] overflow-auto py-1 font-mono text-xs leading-5 desk:h-[540px] ${wrap ? '' : 'whitespace-pre'}`}
     tabindex="0"
     role="log"
     aria-live="off"
@@ -172,7 +172,7 @@
   >
     {#each lines as line, index (`${index}-${line}`)}
       <div class={`flex min-w-full hover:bg-ink-800/70 ${query && line.toLocaleLowerCase().includes(query.toLocaleLowerCase()) ? 'bg-accent/10' : ''}`}>
-        <span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">{index + 1}</span>
+        <span class="w-14 flex-none pr-3 text-right text-faint select-none">{index + 1}</span>
         <span class={`min-w-0 pr-6 text-muted ${wrap ? 'flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]' : 'whitespace-pre'}`}>{line}</span>
       </div>
     {/each}

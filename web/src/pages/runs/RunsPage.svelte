@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { displayZone } from '../../lib/format';
   import { onMount } from 'svelte';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { readRuns, readStatus } from '../../lib/page-reads';
@@ -95,7 +96,7 @@
   $: failedCount = runs.filter((run) => run.steps.some((step) => step.status === 'failed')).length;
   $: weekCount = runs.filter((run) => Date.now() - new Date(run.started).valueOf() < 7 * 24 * 60 * 60 * 1000).length;
   $: visible = runs.filter((run) => filter === 'all' || (filter === 'failed' ? run.steps.some((step) => step.status === 'failed') : Date.now() - new Date(run.started).valueOf() < 7 * 24 * 60 * 60 * 1000));
-  const color: Record<string, string> = { done: 'bg-ok', failed: 'bg-bad', skipped: 'bg-faint/60', not_started: 'bg-faint/60', moved: 'bg-faint/60', running: 'bg-info', waiting_for_budget: 'bg-warn', retrying: 'bg-warn', canceled: 'bg-muted/60', queued: 'border border-faint' };
+  const color: Record<string, string> = { done: 'bg-ok', failed: 'bg-bad', skipped: 'bg-faint/60', not_started: 'bg-faint/60', moved: 'bg-faint/60', running: 'bg-running', waiting_for_budget: 'bg-warn', retrying: 'bg-warn', canceled: 'bg-muted/60', queued: 'border border-faint' };
 </script>
 
 <section data-route="runs" aria-label={title} aria-busy={loading} class="min-w-0">
@@ -107,7 +108,7 @@
         <button type="button" class="chip" aria-pressed={filter === 'failed'} on:click={() => filter = 'failed'}><i class="dot bg-bad"></i>Failed <span class="font-mono text-faint">{failedCount}</span></button>
         <button type="button" class="chip" aria-pressed={filter === 'week'} on:click={() => filter = 'week'}>This week <span class="font-mono text-faint">{weekCount}</span></button>
       </div>
-      <p class="ml-auto text-[12px] text-faint">Newest first</p>
+      <p class="ml-auto text-xs text-faint">Newest first</p>
     </div>
     <div data-run-actions class="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 desk:w-auto">
       <RunNow state={startState} {fetcher} variant="outline" onstarted={() => refresh()} />
@@ -115,7 +116,7 @@
   </div>
   {#if error && !runs.length}<div class="mt-4 rounded-ctl border border-bad/30 bg-bad/10 p-3" role="alert"><p class="text-bad">{error}</p><Button label="Try again" variant="quiet" onclick={() => load(true)} /></div>{/if}
   {#if loading}
-    <p class="py-12 text-center text-muted" role="status">Loading runs</p>
+    <Empty title="Loading runs" state="loading" />
   {:else if !runs.length && !error}
     <Empty title="No runs yet" description="Scheduled and manual runs will appear here."><div class="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1"><RunNow state={startState} {fetcher} onstarted={() => refresh()} /></div></Empty>
   {:else if !visible.length}
@@ -127,10 +128,10 @@
         <tbody>
           {#each visible as run (run.id)}
             <tr class="relative">
-              <td class="py-2 tab:py-0"><a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">{run.id}</a><div class="mt-1 flex flex-wrap items-center gap-x-2 tab:hidden"><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /><span class="text-[11.5px] text-faint">{formatInstant(run.started)} · {runTriggerLabel(run)}</span></div></td>
-              <td class="hidden whitespace-nowrap text-muted tab:table-cell">{formatInstant(run.started)}</td>
+              <td class="py-2 tab:py-0"><a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-fg after:absolute after:inset-0 hover:text-link">{run.id}</a><div class="mt-1 flex flex-wrap items-center gap-x-2 tab:hidden"><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /><span class="text-xs text-faint">{formatInstant(run.started, { timeZone: $displayZone })} · {runTriggerLabel(run)}</span></div></td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">{formatInstant(run.started, { timeZone: $displayZone })}</td>
               <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">{elapsed(run.started, run.finished)}</td>
-              <td><div class="flex items-center gap-2.5"><span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label={run.steps.map((step) => stepState(step.status)).join(', ')}>{#each run.steps as step}<span class={`flex-1 ${color[step.status] ?? 'bg-line-strong'}`}></span>{/each}</span><span class="whitespace-nowrap text-[12px] text-muted"><span class="font-mono">{run.steps.length}</span><span class="hidden tab:inline">{' '}{run.steps.length === 1 ? 'step' : 'steps'}</span>{#if run.steps.some((step) => step.status === 'failed')}{' · '}<span class="text-bad">{run.steps.filter((step) => step.status === 'failed').length} failed</span>{/if}</span></div></td>
+              <td><div class="flex items-center gap-2.5"><span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label={run.steps.map((step) => stepState(step.status)).join(', ')}>{#each run.steps as step}<span class={`flex-1 ${color[step.status] ?? 'bg-line-strong'}`}></span>{/each}</span><span class="whitespace-nowrap text-xs text-muted"><span class="font-mono">{run.steps.length}</span><span class="hidden tab:inline">{' '}{run.steps.length === 1 ? 'step' : 'steps'}</span>{#if run.steps.some((step) => step.status === 'failed')}{' · '}<span class="text-bad">{run.steps.filter((step) => step.status === 'failed').length} failed</span>{/if}</span></div></td>
               <td class="hidden whitespace-nowrap text-muted tab:table-cell">{runTriggerLabel(run)}</td>
               <td class="hidden tab:table-cell"><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /></td>
               <td class="text-right">{#if historyRemovedReason(run)}<button type="button" class="btn-quiet relative z-10" disabled title={historyRemovedReason(run)} aria-label="Run again">Run again</button><span class="sr-only">{historyRemovedReason(run)}</span>{:else}<a class="btn-quiet relative z-10" href={runAgainHash(run, run.steps)}>Run again</a>{/if}</td>
@@ -139,6 +140,6 @@
         </tbody>
       </table>
     </div>
-    <div class="mt-3 flex items-center justify-between gap-3"><p class="text-[12px] text-faint">Showing {visible.length} {visible.length === 1 ? 'run' : 'runs'}</p>{#if cursor}<Button label={loadingMore ? 'Loading…' : 'Show 50 more'} variant="quiet" disabled={loadingMore} onclick={more}><Icon name="chevron" /></Button>{/if}</div>
+    <div class="mt-3 flex items-center justify-between gap-3"><p class="text-xs text-faint">Showing {visible.length} {visible.length === 1 ? 'run' : 'runs'}</p>{#if cursor}<Button label={loadingMore ? 'Loading…' : 'Show 50 more'} variant="quiet" disabled={loadingMore} onclick={more}><Icon name="chevron" /></Button>{/if}</div>
   {/if}
 </section>

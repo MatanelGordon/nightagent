@@ -1,3 +1,4 @@
+import { words } from '../words';
 import { tick } from 'svelte';
 import { writable, type Readable } from 'svelte/store';
 
@@ -24,37 +25,37 @@ type RouteDefinition = {
 };
 
 const definitions: RouteDefinition[] = [
-  { id: 'runs', title: 'Runs', section: 'runs', pattern: /^runs$/ },
-  { id: 'run', title: 'Run', section: 'runs', pattern: /^run\/([^/]+)$/, params: ['run'] },
-  { id: 'step', title: 'Step', section: 'runs', pattern: /^step\/([^/]+)\/([^/]+)(?:\/(rerun))?$/, params: ['run', 'step', 'rerun'] },
-  { id: 'report', title: 'Report', section: 'responses', pattern: /^report\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
+  { id: 'runs', title: words.runs, section: 'runs', pattern: /^runs$/ },
+  { id: 'run', title: words.run, section: 'runs', pattern: /^run\/([^/]+)$/, params: ['run'] },
+  { id: 'step', title: words.step, section: 'runs', pattern: /^step\/([^/]+)\/([^/]+)(?:\/(rerun))?$/, params: ['run', 'step', 'rerun'] },
+  { id: 'report', title: words.report, section: 'responses', pattern: /^report\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
   { id: 'page', title: 'Page', section: 'responses', pattern: /^page\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
   { id: 'raw', title: 'Raw output', section: 'responses', pattern: /^raw\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
   { id: 'night', title: 'Night report', section: 'responses', pattern: /^night\/([^/]+)$/, params: ['run'] },
-  { id: 'responses', title: 'Reports', section: 'responses', pattern: /^responses$/ },
+  { id: 'responses', title: words.reports, section: 'responses', pattern: /^responses$/ },
   // The Prompts page's tabs and its Add a prompt flow (.plan/scheduling/plan.md S1, S3, S10, S13).
-  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts$/ },
+  { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts$/ },
   // prompts/queue is the chain's address from before it had that name.
-  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(chain|queue|waiting|history|add)$/, params: ['tab'] },
-  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(waiting)\/([^/]+)$/, params: ['tab', 'source'] },
+  { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(chain|queue|waiting|history|add)$/, params: ['tab'] },
+  { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(waiting)\/([^/]+)$/, params: ['tab', 'source'] },
   // history/<run> lists only that run's prompts (Choose… under Run again, history U5).
-  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(history)\/([^/]+)$/, params: ['tab', 'run'] },
-  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(history)\/([^/]+)\/([^/]+)$/, params: ['tab', 'run', 'step'] },
-  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(add)\/waiting\/([^/]+)\/([^/]+)$/, params: ['tab', 'source', 'name'] },
+  { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(history)\/([^/]+)$/, params: ['tab', 'run'] },
+  { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(history)\/([^/]+)\/([^/]+)$/, params: ['tab', 'run', 'step'] },
+  { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(add)\/waiting\/([^/]+)\/([^/]+)$/, params: ['tab', 'source', 'name'] },
   // New run-again links serialize their step list; the history route below keeps old links working.
-  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(add)\/(history-list)\/([^/]+)\/([^/]+)$/, params: ['tab', 'history', 'run', 'steps'] },
+  { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(add)\/(history-list)\/([^/]+)\/([^/]+)$/, params: ['tab', 'history', 'run', 'steps'] },
   // steps: one step name, or several joined by commas (each encoded on its own), for history_steps.
-  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(add)\/history\/([^/]+)\/([^/]+)$/, params: ['tab', 'run', 'steps'] },
-  { id: 'schedules', title: 'Schedules', section: 'schedules', pattern: /^schedules$/ },
+  { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(add)\/history\/([^/]+)\/([^/]+)$/, params: ['tab', 'run', 'steps'] },
+  { id: 'schedules', title: words.schedules, section: 'schedules', pattern: /^schedules$/ },
   { id: 'schedule-new', title: 'New schedule', section: 'schedules', pattern: /^schedules\/new$/ },
   { id: 'schedule-edit', title: 'Edit schedule', section: 'schedules', pattern: /^schedules\/([^/]+)\/edit$/, params: ['schedule'] },
-  { id: 'schedule', title: 'Schedule', section: 'schedules', pattern: /^schedules\/([^/]+)$/, params: ['schedule'] },
-  { id: 'settings', title: 'Settings', section: 'settings', pattern: /^settings$/ },
-  { id: 'settings', title: 'Settings', section: 'settings', pattern: /^settings\/(models)(?:\/(canvas))?$/, params: ['section', 'view'] },
-  { id: 'settings', title: 'Settings', section: 'settings', pattern: /^settings\/(sources|mcp)$/, params: ['section'] },
-  { id: 'logs', title: 'Logs', section: 'logs', pattern: /^logs$/ },
-  { id: 'logs-run', title: 'Logs', section: 'logs', pattern: /^logs\/run\/([^/]+)$/, params: ['run'] },
-  { id: 'logs-step', title: 'Logs', section: 'logs', pattern: /^logs\/step\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] }
+  { id: 'schedule', title: words.schedule, section: 'schedules', pattern: /^schedules\/([^/]+)$/, params: ['schedule'] },
+  { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings$/ },
+  { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings\/(models)(?:\/(canvas))?$/, params: ['section', 'view'] },
+  { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings\/(sources|mcp)$/, params: ['section'] },
+  { id: 'logs', title: words.activity, section: 'logs', pattern: /^logs$/ },
+  { id: 'logs-run', title: words.activity, section: 'logs', pattern: /^logs\/run\/([^/]+)$/, params: ['run'] },
+  { id: 'logs-step', title: words.activity, section: 'logs', pattern: /^logs\/step\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] }
 ];
 
 // The Prompts page is the first page: an empty address shows it, and so does one that leads nowhere, such as the
@@ -62,7 +63,7 @@ const definitions: RouteDefinition[] = [
 export const firstPage = '#prompts';
 
 function prompts(unknown: boolean): Route {
-  return { id: 'prompts', title: 'Prompts', section: 'prompts', hash: firstPage, params: {}, unknown };
+  return { id: 'prompts', title: words.prompts, section: 'prompts', hash: firstPage, params: {}, unknown };
 }
 
 export function parseHash(hash: string): Route {

@@ -15,7 +15,7 @@ sudo systemctl start nightagent
 
 From Windows or another workstation, open `http://VM_HOST:8080/` or substitute the configured port and base path. The VM needs no desktop. If `unzip` is unavailable, extract the zip on Windows and transfer the complete directory.
 
-If you run Claude Code, the installer copies the settings and variables that already work for you to the `nightagent` account. Check them with `doctor`, or install with `--user ACCOUNT` to run the service as an account whose Claude works. For another harness, set up its provider and credentials for that account. Check the provider's limit messages against `budget.patterns`. Set `VLLM_URL`, `VLLM_MODEL`, and optionally `VLLM_TOKEN` in `nightagent.env`. Add prompts to `/opt/nightagent/config/share/inbox` or use the Prompts page. NightAgent records its work and every error in `/opt/nightagent/config/share/logs`, and the **Logs** page of the app lets you filter, query and ask about it, see [Logs](LOGS.md). For prompts that repeat on their own timetable, see [Recurring prompts](CONFIG.md#recurring-prompts).
+If you run Claude Code, the installer copies the settings and variables that already work for you to the `nightagent` account. Check them with `doctor`, or install with `--user ACCOUNT` to run the service as an account whose Claude works. For another harness, set up its provider and credentials for that account. Check the provider's limit messages against `budget.patterns`. Set `VLLM_URL`, `VLLM_MODEL`, and optionally `VLLM_TOKEN` in `nightagent.env`. Add prompts to `/opt/nightagent/config/share/inbox` or use the Prompts page. NightAgent records its work and every error in `/opt/nightagent/config/share/logs`, and the **Activity** page of the app lets you filter, query and ask about it, see [Logs](LOGS.md). For prompts that repeat on their own timetable, see [Recurring prompts](CONFIG.md#recurring-prompts).
 
 The installer never changes your own `settings.json`, and never replaces a value the service account already has. See [Operations](OPERATIONS.md#keep-claude-working-in-a-closed-network). `claude-setup` asks Claude to merge NightAgent's wanted settings into yours and writes the result only if every existing value survived and nothing unexpected was added. Run it without `-dry-run` to apply. See [Operations](OPERATIONS.md#merge-nightagents-claude-settings).
 
@@ -31,7 +31,8 @@ The prebuilt NightAgent runs independently of Go, RPMs, Node, and Python package
 - [Configuration](CONFIG.md)
 - [Prompt sources](SOURCES.md): shared folders and [S3 storage](SOURCES-S3.md) with waiting prompts
 - [Operations and troubleshooting](OPERATIONS.md)
-- [Logs](LOGS.md): the Logs page, SQL and the chat, where NightAgent's own log is and how to read it, and [every event](EVENTS.md) in it
+- [UI foundations](UI.md): the words, visual tokens, shared controls and value formatters
+- [Logs](LOGS.md): the Activity page, SQL and the chat, where NightAgent's own log is and how to read it, and [every event](EVENTS.md) in it
 - [Migrate an installed 0.1.1](MIGRATION.md), written for an AI model
 - [HTTP API](API.md)
 - [Implementation decisions](DECISIONS.md)
@@ -58,7 +59,7 @@ To go back to the released program, run `install.sh` again without `--program`, 
 
 `--program` takes only the program from `src/`. The pages of the app are built into it, so changes in `src/web/` arrive with it. The templates are read from `/opt/nightagent/config/templates/`, and the installer adds only the ones that are missing there: copy a changed template there yourself, as the account of the service. Change the systemd unit with `sudo systemctl edit nightagent`.
 
-Two tests compare files that are written from the code. After a change to the events of the log, `TestEventDocs` fails until `docs/EVENTS.md` is written again. After a change to what the Logs page reads, `TestLogRangeFixture` fails until `testdata/logs/range.jsonl` is written again. Write a file again only for a change you meant, with the test's name:
+Two tests compare files that are written from the code. After a change to the events of the log, `TestEventDocs` fails until `docs/EVENTS.md` is written again. After a change to what the Activity page reads, `TestLogRangeFixture` fails until `testdata/logs/range.jsonl` is written again. Write a file again only for a change you meant, with the test's name:
 
 ```sh
 sh ./dev.sh go test -mod=vendor -count=1 -run '^TestEventDocs$' . -args -update

@@ -89,7 +89,7 @@ async function rangeFlow(t, width, run) {
   const rangesBeforeLarge = page.seen.ranges.length;
   await from.fill(wall(start));
   await to.fill(wall(start + 3 * HOUR));
-  await page.getByText('About 180,000 rows, 310 MB to read on the server.').waitFor();
+  await page.getByText('About 180,000 rows, 310.0 MB to read on the server.').waitFor();
   assert.equal(await from.getAttribute('aria-invalid'), null);
   assert.equal(page.seen.ranges.length, rangesBeforeLarge, 'a large range was loaded without asking');
   assert.equal(requests(), count + 1, 'a wrong range was asked for before the valid size request');

@@ -42,7 +42,7 @@ function dailySchedule(now = new Date()) {
   };
 }
 
-// opening says when working hours that start at start open next, as the pages write it: "Sun 27 Dec 06:30".
+// opening says when working hours that start at start open next, as the pages write it: "Sun 27 Dec 06:30 UTC".
 function opening(now = new Date(), start = dailySchedule(now).start) {
   const date = new Date(now.toISOString().slice(0, 10) + 'T' + start + ':00Z');
   if (date <= now) date.setUTCDate(date.getUTCDate() + 1);
@@ -50,7 +50,7 @@ function opening(now = new Date(), start = dailySchedule(now).start) {
   return {
     date,
     weekday: part({weekday: 'long'}),
-    text: `${part({weekday: 'short'})} ${date.getUTCDate()} ${part({month: 'short'})} ${start}`,
+    text: `${part({weekday: 'short'})} ${date.getUTCDate()} ${part({month: 'short'})} ${start} UTC`,
   };
 }
 

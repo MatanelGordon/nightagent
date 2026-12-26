@@ -4,7 +4,7 @@ export type Choice = { value: string; label: string; count?: number };
 
 export const LEVELS = ['error', 'warn', 'info', 'debug'];
 const PROBLEMS = ['error', 'warn'];
-const DOTS: Record<string, string> = { error: 'bg-bad', warn: 'bg-warn', info: 'bg-info', debug: 'bg-faint' };
+const DOTS: Record<string, string> = { error: 'bg-bad', warn: 'bg-warn', info: 'bg-faint', debug: 'bg-faint' };
 const UNITS: [number, string][] = [[1e9, 'B'], [1e6, 'M'], [1e3, 'k']];
 
 export const number = (value = 0) => value.toLocaleString('en-US');

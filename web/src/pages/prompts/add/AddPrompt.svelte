@@ -416,8 +416,8 @@
 <section class="mt-5 min-w-0" aria-labelledby="add-heading">
   <div class="flex flex-wrap items-start gap-3">
     <div class="min-w-0 flex-1">
-      <h2 id="add-heading" class="font-display text-[20px] font-bold tracking-tight">{rerun ? 'Run again' : 'Add a prompt'}</h2>
-      {#if rerun}<p class="mt-1 max-w-[70ch] text-[13px] text-muted">The kept prompt goes back into the chain.</p>{/if}
+      <h2 id="add-heading" class="font-display text-xl font-bold tracking-tight">{rerun ? 'Run again' : 'Add a prompt'}</h2>
+      {#if rerun}<p class="mt-1 max-w-[70ch] text-sm text-muted">The kept prompt goes back into the chain.</p>{/if}
     </div>
     <button type="button" class="btn-quiet" on:click={oncancel}>Close</button>
   </div>
@@ -448,7 +448,7 @@
     onrun={() => act('immediate', startImmediately)} ondraft={() => act('draft', keepDraft)}
   />
 
-  {#if sources.length}<section class="panel mt-4" aria-labelledby="add-answer"><header class="flex items-center gap-2 border-b border-line px-4 py-3"><span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-[11px]">4</span><h3 id="add-answer" class="text-[13px] font-semibold">Where the answer goes</h3></header><div class="px-4 py-3 text-[12.5px] text-muted">{#each answers as answer}<p>{answer}</p>{/each}</div></section>{/if}
+  {#if sources.length}<section class="panel mt-4" aria-labelledby="add-answer"><header class="flex items-center gap-2 border-b border-line px-4 py-3"><span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-xs">4</span><h3 id="add-answer" class="text-sm font-semibold">Where the answer goes</h3></header><div class="px-4 py-3 text-xs text-muted">{#each answers as answer}<p>{answer}</p>{/each}</div></section>{/if}
 
   </fieldset>
 

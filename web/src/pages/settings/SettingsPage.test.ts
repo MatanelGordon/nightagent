@@ -19,8 +19,8 @@ const values = {
   schedule: { windows: [], days: ['Monday'], start: '22:30', stop_after: '06:00', timezone: 'UTC' },
   budget: { max_retries: 3, retry_minutes: 5, cutoff: '' },
   chains: { max_parallel_chains: 2, pattern: '^(\\d+)([a-z])(.+)$', branch_pattern: 'night/{date}/chain-{chain}' },
-  harness: { command: ['claude', '-p', '{prompt}'], extra_args: [], model: '', timeout: '2h', workdir: '/home/night/work' },
-  report: { url: '', model: '', token: '••••••••', context_window: 64000, reasoning_effort: '', reserved_output: 4096, temperature: 0.2, request_timeout: '2m', chars_per_token: 3, retry_interval: '1m', parallel: 2, map_template: 'map.txt', reduce_template: 'reduce.txt', final_template: 'final.txt', html_template: 'report.html' },
+  harness: { command: ['claude', '-p', '{prompt}'], extra_args: [], model: '', timeout: '2 h', workdir: '/home/night/work' },
+  report: { url: '', model: '', token: '••••••••', context_window: 64000, reasoning_effort: '', reserved_output: 4096, temperature: 0.2, request_timeout: '2 m', chars_per_token: 3, retry_interval: '1 m', parallel: 2, map_template: 'map.txt', reduce_template: 'reduce.txt', final_template: 'final.txt', html_template: 'report.html' },
   logs: { level: 'info', keep_days: 30 },
   recurring: { enabled: true, scripts_enabled: true, scan_interval: '5s' },
   folders: { share: 'share', inbox: 'inbox', scheduled: 'scheduled', results: 'results', responses: 'responses', logs: 'logs', schedule_by_name: true },
@@ -696,13 +696,13 @@ describe('SettingsPage', () => {
       const length = () => document.querySelector('[data-length]');
       const end = await screen.findByLabelText('End');
       expect(end).toHaveValue('06:00');
-      expect(length()).toHaveTextContent(/^7h 30m, to the next day$/);
+      expect(length()).toHaveTextContent(/^7 h 30 m, to the next day$/);
       setTime(end, '23:30');
-      await waitFor(() => expect(length()).toHaveTextContent(/^1h$/));
+      await waitFor(() => expect(length()).toHaveTextContent(/^1 h$/));
       setTime(screen.getByLabelText('Start'), '23:45');
-      await waitFor(() => expect(length()).toHaveTextContent(/^23h 45m, to the next day$/));
+      await waitFor(() => expect(length()).toHaveTextContent(/^23 h 45 m, to the next day$/));
       setTime(screen.getByLabelText('Start'), '23:30');
-      await waitFor(() => expect(length()).toHaveTextContent(/^24h$/));
+      await waitFor(() => expect(length()).toHaveTextContent(/^24 h$/));
       expect(document.querySelector('[data-next-day]')).toBeNull();
     });
 
@@ -723,7 +723,7 @@ describe('SettingsPage', () => {
       setTime(end, '');
       await fireEvent.blur(end);
       expect(end).toHaveValue('22:30');
-      expect(document.querySelector('[data-length]')).toHaveTextContent(/^24h$/);
+      expect(document.querySelector('[data-length]')).toHaveTextContent(/^24 h$/);
       expect(screen.queryByRole('button', { name: /^Clear/ })).toBeNull();
       await save(user);
       expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({

@@ -132,7 +132,7 @@ A source that is unavailable, too slow, or contains an invalid prompt is
 skipped until the next start. Other sources still run. The event log records
 `source.collected` or `source.skipped` with the source ID and outcome.
 
-On the [Logs page](LOGS.md#the-list), **Source** shows only the rows of one
+On the [Activity page](LOGS.md#the-list), **Source** shows only the rows of one
 source, and the SQL table `logs` has a `source` column.
 
 ## Claims and shared folders

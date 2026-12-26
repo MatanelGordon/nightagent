@@ -11,7 +11,7 @@ const button = (name: string) => screen.getByRole('button', { name });
 const whenItStarts = () => screen.getByRole('status', { name: 'When it starts' });
 const whatItWaitsFor = () => screen.getByRole('status', { name: 'What it waits for' });
 const noSwitch = () => expect(screen.queryByRole('switch')).toBeNull();
-const atTheOpening = 'Starts Fri 25 Dec 22:30, when working hours begin.';
+const atTheOpening = 'Starts Fri 25 Dec 22:30 UTC, when working hours begin.';
 // refuse answers every check and every add as a service does that has no working hours.
 function refuse() {
   const normal = api();
@@ -239,7 +239,7 @@ describe('AddPrompt', () => {
 
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), new File(['# Direct\nDo the work.'], 'direct.md', { type: 'text/markdown' }));
     expect(screen.getByText('direct.md')).toBeVisible();
-    expect(screen.getByText(/bytes · Direct/)).toBeVisible();
+    expect(screen.getByText('21 B · Direct')).toBeVisible();
     await waitFor(() => expect(button('Add prompt')).toBeEnabled());
     await user.click(button('Add prompt'));
 
@@ -321,7 +321,7 @@ describe('AddPrompt', () => {
     const markdown = new File(['---\nmodel: fast\n---\n\n## Device title\nMore'], 'device.md', { type: 'text/markdown' });
     const text = vi.spyOn(markdown, 'text');
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), markdown);
-    expect(await screen.findByText(/bytes · Device title/)).toBeVisible();
+    expect(await screen.findByText('41 B · Device title')).toBeVisible();
     expect(text).toHaveBeenCalledOnce();
 
     const picker = screen.getByRole('heading', { name: 'The file' }).closest('section');

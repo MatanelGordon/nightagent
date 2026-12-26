@@ -48,7 +48,7 @@ describe('ChainTab', () => {
 
     expect(screen.getByRole('heading', { name: 'The chain is empty' })).toBeVisible();
     expect(screen.getByText('Add a prompt. In working hours it starts by itself.')).toBeVisible();
-    expect(screen.getByText('Working hours open Sun 27 Dec 00:00.')).toBeVisible();
+    expect(screen.getByText('Working hours open Sun 27 Dec 00:00 UTC.')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Add a prompt' }));
     expect(onadd).toHaveBeenCalledOnce();
@@ -86,10 +86,10 @@ describe('ChainTab', () => {
     } });
 
     expect(told()).toEqual([
-      '1a-old.md, Done Fri 25 Dec 00:40',
-      '1a-plan.md, Done 00:12', '2a-build.md, Running since 00:14', '3a-tests.md, After 2a-build.md',
-      '2a follow-up.md, Sun 27 Dec 00:00', '3a prompt-3.md, After 2a follow-up.md',
-      'Every day, Sun 27 Dec 06:00'
+      '1a-old.md, Done Fri 25 Dec 00:40 UTC',
+      '1a-plan.md, Done 00:12 UTC', '2a-build.md, Running since 00:14 UTC', '3a-tests.md, After 2a-build.md',
+      '2a follow-up.md, Sun 27 Dec 00:00 UTC', '3a prompt-3.md, After 2a follow-up.md',
+      'Every day, Sun 27 Dec 06:00 UTC'
     ]);
     expect(within(flow()).getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
       'Finished· 2026-12-25_0000 · 1 of 1 step finished', 'Running· 2026-12-26_0000 · 1 of 3 steps finished', 'Ahead· 2 prompts', 'Recurring· 1 prompt'
@@ -175,7 +175,7 @@ describe('ChainTab', () => {
     const byName = { ...queue, by_name: { source: '', waiting: 4, runs: 4 } };
     const view = render(ChainTab, { props: { queue: byName, next: closed, runNow: true } });
     const status = view.container.querySelector<HTMLElement>('[data-chain-status]')!;
-    expect(status).toHaveTextContent('Working hours open Sun 27 Dec 00:00. Run now starts every prompt of the chain and 4 waiting files that run by their names. Open settings');
+    expect(status).toHaveTextContent('Working hours open Sun 27 Dec 00:00 UTC. Run now starts every prompt of the chain and 4 waiting files that run by their names. Open settings');
 
     await view.rerender({ queue: { ...empty, by_name: byName.by_name } });
     expect(status).toHaveTextContent('Run now starts 4 waiting files that run by their names.');
@@ -189,7 +189,7 @@ describe('ChainTab', () => {
     render(ChainTab, { props: { queue: empty, runs: [finished], next: closed } });
     const status = document.querySelector<HTMLElement>('[data-chain-status]')!;
     expect(within(status).getByRole('link', { name: finished.id })).toHaveAttribute('href', `#run/${finished.id}`);
-    expect(status).toHaveTextContent(`Last run ${finished.id} finished Fri 25 Dec 00:40.`);
+    expect(status).toHaveTextContent(`Last run ${finished.id} finished Fri 25 Dec 00:40 UTC.`);
   });
 
   it('lists the steps that need attention, with what can be done about each', async () => {
@@ -237,7 +237,7 @@ describe('ChainTab', () => {
     render(ChainTab, { props: { queue: chainOf([back]), next: closed, runs: [ended] } });
 
     expect(screen.queryByRole('region', { name: /Needs attention/ })).toBeNull();
-    expect(told()).toEqual(['1a-plan.md, Done Fri 25 Dec 23:50', '2a-build.md, Went on in the chain', '2a 2a-build.md, Sun 27 Dec 00:00']);
+    expect(told()).toEqual(['1a-plan.md, Done Fri 25 Dec 23:50 UTC', '2a-build.md, Went on in the chain', '2a 2a-build.md, Sun 27 Dec 00:00 UTC']);
   });
 
   it('says which sources a start takes by name only when working hours come, with the number only where it is known', async () => {
@@ -255,7 +255,7 @@ describe('ChainTab', () => {
   });
 
   it.each([
-    ['at the opening', { code: 'hours', at: closed.at } as const, closed, 'Sun 27 Dec 00:00', ''],
+    ['at the opening', { code: 'hours', at: closed.at } as const, closed, 'Sun 27 Dec 00:00 UTC', ''],
     ['next', { code: 'next' } as const, closed, 'Next', ''],
     ['when nothing starts it', { code: 'none' } as const, noDays, 'Nothing starts it', 'No weekday is chosen for the working hours.']
   ])('says in the details of a prompt when it starts: %s', async (_name, when, next, text, reason) => {
@@ -272,7 +272,7 @@ describe('ChainTab', () => {
     render(ChainTab, { props: { queue, next: closed } });
     await user.click(details());
     const dialog = await screen.findByRole('dialog', { name: '2a follow-up.md' });
-    expect(within(dialog).getByText('Sun 27 Dec 00:00')).toBeVisible();
+    expect(within(dialog).getByText('Sun 27 Dec 00:00 UTC')).toBeVisible();
 
     vi.mocked(fetch).mockImplementation(async (_input, init) => new Response(JSON.stringify(init?.method === 'PUT'
       ? { error: 'The chain changed.', code: 'queue_changed' } : { error: 'Gone.', code: 'not_found' }), {
@@ -280,7 +280,7 @@ describe('ChainTab', () => {
     }));
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('may have started or been removed');
-    expect(within(dialog).queryByText('Sun 27 Dec 00:00')).toBeNull();
+    expect(within(dialog).queryByText('Sun 27 Dec 00:00 UTC')).toBeNull();
   });
 
   it('says at a prompt that the step it waits for failed, and retries that step or runs the prompt anyway', async () => {
@@ -349,7 +349,7 @@ describe('ChainTab', () => {
     await user.click(details());
     const dialog = await screen.findByRole('dialog', { name: '2a follow-up.md' });
     await user.click(within(dialog).getByRole('button', { name: 'Remove from the chain' }));
-    const question = within(dialog).getByRole('alertdialog', { name: 'Remove the prompt' });
+    const question = within(dialog).getByRole('alertdialog', { name: 'Remove follow-up.md?' });
     await user.click(within(question).getByRole('button', { name: 'Remove prompt' }));
 
     await waitFor(() => expect(onrefresh).toHaveBeenCalledOnce());
@@ -362,7 +362,7 @@ describe('ChainTab', () => {
     vi.mocked(fetch).mockResolvedValue(json({ ...entry, bytes: 1, content: '#', utf8: true, options: {} }));
     render(ChainTab, { props: { queue } });
     await userEvent.setup().click(details());
-    expect(await screen.findByText('1 byte')).toBeVisible();
+    expect(await screen.findByText('1 B')).toBeVisible();
   });
 
   it('uses the shared instant format for the time a prompt was added', async () => {

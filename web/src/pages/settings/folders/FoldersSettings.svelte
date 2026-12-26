@@ -135,7 +135,7 @@
 {/snippet}
 
 {#if view}
-  <p class="mt-1 text-[13px] text-muted">NightAgent runs as <span class="font-mono text-fg">{view.account}</span>, so that account needs access to every folder.</p>
+  <p class="mt-1 text-sm text-muted">NightAgent runs as <span class="font-mono text-fg">{view.account}</span>, so that account needs access to every folder.</p>
   {#if error}<div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">The folders could not be checked. {error}</p><div class="mt-3"><Button label="Try again" onclick={() => check(wanted)} /></div></div>{/if}
   <div class="mt-5 space-y-3">
     {#if container}<ContainerNote {container} {data} {onVolume} />{/if}
@@ -143,14 +143,14 @@
     <ul class="panel divide-y divide-line/60" aria-label="Folders">{#each folders as folder (folder.key)}<li class="px-4 py-3 outline-none" data-key={`folders.${folder.key}`} aria-labelledby={`folder-name-${folder.key}`} tabindex="-1" on:focus={focusField}>{@render row(folder, reports.get(folder.key)!)}</li>{/each}</ul>
   </div>
 
-  <h3 id="folders-start" class="mt-8 text-[15px] font-semibold">When a run starts</h3>
-  <p class="mt-0.5 text-[13px] text-muted">What happens to an inbox file that the run takes. Other sources that run files by name do the same, unless they have a choice of their own.</p>
-  {#if !byName}<p class="mt-2 rounded-panel border border-info/30 bg-info/10 px-3 py-2 text-[12px] text-muted">The inbox does not use this now: a run takes inbox files by itself only while “Run new inbox files by their names” is on, under Settings › Working hours. A file you add to the chain on the Prompts page stays in the inbox.</p>{/if}
+  <h3 id="folders-start" class="mt-8 text-base font-semibold">When a run starts</h3>
+  <p class="mt-0.5 text-sm text-muted">What happens to an inbox file that the run takes. Other sources that run files by name do the same, unless they have a choice of their own.</p>
+  {#if !byName}<p class="mt-2 rounded-panel border border-line bg-ink-800 px-3 py-2 text-xs text-muted">The inbox does not use this now: a run takes inbox files by itself only while “Run new inbox files by their names” is on, under Settings › Working hours. A file you add to the chain on the Prompts page stays in the inbox.</p>{/if}
   <div class="mt-2 space-y-2" role="radiogroup" aria-labelledby="folders-start" data-key="folders.snapshot" tabindex="-1">
-    <label class="choice"><input type="radio" name="folders-snapshot" value="move" checked={snapshot === 'move'} disabled={!!environment['folders.snapshot']} on:change={() => onvalue('folders.snapshot', 'move')}><span><span class="font-medium">Move it to History</span>{' '}<span class="text-[12px] text-ok">· recommended</span><span class="mt-0.5 block text-[13px] text-muted">The file leaves the inbox, so the prompt runs once. You can put it back from History.</span></span></label>
-    <label class="choice"><input type="radio" name="folders-snapshot" value="keep" checked={snapshot !== 'move'} disabled={!!environment['folders.snapshot']} on:change={() => onvalue('folders.snapshot', saved.folders?.snapshot === 'copy' ? 'copy' : 'keep')}><span><span class="font-medium">Leave it in the inbox</span><span class="mt-0.5 block text-[13px] text-muted">The file stays, so the same prompt runs again each time the working hours open, until you delete it. History still gets a copy.</span></span></label>
+    <label class="choice"><input type="radio" name="folders-snapshot" value="move" checked={snapshot === 'move'} disabled={!!environment['folders.snapshot']} on:change={() => onvalue('folders.snapshot', 'move')}><span><span class="font-medium">Move it to History</span>{' '}<span class="text-xs text-ok">· recommended</span><span class="mt-0.5 block text-sm text-muted">The file leaves the inbox, so the prompt runs once. You can put it back from History.</span></span></label>
+    <label class="choice"><input type="radio" name="folders-snapshot" value="keep" checked={snapshot !== 'move'} disabled={!!environment['folders.snapshot']} on:change={() => onvalue('folders.snapshot', saved.folders?.snapshot === 'copy' ? 'copy' : 'keep')}><span><span class="font-medium">Leave it in the inbox</span><span class="mt-0.5 block text-sm text-muted">The file stays, so the same prompt runs again each time the working hours open, until you delete it. History still gets a copy.</span></span></label>
     {#if environment['folders.snapshot']}<p class="help">Set by <span class="font-mono">{environment['folders.snapshot']}</span>. Change it where NightAgent’s environment is set.</p>{/if}
-    {#if refused?.key === ('snapshot' as FolderKey)}<p class="text-[12px] text-bad" role="alert">{refused.text}</p>{/if}
+    {#if refused?.key === ('snapshot' as FolderKey)}<p class="text-xs text-bad" role="alert">{refused.text}</p>{/if}
   </div>
 
   <HistorySettings days={values.history?.keep_days} environment={environment['history.keep_days']} {storage} problem={fieldError?.key === 'history.keep_days' ? fieldError.text : ''} ondays={(value) => onvalue('history.keep_days', value === '' ? '' : Number(value))}>
@@ -158,7 +158,7 @@
   </HistorySettings>
 
   {#if planned}<SavePlan {view} checking={wanted !== checked} />{/if}
-  {#if waiting && !paths && view.restart}<p class="mt-6 text-[13px] text-warn">The new paths are used after a restart: <code class="break-all rounded bg-ink-950 px-1.5 py-0.5 font-mono text-fg">{view.restart}</code></p>{/if}
+  {#if waiting && !paths && view.restart}<p class="mt-6 text-sm text-warn">The new paths are used after a restart: <code class="break-all rounded bg-ink-950 px-1.5 py-0.5 font-mono text-fg">{view.restart}</code></p>{/if}
   {#if picking}<FolderPicker name={nameOf(picking.key)} path={reports.get(picking.key)?.path || data} onuse={use} onclose={() => picking = null} />{/if}
 {:else if error}<div class="mt-5 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">The folders could not be read. {error}</p><div class="mt-3"><Button label="Try again" onclick={() => check(wanted)} /></div></div>
 {:else}<p class="py-8 text-muted" role="status">Loading folders…</p>{/if}

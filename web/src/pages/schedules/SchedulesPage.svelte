@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from '../../lib/ui/Dialog.svelte';
   import { onMount } from 'svelte';
   import { requestJSON } from '../../lib/api';
   import { nightly, relative } from '../../lib/format';
@@ -73,10 +74,10 @@
 </script>
 
 <svelte:window on:keydown={(event) => event.key === 'Escape' && closeToggle()} />
-<section data-route="schedules" aria-label={title} class="min-w-0 overflow-x-hidden px-4 py-5 tab:px-6 tab:py-6">
+<section data-route="schedules" aria-label={title} class="min-w-0 overflow-x-hidden">
   <h1 class="sr-only">{title}</h1>
   <div class="flex items-start justify-between gap-4">
-    <p class="pt-1.5 text-[13px] text-muted">{data ? `${data.items.filter((item) => item.enabled).length} of ${data.items.length} enabled` : 'Recurring prompts'}</p>
+    <p class="pt-1.5 text-sm text-muted">{data ? `${data.items.filter((item) => item.enabled).length} of ${data.items.length} enabled` : 'Recurring prompts'}</p>
     <a href="#schedules/new" class="btn-primary shrink-0"><Icon name="plus" />New schedule</a>
   </div>
   <div class="mt-4 grid grid-cols-2 gap-2 tab:flex" role="search" aria-label="Filter schedules">
@@ -93,11 +94,11 @@
       {#each data.items as item (item.id)}
         <li class="relative py-3">
           <div class="flex min-w-0 items-start gap-3">
-            <a class="min-w-0 flex-1 after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}><span class="block truncate font-medium">{item.name}</span><span class="block truncate font-mono text-[11px] text-faint">{item.id}</span></a>
-            <button type="button" role="switch" aria-checked={item.enabled} aria-label={`${item.name} enabled`} class="group relative z-10 inline-grid h-11 w-11 shrink-0 place-items-center rounded-ctl" on:click={() => openToggle(item)}><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button>
+            <a class="min-w-0 flex-1 after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}><span class="block truncate font-medium">{item.name}</span><span class="block truncate font-mono text-xs text-faint">{item.id}</span></a>
+            <button type="button" role="switch" aria-checked={item.enabled} aria-label={`${item.name} enabled`} class="group relative z-10 inline-grid h-control w-11 max-[800px]:h-11 shrink-0 place-items-center rounded-ctl" on:click={() => openToggle(item)}><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button>
           </div>
-          <p class="mt-1 text-[12px] text-muted">{item.summary || '—'}{#if item.issue}<span class="ml-2 text-bad">{item.issue.error}</span>{/if}</p>
-          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]"><span>{item.next_at ? relative(item.next_at) : item.state}</span><span class="font-mono text-faint">{nightly(item.next_at, { timeZone: item.timezone }) || '—'}</span>{#if item.last_run}<Status state={uiState(item.last_run.status)} />{:else}<span class="text-faint">No runs yet</span>{/if}</p>
+          <p class="mt-1 text-xs text-muted">{item.summary || '—'}{#if item.issue}<span class="ml-2 text-bad">{item.issue.error}</span>{/if}</p>
+          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"><span>{item.next_at ? relative(item.next_at) : item.state}</span><span class="font-mono text-faint">{nightly(item.next_at, { timeZone: item.timezone }) || '—'}</span>{#if item.last_run}<Status state={uiState(item.last_run.status)} />{:else}<span class="text-faint">No runs yet</span>{/if}</p>
         </li>
       {/each}
     </ul>
@@ -105,16 +106,16 @@
       <table class="tbl min-w-[620px]" aria-label="Schedules">
         <thead><tr><th>Name</th><th>Rule</th><th>Next due</th><th>Last run</th><th class="text-center">On</th></tr></thead>
         <tbody>{#each data.items as item (item.id)}<tr>
-          <td class="relative py-2"><a class="font-medium after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}>{item.name}</a><span class="ml-2 font-mono text-[11px] text-faint">{item.id}</span></td>
-          <td class="py-2 text-muted">{item.summary || '—'}{#if item.issue}<span class="mt-1 block text-[12px] text-bad">{item.issue.error}</span>{/if}</td>
-          <td class="py-2"><span class:item-state-bad={item.issue}>{item.next_at ? relative(item.next_at) : item.state}</span><span class="block font-mono text-[11px] text-faint">{nightly(item.next_at, { timeZone: item.timezone }) || '—'}</span></td>
+          <td class="relative py-2"><a class="font-medium after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}>{item.name}</a><span class="ml-2 font-mono text-xs text-faint">{item.id}</span></td>
+          <td class="py-2 text-muted">{item.summary || '—'}{#if item.issue}<span class="mt-1 block text-xs text-bad">{item.issue.error}</span>{/if}</td>
+          <td class="py-2"><span class:item-state-bad={item.issue}>{item.next_at ? relative(item.next_at) : item.state}</span><span class="block font-mono text-xs text-faint">{nightly(item.next_at, { timeZone: item.timezone }) || '—'}</span></td>
           <td class="py-2">{#if item.last_run}<a class="relative z-10" href={`#step/${encodeURIComponent(item.last_run.id)}/${encodeURIComponent(item.last_run.step)}`}><Status state={uiState(item.last_run.status)} /></a>{:else}<span class="text-faint">No runs yet</span>{/if}</td>
-          <td class="py-2 text-center"><button type="button" role="switch" aria-checked={item.enabled} aria-label={`${item.name} enabled`} class="group relative z-10 inline-grid h-11 w-11 place-items-center rounded-ctl" on:click={() => openToggle(item)}><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button><span class="sr-only">{uiState(item.state)}</span></td>
+          <td class="py-2 text-center"><button type="button" role="switch" aria-checked={item.enabled} aria-label={`${item.name} enabled`} class="group relative z-10 inline-grid h-control w-11 max-[800px]:h-11 place-items-center rounded-ctl" on:click={() => openToggle(item)}><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button><span class="sr-only">{uiState(item.state)}</span></td>
         </tr>{/each}</tbody>
       </table>
     </div>
     {#if data.capabilities.scan_issues.length}<section class="panel mt-5 p-4" aria-labelledby="scan-issues"><h2 id="scan-issues" class="font-semibold">Entries that need attention</h2>{#each data.capabilities.scan_issues as issue}<p class="mt-2"><span class="font-mono">{issue.entry}</span> · <span class="text-bad">{issue.issue.error}</span></p>{/each}</section>{/if}
   {/if}
 
-  {#if confirm && wantedEnabled !== null}<div class="fixed inset-0 z-40 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="toggle-title"><h2 id="toggle-title" class="text-[15px] font-semibold">{wantedEnabled ? 'Enable schedule' : 'Disable schedule'}</h2><p class="mt-2 text-muted">{wantedEnabled ? 'The next occurrence will be calculated before this schedule is enabled.' : 'Future runs will stop. An active run can finish.'}</p><div class="mt-4 flex justify-end gap-2"><button class="btn" type="button" on:click={closeToggle}>Cancel</button><button class="btn-primary" type="button" disabled={saving} on:click={toggle}>{wantedEnabled ? 'Enable' : 'Disable'}</button></div></div></div>{/if}
+  {#if confirm && wantedEnabled !== null}<Dialog title={wantedEnabled ? 'Enable schedule' : 'Disable schedule'} confirm={wantedEnabled ? 'Enable' : 'Disable'} busy={saving} onclose={closeToggle} onconfirm={toggle}><p class="mt-2 text-muted">{wantedEnabled ? 'The next occurrence will be calculated before this schedule is enabled.' : 'Future runs will stop. An active run can finish.'}</p></Dialog>{/if}
 </section>

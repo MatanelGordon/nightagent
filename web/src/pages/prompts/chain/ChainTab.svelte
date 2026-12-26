@@ -1,7 +1,8 @@
 <script lang="ts">
+  import Dialog from '../../../lib/ui/Dialog.svelte';
   import { onMount, tick } from 'svelte';
   import ChainGraph from '../../../lib/flow/ChainGraph.svelte';
-  import { instant, plural } from '../../../lib/format';
+  import { displayZone, instant, bytes, plural } from '../../../lib/format';
   import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import { hasNextRun, noNextRun, noRunReason, standing, stepTitle, type NextRun } from '../../../lib/runs/hours';
   import {
@@ -283,8 +284,8 @@
   <h2 id="chain-heading" class="sr-only">The chain</h2>
   <ChainStatus {runs} {next} takes={runNow && queue ? taken(queue) : ''} onchanged={onrefresh} />
 
-  <label class="mt-4 flex min-h-16 cursor-pointer items-center justify-center gap-3 rounded-panel border border-dashed border-line-strong bg-ink-950/40 px-4 py-3 text-center text-[13px] text-muted hover:border-accent/60 hover:text-fg" on:dragover|preventDefault on:drop|preventDefault={dropped}>
-    <span aria-hidden="true">↑</span><span>Drop a Markdown file to add it, or <span class="text-accent">choose one</span></span>
+  <label class="mt-4 flex min-h-16 cursor-pointer items-center justify-center gap-3 rounded-panel border border-dashed border-line-strong bg-ink-950/40 px-4 py-3 text-center text-sm text-muted hover:border-accent/60 hover:text-fg" on:dragover|preventDefault on:drop|preventDefault={dropped}>
+    <span aria-hidden="true">↑</span><span>Drop a Markdown file to add it, or <span class="text-link">choose one</span></span>
     <input class="sr-only" type="file" accept=".md,text/markdown" aria-label="Add a Markdown file to the chain" on:change={(event) => { const file = event.currentTarget.files?.[0]; if (file) onadd(file); }}>
   </label>
 
@@ -301,7 +302,7 @@
   {#if hasNextRun(next)}
     {#each byName as item (item.id)}
       {@const label = sourceLabel(storedSource(item.id), sources)}
-      <p class={`mt-3 rounded-ctl border px-3 py-2 text-[12px] ${item.status.health === 'down' ? 'border-warn/40 bg-warn/10 text-warn' : 'border-info/30 bg-info/10 text-muted'}`}>{#if item.status.health === 'down'}{label} is down. A start skips it while it is, and its files keep waiting.{:else}When working hours open, and with each prompt that starts, NightAgent also takes the files in {label} by their names{takenBy(item) ? ` (${takenBy(item)} so far)` : ''}.{/if}</p>
+      <p class={`mt-3 rounded-ctl border px-3 py-2 text-xs ${item.status.health === 'down' ? 'border-warn/40 bg-warn/10 text-warn' : 'border-line bg-ink-800 text-muted'}`}>{#if item.status.health === 'down'}{label} is down. A start skips it while it is, and its files keep waiting.{:else}When working hours open, and with each prompt that starts, NightAgent also takes the files in {label} by their names{takenBy(item) ? ` (${takenBy(item)} so far)` : ''}.{/if}</p>
     {/each}
   {/if}
 </section>
@@ -310,35 +311,33 @@
   {#if detailLoading}<p role="status">Loading the prompt…</p>
   {:else if detail}
     {#if detailError}<p class="mb-3 rounded-ctl border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{detailError}</p>{/if}
-    <dl class="kv mb-4">{#if !entryUnavailable && detail.when}<dt>When</dt><dd><span class:text-warn={detail.when.code === 'none' || detail.when.code === 'blocked'}>{standing(detail.when, next)}</span>{#if detail.when.code === 'none'}<span class="block">{noRunReason(next)}</span>{/if}</dd>{/if}<dt>From</dt><dd>{origin(detail, sources)}</dd>{#if sources.length || detail.detached}<dt>Answer</dt><dd>{answerPlace(storedSource(detail.source), sources, detail.detached)}</dd>{/if}<dt>Added</dt><dd>{instant(detail.added)}</dd><dt>Size</dt><dd>{plural(detail.bytes, 'byte')}</dd></dl>
+    <dl class="kv mb-4">{#if !entryUnavailable && detail.when}<dt>When</dt><dd><span class:text-warn={detail.when.code === 'none' || detail.when.code === 'blocked'}>{standing(detail.when, next)}</span>{#if detail.when.code === 'none'}<span class="block">{noRunReason(next)}</span>{/if}</dd>{/if}<dt>From</dt><dd>{origin(detail, sources)}</dd>{#if sources.length || detail.detached}<dt>Answer</dt><dd>{answerPlace(storedSource(detail.source), sources, detail.detached)}</dd>{/if}<dt>Added</dt><dd>{instant(detail.added, { timeZone: $displayZone })}</dd><dt>Size</dt><dd>{bytes(detail.bytes)}</dd></dl>
     {#if !entryUnavailable && detail.when?.code === 'blocked' && detail.when.step}
       {@const broken = detail.when.step}
       <div class="mb-4 rounded-ctl border border-warn/40 bg-warn/10 p-3" role="group" aria-label="The step it waits for">
         <p>{detail.when.issue}, and this prompt waits for it. {detail.when.retry ? `Retry ${stepTitle(broken.step)} in its run, and this prompt starts when it is done. Or run this prompt anyway, without waiting for it.` : 'Run this prompt anyway to start it without waiting for it.'}</p>
-        <p class="mt-1 text-[12px] text-muted">Run <a class="font-mono text-fg underline decoration-line-strong underline-offset-4 hover:decoration-accent" href={`#run/${encodeURIComponent(broken.run)}`}>{broken.run}</a></p>
+        <p class="mt-1 text-xs text-muted">Run <a class="font-mono text-fg underline decoration-line-strong underline-offset-4 hover:decoration-link" href={`#run/${encodeURIComponent(broken.run)}`}>{broken.run}</a></p>
         <div class="mt-3 flex flex-wrap gap-2 max-tab:[&_.btn]:min-h-11">{#if detail.when.retry}<button type="button" class="btn" disabled={saving || conflict !== null} on:click={() => retryStep(broken)}>Retry {stepTitle(broken.step)}</button>{/if}<button type="button" class="btn" disabled={saving || conflict !== null} on:click={() => runAnyway(broken)}>Run anyway</button></div>
       </div>
     {/if}
     <label class="field block"><span class="label">File name</span><input class="input mt-1 font-mono" bind:value={name}></label>
     {#if detail.content !== null}
-      <label class="field mt-3 block"><span class="label">Prompt text</span><textarea class="input mt-1 min-h-[300px] resize-y bg-ink-950 py-3 font-mono text-[12px] leading-[1.65]" bind:value={content}></textarea></label>
+      <label class="field mt-3 block"><span class="label">Prompt text</span><textarea class="input mt-1 min-h-[300px] resize-y bg-ink-950 py-3 font-mono text-xs leading-[1.65]" bind:value={content}></textarea></label>
     {:else}<p class="mt-3 text-muted">This prompt is not UTF-8 or is over 8 MiB, so it can be downloaded but not edited here.</p>{/if}
     {#if conflict}
       <section class="panel mt-4 p-4" aria-labelledby="queue-conflict-title">
         <h3 id="queue-conflict-title" class="font-semibold">This prompt changed while you were editing</h3>
         <p class="mt-1 text-muted">Another tab saved this version. Choose which version to keep.</p>
-        <dl class="kv mt-3"><dt>File name</dt><dd class="break-all font-mono">{conflict.current.name}</dd><dt>Prompt text</dt><dd><pre class="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px]">{conflict.current.content ?? 'Not editable'}</pre></dd></dl>
+        <dl class="kv mt-3"><dt>File name</dt><dd class="break-all font-mono">{conflict.current.name}</dd><dt>Prompt text</dt><dd><pre class="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{conflict.current.content ?? 'Not editable'}</pre></dd></dl>
         <div class="mt-4 flex flex-wrap gap-2"><button type="button" class="btn" on:click={useLatestConflict}>Use latest version</button><button type="button" class="btn" on:click={keepConflictDraft}>Keep mine</button></div>
       </section>
     {/if}
     <div class="mt-4 flex flex-wrap gap-2 max-tab:[&_.btn]:min-h-11 max-tab:[&_.btn-primary]:min-h-11 max-tab:[&_.btn-quiet]:min-h-11"><button type="button" class="btn-primary" disabled={saving || conflict !== null || entryUnavailable} on:click={save}>Save changes</button><a class="btn" href={detail.links.raw} download>Download original</a><button type="button" class="btn-quiet text-bad" disabled={saving || conflict !== null || entryUnavailable} on:click={() => removeOpen = true}>Remove from the chain</button></div>
     {#if removeOpen}
-      <div class="float mt-4 p-4" role="alertdialog" aria-label="Remove the prompt">
-        <h3 class="font-semibold">Remove {detail.name}?</h3>
+      <Dialog title={`Remove ${detail.name}?`} cancel="Keep prompt" confirm="Remove prompt" danger busy={saving} onclose={() => removeOpen = false} onconfirm={remove}>
         <p class="mt-2 text-muted">Its next step will wait for what this one waited for. The waiting source file, if any, stays where it is.</p>
-        <div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={() => removeOpen = false}>Keep prompt</button><button type="button" class="btn-primary" disabled={saving} on:click={remove}>Remove prompt</button></div>
-      </div>
+      </Dialog>
     {/if}
   {/if}
 </Sheet>
-{#if leaveOpen}<div class="fixed inset-0 z-[60] grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-queue-title"><h2 id="leave-queue-title" class="text-[15px] font-semibold">Discard unsaved changes?</h2><p class="mt-2 text-muted">Your edits to <span class="font-mono text-fg">{detail?.name}</span> have not been saved.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={cancelLeave}>Keep editing</button><button type="button" class="btn-primary" on:click={leave}>Discard and leave</button></div></div></div>{/if}
+{#if leaveOpen}<Dialog title="Discard unsaved changes?" cancel="Keep editing" confirm="Discard and leave" danger onclose={cancelLeave} onconfirm={leave}><p class="mt-2 text-muted">Your edits to <span class="font-mono text-fg">{detail?.name}</span> have not been saved.</p></Dialog>{/if}

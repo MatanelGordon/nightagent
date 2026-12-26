@@ -486,7 +486,7 @@ describe('Logs page frame', () => {
     const fetcher = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(String(input).includes('/events') ? { events: info.events } : { timezone: 'UTC', log: { writable: true }, chat: { ready: true } }), { headers: { 'Content-Type': 'application/json' } }));
     render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.setInfo).toHaveBeenCalledWith(expect.objectContaining({ timezone: 'UTC' })));
-    expect(screen.getByRole('heading', { name: 'Logs' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Activity' })).toBeVisible();
     expect(screen.getByTestId('logs-sql-slot')).toBeInTheDocument();
     expect(screen.getByTestId('logs-ask-slot')).toBeInTheDocument();
     expect(page.register).toHaveBeenCalledWith('sql', expect.any(Object));

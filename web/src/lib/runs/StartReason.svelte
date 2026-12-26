@@ -6,4 +6,4 @@
   $: reason = startReason(state);
 </script>
 
-{#if reason}<p class="text-[12px] text-muted">{reason}{#if state?.code === 'nothing_scheduled'}{' · '}<a class="text-info hover:underline" href="#prompts/add">Add a prompt</a>{/if}</p>{/if}
+{#if reason}<p class="text-xs text-muted">{reason}{#if state?.code === 'nothing_scheduled'}{' · '}<a class="text-link hover:underline" href="#prompts/add">Add a prompt</a>{/if}</p>{/if}

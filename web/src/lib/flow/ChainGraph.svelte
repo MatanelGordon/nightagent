@@ -70,18 +70,18 @@
     <ol class="mt-3 overflow-hidden rounded-panel border border-line bg-ink-950/50 tab:hidden" aria-label={`${label} as a vertical flow`}>
       {#each orderedLanes as lane}
         <li class="border-b border-line/60 p-3 last:border-0">
-          <h3 class="text-[11px] font-semibold uppercase tracking-wider text-faint">{lane.label}{#if lane.summary}<span class="ml-2 font-normal normal-case tracking-normal">· {lane.summary}</span>{/if}</h3>
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-faint">{lane.label}{#if lane.summary}<span class="ml-2 font-normal normal-case tracking-normal">· {lane.summary}</span>{/if}</h3>
           <ol class="mt-2 space-y-2" aria-label={`${lane.label} steps, in order`}>
             {#each nodes.filter((node) => node.lane === lane.id).sort((a, b) => a.order - b.order) as node (node.id)}
-              <li class="relative rounded-panel border border-line bg-ink-800 p-3" class:opacity-50={selectable && node.selectable === false} aria-label={spoken(node)}>
+              <li class="relative rounded-panel border border-line bg-ink-800 p-3" class:border-dashed={selectable && node.selectable === false} aria-label={spoken(node)}>
                 <div class="flex items-center justify-between gap-3">
                   <NodeLabel {node} {onopen} class="min-w-0 truncate font-mono font-semibold after:absolute after:inset-0" />
                   {#if !node.standing}<NodeState {node} />{/if}
                 </div>
                 {#if node.standing}<NodeState {node} class="st mt-1 max-w-full" />{/if}
-                {#if node.summary}<p class="mt-1 truncate text-[12px] text-faint">{node.summary}</p>{/if}
-                {#if !node.standing && waitsFor(node)}<p class="mt-1 text-[12px] text-faint">{waitsFor(node)}</p>{/if}
-                {#if node.chip}<p class="mt-1 text-[11px] text-faint [overflow-wrap:anywhere]">{node.chip}</p>{/if}
+                {#if node.summary}<p class="mt-1 truncate text-xs text-faint">{node.summary}</p>{/if}
+                {#if !node.standing && waitsFor(node)}<p class="mt-1 text-xs text-faint">{waitsFor(node)}</p>{/if}
+                {#if node.chip}<p class="mt-1 text-xs text-faint [overflow-wrap:anywhere]">{node.chip}</p>{/if}
                 {#if selectable && node.selectable !== undefined}<PickButton {node} onpick={onselect} />{/if}
               </li>
             {/each}
@@ -93,20 +93,20 @@
     <ol class="mt-3 flex flex-col gap-5" aria-label={`${label} as a list`}>
       {#each orderedLanes as lane}
         <li>
-          <div class="mb-2 flex items-baseline gap-2.5"><h3 class="font-semibold">{lane.label}</h3>{#if lane.summary}<p class="text-[12px] text-faint">{lane.summary}</p>{/if}</div>
+          <div class="mb-2 flex items-baseline gap-2.5"><h3 class="font-semibold">{lane.label}</h3>{#if lane.summary}<p class="text-xs text-faint">{lane.summary}</p>{/if}</div>
           <ol class="grid gap-0.5 overflow-hidden rounded-panel tab:grid-cols-2" aria-label={`${lane.label} steps, in order`}>
             {#each nodes.filter((node) => node.lane === lane.id).sort((a, b) => a.order - b.order) as node (node.id)}
-              <li class="relative min-w-0 bg-ink-800 px-3 py-3 hover:bg-ink-700" class:opacity-50={selectable && node.selectable === false} aria-label={spoken(node)}>
+              <li class="relative min-w-0 bg-ink-800 px-3 py-3 hover:bg-ink-700" class:bg-ink-850={selectable && node.selectable === false} aria-label={spoken(node)}>
                 <span class={`absolute inset-y-0 left-0 w-[3px] ${flowStates[node.state].dot}`} aria-hidden="true"></span>
                 <div class="flex items-center justify-between gap-3">
                   <NodeLabel {node} {onopen} class="min-w-0 truncate font-mono after:absolute after:inset-0" />
                   {#if !node.standing}<NodeState {node} />{/if}
                 </div>
                 {#if node.standing}<NodeState {node} class="st mt-1 max-w-full" />{/if}
-                <p class="mt-1 truncate text-[12px] text-faint">{node.summary ?? '—'}</p>
-                {#if !node.standing && waitsFor(node)}<p class="mt-1 text-[12px] text-faint">{waitsFor(node)}</p>{/if}
-                <p class="mt-1 font-mono text-[11.5px] text-faint">{#if node.attempts !== undefined}{node.attempts}{#if node.maxAttempts !== undefined}/{node.maxAttempts}{/if}{/if}{#if node.duration}{' · '}{node.duration}{/if}{#if node.wait}{' · waited '}{node.wait}{/if}</p>
-                {#if node.chip}<p class="mt-1 text-[11px] text-faint [overflow-wrap:anywhere]">{node.chip}</p>{/if}
+                <p class="mt-1 truncate text-xs text-faint">{node.summary ?? '—'}</p>
+                {#if !node.standing && waitsFor(node)}<p class="mt-1 text-xs text-faint">{waitsFor(node)}</p>{/if}
+                <p class="mt-1 font-mono text-xs text-faint">{#if node.attempts !== undefined}{node.attempts}{#if node.maxAttempts !== undefined}/{node.maxAttempts}{/if}{/if}{#if node.duration}{' · '}{node.duration}{/if}{#if node.wait}{' · waited '}{node.wait}{/if}</p>
+                {#if node.chip}<p class="mt-1 text-xs text-faint [overflow-wrap:anywhere]">{node.chip}</p>{/if}
                 {#if selectable && node.selectable !== undefined}<PickButton {node} onpick={onselect} />{/if}
               </li>
             {/each}

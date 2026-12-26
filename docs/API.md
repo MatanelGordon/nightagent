@@ -417,7 +417,7 @@ Send `content` only when the text was changed: a browser's text field turns CRLF
 
 ## Logs
 
-These endpoints serve the [Logs page](LOGS.md#the-logs-page). Every answer has `Cache-Control: no-store`, and none waits for the runs while it reads files. Known secrets are hidden in every answer, see [Logs](LOGS.md#what-is-hidden-and-what-cannot-be).
+These endpoints serve the [Activity page](LOGS.md#the-logs-page). Every answer has `Cache-Control: no-store`, and none waits for the runs while it reads files. Known secrets are hidden in every answer, see [Logs](LOGS.md#what-is-hidden-and-what-cannot-be).
 
 `from` and `to` are RFC 3339, or a time without a zone such as `2026-12-18T17:00`, which means NightAgent's timezone. `from` is included and `to` is not; without `to` the range goes on until now. The sources are `app=1` for NightAgent's own records except `ui.*`, `ui=1` for records sent by the page, `steps=all` for the sessions of every step in the range, and `step=<run>/<step>` for one step, once per step. With `app=1&ui=1`, both kinds of record are one source in time order.
 

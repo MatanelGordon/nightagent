@@ -40,9 +40,9 @@ describe('parseHash', () => {
     ['#settings/models', 'settings', 'Settings'],
     ['#settings/mcp', 'settings', 'Settings'],
     ['#settings/models/canvas', 'settings', 'Settings'],
-    ['#logs', 'logs', 'Logs'],
-    ['#logs/run/2026-12-21_2239', 'logs-run', 'Logs'],
-    ['#logs/step/run/1a-budget.md', 'logs-step', 'Logs']
+    ['#logs', 'logs', 'Activity'],
+    ['#logs/run/2026-12-21_2239', 'logs-run', 'Activity'],
+    ['#logs/step/run/1a-budget.md', 'logs-step', 'Activity']
   ])('maps %s to %s', (hash, id, title) => {
     expect(parseHash(hash)).toMatchObject({ id, title, unknown: false });
   });

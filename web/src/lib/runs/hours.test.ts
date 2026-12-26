@@ -37,15 +37,15 @@ describe('the working hours', () => {
   });
 
   it("gives their time in NightAgent's time zone", () => {
-    expect(runTime({ ...planned, timezone: 'Pacific/Honolulu' })).toBe('Sat 26 Dec 14:00');
+    expect(runTime({ ...planned, timezone: 'Pacific/Honolulu' })).toBe('Sat 26 Dec 14:00 HST');
   });
 
   it.each([
-    ['open until a time today', { ...planned, hours: { open: true, closes: '2026-12-26T07:30:00Z' } }, 'Working hours are open until 07:30.'],
-    ['open until tomorrow', { ...planned, hours: { open: true, closes: '2026-12-27T07:30:00Z' } }, 'Working hours are open until Sun 27 Dec 07:30.'],
+    ['open until a time today', { ...planned, hours: { open: true, closes: '2026-12-26T07:30:00Z' } }, 'Working hours are open until 07:30 UTC.'],
+    ['open until tomorrow', { ...planned, hours: { open: true, closes: '2026-12-27T07:30:00Z' } }, 'Working hours are open until Sun 27 Dec 07:30 UTC.'],
     ['open and never closing', { ...planned, hours: { open: true } }, 'Working hours are open.'],
-    ['closed', { ...planned, hours: { open: false, opens: planned.at } }, 'Working hours open Sun 27 Dec 00:00.'],
-    ['a service that does not say', planned, 'Working hours open Sun 27 Dec 00:00.'],
+    ['closed', { ...planned, hours: { open: false, opens: planned.at } }, 'Working hours open Sun 27 Dec 00:00 UTC.'],
+    ['a service that does not say', planned, 'Working hours open Sun 27 Dec 00:00 UTC.'],
     ['no weekday', { ...noDays, hours: { open: false } }, noWeekday],
     ['a status that was never read', noNextRun, 'The working hours could not be read.']
   ])('says whether prompts start by themselves now: %s', (_name, next, text) => {
@@ -54,7 +54,7 @@ describe('the working hours', () => {
 
   it('says which working hours passed without NightAgent', () => {
     const next = { ...planned, nightly: { ok: true, missed: { at: '2026-12-25T00:00:00Z', code: 'not_running' } } };
-    expect(missedText(next)).toBe('NightAgent was not running in the working hours of Fri 25 Dec 00:00, so nothing started then.');
+    expect(missedText(next)).toBe('NightAgent was not running in the working hours of Fri 25 Dec 00:00 UTC, so nothing started then.');
     expect([noNextRun, planned, noDays].map(missedText)).toEqual(['', '', '']);
   });
 });
@@ -65,8 +65,8 @@ describe('where a prompt stands', () => {
     ['a run is active', { code: 'next', behind: '2026-12-26_0014' }, 'Next', 'Starts after run 2026-12-26_0014.'],
     ['it waits for one prompt', { code: 'after', after: ['2b tests.md'] }, 'After 2b tests.md', 'Starts after 2b tests.md.'],
     ['it joins three', { code: 'after', after: ['1a', '1b', '1c'], at: planned.at }, 'After 1a, 1b and 1c', 'Starts after 1a, 1b and 1c.'],
-    ['the hours are closed', { code: 'hours', at: planned.at }, 'Sun 27 Dec 00:00', 'Starts Sun 27 Dec 00:00, when working hours begin.'],
-    ['its start failed', { code: 'retry', at: '2026-12-26T00:25:00Z' }, 'Tries again 00:25', 'Its start failed. NightAgent tries again 00:25.'],
+    ['the hours are closed', { code: 'hours', at: planned.at }, 'Sun 27 Dec 00:00 UTC', 'Starts Sun 27 Dec 00:00 UTC, when working hours begin.'],
+    ['its start failed', { code: 'retry', at: '2026-12-26T00:25:00Z' }, 'Tries again 00:25 UTC', 'Its start failed. NightAgent tries again 00:25 UTC.'],
     ['it cannot run', { code: 'blocked', issue: 'The prompt is empty' }, 'Cannot run: The prompt is empty', 'It cannot run: The prompt is empty'],
     ['it waits for a step of a run', { code: 'after', after: ['2b-tests.md', '3c review.md'] }, 'After 2b-tests.md and 3c review.md', 'Starts after 2b-tests.md and 3c review.md.'],
     ['the step it waits for failed', { code: 'blocked', issue: '2b-tests failed', step: { run: '2026-12-26_0000', step: '2b-tests.md' }, retry: true }, '2b-tests failed', 'It waits for a step that will not be done: 2b-tests failed.'],
@@ -83,16 +83,16 @@ describe('where a prompt stands', () => {
   });
 
   it.each([
-    ['done today', { status: 'done', finished: '2026-12-26T00:12:00Z' }, [], false, 'Done 00:12'],
-    ['done on another day', { status: 'done', finished: '2026-12-24T23:40:00Z' }, [], false, 'Done Thu 24 Dec 23:40'],
-    ['failed', { status: 'failed', finished: '2026-12-26T00:13:00Z' }, [], false, 'Failed 00:13'],
-    ['stopped by a person', { status: 'canceled', finished: '2026-12-26T00:15:00Z' }, [], false, 'Canceled 00:15'],
+    ['done today', { status: 'done', finished: '2026-12-26T00:12:00Z' }, [], false, 'Done 00:12 UTC'],
+    ['done on another day', { status: 'done', finished: '2026-12-24T23:40:00Z' }, [], false, 'Done Thu 24 Dec 23:40 UTC'],
+    ['failed', { status: 'failed', finished: '2026-12-26T00:13:00Z' }, [], false, 'Failed 00:13 UTC'],
+    ['stopped by a person', { status: 'canceled', finished: '2026-12-26T00:15:00Z' }, [], false, 'Canceled 00:15 UTC'],
     ['skipped', { status: 'skipped' }, [], false, 'Skipped'],
     ['never started', { status: 'not_started' }, [], false, 'Not started'],
     ['not started before closing time', { status: 'moved' }, [], false, 'Went on in the chain'],
-    ['running', { status: 'running', started: '2026-12-26T00:14:00Z' }, [], false, 'Running since 00:14'],
-    ['waiting for the usage limit', { status: 'waiting_for_budget', next: '2026-12-26T01:00:00Z' }, [], false, 'Waits for the usage limit until 01:00'],
-    ['trying again', { status: 'retrying', next: '2026-12-26T00:30:00Z' }, [], false, 'Tries again 00:30'],
+    ['running', { status: 'running', started: '2026-12-26T00:14:00Z' }, [], false, 'Running since 00:14 UTC'],
+    ['waiting for the usage limit', { status: 'waiting_for_budget', next: '2026-12-26T01:00:00Z' }, [], false, 'Waits for the usage limit until 01:00 UTC'],
+    ['trying again', { status: 'retrying', next: '2026-12-26T00:30:00Z' }, [], false, 'Tries again 00:30 UTC'],
     ['trying again at a time not yet set', { status: 'retrying', next: '0001-01-01T00:00:00Z' }, [], false, 'Tries again soon'],
     ['the next step', { status: 'queued' }, [], false, 'Next'],
     ['behind another step', { status: 'queued' }, ['2b-tests.md'], false, 'After 2b-tests.md'],
@@ -123,7 +123,7 @@ describe('where a prompt stands', () => {
     ['a draft', { queued: false, runs: false }, planned, 'Draft', ''],
     ['a file from before the server said so', { queued: false }, planned, 'Draft', ''],
     ['a draft without working hours', { queued: false, runs: false }, noDays, 'Draft', ''],
-    ['a file that runs by its name', { queued: false, runs: true }, planned, 'Starts Sun 27 Dec 00:00', ''],
+    ['a file that runs by its name', { queued: false, runs: true }, planned, 'Starts Sun 27 Dec 00:00 UTC', ''],
     ['the same without working hours', { queued: false, runs: true }, noDays, 'Nothing starts it', noWeekday],
     ['the same before the status was read', { queued: false, runs: true }, noNextRun, 'The working hours could not be read.', ''],
     ['a file whose copy is in the chain', { queued: true, runs: false }, planned, 'copy in the chain', '']

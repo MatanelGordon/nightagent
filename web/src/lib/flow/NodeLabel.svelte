@@ -10,6 +10,6 @@
   export { classes as class };
 </script>
 
-{#if node.href}<a href={node.href} class={`${classes} text-fg hover:text-accent`} aria-label={name}>{node.label}</a>
-{:else if node.opens}<button type="button" class={`${classes} text-left text-fg hover:text-accent`} aria-label={`Details ${node.label}`} on:click={() => onopen(node.id)}>{node.label}</button>
+{#if node.href}<a href={node.href} class={`${classes} text-fg hover:text-link`} aria-label={name}>{node.label}</a>
+{:else if node.opens}<button type="button" class={`${classes} text-left text-fg hover:text-link`} aria-label={`Details ${node.label}`} on:click={() => onopen(node.id)}>{node.label}</button>
 {:else}<span class={classes} aria-label={name}>{node.label}</span>{/if}

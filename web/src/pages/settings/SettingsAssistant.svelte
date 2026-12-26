@@ -68,7 +68,7 @@
 <details class="panel" data-assistant open={open} on:toggle={toggled}>
   <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2 [&::-webkit-details-marker]:hidden">
     <Icon name="chevron-right" size={`transition-transform ${open ? 'rotate-90' : ''}`} />
-    <span class="min-w-0 flex-1"><span class="block font-semibold">Settings assistant</span><span class="block text-[12px] text-muted">Say what you want in your own words. It proposes values for the form. Nothing is saved until you press Save.</span></span>
+    <span class="min-w-0 flex-1"><span class="block font-semibold">Settings assistant</span><span class="block text-xs text-muted">Say what you want in your own words. It proposes values for the form. Nothing is saved until you press Save.</span></span>
   </summary>
   <div class="border-t border-line px-4 pb-4 pt-3">
     {#if infoError}<p class="rounded-panel border border-bad/40 bg-bad/10 px-3 py-2 text-bad" role="alert">{infoError}</p>
@@ -91,14 +91,14 @@
       <div class="mt-4" data-result>
         {#if result.note}<p class="rounded-panel border border-line bg-ink-850 px-3 py-2 text-muted" data-assist-note>{result.note}</p>{/if}
         {#if result.changes.length}
-          <h3 class="mt-4 text-[13px] font-semibold">Proposed changes</h3>
+          <h3 class="mt-4 text-sm font-semibold">Proposed changes</h3>
           <ul class="mt-2 divide-y divide-line overflow-hidden rounded-panel border border-line" aria-label="Proposed changes">
             {#each result.changes as change (change.key)}
               {@const locked = !!environment[change.key]}
               <li class="bg-ink-850"><label class="choice cursor-pointer gap-3 p-3"><input type="checkbox" aria-label={`Apply ${labelFor(change.key)}`} checked={chosen.has(change.key) && !locked} disabled={locked} on:change={(event) => toggle(change.key, event.currentTarget.checked)}>
-                <span class="min-w-0 flex-1"><span class="flex flex-wrap items-baseline gap-x-2"><span class="font-medium">{labelFor(change.key)}</span><span class="font-mono text-[11px] text-faint">{change.key}</span></span>
-                  <span class="mt-0.5 block break-words text-[13px]"><span class="text-muted" data-from>{showValue(change.key, valueOf(change.key), valueOf('schedule.start'))}</span> <span aria-hidden="true">→</span><span class="sr-only"> becomes </span> <span class="font-medium text-accent" data-to title={fullValue(change.value)}>{showValue(change.key, change.value, start)}</span></span>
-                  {#if change.reason}<span class="mt-0.5 block text-[12px] text-muted">{change.reason}</span>{/if}</span></label></li>
+                <span class="min-w-0 flex-1"><span class="flex flex-wrap items-baseline gap-x-2"><span class="font-medium">{labelFor(change.key)}</span><span class="font-mono text-xs text-faint">{change.key}</span></span>
+                  <span class="mt-0.5 block break-words text-sm"><span class="text-muted" data-from>{showValue(change.key, valueOf(change.key), valueOf('schedule.start'))}</span> <span aria-hidden="true">→</span><span class="sr-only"> becomes </span> <span class="font-medium text-accent" data-to title={fullValue(change.value)}>{showValue(change.key, change.value, start)}</span></span>
+                  {#if change.reason}<span class="mt-0.5 block text-xs text-muted">{change.reason}</span>{/if}</span></label></li>
             {/each}
           </ul>
           <div class="mt-3 flex flex-wrap items-center gap-2">
@@ -108,9 +108,9 @@
           </div>
         {:else if !result.note}<p class="mt-3 text-muted" data-nothing>The assistant found nothing to change for “{asked}”.</p>{/if}
         {#if result.rejected.length}
-          <h3 class="mt-4 text-[13px] font-semibold">Not changed</h3>
+          <h3 class="mt-4 text-sm font-semibold">Not changed</h3>
           <ul class="mt-2 space-y-1.5" aria-label="Not changed">
-            {#each result.rejected as item}<li class="text-[12.5px] text-muted"><span class="font-mono text-faint">{item.key || '(no setting)'}</span> {item.reason}</li>{/each}
+            {#each result.rejected as item}<li class="text-xs text-muted"><span class="font-mono text-faint">{item.key || '(no setting)'}</span> {item.reason}</li>{/each}
           </ul>
         {/if}
         {#if !result.changes.length}<div class="mt-3"><button type="button" class="btn-quiet" on:click={dismiss}>Dismiss</button></div>{/if}

@@ -18,7 +18,7 @@
     <Icon name={icon} />
   </button>
   {#if open}
-    <span class="float absolute right-0 top-9 z-30 block w-[264px] p-3 text-left text-[12.5px] text-muted" role="dialog" aria-label={title}>
+    <span class="float absolute right-0 top-9 z-30 block w-[264px] p-3 text-left text-xs text-muted" role="dialog" aria-label={title}>
       {#if text}<span>{text}</span>{/if}<slot />
     </span>
   {/if}

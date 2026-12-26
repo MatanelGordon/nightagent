@@ -166,7 +166,7 @@
   {:else}
     <div class="viewer min-w-0">
       <header class="flex flex-wrap items-center gap-3 border-b border-line pb-3">
-        <div class="min-w-0 flex-1"><h1 class="truncate text-[15px] font-semibold">{documentTitle}</h1><p class="font-mono text-[11px] text-faint">{run?.id}</p></div>
+        <div class="min-w-0 flex-1"><h1 class="truncate text-base font-semibold">{documentTitle}</h1><p class="font-mono text-xs text-faint">{run?.id}</p></div>
         {#if step}<nav class="tabs order-3 w-full overflow-x-auto tab:order-none tab:w-auto" aria-label="Views of this step">{#each ['report', 'page', 'raw'] as view}{#if ready(step, view as typeof kind)}<a class="tab" data-view={view} aria-current={kind === view ? 'page' : undefined} href={viewHash(view, step)} on:click={(event) => rememberViewFocus(event, view as StepView)}>{view === 'raw' ? 'Raw output' : view[0].toUpperCase() + view.slice(1)}</a>{/if}{/each}</nav>{/if}
         <div class="flex flex-wrap items-center gap-1">{#if previous}<a class="btn-quiet" data-key="Previous" href={viewHash(kind, previous)}>Previous</a>{/if}{#if next}<a class="btn-quiet" data-key="Next" href={viewHash(kind, next)}>Next</a>{/if}{#if step}<a class="btn-quiet" href={`#step/${encodeURIComponent(run!.id)}/${encodeURIComponent(step.name)}`}>Step details</a>{/if}{#if kind !== 'night'}<a class="btn-quiet" href={`#night/${encodeURIComponent(run!.id)}`}>Night overview</a>{/if}<a class="btn-quiet" href={url} target="_blank" rel="noopener"><Icon name="open" />Open in new tab</a></div>
       </header>

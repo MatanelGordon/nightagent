@@ -14,7 +14,7 @@ const three = ['a', 'b', 'c'].map(entry);
 const noDays = { runs: [], timezone: 'UTC', start: { ok: true }, nightly: { ok: false, code: 'no_days' } };
 const missed = { at: '2026-12-25T10:00:00Z', code: 'not_running' };
 const nothingRunsThem = '3 prompts are waiting and nothing will run them. No weekday is chosen for the working hours.';
-const missedLine = 'NightAgent was not running in the working hours of Fri 25 Dec 10:00, so nothing started then.';
+const missedLine = 'NightAgent was not running in the working hours of Fri 25 Dec 10:00 UTC, so nothing started then.';
 
 let entries: ReturnType<typeof entry>[];
 let status: Record<string, unknown> | null;

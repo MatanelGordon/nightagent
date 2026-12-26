@@ -109,11 +109,11 @@
       <div class="mt-5">{#if canvasError}<p class="rounded-panel border border-bad/40 bg-bad/10 p-4 text-bad" role="alert">{canvasError}</p>{:else if ModelCanvas}<svelte:component this={ModelCanvas} {list} {pending} onopen={open} onchange={saveUses} onlocked={locked} />{:else}<p class="p-4 text-muted" role="status">Loading model canvas…</p>{/if}</div>
     {:else}<ul class="mt-5 divide-y divide-line overflow-hidden rounded-panel border border-line" aria-label="LLM models">{#each items as model (model.id)}
       <li class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 bg-ink-850 p-4">
-        <button type="button" class="min-w-0 text-left" aria-label={`Open ${model.name}`} on:click={() => open(model)}><span class="flex min-w-0 flex-wrap items-center gap-x-2"><span class="truncate font-semibold">{model.name}</span><span class="font-mono text-[11px] text-faint">{model.id}</span></span><span class="mt-1 block break-all text-[12px] text-muted"><span class="font-mono">{String(model.fields.model || 'No model ID')}</span>{' · '}{modelHost(model.fields.url)}</span><span class="mt-1 block text-[12px] text-faint">{usedFor(model, list)}</span></button>
+        <button type="button" class="min-w-0 text-left" aria-label={`Open ${model.name}`} on:click={() => open(model)}><span class="flex min-w-0 flex-wrap items-center gap-x-2"><span class="truncate font-semibold">{model.name}</span><span class="font-mono text-xs text-faint">{model.id}</span></span><span class="mt-1 block break-all text-xs text-muted"><span class="font-mono">{String(model.fields.model || 'No model ID')}</span>{' · '}{modelHost(model.fields.url)}</span><span class="mt-1 block text-xs text-faint">{usedFor(model, list)}</span></button>
         <button type="button" class="btn-quiet self-center" aria-label={`Edit ${model.name}`} on:click={() => open(model)}>Edit</button>
       </li>
     {/each}</ul>{/if}
-    <p class="mt-5 break-words text-[12px] text-faint">Saved in <span class="font-mono text-muted">{list.saved_in}</span>. Keep this file on private storage because it contains model secrets.</p>
+    <p class="mt-5 break-words text-xs text-faint">Saved in <span class="font-mono text-muted">{list.saved_in}</span>. Keep this file on private storage because it contains model secrets.</p>
   {/if}
 </div>
 

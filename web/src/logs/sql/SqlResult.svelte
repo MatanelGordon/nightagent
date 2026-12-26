@@ -41,7 +41,7 @@
 
 {#if result.columns.length}
   <div class="logs-sql-table -mx-4 max-h-[60vh] overflow-auto tab:mx-0 tab:rounded-panel tab:border tab:border-line" role="region" aria-label="Query result">
-    <table class="tbl min-w-full font-mono text-[12px]" aria-label={idColumn >= 0 ? 'Result. Enter opens a row in the list' : 'Result of the query'}>
+    <table class="tbl min-w-full font-mono text-xs" aria-label={idColumn >= 0 ? 'Result. Enter opens a row in the list' : 'Result of the query'}>
       <thead class="sticky top-0 bg-ink-800 [&_th]:font-mono [&_th]:normal-case [&_th]:tracking-normal">
         <tr>{#each result.columns as column}<th scope="col">{column}</th>{/each}</tr>
       </thead>

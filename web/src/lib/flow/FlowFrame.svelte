@@ -30,7 +30,7 @@
   });
 </script>
 
-<div data-flow-canvas class={`overflow-hidden rounded-panel border border-line bg-ink-950/50 ${className}`} {style} role="group" aria-label={label}>
+<div data-flow-canvas class={`overflow-hidden rounded-panel border border-line bg-ink-900 ${className}`} {style} role="group" aria-label={label}>
   <SvelteFlow
     id={`flow-${label.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`}
     nodes={shownNodes}
@@ -57,7 +57,9 @@
 </div>
 
 <style>
+  :global([data-flow-canvas] .svelte-flow__attribution), :global([data-flow-canvas] .svelte-flow__edge-text), :global([data-flow-canvas] .svelte-flow__edge-label) { font-size: var(--text-xs); }
   :global(.svelte-flow__attribution) { display: none; }
   :global(.svelte-flow__controls) { border: 1px solid var(--color-line); box-shadow: none; }
-  :global(.svelte-flow__controls-button) { color: var(--color-muted); background: var(--color-ink-800); border-color: var(--color-line); fill: var(--color-muted); }
+  :global(.svelte-flow__controls-button) { width: var(--spacing-control-compact); height: var(--spacing-control-compact); color: var(--color-muted); background: var(--color-ink-800); border-color: var(--color-line); fill: var(--color-muted); }
+  @media (width < 800px) { :global(.svelte-flow__controls-button) { width: 44px; height: 44px; } }
 </style>

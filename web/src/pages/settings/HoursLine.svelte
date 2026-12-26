@@ -30,13 +30,13 @@
 <div role="group" aria-label={words || (row.days.length ? 'Hours without a time' : 'Hours without a day')} aria-describedby={error?.key === 'row' ? note : undefined} aria-invalid={error?.key === 'row' ? 'true' : undefined} data-row={index} tabindex="-1" class="border-t border-line">
   <div class="flex h-[52px] items-center gap-5 max-tab:h-auto max-tab:flex-wrap max-tab:gap-x-2.5 max-tab:gap-y-2 max-tab:py-2.5">
     <WeekdayPicker key={keys.days} value={row.days} disabled={locked} invalid={error?.key === keys.days} {note} {onpick} />
-    <div class="flex h-8 flex-none items-center rounded-ctl border border-line-strong bg-ink-950 px-1 focus-within:border-accent/60 has-[[aria-invalid]]:border-bad max-tab:h-11">
+    <div class="flex h-control flex-none items-center rounded-ctl border border-line-strong bg-ink-950 px-1 focus-within:border-focus has-[[aria-invalid]]:border-bad max-tab:h-11">
       <ClockField bare id={`hours-${index}-start`} key={keys.start} label="Start" {note} value={row.start} {locked} invalid={error?.key === keys.start} bind:problem={startSaid} oninput={(text) => ontime('start', text)} />
       <span class="text-faint" aria-hidden="true">–</span>
       <ClockField bare optional id={`hours-${index}-stop`} key={keys.stop} label="End" {note} value={row.stop} {locked} invalid={error?.key === keys.stop} bind:problem={stopSaid} oninput={(text) => ontime('stop', text)} />
     </div>
-    <span data-length class={`min-w-0 flex-1 text-[12.5px] ${row.days.length ? 'text-muted' : 'text-warn'}`}>{row.days.length ? lengthText(row) : only ? 'No day picked: nothing starts by itself.' : 'Pick its days'}</span>
+    <span data-length class={`min-w-0 flex-1 text-xs ${row.days.length ? 'text-muted' : 'text-warn'}`}>{row.days.length ? lengthText(row) : only ? 'No day picked: nothing starts by itself.' : 'Pick its days'}</span>
     {#if !only && !locked}<button type="button" class="btn-icon -mr-1.5 size-7 flex-none max-tab:-mr-2.5 max-tab:size-11" aria-label={`Remove ${words || 'these hours'}`} on:click={onremove}><Icon name="x" /></button>{/if}
   </div>
-  {#if said}<p id={note} class="-mt-1 break-words pb-3 text-[12px] text-bad" role="alert">{said}</p>{/if}
+  {#if said}<p id={note} class="-mt-1 break-words pb-3 text-xs text-bad" role="alert">{said}</p>{/if}
 </div>

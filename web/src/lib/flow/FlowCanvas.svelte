@@ -41,9 +41,10 @@
     label: edge.label,
     animated: edge.animated,
     class: edge.class,
-    markerEnd: edge.state === 'dependency' ? { type: MarkerType.ArrowClosed, color: 'var(--color-info)' } : undefined,
+    markerEnd: edge.state === 'dependency' ? { type: MarkerType.ArrowClosed, color: 'var(--color-muted)' } : undefined,
     style: edge.state === 'done' ? 'stroke: var(--color-ok); opacity: .65' :
-      edge.state === 'running' || edge.state === 'dependency' ? 'stroke: var(--color-info)' :
+      edge.state === 'running' ? 'stroke: var(--color-running)' :
+      edge.state === 'dependency' ? 'stroke: var(--color-muted)' :
       edge.state === 'blocked' ? 'stroke: var(--color-bad); stroke-dasharray: 6 5' : 'stroke: var(--color-line-strong)'
   }));
 </script>

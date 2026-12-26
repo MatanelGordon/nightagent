@@ -1,7 +1,9 @@
+import cases from '../../../../testdata/display-format.json';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clock, duration, elapsed, formatClock, formatInstant, instant, nightly, plural, relative } from './index';
+import { bytes, cost, clock, duration, elapsed, formatClock, formatInstant, instant, nightly, plural, relative } from './index';
 
 const NativeDateTimeFormat = Intl.DateTimeFormat;
+const zoneName = (value: Date) => new NativeDateTimeFormat('en-US', { timeZoneName: 'short' }).formatToParts(value).find(part => part.type === 'timeZoneName')!.value;
 
 function useBrowserLanguage(language: string) {
   vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(class extends NativeDateTimeFormat {
@@ -14,29 +16,22 @@ function useBrowserLanguage(language: string) {
 afterEach(() => { vi.restoreAllMocks(); vi.resetModules(); });
 
 describe('shared formatting', () => {
-  it.each([
-    [-1, '0 s'],
-    [0, '0 s'],
-    [4_000, '4 s'],
-    [4_800, '4.8 s'],
-    [9_940, '9.9 s'],
-    [9_960, '10 s'],
-    [48_900, '49 s'],
-    [59_400, '59 s'],
-    [59_600, '1 min'],
-    [72_000, '1 min 12 s'],
-    [120_000, '2 min'],
-    [3_599_400, '59 min 59 s'],
-    [3_599_700, '1 h'],
-    [3_840_000, '1 h 4 min'],
-    [7_180_000, '2 h'],
-    [7_200_000, '2 h']
-  ])('formats %d milliseconds as %s', (milliseconds, expected) => {
-    expect(duration(milliseconds)).toBe(expected);
+  it.each(cases.durations)('formats $ms milliseconds as $want', ({ ms, want }) => {
+    expect(duration(ms)).toBe(want);
+  });
+
+  it.each(cases.costs)('formats USD $usd as $want', ({ usd, want }) => {
+    expect(cost(usd)).toBe(want);
+  });
+
+  it('formats byte sizes consistently', () => {
+    expect(bytes(512)).toBe('512 B');
+    expect(bytes(1536)).toBe('1.5 KB');
+    expect(bytes(1048576)).toBe('1.0 MB');
   });
 
   it('formats elapsed time with the shared duration words', () => {
-    expect(elapsed('2026-12-21T22:39:02Z', '', Date.parse('2026-12-21T22:40:14Z'))).toBe('1 min 12 s');
+    expect(elapsed('2026-12-21T22:39:02Z', '', Date.parse('2026-12-21T22:40:14Z'))).toBe('1 m 12 s');
     expect(elapsed()).toBe('—');
   });
 
@@ -46,11 +41,11 @@ describe('shared formatting', () => {
     const { clock, formatClock, formatInstant, instant, nightly } = await import('./index');
     const value = new Date(2026, 11, 24, 16, 2, 5);
 
-    expect(clock(value)).toBe('16:02');
-    expect(clock(value, { seconds: true })).toBe('16:02:05');
-    expect(instant(value)).toBe('24 Dec 16:02');
-    expect(nightly(value)).toBe('Thu 24 Dec 16:02');
-    expect(instant(new Date(2026, 8, 7, 6, 5))).toBe('7 Sep 06:05');
+    expect(clock(value)).toBe(`16:02 ${zoneName(value)}`);
+    expect(clock(value, { seconds: true })).toBe(`16:02:05 ${zoneName(value)}`);
+    expect(instant(value)).toBe(`24 Dec 16:02 ${zoneName(value)}`);
+    expect(nightly(value)).toBe(`Thu 24 Dec 16:02 ${zoneName(value)}`);
+    expect(instant(new Date(2026, 8, 7, 6, 5))).toBe(`7 Sep 06:05 ${zoneName(new Date(2026, 8, 7, 6, 5))}`);
     expect(formatClock(value)).toBe(clock(value));
     expect(formatInstant(value)).toBe(instant(value));
   });
@@ -61,10 +56,10 @@ describe('shared formatting', () => {
     const { clock, instant, nightly } = await import('./index');
     const midnight = new Date(2026, 11, 24, 0, 0, 5);
 
-    expect(clock(midnight)).toBe('00:00');
-    expect(clock(midnight, { seconds: true })).toBe('00:00:05');
-    expect(instant(midnight)).toBe('24 Dec 00:00');
-    expect(nightly(midnight)).toBe('Thu 24 Dec 00:00');
+    expect(clock(midnight)).toBe(`00:00 ${zoneName(midnight)}`);
+    expect(clock(midnight, { seconds: true })).toBe(`00:00:05 ${zoneName(midnight)}`);
+    expect(instant(midnight)).toBe(`24 Dec 00:00 ${zoneName(midnight)}`);
+    expect(nightly(midnight)).toBe(`Thu 24 Dec 00:00 ${zoneName(midnight)}`);
   });
 
   it('keeps empty and invalid instant values safe', () => {
@@ -76,10 +71,18 @@ describe('shared formatting', () => {
     const value = '2026-12-28T02:00:00Z';
     const timeZone = 'Asia/Tokyo';
 
-    expect(instant(value, { timeZone })).toBe('28 Dec 11:00');
-    expect(nightly(value, { timeZone })).toBe('Mon 28 Dec 11:00');
+    expect(instant(value, { timeZone })).toBe('28 Dec 11:00 GMT+9');
+    expect(nightly(value, { timeZone })).toBe('Mon 28 Dec 11:00 GMT+9');
     expect(instant(value, { timeZone: 'Unknown/Zone' })).toBe(instant(value));
     expect(nightly(value, { timeZone: 'Unknown/Zone' })).toBe(nightly(value));
+  });
+
+  it('uses the service zone by default and respects an explicit choice', async () => {
+    const { displayZone, instant } = await import('./index');
+    displayZone.set('America/New_York');
+    expect(instant('2026-12-28T02:00:00Z')).toBe('27 Dec 21:00 EST');
+    expect(instant('2026-12-28T02:00:00Z', { timeZone: 'UTC' })).toBe('28 Dec 02:00 UTC');
+    displayZone.set(undefined);
   });
 
   it('builds one formatter for 1,000 values in one zone', async () => {

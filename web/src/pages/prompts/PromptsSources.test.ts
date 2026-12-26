@@ -226,8 +226,8 @@ describe('Waiting with several sources', () => {
     sources = [share, { ...lab, schedule_by_name: true }];
     show({ tab: 'waiting', source: 'lab' });
     expect(await screen.findByText(/also run by their names at each start/)).toBeVisible();
-    const metadata = within(screen.getByRole('button', { name: 'Edit 1a-lab.md' })).getByText(/42 bytes/);
-    expect(metadata.textContent).toBe(`42 bytes · ${instant(files.lab[0].modified)} · chain a, step 1`);
+    const metadata = within(screen.getByRole('button', { name: 'Edit 1a-lab.md' })).getByText(/42 B/);
+    expect(metadata.textContent).toBe(`42 B · ${instant(files.lab[0].modified)} · chain a, step 1`);
     expect(screen.getByRole('button', { name: 'Move 1a-lab.md earlier' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Move 2a-lab.md earlier' }));
     await waitFor(() => expect(calls('POST', '/api/sources/lab/prompts/reorder')).toHaveLength(1));

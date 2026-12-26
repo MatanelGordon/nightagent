@@ -77,8 +77,8 @@ describe('run graph data', () => {
   });
 
   it('keeps the shared formatting and start aliases available to existing callers', () => {
-    expect(duration(72_000)).toBe('1 min 12 s');
-    expect(elapsed('2026-12-21T22:39:02Z', '2026-12-21T22:40:14Z')).toBe('1 min 12 s');
+    expect(duration(72_000)).toBe('1 m 12 s');
+    expect(elapsed('2026-12-21T22:39:02Z', '2026-12-21T22:40:14Z')).toBe('1 m 12 s');
     expect(formatInstant('2026-12-21T22:39:02Z')).not.toBe('—');
     expect(formatClock('2026-12-21T22:39:02Z')).not.toBe('—');
     expect(startRun).toBeTypeOf('function');

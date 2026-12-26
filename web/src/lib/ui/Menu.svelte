@@ -17,7 +17,7 @@
   let trigger: HTMLButtonElement;
   let menu: HTMLDivElement;
   let active = 0;
-  const entry = 'flex min-h-8 w-full items-center gap-2 whitespace-nowrap rounded-ctl px-2.5 text-left text-muted hover:bg-ink-700 hover:text-fg disabled:cursor-not-allowed disabled:opacity-50 max-tab:min-h-11';
+  const entry = 'flex min-h-9 w-full items-center gap-2 whitespace-nowrap rounded-ctl px-2.5 text-left text-muted hover:bg-ink-700 hover:text-fg disabled:cursor-not-allowed disabled:text-faint max-tab:min-h-11';
 
   const focusActive = () => menu.querySelectorAll<HTMLElement>('[role=menuitem]')[active]?.focus();
 

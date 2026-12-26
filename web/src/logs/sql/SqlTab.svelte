@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+  import { duration } from '../../lib/format';
   import { onDestroy, onMount, tick } from 'svelte';
   import { plural } from '../../lib/format';
   import type { QueryResult } from '../engine';
@@ -122,10 +123,10 @@
       recent = recentQueries();
       result = answer;
       resultSQL = statement.trim();
-      status = `${answer.more ? 'The first ' : ''}${answer.rows.length.toLocaleString('en-US')} ${answer.rows.length === 1 ? 'row' : 'rows'} · ${answer.ms} ms`;
+      status = `${answer.more ? 'The first ' : ''}${answer.rows.length.toLocaleString('en-US')} ${answer.rows.length === 1 ? 'row' : 'rows'} · ${duration(answer.ms)}`;
     } catch (error) {
       message = errorText(error);
-      status = result ? `${result.rows.length.toLocaleString('en-US')} ${result.rows.length === 1 ? 'row' : 'rows'} · ${result.ms} ms` : '';
+      status = result ? `${result.rows.length.toLocaleString('en-US')} ${result.rows.length === 1 ? 'row' : 'rows'} · ${duration(result.ms)}` : '';
     } finally {
       busy = false;
       owner = '';
@@ -230,26 +231,26 @@
 <section bind:this={root} class="logs-sql min-w-0" class:hidden={!active} data-area="sql" aria-label="SQL editor" aria-busy={busy} data-editor={editorKind}>
   <div class="-mx-4 overflow-visible border-y border-line bg-ink-950 tab:mx-0 tab:rounded-panel tab:border">
     <div class="flex flex-wrap items-center gap-1 border-b border-line px-2 py-1.5">
-      <button type="button" class="btn-primary" data-log="sql-run" aria-keyshortcuts="Control+Enter Meta+Enter" disabled={busy} on:click={() => run()}>Run <span class="hidden rounded border border-accent-ink/25 px-1 font-mono text-[11px] text-accent-ink/70 tab:inline" aria-hidden="true">⌘↵</span></button>
+      <button type="button" class="btn-primary" data-log="sql-run" aria-keyshortcuts="Control+Enter Meta+Enter" disabled={busy} on:click={() => run()}>Run <span class="hidden rounded border border-accent-ink/25 px-1 font-mono text-xs text-accent-ink/70 tab:inline" aria-hidden="true">⌘↵</span></button>
       <button type="button" class="btn" data-log="sql-stop" disabled={!owner} on:click={stop}>Stop</button>
       <SqlMenu name="examples" label="Examples" items={SQL_EXAMPLES.map(example => ({ label: example.title, detail: example.sql.split('\n')[0], value: example.sql }))} onselect={(sql) => { setSQL(sql); void run(sql); }} />
       <SqlMenu name="recent" label="Recent" items={recent.map(recentItem)} empty="No queries yet. The last 20 that ran are kept in this browser." onselect={(sql) => { setSQL(sql); void run(sql); }} />
-      <span class="ml-auto hidden pr-2 text-[12px] text-faint tab:inline">Read only · over the {plural(loadedRows, 'loaded row')}</span>
+      <span class="ml-auto hidden pr-2 text-xs text-faint tab:inline">Read only · over the {plural(loadedRows, 'loaded row')}</span>
     </div>
     <label class="sr-only" for="logs-sql-text">SQL query</label>
-    <textarea bind:this={plain} bind:value id="logs-sql-text" class="logs-sql-plain min-h-[170px] w-full resize-y bg-ink-950 px-3 py-2 font-mono text-[13px] leading-relaxed text-fg focus:outline-none" class:hidden={editorKind === 'monaco'} rows="7" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+    <textarea bind:this={plain} bind:value id="logs-sql-text" class="logs-sql-plain min-h-[170px] w-full resize-y bg-ink-950 px-3 py-2 font-mono text-sm leading-relaxed text-fg focus:outline-none" class:hidden={editorKind === 'monaco'} rows="7" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
     <div bind:this={monacoBox} class="logs-sql-monaco h-[250px] bg-ink-950" class:hidden={editorKind !== 'monaco'}></div>
-    {#if note}<p class="logs-sql-note m-0 border-t border-line px-3 py-2 text-[12px] text-faint">{note}</p>{/if}
+    {#if note}<p class="logs-sql-note m-0 border-t border-line px-3 py-2 text-xs text-faint">{note}</p>{/if}
   </div>
 
   {#if message}<p class="logs-sql-message mt-3 text-bad" role="alert">{message}</p>{/if}
-  <p class="logs-sql-status mt-3 min-h-5 text-[12px] text-muted" role="status">{status}</p>
+  <p class="logs-sql-status mt-3 min-h-5 text-xs text-muted" role="status">{status}</p>
 
   {#if result}
     <section class="logs-sql-result mt-2" aria-labelledby="sql-result-title">
       <div class="mb-1 flex flex-wrap items-center gap-2">
-        <h2 id="sql-result-title" class="text-[13px] font-semibold">Result</h2>
-        {#if result.more}<span class="logs-sql-more text-[12px] text-faint">The query has more than {result.rows.length.toLocaleString('en-US')} rows. Actions use all of them.</span>{/if}
+        <h2 id="sql-result-title" class="text-sm font-semibold">Result</h2>
+        {#if result.more}<span class="logs-sql-more text-xs text-faint">The query has more than {result.rows.length.toLocaleString('en-US')} rows. Actions use all of them.</span>{/if}
         <div class="ml-auto flex items-center">
           {#if result.columns.includes('id')}<button type="button" class="btn-quiet" data-log="sql-list" on:click={showInList}>Show in list</button>{/if}
           <button type="button" class="btn-quiet" on:click={copyResult}>Copy</button>

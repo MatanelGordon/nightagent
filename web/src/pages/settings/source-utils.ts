@@ -109,22 +109,6 @@ export function idFromName(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+/, '').slice(0, 32).replace(/-+$/, '');
 }
 
-export function relativeAge(value?: string): string {
-  if (!value) return 'never';
-  const milliseconds = Date.now() - new Date(value).valueOf();
-  if (!Number.isFinite(milliseconds) || milliseconds < 0) return 'just now';
-  const seconds = Math.floor(milliseconds / 1000);
-  if (seconds < 10) return 'just now';
-  if (seconds < 60) return `${seconds} s ago`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  return `${Math.floor(hours / 24)} d ago`;
-}
-
-export const took = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(1).replace(/\.0$/, '')} s` : `${ms < 1 ? '<1' : ms} ms`;
-
 export const healthOf = (source: Source): SourceHealth => source.enabled ? source.status.health : 'off';
 
 export function healthLabel(health: SourceHealth): string {

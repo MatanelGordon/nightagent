@@ -20,7 +20,7 @@ afterEach(() => { vi.useRealTimers(); });
 describe('what a new prompt can wait for, as a graph', () => {
   it('shows the steps of unfinished runs with where they stand, left of the prompts of the chain', () => {
     expect(told(graphNodes(state, new Set(), false, '', open))).toEqual([
-      ['2a-build.md', 'Running since 00:14', 0, true], ['1b-notes.md', 'Waits in its run', 0, true], ['1c first.md', 'Next', 1, true]
+      ['2a-build.md', 'Running since 00:14 UTC', 0, true], ['1b-notes.md', 'Waits in its run', 0, true], ['1c first.md', 'Next', 1, true]
     ]);
     expect(graphLanes(state, false).map(({ label, summary }) => [label, summary])).toEqual([
       ['Chain a', 'run 2026-12-26_0000'], ['Chain b', 'run 2026-12-26_0016'], ['Chain c', '1 step']
@@ -31,7 +31,7 @@ describe('what a new prompt can wait for, as a graph', () => {
 
   it('says where a prompt of the chain stands instead of repeating that it can be picked', () => {
     const [node] = graphNodes({ ...queued, entries: [{ ...tail, when: { code: 'hours', at: open.at } }] }, new Set(), false, '', open);
-    expect([node.standing, node.summary]).toEqual(['Sun 27 Dec 00:00', 'First prompt']);
+    expect([node.standing, node.summary]).toEqual(['Sun 27 Dec 00:00 UTC', 'First prompt']);
   });
 
   it('puts the new prompt behind what it waits for, without a Pick button of its own', () => {

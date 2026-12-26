@@ -42,7 +42,7 @@ describe('HoursForm', () => {
     expect(pressed(1)).toEqual(sunToThu);
     expect(time(1, 'Start')).toHaveValue('17:00');
     expect(time(1, 'End')).toHaveValue('07:30');
-    expect(lengthOf(1)).toHaveTextContent(/^14h 30m, to the next day$/);
+    expect(lengthOf(1)).toHaveTextContent(/^14 h 30 m, to the next day$/);
     for (const gone of ['Hours', 'Hours 1', 'Runs on', 'Stop after', 'Simple', 'Advanced', 'Locked']) expect(screen.queryByText(gone)).toBeNull();
     for (const gone of ['Simple', 'Advanced', 'Every day', 'Weekend', 'Add hours']) expect(screen.queryByRole('button', { name: gone })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
@@ -84,8 +84,8 @@ describe('HoursForm', () => {
     expect(pressed(2)).toEqual(['Friday', 'Saturday']);
     expect(time(2, 'Start')).toHaveValue('00:00');
     expect(time(2, 'End')).toHaveValue('23:00');
-    expect(lengthOf(1)).toHaveTextContent(/^13h, to the next day$/);
-    expect(lengthOf(2)).toHaveTextContent(/^23h$/);
+    expect(lengthOf(1)).toHaveTextContent(/^13 h, to the next day$/);
+    expect(lengthOf(2)).toHaveTextContent(/^23 h$/);
     expect(within(line(1)).getByRole('button', { name: 'Remove Sun–Thu 18:30–07:30' })).toBeVisible();
     expect(within(line(2)).getByRole('button', { name: 'Remove Fri–Sat 00:00–23:00' })).toBeVisible();
     expect(time(1, 'Start')).toHaveAttribute('data-key', 'schedule.windows.0.start');
@@ -102,7 +102,7 @@ describe('HoursForm', () => {
     expect(onset).toHaveBeenLastCalledWith('schedule.stop_after', '08:00');
     expect(windowsOf(onset)).toBeUndefined();
     expect(line(1)).toHaveAccessibleName('Sun–Fri 18:30–08:00');
-    expect(lengthOf(1)).toHaveTextContent('13h 30m, to the next day');
+    expect(lengthOf(1)).toHaveTextContent('13 h 30 m, to the next day');
     expect(screen.getByRole('img')).toHaveAccessibleName(/^Open: Sun 18:30 to Mon 08:00; /);
   });
 
@@ -262,7 +262,7 @@ describe('HoursForm', () => {
     await setTime(1, 'End', '');
     expect(windowsOf(onset)).toEqual(['Sun-Thu 18:30-18:30', 'Fri-Sat 00:00-23:00']);
     expect(time(1, 'End')).toHaveValue('18:30');
-    expect(lengthOf(1)).toHaveTextContent(/^24h$/);
+    expect(lengthOf(1)).toHaveTextContent(/^24 h$/);
     expect(line(1)).toHaveAccessibleName('Sun–Thu 24 hours from 18:30');
     await setTime(1, 'Start', '9');
     expect(windowsOf(onset)).toEqual(['Sun-Thu 09:00-09:00', 'Fri-Sat 00:00-23:00']);
@@ -272,7 +272,7 @@ describe('HoursForm', () => {
   it('shows 24 hours for the three settings without a stop, and leaves the stop empty when the start changes', async () => {
     const { onset } = mount({ ...simple, stop_after: '' });
     expect(time(1, 'End')).toHaveValue('17:00');
-    expect(lengthOf(1)).toHaveTextContent(/^24h$/);
+    expect(lengthOf(1)).toHaveTextContent(/^24 h$/);
     await setTime(1, 'Start', '09:00');
     expect(onset.mock.calls).toEqual([['schedule.start', '09:00']]);
     expect(time(1, 'End')).toHaveValue('09:00');

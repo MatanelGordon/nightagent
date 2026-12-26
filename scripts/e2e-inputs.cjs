@@ -70,6 +70,11 @@ async function inputsSchedules({page, goto}) {
     const heights = before.map((box) => box[2]);
     assert.equal(new Set(heights).size, 1, name + ' filters differ in height: ' + heights);
     if (width === 390) assert.ok(heights[0] >= 44, name + ' filters are under 44 px: ' + heights);
+    else
+      assert.ok(
+        [28, 36].includes(heights[0]),
+        name + ' filters are off the control scale: ' + heights,
+      );
     // Another option, and the list it loads, moves and resizes nothing.
     await state.selectOption('disabled');
     await type.selectOption('weekly');
@@ -118,6 +123,12 @@ async function checkFields(page, name, width) {
       heights.filter(([, height]) => height < 44),
       [],
       name + ' has fields under 44 px',
+    );
+  if (width !== 390)
+    assert.deepEqual(
+      heights.filter(([, height]) => ![28, 36].includes(height)),
+      [],
+      name + ' has fields off the control scale',
     );
   assert.deepEqual(
     choices.filter(([, offset]) => Math.abs(offset) > 1),

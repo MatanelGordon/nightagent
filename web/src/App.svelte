@@ -58,7 +58,7 @@
 <Shell {route}>
   {#if $view.failed}
     <!-- No reload by itself: it would lose what the person has not saved. -->
-    <Empty title="This page could not load" description="NightAgent was updated, or the connection was lost.">
+    <Empty state="error" title="This page could not load" description="NightAgent was updated, or the connection was lost.">
       <div class="mt-4"><Button label="Reload the page" variant="primary" onclick={() => window.location.reload()} /></div>
     </Empty>
   {:else if route.id === 'schedule' || route.id === 'schedule-edit'}
@@ -70,5 +70,5 @@
   {/if}
 </Shell>
 {#if $view.slow}
-  <p class="float fixed left-1/2 top-16 z-40 -translate-x-1/2 px-3 py-2 text-[13px]" role="status">Loading {$view.slow}…</p>
+  <p class="float fixed left-1/2 top-16 z-40 -translate-x-1/2 px-3 py-2 text-sm" role="status">Loading {$view.slow}…</p>
 {/if}

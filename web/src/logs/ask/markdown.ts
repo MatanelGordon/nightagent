@@ -6,7 +6,7 @@ function inline(source: string, shown: Set<number>, earlier: boolean): string {
     if (code !== undefined) return `<code>${code}</code>`;
     if (strong !== undefined) return `<strong>${inline(strong, shown, earlier)}</strong>`;
     const id = Number(rawID);
-    if (!earlier && shown.has(id)) return `<button type="button" class="chat-row font-mono text-[12.5px] text-info hover:underline" data-chat-row="${id}" aria-label="Open row ${id}">#${id}</button>`;
+    if (!earlier && shown.has(id)) return `<button type="button" class="chat-row font-mono text-xs text-link hover:underline" data-chat-row="${id}" aria-label="Open row ${id}">#${id}</button>`;
     return `<span class="${earlier ? '' : 'chat-unchecked'}"${earlier ? '' : ' title="The model was not shown this row, so it is not checked"'}>#${id}${earlier ? '' : '<small> (not checked)</small>'}</span>`;
   });
 }
@@ -25,7 +25,7 @@ export function answerHTML(source: string, shown: Set<number>, earlier = false, 
       while (index < lines.length && !fence.test(lines[index])) code.push(lines[index++]);
       index++;
       if (/^\s*```\s*sql\s*$/i.test(opening) && recommended.has(code.join('\n').trim())) continue;
-      html.push(`<pre class="chat-code overflow-x-auto rounded-ctl border border-line bg-ink-950 p-3 font-mono text-[11.5px]"><code>${escape(code.join('\n'))}</code></pre>`);
+      html.push(`<pre class="chat-code overflow-x-auto rounded-ctl border border-line bg-ink-950 p-3 font-mono text-xs"><code>${escape(code.join('\n'))}</code></pre>`);
       continue;
     }
     if (bullet.test(lines[index])) {

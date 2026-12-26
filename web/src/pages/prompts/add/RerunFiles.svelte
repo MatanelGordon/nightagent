@@ -3,7 +3,7 @@
   import { resolveLoadsOnDestroy } from '../../../lib/notices';
   import { sourceLabel } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
-  import { bytes } from '../history/format';
+  import { bytes } from '../../../lib/format';
   import { historyPath, historyProblem, readHistory, type HistoryDetail } from '../history/api';
   import type { StepSource } from './form';
 
@@ -54,8 +54,8 @@
 
 <section class="panel mt-5" aria-labelledby="add-file">
   <header class="flex items-center gap-2 border-b border-line px-4 py-3">
-    <span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-[11px]">1</span>
-    <h3 id="add-file" class="text-[13px] font-semibold">The file</h3>
+    <span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-xs">1</span>
+    <h3 id="add-file" class="text-sm font-semibold">The file</h3>
   </header>
   <ul class="divide-y divide-line/60">
     {#each steps as step}
@@ -63,17 +63,17 @@
       <li class="p-4" aria-label={step}>
         <div class="flex flex-wrap items-start gap-3">
           <div class="min-w-0 flex-1">
-            <p class="truncate font-mono text-[13px]">{step}</p>
+            <p class="truncate font-mono text-sm">{step}</p>
             {#if stepSources}
-              <p class="mt-0.5 text-[12px] text-muted">From {sourceLabel(stepSources[step]?.id ?? '', sources, stepSources[step]?.detached)}</p>
+              <p class="mt-0.5 text-xs text-muted">From {sourceLabel(stepSources[step]?.id ?? '', sources, stepSources[step]?.detached)}</p>
             {/if}
             {#if detail}
-              <p class="mt-0.5 text-[12px] text-muted">{detail.title || 'No title'}</p>
-              <p class="mt-1 text-[11px] text-faint">{bytes(detail.bytes ?? 0)} · {fileCount(detail)}</p>
+              <p class="mt-0.5 text-xs text-muted">{detail.title || 'No title'}</p>
+              <p class="mt-1 text-xs text-faint">{bytes(detail.bytes ?? 0)} · {fileCount(detail)}</p>
             {:else if problems[step]}
-              <p class="mt-1 text-[12px] text-bad" role="alert">{problems[step]}</p>
+              <p class="mt-1 text-xs text-bad" role="alert">{problems[step]}</p>
             {:else}
-              <p class="mt-1 text-[12px] text-muted" role="status">Reading kept copy…</p>
+              <p class="mt-1 text-xs text-muted" role="status">Reading kept copy…</p>
             {/if}
           </div>
           {#if detail}
@@ -82,9 +82,9 @@
         </div>
         {#if detail && open.has(step)}
           {#if detail.content !== null}
-            <pre class="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-panel border border-line bg-ink-950 p-3 font-mono text-[12px] leading-5">{detail.content}</pre>
+            <pre class="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-panel border border-line bg-ink-950 p-3 font-mono text-xs leading-5">{detail.content}</pre>
           {:else}
-            <p class="mt-3 rounded-panel border border-line bg-ink-950 p-3 text-[12px] text-muted">{detail.too_large ? 'The text is too large to show here.' : 'The text is not UTF-8.'}</p>
+            <p class="mt-3 rounded-panel border border-line bg-ink-950 p-3 text-xs text-muted">{detail.too_large ? 'The text is too large to show here.' : 'The text is not UTF-8.'}</p>
           {/if}
           <a class="btn-quiet mt-2" download href={apiURL(historyPath({ run, step }, 'raw'))}>Download original</a>
         {/if}
@@ -95,7 +95,7 @@
     <label class="block border-t border-line p-4">
       <span class="label">Prompt text</span>
       <textarea
-        class="input mt-1 min-h-[300px] resize-y bg-ink-950 py-3 font-mono text-[12px] leading-[1.65]"
+        class="input mt-1 min-h-[300px] resize-y bg-ink-950 py-3 font-mono text-xs leading-[1.65]"
         value={editContent}
         on:input={(event) => onedit(event.currentTarget.value)}
       ></textarea>

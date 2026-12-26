@@ -160,7 +160,7 @@ describe('the week of the rows', () => {
 describe('how long a row is open', () => {
   it('says the hours, and that they end on the next day', () => {
     expect(rows('Sun-Thu 18:30-07:30', 'Fri-Sat 00:00-23:00', 'Mon 17:00-07:30', 'Mon 09:00-09:00', 'Mon 20:00-00:00', 'Mon 08:00-08:45').map(lengthText))
-      .toEqual(['13h, to the next day', '23h', '14h 30m, to the next day', '24h', '4h, to the next day', '45m']);
+      .toEqual(['13 h, to the next day', '23 h', '14 h 30 m, to the next day', '24 h', '4 h, to the next day', '45 m']);
   });
 
   it('says nothing while a time is missing', () => {

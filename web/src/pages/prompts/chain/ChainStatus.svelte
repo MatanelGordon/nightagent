@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from '../../../lib/ui/Dialog.svelte';
   // The line above the chain: the run that works now, with how far it is and its controls, or what the working
   // hours do, what Run now on the page would start, and the run that finished last.
   import { near, plural } from '../../../lib/format';
@@ -31,7 +32,7 @@
   $: hoursOver = !!run && isTime(run.stop) && Date.parse(run.stop) <= Date.now() && !run.origin;
   $: paused = !run?.paused ? '' : `Paused. Nothing starts until you resume it.${hoursOver ? ' The working hours of this run are over, so its steps that have not started then go on in the chain.' : ''}`;
 
-  const stateColor = (status: string) => ({ done: 'bg-ok', failed: 'bg-bad', running: 'bg-info', waiting_for_budget: 'bg-warn', retrying: 'bg-warn' })[status]
+  const stateColor = (status: string) => ({ done: 'bg-ok', failed: 'bg-bad', running: 'bg-running', waiting_for_budget: 'bg-warn', retrying: 'bg-warn' })[status]
     ?? (isTerminal(status) ? 'bg-faint/60' : 'bg-line-strong');
 
   async function act(key: 'pause' | 'stop', text: string, action: () => Promise<unknown>) {
@@ -47,9 +48,9 @@
   {#if run}
     <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
       <Status state={runState(run)} detail={run.paused ? 'Paused' : ''} />
-      <a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-[13px] text-fg underline decoration-line-strong underline-offset-4 hover:decoration-accent">{run.id}</a>
-      <span class="text-[12px] text-muted">Since <span class="font-mono text-fg">{near(run.started, { timeZone: next.timezone })}</span> · <span class="font-mono text-fg">{finished}</span> of {plural(run.steps.length, 'step')} finished{#if unfinished.length > 1}{' · '}{plural(unfinished.length - 1, 'more run waits', 'more runs wait')} behind it{/if}</span>
-      {#if paused}<p class="w-full text-[12.5px] text-warn">{paused}</p>{/if}
+      <a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-sm text-fg underline decoration-line-strong underline-offset-4 hover:decoration-link">{run.id}</a>
+      <span class="text-xs text-muted">Since <span class="font-mono text-fg">{near(run.started, { timeZone: next.timezone })}</span> · <span class="font-mono text-fg">{finished}</span> of {plural(run.steps.length, 'step')} finished{#if unfinished.length > 1}{' · '}{plural(unfinished.length - 1, 'more run waits', 'more runs wait')} behind it{/if}</span>
+      {#if paused}<p class="w-full text-xs text-warn">{paused}</p>{/if}
       <span class="flex h-1.5 w-full max-w-[420px] gap-[3px]" aria-hidden="true">{#each run.steps as step (step.name)}<span class={`flex-1 rounded-full ${stateColor(step.status)}`}></span>{/each}</span>
     </div>
     <div class="flex flex-wrap items-center gap-2">
@@ -57,13 +58,11 @@
       <Button label="Stop" disabled={!!busy || stopping} onclick={() => stopping = true}><Icon name="stop" /></Button>
     </div>
     {#if stopping}
-      <div class="float flex w-full flex-wrap items-center gap-3 p-3" role="alertdialog" aria-label="Stop the run" aria-describedby="stop-run-help">
-        <p id="stop-run-help" class="min-w-0 flex-1 text-muted">Stop every step of {run.id} that has not finished? Finished work is kept, and the chain goes on with the next prompt.</p>
-        <Button label="Keep running" variant="quiet" onclick={() => stopping = false} />
-        <Button label="Stop the run" disabled={busy === 'stop'} onclick={() => act('stop', 'The run could not be stopped. Try again or check the Logs page.', () => cancelRun(run!))} />
-      </div>
+      <Dialog title="Stop the run" cancel="Keep running" confirm="Stop the run" danger busy={busy === 'stop'} onclose={() => stopping = false} onconfirm={() => act('stop', 'The run could not be stopped. Try again or check the Logs page.', () => cancelRun(run!))}>
+        <p class="mt-2 text-muted">Stop every step of {run.id} that has not finished? Finished work is kept, and the chain goes on with the next prompt.</p>
+      </Dialog>
     {/if}
   {:else}
-    <p class="min-w-0 flex-1 text-[13px] text-muted" role="status">{hoursText(next)} {#if week}<span data-week-words>{week}.</span>{' '}{/if}{#if takes}Run now starts {takes}.{' '}{/if}<a class="text-info hover:underline" href="#settings">Open settings</a>{#if last}<span class="block text-[12px]">Last run <a class="font-mono text-fg underline decoration-line-strong underline-offset-4 hover:decoration-accent" href={`#run/${encodeURIComponent(last.id)}`}>{last.id}</a> finished {near(last.finished, { timeZone: next.timezone })}.</span>{/if}</p>
+    <p class="min-w-0 flex-1 text-sm text-muted" role="status">{hoursText(next)} {#if week}<span data-week-words>{week}.</span>{' '}{/if}{#if takes}Run now starts {takes}.{' '}{/if}<a class="text-link hover:underline" href="#settings">Open settings</a>{#if last}<span class="block text-xs">Last run <a class="font-mono text-fg underline decoration-line-strong underline-offset-4 hover:decoration-link" href={`#run/${encodeURIComponent(last.id)}`}>{last.id}</a> finished {near(last.finished, { timeZone: next.timezone })}.</span>{/if}</p>
   {/if}
 </div>

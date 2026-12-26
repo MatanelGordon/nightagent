@@ -1,4 +1,4 @@
-import { bytes } from '../../prompts/history/format';
+import { bytes } from '../../../lib/format';
 import type { FolderChange, FolderKey, FolderReport } from './types';
 
 export type FolderText = { key: FolderKey; name: string; job: string; example: string; who: string; does: string; optional?: boolean };

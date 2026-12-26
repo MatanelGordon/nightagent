@@ -53,7 +53,7 @@
   class="flex touch-pan-y select-none gap-0.5 rounded-ctl max-tab:w-full max-tab:gap-1">
   {#each weekdays as day, index}
     <button type="button" data-day={day} aria-label={day} title={day} aria-pressed={value.includes(day)} aria-disabled={disabled}
-      class="grid size-[30px] place-items-center rounded-ctl text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg aria-pressed:bg-accent/16 aria-pressed:font-semibold aria-pressed:text-accent aria-pressed:hover:bg-accent/24 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-tab:h-11 max-tab:w-auto max-tab:flex-1"
+      class="grid size-7 place-items-center rounded-ctl text-sm font-medium text-muted hover:bg-ink-700 hover:text-fg aria-pressed:bg-accent/16 aria-pressed:font-semibold aria-pressed:text-accent aria-pressed:hover:bg-accent/24 aria-disabled:cursor-not-allowed aria-disabled:text-faint max-tab:h-11 max-tab:w-auto max-tab:flex-1"
       on:pointerdown={(event) => down(event, day)} on:pointerover={() => over(day)} on:click={(event) => click(event, day)} on:keydown={(event) => move(event, index)}>{day[0]}</button>
   {/each}
 </div>

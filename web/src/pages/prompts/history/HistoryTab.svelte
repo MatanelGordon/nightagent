@@ -6,7 +6,7 @@
   // onschedule: opens Add a prompt at step 2 with these kept copies as the file
   // (scheduling S13; several steps go to history_steps).
   import { onMount } from 'svelte';
-  import { plural } from '../../../lib/format';
+  import { plural, relative } from '../../../lib/format';
   import { actionBar, notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import { storedSource, sourceLabel } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
@@ -21,7 +21,7 @@
     enqueueHistory, historyKey, historyNeedsName, historyProblem, historyRetryRefs, listHistory, readHistory,
     type HistoryDetail, type HistoryEntry, type HistoryProblem, type HistoryRef
   } from './api';
-  import { origin, relative, removesIn } from './format';
+  import { origin, removesIn } from './format';
 
   export let params: Record<string, string> = {};
   export let onschedule: (pick: { run: string; steps: string[]; content?: string }) => void = () => {};
@@ -273,27 +273,27 @@
           {#each shown as entry (historyKey(entry))}
             <tr aria-selected={selected.has(historyKey(entry))}>
               <td><label class="grid size-11 cursor-pointer place-items-center"><input class="size-4 accent-accent" type="checkbox" checked={selected.has(historyKey(entry))} disabled={entry.prompt !== 'kept'} aria-label={`Select ${entry.step} from ${entry.run}`} on:change={() => toggle(entry)} /></label></td>
-              <td class="min-w-52 py-2"><button type="button" class="block max-w-[36ch] text-left" on:click={() => openDetails(entry)}><span class="block truncate font-mono text-fg hover:text-accent">{entry.step}</span><span class="block truncate text-[12px] text-muted">{entry.title}</span></button>{#if entry.prompt !== 'kept'}<span class="mt-1 block text-[11px] text-bad">The kept copy is missing and cannot be scheduled.</span>{/if}</td>
-              <td class="whitespace-nowrap"><a class="font-mono text-fg hover:text-accent" href={`#run/${encodeURIComponent(entry.run)}`}>{entry.run}</a><span class="mt-1 block text-[11px] text-faint">{relative(entry.run_finished)}</span><span class="mt-1 block text-[11px] text-muted tab:hidden">{origin(entry)}{#if sources.length}{' · '}{sourceLabel(sourceOf(entry), sources)}{:else if entry.source}{' · '}{entry.source}{/if}</span></td>
+              <td class="min-w-52 py-2"><button type="button" class="block max-w-[36ch] text-left" on:click={() => openDetails(entry)}><span class="block truncate font-mono text-fg hover:text-link">{entry.step}</span><span class="block truncate text-xs text-muted">{entry.title}</span></button>{#if entry.prompt !== 'kept'}<span class="mt-1 block text-xs text-bad">The kept copy is missing and cannot be scheduled.</span>{/if}</td>
+              <td class="whitespace-nowrap"><a class="font-mono text-fg hover:text-link" href={`#run/${encodeURIComponent(entry.run)}`}>{entry.run}</a><span class="mt-1 block text-xs text-faint">{relative(entry.run_finished) || 'Not finished'}</span><span class="mt-1 block text-xs text-muted tab:hidden">{origin(entry)}{#if sources.length}{' · '}{sourceLabel(sourceOf(entry), sources)}{:else if entry.source}{' · '}{entry.source}{/if}</span></td>
               <td><HistoryState state={entry.status} /></td>
-              <td class="hidden max-w-64 tab:table-cell"><span class="block truncate">{origin(entry)}</span>{#if sources.length}<span class="mt-1 block truncate text-[11px] text-faint">{sourceLabel(sourceOf(entry), sources)}</span>{:else if entry.source}<span class="mt-1 block font-mono text-[11px] text-faint">{entry.source}</span>{/if}</td>
-              <td class="hidden whitespace-nowrap text-[12px] text-faint tab:table-cell">{removesIn(entry.removes_at)}</td>
+              <td class="hidden max-w-64 tab:table-cell"><span class="block truncate">{origin(entry)}</span>{#if sources.length}<span class="mt-1 block truncate text-xs text-faint">{sourceLabel(sourceOf(entry), sources)}</span>{:else if entry.source}<span class="mt-1 block font-mono text-xs text-faint">{entry.source}</span>{/if}</td>
+              <td class="hidden whitespace-nowrap text-xs text-faint tab:table-cell">{removesIn(entry.removes_at)}</td>
             </tr>
           {/each}
         </tbody>
       </table>
     </div>
-    <div class="mt-3 flex items-center justify-between gap-3"><p class="text-[12px] text-faint">Showing {shown.length}{shown.length < items.length ? ` of the ${items.length} loaded` : ''} {items.length === 1 ? 'prompt' : 'prompts'}</p>{#if cursor}<Button label={loadingMore ? 'Loading…' : 'Show 50 more'} variant="quiet" disabled={loadingMore} onclick={() => load(false)}><Icon name="chevron" /></Button>{/if}</div>
+    <div class="mt-3 flex items-center justify-between gap-3"><p class="text-xs text-faint">Showing {shown.length}{shown.length < items.length ? ` of the ${items.length} loaded` : ''} {items.length === 1 ? 'prompt' : 'prompts'}</p>{#if cursor}<Button label={loadingMore ? 'Loading…' : 'Show 50 more'} variant="quiet" disabled={loadingMore} onclick={() => load(false)}><Icon name="chevron" /></Button>{/if}</div>
   {/if}
 </section>
 
 {#if selected.size}
   <div use:actionBar class="float fixed inset-x-4 max-tab:[&_button]:min-h-11 bottom-20 z-30 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-2 p-2.5 tab:bottom-4 tab:left-auto tab:right-6" role="region" aria-label="Selected prompt actions">
-    <span class="px-1 text-[12px] text-muted">{selected.size} selected</span>
+    <span class="px-1 text-xs text-muted">{selected.size} selected</span>
     <Button label="Run again" variant="primary" disabled={busy || selectedRuns.size !== 1} onclick={() => schedule(selectedEntries)}><Icon name="play" /></Button>
     <Button label="Put back as a draft" disabled={busy} onclick={() => putBack(selectedEntries)}><Icon name="copy" /></Button>
     <button class="btn-icon" type="button" aria-label="Clear selection" on:click={() => selected = new Set()}><Icon name="x" /></button>
-    {#if selectedRuns.size > 1}<p class="basis-full px-1 text-[11px] text-warn">Choose prompts from one run to run them again.</p>{/if}
+    {#if selectedRuns.size > 1}<p class="basis-full px-1 text-xs text-warn">Choose prompts from one run to run them again.</p>{/if}
   </div>
 {/if}
 

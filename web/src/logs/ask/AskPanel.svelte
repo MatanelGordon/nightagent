@@ -170,27 +170,27 @@
 {#if open}
   <div id="logs-panel-ask" role="dialog" aria-modal="false" aria-labelledby="ask-title" aria-busy={current !== null} class="chat fixed inset-x-3 bottom-5 top-5 z-50 flex min-w-0 flex-col rounded-float border border-line-strong bg-ink-800 pb-[env(safe-area-inset-bottom)] shadow-float tab:inset-auto tab:bottom-6 tab:right-6 tab:max-h-[min(700px,calc(100dvh-96px))] tab:w-[440px] tab:pb-0">
     <header class="flex h-12 flex-none items-center gap-2 border-b border-line pl-4 pr-2">
-      <span class="text-accent" aria-hidden="true">✦</span><h2 id="ask-title" class="text-[14px] font-semibold">Ask</h2>
-      {#if info.model}<span class="truncate font-mono text-[11px] text-faint">{info.model}</span>{/if}
+      <span class="text-muted" aria-hidden="true">✦</span><h2 id="ask-title" class="text-sm font-semibold">Ask</h2>
+      {#if info.model}<span class="truncate font-mono text-xs text-faint">{info.model}</span>{/if}
       <button type="button" class="btn-quiet ml-auto px-2" aria-label="Clear the conversation" data-chat="new" on:click={clear}>Clear</button>
       <button type="button" class="btn-icon" data-log="close-ask" aria-label="Close Ask" on:click={close}>×</button>
     </header>
     <div class="chat-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4" data-chat-scroll use:follow>
       {#if unavailable}
-        <p class="chat-off text-bad">{info.code === 'no_model' ? 'Ask is off.' : info.reason || 'Ask is not available.'} <a class="text-info hover:underline" href="#settings/models">Choose a model for Logs inquiry</a></p>
+        <p class="chat-off text-bad">{info.code === 'no_model' ? 'Ask is off.' : info.reason || 'Ask is not available.'} <a class="text-link hover:underline" href="#settings/models">Choose a model for Logs inquiry</a></p>
       {:else}
-        <p class="chat-host text-[12px] leading-snug text-faint">{host}</p>
+        <p class="chat-host text-xs leading-snug text-faint">{host}</p>
         {#if suggestions.length}<div class="chat-suggest mt-3 flex flex-wrap gap-1.5" aria-label="Suggested questions">{#each suggestions as suggestion}<button type="button" class="chat-suggestion chip" data-chat="suggestion" on:click={() => ask(suggestion)}>{suggestion}</button>{/each}</div>{/if}
       {/if}
-      {#if entries.length}<ol class="chat-log m-0 list-none p-0" aria-label="Questions and answers">{#each entries as entry, index}{#if entry.earlier && (index === 0 || !entries[index - 1].earlier)}<li class="chat-earlier my-3 border-b border-line pb-1 text-[11px] uppercase tracking-wide text-faint" role="separator">Earlier range</li>{/if}<AskEntry {entry} onrow={openRow} onquery={(sql, action) => queryAction(entry, sql, action)} />{/each}</ol>{/if}
+      {#if entries.length}<ol class="chat-log m-0 list-none p-0" aria-label="Questions and answers">{#each entries as entry, index}{#if entry.earlier && (index === 0 || !entries[index - 1].earlier)}<li class="chat-earlier my-3 border-b border-line pb-1 text-xs uppercase tracking-wide text-faint" role="separator">Earlier range</li>{/if}<AskEntry {entry} onrow={openRow} onquery={(sql, action) => queryAction(entry, sql, action)} />{/each}</ol>{/if}
       <p class="sr-only" aria-live="polite">{entries.at(-1)?.text || ''}</p>
     </div>
     {#if !unavailable}
       <form class="chat-form flex-none border-t border-line p-3" on:submit={(event) => { event.preventDefault(); void ask(); }}>
         <label for="chat-question" class="sr-only">Your question</label>
-        <div class="rounded-ctl border border-line-strong bg-ink-950 focus-within:border-accent/60">
-          <textarea bind:this={field} bind:value={question} id="chat-question" data-chat-field rows="2" maxlength={QUESTION_CHARS} class="block w-full resize-none bg-transparent px-3 pt-2 text-[13px] text-fg placeholder:text-faint focus-visible:outline-none" placeholder="Ask a follow-up about these rows" on:keydown={keydown}></textarea>
-          <div class="flex items-center gap-2 px-2 pb-2"><span class="hidden pl-1 text-[11px] text-faint tab:inline">↵ to ask · ⇧↵ new line</span><button type="button" class="btn ml-auto h-7" data-chat="stop" hidden={!current} on:click={stop}>Stop</button><button type="submit" class="btn-primary ml-auto h-7" data-chat="ask" disabled={current !== null}>Ask</button></div>
+        <div class="rounded-ctl border border-line-strong bg-ink-950 focus-within:border-focus">
+          <textarea bind:this={field} bind:value={question} id="chat-question" data-chat-field rows="2" maxlength={QUESTION_CHARS} class="block w-full resize-none bg-transparent px-3 pt-2 text-sm text-fg placeholder:text-faint focus-visible:outline-none" placeholder="Ask a follow-up about these rows" on:keydown={keydown}></textarea>
+          <div class="flex items-center gap-2 px-2 pb-2"><span class="hidden pl-1 text-xs text-faint tab:inline">↵ to ask · ⇧↵ new line</span><button type="button" class="btn ml-auto h-7" data-chat="stop" hidden={!current} on:click={stop}>Stop</button><button type="submit" class="btn-primary ml-auto h-7" data-chat="ask" disabled={current !== null}>Ask</button></div>
         </div>
       </form>
     {/if}

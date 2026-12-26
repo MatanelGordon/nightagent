@@ -437,8 +437,9 @@ describe('Settings without a weekday', () => {
     const { sent, puts } = service(['one.md', 'two.md']);
     await removeWeekdays();
     await press(await question(), 'Move to drafts');
-    const order = screen.getByRole('alertdialog', { name: 'Move the prompts to drafts' });
-    expect(order).toHaveTextContent('Move 2 prompts to drafts? The order between prompts is lost.');
+    const order = screen.getByRole('alertdialog', { name: 'Move 2 prompts to drafts?' });
+    expect(order).toHaveTextContent('Move 2 prompts to drafts?');
+    expect(order).toHaveTextContent('The order between prompts is lost.');
     expect(sent('POST queue/drafts')).toHaveLength(0);
     await press(order, 'Move prompts');
     await saved();

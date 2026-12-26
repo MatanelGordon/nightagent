@@ -68,7 +68,7 @@
   }
 </script>
 
-<div bind:this={form} role="group" aria-label="Working hours" data-key={rowsKey} tabindex="-1" class="rounded-[4px]">
+<div bind:this={form} role="group" aria-label="Working hours" data-key={rowsKey} tabindex="-1" class="rounded-ctl">
   <WeekStrip {rows} />
   <div class="mt-5">
     {#each rows as row, index}
@@ -76,18 +76,18 @@
         keys={inRows ? { days: `${rowsKey}.${index}.days`, start: `${rowsKey}.${index}.start`, stop: `${rowsKey}.${index}.stop` } : { days: simpleKeys[0], start: simpleKeys[1], stop: simpleKeys[2] }}
         onpick={(days, on) => pick(index, days, on)} ontime={(part, text) => time(index, part, text)} onremove={() => remove(index)} />
     {/each}
-    {#if problem?.row === -1}<p class="break-words pb-3 text-[12px] text-bad" role="alert">{problem.text}</p>{/if}
-    {#if others.length}<p class="pb-3 text-[12px] text-warn" data-others>Not a weekday: {others.map(String).join(', ')}. A change of the days removes it.</p>{/if}
-    <div class="flex min-h-12 items-center justify-between gap-x-4 border-t border-line text-[13px] text-muted max-tab:flex-col max-tab:items-start max-tab:py-1">
-      {#if canAdd}<button type="button" data-add class="-ml-2 inline-flex h-8 items-center gap-2 rounded-ctl px-2 hover:bg-ink-700 hover:text-fg max-tab:min-h-11" on:click={add}><Icon name="plus" />Other days, other hours</button>{/if}
+    {#if problem?.row === -1}<p class="break-words pb-3 text-xs text-bad" role="alert">{problem.text}</p>{/if}
+    {#if others.length}<p class="pb-3 text-xs text-warn" data-others>Not a weekday: {others.map(String).join(', ')}. A change of the days removes it.</p>{/if}
+    <div class="flex min-h-12 items-center justify-between gap-x-4 border-t border-line text-sm text-muted max-tab:flex-col max-tab:items-start max-tab:py-1">
+      {#if canAdd}<button type="button" data-add class="-ml-2 inline-flex h-control items-center gap-2 rounded-ctl px-2 hover:bg-ink-700 hover:text-fg max-tab:min-h-11" on:click={add}><Icon name="plus" />Other days, other hours</button>{/if}
       <label class="ml-auto inline-flex items-center gap-0.5 max-tab:ml-0"><Icon name="globe" />
         <input id="setting-schedule-timezone" data-key={zoneKey} aria-label="Time zone" type="text" autocomplete="off" spellcheck="false" size={Math.max(String(schedule.timezone ?? '').length, 3)} style="field-sizing: content"
-          class="-mr-1.5 h-8 min-w-[4ch] rounded-ctl border border-transparent bg-transparent px-1.5 text-[13px] text-muted hover:border-line-strong focus:border-accent/60 focus:bg-ink-950 focus:text-fg focus:outline-none aria-invalid:border-bad max-tab:mr-0 max-tab:h-11"
+          class="-mr-1.5 h-control min-w-[4ch] rounded-ctl border border-transparent bg-transparent px-1.5 text-sm text-muted hover:border-line-strong focus:border-focus focus:bg-ink-950 focus:text-fg focus:outline-none aria-invalid:border-bad max-tab:mr-0 max-tab:h-11"
           value={String(schedule.timezone ?? '')} readonly={!!environment[zoneKey]} aria-readonly={!!environment[zoneKey]} aria-invalid={error?.key === zoneKey ? 'true' : undefined} aria-describedby={error?.key === zoneKey ? 'setting-schedule-timezone-error' : undefined}
           on:input={(event) => onset(zoneKey, event.currentTarget.value)}>
       </label>
     </div>
-    {#if error?.key === zoneKey}<p id="setting-schedule-timezone-error" class="break-words pb-2 text-[12px] text-bad" role="alert">{error.text}</p>{/if}
+    {#if error?.key === zoneKey}<p id="setting-schedule-timezone-error" class="break-words pb-2 text-xs text-bad" role="alert">{error.text}</p>{/if}
     {#each [...new Set([...hoursKeys, zoneKey].map((key) => environment[key]).filter(Boolean))] as variable}<p class="help mt-1">Set by <span class="break-all font-mono">{variable}</span></p>{/each}
   </div>
 </div>

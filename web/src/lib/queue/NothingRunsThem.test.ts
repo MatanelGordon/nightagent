@@ -69,7 +69,7 @@ describe('NothingRunsThem', () => {
     const user = userEvent.setup();
     const { props } = show();
     await user.click(screen.getByRole('button', { name: 'Move to drafts' }));
-    const question = screen.getByRole('alertdialog', { name: 'Move the prompts to drafts' });
+    const question = screen.getByRole('alertdialog', { name: 'Move 3 prompts to drafts?' });
     expect(question).toHaveTextContent('Move 3 prompts to drafts?');
     expect(question).toHaveTextContent('The order between prompts is lost.');
     await user.click(within(question).getByRole('button', { name: 'Keep in the chain' }));

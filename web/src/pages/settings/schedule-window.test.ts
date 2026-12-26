@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { dayRuns, daysSummary, daysValue, durationText, minutesOf, otherEntries, pickedDays, timeOf, weekdays } from './schedule-window';
+import { duration } from '../../lib/format';
+import { dayRuns, daysSummary, daysValue, minutesOf, otherEntries, pickedDays, timeOf, weekdays } from './schedule-window';
 
 describe('a time of day', () => {
   it('reads what somebody types as HH:MM', () => {
@@ -21,7 +22,7 @@ describe('a time of day', () => {
   });
 
   it('writes lengths plainly', () => {
-    expect([0, 1, 59, 60, 61, 870].map(durationText)).toEqual(['0m', '1m', '59m', '1h', '1h 1m', '14h 30m']);
+    expect([0, 1, 59, 60, 61, 870].map(minutes => duration(minutes * 60_000))).toEqual(['0 s', '1 m', '59 m', '1 h', '1 h 01 m', '14 h 30 m']);
   });
 });
 

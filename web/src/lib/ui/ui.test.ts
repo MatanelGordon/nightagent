@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import Breadcrumb from './Breadcrumb.svelte';
 import Button from './Button.svelte';
 import Chip from './Chip.svelte';
 import Dialog from './Dialog.svelte';
@@ -25,6 +26,75 @@ import Tabs from './Tabs.svelte';
 import TimeZone from './TimeZone.svelte';
 
 describe('shared UI', () => {
+  it('shows failure as a danger pill with an icon', () => {
+    render(Status, { state: 'failed' });
+    const pill = screen.getByRole('status');
+    expect(pill).toHaveTextContent('Failed');
+    expect(pill).toHaveClass('text-bad', 'bg-bad/10');
+    expect(pill.querySelector('use')).toHaveAttribute('href', '#i-x');
+  });
+
+  it('offers compact and danger button styles', () => {
+    render(Button, { label: 'Remove', variant: 'danger', size: 'compact' });
+    expect(screen.getByRole('button', { name: 'Remove' })).toHaveClass('btn-danger', 'control-compact');
+  });
+
+  it('Drawer asks before discarding and keeps the safe action focused', async () => {
+    const close = vi.fn();
+    const user = userEvent.setup();
+    render(Drawer, { open: true, title: 'Edit', dirty: true, onclose: close });
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Keep editing' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Discard changes' })).toHaveClass('btn-danger');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('Field names its unit and exposes its error', () => {
+    render(Field, { id: 'timeout', label: 'Timeout', unit: 'seconds', error: 'Required' });
+    const input = screen.getByRole('textbox', { name: 'Timeout' });
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAccessibleDescription('seconds Required');
+  });
+
+  it('Table selects all and opens a row', async () => {
+    const select = vi.fn(), open = vi.fn();
+    const user = userEvent.setup();
+    render(Table, { label: 'Runs', columns: ['Run'], rows: [['one'], ['two']], selected: [], onselect: select, onrowclick: open });
+    await user.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    expect(select).toHaveBeenCalledWith([0, 1]);
+    await user.click(screen.getByRole('button', { name: 'one' }));
+    expect(open).toHaveBeenCalledWith(0);
+  });
+
+  it('traps the keyboard in a drawer', async () => {
+    const user = userEvent.setup();
+    render(Drawer, { open: true, title: 'Details' });
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+  });
+
+  it('Table announces loading, error and empty states', async () => {
+    const view = render(Table, { label: 'Runs', loading: true });
+    expect(screen.getByRole('status')).toHaveAttribute('aria-busy', 'true');
+    await view.rerender({ loading: false, error: 'Could not load' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load');
+    await view.rerender({ error: '' });
+    expect(screen.getByRole('status')).toHaveTextContent('No items');
+  });
+
+  it('Breadcrumb exposes a parent link and current page', () => {
+    render(Breadcrumb, { items: [{ label: 'Runs', href: '#runs' }], current: 'Run' });
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toContainElement(screen.getByRole('link', { name: 'Back to Runs' }));
+    expect(screen.getByText('Run')).toHaveAttribute('aria-current', 'page');
+  });
+
   it('Button invokes its action and exposes the disabled state', async () => {
     const action = vi.fn();
     const user = userEvent.setup();

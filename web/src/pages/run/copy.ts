@@ -32,13 +32,13 @@ export const showsCopies = (steps: HistoryStep[], sources: RunSources | null) =>
 export const stepSource = (step: HistoryStep) => storedSource(step.source);
 export const stepSourceLabel = (step: HistoryStep, sources: Source[] | null) => sourceLabel(stepSource(step), sources ?? [], step.detached);
 
-export function copyView(step: HistoryStep, sources: Source[] | null, now = Date.now()): CopyView {
+export function copyView(step: HistoryStep, sources: Source[] | null, now = Date.now(), timeZone?: string): CopyView {
   const view = (kind: CopyKind, text: string, detail = '', canCopy = false): CopyView => ({ kind, text, detail, canCopy });
   const id = stepSource(step);
   if (id === '') return view('none', 'Stays in NightAgent');
   const source = findSource(id, sources ?? []);
   const publish = step.publish;
-  if (publish?.state === 'done') return view('copied', isTime(publish.at) ? `Copied ${formatInstant(publish.at)}` : 'Copied');
+  if (publish?.state === 'done') return view('copied', isTime(publish.at) ? `Copied ${formatInstant(publish.at, { timeZone })}` : 'Copied');
   if (step.detached || (sources !== null && !source)) return view('skipped', 'Not copied · source removed');
   if (!publish) {
     if (source && !keepsAnswers(source)) return view('none', 'Stays in NightAgent');
@@ -48,7 +48,7 @@ export function copyView(step: HistoryStep, sources: Source[] | null, now = Date
   if (publish.state === 'skipped') return view('skipped', 'Not copied', publish.error);
   const detail = publish.error ? `Tried ${plural(publish.tries, 'time')}: ${publish.error}` : '';
   if (source && !source.enabled) return view('held', `Waits · ${sourceLabel(id, sources ?? [])} is off`, detail);
-  const next = isTime(publish.next) && new Date(publish.next!).valueOf() > now ? ` · next try ${clock(publish.next!)}` : '';
+  const next = isTime(publish.next) && new Date(publish.next!).valueOf() > now ? ` · next try ${clock(publish.next!, { timeZone })}` : '';
   if (detail) return view('failed', `Copy failed${next || ' · trying again'}`, detail, true);
   return view('waiting', next ? `Waiting${next}` : 'Waiting to be copied', '', true);
 }

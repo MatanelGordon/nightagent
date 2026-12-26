@@ -1,13 +1,13 @@
+import { words } from '../words';
 import type { FlowState } from './types';
 
-// The one word and the one dot of each state, wherever a step, a prompt or a run shows it.
-export const flowStates: Record<FlowState, { word: string; dot: string }> = {
-  running: { word: 'Running', dot: 'bg-info animate-pulse' },
-  queued: { word: 'Ahead', dot: 'border border-faint' },
-  waiting: { word: 'Waiting', dot: 'bg-warn' },
-  done: { word: 'Done', dot: 'bg-ok' },
-  failed: { word: 'Failed', dot: 'bg-bad' },
-  skipped: { word: 'Skipped', dot: 'bg-faint' },
-  moved: { word: 'Went on in the chain', dot: 'bg-faint' },
-  canceled: { word: 'Canceled', dot: 'bg-muted' }
+export const flowStates: Record<FlowState, { word: string; dot: string; icon: string; pill: string }> = {
+  running: { word: words.running, icon: 'play', pill: 'text-running bg-running/10', dot: 'bg-running animate-pulse' },
+  queued: { word: words.queued, icon: 'clock', pill: 'text-muted bg-ink-700', dot: 'border border-faint' },
+  waiting: { word: words.waiting, icon: 'pause', pill: 'text-warn bg-warn/10', dot: 'bg-warn' },
+  done: { word: words.done, icon: 'check', pill: 'text-ok bg-ok/10', dot: 'bg-ok' },
+  failed: { word: words.failed, icon: 'x', pill: 'text-bad bg-bad/10', dot: 'bg-bad' },
+  skipped: { word: words.skipped, icon: 'arrow', pill: 'text-muted bg-ink-700', dot: 'bg-faint' },
+  moved: { word: words.moved, icon: 'arrow', pill: 'text-muted bg-ink-700', dot: 'bg-faint' },
+  canceled: { word: words.canceled, icon: 'stop', pill: 'text-muted bg-ink-700', dot: 'bg-muted' }
 };
