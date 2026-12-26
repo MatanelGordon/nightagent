@@ -158,7 +158,11 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { poll: false } });
 
     expect(await screen.findByText(/^Working hours open Wed 23 Dec 22:30\./)).toBeVisible();
-    expect(screen.getByText('Starts every prompt of the chain and 1 waiting file that runs by its name now.')).toBeVisible();
+    expect(screen.getByText(/Run now starts every prompt of the chain and 1 waiting file that runs by its name\./)).toBeVisible();
+    // Run now stands beside Add a prompt: on a phone both on one line under the tabs, each 44 px high.
+    const actions = document.querySelector<HTMLElement>('[data-page-actions]')!;
+    expect(within(actions).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Run now', 'Add a prompt']);
+    expect(actions).toHaveClass('max-tab:w-full', 'max-tab:[&>button]:min-h-11', 'max-tab:[&>button]:flex-1');
     const reads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/api/status')).length;
     const before = reads();
     await user.click(screen.getByRole('button', { name: 'Run now' }));
@@ -168,6 +172,33 @@ describe('PromptsPage', () => {
     expect(location.hash).toBe('#prompts');
     const post = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/api/runs') && init?.method === 'POST');
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({});
+  });
+
+  it.each<[string, object, object[]]>([
+    ['inside working hours, where the chain starts by itself', { hours: { open: true, closes: opening } }, []],
+    ['with nothing to start, which the empty chain says', { start: { ok: false, code: 'nothing_scheduled' } }, []],
+    ['while a run is at work', {}, [{ id: '2026-12-24_1000', started: '2026-12-24T10:00:00Z', finished: '', paused: false, steps: [] }]]
+  ])('offers no Run now %s', async (_name, status, runs) => {
+    const normal = mockAPI();
+    vi.mocked(fetch).mockImplementation(async (input, init) => String(input).endsWith('/api/status')
+      ? json({ next: opening, timezone: 'UTC', start: { ok: true }, hours: { open: false, opens: opening }, runs, ...status }) : normal(input, init));
+    render(PromptsPage, { props: { poll: false } });
+
+    await details('2a follow-up.md');
+    await waitFor(() => expect(screen.getByText(/Working hours|2026-12-24_1000/)).toBeVisible());
+    expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
+    expect(screen.queryByText(/Run now starts/)).toBeNull();
+  });
+
+  it('shows the Chain tab while a prompt is added, and the Waiting tab for a waiting file', async () => {
+    const view = render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
+    expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
+    expect(screen.getByRole('tab', { name: /^Chain/ })).toHaveAttribute('aria-selected', 'true');
+    // Add a prompt is open already, and nothing starts from here.
+    expect(document.querySelector('[data-page-actions]')).toBeNull();
+
+    await view.rerender({ params: { tab: 'add', source: 'inbox', name: 'merge.md' } });
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Waiting/ })).toHaveAttribute('aria-selected', 'true'));
   });
 
   it('explains how to recover when the chain is unavailable', async () => {

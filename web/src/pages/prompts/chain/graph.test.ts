@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { layoutChainGraph } from '../../../lib/flow/layout';
+import { share, team } from '../../settings/source-test-data';
 import { chainGraph, shownRuns } from './graph';
 import { chainOf, closed, entry, finished, now, open, run, schedule, step, working } from './test-data';
 
@@ -40,6 +41,34 @@ describe('the chain as one graph', () => {
     // The view takes in what finished just before, what runs, and the two columns after it.
     expect(view.focus).toEqual(['2026-12-26_0000/1a-plan.md', '2026-12-26_0000/2a-build.md', '2026-12-26_0000/3a-tests.md', first.id]);
     expect(view.anchor).toBe('run:2026-12-26_0000');
+  });
+
+  it('draws the real link from a step of a run to the prompt that waits for it, in place of the general line', () => {
+    const link = { run: working.id, step: '2a-build.md' };
+    const waits = entry(3, { chain: 'a', label: '3a', after_steps: [link], when: { code: 'after', after: ['2a-build.md'] } });
+    const free = entry(1, { chain: 'b', label: '1b' });
+    const view = graphOf({ runs: [working], queue: chainOf([waits, free]) });
+
+    expect(view.edges.filter((edge) => edge.target === waits.id).map(({ source, state }) => [source, state])).toEqual([[`${working.id}/2a-build.md`, 'queued']]);
+    expect(view.edges.some((edge) => edge.id.includes('>'))).toBe(false);
+    expect(view.nodes.find((node) => node.id === waits.id)?.standing).toBe('After 2a-build.md');
+  });
+
+  it('draws what a step waited for in the run before, and no line to a run that is not shown', () => {
+    const later = run('2026-12-26_0016', [step('1a-later.md', 'queued', { after_steps: [{ run: working.id, step: '3a-tests.md' }, { run: '2026-12-01_0000', step: 'old.md' }] })]);
+    const view = graphOf({ runs: [later, working] });
+
+    expect(view.edges.filter((edge) => edge.target === `${later.id}/1a-later.md`).map(({ source, state }) => [source, state])).toEqual([[`${working.id}/3a-tests.md`, 'dependency']]);
+    expect(view.edges.some((edge) => edge.id.includes('>'))).toBe(false);
+  });
+
+  it('shows where a prompt came from only where that tells something: History, a run it went on from, one source of several', () => {
+    const chips = (more: Parameters<typeof entry>[1], sources = [share, team]) => graphOf({ queue: chainOf([entry(1, more)]), sources }).nodes[0].chip;
+    expect(chips({ from: 'upload' })).toBeUndefined();
+    expect(chips({ from: 'source', source: '' }, [])).toBeUndefined();
+    expect([chips({ from: 'source', source: '' }), chips({ from: 'source', source: 'team' })]).toEqual(['Inbox', 'Team']);
+    expect(chips({ from: 'history', rerun_of: { run: '2026-12-20_0000', step: 'old.md' } }, [])).toBe('History · 2026-12-20_0000/old.md');
+    expect(chips({ from: 'run', went_on: { run: working.id, step: '3a-tests.md' } }, [])).toBe('Went on');
   });
 
   it('keeps the steps of a run and the prompts ahead openable, each in its own way', () => {

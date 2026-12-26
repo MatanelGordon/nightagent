@@ -289,6 +289,9 @@ func (e *engine) queueCommit(next *queueState, staged map[string]string) error {
 		for _, parent := range entry.After {
 			data["after"] = appendField(data["after"], labels[parent])
 		}
+		for _, ref := range entry.AfterSteps {
+			data["after_steps"] = appendField(data["after_steps"], ref.Run+"/"+ref.Step)
+		}
 		events.emit(queueAdded, where{}, entry.Name+" was added to the chain", data)
 	}
 	return nil
@@ -375,10 +378,17 @@ func queueTemporary(s *settings, pattern string) (string, error) {
 }
 
 func (e *engine) queueDrop(ids []string) ([]string, error) { return e.queueRemove(ids, false) }
-func (e *engine) queueTake(ids []string) ([]string, error) { return e.queueRemove(ids, true) }
-
 func (e *engine) queueRemove(ids []string, take bool) ([]string, error) {
-	next := e.queue
+	return e.queueRemoveFrom(e.queue, ids, take)
+}
+
+// queueTake removes the prompts that run took. A prompt that stays behind one
+// of them waits for that step of the run from now on.
+func (e *engine) queueTake(ids []string, run string) ([]string, error) {
+	return e.queueRemoveFrom(queueLinked(e.queue, ids, run), ids, true)
+}
+
+func (e *engine) queueRemoveFrom(next *queueState, ids []string, take bool) ([]string, error) {
 	removed := map[string]queueEntry{}
 	for _, id := range ids {
 		for _, entry := range next.Entries {

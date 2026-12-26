@@ -1,11 +1,9 @@
 <script lang="ts">
   // The line above the chain: the run that works now, with how far it is and its controls, or what the working
-  // hours do and the run that finished last, with Run now for a start outside the hours.
+  // hours do, what Run now on the page would start, and the run that finished last.
   import { near, plural } from '../../../lib/format';
   import { actionErrorDetail, notify, resolve } from '../../../lib/notices';
-  import type { StartState } from '../../../lib/runs';
   import { hoursText, type NextRun } from '../../../lib/runs/hours';
-  import RunNow from '../../../lib/runs/RunNow.svelte';
   import { cancelRun, controlRun, isTerminal, isTime, runState, type Run } from '../../../lib/timeline/run-data';
   import Button from '../../../lib/ui/Button.svelte';
   import Icon from '../../../lib/ui/Icon.svelte';
@@ -14,10 +12,7 @@
   // runs: as the status lists them, the newest first.
   export let runs: Run[] = [];
   export let next: NextRun;
-  export let start: StartState | undefined = undefined;
-  // runNow: false where the page offers Run now already, beside prompts that nothing will run.
-  export let runNow = true;
-  // takes: what Run now would start, as far as the page knows.
+  // takes: what Run now on the page would start; '' where the page does not offer it.
   export let takes = '';
   export let onchanged: () => void | Promise<unknown> = () => undefined;
 
@@ -63,14 +58,6 @@
       </div>
     {/if}
   {:else}
-    <p class="min-w-0 flex-1 text-[13px] text-muted" role="status">{hoursText(next)} <a class="text-info hover:underline" href="#settings">Open settings</a>{#if last}<span class="block text-[12px]">Last run <a class="font-mono text-fg underline decoration-line-strong underline-offset-4 hover:decoration-accent" href={`#run/${encodeURIComponent(last.id)}`}>{last.id}</a> finished {near(last.finished, { timeZone: next.timezone })}.</span>{/if}</p>
-    <!-- Run now is for a start outside the working hours: inside them the chain starts by itself. With nothing to
-         start there is nothing to say about it: the empty chain says it. The run then shows here. -->
-    {#if runNow && !next.hours?.open && start?.code !== 'nothing_scheduled'}
-      <div class="flex flex-col gap-1 tab:items-end">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 tab:justify-end"><RunNow state={start} variant="outline" onstarted={async () => { await onchanged(); }} /></div>
-        {#if start?.ok !== false && takes}<p class="text-[12px] text-muted tab:text-right">Starts {takes} now.</p>{/if}
-      </div>
-    {/if}
+    <p class="min-w-0 flex-1 text-[13px] text-muted" role="status">{hoursText(next)} {#if takes}Run now starts {takes}.{' '}{/if}<a class="text-info hover:underline" href="#settings">Open settings</a>{#if last}<span class="block text-[12px]">Last run <a class="font-mono text-fg underline decoration-line-strong underline-offset-4 hover:decoration-accent" href={`#run/${encodeURIComponent(last.id)}`}>{last.id}</a> finished {near(last.finished, { timeZone: next.timezone })}.</span>{/if}</p>
   {/if}
 </div>

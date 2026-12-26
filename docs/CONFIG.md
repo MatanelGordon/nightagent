@@ -251,9 +251,14 @@ The chain is every prompt that was added, in order. It never closes: there is no
 - inside the working hours, with no run at work: at once;
 - while a run is at work: when that run ends, if the working hours are still open;
 - outside the working hours: when they open;
-- a prompt that waits for another one: after it, in the same run.
+- a prompt that waits for another one of the chain: after it, in the same run;
+- a prompt that waits for a step of a run: in the next run after that step is done.
 
-Each start takes everything in the chain that can run at that moment into one run, so two prompts that were added before the hours opened run side by side, and a prompt added during a run gets the next run. When the hours close during a run, a step that is running can finish, and the steps that had not started end as **Not started**: **Prompts** lists them under **Needs attention**, with **Retry**. Prompts still in the chain start in the next working hours. A start that fails is tried again after five minutes, or earlier when the chain or the settings change. A prompt that cannot run, for example because of a mistake in its front matter, stays in the chain with those that wait for it and says why; the others start without it.
+Each start takes everything in the chain that can run at that moment into one run, so two prompts that were added before the hours opened run side by side, and a prompt added during a run gets the next run.
+
+**Wait for a step that already runs.** In **Add a prompt**, **What it waits for** also shows the last step of each line of every unfinished run, with where it stands, such as **Running since 00:14**. Pick one or several, also together with prompts of the chain. The new prompt starts by itself when they are done. When such a step fails, is canceled or is skipped, the prompt stays in the chain and says so, for example **2b-tests failed**. Open it for two ways on: **Retry 2b-tests** runs the step again in its run, and the prompt starts when it is done; **Run anyway** drops the link, so the prompt starts without that answer. What waits for that prompt waits with it, and everything else goes on.
+
+**When the hours close during a run**, a step that is running can finish. The steps that made no attempt go back to the front of the chain, in their order and with their links, and start by themselves when the hours open again. In the run such a step says **Went on in the chain**: it is no failure, it is not under **Needs attention**, and it cannot be retried there, so nothing runs twice. This holds for runs that the chain or **Run now** started. A recurring run keeps its own rule: there such steps end as **Not started**, with **Retry**. A step that a person stopped stays stopped. A start that fails is tried again after five minutes, or earlier when the chain or the settings change. A prompt that cannot run, for example because of a mistake in its front matter, stays in the chain with those that wait for it and says why; the others start without it.
 
 **Prompts** opens on the chain: what finished last, the run at work with its progress, Pause, Resume and Stop, what is next, what is ahead, and the next run of each recurring prompt that is switched on. Each prompt says in words where it stands, such as **Next**, **After A1 plan.md** or **Sat 26 Dec 17:00**.
 

@@ -20,6 +20,7 @@
   $: border = {
     done: 'border-t-ok', running: 'border-t-info ring-[3px] ring-info/15', waiting: 'border-t-warn',
     failed: 'border-bad/40 border-t-bad', skipped: 'border-dashed border-line-strong opacity-60',
+    moved: 'border-dashed border-line-strong opacity-60',
     canceled: 'border-t-muted opacity-70', queued: 'border-t-line-strong'
   }[node.state];
 </script>

@@ -3,13 +3,13 @@
 import { flowStates } from '../../../lib/flow/states';
 import type { ChainEdge, ChainLane, ChainNode } from '../../../lib/flow/types';
 import { nightly, plural } from '../../../lib/format';
-import type { QueueState } from '../../../lib/queue';
+import { stepKey, type QueueState, type StepRef } from '../../../lib/queue';
 import { standing, stepStanding, type NextRun } from '../../../lib/runs/hours';
 import type { Source } from '../../../lib/sources';
 import { isTerminal, isTime, runState, type Run } from '../../../lib/timeline/run-data';
 import { graphForRun } from '../../run/graph';
 import type { ScheduleSummary } from '../../schedules/api';
-import { origin } from './origin';
+import { originChip } from './origin';
 
 // focus: the steps the view takes in at first. anchor: what they belong to, so that the view moves only when that
 // changes.
@@ -36,7 +36,7 @@ export function shownRuns(runs: Run[]): Run[] {
 
 function runPart(run: Run, next: NextRun, now?: number): Part {
   const graph = graphForRun(run);
-  const id = (step: string) => `${run.id}/${step}`;
+  const id = (step: string) => stepKey({ run: run.id, step });
   const rows = new Map(graph.lanes.map((lane, row) => [lane.id, row]));
   const finished = run.steps.filter((step) => isTerminal(step.status)).length;
   const lane = `run:${run.id}`;
@@ -52,7 +52,11 @@ function runPart(run: Run, next: NextRun, now?: number): Part {
         standing: stepStanding(run.steps[index], { after: waitsFor, paused: run.paused }, next, now)
       };
     }),
-    edges: graph.edges.map((edge) => ({ ...edge, id: id(edge.id), source: id(edge.source), target: id(edge.target) }))
+    edges: [
+      ...graph.edges.map((edge) => ({ ...edge, id: id(edge.id), source: id(edge.source), target: id(edge.target) })),
+      // What a step waited for in an earlier run, while it was a prompt of the chain.
+      ...run.steps.flatMap((step) => (step.after_steps ?? []).map((earlier) => link(stepKey(earlier), id(step.name), waitsForSeveral(step))))
+    ]
   };
 }
 
@@ -64,14 +68,18 @@ function aheadPart(queue: QueueState, sources: Source[], next: NextRun, now?: nu
       const entry = entries.get(id);
       return entry ? [{
         id, lane: 'ahead', row, order, label: `${entry.label} ${entry.name}`, state: entry.when?.code === 'blocked' ? 'failed' : 'queued',
-        summary: entry.title || undefined, standing: standing(entry.when, next, now), chip: origin(entry, sources), opens: true
+        summary: entry.title || undefined, standing: standing(entry.when, next, now), chip: originChip(entry, sources), opens: true
       }] : [];
     })),
-    edges: queue.entries.flatMap((entry) => (entry.after ?? []).map((parent): ChainEdge => ({
-      id: `${parent}-${entry.id}`, source: parent, target: entry.id, state: (entry.after?.length ?? 0) > 1 ? 'dependency' : 'queued'
-    })))
+    edges: queue.entries.flatMap((entry) => [
+      ...(entry.after ?? []).map((parent) => link(parent, entry.id, waitsForSeveral(entry))),
+      ...(entry.after_steps ?? []).map((step) => link(stepKey(step), entry.id, waitsForSeveral(entry)))
+    ])
   };
 }
+
+const waitsForSeveral = (item: { after?: string[]; after_steps?: StepRef[] }) => (item.after?.length ?? 0) + (item.after_steps?.length ?? 0) > 1;
+const link = (source: string, target: string, several: boolean): ChainEdge => ({ id: `${source}-${target}`, source, target, state: several ? 'dependency' : 'queued' });
 
 function recurringPart(schedules: ScheduleSummary[], next: NextRun): Part {
   const coming = schedules.filter((schedule) => schedule.enabled && isTime(schedule.next_at))
@@ -105,9 +113,14 @@ export function chainGraph(input: { runs: Run[]; queue: QueueState | null; sched
     const first = widths.slice(0, index).reduce((sum, width) => sum + width, 0);
     return { ...part, nodes: part.nodes.map((node) => ({ ...node, order: node.order + first })) };
   });
-  // One line joins each part to the next. A recurring prompt runs at its own time, so nothing leads to it.
+  // A line to a step that is not shown leads nowhere.
+  const shown = new Set(placed.flatMap((part) => part.nodes.map((node) => node.id)));
+  const edges = placed.map((part) => part.edges.filter((edge) => shown.has(edge.source) && shown.has(edge.target)));
+  // One line joins each part to the next, unless a real link leads into it from an earlier part. A recurring
+  // prompt runs at its own time, so nothing leads to it.
   const joins = placed.slice(1).flatMap((part, index): ChainEdge[] => {
-    if (part.lane.id === 'recurring') return [];
+    const own = new Set(part.nodes.map((node) => node.id));
+    if (part.lane.id === 'recurring' || edges[index + 1].some((edge) => !own.has(edge.source))) return [];
     const from = edgeNode(placed[index].nodes, true), to = edgeNode(part.nodes, false);
     return [{ id: `${from.id}>${to.id}`, source: from.id, target: to.id, state: 'queued' }];
   });
@@ -125,7 +138,7 @@ export function chainGraph(input: { runs: Run[]; queue: QueueState | null; sched
   const nodes = placed.flatMap((part) => part.nodes);
   return {
     nodes,
-    edges: [...placed.flatMap((part) => part.edges), ...joins],
+    edges: [...edges.flat(), ...joins],
     lanes: placed.map((part, order) => ({ ...part.lane, order })),
     focus: inView(nodes, front).map((node) => node.id),
     anchor: current?.lane.id ?? ''

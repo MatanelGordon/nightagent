@@ -10,6 +10,7 @@
   import { getSources, type Source, type SourceList } from '../../lib/sources';
   import NothingRunsThem from '../../lib/queue/NothingRunsThem.svelte';
   import type { StartState } from '../../lib/runs';
+  import RunNow from '../../lib/runs/RunNow.svelte';
   import { hasNextRun, missedText, nextRunOf, noNextRun, noRunReason, unreadRun, type NextRun } from '../../lib/runs/hours';
   import { waitingLoaders, type WaitingRead } from './waiting-loader';
   import { isTime, type Run } from '../../lib/timeline/run-data';
@@ -83,6 +84,11 @@
   // Every few seconds the source on screen is read, and the Inbox on every tab. Add a prompt reads them all itself.
   $: polled = !source || tab === 'waiting';
   $: picking = tab === 'add' && !routeParams.run;
+  // While a prompt is added the tabs show where it goes: the chain. A waiting file is added from its own tab.
+  $: shownTab = tab !== 'add' ? tab : routeParams.name ? 'waiting' : 'chain';
+  // Run now is for a start outside the working hours: inside them the chain starts by itself. With nothing to
+  // start the empty chain says so, and where nothing will run the prompts the banner offers it.
+  $: offersRunNow = tab === 'chain' && next.read && !activeRun && !noRun && !next.hours?.open && start?.code !== 'nothing_scheduled';
   $: waitingCount = sources.length ? waitingTotal(sources, source, polled ? waiting?.items.length : undefined) : waiting?.items.length ?? queue?.by_name.waiting;
 
   // An address that names a source shows that one, also when it is off. Only without a name may the first source
@@ -322,8 +328,14 @@
 <section data-route="prompts" aria-label={title} aria-busy={loading || (tab === 'waiting' && waitingLoading)} class="min-w-0 px-4 py-5 tab:px-6 tab:py-6">
   <h1 class="sr-only">{title}</h1>
   <div class="flex flex-wrap items-end justify-between gap-3">
-    <Tabs label="Prompt views" value={tab === 'add' ? 'waiting' : tab} tabs={[{ value: 'chain', label: 'Chain', count: queued.length }, { value: 'waiting', label: 'Waiting', count: waitingCount }, { value: 'history', label: 'History' }]} onchange={selectTab} />
-    {#if tab !== 'add'}<button type="button" class="btn-primary" on:click={() => openAdd()}>Add a prompt</button>{/if}
+    <Tabs label="Prompt views" value={shownTab} tabs={[{ value: 'chain', label: 'Chain', count: queued.length }, { value: 'waiting', label: 'Waiting', count: waitingCount }, { value: 'history', label: 'History' }]} onchange={selectTab} />
+    <!-- On a phone the two stand on one line under the tabs, each as high as a finger needs. -->
+    {#if tab !== 'add'}
+      <div class="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 max-tab:w-full max-tab:[&>button]:min-h-11 max-tab:[&>button]:flex-1 max-tab:[&>button]:justify-center max-tab:[&>p]:basis-full" data-page-actions>
+        {#if offersRunNow}<RunNow state={start} variant="outline" onstarted={showRun} />{/if}
+        <button type="button" class="btn-primary" on:click={() => openAdd()}>Add a prompt</button>
+      </div>
+    {/if}
   </div>
 
   {#if sourcesError && !sourceList}<p class="mt-3 text-[12px] text-warn" role="status">{sourcesError} Only the Inbox is shown.</p>{/if}
@@ -350,6 +362,6 @@
   {:else if tab === 'history'}
     <div class="mt-5"><HistoryTab params={routeParams} {sources} onschedule={scheduleHistory} /></div>
   {:else}
-    <ChainTab bind:this={chainTab} {queue} {sources} {runs} {schedules} {start} {next} loading={loading} error={queueError} onadd={openAdd} onrefresh={async () => (await load(true)).queue} />
+    <ChainTab bind:this={chainTab} {queue} {sources} {runs} {schedules} runNow={offersRunNow && start?.ok !== false} {next} loading={loading} error={queueError} onadd={openAdd} onrefresh={async () => (await load(true)).queue} />
   {/if}
 </section>

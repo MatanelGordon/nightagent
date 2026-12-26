@@ -195,7 +195,7 @@ inbox/
 
 Files that don't match, such as `notes.md`, are listed as ignored while running by name is on. A duplicate step in a chain blocks the run, so you notice before night falls. With running by name off, any safe `.md` file may wait in the inbox. The pattern itself is configurable.
 
-Prompts of the chain use explicit links instead of their file names. A new chain has no parent; a next step follows one last entry; a join follows two or more last entries. The join starts after all parents finish, in a fresh session whose preamble includes their answers. A failed, canceled or skipped parent skips the join and everything after it. Runs saved before this feature still use the file-name chain order exactly as before.
+Prompts of the chain use explicit links instead of their file names. A new chain has no parent; a next step follows one last entry; a join follows two or more last entries. The join starts after all parents finish, in a fresh session whose preamble includes their answers. A failed, canceled or skipped parent skips the join and everything after it. A prompt can also follow a step that already runs: it starts in a run of its own when that step is done, and when the step fails it stays in the chain and says so, with **Retry** for the step and **Run anyway** for the prompt. Steps that made no attempt before the working hours closed go back to the chain and start when the hours open again. Runs saved before this feature still use the file-name chain order exactly as before.
 
 A prompt can start with optional YAML front matter:
 

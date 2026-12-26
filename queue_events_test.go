@@ -9,8 +9,8 @@ import (
 )
 
 var _ = registerEventLines(
-	"queue.added info entry file chain after? from source? join",
-	"queue.changed info entry file bytes was?",
+	"queue.added info entry file chain after? after_steps? from source? join",
+	"queue.changed info entry file bytes was? after_steps?",
 	"queue.removed info entry file spliced",
 	"queue.imported info why entries chains left?",
 	"queue.held warn entry file behind",

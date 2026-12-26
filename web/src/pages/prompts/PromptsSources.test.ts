@@ -558,7 +558,8 @@ describe('The chain with several sources', () => {
     show();
     await waitFor(async () => expect(await row('Details 1a a.md')).toHaveTextContent('Lab'));
     expect(await row('Details 1b b.md')).toHaveTextContent('Inbox');
-    expect(await row('Details 1c c.md')).toHaveTextContent('Uploaded');
+    // An uploaded prompt is the usual case and has no badge.
+    expect(await row('Details 1c c.md')).not.toHaveTextContent('Uploaded');
     expect(await row('Details 1d d.md')).toHaveTextContent('gone (removed)');
     expect(screen.getByText('When working hours open, and with each prompt that starts, NightAgent also takes the files in Lab by their names.')).toBeVisible();
   });
@@ -603,7 +604,7 @@ describe('With only the share', () => {
     entries = [entry('a', { file: 'a.md' })];
     show();
     const only = await row('Details 1a a.md');
-    expect(only).toHaveTextContent('Inbox');
+    expect(only).not.toHaveTextContent('Inbox');
     expect(only).not.toHaveTextContent('Answer');
     await user.click(screen.getByRole('tab', { name: /Waiting\s*1/ }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();

@@ -1,5 +1,6 @@
 // When things run, in words. NightAgent decides it and says it in /api/status and /api/queue: nothing here
 // computes a time. Every page takes its words about it from this file.
+import { flowStates } from '../flow/states';
 import { near, nightly } from '../format';
 import type { WaitingItem, When } from '../queue/types';
 import type { StatusResponse } from '../timeline/run-data';
@@ -39,6 +40,9 @@ const dayAndTime = (at: string | undefined, next: NextRun) => nightly(at, { time
 const timeNear = (at: string | undefined, next: NextRun, now?: number) => near(at, { timeZone: next.timezone }, now);
 const listed = (names: string[] = []) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 
+// stepTitle names a step as the service does in a sentence: its file without the extension.
+export const stepTitle = (name: string) => name.replace(/\.[^./]+$/, '');
+
 export const hasNextRun = (next: NextRun): boolean => next.read && next.at !== '';
 export const runTime = (next: NextRun): string => dayAndTime(next.at, next);
 
@@ -68,7 +72,8 @@ export function standing(when: When | undefined, next: NextRun, now?: number): s
     case 'after': return `After ${listed(when.after)}`;
     case 'hours': return dayAndTime(when.at, next);
     case 'retry': return `Tries again ${timeNear(when.at, next, now)}`;
-    case 'blocked': return `Cannot run: ${when.issue}`;
+    // A step it waits for that will not be done says so by itself: "tests failed".
+    case 'blocked': return when.step ? when.issue ?? '' : `Cannot run: ${when.issue}`;
     case 'none': return nothingStartsIt;
     default: return '';
   }
@@ -81,7 +86,7 @@ export function starts(when: When | undefined, next: NextRun, now?: number): str
     case 'after': return `Starts after ${listed(when.after)}.`;
     case 'hours': return `Starts ${dayAndTime(when.at, next)}, when working hours begin.`;
     case 'retry': return `Its start failed. NightAgent tries again ${timeNear(when.at, next, now)}.`;
-    case 'blocked': return `It cannot run: ${when.issue}`;
+    case 'blocked': return when.step ? `It waits for a step that will not be done: ${when.issue}.` : `It cannot run: ${when.issue}`;
     case 'none': return `${nothingStartsIt}. ${noRunReason(next)}`.trim();
     default: return '';
   }
@@ -98,6 +103,7 @@ export function stepStanding(step: StandingStep, run: { after: string[]; paused:
     case 'canceled': return `Canceled${at(step.finished)}`;
     case 'skipped': return 'Skipped';
     case 'not_started': return 'Not started';
+    case 'moved': return flowStates.moved.word;
     case 'running': return `Running since${at(step.started)}`;
     case 'waiting_for_budget': return validTime(step.next) ? `Waits for the usage limit until${at(step.next)}` : 'Waits for the usage limit';
     case 'retrying': return validTime(step.next) ? `Tries again${at(step.next)}` : 'Tries again soon';

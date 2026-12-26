@@ -234,6 +234,7 @@ var (
 			field("skipped", "Steps skipped because an earlier one of the chain did not finish"),
 			field("canceled", "Steps that the operator canceled"),
 			field("not_started", "Steps that the stop time kept from starting"),
+			field("moved?", "Steps that made no attempt before the working hours closed and went on in the chain; records of earlier releases have none"),
 			field("duration_s", "Seconds from the start of the run"),
 		}})
 	runPaused = define(eventDef{Name: "run.paused", Level: "info",
@@ -341,6 +342,14 @@ var (
 		Fields: []fieldDef{
 			field("chain", "The chain of the step"),
 			field("stop_at", "The stop time of the run"),
+			sourceOfStep,
+		}})
+	stepMoved = define(eventDef{Name: "step.moved", Level: "info",
+		Meaning: "The step made no attempt before the working hours closed, so it went on in the chain as a prompt of its own and ended in its run",
+		Fields: []fieldDef{
+			field("chain", "The chain of the step"),
+			field("stop_at", "The stop time of the run"),
+			field("entry", "The chain entry it goes on as"),
 			sourceOfStep,
 		}})
 	stepCanceled = define(eventDef{Name: "step.canceled", Level: "info",

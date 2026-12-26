@@ -76,6 +76,7 @@ var newerThanNight = map[string]bool{
 	"prompt.enqueue_refused": true,
 	"settings.file_missing":  true,
 	"settings.url_secret":    true,
+	"step.moved":             true,
 	"ui.error":               true,
 	"ui.request_failed":      true,
 	"ui.notice":              true,

@@ -8,5 +8,6 @@ export const flowStates: Record<FlowState, { word: string; dot: string }> = {
   done: { word: 'Done', dot: 'bg-ok' },
   failed: { word: 'Failed', dot: 'bg-bad' },
   skipped: { word: 'Skipped', dot: 'bg-faint' },
+  moved: { word: 'Went on in the chain', dot: 'bg-faint' },
   canceled: { word: 'Canceled', dot: 'bg-muted' }
 };

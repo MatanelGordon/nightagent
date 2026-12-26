@@ -44,14 +44,12 @@ describe('ChainTab', () => {
 
   it('says that an empty chain is empty, when working hours open, and how to add a prompt', async () => {
     const onadd = vi.fn();
-    render(ChainTab, { props: { queue: empty, next: closed, start: { ok: false, code: 'nothing_scheduled' }, onadd } });
+    render(ChainTab, { props: { queue: empty, next: closed, onadd } });
 
     expect(screen.getByRole('heading', { name: 'The chain is empty' })).toBeVisible();
     expect(screen.getByText('Add a prompt. In working hours it starts by itself.')).toBeVisible();
     expect(screen.getByText('Working hours open Sun 27 Dec 00:00.')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings');
-    // With nothing to start, a Run now that cannot be pressed would only repeat that the chain is empty.
-    expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Add a prompt' }));
     expect(onadd).toHaveBeenCalledOnce();
   });
@@ -110,7 +108,6 @@ describe('ChainTab', () => {
     expect(within(status).getByRole('link', { name: working.id })).toHaveAttribute('href', `#run/${working.id}`);
     expect(status).toHaveTextContent('1 of 3 steps finished');
     expect(status).toHaveTextContent('Since 00:00');
-    expect(within(status).queryByRole('button', { name: 'Run now' })).toBeNull();
     await user.click(within(status).getByRole('button', { name: 'Pause' }));
     await waitFor(() => expect(onrefresh).toHaveBeenCalledOnce());
     expect(posts()).toEqual([`runs/${working.id}/pause`]);
@@ -157,25 +154,18 @@ describe('ChainTab', () => {
     expect(get(notices).some(({ key }) => key === `pause-run:${working.id}`)).toBe(true);
   });
 
-  it('starts outside working hours with Run now, says what that starts and stays on the chain; inside them there is no Run now', async () => {
-    vi.mocked(fetch).mockResolvedValue(json({ id: '2026-12-26_1200' }));
-    const onrefresh = vi.fn(async () => undefined);
-    const view = render(ChainTab, { props: { queue, next: open, start: { ok: true }, onrefresh } });
-    expect(screen.getByText(/^Working hours are open until/)).toBeVisible();
+  it('says what Run now on the page would start, only where the page offers it', async () => {
+    const byName = { ...queue, by_name: { source: '', waiting: 4, runs: 4 } };
+    const view = render(ChainTab, { props: { queue: byName, next: closed, runNow: true } });
+    const status = view.container.querySelector<HTMLElement>('[data-chain-status]')!;
+    expect(status).toHaveTextContent('Working hours open Sun 27 Dec 00:00. Run now starts every prompt of the chain and 4 waiting files that run by their names. Open settings');
+
+    await view.rerender({ queue: { ...empty, by_name: byName.by_name } });
+    expect(status).toHaveTextContent('Run now starts 4 waiting files that run by their names.');
+    await view.rerender({ runNow: false });
+    expect(status).not.toHaveTextContent('Run now');
+    // The button itself is on the page, beside Add a prompt.
     expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
-
-    await view.rerender({ next: closed, queue: { ...queue, by_name: { source: '', waiting: 4, runs: 4 } } });
-    expect(screen.getByText('Starts every prompt of the chain and 4 waiting files that run by their names now.')).toBeVisible();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Run now' }));
-    await waitFor(() => expect(onrefresh).toHaveBeenCalledOnce());
-    expect(location.hash).toBe('#prompts');
-    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/api\/runs$/), expect.objectContaining({ method: 'POST', body: '{}' }));
-  });
-
-  it('offers Run now for waiting files that run by their names, also beside an empty chain', () => {
-    render(ChainTab, { props: { queue: { ...empty, by_name: { source: '', waiting: 4, runs: 4 } }, next: noDays, start: { ok: true } } });
-    expect(screen.getByRole('button', { name: 'Run now' })).toBeEnabled();
-    expect(screen.getByText('Starts 4 waiting files that run by their names now.')).toBeVisible();
   });
 
   it('links the run that finished last while nothing is at work', () => {
@@ -183,12 +173,6 @@ describe('ChainTab', () => {
     const status = document.querySelector<HTMLElement>('[data-chain-status]')!;
     expect(within(status).getByRole('link', { name: finished.id })).toHaveAttribute('href', `#run/${finished.id}`);
     expect(status).toHaveTextContent(`Last run ${finished.id} finished Fri 25 Dec 00:40.`);
-  });
-
-  it('leaves Run now to the page where nothing will run the prompts: the page says why and offers it', () => {
-    render(ChainTab, { props: { queue, next: noDays, start: { ok: true } } });
-    expect(screen.getByText(/^No weekday is chosen for the working hours\./)).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
   });
 
   it('lists the steps that need attention, with what can be done about each', async () => {
@@ -224,6 +208,19 @@ describe('ChainTab', () => {
   it('asks for no attention when nothing needs it', () => {
     render(ChainTab, { props: { queue, next: closed, runs: [working, finished] } });
     expect(screen.queryByRole('region', { name: /Needs attention/ })).toBeNull();
+  });
+
+  it('shows a step that went on in the chain in its run and in the chain, without asking for attention', () => {
+    const ended = run('2026-12-25_2300', [
+      step('1a-plan.md', 'done', { started: '2026-12-25T23:00:05Z', finished: '2026-12-25T23:50:00Z' }),
+      step('2a-build.md', 'moved', { attempts: 0, finished: '2026-12-25T23:59:00Z' })
+    ], { started: '2026-12-25T23:00:00Z', finished: '2026-12-25T23:59:00Z' });
+    atNight();
+    const back = entryOf(2, { name: '2a-build.md', label: '2a', from: 'run', went_on: { run: ended.id, step: '2a-build.md' }, when: { code: 'hours', at: closed.at } });
+    render(ChainTab, { props: { queue: chainOf([back]), next: closed, runs: [ended] } });
+
+    expect(screen.queryByRole('region', { name: /Needs attention/ })).toBeNull();
+    expect(told()).toEqual(['1a-plan.md, Done Fri 25 Dec 23:50', '2a-build.md, Went on in the chain', '2a 2a-build.md, Sun 27 Dec 00:00']);
   });
 
   it('says which sources a start takes by name only when working hours come, with the number only where it is known', async () => {
@@ -267,6 +264,65 @@ describe('ChainTab', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('may have started or been removed');
     expect(within(dialog).queryByText('Sun 27 Dec 00:00')).toBeNull();
+  });
+
+  it('says at a prompt that the step it waits for failed, and retries that step or runs the prompt anyway', async () => {
+    const user = userEvent.setup();
+    const link = { run: working.id, step: '2a-build.md' };
+    const other = { run: working.id, step: '1a-plan.md' };
+    const blocked = { ...entry, after_steps: [link, other], when: { code: 'blocked' as const, issue: '2a-build failed', step: link, retry: true } };
+    const calls: [string, string, unknown][] = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const method = init?.method ?? 'GET';
+      if (method !== 'GET') calls.push([method, String(input).replace(/^.*\/api\//, ''), init?.body ? JSON.parse(String(init.body)) : undefined]);
+      return json({ ...blocked, content: '# Follow up', utf8: true, too_large: false, options: {} });
+    });
+    const onrefresh = vi.fn(async () => undefined);
+    render(ChainTab, { props: { queue: chainOf([blocked]), next: open, onrefresh } });
+
+    expect(within(flow()).getByText('2a-build failed')).toBeVisible();
+    await user.click(details());
+    const note = await screen.findByRole('group', { name: 'The step it waits for' });
+    expect(note).toHaveTextContent('2a-build failed, and this prompt waits for it.');
+    expect(within(note).getByRole('link', { name: working.id })).toHaveAttribute('href', `#run/${working.id}`);
+
+    await user.click(within(note).getByRole('button', { name: 'Retry 2a-build' }));
+    await waitFor(() => expect(calls).toEqual([['POST', `runs/${working.id}/2a-build.md/retry`, {}]]));
+    await waitFor(() => expect(onrefresh).toHaveBeenCalledTimes(1));
+
+    // Run anyway drops only the link that will not be met.
+    await user.click(within(note).getByRole('button', { name: 'Run anyway' }));
+    await waitFor(() => expect(calls[1]).toEqual(['PUT', `queue/${entry.id}`, { after_steps: [other] }]));
+    await waitFor(() => expect(onrefresh).toHaveBeenCalledTimes(2));
+  });
+
+  it('offers only Run anyway where the step cannot be retried, and says why a retry did not work', async () => {
+    const user = userEvent.setup();
+    const link = { run: '2026-12-20_0000', step: 'old.md' };
+    const gone = { ...entry, after_steps: [link], when: { code: 'blocked' as const, issue: 'old is no longer in the history', step: link } };
+    vi.mocked(fetch).mockImplementation(async (_input, init) => init?.method === 'PUT' ? refused('The chain changed. Look at it and try again.', 'queue_changed')
+      : json({ ...gone, content: '# Follow up', utf8: true, too_large: false, options: {} }));
+    render(ChainTab, { props: { queue: chainOf([gone]), next: open } });
+
+    await user.click(details());
+    const note = await screen.findByRole('group', { name: 'The step it waits for' });
+    expect(within(note).queryByRole('button', { name: /^Retry/ })).toBeNull();
+    await user.click(within(note).getByRole('button', { name: 'Run anyway' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The chain changed while you were choosing.');
+  });
+
+  it('closes the prompt once Run anyway has started it', async () => {
+    const user = userEvent.setup();
+    const link = { run: working.id, step: '2a-build.md' };
+    const blocked = { ...entry, after_steps: [link], when: { code: 'blocked' as const, issue: '2a-build failed', step: link, retry: true } };
+    vi.mocked(fetch).mockImplementation(async () => json({ ...blocked, content: '# Follow up', utf8: true, too_large: false, options: {} }));
+    // The chain that is read afterwards no longer has it: it runs.
+    render(ChainTab, { props: { queue: chainOf([blocked]), next: open, onrefresh: vi.fn(async () => empty) } });
+
+    await user.click(details());
+    await user.click(within(await screen.findByRole('group', { name: 'The step it waits for' })).getByRole('button', { name: 'Run anyway' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('removes a prompt from the chain only after asking', async () => {

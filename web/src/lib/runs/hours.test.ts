@@ -67,6 +67,8 @@ describe('where a prompt stands', () => {
     ['the hours are closed', { code: 'hours', at: planned.at }, 'Sun 27 Dec 00:00', 'Starts Sun 27 Dec 00:00, when working hours begin.'],
     ['its start failed', { code: 'retry', at: '2026-12-26T00:25:00Z' }, 'Tries again 00:25', 'Its start failed. NightAgent tries again 00:25.'],
     ['it cannot run', { code: 'blocked', issue: 'The prompt is empty' }, 'Cannot run: The prompt is empty', 'It cannot run: The prompt is empty'],
+    ['it waits for a step of a run', { code: 'after', after: ['2b-tests.md', '3c review.md'] }, 'After 2b-tests.md and 3c review.md', 'Starts after 2b-tests.md and 3c review.md.'],
+    ['the step it waits for failed', { code: 'blocked', issue: '2b-tests failed', step: { run: '2026-12-26_0000', step: '2b-tests.md' }, retry: true }, '2b-tests failed', 'It waits for a step that will not be done: 2b-tests failed.'],
     ['a service that does not say', undefined, '', '']
   ])('says it in a few words and as a sentence: %s', (_name, when, short, sentence) => {
     expect(standing(when, planned, now)).toBe(short);
@@ -86,6 +88,7 @@ describe('where a prompt stands', () => {
     ['stopped by a person', { status: 'canceled', finished: '2026-12-26T00:15:00Z' }, [], false, 'Canceled 00:15'],
     ['skipped', { status: 'skipped' }, [], false, 'Skipped'],
     ['never started', { status: 'not_started' }, [], false, 'Not started'],
+    ['not started before closing time', { status: 'moved' }, [], false, 'Went on in the chain'],
     ['running', { status: 'running', started: '2026-12-26T00:14:00Z' }, [], false, 'Running since 00:14'],
     ['waiting for the usage limit', { status: 'waiting_for_budget', next: '2026-12-26T01:00:00Z' }, [], false, 'Waits for the usage limit until 01:00'],
     ['trying again', { status: 'retrying', next: '2026-12-26T00:30:00Z' }, [], false, 'Tries again 00:30'],
