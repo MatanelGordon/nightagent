@@ -123,7 +123,9 @@ export function navigateHash(hash: string, browser: Window = window) {
   anchor.remove();
 }
 
-export function createHashRouter(browser: Window = window): HashRouter {
+// shown puts route on the page and ends when it is there. A page that has to be fetched first takes longer than a
+// tick, and the place on the page is set only after it.
+export function createHashRouter(browser: Window = window, shown: (route: Route) => Promise<void> = tick): HashRouter {
   const initial = parseHash(browser.location.hash);
   const state = writable(initial);
   const positions = new Map<string, number>();
@@ -143,7 +145,7 @@ export function createHashRouter(browser: Window = window): HashRouter {
     const route = normalize(parseHash(browser.location.hash));
     previous = route.hash;
     state.set(route);
-    await tick();
+    await shown(route);
     if (version !== changeVersion) return;
     browser.scrollTo({ top: positions.get(route.hash) ?? 0, behavior: 'instant' });
   }
@@ -156,6 +158,7 @@ export function createHashRouter(browser: Window = window): HashRouter {
       const route = normalize(parseHash(browser.location.hash));
       previous = route.hash;
       state.set(route);
+      void shown(route);
       browser.addEventListener('hashchange', change);
     },
     stop() {

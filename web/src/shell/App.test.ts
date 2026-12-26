@@ -1,6 +1,14 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import App from '../App.svelte';
+import App, * as app from '../App.svelte';
+import { parseHash, type RouteID } from '../lib/router';
+import type { PageLoader } from '../lib/router/page-view';
+
+// The type of a .svelte file names only its component.
+const { pages } = app as unknown as { pages: Record<RouteID, PageLoader> };
+
+// The Runs chunk is gone, as after an update of the service while the tab was open.
+vi.mock('../pages/runs/RunsPage.svelte', () => { throw new Error('Failed to fetch dynamically imported module'); });
 
 function json(body: unknown, headers: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json', ...headers } });
@@ -13,6 +21,39 @@ function summary(id: string) {
 afterEach(() => { window.location.hash = ''; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('App routing', () => {
+  it('has a loader for the page of every route', () => {
+    const addresses = [
+      '#runs', '#run/r', '#step/r/s', '#report/r/s', '#page/r/s', '#raw/r/s', '#night/r', '#responses', '#prompts',
+      '#schedules', '#schedules/new', '#schedules/s', '#schedules/s/edit', '#settings', '#logs', '#logs/run/r', '#logs/step/r/s'
+    ];
+    const ids = addresses.map((address) => parseHash(address).id);
+    expect(new Set(ids).size).toBe(addresses.length);
+    expect(Object.keys(pages).sort()).toEqual([...ids].sort());
+    for (const id of ids) expect(pages[id]).toBeTypeOf('function');
+  });
+
+  it('says that a page could not load, offers to reload, and keeps the navigation working', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ runs: [], healthy: true, items: [] })));
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.location.hash = '#schedules';
+    render(App);
+    expect(await screen.findByRole('heading', { name: 'Schedules' })).toBeVisible();
+    expect(document.title).toBe('Schedules · NightAgent');
+
+    window.history.replaceState(null, '', '#runs');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+
+    expect(await screen.findByRole('heading', { name: 'This page could not load' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Reload the page' })).toBeVisible();
+    expect(document.title).toBe('Runs · NightAgent');
+    expect(screen.queryByRole('heading', { name: 'Schedules' })).toBeNull();
+
+    window.history.replaceState(null, '', '#schedules');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    expect(await screen.findByRole('heading', { name: 'Schedules' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'This page could not load' })).toBeNull();
+  });
+
   it('reloads a schedule when the hash changes to another schedule', async () => {
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input));

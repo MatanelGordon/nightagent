@@ -6,6 +6,7 @@ const {mkdir, mkdtemp, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
+const {atRest, until} = require('./e2e-locator.cjs');
 const {timeoutFrom, timeoutMessage} = require('./e2e-shell-support.cjs');
 const {endsWithin, limit} = require('./e2e-time.cjs');
 
@@ -60,6 +61,91 @@ async function healthy(child, endpoint, output) {
       `${last}\nservice output:\n${output() || '(none)'}`,
     ),
   );
+}
+
+const navigation = [
+  ['#runs', 'runs', 'Runs'],
+  ['#logs', 'logs', 'Logs'],
+  ['#schedules', 'schedules', 'Schedules'],
+  ['#responses', 'responses', 'Reports'],
+  ['#settings', 'settings', 'Settings'],
+  ['#prompts', 'prompts', 'Prompts'],
+];
+const chunk = (name) => new RegExp(`/assets/${name}-[^/]+\\.js$`);
+const shownPage = (page) =>
+  page.evaluate(() => [
+    document.querySelector('[data-route]')?.getAttribute('data-route'),
+    document.querySelector('[data-page-title]')?.textContent,
+    document.title,
+  ]);
+
+// Pages are fetched when they are opened: the first visit downloads the Prompts page only, the others follow
+// when the browser is idle, and a page that cannot be fetched says so and leaves the navigation working.
+async function checkLazyPages(context, address, label) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(timeout);
+  // What had been downloaded at the moment the first page stood there, before the browser was idle.
+  await page.addInitScript(() => {
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector('[data-route="prompts"]')) return;
+      observer.disconnect();
+      window.__nightagentFirstLoad = performance
+        .getEntriesByType('resource')
+        .map((entry) => entry.name);
+    }).observe(document, {childList: true, subtree: true});
+  });
+  await page.goto(address);
+  const first = await until(`${label} the first page to be shown`, () =>
+    page.evaluate(() => window.__nightagentFirstLoad),
+  );
+  assert.ok(
+    first.some((url) => chunk('PromptsPage').test(url)),
+    `${label} Prompts has no chunk of its own`,
+  );
+  for (const name of ['SettingsPage', 'LogsPage'])
+    assert.ok(
+      !first.some((url) => chunk(name).test(url)),
+      `${label} the first visit downloaded ${name}`,
+    );
+  await until(`${label} the other pages to be fetched ahead`, async () => {
+    const urls = await page.evaluate(() =>
+      performance.getEntriesByType('resource').map((entry) => entry.name),
+    );
+    return ['SettingsPage', 'LogsPage'].every((name) => urls.some((url) => chunk(name).test(url)));
+  });
+  for (const [href, route, title] of navigation) {
+    await page.locator(`a.rail-link[href="${href}"]`).click();
+    assert.deepEqual(
+      await atRest(`${label} ${href} from the navigation`, async () => {
+        const shown = await shownPage(page);
+        return shown[0] === route && shown;
+      }),
+      [route, title, `${title} · NightAgent`],
+    );
+  }
+  await page.close();
+
+  const broken = await context.newPage();
+  broken.setDefaultTimeout(timeout);
+  await broken.route(chunk('SettingsPage'), (route) => route.abort());
+  await broken.goto(address);
+  await broken.locator('[data-route="prompts"]').waitFor({state: 'attached'});
+  await broken.locator('a.rail-link[href="#settings"]').click();
+  await broken.getByRole('heading', {name: 'This page could not load', exact: true}).waitFor();
+  assert.equal(
+    await broken.title(),
+    'Settings · NightAgent',
+    `${label} a failed page kept the old title`,
+  );
+  await broken.locator('a.rail-link[href="#runs"]').click();
+  await broken.locator('[data-route="runs"]').waitFor({state: 'attached'});
+  await broken.locator('a.rail-link[href="#settings"]').click();
+  const reload = broken.getByRole('button', {name: 'Reload the page', exact: true});
+  await reload.waitFor();
+  await broken.unroute(chunk('SettingsPage'));
+  await reload.click();
+  await broken.locator('[data-route="settings"]').waitFor({state: 'attached'});
+  await broken.close();
 }
 
 async function checkBase(browser, temp, port, basePath) {
@@ -278,6 +364,8 @@ async function checkBase(browser, temp, port, basePath) {
       await page.evaluate(() => document.fonts.check('13px Inter')),
       'the local UI font did not load',
     );
+    await page.setViewportSize({width: 1440, height: 900});
+    await checkLazyPages(context, address, basePath || '/');
     await context.close();
     assert.deepEqual(failures, []);
   } finally {

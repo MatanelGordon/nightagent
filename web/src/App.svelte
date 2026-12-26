@@ -1,40 +1,44 @@
+<script context="module" lang="ts">
+  import type { RouteID } from './lib/router';
+  import type { PageLoader } from './lib/router/page-view';
+
+  // Each page is fetched when it is first opened, so the first visit downloads only its own page.
+  export const pages: Record<RouteID, PageLoader> = {
+    runs: () => import('./pages/runs/RunsPage.svelte'),
+    run: () => import('./pages/run/RunPage.svelte'),
+    step: () => import('./pages/step/StepPage.svelte'),
+    report: () => import('./pages/viewer/ReportPage.svelte'),
+    page: () => import('./pages/viewer/PagePage.svelte'),
+    raw: () => import('./pages/viewer/RawPage.svelte'),
+    night: () => import('./pages/viewer/NightPage.svelte'),
+    responses: () => import('./pages/reports/ReportsPage.svelte'),
+    prompts: () => import('./pages/prompts/PromptsPage.svelte'),
+    schedules: () => import('./pages/schedules/SchedulesPage.svelte'),
+    'schedule-new': () => import('./pages/schedules/NewSchedulePage.svelte'),
+    schedule: () => import('./pages/schedules/SchedulePage.svelte'),
+    'schedule-edit': () => import('./pages/schedules/EditSchedulePage.svelte'),
+    settings: () => import('./pages/settings/SettingsPage.svelte'),
+    logs: () => import('./pages/logs/LogsPage.svelte'),
+    'logs-run': () => import('./pages/logs/LogsRunPage.svelte'),
+    'logs-step': () => import('./pages/logs/LogsStepPage.svelte')
+  };
+</script>
+
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { ComponentType } from 'svelte';
   import { onRequestFailed } from './lib/api';
-  import { createHashRouter, type RouteID } from './lib/router';
+  import { createHashRouter, parseHash } from './lib/router';
+  import { createPageView } from './lib/router/page-view';
   import NoticeHost from './lib/notices/NoticeHost.svelte';
+  import Button from './lib/ui/Button.svelte';
+  import Empty from './lib/ui/Empty.svelte';
   import IconSprite from './lib/ui/IconSprite.svelte';
   import { installUILog } from './lib/uilog';
-  import LogsPage from './pages/logs/LogsPage.svelte';
-  import LogsRunPage from './pages/logs/LogsRunPage.svelte';
-  import LogsStepPage from './pages/logs/LogsStepPage.svelte';
-  import PromptsPage from './pages/prompts/PromptsPage.svelte';
-  import ReportsPage from './pages/reports/ReportsPage.svelte';
-  import RunPage from './pages/run/RunPage.svelte';
-  import RunsPage from './pages/runs/RunsPage.svelte';
-  import EditSchedulePage from './pages/schedules/EditSchedulePage.svelte';
-  import NewSchedulePage from './pages/schedules/NewSchedulePage.svelte';
-  import SchedulePage from './pages/schedules/SchedulePage.svelte';
-  import SchedulesPage from './pages/schedules/SchedulesPage.svelte';
-  import SettingsPage from './pages/settings/SettingsPage.svelte';
-  import StepPage from './pages/step/StepPage.svelte';
-  import NightPage from './pages/viewer/NightPage.svelte';
-  import PagePage from './pages/viewer/PagePage.svelte';
-  import RawPage from './pages/viewer/RawPage.svelte';
-  import ReportPage from './pages/viewer/ReportPage.svelte';
   import Shell from './shell/Shell.svelte';
 
-  const router = createHashRouter();
-  const pages: Record<RouteID, ComponentType> = {
-    runs: RunsPage, run: RunPage, step: StepPage,
-    report: ReportPage, page: PagePage, raw: RawPage, night: NightPage,
-    responses: ReportsPage, prompts: PromptsPage, schedules: SchedulesPage,
-    'schedule-new': NewSchedulePage, schedule: SchedulePage, 'schedule-edit': EditSchedulePage,
-    settings: SettingsPage, logs: LogsPage, 'logs-run': LogsRunPage, 'logs-step': LogsStepPage
-  };
-  $: route = $router;
-  $: page = pages[route.id];
+  const view = createPageView(pages, parseHash(window.location.hash));
+  const router = createHashRouter(window, view.show);
+  $: route = $view.route;
   $: document.title = `${route.title} · NightAgent`;
 
   onMount(() => {
@@ -50,11 +54,19 @@
 <IconSprite />
 <NoticeHost />
 <Shell {route}>
-  {#if route.id === 'schedule' || route.id === 'schedule-edit'}
+  {#if $view.failed}
+    <!-- No reload by itself: it would lose what the person has not saved. -->
+    <Empty title="This page could not load" description="NightAgent was updated, or the connection was lost.">
+      <div class="mt-4"><Button label="Reload the page" variant="primary" onclick={() => window.location.reload()} /></div>
+    </Empty>
+  {:else if route.id === 'schedule' || route.id === 'schedule-edit'}
     {#key route.hash}
-      <svelte:component this={page} title={route.title} />
+      <svelte:component this={$view.page} title={route.title} />
     {/key}
   {:else}
-    <svelte:component this={page} title={route.title} />
+    <svelte:component this={$view.page} title={route.title} />
   {/if}
 </Shell>
+{#if $view.slow}
+  <p class="float fixed left-1/2 top-16 z-40 -translate-x-1/2 px-3 py-2 text-[13px]" role="status">Loading {$view.slow}…</p>
+{/if}

@@ -172,4 +172,27 @@ describe('createHashRouter', () => {
     expect(position).toBe(240);
     router.stop();
   });
+
+  it('sets the place on the page only once the page is shown, and tells the first route too', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.history.replaceState(null, '', '/#runs');
+    const asked: string[] = [];
+    let arrived = () => undefined as void;
+    const router = createHashRouter(window, (route) => {
+      asked.push(route.hash);
+      return new Promise<void>((resolve) => { arrived = resolve; });
+    });
+    router.start();
+    expect(asked).toEqual(['#runs']);
+    window.history.replaceState(null, '', '/#settings');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await tick();
+    expect(asked).toEqual(['#runs', '#settings']);
+    expect(scrollTo).not.toHaveBeenCalled();
+    arrived();
+    await tick();
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'instant' });
+    router.stop();
+    scrollTo.mockRestore();
+  });
 });

@@ -331,7 +331,7 @@ You need Go 1.25 or later and Node 24; releases are built with Go 1.26.12 and No
 npm --prefix web ci # install the locked UI dependencies
 make ui             # build the Svelte UI into web/dist
 make ui-test        # run the UI unit tests with coverage
-make ui-check       # rebuild, type-check, and enforce the entry-bundle size limit
+make ui-check       # rebuild, type-check, and enforce the size limit of the first visit
 make build          # rebuild the UI, then embed it in build/nightagent for this machine
 make test           # unit and integration tests against a fake Claude and a fake vLLM
 make chromium       # install the pinned Playwright and Chromium for the browser tests (needs network)

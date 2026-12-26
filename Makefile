@@ -33,14 +33,14 @@ ui-check: ui
 	npm --prefix web run check
 	@set -eu; \
 	total=0; count=0; \
-	for entry in web/dist/assets/index-*.js web/dist/assets/index-*.css; do \
-		test -f "$$entry"; \
-		bytes="$$(gzip -c "$$entry" | wc -c)"; \
+	for file in $$(cat build/ui-first-load.txt); do \
+		test -f "web/dist/$$file"; \
+		bytes="$$(gzip -c "web/dist/$$file" | wc -c)"; \
 		total="$$((total + bytes))"; count="$$((count + 1))"; \
 	done; \
-	test "$$count" -eq 2; \
-	if test "$$total" -gt 204800; then echo "UI entry is $$total bytes compressed; the limit is 204800." >&2; exit 1; fi; \
-	echo "UI entry is $$total bytes compressed (limit: 204800)."
+	test "$$count" -ge 2; \
+	if test "$$total" -gt 204800; then echo "The first visit downloads $$total bytes compressed in $$count files; the limit is 204800." >&2; exit 1; fi; \
+	echo "The first visit downloads $$total bytes compressed in $$count files (limit: 204800)."
 
 test-node-version-message:
 	@set -eu; \
