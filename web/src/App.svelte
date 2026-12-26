@@ -27,6 +27,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { onRequestFailed } from './lib/api';
+  // With the app and not with the first page that uses it: it must listen before the router does.
+  import './lib/ui/leave-guard';
   import { createHashRouter, parseHash } from './lib/router';
   import { createPageView } from './lib/router/page-view';
   import NoticeHost from './lib/notices/NoticeHost.svelte';

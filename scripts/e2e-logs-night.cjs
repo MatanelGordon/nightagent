@@ -95,7 +95,7 @@ async function logsPage(t, width) {
   });
   await page.goto(t.url + '#logs');
   await settled(page);
-  await page.waitForFunction(() => logsPage.info?.events?.length > 0);
+  await page.waitForFunction(() => window.logsPage?.info?.events?.length > 0);
   return page;
 }
 

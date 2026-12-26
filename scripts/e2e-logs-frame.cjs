@@ -102,7 +102,7 @@ async function logsPage(t, width, options = {}) {
 const state = page => page.evaluate(() => JSON.parse(JSON.stringify(logsDB.state)));
 const one = (page, sql, owner = 'sql') => page.evaluate(([text, by]) => logsDB.query(text, {owner: by}).then(answer => answer.rows[0][0]), [sql, owner]);
 // Waits until a load after the given one has ended and its scope filter is ready.
-const settled = (page, after = 0) => page.waitForFunction(before => logsDB.state.load > before && !logsDB.state.loading && document.querySelector('[data-log-page][data-scope-loaded="true"]'), after, {timeout: TIMEOUT_MS});
+const settled = (page, after = 0) => page.waitForFunction(before => window.logsDB && logsDB.state.load > before && !logsDB.state.loading && document.querySelector('[data-log-page][data-scope-loaded="true"]'), after, {timeout: TIMEOUT_MS});
 const loads = page => page.evaluate(() => logsDB.state.load);
 const sample = page => one(page, 'select group_concat(id || ref) from (select id, ref from logs where id % 5000 = 0 order by id)');
 

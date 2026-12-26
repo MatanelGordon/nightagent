@@ -90,7 +90,7 @@ async function sqlPage(t, width, body, {blockMonaco = false} = {}) {
   return page;
 }
 
-const loaded = page => page.waitForFunction(() => logsDB.state.load > 0 && !logsDB.state.loading && logsPage.info?.events?.length > 0, undefined, {timeout: TIMEOUT_MS});
+const loaded = page => page.waitForFunction(() => window.logsPage && logsDB.state.load > 0 && !logsDB.state.loading && logsPage.info?.events?.length > 0, undefined, {timeout: TIMEOUT_MS});
 const part = page => page.locator('[data-area=sql]');
 const monacoRequests = page => page.requested.filter(url => MONACO.test(new URL(url).pathname));
 const selectedTab = page => page.locator('[data-log-tab][aria-selected=true]').getAttribute('data-log-tab');

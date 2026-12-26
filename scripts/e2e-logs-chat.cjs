@@ -109,7 +109,7 @@ async function chatPage(t, width, night, {keys = false, systemOnly = false} = {}
     return route.fulfill({json: {text: text.slice(offset, offset + length), next: offset + length < text.length ? offset + length : 0, total: text.length}});
   });
   await page.goto(t.url + '#logs');
-  await page.waitForFunction(() => logsDB.state.load > 0 && !logsDB.state.loading && logsDB.state.rows > 0 && logsPage.info?.chat, undefined, {timeout: ANSWER_MS});
+  await page.waitForFunction(() => window.logsPage && logsDB.state.load > 0 && !logsDB.state.loading && logsDB.state.rows > 0 && logsPage.info?.chat, undefined, {timeout: ANSWER_MS});
   if (systemOnly) {
     const before = await page.evaluate(() => logsDB.state.load);
     await page.locator('[data-source=agent][aria-pressed=true]').click();
