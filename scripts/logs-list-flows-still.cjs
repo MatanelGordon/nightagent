@@ -17,6 +17,7 @@ const {
   STEPS,
   mixed,
 } = require('./logs-list-flows-common.cjs');
+const {limit} = require('./e2e-time.cjs');
 
 // A door in front of the answers of a range: shut holds them back, open lets them go.
 function door() {
@@ -122,7 +123,7 @@ async function still(t, width) {
   await page.goto(t.url + '#logs');
   await page.locator('[data-filters]').waitFor();
   await page.waitForFunction(() => window.logsDB?.state.loading);
-  for (const deadline = Date.now() + 10000; !page.seen.ranges.length; await page.waitForTimeout(20))
+  for (const deadline = Date.now() + limit(10000); !page.seen.ranges.length; await page.waitForTimeout(20))
     assert.ok(Date.now() < deadline, 'the range was not asked for');
   const loading = await boxes(page);
   assert.equal(
