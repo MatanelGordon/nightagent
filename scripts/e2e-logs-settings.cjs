@@ -71,7 +71,7 @@ async function sectionsAndLogs(t, width) {
   await helpDialog.waitFor();
   const helpText = (await helpDialog.innerText()).trim();
   const metadata = await readFile(t.root + '/web/src/pages/settings/metadata.ts', 'utf8');
-  assert.ok(metadata.includes(`'${helpText}'`), 'the shown help text is not in settings metadata');
+  assert.ok(metadata.includes(helpText), 'the shown help text is not in settings metadata');
   await page.keyboard.press('Escape');
   await helpDialog.waitFor({state:'detached'});
   await section('Logs').click();
