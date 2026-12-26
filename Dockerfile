@@ -29,6 +29,8 @@ COPY docker/nightagent.yaml /opt/nightagent/nightagent.yaml
 COPY docker/night-note.txt /opt/nightagent/templates/night-note-ssh.txt
 # --chmod would also take the search bit off the folders, so set modes here.
 RUN chmod -R u=rwX,go=rX /opt/nightagent
+# Settings then says that paths are inside the container.
+ENV NIGHTAGENT_CONTAINER=docker
 USER 10001:10001
 WORKDIR /home/nightagent
 VOLUME ["/share", "/config"]

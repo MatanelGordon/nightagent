@@ -214,20 +214,22 @@ history:
 #     timeout: 30s
 
 folders:
-  # Root of the share. Relative paths start at the config directory.
+  # The Data folder. Everything below is inside it. A relative path starts at the config directory.
   share: share
-  # Children of share, or absolute paths.
+  # A name is a folder inside the Data folder. A full path is used as it is.
   inbox: inbox
   # One folder per recurring prompt. Keep it apart from the other folders.
   scheduled: scheduled
   results: results
   responses: responses
-  archive: archive
+  # History: an exact copy of every prompt that ran, see history.keep_days.
+  archive: history
   # Shared reference files every prompt can read, live. Empty disables it.
   context: context
   # NightAgent's own log files. It makes the folder, and runs without it.
   logs: logs
-  # move removes matching prompt originals. keep and copy retain them.
+  # What happens to a prompt that a run takes by its name. move: it leaves the inbox and only
+  # History keeps it. keep: it stays in the inbox too. copy is the same as keep.
   snapshot: move
   # Fresh installs keep inbox files waiting until the Prompts page or API schedules them.
   # Earlier configuration files omit this key and keep the old by-name behavior.

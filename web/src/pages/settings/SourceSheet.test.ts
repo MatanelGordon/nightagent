@@ -46,7 +46,7 @@ describe('the source sheet', () => {
     const sheet = await edit('Inbox');
     expect(within(sheet).queryByRole('textbox', { name: 'Folder' })).toBeNull();
     expect(within(sheet).queryByRole('switch')).toBeNull();
-    expect(within(sheet).getByText(/NightAgent’s own inbox/)).toHaveTextContent('Its folder is set in Settings › Folders. By name is set in Settings › Working hours.');
+    expect(within(sheet).getByText(/NightAgent’s own inbox/)).toHaveTextContent('Its folder is set in Settings › Folders & history. By name is set in Settings › Working hours.');
     await type('Name', 'Home');
     await press('Save');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -157,7 +157,7 @@ describe('the source sheet', () => {
 describe('what happens to a file taken by name', () => {
   const removed = () => screen.getByRole('radio', { name: /^Remove it from the source/ });
   const kept = () => screen.getByRole('radio', { name: /^Keep it there/ });
-  const inherited = () => screen.queryByRole('radio', { name: /^As set in Settings › Folders/ });
+  const inherited = () => screen.queryByRole('radio', { name: /^As set in Settings › Folders & history/ });
   const show = async (snapshot: string, folders = 'move') => {
     server.state.items = [{ ...share, snapshot: folders }, { ...team, schedule_by_name: true, snapshot }];
     await edit('Team');
@@ -175,7 +175,7 @@ describe('what happens to a file taken by name', () => {
 
   it.each([
     ['move', /removed there and runs once/], ['keep', /stays there and runs again each time the working hours open/], ['copy', /stays there and runs again each time the working hours open/]
-  ])('follows Settings › Folders without a value of its own: %s', async (folders, now) => {
+  ])('follows Settings › Folders & history without a value of its own: %s', async (folders, now) => {
     await show('', folders);
     expect(inherited()).toBeChecked();
     expect(inherited()!.closest('label')).toHaveTextContent(now);

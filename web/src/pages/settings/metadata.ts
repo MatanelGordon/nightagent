@@ -1,5 +1,5 @@
 export type SettingsValues = Record<string, Record<string, unknown>>;
-export type SectionID = 'schedule' | 'budget' | 'harness' | 'models' | 'logs' | 'recurring' | 'folders' | 'server' | 'history' | 'sources' | 'assistant';
+export type SectionID = 'schedule' | 'budget' | 'harness' | 'models' | 'logs' | 'recurring' | 'folders' | 'server' | 'sources' | 'assistant';
 export type Section = { id: SectionID; title: string; description: string };
 
 export const sections: Section[] = [
@@ -9,9 +9,8 @@ export const sections: Section[] = [
   { id: 'models', title: 'LLM models', description: 'Connections used for reports, questions about logs and the Settings assistant.' },
   { id: 'logs', title: 'Logs', description: 'Retention, output limits and Ask.' },
   { id: 'recurring', title: 'Recurring prompts', description: 'Automatic schedule scanning and script capability.' },
-  { id: 'folders', title: 'Folders', description: 'Where prompts, runs, reports and logs are kept, and how much a prompt may bring along.' },
+  { id: 'folders', title: 'Folders & history', description: 'Where NightAgent keeps prompts, answers, reports and past prompts.' },
   { id: 'server', title: 'Server', description: 'Listener, login and reverse-proxy path.' },
-  { id: 'history', title: 'History', description: 'How long the exact prompts of each run are kept, so they can run again.' },
   { id: 'sources', title: 'Sources', description: 'Places where prompts wait: shared folders and S3 buckets.' },
   { id: 'assistant', title: 'Settings assistant', description: 'The instructions of the assistant that proposes settings from a sentence.' }
 ];
@@ -25,7 +24,7 @@ const labels: Record<string, string> = {
   'report.url': 'Server URL', 'report.model': 'Model', 'report.token': 'Token', 'report.context_window': 'Context window', 'report.reasoning_effort': 'Reasoning effort', 'report.reserved_output': 'Reserved output', 'report.request_timeout': 'Request timeout', 'report.retry_interval': 'Retry a failed report after', 'report.parallel': 'Reports at the same time', 'report.chars_per_token': 'Characters per token', 'report.map_template': 'Part summary', 'report.reduce_template': 'Shorter summaries', 'report.final_template': 'Final summary', 'report.html_template': 'Report page',
   'logs.level': 'Level', 'logs.file_mb': 'Start a new file at', 'logs.keep_days': 'Keep log files for', 'logs.total_mb': 'All log files up to', 'logs.step_keep_days': 'Keep step output for', 'logs.step_max_mb': 'Output kept per attempt', 'logs.chat_context': 'Tokens per call', 'logs.chat_rounds': 'Lookups per question', 'logs.chat_template': 'Instructions',
   'recurring.enabled': 'Run recurring prompts', 'recurring.scripts_enabled': 'Allow script schedules', 'recurring.scan_interval': 'Look for changes every',
-  'folders.share': 'Share folder', 'folders.inbox': 'Inbox', 'folders.scheduled': 'Recurring prompts', 'folders.results': 'Results', 'folders.responses': 'Reports', 'folders.archive': 'Archive', 'folders.logs': 'NightAgent’s logs', 'folders.snapshot': 'When a run starts, inbox prompts', 'folders.run_id_format': 'Run names', 'folders.schedule_by_name': 'Run new inbox files by their names',
+  'folders.share': 'Data folder', 'folders.inbox': 'Inbox', 'folders.scheduled': 'Recurring prompts', 'folders.results': 'Results', 'folders.responses': 'Reports', 'folders.archive': 'History folder', 'folders.context': 'Shared context', 'folders.logs': 'NightAgent’s logs', 'folders.snapshot': 'When a run starts', 'folders.run_id_format': 'Run names', 'folders.schedule_by_name': 'Run new inbox files by their names',
   'files.max_mb': 'Files of one prompt up to', 'files.max_count': 'Files per prompt',
   'history.keep_days': 'Keep prompt copies for', 'harness.join_note': 'Join note',
   'assistant.prompt': 'Instructions', 'assistant.template': 'Shipped instructions file',
@@ -69,7 +68,7 @@ export function sectionFor(section: string, key: string): SectionID {
   if (section === 'chains') return key === 'pattern' ? 'folders' : 'schedule';
   if (section === 'folders' && key === 'schedule_by_name') return 'schedule';
   if (section === 'claude') return 'harness';
-  if (section === 'files') return 'folders';
+  if (section === 'files' || section === 'history') return 'folders';
   if (section === 'report') return 'models';
   return section as SectionID;
 }
@@ -86,11 +85,16 @@ const order: Partial<Record<SectionID, string[]>> = {
   models: ['report.parallel', 'report.retry_interval', 'report.map_template', 'report.reduce_template', 'report.final_template', 'report.html_template'],
   logs: ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'],
   recurring: ['recurring.enabled', 'recurring.scripts_enabled', 'recurring.scan_interval'],
-  folders: ['folders.share', 'folders.inbox', 'folders.scheduled', 'folders.results', 'folders.responses', 'folders.archive', 'folders.logs', 'folders.snapshot', 'folders.run_id_format', 'chains.pattern', 'files.max_mb', 'files.max_count'],
-  history: ['history.keep_days'],
+  folders: ['chains.pattern', 'folders.run_id_format', 'files.max_mb', 'files.max_count'],
   assistant: ['assistant.prompt', 'assistant.template'],
   server: ['server.bind', 'server.port', 'server.username', 'server.password', 'server.base_path']
 };
+
+// The settings that the folder rows and the history block of Folders & history show in their own way.
+const folderRowKeys = new Set(['share', 'inbox', 'scheduled', 'context', 'results', 'responses', 'logs', 'archive', 'snapshot'].map((key) => `folders.${key}`).concat('history.keep_days'));
+export function plainKeysFor(values: SettingsValues, section: SectionID) {
+  return keysFor(values, section).filter((key) => !folderRowKeys.has(key));
+}
 
 export function keysFor(values: SettingsValues, section: SectionID) {
   const result: string[] = [];

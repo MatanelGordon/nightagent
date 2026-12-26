@@ -65,10 +65,12 @@ func checkNightRecords(t *testing.T, records []nightRecord, runs []nightRun) {
 }
 
 // newerThanNight lists events added after the fixture night was recorded,
-// which the night cannot hold: history retention, putting a run back, a start
+// which the night cannot hold: history retention and another history folder, putting a run back, a start
 // without a settings file, a model URL that contains credentials, and errors
 // reported by the web UI.
 var newerThanNight = map[string]bool{
+	"history.copied":         true,
+	"history.copy_failed":    true,
 	"history.removed":        true,
 	"history.remove_failed":  true,
 	"prompt.enqueued":        true,

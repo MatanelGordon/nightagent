@@ -84,6 +84,8 @@ func TestResponsePages(t *testing.T) {
 		report := filepath.Join(e.s.folder("responses"), id, "1a-page.html")
 		before := get("/responses/" + id + "/1a-page.html")
 		write(t, report, "<h1>Report two</h1>")
+		later := time.Now().Add(time.Minute) // Both are the same size, and a fast disk gives them the same time.
+		must(t, os.Chtimes(report, later, later))
 		if after := get("/responses/" + id + "/1a-page.html"); after.Header().Get("Cache-Control") != "no-cache" || after.Header().Get("ETag") == before.Header().Get("ETag") {
 			t.Fatalf("a regenerated report can stay hidden behind a cached copy: %v", after.Header())
 		}

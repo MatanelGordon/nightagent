@@ -109,7 +109,7 @@ describe('HistoryTab', () => {
   it.each([[1, '1 day'], [7, '7 days']])('says how long prompts are kept when there are none: %i', async (keep_days, text) => {
     vi.mocked(fetch).mockResolvedValueOnce(json({ items: [], keep_days }));
     render(HistoryTab);
-    expect(await screen.findByText(`Prompts appear here after a run takes them, for ${text} (Settings › History).`)).toBeVisible();
+    expect(await screen.findByText(`Prompts appear here after a run takes them, for ${text} (Settings › Folders & history).`)).toBeVisible();
   });
 
   it('hands selected kept steps from one run to the scheduler', async () => {
