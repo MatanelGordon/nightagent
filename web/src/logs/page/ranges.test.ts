@@ -54,6 +54,16 @@ describe('Logs range requests', () => {
     expect(replace).toHaveBeenCalled();
   });
 
+  it('leaves the address alone once it belongs to the page that is being fetched', async () => {
+    const { loaded } = frame();
+    await loaded(1);
+    window.location.hash = '#settings';
+    await fireEvent.click(screen.getByRole('button', { name: /Agent/ }));
+    await loaded(2);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(window.location.hash).toBe('#settings');
+  });
+
   it('keeps Custom times as ISO times in the address', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-22T12:00:00Z'));
     const { loaded } = frame();

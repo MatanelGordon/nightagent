@@ -402,8 +402,9 @@
     changeRange({ ...range, from: newest - 3_600_000, to: newest + 3_600_000, preset: 'custom' });
   }
 
+  // This page still stands while the next one is fetched: the address is the next page's by then.
   function replaceLogsAddress(hash: string, keepActive = false) {
-    if (window.location.hash === hash) return;
+    if (window.location.hash === hash || !parseHash(window.location.hash).id.startsWith('logs')) return;
     window.history.replaceState(window.history.state, '', hash);
     const next = parseHash(hash);
     if (keepActive) Object.assign(logRoute, next);
