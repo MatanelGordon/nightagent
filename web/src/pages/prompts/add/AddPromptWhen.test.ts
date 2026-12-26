@@ -324,7 +324,6 @@ describe('An edited kept prompt', () => {
     for (const code of codes) {
       if (code === 'source_gone') {
         await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
-        await user.click(screen.getByRole('button', { name: 'Save as draft' }));
       } else {
         const name = await screen.findByLabelText('Use another name');
         await user.clear(name);

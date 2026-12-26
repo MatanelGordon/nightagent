@@ -83,10 +83,10 @@ async function insideHours(service) {
     // Prompts is the first page, and the old address of Tonight leads to it.
     await page.goto(app);
     await page.locator('[data-route=prompts]').waitFor();
-    await heading(page, 'The chain is empty').waitFor();
+    await heading(page, 'The queue is empty').waitFor();
     await goto('tonight');
     await page.waitForURL(app + '#prompts');
-    await heading(page, 'The chain is empty').waitFor();
+    await heading(page, 'The queue is empty').waitFor();
     assert.equal(await role(page, 'link', 'Tonight').count(), 0, 'Tonight is still in the menu');
 
     // Inside the working hours nothing is to be started by hand.
@@ -94,7 +94,7 @@ async function insideHours(service) {
       .filter({hasText: /^Working hours are open/})
       .waitFor();
     assert.equal(await button(page, 'Run now').count(), 0, 'Run now shows inside working hours');
-    await shots(page, 'chain-empty', () => heading(page, 'The chain is empty').waitFor());
+    await shots(page, 'chain-empty', () => heading(page, 'The queue is empty').waitFor());
 
     // A prompt that is added starts by itself.
     await upload('first.md', '# First\n\n[HOLD:first]\n');

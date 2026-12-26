@@ -83,7 +83,7 @@ describe('PromptsPage', () => {
   it('refreshes the Inbox on other tabs so the Waiting count stays current', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(PromptsPage, { props: { poll: true } });
-    await screen.findByRole('heading', { name: 'The chain' });
+    await screen.findByRole('heading', { name: 'Queue' });
     const reads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/api/queue/waiting'));
     await waitFor(() => expect(reads()).toHaveLength(1));
 
@@ -150,7 +150,7 @@ describe('PromptsPage', () => {
   it('opens on the chain, with counts and route-backed tabs', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
-    expect(await screen.findByRole('heading', { name: 'The chain' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Queue' })).toBeInTheDocument();
     expect(await details('2a follow-up.md')).toBeVisible();
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent?.replace(/\s*\d+$/, '').trim())).toEqual(['Queue', 'Waiting', 'History']);
     expect(screen.getByRole('tab', { name: /Queue\s*3/ })).toHaveAttribute('aria-selected', 'true');
@@ -429,7 +429,7 @@ describe('PromptsPage', () => {
     const callsBeforeRelease = statusCalls;
     releaseStatus(json({ next: '2026-12-25T01:30:00Z', timezone: 'UTC', runs: [] }));
 
-    await screen.findByRole('heading', { name: 'The chain' });
+    await screen.findByRole('heading', { name: 'Queue' });
     expect(callsBeforeRelease).toBe(1);
   });
 
@@ -511,7 +511,7 @@ describe('PromptsPage', () => {
   it('carries a file dropped on the Queue tab into the Add flow', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
-    await screen.findByRole('heading', { name: 'The chain' });
+    await screen.findByRole('heading', { name: 'Queue' });
     await user.upload(screen.getByLabelText('Add a Markdown file to the chain'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
     expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
     await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
@@ -659,7 +659,7 @@ describe('PromptsPage', () => {
     window.addEventListener('click', cancelNavigation, { capture: true });
     await visit('#prompts/waiting', '#prompts');
     render(PromptsPage, { props: { poll: false } });
-    await screen.findByRole('heading', { name: 'The chain' });
+    await screen.findByRole('heading', { name: 'Queue' });
     await user.click(screen.getByRole('tab', { name: /Waiting/ }));
     await tick();
     window.removeEventListener('click', cancelNavigation, { capture: true });

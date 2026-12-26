@@ -430,7 +430,7 @@ async function main() {
     await page.setViewportSize({width: 390, height: 844});
     await page.waitForFunction(() => {
       const button = document.querySelector('button[aria-label^="Copy the answer"]');
-      return button?.closest('td')?.querySelector('a[href^="#step/"]');
+      return button?.closest('li')?.querySelector('a[href^="#step/"]');
     });
     assert.equal(await copyNow.count(), 1, 'a phone has more than one Copy now for a step');
     const box = await copyNow.boundingBox();

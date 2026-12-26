@@ -148,7 +148,7 @@ async function main() {
     }
     // The old address of Tonight leads to Prompts, which opens on the chain.
     await goto('tonight');
-    await heading('The chain is empty').waitFor();
+    await heading('The queue is empty').waitFor();
     assert.equal(new URL(page.url()).hash, '#prompts');
     await page
       .getByText('Add a prompt. In working hours it starts by itself.', {exact: true})

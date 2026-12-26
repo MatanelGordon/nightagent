@@ -20,7 +20,7 @@ const posts = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.metho
 
 // The graph and its list for a phone both name a prompt; a browser shows only one of them.
 const details = () => screen.getAllByRole('button', { name: 'Details 2a follow-up.md' })[0];
-const flow = () => screen.getByRole('list', { name: 'The chain as a vertical flow' });
+const flow = () => screen.getByRole('list', { name: 'Queue as a vertical flow' });
 const told = () => within(flow()).getAllByRole('listitem').map((item) => item.getAttribute('aria-label')).filter(Boolean);
 
 describe('ChainTab', () => {
@@ -46,7 +46,7 @@ describe('ChainTab', () => {
     const onadd = vi.fn();
     render(ChainTab, { props: { queue: empty, next: closed, onadd } });
 
-    expect(screen.getByRole('heading', { name: 'The chain is empty' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'The queue is empty' })).toBeVisible();
     expect(screen.getByText('Add a prompt. In working hours it starts by itself.')).toBeVisible();
     expect(screen.getByText('Working hours open Sun 27 Dec 00:00.')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings');

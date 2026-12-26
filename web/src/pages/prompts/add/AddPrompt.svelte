@@ -423,7 +423,7 @@
     <button type="button" class="btn-quiet" on:click={oncancel}>Close</button>
   </div>
   {#if error}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
-  {#if inboxOffered && timing === 'draft'}<button type="button" class="btn mt-3" disabled={busy} on:click={() => { retryUsesInbox = true; inboxOffered = false; error = ''; }}>Put it in the inbox instead</button>{/if}
+  {#if inboxOffered && timing === 'draft'}<button type="button" class="btn mt-3" disabled={busy} on:click={() => { retryUsesInbox = true; void act(keepDraft); }}>Put it in the inbox instead</button>{/if}
   <fieldset disabled={busy} class="min-w-0">
   {#if historyRenameNeeded && timing === 'draft'}
     <label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={historyRename} on:input={() => error = ''}></label>
@@ -446,7 +446,7 @@
     {sentence} ready={!!origin} {outside} noHours={plan?.code === 'none' && !fault}
     runNowHint={activeRun ? `Starts as soon as run ${activeRun} finishes.` : 'Starts now, as a run of its own.'}
     {draftReason} draftPlace={origin === 'upload' || retryUsesInbox ? 'It is kept in the Inbox.' : rerun ? 'It goes back to where it came from.' : ''}
-    bind:timing addLabel={outside && plan?.code !== 'none' ? 'When working hours open' : 'Add to queue'} {valid}
+    bind:timing addLabel={outside && plan?.code === 'hours' ? 'When working hours open' : 'Add to queue'} {valid}
   />
 
   {#if sources.length}<section class="panel mt-4" aria-labelledby="add-answer"><header class="flex items-center gap-2 border-b border-line px-4 py-3"><span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-[11px]">4</span><h3 id="add-answer" class="text-[13px] font-semibold">Where the answer goes</h3></header><div class="px-4 py-3 text-[12.5px] text-muted">{#each answers as answer}<p>{answer}</p>{/each}</div></section>{/if}

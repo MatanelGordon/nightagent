@@ -330,6 +330,17 @@ async function checkBase(browser, temp, port, basePath) {
         expected,
         `${basePath || '/'} Run page did not open Add`,
       );
+      // No weekday is chosen here, so the service refuses the trial add with 409, and the page says so.
+      await page
+        .getByRole('status', {name: 'When it starts'})
+        .filter({hasText: 'Nothing starts it.'})
+        .waitFor();
+      failures.splice(
+        0,
+        failures.length,
+        ...failures.filter((text) => !/409 response: .*\/api\/queue$|status of 409 /.test(text)),
+      );
+      if (width < 620) await checkWidth(page, `Run again of ${runID} at ${width}px`);
 
       await page.goto(address + `#step/${runID}/1a-shell.md`);
       await page.getByRole('heading', {name: '1a-shell.md', exact: true}).waitFor();
@@ -340,10 +351,28 @@ async function checkBase(browser, temp, port, basePath) {
         `${basePath || '/'} Step page has the wrong Run again target`,
       );
 
+      // The pages that show the run are measured with it, not only empty.
+      if (width < 620) {
+        for (const [hash, route] of [
+          ['#prompts', 'prompts'],
+          [`#report/${runID}/1a-shell.md`, 'report'],
+          [`#night/${runID}`, 'night'],
+          [`#logs/run/${runID}`, 'logs-run'],
+        ]) {
+          await page.goto(address + hash, {waitUntil: 'networkidle'});
+          await page
+            .locator(`[data-route="${route}"]:not([aria-busy="true"])`)
+            .waitFor({state: 'attached'});
+          await checkWidth(page, `${hash} at ${width}px`);
+        }
+      }
+
       await page.goto(address + '#runs');
       const runRow = page
         .getByRole('row')
         .filter({has: page.getByRole('link', {name: runID, exact: true})});
+      await runRow.waitFor();
+      if (width < 620) await checkWidth(page, `Runs with ${runID} at ${width}px`);
       await runRow.getByRole('link', {name: 'Run again', exact: true}).click();
       assert.equal(
         new URL(page.url()).hash,

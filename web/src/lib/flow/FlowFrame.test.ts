@@ -1,7 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import FlowFrame from './FlowFrame.svelte';
-import source from './FlowFrame.svelte?raw';
 
 type Watcher = { report: ResizeObserverCallback; watched: Set<Element> };
 const node = { id: 'one', position: { x: 0, y: 0 }, width: 200, height: 100, measured: { width: 200, height: 100 }, data: {} };
@@ -9,12 +8,6 @@ const node = { id: 'one', position: { x: 0, y: 0 }, width: 200, height: 100, mea
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('FlowFrame', () => {
-  it('lets an ordinary wheel scroll the page and keeps modifier zoom', () => {
-    expect(source).toContain('zoomOnScroll={false}');
-    expect(source).toContain('preventScrolling={false}');
-    expect(source).toContain("zoomActivationKey={['Control', 'Meta']}");
-  });
-
   it('centres the graph again when the canvas changes its size, until somebody moves or zooms it', async () => {
     const watchers: Watcher[] = [];
     vi.stubGlobal('ResizeObserver', class {

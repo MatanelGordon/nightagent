@@ -206,6 +206,16 @@ describe('AddPrompt', () => {
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Save as draft' })).toBeEnabled());
   });
 
+  it('names the queue choice after the hours only when their opening is what starts the prompt', async () => {
+    vi.stubGlobal('fetch', api({ code: 'after', after: ['1a first.md'], at: '2026-12-25T22:30:00Z' }));
+    render(AddPrompt, { props: props({ queue: empty, params: { source: 'inbox', name: 'next.md' } }) });
+
+    await waitFor(() => expect(button('Add prompt')).toBeEnabled());
+    expect(screen.getByRole('radio', { name: 'Run now' })).toBeVisible();
+    expect(screen.getByRole('radio', { name: 'Add to queue' })).toBeChecked();
+    expect(screen.queryByRole('radio', { name: 'When working hours open' })).toBeNull();
+  });
+
   it('asks in the order that decides: what the prompt waits for, then when it runs', async () => {
     render(AddPrompt, { props: props() });
     await screen.findByRole('heading', { name: 'What it waits for' });

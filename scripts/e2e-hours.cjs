@@ -248,7 +248,7 @@ async function exercise(service, size) {
 
     // 5. Prompts ends its line about the working hours with them.
     await goto('prompts');
-    await heading(page, 'The chain is empty').waitFor();
+    await heading(page, 'The queue is empty').waitFor();
     await says(hours(page).locator('[data-week-words]'), words.join(', ') + '.');
     await shot(page, name('prompts'));
 
