@@ -11,13 +11,13 @@ Every YAML key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`. For example,
 
 The Settings page groups related values and shows an "i" when a setting needs an explanation. **Save settings** saves the changes in all sections.
 
-Settings that another tab or program saved in the meantime are kept. If the same setting changed there and here, the page shows both values and asks which one to keep. NightAgent checks the queue when it saves, including when it retries after a conflict. If removing the last weekday would leave prompts without a scheduled run, the current schedule stays in place. Choose **Run now**, **Keep schedule** or **Move to drafts**.
+Settings that another tab or program saved in the meantime are kept. If the same setting changed there and here, the page shows both values and asks which one to keep. NightAgent checks the chain when it saves, including when it retries after a conflict. If removing the last weekday would leave prompts of the chain without working hours, the weekdays stay in place. Choose **Run now**, **Keep the weekdays** or **Move to drafts**.
 
-The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each configured day, `schedule.start` snapshots the inbox and opens the execution window. At `schedule.stop_after`, NightAgent stops starting attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the scheduled window crosses midnight.
+The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each chosen day, working hours begin at `schedule.start` and end at `schedule.stop_after`. After that NightAgent starts no attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the working hours cross midnight. See [When a prompt runs](#when-a-prompt-runs).
 
-On the Settings page, **Schedule** shows **Runs on** as seven weekday buttons, Sunday first, with the quick choices Every day, Sun-Thu, Weekdays and Weekend, and shows **Start**, **Stop after** and the budget **Cutoff** as time inputs, so a phone opens its own time picker (the display follows the device's 12 or 24-hour setting, the saved value is always `HH:MM`). **Stop after** and **Cutoff** may be cleared, which means none is set. After **Stop after** the page shows a **+1** when the stop is on the day after the start, with the length of the window. The values are saved as before: `days` is a list of English weekday names, and `stop_after` is plain `HH:MM`. With no day picked, there is no nightly run.
+On the Settings page, **Working hours** shows **Runs on** as seven weekday buttons, Sunday first, with the quick choices Every day, Sun-Thu, Weekdays and Weekend, and shows **Start**, **Stop after** and the budget **Cutoff** as time inputs, so a phone opens its own time picker (the display follows the device's 12 or 24-hour setting, the saved value is always `HH:MM`). **Stop after** and **Cutoff** may be cleared: without a stop time the working hours last 24 hours, and without a cutoff none is set. After **Stop after** the page shows a **+1** when the stop is on the day after the start, with the length of the working hours. The values are saved as before: `days` is a list of English weekday names, and `stop_after` is plain `HH:MM`. With no day picked, there are no working hours.
 
-Settings › Schedule also has Run now, which starts the saved schedule immediately and uses the next occurrence of each configured cutoff time. Prompts that **Run now** starts by themselves, from Add a prompt, Run again or the Waiting tab, have no stop time and no cutoff. Running processes keep the configuration they started with.
+Settings › Working hours also has **Run now**, which starts every prompt of the chain at once instead of waiting for working hours. Such a run stops at the next `schedule.stop_after` that lies ahead and uses the next occurrence of the cutoff time. A prompt that **Run now instead** or **Run now** starts by itself, from Add a prompt, Run again or the Waiting tab, has no stop time and no cutoff. Running processes keep the configuration they started with.
 
 ## Sources
 
@@ -47,7 +47,7 @@ IDs begin with a lowercase letter, contain only lowercase letters, digits and hy
 | `enabled` | `true` | Whether the source can be listed or scheduled. While it is off, copies of answers to it are held. |
 | `priority` | `50` | Display order, from 0 to 100, highest first. The arrows in Settings write it. Starts follow the order of this list instead. |
 | `schedule_by_name` | `false` | Whether starts collect its prompt names automatically. The default source uses `folders.schedule_by_name`. |
-| `snapshot` | empty | `move`, `keep` or `copy`; empty uses `folders.snapshot`. Read-only sources always keep prompts. |
+| `snapshot` | empty | `move`, `keep` or `copy`; empty uses `folders.snapshot`. Read-only sources always keep prompts. A source that keeps its prompts gives them to the first start of the working hours and to **Run now**, not to every later start of the chain. |
 | `read_only` | `false` | Never change its prompts. Answers are still copied to `outputs` unless that is empty. |
 | `timeout` | `30s` | Limit for one source operation, from 5 seconds to 5 minutes. |
 
@@ -223,50 +223,79 @@ Earlier releases kept these settings under `claude`. `claude.command`, `NIGHTAGE
 
 ## Writing prompts
 
-Markdown files in `folders.inbox` are waiting files. Scheduling a file copies its exact bytes into the durable queue under `results/.queue`; editing or deleting the waiting file afterwards does not change that queued copy. A start takes the whole queue into one run. On **Prompts › Add a prompt**, **From this device** schedules or runs the chosen text without first saving it in the Inbox; **Keep it as a draft** saves it there. **From a share or bucket** searches the waiting files of every added source that is on. The queue API can likewise upload text, schedule a waiting file, schedule a kept history copy, or import the runnable waiting files. [When a prompt runs](#when-a-prompt-runs) explains the choices.
+Markdown files in `folders.inbox` are waiting files. Adding a file to the chain copies its exact bytes under `results/.queue`; editing or deleting the waiting file afterwards does not change that copy. On **Prompts › Add a prompt**, **From this device** adds or runs the chosen text without first saving it in the Inbox; **Keep as a draft** saves it there. **From a share or bucket** searches the waiting files of every added source that is on. The [chain API](API.md#the-chain) can likewise upload text, add a waiting file, add a kept history copy, or import the runnable waiting files. [When a prompt runs](#when-a-prompt-runs) explains when each one starts.
 
 Two settings control the compatibility and join behavior:
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `folders.schedule_by_name` | `true` | At each start, also schedule the inbox files by their names, as releases before the queue did. When false, inbox files only wait until they are scheduled or imported. |
+| `folders.schedule_by_name` | `true` | The first start of the working hours, and every later start of the chain, also takes the inbox files by their names, as the earliest releases did. With `folders.snapshot: keep` or `copy` the files stay in the inbox, so only the first start of the working hours and **Run now** take them: each runs once in the hours. When false, inbox files only wait until they are added to the chain or imported. |
 | `harness.join_note` | `templates/join.txt` | Text put before a join's prompt, with `{count}` and `{answers}`. An empty path adds no join note. |
 
 In `{answers}`, each parent gets a section that names its chain and prompt, in the order of the parents. A missing answer is marked as missing. An answer longer than 16 KiB, or a note that would pass 64 KiB, is cut, and the cut answer links to its saved result.
 
-`folders.schedule_by_name` deliberately defaults to true when an existing configuration lacks it, so an upgrade never silently stops running the inbox. The shipped example configurations set it to false for fresh installs. Turn it off once you schedule waiting files on the Prompts page or through the API. Its control is under Settings › Schedule, and changes apply at the next start without a restart. The environment names are `NIGHTAGENT_FOLDERS_SCHEDULE_BY_NAME` and `NIGHTAGENT_HARNESS_JOIN_NOTE`.
+`folders.schedule_by_name` deliberately defaults to true when an existing configuration lacks it, so an upgrade never silently stops running the inbox. The shipped example configurations set it to false for fresh installs. Turn it off once you add waiting files to the chain on the Prompts page or through the API. Its control is under Settings › Working hours, and changes apply at the next start without a restart. The environment names are `NIGHTAGENT_FOLDERS_SCHEDULE_BY_NAME` and `NIGHTAGENT_HARNESS_JOIN_NOTE`.
 
-When scheduling by name is on, the default name layout is `<step>[chain][-slug].md`. For example, `1a-review.md` and `2a-test.md` run sequentially, while `1b-docs.md` runs in its own chain. Files such as `notes.md` are listed as ignored. A duplicate numeric position in a chain blocks the run. Number exchanges preserve file content, slug, and chain suffix. When scheduling by name is off, any safe name ending in `.md` may wait in the inbox. `folders.snapshot` applies only to sources that schedule by name. Share folders should be on a filesystem that supports advisory locking, atomic rename, hard links (for putting a prompt back), and file synchronization.
+When running by name is on, the default name layout is `<step>[chain][-slug].md`. For example, `1a-review.md` and `2a-test.md` run sequentially, while `1b-docs.md` runs in its own chain. Files such as `notes.md` are listed as ignored. A duplicate numeric position in a chain blocks the run. Number exchanges preserve file content, slug, and chain suffix. When running by name is off, any safe name ending in `.md` may wait in the inbox. `folders.snapshot` applies only to sources that run by name. Share folders should be on a filesystem that supports advisory locking, atomic rename, hard links (for putting a prompt back), and file synchronization.
 
 ### When a prompt runs
 
-A queued prompt runs at the next start: the next nightly one, on a weekday of `schedule.days`, or **Run now** on **Prompts › Queue**, which starts the whole queue. Each queued prompt says when that is.
+Two things decide it: the **working hours** and the **chain**.
 
-**Add a prompt** and **Run again** always ask for one of these:
+The working hours run from `schedule.start` on each day of `schedule.days` until the next `schedule.stop_after`. The stop time may be past midnight, on the following day; left empty, the hours last 24 hours. **Settings › Working hours** edits the three values.
 
-| Choice | Effect |
+| Setting | Example | Effect |
+| --- | --- | --- |
+| `schedule.days` | `[Sunday, Monday]` | The days on which working hours open. `[]` means there are none. |
+| `schedule.start` | `'17:00'` | When they open, in `schedule.timezone`. |
+| `schedule.stop_after` | `'07:30'` | When they close. Nothing new begins after it, and an attempt that is running can finish. |
+
+The chain is every prompt that was added, in order. It never closes: there is no nightly run that collects it. One rule starts it. **When a prompt in the chain can run, it runs:**
+
+- inside the working hours, with no run at work: at once;
+- while a run is at work: when that run ends, if the working hours are still open;
+- outside the working hours: when they open;
+- a prompt that waits for another one of the chain: after it, in the same run;
+- a prompt that waits for a step of a run: in the next run after that step is done.
+
+Each start takes everything in the chain that can run at that moment into one run, so two prompts that were added before the hours opened run side by side, and a prompt added during a run gets the next run.
+
+**What it waits for.** In **Add a prompt** nothing has to be picked: a prompt without a pick waits for nothing and runs on its own, as soon as it can. Picking a last step makes it wait for that one, and picking it again takes that back. There is no **New chain** switch any more.
+
+**Wait for a step that already runs.** **What it waits for** also shows the last step of each line of every unfinished run, with where it stands, such as **Running since 00:14**. Pick one or several, also together with prompts of the chain. The new prompt starts by itself when they are done, and carries on the `{branch}` of the first step it waits for. When such a step fails, is canceled or is skipped, the prompt stays in the chain and says so, for example **2b-tests failed**. Open it for two ways on: **Retry 2b-tests** runs the step again in its run, and the prompt starts when it is done; **Run anyway** drops the link, so the prompt starts without that answer. **Retry** is offered only while the step can be retried: not while another run is at work, and not once the copy of its prompt is gone. What waits for that prompt waits with it, and everything else goes on.
+
+**When the hours close during a run**, a step that is running can finish. A run that the chain starts stops when the working hours close, and never while they never close. **Run now** outside the hours stops at the next `schedule.stop_after` that lies ahead. The steps that made no attempt go back to the front of the chain, in their order and with their links, and start by themselves when the hours open again. In the run such a step says **Went on in the chain**: it is no failure, it is not under **Needs attention**, and it cannot be retried there, so nothing runs twice. This holds for runs that the chain or **Run now** started. A recurring run keeps its own rule: there such steps end as **Not started**, with **Retry**. A step that a person stopped stays stopped.
+
+**A paused run waits for you.** While a run that the chain or **Run now** started is paused, closing time does nothing to its steps that have not started: the run stays paused and unfinished, and the chain stays behind it, as during the day. The chain says so at the run: "Paused. Nothing starts until you resume it." **Resume** applies the rule of that moment: inside the hours of the run it goes on, and after them its steps that made no attempt go back to the front of the chain. A start that fails is tried again after five minutes, or earlier when the chain or the settings change. Working hours that open with only prompts that cannot run are not tried again by the clock: they start when the chain, the settings or the step they wait for changes. A prompt that cannot run, for example because of a mistake in its front matter, stays in the chain with those that wait for it and says why; the others start without it.
+
+**Prompts** opens on the chain: what finished last, the run at work with its progress, Pause, Resume and Stop, what is next, what is ahead, and the next run of each recurring prompt that is switched on. Each prompt says in words where it stands, such as **Next**, **After A1 plan.md** or **Sat 26 Dec 17:00**.
+
+**Add a prompt** and **Run again** say in one sentence when the prompt starts, for example "Starts right away.", "Starts after run 2026-12-26_1700." or "Starts Sat 26 Dec 17:00, when working hours begin." **Add prompt** puts it in the chain. Two other things are possible:
+
+| Button | Effect |
 | --- | --- |
-| **Run now** | Starts only this prompt, in a run of its own. The queue stays as it is. While another run is unfinished, this one waits and starts by itself when that run ends. |
-| **Add to the next scheduled run** | Puts the prompt in the queue. This needs a next nightly start. |
-| **Keep it as a draft** | Keeps the prompt as a waiting file. |
+| **Run now instead** | Starts only this prompt, in a run of its own, and leaves the chain as it is. It is offered where the prompt would not start by itself right away. While another run is unfinished, this one waits and starts when that run ends. |
+| **Keep as a draft** | Keeps the prompt as a waiting file. |
 
-A draft is a waiting file that no start takes. It is never in the queue, and nothing runs it until you press **Run now** or **Schedule…** beside it on **Prompts › Waiting**. Where files run by their names, a draft gets a name that does not fit: `1a-plan.md` becomes `plan.md`. A file whose name fits can run by name. If a start would skip it for now, **Waiting** says so. It is still eligible once the problem clears.
+**Run now** on **Prompts** and under **Settings › Working hours** starts the whole chain outside the working hours. Inside them there is nothing to start by hand.
 
-**Schedule** and **Schedule all by name** check the next start before sending prompts. If the check fails, try again. Without a weekday in `schedule.days` there is no nightly start. Choose **Run now** or **Keep it as a draft** where available. If NightAgent could not save its state, restart it before starting a run. The Logs page has the details.
+A draft is a waiting file that no start takes. It is never in the chain, and nothing runs it until you press **Run now** or **Add to the chain…** beside it on **Prompts › Waiting**. Where files run by their names, a draft gets a name that does not fit: `1a-plan.md` becomes `plan.md`. A file whose name fits can run by name. If a start would skip it for now, **Waiting** says so. It is still eligible once the problem clears.
 
-If the queue still holds prompts that nothing will run, for example after a change in the settings file, **Prompts** says so on every tab, with the reason and three ways out: **Run now**, **Open schedule** and **Move to drafts**. Moving several prompts loses the order between them.
+Without a weekday in `schedule.days` there are no working hours, and nothing starts a prompt of the chain by itself. **Add prompt** and **Add all by name** then refuse and say so: choose **Run now instead** or **Keep as a draft**, or choose a weekday. If NightAgent could not save its state, restart it before starting a run. The Logs page has the details.
 
-**Move to drafts** leaves unchanged originals in their sources under their existing names. For example, if the source schedules by name, `1a-plan.md` can still run at the next start. NightAgent saves other queued copies as drafts in the Inbox.
+If the chain still holds prompts that nothing will run, for example after a change in the settings file, **Prompts** says so on every tab, with the reason and three ways out: **Run now**, **Open settings** and **Move to drafts**. Moving several prompts loses the order between them.
 
-A nightly start can also be missed, for example because NightAgent was not running. **Prompts** then says which one and why, and the queue waits for the next start.
+**Move to drafts** leaves unchanged originals in their sources under their existing names. For example, if the source runs by name, `1a-plan.md` can still run at the next start. NightAgent saves the other copies of the chain as drafts in the Inbox.
+
+Working hours can also pass while NightAgent is not running. **Prompts** then says which ones, and the chain goes on in the next working hours. After a restart inside working hours nothing is missed: the chain just goes on.
 
 ### Prompt files
 
-A prompt owns the folder `<stem>.files` beside it. For example, `report.md` owns `report.files/`; no other neighboring folder is taken or removed. Scheduling copies the folder with the prompt, a run keeps it under `archive/<run>/.files/<step>/`, and Put back restores the folder before making the waiting prompt visible. Queue entries, run steps and history details include a `files` manifest with its file count, byte count and content digest.
+A prompt owns the folder `<stem>.files` beside it. For example, `report.md` owns `report.files/`; no other neighboring folder is taken or removed. Adding the prompt to the chain copies the folder with it, a run keeps it under `archive/<run>/.files/<step>/`, and Put back restores the folder before making the waiting prompt visible. Entries of the chain, run steps and history details include a `files` manifest with its file count, byte count and content digest.
 
 NightAgent copies regular files, including dot files. Names must be valid UTF-8 without a backslash or NUL. Relative paths can have up to 16 levels and 1024 bytes. A symbolic link anywhere, a FIFO, socket, device or invalid name causes NightAgent to refuse the whole folder. The prompt stays waiting and the log records `prompt.files_refused`. An empty folder counts as no files.
 
-A by-name start copies the files while holding the engine lock. Large folders can delay other requests up to the time it takes to copy the allowed files. Scheduling through the queue copies outside the lock. With `folders.snapshot: move`, the start removes the waiting prompt and its folder together after saving the run. If either changed, both stay and the log records `prompt.kept`. History removes the archived files with the prompt after `history.keep_days`.
+A by-name start copies the files while holding the engine lock. Large folders can delay other requests up to the time it takes to copy the allowed files. Adding to the chain copies outside the lock. With `folders.snapshot: move`, the start removes the waiting prompt and its folder together after saving the run. If either changed, both stay and the log records `prompt.kept`. History removes the archived files with the prompt after `history.keep_days`.
 
 | Setting | Default | Allowed | Effect |
 | --- | --- | --- | --- |
@@ -281,7 +310,7 @@ The environment overrides are `NIGHTAGENT_FILES_MAX_MB`, `NIGHTAGENT_FILES_MAX_C
 
 ### Context folder
 
-`folders.context` accepts an absolute path or a path relative to the share. It defaults to `context` inside the share. NightAgent creates it when possible and reads it live for every attempt. It never copies shared context into a queue entry or run. The prompt file count and size limits do not apply to shared context. An empty folder, or one containing only dot names, is not exposed to a step. Set the path to an empty string to disable it.
+`folders.context` accepts an absolute path or a path relative to the share. It defaults to `context` inside the share. NightAgent creates it when possible and reads it live for every attempt. It never copies shared context into an entry of the chain or a run. The prompt file count and size limits do not apply to shared context. An empty folder, or one containing only dot names, is not exposed to a step. Set the path to an empty string to disable it.
 
 Context can contain secrets that every prompt can read. Add content only when every unattended prompt should receive it. An explicitly configured context folder must not overlap the inbox, scheduled, archive, results or responses folders, also once symbolic links in their paths are followed: a context path whose parent links into the archive is refused like the archive itself. `NIGHTAGENT_FOLDERS_CONTEXT` overrides the setting. If the default overlaps an older layout, or the folder is unavailable, NightAgent logs `prompt.context_unavailable` and continues without it. A settings save retries creation. Schedule again uses the current contents.
 
@@ -304,7 +333,7 @@ A front matter `repo` from an earlier release still loads. NightAgent ignores it
 
 NightAgent works for a whole machine, not for one Git repository. It never runs Git: it does not create worktrees, check out or push a branch, or read commits. What the harness does with Git is up to the harness and the prompt.
 
-A queued step waits only for the steps named in its `after`. A new chain has no parent; a normal next step has one; a join has two or more. The queue accepts only current last steps as parents, so one step cannot lead to two successors and removing a step can splice the path safely. A join starts only after every parent finishes, runs once in a fresh harness session with their answers in its join note, holds one parallel slot, and continues in one parent chain. A retry resumes the join's own session, which already has the note; when the harness has lost that session, the new one gets the note again. If a parent fails, is canceled, or is skipped, the join and its descendants are skipped. Runs made before this feature and recurring one-prompt runs have no `after`; they retain the old previous-step-per-chain rule.
+A prompt of the chain waits only for the steps named in its `after`. A new line has no parent; a normal next step has one; a join has two or more. The chain accepts only current last steps as parents, so one step cannot lead to two successors and removing a step can splice the path safely. A join starts only after every parent finishes, runs once in a fresh harness session with their answers in its join note, holds one parallel slot, and continues in one parent chain. A retry resumes the join's own session, which already has the note; when the harness has lost that session, the new one gets the note again. If a parent fails, is canceled, or is skipped, the join and its descendants are skipped. Runs made before this feature and recurring one-prompt runs have no `after`; they retain the old previous-step-per-chain rule.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
@@ -312,7 +341,7 @@ A queued step waits only for the steps named in its `after`. A new chain has no 
 | `chains.pattern` | `^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$` | Reads the step number, the chain letter and the slug from a file name. It needs three capture groups. |
 | `chains.branch_pattern` | `night/{date}/chain-{chain}` | The name that `{branch}` becomes. `{date}` and `{run_id}` are the run ID and `{chain}` is the chain. Called "Branch name" in Settings. |
 
-`{branch}` is filled in the prompt, in the night note and in the continue prompt of every step, with the `chains.branch_pattern` of its chain, for example `night/2026-12-22_1700/chain-a`. A text outside a run, such as the harness test, keeps `{branch}` as it is. The default night note asks the agent to use that branch if it commits, and not to push it.
+`{branch}` is filled in the prompt, in the night note and in the continue prompt of every step, with the `chains.branch_pattern` of its chain, for example `night/2026-12-22_1700/chain-a`. A chain that grows over several runs keeps that name: a prompt that waits for a step of an earlier run, one that stayed in the chain behind a prompt of its chain that a run took, and a step that went back to the chain when the hours closed all get the `{branch}` of the run and chain where their line began. A prompt that waits for steps of two lines goes on in the first, as a join inside a run goes on in one parent chain. A prompt that waits for nothing starts a new name with its own run. Nothing else passes from one step of a chain to the next, inside a run or over several: the working folder, the prompt files, the session and the `NIGHTAGENT_*` variables belong to each step alone, and a join reads its parents' answers from the results of their own runs. A text outside a run, such as the harness test, keeps `{branch}` as it is. The default night note asks the agent to use that branch if it commits, and not to push it.
 
 These settings were removed: `chains.repo`, `chains.base_branch`, `chains.git_command`, `chains.never_push`, `chains.cleanup_days` and `folders.worktrees`. A configuration file, an environment variable such as `NIGHTAGENT_CHAINS_REPO`, or a prompt that still sets one loads and logs `settings.key_removed` as a warning that names it. Saving from Settings drops the keys from the file.
 ## Recurring prompts
@@ -367,7 +396,7 @@ The command edits the folders directly, so it needs no password and also works w
 
 ### When runs start
 
-- One run works at a time. A schedule that is due during another run waits. If several are waiting, the one that has waited longest goes first. The nightly inbox snapshot is still taken on time during a recurring run. It starts as soon as that run ends, before any other recurring prompt.
+- One run works at a time. A schedule that is due during another run waits. If several are waiting, the one that has waited longest goes first; the chain counts as one of them, from the moment its oldest prompt could have started. A recurring prompt runs at its own time, also outside the working hours.
 - A schedule never overlaps or queues behind itself. If its own run is still unfinished when its next date arrives, that date is skipped. A run that is paused, retrying or waiting for budget is unfinished too.
 - Other missed dates are combined. After downtime, or after waiting for other runs, a schedule runs once and then continues from its next future date.
 - A run keeps a private copy of the prompt. Later edits apply to the next run. Editing only the prompt or the name keeps a waiting date. Editing the timetable replaces it.

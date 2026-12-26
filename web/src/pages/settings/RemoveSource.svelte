@@ -53,12 +53,12 @@
     busy = true; error = '';
     try {
       const result = await removeSource(source.id, list.etag, names.length ? { queued: choice, queue_revision: revision } : undefined);
-      const rest = !names.length ? '' : choice === 'drop' ? ` ${plural(names.length, 'prompt')} left the queue.` : ` ${plural(names.length, 'queued prompt')} will still run.`;
+      const rest = !names.length ? '' : choice === 'drop' ? ` ${plural(names.length, 'prompt')} left the chain.` : ` ${plural(names.length, 'prompt')} of the chain will still run.`;
       onremoved(source.id, result, `${source.name} was removed.${rest}`, names.length > 0);
     } catch (reason) {
       const code = reason instanceof SourceClientError ? reason.code : '';
       if (code === 'queued_prompts' || code === 'queue_changed') {
-        error = 'The queue changed, so nothing was removed yet. Look again, then confirm.';
+        error = 'The chain changed, so nothing was removed yet. Look again, then confirm.';
         await readQueue();
       } else if (code === 'revision_changed' || code === 'not_found') await reread();
       else error = `Not removed: ${problemText(reason)}.`;
@@ -73,14 +73,14 @@
 
 <Dialog title={`Remove ${source.name}?`} onclose={close}>
   <p class="mt-2 text-muted">NightAgent forgets this source and its keys. Nothing in {place} is deleted: waiting files and earlier answers stay there.</p>
-  {#if reading}<p class="mt-3 text-muted" role="status">Reading the queue…</p>
-  {:else if queueError}<div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 p-3" role="alert"><p class="text-bad">The queue could not be read: {queueError}.</p><p class="mt-1 text-muted">Prompts may still be queued from this source, so it cannot be removed yet.</p><button type="button" class="btn mt-3" on:click={readQueue}>Read the queue again</button></div>
+  {#if reading}<p class="mt-3 text-muted" role="status">Reading the chain…</p>
+  {:else if queueError}<div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 p-3" role="alert"><p class="text-bad">The chain could not be read: {queueError}.</p><p class="mt-1 text-muted">Prompts of this source may still be in the chain, so it cannot be removed yet.</p><button type="button" class="btn mt-3" on:click={readQueue}>Read the chain again</button></div>
   {:else if queue?.names.length}
-    <p class="mt-4 font-semibold">{plural(queue.names.length, 'prompt')} in the queue came from it</p>
+    <p class="mt-4 font-semibold">{plural(queue.names.length, 'prompt')} in the chain came from it</p>
     <QueuedNames names={queue.names} />
     <fieldset class="mt-3 space-y-3" disabled={busy}><legend class="sr-only">What happens to them</legend>
-      <label class="flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="queued-source-prompts" value="keep" bind:group={choice}><span><b class="font-medium">Let them run</b><span class="block text-[12px] text-muted">The queue has its own copies. The answers stay in NightAgent and are not copied back.</span></span></label>
-      <label class="flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="queued-source-prompts" value="drop" bind:group={choice}><span><b class="font-medium">Take them out of the queue</b><span class="block text-[12px] text-muted">Files that still wait in {place} stay there.</span></span></label>
+      <label class="flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="queued-source-prompts" value="keep" bind:group={choice}><span><b class="font-medium">Let them run</b><span class="block text-[12px] text-muted">The chain has its own copies. The answers stay in NightAgent and are not copied back.</span></span></label>
+      <label class="flex items-start gap-2"><input class="mt-1 flex-none" type="radio" name="queued-source-prompts" value="drop" bind:group={choice}><span><b class="font-medium">Take them out of the chain</b><span class="block text-[12px] text-muted">Files that still wait in {place} stay there.</span></span></label>
     </fieldset>
   {/if}
   {#if copies}<p class="mt-3 text-warn">{plural(copies, 'answer')} not copied back yet will not be copied. You can still read {copies === 1 ? 'it' : 'them'} in NightAgent.</p>{/if}

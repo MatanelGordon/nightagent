@@ -176,7 +176,7 @@ func (e *engine) filesReadRoot(ref filesAPIRef) (*filesDir, *settings, error) {
 			if e.queueFault != nil {
 				err = queueUnavailableError(e.queueFault)
 			} else if _, ok := queueFind(e.queue, ref.name); !ok {
-				err = filesNotFound("This queue entry does not exist.")
+				err = filesNotFound("This prompt is not in the chain.")
 			} else {
 				s = e.s
 			}

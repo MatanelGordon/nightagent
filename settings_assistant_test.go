@@ -252,9 +252,9 @@ func TestSettingsAssistSendsTheInstructionsTheSchemaAndNoSecret(t *testing.T) {
 func TestSettingsAssistSendsTheDescriptionsOfTheForm(t *testing.T) {
 	stand := assistAnswers(t, `{"changes":[],"note":""}`)
 	e := assistEngine(t, stand.server.URL, nil)
-	assistCall(t, e, map[string]any{"request": "x", "section": "models", "describe": map[string]string{"schedule.start": "Start. When the nightly run starts.", "report.token": "leak"}})
+	assistCall(t, e, map[string]any{"request": "x", "section": "models", "describe": map[string]string{"schedule.start": "Start. When working hours begin.", "report.token": "leak"}})
 	content := stand.calls()[0].Body["messages"].([]any)[1].(map[string]any)["content"].(string)
-	if !strings.Contains(content, `"focus":"models"`) || !strings.Contains(content, "When the nightly run starts.") || strings.Contains(content, "leak") {
+	if !strings.Contains(content, `"focus":"models"`) || !strings.Contains(content, "When working hours begin.") || strings.Contains(content, "leak") {
 		t.Errorf("descriptions: %s", content)
 	}
 }

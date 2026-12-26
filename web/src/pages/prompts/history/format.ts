@@ -26,6 +26,6 @@ export function origin(entry: HistoryEntry) {
   if (entry.trigger === 'manual' || entry.trigger === 'immediate') return 'Run now';
   if (entry.trigger === 'recurring') return 'Recurring prompt';
   if (entry.trigger === 'rerun') return 'Run again';
-  return 'Nightly';
+  return 'Chain';
 }
 

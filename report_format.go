@@ -61,6 +61,8 @@ func statusHeadline(status string) string {
 		return "Waiting for budget"
 	case "not_started":
 		return "Not started"
+	case "moved":
+		return "Went on in the chain"
 	}
 	label := statusLabel(status)
 	if label == "" {

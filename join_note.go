@@ -24,7 +24,10 @@ type joinAnswer struct {
 	truncated bool
 }
 
-func joinNote(s *settings, runID string, parents []string, lanes map[string]string) (string, error) {
+// joinNote is the note for a step that waits for several steps: their
+// answers, each from the results of its own run. lanes has the line of each
+// parent by its name.
+func joinNote(s *settings, parents []stepRef, lanes map[string]string) (string, error) {
 	name := s.str("harness", "join_note")
 	if name == "" {
 		return "", nil
@@ -45,8 +48,9 @@ func joinNote(s *settings, runID string, parents []string, lanes map[string]stri
 	}
 
 	answers := make([]joinAnswer, 0, len(parents))
-	for _, parent := range parents {
-		path := filepath.Join(s.folder("results"), runID, outputName(parent, ".md"))
+	for _, ref := range parents {
+		parent := ref.Step
+		path := filepath.Join(s.folder("results"), ref.Run, outputName(parent, ".md"))
 		absolute, err := filepath.Abs(path)
 		if err != nil {
 			return "", err

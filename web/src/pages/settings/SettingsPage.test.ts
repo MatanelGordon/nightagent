@@ -64,14 +64,14 @@ describe('SettingsPage', () => {
     reject(new Error('offline'));
     expect(await screen.findByRole('alert')).toHaveTextContent('offline');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('heading', { name: 'Schedule' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Working hours' })).toBeVisible();
   });
 
   it('lists every approved section, including History and Sources slots, with no Git section', async () => {
     render(SettingsPage);
-    expect(await screen.findByRole('heading', { name: 'Schedule' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Working hours' })).toBeVisible();
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-    for (const section of ['Schedule', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources', 'Settings assistant']) {
+    for (const section of ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources', 'Settings assistant']) {
       expect(nav).toHaveTextContent(section);
     }
     expect(nav).not.toHaveTextContent('Git');
@@ -194,7 +194,7 @@ describe('SettingsPage', () => {
     window.location.hash = '#settings';
     render(SettingsPage);
     setTime(await screen.findByLabelText('Start'), '22:45');
-    for (const [hash, tab] of [['#settings/sources', 'Sources'], ['#settings', 'Schedule']]) {
+    for (const [hash, tab] of [['#settings/sources', 'Sources'], ['#settings', 'Working hours']]) {
       const link = document.createElement('a');
       link.href = hash;
       document.body.append(link);
@@ -210,7 +210,7 @@ describe('SettingsPage', () => {
     const user = userEvent.setup();
     window.location.hash = '#settings/sources';
     render(SettingsPage);
-    await user.click(await screen.findByRole('tab', { name: 'Schedule' }));
+    await user.click(await screen.findByRole('tab', { name: 'Working hours' }));
     setTime(screen.getByLabelText('Start'), '22:45');
     const link = document.createElement('a');
     link.href = '#runs';
@@ -348,7 +348,7 @@ describe('SettingsPage', () => {
     await setTime(await screen.findByLabelText('Start'), '20:00');
     await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(get(notices)[0]).toMatchObject({ tone: 'error', text: 'The settings were not saved. Try again.', detail: 'The settings file is not writable.' }));
-    expect(screen.getByRole('heading', { name: 'Schedule' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Working hours' })).toBeVisible();
   });
 
   it('keeps a refused settings save as a notice after leaving the page', async () => {
@@ -426,7 +426,7 @@ describe('SettingsPage', () => {
     expect(problem).not.toBeInTheDocument();
   });
 
-  it('opens Schedule when an error names folders.schedule_by_name', async () => {
+  it('opens Working hours when an error names folders.schedule_by_name', async () => {
     const user = userEvent.setup();
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input).includes('/api/status')) return new Response(JSON.stringify({ start: { ok: true } }), { headers: { 'Content-Type': 'application/json' } });
@@ -438,8 +438,8 @@ describe('SettingsPage', () => {
     await user.type(screen.getByRole('textbox', { name: 'Inbox' }), '-new');
     await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Schedule' })).toHaveAttribute('aria-selected', 'true'));
-    expect(screen.getByRole('switch', { name: 'Schedule new inbox files by their names' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Working hours' })).toHaveAttribute('aria-selected', 'true'));
+    expect(screen.getByRole('switch', { name: 'Run new inbox files by their names' })).toHaveFocus();
   });
 
   it('shows info buttons only for useful help and closes one on Escape', async () => {
@@ -467,16 +467,16 @@ describe('SettingsPage', () => {
     expect(help.closest('[data-setting-help]')).toHaveClass('[&_button]:size-11', 'tab:[&_button]:size-8');
   });
 
-  it('keeps scheduling by name and Run now together in Schedule', async () => {
+  it('keeps scheduling by name and Run now together in Working hours', async () => {
     const user = userEvent.setup();
     render(SettingsPage);
-    expect(await screen.findByRole('heading', { name: 'Schedule' })).toBeVisible();
-    const toggle = screen.getByRole('switch', { name: 'Schedule new inbox files by their names' });
+    expect(await screen.findByRole('heading', { name: 'Working hours' })).toBeVisible();
+    const toggle = screen.getByRole('switch', { name: 'Run new inbox files by their names' });
     expect(screen.getByRole('button', { name: 'Run now' })).toBeEnabled();
-    expect(screen.getByText('Starts every scheduled prompt now instead of waiting for the next nightly run. Unsaved changes here don’t apply.')).toBeVisible();
+    expect(screen.getByText('Starts every prompt of the chain now instead of waiting for working hours. Unsaved changes here don’t apply.')).toBeVisible();
     expect(toggle).toHaveAttribute('aria-checked', 'true');
-    await user.click(screen.getByRole('button', { name: 'About Schedule new inbox files by their names' }));
-    expect(screen.getByRole('dialog', { name: 'Schedule new inbox files by their names' })).toHaveTextContent("On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you schedule them on the Prompts page or through the API.");
+    await user.click(screen.getByRole('button', { name: 'About Run new inbox files by their names' }));
+    expect(screen.getByRole('dialog', { name: 'Run new inbox files by their names' })).toHaveTextContent("On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you add them to the chain on the Prompts page or through the API.");
     await user.click(toggle);
     await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
@@ -491,7 +491,7 @@ describe('SettingsPage', () => {
       method: 'PUT', body: JSON.stringify({ folders: { schedule_by_name: true } })
     }));
     await user.click(screen.getByRole('tab', { name: 'Folders' }));
-    expect(screen.queryByRole('switch', { name: 'Schedule new inbox files by their names' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Run new inbox files by their names' })).toBeNull();
   });
 
   it('reads whether Run now is available after saving by-name scheduling', async () => {
@@ -506,7 +506,7 @@ describe('SettingsPage', () => {
       }), { headers: { 'Content-Type': 'application/json' } }));
     });
     render(SettingsPage);
-    const toggle = await screen.findByRole('switch', { name: 'Schedule new inbox files by their names' });
+    const toggle = await screen.findByRole('switch', { name: 'Run new inbox files by their names' });
     await user.click(toggle);
     await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
 
@@ -515,7 +515,7 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('link', { name: 'Add a prompt' })).toBeVisible();
   });
 
-  it('refreshes Run now only while Schedule is shown and stops after leaving', async () => {
+  it('refreshes Run now only while Working hours is shown and stops after leaving', async () => {
     const normal = vi.mocked(fetch).getMockImplementation()!;
     let statusReads = 0;
     vi.mocked(fetch).mockImplementation((input, init) => {
@@ -533,7 +533,7 @@ describe('SettingsPage', () => {
     });
     const clear = vi.spyOn(window, 'clearInterval');
     const page = render(SettingsPage);
-    await screen.findByRole('heading', { name: 'Schedule' });
+    await screen.findByRole('heading', { name: 'Working hours' });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled());
     expect(statusReads).toBe(1);
 
@@ -545,7 +545,7 @@ describe('SettingsPage', () => {
     await Promise.resolve();
     expect(statusReads).toBe(2);
 
-    await fireEvent.click(screen.getByRole('tab', { name: 'Schedule' }));
+    await fireEvent.click(screen.getByRole('tab', { name: 'Working hours' }));
     await waitFor(() => expect(statusReads).toBe(3));
     page.unmount();
     pollers[0]();
@@ -555,7 +555,7 @@ describe('SettingsPage', () => {
     expect(clear).toHaveBeenCalledWith(1);
   });
 
-  it('ignores a Schedule status answer overtaken after returning to the section', async () => {
+  it('ignores a Working hours status answer overtaken after returning to the section', async () => {
     const normal = vi.mocked(fetch).getMockImplementation()!;
     let statusReads = 0;
     let finishOld!: (response: Response) => void;
@@ -573,13 +573,13 @@ describe('SettingsPage', () => {
       return pollers.length as never;
     });
     const page = render(SettingsPage);
-    await screen.findByRole('heading', { name: 'Schedule' });
+    await screen.findByRole('heading', { name: 'Working hours' });
     expect(statusReads).toBe(1);
     pollers[0]();
     await waitFor(() => expect(statusReads).toBe(2));
 
     await fireEvent.click(screen.getByRole('tab', { name: 'Harness' }));
-    await fireEvent.click(screen.getByRole('tab', { name: 'Schedule' }));
+    await fireEvent.click(screen.getByRole('tab', { name: 'Working hours' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled());
     expect(statusReads).toBe(3);
     finishOld(new Response(JSON.stringify({ start: { ok: true } }), { headers: { 'Content-Type': 'application/json' } }));
@@ -614,7 +614,7 @@ describe('SettingsPage', () => {
     expect(await screen.findByRole('button', { name: 'Run now' })).toBeEnabled();
   });
 
-  it('disables Run now with its reason when nothing is scheduled', async () => {
+  it('disables Run now with its reason when the chain is empty', async () => {
     const normal = vi.mocked(fetch).getMockImplementation()!;
     vi.mocked(fetch).mockImplementation((input, init) => String(input).includes('/api/status')
       ? Promise.resolve(new Response(JSON.stringify({ start: { ok: false, code: 'nothing_scheduled' } }), { headers: { 'Content-Type': 'application/json' } }))
@@ -622,10 +622,10 @@ describe('SettingsPage', () => {
     render(SettingsPage);
 
     expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
-    expect(screen.getByRole('link', { name: 'Add a prompt' }).closest('p')).toHaveTextContent('Nothing is queued · Add a prompt');
+    expect(screen.getByRole('link', { name: 'Add a prompt' }).closest('p')).toHaveTextContent('The chain is empty · Add a prompt');
   });
 
-  describe('Schedule controls', () => {
+  describe('Working hours controls', () => {
     const save = (user: ReturnType<typeof userEvent.setup>) => user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
 
     it('shows Runs on as weekday chips instead of a JSON text box, with the saved day pressed', async () => {
@@ -662,8 +662,8 @@ describe('SettingsPage', () => {
       const user = userEvent.setup();
       render(SettingsPage);
       await user.click(await screen.findByRole('button', { name: 'Monday' }));
-      expect(screen.getByText('Never: no nightly run')).toBeVisible();
-      expect(screen.getByText(/No nightly run will start/)).toBeVisible();
+      expect(screen.getByText('Never: no working hours')).toBeVisible();
+      expect(screen.getByText(/Without a weekday there are no working hours/)).toBeVisible();
       await save(user);
       expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
         method: 'PUT', body: JSON.stringify({ schedule: { days: [] } })
@@ -701,10 +701,10 @@ describe('SettingsPage', () => {
       expect(stop).toHaveAttribute('type', 'time');
       expect(stop).toHaveValue('06:00');
       expect(document.querySelector('[data-next-day]')).toHaveTextContent('+1');
-      expect(note()).toHaveTextContent('Stops the next day at 06:00 · Runs 7h 30m');
+      expect(note()).toHaveTextContent('Stops the next day at 06:00 · Working hours last 7h 30m');
       setTime(stop, '23:30');
       expect(document.querySelector('[data-next-day]')).toBeNull();
-      expect(note()).toHaveTextContent('Stops the same day at 23:30 · Runs 1h');
+      expect(note()).toHaveTextContent('Stops the same day at 23:30 · Working hours last 1h');
       setTime(screen.getByLabelText('Start'), '23:45');
       expect(document.querySelector('[data-next-day]')).toHaveTextContent('+1');
       setTime(screen.getByLabelText('Start'), '23:30');
@@ -807,7 +807,7 @@ describe('SettingsPage', () => {
     it('sits above every section and reads the assistant state when it is opened', async () => {
       const user = userEvent.setup();
       render(SettingsPage);
-      await screen.findByRole('heading', { name: 'Schedule' });
+      await screen.findByRole('heading', { name: 'Working hours' });
       expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/api/settings/assist'))).toBe(false);
       await user.click(screen.getByText('Settings assistant', { selector: 'summary span span' }));
       expect(await screen.findByText(/It asks qwen3 at models.internal/)).toBeVisible();
@@ -821,13 +821,13 @@ describe('SettingsPage', () => {
       await ask(user);
       await user.click(await screen.findByRole('checkbox', { name: 'Apply Max retries' }));
       await user.click(screen.getByRole('button', { name: 'Apply to form (2)' }));
-      expect(await screen.findByText(/2 changes are in the form: Schedule \(2\)/)).toBeVisible();
+      expect(await screen.findByText(/2 changes are in the form: Working hours \(2\)/)).toBeVisible();
       const bar = screen.getByRole('region', { name: 'Unsaved changes' });
       expect(bar).toHaveTextContent('2 changes');
       expect(screen.getByLabelText('Start')).toHaveValue('22:00');
       expect(screen.getByRole('button', { name: 'Friday' })).toHaveAttribute('aria-pressed', 'true');
       expect(screen.getByRole('button', { name: 'Sunday' })).toHaveAttribute('aria-pressed', 'false');
-      expect(screen.getByRole('tab', { name: 'Schedule' })).toHaveTextContent('Schedule');
+      expect(screen.getByRole('tab', { name: 'Working hours' })).toHaveTextContent('Working hours');
       expect(puts()).toHaveLength(0);
       await user.click(screen.getByRole('tab', { name: 'Budget & retries' }));
       expect(screen.getByRole('spinbutton', { name: 'Max retries' })).toHaveValue(3);

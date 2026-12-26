@@ -19,7 +19,7 @@ describe('RunNow', () => {
 
     expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
     const link = screen.getByRole('link', { name: 'Add a prompt' });
-    expect(link.closest('p')).toHaveTextContent('Nothing is queued · Add a prompt');
+    expect(link.closest('p')).toHaveTextContent('The chain is empty · Add a prompt');
     expect(link).toHaveAttribute('href', '#prompts/add');
   });
 
@@ -51,7 +51,7 @@ describe('RunNow', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Run now' }));
 
     await waitFor(() => expect(get(notices).find(({ key }) => key === 'start-run')).toMatchObject({
-      tone: 'error', text: 'Nothing is queued. Add a prompt first.'
+      tone: 'error', text: 'The chain is empty. Add a prompt first.'
     }));
     expect(get(notices)[0].text).not.toContain('private server detail');
   });

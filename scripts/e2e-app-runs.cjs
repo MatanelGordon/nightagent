@@ -2,17 +2,7 @@
 
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
-const {
-  access,
-  appendFile,
-  cp,
-  mkdir,
-  mkdtemp,
-  rm,
-  unlink,
-  watch,
-  writeFile,
-} = require('node:fs/promises');
+const {appendFile, cp, mkdir, mkdtemp, rm, unlink, writeFile} = require('node:fs/promises');
 const {homedir, tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
@@ -21,6 +11,7 @@ const {
   capture,
   checkCanvas,
 } = require('./e2e-screenshot-support.cjs');
+const {held, holdCommand, release} = require('./e2e-hold-support.cjs');
 const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -30,42 +21,6 @@ const url = 'http://127.0.0.1:' + port;
 const screenshots = process.env.NIGHTAGENT_SCREENSHOTS || path.join(root, 'docs', 'screenshots');
 const timeout = limit(18000);
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
-
-async function waitForFile(filename) {
-  try {
-    await access(filename);
-    return;
-  } catch {
-    // The file may not exist before the watcher starts.
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeout);
-  try {
-    const events = watch(path.dirname(filename), {signal: controller.signal});
-    try {
-      await access(filename);
-      return;
-    } catch {
-      // The file may still not exist after the watcher starts.
-    }
-    for await (const event of events) {
-      if (String(event.filename) !== path.basename(filename)) continue;
-      try {
-        await access(filename);
-        return;
-      } catch {
-        // A matching watch event can arrive before the file is visible.
-      }
-    }
-  } catch (error) {
-    if (controller.signal.aborted)
-      throw new Error('Timed out waiting for ' + path.basename(filename), {cause: error});
-    throw error;
-  } finally {
-    clearTimeout(timer);
-    controller.abort();
-  }
-}
 
 async function healthy(child, endpoint, lastOutput) {
   const end = Date.now() + limit(6000);
@@ -135,34 +90,6 @@ async function main() {
     await mkdir(path.join(temp, 'share', 'inbox'), {recursive: true});
     await mkdir(screenshots, {recursive: true});
     await cp(path.join(root, 'templates'), path.join(temp, 'templates'), {recursive: true});
-    const holdHarness = path.join(temp, 'hold-harness.cjs');
-    await writeFile(
-      holdHarness,
-      `'use strict';
-const {existsSync, watch, writeFileSync} = require('node:fs');
-const {spawn} = require('node:child_process');
-const path = require('node:path');
-
-(async () => {
-  const [command, ...args] = process.argv.slice(2);
-  const hold = /\\[HOLD:([^\\]]+)\\]/.exec(args.join(' '));
-  if (hold) {
-    const state = process.env.FAKE_CLAUDE_STATE;
-    const release = path.join(state, hold[1] + '.release');
-    writeFileSync(path.join(state, hold[1] + '.held'), '');
-    if (!existsSync(release)) await new Promise(resolve => {
-      const watcher = watch(state, (_event, filename) => {
-        if (String(filename) === path.basename(release) && existsSync(release)) { watcher.close(); resolve(); }
-      });
-      if (existsSync(release)) { watcher.close(); resolve(); }
-    });
-  }
-  const child = spawn(command, args, {stdio: 'inherit'});
-  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
-  child.on('exit', (code, signal) => signal ? process.kill(process.pid, signal) : process.exit(code ?? 1));
-})().catch(error => { console.error(error); process.exit(1); });
-`,
-    );
     const config = path.join(temp, 'nightagent.yaml');
     await writeFile(
       config,
@@ -171,13 +98,7 @@ const path = require('node:path');
         recurring: {enabled: true, scripts_enabled: true, scan_interval: '1s'},
         budget: {retry_minutes: 0.005, max_retries: 0, exit_codes: null},
         harness: {
-          command: [
-            process.execPath,
-            holdHarness,
-            path.join(root, 'build', 'fake-claude'),
-            '-p',
-            '{prompt}',
-          ],
+          command: holdCommand,
           timeout: limitSetting(30),
         },
         report: {url: 'http://127.0.0.1:' + modelPort, model: 'e2e-model', retry_interval: '250ms'},
@@ -248,8 +169,8 @@ const path = require('node:path');
     page.on('request', (request) => {
       if (request.url().includes('/api/status')) statusCalls += 1;
     });
-    await goto('tonight');
-    await heading('Tonight').waitFor();
+    await goto('prompts');
+    await heading('Prompts').waitFor();
     for (let end = Date.now() + limit(6000); statusCalls < 2 && Date.now() < end;) await sleep(100);
     assert.ok(statusCalls >= 2, `status did not poll (saw ${statusCalls} request)`);
     // A status request that never answers does not stop later polling.
@@ -270,23 +191,24 @@ const path = require('node:path');
       errors.length,
       ...errors.filter((text) => !/ERR_(ABORTED|TIMED_OUT|FAILED)/.test(text)),
     );
+    // Run now starts the waiting files outside the working hours, and the run shows on the chain.
     await page.getByRole('button', {name: 'Run now', exact: true}).click();
     const budgetLink = page.getByRole('link', {name: /1a-budget\.md/}).first();
     await budgetLink.waitFor();
-    await waitForFile(path.join(temp, 'review.held'));
-    // Tonight canvas fills its container and is at least 100 px taller than the Run canvas.
-    const tonightCanvas = page.locator(
-      '[aria-label^="Tonight\'s run "][aria-label$=" flow canvas"] [data-flow-canvas]',
-    );
-    await tonightCanvas.waitFor();
-    const tonightCanvasBox = await tonightCanvas.boundingBox();
-    const tonightContainerBox = await tonightCanvas.locator('..').boundingBox();
-    assert.ok(tonightCanvasBox && tonightContainerBox, 'Tonight canvas has no layout box');
+    assert.equal(new URL(page.url()).hash, '#prompts');
+    await held(temp, 'review', timeout);
+    await page.locator('[data-chain-status]').getByRole('button', {name: 'Pause'}).waitFor();
+    // The canvas of the chain fills its container and is at least 100 px taller than the Run canvas.
+    const chainCanvas = page.locator('[aria-label="The chain flow canvas"] [data-flow-canvas]');
+    await chainCanvas.waitFor();
+    const chainCanvasBox = await chainCanvas.boundingBox();
+    const chainContainerBox = await chainCanvas.locator('..').boundingBox();
+    assert.ok(chainCanvasBox && chainContainerBox, 'The canvas of the chain has no layout box');
     assert.ok(
-      Math.abs(tonightCanvasBox.width - tonightContainerBox.width) <= 2,
-      'Tonight canvas does not fill its container',
+      Math.abs(chainCanvasBox.width - chainContainerBox.width) <= 2,
+      'The canvas of the chain does not fill its container',
     );
-    await shot('tonight-desktop');
+    await shot('chain-desktop');
 
     // Updating node text must leave the focused link in place.
     const reviewLink = page.getByRole('link', {name: /1b-review\.md/}).first();
@@ -305,7 +227,7 @@ const path = require('node:path');
     const statusAfterRelease = page.waitForResponse(
       (response) => response.ok() && response.url().includes('/api/status'),
     );
-    await writeFile(path.join(temp, 'review.release'), '');
+    await release(temp, 'review');
     await statusAfterRelease;
     await page.waitForFunction(
       (text) => window.watchedLink.closest('article').innerText !== text,
@@ -384,8 +306,8 @@ const path = require('node:path');
     const runCanvasBox = await runCanvas.boundingBox();
     assert.ok(runCanvasBox, 'Run canvas has no layout box');
     assert.ok(
-      tonightCanvasBox.height >= runCanvasBox.height + 100,
-      'Tonight canvas is not 100 px taller than the Run canvas',
+      chainCanvasBox.height >= runCanvasBox.height + 100,
+      'The canvas of the chain is not 100 px taller than the Run canvas',
     );
     await page.getByRole('button', {name: 'Run again', exact: true}).click();
     const runAgainMenu = page.getByRole('menu', {name: 'Run again'});
@@ -528,7 +450,7 @@ const path = require('node:path');
 
     await page.setViewportSize({width: 390, height: 844});
     for (const [name, route] of [
-      ['tonight', 'tonight'],
+      ['chain', 'prompts'],
       ['runs', 'runs'],
       ['run', runRoute],
       ['step', stepRoute],

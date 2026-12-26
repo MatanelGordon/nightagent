@@ -5,6 +5,7 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../lib/notices';
 import { nightly } from '../../lib/format';
+import type { When } from '../../lib/queue';
 import { parseHash } from '../../lib/router';
 import { runAgainHash } from '../run/presentation';
 import { goBack, visit } from '../../lib/ui/test-history';
@@ -37,17 +38,25 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ETag: `"${revision}"` } });
 }
 
-function mockAPI() {
+const opening = '2026-12-23T22:30:00Z';
+const whenItStarts = () => screen.getByRole('status', { name: 'When it starts' });
+const whatItWaitsFor = () => screen.getByRole('status', { name: 'What it waits for' });
+const addPrompt = () => screen.getByRole('button', { name: 'Add prompt' });
+// jsdom applies no CSS, so the graph and its list for a phone both name a prompt: these take the first.
+const details = async (name: string) => (await screen.findAllByRole('button', { name: `Details ${name}` }))[0];
+
+// when: what the service says of a prompt that is added or checked.
+function mockAPI(when: When = { code: 'hours', at: opening }) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
     if (url.endsWith('/api/queue') && method === 'GET') return json(queue);
     if (url.includes('/api/queue/waiting') && method === 'GET') return json(waiting);
-    if (url.endsWith('/api/status')) return json({ next: '2026-12-23T22:30:00Z', timezone: 'UTC', start: { ok: true } });
+    if (url.endsWith('/api/status')) return json({ next: opening, timezone: 'UTC', start: { ok: true }, hours: { open: false, opens: opening } });
     if (url.endsWith('/api/runs') && method === 'POST') return json({ id: '2026-12-23_2230' }, 201);
     if (url.endsWith('/api/queue') && method === 'POST') {
       const body = JSON.parse(String(init?.body));
-      return json({ entry: { ...entries[2], id: '4444444444444444', name: body.name ?? body.file ?? 'merge.md' }, queue }, body.dry_run ? 200 : 201);
+      return json({ entry: { ...entries[2], id: '4444444444444444', name: body.name ?? body.file ?? 'merge.md', when }, queue }, body.dry_run ? 200 : 201);
     }
     if (url.endsWith('/api/queue/2222222222222222') && method === 'GET') return json({ ...entries[1], content: '# Follow up', utf8: true, too_large: false, options: {} });
     if (url.endsWith('/api/queue/2222222222222222') && method === 'PUT') return json({ ...entries[1], name: 'renamed.md' });
@@ -74,12 +83,48 @@ describe('PromptsPage', () => {
   it('refreshes the Inbox on other tabs so the Waiting count stays current', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(PromptsPage, { props: { poll: true } });
-    await screen.findByRole('heading', { name: 'Next run queue' });
+    await screen.findByRole('heading', { name: 'The chain' });
     const reads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/api/queue/waiting'));
     await waitFor(() => expect(reads()).toHaveLength(1));
 
     await vi.advanceTimersByTimeAsync(6000);
     await waitFor(() => expect(reads().length).toBeGreaterThan(1));
+  });
+
+  it('reads the chain every moment while a run is at work or a prompt is about to start, and seldom otherwise', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const normal = mockAPI();
+    let atWork = true;
+    let when: When = { code: 'hours', at: opening };
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/status')) return json({ next: opening, timezone: 'UTC', start: { ok: true }, hours: { open: false, opens: opening }, runs: atWork ? [
+        { id: '2026-12-24_1000', started: '2026-12-24T10:00:00Z', finished: '', paused: false, steps: [] }
+      ] : [] });
+      const answer = await normal(input, init);
+      if (!url.endsWith('/api/queue') || (init?.method ?? 'GET') !== 'GET') return answer;
+      const queue = await answer.json();
+      return json({ ...queue, entries: queue.entries.map((entry: object) => ({ ...entry, when })) });
+    });
+    render(PromptsPage, { props: { poll: true } });
+    await screen.findByRole('link', { name: '2026-12-24_1000' });
+    const reads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/api/status')).length;
+    const first = reads();
+
+    // The run ends, and the prompt that waited behind it starts at the next tick.
+    atWork = false;
+    when = { code: 'next' };
+    await vi.advanceTimersByTimeAsync(1500);
+    await waitFor(() => expect(reads()).toBe(first + 1));
+    await waitFor(() => expect(screen.queryByRole('link', { name: '2026-12-24_1000' })).toBeNull());
+    await waitFor(() => expect(screen.getAllByText('Next').length).toBeGreaterThan(0));
+    when = { code: 'hours', at: opening };
+    await vi.advanceTimersByTimeAsync(1500);
+    await waitFor(() => expect(reads()).toBe(first + 2));
+    await waitFor(() => expect(screen.queryAllByText('Next')).toHaveLength(0));
+    // The next quick look finds nothing to watch; the slow one is not due yet.
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(reads()).toBe(first + 2);
   });
 
   it('uses the shared start state type', () => {
@@ -88,12 +133,13 @@ describe('PromptsPage', () => {
     expect(promptsPageSource).not.toContain('let start: { ok: boolean; code?: string }');
   });
 
-  it('renders the queue graph, counts, join-ready tails, and route-backed tabs', async () => {
+  it('opens on the chain, with counts and route-backed tabs', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
-    expect(await screen.findByRole('heading', { name: 'Next run queue' })).toBeVisible();
-    expect(await screen.findByRole('button', { name: 'Details 2a follow-up.md' })).toBeVisible();
-    expect(screen.getByRole('tab', { name: /Queue\s*3/ })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('heading', { name: 'The chain' })).toBeInTheDocument();
+    expect(await details('2a follow-up.md')).toBeVisible();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent?.replace(/\s*\d+$/, '').trim())).toEqual(['Chain', 'Waiting', 'History']);
+    expect(screen.getByRole('tab', { name: /Chain\s*3/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: /Waiting\s*2/ })).toBeVisible();
 
     await user.click(screen.getByRole('tab', { name: /Waiting\s*2/ }));
@@ -107,23 +153,59 @@ describe('PromptsPage', () => {
     await waitFor(() => expect(location.hash).toBe('#prompts/history'));
   });
 
-  it('starts the whole queue from its heading and opens the new run', async () => {
+  it('says when the working hours open, and starts the whole chain before that with Run now', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
 
-    expect(await screen.findByText('Starts every prompt below and 1 waiting file that runs by its name now instead of at Wed 23 Dec 22:30.')).toBeVisible();
+    expect(await screen.findByText(/^Working hours open Wed 23 Dec 22:30\./)).toBeVisible();
+    expect(screen.getByText(/Run now starts every prompt of the chain and 1 waiting file that runs by its name\./)).toBeVisible();
+    // Run now stands beside Add a prompt: on a phone both on one line under the tabs, each 44 px high.
+    const actions = document.querySelector<HTMLElement>('[data-page-actions]')!;
+    expect(within(actions).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Run now', 'Add a prompt']);
+    expect(actions).toHaveClass('max-tab:w-full', 'max-tab:[&>button]:min-h-11', 'max-tab:[&>button]:flex-1');
+    const reads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/api/status')).length;
+    const before = reads();
     await user.click(screen.getByRole('button', { name: 'Run now' }));
 
-    await waitFor(() => expect(location.hash).toBe('#run/2026-12-23_2230'));
+    // The run shows on the chain, so the page stays and reads what runs.
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    expect(location.hash).toBe('#prompts');
     const post = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/api/runs') && init?.method === 'POST');
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({});
   });
 
-  it('explains how to recover when the queue is unavailable', async () => {
+  it.each<[string, object, object[]]>([
+    ['inside working hours, where the chain starts by itself', { hours: { open: true, closes: opening } }, []],
+    ['with nothing to start, which the empty chain says', { start: { ok: false, code: 'nothing_scheduled' } }, []],
+    ['while a run is at work', {}, [{ id: '2026-12-24_1000', started: '2026-12-24T10:00:00Z', finished: '', paused: false, steps: [] }]]
+  ])('offers no Run now %s', async (_name, status, runs) => {
+    const normal = mockAPI();
+    vi.mocked(fetch).mockImplementation(async (input, init) => String(input).endsWith('/api/status')
+      ? json({ next: opening, timezone: 'UTC', start: { ok: true }, hours: { open: false, opens: opening }, runs, ...status }) : normal(input, init));
+    render(PromptsPage, { props: { poll: false } });
+
+    await details('2a follow-up.md');
+    await waitFor(() => expect(screen.getByText(/Working hours|2026-12-24_1000/)).toBeVisible());
+    expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
+    expect(screen.queryByText(/Run now starts/)).toBeNull();
+  });
+
+  it('shows the Chain tab while a prompt is added, and the Waiting tab for a waiting file', async () => {
+    const view = render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
+    expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
+    expect(screen.getByRole('tab', { name: /^Chain/ })).toHaveAttribute('aria-selected', 'true');
+    // Add a prompt is open already, and nothing starts from here.
+    expect(document.querySelector('[data-page-actions]')).toBeNull();
+
+    await view.rerender({ params: { tab: 'add', source: 'inbox', name: 'merge.md' } });
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Waiting/ })).toHaveAttribute('aria-selected', 'true'));
+  });
+
+  it('explains how to recover when the chain is unavailable', async () => {
     const normal = mockAPI();
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       if (String(input).endsWith('/api/queue') && (init?.method ?? 'GET') === 'GET') {
-        return json({ error: 'The queue could not be read.', code: 'queue_unavailable', retryable: true }, 503);
+        return json({ error: 'The chain could not be read.', code: 'queue_unavailable', retryable: true }, 503);
       }
       return normal(input, init);
     });
@@ -131,7 +213,7 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { poll: false } });
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The queue could not be read. Fix the problem and restart NightAgent.'
+      'The chain could not be read. Fix the problem and restart NightAgent.'
     );
   });
 
@@ -171,10 +253,10 @@ describe('PromptsPage', () => {
     expect(waitingReads).toBe(2);
   });
 
-  it('dry-runs every chain choice before scheduling a waiting file', async () => {
+  it('dry-runs every chain choice before adding a waiting file', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
-    await screen.findByRole('button', { name: 'Details 2a follow-up.md' });
+    await details('2a follow-up.md');
     await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
     expect(location.hash).toBe('#prompts/add');
     const add = screen.getByRole('heading', { name: 'Add a prompt' }).closest('section');
@@ -182,12 +264,12 @@ describe('PromptsPage', () => {
     const option = await within(add).findByRole('option', { name: /merge\.md/ });
     await user.click(option);
     await waitFor(() => expect(within(add).getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true'));
-    await user.click(screen.getByRole('switch', { name: 'New chain' }));
-    expect(within(add).getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true');
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('starts a new chain'));
-    await user.click(screen.getByRole('button', { name: 'Schedule' }));
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
+    expect(whenItStarts()).toHaveTextContent('Starts Wed 23 Dec 22:30, when working hours begin.');
+    await user.click(addPrompt());
 
     await waitFor(() => expect(location.hash).toBe('#prompts'));
+    expect(get(notices)).toMatchObject([{ tone: 'success', text: 'merge.md was added. Starts Wed 23 Dec 22:30, when working hours begin.' }]);
     const posts = vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).endsWith('/api/queue') && init?.method === 'POST');
     expect(posts.length).toBeGreaterThanOrEqual(2);
     expect(posts.slice(0, -1).every(([, init]) => JSON.parse(String(init?.body)).dry_run === true)).toBe(true);
@@ -223,7 +305,7 @@ describe('PromptsPage', () => {
     const user = userEvent.setup();
     const normal = mockAPI();
     const item = {
-      run: '2026-12-21_2239', step: '1a-fix,tests.md', chain: 'a', slug: 'fix-tests', trigger: 'schedule', schedule: 'Nightly', source: '',
+      run: '2026-12-21_2239', step: '1a-fix,tests.md', chain: 'a', slug: 'fix-tests', trigger: 'schedule', schedule: 'Chain', source: '',
       rerun_of: null, status: 'done', attempts: 1, started: '2026-12-21T22:39:00Z', finished: '2026-12-21T22:40:00Z',
       run_finished: '2026-12-21T22:40:00Z', prompt: 'kept', removes_at: '2026-12-28T22:40:00Z', title: 'Fix tests',
       bytes: 11, report: '', page: false, output: null, links: {}, content: '# Fix tests', utf8: true, too_large: false,
@@ -245,13 +327,12 @@ describe('PromptsPage', () => {
     const expected = runAgainHash({ id: item.run }, [{ name: item.step }]);
     await waitFor(() => expect(location.hash).toBe(expected));
     expect(await screen.findByRole('heading', { name: 'Run again' })).toBeVisible();
-    await user.click(screen.getByRole('switch', { name: 'New chain' }));
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
     const post = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'POST');
     expect(JSON.parse(String(post?.[1]?.body)).history).toMatchObject({ run: item.run, step: item.step });
   });
 
-  it('keeps known timing through a failed status poll and resolves the notice after recovery', async () => {
+  it('keeps what it knew of the working hours through a failed status poll and resolves the notice after recovery', async () => {
     let poll!: () => void;
     vi.spyOn(window, 'setInterval').mockImplementation((handler, timeout) => {
       if (timeout === 6000) poll = handler as () => void;
@@ -262,11 +343,11 @@ describe('PromptsPage', () => {
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       if (String(input).endsWith('/api/status')) {
         status += 1;
-        if (status === 1) return json({ next: '2026-12-25T01:30:00Z', timezone: 'UTC', runs: [
+        if (status === 1) return json({ next: opening, timezone: 'UTC', hours: { open: false, opens: opening }, runs: [
           { id: '2026-12-24_1000', started: '2026-12-24T10:00:00Z', finished: '', steps: [] }
         ] });
         if (status === 2 || status >= 4) throw new Error('offline');
-        return json({ next: '2026-12-26T01:30:00Z', timezone: 'UTC', runs: [] });
+        return json({ next: opening, timezone: 'UTC', hours: { open: false, opens: opening }, runs: [] });
       }
       if (String(input).includes('/api/history/2026-12-21_2239/1a-old.md')) return json({
         run: '2026-12-21_2239', step: '1a-old.md', title: 'Old prompt', bytes: 12, content: '# Old prompt', files: { count: 1 }
@@ -274,45 +355,37 @@ describe('PromptsPage', () => {
       return normal(input, init);
     });
     const view = render(PromptsPage, { props: { params: { tab: 'add', run: '2026-12-21_2239', steps: '1a-old.md' } } });
-    expect(await screen.findByText('Starts as soon as run 2026-12-24_1000 finishes.')).toBeVisible();
+    const runNow = await screen.findByRole('button', { name: 'Run now instead' });
+    expect(runNow).toHaveAccessibleDescription('Starts as soon as run 2026-12-24_1000 finishes.');
 
     poll();
     await waitFor(() => expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toMatchObject({
       text: 'Prompt timing could not be updated. Try again or check the Logs page.'
     }));
-    expect(screen.getByText('Starts as soon as run 2026-12-24_1000 finishes.')).toBeVisible();
-    expect(screen.getByText('Will run Fri 25 Dec 01:30.')).toBeVisible();
+    expect(runNow).toHaveAccessibleDescription('Starts as soon as run 2026-12-24_1000 finishes.');
 
     poll();
     await waitFor(() => expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toBeUndefined());
-    await waitFor(() => expect(screen.getByLabelText('Prompts')).toHaveAttribute('aria-busy', 'false'));
-    await tick();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(screen.getByText('Will run Sat 26 Dec 01:30.')).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run now instead' })).toHaveAccessibleDescription('Starts now, as a run of its own.'));
 
     view.unmount();
     expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toBeUndefined();
   });
 
-  it('describes nightly timing as unread when the first status request fails', async () => {
+  it('says that the working hours could not be read when the first status request fails', async () => {
     const normal = mockAPI();
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       if (String(input).endsWith('/api/status')) throw new Error('offline');
-      if (String(input).includes('/api/history/2026-12-21_2239/1a-old.md')) return json({
-        run: '2026-12-21_2239', step: '1a-old.md', title: 'Old prompt', bytes: 12, content: '# Old prompt', files: { count: 1 }
-      });
       return normal(input, init);
     });
 
-    render(PromptsPage, { props: { params: { tab: 'add', run: '2026-12-21_2239', steps: '1a-old.md' }, poll: false } });
+    render(PromptsPage, { props: { poll: false } });
 
-    expect(await screen.findByText(/^The next run could not be read\./)).toBeVisible();
-    expect(screen.getByRole('radio', { name: 'Add to the next scheduled run' })).toBeDisabled();
-    expect(screen.queryByText('No nightly run is scheduled.')).toBeNull();
-    expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toMatchObject({
+    expect(await screen.findByText(/^The working hours could not be read\./)).toBeVisible();
+    expect(screen.queryByText(/No working hours are set|No weekday/)).toBeNull();
+    await waitFor(() => expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toMatchObject({
       text: 'Prompt timing could not be updated. Try again or check the Logs page.'
-    });
+    }));
   });
 
   it('does not let a poll overtake a running page load', async () => {
@@ -342,7 +415,7 @@ describe('PromptsPage', () => {
     const callsBeforeRelease = statusCalls;
     releaseStatus(json({ next: '2026-12-25T01:30:00Z', timezone: 'UTC', runs: [] }));
 
-    await screen.findByRole('heading', { name: 'Next run queue' });
+    await screen.findByRole('heading', { name: 'The chain' });
     expect(callsBeforeRelease).toBe(1);
   });
 
@@ -361,25 +434,24 @@ describe('PromptsPage', () => {
     });
 
     render(PromptsPage, { props: { params: { tab: 'add', run: '2026-12-21_2239', steps: '1a-old.md' }, poll: false } });
-    expect(await screen.findByText('Starts as soon as run 2026-12-24_1000 finishes.')).toBeVisible();
-    expect(screen.getByRole('radio', { name: 'Run now' })).not.toBeChecked();
+    expect(await screen.findByRole('button', { name: 'Run now instead' })).toHaveAccessibleDescription('Starts as soon as run 2026-12-24_1000 finishes.');
   });
 
-  it("shows the next nightly run in the service's time zone", async () => {
-    const normal = mockAPI();
+  it("says when working hours begin in the service's time zone", async () => {
     const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const timezone = localZone === 'America/Los_Angeles' ? 'Pacific/Auckland' : 'America/Los_Angeles';
     const next = '2026-12-25T01:30:00Z';
+    const normal = mockAPI({ code: 'hours', at: next });
     vi.mocked(fetch).mockImplementation(async (input, init) => {
-      if (String(input).endsWith('/api/status')) return json({ runs: [], next, timezone, healthy: true });
+      if (String(input).endsWith('/api/status')) return json({ runs: [], next, timezone, healthy: true, hours: { open: false, opens: next } });
       return normal(input, init);
     });
 
-    render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
+    render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
 
     expect(timezone).not.toBe(localZone);
     const expected = nightly(next, { timeZone: timezone });
-    expect(await screen.findByText(`Will run ${expected}.`)).toBeVisible();
+    await waitFor(() => expect(whenItStarts()).toHaveTextContent(`Starts ${expected}, when working hours begin.`));
   });
 
   it('opens kept text for editing and sends it only after it changes', async () => {
@@ -404,7 +476,6 @@ describe('PromptsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Run again' })).toBeVisible();
     const editor = screen.getByLabelText('Prompt text');
     expect(editor).toHaveValue('# Archived');
-    await user.click(screen.getByRole('switch', { name: 'New chain' }));
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
     let post = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').at(-1);
     expect(JSON.parse(String(post?.[1]?.body)).history).toEqual({ run: historical.run, step: historical.step });
@@ -414,7 +485,7 @@ describe('PromptsPage', () => {
       post = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').at(-1);
       expect(JSON.parse(String(post?.[1]?.body)).history.content).toBe('# Archived\nChanged');
     });
-    await user.click(screen.getByRole('button', { name: 'Schedule' }));
+    await user.click(addPrompt());
     await waitFor(() => {
       const final = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').at(-1);
       const body = JSON.parse(String(final?.[1]?.body));
@@ -423,14 +494,13 @@ describe('PromptsPage', () => {
     });
   });
 
-  it('carries a file dropped on the Queue tab into the Add flow', async () => {
+  it('carries a file dropped on the Chain tab into the Add flow', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
-    await screen.findByRole('heading', { name: 'Next run queue' });
-    await user.upload(screen.getByLabelText('Add Markdown file to queue'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
+    await screen.findByRole('heading', { name: 'The chain' });
+    await user.upload(screen.getByLabelText('Add a Markdown file to the chain'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
     expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
-    await user.click(screen.getByRole('switch', { name: 'New chain' }));
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('dropped.md starts a new chain'));
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
   });
 
   it('shows the uploaded prompt in the graph as soon as its file is read', async () => {
@@ -438,7 +508,7 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
     const graph = await screen.findByRole('list', { name: /as a vertical flow/ });
     await user.upload(screen.getByLabelText('Choose a Markdown file'), new File(['# Review'], 'notes.md', { type: 'text/markdown' }));
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('Pick at least one'));
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
     expect(graph).toHaveTextContent('new notes.md');
   });
 
@@ -450,8 +520,8 @@ describe('PromptsPage', () => {
     await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
     expect(canvas.querySelector('marker')).toBeNull();
     await user.click(screen.getByRole('option', { name: /merge\.md/ }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled());
-    // Only dependency arrows use SVG markers. The existing queue has no joins.
+    await waitFor(() => expect(addPrompt()).toBeEnabled());
+    // Only dependency arrows use SVG markers. The chain has no joins yet.
     await waitFor(() => expect(canvas.querySelector('marker')).toBeInTheDocument());
   });
 
@@ -467,13 +537,13 @@ describe('PromptsPage', () => {
     await user.click(tailB().at(-1)!);
     await waitFor(() => tailB().forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'true')));
     expect(screen.getAllByRole('button', { name: /cannot be picked: only the last step of a chain can/ })[0]).toBeDisabled();
-    const summary = screen.getByRole('status', { name: 'Schedule result' });
+    const summary = whatItWaitsFor();
     await waitFor(() => expect(summary).toHaveTextContent('A join. It waits for 2a and 1b'));
     expect(summary).toHaveTextContent('new session given every one of their answers');
-    expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled();
+    expect(addPrompt()).toBeEnabled();
   });
 
-  it('offers only true queue tails in the phone parent picker after a join', async () => {
+  it('offers only the last steps in the phone parent picker after a join', async () => {
     const joined = {
       id: '4444444444444444', name: 'merge.md', chain: 'a', label: '3a', title: 'Merge both answers',
       after: ['2222222222222222', '3333333333333333'], last: true, digest: 'd', bytes: 42,
@@ -518,7 +588,7 @@ describe('PromptsPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
     await user.type(await screen.findByLabelText('Prompt text'), ' and more');
 
-    await user.click(screen.getByRole('tab', { name: /Queue/ }));
+    await user.click(screen.getByRole('tab', { name: /Chain/ }));
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
     expect(screen.getByLabelText('Prompt text')).toHaveValue('# Merge both answers and more');
     await user.click(screen.getByRole('button', { name: 'Keep editing' }));
@@ -575,7 +645,7 @@ describe('PromptsPage', () => {
     window.addEventListener('click', cancelNavigation, { capture: true });
     await visit('#prompts/waiting', '#prompts');
     render(PromptsPage, { props: { poll: false } });
-    await screen.findByRole('heading', { name: 'Next run queue' });
+    await screen.findByRole('heading', { name: 'The chain' });
     await user.click(screen.getByRole('tab', { name: /Waiting/ }));
     await tick();
     window.removeEventListener('click', cancelNavigation, { capture: true });
@@ -616,44 +686,43 @@ describe('PromptsPage', () => {
     );
   });
 
-  it('edits and removes a queue entry with revision protection and an in-page confirmation', async () => {
+  it('edits and removes a prompt of the chain with revision protection and an in-page confirmation', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
-    await user.click(await screen.findByRole('button', { name: 'Details 2a follow-up.md' }));
+    await user.click(await details('2a follow-up.md'));
     const dialog = await screen.findByRole('dialog', { name: '2a follow-up.md' });
-    await user.clear(within(dialog).getByLabelText('Queued file name'));
-    await user.type(within(dialog).getByLabelText('Queued file name'), 'renamed.md');
+    await user.clear(within(dialog).getByLabelText('File name'));
+    await user.type(within(dialog).getByLabelText('File name'), 'renamed.md');
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/queue/2222222222222222'), expect.objectContaining({ method: 'PUT' })));
     const put = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('2222222222222222') && init?.method === 'PUT');
     expect(new Headers(put?.[1]?.headers).get('If-Match')).toBe(`"${revision}"`);
 
-    await user.click(within(dialog).getByRole('button', { name: 'Remove from queue' }));
-    const confirmation = within(dialog).getByRole('alertdialog', { name: 'Remove queued prompt' });
+    await user.click(within(dialog).getByRole('button', { name: 'Remove from the chain' }));
+    const confirmation = within(dialog).getByRole('alertdialog', { name: 'Remove the prompt' });
     expect(confirmation).toHaveTextContent('Its next step will wait for what this one waited for');
     await user.click(within(confirmation).getByRole('button', { name: 'Remove prompt' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/queue/2222222222222222'), expect.objectContaining({ method: 'DELETE' })));
   });
 
-  it('keeps a choice and rechecks in place when the queue changed', async () => {
+  it('keeps a choice and rechecks in place when the chain changed', async () => {
     const user = userEvent.setup();
     const normal = mockAPI();
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       if (url.endsWith('/api/queue') && method === 'POST') {
-        return json({ error: 'The queue changed.', code: 'queue_changed', retryable: false }, 412);
+        return json({ error: 'The chain changed.', code: 'queue_changed', retryable: false }, 412);
       }
       return normal(input, init);
     });
     render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
     await screen.findByRole('heading', { name: 'Add a prompt' });
-    await user.click(screen.getByRole('switch', { name: 'New chain' }));
-    await waitFor(() => expect(get(notices)[0]?.text).toContain('The queue changed while you were choosing'));
-    expect(screen.getByRole('switch', { name: 'New chain' })).toHaveAttribute('aria-checked', 'true');
+    await waitFor(() => expect(get(notices)[0]?.text).toContain('The chain changed while you were choosing'));
+    expect(screen.getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('redraws the selected parent label after a queue refresh', async () => {
+  it('redraws the selected parent label after the chain is read again', async () => {
     const user = userEvent.setup();
     const normal = mockAPI();
     const refreshed = {
@@ -667,19 +736,19 @@ describe('PromptsPage', () => {
       const method = init?.method ?? 'GET';
       if (url.endsWith('/api/queue') && method === 'GET' && validations > 0) return json(refreshed);
       if (url.endsWith('/api/queue') && method === 'POST' && ++validations === 1) {
-        return json({ error: 'The queue changed.', code: 'queue_changed', retryable: false }, 412);
+        return json({ error: 'The chain changed.', code: 'queue_changed', retryable: false }, 412);
       }
       return normal(input, init);
     });
     render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
     await screen.findByRole('heading', { name: 'Add a prompt' });
     await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
-    await waitFor(() => expect(get(notices)[0]?.text).toContain('The queue changed while you were choosing'));
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('Runs after 9a'));
-    expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled();
+    await waitFor(() => expect(get(notices)[0]?.text).toContain('The chain changed while you were choosing'));
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Runs after 9a'));
+    expect(addPrompt()).toBeEnabled();
   });
 
-  it('drops a selected parent that is no longer a queue tail after refresh', async () => {
+  it('drops a selected parent that is no longer a last step after the chain is read again', async () => {
     const user = userEvent.setup();
     const normal = mockAPI();
     const successor = {
@@ -698,21 +767,23 @@ describe('PromptsPage', () => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       if (url.endsWith('/api/queue') && method === 'GET' && validations > 0) return json(refreshed);
-      if (url.endsWith('/api/queue') && method === 'POST' && ++validations === 1) {
-        return json({ error: 'The queue changed.', code: 'queue_changed', retryable: false }, 412);
+      // The chain changes between the check without a pick and the one with it.
+      if (url.endsWith('/api/queue') && method === 'POST' && JSON.parse(String(init?.body)).after && ++validations === 1) {
+        return json({ error: 'The chain changed.', code: 'queue_changed', retryable: false }, 412);
       }
       return normal(input, init);
     });
 
     render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
     await screen.findByRole('heading', { name: 'Add a prompt' });
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
     await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
-    await waitFor(() => expect(get(notices)[0]?.text).toContain('The queue changed while you were choosing'));
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Schedule result' })).toHaveTextContent('Pick at least one last step'));
-    expect(screen.getByRole('button', { name: 'Schedule' })).toBeDisabled();
+    await waitFor(() => expect(get(notices)[0]?.text).toContain('The chain changed while you were choosing'));
+    // The pick is gone and the notice says so. What is left is a prompt that waits for nothing.
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
 
     await user.click(screen.getAllByRole('button', { name: 'Run after 3a new-tail.md' }).at(-1)!);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled());
+    await waitFor(() => expect(addPrompt()).toBeEnabled());
     const posts = vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).endsWith('/api/queue') && init?.method === 'POST');
     expect(JSON.parse(String(posts.at(-1)?.[1]?.body)).after).toEqual([successor.id]);
   });

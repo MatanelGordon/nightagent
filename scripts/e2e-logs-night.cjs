@@ -75,7 +75,7 @@ async function poke(t) {
   const response = await fetch(t.url + 'api/runs', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
   assert.equal(response.status, 409);
   assert.deepEqual(await response.json(), {
-    error: 'Nothing is scheduled. Add a prompt first.',
+    error: 'The chain is empty. Add a prompt first.',
     code: 'nothing_scheduled',
     retryable: false,
   });

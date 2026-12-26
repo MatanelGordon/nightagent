@@ -39,10 +39,10 @@ var assistTurn = make(chan struct{}, 1)
 // assistNotes are the settings that the assistant may change, with what each
 // accepts. Everything else is refused, and assistRefusal says why.
 var assistNotes = map[string]string{
-	"schedule.days":              `list of English weekday names from Sunday to Saturday; [] means no nightly run`,
-	"schedule.start":             `24-hour time "HH:MM", required; the nightly run starts then on each chosen day`,
-	"schedule.stop_after":        `24-hour time "HH:MM", or "" for none; no new attempts start after it, and one earlier than schedule.start means the next day`,
-	"schedule.timezone":          `IANA time zone name such as Asia/Jerusalem; the schedule's times use it`,
+	"schedule.days":              `list of English weekday names from Sunday to Saturday; [] means no working hours`,
+	"schedule.start":             `24-hour time "HH:MM", required; working hours begin then on each chosen day`,
+	"schedule.stop_after":        `24-hour time "HH:MM", or "" for 24 hours; working hours end then and nothing new starts after it, and one earlier than schedule.start means the next day`,
+	"schedule.timezone":          `IANA time zone name such as Asia/Jerusalem; the working hours use it`,
 	"budget.retry_minutes":       `minutes before a step that hit a usage limit is tried again, more than 0`,
 	"budget.cutoff":              `24-hour time "HH:MM", or "" for none; steps still waiting for a usage limit give up then`,
 	"budget.max_retries":         `how many more times an ordinary failure is tried, 0 or more`,

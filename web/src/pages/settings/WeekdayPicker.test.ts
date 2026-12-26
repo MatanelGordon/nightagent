@@ -80,8 +80,8 @@ describe('WeekdayPicker', () => {
     await view.rerender({ value: [...names] });
     expect(document.querySelector('[data-summary]')).toHaveTextContent('Every day');
     await view.rerender({ value: [] });
-    expect(document.querySelector('[data-summary]')).toHaveTextContent('Never: no nightly run');
-    expect(document.querySelector('[data-none]')).toHaveTextContent('No nightly run will start');
+    expect(document.querySelector('[data-summary]')).toHaveTextContent('Never: no working hours');
+    expect(document.querySelector('[data-none]')).toHaveTextContent('Without a weekday there are no working hours');
   });
 
   it('is read-only when it is locked', async () => {

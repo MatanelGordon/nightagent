@@ -78,7 +78,7 @@ test('expectCount waits for the first element to detach when zero are expected',
 
 test('empty run pages check every repeated reason, link and start button', () => {
   const runners = [
-    ['e2e-reruns.cjs', /const expectedEmptyControls = route === 'runs' \? 2 : 1;/],
+    ['e2e-reruns.cjs', /const expectedEmptyControls = 2;/],
     ['e2e-notices.cjs', /const expectedEmptyControls = 2;/],
   ];
   for (const [name, expected] of runners) {
@@ -159,26 +159,40 @@ test('retry checks state the expected helper and button counts', () => {
   assert.doesNotMatch(notices, /name: 'Retry', exact: true\}\)\.first\(\)/);
 });
 
-test('Tonight layout is settled after its run data and lazy canvas load', () => {
+test('the Prompts layout is settled after its run data and lazy canvas load', () => {
   const notices = script('e2e-notices.cjs');
   const route = notices.indexOf(
-    "await goto('tonight');",
+    "await goto('prompts');",
     notices.indexOf("await shotPair('run-again');"),
   );
-  const heading = notices.indexOf("await heading('Tonight').waitFor();", route);
+  const heading = notices.indexOf("await heading('Prompts').waitFor();", route);
   const retry = notices.indexOf('await expectCount(retries, 1);', heading);
   const canvas = notices.indexOf("await page.locator('[data-flow-canvas]').waitFor();", retry);
   const layout = notices.indexOf(
     'requestAnimationFrame(() => requestAnimationFrame(resolve))',
     canvas,
   );
-  const box = notices.indexOf('const before = await tonight.boundingBox();', layout);
-  assert.ok(route >= 0, 'Tonight is not opened after the run-again screenshot');
-  assert.ok(route < heading, 'Tonight is not identified before its data checks');
+  const box = notices.indexOf('const before = await prompts.boundingBox();', layout);
+  assert.ok(route >= 0, 'Prompts is not opened after the run-again screenshot');
+  assert.ok(route < heading, 'Prompts is not identified before its data checks');
   assert.ok(heading < retry, 'the run data is not loaded before layout settles');
   assert.ok(retry < canvas, 'the lazy canvas is not loaded after the run data');
   assert.ok(canvas < layout, 'layout frames are not settled after the canvas loads');
-  assert.ok(layout < box, 'Tonight is measured before the page settles');
+  assert.ok(layout < box, 'Prompts is measured before the page settles');
+});
+
+test('the chain is measured at rest, and again after the page read its state twice', () => {
+  const chain = script('e2e-chain.cjs');
+  const rest = chain.indexOf('const before = await still(page);');
+  const reads = chain.indexOf("response.url().endsWith('/api/status')", rest);
+  const again = chain.indexOf('const after = await placed(page);', reads);
+  const sameCanvas = chain.indexOf('assert.ok(after.same,', again);
+  const samePlace = chain.indexOf('assert.deepEqual(after.boxes, before.boxes,', again);
+  assert.ok(rest >= 0, 'the chain is not measured at rest');
+  assert.ok(rest < reads, 'the page does not read its state after the first measure');
+  assert.ok(reads < again, 'the chain is not measured after the reads');
+  assert.ok(again < sameCanvas, 'a canvas that was made again would pass');
+  assert.ok(again < samePlace, 'a chain that moved would pass');
 });
 
 test('the audited runners have no raw count or all reads', () => {
@@ -219,7 +233,7 @@ test('the prepare and Sources runners wait for sentences that their pages say', 
   assert.ok(script('e2e-sources.cjs').includes(`getByText('${onlyInbox}')`), onlyInbox);
 
   const files = 'waiting files that run by their names';
-  assert.ok(script('e2e-app-prepare.cjs').includes(`getByText('Starts 4 ${files} now.')`));
+  assert.ok(script('e2e-app-prepare.cjs').includes(`getByText(/Run now starts 4 ${files}\\./)`));
 });
 
 test('the prepare runner leaves the settings only after the last port is saved', () => {
@@ -233,7 +247,7 @@ test('the prepare runner leaves the settings only after the last port is saved',
 
 test('the Sources add flow tabs into a later group and keeps a device file in the Inbox', () => {
   const sources = script('e2e-sources.cjs');
-  // The service refuses a change without a JSON body, and an empty Queue has a second Add a prompt.
+  // The service refuses a change without a JSON body, and an empty chain has a second Add a prompt.
   assert.doesNotMatch(sources, /'DELETE'\)/);
   assert.doesNotMatch(sources, /name: 'Add a prompt'[^)]*\}\)\s*\.click/);
   assert.match(sources, /keyboard\.press\('Tab'\)/);
@@ -268,14 +282,14 @@ test('the prepare runner waits for completion and a ready report before refusal'
     "const reportReady = ['1a-budget.md', '1b-review.md', '1c-dropped.md'].every((name) =>",
   );
   const both = prepare.indexOf('if (finished && reportReady) break;');
-  const emptyQueue = prepare.indexOf('assert.deepEqual(queueAfterRun.entries, []);');
+  const emptyChain = prepare.indexOf('assert.deepEqual(chainAfterRun.entries, []);');
   const emptyInbox = prepare.indexOf('assert.deepEqual(waitingAfterRun.items, []);');
   const refused = prepare.indexOf("const refused = await fetch(url + '/night/api/runs'");
   assert.ok(finished >= 0, 'the prepare runner does not wait for a real finish time');
   assert.ok(readyReport > finished, 'the prepare runner does not wait for a ready report');
   assert.ok(both > readyReport, 'the prepare runner does not require both results together');
-  assert.ok(both < emptyQueue, 'the queue is checked before the run and report are ready');
-  assert.ok(emptyQueue < emptyInbox, 'the remaining inbox is checked before the queue');
+  assert.ok(both < emptyChain, 'the chain is checked before the run and report are ready');
+  assert.ok(emptyChain < emptyInbox, 'the remaining inbox is checked before the chain');
   assert.ok(emptyInbox < refused, 'the refusal is checked before remaining work');
   assert.match(prepare, /The run did not finish\. Check the service output\./);
   assert.match(prepare, /The reports did not become ready\. Check Report generation/);

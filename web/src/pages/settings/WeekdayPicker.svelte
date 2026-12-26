@@ -40,7 +40,7 @@
     {/each}
   </div>
   <p class="mt-2 text-[13px] text-fg" data-summary aria-live="polite">{summary}</p>
-  {#if !picked.length}<p class="help mt-1 text-warn" data-none>No nightly run will start. You can still start a run by hand.</p>{/if}
+  {#if !picked.length}<p class="help mt-1 text-warn" data-none>Without a weekday there are no working hours. You can still start a run by hand.</p>{/if}
   {#if others.length}<p class="help mt-1 text-warn" data-others>Not a weekday: {others.map(String).join(', ')}. Saving is refused until a quick choice replaces it.</p>{/if}
 </div>
 

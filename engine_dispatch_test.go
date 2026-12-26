@@ -110,7 +110,8 @@ func TestStopAfterAndRetry(t *testing.T) {
 	finish(t, e, id, func(r *run) bool { return r.Steps[0].Status == "running" })
 	e.mu.Lock()
 	r := e.getRun(id)
-	r.Stop = time.Now().Add(-time.Second)
+	// A recurring run: a step of a run of the chain would go on in the chain (engine_back_test.go).
+	r.Stop, r.Origin = time.Now().Add(-time.Second), &origin{ScheduleID: "weekly"}
 	e.mu.Unlock()
 	result := finish(t, e, id, func(r *run) bool { return !r.Finished.IsZero() })
 	if result.Steps[0].Status != "done" || result.Steps[1].Status != "not_started" {

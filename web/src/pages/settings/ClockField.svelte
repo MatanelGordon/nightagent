@@ -29,7 +29,7 @@
   {#if optional && value !== '' && !locked}<button type="button" class="btn-quiet" data-clear aria-label={`Clear ${label}`} on:click={() => oninput('')}>Clear</button>{/if}
 </div>
 {#if invalid || value === '' || span}
-  <p id={`${id}-note`} class={`help mt-1 ${span?.empty && length || invalid ? 'text-warn' : ''}`} data-note>
+  <p id={`${id}-note`} class={`help mt-1 ${span?.same && length || invalid ? 'text-warn' : ''}`} data-note>
     {#if invalid}“{value}” is not a time on the 24-hour clock. Pick a time{optional ? ' or clear it' : ''}.
     {:else if value === ''}{optional ? emptyNote : 'Pick a time.'}
     {:else if span}{span.text}

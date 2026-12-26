@@ -14,8 +14,9 @@ const timeout = timeoutFrom(process.env.NIGHTAGENT_E2E_TIMEOUT_MS);
 const appPolicy =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 const routes = [
-  ['', 'tonight', 'Tonight'],
-  ['#tonight', 'tonight', 'Tonight'],
+  ['', 'prompts', 'Prompts'],
+  // Tonight is gone: its old address and any unknown one lead to Prompts.
+  ['#tonight', 'prompts', 'Prompts'],
   ['#runs', 'runs', 'Runs'],
   ['#run/2026-12-21_2239', 'run', 'Run'],
   ['#step/2026-12-21_2239/1a-budget.md', 'step', 'Step'],
@@ -34,7 +35,7 @@ const routes = [
   ['#logs', 'logs', 'Logs'],
   ['#logs/run/2026-12-21_2239', 'logs-run', 'Logs'],
   ['#logs/step/2026-12-21_2239/1a-budget.md', 'logs-step', 'Logs'],
-  ['#unknown/address', 'tonight', 'Tonight'],
+  ['#unknown/address', 'prompts', 'Prompts'],
 ];
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -210,7 +211,7 @@ async function checkBase(browser, temp, port, basePath) {
     });
     assert.equal(refused.status, 409);
     assert.deepEqual(await refused.json(), {
-      error: 'Nothing is scheduled. Add a prompt first.',
+      error: 'The chain is empty. Add a prompt first.',
       code: 'nothing_scheduled',
       retryable: false,
     });
@@ -252,8 +253,8 @@ async function checkBase(browser, temp, port, basePath) {
       );
 
       await page.goto(address + '#settings');
-      await page.getByRole('tab', {name: 'Schedule', exact: true}).click();
-      const byName = page.getByRole('switch', {name: 'Schedule new inbox files by their names'});
+      await page.getByRole('tab', {name: 'Working hours', exact: true}).click();
+      const byName = page.getByRole('switch', {name: 'Run new inbox files by their names'});
       const before = await byName.getAttribute('aria-checked');
       await byName.click();
       await page

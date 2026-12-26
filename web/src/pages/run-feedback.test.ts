@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../lib/notices';
 import RunPage from './run/RunPage.svelte';
 import RunsPage from './runs/RunsPage.svelte';
-import TonightPage from './tonight/TonightPage.svelte';
 
 const zero = '0001-01-01T00:00:00Z';
 const step = {
@@ -35,43 +34,7 @@ afterEach(() => {
 });
 
 describe('poll feedback', () => {
-  it('times out a hung status poll, then updates Tonight and clears its notice on the next poll', async () => {
-    vi.useFakeTimers();
-    const pollers: Array<() => Promise<void>> = [];
-    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
-      pollers.push(handler as () => Promise<void>);
-      return pollers.length as never;
-    });
-    let hanging = false;
-    const updated = { ...status, next: '2026-12-23T22:39:00Z' };
-    const api = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
-      if (!hanging) return Promise.resolve(json(api.mock.calls.length > 2 ? updated : status));
-      return new Promise<Response>((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
-      });
-    });
-    render(TonightPage, { fetcher: api, poll: true });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(screen.getByText(run.id)).toBeVisible();
-
-    hanging = true;
-    const timedOutPoll = pollers[0]();
-    await vi.advanceTimersByTimeAsync(14_999);
-    expect(get(notices).find(({ key }) => key === 'load:tonight')).toBeUndefined();
-    await vi.advanceTimersByTimeAsync(1);
-    await timedOutPoll;
-
-    expect(get(notices).find(({ key }) => key === 'load:tonight')).toMatchObject({
-      text: 'Tonight could not be updated. Try again or check the Logs page.'
-    });
-    hanging = false;
-    await pollers[0]();
-    expect(api).toHaveBeenCalledTimes(3);
-    expect(get(notices).find(({ key }) => key === 'load:tonight')).toBeUndefined();
-  });
-
   it.each([
-    ['Tonight', TonightPage, 'tonight'],
     ['Runs', RunsPage, 'runs'],
     ['Run', RunPage, 'run']
   ] as const)('%s keeps one poll notice outside its content and resolves it after recovery', async (_name, Component, route) => {
@@ -103,10 +66,7 @@ describe('poll feedback', () => {
     await waitFor(() => expect(get(notices).find(({ key }) => key === `load:${route}`)).toBeUndefined());
   });
 
-  it.each([
-    ['Tonight', TonightPage, 'tonight'],
-    ['Runs', RunsPage, 'runs']
-  ] as const)('%s does not start another poll while one is running', async (_name, Component, route) => {
+  it('Runs does not start another poll while one is running', async () => {
     const pollers: Array<() => Promise<void>> = [];
     vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
       pollers.push(handler as () => Promise<void>);
@@ -121,7 +81,7 @@ describe('poll feedback', () => {
       statusCalls += 1;
       return slow ? pending : Promise.resolve(json(status));
     });
-    render(Component, { fetcher: api, poll: true } as never);
+    render(RunsPage, { fetcher: api, poll: true });
     await screen.findByText(run.id);
     await waitFor(() => expect(statusCalls).toBe(1));
     await pollers[0]();
@@ -137,6 +97,6 @@ describe('poll feedback', () => {
     release(json(status));
     await Promise.all([first, second]);
 
-    expect(callsWhilePending, route).toBe(settledCalls + 1);
+    expect(callsWhilePending).toBe(settledCalls + 1);
   });
 });

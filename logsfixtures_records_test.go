@@ -78,6 +78,7 @@ var newerThanNight = map[string]bool{
 	"settings.assist_asked":  true,
 	"settings.assist_failed": true,
 	"settings.url_secret":    true,
+	"step.moved":             true,
 	"ui.error":               true,
 	"ui.request_failed":      true,
 	"ui.notice":              true,

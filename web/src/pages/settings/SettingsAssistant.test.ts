@@ -62,7 +62,7 @@ describe('SettingsAssistant', () => {
     const body = JSON.parse(String(init?.body));
     expect(Object.keys(body).sort()).toEqual(['describe', 'request', 'section']);
     expect(body).toMatchObject({ request: 'Run every weekday from 10pm to 6am', section: 'schedule' });
-    expect(body.describe['schedule.start']).toMatch(/^Start\. When the nightly run starts/);
+    expect(body.describe['schedule.start']).toMatch(/^Start\. When working hours begin/);
   });
 
   it('lists each proposal with the current and the proposed value, its reason, and a checked box', async () => {
@@ -203,7 +203,7 @@ describe('SettingsAssistant', () => {
 describe('showValue', () => {
   it('writes values the way the form does', () => {
     expect(showValue('schedule.days', ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'])).toBe('Sun-Thu');
-    expect(showValue('schedule.days', [])).toBe('Never: no nightly run');
+    expect(showValue('schedule.days', [])).toBe('Never: no working hours');
     expect(showValue('schedule.stop_after', '06:00', '22:00')).toBe('06:00 (+1)');
     expect(showValue('schedule.stop_after', '23:00', '22:00')).toBe('23:00');
     expect(showValue('schedule.stop_after', '')).toBe('none');

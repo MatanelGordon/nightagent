@@ -12,7 +12,7 @@
       <Icon name={item.icon} size="size-5" />{item.label}
     </a>
   {/each}
-  <a class="tabbar-link" href="#settings" aria-current={route.section === 'settings' || route.section === 'schedules' || route.section === 'responses' ? 'page' : undefined}>
+  <a class="tabbar-link" href="#settings" aria-current={phoneNavigation.some((item) => item.section === route.section) ? undefined : 'page'}>
     <Icon name="more" size="size-5" />More
   </a>
 </nav>

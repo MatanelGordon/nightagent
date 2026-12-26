@@ -10,6 +10,15 @@ import (
 	"unicode/utf8"
 )
 
+// inRun names steps of one run.
+func inRun(run string, names ...string) []stepRef {
+	refs := make([]stepRef, 0, len(names))
+	for _, name := range names {
+		refs = append(refs, stepRef{run, name})
+	}
+	return refs
+}
+
 func TestJoinNote(t *testing.T) {
 	const runID = "2026-12-23_1700"
 	setup := func(t *testing.T, template string) (*settings, string) {
@@ -26,10 +35,22 @@ func TestJoinNote(t *testing.T) {
 	t.Run("answers", func(t *testing.T) {
 		s, root := setup(t, "JOIN {count}\n{answers}\nCOUNT {count}\n")
 		write(t, filepath.Join(root, "1a-plan.md"), "first {branch}")
-		note, err := joinNote(s, runID, []string{"1a-plan.md", "1b-review.md"}, map[string]string{"1a-plan.md": "a", "1b-review.md": "b"})
+		note, err := joinNote(s, inRun(runID, "1a-plan.md", "1b-review.md"), map[string]string{"1a-plan.md": "a", "1b-review.md": "b"})
 		must(t, err)
 		want := "JOIN 2\n## Chain a — 1a-plan.md\n\nfirst {branch}\n\n## Chain b — 1b-review.md\n\n(no answer was saved)\nCOUNT 2"
 		if note != want {
+			t.Fatalf("join note:\n%q\nwant:\n%q", note, want)
+		}
+	})
+
+	t.Run("answers of steps of two runs", func(t *testing.T) {
+		s, root := setup(t, "JOIN {count}\n{answers}")
+		write(t, filepath.Join(root, "plan.md"), "first")
+		must(t, os.MkdirAll(filepath.Join(s.folder("results"), "2026-12-24_1700"), 0750))
+		write(t, filepath.Join(s.folder("results"), "2026-12-24_1700", "review.md"), "second")
+		note, err := joinNote(s, []stepRef{{runID, "plan.md"}, {"2026-12-24_1700", "review.md"}}, map[string]string{"plan.md": "a", "review.md": "b"})
+		must(t, err)
+		if want := "JOIN 2\n## Chain a — plan.md\n\nfirst\n\n## Chain b — review.md\n\nsecond"; note != want {
 			t.Fatalf("join note:\n%q\nwant:\n%q", note, want)
 		}
 	})
@@ -40,7 +61,7 @@ func TestJoinNote(t *testing.T) {
 		answer = append(answer, 0xff)
 		answer = append(answer, []byte(strings.Repeat("z", 1<<20))...)
 		must(t, os.WriteFile(filepath.Join(root, "1a-long.md"), answer, 0600))
-		note, err := joinNote(s, runID, []string{"1a-long.md"}, map[string]string{"1a-long.md": "a"})
+		note, err := joinNote(s, inRun(runID, "1a-long.md"), map[string]string{"1a-long.md": "a"})
 		must(t, err)
 		path := filepath.Join(root, "1a-long.md")
 		cut := "[cut: the whole answer is in " + path + "]"
@@ -61,7 +82,7 @@ func TestJoinNote(t *testing.T) {
 			lanes[parents[i]] = string(rune('a' + i))
 			write(t, filepath.Join(root, outputName(parents[i], ".md")), strings.Repeat(string(rune('A'+i)), 1<<20))
 		}
-		note, err := joinNote(s, runID, parents, lanes)
+		note, err := joinNote(s, inRun(runID, parents...), lanes)
 		must(t, err)
 		if len(note) > 64<<10 {
 			t.Fatalf("join note is %d bytes, want at most 64 KiB", len(note))
@@ -80,7 +101,7 @@ func TestJoinNote(t *testing.T) {
 		t.Run("empty setting", func(t *testing.T) {
 			s := testSettings(t, nil)
 			s.values["harness"]["join_note"] = ""
-			note, err := joinNote(s, runID, []string{"missing.md"}, nil)
+			note, err := joinNote(s, inRun(runID, "missing.md"), nil)
 			if err != nil || note != "" {
 				t.Fatalf("empty setting returned %q, %v", note, err)
 			}
@@ -89,7 +110,7 @@ func TestJoinNote(t *testing.T) {
 		t.Run("missing", func(t *testing.T) {
 			s := testSettings(t, nil)
 			s.values["harness"]["join_note"] = "missing-join.txt"
-			_, err := joinNote(s, runID, []string{"1a.md"}, map[string]string{"1a.md": "a"})
+			_, err := joinNote(s, inRun(runID, "1a.md"), map[string]string{"1a.md": "a"})
 			if err == nil || !strings.Contains(err.Error(), "missing-join.txt") {
 				t.Fatalf("missing template error: %v", err)
 			}
@@ -98,7 +119,7 @@ func TestJoinNote(t *testing.T) {
 		t.Run("answer read failure", func(t *testing.T) {
 			s, root := setup(t, "{answers}")
 			must(t, os.Mkdir(filepath.Join(root, "1a-folder.md"), 0750))
-			_, err := joinNote(s, runID, []string{"1a-folder.md"}, map[string]string{"1a-folder.md": "a"})
+			_, err := joinNote(s, inRun(runID, "1a-folder.md"), map[string]string{"1a-folder.md": "a"})
 			if err == nil || errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("answer read failure: %v", err)
 			}

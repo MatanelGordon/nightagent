@@ -52,12 +52,12 @@ describe('the list of sources', () => {
     expect(row('Team')).not.toHaveTextContent(/OK/);
   });
 
-  it('sends the inbox by-name setting to Schedule', async () => {
+  it('sends the inbox by-name setting to Working hours', async () => {
     const onschedule = vi.fn();
     render(SourcesSettings, { onschedule });
     await screen.findByRole('button', { name: 'Edit Team' });
     expect(within(row('Inbox')).queryByRole('switch', { name: /by name/ })).toBeNull();
-    await user.click(within(row('Inbox')).getByRole('button', { name: 'Off · Schedule' }));
+    await user.click(within(row('Inbox')).getByRole('button', { name: 'Off · Working hours' }));
     expect(onschedule).toHaveBeenCalledOnce();
   });
 
@@ -129,11 +129,11 @@ describe('switching a source off', () => {
     expect(server.bodies('PUT', 'sources/team')).toHaveLength(0);
   });
 
-  it('does not hide that the queue could not be read', async () => {
+  it('does not hide that the chain could not be read', async () => {
     server.state.once['GET queue'] = [() => json({ error: 'offline' }, 500)];
     render(SourcesSettings);
     await user.click(await screen.findByRole('switch', { name: 'Team on' }));
-    expect(await screen.findByRole('alertdialog', { name: 'Switch off Team?' })).toHaveTextContent(/queue could not be read.*still run/i);
+    expect(await screen.findByRole('alertdialog', { name: 'Switch off Team?' })).toHaveTextContent(/chain could not be read.*still run/i);
   });
 });
 
@@ -156,7 +156,7 @@ describe('another source under the same ID', () => {
     expect(within(now).getByRole('radio', { name: /Let them run/ })).toBeChecked();
     expect(server.state.items).toContain(other);
     await user.click(within(now).getByRole('button', { name: 'Remove source' }));
-    expect(await screen.findByText('Depot was removed. 1 queued prompt will still run.')).toBeVisible();
+    expect(await screen.findByText('Depot was removed. 1 prompt of the chain will still run.')).toBeVisible();
   });
 
   it('is not switched off before the question was asked for it', async () => {
@@ -183,7 +183,7 @@ describe('a source called inbox', () => {
     server.state.queue.entries = [{ id: 's', name: '1a-share.md' }, ...queued('inbox', '1a-box.md')];
     render(SourcesSettings);
     const dialog = await openRemoval('Box');
-    expect(await within(dialog).findByText('1 prompt in the queue came from it')).toBeVisible();
+    expect(await within(dialog).findByText('1 prompt in the chain came from it')).toBeVisible();
     expect(within(dialog).getByText('1a-box.md')).toBeVisible();
     expect(within(dialog).queryByText('1a-share.md')).toBeNull();
   });
@@ -232,32 +232,32 @@ describe('removing a source', () => {
     await user.keyboard('{Escape}');
     expect(dialog).toBeVisible();
     release();
-    expect(await screen.findByText('Team was removed. 1 queued prompt will still run.')).toBeVisible();
+    expect(await screen.findByText('Team was removed. 1 prompt of the chain will still run.')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Edit Team' })).toBeNull();
     await user.click(screen.getByRole('switch', { name: 'Run files of Lab by name' }));
     expect(await screen.findByText(/Each start now also takes files of Lab/)).toBeVisible();
   });
 
-  it('does not remove before the queue was read, and never says that nothing is queued', async () => {
+  it('does not remove before the chain was read, and never says that nothing is in it', async () => {
     server.state.queue.entries = queued('team', '1a-team.md', '2a-team.md');
     server.state.once['GET queue'] = [() => json({ error: 'offline' }, 500)];
     render(SourcesSettings);
     const dialog = await openRemoval();
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/queue could not be read.*offline/i);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/chain could not be read.*offline/i);
     expect(within(dialog).getByRole('button', { name: 'Remove source' })).toBeDisabled();
-    await user.click(within(dialog).getByRole('button', { name: 'Read the queue again' }));
-    expect(await within(dialog).findByText('2 prompts in the queue came from it')).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: 'Read the chain again' }));
+    expect(await within(dialog).findByText('2 prompts in the chain came from it')).toBeVisible();
     expect(within(dialog).getByText('2a-team.md')).toBeVisible();
     await user.click(within(dialog).getByRole('radio', { name: /Take them out/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Remove source' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(server.bodies('DELETE', 'sources/team')).toEqual([{ queued: 'drop', queue_revision: 'q1' }]);
-    expect(screen.getByText('Team was removed. 2 prompts left the queue.')).toBeVisible();
-    expect(screen.getByRole('link', { name: 'See the queue' })).toHaveAttribute('href', '#prompts/queue');
+    expect(screen.getByText('Team was removed. 2 prompts left the chain.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'See the chain' })).toHaveAttribute('href', '#prompts/chain');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add source' })).toHaveFocus());
   });
 
-  it('reads the queue again when prompts were queued meanwhile', async () => {
+  it('reads the chain again when prompts were added meanwhile', async () => {
     render(SourcesSettings);
     const dialog = await openRemoval();
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Remove source' })).toBeEnabled());
@@ -266,7 +266,7 @@ describe('removing a source', () => {
     server.state.once['DELETE sources/team'] = [() => json({ error: 'Choose.', code: 'queued_prompts' }, 409)];
     await user.click(within(dialog).getByRole('button', { name: 'Remove source' }));
     expect(await within(dialog).findByText('1a-new.md')).toBeVisible();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('The queue changed, so nothing was removed yet.');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('The chain changed, so nothing was removed yet.');
     await user.click(within(dialog).getByRole('button', { name: 'Remove source' }));
     await waitFor(() => expect(server.bodies('DELETE', 'sources/team')).toEqual([{}, { queued: 'keep', queue_revision: 'q2' }]));
   });

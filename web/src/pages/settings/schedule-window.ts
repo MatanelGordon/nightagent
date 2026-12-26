@@ -1,4 +1,4 @@
-// Pure helpers for the Schedule section: the stop time with its "+1", and the weekday picker.
+// Pure helpers for the Working hours section: the stop time with its "+1", and the weekday picker.
 
 export const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 export type Weekday = (typeof weekdays)[number];
@@ -25,20 +25,20 @@ export function durationText(minutes: number): string {
 export type StopWindow = {
   /** The time is on the day after the start: it is earlier than the start. */
   nextDay: boolean;
-  /** The time and the start are the same minute, so a window between them is empty. */
-  empty: boolean;
-  /** Length of the window in minutes. */
+  /** The time and the start are the same minute. Working hours then last 24 hours. */
+  same: boolean;
+  /** Minutes from the start to the time, 0 when they are the same minute. */
   minutes: number;
   /** The time as HH:MM. */
   stop: string;
-  /** "Stops the next day at 07:30 · Runs 14h 30m". */
+  /** "Stops the next day at 07:30 · Working hours last 14h 30m". */
   text: string;
 };
 
 export type WindowOptions = {
   /** What the time does: "Stops" for Stop after, "Gives up" for the cutoff. */
   verb?: string;
-  /** Whether the length of the window follows, as for Stop after. */
+  /** Whether the length of the working hours follows, as for Stop after. */
   length?: boolean;
 };
 
@@ -47,13 +47,13 @@ export function stopWindow(start: unknown, stop: unknown, options: WindowOptions
   const { verb = 'Stops', length = true } = options;
   const from = minutesOf(start), to = minutesOf(stop);
   if (from === null || to === null) return null;
-  const nextDay = to < from, empty = to === from;
-  const minutes = empty ? 0 : (to - from + DAY) % DAY;
+  const nextDay = to < from, same = to === from;
+  const minutes = same ? 0 : (to - from + DAY) % DAY;
   const at = clockText(to);
-  const text = empty
-    ? 'Same minute as Start' + (length ? ', so the window is empty' : '')
-    : `${verb} the ${nextDay ? 'next' : 'same'} day at ${at}${length ? ` · Runs ${durationText(minutes)}` : ''}`;
-  return { nextDay, empty, minutes, stop: at, text };
+  const text = same
+    ? 'Same minute as Start' + (length ? ', so working hours last 24 hours' : '')
+    : `${verb} the ${nextDay ? 'next' : 'same'} day at ${at}${length ? ` · Working hours last ${durationText(minutes)}` : ''}`;
+  return { nextDay, same, minutes, stop: at, text };
 }
 
 /** The text a time input takes: "7:30" becomes "07:30", anything else that is not a time stays as it is. */
@@ -96,9 +96,9 @@ export function samePicks(left: readonly Weekday[], right: readonly Weekday[]): 
 
 const short = (day: Weekday) => day.slice(0, 3);
 
-/** "Sun-Thu", "Every day", "Mon, Wed, Fri" or "Never: no nightly run". Runs of three or more days read as a range. */
+/** "Sun-Thu", "Every day", "Mon, Wed, Fri" or "Never: no working hours". Runs of three or more days read as a range. */
 export function daysSummary(picked: readonly Weekday[]): string {
-  if (!picked.length) return 'Never: no nightly run';
+  if (!picked.length) return 'Never: no working hours';
   if (picked.length === 7) return 'Every day';
   // Begin at a day whose day before is not picked, so that Fri, Sat, Sun reads as one run.
   const begin = weekdays.findIndex((day, index) => picked.includes(day) && !picked.includes(weekdays[(index + 6) % 7]));

@@ -199,60 +199,48 @@ func TestRecurringDispatchOrderAndSlot(t *testing.T) {
 	m.wantRuns("c-older@2026-12-21T08:59:00Z", "a-same@2026-12-21T09:00:00Z", "b-fast@2026-12-21T09:00:00Z", "a-same@2026-12-21T09:07:00Z")
 }
 
-func TestRecurringDispatchInboxFirst(t *testing.T) {
-	for _, mode := range []string{"move", "keep", "copy"} {
-		t.Run(mode, func(t *testing.T) {
+// TestRecurringDispatchChainOrder: the chain and the recurring prompts share
+// the slot. Neither starts beside an unfinished run, and of the two the one
+// that is due longer starts first.
+func TestRecurringDispatchChainOrder(t *testing.T) {
+	const build = "build@2026-12-21T"
+	for name, test := range map[string]struct {
+		settled string // The schedule is due at the next quarter of an hour.
+		want    []string
+	}{
+		"the recurring prompt is due longer": {"16:40", []string{build + "16:45:00Z", "inbox"}},
+		"the chain is due longer":            {"17:02", []string{"inbox", build + "17:15:00Z"}},
+	} {
+		t.Run(name, func(t *testing.T) {
 			s := recurringSettings(t, func(c config) {
 				c["schedule"]["days"] = []string{"Monday"}
 				c["schedule"]["start"] = "17:00"
 				c["schedule"]["stop_after"] = "17:30"
-				c["folders"]["snapshot"] = mode
 			})
+			at := func(clock string) time.Time { return instant(t, "2026-12-21T"+clock+":00Z") }
 			m := manual(t, s)
-			m.add("build", quarterHourly, "Work")
-			m.settle(instant(t, "2026-12-21T16:40:00Z"))
-			m.tick(instant(t, "2026-12-21T16:45:00Z"))
-			busy := m.e.runs[0]
-			prompts(t, s, map[string]string{"1a-night.md": "Tonight"})
-			five := instant(t, "2026-12-21T17:00:00Z")
-			m.tick(five)
-			m.tick(five.Add(time.Second))
-			m.wantRuns("build@2026-12-21T16:45:00Z", "inbox")
-			if m.e.slotOwner() != busy || m.e.runs[0].Steps[0].Status != "queued" {
-				t.Fatal("the inbox snapshot did not wait for the recurring run")
-			}
-			if _, err := os.Stat(filepath.Join(s.folder("inbox"), "1a-night.md")); (err == nil) != (mode != "move") {
-				t.Fatalf("snapshot mode %s: %v", mode, err)
-			}
-			if _, err := m.e.trigger("manual", five); err == nil {
-				t.Fatal("Run now started beside a waiting snapshot")
-			}
-			prompts(t, s, map[string]string{"1a-night.md": "Tomorrow"})
-			m.stop()
-
-			m = manual(t, s) // The snapshot survives a restart.
-			m.scan(five.Add(2 * time.Second))
-			if overview := m.e.recurringOverview(five); !overview["pending_inbox_at"].(time.Time).Equal(five) {
-				t.Fatalf("overview: %v", overview)
-			}
-			m.finishRun(m.e.getRun(busy.ID), "done", five)
-			inbox := m.e.unfinishedInbox()
-			inbox.Paused = true
-			m.tick(five.Add(time.Minute))
-			m.wantRuns("build@2026-12-21T16:45:00Z", "inbox")
-			if m.e.slotOwner() != inbox {
-				t.Fatal("a recurring run overtook the inbox")
-			}
-			archived, err := os.ReadFile(filepath.Join(s.folder("archive"), inbox.ID, "1a-night.md"))
+			m.e.mu.Lock()
+			busy, err := m.e.createRun(at("16:30"), []prompt{{Name: "busy.md", Chain: "a", Raw: []byte("Busy")}}, nil, nil, "immediate")
+			m.e.mu.Unlock()
 			must(t, err)
-			if string(archived) != "Tonight" {
-				t.Fatalf("the snapshot changed to %q", archived)
+			busy.Paused = true
+			m.add("build", quarterHourly, "Work")
+			m.settle(at(test.settled))
+			prompts(t, s, map[string]string{"1a-night.md": "Tonight"})
+			for _, clock := range []string{"16:45", "17:00", "17:15"} {
+				m.tick(at(clock))
 			}
-			// Its own window still applies after the wait.
-			m.tick(instant(t, "2026-12-21T17:31:00Z"))
-			if inbox.Steps[0].Status != "not_started" || inbox.Finished.IsZero() {
-				t.Fatalf("expired snapshot: %+v", inbox.Steps[0])
+			m.wantRuns("inbox")
+			if _, err := os.Stat(filepath.Join(s.folder("inbox"), "1a-night.md")); err != nil {
+				t.Fatalf("the chain took its prompt beside the run that is active: %v", err)
 			}
+
+			m.finishRun(busy, "done", at("17:16"))
+			m.tick(at("17:16"))
+			m.wantRuns("inbox", test.want[0])
+			m.finishRun(m.e.runs[0], "done", at("17:17"))
+			m.tick(at("17:17"))
+			m.wantRuns("inbox", test.want[0], test.want[1])
 		})
 	}
 }

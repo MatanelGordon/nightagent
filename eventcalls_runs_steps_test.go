@@ -169,7 +169,7 @@ var _ = addEventCases(
 		e.mu.Lock()
 		r, err := e.trigger("manual", time.Now())
 		if err == nil {
-			r.Stop = stop
+			r.Stop, r.Origin = stop, &origin{ScheduleID: "weekly"} // a recurring run: its steps do not go on in the chain
 		}
 		e.mu.Unlock()
 		must(t, err)
@@ -177,6 +177,28 @@ var _ = addEventCases(
 		late := oneAbout(t, got, "step.not_started", "1a-late.md")
 		if !isTime(late, "stop_at", stop) || !is(late, "chain", "a") || fieldText(late.Data["err"]) != "stop time reached" {
 			t.Fatalf("not started: %+v", late)
+		}
+	}},
+	eventCase{event: "step.moved", cause: func(t *testing.T, got *capturedEvents) {
+		s := quietSettings(t, nil)
+		prompts(t, s, map[string]string{"1a-late.md": "Too late"})
+		e := engineFor(t, s)
+		t.Cleanup(e.close)
+		stop := time.Now().Add(-time.Minute)
+		e.mu.Lock()
+		r, err := e.trigger("manual", time.Now())
+		if err == nil {
+			r.Stop = stop
+		}
+		e.mu.Unlock()
+		must(t, err)
+		finish(t, e, r.ID, ended)
+		moved := oneAbout(t, got, "step.moved", "1a-late.md")
+		e.mu.Lock()
+		entry := e.queue.Entries[0].ID
+		e.mu.Unlock()
+		if !isTime(moved, "stop_at", stop) || !is(moved, "chain", "a") || !is(moved, "entry", entry) {
+			t.Fatalf("moved: %+v", moved)
 		}
 	}},
 	eventCase{event: "step.canceled", cause: func(t *testing.T, got *capturedEvents) {

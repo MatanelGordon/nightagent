@@ -1,11 +1,14 @@
 schedule:
   # IANA timezone. The binary embeds a timezone database.
   timezone: Asia/Jerusalem
-  # Local names of days to run. [] disables automatic runs.
+  # Working hours: from start on each of these days until the next stop_after.
+  # Inside them a prompt of the chain starts by itself. [] means none: prompts
+  # then start only with Run now.
   days: [Sunday, Monday, Tuesday, Wednesday, Thursday]
-  # Local start time (24-hour HH:MM).
+  # When working hours open, in local time (24-hour HH:MM).
   start: '17:00'
-  # Stop starting attempts at this local time. In-flight attempts can finish. Empty disables the limit.
+  # When they close; it may be on the next day. Nothing new begins after it,
+  # and an attempt that is running can finish. Empty means 24 hours.
   stop_after: '07:30'
 
 recurring:

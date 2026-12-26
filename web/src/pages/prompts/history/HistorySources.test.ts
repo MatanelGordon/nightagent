@@ -73,8 +73,8 @@ describe('History with several sources', () => {
   });
 
   it.each([
-    ['with several sources', sources, 'Nightly · Lab'],
-    ['with only the Inbox', [], 'Nightly · lab']
+    ['with several sources', sources, 'Chain · Lab'],
+    ['with only the Inbox', [], 'Chain · lab']
   ])('separates the source from what started the run in the details %s', async (_when, known, text) => {
     render(HistoryTab, { props: { sources: known, params: { run: 'r1', step: 'lab.md' } } });
     const dialog = await screen.findByRole('dialog', { name: 'lab.md' });

@@ -3,23 +3,23 @@ import { dayPresets, daysSummary, daysValue, durationText, minutesOf, otherEntri
 
 describe('stopWindow', () => {
   it('marks a stop earlier than the start as the next day', () => {
-    expect(stopWindow('17:00', '07:30')).toMatchObject({ nextDay: true, empty: false, minutes: 14 * 60 + 30, stop: '07:30', text: 'Stops the next day at 07:30 · Runs 14h 30m' });
+    expect(stopWindow('17:00', '07:30')).toMatchObject({ nextDay: true, same: false, minutes: 14 * 60 + 30, stop: '07:30', text: 'Stops the next day at 07:30 · Working hours last 14h 30m' });
     expect(stopWindow('10:00', '07:30')).toMatchObject({ nextDay: true, minutes: 21 * 60 + 30 });
   });
 
   it('marks a stop later than the start as the same day', () => {
-    expect(stopWindow('10:00', '12:00')).toMatchObject({ nextDay: false, empty: false, minutes: 120, text: 'Stops the same day at 12:00 · Runs 2h' });
+    expect(stopWindow('10:00', '12:00')).toMatchObject({ nextDay: false, same: false, minutes: 120, text: 'Stops the same day at 12:00 · Working hours last 2h' });
   });
 
-  it('treats the same minute as an empty window with no +1', () => {
-    expect(stopWindow('07:30', '07:30')).toMatchObject({ nextDay: false, empty: true, minutes: 0, text: 'Same minute as Start, so the window is empty' });
+  it('treats the same minute as 24 hours with no +1', () => {
+    expect(stopWindow('07:30', '07:30')).toMatchObject({ nextDay: false, same: true, minutes: 0, text: 'Same minute as Start, so working hours last 24 hours' });
   });
 
   it('handles midnight and the last minute of the day', () => {
     expect(stopWindow('10:00', '00:00')).toMatchObject({ nextDay: true, minutes: 14 * 60 });
-    expect(stopWindow('00:00', '23:59')).toMatchObject({ nextDay: false, minutes: 23 * 60 + 59, text: 'Stops the same day at 23:59 · Runs 23h 59m' });
-    expect(stopWindow('23:59', '00:00')).toMatchObject({ nextDay: true, minutes: 1, text: 'Stops the next day at 00:00 · Runs 1m' });
-    expect(stopWindow('00:00', '00:00')).toMatchObject({ empty: true });
+    expect(stopWindow('00:00', '23:59')).toMatchObject({ nextDay: false, minutes: 23 * 60 + 59, text: 'Stops the same day at 23:59 · Working hours last 23h 59m' });
+    expect(stopWindow('23:59', '00:00')).toMatchObject({ nextDay: true, minutes: 1, text: 'Stops the next day at 00:00 · Working hours last 1m' });
+    expect(stopWindow('00:00', '00:00')).toMatchObject({ same: true });
   });
 
   it('accepts a one-digit hour like the server and shows two digits', () => {
@@ -79,7 +79,7 @@ describe('weekday picks', () => {
   });
 
   it('summarises the days', () => {
-    expect(daysSummary([])).toBe('Never: no nightly run');
+    expect(daysSummary([])).toBe('Never: no working hours');
     expect(daysSummary([...weekdays])).toBe('Every day');
     expect(daysSummary(weekdays.slice(0, 5))).toBe('Sun-Thu');
     expect(daysSummary(weekdays.slice(1, 6))).toBe('Mon-Fri');

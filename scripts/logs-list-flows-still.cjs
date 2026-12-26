@@ -179,6 +179,18 @@ async function still(t, width) {
   await list.getByLabel('Run', {exact: true}).selectOption(runs[0]);
   await listed(page, 150);
   unmoved(loaded, await boxes(page), 'a run was chosen', inPicks);
+  if (width < 800) {
+    const label = await list.locator('[data-pick]:has([data-log=run]) > span').evaluate((text) => ({
+      shown: text.innerText,
+      needs: text.scrollWidth,
+      has: text.clientWidth,
+    }));
+    assert.equal(label.shown, runs[0]);
+    assert.ok(
+      label.needs <= label.has,
+      'the chosen run is cut on a phone: ' + JSON.stringify(label),
+    );
+  }
   await list.getByLabel('Step', {exact: true}).selectOption(runs[0] + '/' + STEPS[0]);
   await listed(page, 50);
   await list.getByRole('button', {name: 'Problems'}).click();
@@ -204,21 +216,47 @@ async function still(t, width) {
   await listed(page, 300);
   unmoved(loaded, await boxes(page), 'the filters were cleared');
 
-  // 3. A source is switched off and on: nothing moves and nothing appears, neither at once nor a moment later.
+  // 3. A source is switched off and on: nothing moves, and Stop never shows in the first second of a load.
+  // The page itself notes when a source was clicked, when Stop came and when the load ended.
+  await page.evaluate(() => {
+    const watch = (window.stopWatch = {clicked: 0, stops: [], began: false, ended: 0, had: false});
+    document.addEventListener(
+      'click',
+      (event) => {
+        if (event.target.closest('[data-source]'))
+          Object.assign(watch, {clicked: performance.now(), stops: [], began: false, ended: 0});
+      },
+      true,
+    );
+    new MutationObserver(() => {
+      const has = Boolean(document.querySelector('[data-area=list] [data-log=stop]'));
+      if (has && !watch.had) watch.stops.push(performance.now() - watch.clicked);
+      watch.had = has;
+      const busy = document.querySelector('[data-log-page]').getAttribute('aria-busy') === 'true';
+      if (busy) watch.began = true;
+      else if (watch.began && !watch.ended) watch.ended = performance.now() - watch.clicked;
+    }).observe(document.querySelector('[data-log-page]'), {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['aria-busy'],
+    });
+  });
+  const stopWatch = () => page.evaluate(() => ({...window.stopWatch}));
   for (const source of ['ui', 'ui', 'agent', 'agent']) {
     const before = await loads(page);
-    answers.shut();
     await page.locator('[data-source=' + source + ']').click();
     unmoved(loaded, await boxes(page), source + ' was switched');
-    await page.waitForTimeout(300);
-    assert.equal(
-      await stop.isVisible(),
-      false,
-      'Stop shows at once when ' + source + ' is switched',
-    );
-    unmoved(loaded, await boxes(page), source + ' was switched, a moment later');
-    answers.open();
     await settled(page, before);
+    await page.waitForFunction(() => window.stopWatch.ended);
+    unmoved(loaded, await boxes(page), source + ' was switched and its rows came');
+    const seen = await stopWatch();
+    const about = 'switching ' + source + ': ' + JSON.stringify(seen);
+    assert.ok(
+      seen.stops.every((after) => after >= 1000),
+      'Stop came in the first second of ' + about,
+    );
+    if (seen.ended < 1000) assert.deepEqual(seen.stops, [], 'Stop came in a quick load, ' + about);
   }
 
   // 4. Large numbers take the room of small ones: the counts go from three digits to six.
@@ -255,6 +293,11 @@ async function still(t, width) {
   await page.locator('[data-source=ui]').click();
   await stop.waitFor();
   await list.getByText('Loading…', {exact: true}).waitFor();
+  const slow = await stopWatch();
+  assert.ok(
+    slow.stops.length === 1 && slow.stops[0] >= 1000,
+    'Stop came in the first second of a slow load: ' + JSON.stringify(slow),
+  );
   unmoved(loaded, await boxes(page), 'a slow load shows Stop');
   await t.shot(page, 'logs-loading-long-' + width);
   await stop.click();

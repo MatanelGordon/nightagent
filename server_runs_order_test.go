@@ -198,7 +198,7 @@ func TestRunImmediatelyOrdersOtherTriggers(t *testing.T) {
 		}
 	})
 
-	t.Run("nightly behind rerun", func(t *testing.T) {
+	t.Run("the chain waits for a rerun", func(t *testing.T) {
 		s := quietSettings(t, nil)
 		e := idleEngine(t, s)
 		oldID := finishedHistoryRun(t, e, time.Now().Add(-2*time.Hour), "manual", historyInboxPrompt(s, "1a-again.md", "Again"))
@@ -210,11 +210,11 @@ func TestRunImmediatelyOrdersOtherTriggers(t *testing.T) {
 		rerun.Paused = true
 		scheduleFile(t, s, "1a-night.md", "Night")
 		e.mu.Lock()
-		nightly, err := e.trigger("schedule", time.Now())
+		_, err := e.trigger("schedule", time.Now())
 		e.mu.Unlock()
-		must(t, err)
-		if nightly == nil || nightly.Trigger != "schedule" || e.slotOwner() != rerun || nightly.Steps[0].Status != "queued" {
-			t.Fatalf("rerun %+v, nightly %+v, owner %+v", rerun, nightly, e.slotOwner())
+		var refused *startError
+		if !errors.As(err, &refused) || refused.Reason != "run_active" || e.slotOwner() != rerun || len(e.runs) != 2 {
+			t.Fatalf("a start of the chain beside the rerun: %v, runs %d, owner %+v", err, len(e.runs), e.slotOwner())
 		}
 	})
 

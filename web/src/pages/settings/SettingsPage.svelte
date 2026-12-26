@@ -97,7 +97,7 @@
   // The settings that are a time of day, and what each says next to Start.
   const clockKeys = new Map<string, { after?: boolean; optional?: boolean; verb?: string; length?: boolean; empty?: string }>([
     ['schedule.start', {}],
-    ['schedule.stop_after', { after: true, optional: true, verb: 'Stops', length: true, empty: 'No stop time is set, so nothing ends the run by the clock.' }],
+    ['schedule.stop_after', { after: true, optional: true, verb: 'Stops', length: true, empty: 'No stop time is set, so working hours last 24 hours.' }],
     ['budget.cutoff', { after: true, optional: true, verb: 'Gives up', length: false, empty: 'No cutoff is set.' }]
   ]);
   // Picking the same days as were saved is no change, even when the saved list was in another order.
@@ -171,7 +171,7 @@
     finally { if (pageActive()) loading = false; }
   }
 
-  // Only Schedule shows Run now. An answer is dropped when a later request was answered first.
+  // Only Working hours shows Run now. An answer is dropped when a later request was answered first.
   async function loadStart() {
     if (section !== 'schedule' || !pageActive()) return;
     const read = ++startReads;
@@ -361,7 +361,7 @@
                 {#if data.environment[key]}<p class="help mt-1">Set by <span class="font-mono">{data.environment[key]}</span></p>{/if}
               </div>
             {/each}</div>
-            {#if section === 'schedule'}<div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5"><p class="text-[13px] text-muted">Starts every scheduled prompt now instead of waiting for the next nightly run. Unsaved changes here don’t apply.</p><div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={openRun} /></div></div>{/if}
+            {#if section === 'schedule'}<div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5"><p class="text-[13px] text-muted">Starts every prompt of the chain now instead of waiting for working hours. Unsaved changes here don’t apply.</p><div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={openRun} /></div></div>{/if}
             {#if section === 'harness'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('harness')}>Test harness</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
             </div>
           {/if}

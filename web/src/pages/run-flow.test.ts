@@ -9,7 +9,6 @@ import RunPage from './run/RunPage.svelte';
 import { graphForRun } from './run/graph';
 import RunsPage from './runs/RunsPage.svelte';
 import StepPage from './step/StepPage.svelte';
-import TonightPage from './tonight/TonightPage.svelte';
 import NightPage from './viewer/NightPage.svelte';
 import PagePage from './viewer/PagePage.svelte';
 import RawPage from './viewer/RawPage.svelte';
@@ -89,36 +88,6 @@ describe('run-flow pages', () => {
     expect(oldGraph.edges.map(({ source, target }) => [source, target])).toEqual([['1a-old.md', '2a-old.md']]);
   });
 
-  it('Tonight renders loading, empty, error and real run data', async () => {
-    const pending = new Promise<Response>(() => undefined);
-    render(NoticeHost);
-    const view = render(TonightPage, { fetcher: vi.fn(() => pending), poll: false });
-    expect(screen.getByRole('status')).toHaveTextContent('Loading tonight');
-    await view.rerender({ fetcher: fetcher({ ...status, runs: [] }), poll: false });
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Ready for the first run'));
-    expect(screen.getByText('Add a prompt and choose when it runs.')).toBeVisible();
-    await view.rerender({ fetcher: fetcher(undefined, false), poll: false });
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Tonight could not be updated. Try again or check the Logs page.'));
-    await view.rerender({ fetcher: fetcher(), poll: false });
-    await waitFor(() => expect(screen.getByRole('link', { name: '2026-12-21_2239' })).toBeVisible());
-    expect(screen.getByText('Needs attention')).toBeVisible();
-    expect(screen.getByText('5 prompts · 2 chains · 1 join')).toBeVisible();
-    expect(screen.getByText((_text, element) => element?.textContent === '1 of 1 step finished')).toBeVisible();
-  });
-
-  it('Tonight includes retry backoff in attention and waiting counts', async () => {
-    const retrying = {
-      ...run,
-      finished: '',
-      steps: [{ ...step, status: 'retrying', finished: '', next: new Date(Date.now() + 60_000).toISOString() }]
-    };
-    render(TonightPage, { fetcher: fetcher({ ...status, runs: [retrying] }), poll: false });
-
-    await screen.findAllByRole('link', { name: step.name });
-    expect(screen.getAllByText(/retries in/)).toHaveLength(2);
-    expect(screen.getByRole('img', { name: '1 retrying' })).toBeVisible();
-  });
-
   it('separates the attempt total from the current attempt', async () => {
     const retried = { ...run, steps: [{ ...step, options: { max_retries: 2 } }] };
     window.location.hash = `#step/${run.id}/${step.name}`;
@@ -127,67 +96,6 @@ describe('run-flow pages', () => {
     const heading = await screen.findByRole('heading', { name: step.name });
     const header = heading.closest('header')!;
     expect(within(header).getByText((_text, element) => element?.textContent === 'Attempt 2 of 3')).toBeVisible();
-  });
-
-  it('Tonight fills the available flow width and keeps complete event times on one line', async () => {
-    render(TonightPage, { fetcher: fetcher(), poll: false });
-
-    const canvas = await waitFor(() => {
-      const element = document.querySelector<HTMLElement>('[data-flow-canvas]');
-      expect(element).toBeInTheDocument();
-      return element!;
-    });
-    expect(canvas).toHaveStyle({ width: '100%' });
-    expect(screen.getByText(clock(run.started), { selector: 'span' })).toBeVisible();
-    for (const time of screen.getAllByRole('time')) expect(time).toHaveClass('whitespace-nowrap');
-  });
-
-  it.each([
-    [undefined, undefined, 'No nightly run is scheduled.'],
-    ['0001-01-01T00:00:00Z', undefined, 'No nightly run is scheduled.'],
-    [undefined, { ok: false, code: 'no_days' }, 'No weekday is selected in the schedule.'],
-    [undefined, { ok: false, code: 'fault' }, 'NightAgent could not save its state. Restart it; the Logs page has the details.']
-  ])('Tonight says why no nightly run comes and links to the schedule, with next %s and nightly %o', async (next, nightlyState, reason) => {
-    render(TonightPage, { fetcher: fetcher({ ...status, next, nightly: nightlyState }), poll: false });
-
-    expect(await screen.findByText(reason)).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Open schedule' })).toHaveAttribute('href', '#settings');
-    expect(screen.queryByText(nightly(status.next))).not.toBeInTheDocument();
-  });
-
-  it('Tonight formats the next nightly run in the configured time zone', async () => {
-    const zoned = { ...status, next: '2026-12-22T01:00:00Z', timezone: 'Pacific/Honolulu' };
-    render(TonightPage, { fetcher: fetcher(zoned), poll: false });
-
-    expect(await screen.findByText(nightly(zoned.next, { timeZone: zoned.timezone }))).toBeVisible();
-    expect(screen.queryByText(nightly(zoned.next))).not.toBeInTheDocument();
-  });
-
-  it('Tonight clears its failed poll notice on leave without clearing an action error', async () => {
-    const pollers: Array<() => Promise<void>> = [];
-    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
-      pollers.push(handler as () => Promise<void>);
-      return pollers.length as never;
-    });
-    let pollFails = false;
-    const api = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === 'POST') return Promise.resolve(Response.json({ error: 'The step is locked.', code: 'step_locked' }, { status: 409 }));
-      return Promise.resolve(pollFails
-        ? Response.json({ error: 'The status could not be read.' }, { status: 503 })
-        : Response.json(status));
-    });
-    const view = render(TonightPage, { fetcher: api, poll: true });
-    await screen.findByRole('button', { name: 'Retry' });
-    pollFails = true;
-    await pollers[0]();
-    await waitFor(() => expect(get(notices).some(({ key }) => key === 'load:tonight')).toBe(true));
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(get(notices).some(({ key }) => key?.startsWith('retry-step:'))).toBe(true));
-
-    view.unmount();
-
-    expect(get(notices).find(({ key }) => key === 'load:tonight')).toBeUndefined();
-    expect(get(notices).some(({ key }) => key?.startsWith('retry-step:'))).toBe(true);
   });
 
   it('Runs filters failures, opens a row and paginates with the real API shape', async () => {
@@ -207,7 +115,7 @@ describe('run-flow pages', () => {
     const rows = screen.getAllByRole('row');
     const legacyRow = rows.find((row) => within(row).queryByRole('link', { name: run.id }));
     const archivedRow = rows.find((row) => within(row).queryByRole('link', { name: archived.id }));
-    expect(within(legacyRow!).getByText('Nightly or Run now')).toBeVisible();
+    expect(within(legacyRow!).getByText('Chain or Run now')).toBeVisible();
     expect(within(archivedRow!).getByText('Rerun')).toBeVisible();
     expect(within(archivedRow!).getByRole('button', { name: 'Run again' })).toBeDisabled();
     expect(within(archivedRow!).getByRole('button', { name: 'Run again' })).toHaveAttribute('title', 'Prompts removed after 7 days.');

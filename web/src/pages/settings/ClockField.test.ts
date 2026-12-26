@@ -24,20 +24,20 @@ describe('ClockField', () => {
     mount('07:30');
     expect(marker()).toHaveTextContent('+1');
     expect(marker()).toHaveAttribute('title', 'The next day');
-    expect(note()).toHaveTextContent('Stops the next day at 07:30 · Runs 14h 30m');
+    expect(note()).toHaveTextContent('Stops the next day at 07:30 · Working hours last 14h 30m');
     expect(field()).toHaveAccessibleDescription(/next day/);
   });
 
   it('shows no +1 on the same day', () => {
     mount('12:00', { start: '10:00' });
     expect(marker()).toBeNull();
-    expect(note()).toHaveTextContent('Stops the same day at 12:00 · Runs 2h');
+    expect(note()).toHaveTextContent('Stops the same day at 12:00 · Working hours last 2h');
   });
 
   it('warns without +1 when stop and start are the same minute', () => {
     mount('10:00', { start: '10:00' });
     expect(marker()).toBeNull();
-    expect(note()).toHaveTextContent('Same minute as Start, so the window is empty');
+    expect(note()).toHaveTextContent('Same minute as Start, so working hours last 24 hours');
     expect(note()).toHaveClass('text-warn');
   });
 
@@ -45,10 +45,10 @@ describe('ClockField', () => {
     const view = mount('07:30');
     await view.rerender({ start: '06:00' });
     expect(marker()).toBeNull();
-    expect(note()).toHaveTextContent('Stops the same day at 07:30 · Runs 1h 30m');
+    expect(note()).toHaveTextContent('Stops the same day at 07:30 · Working hours last 1h 30m');
     await view.rerender({ value: '05:00' });
     expect(marker()).toHaveTextContent('+1');
-    expect(note()).toHaveTextContent('Runs 23h');
+    expect(note()).toHaveTextContent('Working hours last 23h');
   });
 
   it('shows a one-digit hour from the file as a whole time and still says +1', () => {

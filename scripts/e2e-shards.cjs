@@ -26,6 +26,7 @@ module.exports = [
   },
   {scripts: [], logs: ['list']},
   {scripts: [], logs: ['sql', 'settings', 'uifix']},
-  {scripts: [], logs: ['chat', 'chat-calls', 'db', 'models', 'models-canvas']},
+  // chain waits for working hours that really close, which takes about two minutes.
+  {scripts: ['chain'], logs: ['chat', 'chat-calls', 'db', 'models', 'models-canvas']},
   {scripts: [], logs: ['frame', 'night', 'loads']},
 ];
