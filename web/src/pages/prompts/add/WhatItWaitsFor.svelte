@@ -20,7 +20,7 @@
   $: lanes = graphLanes(queue, ownChain);
   $: nodes = graphNodes(queue, picked, ownChain, displayName, next);
   $: steps = queue.steps ?? [];
-  const row = (chosen: boolean, off: boolean) => `flex min-h-14 w-full items-center gap-3 rounded-panel border px-3 py-2.5 text-left ${chosen && !off ? 'border-accent bg-ink-700' : 'border-line bg-ink-800'} disabled:text-faint`;
+  const row = (chosen: boolean, off: boolean) => `flex min-h-14 w-full items-center gap-3 rounded-panel border px-3 py-2.5 text-left ${chosen && !off ? 'border-accent bg-ink-700' : 'border-line bg-ink-800'} disabled:opacity-50`;
   $: edges = graphEdges(queue, picked, !!displayName);
 </script>
 

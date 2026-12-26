@@ -402,7 +402,7 @@ func TestNightOverviewMatchesSite(t *testing.T) {
 	var output bytes.Buffer
 	must(t, indexTemplate.Execute(&output, night))
 	html := output.String()
-	for _, want := range []string{"color-scheme:dark", "#090b18", "#0e1022", "#2b3055", "#ecedf6", "font-family:Space Grotesk", "font-family:JetBrains Mono", "waiting for budget", "not started", "1 m 12 s"} {
+	for _, want := range []string{"color-scheme:dark", "#090b18", "#0e1022", "#2b3055", "#ecedf6", "font-family:Space Grotesk", "font-family:JetBrains Mono", "waiting for budget", "not started", "1 m 12 s", "small{display:block;font-size:12px;"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("night overview is missing %q", want)
 		}

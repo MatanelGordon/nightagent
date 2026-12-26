@@ -409,6 +409,7 @@ describe('the focus', () => {
     expect(within(dialog).getByRole('button', { name: 'Keep editing' })).toHaveFocus();
     await user.tab({ shift: true });
     expect(within(dialog).getByRole('button', { name: 'Discard' })).toHaveFocus();
+    expect(within(dialog).getByRole('button', { name: 'Discard' })).toHaveClass('btn-danger');
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(sheet).toBeVisible();

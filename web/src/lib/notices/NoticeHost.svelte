@@ -22,8 +22,9 @@
 </script>
 
 <svelte:window on:keydown={keydown} />
-<!-- The host follows the content edge, above phone navigation. Its existing z-index keeps sheets and Ask in front. -->
-<section bind:this={host} style:--notice-lift={`${$noticeLift}px`} class="pointer-events-none fixed mb-[var(--notice-lift)] bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex max-h-[calc(100dvh-9rem-env(safe-area-inset-bottom)-var(--notice-lift))] w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto overscroll-contain tab:bottom-4 tab:left-20 tab:max-h-[calc(100dvh-5rem-var(--notice-lift))] tab:w-[min(360px,calc(100vw-6rem))] desk:left-[248px] desk:w-[360px]" aria-label="Notices">
+<!-- The host follows the content edge, above phone navigation. Its z-index keeps sheets and Ask in front,
+     but a question that failed must show why, so the host comes above an open question. -->
+<section bind:this={host} style:--notice-lift={`${$noticeLift}px`} class="pointer-events-none fixed mb-[var(--notice-lift)] bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex [body:has([role=alertdialog])_&]:z-[70] max-h-[calc(100dvh-9rem-env(safe-area-inset-bottom)-var(--notice-lift))] w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto overscroll-contain tab:bottom-4 tab:left-20 tab:max-h-[calc(100dvh-5rem-var(--notice-lift))] tab:w-[min(360px,calc(100vw-6rem))] desk:left-[248px] desk:w-[360px]" aria-label="Notices">
   {#each $notices as notice (notice.id)}
     <div
       class="float pointer-events-auto flex items-start gap-3 px-3 py-2"

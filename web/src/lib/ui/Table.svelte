@@ -26,7 +26,7 @@
   <slot name="loading"><Empty title="Loading…" state="loading" /></slot>
 {:else if error}
   <slot name="error"><Empty title={error} state="error" /></slot>
-{:else if !rows.length && !$$slots.default}
+{:else if !rows.length}
   <slot name="empty"><Empty title="No items" /></slot>
 {:else}
   <div class="overflow-auto tab:max-h-[70vh]">
@@ -44,19 +44,18 @@
       <tbody role="rowgroup">
         {#each rows as row, index}
           <!-- svelte-ignore a11y_no_redundant_roles a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions (The first cell has the keyboard action.) -->
-          <tr role="row" class:cursor-pointer={onrowclick} on:click={(event) => clickRow(event, index)}>
+          <tr role="row" aria-selected={onselect ? selected.includes(index) : undefined} class:cursor-pointer={onrowclick} on:click={(event) => clickRow(event, index)}>
             {#if onselect}<!-- svelte-ignore a11y_no_redundant_roles --><td role="cell"><label class="inline-flex min-h-7 min-w-7 items-center justify-center max-[800px]:min-h-11 max-[800px]:min-w-11"><input type="checkbox" aria-label={`Select ${row[0]}`} checked={selected.includes(index)} on:change={() => toggle(index)}></label></td>{/if}
             {#each row as cell, column}
               <!-- svelte-ignore a11y_no_redundant_roles -->
               <td role="cell" data-column={columns[column]}>
-                <slot name="cell" {cell} {row} {column} {index}>
-                  {#if column === 0 && onrowclick}<button type="button" class="min-h-7 w-full text-left text-link hover:underline max-[800px]:min-h-11" on:click={() => onrowclick?.(index)}>{cell}</button>{:else}{cell}{/if}
-                </slot>
+                <!-- The first cell opens the row from the keyboard, whoever draws it. -->
+                {#if column === 0 && onrowclick}<button type="button" class="min-h-7 w-full text-left text-link hover:underline max-[800px]:min-h-11" on:click={() => onrowclick?.(index)}><slot name="cell" {cell} {row} {column} {index}>{cell}</slot></button>
+                {:else}<slot name="cell" {cell} {row} {column} {index}>{cell}</slot>{/if}
               </td>
             {/each}
           </tr>
         {/each}
-        <slot />
       </tbody>
     </table>
   </div>

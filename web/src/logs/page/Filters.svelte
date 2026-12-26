@@ -21,7 +21,7 @@
   ]);
   const emit = (next: LogFilter) => onchange(withPendingSearch(next));
   // Below 800 px the two buttons stand beside the search as icons; their names stay for a screen reader.
-  const ACTION = 'btn-quiet disabled:pointer-events-none disabled:text-faint max-[800px]:size-11 max-[800px]:justify-center max-[800px]:px-0';
+  const ACTION = 'btn-quiet disabled:pointer-events-none max-[800px]:size-11 max-[800px]:justify-center max-[800px]:px-0';
   let eventSelection = new Set<string>();
   let searchText = value.text || '';
   let searchFocused = false;

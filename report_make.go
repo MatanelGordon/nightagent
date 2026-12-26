@@ -410,9 +410,9 @@ var indexTemplate = template.Must(template.New("index").Funcs(template.FuncMap{
 header{background:#090b18;border:1px solid #2b3055;border-left:3px solid #f2b84b;border-radius:10px;padding:22px 24px;margin-bottom:18px}
 header p{margin:0;color:#a3a7c7;font-size:12px;font-weight:700}h1{margin:8px 0 0;font-family:Space Grotesk,Inter,ui-sans-serif,sans-serif;font-size:24px;letter-spacing:-.03em;overflow-wrap:anywhere}
 article{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;background:#161936;border:1px solid #2b3055;border-radius:10px;padding:16px 18px;margin:10px 0}
-strong{overflow-wrap:anywhere}small{display:block;margin-top:4px;color:#a3a7c7;font-family:JetBrains Mono,ui-monospace,monospace}nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+strong{overflow-wrap:anywhere}small{display:block;font-size:12px;margin-top:4px;color:#a3a7c7;font-family:JetBrains Mono,ui-monospace,monospace}nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 a{border:1px solid #2b3055;border-radius:6px;padding:7px 11px;color:#9b9fff;font-size:14px;font-weight:600;text-decoration:none}a:hover{border-color:#3a416c;background:#1d2143}a:focus-visible{outline:2px solid #ecedf6;outline-offset:3px}
-.state{font-size:14px}.done{color:#4fd18b}.failed{color:#ff787e}.canceled{color:#a3a7c7}.waiting_for_budget{color:#ffd37d}.running{color:#b1a1ff}.not_started{color:#a0a5cc}
+.state{font-size:14px}.done{color:#4fd18b}.failed{color:#ff787e}.canceled{color:#a3a7c7}.waiting_for_budget{color:#ffd37d}.running{color:#b1a1ff}.not_started{color:#8e93bd}
 </style>
 </head>
 <body>

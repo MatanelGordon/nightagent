@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import Segmented from '../ui/Segmented.svelte';
   import NodeLabel from './NodeLabel.svelte';
-  import NodeState from './NodeState.svelte';
+  import Status from '../ui/Status.svelte';
   import PickButton from './PickButton.svelte';
   import { flowStates } from './states';
   import type { ChainEdge, ChainLane, ChainNode } from './types';
@@ -76,9 +76,9 @@
               <li class="relative rounded-panel border border-line bg-ink-800 p-3" class:border-dashed={selectable && node.selectable === false} aria-label={spoken(node)}>
                 <div class="flex items-center justify-between gap-3">
                   <NodeLabel {node} {onopen} class="min-w-0 truncate font-mono font-semibold after:absolute after:inset-0" />
-                  {#if !node.standing}<NodeState {node} />{/if}
+                  {#if !node.standing}<Status live="off" state={node.state} />{/if}
                 </div>
-                {#if node.standing}<NodeState {node} class="st mt-1 max-w-full" />{/if}
+                {#if node.standing}<Status live="off" state={node.state} label={node.standing} class="mt-1 max-w-full" />{/if}
                 {#if node.summary}<p class="mt-1 truncate text-xs text-faint">{node.summary}</p>{/if}
                 {#if !node.standing && waitsFor(node)}<p class="mt-1 text-xs text-faint">{waitsFor(node)}</p>{/if}
                 {#if node.chip}<p class="mt-1 text-xs text-faint [overflow-wrap:anywhere]">{node.chip}</p>{/if}
@@ -100,9 +100,9 @@
                 <span class={`absolute inset-y-0 left-0 w-[3px] ${flowStates[node.state].dot}`} aria-hidden="true"></span>
                 <div class="flex items-center justify-between gap-3">
                   <NodeLabel {node} {onopen} class="min-w-0 truncate font-mono after:absolute after:inset-0" />
-                  {#if !node.standing}<NodeState {node} />{/if}
+                  {#if !node.standing}<Status live="off" state={node.state} />{/if}
                 </div>
-                {#if node.standing}<NodeState {node} class="st mt-1 max-w-full" />{/if}
+                {#if node.standing}<Status live="off" state={node.state} label={node.standing} class="mt-1 max-w-full" />{/if}
                 <p class="mt-1 truncate text-xs text-faint">{node.summary ?? '—'}</p>
                 {#if !node.standing && waitsFor(node)}<p class="mt-1 text-xs text-faint">{waitsFor(node)}</p>{/if}
                 <p class="mt-1 font-mono text-xs text-faint">{#if node.attempts !== undefined}{node.attempts}{#if node.maxAttempts !== undefined}/{node.maxAttempts}{/if}{/if}{#if node.duration}{' · '}{node.duration}{/if}{#if node.wait}{' · waited '}{node.wait}{/if}</p>

@@ -26,6 +26,8 @@ function dateFor(value: TimeValue): Date | null {
 
 export function duration(milliseconds: number): string {
   const safe = Math.max(0, milliseconds);
+  const whole = Math.round(safe);
+  if (whole > 0 && whole < 1000) return `${whole} ms`;
   const precision = safe < 10_000 ? 100 : safe < 3_600_000 ? 1000 : 60_000;
   const rounded = Math.round(safe / precision) * precision;
   if (rounded < 10_000) {

@@ -3,7 +3,7 @@
   import { CHAIN_NODE_SIZE } from './dimensions';
   import NodeLabel from './NodeLabel.svelte';
   import PickButton from './PickButton.svelte';
-  import NodeState from './NodeState.svelte';
+  import Status from '../ui/Status.svelte';
   import type { ChainNode } from './types';
 
   export let id: string;
@@ -31,9 +31,9 @@
 <article class={`relative flex flex-col rounded-panel border border-t-[3px] border-line bg-ink-800 px-3 pb-2.5 pt-3 ${border} ${picked ? 'ring-2 ring-accent' : ''} ${unavailable ? 'border-dashed' : ''}`} style={`width:${CHAIN_NODE_SIZE.width}px;height:${CHAIN_NODE_SIZE.height}px;`}>
   <div class="flex items-center justify-between gap-2">
     <NodeLabel {node} name={accessible} onopen={data.onopen} class="nodrag nopan min-w-0 truncate font-mono text-xs font-semibold" />
-    {#if !node.standing}<NodeState {node} />{/if}
+    {#if !node.standing}<Status live="off" state={node.state} />{/if}
   </div>
-  {#if node.standing}<NodeState {node} class="st mt-1 min-w-0" />{/if}
+  {#if node.standing}<Status live="off" state={node.state} label={node.standing} class="mt-1 max-w-full self-start" />{/if}
   {#if !node.standing || (node.summary && !picks)}<p class={`truncate text-xs ${node.standing ? 'mt-0.5 leading-4' : 'mt-1'} ${node.state === 'waiting' ? 'font-mono text-warn' : 'text-faint'}`}>{node.summary ?? '—'}</p>{/if}
   <div class="mt-auto flex items-center justify-between gap-2 font-mono text-xs text-faint">
     <span class="flex min-w-0 items-center gap-2">{#if node.attempts !== undefined}<span>{node.attempts}{#if node.maxAttempts !== undefined}/{node.maxAttempts}{/if}</span>{/if}{#if node.chip}<span class="min-w-0 truncate rounded-full border border-line px-1.5 font-sans text-xs text-muted">{node.chip}</span>{/if}</span>

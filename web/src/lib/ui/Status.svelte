@@ -4,11 +4,15 @@
   import type { FlowState } from '../flow/types';
 
   export let state: FlowState;
+  // label: words that say more than the one word of the state, such as where a step stands. They take its place.
+  export let label = '';
   export let detail = '';
   export let live: 'off' | 'polite' | 'assertive' = 'polite';
+  let classes = '';
+  export { classes as class };
 </script>
 
-<span class={`st rounded-full px-2 py-0.5 font-medium ${states[state].pill}`} role="status" aria-live={live}>
+<span class={`st rounded-full px-2 py-0.5 font-medium ${states[state].pill} ${classes}`} role="status" aria-live={live} title={label || undefined}>
   <Icon name={states[state].icon} size="size-3.5" />
-  {states[state].word}{#if detail}{' · '}{detail}{/if}
+  <span class="min-w-0 truncate">{label || states[state].word}{#if detail}{' · '}{detail}{/if}</span>
 </span>

@@ -22,6 +22,12 @@ func humanDuration(d time.Duration) string {
 	if d <= 0 {
 		return "0 s"
 	}
+	if ms := d.Round(time.Millisecond).Milliseconds(); ms < 1000 {
+		if ms == 0 {
+			return "0 s"
+		}
+		return fmt.Sprintf("%d ms", ms)
+	}
 	secondsToTenths := math.Round(d.Seconds()*10) / 10
 	if secondsToTenths < 10 {
 		if secondsToTenths == math.Trunc(secondsToTenths) {

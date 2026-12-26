@@ -20,7 +20,7 @@
   const sample = (theme: Theme, key: keyof Theme['colors']) => theme.colors[key] || builtInTheme.colors[key];
 </script>
 
-<div role="radiogroup" aria-label="Theme" class="mt-6 flex flex-wrap gap-x-3 gap-y-4">
+<div id="setting-ui-theme" data-key="ui.theme" role="radiogroup" aria-label="Theme" tabindex="-1" class="mt-6 flex flex-wrap gap-x-3 gap-y-4">
   {#each choices as theme (theme.name)}
     <label class="group w-[108px] cursor-pointer has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60" data-theme={theme.name}>
       <input type="radio" name="ui-theme" class="peer sr-only" value={theme.name} checked={value === theme.name} disabled={!!lockedBy} on:change={() => onchange(theme.name)}>
@@ -28,14 +28,14 @@
         style:--sample-ground={sample(theme, 'ground')} style:--sample-panel={sample(theme, 'panel')} style:--sample-text={sample(theme, 'text')} style:--sample-accent={sample(theme, 'accent')} style:--sample-radius={theme.radius || builtInTheme.radius}>
         <span class="theme-panel flex h-full flex-col gap-1.5 p-2"><i class="w-3/4"></i><i class="w-1/2 opacity-50"></i><b class="ml-auto mt-auto"></b></span>
       </span>
-      <span class="mt-2 flex items-center gap-1.5 text-[13px] text-muted group-has-[:checked]:font-semibold group-has-[:checked]:text-fg"><span class="min-w-0 truncate">{theme.title}</span></span>
+      <span class="mt-2 flex items-center gap-1.5 text-sm text-muted group-has-[:checked]:font-semibold group-has-[:checked]:text-fg"><span class="min-w-0 truncate">{theme.title}</span></span>
     </label>
   {/each}
 </div>
 {#if lockedBy}<p class="help mt-3">Set by <span class="font-mono">{lockedBy}</span></p>{/if}
-{#if problem}<p class="mt-4 text-[13px] text-warn" role="status">The themes could not be listed. {problem}</p>
+{#if problem}<p class="mt-4 text-sm text-warn" role="status">The themes could not be listed. {problem}</p>
 {:else if listed}
-  {#if saved && !themes.some((theme) => theme.name === saved)}<p class="mt-4 text-[13px] text-warn" role="status">The file <span class="font-mono">{saved}.css</span> is missing from the folder below or cannot be read, so the page has the look of NightAgent. Put the file back or choose another theme.</p>{/if}
+  {#if saved && !themes.some((theme) => theme.name === saved)}<p class="mt-4 text-sm text-warn" role="status">The file <span class="font-mono">{saved}.css</span> is missing from the folder below or cannot be read, so the page has the look of NightAgent. Put the file back or choose another theme.</p>{/if}
   <p class="help mt-4">Each theme is a CSS file in <span class="break-all font-mono">{folder}</span>. Change one or copy it to add your own.</p>
 {/if}
 

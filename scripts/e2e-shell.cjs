@@ -25,8 +25,8 @@ const routes = [
   ['#step/2026-12-21_2239/1a-budget.md/rerun', 'step', 'Step'],
   ['#report/2026-12-21_2239/1a-budget.md', 'report', 'Report'],
   ['#page/2026-12-21_2239/1a-budget.md', 'page', 'Page'],
-  ['#raw/2026-12-21_2239/1a-budget.md', 'raw', 'Raw output'],
-  ['#night/2026-12-21_2239', 'night', 'Night report'],
+  ['#raw/2026-12-21_2239/1a-budget.md', 'raw', 'Answer'],
+  ['#night/2026-12-21_2239', 'night', 'Run summary'],
   ['#responses', 'responses', 'Reports'],
   ['#prompts', 'prompts', 'Prompts'],
   ['#schedules', 'schedules', 'Schedules'],
@@ -253,7 +253,31 @@ async function checkBase(browser, temp, port, basePath) {
         const layout = await page.locator('main').evaluate((main) => {
           const style = getComputedStyle(main);
           const box = main.getBoundingClientRect();
-          const routeBox = main.querySelector('[data-route]').getBoundingClientRect();
+          const route = main.querySelector('[data-route]');
+          const routeBox = route.getBoundingClientRect();
+          // What a person sees first: the boxes that are drawn or hold words or a control, without what only a
+          // screen reader gets and without the notes that stand in the middle of an empty page.
+          const drawn = (element) => {
+            const look = getComputedStyle(element);
+            return (
+              parseFloat(look.borderTopWidth) > 0 ||
+              look.backgroundImage !== 'none' ||
+              !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(look.backgroundColor)
+            );
+          };
+          const content = [...route.querySelectorAll('*')]
+            .filter(
+              (element) =>
+                getComputedStyle(element).visibility !== 'hidden' &&
+                !element.closest('[role="status"], [role="alert"]') &&
+                (/^(A|INPUT|SELECT|TEXTAREA|BUTTON)$/.test(element.tagName) ||
+                  drawn(element) ||
+                  [...element.childNodes].some(
+                    (node) => node.nodeType === 3 && node.textContent.trim(),
+                  )),
+            )
+            .map((element) => element.getBoundingClientRect())
+            .filter((box) => box.width > 1 && box.height > 1);
           const sizes = new Set();
           const text = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
           while (text.nextNode()) {
@@ -270,6 +294,9 @@ async function checkBase(browser, temp, port, basePath) {
           return {
             origin: [box.x + parseFloat(style.paddingLeft), box.y + parseFloat(style.paddingTop)],
             routeOrigin: [routeBox.x, routeBox.y],
+            contentOrigin: content.length
+              ? [content[0].x, Math.min(...content.map((box) => box.y))]
+              : [routeBox.x, routeBox.y],
             sizes: [...sizes],
           };
         });
@@ -279,6 +306,11 @@ async function checkBase(browser, temp, port, basePath) {
           layout.routeOrigin,
           pageOrigin,
           hash + ' offsets its page inside the shell',
+        );
+        assert.deepEqual(
+          layout.contentOrigin,
+          pageOrigin,
+          hash + ' starts its first content off the page gutter or below the top offset',
         );
         assert.deepEqual(
           layout.sizes.filter((size) => ![12, 14, 16, 20, 24].includes(size)),

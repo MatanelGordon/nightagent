@@ -17,7 +17,7 @@
 </script>
 
 <h3 id="folders-plan" tabindex="-1" class="mt-8 scroll-mt-20 text-base font-semibold outline-none">What Save does</h3>
-<section class={`panel mt-3 px-4 py-1`} aria-labelledby="folders-plan" aria-busy={checking}>
+<section class="panel mt-3 px-4 py-1" class:opacity-50={checking} aria-labelledby="folders-plan" aria-busy={checking}>
   <ul class="divide-y divide-line/60">
     {#each own as change (change.key)}<li class="py-3"><p class="font-semibold">{nameOf(change.key)}</p>
       <p class="mt-1 font-mono text-xs [overflow-wrap:anywhere]"><span class="text-faint">{change.from || 'No folder'}</span><br><span aria-hidden="true">→</span><span class="sr-only">to</span>{' '}{change.to || 'No folder'}</p>

@@ -22,6 +22,7 @@ import Sheet from './Sheet.svelte';
 import Status from './Status.svelte';
 import Switch from './Switch.svelte';
 import Table from './Table.svelte';
+import TableHarness from './TableHarness.svelte';
 import Tabs from './Tabs.svelte';
 import TimeZone from './TimeZone.svelte';
 
@@ -39,19 +40,43 @@ describe('shared UI', () => {
     expect(screen.getByRole('button', { name: 'Remove' })).toHaveClass('btn-danger', 'control-compact');
   });
 
-  it('Drawer asks before discarding and keeps the safe action focused', async () => {
-    const close = vi.fn();
+  it('Dialog keeps the focus on the safe answer and marks a dangerous one', async () => {
+    const close = vi.fn(), confirm = vi.fn();
     const user = userEvent.setup();
-    render(Drawer, { open: true, title: 'Edit', dirty: true, onclose: close });
-    await user.click(screen.getByRole('button', { name: 'Close' }));
-    expect(close).not.toHaveBeenCalled();
+    render(Dialog, { title: 'Discard changes?', cancel: 'Keep editing', confirm: 'Discard changes', danger: true, onclose: close, onconfirm: confirm });
     expect(screen.getByRole('button', { name: 'Keep editing' })).toHaveFocus();
     expect(screen.getByRole('button', { name: 'Discard changes' })).toHaveClass('btn-danger');
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Discard changes' }));
-    expect(close).toHaveBeenCalledOnce();
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('Status says where a step stands in place of the word of its state, in the same pill', () => {
+    render(Status, { state: 'failed', label: 'After 2b tests.md', live: 'off', class: 'max-w-full' });
+    const pill = screen.getByRole('status');
+    expect(pill).toHaveTextContent('After 2b tests.md');
+    expect(pill).not.toHaveTextContent('Failed');
+    expect(pill).toHaveAttribute('title', 'After 2b tests.md');
+    expect(pill).toHaveClass('text-bad', 'bg-bad/10', 'max-w-full');
+    expect(pill.querySelector('use')).toHaveAttribute('href', '#i-x');
+  });
+
+  it('Table marks the selected rows', () => {
+    render(Table, { label: 'Runs', columns: ['Run'], rows: [['one'], ['two']], selected: [1], onselect: vi.fn() });
+    expect(screen.getAllByRole('row').slice(1).map(row => row.getAttribute('aria-selected'))).toEqual(['false', 'true']);
+  });
+
+  it('Table opens a row from the keyboard when the page draws the cells itself, and shows that it is empty', async () => {
+    const open = vi.fn();
+    const user = userEvent.setup();
+    const view = render(TableHarness, { rows: [['one', 'Done'], ['two', 'Failed']], onrowclick: open });
+    expect(screen.getByText('Cell Done')).toBeVisible();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Cell one' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(open).toHaveBeenCalledWith(0);
+    await view.rerender({ rows: [] });
+    expect(screen.getByRole('status')).toHaveTextContent('Nothing here');
   });
 
   it('Field names its unit and exposes its error', () => {

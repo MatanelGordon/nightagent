@@ -175,6 +175,10 @@ describe('chain flow components', () => {
     expect(screen.getByText('Plan the release')).toBeVisible();
     // The words say more than the one word of its state, which they replace.
     expect(screen.queryByText('Ahead')).toBeNull();
+    // They stand in the pill of the state, with its icon, as everywhere.
+    expect(screen.getByRole('status')).toHaveTextContent('Sun 27 Dec 00:00');
+    expect(screen.getByRole('status').querySelector('use')).toHaveAttribute('href', '#i-clock');
+    expect(view.container.querySelector('.dot')).toBeNull();
     expect(screen.getByRole('button', { name: 'Details 1a plan.md' })).toHaveClass('nodrag', 'nopan');
     view.unmount();
     const bare = render(ChainNodeView, { id: 'p1', data: { node: { ...step, summary: undefined } }, selected: false, standalone: true });

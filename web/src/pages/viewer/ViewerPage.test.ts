@@ -97,7 +97,7 @@ describe('viewer focus', () => {
   });
 
   it.each([
-    ['raw', 'Raw output'],
+    ['raw', 'Answer'],
     ['page', 'Page']
   ])('reloads the %s frame when a fast rerun has a newer terminal result', async (kind, label) => {
     const first: RunStep = { ...step, page: true };

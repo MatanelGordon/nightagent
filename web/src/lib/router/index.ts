@@ -30,8 +30,8 @@ const definitions: RouteDefinition[] = [
   { id: 'step', title: words.step, section: 'runs', pattern: /^step\/([^/]+)\/([^/]+)(?:\/(rerun))?$/, params: ['run', 'step', 'rerun'] },
   { id: 'report', title: words.report, section: 'responses', pattern: /^report\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
   { id: 'page', title: 'Page', section: 'responses', pattern: /^page\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
-  { id: 'raw', title: 'Raw output', section: 'responses', pattern: /^raw\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
-  { id: 'night', title: 'Night report', section: 'responses', pattern: /^night\/([^/]+)$/, params: ['run'] },
+  { id: 'raw', title: words.answer, section: 'responses', pattern: /^raw\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
+  { id: 'night', title: words.runSummary, section: 'responses', pattern: /^night\/([^/]+)$/, params: ['run'] },
   { id: 'responses', title: words.reports, section: 'responses', pattern: /^responses$/ },
   // The Prompts page's tabs and its Add a prompt flow (.plan/scheduling/plan.md S1, S3, S10, S13).
   { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts$/ },

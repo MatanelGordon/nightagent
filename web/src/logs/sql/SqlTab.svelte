@@ -83,7 +83,7 @@
       const language = sqlite?.language?.(monaco);
       editor = monaco.editor.create(monacoBox, {
         value, language: language?.id || 'plaintext', theme: language?.theme || 'vs-dark', ariaLabel: 'SQL query', automaticLayout: true,
-        minimap: { enabled: false }, scrollBeyondLastLine: false, wordWrap: 'on', fontSize: 13, fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono') || '"JetBrains Mono", monospace',
+        minimap: { enabled: false }, scrollBeyondLastLine: false, wordWrap: 'on', fontSize: 14, fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono') || '"JetBrains Mono", monospace',
         renderLineHighlight: 'line', overviewRulerLanes: 0, padding: { top: 8, bottom: 8 }, tabFocusMode: true,
         quickSuggestions: { other: 'on', comments: 'off', strings: 'on' }, suggestOnTriggerCharacters: true, hover: { delay: 300 }
       });

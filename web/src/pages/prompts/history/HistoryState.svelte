@@ -1,15 +1,12 @@
 <script lang="ts">
   import { flowStates } from '../../../lib/flow/states';
+  import { stepState } from '../../../lib/timeline/run-data';
+  import Status from '../../../lib/ui/Status.svelte';
 
   // A step of the history also says why it waits and that it never started.
-  const states: Record<string, { word: string; dot: string }> = {
-    ...flowStates,
-    waiting_for_budget: { word: 'Waiting for budget', dot: flowStates.waiting.dot },
-    not_started: { word: 'Not started', dot: flowStates.skipped.dot }
-  };
+  const own: Record<string, string> = { waiting_for_budget: 'Waiting for budget', not_started: 'Not started' };
 
   export let state: string;
-  $: shown = states[state] || { word: state || 'Unknown', dot: 'bg-faint' };
 </script>
 
-<span class="st"><i class={`dot ${shown.dot}`} aria-hidden="true"></i>{shown.word}</span>
+<Status live="off" state={stepState(state)} label={own[state] ?? (state in flowStates ? '' : state || 'Unknown')} />

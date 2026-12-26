@@ -85,7 +85,7 @@
   {#if loading}
     <p class="py-12 text-center text-muted" role="status">Loading reports…</p>
   {:else if error && !runs.length}
-    <div class="m-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 tab:m-6" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={() => load()}>Try again</button></div>
+    <div class="rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={() => load()}>Try again</button></div>
   {:else if runs.length === 0}
     <Empty title="No reports yet" description="Reports appear here after prompts finish." />
   {:else}
@@ -103,7 +103,7 @@
       </nav>
 
       <section class:hidden={selectedStep !== ''} class="min-h-0 overflow-y-auto border-r border-line pb-8 desk:!block" aria-labelledby="reports-night">
-        <div class="px-4 pt-4 tab:px-6 desk:hidden">
+        <div class="desk:hidden">
           <label class="label" for="report-night">Night</label>
           <select id="report-night" class="input mt-1" value={run?.id} on:change={(event) => chooseRun(event.currentTarget.value)}>
             {#each runs as item}<option value={item.id}>{instant(item.started, { timeZone: $displayZone })} · {item.id}</option>{/each}

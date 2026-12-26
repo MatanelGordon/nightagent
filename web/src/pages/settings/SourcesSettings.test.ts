@@ -154,7 +154,7 @@ describe('SourcesSettings', () => {
     await user.click(screen.getByRole('button', { name: 'Test connection' }));
     expect(await screen.findByText('It works')).toBeVisible();
     expect(screen.getByText('Reach the source')).toBeVisible();
-    expect(screen.getByText('0 s')).toBeVisible();
+    expect(screen.getByText('4 ms')).toBeVisible();
     expect(screen.getByText('Plain HTTP is not private.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
     await user.click(screen.getByRole('button', { name: 'Save' }));

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The UI uses a common type scale, readable status pills, shared page spacing and control sizes, and consistent timestamps, durations, byte sizes and report costs. The Activity page keeps its existing address.
+- The UI uses a common type scale, readable status pills, shared page spacing and control sizes, and consistent timestamps, durations, byte sizes and report costs. A time under one second is in milliseconds. The top bar names the raw output **Answer** and the night report **Run summary**. The Activity page keeps its existing address.
 
 - **Themes.** **Settings › Appearance** offers the look of the pages as a choice: the built-in **NightAgent**, and **Hanukkah**, **Christmas**, **Yellow jacket** and **Cyber**. A click shows a theme on the whole page at once, and **Save** keeps it. Each theme is one CSS file in the folder `themes` beside the configuration file; change one, or copy it to a new name to add your own, and it appears without a restart. The installer and the Docker image add the themes of a release and never replace a file that is already there. See [Themes](docs/THEMES.md).
 - The setting is `ui.theme`, or `NIGHTAGENT_UI_THEME`. It is written to the settings file only while a theme is chosen. **A release before this one refuses a settings file with a theme** (`unknown setting ui.theme`): choose **NightAgent** and save before you go back. A theme from somebody else is code for your browser, so read it before you use it.

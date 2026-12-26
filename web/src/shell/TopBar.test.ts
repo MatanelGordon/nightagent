@@ -1,0 +1,24 @@
+import { render, screen } from '@testing-library/svelte';
+import { describe, expect, it } from 'vitest';
+import { parseHash } from '../lib/router';
+import TopBar from './TopBar.svelte';
+
+describe('the breadcrumb of the top bar', () => {
+  it.each([
+    ['#run/r1', ['Runs'], 'Run'],
+    ['#step/r1/1a-x.md', ['Runs', 'Run'], 'Step'],
+    ['#schedules/new', ['Schedules'], 'New schedule'],
+    ['#schedules/s1', ['Schedules'], 'Schedule'],
+    ['#schedules/s1/edit', ['Schedules'], 'Edit schedule']
+  ])('leads back from %s', (hash, parents, current) => {
+    render(TopBar, { route: parseHash(hash) });
+    expect(screen.getAllByRole('link').map(link => link.textContent)).toEqual(parents);
+    expect(screen.getByText(current)).toHaveAttribute('aria-current', 'page');
+  });
+
+  // These pages name a run in their address, and are no pages of that run.
+  it.each(['#prompts/history/r1', '#prompts/history/r1/1a-x.md', '#prompts/add/history/r1/1a-x.md', '#logs/run/r1', '#logs/step/r1/1a-x.md', '#runs', '#report/r1/1a-x.md'])('has none on %s', (hash) => {
+    render(TopBar, { route: parseHash(hash) });
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+  });
+});

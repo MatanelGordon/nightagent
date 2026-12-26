@@ -36,6 +36,15 @@ describe('the model sheet', () => {
     await waitFor(() => expect(server.state.requests.find((request) => request.method === 'PUT')?.body).toMatchObject({ test_id: 'model-pass' }));
   });
 
+  it('asks before it drops what was typed, and marks Discard as the dangerous answer', async () => {
+    const sheet = await editLab();
+    await user.type(within(sheet).getByRole('textbox', { name: 'Model ID' }), 'x');
+    await user.click(within(sheet).getByRole('button', { name: 'Close' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Discard what you typed?' });
+    expect(within(dialog).getByRole('button', { name: 'Keep editing' })).toHaveFocus();
+    expect(within(dialog).getByRole('button', { name: 'Discard' })).toHaveClass('btn-danger');
+  });
+
   it('keeps masked secrets and shows Set by only for fields locked by the environment', async () => {
     server.state.list.items = [
       { ...lab, environment: { url: 'NIGHTAGENT_MODEL_LAB_URL' } },

@@ -11,10 +11,10 @@
   export let route: Route;
   export let run: Run | null = null;
 
-  $: crumbs = route.params.run ? [
-    { label: words.runs, href: '#runs' },
-    ...(route.params.step ? [{ label: words.run, href: `#run/${encodeURIComponent(route.params.run)}` }] : [])
-  ] : route.params.schedule || route.id === 'schedule-new' ? [{ label: words.schedules, href: '#schedules' }] : [];
+  // From the page, not from what its address names: Prompts and Activity name a run too.
+  $: crumbs = route.id === 'run' ? [{ label: words.runs, href: '#runs' }]
+    : route.id === 'step' ? [{ label: words.runs, href: '#runs' }, { label: words.run, href: `#run/${encodeURIComponent(route.params.run)}` }]
+    : route.id.startsWith('schedule-') || route.id === 'schedule' ? [{ label: words.schedules, href: '#schedules' }] : [];
 
   $: done = run?.steps.filter((step) => isTerminal(step.status)).length ?? 0;
 </script>

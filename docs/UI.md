@@ -39,11 +39,11 @@ Import components from `web/src/lib/ui/<Name>.svelte`.
 - `Pick`: labelled native select with `options`, `value`, `onchange`.
 - `Segmented`, `Tabs`: `label`, `value`, `options` or `tabs`, `onchange`.
 - `Chip`: `label`, `pressed`, `removable`, `onremove`.
-- `Status`: `state` (a `FlowState`), optional `detail` and `live`.
+- `Status`: `state` (a `FlowState`), optional `detail`, `live` and `label` (words in place of the state's own).
 - `Table`: `label`, `columns`, `rows`; optional `selected` (row indices),
   `onselect`, `onrowclick` (index); cell slot receives `row`, `cell`, `column`, `index`.
   It has sticky headers, cards below 640 px, and `loading`, `error`, `empty` slots.
-- `Drawer`: `open`, `title`, `dirty`, `onclose`; `Sheet` uses the wider drawer.
+- `Drawer`: `open`, `title`, `onclose`; `Sheet` uses the wider drawer.
 - `Dialog`: `title`, `cancel`, `confirm`, `danger`, `onclose`, `onconfirm`,
   `busy`, `disabled`. A custom actions slot can mark its safe button with `data-autofocus`.
 - `Empty`: `title`, `description`, `state="empty|loading|error"`, optional action slot.
@@ -55,7 +55,7 @@ Import components from `web/src/lib/ui/<Name>.svelte`.
 
 Import from `web/src/lib/format`.
 
-- `duration(ms)`: 7 s, 7.2 s, 1 m 24 s, 2 h 05 m. `elapsed(start, finish)` uses it.
+- `duration(ms)`: 40 ms, 7 s, 7.2 s, 1 m 24 s, 2 h 05 m. `elapsed(start, finish)` uses it.
 - `instant(value, { timeZone })`: 24 Dec 16:02 UTC. `clock` gives the time,
   `nightly` adds the weekday, and `near` uses the clock for today.
   The shell sets `displayZone` from the service. In a component, pass
