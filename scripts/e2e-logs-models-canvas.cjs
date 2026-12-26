@@ -1,12 +1,13 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const {atRest} = require('./e2e-locator.cjs');
 const {modelList, openModelSettings} = require('./e2e-models-support.cjs');
 
 async function drag(page, from, to) {
-  const start = await from.boundingBox();
-  const end = await to.boundingBox();
-  assert.ok(start && end, 'a model connection handle is not visible');
+  const [start, end] = await atRest('the two model connection handles', () =>
+    Promise.all([from.boundingBox(), to.boundingBox()]),
+  );
   await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
   await page.mouse.down();
   await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, {steps: 8});
@@ -20,19 +21,23 @@ async function arrow(page, use, model) {
 }
 
 async function assertArrowEnds(edge, from, to) {
-  const [start, end, points] = await Promise.all([
-    from.boundingBox(),
-    to.boundingBox(),
-    edge.locator('.svelte-flow__edge-path').evaluate((path) => {
-      const matrix = path.getScreenCTM();
-      const screenPoint = (point) => new DOMPoint(point.x, point.y).matrixTransform(matrix);
-      return [
-        screenPoint(path.getPointAtLength(0)),
-        screenPoint(path.getPointAtLength(path.getTotalLength())),
-      ];
-    }),
-  ]);
-  assert.ok(start && end, 'a model connection handle is not visible');
+  const [start, end, points] = await atRest('the arrow and its two handles', () =>
+    Promise.all([
+      from.boundingBox(),
+      to.boundingBox(),
+      edge.locator('.svelte-flow__edge-path').evaluate((path) => {
+        const matrix = path.getScreenCTM();
+        const screenPoint = (point) => {
+          const {x, y} = new DOMPoint(point.x, point.y).matrixTransform(matrix);
+          return {x, y};
+        };
+        return [
+          screenPoint(path.getPointAtLength(0)),
+          screenPoint(path.getPointAtLength(path.getTotalLength())),
+        ];
+      }),
+    ]),
+  );
   const centre = (box) => ({x: box.x + box.width / 2, y: box.y + box.height / 2});
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   assert.ok(distance(points[0], centre(start)) <= 9, 'the arrow does not start on its model');
@@ -86,14 +91,17 @@ module.exports = {
     await page.setViewportSize({width: 390, height: 844});
     await t.sideways(page);
     await t.shot(page, 'models-canvas-phone');
-    const phoneFont = await page
-      .locator('.model-canvas-node')
-      .first()
-      .evaluate(
-        (node) =>
-          parseFloat(getComputedStyle(node).fontSize) *
-          (node.getBoundingClientRect().width / node.offsetWidth),
-      );
+    // The canvas was fitted anew for the phone: its sizes are read once they rest.
+    const phoneFont = await atRest('the size of model text on the phone', () =>
+      page
+        .locator('.model-canvas-node')
+        .first()
+        .evaluate(
+          (node) =>
+            parseFloat(getComputedStyle(node).fontSize) *
+            (node.getBoundingClientRect().width / node.offsetWidth),
+        ),
+    );
     assert.ok(phoneFont >= 11, `model text is only ${phoneFont}px on the phone`);
     const hit = await page
       .locator('.model-handle')
