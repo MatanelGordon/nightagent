@@ -24,6 +24,7 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await page.getByRole('link', {name:'New schedule'}).first().click();
   await page.getByLabel('Name', {exact:true}).waitFor();
   assert.equal(await page.getByRole('button', {name:'Create schedule'}).isDisabled(), true);
+  await page.getByRole('status').getByText('Enter a name.', {exact:true}).waitFor();
   const enabled = page.getByRole('switch', {name:'Enabled', exact:true});
   assert.equal(await enabled.getAttribute('aria-checked'), 'true');
   await page.getByLabel('Name', {exact:true}).fill('Monday review');
@@ -121,6 +122,7 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await writeFile(settingsFile('release-watch'), '{"version":1,"name":"Release watch",}');
   await goto('schedules/release-watch/edit');
   await page.getByLabel('settings.json as stored').waitFor();
+  assert.equal(await page.getByRole('switch', {name:'Enabled', exact:true}).getAttribute('aria-checked'), 'false');
   await page.getByLabel('settings.json as stored').fill(JSON.stringify({version:1,name:5,enabled:false,timezone:'UTC',schedule:{type:'weekly',days:5,at:'07:30'}}));
   await page.getByRole('button', {name:'Read into form'}).click();
   await waitForValue(page.getByLabel('Name', {exact:true}), 'release-watch');

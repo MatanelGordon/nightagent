@@ -12,6 +12,13 @@ const MONTH_NUMBER: Record<string, string> = {
 };
 const DATE_TIME_FORMATS = new Map<string, Intl.DateTimeFormat>();
 const INVALID_TIME_ZONES = new Set<string>();
+let serviceTimeZone = '';
+
+// Every time is shown in the zone of NightAgent's settings, as its reports show it. The status brings the zone
+// (see readStatus); until then, and when a caller names no other zone, the browser's zone is used.
+export function useTimeZone(zone: string | undefined) {
+  serviceTimeZone = zone ?? '';
+}
 
 function dateFor(value: TimeValue): Date | null {
   if (value === null || value === undefined || value === '') return null;
@@ -64,7 +71,8 @@ function browserFormatter(): Intl.DateTimeFormat {
   return formatter;
 }
 
-function formatterFor(timeZone?: string): Intl.DateTimeFormat {
+function formatterFor(named?: string): Intl.DateTimeFormat {
+  const timeZone = named || serviceTimeZone;
   if (!timeZone || INVALID_TIME_ZONES.has(timeZone)) return browserFormatter();
   const key = `zone:${timeZone}`;
   const cached = DATE_TIME_FORMATS.get(key);

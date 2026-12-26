@@ -415,7 +415,7 @@ A prompt may start with YAML front matter between two `---` lines.
 | `max_retries` | Ordinary retry count after the first failure. Zero disables ordinary retries. |
 | `skip_report` | Skip automatic report generation for the step. The operator can still request a report. |
 
-The prompt editor refuses invalid timeout and retry options. Correct the marked fields before saving.
+A `timeout` or `max_retries` that is wrong is refused when the prompt is saved, in the editor and through the API. Correct the marked field before saving.
 
 A front matter `repo` from an earlier release still loads. NightAgent ignores it and logs `settings.key_removed` once for the prompt in each run.
 
@@ -458,7 +458,7 @@ share/scheduled/
 
 Create folders by hand, with [`nightagent schedule`](#the-schedule-command), on the Schedules page or through the [HTTP API](API.md#schedules). All of them edit the same files. NightAgent notices a changed folder at the next `recurring.scan_interval` and waits until it has stopped changing. To retire a schedule, disable it and move its folder out of `scheduled/`. Its past runs stay available. `examples/scheduled/` has disabled samples to copy.
 
-New schedules in the editor are enabled by default. Turn off **Enabled** to save a disabled schedule. Timing errors appear in the editor and prevent saving.
+New schedules in the editor are enabled by default. Turn off **Enabled** to save a disabled schedule. A wrong timing, `timeout` or `max_retries` is marked in the editor and prevents saving, and the editor says beside the button what is still missing.
 
 Nothing runs until `recurring.enabled` is true. You can write and preview schedules before that. Turning the switch off, or disabling a schedule, drops its pending date. Turning it on again starts from the next future date.
 
@@ -588,7 +588,7 @@ A saved session gets the text of `harness.continue_prompt` as its `{prompt}`. A 
 
 The summarizer JSON schema uses `title`, `tldr`, `decisions` with `what` and `why`, `needs_attention`, `left_undone`, and `notes`. Every model prompt starts with a block written by NightAgent that gives the authoritative step status, attempts and waits. The session labels stderr and output from earlier attempts as context. For a done step, NightAgent removes a title or `needs_attention` entry only when it repeats a recognized non-actionable harness diagnostic, such as a bracketed harness tag or a line beginning with `warning` or `deprecated`. Approvals and required human checks remain, including when they repeat stderr word for word.
 
-The Go HTML template receives run metadata, step state, a timeline, the validated summary, and report links. Reports and run summaries show clock times in `schedule.timezone` with its abbreviation. The existing step timestamp fields use that zone when rendering. The report headline comes from the saved step status, not from the model. Its `duration` function formats a Go duration as the site does, such as `4.8 s` or `1 min 12 s`; older templates that do not call the function still work. HTML is escaped by Go's template package. Template edits influence new or regenerated reports.
+The Go HTML template receives run metadata, step state, a timeline, the validated summary, and report links. Reports and run summaries show clock times in `schedule.timezone` with its abbreviation, and the app shows its times in the same zone. The existing step timestamp fields use that zone when rendering. The report headline comes from the saved step status, not from the model. Its `duration` function formats a Go duration as the site does, such as `4.8 s` or `1 min 12 s`; older templates that do not call the function still work. HTML is escaped by Go's template package. Template edits influence new or regenerated reports.
 
 Short reports go directly to the final JSON prompt. Longer transcripts use the map and reduce templates. The renderer supplies the report layout and timeline, removes fenced patches from the model input, and links GitHub PRs mentioned in the final result. The report shows provider token counts and cost when available.
 

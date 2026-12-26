@@ -4,6 +4,7 @@
     deletePrompt, findSource, readPrompt, savePrompt, sourceLabel, sourcePlace, swapPrompts, QueueClientError,
     type SourceBlock, type WaitingItem, type WaitingList
   } from '../../../lib/queue';
+  import { retriesProblem, timeoutProblem } from '../../../lib/queue/options';
   import { plural } from '../../../lib/format';
   import type { Source } from '../../../lib/sources';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
@@ -99,22 +100,6 @@
     saving = false;
     moving = false;
     deleteOpen = false;
-  }
-
-  function optionValue(value: string) {
-    const scalar = value.replace(/\s+#.*$/, '').trim();
-    return /^(null|~)$/i.test(scalar) ? '' : scalar.replace(/^(['"])(.*)\1$/, '$2');
-  }
-  function timeoutProblem(value: string) {
-    const duration = optionValue(value);
-    if (!duration) return '';
-    return /^(?:\+)?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:ns|us|µs|μs|ms|s|m|h))+$/.test(duration) && /[1-9]/.test(duration)
-      ? '' : 'Timeout must be a positive duration, such as 25m or 1h15m.';
-  }
-  function retriesProblem(value: string) {
-    const count = optionValue(value);
-    const number = Number(count.replace(/_/g, ''));
-    return (!count || /\d/.test(count)) && Number.isInteger(number) && number >= 0 ? '' : 'Max retries must be zero or a positive whole number.';
   }
 
   function splitContent(value: string) {

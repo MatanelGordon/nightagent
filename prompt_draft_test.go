@@ -125,7 +125,18 @@ func TestPromptSaveInvalidOptions(t *testing.T) {
 	if inboxTexts(t, s)[name] != valid || string(remote.prompts[name]) != valid {
 		t.Fatal("valid front matter was changed during saving")
 	}
-
+	// Another problem of the parser stays a warning in the list: the editor has no field to mend it.
+	const unknown = "---\ncolour: opus\n---\nWork"
+	for _, target := range []string{"/api/prompts/", "/api/sources/remote/prompts/"} {
+		body := fmt.Sprintf(`{"content":%q,"original":%q}`, unknown, name)
+		response := send(e, http.MethodPut, target+name, body, nil)
+		if response.Code != http.StatusOK {
+			t.Errorf("unknown key refused at %s: %d %s", target, response.Code, response.Body)
+		}
+	}
+	if inboxTexts(t, s)[name] != unknown || string(remote.prompts[name]) != unknown {
+		t.Fatal("a prompt with an unknown key was not saved")
+	}
 }
 
 // inboxTexts is every prompt file of the inbox with its text.

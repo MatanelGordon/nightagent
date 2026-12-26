@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clock, duration, elapsed, formatClock, formatInstant, instant, nightly, plural, relative } from './index';
+import { clock, duration, elapsed, formatClock, formatInstant, instant, nightly, plural, relative, useTimeZone } from './index';
 
 const NativeDateTimeFormat = Intl.DateTimeFormat;
 
@@ -11,7 +11,7 @@ function useBrowserLanguage(language: string) {
   });
 }
 
-afterEach(() => { vi.restoreAllMocks(); vi.resetModules(); });
+afterEach(() => { vi.restoreAllMocks(); vi.resetModules(); useTimeZone(''); });
 
 describe('shared formatting', () => {
   it.each([
@@ -80,6 +80,20 @@ describe('shared formatting', () => {
     expect(nightly(value, { timeZone })).toBe('Mon 28 Dec 11:00');
     expect(instant(value, { timeZone: 'Unknown/Zone' })).toBe(instant(value));
     expect(nightly(value, { timeZone: 'Unknown/Zone' })).toBe(nightly(value));
+  });
+
+  it("shows every time in the zone of NightAgent's settings unless a caller names another", () => {
+    const value = '2026-12-28T02:00:05Z';
+    const browser = instant(value);
+    useTimeZone('Asia/Tokyo');
+
+    expect(instant(value)).toBe('28 Dec 11:00');
+    expect(clock(value, { seconds: true })).toBe('11:00:05');
+    expect(nightly(value)).toBe('Mon 28 Dec 11:00');
+    expect(instant(value, { timeZone: 'UTC' })).toBe('28 Dec 02:00');
+    expect(instant(value, { timeZone: '' })).toBe('28 Dec 11:00');
+    useTimeZone(undefined);
+    expect(instant(value)).toBe(browser);
   });
 
   it('builds one formatter for 1,000 values in one zone', async () => {

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Prompt saves refuse invalid options, schedules default to enabled and block invalid timing, and reports and run summaries use the configured time zone with its abbreviation.
+- Saving a prompt is refused when its `timeout` or `max_retries` is wrong, and the field says why. A new schedule is enabled, and its form says what is missing and cannot be saved with a wrong timing or prompt option. Reports and run summaries show times in `schedule.timezone` with its abbreviation, and the app shows its times in the same zone.
 
 - **The step page shows one button.** A finished step has **Retry**; Rerun chain from here, Regenerate report, Run again and Open in Logs are in the menu behind the three dots at the right.
 - **The first visit downloads less than half as much.** Each page is fetched when you first open it, and the others follow in the background once the browser is idle, unless it asks to save data. The page you are on stays until the next one is ready. When a page cannot be fetched, because NightAgent was updated while the tab was open or the connection was lost, it says so and offers **Reload the page**; nothing reloads by itself. `make ui-check` now measures everything the first visit to Prompts downloads, against the same limit of 204,800 bytes compressed.

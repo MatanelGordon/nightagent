@@ -119,18 +119,17 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 	return body, options, issue
 }
 
-// promptSaveIssue checks the text before any store writes it.
+// promptSaveIssue checks the options before any store writes the text. Any other
+// problem is saved and shown with the prompt: the editor has no field to mend it.
 func promptSaveIssue(content string) *scheduleError {
 	_, _, issue := parseMarkdown([]byte(content))
 	switch issue {
-	case "":
-		return nil
 	case invalidPromptTimeout:
 		return fieldError("invalid_prompt", "timeout", "Timeout must be a positive duration, such as 25m or 1h15m.")
 	case invalidPromptRetries:
 		return fieldError("invalid_prompt", "max_retries", "Max retries must be zero or a positive whole number.")
 	default:
-		return fieldError("invalid_prompt", "content", quotedYAML.ReplaceAllString(issue, "this value"))
+		return nil
 	}
 }
 

@@ -373,6 +373,7 @@ func TestReportTemplateIsDarkOfflineAndComplete(t *testing.T) {
 		"Inject the clock", "Tests can control time.", "The type check fails.",
 		"Restore the public exports.", "Check &lt;script&gt;alert(1)&lt;/script&gt; against the log.",
 		"2026-12-21_2239", "1b-refactor.md", "failed", "2 attempts", "1 usage-limit wait",
+		"/ Report<", ">Usage-limit wait<",
 		"21 Dec · 22:39 UTC", "21 Dec · 22:43 UTC", "night/legacy", "codex", "session-123",
 		"Working · 4 min 12 s", "Waiting for budget · 1 min", "<strong>4 min 12 s</strong> elapsed", "qwen3.8-27b", "2 model calls",
 		"120 input tokens / 30 output tokens", "USD 0.12500000",

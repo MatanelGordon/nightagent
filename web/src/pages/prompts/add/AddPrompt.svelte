@@ -322,8 +322,9 @@
       const saved = await saveDraft(name, uploadContent);
       return [{ name: saved.name, source: '' }];
     } catch (caught) {
-      // A refused name comes with a sentence that names the file and says what to do.
-      showActionProblem(caught, needsName(caught) ? (caught as QueueClientError).message : 'The draft could not be saved. Try again or check the Logs page.');
+      // A refused name or option comes with a sentence that says what to change; trying again would not help.
+      const refused = needsName(caught) || (caught instanceof QueueClientError && caught.code === 'invalid_prompt');
+      showActionProblem(caught, refused ? (caught as QueueClientError).message : 'The draft could not be saved. Try again or check the Logs page.');
       return [];
     }
   }

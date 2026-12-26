@@ -87,7 +87,7 @@ p,li,dd,a{overflow-wrap:anywhere}
 <header class="band">
   <div class="band-inner">
     <nav class="nav" aria-label="Report">
-      <div class="brand"><span class="mark" aria-hidden="true"><svg class="mark-icon" viewBox="0 0 24 24"><path d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/></svg></span><span>NightAgent</span><span class="report-label mono">/ Step report</span></div>
+      <div class="brand"><span class="mark" aria-hidden="true"><svg class="mark-icon" viewBox="0 0 24 24"><path d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/></svg></span><span>NightAgent</span><span class="report-label mono">/ Report</span></div>
       <div class="nav-actions"><a class="button" href="{{.Detail}}">Step details</a><a class="button" href="{{.Raw}}">Answer</a></div>
     </nav>
     <div class="hero">
@@ -114,7 +114,7 @@ p,li,dd,a{overflow-wrap:anywhere}
     <div class="section-content">
       {{if .Timeline}}
       <div class="timeline" aria-label="Execution timeline">{{range .Timeline}}<span class="{{.Class}}" style="width:{{printf "%.4f" .Width}}%" role="img" aria-label="{{.Label}}" title="{{.Label}}"></span>{{end}}</div>
-      <div class="legend"><span class="working">Working</span><span class="budget">Budget wait</span><span>Queued</span></div>
+      <div class="legend"><span class="working">Working</span><span class="budget">Usage-limit wait</span><span>Queued</span></div>
       {{else}}<p class="notes">No execution intervals recorded.</p>{{end}}
       <div class="metrics"><span><strong>{{.Step.Attempts}}</strong> {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}}</span><span><strong>{{.Step.Waits}}</strong> {{if eq .Step.Waits 1}}usage-limit wait{{else}}usage-limit waits{{end}}</span>{{if and (not .Step.Started.IsZero) (not .Step.Finished.IsZero)}}<span><strong>{{duration (.Step.Finished.Sub .Step.Started)}}</strong> elapsed</span>{{end}}</div>
     </div>

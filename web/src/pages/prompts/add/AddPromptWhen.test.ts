@@ -373,6 +373,17 @@ describe('A device file kept as a draft', () => {
     await waitFor(() => expect(button('Add prompt')).toBeEnabled());
   });
 
+  it('says why a draft with a wrong option is refused', async () => {
+    const user = userEvent.setup();
+    const reason = 'Timeout must be a positive duration, such as 25m or 1h15m.';
+    answer('PUT', '/api/prompts/plan.md', () => json({ error: reason, code: 'invalid_prompt', fields: { timeout: reason } }, 422));
+    render(AddPrompt, { props: props() });
+    await user.upload(await screen.findByLabelText('Choose a Markdown file'), markdown('plan.md'));
+    await user.click(button('Keep as a draft'));
+    expect(await screen.findByText(reason)).toBeVisible();
+    expect(screen.queryByText(/could not be saved/)).not.toBeInTheDocument();
+  });
+
   it('says what to do when it cannot be saved, without the text of the service', async () => {
     const user = userEvent.setup();
     answer('PUT', '/api/prompts/plan.md', () => json({ error: 'open /srv/inbox: denied' }, 500));

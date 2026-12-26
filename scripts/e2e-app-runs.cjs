@@ -392,8 +392,21 @@ async function main() {
         headers: {...response.headers(), etag: '"legacy"'},
       });
     });
+    const reportRun = await (await context.request.get(url + '/night/api/runs/' + runID)).json();
+    const reportStep = reportRun.steps.find((step) => step.name === '1a-budget.md');
+    const localClock = (time) =>
+      new Intl.DateTimeFormat('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+        timeZone: 'Asia/Tokyo',
+      }).format(new Date(time)) + ' JST';
     await goto('step/' + runID + '/1a-budget.md');
     await heading('1a-budget.md').waitFor();
+    // The app shows the clock of the configured zone, as the report does below.
+    await page
+      .getByText('ended ' + localClock(reportStep.finished).replace(' JST', '') + ' after')
+      .waitFor();
     await page.getByRole('tab', {name: 'Details'}).click();
     await page.getByText('abc123 Make a file').waitFor();
     assert.match(
@@ -405,15 +418,6 @@ async function main() {
     await goto('report/' + runID + '/1a-budget.md');
     const frame = page.frameLocator('iframe.document');
     await frame.getByRole('heading', {name: 'Overnight session summary'}).waitFor();
-    const reportRun = await (await context.request.get(url + '/night/api/runs/' + runID)).json();
-    const reportStep = reportRun.steps.find((step) => step.name === '1a-budget.md');
-    const localClock = (time) =>
-      new Intl.DateTimeFormat('en-GB', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-        timeZone: 'Asia/Tokyo',
-      }).format(new Date(time)) + ' JST';
     const reportStarted = frame
       .locator('.details dt')
       .filter({hasText: /^Started$/})

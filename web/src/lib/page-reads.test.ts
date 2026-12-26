@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { instant, useTimeZone } from './format';
 import { readQueue, readRuns, readStatus } from './page-reads';
 import { QueueClientError } from './queue';
 
@@ -25,6 +26,14 @@ describe('page reads', () => {
     expect(fetcher.mock.calls.map(([input]) => new URL(String(input)).pathname)).toEqual([
       '/api/status', '/api/runs', '/api/queue'
     ]);
+  });
+
+  it('shows times in the zone that the status names', async () => {
+    const fetcher = vi.fn(async () => Response.json({ runs: [], timezone: 'Asia/Tokyo', healthy: true }));
+    try {
+      await readStatus(fetcher);
+      expect(instant('2026-12-28T02:00:00Z')).toBe('28 Dec 11:00');
+    } finally { useTimeZone(''); }
   });
 
   it('keeps queue error details for page-specific recovery', async () => {

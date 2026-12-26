@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import EditSchedulePage from './EditSchedulePage.svelte';
 import NewSchedulePage from './NewSchedulePage.svelte';
 
 const capabilities = { enabled: true, scripts_enabled: true, service_timezone: 'UTC', default_time: '09:00', scan_issues: [] };
@@ -81,5 +82,90 @@ describe('schedule editor', () => {
     expect(submit).toBeDisabled();
     await user.type(prompt, ' corrected');
     expect(submit).toBeEnabled();
+  });
+
+  it('keeps a schedule with damaged settings off until its settings are read', async () => {
+    const user = userEvent.setup();
+    location.hash = '#schedules/review/edit';
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/schedules/review') && !init?.method) {
+        return Response.json({ id: 'review', prompt: 'Work', raw_settings: '{"enabled": false,' }, { headers: { ETag: '"1"' } });
+      }
+      return normal(input, init);
+    });
+    render(EditSchedulePage);
+    await user.type(await screen.findByLabelText('Name'), 'Review');
+    expect(screen.getByRole('switch', { name: 'Enabled' })).toHaveAttribute('aria-checked', 'false');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(true));
+    const put = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'PUT');
+    expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({ settings: { enabled: false } });
+  });
+
+  it('checks the options of the prompt while it is typed', async () => {
+    const user = userEvent.setup();
+    render(NewSchedulePage);
+    await user.type(await screen.findByLabelText('Name'), 'Review');
+    const prompt = screen.getByLabelText('Prompt');
+    const submit = screen.getByRole('button', { name: 'Create schedule' });
+    await fireEvent.input(prompt, { target: { value: '---\ntimeout: abc\n---\nWork' } });
+    const error = screen.getByText('Timeout must be a positive duration, such as 25m or 1h15m.');
+    expect(error).toHaveClass('text-bad');
+    expect(prompt).toHaveAttribute('aria-invalid', 'true');
+    expect(prompt).toHaveAccessibleDescription(expect.stringContaining(error.textContent!));
+    expect(submit).toBeDisabled();
+    await fireEvent.input(prompt, { target: { value: '---\ntimeout: abc\n---\nWork more' } });
+    expect(submit).toBeDisabled();
+    await fireEvent.input(prompt, { target: { value: '---\ntimeout: 25m\nmax_retries: -5\n---\nWork' } });
+    expect(screen.getByText('Max retries must be zero or a positive whole number.')).toBeVisible();
+    await fireEvent.input(prompt, { target: { value: '---\ntimeout: 25m\nmax_retries: 2\n---\nWork' } });
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(prompt).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('keeps the timing error while the next text is typed, and asks once typing stops', async () => {
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/schedules/preview') && !/^\d/.test(JSON.parse(String(init?.body)).schedule.expression ?? '0')) {
+        return json({ error: 'Use five fields: minute, hour, day of month, month and day of week.', code: 'invalid_schedule' }, 422);
+      }
+      return normal(input, init);
+    });
+    const previews = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/api/schedules/preview')).length;
+    render(NewSchedulePage);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Cron' }));
+    const cron = screen.getByLabelText('Cron expression');
+    await fireEvent.input(cron, { target: { value: 'not a cron' } });
+    const error = await screen.findByText(/Use five fields/);
+    const before = previews();
+    for (const value of ['not a cro', 'not a cr', 'not a c']) {
+      await fireEvent.input(cron, { target: { value } });
+      expect(error).toBeInTheDocument();
+      expect(cron).toHaveAttribute('aria-invalid', 'true');
+    }
+    expect(screen.getByRole('button', { name: 'Create schedule' })).toBeDisabled();
+    await waitFor(() => expect(previews()).toBe(before + 1));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(previews()).toBe(before + 1);
+    expect(error).toBeInTheDocument();
+    await fireEvent.input(cron, { target: { value: '0 9 * * *' } });
+    await waitFor(() => expect(error).not.toBeInTheDocument());
+  });
+
+  it('says beside the button what is still missing', async () => {
+    const user = userEvent.setup();
+    render(NewSchedulePage);
+    const name = await screen.findByLabelText('Name');
+    const submit = screen.getByRole('button', { name: 'Create schedule' });
+    expect(submit).toBeDisabled();
+    expect(submit).toHaveAccessibleDescription('Enter a name.');
+    await user.type(name, '!!!');
+    expect(submit).toHaveAccessibleDescription('Enter a folder ID.');
+    await user.type(name, 'Review');
+    expect(submit).toHaveAccessibleDescription('Enter a prompt.');
+    await user.type(screen.getByLabelText('Prompt'), 'Work');
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(submit).not.toHaveAccessibleDescription();
   });
 });
