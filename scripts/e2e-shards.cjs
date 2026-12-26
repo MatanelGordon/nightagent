@@ -18,6 +18,7 @@ module.exports = [
       'notices',
       'app-prepare',
       'history',
+      'folders',
       'schedule',
       'queue-rule',
       'sources',

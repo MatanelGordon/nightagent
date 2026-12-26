@@ -174,13 +174,16 @@ func (e *engine) historyStep(runID, stepName string) (*run, *step, error) {
 // openArchived opens the copy of a step. Tests count the copies it opens.
 var openArchived = historyOpen
 
-// historyOpen opens the copy of a step. It needs no lock. A copy that is not
-// there, or is a link or a folder, is 410 prompt_missing.
+// historyOpen opens the copy of a step. It needs no lock.
 func historyOpen(s *settings, runID, stepName string) (*os.File, fs.FileInfo, error) {
+	return historyStoreOf(s).open(runID, stepName)
+}
+
+func (h historyFolder) open(runID, stepName string) (*os.File, fs.FileInfo, error) {
 	if !safeName(runID) || !safeName(stepName) {
 		return nil, nil, errRefused
 	}
-	path, err := filesResolve(s.folder("archive"), runID+"/"+stepName)
+	path, err := filesResolve(h.root, runID+"/"+stepName)
 	var issue *filesError
 	if errors.As(err, &issue) {
 		err = errRefused
@@ -207,13 +210,17 @@ func historyOpen(s *settings, runID, stepName string) (*os.File, fs.FileInfo, er
 	return f, info, nil
 }
 
+func archivedFilesDir(s *settings, run, step string) (string, error) {
+	return historyStoreOf(s).filesDir(run, step)
+}
+
 // The run and its hidden container must be real directories too, even when
 // the step itself looks like a directory through a replaced parent.
-func archivedFilesDir(s *settings, run, step string) (string, error) {
+func (h historyFolder) filesDir(run, step string) (string, error) {
 	if !safeName(run) || !safeName(step) {
 		return "", &filesError{Why: "bad_name", Path: step}
 	}
-	path, err := filesResolve(s.folder("archive"), run+"/.files/"+step)
+	path, err := filesResolve(h.root, run+"/.files/"+step)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", &filesError{Why: "unreadable", Path: step}
 	}

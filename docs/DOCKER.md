@@ -68,7 +68,7 @@ docker compose exec -T nightagent sh -c 'cat > /share/inbox/1a-plan.md' < 1a-pla
 
 The volume `config` holds `nightagent.yaml`, with your sources and their keys. It survives a restart and a new image, but not `docker compose down -v` or a rebuilt Docker host. To keep it on other storage, see [Keep your sources when the VM is rebuilt](SOURCES.md#docker).
 
-The share is a named volume, so it works without any permission setup. To drop prompts into a folder on the Docker host instead, mount it with `./share:/share` and give user 10001 write access to it.
+The share is a named volume, so it works without any permission setup. To drop prompts into a folder on the Docker host instead, see [Change where the files are](#change-where-the-files-are).
 
 Without Compose, the same container is:
 
@@ -85,6 +85,22 @@ docker run -d --name nightagent -p 127.0.0.1:8080:8080 \
 The image's default configuration already runs every prompt through `nightagent-ssh`. An empty `/config` volume gets it as `nightagent.yaml`, and the Settings page edits it there. `NIGHTAGENT_*` variables override it, as on any install, and Settings shows them as read-only. Set the schedule's time zone, LLM models and Basic Auth there or in `docker-compose.yml`.
 
 `docker compose exec nightagent nightagent -config /config/nightagent.yaml doctor` checks the setup. It passes without Git: NightAgent runs no Git, and the prompts run on the remote machine.
+
+## Change where the files are
+
+**Settings › Folders & history** shows paths inside the container. The Data folder is the volume mounted at `/share`, so it is changed in `docker-compose.yml` and not on the page:
+
+```yaml
+    volumes:
+      - ./share:/share
+```
+
+1. Stop NightAgent, so that no run or chain changes during the copy: `docker compose stop nightagent`.
+2. Copy the files into a new, empty folder: `mkdir share && docker compose cp nightagent:/share/. ./share`.
+3. Give the container's user write access: `sudo chown -R 10001:10001 share`.
+4. Change the line and run `docker compose up -d`.
+
+The folders inside `/share` can be renamed on the page. A folder outside the volumes is refused, because it is lost when the container is made again. To put one on other storage, such as history on a larger disk, mount that storage as one more volume. The page then offers it.
 
 ## Settings
 

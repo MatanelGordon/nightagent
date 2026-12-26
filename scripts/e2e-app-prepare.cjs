@@ -227,9 +227,8 @@ async function main() {
       'LLM models',
       'Logs',
       'Recurring prompts',
-      'Folders',
+      'Folders & history',
       'Server',
-      'History',
       'Sources',
       'Settings assistant',
     ];
@@ -242,6 +241,8 @@ async function main() {
     const shown = [];
     for (const name of sections.filter((name) => name !== 'Sources')) {
       await section(name).click();
+      if (name === 'Folders & history')
+        await page.locator('[data-key="folders.archive"]').waitFor();
       shown.push(
         ...(await page
           .locator('[data-key]:visible')

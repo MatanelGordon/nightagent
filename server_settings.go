@@ -28,62 +28,14 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 		apiError(w, 400, err)
 		return
 	}
-	for key := range input["claude"] {
-		if _, both := input["harness"][key]; both {
-			apiError(w, 400, fmt.Errorf("claude.%s is the old name of harness.%s; send only harness.%s", key, key, key))
-			return
-		}
+	draft, err := draftSettings(e.pending, s, input)
+	if err != nil {
+		refuseSettings(w, r, err)
+		return
 	}
-	input = currentNames(input)
-	if err := settingsReportCredentialsAllowed(e.pending, input); err != nil {
+	stored, contextSet, next, runtime, restart := draft.stored, draft.contextSet, draft.next, draft.runtime, draft.restart
+	if err := e.chainNeedsWeekday(r, s, runtime); err != nil {
 		respondError(w, r, err)
-		return
-	}
-	stored := cloneConfig(e.pending.stored)
-	for section, keys := range input {
-		for key, v := range keys {
-			if s.env[section+"."+key] != "" || isSecretSetting(section, key) && v == maskedSecret {
-				delete(keys, key)
-			}
-		}
-	}
-	if allowed, ok := input["recurring"]["scripts_enabled"]; ok && allowed != s.flag("recurring", "scripts_enabled") {
-		apiError(w, 400, errors.New("recurring.scripts_enabled can only be changed in the configuration file or environment"))
-		return
-	}
-	if err := merge(stored, input); err != nil {
-		apiError(w, 400, err)
-		return
-	}
-	_, supplied := input["folders"]["context"]
-	contextSet := e.pending.contextSet || supplied
-	next, err := effectiveWith(s.file, stored, contextSet, e.pending.storedSources, e.pending.storedModels)
-	if err != nil {
-		apiError(w, 400, err)
-		return
-	}
-	// Rows are saved in their exact form, however they were sent.
-	if _, sent := input["schedule"]["windows"]; sent {
-		stored["schedule"]["windows"] = next.list("schedule", "windows")
-	}
-	restart := false
-	active := cloneConfig(stored)
-	for _, section := range []string{"folders", "server"} {
-		for key, v := range next.values[section] {
-			requiresRestart := section == "folders" && key != "snapshot" && key != "run_id_format" && key != "schedule_by_name" && key != "context" || section == "server" && key != "username" && key != "password"
-			if requiresRestart && v != s.values[section][key] {
-				restart = true
-				active[section][key] = s.stored[section][key]
-			}
-		}
-	}
-	runtime, err := effectiveWith(s.file, active, contextSet, e.pending.storedSources, e.pending.storedModels)
-	if err != nil {
-		apiError(w, 400, err)
-		return
-	}
-	if r.Header.Get("If-Match") != "" && len(e.queue.Entries) > 0 && len(s.rows()) > 0 && len(runtime.rows()) == 0 {
-		respondError(w, r, newScheduleError(http.StatusConflict, "queue_waiting", "Prompts are waiting in the chain. Keep a weekday or empty the chain before saving."))
 		return
 	}
 	// Saving an unrelated setting must not opt an upgraded layout into context.
@@ -156,9 +108,91 @@ func settingsCheckTag(r *http.Request, s *settings) error {
 	return newScheduleError(http.StatusPreconditionFailed, "settings_changed", "The settings changed elsewhere. Read them again and merge your changes.")
 }
 
+// chainNeedsWeekday refuses to remove the last weekday while prompts wait in the
+// chain. Without If-Match it asks nothing. The caller holds e.mu.
+func (e *engine) chainNeedsWeekday(r *http.Request, running, next *settings) error {
+	if r.Header.Get("If-Match") == "" || len(e.queue.Entries) == 0 || len(running.rows()) == 0 || len(next.rows()) > 0 {
+		return nil
+	}
+	return newScheduleError(http.StatusConflict, "queue_waiting", "Prompts are waiting in the chain. Keep a weekday or empty the chain before saving.")
+}
+
 func respondSettings(w http.ResponseWriter, view map[string]any) {
 	w.Header().Set("ETag", view["etag"].(string))
 	respond(w, view)
+}
+
+// refuseSettings answers a save that cannot be made of what the browser sent.
+func refuseSettings(w http.ResponseWriter, r *http.Request, err error) {
+	var issue *scheduleError
+	if errors.As(err, &issue) {
+		respondError(w, r, err)
+		return
+	}
+	apiError(w, 400, err)
+}
+
+// savedDraft is what a save makes of the saved settings.
+type savedDraft struct {
+	stored     config
+	contextSet bool
+	next       *settings // from the restart on
+	runtime    *settings // until then
+	restart    bool      // whether the two differ
+}
+
+// draftSettings applies what the browser sent to the saved settings, or says
+// why it is refused. It changes nothing but input.
+func draftSettings(saved, running *settings, input config) (savedDraft, error) {
+	for key := range input["claude"] {
+		if _, both := input["harness"][key]; both {
+			return savedDraft{}, fmt.Errorf("claude.%s is the old name of harness.%s; send only harness.%s", key, key, key)
+		}
+	}
+	input = currentNames(input)
+	if err := settingsReportCredentialsAllowed(saved, input); err != nil {
+		return savedDraft{}, err
+	}
+	stored := cloneConfig(saved.stored)
+	for section, keys := range input {
+		for key, v := range keys {
+			if running.env[section+"."+key] != "" || isSecretSetting(section, key) && v == maskedSecret {
+				delete(keys, key)
+			}
+		}
+	}
+	if allowed, ok := input["recurring"]["scripts_enabled"]; ok && allowed != running.flag("recurring", "scripts_enabled") {
+		return savedDraft{}, errors.New("recurring.scripts_enabled can only be changed in the configuration file or environment")
+	}
+	if err := merge(stored, input); err != nil {
+		return savedDraft{}, err
+	}
+	_, supplied := input["folders"]["context"]
+	draft := savedDraft{stored: stored, contextSet: saved.contextSet || supplied}
+	var err error
+	draft.next, err = effectiveWith(running.file, stored, draft.contextSet, saved.storedSources, saved.storedModels)
+	if err != nil {
+		return savedDraft{}, err
+	}
+	// Rows are saved in their exact form, however they were sent.
+	if _, sent := input["schedule"]["windows"]; sent {
+		stored["schedule"]["windows"] = draft.next.list("schedule", "windows")
+	}
+	active := cloneConfig(stored)
+	for _, section := range []string{"folders", "server"} {
+		for key, v := range draft.next.values[section] {
+			requiresRestart := section == "folders" && key != "snapshot" && key != "run_id_format" && key != "schedule_by_name" && key != "context" || section == "server" && key != "username" && key != "password"
+			if requiresRestart && v != running.values[section][key] {
+				draft.restart = true
+				active[section][key] = running.stored[section][key]
+			}
+		}
+	}
+	draft.runtime, err = effectiveWith(running.file, active, draft.contextSet, saved.storedSources, saved.storedModels)
+	if err != nil {
+		return savedDraft{}, fmt.Errorf("%w, with the values that are in use until the restart", err)
+	}
+	return draft, nil
 }
 
 // settingChanges lists each setting that differs, as key, from and to, in the

@@ -493,6 +493,9 @@ var saveNewRun = func(e *engine, r *run) error { return e.persist(r) }
 func (e *engine) writeRunWithToken(id string, now time.Time, items []prompt, source *origin, audit map[string][]byte, by, token string) (*run, error) {
 	stop, cutoff := e.runDeadlines(now, by, source != nil)
 	r := &run{ID: id, Origin: source, Trigger: by, Token: token, Started: now, Stop: stop, Cutoff: cutoff}
+	if err := recordHistoryFolder(e.s); err != nil {
+		return nil, err
+	}
 	tmp, err := os.MkdirTemp(e.s.folder("archive"), ".snapshot-*")
 	if err != nil {
 		return nil, err

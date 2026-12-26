@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import goConfig from '../../../../config.go?raw';
 import { dismiss, notices } from '../../lib/notices';
+import { foldersView } from './folders/folder-test-data';
 import { describeFor, helpFor, keysFor, labelFor, sections } from './metadata';
 import { goBack, visit } from '../../lib/ui/test-history';
 import SettingsPage from './SettingsPage.svelte';
@@ -46,6 +47,8 @@ describe('SettingsPage', () => {
       if (init?.method === 'POST') return new Response(JSON.stringify(assistAnswer), { headers: { 'Content-Type': 'application/json' } });
       return new Response(JSON.stringify(assistInfo), { headers: { 'Content-Type': 'application/json' } });
     }
+    if (String(input).includes('/api/folders')) return new Response(JSON.stringify(foldersView()), { headers: { 'Content-Type': 'application/json' } });
+    if (String(input).includes('/api/history/storage')) return new Response(JSON.stringify({ path: '/srv/history', keep_days: 7, runs: 0, prompts: 0, bytes: 0 }), { headers: { 'Content-Type': 'application/json' } });
     if (String(input).includes('/api/status')) return new Response(JSON.stringify({ start: { ok: true } }), { headers: { 'Content-Type': 'application/json' } });
     if (String(input).endsWith('/api/runs') && init?.method === 'POST') return new Response(JSON.stringify({ id: '2026-12-25_0100' }), { status: 201, headers: { 'Content-Type': 'application/json' } });
     if (String(input).includes('/api/test/')) return new Response(JSON.stringify({ result: 'Connected', model: 'qwen', latency_ms: 42 }), { headers: { 'Content-Type': 'application/json' } });
@@ -67,17 +70,14 @@ describe('SettingsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Working hours' })).toBeVisible();
   });
 
-  it('lists every approved section, including History and Sources slots, with no Git section', async () => {
+  it('lists every approved section, including the Sources slot, with no Git section', async () => {
     render(SettingsPage);
     expect(await screen.findByRole('heading', { name: 'Working hours' })).toBeVisible();
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-    for (const section of ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources', 'Settings assistant']) {
+    for (const section of ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders & history', 'Server', 'Sources', 'Settings assistant']) {
       expect(nav).toHaveTextContent(section);
     }
     expect(nav).not.toHaveTextContent('Git');
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'History' }));
-    expect(screen.getByRole('tabpanel')).toHaveTextContent('How long the exact prompts of each run are kept');
-    expect(screen.getByLabelText('Keep prompt copies for')).toHaveValue(7);
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Sources' }));
     expect(await screen.findByText('Prompts come from the inbox only')).toBeVisible();
   });
@@ -168,8 +168,8 @@ describe('SettingsPage', () => {
     render(SettingsPage);
     expect(await screen.findByRole('tab', { name: 'Sources' })).toHaveAttribute('aria-selected', 'true');
     const length = window.history.length;
-    await user.click(screen.getByRole('tab', { name: 'Folders' }));
-    expect(screen.getByRole('tab', { name: 'Folders' })).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('tab', { name: 'Folders & history' }));
+    expect(screen.getByRole('tab', { name: 'Folders & history' })).toHaveAttribute('aria-selected', 'true');
     expect(window.location.hash).toBe('#settings');
     expect(window.history.length).toBe(length);
   });
@@ -434,8 +434,8 @@ describe('SettingsPage', () => {
       return new Response(JSON.stringify({ values, environment: {}, harness_presets: [], restart_required: false }), { headers: { 'Content-Type': 'application/json' } });
     });
     render(SettingsPage);
-    await user.click(await screen.findByRole('tab', { name: 'Folders' }));
-    await user.type(screen.getByRole('textbox', { name: 'Inbox' }), '-new');
+    await user.click(await screen.findByRole('tab', { name: 'Server' }));
+    await user.type(document.querySelector<HTMLInputElement>('[data-key="server.base_path"]')!, '-new');
     await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Working hours' })).toHaveAttribute('aria-selected', 'true'));
@@ -490,7 +490,7 @@ describe('SettingsPage', () => {
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
       method: 'PUT', body: JSON.stringify({ folders: { schedule_by_name: true } })
     }));
-    await user.click(screen.getByRole('tab', { name: 'Folders' }));
+    await user.click(screen.getByRole('tab', { name: 'Folders & history' }));
     expect(screen.queryByRole('switch', { name: 'Run new inbox files by their names' })).toBeNull();
   });
 

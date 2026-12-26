@@ -109,6 +109,10 @@ type run struct {
 }
 type job struct{ run, step string }
 type engine struct {
+	// folderSaves lets one save at a time check and change the folders. It is
+	// taken before mu, which is not held while a folder is looked at.
+	folderSaves sync.Mutex
+
 	mu      sync.Mutex
 	s       *settings
 	pending *settings
@@ -201,6 +205,7 @@ func newEngine(s *settings) (*engine, error) {
 		lock.Close()
 		return nil, err
 	}
+	e.bringHistory()
 	_ = e.loadQueue()
 	e.queueImportOnce(e.opened)
 	e.dropHeldNight()
