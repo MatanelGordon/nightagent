@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../../lib/notices';
 import type { NextRun } from '../../../lib/runs/hours';
+import { now } from '../chain/test-data';
 import AddPrompt from './AddPrompt.svelte';
 import { api, empty, props, queued, sent, tail } from './test-fixtures';
 
@@ -17,6 +18,8 @@ const pick = (name: string) => screen.getAllByRole('button', { name }).at(-1)!;
 const whatItWaitsFor = () => screen.getByRole('region', { name: 'What it waits for' });
 
 beforeEach(() => {
+  // Only the date stands still, in the night of the step that runs: a time of the same day is said without its day.
+  vi.useFakeTimers({ toFake: ['Date'], now });
   location.hash = '#prompts/add';
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('fetch', api({ code: 'after', after: ['2a-build.md'] }));
@@ -24,6 +27,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const notice of get(notices)) dismiss(notice.id);
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 

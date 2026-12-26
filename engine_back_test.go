@@ -101,7 +101,7 @@ func TestChainClosingTime(t *testing.T) {
 		t.Fatalf("moved: %+v, not started: %+v", moved, missed)
 	}
 	// When they start is the rule of the chain (TestChainWhen); the link between them holds.
-	if when := whenOf(t, e); fmt.Sprint(when["third.md"]["after"]) != "[1b second.md]" || when["second.md"]["after"] != nil {
+	if when := whenOf(t, e, saturday(s, "07:30:00")); fmt.Sprint(when["third.md"]["after"]) != "[1b second.md]" || when["second.md"]["after"] != nil {
 		t.Fatalf("when = %v", when)
 	}
 	stepEnds(t, e, r.ID, "first.md", "done", saturday(s, "07:40:00"))
@@ -141,12 +141,12 @@ func TestChainClosingLink(t *testing.T) {
 	atWork(e, "first.md")
 	advanceRun(t, e, saturday(s, "07:30:00"))
 	run := newestRun(e)
-	when := whenOf(t, e)["second.md"]
+	when := whenOf(t, e, saturday(s, "07:30:00"))["second.md"]
 	if chain := chainNames(e); chain != "[2a second.md]" || when["code"] != "after" || fmt.Sprint(when["after"]) != "[first.md]" {
 		t.Fatalf("chain %s, when = %v", chain, when)
 	}
 	stepEnds(t, e, run, "first.md", "failed", saturday(s, "07:40:00"))
-	if when = whenOf(t, e)["second.md"]; when["code"] != "blocked" || when["issue"] != "first failed" {
+	if when = whenOf(t, e, saturday(s, "07:40:00"))["second.md"]; when["code"] != "blocked" || when["issue"] != "first failed" {
 		t.Fatalf("after the step failed, when = %v", when)
 	}
 }
@@ -283,7 +283,7 @@ func TestChainClosingKeeps(t *testing.T) {
 		advanceRun(t, e, saturday(s, "07:30:00"))
 		// The first page asks its known question, Run now, Open settings or Move
 		// to drafts, because the status says that no working hours come.
-		if states, when := statesOfRun(e), whenOf(t, e); states != "[running moved moved]" || when["second.md"]["code"] != "none" || when["third.md"]["code"] != "none" {
+		if states, when := statesOfRun(e), whenOf(t, e, saturday(s, "07:30:00")); states != "[running moved moved]" || when["second.md"]["code"] != "none" || when["third.md"]["code"] != "none" {
 			t.Fatalf("%s, %v", states, when)
 		}
 		if nightly := statusNightly(t, e); nightly["ok"] != false || nightly["code"] != "no_days" {
