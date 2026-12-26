@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const {readFileSync, readdirSync} = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const {expectCount} = require('./e2e-locator.cjs');
+const {expectCount, until} = require('./e2e-locator.cjs');
 
 const script = (name) => readFileSync(path.join(__dirname, name), 'utf8');
 
@@ -315,4 +315,52 @@ test('the Logs settings runner expects the template path supplied by its harness
   const settings = script('e2e-logs-settings.cjs');
   assert.match(settings, /t\.settings\(\)\.logs\.chat_template/);
   assert.doesNotMatch(settings, /'templates\/logs-chat\.txt'/);
+});
+
+// The first argument of every call of name( in source, as text.
+function firstArguments(source, name) {
+  const found = [];
+  for (let at = source.indexOf(name + '('); at >= 0; at = source.indexOf(name + '(', at + 1)) {
+    let depth = 0;
+    let end = at + name.length;
+    for (; end < source.length; end++) {
+      const char = source[end];
+      if ('([{'.includes(char)) depth++;
+      else if (')]}'.includes(char) && --depth === 0) break;
+      else if (char === ',' && depth === 1) break;
+    }
+    found.push({
+      line: source.slice(0, at).split('\n').length,
+      text: source.slice(at + name.length + 1, end),
+    });
+  }
+  return found;
+}
+
+test('no browser runner hands waitForFunction a function that answers with a promise', () => {
+  // Playwright takes the promise itself for a true answer and returns at once, whatever it resolves to.
+  const failures = [];
+  for (const name of readdirSync(__dirname).filter(
+    (file) => file.endsWith('.cjs') && !file.endsWith('.test.cjs'),
+  )) {
+    for (const {line, text} of firstArguments(script(name), 'waitForFunction')) {
+      if (/^\s*async\b|\bawait\b|\bfetch\(|\.then\(|new Promise\b/.test(text))
+        failures.push(`${name}:${line}`);
+    }
+  }
+  assert.deepEqual(
+    failures,
+    [],
+    'use until() of e2e-locator.cjs to wait for an answer that takes time',
+  );
+});
+
+test('until asks again until the answer is true, and names what it waited for when it gives up', async () => {
+  const answers = [undefined, false, 0, {id: 'r1'}];
+  assert.deepEqual(await until('a run', async () => answers.shift()), {id: 'r1'});
+  assert.deepEqual(answers, []);
+  await assert.rejects(
+    until('the run r2 to finish', () => false, 1),
+    /Timed out after 1 ms waiting for the run r2 to finish\.\nThe last answer: false/,
+  );
 });

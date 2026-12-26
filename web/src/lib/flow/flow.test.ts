@@ -177,8 +177,14 @@ describe('chain flow components', () => {
     expect(screen.queryByText('Ahead')).toBeNull();
     expect(screen.getByRole('button', { name: 'Details 1a plan.md' })).toHaveClass('nodrag', 'nopan');
     view.unmount();
-    render(ChainNodeView, { id: 'p1', data: { node: { ...step, summary: undefined } }, selected: false, standalone: true });
+    const bare = render(ChainNodeView, { id: 'p1', data: { node: { ...step, summary: undefined } }, selected: false, standalone: true });
     expect(screen.queryByText('—')).toBeNull();
+    bare.unmount();
+    // With a Pick button there is room for one line under the name: where the step stands.
+    render(ChainNodeView, { id: 'p1', data: { node: { ...step, selectable: true }, selectable: true }, selected: false, standalone: true });
+    expect(screen.getByText('Sun 27 Dec 00:00')).toBeVisible();
+    expect(screen.queryByText('Plan the release')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Select 1a plan.md' })).toBeVisible();
   });
 
   it('never breaks a duration or a wait; the source gives way', () => {

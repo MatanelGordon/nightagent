@@ -6,7 +6,7 @@ const {mkdir, mkdtemp, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
-const {expectCount} = require('./e2e-locator.cjs');
+const {expectCount, until} = require('./e2e-locator.cjs');
 const {printPageState} = require('./e2e-page-diagnostics.cjs');
 const {capture} = require('./e2e-screenshot-support.cjs');
 const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
@@ -58,14 +58,18 @@ async function request(endpoint, method = 'GET', body) {
 }
 
 async function waitForRun(page, id) {
-  await page.waitForFunction(
-    async ({endpoint, runID}) => {
-      const status = await (await fetch(endpoint)).json();
-      const run = status.runs?.find((item) => item.id === runID);
-      return run?.finished && !run.finished.startsWith('0001-');
-    },
-    {endpoint: api + '/status?limit=20', runID: id},
-    {timeout: limit(30000)},
+  await until(
+    'the run ' + id + ' to finish',
+    () =>
+      page.evaluate(
+        async ({endpoint, runID}) => {
+          const status = await (await fetch(endpoint)).json();
+          const run = status.runs?.find((item) => item.id === runID);
+          return run?.finished && !run.finished.startsWith('0001-');
+        },
+        {endpoint: api + '/status?limit=20', runID: id},
+      ),
+    limit(30000),
   );
 }
 
