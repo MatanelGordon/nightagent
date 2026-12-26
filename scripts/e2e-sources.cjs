@@ -567,12 +567,12 @@ async function main() {
     const sheet = page.getByRole('dialog', {name: 'Edit Team share'});
     await sheet.getByRole('button', {name: 'Remove this source'}).click();
     const remove = page.getByRole('alertdialog', {name: 'Remove Team share?'});
-    await remove.getByText('1 prompt in the chain came from it').waitFor();
+    await remove.getByText('1 prompt in the queue came from it').waitFor();
     await remove.getByRole('radio', {name: /Let them run/}).waitFor();
     await shot('remove');
     await remove.getByRole('radio', {name: /Take them out/}).check();
     await remove.getByRole('button', {name: 'Remove source'}).click();
-    await page.getByText('Team share was removed. 1 prompt left the chain.').waitFor();
+    await page.getByText('Team share was removed. 1 prompt left the queue.').waitFor();
     await restart();
     await settings();
     await page.getByRole('button', {name: 'Edit Archive'}).waitFor();

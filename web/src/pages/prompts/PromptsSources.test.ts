@@ -207,13 +207,13 @@ describe('Waiting with several sources', () => {
     expect(screen.queryByRole('textbox', { name: 'Prompt text' })).toBeNull();
   });
 
-  it('lets a read-only source be read and added to the chain, not changed', async () => {
+  it('lets a read-only source be read and added to the queue, not changed', async () => {
     const user = userEvent.setup();
     sources = [share, { ...vault, schedule_by_name: true }];
     files.vault = [item('1a-x.md'), item('2a-y.md')];
     show({ tab: 'waiting', source: 'vault' });
-    expect(await screen.findByText(/Read only: you can add these files to the chain/)).toBeVisible();
-    expect((await screen.findAllByRole('button', { name: 'Add to the chain…' }))[0]).toBeEnabled();
+    expect(await screen.findByText(/Read only: you can add these files to the queue/)).toBeVisible();
+    expect((await screen.findAllByRole('button', { name: 'Add to the queue…' }))[0]).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Move 2a-y.md earlier' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Edit 1a-x.md' }));
     expect(await screen.findByRole('textbox', { name: 'Prompt text' })).toHaveAttribute('readonly');
@@ -269,13 +269,13 @@ describe('Waiting with several sources', () => {
     expect(get(notices).filter(({ tone }) => tone === 'success')).toEqual([]);
   });
 
-  it('adds all files of the shown source to the chain by name', async () => {
+  it('adds all files of the shown source to the queue by name', async () => {
     const user = userEvent.setup();
     sources = [share, { ...lab, schedule_by_name: true }, vault];
     handlers = [(url) => url.pathname === '/api/queue/import' ? { body: { entries: [entry('1a-lab', { source: 'lab' })], queue: { revision, chains: [], entries: [], by_name: { source: 'lab', waiting: 1 }, issue: null } } } : undefined];
     show({ tab: 'waiting', source: 'lab' });
     await scheduleAll(user);
-    expect(await screen.findByText('1 file added to the chain by name.')).toBeVisible();
+    expect(await screen.findByText('1 file added to the queue by name.')).toBeVisible();
     expect(JSON.parse(String(calls('POST', '/api/queue/import')[0][1]?.body))).toEqual({ source: 'lab', require_run: true });
     await user.click(pick(/Vault/));
     await screen.findByRole('button', { name: 'Edit vault.md' });
@@ -285,16 +285,16 @@ describe('Waiting with several sources', () => {
   it('says so when adding by name fails or finds nothing', async () => {
     const user = userEvent.setup();
     sources = [share, { ...lab, schedule_by_name: true }];
-    let reply: Reply = { status: 409, body: { error: 'The chain already has 1000 prompts.', code: 'queue_full' } };
+    let reply: Reply = { status: 409, body: { error: 'The queue already has 1000 prompts.', code: 'queue_full' } };
     handlers = [(url) => url.pathname === '/api/queue/import' ? reply : undefined];
     show({ tab: 'waiting', source: 'lab' });
     await scheduleAll(user);
-    expect(await screen.findByRole('alert')).toHaveTextContent('The chain already has 1000 prompts.');
-    expect(screen.queryByText(/added to the chain by name\./)).toBeNull();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The queue already has 1000 prompts.');
+    expect(screen.queryByText(/added to the queue by name\./)).toBeNull();
     expect(screen.queryByText(/Lab cannot be/)).toBeNull();
     reply = { body: { entries: [], queue: {} } };
     await scheduleAll(user);
-    expect(await screen.findByText('No file was added: none here has a name such as 1a-plan.md that is not in the chain yet.')).toBeVisible();
+    expect(await screen.findByText('No file was added: none here has a name such as 1a-plan.md that is not in the queue yet.')).toBeVisible();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -427,7 +427,7 @@ describe('Adding from any source', () => {
   it('adds a file of another source and says where the answer goes', async () => {
     const user = userEvent.setup();
     show({ tab: 'waiting', source: 'lab' });
-    await user.click((await screen.findAllByRole('button', { name: 'Add to the chain…' }))[0]);
+    await user.click((await screen.findAllByRole('button', { name: 'Add to the queue…' }))[0]);
     expect(location.hash).toBe('#prompts/add/waiting/lab/1a-lab.md');
     expect(await screen.findByRole('option', { name: /1a-lab\.md/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('Answer goes back to Lab')).toBeVisible();
@@ -498,7 +498,7 @@ describe('Adding from any source', () => {
 });
 
 describe('Run again from a source that was removed and added again', () => {
-  it('says that the answer stays here, as the chain will', async () => {
+  it('says that the answer stays here, as the queue will', async () => {
     handlers = [(url) => url.pathname === '/api/runs/r1' ? { body: { id: 'r1', steps: [{ name: '1a-old.md', source: 'lab', detached: true }] } } : undefined];
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
     expect(await screen.findByText('Source removed: answer stays in NightAgent')).toBeVisible();
@@ -546,7 +546,7 @@ describe('Put back with only the share left', () => {
 const flow = () => screen.findByRole('list', { name: 'Queue as a vertical flow' });
 const row = async (name: string) => (await within(await flow()).findByRole('button', { name })).closest('li')!;
 
-describe('The chain with several sources', () => {
+describe('The queue with several sources', () => {
   it('shows where each prompt came from', async () => {
     entries = [
       entry('a', { source: 'lab', file: 'a.md' }), entry('b', { file: 'b.md' }), entry('c', { from: 'upload' }),
@@ -573,7 +573,7 @@ describe('The chain with several sources', () => {
   });
 });
 
-describe('A prompt of the chain whose source was removed', () => {
+describe('A prompt of the queue whose source was removed', () => {
   it.each([['only the share is left', () => [share]], ['another source has its ID now', () => [share, lab]]])('says so, and where its answer stays, when %s', async (_when, left) => {
     const user = userEvent.setup();
     sources = left();
@@ -609,7 +609,7 @@ describe('With only the share', () => {
     expect(screen.queryByRole('group', { name: 'Source' })).toBeNull();
     expect(screen.queryByText(/listed/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Add to the chain…' }));
+    await user.click(screen.getByRole('button', { name: 'Add to the queue…' }));
     expect(location.hash).toBe('#prompts/add/waiting/inbox/share.md');
     expect(await screen.findByRole('heading', { name: 'In the inbox' })).toBeVisible();
     expect(screen.queryByText('Where the answer goes')).toBeNull();

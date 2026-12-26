@@ -29,7 +29,7 @@
   // Who paused a run decides when it goes on. Past its stop time, Resume sends the steps of a run of the chain
   // that made no attempt on in the chain; a recurring run keeps its own rule.
   $: hoursOver = !!run && isTime(run.stop) && Date.parse(run.stop) <= Date.now() && !run.origin;
-  $: paused = !run?.paused ? '' : `Paused. Nothing starts until you resume it.${hoursOver ? ' The working hours of this run are over, so its steps that have not started then go on in the chain.' : ''}`;
+  $: paused = !run?.paused ? '' : `Paused. Nothing starts until you resume it.${hoursOver ? ' The working hours of this run are over, so its steps that have not started then go on in the queue.' : ''}`;
 
   const stateColor = (status: string) => ({ done: 'bg-ok', failed: 'bg-bad', running: 'bg-info', waiting_for_budget: 'bg-warn', retrying: 'bg-warn' })[status]
     ?? (isTerminal(status) ? 'bg-faint/60' : 'bg-line-strong');
@@ -58,7 +58,7 @@
     </div>
     {#if stopping}
       <div class="float flex w-full flex-wrap items-center gap-3 p-3" role="alertdialog" aria-label="Stop the run" aria-describedby="stop-run-help">
-        <p id="stop-run-help" class="min-w-0 flex-1 text-muted">Stop every step of {run.id} that has not finished? Finished work is kept, and the chain goes on with the next prompt.</p>
+        <p id="stop-run-help" class="min-w-0 flex-1 text-muted">Stop every step of {run.id} that has not finished? Finished work is kept, and the queue goes on with the next prompt.</p>
         <Button label="Keep running" variant="quiet" onclick={() => stopping = false} />
         <Button label="Stop the run" disabled={busy === 'stop'} onclick={() => act('stop', 'The run could not be stopped. Try again or check the Logs page.', () => cancelRun(run!))} />
       </div>

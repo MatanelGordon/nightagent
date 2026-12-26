@@ -18,7 +18,7 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now }); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('what a new prompt can wait for, as a graph', () => {
-  it('shows the steps of unfinished runs with where they stand, left of the prompts of the chain', () => {
+  it('shows the steps of unfinished runs with where they stand, left of the prompts of the queue', () => {
     expect(told(graphNodes(state, new Set(), false, '', open))).toEqual([
       ['2a-build.md', 'Running since 00:14', 0, true], ['1b-notes.md', 'Waits in its run', 0, true], ['1c first.md', 'Next', 1, true]
     ]);
@@ -29,7 +29,7 @@ describe('what a new prompt can wait for, as a graph', () => {
     expect(graphNodes(state, new Set(), false, '', open).slice(0, 2).map((node) => node.summary)).toEqual([undefined, undefined]);
   });
 
-  it('says where a prompt of the chain stands instead of repeating that it can be picked', () => {
+  it('says where a prompt of the queue stands instead of repeating that it can be picked', () => {
     const [node] = graphNodes({ ...queued, entries: [{ ...tail, when: { code: 'hours', at: open.at } }] }, new Set(), false, '', open);
     expect([node.standing, node.summary]).toEqual(['Sun 27 Dec 00:00', 'First prompt']);
   });

@@ -23,6 +23,6 @@
     <span class={`mr-auto text-[12px] ${state.reason ? 'text-warn' : item.queued ? 'text-ok' : 'text-muted'}`}>{state.text}</span>
     <slot />
     {#if !item.issue}<button type="button" class="btn" disabled={busy} on:click={onrun}>Run now</button>{/if}
-    <button type="button" class="btn" on:click={onschedule}>Add to the chain…</button>
+    <button type="button" class="btn" on:click={onschedule}>Add to the queue…</button>
   </div>
 </li>

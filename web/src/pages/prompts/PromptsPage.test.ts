@@ -91,7 +91,7 @@ describe('PromptsPage', () => {
     await waitFor(() => expect(reads().length).toBeGreaterThan(1));
   });
 
-  it('reads the chain every moment while a run is at work or a prompt is about to start, and seldom otherwise', async () => {
+  it('reads the queue every moment while a run is at work or a prompt is about to start, and seldom otherwise', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const normal = mockAPI();
     let atWork = true;
@@ -147,7 +147,7 @@ describe('PromptsPage', () => {
     expect(promptsPageSource).not.toContain('let start: { ok: boolean; code?: string }');
   });
 
-  it('opens on the chain, with counts and route-backed tabs', async () => {
+  it('opens in the queue, with counts and route-backed tabs', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
     expect(await screen.findByRole('heading', { name: 'Queue' })).toBeInTheDocument();
@@ -172,7 +172,7 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { poll: false } });
 
     expect(await screen.findByText(/^Working hours open Wed 23 Dec 22:30\./)).toBeVisible();
-    expect(screen.getByText(/Run now starts every prompt of the chain and 1 waiting file that runs by its name\./)).toBeVisible();
+    expect(screen.getByText(/Run now starts every prompt of the queue and 1 waiting file that runs by its name\./)).toBeVisible();
     // Run now stands beside Add a prompt: on a phone both on one line under the tabs, each 44 px high.
     const actions = document.querySelector<HTMLElement>('[data-page-actions]')!;
     expect(within(actions).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Run now', 'Add a prompt']);
@@ -189,7 +189,7 @@ describe('PromptsPage', () => {
   });
 
   it.each<[string, object, object[]]>([
-    ['inside working hours, where the chain starts by itself', { hours: { open: true, closes: opening } }, []],
+    ['inside working hours, where the queue starts by itself', { hours: { open: true, closes: opening } }, []],
     ['with nothing to start, which the empty chain says', { start: { ok: false, code: 'nothing_scheduled' } }, []],
     ['while a run is at work', {}, [{ id: '2026-12-24_1000', started: '2026-12-24T10:00:00Z', finished: '', paused: false, steps: [] }]]
   ])('offers no Run now %s', async (_name, status, runs) => {
@@ -215,11 +215,11 @@ describe('PromptsPage', () => {
     await waitFor(() => expect(screen.getByRole('tab', { name: /^Waiting/ })).toHaveAttribute('aria-selected', 'true'));
   });
 
-  it('explains how to recover when the chain is unavailable', async () => {
+  it('explains how to recover when the queue is unavailable', async () => {
     const normal = mockAPI();
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       if (String(input).endsWith('/api/queue') && (init?.method ?? 'GET') === 'GET') {
-        return json({ error: 'The chain could not be read.', code: 'queue_unavailable', retryable: true }, 503);
+        return json({ error: 'The queue could not be read.', code: 'queue_unavailable', retryable: true }, 503);
       }
       return normal(input, init);
     });
@@ -227,7 +227,7 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { poll: false } });
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The chain could not be read. Fix the problem and restart NightAgent.'
+      'The queue could not be read. Fix the problem and restart NightAgent.'
     );
   });
 
@@ -512,7 +512,7 @@ describe('PromptsPage', () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
     await screen.findByRole('heading', { name: 'Queue' });
-    await user.upload(screen.getByLabelText('Add a Markdown file to the chain'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
+    await user.upload(screen.getByLabelText('Add a Markdown file to the queue'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
     expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
     await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
   });
@@ -700,7 +700,7 @@ describe('PromptsPage', () => {
     );
   });
 
-  it('edits and removes a prompt of the chain with revision protection and an in-page confirmation', async () => {
+  it('edits and removes a prompt of the queue with revision protection and an in-page confirmation', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
     await user.click(await details('2a follow-up.md'));
@@ -712,31 +712,31 @@ describe('PromptsPage', () => {
     const put = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('2222222222222222') && init?.method === 'PUT');
     expect(new Headers(put?.[1]?.headers).get('If-Match')).toBe(`"${revision}"`);
 
-    await user.click(within(dialog).getByRole('button', { name: 'Remove from the chain' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Remove from the queue' }));
     const confirmation = within(dialog).getByRole('alertdialog', { name: 'Remove the prompt' });
     expect(confirmation).toHaveTextContent('Its next step will wait for what this one waited for');
     await user.click(within(confirmation).getByRole('button', { name: 'Remove prompt' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/queue/2222222222222222'), expect.objectContaining({ method: 'DELETE' })));
   });
 
-  it('keeps a choice and rechecks in place when the chain changed', async () => {
+  it('keeps a choice and rechecks in place when the queue changed', async () => {
     const user = userEvent.setup();
     const normal = mockAPI();
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       if (url.endsWith('/api/queue') && method === 'POST') {
-        return json({ error: 'The chain changed.', code: 'queue_changed', retryable: false }, 412);
+        return json({ error: 'The queue changed.', code: 'queue_changed', retryable: false }, 412);
       }
       return normal(input, init);
     });
     render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
     await screen.findByRole('heading', { name: 'Add a prompt' });
-    await waitFor(() => expect(get(notices)[0]?.text).toContain('The chain changed while you were choosing'));
+    await waitFor(() => expect(get(notices)[0]?.text).toContain('The queue changed while you were choosing'));
     expect(screen.getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('redraws the selected parent label after the chain is read again', async () => {
+  it('redraws the selected parent label after the queue is read again', async () => {
     const user = userEvent.setup();
     const normal = mockAPI();
     const refreshed = {
@@ -750,19 +750,19 @@ describe('PromptsPage', () => {
       const method = init?.method ?? 'GET';
       if (url.endsWith('/api/queue') && method === 'GET' && validations > 0) return json(refreshed);
       if (url.endsWith('/api/queue') && method === 'POST' && ++validations === 1) {
-        return json({ error: 'The chain changed.', code: 'queue_changed', retryable: false }, 412);
+        return json({ error: 'The queue changed.', code: 'queue_changed', retryable: false }, 412);
       }
       return normal(input, init);
     });
     render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
     await screen.findByRole('heading', { name: 'Add a prompt' });
     await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
-    await waitFor(() => expect(get(notices)[0]?.text).toContain('The chain changed while you were choosing'));
+    await waitFor(() => expect(get(notices)[0]?.text).toContain('The queue changed while you were choosing'));
     await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Runs after 9a'));
     expect(addPrompt()).toBeEnabled();
   });
 
-  it('drops a selected parent that is no longer a last step after the chain is read again', async () => {
+  it('drops a selected parent that is no longer a last step after the queue is read again', async () => {
     const user = userEvent.setup();
     const normal = mockAPI();
     const successor = {
@@ -783,7 +783,7 @@ describe('PromptsPage', () => {
       if (url.endsWith('/api/queue') && method === 'GET' && validations > 0) return json(refreshed);
       // The chain changes between the check without a pick and the one with it.
       if (url.endsWith('/api/queue') && method === 'POST' && JSON.parse(String(init?.body)).after && ++validations === 1) {
-        return json({ error: 'The chain changed.', code: 'queue_changed', retryable: false }, 412);
+        return json({ error: 'The queue changed.', code: 'queue_changed', retryable: false }, 412);
       }
       return normal(input, init);
     });
@@ -792,7 +792,7 @@ describe('PromptsPage', () => {
     await screen.findByRole('heading', { name: 'Add a prompt' });
     await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
     await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
-    await waitFor(() => expect(get(notices)[0]?.text).toContain('The chain changed while you were choosing'));
+    await waitFor(() => expect(get(notices)[0]?.text).toContain('The queue changed while you were choosing'));
     // The pick is gone and the notice says so. What is left is a prompt that waits for nothing.
     await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
 

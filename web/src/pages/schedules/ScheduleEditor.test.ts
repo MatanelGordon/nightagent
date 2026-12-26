@@ -153,6 +153,40 @@ describe('schedule editor', () => {
     await waitFor(() => expect(error).not.toBeInTheDocument());
   });
 
+  it('does not call the timing wrong when the preview fails for another reason', async () => {
+    const user = userEvent.setup();
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/schedules/preview')) return json({ error: 'Another preview is running.', code: 'preview_busy' }, 429);
+      return normal(input, init);
+    });
+    render(NewSchedulePage);
+    await user.type(await screen.findByLabelText('Name'), 'Review');
+    await user.type(screen.getByLabelText('Prompt'), 'Work');
+    expect(await screen.findByText(/The next dates could not be shown/)).toHaveAttribute('role', 'status');
+    expect(screen.getByLabelText('At')).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByRole('button', { name: 'Create schedule' })).toBeEnabled();
+  });
+
+  it('marks the days, not the time, when no weekday is chosen', async () => {
+    const user = userEvent.setup();
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/schedules/preview') && JSON.parse(String(init?.body)).schedule.days?.length === 0) {
+        return json({ error: 'Choose at least one weekday.', code: 'invalid_schedule' }, 422);
+      }
+      return normal(input, init);
+    });
+    render(NewSchedulePage);
+    await user.click(await screen.findByRole('button', { name: 'Weekly' }));
+    await user.click(screen.getByRole('button', { name: 'Mon' }));
+    const error = await screen.findByText('Choose at least one weekday.');
+    const days = screen.getByRole('group', { name: 'On' });
+    expect(screen.getByRole('button', { name: 'Mon' })).toHaveClass('border-bad');
+    expect(days).toHaveAccessibleDescription(error.textContent!);
+    expect(screen.getByLabelText('At')).not.toHaveAttribute('aria-invalid');
+  });
+
   it('says beside the button what is still missing', async () => {
     const user = userEvent.setup();
     render(NewSchedulePage);

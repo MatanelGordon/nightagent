@@ -73,7 +73,7 @@ describe('run action feedback', () => {
     expect(links).toHaveLength(2);
     for (const link of links) {
       expect(link).toHaveAttribute('href', '#prompts/add');
-      expect(link.closest('p')?.textContent).toBe('The chain is empty · Add a prompt');
+      expect(link.closest('p')?.textContent).toBe('The queue is empty · Add a prompt');
     }
   });
 
@@ -114,7 +114,7 @@ describe('run action feedback', () => {
 
     await userEvent.setup().click(buttons[0]);
     await waitFor(() => expect(get(notices).find(({ key }) => key === 'start-run')?.text)
-      .toBe('The chain is empty. Add a prompt first.'));
+      .toBe('The queue is empty. Add a prompt first.'));
     expect(get(notices)[0].text).not.toContain('private server detail');
 
     refused = false;

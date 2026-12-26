@@ -396,7 +396,7 @@
                 {#if data.environment[key]}<p class="help mt-1">Set by <span class="font-mono">{data.environment[key]}</span></p>{/if}{/if}
               </div>
             {/each}</div>
-            {#if section === 'schedule'}<div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5"><p class="text-[13px] text-muted">Starts every prompt of the chain now instead of waiting for working hours. Unsaved changes here don’t apply.</p><div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={openRun} /></div></div>{/if}
+            {#if section === 'schedule'}<div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5"><p class="text-[13px] text-muted">Starts every prompt of the queue now instead of waiting for working hours. Unsaved changes here don’t apply.</p><div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={openRun} /></div></div>{/if}
             {#if section === 'harness'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('harness')}>Test harness</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
             </div>
           {/if}

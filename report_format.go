@@ -58,15 +58,15 @@ func statusHeadline(status string) string {
 	case "canceled":
 		return "Step canceled"
 	case "waiting_for_budget":
-		return "Waiting for budget"
+		return "Usage-limit wait"
 	case "not_started":
 		return "Not started"
 	case "moved":
-		return "Went on in the chain"
+		return "Went on in the queue"
 	}
 	label := statusLabel(status)
 	if label == "" {
-		return "Step report"
+		return "Report"
 	}
 	return strings.ToUpper(label[:1]) + label[1:]
 }

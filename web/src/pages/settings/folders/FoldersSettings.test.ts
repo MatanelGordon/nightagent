@@ -167,7 +167,7 @@ describe('Settings › Folders & history', () => {
       await fireEvent.input(within(row(key)).getByLabelText('Folder name'), { target: { value } });
     }
     await waitFor(async () => expect(await plan()).toHaveTextContent(`${data}/past`));
-    expect(await plan()).toHaveTextContent('Runs, the chain and the list of past prompts stay in the old Results folder and no longer show here.');
+    expect(await plan()).toHaveTextContent('Runs, the queue and the list of past prompts stay in the old Results folder and no longer show here.');
     expect(await plan()).not.toHaveTextContent('copies the past prompts');
   });
 

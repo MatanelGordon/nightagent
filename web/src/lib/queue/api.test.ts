@@ -38,7 +38,7 @@ describe('queue client', () => {
   });
 
   it('keeps stable queue error codes, fields, and retryability', async () => {
-    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({ error: 'Another prompt in the chain has this name.', code: 'name_taken', retryable: false, fields: { name: 'taken' } }), {
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({ error: 'Another prompt in the queue has this name.', code: 'name_taken', retryable: false, fields: { name: 'taken' } }), {
       status: 409, headers: { 'Content-Type': 'application/json' }
     }));
     await expect(addQueueEntry({ name: 'one.md', content: 'One', new_chain: true }, queue, true, fetcher)).rejects.toMatchObject<Partial<QueueClientError>>({

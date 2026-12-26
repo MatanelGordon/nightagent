@@ -7,7 +7,7 @@ import { chainOf, closed, entry, finished, now, open, run, schedule, step, worki
 const graphOf = (input: Partial<Parameters<typeof chainGraph>[0]>) => chainGraph({ runs: [], queue: null, schedules: [], sources: [], next: open, now, ...input });
 const told = (view: ReturnType<typeof chainGraph>) => view.nodes.map((node) => [node.label, node.standing, node.order]);
 
-describe('the chain as one graph', () => {
+describe('the queue as one graph', () => {
   it('shows the run that finished last and every unfinished run, the oldest first', () => {
     const waiting = run('2026-12-26_0016', [step('1a-later.md', 'queued')]);
     const older = { ...finished, id: '2026-12-24_0000' };

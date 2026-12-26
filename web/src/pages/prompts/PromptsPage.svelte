@@ -282,7 +282,7 @@
 
   // importByName answers how many files it added to the chain. The Waiting tab shows why it failed.
   async function importByName(): Promise<number> {
-    if (!queue) throw new Error('The chain has not been read yet. Try again in a moment.');
+    if (!queue) throw new Error('The queue has not been read yet. Try again in a moment.');
     const from = source;
     const fresh = await load(true, false);
     if (!hasNextRun(fresh.next)) throw new Error(`Nothing was added. ${noRunReason(fresh.next) || unreadRun} Check the working hours in Settings and try again.`);

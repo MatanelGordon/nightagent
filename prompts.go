@@ -79,39 +79,37 @@ func parsePrompt(pattern *regexp.Regexp, name string, raw []byte) prompt {
 	return p
 }
 
-const (
-	invalidPromptTimeout = "timeout must be a positive duration"
-	invalidPromptRetries = "max_retries must be nonnegative"
-)
+// frontMatter is the YAML between the two --- lines and the text after them.
+// closed is false when the second line is missing.
+func frontMatter(text string) (front, body string, closed bool) {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines[1:] {
+		if line == "---" {
+			return strings.Join(lines[1:i+1], "\n"), strings.Join(lines[i+2:], "\n"), true
+		}
+	}
+	return "", "", false
+}
 
 // parseMarkdown splits optional YAML front matter from the prompt body and
 // validates both. The issue is empty when the prompt can run.
 func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 	body = strings.ReplaceAll(string(raw), "\r\n", "\n")
 	if strings.HasPrefix(body, "---\n") {
-		lines := strings.Split(body, "\n")
-		close := 0
-		for i, line := range lines[1:] {
-			if line == "---" {
-				close = i + 1
-				break
-			}
-		}
-		if close == 0 {
+		front, rest, closed := frontMatter(body)
+		if !closed {
 			return "", options, "Front matter is missing its closing delimiter"
 		}
-		if err := decodeYAML([]byte(strings.Join(lines[1:close], "\n")), &options); err != nil {
+		if err := decodeYAML([]byte(front), &options); err != nil {
 			return "", options, err.Error()
 		}
-		body = strings.Join(lines[close+1:], "\n")
+		body = rest
 	}
-	if options.Timeout != "" {
-		if d, err := time.ParseDuration(options.Timeout); err != nil || d <= 0 {
-			issue = invalidPromptTimeout
-		}
+	if options.Timeout != "" && !positiveDuration(options.Timeout) {
+		issue = "timeout must be a positive duration"
 	}
 	if options.MaxRetries != nil && *options.MaxRetries < 0 {
-		issue = invalidPromptRetries
+		issue = "max_retries must be nonnegative"
 	}
 	if strings.TrimSpace(body) == "" {
 		issue = "Prompt is empty"
@@ -119,18 +117,38 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 	return body, options, issue
 }
 
-// promptSaveIssue checks the options before any store writes the text. Any other
-// problem is saved and shown with the prompt: the editor has no field to mend it.
+func positiveDuration(text string) bool {
+	d, err := time.ParseDuration(text)
+	return err == nil && d > 0
+}
+
+var promptOptionLine = regexp.MustCompile(`(?m)^(timeout|max_retries):.*$`)
+
+// promptSaveIssue refuses a wrong timeout or max_retries before any store writes
+// the text. Each is read on its own line, whatever else is wrong. Any other problem
+// is saved and shown with the prompt: the editor has no field to mend it.
 func promptSaveIssue(content string) *scheduleError {
-	_, _, issue := parseMarkdown([]byte(content))
-	switch issue {
-	case invalidPromptTimeout:
-		return fieldError("invalid_prompt", "timeout", "Timeout must be a positive duration, such as 25m or 1h15m.")
-	case invalidPromptRetries:
-		return fieldError("invalid_prompt", "max_retries", "Max retries must be zero or a positive whole number.")
-	default:
+	text := strings.ReplaceAll(content, "\r\n", "\n")
+	if !strings.HasPrefix(text, "---\n") {
 		return nil
 	}
+	front, _, _ := frontMatter(text)
+	for _, line := range promptOptionLine.FindAllString(front, -1) {
+		var option struct {
+			Timeout    *string `yaml:"timeout"`
+			MaxRetries *int    `yaml:"max_retries"`
+		}
+		err := yaml.Unmarshal([]byte(line), &option)
+		switch {
+		case !strings.HasPrefix(line, "timeout"):
+			if err != nil || option.MaxRetries != nil && *option.MaxRetries < 0 {
+				return fieldError("invalid_prompt", "max_retries", "Max retries must be zero or a positive whole number.")
+			}
+		case err != nil || option.Timeout != nil && *option.Timeout != "" && !positiveDuration(*option.Timeout):
+			return fieldError("invalid_prompt", "timeout", "Timeout must be a positive duration, such as 25m or 1h15m.")
+		}
+	}
+	return nil
 }
 
 // A prompt can be replaced between the inbox listing and a read, or between

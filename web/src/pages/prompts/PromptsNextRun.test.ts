@@ -64,7 +64,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('Prompts of the chain that nothing will run', () => {
+describe('Prompts of the queue that nothing will run', () => {
   it.each([[{}], [{ tab: 'waiting' }], [{ tab: 'history' }], [{ tab: 'add' }]])('says so above every tab: %o', async (params) => {
     render(PromptsPage, { props: { params, poll: false } });
     const found = within(await banner());
@@ -73,7 +73,7 @@ describe('Prompts of the chain that nothing will run', () => {
     expect(found.getByRole('button', { name: 'Move to drafts' })).toBeEnabled();
   });
 
-  it('asks on the first page about steps that went back to the chain after the last weekday was removed', async () => {
+  it('asks on the first page about steps that went back to the queue after the last weekday was removed', async () => {
     const run = '2026-12-25_0700';
     entries = ['b', 'c'].map((id) => ({ ...entry(id), from: 'run', went_on: { run, step: `${id}.md` }, when: { code: 'none' } }));
     // Their run still works on the step that had started.
@@ -88,7 +88,7 @@ describe('Prompts of the chain that nothing will run', () => {
     expect(await screen.findAllByText(/Nothing starts it/)).not.toHaveLength(0);
   });
 
-  it.each([[{}, '#prompts'], [{ tab: 'waiting' }, '#prompts/waiting']])('starts them all and shows the run on the chain: %o', async (params, hash) => {
+  it.each([[{}, '#prompts'], [{ tab: 'waiting' }, '#prompts/waiting']])('starts them all and shows the run in the queue: %o', async (params, hash) => {
     location.hash = hash;
     render(PromptsPage, { props: { params, poll: false } });
     const found = await banner();
@@ -121,7 +121,7 @@ describe('Prompts of the chain that nothing will run', () => {
     expect(location.hash).toBe('#prompts');
   });
 
-  it('reads the chain and the waiting files again after they moved to the drafts', async () => {
+  it('reads the queue and the waiting files again after they moved to the drafts', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
     await user.click(within(await banner()).getByRole('button', { name: 'Move to drafts' }));
@@ -133,7 +133,7 @@ describe('Prompts of the chain that nothing will run', () => {
   });
 
   it.each([
-    ['the chain is empty', [], noDays],
+    ['the queue is empty', [], noDays],
     ['working hours come', three, { ...noDays, next: '2026-12-26T10:00:00Z', nightly: { ok: true } }],
     ['the status was never read', three, null]
   ])('says nothing of the kind when %s', async (_name, queued, answer) => {

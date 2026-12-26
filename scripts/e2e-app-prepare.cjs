@@ -335,7 +335,7 @@ async function main() {
     await page
       .getByRole('dialog', {name: 'Run new inbox files by their names'})
       .getByText(
-        "On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you add them to the chain on the Prompts page or through the API.",
+        "On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you add them to the queue on the Prompts page or through the API.",
         {exact: true},
       )
       .waitFor();
@@ -487,7 +487,7 @@ async function main() {
     await page.waitForFunction((button) => button.disabled, await unavailableStart.elementHandle());
     await page
       .locator('p')
-      .filter({hasText: /^The chain is empty · Add a prompt$/})
+      .filter({hasText: /^The queue is empty · Add a prompt$/})
       .waitFor();
     const refused = await fetch(url + '/night/api/runs', {
       method: 'POST',

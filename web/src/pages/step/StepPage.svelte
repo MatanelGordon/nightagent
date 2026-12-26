@@ -221,7 +221,7 @@
           <div class="ml-auto flex"><Menu label="More actions" dots items={more} onselect={choose} /></div>
         {:else}
           <!-- A moved step runs from the chain by itself, so nothing here may start it a second time. -->
-          {#if finished}<a class="btn-quiet" href="#prompts"><Icon name="prompts" />See it on the chain</a>{:else}<Button label="Cancel" disabled={!!busy} onclick={() => confirmAction = 'cancel'}><Icon name="x" /></Button>{/if}
+          {#if finished}<a class="btn-quiet" href="#prompts"><Icon name="prompts" />See it in the queue</a>{:else}<Button label="Cancel" disabled={!!busy} onclick={() => confirmAction = 'cancel'}><Icon name="x" /></Button>{/if}
           <a class="btn-quiet" href={logsHref}><Icon name="logs" />Open in Logs</a>
         {/if}
       </div>

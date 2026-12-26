@@ -96,6 +96,12 @@ func TestPromptSaveInvalidOptions(t *testing.T) {
 		for _, option := range []struct{ line, field string }{
 			{"timeout: abc", "timeout"},
 			{"max_retries: -5", "max_retries"},
+			{"max_retries: abc", "max_retries"},
+			{"max_retries: 1.5", "max_retries"},
+			{"max_retries: \"2\"", "max_retries"},
+			{"timeout: 5", "timeout"},
+			{"colour: red\ntimeout: abc", "timeout"},
+			{"model: [\ntimeout: abc", "timeout"},
 		} {
 			for _, change := range []struct{ name, original string }{
 				{name, name}, {"2a-new.md", ""}, {"2a-new.md", name},
@@ -124,6 +130,10 @@ func TestPromptSaveInvalidOptions(t *testing.T) {
 	}
 	if inboxTexts(t, s)[name] != valid || string(remote.prompts[name]) != valid {
 		t.Fatal("valid front matter was changed during saving")
+	}
+	// A wrong option is refused whatever else is wrong, here an empty body.
+	if response := send(e, http.MethodPut, "/api/prompts/"+name, `{"content":"---\ntimeout: abc\n---\n","original":"`+name+`"}`, nil); response.Code != http.StatusUnprocessableEntity {
+		t.Errorf("wrong timeout with an empty body: %d %s", response.Code, response.Body)
 	}
 	// Another problem of the parser stays a warning in the list: the editor has no field to mend it.
 	const unknown = "---\ncolour: opus\n---\nWork"

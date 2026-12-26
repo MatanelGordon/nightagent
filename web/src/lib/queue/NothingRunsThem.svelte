@@ -25,7 +25,7 @@
     file && !detached ? [source ? `${source}/${file}` : file] : []);
 
   function problem(caught: unknown) {
-    if (caught instanceof QueueClientError && caught.code === 'queue_changed') return 'Nothing was moved: the chain changed meanwhile. Look at it and try again.';
+    if (caught instanceof QueueClientError && caught.code === 'queue_changed') return 'Nothing was moved: the queue changed meanwhile. Look at it and try again.';
     return `Nothing was moved. ${actionErrorDetail(caught) ?? 'Try again or check the Logs page.'}`;
   }
 
@@ -61,7 +61,7 @@
         <p class="mt-2 text-muted">Unchanged files keep their names in their sources. Those whose names fit still run by name.</p>
         <ul class="mt-2 font-mono text-[12px] [overflow-wrap:anywhere]">{#each originals as file}<li>{file}</li>{/each}</ul>
       {/if}
-      <div class="mt-4 flex flex-wrap justify-end gap-2"><button type="button" class="btn" disabled={moving} on:click={() => ask(false)}>Keep in the chain</button><button type="button" class="btn-primary" disabled={moving} on:click={move}>Move prompts</button></div>
+      <div class="mt-4 flex flex-wrap justify-end gap-2"><button type="button" class="btn" disabled={moving} on:click={() => ask(false)}>Keep in the queue</button><button type="button" class="btn-primary" disabled={moving} on:click={move}>Move prompts</button></div>
     </div>
   {/if}
   {#if error}<p class="mt-3 text-bad" role="alert">{error}</p>{/if}

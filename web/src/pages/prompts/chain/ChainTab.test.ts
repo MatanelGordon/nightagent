@@ -54,10 +54,10 @@ describe('ChainTab', () => {
     expect(onadd).toHaveBeenCalledOnce();
   });
 
-  it('says that the chain is being read, and what to do when it cannot be read', async () => {
+  it('says that the queue is being read, and what to do when it cannot be read', async () => {
     const onrefresh = vi.fn(async () => undefined);
     const view = render(ChainTab, { props: { queue: null, loading: true, onrefresh } });
-    expect(screen.getByText('Loading the chain…')).toBeVisible();
+    expect(screen.getByText('Loading the queue…')).toBeVisible();
 
     await view.rerender({ loading: false, error: 'NightAgent did not answer.' });
     expect(screen.getByRole('alert')).toHaveTextContent('NightAgent did not answer.');
@@ -67,7 +67,7 @@ describe('ChainTab', () => {
     // Once the chain was read, a reading that fails leaves it on screen and says so beside it.
     await view.rerender({ queue, error: 'NightAgent did not answer.' });
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(get(notices).find(({ key }) => key === 'load:queue')).toMatchObject({ text: 'The chain could not be updated. Try again or check the Logs page.' });
+    expect(get(notices).find(({ key }) => key === 'load:queue')).toMatchObject({ text: 'The queue could not be updated. Try again or check the Logs page.' });
     await view.rerender({ error: '' });
     expect(get(notices).find(({ key }) => key === 'load:queue')).toBeUndefined();
   });
@@ -127,7 +127,7 @@ describe('ChainTab', () => {
 
     // The hours of the run are over: Resume sends on what has not started.
     await view.rerender({ next: closed, runs: [{ ...working, paused: true, stop: '2026-12-26T00:10:00Z' }] });
-    expect(within(status).getByText('Paused. Nothing starts until you resume it. The working hours of this run are over, so its steps that have not started then go on in the chain.')).toBeVisible();
+    expect(within(status).getByText('Paused. Nothing starts until you resume it. The working hours of this run are over, so its steps that have not started then go on in the queue.')).toBeVisible();
     // A recurring run keeps its own rule, and a run that works says nothing of it.
     await view.rerender({ runs: [{ ...working, paused: true, stop: '2026-12-26T00:10:00Z', origin: { kind: 'schedule', schedule_id: 'weekly', name: 'Weekly', scheduled_for: '2026-12-26T00:00:00Z', summary: 'Every week' } }] });
     expect(within(status).getByText('Paused. Nothing starts until you resume it.')).toBeVisible();
@@ -175,7 +175,7 @@ describe('ChainTab', () => {
     const byName = { ...queue, by_name: { source: '', waiting: 4, runs: 4 } };
     const view = render(ChainTab, { props: { queue: byName, next: closed, runNow: true } });
     const status = view.container.querySelector<HTMLElement>('[data-chain-status]')!;
-    expect(status).toHaveTextContent('Working hours open Sun 27 Dec 00:00. Run now starts every prompt of the chain and 4 waiting files that run by their names. Open settings');
+    expect(status).toHaveTextContent('Working hours open Sun 27 Dec 00:00. Run now starts every prompt of the queue and 4 waiting files that run by their names. Open settings');
 
     await view.rerender({ queue: { ...empty, by_name: byName.by_name } });
     expect(status).toHaveTextContent('Run now starts 4 waiting files that run by their names.');
@@ -227,7 +227,7 @@ describe('ChainTab', () => {
     expect(screen.queryByRole('region', { name: /Needs attention/ })).toBeNull();
   });
 
-  it('shows a step that went on in the chain in its run and in the chain, without asking for attention', () => {
+  it('shows a step that went on in the queue in its run and in the queue, without asking for attention', () => {
     const ended = run('2026-12-25_2300', [
       step('1a-plan.md', 'done', { started: '2026-12-25T23:00:05Z', finished: '2026-12-25T23:50:00Z' }),
       step('2a-build.md', 'moved', { attempts: 0, finished: '2026-12-25T23:59:00Z' })
@@ -237,7 +237,7 @@ describe('ChainTab', () => {
     render(ChainTab, { props: { queue: chainOf([back]), next: closed, runs: [ended] } });
 
     expect(screen.queryByRole('region', { name: /Needs attention/ })).toBeNull();
-    expect(told()).toEqual(['1a-plan.md, Done Fri 25 Dec 23:50', '2a-build.md, Went on in the chain', '2a 2a-build.md, Sun 27 Dec 00:00']);
+    expect(told()).toEqual(['1a-plan.md, Done Fri 25 Dec 23:50', '2a-build.md, Went on in the queue', '2a 2a-build.md, Sun 27 Dec 00:00']);
   });
 
   it('says which sources a start takes by name only when working hours come, with the number only where it is known', async () => {
@@ -267,7 +267,7 @@ describe('ChainTab', () => {
     if (reason) expect(within(dialog).getByText(reason)).toBeVisible();
   });
 
-  it('stops saying when a prompt starts once it has left the chain', async () => {
+  it('stops saying when a prompt starts once it has left the queue', async () => {
     const user = userEvent.setup();
     render(ChainTab, { props: { queue, next: closed } });
     await user.click(details());
@@ -275,7 +275,7 @@ describe('ChainTab', () => {
     expect(within(dialog).getByText('Sun 27 Dec 00:00')).toBeVisible();
 
     vi.mocked(fetch).mockImplementation(async (_input, init) => new Response(JSON.stringify(init?.method === 'PUT'
-      ? { error: 'The chain changed.', code: 'queue_changed' } : { error: 'Gone.', code: 'not_found' }), {
+      ? { error: 'The queue changed.', code: 'queue_changed' } : { error: 'Gone.', code: 'not_found' }), {
       status: init?.method === 'PUT' ? 412 : 404, headers: { 'Content-Type': 'application/json' }
     }));
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
@@ -317,7 +317,7 @@ describe('ChainTab', () => {
     const user = userEvent.setup();
     const link = { run: '2026-12-20_0000', step: 'old.md' };
     const gone = { ...entry, after_steps: [link], when: { code: 'blocked' as const, issue: 'old is no longer in the history', step: link } };
-    vi.mocked(fetch).mockImplementation(async (_input, init) => init?.method === 'PUT' ? refused('The chain changed. Look at it and try again.', 'queue_changed')
+    vi.mocked(fetch).mockImplementation(async (_input, init) => init?.method === 'PUT' ? refused('The queue changed. Look at it and try again.', 'queue_changed')
       : json({ ...gone, content: '# Follow up', utf8: true, too_large: false, options: {} }));
     render(ChainTab, { props: { queue: chainOf([gone]), next: open } });
 
@@ -325,7 +325,7 @@ describe('ChainTab', () => {
     const note = await screen.findByRole('group', { name: 'The step it waits for' });
     expect(within(note).queryByRole('button', { name: /^Retry/ })).toBeNull();
     await user.click(within(note).getByRole('button', { name: 'Run anyway' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The chain changed while you were choosing.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The queue changed while you were choosing.');
   });
 
   it('closes the prompt once Run anyway has started it', async () => {
@@ -342,13 +342,13 @@ describe('ChainTab', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('removes a prompt from the chain only after asking', async () => {
+  it('removes a prompt from the queue only after asking', async () => {
     const user = userEvent.setup();
     const onrefresh = vi.fn(async () => empty);
     render(ChainTab, { props: { queue, next: closed, onrefresh } });
     await user.click(details());
     const dialog = await screen.findByRole('dialog', { name: '2a follow-up.md' });
-    await user.click(within(dialog).getByRole('button', { name: 'Remove from the chain' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Remove from the queue' }));
     const question = within(dialog).getByRole('alertdialog', { name: 'Remove the prompt' });
     await user.click(within(question).getByRole('button', { name: 'Remove prompt' }));
 
@@ -372,7 +372,7 @@ describe('ChainTab', () => {
     expect(await screen.findByText(instant(entry.added))).toBeVisible();
   });
 
-  it('saves with the ETag of the prompt even after the chain on screen changed', async () => {
+  it('saves with the ETag of the prompt even after the queue on screen changed', async () => {
     const user = userEvent.setup();
     const view = render(ChainTab, { props: { queue } });
     await user.click(details());
@@ -387,7 +387,7 @@ describe('ChainTab', () => {
     expect(new Headers(put?.[1]?.headers).get('If-Match')).toBe('"aaaaaaaaaaaaaaaa"');
   });
 
-  it('keeps the text when another prompt of the chain changed and retries with the new ETag', async () => {
+  it('keeps the text when another prompt of the queue changed and retries with the new ETag', async () => {
     const user = userEvent.setup();
     let writes = 0;
     let reads = 0;
@@ -399,7 +399,7 @@ describe('ChainTab', () => {
           : json({ ...entry, content: '# Follow up', utf8: true, too_large: false, options: {} }, '"bbbbbbbbbbbbbbbb"');
       }
       if (init?.method === 'PUT' && ++writes === 1) {
-        return new Response(JSON.stringify({ error: 'The chain changed.', code: 'queue_changed' }), {
+        return new Response(JSON.stringify({ error: 'The queue changed.', code: 'queue_changed' }), {
           status: 412, headers: { 'Content-Type': 'application/json' }
         });
       }
@@ -415,7 +415,7 @@ describe('ChainTab', () => {
     await user.type(within(dialog).getByLabelText('Prompt text'), ' changed');
 
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The chain changed while you were choosing');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The queue changed while you were choosing');
     expect(within(dialog).getByLabelText('File name')).toHaveValue('renamed.md');
     expect(within(dialog).getByLabelText('Prompt text')).toHaveValue('# Follow up changed');
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
@@ -438,7 +438,7 @@ describe('ChainTab', () => {
           : json({ ...entry, name: 'other-tab.md', content: '# Other tab', utf8: true, too_large: false, options: {} }, '"bbbbbbbbbbbbbbbb"');
       }
       if (init?.method === 'PUT') {
-        return new Response(JSON.stringify({ error: 'The chain changed.', code: 'queue_changed' }), {
+        return new Response(JSON.stringify({ error: 'The queue changed.', code: 'queue_changed' }), {
           status: 412, headers: { 'Content-Type': 'application/json' }
         });
       }
@@ -481,7 +481,7 @@ describe('ChainTab', () => {
         return readResponse;
       }
       if (init?.method === 'PUT' && ++writes === 1) {
-        return new Response(JSON.stringify({ error: 'The chain changed.', code: 'queue_changed' }), {
+        return new Response(JSON.stringify({ error: 'The queue changed.', code: 'queue_changed' }), {
           status: 412, headers: { 'Content-Type': 'application/json' }
         });
       }
@@ -520,12 +520,12 @@ describe('ChainTab', () => {
       if (String(input).endsWith(`/api/queue/${entry.id}`) && (!init?.method || init.method === 'GET')) {
         reads += 1;
         if (reads === 1) return json({ ...entry, content: '# Follow up', utf8: true, too_large: false, options: {} });
-        return new Response(JSON.stringify({ error: 'This prompt is not in the chain.', code: 'not_found' }), {
+        return new Response(JSON.stringify({ error: 'This prompt is not in the queue.', code: 'not_found' }), {
           status: 404, headers: { 'Content-Type': 'application/json' }
         });
       }
       if (init?.method === 'PUT') {
-        return new Response(JSON.stringify({ error: 'The chain changed.', code: 'queue_changed' }), {
+        return new Response(JSON.stringify({ error: 'The queue changed.', code: 'queue_changed' }), {
           status: 412, headers: { 'Content-Type': 'application/json' }
         });
       }

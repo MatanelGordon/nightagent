@@ -97,7 +97,7 @@ describe('parseHash', () => {
     expect(parseHash('#runs?range=hour')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
   });
 
-  it('sends an unknown Prompts tab to the chain', () => {
+  it('sends an unknown Prompts tab to the queue', () => {
     expect(parseHash('#prompts/nope')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
   });
 

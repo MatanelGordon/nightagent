@@ -162,7 +162,7 @@
   }
   async function removed(id: string, result: SourceMutation | null, note: string, queued: boolean) {
     if (list && result) list = { ...list, etag: result.etag, items: list.items.filter((item) => item.id !== id) };
-    notify({ tone: 'success', text: note, key: 'success:sources', ...(queued ? { link: { label: 'See the chain', href: '#prompts/chain' } } : {}) });
+    notify({ tone: 'success', text: note, key: 'success:sources', ...(queued ? { link: { label: 'See the queue', href: '#prompts/chain' } } : {}) });
     removing = null;
     await closeSheet();
   }
@@ -178,7 +178,7 @@
   {#if loading}<p class="py-12 text-center text-muted" role="status">Loading sources…</p>
   {:else if error}<div class="mt-5 rounded-panel border border-bad/40 bg-bad/10 p-4" role="alert"><p class="font-semibold">The sources could not be read.</p><p class="mt-1 break-words text-muted">{error}. Nothing was changed.</p><div class="mt-3"><Button label="Try again" onclick={load} /></div></div>
   {:else if list}
-    <div class="mt-5 flex flex-wrap items-start gap-3"><p class="min-w-[220px] flex-1 text-muted">You add a file from any of them to the chain, and its answer goes back to where it came from.</p>{#if items.length > 1}<button type="button" class="btn-primary" data-add-source on:click={() => open(null)}><Icon name="plus" />Add source</button>{/if}</div>
+    <div class="mt-5 flex flex-wrap items-start gap-3"><p class="min-w-[220px] flex-1 text-muted">You add a file from any of them to the queue, and its answer goes back to where it came from.</p>{#if items.length > 1}<button type="button" class="btn-primary" data-add-source on:click={() => open(null)}><Icon name="plus" />Add source</button>{/if}</div>
     {#each down as source (source.id)}<div class="mt-4 flex flex-wrap items-center gap-3 rounded-panel border border-bad/40 bg-bad/10 p-3"><p class="min-w-[200px] flex-1 break-words"><b>{source.name} is down.</b>{#if source.status.last_error}{' '}{problemText(source.status.last_error)}.{/if}{#if source.schedule_by_name}{' '}The next start skips it if it is still down.{/if}</p><button type="button" class="btn" aria-label={`Look into ${source.name}`} on:click={() => open(source)}>Look into it</button></div>{/each}
     {#if items.length === 1}
       <Empty title="Prompts come from the inbox only" description="Add a shared folder or an S3 bucket, and its files show up under Prompts › Waiting. Nothing changes for the inbox."><div class="mt-4"><button type="button" class="btn-primary" data-add-source on:click={() => open(null)}><Icon name="plus" />Add source</button></div></Empty>
@@ -201,7 +201,7 @@
         {/each}
       </ol>
       </div>
-      <p class="help mt-3"><b class="text-fg">The arrows</b> only order the sources on Prompts; they never decide what runs first. <b class="text-fg">By name</b>: each start also takes this source’s files by their names, such as 1a-plan.md. With it off, a file waits until you add it to the chain.</p>
+      <p class="help mt-3"><b class="text-fg">The arrows</b> only order the sources on Prompts; they never decide what runs first. <b class="text-fg">By name</b>: each start also takes this source’s files by their names, such as 1a-plan.md. With it off, a file waits until you add it to the queue.</p>
     {/if}
     <p class="mt-5 break-words text-[12px] text-faint">Sources are saved in <span class="font-mono text-muted">{list.saved_in}</span>. Keep that configuration folder on private storage; sources and keys are kept across restarts and reinstalls.</p>
   {/if}

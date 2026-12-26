@@ -116,8 +116,8 @@ describe('chain flow components', () => {
       { id: 'p1', lane: 'ahead', order: 0, label: '1a plan.md', state: 'queued', standing: 'Next', opens: true, chip: 'Inbox' },
       { id: 'p2', lane: 'ahead', order: 1, label: '2a tests.md', state: 'queued', standing: 'After 1a plan.md', opens: true }
     ];
-    render(ChainGraph, { label: 'The chain', nodes: waiting, lanes: [{ id: 'ahead', label: 'Ahead' }], edges: [{ id: 'p1>p2', source: 'p1', target: 'p2' }], onopen: open, initialView: 'list' });
-    const list = screen.getByRole('list', { name: 'The chain as a list' });
+    render(ChainGraph, { label: 'The queue', nodes: waiting, lanes: [{ id: 'ahead', label: 'Ahead' }], edges: [{ id: 'p1>p2', source: 'p1', target: 'p2' }], onopen: open, initialView: 'list' });
+    const list = screen.getByRole('list', { name: 'The queue as a list' });
     const second = within(list).getByRole('listitem', { name: /2a tests\.md/ });
     expect(second).toHaveTextContent('After 1a plan.md');
     // The standing says what it waits for: it is not said twice.

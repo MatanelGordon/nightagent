@@ -79,6 +79,7 @@
     : !prompt.trim() ? 'Enter a prompt.'
     : ruleType === 'script' && !script.trim() ? 'Enter the script.'
     : idInvalid || promptProblem || previewError ? 'Correct the marked field.' : '';
+  $: noDays = ruleType === 'weekly' && !days.length;
   $: submitDisabled = loading || saving || !!missing || previewPending;
 
   function snapshot() {
@@ -177,7 +178,11 @@
       if (!pageActive() || request !== previewRequest) return;
       preview = [];
       warnings = [];
-      previewError = reason instanceof Error ? reason.message : String(reason);
+      // Only a refused timing is a wrong field. Any other failure says so and leaves saving to the service.
+      const problem = reason instanceof Error ? reason.message : String(reason);
+      const refused = reason instanceof APIError && reason.status === 422;
+      previewError = refused ? problem : '';
+      previewHint = refused ? '' : `The next dates could not be shown: ${problem}`;
     } finally { if (pageActive() && request === previewRequest) previewPending = false; }
   }
 
@@ -311,8 +316,8 @@
           <span class="label">Repeats</span>
           <div class="mt-1 overflow-x-auto pb-1"><Segmented label="Repeats" value={ruleType} options={[{value:'daily',label:'Daily'},{value:'weekly',label:'Weekly'},{value:'cron',label:'Cron'},{value:'interval',label:'Interval'},{value:'script',label:'Script'}]} onchange={(next) => { ruleType = next; requestPreview(); }} /></div>
           {#if ruleType === 'daily' || ruleType === 'weekly'}
-            {#if ruleType === 'weekly'}<fieldset class="mt-5"><legend class="label">On</legend><div class="mt-1 grid grid-cols-7 gap-1">{#each weekdays as day}<button type="button" class="h-11 rounded-ctl border border-line text-[11px] aria-pressed:border-accent aria-pressed:bg-accent/10" aria-pressed={days.includes(day)} aria-label={day.slice(0, 3)} on:click={() => toggleDay(day)}>{day.slice(0, 2)}</button>{/each}</div></fieldset>{/if}
-            <label class="label mt-5 block" for="schedule-at">At</label><div class="relative mt-1 flex min-w-0 items-center gap-1 [&_[data-tz]]:static [&_[data-tz]>div]:left-0 [&_[data-tz]>div]:right-auto [&_[data-tz]>div]:top-full [&_[data-tz]>div]:mt-1"><input id="schedule-at" class="input w-auto flex-none font-mono" type="time" value={at} on:input={(event) => { at = event.currentTarget.value; requestPreview(); }} on:change={(event) => { if (at !== event.currentTarget.value) { at = event.currentTarget.value; requestPreview(); } }} aria-invalid={previewError ? 'true' : undefined} aria-describedby={previewError ? 'schedule-timing-error' : undefined}><TimeZone id="schedule-timezone" mode="rule" time={at} value={timezone} zones={zones()} onchange={(next) => { timezone = next; requestPreview(); }} /></div>
+            {#if ruleType === 'weekly'}<fieldset class="mt-5" aria-describedby={previewError && noDays ? 'schedule-timing-error' : undefined}><legend class="label">On</legend><div class="mt-1 grid grid-cols-7 gap-1">{#each weekdays as day}<button type="button" class="h-11 rounded-ctl border border-line text-[11px] aria-pressed:border-accent aria-pressed:bg-accent/10" class:border-bad={previewError && noDays} aria-pressed={days.includes(day)} aria-label={day.slice(0, 3)} on:click={() => toggleDay(day)}>{day.slice(0, 2)}</button>{/each}</div></fieldset>{/if}
+            <label class="label mt-5 block" for="schedule-at">At</label><div class="relative mt-1 flex min-w-0 items-center gap-1 [&_[data-tz]]:static [&_[data-tz]>div]:left-0 [&_[data-tz]>div]:right-auto [&_[data-tz]>div]:top-full [&_[data-tz]>div]:mt-1"><input id="schedule-at" class="input w-auto flex-none font-mono" type="time" value={at} on:input={(event) => { at = event.currentTarget.value; requestPreview(); }} on:change={(event) => { if (at !== event.currentTarget.value) { at = event.currentTarget.value; requestPreview(); } }} aria-invalid={previewError && !noDays ? 'true' : undefined} aria-describedby={previewError && !noDays ? 'schedule-timing-error' : undefined}><TimeZone id="schedule-timezone" mode="rule" time={at} value={timezone} zones={zones()} onchange={(next) => { timezone = next; requestPreview(); }} /></div>
           {:else if ruleType === 'cron'}
             <label class="label mt-5 block" for="schedule-cron">Cron expression</label><input id="schedule-cron" class="input mt-1 font-mono" value={expression} on:input={(event) => { expression = event.currentTarget.value; previewSoon(); }} aria-invalid={previewError ? 'true' : undefined} aria-describedby={previewError ? 'schedule-timing-error' : undefined}>
           {:else if ruleType === 'interval'}

@@ -36,7 +36,7 @@ describe('WaitingTab', () => {
     expect(screen.getAllByText(draftLine)).toHaveLength(1);
     expect(row('plan.md').getByText('Draft')).toBeVisible();
     expect(row('1a-plan.md').getByText('Starts Sat 26 Dec 10:00')).toBeVisible();
-    expect(row('copied.md').getByText('copy in the chain')).toBeVisible();
+    expect(row('copied.md').getByText('copy in the queue')).toBeVisible();
     expect(row('copied.md').queryByText('Draft')).toBeNull();
 
     await view.rerender({ next: noDays });
@@ -173,7 +173,7 @@ describe('WaitingTab', () => {
   it('offers no Run now for a file that cannot run', () => {
     render(WaitingTab, { props: { waiting: list([item('broken.md', { issue: 'The front matter is not valid.' })]), next: planned } });
     expect(row('broken.md').queryByRole('button', { name: 'Run now' })).toBeNull();
-    expect(row('broken.md').getByRole('button', { name: 'Add to the chain…' })).toBeVisible();
+    expect(row('broken.md').getByRole('button', { name: 'Add to the queue…' })).toBeVisible();
   });
 
   it.each([

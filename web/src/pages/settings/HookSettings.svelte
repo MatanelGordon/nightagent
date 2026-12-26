@@ -1,5 +1,6 @@
 <script lang="ts">
   import { requestJSON } from '../../lib/api';
+  import { instant } from '../../lib/format';
   import Switch from '../../lib/ui/Switch.svelte';
   import { argumentLines, eventLabel, hookProblem, type ConnectInfo, type Hook, type HookOutcome } from './connect';
 
@@ -19,7 +20,7 @@
   let tested: Record<string, string> = {};
 
   const lastOf = (id: string) => info.hooks.find((hook) => hook.id === id)?.last ?? null;
-  const told = (last: HookOutcome) => `${last.ok ? 'Last told' : 'Last failed'} ${new Date(last.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', hour12: false })}: ${last.text}.`;
+  const told = (last: HookOutcome) => `${last.ok ? 'Last told' : 'Last failed'} ${instant(last.at)}: ${last.text}.`;
   function pick(name: string) {
     if (draft) draft = { ...draft, events: draft.events.includes(name) ? draft.events.filter((item) => item !== name) : [...draft.events, name] };
   }

@@ -72,7 +72,7 @@ describe('NothingRunsThem', () => {
     const question = screen.getByRole('alertdialog', { name: 'Move the prompts to drafts' });
     expect(question).toHaveTextContent('Move 3 prompts to drafts?');
     expect(question).toHaveTextContent('The order between prompts is lost.');
-    await user.click(within(question).getByRole('button', { name: 'Keep in the chain' }));
+    await user.click(within(question).getByRole('button', { name: 'Keep in the queue' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(posts()).toHaveLength(0);
 
@@ -113,7 +113,7 @@ describe('NothingRunsThem', () => {
   });
 
   it.each([
-    ['the queue changed', { error: 'The chain changed. Read it again and merge your change.', code: 'queue_changed' }, 412, 'Nothing was moved: the chain changed meanwhile. Look at it and try again.'],
+    ['the queue changed', { error: 'The queue changed. Read it again and merge your change.', code: 'queue_changed' }, 412, 'Nothing was moved: the queue changed meanwhile. Look at it and try again.'],
     ['the Inbox is off', { error: 'The Inbox is switched off.', code: 'source_off' }, 409, 'Nothing was moved. The Inbox is switched off.'],
     ['the server fails', { error: 'open /srv/x: permission denied' }, 500, 'Nothing was moved. Try again or check the Logs page.']
   ])('keeps the question open and says what to do when %s', async (_name, body, status, text) => {

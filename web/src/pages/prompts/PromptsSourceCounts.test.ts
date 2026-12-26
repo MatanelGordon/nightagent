@@ -89,7 +89,7 @@ describe('The count of waiting files', () => {
     await count(1);
   });
 
-  it('asks a source that does not answer only once, and never holds up the chain', async () => {
+  it('asks a source that does not answer only once, and never holds up the queue', async () => {
     refuse = (id) => id === 'bucket' ? new Promise(() => undefined) : undefined;
     show();
     await waitFor(() => expect(lists('bucket')).toBe(1));

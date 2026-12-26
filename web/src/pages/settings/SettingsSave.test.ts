@@ -393,7 +393,7 @@ describe('Settings without a weekday', () => {
     expect(sent('GET queue')).toHaveLength(0);
   });
 
-  it('asks before prompts of the chain are left behind, also from another section', async () => {
+  it('asks before prompts of the queue are left behind, also from another section', async () => {
     const { puts } = service(['one.md', 'two.md', 'three.md']);
     render(SettingsPage);
     await fireEvent.click(await weekday('Monday'));

@@ -29,7 +29,7 @@
     try {
       FlowCanvas = (await import('./FlowCanvas.svelte')).default;
     } catch {
-      loadError = 'The chain graph could not load.';
+      loadError = 'The queue graph could not load.';
     }
   }
 

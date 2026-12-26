@@ -4,7 +4,7 @@
   // A step of the history also says why it waits and that it never started.
   const states: Record<string, { word: string; dot: string }> = {
     ...flowStates,
-    waiting_for_budget: { word: 'Waiting for budget', dot: flowStates.waiting.dot },
+    waiting_for_budget: { word: 'Usage-limit wait', dot: flowStates.waiting.dot },
     not_started: { word: 'Not started', dot: flowStates.skipped.dot }
   };
 

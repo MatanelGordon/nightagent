@@ -89,7 +89,7 @@ describe('where a prompt stands', () => {
     ['stopped by a person', { status: 'canceled', finished: '2026-12-26T00:15:00Z' }, [], false, 'Canceled 00:15'],
     ['skipped', { status: 'skipped' }, [], false, 'Skipped'],
     ['never started', { status: 'not_started' }, [], false, 'Not started'],
-    ['not started before closing time', { status: 'moved' }, [], false, 'Went on in the chain'],
+    ['not started before closing time', { status: 'moved' }, [], false, 'Went on in the queue'],
     ['running', { status: 'running', started: '2026-12-26T00:14:00Z' }, [], false, 'Running since 00:14'],
     ['waiting for the usage limit', { status: 'waiting_for_budget', next: '2026-12-26T01:00:00Z' }, [], false, 'Waits for the usage limit until 01:00'],
     ['trying again', { status: 'retrying', next: '2026-12-26T00:30:00Z' }, [], false, 'Tries again 00:30'],
@@ -126,7 +126,7 @@ describe('where a prompt stands', () => {
     ['a file that runs by its name', { queued: false, runs: true }, planned, 'Starts Sun 27 Dec 00:00', ''],
     ['the same without working hours', { queued: false, runs: true }, noDays, 'Nothing starts it', noWeekday],
     ['the same before the status was read', { queued: false, runs: true }, noNextRun, 'The working hours could not be read.', ''],
-    ['a file whose copy is in the chain', { queued: true, runs: false }, planned, 'copy in the chain', '']
+    ['a file whose copy is in the queue', { queued: true, runs: false }, planned, 'copy in the queue', '']
   ])('says it for a waiting file: %s', (_name, item, next, text, reason) => {
     expect(waitingState(item, next)).toEqual({ text, reason });
   });

@@ -253,7 +253,7 @@
 
   const scheduleAll = () => act(async (current) => {
     const count = await onimport();
-    if (current()) message = count ? `${plural(count, 'file')} added to the chain by name.` : 'No file was added: none here has a name such as 1a-plan.md that is not in the chain yet.';
+    if (current()) message = count ? `${plural(count, 'file')} added to the queue by name.` : 'No file was added: none here has a name such as 1a-plan.md that is not in the queue yet.';
   });
 
   // runNow starts this file alone, as it was last saved.
@@ -308,8 +308,8 @@
   {#if fault && !waiting?.by_name}<p class="mt-3 text-warn">{fault}</p>{/if}
   {#if editorError}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{editorError}</p>{/if}
   {#if message}<p class="mt-3 text-[12px] text-muted" role="status">{message}</p>{/if}
-  {#if waiting?.by_name}<p class="mt-3 rounded-ctl border border-info/30 bg-info/10 px-3 py-2 text-[12px] text-muted">{source ? 'Files here also run by their names at each start. Adding one to the chain here does not run it twice.' : 'Files here run by their names at each start (Settings › Working hours).'}</p>{/if}
-  {#if readOnly && !block}<p class="mt-3 rounded-ctl border border-line bg-ink-800 px-3 py-2 text-[12px] text-muted">Read only: you can add these files to the chain, but not edit or delete them here.</p>{/if}
+  {#if waiting?.by_name}<p class="mt-3 rounded-ctl border border-info/30 bg-info/10 px-3 py-2 text-[12px] text-muted">{source ? 'Files here also run by their names at each start. Adding one to the queue here does not run it twice.' : 'Files here run by their names at each start (Settings › Working hours).'}</p>{/if}
+  {#if readOnly && !block}<p class="mt-3 rounded-ctl border border-line bg-ink-800 px-3 py-2 text-[12px] text-muted">Read only: you can add these files to the queue, but not edit or delete them here.</p>{/if}
 
   <div class="mt-4 flex flex-wrap items-center gap-2">
     {#if sources.length}<SourcePicker {sources} value={source} shownCount={waiting?.items.length} onpick={onpicksource} />
@@ -353,5 +353,5 @@
   {/if}
 </section>
 
-{#if deleteOpen}<div class="fixed inset-0 z-40 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title" class="text-[15px] font-semibold">Delete waiting file</h2><p class="mt-2 text-muted">Delete <span class="font-mono text-fg">{selected}</span> from {label}? A copy in the chain, if any, is unchanged.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" disabled={saving} on:click={closeDelete}>Keep file</button><button type="button" class="btn-primary" disabled={saving} on:click={remove}>Delete</button></div></div></div>{/if}
+{#if deleteOpen}<div class="fixed inset-0 z-40 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title" class="text-[15px] font-semibold">Delete waiting file</h2><p class="mt-2 text-muted">Delete <span class="font-mono text-fg">{selected}</span> from {label}? A copy in the queue, if any, is unchanged.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" disabled={saving} on:click={closeDelete}>Keep file</button><button type="button" class="btn-primary" disabled={saving} on:click={remove}>Delete</button></div></div></div>{/if}
 {#if leaveOpen}<div class="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-prompt-title"><h2 id="leave-prompt-title" class="text-[15px] font-semibold">Discard unsaved prompt changes?</h2><p class="mt-2 text-muted">Your edits to <span class="font-mono text-fg">{selected}</span> have not been saved.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={cancelLeave}>Keep editing</button><button type="button" class="btn-primary" on:click={leave}>Discard and leave</button></div></div></div>{/if}

@@ -131,7 +131,7 @@ describe('Add a prompt while nothing would start it', () => {
   });
 
   it.each([
-    ['has a copy in the chain', [{ ...waiting.items[0], runs: false, queued: true }], /already in the chain/],
+    ['has a copy in the queue', [{ ...waiting.items[0], runs: false, queued: true }], /already in the queue/],
     ['is blocked', [{ ...waiting.items[0], runs: false, blocked: true }], /name fits.*skip/i],
     ['is missing', [], /Check Waiting/]
   ] as const)('cannot call a file a draft when it %s', async (_label, items, reason) => {
@@ -142,8 +142,8 @@ describe('Add a prompt while nothing would start it', () => {
   });
 
   it.each([
-    ['does not report a draft if a copy was added to the chain since the file was picked',
-      json({ ...waiting, items: [{ ...waiting.items[0], queued: true }] }), /already in the chain/],
+    ['does not report a draft if a copy was added to the queue since the file was picked',
+      json({ ...waiting, items: [{ ...waiting.items[0], queued: true }] }), /already in the queue/],
     ['does not claim a draft and offers Try again when the final listing fails', json({ error: 'raw error' }, 500), /Check Waiting/]
   ] as const)('%s', async (_label, result, reason) => {
     const user = userEvent.setup();

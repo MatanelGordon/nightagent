@@ -197,6 +197,19 @@ func TestReportDoneAttentionSuppressesHarnessDiagnostics(t *testing.T) {
 	}
 }
 
+func TestReportWordsFollowTheGlossary(t *testing.T) {
+	for status, want := range map[string]string{"waiting_for_budget": "Usage-limit wait", "moved": "Went on in the queue", "": "Report"} {
+		if got := statusHeadline(status); got != want {
+			t.Errorf("headline of %q = %q, want %q", status, got, want)
+		}
+	}
+	start := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
+	p := step{Started: start, Finished: start.Add(time.Minute), Events: []event{{At: start, Status: "waiting_for_budget"}, {At: start.Add(time.Minute), Status: "done"}}}
+	if got := timeline(p); len(got) != 1 || got[0].Label != "Usage-limit wait · 1 min" {
+		t.Errorf("timeline = %+v", got)
+	}
+}
+
 func TestReportDurationRequiresBothTimes(t *testing.T) {
 	finished := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
 	p := &step{Name: "1a-work.md", Slug: "work", Chain: "a", Status: "not_started", Finished: finished}
@@ -351,7 +364,7 @@ func TestReportTemplateIsDarkOfflineAndComplete(t *testing.T) {
 			LeftUndone:     []string{"Restore the public exports."},
 			Notes:          "Check <script>alert(1)</script> against the log.",
 		},
-		Timeline:     []span{{Label: "Working · 4 min 12 s", Class: "work", Width: 75}, {Label: "Waiting for budget · 1 min", Class: "wait", Width: 25}},
+		Timeline:     []span{{Label: "Working · 4 min 12 s", Class: "work", Width: 75}, {Label: "Usage-limit wait · 1 min", Class: "wait", Width: 25}},
 		Model:        "qwen3.8-27b",
 		Calls:        2,
 		Raw:          "../../results/2026-12-21_2239/1b-refactor.md",
@@ -375,7 +388,7 @@ func TestReportTemplateIsDarkOfflineAndComplete(t *testing.T) {
 		"2026-12-21_2239", "1b-refactor.md", "failed", "2 attempts", "1 usage-limit wait",
 		"/ Report<", ">Usage-limit wait<",
 		"21 Dec · 22:39 UTC", "21 Dec · 22:43 UTC", "night/legacy", "codex", "session-123",
-		"Working · 4 min 12 s", "Waiting for budget · 1 min", "<strong>4 min 12 s</strong> elapsed", "qwen3.8-27b", "2 model calls",
+		"Working · 4 min 12 s", "Usage-limit wait · 1 min", "<strong>4 min 12 s</strong> elapsed", "qwen3.8-27b", "2 model calls",
 		"120 input tokens / 30 output tokens", "USD 0.12500000",
 		`href="../../results/2026-12-21_2239/1b-refactor.md"`,
 		`href="/night/#step/2026-12-21_2239/1b-refactor.md"`,

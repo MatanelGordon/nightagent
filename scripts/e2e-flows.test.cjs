@@ -15,8 +15,8 @@ const script = (name) => readFileSync(path.join(__dirname, name), 'utf8');
 test('compound text and Logs records use locators that include their child content', () => {
   const reruns = script('e2e-reruns.cjs');
   const logs = script('e2e-logs-uifix.cjs');
-  assert.doesNotMatch(reruns, /getByText\('The chain is empty', \{exact: true\}\)/);
-  assert.match(reruns, /\^The chain is empty · Add a prompt\$/);
+  assert.doesNotMatch(reruns, /getByText\('The queue is empty', \{exact: true\}\)/);
+  assert.match(reruns, /\^The queue is empty · Add a prompt\$/);
   assert.doesNotMatch(logs, /getByText\(UI_SAFE, \{exact: true\}\)/);
   assert.match(logs, /const uiMessage = uiRow\.locator\('\.logs-message'\)/);
 });

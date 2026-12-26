@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Saving a prompt is refused when its `timeout` or `max_retries` is wrong, and the field says why. A new schedule is enabled, and its form says what is missing and cannot be saved with a wrong timing or prompt option. Reports and run summaries show times in `schedule.timezone` with its abbreviation, and the app shows its times in the same zone.
+- Saving a prompt is refused when its `timeout` or `max_retries` is wrong, and the field says why. A new schedule is enabled, and its form says what is missing and cannot be saved with a wrong timing or prompt option. Reports and run summaries show times in `schedule.timezone` with its abbreviation, and the app shows its times in the same zone, except [Logs](docs/LOGS.md#the-logs-page), which uses the browser's display zone.
 
 - **Themes.** **Settings › Appearance** offers the look of the pages as a choice: the built-in **NightAgent**, and **Hanukkah**, **Christmas**, **Yellow jacket** and **Cyber**. A click shows a theme on the whole page at once, and **Save** keeps it. Each theme is one CSS file in the folder `themes` beside the configuration file; change one, or copy it to a new name to add your own, and it appears without a restart. The installer and the Docker image add the themes of a release and never replace a file that is already there. See [Themes](docs/THEMES.md).
 - The setting is `ui.theme`, or `NIGHTAGENT_UI_THEME`. It is written to the settings file only while a theme is chosen. **A release before this one refuses a settings file with a theme** (`unknown setting ui.theme`): choose **NightAgent** and save before you go back. A theme from somebody else is code for your browser, so read it before you use it.

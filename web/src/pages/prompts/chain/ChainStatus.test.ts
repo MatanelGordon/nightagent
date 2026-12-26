@@ -17,9 +17,9 @@ describe('ChainStatus', () => {
   });
 
   it('says them while the hours are open, and before what Run now starts', () => {
-    render(ChainStatus, { next: withRows(open, ['Every day 09:00-09:00']), takes: 'every prompt of the chain' });
+    render(ChainStatus, { next: withRows(open, ['Every day 09:00-09:00']), takes: 'every prompt of the queue' });
     expect(week()).toHaveTextContent(/^Every day 24 hours from 09:00\.$/);
-    expect(screen.getByRole('status')).toHaveTextContent(/Every day 24 hours from 09:00\. Run now starts every prompt of the chain\. Open settings$/);
+    expect(screen.getByRole('status')).toHaveTextContent(/Every day 24 hours from 09:00\. Run now starts every prompt of the queue\. Open settings$/);
   });
 
   it('says nothing about the week without rows from the status', () => {

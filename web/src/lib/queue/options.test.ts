@@ -9,8 +9,13 @@ describe('the options of a whole prompt', () => {
     expect(optionsProblem(prompt('timeout: 25m', 'max_retries: -1'))).toContain('Max retries');
   });
 
+  it('refuses a quoted number of retries, as NightAgent does', () => {
+    expect(optionsProblem(prompt('max_retries: "2"'))).toContain('Max retries');
+    expect(optionsProblem(prompt("max_retries: '2'"))).toContain('Max retries');
+  });
+
   it('accepts right values, no value and a prompt without front matter', () => {
-    expect(optionsProblem(prompt('timeout: 1h15m # long', 'max_retries: "2"'))).toBe('');
+    expect(optionsProblem(prompt('timeout: "1h15m" # long', 'max_retries: 2'))).toBe('');
     expect(optionsProblem(prompt('timeout:', 'model: fast', 'max_retries:', 'harness: claude'))).toBe('');
     expect(optionsProblem('timeout: abc')).toBe('');
   });

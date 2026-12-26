@@ -12,7 +12,7 @@ const file = { name: 'next.md', bytes: 1, modified: '', title: '', issue: '' };
 describe('keeping a waiting file as a draft', () => {
   it.each([
     ['a draft', { queued: false, runs: false }, ''],
-    ['a file with a copy in the chain', { queued: true, runs: false }, 'A copy is already in the chain. Remove it from the chain first.'],
+    ['a file with a copy in the queue', { queued: true, runs: false }, 'A copy is already in the queue. Remove it from the queue first.'],
     ['a file that a start would skip', { queued: false, runs: false, blocked: true }, 'The name fits, but a start would skip this file for now.'],
     ['a file that runs by its name', { queued: false, runs: true }, 'Files here run by their names, so a start takes it anyway.'],
     ['a file the service said nothing more about', { queued: false }, 'Draft status is unknown. Check Waiting and try again.']
@@ -27,7 +27,7 @@ describe('keeping a waiting file as a draft', () => {
 
 describe('add prompt form inputs', () => {
   it.each<PromptOrigin>(['upload', 'waiting', 'history', 'history_steps'])(
-    'uses the same %s origin for a run of its own and for the chain',
+    'uses the same %s origin for a run of its own and for the queue',
     (origin) => {
       const direct = immediateInput(choice(origin));
       const added = queueInput(choice(origin));

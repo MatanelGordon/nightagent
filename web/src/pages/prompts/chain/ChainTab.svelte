@@ -48,13 +48,13 @@
   let leaveOpen = false;
   let pendingLeave: (() => void) | null = null;
   let feedbackState = '';
-  const gone = 'This prompt is no longer in the chain. It may have started or been removed. Your text is still shown.';
+  const gone = 'This prompt is no longer in the queue. It may have started or been removed. Your text is still shown.';
 
   $: {
     const nextFeedback = `${queue !== null}:${error}`;
     if (nextFeedback !== feedbackState) {
       feedbackState = nextFeedback;
-      if (queue && error) notify({ tone: 'error', text: 'The chain could not be updated. Try again or check the Logs page.', key: 'load:queue' });
+      if (queue && error) notify({ tone: 'error', text: 'The queue could not be updated. Try again or check the Logs page.', key: 'load:queue' });
       else if (!error) resolve('load:queue');
     }
   }
@@ -67,7 +67,7 @@
   // What Run now starts; '' is nothing that the page knows of.
   function taken({ entries, by_name: { runs = 0 } }: QueueState) {
     const waiting = runs ? plural(runs, 'waiting file that runs by its name', 'waiting files that run by their names') : '';
-    return [entries.length ? 'every prompt of the chain' : '', waiting].filter(Boolean).join(' and ');
+    return [entries.length ? 'every prompt of the queue' : '', waiting].filter(Boolean).join(' and ');
   }
 
   // How many files of a source a start takes by their names; 0 also when the page does not know.
@@ -75,8 +75,8 @@
 
   function messageFor(caught: unknown) {
     if (!(caught instanceof QueueClientError)) return caught instanceof Error ? caught.message : String(caught);
-    if (caught.code === 'queue_changed' || caught.code === 'not_last_step') return 'The chain changed while you were choosing. Your changes are still here; look at the chain and try again.';
-    if (caught.code === 'name_taken') return 'That name is already in the chain. Choose another file name.';
+    if (caught.code === 'queue_changed' || caught.code === 'not_last_step') return 'The queue changed while you were choosing. Your changes are still here; look at the queue and try again.';
+    if (caught.code === 'name_taken') return 'That name is already in the queue. Choose another file name.';
     if (caught.status === 503) return `${caught.message} Fix the problem and restart NightAgent.`;
     return caught.message;
   }
@@ -285,10 +285,10 @@
 
   <label class="mt-4 flex min-h-16 cursor-pointer items-center justify-center gap-3 rounded-panel border border-dashed border-line-strong bg-ink-950/40 px-4 py-3 text-center text-[13px] text-muted hover:border-accent/60 hover:text-fg" on:dragover|preventDefault on:drop|preventDefault={dropped}>
     <span aria-hidden="true">↑</span><span>Drop a Markdown file to add it, or <span class="text-accent">choose one</span></span>
-    <input class="sr-only" type="file" accept=".md,text/markdown" aria-label="Add a Markdown file to the chain" on:change={(event) => { const file = event.currentTarget.files?.[0]; if (file) onadd(file); }}>
+    <input class="sr-only" type="file" accept=".md,text/markdown" aria-label="Add a Markdown file to the queue" on:change={(event) => { const file = event.currentTarget.files?.[0]; if (file) onadd(file); }}>
   </label>
 
-  {#if loading && !queue}<p class="py-12 text-center text-muted" role="status">Loading the chain…</p>
+  {#if loading && !queue}<p class="py-12 text-center text-muted" role="status">Loading the queue…</p>
   {:else if error && !queue}<div class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={onrefresh}>Try again</button></div>
   {:else if graph.nodes.length === 0}
     <Empty title="The queue is empty" description="Add a prompt. In working hours it starts by itself."><button type="button" class="btn mt-4" on:click={() => onadd()}>Add a prompt</button></Empty>
@@ -331,7 +331,7 @@
         <div class="mt-4 flex flex-wrap gap-2"><button type="button" class="btn" on:click={useLatestConflict}>Use latest version</button><button type="button" class="btn" on:click={keepConflictDraft}>Keep mine</button></div>
       </section>
     {/if}
-    <div class="mt-4 flex flex-wrap gap-2 max-tab:[&_.btn]:min-h-11 max-tab:[&_.btn-primary]:min-h-11 max-tab:[&_.btn-quiet]:min-h-11"><button type="button" class="btn-primary" disabled={saving || conflict !== null || entryUnavailable} on:click={save}>Save changes</button><a class="btn" href={detail.links.raw} download>Download original</a><button type="button" class="btn-quiet text-bad" disabled={saving || conflict !== null || entryUnavailable} on:click={() => removeOpen = true}>Remove from the chain</button></div>
+    <div class="mt-4 flex flex-wrap gap-2 max-tab:[&_.btn]:min-h-11 max-tab:[&_.btn-primary]:min-h-11 max-tab:[&_.btn-quiet]:min-h-11"><button type="button" class="btn-primary" disabled={saving || conflict !== null || entryUnavailable} on:click={save}>Save changes</button><a class="btn" href={detail.links.raw} download>Download original</a><button type="button" class="btn-quiet text-bad" disabled={saving || conflict !== null || entryUnavailable} on:click={() => removeOpen = true}>Remove from the queue</button></div>
     {#if removeOpen}
       <div class="float mt-4 p-4" role="alertdialog" aria-label="Remove the prompt">
         <h3 class="font-semibold">Remove {detail.name}?</h3>

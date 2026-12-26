@@ -183,7 +183,7 @@ async function runCase(browser, basePath, port) {
     await detail.getByRole('button', {name: 'Save changes'}).click();
     await detail
       .getByRole('alert')
-      .getByText(/The chain changed while you were/)
+      .getByText(/The queue changed while you were/)
       .waitFor();
     await page.waitForFunction(
       (element) => element.value === 'join-renamed.md',
@@ -201,7 +201,7 @@ async function runCase(browser, basePath, port) {
     );
 
     const renamedDetail = page.getByRole('dialog', {name: `${join.label} join-renamed.md`});
-    await renamedDetail.getByRole('button', {name: 'Remove from the chain'}).click();
+    await renamedDetail.getByRole('button', {name: 'Remove from the queue'}).click();
     const confirmation = renamedDetail.getByRole('alertdialog', {name: 'Remove the prompt'});
     await confirmation.getByText(/Its next step will wait for what this one waited for/).waitFor();
     await confirmation.getByRole('button', {name: 'Remove prompt'}).click();

@@ -240,8 +240,8 @@
 
   function errorMessage(caught: unknown) {
     if (!(caught instanceof QueueClientError)) return 'The prompt could not be added. Try again or check the Logs page.';
-    if (queueChanged(caught)) return 'The chain changed while you were choosing. Picks that are no longer last steps were removed, and NightAgent checks again.';
-    if (caught.code === 'name_taken') return 'That name is already in the chain. Choose another name.';
+    if (queueChanged(caught)) return 'The queue changed while you were choosing. Picks that are no longer last steps were removed, and NightAgent checks again.';
+    if (caught.code === 'name_taken') return 'That name is already in the queue. Choose another name.';
     if (sources.length && (caught.code === 'source_unavailable' || caught.code === 'source_gone')) {
       return sourceProblem(caught.code, origin, source, sources);
     }
@@ -419,7 +419,7 @@
   <div class="flex flex-wrap items-start gap-3">
     <div class="min-w-0 flex-1">
       <h2 id="add-heading" class="font-display text-[20px] font-bold tracking-tight">{rerun ? 'Run again' : 'Add a prompt'}</h2>
-      {#if rerun}<p class="mt-1 max-w-[70ch] text-[13px] text-muted">The kept prompt goes back into the chain.</p>{/if}
+      {#if rerun}<p class="mt-1 max-w-[70ch] text-[13px] text-muted">The kept prompt goes back into the queue.</p>{/if}
     </div>
     <button type="button" class="btn-quiet" on:click={oncancel}>Close</button>
   </div>
