@@ -63,6 +63,7 @@ const setTime = (group: HTMLElement, name: string, value: string) => fireEvent.i
 const bar = () => screen.getByRole('region', { name: 'Unsaved changes' });
 const save = () => fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
 const saved = () => screen.findByText('Settings saved.');
+const conflict = () => screen.findByRole('alertdialog', { name: 'These settings changed in another tab or program' });
 const simpleFields = () => ['setting-schedule-days', 'setting-schedule-start', 'setting-schedule-stop_after'].map((id) => document.getElementById(id));
 
 beforeEach(() => get(notices).forEach((notice) => dismiss(notice.id)));
@@ -80,7 +81,7 @@ describe('Working hours with rows', () => {
     expect(stop).toHaveValue('07:30');
     const form = document.querySelector('[data-key="schedule.windows"]') as HTMLElement;
     expect(form.compareDocumentPosition(days as HTMLElement) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The form names itself: the label of the setting is for the assistant and the conflict dialog.
+    // The form names itself: the label of the setting is for the assistant.
     expect(screen.queryByText('Advanced hours')).toBeNull();
     expect(screen.queryByRole('group', { name: 'Hours 1' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
@@ -208,7 +209,29 @@ describe('Working hours with rows', () => {
     await waitFor(() => expect(get(notices).find(({ key }) => key === 'action:settings-save')).toMatchObject({
       tone: 'error', text: 'The settings were not saved. Try again.', detail: state.refuse
     }));
-    expect(state.puts.at(-1)?.body).toEqual({ schedule: { start: '', windows: ['Sun-Thu -07:30'] } });
+    expect(state.puts.at(-1)?.body).toEqual({ schedule: { windows: ['Sun-Thu -07:30'] } });
+  });
+
+  it('neither counts nor sends what Simple left unsaved while rows count, and has it again in Simple', async () => {
+    const user = userEvent.setup();
+    const { state } = service();
+    render(SettingsPage);
+    await fireEvent.input(await screen.findByLabelText('Start'), { target: { value: '' } });
+    await user.click(await choice('Advanced'));
+    expect(bar()).toHaveTextContent('1 change');
+    await user.click(await choice('Simple'));
+    expect(simpleFields()[1]).toHaveValue('');
+    expect(bar()).toHaveTextContent('1 change');
+    await user.click(await choice('Advanced'));
+    await setTime(row(1), 'Start', '18:30');
+    expect(bar()).toHaveTextContent('1 change');
+    await save();
+    await saved();
+    expect(state.puts).toEqual([{ body: { schedule: { windows: ['Sun-Thu 18:30-07:30'] } }, tag: '"1"' }]);
+    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+    // Simple takes the row that was saved, not the Start that waited.
+    await user.click(await choice('Simple'));
+    expect(simpleFields()[1]).toHaveValue('18:30');
   });
 
   it('locks both choices when the environment holds the hours, and says which variable', async () => {
@@ -270,19 +293,78 @@ describe('Working hours with rows', () => {
     expect(bar()).toHaveTextContent('1 change');
   });
 
-  it('says the rows in words when they changed in another tab too', async () => {
+  it('asks about the working hours as one, and says them in words: Simple as its row, none without a weekday', async () => {
     const user = userEvent.setup();
     const { elsewhere, state } = service({ windows: owner });
     render(SettingsPage);
     await user.click(within(await screen.findByRole('group', { name: 'Hours 1' })).getByRole('button', { name: 'Remove hours 1' }));
-    elsewhere({ schedule: { windows: [] } });
+    elsewhere({ schedule: { windows: [], days: [] } });
     await save();
-    const dialog = await screen.findByRole('alertdialog', { name: 'These settings changed in another tab or program' });
-    expect(within(dialog).getByRole('listitem')).toHaveTextContent('Advanced hours Latest none Mine Fri–Sat 00:00–23:00');
+    expect(within(await conflict()).getByRole('listitem')).toHaveTextContent('Working hours Latest none Mine Fri–Sat 00:00–23:00');
+    await user.keyboard('{Escape}');
+    elsewhere({ schedule: { days: sunToThu } });
+    await save();
+    const dialog = await conflict();
+    expect(within(dialog).getByRole('listitem')).toHaveTextContent('Working hours Latest Sun–Thu 17:00–07:30 Mine Fri–Sat 00:00–23:00');
     await user.click(within(dialog).getByRole('button', { name: 'Use the latest version' }));
     expect(await choice('Simple')).toHaveAttribute('aria-pressed', 'true');
     expect(simpleFields()[1]).toHaveValue('17:00');
+    expect(state.puts).toHaveLength(2);
+  });
+
+  // Two tabs read the rows of the owner. The other one went to Simple with the first row and saved; this one
+  // goes to Simple with the second row.
+  async function secondRowAfterFirst() {
+    const user = userEvent.setup();
+    const { elsewhere, state } = service({ windows: owner });
+    render(SettingsPage);
+    await user.click(await choice('Simple'));
+    const question = screen.getByRole('alertdialog', { name: 'Switch to Simple?' });
+    await user.click(within(question).getByRole('radio', { name: 'Fri–Sat 00:00–23:00' }));
+    await user.click(within(question).getByRole('button', { name: 'Switch to Simple' }));
+    elsewhere({ schedule: { windows: [], start: '18:30' } });
+    await save();
+    const dialog = await conflict();
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
+    expect(dialog).toHaveTextContent('Working hours Latest Sun–Thu 18:30–07:30 Mine Fri–Sat 00:00–23:00');
+    return { user, state, dialog };
+  }
+
+  it('takes all four settings of the hours from the latest version, so no tab saves hours that nobody chose', async () => {
+    const { user, state, dialog } = await secondRowAfterFirst();
+    await user.click(within(dialog).getByRole('button', { name: 'Use the latest version' }));
+    expect(await screen.findByText('The form shows the latest settings. Nothing was saved.')).toBeVisible();
+    const [days, start, stop] = simpleFields();
+    expect(pressed(days as HTMLElement)).toEqual(sunToThu);
+    expect(start).toHaveValue('18:30');
+    expect(stop).toHaveValue('07:30');
+    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
     expect(state.puts).toHaveLength(1);
+    expect(state.values.schedule).toMatchObject({ windows: [], days: sunToThu, start: '18:30', stop_after: '07:30' });
+  });
+
+  it('saves all four settings of the hours as this form says them with Keep mine', async () => {
+    const { user, state, dialog } = await secondRowAfterFirst();
+    await user.click(within(dialog).getByRole('button', { name: 'Keep mine' }));
+    await saved();
+    expect(state.puts.at(-1)?.tag).toBe('"2"');
+    expect(state.values.schedule).toMatchObject({ windows: [], days: ['Friday', 'Saturday'], start: '00:00', stop_after: '23:00' });
+  });
+
+  it('asks also when the other tab changed another setting of the hours than this one, and never merges them', async () => {
+    const user = userEvent.setup();
+    const { elsewhere, state } = service();
+    render(SettingsPage);
+    await fireEvent.input(await screen.findByLabelText('Stop after'), { target: { value: '08:00' } });
+    elsewhere({ schedule: { start: '18:30' } });
+    await save();
+    const dialog = await conflict();
+    expect(within(dialog).getByRole('listitem')).toHaveTextContent('Working hours Latest Sun–Thu 18:30–07:30 Mine Sun–Thu 17:00–08:00');
+    expect(state.puts).toHaveLength(1);
+    await user.click(within(dialog).getByRole('button', { name: 'Keep mine' }));
+    await saved();
+    expect(state.puts.at(-1)).toEqual({ body: { schedule: { start: '17:00', stop_after: '08:00' } }, tag: '"2"' });
+    expect(state.values.schedule).toMatchObject({ windows: [], days: sunToThu, start: '17:00', stop_after: '08:00' });
   });
 });
 

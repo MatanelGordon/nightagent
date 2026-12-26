@@ -29,6 +29,7 @@ const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 const sunToThu = weekdays.slice(0, 5);
 const friSat = weekdays.slice(5);
 const forms = ['Simple', 'Advanced'];
+const quickChoices = ['Every day', 'Sun-Thu', 'Weekdays', 'Weekend'];
 // The hours the service starts with. Its chain and its inbox are empty, so no run starts in them.
 const simple = {days: sunToThu, start: '17:00', stop_after: '07:30', timezone: 'UTC'};
 // The two rows that are entered: as the service stores them, and as the pages say them.
@@ -87,18 +88,27 @@ async function shot(page, name) {
   await capture(page, name);
 }
 
-// On a phone the choice, Remove, Add hours and the time fields are as high as a finger needs. The weekday
-// buttons follow the pointer and not the width, as in Simple, so they are not measured.
-async function fingerHigh(page, name) {
-  const controls = [
-    ...forms.map((form) => [form, button(choice(page), form)]),
-    ['Add hours', button(page, 'Add hours')],
-    ...[1, 2].flatMap((number) => [
-      ['Remove hours ' + number, button(row(page, number), 'Remove hours ' + number)],
-      ['Start of hours ' + number, field(row(page, number), 'Start')],
-      ['Stop after of hours ' + number, field(row(page, number), 'Stop after')],
-    ]),
-  ];
+// The quick choices of the weekdays in scope: a row of Advanced, or the page itself in Simple.
+const quickIn = (scope, label) =>
+  quickChoices.map((name) => [`${name} of ${label}`, button(scope, name)]);
+
+// What a finger presses in Simple, and in Advanced with two rows.
+const formControls = (page) => forms.map((form) => [form, button(choice(page), form)]);
+const simpleControls = (page) => [...formControls(page), ...quickIn(page, 'Simple')];
+const advancedControls = (page) => [
+  ...formControls(page),
+  ['Add hours', button(page, 'Add hours')],
+  ...[1, 2].flatMap((number) => [
+    ['Remove hours ' + number, button(row(page, number), 'Remove hours ' + number)],
+    ...quickIn(row(page, number), 'hours ' + number),
+    ['Start of hours ' + number, field(row(page, number), 'Start')],
+    ['Stop after of hours ' + number, field(row(page, number), 'Stop after')],
+  ]),
+];
+
+// On a phone the choice, the quick choices of the weekdays, Remove, Add hours and the time fields are as high
+// as a finger needs. The round weekday buttons follow the pointer and not the width, so they are not measured.
+async function fingerHigh(name, controls) {
   // The page is laid out anew after a row was added: a control counts once two looks agree.
   const heights = await atRest(
     name + ' controls',
@@ -161,6 +171,7 @@ async function exercise(service, size) {
     assert.deepEqual(await pressedOf(choice(page), forms), ['Simple']);
     await says(formNote(page), 'Simple: the same hours on every chosen day.');
     assert.deepEqual(await hoursIn(page), {days: sunToThu, start: '17:00', stop: '07:30'});
+    if (size === phone) await fingerHigh(name('simple'), simpleControls(page));
     await shot(page, name('simple'));
 
     // 2. Advanced begins with what Simple says as its one row. A second row takes the days that are left.
@@ -176,7 +187,7 @@ async function exercise(service, size) {
     await says(rowsWords(page), words.join(', '));
     // The picture of the week says in words that Thursday's hours run on into Friday's.
     await page.getByRole('img', {name: /Thu 18:30 to Fri 23:00/}).waitFor();
-    if (size === phone) await fingerHigh(page, name('advanced'));
+    if (size === phone) await fingerHigh(name('advanced'), advancedControls(page));
     await shot(page, name('advanced'));
 
     // 3. The rows are saved, and a page that is loaded anew opens on them.

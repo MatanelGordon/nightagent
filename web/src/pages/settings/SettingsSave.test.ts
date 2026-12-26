@@ -69,6 +69,7 @@ function service(queued: string[] = []) {
 
 const field = (name: string) => screen.findByLabelText(name);
 const weekday = (name: string) => screen.findByRole('button', { name });
+const openTab = async (name: string) => userEvent.setup().click(await screen.findByRole('tab', { name }));
 const type = async (name: string, value: string) => fireEvent.input(await field(name), { target: { value } });
 const save = () => fireEvent.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
 const press = (dialog: HTMLElement, name: string) => userEvent.setup().click(within(dialog).getByRole('button', { name }));
@@ -134,12 +135,13 @@ describe('Settings saved in two tabs', () => {
     const { elsewhere, puts, state } = service();
     render(SettingsPage);
     await type('Start', '21:00');
-    elsewhere({ schedule: { stop_after: '05:00' } });
+    elsewhere({ budget: { max_retries: 4 } });
     await save();
     await saved();
     expect(puts().map(({ tag }) => tag)).toEqual(['"1"', '"2"']);
-    expect(state.values.schedule).toMatchObject({ start: '21:00', stop_after: '05:00' });
-    expect(await field('Stop after')).toHaveValue('05:00');
+    expect(state.values).toMatchObject({ schedule: { start: '21:00' }, budget: { max_retries: 4 } });
+    await openTab('Budget & retries');
+    expect(await field('Max retries')).toHaveValue(4);
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
@@ -192,19 +194,24 @@ describe('Settings saved in two tabs', () => {
     await fireEvent.click(await weekday('Monday'));
     await fireEvent.click(await weekday('Friday'));
     await type('Stop after', '');
-    elsewhere({ schedule: { start: '20:00', days: ['Monday', 'Sunday'], stop_after: '05:00' } });
+    await openTab('Budget & retries');
+    await type('Max retries', '5');
+    await openTab('Server');
+    await type('User name', '');
+    elsewhere({ schedule: { start: '20:00', days: ['Monday', 'Sunday'], stop_after: '05:00' }, budget: { max_retries: 4 }, server: { username: 'owl' } });
     await save();
     const dialog = await conflict();
-    const [start, days, stop] = within(dialog).getAllByRole('listitem');
-    expect(start).toHaveTextContent('Start Latest 20:00 Mine 21:00');
-    expect(days).toHaveTextContent('Runs on Latest Monday, Sunday Mine Friday');
-    expect(stop).toHaveTextContent('Stop after Latest 05:00 Mine Empty');
+    // The four settings of the working hours are one question; every other setting has its own.
+    const [hours, retries, user] = within(dialog).getAllByRole('listitem');
+    expect(hours).toHaveTextContent('Working hours Latest Sun–Mon 20:00–05:00 Mine Fri 24 hours from 21:00');
+    expect(retries).toHaveTextContent('Max retries Latest 4 Mine 5');
+    expect(user).toHaveTextContent('User name Latest owl Mine Empty');
     expect(puts()).toHaveLength(1);
 
     await press(dialog, 'Keep mine');
     await saved();
-    expect(puts().at(-1)).toMatchObject({ body: { schedule: { start: '21:00', days: ['Friday'], stop_after: '' } }, tag: '"2"' });
-    expect(state.values.schedule).toEqual({ start: '21:00', days: ['Friday'], stop_after: '' });
+    expect(puts().at(-1)).toMatchObject({ body: { schedule: { start: '21:00', days: ['Friday'], stop_after: '' }, budget: { max_retries: 5 }, server: { username: '' } }, tag: '"2"' });
+    expect(state.values).toMatchObject({ schedule: { start: '21:00', days: ['Friday'], stop_after: '' }, budget: { max_retries: 5 }, server: { username: '' } });
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
@@ -217,7 +224,7 @@ describe('Settings saved in two tabs', () => {
     state.beforePut = () => { void fireEvent.input(stop, { target: { value: '04:00' } }); };
     await save();
     const dialog = await conflict();
-    expect(dialog).toHaveTextContent('Stop after Latest 05:00 Mine 04:00');
+    expect(dialog).toHaveTextContent('Working hours Latest Mon 20:00–05:00 Mine Mon 21:00–04:00');
     expect(puts()).toHaveLength(1);
     await press(dialog, 'Keep mine');
     await saved();
@@ -242,15 +249,17 @@ describe('Settings saved in two tabs', () => {
     const { elsewhere, puts, state } = service();
     render(SettingsPage);
     await type('Start', '21:00');
-    await type('Stop after', '04:00');
+    await openTab('Budget & retries');
+    await type('Max retries', '5');
     elsewhere({ schedule: { start: '20:00' } });
     await save();
     const dialog = await conflict();
-    expect(dialog).not.toHaveTextContent('Stop after');
+    expect(dialog).not.toHaveTextContent('Max retries');
     await press(dialog, 'Use the latest version');
     await saved();
-    expect(puts().at(-1)).toMatchObject({ body: { schedule: { stop_after: '04:00' } }, tag: '"2"' });
-    expect(state.values.schedule).toMatchObject({ start: '20:00', stop_after: '04:00' });
+    expect(puts().at(-1)).toEqual(expect.objectContaining({ body: { budget: { max_retries: 5 } }, tag: '"2"' }));
+    expect(state.values).toMatchObject({ schedule: { start: '20:00' }, budget: { max_retries: 5 } });
+    await openTab('Working hours');
     expect(await field('Start')).toHaveValue('20:00');
   });
 

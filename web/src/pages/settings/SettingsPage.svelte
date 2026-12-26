@@ -108,9 +108,15 @@
     const same = samePicks(pickedDays(next), pickedDays(before)) && JSON.stringify(otherEntries(next)) === JSON.stringify(otherEntries(before));
     setValue(key, same ? clone(before) : daysValue(pickedDays(next), otherEntries(next)));
   }
-  // The settings of Simple. While schedule.windows has rows, the rows are the working hours and these are not shown.
+  // The settings of Simple. While schedule.windows has rows, the rows are the working hours and these are not
+  // shown. What was changed in them and not saved waits in the form for Simple: it is not counted and not sent.
   const simpleKeys = ['schedule.days', 'schedule.start', 'schedule.stop_after'];
-  $: shownKeys = keysFor(draft, section).filter((key) => !(simpleKeys.includes(key) && windowsOf(draft.schedule).length));
+  const waits = (key: string, values: SettingsValues) => simpleKeys.includes(key) && windowsOf(values.schedule).length > 0;
+  const pendingOf = (keys: Set<string>, values: SettingsValues) => [...keys].filter((key) => !waits(key, values));
+  $: pending = pendingOf(changed, draft);
+  // The same for a function, which may run before the line above did.
+  const unsaved = () => pendingOf(changed, draft);
+  $: shownKeys = keysFor(draft, section).filter((key) => !waits(key, draft));
   function isList(key: string, value: unknown) { return Array.isArray(value) || key === 'budget.exit_codes'; }
   function shown(value: unknown, key: string) {
     if (isList(key, value)) {
@@ -193,7 +199,7 @@
     question = null;
     fieldError = null;
     const submitted = clone(draft);
-    const editable = () => [...changed].filter((key) => !data?.environment[key] && key !== 'recurring.scripts_enabled');
+    const editable = () => unsaved().filter((key) => !data?.environment[key] && key !== 'recurring.scripts_enabled');
     const keys = editable();
     try {
       const answer = await saveSettings(data, submitted, keys, () => withValues({}, draft, editable()));
@@ -208,7 +214,7 @@
       if (!pageActive()) return;
       // What was changed during the save, or could not be sent, stays in the form.
       take(answer.saved, [...new Set([...keys, ...changed])].filter((key) => !answer.sent.includes(key) || !same(valueIn(draft, key), valueIn(submitted, key))));
-      message = sent ? 'Settings saved.' : changed.size ? 'Nothing was saved yet: press Save again.' : latestShown;
+      message = sent ? 'Settings saved.' : unsaved().length ? 'Nothing was saved yet: press Save again.' : latestShown;
       if (sent) await loadStart();
     } catch (reason) {
       const problem = reason instanceof Error ? reason.message : String(reason);
@@ -248,7 +254,7 @@
   function settle(latest: SettingsResponse, kept: string[]) {
     question = null;
     take(latest, kept);
-    if (changed.size) void save();
+    if (unsaved().length) void save();
     else message = latestShown;
   }
 
@@ -266,7 +272,7 @@
     message = `${preset.name} is filled in. Save before testing it.`;
   }
   async function testConnection(kind: 'harness' | 'vllm') {
-    if (changed.size) { testMessage = 'Save your changes first. The test uses saved settings.'; return; }
+    if (unsaved().length) { testMessage = 'Save your changes first. The test uses saved settings.'; return; }
     testMessage = 'Testing…';
     try {
       const result = await requestJSON<{ harness?: string; model?: string; result?: string; latency_ms?: number }>(`test/${kind}`, { method: 'POST', body: {} });
@@ -304,9 +310,9 @@
     if (typeof window.matchMedia !== 'function' || !window.matchMedia('(max-width: 619px)').matches) return;
     document.getElementById(`settings-${id}`)?.scrollIntoView({ block: 'start' });
   }
-  function beforeUnload(event: BeforeUnloadEvent) { if (changed.size) event.preventDefault(); }
+  function beforeUnload(event: BeforeUnloadEvent) { if (unsaved().length) event.preventDefault(); }
   function interceptNavigation(event: MouseEvent) {
-    if (!changed.size || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!unsaved().length || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href^="#"]');
     // Between Settings sections the page stays, and so do the changes.
     if (!anchor || parseHash(anchor.hash).id === 'settings') return;
@@ -335,7 +341,7 @@
   onMount(() => {
     window.addEventListener('beforeunload', beforeUnload);
     const unguard = guardLeave({
-      blocks: (hash) => changed.size > 0 && parseHash(hash).id !== 'settings',
+      blocks: (hash) => unsaved().length > 0 && parseHash(hash).id !== 'settings',
       ask: (go) => { pendingLeave = go; leaveOpen = true; }
     });
     const timer = window.setInterval(loadStart, 5_000);
@@ -352,7 +358,7 @@
   {:else if data}
     <div class="mb-6 max-w-[820px]"><SettingsAssistant info={assist} infoError={assistError} values={draft} environment={data.environment} {section} onapply={applyAssist} onopen={() => void loadAssist()} onprompt={() => { show('assistant'); window.scrollTo?.({ top: 0 }); }} /></div>
     <div class="grid gap-y-6 tab:grid-cols-[184px_minmax(0,1fr)] tab:gap-x-8 desk:grid-cols-[216px_minmax(0,1fr)] desk:gap-x-12">
-      <nav class="min-w-0 tab:sticky tab:top-[76px] tab:self-start" aria-label="Settings sections"><ul role="tablist" aria-label="Settings" class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li role="presentation" class="border-b border-line/60 tab:border-0"><button type="button" role="tab" id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={section === item.id} tabindex={section === item.id ? 0 : -1} aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => show(item.id)} on:keydown={(event) => sectionKey(event, item.id)}><span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">{item.title}</span><span class="block truncate text-[12px] text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => changed.has(key))}<i class="dot bg-accent" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
+      <nav class="min-w-0 tab:sticky tab:top-[76px] tab:self-start" aria-label="Settings sections"><ul role="tablist" aria-label="Settings" class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li role="presentation" class="border-b border-line/60 tab:border-0"><button type="button" role="tab" id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={section === item.id} tabindex={section === item.id ? 0 : -1} aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => show(item.id)} on:keydown={(event) => sectionKey(event, item.id)}><span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">{item.title}</span><span class="block truncate text-[12px] text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => pending.includes(key))}<i class="dot bg-accent" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
       <div class="min-w-0">
         <div role="tabpanel" id={`panel-${section}`} class={section === 'models' && modelsView === 'canvas' ? '' : section === 'sources' || section === 'models' ? 'max-w-[760px]' : 'max-w-[600px]'} aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="scroll-mt-20 text-[18px] font-semibold tracking-tight">{current.title}</h2><p class="mt-1 text-[13px] text-muted">{current.description}</p>
           {#if section === 'sources'}<SourcesSettings onready={() => sectionReady('sources')} onschedule={() => show('schedule')} />
@@ -385,9 +391,9 @@
         {#if message}<p class="mt-4 text-muted" role="status">{message}</p>{/if}
       </div>
     </div>
-    {#if changed.size}<div use:actionBar class="float fixed inset-x-4 max-tab:[&_button]:min-h-11 bottom-[calc(72px+env(safe-area-inset-bottom))] z-20 flex items-center gap-2 px-2 py-2 pl-4 tab:bottom-6 tab:left-[304px] tab:right-6 tab:max-w-[600px] desk:left-[520px]" role="region" aria-label="Unsaved changes"><p class="min-w-0 flex-1 truncate"><span class="inline-flex items-center gap-2 font-medium"><i class="dot bg-accent"></i>{changed.size} {changed.size === 1 ? 'change' : 'changes'}</span></p><button type="button" class="btn-quiet" on:click={discard}>Discard</button><button type="button" class="btn-primary" disabled={saving} on:click={save}>Save</button></div>{/if}
+    {#if pending.length}<div use:actionBar class="float fixed inset-x-4 max-tab:[&_button]:min-h-11 bottom-[calc(72px+env(safe-area-inset-bottom))] z-20 flex items-center gap-2 px-2 py-2 pl-4 tab:bottom-6 tab:left-[304px] tab:right-6 tab:max-w-[600px] desk:left-[520px]" role="region" aria-label="Unsaved changes"><p class="min-w-0 flex-1 truncate"><span class="inline-flex items-center gap-2 font-medium"><i class="dot bg-accent"></i>{pending.length} {pending.length === 1 ? 'change' : 'changes'}</span></p><button type="button" class="btn-quiet" on:click={discard}>Discard</button><button type="button" class="btn-primary" disabled={saving} on:click={save}>Save</button></div>{/if}
     {#if leaveOpen}<div class="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-settings-title"><h2 id="leave-settings-title" class="font-semibold">Discard unsaved settings?</h2><p class="mt-2 text-muted">Changes across the settings sections have not been saved.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={() => leaveOpen = false}>Keep editing</button><button type="button" class="btn-primary" on:click={leave}>Discard and leave</button></div></div></div>{/if}
     {#if question && 'waiting' in question}<NoWeekdayLeft queue={question.waiting.queue} {start} keep={windowsOf(saved.schedule).length ? 'Keep the saved hours' : undefined} onclose={() => question = null} onkeep={keepSchedule} onsave={save} />
-    {:else if question}{@const { latest, changes } = question.conflict}<SettingsConflict {changes} onclose={() => question = null} onlatest={() => settle(latest, [...changed].filter((key) => !changes.some((change) => change.key === key)))} onmine={() => settle(latest, [...changed])} />{/if}
+    {:else if question}{@const { latest, mine, changes } = question.conflict}{@const asked = changes.flatMap((change) => change.keys)}<SettingsConflict {changes} latest={latest.values} {mine} onclose={() => question = null} onlatest={() => settle(latest, [...changed].filter((key) => !asked.includes(key)))} onmine={() => settle(latest, [...new Set([...changed, ...asked])])} />{/if}
   {/if}
 </section>

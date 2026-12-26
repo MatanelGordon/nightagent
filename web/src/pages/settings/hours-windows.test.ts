@@ -3,13 +3,15 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { rowText, rowsText } from '../../lib/runs/hours';
 import {
-  dayBars, formatWindow, maxRows, nextRow, parseWindow, rowFromSimple, rowProblem, simpleFromRow, stretchesText, windowsOf, type Row
+  dayBars, formatWindow, maxRows, nextRow, parseWindow, rowFromSimple, rowProblem, rowsInForce, simpleFromRow, stretchesText, windowsOf, type Row
 } from './hours-windows';
 import { weekdays } from './schedule-window';
 
 type Written = { text: string; row?: string; days?: string[]; start?: string; stop?: string; words?: string; error?: string };
+type SimpleSaid = { days: string[]; start: string; stop_after: string; row: string; words: string };
 // The Go tests read the same file.
-const written: Written[] = JSON.parse(readFileSync(resolve(process.cwd(), '../testdata/schedule-windows.json'), 'utf8')).rows;
+const shared: { rows: Written[]; simple: SimpleSaid[] } = JSON.parse(readFileSync(resolve(process.cwd(), '../testdata/schedule-windows.json'), 'utf8'));
+const written = shared.rows;
 const readable = written.filter((item) => item.row !== undefined);
 
 const rows = (...texts: string[]): Row[] => texts.map(parseWindow);
@@ -65,6 +67,19 @@ describe('Simple and a row', () => {
     expect(formatWindow(rowFromSimple(simple))).toBe('Sun-Thu 17:00-07:30');
     expect(formatWindow(rowFromSimple({ ...simple, days: ['Saturday', 'Friday'], start: '9:00', stop_after: '' }))).toBe('Fri-Sat 09:00-09:00');
     expect(rowFromSimple({ days: [], start: '', stop_after: '' })).toEqual({ days: [], start: '', stop: '' });
+  });
+
+  it.each(shared.simple)('says Simple as the row “$row”, as the status does', ({ row, words, ...said }) => {
+    expect(rowsInForce({ ...said, windows: [] })).toEqual([row]);
+    expect(rowsText(rowsInForce(said))).toBe(words);
+  });
+
+  it('has the rows in force: the rows while there are any, else Simple as its row, and none without a weekday', () => {
+    expect(shared.simple.length).toBeGreaterThan(2);
+    expect(rowsInForce({ ...simple, windows: ['Fri-Sat 00:00-23:00'] })).toEqual(['Fri-Sat 00:00-23:00']);
+    expect(rowsInForce(simple)).toEqual(['Sun-Thu 17:00-07:30']);
+    expect(rowsInForce({ ...simple, days: [] })).toEqual([]);
+    expect(rowsInForce(undefined)).toEqual([]);
   });
 
   it('changes no key of Simple when it says the row already, also with an empty stop', () => {

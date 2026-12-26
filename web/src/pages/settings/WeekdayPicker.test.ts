@@ -22,6 +22,11 @@ describe('WeekdayPicker', () => {
     expect(chips.map((chip) => chip.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false', 'false', 'false', 'false']);
   });
 
+  it('gives a finger 44 px on a phone for the quick choices, in Simple and in every row of Advanced', () => {
+    mount([]);
+    for (const name of ['Every day', 'Sun-Thu', 'Weekdays', 'Weekend']) expect(screen.getByRole('button', { name })).toHaveClass('max-tab:min-h-11');
+  });
+
   it('keeps the chips small with a mouse and larger under a finger, and does not stretch them', () => {
     mount([]);
     expect(document.querySelector('.days')).not.toBeNull();

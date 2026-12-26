@@ -41,7 +41,7 @@
   </div>
   <div class="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Quick choices">
     {#each dayPresets as preset}
-      <button type="button" class="chip h-8 aria-disabled:cursor-not-allowed aria-disabled:opacity-60" aria-pressed={samePicks(picked, preset.days) && !others.length} aria-disabled={disabled} on:click={() => emit(preset.days, false)}>{preset.label}</button>
+      <button type="button" class="chip h-8 max-tab:min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-60" aria-pressed={samePicks(picked, preset.days) && !others.length} aria-disabled={disabled} on:click={() => emit(preset.days, false)}>{preset.label}</button>
     {/each}
   </div>
   {#if summary}<p class="mt-2 text-[13px] text-fg" data-summary aria-live="polite">{daysSummary(picked)}</p>{/if}

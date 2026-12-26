@@ -33,8 +33,10 @@ function daysOf(text: string): Weekday[] {
   return pickedDays(picked);
 }
 
+/** White space of any kind reads as one space, as in Go (hours_rows.go): what unicode.IsSpace says and the
+    byte order mark. \s is that without U+0085. */
 export function parseWindow(text: string): Row {
-  const match = /^(.*?)\s*([0-9:]*)\s*-\s*([0-9:]*)$/.exec(text.trim().replaceAll('–', '-'));
+  const match = /^(.*?)\s*([0-9:]*)\s*-\s*([0-9:]*)$/.exec(text.replace(/[\s\u0085]+/g, ' ').trim().replaceAll('–', '-'));
   return match ? { days: daysOf(match[1]), start: clock(match[2]), stop: clock(match[3]) } : { days: [], start: '', stop: '' };
 }
 
@@ -49,6 +51,13 @@ export function formatWindow(row: Row): string {
 export function rowFromSimple(schedule: Record<string, unknown>): Row {
   const start = clock(schedule.start);
   return { days: pickedDays(schedule.days), start, stop: clock(schedule.stop_after) || start };
+}
+
+/** The rows in force, as hours.windows of the status says them: the rows, or else the one row that Simple
+    says; none without a weekday. */
+export function rowsInForce(schedule: Record<string, unknown> | undefined): string[] {
+  const windows = windowsOf(schedule), simple = rowFromSimple(schedule ?? {});
+  return windows.length || !simple.days.length ? windows : [formatWindow(simple)];
 }
 
 /** The keys of Simple that must change so that it says row; none when it says it already. */
