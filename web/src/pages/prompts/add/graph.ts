@@ -31,7 +31,7 @@ export function graphLanes(state: QueueState, ownChain: boolean): ChainLane[] {
 export function graphNodes(state: QueueState, selected: Set<string>, ownChain: boolean, newName: string, next: NextRun): ChainNode[] {
   const running = steps(state).map((step): ChainNode => ({
     id: stepKey(step), lane: stepLane(step), order: 0, label: step.step, state: stepState(step.status),
-    standing: stands(step, next), summary: `run ${step.run}`,
+    standing: stands(step, next),
     selectable: true, selected: selected.has(stepKey(step)), pickLabel: `Run after ${step.step}`
   }));
   // The prompts of the chain stand right of the steps that already run.

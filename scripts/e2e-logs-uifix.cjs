@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const {writeFile} = require('node:fs/promises');
 const path = require('node:path');
-const {expectCount} = require('./e2e-locator.cjs');
+const {expectCount, until} = require('./e2e-locator.cjs');
 const {settled, loads} = require('./logs-list-flows-common.cjs');
 
 const STEP = '1a-filter.md';
@@ -22,13 +22,15 @@ async function run(t) {
   const started = await startedResponse.json();
   await page.goto(t.url + '#prompts');
   await page.getByRole('heading', {name: 'Prompts', exact: true}).waitFor();
-  await page.waitForFunction(
-    async ({baseURL, runID}) => {
-      const status = await (await fetch(baseURL + 'api/status')).json();
-      const found = status.runs?.find((item) => item.id === runID);
-      return found?.finished && !found.finished.startsWith('0001-');
-    },
-    {baseURL: t.url, runID: started.id},
+  await until('the run ' + started.id + ' to finish', () =>
+    page.evaluate(
+      async ({baseURL, runID}) => {
+        const status = await (await fetch(baseURL + 'api/status')).json();
+        const found = status.runs?.find((item) => item.id === runID);
+        return found?.finished && !found.finished.startsWith('0001-');
+      },
+      {baseURL: t.url, runID: started.id},
+    ),
   );
 
   const uiSent = page.waitForResponse(

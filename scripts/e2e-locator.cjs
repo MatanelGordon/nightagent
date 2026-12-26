@@ -1,6 +1,9 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const {DEFAULT_TIMEOUT_MS, timeoutMessage} = require('./e2e-shell-support.cjs');
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function expectCount(locator, expected) {
   const name = locator.toString();
@@ -21,4 +24,18 @@ async function expectCount(locator, expected) {
   );
 }
 
-module.exports = {expectCount};
+// until asks again and again until the answer is true, and returns that answer. Use it for an answer
+// that takes time, such as a request: page.waitForFunction takes a promise itself for a true answer and
+// does not wait. label says what is waited for; ask may be async, for example () => page.evaluate(…).
+async function until(label, ask, timeoutMs = DEFAULT_TIMEOUT_MS) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const answer = await ask();
+    if (answer) return answer;
+    if (Date.now() >= deadline)
+      assert.fail(timeoutMessage(label, timeoutMs, 'The last answer: ' + JSON.stringify(answer)));
+    await sleep(100);
+  }
+}
+
+module.exports = {expectCount, until};

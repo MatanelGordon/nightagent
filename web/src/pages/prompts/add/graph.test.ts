@@ -20,6 +20,8 @@ describe('what a new prompt can wait for, as a graph', () => {
     expect(graphLanes(state, false).map(({ label, summary }) => [label, summary])).toEqual([
       ['Chain a', 'run 2026-12-26_0000'], ['Chain b', 'run 2026-12-26_0016'], ['Chain c', '1 step']
     ]);
+    // The run is named once, on the lane: a step that can be picked has room for its name and one line.
+    expect(graphNodes(state, new Set(), false, '', open).slice(0, 2).map((node) => node.summary)).toEqual([undefined, undefined]);
   });
 
   it('says where a prompt of the chain stands instead of repeating that it can be picked', () => {
