@@ -5,7 +5,7 @@
 // Optional: VLLM_TOKEN, VLLM_CONTEXT (report.context_window, default 32768), NIGHTAGENT_CHECK_PORT,
 // NIGHTAGENT_PLAYWRIGHT (the folder of playwright-core), and LOGS_CHAT_ROUTED=1, which serves the range
 // from testdata/logs/range.jsonl instead of the service's reader.
-// It copies testdata/logs/night to a temporary share, starts build/nightagent on it, opens the Logs page
+// It copies testdata/logs/night to a temporary share, starts build/nightagent on it, opens the Activity page
 // in Chromium over the night, asks each question in a new chat and prints the answer, the calls and the
 // tokens, and whether the planted fact was found. A person decides the rest: at least eight right, none
 // invented, a median of at most 30,000 tokens. It ends with 1 when the facts or the tokens fall short.
@@ -66,7 +66,7 @@ async function service(dir, port) {
   }
 }
 
-// The Logs page over the night, with the chat in front.
+// The Activity page over the night, with the chat in front.
 async function nightPage(browser, port) {
   const page = await (await browser.newContext({viewport: {width: 1440, height: 1000}})).newPage();
   page.on('pageerror', error => console.error('page error: ' + error));

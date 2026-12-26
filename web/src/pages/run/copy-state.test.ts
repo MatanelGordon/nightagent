@@ -125,7 +125,7 @@ describe('copies on the Run page', () => {
     render(RunPage, { props: { fetcher, poll: false } });
     await user.click(await screen.findByRole('button', { name: 'Copy the answer of 2a-lab.md now' }));
     const notice = await screen.findByRole('alert');
-    expect(notice).toHaveTextContent('The answer could not be copied. Try again or check the Logs page.');
+    expect(notice).toHaveTextContent('The answer could not be copied. Try again or check the Activity page.');
     expect(notice).toHaveTextContent('Lab is switched off. Switch it on first.');
     await waitFor(() => expect(screen.getAllByText('Waits · Lab is off')[0]).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: /Copy the answer/ })).toBeNull();
@@ -154,7 +154,7 @@ describe('copies on the Run page', () => {
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.getAllByText(/^Copy failed/)).toHaveLength(1);
     await user.click(button);
-    expect(await screen.findByRole('alert')).toHaveTextContent('The answer could not be copied. Try again or check the Logs page.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The answer could not be copied. Try again or check the Activity page.');
     expect(asked('/api/runs/r1/2a-lab.md/copy')).toHaveLength(1);
     expect(window.location.hash).toBe('#run/r1');
     wide = true;
@@ -187,7 +187,7 @@ describe('copies on the Run page', () => {
     await waitFor(() => expect(within(screen.getByRole('table')).getByRole('columnheader', { name: 'Source' })).toBeInTheDocument());
     expect(screen.getByRole('button', name)).toBeDisabled();
     release();
-    expect(await screen.findByRole('alert')).toHaveTextContent('The answer could not be copied. Try again or check the Logs page.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The answer could not be copied. Try again or check the Activity page.');
     await waitFor(() => expect(screen.getByRole('button', name)).toBeEnabled());
   });
 

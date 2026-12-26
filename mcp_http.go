@@ -325,7 +325,7 @@ func (c *mcpCall) finish(result map[string]any, err error) {
 		issue := new(mcpError)
 		if !errors.As(err, &issue) {
 			events.emit(requestFailed, where{}, "An MCP request failed: "+err.Error(), fields{"method": c.req.Method, "path": "/mcp", "status": http.StatusInternalServerError, "err": err})
-			issue = mcpFail(http.StatusInternalServerError, mcpInternal, "NightAgent could not do this. Its Logs page has the details.")
+			issue = mcpFail(http.StatusInternalServerError, mcpInternal, "NightAgent could not do this. Its Activity page has the details.")
 		}
 		status, message = issue.Status, c.req.refusal(issue)
 	}

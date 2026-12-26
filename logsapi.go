@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// The Logs page's part of the API, below api/logs (specification, section 11).
+// The Activity page's part of the API, below api/logs (specification, section 11).
 // It reads and checks every parameter, holds the limit of four long requests,
 // and hands the rest to the reader (logsread.go, logsdownload.go) and the chat
 // (logschat.go). It is routed before api(), which holds the engine lock for a

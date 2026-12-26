@@ -204,7 +204,7 @@
         start = statusResult.value.start;
         runs = statusResult.value.runs ?? [];
         resolve('load:prompts-status');
-      } else notify({ tone: 'error', text: 'Prompt timing could not be updated. Try again or check the Logs page.', key: 'load:prompts-status' });
+      } else notify({ tone: 'error', text: 'Prompt timing could not be updated. Try again or check the Activity page.', key: 'load:prompts-status' });
       loading = false;
       return {
         queue: queueResult.status === 'fulfilled' ? queueResult.value : undefined,
@@ -333,7 +333,7 @@
     <!-- On a phone the two stand on one line under the tabs, each as high as a finger needs. -->
     {#if tab !== 'add'}
       <div class="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 max-tab:w-full max-tab:[&>button]:min-h-11 max-tab:[&>button]:flex-1 max-tab:[&>button]:justify-center max-tab:[&>p]:basis-full" data-page-actions>
-        {#if offersRunNow}<RunNow state={start} variant="outline" onstarted={showRun} />{/if}
+        {#if offersRunNow}<RunNow state={start} variant="secondary" onstarted={showRun} />{/if}
         <button type="button" class="btn-primary" on:click={() => openAdd()}>Add a prompt</button>
       </div>
     {/if}

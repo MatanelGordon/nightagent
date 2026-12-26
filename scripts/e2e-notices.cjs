@@ -240,9 +240,9 @@ async function main() {
       });
     });
     await firstFailedPoll;
-    const pollNotice = page
-      .getByRole('alert')
-      .filter({hasText: 'Prompt timing could not be updated. Try again or check the Logs page.'});
+    const pollNotice = page.getByRole('alert').filter({
+      hasText: 'Prompt timing could not be updated. Try again or check the Activity page.',
+    });
     await pollNotice.waitFor();
     assert.deepEqual(await prompts.boundingBox(), before, 'the first failed poll moved Prompts');
     const secondFailedPoll = page.waitForResponse(
@@ -278,7 +278,7 @@ async function main() {
     await retries.click();
     const actionNotice = page
       .getByRole('alert')
-      .filter({hasText: 'The step could not be retried. Try again or check the Logs page.'});
+      .filter({hasText: 'The step could not be retried. Try again or check the Activity page.'});
     await actionNotice.waitFor();
     await actionNotice
       .getByText('The retry was refused for this browser check.', {exact: true})

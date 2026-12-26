@@ -85,7 +85,7 @@ async function api(t, address, options = {}) {
 
 // One finished run with one step, for Last run, Open step and the step page.
 async function finishedRun(t) {
-  await writeFile(path.join(t.share, 'inbox', STEP), 'Check the list of the Logs page.');
+  await writeFile(path.join(t.share, 'inbox', STEP), 'Check the list of the Activity page.');
   const run = await api(t, 'runs', {method: 'POST', body: '{}'});
   const deadline = Date.now() + TIMEOUT_MS;
   while (Date.now() < deadline) {

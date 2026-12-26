@@ -6,7 +6,7 @@ const css = readFileSync('src/app.css', 'utf8');
 function sources(folder: string): string[] {
   return readdirSync(folder, { withFileTypes: true }).flatMap(entry => {
     const path = join(folder, entry.name);
-    return entry.isDirectory() ? sources(path) : path.endsWith('.svelte') ? [path] : [];
+    return entry.isDirectory() ? sources(path) : /\.(svelte|ts)$/.test(path) && !path.endsWith('.test.ts') ? [path] : [];
   });
 }
 describe('design foundations', () => {
@@ -52,6 +52,35 @@ describe('design foundations', () => {
       expect(css.slice(css.indexOf(`${selector} {`)).split('}')[0]).toContain('h-control');
     }
     expect(css).toContain('min-height: 44px');
+  });
+
+  it('gives small print inside generated HTML a size of the scale', () => {
+    for (const path of sources('src')) expect(readFileSync(path, 'utf8'), path).not.toMatch(/<small(?![^>]*\btext-xs\b)[^>]*>/);
+  });
+
+  it('keeps the accent colour for the one main action and what is chosen, not for marks and notes', () => {
+    const marks: Array<[string, RegExp]> = [
+      ['src/pages/prompts/waiting/WaitingTab.svelte', /dirty \? 'bg-accent'/],
+      ['src/pages/settings/SettingsPage.svelte', /<i class="dot bg-accent"/],
+      ['src/pages/settings/SettingsAssistant.svelte', /text-accent" data-to/],
+      ['src/logs/page/Details.svelte', /border-accent/],
+      ['src/pages/settings/ConnectSettings.svelte', /border-accent\/40 bg-accent\/10/],
+      ['src/lib/logview/LiveLogViewer.svelte', /bg-accent\/10/]
+    ];
+    for (const [path, mark] of marks) expect(readFileSync(path, 'utf8'), path).not.toMatch(mark);
+  });
+
+  it('draws every switch with the one Switch', () => {
+    for (const path of sources('src').filter(path => path.endsWith('.svelte') && !path.endsWith('ui/Switch.svelte'))) {
+      expect(readFileSync(path, 'utf8'), path).not.toMatch(/<button[^>]*role="switch"/);
+    }
+  });
+
+  it('leaves Escape in a question to the Dialog', () => {
+    for (const path of sources('src/pages').filter(path => path.endsWith('.svelte'))) {
+      const content = readFileSync(path, 'utf8');
+      if (content.includes('<Dialog')) expect(content.match(/<svelte:window[^\n]*/)?.[0] ?? '', path).not.toContain("'Escape'");
+    }
   });
 
   it('sets the page gutter once on the shell', () => {

@@ -38,8 +38,7 @@
   }
 </script>
 
-<Dialog title={`Remove ${model.name}?`} {onclose} {busy} danger cancel="Keep the model" confirm={busy ? 'Removing…' : 'Remove model'} onconfirm={remove}>
+<Dialog title={`Remove ${model.name}?`} {onclose} {busy} {error} danger cancel="Keep the model" confirm={busy ? 'Removing…' : 'Remove model'} onconfirm={remove}>
   <p class="mt-2 text-muted">NightAgent forgets this connection and its saved secret. Nothing is deleted from the model server.</p>
   {#if model.uses.length}<p class="mt-3 text-warn">{lostUses(model.uses)} until another model has {model.uses.length > 1 ? 'these uses' : 'this use'}.</p>{/if}
-  {#if error}<p class="mt-3 rounded-panel border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{error}</p>{/if}
 </Dialog>

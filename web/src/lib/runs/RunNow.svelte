@@ -7,7 +7,7 @@
 
   export let state: StartState | undefined = undefined;
   export let fetcher: Fetcher | undefined = undefined;
-  export let variant: 'primary' | 'outline' = 'primary';
+  export let variant: 'primary' | 'secondary' = 'primary';
   // name is the accessible name where the two words on the button say too little.
   export let name = '';
   export let onstarted: (run: Run) => void | Promise<void> = () => undefined;

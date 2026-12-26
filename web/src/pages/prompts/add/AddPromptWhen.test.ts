@@ -408,7 +408,7 @@ describe('A device file kept as a draft', () => {
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), markdown('plan.md'));
     await confirmTiming(user, 'Save as draft');
     await waitFor(() => expect(get(notices)).toMatchObject([{
-      tone: 'error', text: 'The draft could not be saved. Try again or check the Logs page.'
+      tone: 'error', text: 'The draft could not be saved. Try again or check the Activity page.'
     }]));
   });
 });

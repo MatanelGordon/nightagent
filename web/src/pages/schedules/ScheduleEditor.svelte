@@ -296,7 +296,7 @@
   });
 </script>
 
-<svelte:window on:click|capture={interceptNavigation} on:keydown={(event) => { if (event.key === 'Escape') { leaveOpen = false; removeScriptOpen = false; } }} />
+<svelte:window on:click|capture={interceptNavigation} />
 
 <section class="min-w-0" aria-label={mode === 'new' ? 'New schedule' : 'Edit schedule'}>
   <form class="flex w-full max-w-[800px] flex-col" on:submit|preventDefault={submit}>

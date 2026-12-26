@@ -4,17 +4,21 @@
   export let label: string;
   export let columns: string[] = [];
   export let rows: Array<Array<string | number>> = [];
-  export let selected: number[] = [];
-  export let onselect: ((selected: number[]) => void) | undefined = undefined;
+  // keys: what each row is, such as a run's ID, in the order of rows. The selection holds keys, so it stays on
+  // the same rows when the list changes. Without keys a row is its place.
+  export let keys: Array<string | number> = [];
+  export let selected: Array<string | number> = [];
+  export let onselect: ((selected: Array<string | number>) => void) | undefined = undefined;
   export let onrowclick: ((index: number) => void) | undefined = undefined;
   export let loading = false;
   export let error = '';
 
-  $: all = rows.length > 0 && rows.every((_, index) => selected.includes(index));
-  $: partial = !all && rows.some((_, index) => selected.includes(index));
+  $: keyOf = (index: number) => keys[index] ?? index;
+  $: all = rows.length > 0 && rows.every((_, index) => selected.includes(keyOf(index)));
+  $: partial = !all && rows.some((_, index) => selected.includes(keyOf(index)));
 
-  function toggle(index: number) {
-    onselect?.(selected.includes(index) ? selected.filter(value => value !== index) : [...selected, index]);
+  function toggle(key: string | number) {
+    onselect?.(selected.includes(key) ? selected.filter(value => value !== key) : [...selected, key]);
   }
 
   function clickRow(event: MouseEvent, index: number) {
@@ -36,16 +40,16 @@
       <thead role="rowgroup">
         <!-- svelte-ignore a11y_no_redundant_roles -->
         <tr role="row">
-        {#if onselect}<!-- svelte-ignore a11y_no_redundant_roles --><th scope="col" role="columnheader"><label class="inline-flex min-h-7 min-w-7 items-center justify-center max-[800px]:min-h-11 max-[800px]:min-w-11"><input type="checkbox" aria-label="Select all" checked={all} indeterminate={partial} on:change={() => onselect?.(all ? [] : rows.map((_, index) => index))}></label></th>{/if}
+        {#if onselect}<!-- svelte-ignore a11y_no_redundant_roles --><th scope="col" role="columnheader"><label class="inline-flex min-h-7 min-w-7 items-center justify-center max-[800px]:min-h-11 max-[800px]:min-w-11"><input type="checkbox" aria-label="Select all" checked={all} indeterminate={partial} on:change={() => onselect?.(all ? [] : rows.map((_, index) => keyOf(index)))}></label></th>{/if}
         {#each columns as column}<!-- svelte-ignore a11y_no_redundant_roles --><th scope="col" role="columnheader">{column}</th>{/each}
         </tr>
       </thead>
       <!-- svelte-ignore a11y_no_redundant_roles -->
       <tbody role="rowgroup">
-        {#each rows as row, index}
+        {#each rows as row, index (keyOf(index))}
           <!-- svelte-ignore a11y_no_redundant_roles a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions (The first cell has the keyboard action.) -->
-          <tr role="row" aria-selected={onselect ? selected.includes(index) : undefined} class:cursor-pointer={onrowclick} on:click={(event) => clickRow(event, index)}>
-            {#if onselect}<!-- svelte-ignore a11y_no_redundant_roles --><td role="cell"><label class="inline-flex min-h-7 min-w-7 items-center justify-center max-[800px]:min-h-11 max-[800px]:min-w-11"><input type="checkbox" aria-label={`Select ${row[0]}`} checked={selected.includes(index)} on:change={() => toggle(index)}></label></td>{/if}
+          <tr role="row" aria-selected={onselect ? selected.includes(keyOf(index)) : undefined} class:cursor-pointer={onrowclick} on:click={(event) => clickRow(event, index)}>
+            {#if onselect}<!-- svelte-ignore a11y_no_redundant_roles --><td role="cell"><label class="inline-flex min-h-7 min-w-7 items-center justify-center max-[800px]:min-h-11 max-[800px]:min-w-11"><input type="checkbox" aria-label={`Select ${row[0]}`} checked={selected.includes(keyOf(index))} on:change={() => toggle(keyOf(index))}></label></td>{/if}
             {#each row as cell, column}
               <!-- svelte-ignore a11y_no_redundant_roles -->
               <td role="cell" data-column={columns[column]}>

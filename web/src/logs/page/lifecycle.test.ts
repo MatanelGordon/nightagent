@@ -23,7 +23,7 @@ function metadata(input: RequestInfo | URL): Response {
   );
 }
 
-describe('Logs page lifecycle', () => {
+describe('Activity page lifecycle', () => {
   it('uses a notice for an info failure after returning to retained rows', async () => {
     const db = database([row(1)]);
     const page = hooks(db);
@@ -46,7 +46,7 @@ describe('Logs page lifecycle', () => {
     render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
 
     await waitFor(() => expect(get(notices).map(item => item.text)).toContain(
-      'Log information could not be updated. Try again or check the Logs page.'
+      'Log information could not be updated. Try again or check the Activity page.'
     ));
     expect(screen.queryByText('private metadata failure')).not.toBeInTheDocument();
     expect(screen.getByRole('grid', { name: 'Log rows' })).toBeInTheDocument();

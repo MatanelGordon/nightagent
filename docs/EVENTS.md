@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-106 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+106 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -884,7 +884,7 @@ What to do: Run the command as the service account on the VM.
 | `duration_ms` | How long the test took. |
 | `err` | The full error text, at most 2,000 characters. |
 
-## The chat of the Logs page
+## The chat of the Activity page
 
 ### `chat.answered`
 
@@ -1193,7 +1193,7 @@ What to do: Check the free space and permissions of the log folder.
 
 ### `log.write_failed`
 
-**error**. The log cannot be written. Only in the journal and on the Logs page.
+**error**. The log cannot be written. Only in the journal and on the Activity page.
 
 What to do: Check the free space and permissions of the log folder.
 
@@ -1315,7 +1315,7 @@ What to do: Follow the notice. Check nearby records when it does not explain the
 
 ## Rows of a step's session
 
-The Logs page makes these rows from the lines of a step's session. They are never written to the log files, so they have no `err` and no hint.
+The Activity page makes these rows from the lines of a step's session. They are never written to the log files, so they have no `err` and no hint.
 
 ### `session.attempt`
 

@@ -7,7 +7,7 @@
 // link to it, F2 from the step page and the run page, the downloads of F9; then,
 // with a page of each width open at once, F10 (debug adds model.called without a
 // restart), F8 (Follow within 3 seconds and after a restart, A21) and F11 (a file
-// in place of the log folder, A6). It writes the pictures of the Logs page for the
+// in place of the log folder, A6). It writes the pictures of the Activity page for the
 // documentation. See scripts/e2e-logs.cjs for t.
 
 const assert = require('node:assert/strict');
@@ -87,7 +87,7 @@ const health = async t => (await api(t, 'logs')).log;
 
 // ---- The page -------------------------------------------------------------------------
 
-// The Logs page with the last 24 hours loaded. ranges lists what it asked the server.
+// The Activity page with the last 24 hours loaded. ranges lists what it asked the server.
 async function logsPage(t, width) {
   const page = await t.page({width});
   page.ranges = [];

@@ -257,7 +257,7 @@ func TestLogTail(t *testing.T) {
 	}
 }
 
-// api/logs belongs to the Logs page and is routed before api(), which holds the
+// api/logs belongs to the Activity page and is routed before api(), which holds the
 // engine lock for a whole request. logsapi_test.go tests what it answers.
 func TestLogsAPIRoute(t *testing.T) {
 	for _, base := range []string{"", "/night"} {

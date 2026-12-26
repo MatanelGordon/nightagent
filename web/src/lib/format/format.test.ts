@@ -133,6 +133,21 @@ describe('shared formatting', () => {
     expect(relative('', now)).toBe('');
   });
 
+  it('says just now for a time under ten seconds away, also when the clock of the service is ahead', () => {
+    const now = Date.parse('2026-12-24T12:00:00Z');
+    expect([-9_999, 0, 2_000, 9_999].map((delta) => relative(now + delta, now))).toEqual(Array(4).fill('just now'));
+    expect(relative(now - 10_000, now)).toBe('10 seconds ago');
+    expect(relative(now + 10_000, now)).toBe('in 10 seconds');
+  });
+
+  it('prints at most four digits of a size', () => {
+    const mb = 1024 ** 2;
+    expect(bytes(999.94 * mb)).toBe('999.9 MB');
+    expect(bytes(1000 * mb)).toBe('1000 MB');
+    expect(bytes(1023.5 * mb)).toBe('1024 MB');
+    expect(bytes(1000 * 1024)).toBe('1000 KB');
+  });
+
   it('counts one thing in the singular and any other number in the plural', () => {
     expect([0, 1, 2].map((count) => plural(count, 'report'))).toEqual(['0 reports', '1 report', '2 reports']);
     expect([1, 2].map((count) => plural(count, 'retry', 'retries'))).toEqual(['1 retry', '2 retries']);

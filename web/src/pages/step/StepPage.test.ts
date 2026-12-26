@@ -1,5 +1,8 @@
 import { render, screen, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { notices } from '../../lib/notices';
 import type { HistoryStep } from '../run/presentation';
 import StepPage from './StepPage.svelte';
 import { moreActions } from './test-actions';
@@ -10,10 +13,11 @@ const step: HistoryStep = {
   started: '2026-12-21T22:39:04Z', finished: '2026-12-21T22:45:52Z', next: zero, events: [], options: {}
 };
 
-async function showStep(more: Partial<HistoryStep> = {}, address = '') {
+async function showStep(more: Partial<HistoryStep> = {}, address = '', refuse?: Response) {
   const run = { id: '2026-12-21_2239', started: step.started, finished: step.finished, stop: zero, cutoff: zero, paused: false, steps: [{ ...step, ...more }] };
   window.location.hash = `#step/${run.id}/${step.name}${address}`;
-  const fetcher = vi.fn(async () => Response.json({ runs: [run], next: '', timezone: 'UTC', healthy: true }));
+  const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => refuse && init?.method === 'POST' ? refuse.clone()
+    : Response.json({ runs: [run], next: '', timezone: 'UTC', healthy: true }));
   render(StepPage, { fetcher, poll: false, connect: () => (async function* () {})() });
   return within((await screen.findByRole('heading', { name: step.name })).closest('header')!);
 }
@@ -57,6 +61,19 @@ describe('StepPage', () => {
     expect(header.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     expect(header.getByRole('link', { name: 'Open in Logs' })).toHaveAttribute('href', '#logs/step/2026-12-21_2239/1a-work.md');
     expect(header.queryByRole('button', { name: 'More actions' })).toBeNull();
+  });
+
+  it('says inside the question why the chain was not rerun', async () => {
+    const user = userEvent.setup();
+    const header = await showStep({}, '/rerun', Response.json({ error: 'The run is at work.', code: 'busy' }, { status: 409 }));
+    await user.click(header.getByRole('button', { name: 'Rerun chain from here' }));
+    const question = screen.getByRole('alertdialog', { name: 'Rerun chain' });
+    await user.click(within(question).getByRole('button', { name: 'Rerun chain' }));
+
+    expect(await within(question).findByRole('alert')).toHaveTextContent('The step could not be rerun. Try again or check the Activity page. The run is at work.');
+    expect(get(notices)).toEqual([]);
+    await user.click(within(question).getByRole('button', { name: 'Go back' }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says that a step went on in the queue, and offers nothing that would run it a second time', async () => {

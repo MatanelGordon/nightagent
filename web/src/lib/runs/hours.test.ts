@@ -12,7 +12,7 @@ const noDays: NextRun = { read: true, at: '', timezone: 'UTC', nightly: { ok: fa
 const fault: NextRun = { ...noDays, nightly: { ok: false, code: 'fault' } };
 const unexplained: NextRun = { read: true, at: '', timezone: 'UTC' };
 const noWeekday = 'No weekday is chosen for the working hours.';
-const faultReason = 'NightAgent could not save its state. Restart it; the Logs page has the details.';
+const faultReason = 'NightAgent could not save its state. Restart it; the Activity page has the details.';
 // Saturday 26 December 2026, 00:20 in UTC.
 const now = Date.parse('2026-12-26T00:20:00Z');
 

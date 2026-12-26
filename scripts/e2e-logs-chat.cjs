@@ -1,6 +1,6 @@
 'use strict';
 
-// Ask, the chat of the Logs page (tests.md, section 5, row chat): F6 and F7
+// Ask, the chat of the Activity page (tests.md, section 5, row chat): F6 and F7
 // against the real service and build/fake-vllm, whose words in a question make
 // it go wrong in one way each. The range comes from a Playwright route: a night
 // made here, and testdata/logs/range.jsonl, the night of the fixtures. See
@@ -80,7 +80,7 @@ function rangeAnswer(night, url) {
 
 // ---- The page ---------------------------------------------------------------------
 
-// The Logs page with the night loaded and the chat in front, unless the keys
+// The Activity page with the night loaded and the chat in front, unless the keys
 // of the test are to bring it there.
 async function chatPage(t, width, night, {keys = false, systemOnly = false} = {}) {
   const page = await t.page({width});

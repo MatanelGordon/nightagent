@@ -51,6 +51,44 @@ describe('shared UI', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it('Dialog says why its answer failed above its buttons and stays open', async () => {
+    const view = render(Dialog, { title: 'Remove plan.md?', confirm: 'Remove', onclose: vi.fn(), onconfirm: vi.fn() });
+    const dialog = screen.getByRole('alertdialog', { name: 'Remove plan.md?' });
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    await view.rerender({ error: 'Nothing was removed: the queue changed meanwhile.' });
+    const alert = within(dialog).getByRole('alert');
+    expect(alert).toHaveTextContent('Nothing was removed: the queue changed meanwhile.');
+    expect(alert.compareDocumentPosition(within(dialog).getByRole('button', { name: 'Remove' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('Switch is one control: 44 px on a phone, and it passes on what a form needs', async () => {
+    const change = vi.fn();
+    render(Switch, { label: 'By name', checked: true, onchange: change, id: 'setting-by-name', 'data-key': 'folders.schedule_by_name', 'aria-invalid': 'true', class: '-ml-1.5' });
+    const control = screen.getByRole('switch', { name: 'By name' });
+    expect(control).toHaveClass('h-control', 'max-[800px]:h-11', '-ml-1.5');
+    expect(control).toHaveAttribute('id', 'setting-by-name');
+    expect(control).toHaveAttribute('data-key', 'folders.schedule_by_name');
+    expect(control).toHaveAttribute('aria-invalid', 'true');
+    await userEvent.setup().click(control);
+    expect(change).toHaveBeenCalledWith(false);
+  });
+
+  it('Table keeps the selection on the same rows when a row comes in on top', async () => {
+    const select = vi.fn();
+    const user = userEvent.setup();
+    const view = render(Table, { label: 'Runs', columns: ['Run'], rows: [['one'], ['two']], keys: ['a', 'b'], selected: ['b'], onselect: select });
+    const marks = () => screen.getAllByRole('row').slice(1).map(row => `${row.textContent?.trim()}:${row.getAttribute('aria-selected')}`);
+    expect(marks()).toEqual(['one:false', 'two:true']);
+    const second = screen.getAllByRole('row')[2];
+    await view.rerender({ rows: [['zero'], ['one'], ['two']], keys: ['z', 'a', 'b'] });
+    expect(marks()).toEqual(['zero:false', 'one:false', 'two:true']);
+    expect(screen.getAllByRole('row')[3]).toBe(second);
+    await user.click(screen.getByRole('checkbox', { name: 'Select one' }));
+    expect(select).toHaveBeenLastCalledWith(['b', 'a']);
+    await user.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    expect(select).toHaveBeenLastCalledWith(['z', 'a', 'b']);
+  });
+
   it('Status says where a step stands in place of the word of its state, in the same pill', () => {
     render(Status, { state: 'failed', label: 'After 2b tests.md', live: 'off', class: 'max-w-full' });
     const pill = screen.getByRole('status');
@@ -62,7 +100,7 @@ describe('shared UI', () => {
   });
 
   it('Table marks the selected rows', () => {
-    render(Table, { label: 'Runs', columns: ['Run'], rows: [['one'], ['two']], selected: [1], onselect: vi.fn() });
+    render(Table, { label: 'Runs', columns: ['Run'], rows: [['one'], ['two']], keys: ['a', 'b'], selected: ['b'], onselect: vi.fn() });
     expect(screen.getAllByRole('row').slice(1).map(row => row.getAttribute('aria-selected'))).toEqual(['false', 'true']);
   });
 
@@ -89,9 +127,9 @@ describe('shared UI', () => {
   it('Table selects all and opens a row', async () => {
     const select = vi.fn(), open = vi.fn();
     const user = userEvent.setup();
-    render(Table, { label: 'Runs', columns: ['Run'], rows: [['one'], ['two']], selected: [], onselect: select, onrowclick: open });
+    render(Table, { label: 'Runs', columns: ['Run'], rows: [['one'], ['two']], keys: ['a', 'b'], selected: [], onselect: select, onrowclick: open });
     await user.click(screen.getByRole('checkbox', { name: 'Select all' }));
-    expect(select).toHaveBeenCalledWith([0, 1]);
+    expect(select).toHaveBeenCalledWith(['a', 'b']);
     await user.click(screen.getByRole('button', { name: 'one' }));
     expect(open).toHaveBeenCalledWith(0);
   });

@@ -231,7 +231,7 @@ func (e *engine) activeRun() any {
 }
 
 func (e *engine) waitMessage(passed time.Duration) string {
-	text := fmt.Sprintf("Waiting for %s.", passed.Round(time.Second))
+	text := fmt.Sprintf("Waiting for %s.", humanDuration(passed.Round(time.Second)))
 	view, active := e.activeRun().(runLook)
 	if !active {
 		return text + " No run is active."

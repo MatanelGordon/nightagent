@@ -55,7 +55,7 @@
     const nextFeedback = `${queue !== null}:${error}`;
     if (nextFeedback !== feedbackState) {
       feedbackState = nextFeedback;
-      if (queue && error) notify({ tone: 'error', text: 'The queue could not be updated. Try again or check the Logs page.', key: 'load:queue' });
+      if (queue && error) notify({ tone: 'error', text: 'The queue could not be updated. Try again or check the Activity page.', key: 'load:queue' });
       else if (!error) resolve('load:queue');
     }
   }
@@ -253,7 +253,7 @@
       if (caught instanceof QueueClientError && caught.code === 'queue_changed') await refreshConflictRevision();
     } finally { saving = false; }
   }
-  const retryStep = (broken: StepRef) => onward(() => controlStep(broken.run, broken.step, 'retry'), `${stepTitle(broken.step)} could not be retried. Try again or check the Logs page.`);
+  const retryStep = (broken: StepRef) => onward(() => controlStep(broken.run, broken.step, 'retry'), `${stepTitle(broken.step)} could not be retried. Try again or check the Activity page.`);
   const runAnyway = (broken: StepRef) => onward((entry) => relinkQueueEntry(
     entry.id, (entry.after_steps ?? []).filter((link) => stepKey(link) !== stepKey(broken)), detailETag
   ), '');
@@ -310,7 +310,7 @@
 <Sheet open={detail !== null || detailLoading} title={detail ? `${detail.label} ${detail.name}` : 'Prompt'} onclose={close}>
   {#if detailLoading}<p role="status">Loading the prompt…</p>
   {:else if detail}
-    {#if detailError}<p class="mb-3 rounded-ctl border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{detailError}</p>{/if}
+    {#if detailError && !removeOpen}<p class="mb-3 rounded-ctl border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{detailError}</p>{/if}
     <dl class="kv mb-4">{#if !entryUnavailable && detail.when}<dt>When</dt><dd><span class:text-warn={detail.when.code === 'none' || detail.when.code === 'blocked'}>{standing(detail.when, next)}</span>{#if detail.when.code === 'none'}<span class="block">{noRunReason(next)}</span>{/if}</dd>{/if}<dt>From</dt><dd>{origin(detail, sources)}</dd>{#if sources.length || detail.detached}<dt>Answer</dt><dd>{answerPlace(storedSource(detail.source), sources, detail.detached)}</dd>{/if}<dt>Added</dt><dd>{instant(detail.added, { timeZone: $displayZone })}</dd><dt>Size</dt><dd>{bytes(detail.bytes)}</dd></dl>
     {#if !entryUnavailable && detail.when?.code === 'blocked' && detail.when.step}
       {@const broken = detail.when.step}
@@ -334,7 +334,7 @@
     {/if}
     <div class="mt-4 flex flex-wrap gap-2 max-tab:[&_.btn]:min-h-11 max-tab:[&_.btn-primary]:min-h-11 max-tab:[&_.btn-quiet]:min-h-11"><button type="button" class="btn-primary" disabled={saving || conflict !== null || entryUnavailable} on:click={save}>Save changes</button><a class="btn" href={detail.links.raw} download>Download original</a><button type="button" class="btn-quiet text-bad" disabled={saving || conflict !== null || entryUnavailable} on:click={() => removeOpen = true}>Remove from the queue</button></div>
     {#if removeOpen}
-      <Dialog title={`Remove ${detail.name}?`} cancel="Keep prompt" confirm="Remove prompt" danger busy={saving} onclose={() => removeOpen = false} onconfirm={remove}>
+      <Dialog title={`Remove ${detail.name}?`} cancel="Keep prompt" confirm="Remove prompt" danger busy={saving} error={detailError} onclose={() => { removeOpen = false; detailError = ''; }} onconfirm={remove}>
         <p class="mt-2 text-muted">Its next step will wait for what this one waited for. The waiting source file, if any, stays where it is.</p>
       </Dialog>
     {/if}

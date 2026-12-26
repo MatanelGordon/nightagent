@@ -66,7 +66,7 @@
     const nextFeedback = `${waiting !== null}:${error}`;
     if (nextFeedback !== feedbackState) {
       feedbackState = nextFeedback;
-      if (waiting && error && !sources.length) notify({ tone: 'error', text: 'Waiting files could not be updated. Try again or check the Logs page.', key: 'load:waiting' });
+      if (waiting && error && !sources.length) notify({ tone: 'error', text: 'Waiting files could not be updated. Try again or check the Activity page.', key: 'load:waiting' });
       else if (!error) resolve('load:waiting');
     }
   }
@@ -267,7 +267,7 @@
   });
 
   // A deletion that was asked for cannot be called off.
-  function closeDelete() { if (!saving) deleteOpen = false; }
+  function closeDelete() { if (!saving) { deleteOpen = false; editorError = ''; } }
   function discard() { splitContent(originalContent); message = 'Draft discarded.'; }
   function beforeUnload(event: BeforeUnloadEvent) { if (dirty) event.preventDefault(); }
   export const isDirty = () => dirty;
@@ -299,7 +299,7 @@
   });
 </script>
 
-<svelte:window on:click|capture={interceptNavigation} on:keydown={(event) => { if (event.key === 'Escape') { closeDelete(); cancelLeave(); } }} />
+<svelte:window on:click|capture={interceptNavigation} />
 
 <section class="mt-5" aria-labelledby="waiting-heading" aria-busy={loading}>
   <div class="flex flex-wrap items-start gap-3">
@@ -307,7 +307,7 @@
     {#if waiting?.by_name && !block}<div class="flex flex-col items-end gap-1"><button type="button" class="btn" disabled={saving || noRun !== ''} aria-describedby={noRun ? 'schedule-all-reason' : undefined} on:click={scheduleAll}>Add all by name</button>{#if noRun}<p id="schedule-all-reason" class="text-right text-xs text-muted">{noRun}</p>{/if}</div>{/if}
   </div>
   {#if fault && !waiting?.by_name}<p class="mt-3 text-warn">{fault}</p>{/if}
-  {#if editorError}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{editorError}</p>{/if}
+  {#if editorError && !deleteOpen}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{editorError}</p>{/if}
   {#if message}<p class="mt-3 text-xs text-muted" role="status">{message}</p>{/if}
   {#if waiting?.by_name}<p class="mt-3 rounded-ctl border border-line bg-ink-800 px-3 py-2 text-xs text-muted">{source ? 'Files here also run by their names at each start. Adding one to the queue here does not run it twice.' : 'Files here run by their names at each start (Settings › Working hours).'}</p>{/if}
   {#if readOnly && !block}<p class="mt-3 rounded-ctl border border-line bg-ink-800 px-3 py-2 text-xs text-muted">Read only: you can add these files to the queue, but not edit or delete them here.</p>{/if}
@@ -340,7 +340,7 @@
 
       {#if selected}
         <section class="flex min-w-0 flex-col desk:min-h-0" aria-labelledby="prompt-editor-title">
-          <header class="flex min-h-14 items-center gap-2 border-b border-line px-4 py-2 tab:px-6"><button type="button" class="btn-icon desk:hidden" aria-label="Back to waiting files" on:click={() => requestLeave(() => selected = '')}>←</button><div class="min-w-0 flex-1"><h3 id="prompt-editor-title" class="truncate font-mono text-sm font-medium">{selected}</h3><p class="st"><i class={`dot ${dirty ? 'bg-accent' : 'bg-ok'}`}></i>{readOnly ? 'Read only' : dirty ? 'Unsaved changes' : 'Saved'}</p></div><button type="button" class="btn-quiet" disabled={readOnly} on:click={() => deleteOpen = true}>Delete</button><button type="button" class="btn-primary" disabled={!dirty || saving || readOnly || !!timeoutError || !!retriesError} on:click={save}>Save</button></header>
+          <header class="flex min-h-14 items-center gap-2 border-b border-line px-4 py-2 tab:px-6"><button type="button" class="btn-icon desk:hidden" aria-label="Back to waiting files" on:click={() => requestLeave(() => selected = '')}>←</button><div class="min-w-0 flex-1"><h3 id="prompt-editor-title" class="truncate font-mono text-sm font-medium">{selected}</h3><p class="st"><i class={`dot ${dirty ? 'bg-muted' : 'bg-ok'}`}></i>{readOnly ? 'Read only' : dirty ? 'Unsaved changes' : 'Saved'}</p></div><button type="button" class="btn-quiet" disabled={readOnly} on:click={() => deleteOpen = true}>Delete</button><button type="button" class="btn-primary" disabled={!dirty || saving || readOnly || !!timeoutError || !!retriesError} on:click={save}>Save</button></header>
           <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 tab:px-6">
             <div class="grid gap-3 tab:grid-cols-2 desk:max-w-[680px] desk:grid-cols-4"><label class="field"><span class="label">Model</span><input class="input mt-1 font-mono" readonly={readOnly} bind:value={model} placeholder="Harness default"></label><div class="field"><label class="label" for="prompt-retries">Max retries</label><input id="prompt-retries" class="input mt-1 font-mono" inputmode="numeric" readonly={readOnly} bind:value={maxRetries} on:input={() => refusedRetries = ''} aria-invalid={retriesError ? 'true' : undefined} aria-describedby={retriesError ? 'prompt-retries-error' : undefined}>{#if retriesError}<p id="prompt-retries-error" class="mt-1 text-xs text-bad" role="alert">{retriesError}</p>{/if}</div>
             <div class="field"><label class="label" for="prompt-timeout">Timeout</label><input id="prompt-timeout" class="input mt-1 font-mono" readonly={readOnly} bind:value={timeout} placeholder="Harness default" on:input={() => refusedTimeout = ''} aria-invalid={timeoutError ? 'true' : undefined} aria-describedby={timeoutError ? 'prompt-timeout-error' : undefined}>{#if timeoutError}<p id="prompt-timeout-error" class="mt-1 text-xs text-bad" role="alert">{timeoutError}</p>{/if}</div><label class="field"><span class="label">Working folder</span><input class="input mt-1 font-mono" readonly={readOnly} bind:value={workdir} placeholder="Harness default"></label></div>
@@ -354,5 +354,5 @@
   {/if}
 </section>
 
-{#if deleteOpen}<Dialog title="Delete waiting file" cancel="Keep file" confirm="Delete" danger busy={saving} onclose={closeDelete} onconfirm={remove}><p class="mt-2 text-muted">Delete <span class="font-mono text-fg">{selected}</span> from {label}? A copy in the queue, if any, is unchanged.</p></Dialog>{/if}
+{#if deleteOpen}<Dialog title="Delete waiting file" cancel="Keep file" confirm="Delete" danger busy={saving} error={editorError} onclose={closeDelete} onconfirm={remove}><p class="mt-2 text-muted">Delete <span class="font-mono text-fg">{selected}</span> from {label}? A copy in the queue, if any, is unchanged.</p></Dialog>{/if}
 {#if leaveOpen}<Dialog title="Discard unsaved prompt changes?" cancel="Keep editing" confirm="Discard and leave" danger onclose={cancelLeave} onconfirm={leave}><p class="mt-2 text-muted">Your edits to <span class="font-mono text-fg">{selected}</span> have not been saved.</p></Dialog>{/if}

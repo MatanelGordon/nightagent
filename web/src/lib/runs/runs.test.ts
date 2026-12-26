@@ -44,7 +44,7 @@ describe('run start client', () => {
     ['nothing_scheduled', 'The queue is empty. Add a prompt first.'],
     ['run_active', 'A run is already in progress.'],
     ['start_busy', 'NightAgent is still collecting prompts. Try again in a moment.'],
-    ['start_failed', 'The run could not start. The Logs page has the details.'],
+    ['start_failed', 'The run could not start. The Activity page has the details.'],
     ['copy_missing', 'The saved prompt is no longer available.'],
     ['fault', 'NightAgent could not save its state. Restart it.']
   ])('maps %s to safe guidance', (code, text) => {
@@ -66,10 +66,10 @@ describe('run start client', () => {
 
   it('never exposes unknown error text', () => {
     expect(startProblem(new Error('private upstream detail'))).toEqual({
-      code: '', text: 'The run could not start. Try again or check the Logs page.'
+      code: '', text: 'The run could not start. Try again or check the Activity page.'
     });
     expect(startProblem(new APIError('private server detail', new Response(null, { status: 500 }), 'new_code'))).toEqual({
-      code: 'new_code', text: 'The run could not start. Try again or check the Logs page.'
+      code: 'new_code', text: 'The run could not start. Try again or check the Activity page.'
     });
   });
 

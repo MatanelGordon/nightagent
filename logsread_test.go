@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// The reader of the Logs page: a range of NightAgent's records and of step
+// The reader of the Activity page: a range of NightAgent's records and of step
 // sessions, in time order, with its limits, its state and its end.
 
 // logReadTestDay is the start of the test night, 17:00 in Jerusalem.

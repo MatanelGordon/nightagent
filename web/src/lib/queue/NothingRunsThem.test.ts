@@ -115,14 +115,15 @@ describe('NothingRunsThem', () => {
   it.each([
     ['the queue changed', { error: 'The queue changed. Read it again and merge your change.', code: 'queue_changed' }, 412, 'Nothing was moved: the queue changed meanwhile. Look at it and try again.'],
     ['the Inbox is off', { error: 'The Inbox is switched off.', code: 'source_off' }, 409, 'Nothing was moved. The Inbox is switched off.'],
-    ['the server fails', { error: 'open /srv/x: permission denied' }, 500, 'Nothing was moved. Try again or check the Logs page.']
+    ['the server fails', { error: 'open /srv/x: permission denied' }, 500, 'Nothing was moved. Try again or check the Activity page.']
   ])('keeps the question open and says what to do when %s', async (_name, body, status, text) => {
     vi.mocked(fetch).mockResolvedValue(json(body, status));
     const user = userEvent.setup();
     const { props } = show();
     await user.click(screen.getByRole('button', { name: 'Move to drafts' }));
     await user.click(screen.getByRole('button', { name: 'Move prompts' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(await within(screen.getByRole('alertdialog')).findByRole('alert')).toHaveTextContent(text);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(get(notices)).toEqual([]);
     expect(screen.getByRole('button', { name: 'Move prompts' })).toBeEnabled();
     expect(props.onmoved).not.toHaveBeenCalled();

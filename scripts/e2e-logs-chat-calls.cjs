@@ -1,6 +1,6 @@
 'use strict';
 
-// The calls of the chat of the Logs page (specification 9.3, 9.4, F6, section 11):
+// The calls of the chat of the Activity page (specification 9.3, 9.4, F6, section 11):
 // a call refused with 413 is sent again with half its results, for every kind; a
 // retry never takes the call kept for the answer; 409s count as calls and are
 // tried again each second, ten times; row links are checked against the rows of

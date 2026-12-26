@@ -73,7 +73,7 @@
       } catch (caught) {
         if (!active || request <= appliedVersion || id !== runID) return;
         appliedVersion = request; loading = false;
-        if (run) notify({ tone: 'error', text: 'The run could not be updated. Try again or check the Logs page.', key: 'load:run' });
+        if (run) notify({ tone: 'error', text: 'The run could not be updated. Try again or check the Activity page.', key: 'load:run' });
         else error = caught instanceof Error ? caught.message : String(caught);
       }
     });
@@ -90,7 +90,7 @@
       } catch (caught) {
         if (!active || request <= appliedVersion || id !== runID) return;
         appliedVersion = request; loading = false;
-        notify({ tone: 'error', text: 'The run could not be updated. Try again or check the Logs page.', key: 'load:run' });
+        notify({ tone: 'error', text: 'The run could not be updated. Try again or check the Activity page.', key: 'load:run' });
       }
     }, polling);
   }
@@ -105,10 +105,10 @@
   async function act(key: string, action: () => Promise<unknown>) {
     const noticeKey = key === 'retry' ? `retry-step:${run?.id ?? ''}:${failed?.name ?? ''}` : `${key}-run:${run?.id ?? ''}`;
     const text = key === 'retry'
-      ? 'The step could not be retried. Try again or check the Logs page.'
+      ? 'The step could not be retried. Try again or check the Activity page.'
       : key === 'cancel'
-        ? 'The run could not be canceled. Try again or check the Logs page.'
-        : 'The run could not be paused or resumed. Try again or check the Logs page.';
+        ? 'The run could not be canceled. Try again or check the Activity page.'
+        : 'The run could not be paused or resumed. Try again or check the Activity page.';
     busy = key;
     try { await action(); resolve(noticeKey); await refresh(); }
     catch (caught) { notify({ tone: 'error', text, detail: actionErrorDetail(caught), key: noticeKey }); }

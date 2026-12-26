@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Downloads of the Logs page (specification F9): the whole range as JSON lines
+// Downloads of the Activity page (specification F9): the whole range as JSON lines
 // or plain text without the limits of a load, and a run as ZIP
 // (logsdownload_zip.go). logsapi.go has checked the parameters and holds a
 // place of the four. Nothing is written to the disk: the file is made while

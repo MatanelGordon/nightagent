@@ -61,7 +61,7 @@ var assistNotes = map[string]string{
 	"logs.total_mb":              `most MiB of all log files together, at least twice logs.file_mb`,
 	"logs.step_max_mb":           `most MiB of output kept for one attempt, from 0 to 10000`,
 	"logs.step_keep_days":        `days the output of steps is kept, from 0 to 3650`,
-	"logs.chat_context":          `most tokens one call of Ask on the Logs page may use, from 8000 to 32000`,
+	"logs.chat_context":          `most tokens one call of Ask on the Activity page may use, from 8000 to 32000`,
 	"logs.chat_rounds":           `lookups Ask may make for one question, from 1 to 12`,
 	"recurring.enabled":          `whether recurring prompts run`,
 	"recurring.scan_interval":    `how often the schedules folder is read, a duration from 1s to 5m`,

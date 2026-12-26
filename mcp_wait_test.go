@@ -264,3 +264,11 @@ func TestTokenTakenBackInTheMiddle(t *testing.T) {
 		t.Errorf("answer %d %s, queue %q", answer.Code, answer.Body, queueNames(e))
 	}
 }
+
+// The progress line says the time as the pages and the report do.
+func TestWaitMessageSaysTheTimeAsThePagesDo(t *testing.T) {
+	e, _, _ := mcpTestEngine(t, nil)
+	if got, want := e.waitMessage(84*time.Second), "Waiting for 1 m 24 s. No run is active."; got != want {
+		t.Fatalf("message = %q, want %q", got, want)
+	}
+}

@@ -58,7 +58,7 @@
         resolve('load:reports');
       } catch (reason) {
         if (!pageActive()) return;
-        if (background && runs.length) notify({ tone: 'error', text: 'Reports could not be updated. Try again or check the Logs page.', key: 'load:reports' });
+        if (background && runs.length) notify({ tone: 'error', text: 'Reports could not be updated. Try again or check the Activity page.', key: 'load:reports' });
         else error = reason instanceof Error ? reason.message : String(reason);
       } finally {
         if (pageActive()) loading = false;

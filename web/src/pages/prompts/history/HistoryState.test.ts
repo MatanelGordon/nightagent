@@ -6,7 +6,7 @@ describe('the state of a past prompt', () => {
   it.each([
     ['failed', 'Failed', 'text-bad', '#i-x'],
     ['done', 'Done', 'text-ok', '#i-check'],
-    ['waiting_for_budget', 'Waiting for budget', 'text-warn', '#i-pause'],
+    ['waiting_for_budget', 'Usage-limit wait', 'text-warn', '#i-pause'],
     ['not_started', 'Not started', 'text-muted', '#i-arrow'],
     ['odd', 'odd', 'text-muted', '#i-clock']
   ])('shows %s as a pill with an icon', (state, word, colour, icon) => {

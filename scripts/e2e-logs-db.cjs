@@ -1,6 +1,6 @@
 'use strict';
 
-// The database of the Logs page (logs-db.js, logs-worker.js; specification F3,
+// The database of the Activity page (logs-db.js, logs-worker.js; specification F3,
 // F5 and section 8) where loads, Stop, refills and the limits meet: Load from,
 // a waiting Follow against a new range, a new range against a slow Show in list,
 // Stop while a new worker is filled, a worker whose WebAssembly cannot load, Show

@@ -1,7 +1,7 @@
 <script lang="ts">
   import Dialog from '../ui/Dialog.svelte';
   // Prompts of the chain that nothing will run: why, and what can be done about it. The slot is the page's own action.
-  // What fails is said right here: a dialog covers the notices at the edge of the page.
+  // What fails is said right here, inside the question while it is open: a dialog covers the rest of the page.
   import { plural } from '../format';
   import { actionErrorDetail, resolveLoadsOnDestroy } from '../notices';
   import type { StartState } from '../runs';
@@ -27,7 +27,7 @@
 
   function problem(caught: unknown) {
     if (caught instanceof QueueClientError && caught.code === 'queue_changed') return 'Nothing was moved: the queue changed meanwhile. Look at it and try again.';
-    return `Nothing was moved. ${actionErrorDetail(caught) ?? 'Try again or check the Logs page.'}`;
+    return `Nothing was moved. ${actionErrorDetail(caught) ?? 'Try again or check the Activity page.'}`;
   }
 
   function ask(open: boolean) {
@@ -55,7 +55,7 @@
     <button type="button" class="btn" disabled={moving} on:click={() => single && !originals.length ? move() : ask(true)}>Move to drafts</button>
   </div>
   {#if asking}
-    <Dialog title={`Move ${prompts} to drafts?`} cancel="Keep in the chain" confirm="Move prompts" busy={moving} onclose={() => ask(false)} onconfirm={move}>
+    <Dialog title={`Move ${prompts} to drafts?`} cancel="Keep in the queue" confirm="Move prompts" busy={moving} {error} onclose={() => ask(false)} onconfirm={move}>
       {#if !single}<p class="mt-2 text-muted">The order between prompts is lost.</p>{/if}
       {#if originals.length}
         <p class="mt-2 text-muted">Unchanged files keep their names in their sources. Those whose names fit still run by name.</p>
@@ -63,5 +63,5 @@
       {/if}
     </Dialog>
   {/if}
-  {#if error}<p class="mt-3 text-bad" role="alert">{error}</p>{/if}
+  {#if error && !asking}<p class="mt-3 text-bad" role="alert">{error}</p>{/if}
 </div>

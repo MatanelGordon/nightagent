@@ -489,7 +489,7 @@ var (
 		}})
 )
 
-// 6. Reports and the model. chat.answered and chat.failed come with the Logs page.
+// 6. Reports and the model. chat.answered and chat.failed come with the Activity page.
 
 var (
 	reportReady = define(eventDef{Name: "report.ready", Level: "info",
@@ -681,7 +681,7 @@ var (
 			field("paths", "At most 5 of them"),
 		}})
 	logWriteFailed = define(eventDef{Name: "log.write_failed", Level: "error",
-		Meaning: "The log cannot be written. Only in the journal and on the Logs page",
+		Meaning: "The log cannot be written. Only in the journal and on the Activity page",
 		Hint:    "Check the free space and permissions of the log folder.",
 		Fields:  []fieldDef{field("file", "The log file")}})
 	logWriteResumed = define(eventDef{Name: "log.write_resumed", Level: "warn",

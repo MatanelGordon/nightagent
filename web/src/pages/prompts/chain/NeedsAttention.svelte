@@ -22,7 +22,7 @@
     const notice = `retry-step:${run.id}:${step}`;
     busy = key;
     try { await controlStep(run.id, step, 'retry'); resolve(notice); await onchanged(); }
-    catch (caught) { notify({ tone: 'error', text: 'The step could not be retried. Try again or check the Logs page.', detail: actionErrorDetail(caught), key: notice }); }
+    catch (caught) { notify({ tone: 'error', text: 'The step could not be retried. Try again or check the Activity page.', detail: actionErrorDetail(caught), key: notice }); }
     finally { busy = ''; }
   }
 </script>

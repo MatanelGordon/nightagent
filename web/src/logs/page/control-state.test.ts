@@ -65,7 +65,7 @@ describe('Logs time control ownership', () => {
   });
 });
 
-describe('Logs page time control ownership', () => {
+describe('Activity page time control ownership', () => {
   it('keeps Custom open when a Last 7 days load ends after the choice', async () => {
     const db = database([]);
     db.state.range = { ...week(), preset: 'day' };

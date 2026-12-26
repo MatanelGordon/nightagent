@@ -2,7 +2,7 @@
 
 This guide is for an AI model with shell access to a Linux VM that already runs NightAgent 0.1.1: the old release, the middle one that `main` shipped first, or the last one that `main` ships in `release/` now (step 3 tells them apart). It moves that VM to the new release, 0.2.0. Read all of it first, in parts if your tool cuts it off, then follow it from top to bottom. It assumes you know nothing about NightAgent.
 
-NightAgent is a systemd service that runs Markdown prompts overnight through a coding agent (the "harness"). The old release always ran Claude Code and kept its command under `claude:` in a YAML file. The middle and the last 0.1.1 can run any harness and keep the command under `harness:`, and the last one has the installer that copies Claude's connection (step 7). The new release keeps the command under `harness:` too, and adds NightAgent's own log, the Logs page and recurring prompts.
+NightAgent is a systemd service that runs Markdown prompts overnight through a coding agent (the "harness"). The old release always ran Claude Code and kept its command under `claude:` in a YAML file. The middle and the last 0.1.1 can run any harness and keep the command under `harness:`, and the last one has the installer that copies Claude's connection (step 7). The new release keeps the command under `harness:` too, and adds NightAgent's own log, the Activity page and recurring prompts.
 
 **The goal:** the new binary is running, every setting, prompt, run and report is still there, and the harness answers a test prompt.
 
@@ -652,7 +652,7 @@ rm -rf "$W/release" "$W/nightagent.yaml.new" /opt/nightagent/config/nightagent.y
 ROOT
 ```
 
-Expect `active`, `enabled`, no new `FAIL`, `"version": "0.2.0"`, the same runs as in step 3, `"writable":true` (the Logs page can read the log; `false` means the service cannot write `share/logs`, see Troubleshooting), the last start in the log as `INFO service.started NightAgent 0.2.0 listening on …`, which shows that 0.2.0 is the one running, no line that begins with `ERROR` in the log since the last start, and no files in the last list that step 3 did not show. The block also deletes the unpacked release and the working copies of the settings.
+Expect `active`, `enabled`, no new `FAIL`, `"version": "0.2.0"`, the same runs as in step 3, `"writable":true` (the Activity page can read the log; `false` means the service cannot write `share/logs`, see Troubleshooting), the last start in the log as `INFO service.started NightAgent 0.2.0 listening on …`, which shows that 0.2.0 is the one running, no line that begins with `ERROR` in the log since the last start, and no files in the last list that step 3 did not show. The block also deletes the unpacked release and the working copies of the settings.
 
 The new release writes the lines of the journal as `LEVEL event …`, and the same records as JSON to `share/logs/`. `INFO log.removed` says how much old step output went, unless you kept it in step 5. `WARN` lines are problems that NightAgent dealt with; read them. [Logs](LOGS.md) explains the files.
 
@@ -660,7 +660,7 @@ Then tell the user:
 
 - what you changed, and the final `new session:` command;
 - whether old step output is kept, and that NightAgent now keeps its own log in `share/logs/`, which the new **Logs** page of the app shows;
-- that **Ask** on the Logs page sends the question, an overview and excerpts of the log to the model assigned **Logs inquiry**, with known secrets hidden, that hiding cannot catch every secret, and that the chat has not been tried with a real model yet;
+- that **Ask** on the Activity page sends the question, an overview and excerpts of the log to the model assigned **Logs inquiry**, with known secrets hidden, that hiding cannot catch every secret, and that the chat has not been tried with a real model yet;
 - when the next run starts, and that the first overnight run is the real test;
 - that the backup is in `/root/nightagent-migration/`, contains secrets, and that this folder can go after a good night;
 - what you skipped, and any warning you saw.

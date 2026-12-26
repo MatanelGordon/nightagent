@@ -23,7 +23,8 @@
   export let onready: () => void = () => undefined;
   const pageActive = resolveLoadsOnDestroy();
 
-  const columns = 'tab:grid-cols-[56px_minmax(150px,1fr)_48px_88px_116px_80px_48px]';
+  // Below 800 px the two arrows are 44 px each, so their column is wider and the name gives the room.
+  const columns = 'tab:grid-cols-[88px_minmax(118px,1fr)_48px_88px_116px_80px_48px] min-[800px]:grid-cols-[56px_minmax(150px,1fr)_48px_88px_116px_80px_48px]';
   let list: SourceList | null = null;
   let loading = true;
   let error = '';

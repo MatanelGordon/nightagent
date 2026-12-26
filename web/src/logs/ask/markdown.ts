@@ -7,7 +7,7 @@ function inline(source: string, shown: Set<number>, earlier: boolean): string {
     if (strong !== undefined) return `<strong>${inline(strong, shown, earlier)}</strong>`;
     const id = Number(rawID);
     if (!earlier && shown.has(id)) return `<button type="button" class="chat-row font-mono text-xs text-link hover:underline" data-chat-row="${id}" aria-label="Open row ${id}">#${id}</button>`;
-    return `<span class="${earlier ? '' : 'chat-unchecked'}"${earlier ? '' : ' title="The model was not shown this row, so it is not checked"'}>#${id}${earlier ? '' : '<small> (not checked)</small>'}</span>`;
+    return `<span class="${earlier ? '' : 'chat-unchecked'}"${earlier ? '' : ' title="The model was not shown this row, so it is not checked"'}>#${id}${earlier ? '' : '<small class="text-xs"> (not checked)</small>'}</span>`;
   });
 }
 

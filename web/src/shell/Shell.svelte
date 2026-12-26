@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { displayZone } from '../lib/format';
   import { readStatus } from '../lib/page-reads';
   import type { Route } from '../lib/router';
   import { isTime, type Run, type StatusResponse } from '../lib/timeline/run-data';
@@ -17,7 +16,6 @@
       const next = await readStatus();
       if (!active) return;
       status = next;
-      displayZone.set(next.timezone || undefined);
       online = next.healthy;
     } catch {
       if (!active) return;

@@ -27,7 +27,7 @@ const eventDocsPath = "docs/EVENTS.md"
 
 // TestEventsCovered: every event of eventList has a case in TestEveryEvent, and
 // no case is for an event that the registry does not know. The session.* rows
-// are not in eventList: the reader of the Logs page makes them, not the log.
+// are not in eventList: the reader of the Activity page makes them, not the log.
 func TestEventsCovered(t *testing.T) {
 	cased := map[string]bool{}
 	variants := map[string]bool{}
@@ -366,7 +366,7 @@ var eventSections = []struct{ title, areas string }{
 	{"Queue", "queue"},
 	{"History", "history"},
 	{"Reports, the model and the tests", "report model harness"},
-	{"The chat of the Logs page", "chat"},
+	{"The chat of the Activity page", "chat"},
 	{"Schedules", "schedule"},
 	{"MCP and hooks", "mcp hook"},
 	{"The log itself", "log"},
@@ -403,7 +403,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 			writeEventDoc(&b, d)
 		}
 	}
-	fmt.Fprintf(&b, "\n## %s\n\nThe Logs page makes these rows from the lines of a step's session. They are never written to the log files, so they have no `err` and no hint.\n", sessionSection)
+	fmt.Fprintf(&b, "\n## %s\n\nThe Activity page makes these rows from the lines of a step's session. They are never written to the log files, so they have no `err` and no hint.\n", sessionSection)
 	for _, d := range sessionEvents {
 		writeEventDoc(&b, d)
 	}

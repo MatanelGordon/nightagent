@@ -1,5 +1,7 @@
 import { get, writable } from 'svelte/store';
 
+// Every time is shown in the zone of NightAgent's settings, as its reports show it. The status brings the zone
+// (see readStatus); until then, and when a caller names no other zone, the browser's zone is used.
 export const displayZone = writable<string | undefined>(undefined);
 
 type TimeValue = string | number | Date | null | undefined;
@@ -16,13 +18,6 @@ const MONTH_NUMBER: Record<string, string> = {
 };
 const DATE_TIME_FORMATS = new Map<string, Intl.DateTimeFormat>();
 const INVALID_TIME_ZONES = new Set<string>();
-let serviceTimeZone = '';
-
-// Every time is shown in the zone of NightAgent's settings, as its reports show it. The status brings the zone
-// (see readStatus); until then, and when a caller names no other zone, the browser's zone is used.
-export function useTimeZone(zone: string | undefined) {
-  serviceTimeZone = zone ?? '';
-}
 
 function dateFor(value: TimeValue): Date | null {
   if (value === null || value === undefined || value === '') return null;
@@ -77,8 +72,7 @@ function browserFormatter(): Intl.DateTimeFormat {
   return formatter;
 }
 
-function formatterFor(named?: string): Intl.DateTimeFormat {
-  const timeZone = named || serviceTimeZone;
+function formatterFor(timeZone?: string): Intl.DateTimeFormat {
   if (!timeZone || INVALID_TIME_ZONES.has(timeZone)) return browserFormatter();
   const key = `zone:${timeZone}`;
   const cached = DATE_TIME_FORMATS.get(key);
@@ -128,6 +122,7 @@ export function relative(value: TimeValue, now = Date.now()): string {
   if (!date) return '';
   const delta = date.valueOf() - now;
   const absolute = Math.abs(delta);
+  if (absolute < 10_000) return 'just now';
   const [divisor, unit] = absolute >= 86_400_000
     ? [86_400_000, 'day' as const]
     : absolute >= 3_600_000
@@ -153,6 +148,6 @@ export function cost(usd: number): string {
 export function bytes(value: number): string {
   if (value < 1024) return `${value} B`;
   if (value < 1024 ** 2) return `${(value / 1024).toFixed(value < 10 * 1024 ? 1 : 0)} KB`;
-  if (value < 1024 ** 3) return `${(value / 1024 ** 2).toFixed(1)} MB`;
+  if (value < 1024 ** 3) return `${(value / 1024 ** 2).toFixed(value < 999.95 * 1024 ** 2 ? 1 : 0)} MB`;
   return `${(value / 1024 ** 3).toFixed(value < 10 * 1024 ** 3 ? 1 : 0)} GB`;
 }

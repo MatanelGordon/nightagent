@@ -176,7 +176,7 @@ describe('run action feedback', () => {
     await userEvent.setup().click(retry);
     await waitFor(() => expect(get(notices).some(({ key }) => key?.startsWith('retry-step:'))).toBe(true));
     expect(get(notices)[0]).toMatchObject({
-      text: 'The step could not be retried. Try again or check the Logs page.',
+      text: 'The step could not be retried. Try again or check the Activity page.',
       detail: 'another run is active'
     });
     await poller?.();
@@ -187,7 +187,7 @@ describe('run action feedback', () => {
     await waitFor(() => expect(get(notices).some(({ key }) => key?.startsWith('retry-step:'))).toBe(false));
   });
 
-  it('shows Step rerun and report refusals as notices with the server reason in detail', async () => {
+  it('shows a Step rerun refusal inside the question and a report refusal as a notice, with the server reason', async () => {
     const api = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === 'POST') return Promise.resolve(json({ error: 'select a finished step' }, 409));
       return Promise.resolve(json({ ...baseStatus, runs: [finishedRun] }));
@@ -198,13 +198,14 @@ describe('run action feedback', () => {
 
     await userEvent.setup().click((await moreActions()).getByRole('menuitem', { name: 'Rerun chain from here' }));
     await userEvent.setup().click(within(screen.getByRole('alertdialog', { name: 'Rerun chain' })).getByRole('button', { name: 'Rerun chain' }));
-    await waitFor(() => expect(get(notices).some(({ key }) => key?.startsWith('rerun-step:'))).toBe(true));
-    expect(screen.queryByText('select a finished step')).not.toBeInTheDocument();
-    expect(get(notices).find(({ key }) => key?.startsWith('rerun-step:'))).toMatchObject({ detail: 'select a finished step' });
+    const question = within(screen.getByRole('alertdialog', { name: 'Rerun chain' }));
+    expect(await question.findByRole('alert')).toHaveTextContent('select a finished step');
+    expect(get(notices).some(({ key }) => key?.startsWith('rerun-step:'))).toBe(false);
+    await userEvent.setup().click(question.getByRole('button', { name: 'Go back' }));
 
     await userEvent.setup().click((await moreActions()).getByRole('menuitem', { name: 'Generate report' }));
     await waitFor(() => expect(get(notices).find(({ key }) => key?.startsWith('report-step:'))).toMatchObject({
-      text: 'The report could not be generated. Try again or check the Logs page.',
+      text: 'The report could not be generated. Try again or check the Activity page.',
       detail: 'select a finished step'
     }));
     expect(screen.queryByText('select a finished step')).not.toBeInTheDocument();

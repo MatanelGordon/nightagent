@@ -239,13 +239,13 @@
   const needsName = (caught: unknown) => caught instanceof QueueClientError && historyNeedsName(caught.code);
 
   function errorMessage(caught: unknown) {
-    if (!(caught instanceof QueueClientError)) return 'The prompt could not be added. Try again or check the Logs page.';
+    if (!(caught instanceof QueueClientError)) return 'The prompt could not be added. Try again or check the Activity page.';
     if (queueChanged(caught)) return 'The queue changed while you were choosing. Picks that are no longer last steps were removed, and NightAgent checks again.';
     if (caught.code === 'name_taken') return 'That name is already in the queue. Choose another name.';
     if (sources.length && (caught.code === 'source_unavailable' || caught.code === 'source_gone')) {
       return sourceProblem(caught.code, origin, source, sources);
     }
-    if (caught.status >= 500) return 'The prompt could not be added. Try again or check the Logs page.';
+    if (caught.status >= 500) return 'The prompt could not be added. Try again or check the Activity page.';
     return caught.message;
   }
 
@@ -326,7 +326,7 @@
     } catch (caught) {
       // A refused name or option comes with a sentence that says what to change; trying again would not help.
       const refused = needsName(caught) || (caught instanceof QueueClientError && caught.code === 'invalid_prompt');
-      showActionProblem(caught, refused ? (caught as QueueClientError).message : 'The draft could not be saved. Try again or check the Logs page.');
+      showActionProblem(caught, refused ? (caught as QueueClientError).message : 'The draft could not be saved. Try again or check the Activity page.');
       return [];
     }
   }

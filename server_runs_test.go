@@ -227,7 +227,7 @@ func TestRunImmediatelyFailureIsAtomic(t *testing.T) {
 		saveNewRun = func(*engine, *run) error { return errors.New("storage detail") }
 		t.Cleanup(func() { saveNewRun = realSave })
 		status, answer := postRuns(t, e, historyBody(oldID, "1a-work.md"))
-		if status != http.StatusInternalServerError || answer["code"] != "start_failed" || answer["error"] != "The run could not start. The Logs page has the details." || strings.Contains(fmt.Sprint(answer), "storage detail") {
+		if status != http.StatusInternalServerError || answer["code"] != "start_failed" || answer["error"] != "The run could not start. The Activity page has the details." || strings.Contains(fmt.Sprint(answer), "storage detail") {
 			t.Fatalf("failed save answered %d: %v", status, answer)
 		}
 		if after := runFolderEntries(t, s); !reflect.DeepEqual(after, before) {

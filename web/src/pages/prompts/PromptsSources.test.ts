@@ -384,6 +384,20 @@ describe('Waiting with several sources', () => {
     expect(screen.getByRole('textbox', { name: 'Prompt text' })).toHaveValue('# Text more');
   });
 
+  it('says inside the question why a file was not deleted', async () => {
+    const user = userEvent.setup();
+    handlers = [(_url, init) => init?.method === 'DELETE' ? { status: 409, body: { error: 'The Lab is read only.', code: 'read_only' } } : undefined];
+    show({ tab: 'waiting', source: 'lab' });
+    await user.click(await screen.findByRole('button', { name: 'Edit 1a-lab.md' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('alertdialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The Lab is read only.');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    await user.click(within(dialog).getByRole('button', { name: 'Keep file' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('does not call off a deletion that is under way', async () => {
     const user = userEvent.setup();
     let release: (reply: Reply) => void = () => undefined;

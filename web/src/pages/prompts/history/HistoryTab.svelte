@@ -95,7 +95,7 @@
     } catch (reason) {
       const message = (await historyProblem(reason)).message;
       if (!pageActive()) return;
-      if (items.length) notify({ tone: 'error', text: 'Prompt history could not be updated. Try again or check the Logs page.', key: 'load:history' });
+      if (items.length) notify({ tone: 'error', text: 'Prompt history could not be updated. Try again or check the Activity page.', key: 'load:history' });
       else listError = message;
     } finally {
       if (pageActive()) {

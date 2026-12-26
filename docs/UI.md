@@ -33,19 +33,19 @@ width for every route. Page sections begin at its content edge.
 
 Import components from `web/src/lib/ui/<Name>.svelte`.
 
-- `Button`: `label`, `variant="primary|secondary|ghost|danger"`, `size="default|compact"`, `disabled`, `onclick`.
+- `Button`: `label`, `variant="primary|secondary|quiet|danger"`, `size="default|compact"`, `disabled`, `onclick`.
 - `IconButton`: `label`, `icon`, the same sizes, `disabled`, `onclick`.
-- `Field`: `id`, `label`, `value`, `type`, `onchange`, `unit`, `help`, `error` (also named slots), and `size`.
+- `Field`: `id`, `label`, `value`, `type`, `onchange`, `unit`, `help`, `error` (also named slots), `size`, `required`, `readonly` and `mono`; `on:blur` is passed on.
 - `Pick`: labelled native select with `options`, `value`, `onchange`.
 - `Segmented`, `Tabs`: `label`, `value`, `options` or `tabs`, `onchange`.
 - `Chip`: `label`, `pressed`, `removable`, `onremove`.
 - `Status`: `state` (a `FlowState`), optional `detail`, `live` and `label` (words in place of the state's own).
-- `Table`: `label`, `columns`, `rows`; optional `selected` (row indices),
-  `onselect`, `onrowclick` (index); cell slot receives `row`, `cell`, `column`, `index`.
+- `Table`: `label`, `columns`, `rows`; optional `keys` (what each row is, such as its ID), `selected` (keys),
+  `onselect` (keys), `onrowclick` (index); cell slot receives `row`, `cell`, `column`, `index`.
   It has sticky headers, cards below 640 px, and `loading`, `error`, `empty` slots.
 - `Drawer`: `open`, `title`, `onclose`; `Sheet` uses the wider drawer.
 - `Dialog`: `title`, `cancel`, `confirm`, `danger`, `onclose`, `onconfirm`,
-  `busy`, `disabled`. A custom actions slot can mark its safe button with `data-autofocus`.
+  `busy`, `disabled`, `error` (why the answer failed, shown above the buttons). A custom actions slot can mark its safe button with `data-autofocus`.
 - `Empty`: `title`, `description`, `state="empty|loading|error"`, optional action slot.
 - `Breadcrumb`: `items` of `{ label, href }`, plus `current`.
 - `TimeZone`: `mode="rule|display"`, `id`, `value`, `zones`, `onchange`.

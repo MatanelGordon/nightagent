@@ -68,7 +68,7 @@
       } catch (caught) {
         if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
         appliedVersion = request; loading = false;
-        if (run) notify({ tone: 'error', text: `${title} could not be updated. Try again or check the Logs page.`, key: `load:${kind}` });
+        if (run) notify({ tone: 'error', text: `${title} could not be updated. Try again or check the Activity page.`, key: `load:${kind}` });
         else error = caught instanceof Error ? caught.message : String(caught);
         await restoreViewFocus();
       }
@@ -105,7 +105,7 @@
       } catch (caught) {
         if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
         appliedVersion = request; loading = false;
-        notify({ tone: 'error', text: `${title} could not be updated. Try again or check the Logs page.`, key: `load:${kind}` });
+        notify({ tone: 'error', text: `${title} could not be updated. Try again or check the Activity page.`, key: `load:${kind}` });
         await restoreViewFocus();
       }
     }, polling);

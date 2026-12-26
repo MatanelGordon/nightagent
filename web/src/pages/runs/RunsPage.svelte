@@ -58,7 +58,7 @@
         resolve('load:runs');
       } catch (caught) {
         if (!pageActive() || version !== fetcherVersion) return;
-        if (runs.length) notify({ tone: 'error', text: 'Runs could not be updated. Try again or check the Logs page.', key: 'load:runs' });
+        if (runs.length) notify({ tone: 'error', text: 'Runs could not be updated. Try again or check the Activity page.', key: 'load:runs' });
         else error = caught instanceof Error ? caught.message : String(caught);
       } finally { if (pageActive() && version === fetcherVersion) loading = false; }
     });
@@ -73,7 +73,7 @@
         startState = next.start; merge(next.runs); error = ''; resolve('load:runs');
       } catch (caught) {
         if (!pageActive() || version !== fetcherVersion) return;
-        if (runs.length) notify({ tone: 'error', text: 'Runs could not be updated. Try again or check the Logs page.', key: 'load:runs' });
+        if (runs.length) notify({ tone: 'error', text: 'Runs could not be updated. Try again or check the Activity page.', key: 'load:runs' });
         else error = caught instanceof Error ? caught.message : String(caught);
       }
     }, polling);
@@ -83,7 +83,7 @@
     if (!cursor) return;
     loadingMore = true;
     try { const result = await readRuns(cursor, fetcher); if (pageActive()) { merge(result.items); cursor = result.next_cursor; resolve('more:runs'); } }
-    catch { if (pageActive()) notify({ tone: 'error', text: 'More runs could not be loaded. Try again or check the Logs page.', key: 'more:runs' }); }
+    catch { if (pageActive()) notify({ tone: 'error', text: 'More runs could not be loaded. Try again or check the Activity page.', key: 'more:runs' }); }
     finally { if (pageActive()) loadingMore = false; }
   }
 
@@ -111,7 +111,7 @@
       <p class="ml-auto text-xs text-faint">Newest first</p>
     </div>
     <div data-run-actions class="flex w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 desk:w-auto">
-      <RunNow state={startState} {fetcher} variant="outline" onstarted={() => refresh()} />
+      <RunNow state={startState} {fetcher} variant="secondary" onstarted={() => refresh()} />
     </div>
   </div>
   {#if error && !runs.length}<div class="mt-4 rounded-ctl border border-bad/30 bg-bad/10 p-3" role="alert"><p class="text-bad">{error}</p><Button label="Try again" variant="quiet" onclick={() => load(true)} /></div>{/if}

@@ -205,7 +205,7 @@ func TestReportWordsFollowTheGlossary(t *testing.T) {
 	}
 	start := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
 	p := step{Started: start, Finished: start.Add(time.Minute), Events: []event{{At: start, Status: "waiting_for_budget"}, {At: start.Add(time.Minute), Status: "done"}}}
-	if got := timeline(p); len(got) != 1 || got[0].Label != "Usage-limit wait · 1 min" {
+	if got := timeline(p); len(got) != 1 || got[0].Label != "Usage-limit wait · 1 m" {
 		t.Errorf("timeline = %+v", got)
 	}
 }

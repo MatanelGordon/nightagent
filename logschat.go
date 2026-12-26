@@ -17,7 +17,7 @@ import (
 	"unicode/utf8"
 )
 
-// The chat of the Logs page (specification, section 9). The browser runs the
+// The chat of the Activity page (specification, section 9). The browser runs the
 // loop of a question; the server passes single model calls on. It holds the
 // token and the instructions, fills the template, hides secrets, counts the
 // tokens, lets one call through at a time and keeps no conversation. This file

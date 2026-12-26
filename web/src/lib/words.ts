@@ -24,6 +24,6 @@ export const words = {
   done: 'Done',
   failed: 'Failed',
   skipped: 'Skipped',
-  moved: 'Went on in the chain',
+  moved: 'Went on in the queue',
   canceled: 'Canceled'
 } as const;

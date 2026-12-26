@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Reading the log for the Logs page: NightAgent's own records and the rows of
+// Reading the log for the Activity page: NightAgent's own records and the rows of
 // step sessions for one range, in time order (specification, sections 7 and 11).
 // logsapi.go has checked every parameter before these are called, and none of
 // them holds the engine lock while it reads files: logsread_range.go reads a range,

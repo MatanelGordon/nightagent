@@ -4,10 +4,10 @@
   import { onMount } from 'svelte';
   import { APIError, requestJSON } from '../../lib/api';
   import { instant, nightly } from '../../lib/format';
-  import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import Empty from '../../lib/ui/Empty.svelte';
   import Status from '../../lib/ui/Status.svelte';
-  import { readSchedule, scheduleIDFromHash, uiState, type ScheduleDefinition, type ScheduleHistory, type ScheduleSummary } from './api';
+  import { readSchedule, scheduleIDFromHash, toggleProblem, uiState, type ScheduleDefinition, type ScheduleHistory, type ScheduleSummary } from './api';
 
   export let title = 'Schedule';
   const pageActive = resolveLoadsOnDestroy('schedule');
@@ -21,6 +21,7 @@
   let confirmOpen = false;
   let wantedEnabled: boolean | null = null;
   let saving = false;
+  let toggleError = '';
 
   async function load() {
     const hasContent = definition !== null && status !== null;
@@ -40,7 +41,7 @@
       resolve('load:schedule');
     } catch (reason) {
       if (!pageActive()) return;
-      if (hasContent) notify({ tone: 'error', text: 'The schedule could not be updated. Try again or check the Logs page.', key: 'load:schedule' });
+      if (hasContent) notify({ tone: 'error', text: 'The schedule could not be updated. Try again or check the Activity page.', key: 'load:schedule' });
       else error = reason instanceof Error ? reason.message : String(reason);
     }
     finally { if (pageActive()) loading = false; }
@@ -55,27 +56,26 @@
   function closeToggle() {
     confirmOpen = false;
     wantedEnabled = null;
+    toggleError = '';
   }
 
   async function toggle() {
     if (!definition?.settings || wantedEnabled === null) return;
     saving = true;
+    toggleError = '';
     try {
       const changed = { ...definition, settings: { ...definition.settings, enabled: wantedEnabled } };
       await requestJSON(`schedules/${encodeURIComponent(id)}`, { method: 'PUT', body: changed, etag });
-      resolve(`toggle-schedule:${id}`);
       closeToggle();
       await load();
     } catch (reason) {
-      notify({ tone: 'error', text: 'The schedule could not be changed. Try again or check the Logs page.', detail: actionErrorDetail(reason), key: `toggle-schedule:${id}` });
+      toggleError = toggleProblem(reason);
       if (reason instanceof APIError && reason.code === 'revision_changed') {
         try {
           const current = await readSchedule(id);
           definition = current.definition;
           etag = current.etag;
-        } catch (refreshReason) {
-          notify({ tone: 'error', text: 'The schedule could not be changed. Try again or check the Logs page.', detail: actionErrorDetail(refreshReason) ?? actionErrorDetail(reason), key: `toggle-schedule:${id}` });
-        }
+        } catch (refreshReason) { toggleError = toggleProblem(refreshReason); }
       }
     }
     finally { saving = false; }
@@ -101,5 +101,5 @@
       </svelte:fragment>
     </Table></div></section>
   {/if}
-  {#if confirmOpen && wantedEnabled !== null}<Dialog title={wantedEnabled ? 'Enable schedule' : 'Disable schedule'} confirm={wantedEnabled ? 'Enable' : 'Disable'} busy={saving} onclose={closeToggle} onconfirm={toggle}><p class="mt-2 text-muted">{wantedEnabled ? 'The next occurrence will be calculated before enabling.' : 'Future runs will stop. An active run can finish.'}</p></Dialog>{/if}
+  {#if confirmOpen && wantedEnabled !== null}<Dialog title={wantedEnabled ? 'Enable schedule' : 'Disable schedule'} confirm={wantedEnabled ? 'Enable' : 'Disable'} busy={saving} error={toggleError} onclose={closeToggle} onconfirm={toggle}><p class="mt-2 text-muted">{wantedEnabled ? 'The next occurrence will be calculated before enabling.' : 'Future runs will stop. An active run can finish.'}</p></Dialog>{/if}
 </section>

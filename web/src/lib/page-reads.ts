@@ -1,5 +1,5 @@
 import { READ_TIMEOUT, requestJSON } from './api';
-import { useTimeZone } from './format';
+import { displayZone } from './format';
 import { call as queueCall } from './queue/client';
 import type { QueueState } from './queue/types';
 import type { Fetcher, RunsResponse, StatusResponse as DefaultStatusResponse } from './timeline/run-data';
@@ -9,7 +9,7 @@ const options = (fetcher?: Fetcher) => ({ fetcher, baseURI: window.location.href
 export function readStatus<T = DefaultStatusResponse>(fetcher?: Fetcher, limit: number | null = 20) {
   const endpoint = limit === null ? 'status' : `status?limit=${limit}`;
   return requestJSON<T>(endpoint, options(fetcher)).then((status) => {
-    useTimeZone((status as { timezone?: string }).timezone);
+    displayZone.set((status as { timezone?: string }).timezone || undefined);
     return status;
   });
 }

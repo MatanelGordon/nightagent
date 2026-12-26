@@ -78,7 +78,7 @@ describe('The source in the log details', () => {
   });
 });
 
-describe('Sources on the Logs page', () => {
+describe('Sources on the Activity page', () => {
   it('adds the Source column and switches its filter on when following brings the first row of a source', async () => {
     window.history.replaceState(null, '', '#logs');
     const rows = [row(1)];

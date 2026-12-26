@@ -171,6 +171,18 @@ async function main() {
     await page.getByRole('button', {name: 'Move Archive up'}).click();
     await page.getByText('Order saved: Archive is now above Team share.').waitFor();
     assert.equal(await page.getByText(/priority/i).count(), 0);
+    // From 620 to 799 px the arrows are 44 px each: both stay beside the name, not on top of it.
+    const wideSize = page.viewportSize();
+    for (const width of [700, 1280]) {
+      await page.setViewportSize({width, height: 900});
+      const down = await page.getByRole('button', {name: 'Move Archive down'}).boundingBox();
+      const name = await page.getByRole('button', {name: 'Open Archive'}).boundingBox();
+      assert.ok(
+        down.x + down.width <= name.x,
+        `at ${width} px the down arrow ends at ${down.x + down.width}, the name starts at ${name.x}`,
+      );
+    }
+    await page.setViewportSize(wideSize);
     await shot(
       'settings-list',
       page.getByRole('switch', {name: 'Run files of Team share by name'}),
@@ -454,7 +466,7 @@ async function main() {
     await copyNow.click();
     const copyNotice = page
       .getByRole('alert')
-      .filter({hasText: 'The answer could not be copied. Try again or check the Logs page.'});
+      .filter({hasText: 'The answer could not be copied. Try again or check the Activity page.'});
     await copyNotice.waitFor();
     await copyNotice
       .getByText('The source refused this copy for the browser check.', {exact: true})

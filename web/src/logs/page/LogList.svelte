@@ -162,7 +162,7 @@
   }
 
   const levelClass = (level: string) => level === 'error' ? 'text-bad' : level === 'warn' ? 'text-warn' : level === 'info' ? 'text-muted' : 'text-faint';
-  const dotClass = (level: string) => level === 'error' ? 'bg-bad' : level === 'warn' ? 'bg-warn' : level === 'info' ? 'bg-faint' : 'bg-faint';
+  const dotClass = (level: string) => level === 'error' ? 'bg-bad' : level === 'warn' ? 'bg-warn' : 'bg-faint';
   const fields = (row: LogRow, inColumn: boolean) => Object.entries(row.data && typeof row.data === 'object' ? row.data as Record<string, unknown> : {}).filter(([key, value]) => !['last_lines', 'err', 'message'].includes(key) && !(key === 'source' && inColumn && row.source) && value !== null && typeof value !== 'object').slice(0, 4).map(([key, value]) => `${key}=${String(value).slice(0, 80)}`).join(' ');
 
   // On a phone the source stands after the event, so a row keeps its two lines and its height.

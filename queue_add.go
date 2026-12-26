@@ -85,7 +85,7 @@ func (e *engine) checkQueueRun(required bool) error {
 	}
 	message := "No weekday is chosen for the working hours. Choose a weekday and try again."
 	if nightly.Code == "fault" {
-		message = "NightAgent could not save its state. Restart it and check the Logs page."
+		message = "NightAgent could not save its state. Restart it and check the Activity page."
 	}
 	return newScheduleError(http.StatusConflict, "no_run", message)
 }

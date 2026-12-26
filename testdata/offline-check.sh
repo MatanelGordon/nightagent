@@ -88,7 +88,7 @@ curl --noproxy '*' -fsS "http://127.0.0.1:${NIGHTAGENT_SMOKE_PORT:-18080}/health
 curl --noproxy '*' -fsS "http://127.0.0.1:${NIGHTAGENT_SMOKE_PORT:-18080}/" > "$temp/ui.html"
 grep -q '<script type="module"' "$temp/ui.html" || { echo 'The rebuilt UI did not load.' >&2; exit 1; }
 night=$(basename "$(dirname "$root"/responses/*/1a-budget.html)")
-# The Logs page: the state of the log, and one range of the small night with its sessions.
+# The Activity page: the state of the log, and one range of the small night with its sessions.
 logs="http://127.0.0.1:${NIGHTAGENT_SMOKE_PORT:-18080}/api/logs"
 curl --noproxy '*' -fsS "$logs" > "$temp/logs.json"
 grep -q '"writable":true' "$temp/logs.json" || { echo 'api/logs says the log cannot be written.' >&2; cat "$temp/logs.json" >&2; exit 1; }

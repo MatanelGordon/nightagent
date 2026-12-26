@@ -1,6 +1,6 @@
 'use strict';
 
-// The SQL tab of the Logs page (tests.md, section 5, row sql; specification F5 and
+// The SQL tab of the Activity page (tests.md, section 5, row sql; specification F5 and
 // section 8, The editor). The range comes from a Playwright route: the night of
 // testdata/logs/range.jsonl, or rows that the test makes when it needs more than
 // 10,000. See scripts/e2e-logs.cjs.

@@ -38,7 +38,7 @@
     note(id, { busy: true, problem: '' });
     try { await copyNow(run, step.name, fetcher); resolve(`copy-answer:${id}`); }
     catch (caught) {
-      notify({ tone: 'error', text: 'The answer could not be copied. Try again or check the Logs page.', detail: actionErrorDetail(caught), key: `copy-answer:${id}` });
+      notify({ tone: 'error', text: 'The answer could not be copied. Try again or check the Activity page.', detail: actionErrorDetail(caught), key: `copy-answer:${id}` });
     }
     // Also after a refusal: it usually means that the state on screen is old.
     try { await onchanged(); } finally { note(id, { busy: false }); }

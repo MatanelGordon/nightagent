@@ -35,11 +35,18 @@
   const stateColor = (status: string) => ({ done: 'bg-ok', failed: 'bg-bad', running: 'bg-running', waiting_for_budget: 'bg-warn', retrying: 'bg-warn' })[status]
     ?? (isTerminal(status) ? 'bg-faint/60' : 'bg-line-strong');
 
+  let stopError = '';
   async function act(key: 'pause' | 'stop', text: string, action: () => Promise<unknown>) {
     const notice = `${key}-run:${run?.id ?? ''}`;
     busy = key;
+    stopError = '';
     try { await action(); resolve(notice); stopping = false; await onchanged(); }
-    catch (caught) { notify({ tone: 'error', text, detail: actionErrorDetail(caught), key: notice }); }
+    catch (caught) {
+      // The question covers the notices, so it says itself why it failed.
+      const detail = actionErrorDetail(caught);
+      if (key === 'stop') stopError = [text, detail].filter(Boolean).join(' ');
+      else notify({ tone: 'error', text, detail, key: notice });
+    }
     finally { busy = ''; }
   }
 </script>
@@ -54,11 +61,11 @@
       <span class="flex h-1.5 w-full max-w-[420px] gap-[3px]" aria-hidden="true">{#each run.steps as step (step.name)}<span class={`flex-1 rounded-full ${stateColor(step.status)}`}></span>{/each}</span>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      <Button label={run.paused ? 'Resume' : 'Pause'} disabled={!!busy} onclick={() => act('pause', 'The run could not be paused or resumed. Try again or check the Logs page.', () => controlRun(run!.id, run!.paused ? 'resume' : 'pause'))}><Icon name={run.paused ? 'play' : 'pause'} /></Button>
+      <Button label={run.paused ? 'Resume' : 'Pause'} disabled={!!busy} onclick={() => act('pause', 'The run could not be paused or resumed. Try again or check the Activity page.', () => controlRun(run!.id, run!.paused ? 'resume' : 'pause'))}><Icon name={run.paused ? 'play' : 'pause'} /></Button>
       <Button label="Stop" disabled={!!busy || stopping} onclick={() => stopping = true}><Icon name="stop" /></Button>
     </div>
     {#if stopping}
-      <Dialog title="Stop the run" cancel="Keep running" confirm="Stop the run" danger busy={busy === 'stop'} onclose={() => stopping = false} onconfirm={() => act('stop', 'The run could not be stopped. Try again or check the Activity page.', () => cancelRun(run!))}>
+      <Dialog title="Stop the run" cancel="Keep running" confirm="Stop the run" danger busy={busy === 'stop'} error={stopError} onclose={() => { stopping = false; stopError = ''; }} onconfirm={() => act('stop', 'The run could not be stopped. Try again or check the Activity page.', () => cancelRun(run!))}>
         <p class="mt-2 text-muted">Stop every step of {run.id} that has not finished? Finished work is kept, and the queue goes on with the next prompt.</p>
       </Dialog>
     {/if}

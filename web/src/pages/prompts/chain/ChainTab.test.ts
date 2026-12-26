@@ -67,7 +67,7 @@ describe('ChainTab', () => {
     // Once the chain was read, a reading that fails leaves it on screen and says so beside it.
     await view.rerender({ queue, error: 'NightAgent did not answer.' });
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(get(notices).find(({ key }) => key === 'load:queue')).toMatchObject({ text: 'The queue could not be updated. Try again or check the Logs page.' });
+    expect(get(notices).find(({ key }) => key === 'load:queue')).toMatchObject({ text: 'The queue could not be updated. Try again or check the Activity page.' });
     await view.rerender({ error: '' });
     expect(get(notices).find(({ key }) => key === 'load:queue')).toBeUndefined();
   });
@@ -159,13 +159,27 @@ describe('ChainTab', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Stop the run' })).toBeNull());
   });
 
+  it('says inside the question why a run was not stopped', async () => {
+    vi.mocked(fetch).mockImplementation(async () => Response.json({ error: 'This address may not stop a run.' }, { status: 403 }));
+    const user = userEvent.setup();
+    render(ChainTab, { props: { queue: empty, next: closed, runs: [working] } });
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    const question = screen.getByRole('alertdialog', { name: 'Stop the run' });
+    await user.click(within(question).getByRole('button', { name: 'Stop the run' }));
+
+    expect(await within(question).findByRole('alert')).toHaveTextContent('The run could not be stopped. Try again or check the Activity page. This address may not stop a run.');
+    expect(get(notices)).toEqual([]);
+    await user.click(within(question).getByRole('button', { name: 'Keep running' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('says what went wrong when a run cannot be paused, and keeps saying it', async () => {
     vi.mocked(fetch).mockResolvedValue(refused('The run already finished.'));
     const view = render(ChainTab, { props: { queue: empty, next: closed, runs: [working] } });
     await userEvent.setup().click(screen.getByRole('button', { name: 'Pause' }));
 
     await waitFor(() => expect(get(notices).find(({ key }) => key === `pause-run:${working.id}`)).toMatchObject({
-      tone: 'error', text: 'The run could not be paused or resumed. Try again or check the Logs page.', detail: 'The run already finished.'
+      tone: 'error', text: 'The run could not be paused or resumed. Try again or check the Activity page.', detail: 'The run already finished.'
     }));
     await view.rerender({ runs: [structuredClone(working)] });
     expect(get(notices).some(({ key }) => key === `pause-run:${working.id}`)).toBe(true);
@@ -214,7 +228,7 @@ describe('ChainTab', () => {
 
     await user.click(within(failed).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(get(notices).find(({ key }) => key?.startsWith('retry-step:'))).toMatchObject({
-      text: 'The step could not be retried. Try again or check the Logs page.', detail: 'another run is active'
+      text: 'The step could not be retried. Try again or check the Activity page.', detail: 'another run is active'
     }));
     expect(posts()).toEqual(['runs/2026-12-26_0000/1a-plan.md/retry']);
     // Fresh data from a poll does not take the reason away.
@@ -356,6 +370,28 @@ describe('ChainTab', () => {
     const removed = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'DELETE');
     expect(String(removed?.[0])).toMatch(new RegExp(`/api/queue/${entry.id}$`));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '2a follow-up.md' })).toBeNull());
+  });
+
+  it('says inside the question why a prompt was not removed, and removes it at the next answer', async () => {
+    const user = userEvent.setup();
+    const onrefresh = vi.fn(async () => queue);
+    let deletes = 0;
+    const read = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => init?.method !== 'DELETE' ? read(input, init)
+      : ++deletes === 1 ? refused('The queue changed. Look at it and try again.', 'queue_changed') : json({ ok: true }));
+    render(ChainTab, { props: { queue, next: closed, onrefresh } });
+    await user.click(details());
+    const dialog = await screen.findByRole('dialog', { name: '2a follow-up.md' });
+    await user.click(within(dialog).getByRole('button', { name: 'Remove from the queue' }));
+    const question = within(dialog).getByRole('alertdialog', { name: 'Remove follow-up.md?' });
+    await user.click(within(question).getByRole('button', { name: 'Remove prompt' }));
+
+    expect(await within(question).findByRole('alert')).toHaveTextContent('The queue changed while you were choosing.');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    await waitFor(() => expect(within(question).getByRole('button', { name: 'Remove prompt' })).toBeEnabled());
+    await user.click(within(question).getByRole('button', { name: 'Remove prompt' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '2a follow-up.md' })).toBeNull());
+    expect(deletes).toBe(2);
   });
 
   it('gives the size of a prompt of one byte', async () => {

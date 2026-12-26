@@ -1,7 +1,7 @@
 'use strict';
 
 // The range, the list, its filters, details, Follow, the yellow lines and the
-// downloads of the Logs page (tests.md, section 5, row list), against the real
+// downloads of the Activity page (tests.md, section 5, row list), against the real
 // service. A range, its size, raw lines and GET api/logs come from Playwright
 // routes, with rows that the test makes or testdata/logs/range.jsonl, so this
 // part does not wait for the reader. The flows are in scripts/logs-list-flows-*.cjs.

@@ -8,7 +8,7 @@ import (
 )
 
 // Secrets are hidden before a text is written to the log or leaves the server
-// for the Logs page, a download or the model (section 6.7 of the
+// for the Activity page, a download or the model (section 6.7 of the
 // specification): the values of the settings and of the environment, and texts
 // that look like a known kind of key. A whole line is scrubbed before it is cut.
 

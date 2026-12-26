@@ -26,7 +26,7 @@ make hooks     # optional: run the linters before every commit and make prepush 
 
 ## Browser tests
 
-`make chromium` installs Playwright, pinned in `tools/e2e`, and its headless Chromium. `make e2e` runs every browser test, `make e2e SHARD=2/5` one shard, and `make e2e-logs PART="list sql"` some parts of the Logs page. A failed test does not stop the others.
+`make chromium` installs Playwright, pinned in `tools/e2e`, and its headless Chromium. `make e2e` runs every browser test, `make e2e SHARD=2/5` one shard, and `make e2e-logs PART="list sql"` some parts of the Activity page. A failed test does not stop the others.
 
 - **Shards.** `scripts/e2e-shards.cjs` lists every browser test and the CI job that runs it. Add a new test there. Each **Browser shard** job writes the seconds of its tests into its summary, so move a test when one shard falls behind. **Browser tests** passes only when every shard did.
 - **Time limits.** Write every limit as `limit(milliseconds)` of `scripts/e2e-time.cjs`, with the time that a fast machine needs. It doubles them; `NIGHTAGENT_E2E_TIME_FACTOR=4` gives a slow machine more.

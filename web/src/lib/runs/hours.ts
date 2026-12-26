@@ -27,7 +27,7 @@ export const nothingStartsIt = 'Nothing starts it';
 
 const noRunReasons: Record<string, string> = {
   no_days: 'No weekday is chosen for the working hours.',
-  fault: 'NightAgent could not save its state. Restart it; the Logs page has the details.'
+  fault: 'NightAgent could not save its state. Restart it; the Activity page has the details.'
 };
 
 const validTime = (value?: string | null) => !!value && !value.startsWith('0001-');

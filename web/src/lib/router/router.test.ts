@@ -80,7 +80,7 @@ describe('parseHash', () => {
     expect(settingsLocation('#settings/models')).toEqual({ section: 'models', modelsView: 'list' });
   });
 
-  it('accepts a query on the Logs page only', () => {
+  it('accepts a query on the Activity page only', () => {
     expect(parseHash('#logs?range=six-hours&sources=system,ui&from=2026-12-21T20%3A00%3A00.000Z&to=2026-12-21T22%3A00%3A00.000Z')).toMatchObject({
       id: 'logs',
       section: 'logs',

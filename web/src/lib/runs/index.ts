@@ -15,7 +15,7 @@ const startText: Record<string, string> = {
   run_active: 'A run is already in progress.',
   start_busy: 'NightAgent is still collecting prompts. Try again in a moment.',
   invalid_prompt: 'A prompt cannot run. Check it and try again.',
-  start_failed: 'The run could not start. The Logs page has the details.',
+  start_failed: 'The run could not start. The Activity page has the details.',
   not_found: 'The saved prompt could not be found.',
   copy_missing: 'The saved prompt is no longer available.',
   too_large: 'The saved prompt is too large to run.',
@@ -37,7 +37,7 @@ export function startProblem(caught: unknown): { code: string; text: string } {
     : '';
   return {
     code,
-    text: invalidPrompt || startText[code] || 'The run could not start. Try again or check the Logs page.'
+    text: invalidPrompt || startText[code] || 'The run could not start. Try again or check the Activity page.'
   };
 }
 

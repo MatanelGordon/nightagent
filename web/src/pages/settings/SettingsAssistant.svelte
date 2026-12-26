@@ -97,7 +97,7 @@
               {@const locked = !!environment[change.key]}
               <li class="bg-ink-850"><label class="choice cursor-pointer gap-3 p-3"><input type="checkbox" aria-label={`Apply ${labelFor(change.key)}`} checked={chosen.has(change.key) && !locked} disabled={locked} on:change={(event) => toggle(change.key, event.currentTarget.checked)}>
                 <span class="min-w-0 flex-1"><span class="flex flex-wrap items-baseline gap-x-2"><span class="font-medium">{labelFor(change.key)}</span><span class="font-mono text-xs text-faint">{change.key}</span></span>
-                  <span class="mt-0.5 block break-words text-sm"><span class="text-muted" data-from>{showValue(change.key, valueOf(change.key), valueOf('schedule.start'))}</span> <span aria-hidden="true">→</span><span class="sr-only"> becomes </span> <span class="font-medium text-accent" data-to title={fullValue(change.value)}>{showValue(change.key, change.value, start)}</span></span>
+                  <span class="mt-0.5 block break-words text-sm"><span class="text-muted" data-from>{showValue(change.key, valueOf(change.key), valueOf('schedule.start'))}</span> <span aria-hidden="true">→</span><span class="sr-only"> becomes </span> <span class="font-medium text-fg" data-to title={fullValue(change.value)}>{showValue(change.key, change.value, start)}</span></span>
                   {#if change.reason}<span class="mt-0.5 block text-xs text-muted">{change.reason}</span>{/if}</span></label></li>
             {/each}
           </ul>

@@ -228,7 +228,7 @@ func (e *engine) historyPromptDetached(p prompt) bool {
 func startAPIError(err error) *scheduleError {
 	var failed *startError
 	if !errors.As(err, &failed) {
-		return newScheduleError(http.StatusInternalServerError, "start_failed", "The run could not start. The Logs page has the details.")
+		return newScheduleError(http.StatusInternalServerError, "start_failed", "The run could not start. The Activity page has the details.")
 	}
 	switch {
 	case failed.Reason == "nothing":
@@ -246,6 +246,6 @@ func startAPIError(err error) *scheduleError {
 		issue.Fields = map[string]string{"file": issue.Message}
 		return issue
 	default:
-		return newScheduleError(http.StatusInternalServerError, "start_failed", "The run could not start. The Logs page has the details.")
+		return newScheduleError(http.StatusInternalServerError, "start_failed", "The run could not start. The Activity page has the details.")
 	}
 }

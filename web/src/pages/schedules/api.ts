@@ -1,4 +1,5 @@
 import { requestJSON, requestResponse } from '../../lib/api';
+import { actionErrorDetail } from '../../lib/notices';
 
 export type ScheduleIssue = { code?: string; error: string; fields?: Record<string, string> };
 export type RunRef = { id: string; step: string; status: string; started?: string; scheduled_for?: string };
@@ -51,3 +52,7 @@ export async function saveDefinition(definition: ScheduleDefinition, etag = '') 
   const endpoint = etag ? `schedules/${encodeURIComponent(definition.id)}` : 'schedules';
   return requestJSON(endpoint, { method: etag ? 'PUT' : 'POST', body: definition, etag });
 }
+
+// Why Enable or Disable did not work, for the question that asked.
+export const toggleProblem = (reason: unknown) =>
+  `The schedule could not be changed. ${actionErrorDetail(reason) ?? 'Try again or check the Activity page.'}`;

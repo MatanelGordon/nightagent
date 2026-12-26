@@ -343,7 +343,7 @@ describe('Log details', () => {
   });
 });
 
-describe('Logs page frame', () => {
+describe('Activity page frame', () => {
   it('restores every visible filter after leaving and coming back', async () => {
     window.history.replaceState(null, '', '#logs');
     const db = database([]);
@@ -721,7 +721,7 @@ describe('Logs page frame', () => {
     expect(page.setFilter).toHaveBeenLastCalledWith(expected);
   });
 
-  it('does not let a disposed Logs page change the next run page', async () => {
+  it('does not let a disposed Activity page change the next run page', async () => {
     const db = database([]);
     Object.assign(db.state, { load: 0, range: null, rows: 0, shown: 0 });
     const page = hooks(db);

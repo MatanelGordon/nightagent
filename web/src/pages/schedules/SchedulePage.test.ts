@@ -1,6 +1,8 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { dismiss, notices } from '../../lib/notices';
 import SchedulePage from './SchedulePage.svelte';
 import SchedulesPage from './SchedulesPage.svelte';
 
@@ -44,6 +46,7 @@ function ifMatch(init?: RequestInit): string | null {
 }
 
 afterEach(() => {
+  for (const notice of get(notices)) dismiss(notice.id);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -86,6 +89,8 @@ describe.each([
 
     await waitFor(() => expect(reads).toBe(2));
     dialog = screen.getByRole('alertdialog', { name: `${action} schedule` });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The schedule could not be changed. This schedule changed since it was opened.');
+    expect(get(notices)).toEqual([]);
     expect(within(dialog).getByRole('button', { name: action })).toBeEnabled();
     expect(screen.getAllByRole('button', { name: action })).toHaveLength(2);
 
@@ -145,6 +150,8 @@ describe.each([
     await user.click(within(dialog).getByRole('button', { name: action }));
     await waitFor(() => expect(puts).toHaveLength(1));
     dialog = screen.getByRole('alertdialog', { name: `${action} schedule` });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The schedule could not be changed. This schedule changed since it was opened.');
+    expect(get(notices)).toEqual([]);
     await user.click(within(dialog).getByRole('button', { name: action }));
 
     await waitFor(() => expect(puts).toHaveLength(2));

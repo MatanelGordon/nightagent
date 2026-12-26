@@ -177,7 +177,7 @@
       resolve('load:logs-info');
     } catch (caught) {
       if (disposed || request !== infoRequest) return;
-      if (hadInfo) notify({ tone: 'error', text: 'Log information could not be updated. Try again or check the Logs page.', key: 'load:logs-info' });
+      if (hadInfo) notify({ tone: 'error', text: 'Log information could not be updated. Try again or check the Activity page.', key: 'load:logs-info' });
       else infoError = caught instanceof Error ? caught.message : String(caught);
     } finally {
       if (poll && !disposed && request === infoRequest) infoTimer = window.setTimeout(readInfo, infoError ? 5_000 : 60_000);
@@ -343,7 +343,7 @@
     if (!keepSelected) selected = null;
     actionNote = '';
     try { await page.setFilter(filter); if (!isActive(origin)) return; resolve('filter:logs'); }
-    catch { if (isActive(origin)) notify({ tone: 'error', text: 'The log filter could not be applied. Try again or check the Logs page.', key: 'filter:logs' }); }
+    catch { if (isActive(origin)) notify({ tone: 'error', text: 'The log filter could not be applied. Try again or check the Activity page.', key: 'filter:logs' }); }
   }
 
   function narrow(next: LogFilter) {
@@ -533,7 +533,7 @@
       URL.revokeObjectURL(href);
       note = `${file.rows.toLocaleString('en-US')} ${file.rows === 1 ? 'row' : 'rows'} saved.`;
       resolve('download:logs');
-    } catch { notify({ tone: 'error', text: 'The log rows could not be downloaded. Try again or check the Logs page.', key: 'download:logs' }); }
+    } catch { notify({ tone: 'error', text: 'The log rows could not be downloaded. Try again or check the Activity page.', key: 'download:logs' }); }
   }
 
   async function failedCommands(row: LogRow) {

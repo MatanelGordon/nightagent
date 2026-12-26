@@ -140,7 +140,7 @@ describe('WaitingTab', () => {
     vi.mocked(fetch).mockResolvedValue(Response.json({ error: 'fork/exec: no such file', code: 'start_failed' }, { status: 500 }));
     render(WaitingTab, { props: { waiting: list([item('plan.md')]), next: planned } });
     await userEvent.setup().click(row('plan.md').getByRole('button', { name: 'Run now' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The run could not start. The Logs page has the details.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The run could not start. The Activity page has the details.');
     expect(location.hash).toBe('#prompts/waiting');
     expect(row('plan.md').getByRole('button', { name: 'Run now' })).toBeEnabled();
   });

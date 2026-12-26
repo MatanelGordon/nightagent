@@ -39,6 +39,7 @@
   let busy = '';
   let tab: 'log' | 'answer' | 'report' | 'details' = 'log';
   let confirmAction: 'cancel' | 'rerun' | '' = '';
+  let confirmError = '';
   let answer = '';
   let answerError = '';
   let answerLoading = false;
@@ -83,7 +84,7 @@
       } catch (caught) {
         if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
         appliedVersion = request; loading = false;
-        if (step) notify({ tone: 'error', text: 'The step could not be updated. Try again or check the Logs page.', key: 'load:step' });
+        if (step) notify({ tone: 'error', text: 'The step could not be updated. Try again or check the Activity page.', key: 'load:step' });
         else error = caught instanceof Error ? caught.message : String(caught);
       }
     });
@@ -101,7 +102,7 @@
       } catch (caught) {
         if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
         appliedVersion = request; loading = false;
-        notify({ tone: 'error', text: 'The step could not be updated. Try again or check the Logs page.', key: 'load:step' });
+        notify({ tone: 'error', text: 'The step could not be updated. Try again or check the Activity page.', key: 'load:step' });
       }
     }, polling);
   }
@@ -117,16 +118,20 @@
     if (!step) return;
     const noticeKey = `${action}-step:${runID}:${step.name}`;
     const text = action === 'report'
-      ? 'The report could not be generated. Try again or check the Logs page.'
+      ? 'The report could not be generated. Try again or check the Activity page.'
       : action === 'cancel'
-      ? 'The step could not be canceled. Try again or check the Logs page.'
+      ? 'The step could not be canceled. Try again or check the Activity page.'
       : action === 'rerun'
-        ? 'The step could not be rerun. Try again or check the Logs page.'
-        : 'The step could not be retried. Try again or check the Logs page.';
+        ? 'The step could not be rerun. Try again or check the Activity page.'
+        : 'The step could not be retried. Try again or check the Activity page.';
     busy = action;
+    confirmError = '';
     try { await controlStep(runID, step.name, action, fetcher); resolve(noticeKey); confirmAction = ''; await refresh(); }
     catch (caught) {
-      notify({ tone: 'error', text, detail: actionErrorDetail(caught), key: noticeKey });
+      // An open question covers the notices, so it says itself why it failed.
+      const detail = actionErrorDetail(caught);
+      if (confirmAction) confirmError = [text, detail].filter(Boolean).join(' ');
+      else notify({ tone: 'error', text, detail, key: noticeKey });
     }
     finally { busy = ''; }
   }
@@ -235,7 +240,7 @@
     {#if removedReason}<p class="mt-3 text-xs text-warn" role="status">{removedReason}</p>{/if}
 
     {#if confirmAction}
-      <Dialog title={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'} cancel="Go back" confirm={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'} danger busy={!!busy} onclose={() => confirmAction = ''} onconfirm={() => act(confirmAction as 'cancel' | 'rerun')}><p class="mt-2 text-muted">{confirmAction === 'cancel' ? 'Cancel this active step? Its log and completed work are kept.' : `Rerun this step and every following step in its chain? Existing results for those steps are replaced. ${inPlaceTiming}.`}</p></Dialog>
+      <Dialog title={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'} cancel="Go back" confirm={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'} danger busy={!!busy} error={confirmError} onclose={() => { confirmAction = ''; confirmError = ''; }} onconfirm={() => act(confirmAction as 'cancel' | 'rerun')}><p class="mt-2 text-muted">{confirmAction === 'cancel' ? 'Cancel this active step? Its log and completed work are kept.' : `Rerun this step and every following step in its chain? Existing results for those steps are replaced. ${inPlaceTiming}.`}</p></Dialog>
     {/if}
 
     <div class="mt-4 grid min-w-0 gap-8 desk:grid-cols-[minmax(0,1fr)_300px] desk:gap-10">

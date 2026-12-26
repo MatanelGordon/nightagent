@@ -374,7 +374,7 @@ describe('PromptsPage', () => {
 
     poll();
     await waitFor(() => expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toMatchObject({
-      text: 'Prompt timing could not be updated. Try again or check the Logs page.'
+      text: 'Prompt timing could not be updated. Try again or check the Activity page.'
     }));
     expect(runNow).toHaveAccessibleDescription('Starts as soon as run 2026-12-24_1000 finishes.');
 
@@ -398,7 +398,7 @@ describe('PromptsPage', () => {
     expect(await screen.findByText(/^The working hours could not be read\./)).toBeVisible();
     expect(screen.queryByText(/No working hours are set|No weekday/)).toBeNull();
     await waitFor(() => expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toMatchObject({
-      text: 'Prompt timing could not be updated. Try again or check the Logs page.'
+      text: 'Prompt timing could not be updated. Try again or check the Activity page.'
     }));
   });
 

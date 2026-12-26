@@ -1,6 +1,6 @@
 'use strict';
 
-// The frame of the Logs page and its database (tests.md, section 5, row frame),
+// The frame of the Activity page and its database (tests.md, section 5, row frame),
 // against the real service. The range comes from a Playwright route with rows
 // that the test makes, so this part does not wait for the reader. See
 // scripts/e2e-logs.cjs.
@@ -68,7 +68,7 @@ async function api(t, address, options = {}) {
 
 // One finished run with one step, for the addresses and the buttons.
 async function finishedRun(t) {
-  await writeFile(path.join(t.share, 'inbox', STEP), 'Check the frame of the Logs page.');
+  await writeFile(path.join(t.share, 'inbox', STEP), 'Check the frame of the Activity page.');
   const run = await api(t, 'runs', {method: 'POST', body: '{}'});
   const deadline = Date.now() + TIMEOUT_MS;
   while (Date.now() < deadline) {

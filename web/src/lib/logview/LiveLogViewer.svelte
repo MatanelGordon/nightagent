@@ -62,7 +62,7 @@
       } catch (caught) {
         if (!mounted || id !== generation || signal.aborted) return;
         loading = false;
-        if (fullText) notify({ tone: 'error', text: 'The live log could not be updated. Try again or check the Logs page.', key: loadNoticeKey });
+        if (fullText) notify({ tone: 'error', text: 'The live log could not be updated. Try again or check the Activity page.', key: loadNoticeKey });
         else error = caught instanceof Error ? caught.message : String(caught);
         if (!reconnect) return;
       }
@@ -171,7 +171,7 @@
     on:wheel={(event) => { if (event.deltaY < 0) follow = false; }}
   >
     {#each lines as line, index (`${index}-${line}`)}
-      <div class={`flex min-w-full hover:bg-ink-800/70 ${query && line.toLocaleLowerCase().includes(query.toLocaleLowerCase()) ? 'bg-accent/10' : ''}`}>
+      <div class={`flex min-w-full hover:bg-ink-800/70 ${query && line.toLocaleLowerCase().includes(query.toLocaleLowerCase()) ? 'bg-fg/10' : ''}`}>
         <span class="w-14 flex-none pr-3 text-right text-faint select-none">{index + 1}</span>
         <span class={`min-w-0 pr-6 text-muted ${wrap ? 'flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]' : 'whitespace-pre'}`}>{line}</span>
       </div>

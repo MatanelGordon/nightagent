@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { instant, useTimeZone } from './format';
+import { displayZone, instant } from './format';
 import { readQueue, readRuns, readStatus } from './page-reads';
 import { QueueClientError } from './queue';
 
@@ -32,8 +32,8 @@ describe('page reads', () => {
     const fetcher = vi.fn(async () => Response.json({ runs: [], timezone: 'Asia/Tokyo', healthy: true }));
     try {
       await readStatus(fetcher);
-      expect(instant('2026-12-28T02:00:00Z')).toBe('28 Dec 11:00');
-    } finally { useTimeZone(''); }
+      expect(instant('2026-12-28T02:00:00Z')).toBe('28 Dec 11:00 GMT+9');
+    } finally { displayZone.set(undefined); }
   });
 
   it('keeps queue error details for page-specific recovery', async () => {

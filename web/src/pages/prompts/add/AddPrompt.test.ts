@@ -397,7 +397,7 @@ describe('AddPrompt', () => {
     await view.rerender(props({ params: { run: history[0].run, steps: history[0].step } }));
     await confirmTiming(user, 'Run now');
     await waitFor(() => expect(get(notices)[0]).toMatchObject({
-      tone: 'error', key: 'add-prompt', text: 'The run could not start. The Logs page has the details.'
+      tone: 'error', key: 'add-prompt', text: 'The run could not start. The Activity page has the details.'
     }));
   });
 
@@ -419,7 +419,7 @@ describe('AddPrompt', () => {
     await user.click(button('Add prompt'));
 
     await waitFor(() => expect(get(notices)[0]).toMatchObject({
-      tone: 'error', key: 'add-prompt', text: 'The prompt could not be added. Try again or check the Logs page.'
+      tone: 'error', key: 'add-prompt', text: 'The prompt could not be added. Try again or check the Activity page.'
     }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

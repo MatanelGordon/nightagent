@@ -31,8 +31,8 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     <td align="center"><sub><b>Morning report</b> · timeline, decisions and what needs your attention</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/logs-list-desktop.png" alt="The Logs page: the Problems filter, failed events and the details of a failed step"></td>
-    <td><img src="docs/screenshots/logs-chat-desktop.png" alt="The chat of the Logs page: why a step failed, with its lookups and a link to the row it used"></td>
+    <td><img src="docs/screenshots/logs-list-desktop.png" alt="The Activity page: the Problems filter, failed events and the details of a failed step"></td>
+    <td><img src="docs/screenshots/logs-chat-desktop.png" alt="The chat of the Activity page: why a step failed, with its lookups and a link to the row it used"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>Logs</b> · from Problems to the failed command in three clicks</sub></td>
@@ -348,7 +348,7 @@ Every pull request to `main` runs `make test`, the log tests with the race detec
 
 `make test-only TESTS="TestNight TestEventLog"` runs Go tests whose names begin with those words, and `make test-race` does the same with the race detector. `make test` runs top-level tests in separate processes, one per CPU by default; `JOBS=1` runs them serially, and `make test-changed` runs up to 60 tests reached from declarations changed since `origin/main`, 5 times with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
 
-`make e2e` runs every browser test of `scripts/e2e-shards.cjs` with the Playwright and Chromium of `make chromium`; `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` name others. The browser parts of the Logs page, `scripts/e2e-logs-*.cjs`, run several at a time; `make e2e-logs PART=night` runs one, here the whole night against the real service. `make e2e-sources` runs the browser test of the prompt sources; set `NIGHTAGENT_SOURCES_SHOTS` to a folder to have it save pictures of the pages at 1280 and 390 pixels.
+`make e2e` runs every browser test of `scripts/e2e-shards.cjs` with the Playwright and Chromium of `make chromium`; `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` name others. The browser parts of the Activity page, `scripts/e2e-logs-*.cjs`, run several at a time; `make e2e-logs PART=night` runs one, here the whole night against the real service. `make e2e-sources` runs the browser test of the prompt sources; set `NIGHTAGENT_SOURCES_SHOTS` to a folder to have it save pictures of the pages at 1280 and 390 pixels.
 
 <details>
 <summary><b>Project layout</b></summary>
@@ -365,11 +365,11 @@ Every pull request to `main` runs `make test`, the log tests with the race detec
 | `source*.go`, `s3*.go`, `server_sources*.go` | Prompt sources: settings, shared folders and S3 storage, collecting at a start, claims, copies of answers, and the API |
 | `recurring*.go` | Recurring prompts: definitions, dates, scripts, files, state, dispatch and API |
 | `report.go`, `report_*.go` | Summaries and HTML reports; making a report (`report_make.go`), calls to the vLLM server (`report_model.go`) |
-| `events.go`, `eventslogs.go` | Every log event: name, level, meaning, fields and hints; and the `session.*` rows that the Logs page makes from sessions |
+| `events.go`, `eventslogs.go` | Every log event: name, level, meaning, fields and hints; and the `session.*` rows that the Activity page makes from sessions |
 | `eventlog_*.go`, `scrub.go` | The log: records, files, rotation, removal, repeats, the journal, and hiding secrets |
 | `steplog.go` | Step output with the time of each line, its limit and its removal |
 | `service.go` | `serve` and `run-now`: start and stop in order, with their records |
-| `logsapi.go`, `logsread*.go`, `logsdigest*.go`, `logsdownload*.go`, `logschat*.go` | The server side of the Logs page: `/api/logs`, reading a range of records and sessions, the short form of a session line, downloads and the ZIP, and one call of the chat |
+| `logsapi.go`, `logsread*.go`, `logsdigest*.go`, `logsdownload*.go`, `logschat*.go` | The server side of the Activity page: `/api/logs`, reading a range of records and sessions, the short form of a session line, downloads and the ZIP, and one call of the chat |
 | `server.go`, `webassets.go` | HTTP API, live events and the embedded UI |
 | `config.go` | Defaults, YAML and environment overrides |
 | `pages.go` | Reports, Claude's HTML pages, raw output and the status poll |
@@ -380,7 +380,7 @@ Every pull request to `main` runs `make test`, the log tests with the race detec
 | `templates/` | Night note, continue prompt, Claude settings, summary prompts, report template the instructions of the chat (`logs-chat.txt`) and of the Settings assistant (`settings_assistant.txt`) |
 | `themes/` | The [themes](docs/THEMES.md) of the pages, one CSS file each |
 | `scripts/` | Release, toolchain and browser-test scripts |
-| `testdata/` | Fake Claude, fake vLLM, recorded harness output, the offline smoke test, and the night that the tests of the Logs page read (`testdata/logs`, see `make-night.py` there) |
+| `testdata/` | Fake Claude, fake vLLM, recorded harness output, the offline smoke test, and the night that the tests of the Activity page read (`testdata/logs`, see `make-night.py` there) |
 | `remote/` | `nightagent-ssh`, which runs the harness on another machine, and its Docker end-to-end test |
 | `Dockerfile`, `docker/`, `docker-compose.yml` | The Docker image, its default configuration and a Compose example |
 | `vendor/` | Vendored Go dependencies |
@@ -396,7 +396,7 @@ Every pull request to `main` runs `make test`, the log tests with the race detec
 | [Prompt sources](docs/SOURCES.md) | Prompts from shared folders, copies of answers, and keeping your sources when the VM is rebuilt |
 | [S3 sources](docs/SOURCES-S3.md) | Prompts from a bucket: settings, permissions, claims and lifecycle rules |
 | [Operations](docs/OPERATIONS.md) | Install, upgrade, Claude settings and troubleshooting on an offline RHEL VM |
-| [Logs](docs/LOGS.md) | The Logs page, SQL and the chat, where the log files are, how to find last night's errors, and what is hidden |
+| [Logs](docs/LOGS.md) | The Activity page, SQL and the chat, where the log files are, how to find last night's errors, and what is hidden |
 | [Events](docs/EVENTS.md) | Every event of the log, with its fields and what to do |
 | [Migration](docs/MIGRATION.md) | A guide for an AI model that moves an installed 0.1.1 to this release |
 | [Docker and SSH](docs/DOCKER.md) | The Docker image, running the harness on another machine over SSH, and how files come back |

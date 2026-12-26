@@ -71,7 +71,7 @@
   onMount(readQueue);
 </script>
 
-<Dialog title={`Remove ${source.name}?`} onclose={close}>
+<Dialog title={`Remove ${source.name}?`} {error} onclose={close}>
   <p class="mt-2 text-muted">NightAgent forgets this source and its keys. Nothing in {place} is deleted: waiting files and earlier answers stay there.</p>
   {#if reading}<p class="mt-3 text-muted" role="status">Reading the queue…</p>
   {:else if queueError}<div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 p-3" role="alert"><p class="text-bad">The queue could not be read: {queueError}.</p><p class="mt-1 text-muted">Prompts of this source may still be in the queue, so it cannot be removed yet.</p><button type="button" class="btn mt-3" on:click={readQueue}>Read the queue again</button></div>
@@ -84,6 +84,5 @@
     </fieldset>
   {/if}
   {#if copies}<p class="mt-3 text-warn">{plural(copies, 'answer')} not copied back yet will not be copied. You can still read {copies === 1 ? 'it' : 'them'} in NightAgent.</p>{/if}
-  {#if error}<p class="mt-3 rounded-panel border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{error}</p>{/if}
   <svelte:fragment slot="actions"><button type="button" class="btn" data-autofocus disabled={busy} on:click={close}>Keep the source</button><button type="button" class="btn-danger" disabled={busy || !queue} on:click={remove}>{busy ? 'Removing…' : 'Remove source'}</button></svelte:fragment>
 </Dialog>
