@@ -66,10 +66,19 @@ async function linked(service) {
       .filter({has: pick})
       .filter({hasText: /Running since/})
       .waitFor();
+    // Nobody has to pick it: without a pick the prompt waits for nothing and can be added as it is.
+    await role(page, 'status', 'What it waits for')
+      .filter({hasText: 'Waits for nothing.'})
+      .waitFor();
+    assert.equal(await pick.getAttribute('aria-pressed'), 'false', 'a step is picked by itself');
     assert.equal(
-      await role(page, 'switch', 'New chain').getAttribute('aria-checked'),
-      'false',
-      'a step that runs is not offered to wait for',
+      await role(page, 'switch', 'New chain').count(),
+      0,
+      'the form still asks for a chain',
+    );
+    assert.ok(
+      await button(page, 'Add prompt').isEnabled(),
+      'a prompt that waits for nothing cannot be added',
     );
     await pick.click();
     assert.equal(await pick.getAttribute('aria-pressed'), 'true');
@@ -125,6 +134,11 @@ async function linked(service) {
     await release(state, 'broken');
     assert.deepEqual(names(await finished(broken.run)), [['broken.md', 'failed']]);
     await stands(page, 'waits.md', 'broken failed');
+    // Retry is offered once the step can be retried: its report may still be written.
+    await page.waitForFunction(
+      async (endpoint) => (await (await fetch(endpoint)).json()).entries[0]?.when.retry === true,
+      api + '/queue',
+    );
     const [blocked] = await queue();
     const {code, issue, step, retry} = blocked.when;
     assert.deepEqual([code, issue, step, retry], ['blocked', 'broken failed', broken, true]);

@@ -118,6 +118,23 @@ describe('ChainTab', () => {
     await waitFor(() => expect(posts()).toEqual([`runs/${working.id}/pause`, `runs/${working.id}/resume`]));
   });
 
+  it('says at a paused run that nothing starts until Resume, also after its working hours', async () => {
+    atNight();
+    const view = render(ChainTab, { props: { queue, next: open, runs: [{ ...working, paused: true }] } });
+    const status = view.container.querySelector<HTMLElement>('[data-chain-status]')!;
+    expect(within(status).getByText('Paused. Nothing starts until you resume it.')).toBeVisible();
+    expect(within(status).getByRole('button', { name: 'Resume' })).toBeEnabled();
+
+    // The hours of the run are over: Resume sends on what has not started.
+    await view.rerender({ next: closed, runs: [{ ...working, paused: true, stop: '2026-12-26T00:10:00Z' }] });
+    expect(within(status).getByText('Paused. Nothing starts until you resume it. The working hours of this run are over, so its steps that have not started then go on in the chain.')).toBeVisible();
+    // A recurring run keeps its own rule, and a run that works says nothing of it.
+    await view.rerender({ runs: [{ ...working, paused: true, stop: '2026-12-26T00:10:00Z', origin: { kind: 'schedule', schedule_id: 'weekly', name: 'Weekly', scheduled_for: '2026-12-26T00:00:00Z', summary: 'Every week' } }] });
+    expect(within(status).getByText('Paused. Nothing starts until you resume it.')).toBeVisible();
+    await view.rerender({ runs: [working] });
+    expect(status).not.toHaveTextContent('Nothing starts');
+  });
+
   it('says how many runs wait behind the one at work', () => {
     const behind = run('2026-12-26_0016', [step('1a-later.md', 'queued')]);
     const view = render(ChainTab, { props: { queue: empty, next: closed, runs: [behind, working] } });

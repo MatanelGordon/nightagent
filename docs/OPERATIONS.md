@@ -20,7 +20,7 @@ Earlier releases started one nightly run in the minute of `schedule.start`, and 
 
 Steps of a run that made no attempt before the hours closed no longer end as **Not started**: they go back to the front of the chain and start by themselves in the next working hours, see [When a prompt runs](CONFIG.md#when-a-prompt-runs). Only a recurring run still ends them as **Not started**.
 
-Going back to the release before this one: it reads the same `results/.queue` and `results/.last-schedule`, and runs what waits at its next nightly start. It refuses a `queue.json` in which a prompt waits for a step of a run or went on from one (`after_steps`, `number`, `went_on`). Before you go back, let those prompts run, or move the chain to drafts (**Prompts › Move to drafts**).
+Going back to the release before this one: it reads the same `results/.queue` and `results/.last-schedule`, and runs what waits at its next nightly start. It refuses a `queue.json` in which a prompt waits for a step of a run, carries on a line of one or went on from one (`after_steps`, `number`, `line`, `went_on`). Before you go back, let those prompts run, or move the chain to drafts (**Prompts › Move to drafts**).
 
 ### Rebuild the VM
 

@@ -136,6 +136,10 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 			transition(r, p, change{event: stepSkipped, state: "skipped", note: "Earlier step in this chain failed or was canceled", message: fmt.Sprintf("%s was skipped, because %s did not finish", stepTitle(p), outputName(blockedBy, "")), fields: fields{"chain": p.Chain, "because": blockedBy}, save: save}, now)
 		case !idle:
 			moved = false
+		case p.Attempts == 0 && stopped && goesOn(r) && r.Paused:
+			// Who paused the run decides when its steps go on: until Resume the
+			// closing time does nothing to them, and the chain stays behind the run.
+			moved = false
 		case p.Attempts == 0 && stopped && goesOn(r):
 			back, moved = append(back, i), false
 		case p.Attempts == 0 && stopped:

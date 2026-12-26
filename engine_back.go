@@ -157,5 +157,7 @@ func (e *engine) promptOfStep(r *run, i int, now time.Time) (entry queueEntry, f
 	if number := stepNumber(r, i); number > 1 {
 		entry.Number = number
 	}
+	line := lineOf(r, p)
+	entry.Line = &line
 	return entry, folder, nil
 }

@@ -44,6 +44,8 @@ export type QueueEntry = {
   rerun_of?: { run: string; step: string; edited?: boolean };
   // went_on: the step that made no attempt before the working hours closed and goes on as this prompt.
   went_on?: StepRef;
+  // line: the line of an earlier run it carries on, which names its {branch}.
+  line?: { run: string; chain: string };
   links: { raw: string };
 };
 

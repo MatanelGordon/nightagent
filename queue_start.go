@@ -17,7 +17,7 @@ func (e *engine) queuePrompts() ([]prompt, error) {
 	for _, entry := range e.queue.Entries {
 		byID[entry.ID] = entry
 	}
-	numbers := queueNumbers(e.queue)
+	numbers, lines := queueNumbers(e.queue), queueLines(e.queue)
 	items := make([]prompt, 0, len(e.queue.Entries))
 	for _, entry := range e.queue.Entries {
 		path := filepath.Join(queueDir(e.s), entry.ID, "prompt.md")
@@ -31,7 +31,7 @@ func (e *engine) queuePrompts() ([]prompt, error) {
 		parsed := parsePrompt(snapshotPattern, "0"+entry.Name, raw)
 		parsed.Name, parsed.Chain, parsed.Slug = entry.Name, entry.Chain, strings.TrimSuffix(entry.Name, filepath.Ext(entry.Name))
 		parsed.Entry, parsed.Source, parsed.File, parsed.RerunOf = entry.ID, entry.Source, entry.File, entry.RerunOf
-		parsed.AfterSteps, parsed.Number = entry.AfterSteps, numbers[entry.ID]
+		parsed.AfterSteps, parsed.Number, parsed.Line = entry.AfterSteps, numbers[entry.ID], lines[entry.ID]
 		if entry.Files != nil {
 			manifest := *entry.Files
 			parsed.Files = &manifest

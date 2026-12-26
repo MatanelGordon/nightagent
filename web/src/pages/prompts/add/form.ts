@@ -73,12 +73,11 @@ export function immediateInput(choice: OriginChoice): RunInput | null {
   return direct as RunInput | null;
 }
 
-export function queueInput(choice: OriginChoice & {
-  newChain: boolean; after: string[]; afterSteps?: StepRef[];
-}): QueueAddInput | null {
+// A prompt that waits for nothing starts a chain of its own: the API calls that new_chain.
+export function queueInput(choice: OriginChoice & { after: string[]; afterSteps?: StepRef[] }): QueueAddInput | null {
   const input = originInput(choice);
   if (!input) return null;
-  if (choice.newChain) return { ...input, new_chain: true };
+  if (!choice.after.length && !choice.afterSteps?.length) return { ...input, new_chain: true };
   return { ...input, after: choice.after, ...(choice.afterSteps?.length ? { after_steps: choice.afterSteps } : {}) };
 }
 

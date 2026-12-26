@@ -291,6 +291,13 @@ func sourceSnapshot(config sourceConfig, s *settings) string {
 	return s.str("folders", "snapshot")
 }
 
+// sourceClaims says whether a start takes the files of the source away: it
+// moves them, and the source can be written. Any other source leaves them
+// where they are.
+func sourceClaims(config sourceConfig, s *settings) bool {
+	return !config.ReadOnly && sourceSnapshot(config, s) == "move"
+}
+
 func (f *folderSource) Put(ctx context.Context, name string, raw []byte, replace bool) error {
 	if err := ctx.Err(); err != nil {
 		return err

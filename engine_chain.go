@@ -140,7 +140,7 @@ func (e *engine) chainDue(now time.Time) (due time.Time, current hours) {
 // dispatchChain starts what the chain holds as soon as it can run: inside the
 // working hours, while no run is unfinished. The first start of the hours also
 // takes the files that run by their names; later ones need a prompt in the
-// chain and take those files along.
+// chain and take along those files that their source gives away (takesKept).
 func (e *engine) dispatchChain(now time.Time) {
 	due, current := e.chainDue(now)
 	if due.IsZero() {
@@ -168,13 +168,25 @@ func (e *engine) dispatchChain(now time.Time) {
 	}
 	switch {
 	case errors.Is(err, errStopping): // After a quick restart the chain goes on.
-	case err == nil, failed != nil && failed.Reason == "nothing":
+	// A start that found only prompts that stay in the chain is as settled as
+	// one that found nothing: it is due again when the chain, the settings or
+	// the steps they wait for change (chainStays), not by the clock.
+	case err == nil, failed != nil && (failed.Reason == "nothing" || failed.Stays):
 		e.chain.failed = chainTry{}
 		e.settleOpening(current)
 	default:
 		seen.err = err.Error()
 		e.chain.failed = seen
 	}
+}
+
+// takesKept says whether a start also takes the files of the sources that
+// leave them where they are: with folders.snapshot keep or copy, or read-only.
+// The first start of the working hours and Run now do. So such a file runs
+// once in the hours, and not again with every later start of the chain.
+func (e *engine) takesKept(by string, now time.Time) bool {
+	current, open := e.s.hoursAt(now)
+	return by != "schedule" || !open || !e.openingSettled(current)
 }
 
 func (e *engine) openingPath() string { return filepath.Join(e.s.folder("results"), openingFile) }
@@ -214,6 +226,18 @@ func (e *engine) settleOpening(current hours) {
 // noteOpeningState writes that openingFile could not be read or written.
 func noteOpeningState(path string, err error) {
 	events.emit(scheduleStateFailed, where{}, "NightAgent could not read or write when the working hours last started", fields{"file": path, "err": err})
+}
+
+// heldNightFile is where the releases before the chain kept a start that
+// waited behind a run. Nothing reads it any more.
+const heldNightFile = ".waiting-schedule"
+
+// dropHeldNight removes heldNightFile, at the start of NightAgent.
+func (e *engine) dropHeldNight() {
+	path := filepath.Join(e.s.folder("results"), heldNightFile)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		events.emit(scheduleStateFailed, where{}, "NightAgent could not remove the file in which an older release kept a start that waited", fields{"file": path, "err": err})
+	}
 }
 
 // noteMissedHours looks once at the start whether the newest working hours

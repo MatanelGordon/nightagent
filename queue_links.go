@@ -22,7 +22,7 @@ type stepRef struct {
 type stepLink struct {
 	met   bool   // the step is done
 	issue string // why it will not be met by itself, or "" while it may be
-	retry bool   // the step can be retried in its run
+	retry bool   // Retry of the step would be accepted now; only chainFacts asks (canRetry)
 }
 
 // stepLink looks at the step now. A run that is no longer in the history
@@ -37,17 +37,29 @@ func (e *engine) stepLink(ref stepRef) stepLink {
 	case "done":
 		return stepLink{met: true}
 	case "failed":
-		return stepLink{issue: stepTitle(p) + " failed", retry: true}
+		return stepLink{issue: stepTitle(p) + " failed"}
 	case "canceled":
-		return stepLink{issue: stepTitle(p) + " was canceled", retry: true}
+		return stepLink{issue: stepTitle(p) + " was canceled"}
 	case "skipped":
 		return stepLink{issue: stepTitle(p) + " was skipped"}
 	case "not_started":
-		return stepLink{issue: stepTitle(p) + " did not start", retry: true}
+		return stepLink{issue: stepTitle(p) + " did not start"}
 	case "moved":
 		return stepLink{issue: stepTitle(p) + " went on in the chain"}
 	}
 	return stepLink{}
+}
+
+// canRetry says whether Retry of the step would be accepted now. It opens the
+// copies in the archive, so the chain rule does not ask at every tick. The
+// caller holds e.mu.
+func (e *engine) canRetry(ref stepRef) bool {
+	r := e.getRun(ref.Run)
+	if r == nil {
+		return false
+	}
+	_, err := e.requeues(r, r.getStep(ref.Step), "retry")
+	return err == nil
 }
 
 // stepLinks looks at every step that a prompt of q waits for. The caller holds e.mu.
@@ -99,11 +111,12 @@ func (e *engine) linksKey() string {
 
 // queueLinked is q in which every prompt that waits for one of the prompts ids,
 // which run takes, waits for that step of the run instead, and keeps its number.
+// On the line of such a prompt it carries on that line of the run.
 func queueLinked(q *queueState, ids []string, run string) *queueState {
-	numbers, taken := queueNumbers(q), map[string]string{}
+	numbers, lines, taken := queueNumbers(q), queueLines(q), map[string]queueEntry{}
 	for _, entry := range q.Entries {
 		if slices.Contains(ids, entry.ID) {
-			taken[entry.ID] = entry.Name
+			taken[entry.ID] = entry
 		}
 	}
 	next := cloneQueue(q)
@@ -114,8 +127,13 @@ func queueLinked(q *queueState, ids []string, run string) *queueState {
 		}
 		var stays []string
 		for _, parent := range entry.After {
-			if name, goes := taken[parent]; goes {
-				entry.AfterSteps, entry.Number = append(entry.AfterSteps, stepRef{run, name}), numbers[entry.ID]
+			if before, goes := taken[parent]; goes {
+				entry.AfterSteps, entry.Number = append(entry.AfterSteps, stepRef{run, before.Name}), numbers[entry.ID]
+				if entry.Line == nil && before.Chain == entry.Chain {
+					if entry.Line = lines[parent]; entry.Line == nil {
+						entry.Line = &runLine{run, before.Chain}
+					}
+				}
 			} else {
 				stays = append(stays, parent)
 			}
@@ -225,7 +243,8 @@ func (e *engine) checkStepLinks(q *queueState, refs, keep []stepRef) error {
 
 // carryOn puts a prompt that waits only for steps of runs on the line of the
 // first of them, with the next number, when that letter is free in the chain.
-// The caller holds e.mu.
+// With or without the letter it carries on that line of the run, which names
+// its {branch} (lines.go). The caller holds e.mu.
 func (e *engine) carryOn(q *queueState, entry *queueEntry) {
 	if len(entry.After) > 0 || len(entry.AfterSteps) == 0 {
 		return
@@ -235,6 +254,7 @@ func (e *engine) carryOn(q *queueState, entry *queueEntry) {
 	if line := r.Steps[at].Chain; !slices.Contains(q.Chains, line) {
 		entry.Chain, entry.Number = line, stepNumber(r, at)+1
 	}
+	entry.Line = e.stepLine(entry.AfterSteps[0])
 }
 
 // queueRelink changes the steps of runs that a prompt waits for. Run anyway
@@ -263,6 +283,11 @@ func (e *engine) queueRelink(w http.ResponseWriter, id, tag string, refs []stepR
 		entry.AfterSteps, next.Revision = slices.Clone(refs), newQueueRevision()
 		if len(refs) == 0 {
 			entry.AfterSteps = nil
+		}
+		// A prompt stays on the line it carries on, also when Run anyway takes
+		// its wait away. One without a line carries on that of the first step.
+		if entry.Line == nil && len(entry.After) == 0 && len(refs) > 0 {
+			entry.Line = e.stepLine(refs[0])
 		}
 		if err = e.queueCommit(next, nil); err == nil {
 			events.emit(queueChanged, where{}, fmt.Sprintf("%s now waits for %d steps of runs instead of %d", entry.Name, len(refs), was), fields{"entry": id, "file": entry.Name, "bytes": entry.Bytes, "after_steps": len(refs)})

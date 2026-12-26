@@ -51,7 +51,7 @@ export function graphNodes(state: QueueState, selected: Set<string>, ownChain: b
   return [...existing, {
     id: NEW, lane: ownChain ? '__new' : parent?.lane ?? existing[0]?.lane ?? '__new', order: Math.max(0, ...existing.map((node) => node.order + 1)),
     label: `new ${newName}`, state: 'queued',
-    summary: ownChain ? 'its own chain' : selected.size > 1 ? 'new session · given every answer' : selected.size === 1 ? 'continues that chain' : 'pick a last step'
+    summary: ownChain ? 'its own chain' : selected.size > 1 ? 'new session · given every answer' : 'continues that chain'
   }];
 }
 

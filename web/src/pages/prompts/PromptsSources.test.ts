@@ -430,7 +430,6 @@ describe('Adding from any source', () => {
     expect(location.hash).toBe('#prompts/add/waiting/lab/1a-lab.md');
     expect(await screen.findByRole('option', { name: /1a-lab\.md/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('Answer goes back to Lab')).toBeVisible();
-    expect(screen.getByRole('switch', { name: 'New chain' })).toBeChecked();
     await user.click(await waitFor(() => { const button = screen.getByRole('button', { name: 'Add prompt' }); expect(button).toBeEnabled(); return button; }));
     await waitFor(() => expect(location.hash).toBe('#prompts'));
     expect(JSON.parse(String(calls('POST', '/api/queue').at(-1)?.[1]?.body))).toMatchObject({ source: 'lab', file: '1a-lab.md', new_chain: true, dry_run: false });
@@ -440,7 +439,6 @@ describe('Adding from any source', () => {
     const user = userEvent.setup();
     show({ tab: 'add' });
     await user.click(await screen.findByRole('option', { name: /share\.md/ }));
-    expect(screen.getByRole('switch', { name: 'New chain' })).toBeChecked();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add prompt' })).toBeEnabled());
     await user.click(screen.getByRole('button', { name: 'From a share or bucket' }));
     const labGroup = await screen.findByRole('group', { name: 'Lab' });
@@ -454,7 +452,6 @@ describe('Adding from any source', () => {
     const user = userEvent.setup();
     handlers = [(url, init) => url.pathname === '/api/queue' && init?.method === 'POST' ? down : undefined];
     show({ tab: 'add', source: 'lab', name: '1a-lab.md' });
-    await user.click(await screen.findByRole('switch', { name: 'New chain' }));
     const message = await screen.findByText(/Nothing was added\. Lab did not answer/);
     const alert = message.closest('[role="alert"]');
     if (!alert) throw new Error('The error was not shown as an alert.');

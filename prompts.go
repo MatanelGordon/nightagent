@@ -45,6 +45,7 @@ type prompt struct {
 	Entry       string         `json:"-"`                // queue entry this prompt came from
 	AfterSteps  []stepRef      `json:"-"`                // the steps of earlier runs it waited for in the chain
 	Number      int            `json:"-"`                // its number on its line of the chain
+	Line        *runLine       `json:"-"`                // the line of an earlier run it carries on
 	Preamble    string         `json:"-"`                // text before the body of a new session
 	Files       *filesManifest `json:"files,omitempty"`
 	FilesDir    string         `json:"-"`

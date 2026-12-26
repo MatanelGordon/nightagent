@@ -113,53 +113,9 @@ func (e *engine) control(r *run, p *step, action string) error {
 			return saveErr
 		}
 	case "retry", "rerun":
-		if p == nil || !terminal(p.Status) {
-			return errors.New("select a finished step")
-		}
-		if p.Status == "moved" {
-			return errors.New("this step went on in the chain, where it runs by itself")
-		}
-		if r.Archive != nil {
-			return fmt.Errorf("the prompts of run %s were removed %d days after it ended (history.keep_days), so it cannot run again", r.ID, r.Archive.KeepDays)
-		}
-		for _, other := range e.runs {
-			if other != r && other.Finished.IsZero() {
-				return errors.New("another run is active")
-			}
-		}
-		at := 0
-		for i, q := range r.Steps {
-			if q == p {
-				at = i
-				break
-			}
-		}
-		for _, i := range runAncestors(r, at) {
-			if r.Steps[i].Status != "done" {
-				return errors.New("requeue the first unfinished step before it")
-			}
-		}
-		descendants := runDescendants(r, at)
-		for _, i := range descendants {
-			if !terminal(r.Steps[i].Status) {
-				return errors.New("wait for the steps after it to finish")
-			}
-		}
-		affected := []*step{p}
-		for _, i := range descendants {
-			q := r.Steps[i]
-			if q.Status != "moved" && (action == "rerun" || q.Status == "skipped" || q.Status == "not_started") {
-				affected = append(affected, q)
-			}
-		}
-		for _, q := range affected {
-			j := job{r.ID, q.Name}
-			if e.workers[j] != nil || e.reports[j] {
-				return errors.New("wait for the step worker or report to finish")
-			}
-			if err := e.archivedCopy(r, q); err != nil {
-				return err
-			}
+		affected, err := e.requeues(r, p, action)
+		if err != nil {
+			return err
 		}
 		r.Finished = time.Time{}
 		r.Stop = time.Time{}
@@ -198,6 +154,61 @@ func (e *engine) control(r *run, p *step, action string) error {
 	e.updateIndex(r)
 	e.notify()
 	return nil
+}
+
+// requeues are the steps that a retry or a rerun of p queues again, or why it
+// is refused now. It changes nothing, so it also says whether Retry can be
+// offered (canRetry).
+func (e *engine) requeues(r *run, p *step, action string) ([]*step, error) {
+	if p == nil || !terminal(p.Status) {
+		return nil, errors.New("select a finished step")
+	}
+	if p.Status == "moved" {
+		return nil, errors.New("this step went on in the chain, where it runs by itself")
+	}
+	if r.Archive != nil {
+		return nil, fmt.Errorf("the prompts of run %s were removed %d days after it ended (history.keep_days), so it cannot run again", r.ID, r.Archive.KeepDays)
+	}
+	for _, other := range e.runs {
+		if other != r && other.Finished.IsZero() {
+			return nil, errors.New("another run is active")
+		}
+	}
+	at := 0
+	for i, q := range r.Steps {
+		if q == p {
+			at = i
+			break
+		}
+	}
+	for _, i := range runAncestors(r, at) {
+		if r.Steps[i].Status != "done" {
+			return nil, errors.New("requeue the first unfinished step before it")
+		}
+	}
+	descendants := runDescendants(r, at)
+	for _, i := range descendants {
+		if !terminal(r.Steps[i].Status) {
+			return nil, errors.New("wait for the steps after it to finish")
+		}
+	}
+	affected := []*step{p}
+	for _, i := range descendants {
+		q := r.Steps[i]
+		if q.Status != "moved" && (action == "rerun" || q.Status == "skipped" || q.Status == "not_started") {
+			affected = append(affected, q)
+		}
+	}
+	for _, q := range affected {
+		j := job{r.ID, q.Name}
+		if e.workers[j] != nil || e.reports[j] {
+			return nil, errors.New("wait for the step worker or report to finish")
+		}
+		if err := e.archivedCopy(r, q); err != nil {
+			return nil, err
+		}
+	}
+	return affected, nil
 }
 
 // archivedCopy refuses a step whose prompt copy is not a file in the archive

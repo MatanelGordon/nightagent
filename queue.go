@@ -43,6 +43,9 @@ type queueEntry struct {
 	// WentOn is the step that made no attempt before the working hours closed
 	// and goes on as this prompt (engine_back.go).
 	WentOn *stepRef `json:"went_on,omitempty"`
+	// Line is the line of a run that this prompt carries on, which names its
+	// {branch} (lines.go). A prompt behind it on its line carries on the same.
+	Line *runLine `json:"line,omitempty"`
 }
 
 type queueState struct {
@@ -148,6 +151,9 @@ func queueCheck(q *queueState) error {
 		}
 		if entry.Number < 0 {
 			return fmt.Errorf("entry %s has an invalid number", entry.ID)
+		}
+		if entry.Line != nil && !safeName(entry.Line.Run) {
+			return fmt.Errorf("entry %s carries on a line of an invalid run", entry.ID)
 		}
 	}
 	// A chain is one lane: two first entries would both start at once.
@@ -301,26 +307,34 @@ func queueWith(q *queueState, add queueEntry) (*queueState, error) {
 	return next, nil
 }
 
+// queueWithout is q without the prompt id. What waited for it waits for what
+// it waited for, in the chain and in runs, and the one behind it on its line
+// takes its place there.
 func queueWithout(q *queueState, id string) *queueState {
 	next := cloneQueue(q)
-	removed := -1
-	var parents []string
-	for i, entry := range next.Entries {
-		if entry.ID == id {
-			removed, parents = i, slices.Clone(entry.After)
-			break
-		}
-	}
+	removed := slices.IndexFunc(next.Entries, func(entry queueEntry) bool { return entry.ID == id })
 	if removed < 0 {
 		return next
 	}
+	gone := next.Entries[removed]
 	next.Entries = slices.Delete(next.Entries, removed, removed+1)
 	for i := range next.Entries {
-		at := slices.Index(next.Entries[i].After, id)
-		if at >= 0 {
-			after := slices.Clone(next.Entries[i].After)
-			after = slices.Replace(after, at, at+1, parents...)
-			next.Entries[i].After = after
+		entry := &next.Entries[i]
+		at := slices.Index(entry.After, id)
+		if at < 0 {
+			continue
+		}
+		entry.After = slices.Replace(entry.After, at, at+1, gone.After...)
+		for _, ref := range gone.AfterSteps {
+			if !slices.Contains(entry.AfterSteps, ref) {
+				entry.AfterSteps = append(entry.AfterSteps, ref)
+			}
+		}
+		if entry.Chain == gone.Chain {
+			entry.Number = gone.Number
+			if entry.Line == nil {
+				entry.Line = gone.Line
+			}
 		}
 	}
 	queueSettleLines(next)

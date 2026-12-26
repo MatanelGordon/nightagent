@@ -117,6 +117,11 @@ start. The default source follows `folders.schedule_by_name`. Scheduled queue
 entries run first, followed by the default inbox and then other sources in the
 order of the list in `nightagent.yaml`, whatever their display order.
 
+A source that takes its prompts away (`snapshot: move`, not read-only) is
+collected at every start. One that leaves them where they are is collected only
+at the first start of the working hours and at **Run now**, so each of its
+prompts runs once in the hours and not again with every later start.
+
 Every runnable prompt is collected; there is no per-start limit. A prompt from
 another source is named `<source>.<file>` in the run, while its original source
 and filename remain recorded. A waiting file whose copy is already in the chain is not

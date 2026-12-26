@@ -73,6 +73,21 @@ describe('Prompts of the chain that nothing will run', () => {
     expect(found.getByRole('button', { name: 'Move to drafts' })).toBeEnabled();
   });
 
+  it('asks on the first page about steps that went back to the chain after the last weekday was removed', async () => {
+    const run = '2026-12-25_0700';
+    entries = ['b', 'c'].map((id) => ({ ...entry(id), from: 'run', went_on: { run, step: `${id}.md` }, when: { code: 'none' } }));
+    // Their run still works on the step that had started.
+    status = { ...noDays, start: { ok: false, code: 'run_active' }, runs: [{ id: run, started: '2026-12-25T07:00:00Z', finished: '', paused: false, steps: [] }] };
+    location.hash = '';
+    render(PromptsPage, { props: { poll: false } });
+    const asked = (await screen.findByText('2 prompts are waiting and nothing will run them. No weekday is chosen for the working hours.')).closest<HTMLElement>('[role="status"]')!;
+    expect(screen.getByRole('tab', { name: /^Chain/ })).toHaveAttribute('aria-selected', 'true');
+    expect(within(asked).getByRole('button', { name: 'Run now' })).toBeInTheDocument();
+    expect(within(asked).getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings');
+    expect(within(asked).getByRole('button', { name: 'Move to drafts' })).toBeEnabled();
+    expect(await screen.findAllByText(/Nothing starts it/)).not.toHaveLength(0);
+  });
+
   it.each([[{}, '#prompts'], [{ tab: 'waiting' }, '#prompts/waiting']])('starts them all and shows the run on the chain: %o', async (params, hash) => {
     location.hash = hash;
     render(PromptsPage, { props: { params, poll: false } });

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -134,22 +135,25 @@ func (e *engine) failQueueState(err error) {
 	events.emit(queueStateFailed, where{}, "The chain could not be loaded, so no run starts until NightAgent is restarted", fields{"file": path, "err": savedError(path, err)})
 }
 
+// dropTakenQueueEntries takes out of the chain the prompts that a run holds
+// already: NightAgent stopped after it saved the run and before it saved the
+// chain. It does what queueTake would have done.
 func (e *engine) dropTakenQueueEntries() error {
-	taken := map[string]bool{}
-	for _, r := range e.runs {
-		for _, step := range r.Steps {
-			if step.Entry != "" {
-				taken[step.Entry] = true
-			}
-		}
-	}
 	next := e.queue
 	var ids []string
-	for _, entry := range e.queue.Entries {
-		if taken[entry.ID] {
-			next = queueWithout(next, entry.ID)
-			ids = append(ids, entry.ID)
+	for _, r := range e.runs {
+		var took []string
+		for _, step := range r.Steps {
+			if slices.ContainsFunc(e.queue.Entries, func(entry queueEntry) bool { return entry.ID == step.Entry }) {
+				took = append(took, step.Entry)
+			}
 		}
+		if len(took) > 0 {
+			next, ids = queueLinked(next, took, r.ID), append(ids, took...)
+		}
+	}
+	for _, id := range ids {
+		next = queueWithout(next, id)
 	}
 	if len(ids) == 0 {
 		return nil
