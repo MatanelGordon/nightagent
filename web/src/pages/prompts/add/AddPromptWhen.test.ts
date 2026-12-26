@@ -396,7 +396,7 @@ describe('A device file kept as a draft', () => {
     answer('PUT', '/api/prompts/plan.md', () => json({ error: reason, code: 'invalid_prompt', fields: { timeout: reason } }, 422));
     render(AddPrompt, { props: props() });
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), markdown('plan.md'));
-    await user.click(button('Keep as a draft'));
+    await confirmTiming(user, 'Save as draft');
     expect(await screen.findByText(reason)).toBeVisible();
     expect(screen.queryByText(/could not be saved/)).not.toBeInTheDocument();
   });
