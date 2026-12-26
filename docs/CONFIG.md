@@ -27,7 +27,7 @@ On the Settings page, **Working hours** is one form without a mode. At the top a
 
 To enter "Sunday to Thursday 18:30 to 07:30, Friday and Saturday 00:00 to 23:00" from the default hours: set the start to 18:30, press **Other days, other hours**, set the times of the new line to 00:00 and 23:00, then **Save**.
 
-Settings › Working hours also has **Run now**, which starts every prompt of the chain at once instead of waiting for working hours. Such a run stops at the next `schedule.stop_after` that lies ahead, or with rows when the working hours close, and uses the next occurrence of the cutoff time. A prompt that **Run now instead** or **Run now** starts by itself, from Add a prompt, Run again or the Waiting tab, has no stop time and no cutoff. Running processes keep the configuration they started with.
+Settings › Working hours also has **Run now**, which starts every prompt of the chain at once instead of waiting for working hours. Such a run stops at the next `schedule.stop_after` that lies ahead, or with rows when the working hours close, and uses the next occurrence of the cutoff time. A prompt that **Run now** starts by itself, from Add a prompt, Run again or the Waiting tab, has no stop time and no cutoff. Running processes keep the configuration they started with.
 
 ## Sources
 
@@ -233,7 +233,7 @@ Earlier releases kept these settings under `claude`. `claude.command`, `NIGHTAGE
 
 ## Writing prompts
 
-Markdown files in `folders.inbox` are waiting files. Adding a file to the chain copies its exact bytes under `results/.queue`; editing or deleting the waiting file afterwards does not change that copy. On **Prompts › Add a prompt**, **From this device** adds or runs the chosen text without first saving it in the Inbox; **Keep as a draft** saves it there. **From a share or bucket** searches the waiting files of every added source that is on. The [chain API](API.md#the-chain) can likewise upload text, add a waiting file, add a kept history copy, or import the runnable waiting files. [When a prompt runs](#when-a-prompt-runs) explains when each one starts.
+Markdown files in `folders.inbox` are waiting files. Adding a file to the chain copies its exact bytes under `results/.queue`; editing or deleting the waiting file afterwards does not change that copy. On **Prompts › Add a prompt**, **From this device** adds or runs the chosen text without first saving it in the Inbox; **Save as draft** saves it there. **From a share or bucket** searches the waiting files of every added source that is on. The [chain API](API.md#the-chain) can likewise upload text, add a waiting file, add a kept history copy, or import the runnable waiting files. [When a prompt runs](#when-a-prompt-runs) explains when each one starts.
 
 Two settings control the compatibility and join behavior:
 
@@ -279,20 +279,21 @@ Each start takes everything in the chain that can run at that moment into one ru
 
 **A paused run waits for you.** While a run that the chain or **Run now** started is paused, closing time does nothing to its steps that have not started: the run stays paused and unfinished, and the chain stays behind it, as during the day. The chain says so at the run: "Paused. Nothing starts until you resume it." **Resume** applies the rule of that moment: inside the hours of the run it goes on, and after them its steps that made no attempt go back to the front of the chain. A start that fails is tried again after five minutes, or earlier when the chain or the settings change. Working hours that open with only prompts that cannot run are not tried again by the clock: they start when the chain, the settings or the step they wait for changes. A prompt that cannot run, for example because of a mistake in its front matter, stays in the chain with those that wait for it and says why; the others start without it.
 
-**Prompts** opens on the chain: what finished last, the run at work with its progress, Pause, Resume and Stop, what is next, what is ahead, and the next run of each recurring prompt that is switched on. Each prompt says in words where it stands, such as **Next**, **After A1 plan.md** or **Sat 26 Dec 17:00**.
+**Prompts** opens on **Queue**. Its count includes queued prompts and unfinished steps. The growing view shows what finished last, the run at work with its progress, Pause, Resume and Stop, what is next, what is ahead, and the next run of each recurring prompt that is switched on. Each prompt says in words where it stands, such as **Next**, **After A1 plan.md** or **Sat 26 Dec 17:00**. Lines show actual dependencies. Scroll over a flow to move the page, or hold Ctrl while scrolling to zoom. On a phone, the Steps tab of a run shows cards with attempts, usage-limit waits, duration and report links.
 
-**Add a prompt** and **Run again** say in one sentence when the prompt starts, for example "Starts right away.", "Starts after run 2026-12-26_1700." or "Starts Sat 26 Dec 17:00, when working hours begin." **Add prompt** puts it in the chain. Two other things are possible:
+**Add a prompt** and **Run again** say in one sentence when the prompt starts, for example "Starts right away.", "Starts after run 2026-12-26_1700." or "Starts Sat 26 Dec 17:00, when working hours begin." Choose when it runs, then press the footer button to confirm.
 
-| Button | Effect |
+| Choice | Effect |
 | --- | --- |
-| **Run now instead** | Starts only this prompt, in a run of its own, and leaves the chain as it is. It is offered where the prompt would not start by itself right away. While another run is unfinished, this one waits and starts when that run ends. |
-| **Keep as a draft** | Keeps the prompt as a waiting file. |
+| **When working hours open** / **Add to queue** | **Add prompt** queues it to start during working hours. |
+| **Run now** | Starts only this prompt, in a run of its own, and leaves the chain as it is. It is offered while working hours are closed. While another run is unfinished, this one waits and starts when that run ends. |
+| **Save as draft** | Keeps the prompt as a waiting file. |
 
 **Run now** on **Prompts** and under **Settings › Working hours** starts the whole chain outside the working hours. Inside them there is nothing to start by hand.
 
 A draft is a waiting file that no start takes. It is never in the chain, and nothing runs it until you press **Run now** or **Add to the chain…** beside it on **Prompts › Waiting**. Where files run by their names, a draft gets a name that does not fit: `1a-plan.md` becomes `plan.md`. A file whose name fits can run by name. If a start would skip it for now, **Waiting** says so. It is still eligible once the problem clears.
 
-Without a weekday in `schedule.days`, and without a row in `schedule.windows`, there are no working hours, and nothing starts a prompt of the chain by itself. **Add prompt** and **Add all by name** then refuse and say so: choose **Run now instead** or **Keep as a draft**, or choose a weekday. If NightAgent could not save its state, restart it before starting a run. The Logs page has the details.
+Without a weekday in `schedule.days`, and without a row in `schedule.windows`, there are no working hours, and nothing starts a prompt of the chain by itself. **Add prompt** and **Add all by name** then refuse and say so: choose **Run now** or **Save as draft**, or choose a weekday. If NightAgent could not save its state, restart it before starting a run. The Logs page has the details.
 
 If the chain still holds prompts that nothing will run, for example after a change in the settings file, **Prompts** says so on every tab, with the reason and three ways out: **Run now**, **Open settings** and **Move to drafts**. Moving several prompts loses the order between them.
 

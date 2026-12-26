@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const {until} = require('./e2e-locator.cjs');
+const {atRest, until} = require('./e2e-locator.cjs');
 const {checkCanvas} = require('./e2e-screenshot-support.cjs');
 const {dailySchedule, opening, withService} = require('./e2e-schedule-support.cjs');
 const {launch} = require('./e2e-browser.cjs');
@@ -37,7 +37,7 @@ async function runCase(browser, basePath, port) {
     assert.equal(seed.status(), 201, 'could not seed a baseline chain under ' + (basePath || '/'));
     // The working hours of this service are closed, so what is added here waits for them.
     const atTheOpening = `Starts ${opening(now).text}, when working hours begin.`;
-    const chain = page.getByRole('tab', {name: /^Chain/});
+    const chain = page.getByRole('tab', {name: /^Queue/});
     const whenItStarts = page.getByRole('status', {name: 'When it starts'});
     const addPrompt = page.getByRole('button', {name: 'Add prompt', exact: true});
     await page.goto(app + '#prompts');
@@ -70,7 +70,8 @@ async function runCase(browser, basePath, port) {
     const immediateResponse = page.waitForResponse(
       (reply) => reply.url().endsWith('/api/runs') && reply.request().method() === 'POST',
     );
-    await page.getByRole('button', {name: 'Run now instead', exact: true}).click();
+    await page.getByRole('radio', {name: 'Run now', exact: true}).check();
+    await page.getByRole('button', {name: 'Run now', exact: true}).click();
     const immediate = await (await immediateResponse).json();
     await page.getByRole('heading', {name: immediate.id, exact: true}).waitFor();
     await until('the run ' + immediate.id + ' to end every step', () =>
@@ -137,10 +138,37 @@ async function runCase(browser, basePath, port) {
     await page.reload();
     await page.locator('[data-flow-canvas]').waitFor();
     await page.waitForFunction(
-      (minimum) => document.querySelectorAll('.svelte-flow__edge').length >= minimum,
+      (expected) => document.querySelectorAll('.svelte-flow__edge').length === expected,
       join.after.length + 1,
     );
     await checkCanvas(page, page.locator('[data-flow-canvas]'), 'chain-1280');
+    await page.setViewportSize({width: 1440, height: 480});
+    const canvas = page.locator('[data-flow-canvas]');
+    await canvas.hover({position: {x: 150, y: 80}});
+    const beforeWheel = await page.evaluate(() => window.scrollY);
+    const viewport = canvas.locator('.svelte-flow__viewport');
+    const beforeZoom = await atRest('the canvas zoom', () => viewport.getAttribute('style'));
+    await page.mouse.wheel(0, 180);
+    await page.waitForFunction((before) => window.scrollY > before, beforeWheel);
+    assert.equal(
+      await viewport.getAttribute('style'),
+      beforeZoom,
+      'ordinary wheel zoomed the canvas',
+    );
+    await canvas.hover({position: {x: 150, y: 80}});
+    await page.keyboard.down('Control');
+    try {
+      await page.mouse.wheel(0, -180);
+      await until(
+        'modifier wheel zoom',
+        async () => (await viewport.getAttribute('style')) !== beforeZoom,
+      );
+    } finally {
+      await page.keyboard.up('Control');
+    }
+    await page.setViewportSize({width: 1440, height: 1000});
+    await page.reload();
+    await canvas.waitFor();
     await page.getByRole('button', {name: `Details ${join.label} join.md`}).click();
     const detail = page.getByRole('dialog', {name: `${join.label} join.md`});
     await detail.getByLabel('Prompt text').fill('# Join edited\n\nCombine the answers carefully.');

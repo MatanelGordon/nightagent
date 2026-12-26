@@ -1,7 +1,7 @@
 'use strict';
 
 // The chain: a prompt that can run, runs. Inside the working hours it starts by itself, and the next one after
-// it; outside them the pages say when they open, and Run now instead starts one prompt at once. The prompts
+// it; outside them the pages say when they open, and Run now starts one prompt at once. The prompts
 // that wait for a step of a run, and the hours that close, are in e2e-chain-links.cjs.
 
 const assert = require('node:assert/strict');
@@ -83,10 +83,10 @@ async function insideHours(service) {
     // Prompts is the first page, and the old address of Tonight leads to it.
     await page.goto(app);
     await page.locator('[data-route=prompts]').waitFor();
-    await heading(page, 'The chain is empty').waitFor();
+    await heading(page, 'The queue is empty').waitFor();
     await goto('tonight');
     await page.waitForURL(app + '#prompts');
-    await heading(page, 'The chain is empty').waitFor();
+    await heading(page, 'The queue is empty').waitFor();
     assert.equal(await role(page, 'link', 'Tonight').count(), 0, 'Tonight is still in the menu');
 
     // Inside the working hours nothing is to be started by hand.
@@ -94,26 +94,27 @@ async function insideHours(service) {
       .filter({hasText: /^Working hours are open/})
       .waitFor();
     assert.equal(await button(page, 'Run now').count(), 0, 'Run now shows inside working hours');
-    await shots(page, 'chain-empty', () => heading(page, 'The chain is empty').waitFor());
+    await shots(page, 'chain-empty', () => heading(page, 'The queue is empty').waitFor());
 
     // A prompt that is added starts by itself.
     await upload('first.md', '# First\n\n[HOLD:first]\n');
     await whenItStarts(page).filter({hasText: 'Starts right away.'}).waitFor();
     assert.equal(
-      await button(page, 'Run now instead').count(),
+      await page.getByRole('radio', {name: 'Run now', exact: true}).count(),
       0,
-      'Run now instead shows where the prompt starts by itself',
+      'Run now shows where the prompt starts by itself',
     );
     assert.equal(
       await page.getByRole('radio').count(),
-      0,
-      'the add form still has choices of when',
+      2,
+      'the add form should offer queue and draft choices inside working hours',
     );
     await add('first.md', 'Starts right away.');
     await held(state, 'first');
     await runLink(page).waitFor();
     const first = decodeURIComponent((await runLink(page).getAttribute('href')).slice(5));
     await stands(page, 'first.md', /Running since/);
+    await page.getByRole('tab', {name: /^Queue\s*1$/}).waitFor();
     assert.deepEqual(await names(), [], 'the prompt that runs is still ahead in the chain');
     for (const control of ['Pause', 'Stop'])
       await button(page.locator('[data-chain-status]'), control).waitFor();
@@ -195,7 +196,7 @@ async function outsideHours(now, service) {
     await upload('later.md', '# Later\n\nWait for the working hours.');
     const atTheOpening = `Starts ${at}, when working hours begin.`;
     await whenItStarts(page).filter({hasText: atTheOpening}).waitFor();
-    await button(page, 'Run now instead').waitFor();
+    await page.getByRole('radio', {name: 'Run now', exact: true}).waitFor();
     await page.getByText('Starts now, as a run of its own.', {exact: true}).waitFor();
     await shots(page, 'add-when', () =>
       whenItStarts(page).filter({hasText: atTheOpening}).waitFor(),
@@ -265,12 +266,13 @@ async function outsideHours(now, service) {
     await card(page, 'Weekly check').filter({hasText: 'Recurring'}).filter({hasText: at}).waitFor();
     await shots(page, 'chain-ahead', () => stands(page, 'Weekly check', at));
 
-    // Run now instead starts one prompt at once, and the chain keeps waiting.
+    // Run now starts one prompt at once, and the chain keeps waiting.
     await upload('now.md', '# Now\n\nRun only this file.');
     const started = page.waitForResponse(
       (reply) => reply.url().endsWith('/api/runs') && reply.request().method() === 'POST',
     );
-    await button(page, 'Run now instead').click();
+    await page.getByRole('radio', {name: 'Run now', exact: true}).check();
+    await button(page, 'Run now').click();
     const immediate = await (await started).json();
     await heading(page, immediate.id).waitFor();
     const run = await finished(immediate.id);

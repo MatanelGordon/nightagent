@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { instant } from '../../lib/format';
 import { notices } from '../../lib/notices';
 import PromptsPage from './PromptsPage.svelte';
+import { confirmTiming } from './add/test-fixtures';
 import '../../lib/flow/FlowCanvas.svelte';
 
 type Reply = { body: unknown; status?: number };
@@ -126,8 +127,8 @@ describe('Waiting with several sources', () => {
     await user.click(pick(/Lab/));
     expect(await screen.findByRole('button', { name: 'Edit 1a-lab.md' })).toBeVisible();
     expect(screen.queryByRole('alert')).toBeNull();
-    await user.click(screen.getByRole('tab', { name: /Chain/ }));
-    expect(await screen.findByRole('heading', { name: 'The chain' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Queue/ }));
+    expect(await screen.findByRole('heading', { name: 'Queue' })).toBeInTheDocument();
   });
 
   it('drops the late answer of a source that is no longer shown', async () => {
@@ -466,7 +467,7 @@ describe('Adding from any source', () => {
     await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
     expect(screen.getByText(/Nothing runs it until you choose when\./)).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Keep as a draft' }));
+    await confirmTiming(user, 'Save as draft');
     await waitFor(() => expect(calls('PUT', '/api/prompts/dropped.md')).toHaveLength(1));
     expect(JSON.parse(String(calls('PUT', '/api/prompts/dropped.md')[0][1]?.body))).toMatchObject({ draft: true });
     expect(calls('PUT', /\/api\/sources\//)).toHaveLength(0);
@@ -488,7 +489,7 @@ describe('Adding from any source', () => {
     }];
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
     expect(await screen.findByText('From Lab')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Keep as a draft' }));
+    await confirmTiming(user, 'Save as draft');
     await waitFor(() => expect(refused).toBe(true));
     await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
@@ -535,14 +536,14 @@ describe('Put back with only the share left', () => {
         : { body: { items: [{ run: 'r1', step: '1a-old.md', name: '1a-old.md', source: '' }], failed: null } };
     }];
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
-    await user.click(await screen.findByRole('button', { name: 'Keep as a draft' }));
+    await confirmTiming(user, 'Save as draft');
     await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
   });
 });
 
 // The graph and its list for a phone both name a prompt; these look at the list.
-const flow = () => screen.findByRole('list', { name: 'The chain as a vertical flow' });
+const flow = () => screen.findByRole('list', { name: 'Queue as a vertical flow' });
 const row = async (name: string) => (await within(await flow()).findByRole('button', { name })).closest('li')!;
 
 describe('The chain with several sources', () => {

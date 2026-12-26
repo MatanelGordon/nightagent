@@ -83,8 +83,8 @@ file as it is. If the environment sets a `priority` that would have to change,
 the order cannot be saved.
 
 On **Prompts › Add a prompt**, **From this device** uses the chosen file
-directly for the chain or for **Run now instead**. It leaves no copy in the
-Inbox; **Keep as a draft** is the explicit way to save it there. **From a
+directly for the chain or for **Run now**. It leaves no copy in the
+Inbox; **Save as draft** is the explicit way to save it there. **From a
 share or bucket** searches every added source that is on, grouped in this
 display order.
 The Inbox files waiting on this machine remain available on the device side.

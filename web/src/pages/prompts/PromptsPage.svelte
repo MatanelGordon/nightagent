@@ -13,7 +13,7 @@
   import RunNow from '../../lib/runs/RunNow.svelte';
   import { hasNextRun, missedText, nextRunOf, noNextRun, noRunReason, unreadRun, type NextRun } from '../../lib/runs/hours';
   import { waitingLoaders, type WaitingRead } from './waiting-loader';
-  import { isTime, type Run } from '../../lib/timeline/run-data';
+  import { isTerminal, isTime, type Run } from '../../lib/timeline/run-data';
   import { guardLeave } from '../../lib/ui/leave-guard';
   import Tabs from '../../lib/ui/Tabs.svelte';
   import AddPrompt from './add/AddPrompt.svelte';
@@ -78,6 +78,7 @@
   $: block = sourceBlocked(source, sources);
   $: showSource(source);
   $: queued = queue?.entries ?? [];
+  $: queueCount = queued.length + runs.filter((run) => !isTime(run.finished)).reduce((count, run) => count + run.steps.filter((step) => !isTerminal(step.status)).length, 0);
   $: noRun = queued.length ? noRunReason(next) : '';
   // Missed working hours explain only the prompts that were there for them.
   $: missed = queued.some((entry) => Date.parse(entry.added) < Date.parse(next.nightly?.missed?.at ?? '')) ? missedText(next) : '';
@@ -328,7 +329,7 @@
 <section data-route="prompts" aria-label={title} aria-busy={loading || (tab === 'waiting' && waitingLoading)} class="min-w-0 px-4 py-5 tab:px-6 tab:py-6">
   <h1 class="sr-only">{title}</h1>
   <div class="flex flex-wrap items-end justify-between gap-3">
-    <Tabs label="Prompt views" value={shownTab} tabs={[{ value: 'chain', label: 'Chain', count: queued.length }, { value: 'waiting', label: 'Waiting', count: waitingCount }, { value: 'history', label: 'History' }]} onchange={selectTab} />
+    <Tabs label="Prompt views" value={shownTab} tabs={[{ value: 'chain', label: 'Queue', count: queueCount }, { value: 'waiting', label: 'Waiting', count: waitingCount }, { value: 'history', label: 'History' }]} onchange={selectTab} />
     <!-- On a phone the two stand on one line under the tabs, each as high as a finger needs. -->
     {#if tab !== 'add'}
       <div class="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 max-tab:w-full max-tab:[&>button]:min-h-11 max-tab:[&>button]:flex-1 max-tab:[&>button]:justify-center max-tab:[&>p]:basis-full" data-page-actions>

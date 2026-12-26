@@ -197,7 +197,7 @@ async function main() {
     await shotPair('runs-nothing-scheduled');
 
     await goto('prompts');
-    await heading('The chain is empty').waitFor();
+    await heading('The queue is empty').waitFor();
     await page
       .getByText('Add a prompt. In working hours it starts by itself.', {exact: true})
       .waitFor();

@@ -271,12 +271,14 @@ async function exercise({context, host, app, api}) {
     );
     assert.ok(await addPrompt.isDisabled());
     await shot(page, 'when-no-run');
-    await button(page, 'Keep as a draft').click();
+    await page.getByRole('radio', {name: 'Save as draft', exact: true}).check();
+    await button(page, 'Save as draft').click();
     await text(waiting('notes.md'), 'Draft').waitFor();
     await queue();
     await fits(page);
     await upload('now.md');
-    await run(page, 'now.md', 'Run now instead');
+    await page.getByRole('radio', {name: 'Run now', exact: true}).check();
+    await run(page, 'now.md');
     await text(page.locator('[data-run-summary]'), 'Run now').waitFor();
 
     // Working hours on the weekday of their next opening only, so removing it leaves none. They are closed now.
@@ -288,7 +290,7 @@ async function exercise({context, host, app, api}) {
       await request('/settings', 'PUT', {schedule: {days: [weekday], start}});
       await upload(name);
       await whenItStarts.filter({hasText: atTheOpening}).waitFor();
-      await button(page, 'Run now instead').waitFor();
+      await page.getByRole('radio', {name: 'Run now', exact: true}).waitFor();
       if (name === 'review.md') await shot(page, 'when-hours');
       await addPrompt.click();
       await text(role(page, 'region', 'Notices'), `${name} was added. ${atTheOpening}`).waitFor();

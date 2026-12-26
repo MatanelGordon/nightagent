@@ -81,7 +81,7 @@ describe('Prompts of the chain that nothing will run', () => {
     location.hash = '';
     render(PromptsPage, { props: { poll: false } });
     const asked = (await screen.findByText('2 prompts are waiting and nothing will run them. No weekday is chosen for the working hours.')).closest<HTMLElement>('[role="status"]')!;
-    expect(screen.getByRole('tab', { name: /^Chain/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /^Queue/ })).toHaveAttribute('aria-selected', 'true');
     expect(within(asked).getByRole('button', { name: 'Run now' })).toBeInTheDocument();
     expect(within(asked).getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings');
     expect(within(asked).getByRole('button', { name: 'Move to drafts' })).toBeEnabled();
@@ -107,7 +107,7 @@ describe('Prompts of the chain that nothing will run', () => {
     expect(visited.filter((hash) => hash.startsWith('#run/'))).toEqual([]);
     expect(working.closest('[data-chain-status]')).not.toBeNull();
     expect(location.hash).toBe('#prompts');
-    expect(screen.getByRole('tab', { name: /^Chain/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /^Queue/ })).toHaveAttribute('aria-selected', 'true');
     expect(calls('POST', '/api/runs')[0][1]?.body).toBe('{}');
   });
 
@@ -128,7 +128,7 @@ describe('Prompts of the chain that nothing will run', () => {
     const reads = calls('GET', '/api/queue/waiting').length;
     await user.click(screen.getByRole('button', { name: 'Move prompts' }));
     await waitFor(() => expect(screen.queryByText(nothingRunsThem)).toBeNull());
-    expect(screen.getByRole('tab', { name: /Chain\s*0/ })).toBeVisible();
+    expect(screen.getByRole('tab', { name: /Queue\s*0/ })).toBeVisible();
     expect(calls('GET', '/api/queue/waiting').length).toBeGreaterThan(reads);
   });
 

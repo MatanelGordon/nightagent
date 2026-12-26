@@ -81,7 +81,7 @@ describe('The count of waiting files', () => {
     await user.click(await screen.findByRole('tab', { name: /Waiting/ }));
     await user.click(await screen.findByRole('button', { name: /^bucket/ }));
     await screen.findByRole('button', { name: 'Edit b.md' });
-    await user.click(screen.getByRole('tab', { name: /Chain/ }));
+    await user.click(screen.getByRole('tab', { name: /Queue/ }));
     await count(3);
     places[''].files = [];
     places.bucket.files = ['c.md'];

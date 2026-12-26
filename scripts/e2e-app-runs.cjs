@@ -240,7 +240,7 @@ async function main() {
     await held(temp, 'review', timeout);
     await page.locator('[data-chain-status]').getByRole('button', {name: 'Pause'}).waitFor();
     // The canvas of the chain fills its container and is at least 100 px taller than the Run canvas.
-    const chainCanvas = page.locator('[aria-label="The chain flow canvas"] [data-flow-canvas]');
+    const chainCanvas = page.locator('[aria-label="Queue flow canvas"] [data-flow-canvas]');
     await chainCanvas.waitFor();
     const chainCanvasBox = await chainCanvas.boundingBox();
     const chainContainerBox = await chainCanvas.locator('..').boundingBox();

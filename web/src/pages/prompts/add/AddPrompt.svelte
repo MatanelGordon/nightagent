@@ -44,9 +44,7 @@
   let editingHistory = false;
   let historyOriginalContent = '';
   let historyContent = '';
-  // asked is what the person asked for last in place of adding it: a draft or a run of its own. What follows a
-  // refusal, such as another name for the draft, belongs to it.
-  let asked: 'draft' | 'immediate' | '' = '';
+  let timing: 'draft' | 'immediate' | '' = '';
   // plan is when NightAgent says the prompt would start where it is placed now.
   let plan: When | undefined;
   let picker: PromptFilePicker;
@@ -91,8 +89,11 @@
   }
   // Run now changes something only while the prompt would not start by itself right away: as the service says of
   // it, or, before it could say, while the working hours are closed. A fault rules it out.
-  $: outside = !fault && (plan ? plan.code !== 'next' && plan.code !== 'after' || !!plan.at : next.read && !next.hours?.open);
-  $: sentence = !origin ? 'Choose a file first.' : plan ? starts(plan, next) : error ? '' : 'Checking…';
+  $: outside = !fault && !next.hours?.open && (plan ? plan.code === 'none' || plan.code === 'hours' || plan.code === 'after' && !!plan.at || plan.code === 'blocked' && next.read : next.read);
+  $: if (timing === 'immediate' && !outside && !checking) timing = '';
+  $: footerLabel = timing === 'draft' ? 'Save as draft' : timing === 'immediate' ? 'Run now' : 'Add prompt';
+  $: canSubmit = !!origin && (timing === 'draft' ? !draftReason : timing === 'immediate' ? outside : valid);
+  $: sentence = !origin ? 'Choose a file first.' : checking ? 'Checking…' : plan ? starts(plan, next) : error ? '' : 'Checking…';
   function initializeRoute(route: Record<string, string>, signature: string) {
     initialized = signature;
     source = addressedSource(route.source, sources);
@@ -107,7 +108,7 @@
     historyOriginalContent = initialHistoryContent ?? '';
     historyContent = historyOriginalContent;
     picked = new Set();
-    asked = '';
+    timing = '';
     plan = undefined;
     error = '';
     valid = false;
@@ -131,6 +132,7 @@
     checkVersion += 1;
     checking = false;
     origin = '';
+    timing = '';
     source = '';
     file = '';
     name = '';
@@ -384,11 +386,9 @@
     }
   }
 
-  // act does one thing at a time: add the prompt, or what the person asked for in its place.
-  async function act(what: typeof asked, action: () => Promise<void>) {
+  async function act(action: () => Promise<void>) {
     if (!origin || busy) return;
     busy = true;
-    asked = what;
     error = '';
     try { await action(); }
     finally { busy = false; }
@@ -404,7 +404,7 @@
       notify({ tone: 'success', text: `${label} ${added.entries && added.entries.length > 1 ? 'were' : 'was'} added. ${starts(planOf(added) ?? { code: 'next' }, next)}`.trim(), key: 'add-prompt' });
       ondone('chain');
     } catch (caught) {
-      if (await refusedAdd(caught)) { error = `Nothing was added. ${fault || 'Use Run now instead, keep it as a draft, or choose a weekday in Settings.'}`; return; }
+      if (await refusedAdd(caught)) { error = `Nothing was added. ${fault || 'Choose Run now, Save as draft, or a weekday in Settings.'}`; return; }
       showActionProblem(caught);
       if (queueChanged(caught)) {
         await refresh();
@@ -424,9 +424,9 @@
     <button type="button" class="btn-quiet" on:click={oncancel}>Close</button>
   </div>
   {#if error}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
-  {#if inboxOffered && asked === 'draft'}<button type="button" class="btn mt-3" disabled={busy} on:click={() => { retryUsesInbox = true; void act('draft', keepDraft); }}>Put it in the inbox instead</button>{/if}
+  {#if inboxOffered && timing === 'draft'}<button type="button" class="btn mt-3" disabled={busy} on:click={() => { retryUsesInbox = true; void act(keepDraft); }}>Put it in the inbox instead</button>{/if}
   <fieldset disabled={busy} class="min-w-0">
-  {#if historyRenameNeeded && asked === 'draft'}
+  {#if historyRenameNeeded && timing === 'draft'}
     <label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={historyRename} on:input={() => error = ''}></label>
   {:else if showRename}<label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={name} on:input={() => { error = ''; valid = false; void validateChoice(); }}></label>{/if}
 
@@ -447,12 +447,12 @@
     {sentence} ready={!!origin} {outside} noHours={plan?.code === 'none' && !fault}
     runNowHint={activeRun ? `Starts as soon as run ${activeRun} finishes.` : 'Starts now, as a run of its own.'}
     {draftReason} draftPlace={origin === 'upload' || retryUsesInbox ? 'It is kept in the Inbox.' : rerun ? 'It goes back to where it came from.' : ''}
-    onrun={() => act('immediate', startImmediately)} ondraft={() => act('draft', keepDraft)}
+    bind:timing addLabel={outside && plan?.code === 'hours' ? 'When working hours open' : 'Add to queue'} {valid}
   />
 
   {#if sources.length}<section class="panel mt-4" aria-labelledby="add-answer"><header class="flex items-center gap-2 border-b border-line px-4 py-3"><span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-[11px]">4</span><h3 id="add-answer" class="text-[13px] font-semibold">Where the answer goes</h3></header><div class="px-4 py-3 text-[12.5px] text-muted">{#each answers as answer}<p>{answer}</p>{/each}</div></section>{/if}
 
   </fieldset>
 
-  <div class="mt-4 flex flex-wrap items-center justify-end gap-2 max-tab:[&_button]:min-h-11"><button type="button" class="btn-quiet" on:click={oncancel}>Cancel</button><button type="button" class="btn-primary" disabled={busy || !origin || !valid} on:click={() => act('', add)}>{busy ? 'Working…' : 'Add prompt'}</button></div>
+  <div class="mt-4 flex flex-wrap items-center justify-end gap-2 max-tab:[&_button]:min-h-11"><button type="button" class="btn-quiet" on:click={oncancel}>Cancel</button><button type="button" class="btn-primary" disabled={busy || !canSubmit} on:click={() => act(timing === 'draft' ? keepDraft : timing === 'immediate' ? startImmediately : add)}>{busy ? 'Working…' : footerLabel}</button></div>
 </section>

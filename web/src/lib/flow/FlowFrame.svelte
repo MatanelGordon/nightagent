@@ -44,6 +44,8 @@
     clickConnect={false}
     deleteKey={null}
     panOnDrag
+    zoomOnScroll={false}
+    preventScrolling={false}
     zoomOnDoubleClick={false}
     minZoom={0.35}
     maxZoom={1.4}

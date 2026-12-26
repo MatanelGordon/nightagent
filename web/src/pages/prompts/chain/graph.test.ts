@@ -33,11 +33,9 @@ describe('the chain as one graph', () => {
       ['Finished', '2026-12-25_0000 · 1 of 1 step finished'], ['Running', '2026-12-26_0000 · 1 of 3 steps finished'],
       ['Ahead', '2 prompts'], ['Recurring', '2 prompts']
     ]);
-    // One line leads from each part to the next; a recurring prompt runs at its own time.
-    const joins = view.edges.filter((edge) => edge.id.includes('>')).map(({ source, target }) => [source, target]);
-    expect(joins).toEqual([
-      ['2026-12-25_0000/1a-old.md', '2026-12-26_0000/1a-plan.md'], ['2026-12-26_0000/3a-tests.md', first.id]
-    ]);
+    expect(view.edges.filter((edge) => edge.target === first.id)).toEqual([]);
+    expect(view.edges.filter((edge) => edge.target === `${working.id}/1a-plan.md`)).toEqual([]);
+    expect(view.edges.filter((edge) => edge.target === second.id).map((edge) => edge.source)).toEqual([first.id]);
     // The view takes in what finished just before, what runs, and the two columns after it.
     expect(view.focus).toEqual(['2026-12-26_0000/1a-plan.md', '2026-12-26_0000/2a-build.md', '2026-12-26_0000/3a-tests.md', first.id]);
     expect(view.anchor).toBe('run:2026-12-26_0000');

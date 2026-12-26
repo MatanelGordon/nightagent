@@ -280,7 +280,7 @@
 <svelte:window on:click|capture={interceptNavigation} />
 
 <section class="mt-5 min-w-0" aria-labelledby="chain-heading" aria-busy={loading}>
-  <h2 id="chain-heading" class="sr-only">The chain</h2>
+  <h2 id="chain-heading" class="sr-only">Queue</h2>
   <ChainStatus {runs} {next} takes={runNow && queue ? taken(queue) : ''} onchanged={onrefresh} />
 
   <label class="mt-4 flex min-h-16 cursor-pointer items-center justify-center gap-3 rounded-panel border border-dashed border-line-strong bg-ink-950/40 px-4 py-3 text-center text-[13px] text-muted hover:border-accent/60 hover:text-fg" on:dragover|preventDefault on:drop|preventDefault={dropped}>
@@ -291,10 +291,10 @@
   {#if loading && !queue}<p class="py-12 text-center text-muted" role="status">Loading the chain…</p>
   {:else if error && !queue}<div class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={onrefresh}>Try again</button></div>
   {:else if graph.nodes.length === 0}
-    <Empty title="The chain is empty" description="Add a prompt. In working hours it starts by itself."><button type="button" class="btn mt-4" on:click={() => onadd()}>Add a prompt</button></Empty>
+    <Empty title="The queue is empty" description="Add a prompt. In working hours it starts by itself."><button type="button" class="btn mt-4" on:click={() => onadd()}>Add a prompt</button></Empty>
   {:else}
     <div class="panel mt-4 min-w-0 p-3 tab:p-4">
-      <ChainGraph label="The chain" tall nodes={graph.nodes} edges={graph.edges} lanes={graph.lanes} focus={graph.focus} anchor={graph.anchor} onopen={open} />
+      <ChainGraph label="Queue" tall nodes={graph.nodes} edges={graph.edges} lanes={graph.lanes} focus={graph.focus} anchor={graph.anchor} onopen={open} />
     </div>
   {/if}
   <NeedsAttention runs={shownRuns(runs)} onchanged={onrefresh} />
