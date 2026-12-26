@@ -19,6 +19,7 @@
   export let note = `${id}-note`;
   /** What is wrong with the text, '' for a time. A form reads it with bind:problem. */
   export let problem = '';
+  export let onfocus: () => void = () => undefined;
   /** Gets the time as HH:MM, or the text as it is when it is not a time. */
   export let oninput: (text: string) => void = () => undefined;
 
@@ -54,5 +55,5 @@
 <input {id} data-key={key} aria-label={label} type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="11" value={text}
   class={bare ? 'h-6 w-[58px] rounded-[4px] bg-transparent text-center font-mono text-[13px] text-fg focus:bg-ink-700 focus:outline-none read-only:text-muted aria-invalid:text-bad max-tab:h-9 max-tab:w-[60px]' : 'input mt-1 w-[88px] font-mono'}
   readonly={locked} aria-readonly={locked} aria-invalid={invalid || problem ? 'true' : undefined} aria-describedby={invalid || problem ? note : undefined}
-  on:focus={(event) => event.currentTarget.select()} on:input={(event) => { writing = true; void say(event.currentTarget.value); }} on:blur={settle} on:keydown={keys}>
+  on:focus={(event) => { event.currentTarget.select(); onfocus(); }} on:input={(event) => { writing = true; void say(event.currentTarget.value); }} on:blur={settle} on:keydown={keys}>
 {#if problem && !bare}<p id={note} class="mt-1 break-words text-[12px] text-bad" data-note>{problem}</p>{/if}

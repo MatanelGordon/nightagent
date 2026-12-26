@@ -25,8 +25,6 @@
   $: inRows = windowsOf(schedule).length > 0;
   $: rows = inRows ? windowsOf(schedule).map(parseWindow) : [rowFromSimple(schedule)];
   $: locked = !!environment[rowsKey];
-  // A variable that holds one of the three settings would hide what the one line says, so it stays a row.
-  $: heldSimple = simpleKeys.some((key) => environment[key]);
   $: others = inRows ? [] : otherEntries(schedule.days);
   $: problem = error?.key === rowsKey ? rowProblem(error.text) : null;
   $: errorOf = (index: number) => problem?.row === index ? { key: 'row', text: problem.text } : !inRows && error && simpleKeys.includes(error.key) ? error : null;
@@ -36,7 +34,7 @@
   // refuses by name: an empty stop_after would be 24 hours.
   function write(next: Row[]) {
     const [row] = next;
-    if (next.length > 1 || heldSimple || !row.start || !row.stop) return onset(rowsKey, next.map(formatWindow));
+    if (next.length > 1 || !row.start || !row.stop) return onset(rowsKey, next.map(formatWindow));
     for (const [key, value] of simpleFromRow(schedule, row)) onset(key, value);
     if (inRows) onset(rowsKey, []);
   }
@@ -47,10 +45,10 @@
     write(rows.map((row, at) => ({ ...row, days: at !== index ? (on ? without(row) : row.days) : on ? pickedDays([...row.days, ...days]) : without(row) })));
   }
   // An empty end is 24 hours, which a row says as the start again. Such a line stays 24 hours with a new start.
-  function time(index: number, part: 'start' | 'stop', text: string) {
+  function time(index: number, part: 'start' | 'stop', text: string, whole: boolean) {
     const row = rows[index], valid = minutesOf(text) !== null;
     if (part === 'stop') change(index, { stop: text === '' ? row.start : valid ? text : '' });
-    else change(index, { start: valid ? text : '', stop: valid && row.start && row.stop === row.start ? text : row.stop });
+    else change(index, { start: valid ? text : '', stop: valid && whole ? text : row.stop });
   }
   // The focus follows what was done: to the new line, or to the add line when the line it was in is gone.
   async function focus(selector: string) {
@@ -68,13 +66,13 @@
   }
 </script>
 
-<div bind:this={form} role="group" aria-label="Working hours" data-key={rowsKey} tabindex="-1" class="rounded-[4px]">
+<div bind:this={form} role="group" aria-label="Working hours" data-key={problem && rows[problem.row] ? undefined : rowsKey} tabindex="-1" class="@container rounded-[4px]">
   <WeekStrip {rows} />
   <div class="mt-5">
     {#each rows as row, index}
       <HoursLine {row} {index} only={rows.length === 1} {locked} error={errorOf(index)}
         keys={inRows ? { days: `${rowsKey}.${index}.days`, start: `${rowsKey}.${index}.start`, stop: `${rowsKey}.${index}.stop` } : { days: simpleKeys[0], start: simpleKeys[1], stop: simpleKeys[2] }}
-        onpick={(days, on) => pick(index, days, on)} ontime={(part, text) => time(index, part, text)} onremove={() => remove(index)} />
+        onpick={(days, on) => pick(index, days, on)} ontime={(part, text, whole) => time(index, part, text, whole)} onremove={() => remove(index)} />
     {/each}
     {#if problem?.row === -1}<p class="break-words pb-3 text-[12px] text-bad" role="alert">{problem.text}</p>{/if}
     {#if others.length}<p class="pb-3 text-[12px] text-warn" data-others>Not a weekday: {others.map(String).join(', ')}. A change of the days removes it.</p>{/if}

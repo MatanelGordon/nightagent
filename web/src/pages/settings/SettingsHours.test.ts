@@ -200,7 +200,7 @@ describe('Working hours', () => {
     expect(alert).toHaveTextContent(/^Pick at least one day\.$/);
     expect(line(2)).toContainElement(alert);
     expect(line(2)).toHaveAttribute('aria-invalid', 'true');
-    expect(document.querySelector('[data-key="schedule.windows"]')).toHaveFocus();
+    expect(line(2)).toHaveFocus();
     expect(document.body).not.toHaveTextContent('schedule.windows: row 2');
     expect(state.puts).toEqual([{ body: { schedule: { windows: ['Sun-Thu 18:30-07:30', ' 00:00-23:00'] } }, tag: '"1"' }]);
     expect(bar()).toHaveTextContent('1 change');
@@ -256,18 +256,6 @@ describe('Working hours', () => {
     expect(screen.getAllByText('NIGHTAGENT_SCHEDULE_WINDOWS')).toHaveLength(1);
     await user.click(within(line(1)).getByRole('button', { name: 'Friday' }));
     noBar();
-  });
-
-  it('keeps one line as a row when the environment holds one of the three settings', async () => {
-    const user = userEvent.setup();
-    const { state } = service({}, { 'schedule.days': 'NIGHTAGENT_SCHEDULE_DAYS' });
-    render(SettingsPage);
-    await form();
-    expect(screen.getByText('NIGHTAGENT_SCHEDULE_DAYS')).toBeVisible();
-    await user.click(within(line(1)).getByRole('button', { name: 'Friday' }));
-    await save();
-    await saved();
-    expect(state.puts).toEqual([{ body: { schedule: { windows: ['Sun-Fri 17:00-07:30'] } }, tag: '"1"' }]);
   });
 
   it('puts all four settings back with Keep the saved hours, when prompts wait and the change leaves no hours', async () => {

@@ -25,10 +25,10 @@ describe('WeekdayPicker', () => {
     expect(group).toHaveAttribute('tabindex', '-1');
   });
 
-  it('is 30 px with a mouse, and 44 px high and as wide as the line on a phone', () => {
+  it('is 30 px with a mouse, and 44 px high on a phone, and as wide as the line in a narrow form', () => {
     mount([]);
-    expect(day('Monday')).toHaveClass('size-[30px]', 'max-tab:h-11', 'max-tab:w-auto', 'max-tab:flex-1');
-    expect(screen.getByRole('group', { name: 'Days' })).toHaveClass('max-tab:w-full');
+    expect(day('Monday')).toHaveClass('size-[30px]', 'max-tab:h-11', '@max-[520px]:w-auto', '@max-[520px]:flex-1');
+    expect(screen.getByRole('group', { name: 'Days' })).toHaveClass('@max-[520px]:w-full');
   });
 
   it('picks and unpicks one day with one click', async () => {
