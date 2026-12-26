@@ -36,9 +36,9 @@
   }
 </script>
 
-<div data-key="schedule.windows" tabindex="-1">
-  <div class="flex min-h-6 items-center gap-1 desk:h-8"><span class="label">Hours</span>{#if locked}<span class="ml-auto text-[11px] text-faint">Locked</span>{/if}</div>
-  <div class="mt-1 flex max-tab:[&_.seg-item]:min-h-11 [&_.seg-item:disabled]:cursor-not-allowed [&_.seg-item:disabled]:opacity-60"><Segmented label="Hours" value={advanced ? 'advanced' : 'simple'} options={[{ value: 'simple', label: 'Simple', disabled: locked }, { value: 'advanced', label: 'Advanced', disabled: locked }]} onchange={choose} /></div>
+<div role="group" id="setting-schedule-windows" aria-labelledby="setting-schedule-windows-label" data-key="schedule.windows" tabindex="-1">
+  <div class="flex min-h-6 items-center gap-1 desk:h-8"><span class="label" id="setting-schedule-windows-label">Hours</span>{#if locked}<span class="ml-auto text-[11px] text-faint">Locked</span>{/if}</div>
+  <div class="mt-1 flex max-tab:[&_.seg-item]:min-h-11 [&_.seg-item:disabled]:cursor-not-allowed [&_.seg-item:disabled]:opacity-60"><Segmented label="Simple or Advanced" value={advanced ? 'advanced' : 'simple'} options={[{ value: 'simple', label: 'Simple', disabled: locked }, { value: 'advanced', label: 'Advanced', disabled: locked }]} onchange={choose} /></div>
   <p class="help mt-1.5" data-form-note>{advanced ? 'Advanced: different hours on different days.' : 'Simple: the same hours on every chosen day.'}</p>
   {#if advanced}
     <div class="mt-4"><HoursRows {rows} {locked} problem={rowProblem(error)} onchange={(next) => onset('schedule.windows', next.map(formatWindow))} /></div>

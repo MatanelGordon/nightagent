@@ -41,6 +41,7 @@ describe('HoursForm', () => {
     expect(screen.queryByRole('img')).toBeNull();
     const root = document.querySelector('[data-key="schedule.windows"]');
     expect(root).toHaveAttribute('tabindex', '-1');
+    expect(root).toHaveAccessibleName('Hours');
     expect(root).toContainElement(choice('Simple'));
   });
 
