@@ -174,7 +174,7 @@ describe('what happens to a file taken by name', () => {
   });
 
   it.each([
-    ['move', /removed there and runs once/], ['keep', /stays there and runs again at every start/], ['copy', /stays there and runs again at every start/]
+    ['move', /removed there and runs once/], ['keep', /stays there and runs again each time the working hours open/], ['copy', /stays there and runs again each time the working hours open/]
   ])('follows Settings › Folders without a value of its own: %s', async (folders, now) => {
     await show('', folders);
     expect(inherited()).toBeChecked();

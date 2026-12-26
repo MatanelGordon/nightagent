@@ -21,6 +21,16 @@ describe('form controls', () => {
     expect(read('src/lib/ui/IconSprite.svelte')).toContain('<symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/>');
   });
 
+  it('gives fields a finger-high box below 800 px and centres a box on its text, each in one rule', () => {
+    const phone = css.slice(css.indexOf('@media (width < 800px)')).split('}')[0];
+    expect(phone).toContain('input.input, select.input,');
+    expect(phone).toContain('min-height: 44px');
+    expect(phone).not.toContain('textarea');
+    expect(rule('  .choice > :is(input[type="checkbox"], input[type="radio"])')).toContain('margin-top: calc((1lh - 1rem) / 2)');
+    for (const page of ['pages/schedules/SchedulesPage.svelte', 'pages/schedules/ScheduleEditor.svelte'])
+      expect(read(`src/${page}`)).not.toMatch(/\[&_(input|select)\]:min-h/);
+  });
+
   it('uses only pictures that the content security policy of the server allows', () => {
     const urls = [...css.matchAll(/url\("([^"]+)"\)/g)].map((match) => match[1]);
     expect(urls.filter((url) => url.startsWith('data:')).length).toBe(2);

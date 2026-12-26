@@ -67,6 +67,7 @@
   .dot { @apply inline-block size-1.5 flex-none rounded-full; }
   .label { @apply text-[12px] font-medium text-muted; }
   .input { @apply h-8 w-full rounded-ctl border border-line-strong bg-ink-950 px-2.5 text-[13px] text-fg placeholder:text-faint enabled:hover:border-faint focus:border-accent/60 focus:outline-none enabled:hover:focus:border-accent/60 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-bad aria-invalid:enabled:hover:border-bad; }
+  .input[readonly] { color: var(--color-muted); }
   /* A select shows the chevron of Icon at 16 px, 10 px from the edge, in place of the browser's arrow.
      A picture in a URL cannot read a variable: its stroke is --color-muted. */
   select.input {
@@ -83,6 +84,15 @@
   input[type="search"]::-webkit-search-cancel-button:hover { background: var(--color-fg); }
   input::-webkit-calendar-picker-indicator { cursor: pointer; opacity: 0.55; }
   input::-webkit-calendar-picker-indicator:hover { opacity: 1; }
+  /* Below 800 px a finger must hit a field, and a button that stands after one in a row is as high. */
+  @media (width < 800px) {
+    input.input, select.input,
+    :is(.input, label:has(> .input)) ~ :is(.btn, .btn-primary, .btn-quiet, .btn-icon),
+    .input ~ [data-tz] > summary { min-height: 44px; }
+  }
+  /* A box or a radio with the text it belongs to: the mark is centred on the first line of the text. */
+  .choice { @apply flex items-start gap-2; }
+  .choice > :is(input[type="checkbox"], input[type="radio"]) { margin-top: calc((1lh - 1rem) / 2); }
   .field-radio, input[type="radio"] { width: 1rem; height: 1rem; flex: none; appearance: none; border: 1px solid var(--color-faint); border-radius: 9999px; background: var(--color-ink-800); }
   .field-radio:checked, input[type="radio"]:checked { border-color: var(--color-accent); background: var(--color-accent); box-shadow: inset 0 0 0 3px var(--color-ink-800); }
   .help { @apply text-[12px] text-faint; }
@@ -128,7 +138,7 @@ input[type="checkbox"]::before {
 input[type="checkbox"]:checked { border-color: var(--color-accent); background: var(--color-accent); }
 input[type="checkbox"]:checked::before { border-color: var(--color-accent-ink); transform: translateY(-0.06rem) rotate(-45deg) scale(1); }
 input[type="checkbox"]:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-input[type="checkbox"]:disabled { cursor: not-allowed; opacity: 0.5; }
+input[type="checkbox"]:disabled, input[type="radio"]:disabled { cursor: not-allowed; opacity: 0.5; }
 
 @media (forced-colors: active) {
   input[type="checkbox"] { appearance: auto; border: initial; background: initial; accent-color: auto; }

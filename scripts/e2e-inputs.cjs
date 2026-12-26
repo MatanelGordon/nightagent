@@ -1,8 +1,10 @@
 'use strict';
 
-// Form controls: every select has the app's chevron, and the filters of Schedules stay in place.
+// Form controls: every select has the app's chevron, the filters of Schedules stay in place, a field
+// is finger-high on a phone, and a box stands on the first line of its text.
 
 const assert = require('node:assert/strict');
+const {atRest} = require('./e2e-locator.cjs');
 const {capture} = require('./e2e-screenshot-support.cjs');
 
 const WIDTHS = [1440, 390];
@@ -83,6 +85,90 @@ async function inputsSchedules({page, goto}) {
   }
 }
 
+// What the fields and choices that are shown measure, once the page stands still at this width.
+const measured = (page, name) =>
+  atRest(name + ' fields', () =>
+    page.evaluate(() => {
+      const shown = (selector) =>
+        [...document.querySelectorAll(selector)].filter((element) => element.offsetHeight);
+      const middle = (box) => box.top + box.height / 2;
+      return {
+        heights: shown('input.input, select.input').map((field) => [
+          field.id || field.getAttribute('aria-label') || field.type,
+          field.offsetHeight,
+        ]),
+        choices: shown('.choice').map((choice) => {
+          const texts = document.createTreeWalker(choice, NodeFilter.SHOW_TEXT);
+          let text = texts.nextNode();
+          while (text && !text.data.trim()) text = texts.nextNode();
+          const line = document.createRange();
+          line.selectNodeContents(text);
+          const mark = choice.querySelector('input').getBoundingClientRect();
+          return [text.data.trim(), middle(mark) - middle(line.getClientRects()[0])];
+        }),
+      };
+    }),
+  );
+
+async function checkFields(page, name, width) {
+  const {heights, choices} = await measured(page, name);
+  assert.ok(heights.length > 0, name + ' shows no field');
+  if (width === 390)
+    assert.deepEqual(
+      heights.filter(([, height]) => height < 44),
+      [],
+      name + ' has fields under 44 px',
+    );
+  assert.deepEqual(
+    choices.filter(([, offset]) => Math.abs(offset) > 1),
+    [],
+    name + ' has a box or radio off the middle of its first line',
+  );
+  return choices;
+}
+
+async function inputsEditor({page, goto}) {
+  for (const width of WIDTHS) {
+    const name = 'inputs-editor-' + width;
+    await page.setViewportSize({width, height: width === 390 ? 844 : 1000});
+    await goto('schedules/monday-review/edit');
+    const zone = page.locator('summary[aria-label="Time zone"]');
+    await zone.waitFor();
+    await checkFields(page, name, width);
+    const at = await atRest(name + ' At', () =>
+      zone.evaluate((summary) => {
+        const row = summary.closest('[data-tz]').parentElement;
+        const sides = (element) => {
+          const box = element.getBoundingClientRect();
+          return {left: box.left, right: box.right, height: box.height};
+        };
+        return {
+          icons: [...row.querySelectorAll('use')].map((use) => use.getAttribute('href')),
+          zone: summary.innerText.trim(),
+          row: sides(row),
+          time: sides(row.querySelector('input')),
+          control: sides(summary),
+        };
+      }),
+    );
+    // The time field ends in the clock of the browser: the control beside it is no second clock.
+    assert.deepEqual(at.icons, ['#i-globe'], name + ' At shows these icons');
+    assert.match(at.zone, /\w/, name + ' does not name the time zone');
+    assert.ok(
+      at.control.left >= at.time.right && at.control.right <= at.row.right + 1,
+      name + ' time zone leaves its row: ' + JSON.stringify(at),
+    );
+    assert.equal(
+      at.control.height,
+      at.time.height,
+      name + ' At and its time zone differ in height',
+    );
+    await fitsWidth(page, name);
+    await zone.scrollIntoViewIfNeeded();
+    await capture(page, name);
+  }
+}
+
 async function inputsSettings({page, goto}) {
   await goto('settings/models');
   await page.getByRole('button', {name: 'Add model', exact: true}).click();
@@ -96,9 +182,13 @@ async function inputsSettings({page, goto}) {
     const name = 'inputs-settings-' + width;
     await page.setViewportSize({width, height: width === 390 ? 844 : 1000});
     await checkSelects(page, name);
+    const choices = await checkFields(page, name, width);
+    assert.ok(choices.length > 0, name + ' shows no box under Used for');
     await fitsWidth(page, name);
     await capture(page, name);
+    await sheet.getByRole('heading', {name: 'Used for', exact: true}).scrollIntoViewIfNeeded();
+    await capture(page, 'inputs-used-for-' + width);
   }
 }
 
-module.exports = {inputsSchedules, inputsSettings};
+module.exports = {inputsSchedules, inputsEditor, inputsSettings};
