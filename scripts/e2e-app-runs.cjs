@@ -12,6 +12,8 @@ const {
   checkCanvas,
 } = require('./e2e-screenshot-support.cjs');
 const {held, holdCommand, release} = require('./e2e-hold-support.cjs');
+const {atRest} = require('./e2e-locator.cjs');
+const {moreAction} = require('./e2e-step-actions.cjs');
 const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -36,26 +38,65 @@ async function healthy(child, endpoint, lastOutput) {
   throw new Error('Service unavailable at ' + endpoint + '\n' + lastOutput());
 }
 
+// Retry and the three dots share one row: Retry at the left on a phone, the dots at the right end of the
+// header. The menu stays inside the window, and a finger can hit its entries on a phone.
+async function checkStepActions(page, header, width) {
+  await page.setViewportSize({width, height: 900});
+  const retry = header.getByRole('button', {name: 'Retry', exact: true});
+  const dots = header.getByRole('button', {name: 'More actions', exact: true});
+  const [head, first, last] = await atRest('the actions of the step at ' + width + ' px', () =>
+    Promise.all([header, retry, dots].map((item) => item.boundingBox())),
+  );
+  const middle = (box) => box.y + box.height / 2;
+  assert.ok(Math.abs(middle(first) - middle(last)) <= 1, 'Retry and the dots are on two rows');
+  assert.ok(
+    Math.abs(last.x + last.width - (head.x + head.width)) <= 1,
+    'the dots are not at the end',
+  );
+  if (width < 620) assert.ok(Math.abs(first.x - head.x) <= 1, 'Retry does not start the row');
+  assert.equal(await retry.getAttribute('title'), 'Runs now, in this run');
+  assert.equal(
+    await header.getByText('Runs now, in this run').count(),
+    0,
+    'a note under the button',
+  );
+
+  const entry = await moreAction(page, 'Open in Logs');
+  const menu = page.getByRole('menu', {name: 'More actions', exact: true});
+  const names = ['Rerun chain from here', 'Regenerate report', 'Run again', 'Open in Logs'];
+  assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), names);
+  const [box, ...entries] = await atRest('the menu of the step at ' + width + ' px', () =>
+    Promise.all(
+      [menu, ...names.map((name) => menu.getByRole('menuitem', {name, exact: true}))].map((item) =>
+        item.boundingBox(),
+      ),
+    ),
+  );
+  assert.ok(box.x >= 0 && box.x + box.width <= width, 'the menu leaves the window at ' + width);
+  if (width < 620)
+    assert.ok(
+      entries.every(({height}) => height >= 44),
+      'an entry is lower than 44 px',
+    );
+  assert.equal(
+    await entry.getAttribute('href'),
+    new URL(page.url()).hash.replace('#step/', '#logs/step/'),
+  );
+  await page.keyboard.press('Escape');
+  await menu.waitFor({state: 'detached'});
+  assert.ok(
+    await dots.evaluate((button) => button === document.activeElement),
+    'Escape lost the focus',
+  );
+}
+
 async function checkStep(page, runID) {
   const size = page.viewportSize();
-  await page.setViewportSize({width: 1280, height: 900});
   const header = page.locator('[data-route=step] > header');
-  const button = (name) => header.getByRole('button', {name, exact: true});
-  await button('Regenerate report').waitFor();
+  await header.getByRole('button', {name: 'Retry', exact: true}).waitFor();
   await page.evaluate(() => document.fonts.ready);
-  const retry = await button('Retry').boundingBox();
-  const report = await button('Regenerate report').boundingBox();
-  assert.equal(retry.y, report.y, 'Retry and Regenerate report have different tops');
-  for (const name of ['Retry', 'Rerun chain from here']) {
-    // The note starts where the button is seen to start: its frame, or its icon when it has none.
-    const starts = await button(name).evaluate((action) => {
-      const words = document.createRange();
-      words.selectNodeContents(action.nextElementSibling);
-      const seen = action.classList.contains('btn-quiet') ? action.querySelector('svg') : action;
-      return [seen, words].map((item) => item.getBoundingClientRect().x);
-    });
-    assert.ok(Math.abs(starts[0] - starts[1]) <= 1, name + ' and its note start at ' + starts);
-  }
+  await checkStepActions(page, header, 390);
+  await checkStepActions(page, header, 1280);
   const run = header.getByRole('link', {name: runID, exact: true});
   assert.equal(await run.evaluate((link) => link.getClientRects().length), 1, 'run name wraps');
   await capture(page, 'step-1280');
@@ -268,7 +309,7 @@ async function main() {
     assert.equal(stepRoute.split('/')[1], runID);
 
     // Run again schedules a kept copy through Add; it is separate from Retry in place.
-    const stepRunAgain = page.getByRole('link', {name: 'Run again', exact: true});
+    const stepRunAgain = await moreAction(page, 'Run again');
     assert.equal(
       await stepRunAgain.getAttribute('href'),
       '#prompts/add/history/' + runID + '/1a-budget.md',

@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const {writeFile} = require('node:fs/promises');
 const path = require('node:path');
 const {limit} = require('./e2e-time.cjs');
+const {moreAction} = require('./e2e-step-actions.cjs');
 
 const STEP = '1a-check.md';
 const BIG = 200000; // rows of one full load
@@ -137,7 +138,7 @@ async function addresses(t, width, run) {
   await page.getByRole('heading', {name: STEP, exact: true}).waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
   const before = await loads(page);
-  await page.locator('main').getByRole('link', {name: 'Open in Logs', exact: true}).click();
+  await (await moreAction(page, 'Open in Logs')).click();
   await page.waitForFunction(address => location.hash === address, '#logs/step/' + run.id + '/' + STEP);
   await settled(page, before);
   asked = page.seen.ranges.at(-1).searchParams;

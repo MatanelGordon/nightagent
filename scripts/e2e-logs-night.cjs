@@ -16,6 +16,7 @@ const path = require('node:path');
 const {inflateRawSync} = require('node:zlib');
 const {ZONE, short, api, settled, loads, state, listed, detailsOf} = require('./logs-list-flows-common.cjs');
 const {limit} = require('./e2e-time.cjs');
+const {moreAction} = require('./e2e-step-actions.cjs');
 
 const DONE = '1a-tests.md';
 const FAILED = '1b-refactor.md';
@@ -273,7 +274,7 @@ async function fromStepAndRun(t, width, run) {
   const step = run.steps.find(item => item.name === FAILED);
   await page.goto(t.url + '#step/' + run.id + '/' + FAILED);
   await page.getByRole('heading', {name: FAILED, exact: true}).waitFor();
-  await page.locator('main').getByRole('link', {name: 'Open in Logs', exact: true}).click();
+  await (await moreAction(page, 'Open in Logs')).click();
   await page.waitForFunction(address => location.hash === address, '#logs/step/' + run.id + '/' + FAILED);
   await settled(page);
   await scopeLoaded(page, 'logs-step');
