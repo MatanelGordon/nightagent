@@ -67,12 +67,12 @@
   .dot { @apply inline-block size-1.5 flex-none rounded-full; }
   .label { @apply text-[12px] font-medium text-muted; }
   .input { @apply h-8 w-full rounded-ctl border border-line-strong bg-ink-950 px-2.5 text-[13px] text-fg placeholder:text-faint enabled:hover:border-faint focus:border-accent/60 focus:outline-none enabled:hover:focus:border-accent/60 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-bad aria-invalid:enabled:hover:border-bad; }
-  /* A select shows the chevron of Icon at 14 px, 10 px from the edge, in place of the browser's arrow.
-     A picture in a URL cannot read a variable: its stroke is --color-faint. */
+  /* A select shows the chevron of Icon at 16 px, 10 px from the edge, in place of the browser's arrow.
+     A picture in a URL cannot read a variable: its stroke is --color-muted. */
   select.input {
-    appearance: none; cursor: pointer; padding-right: 30px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236f74a0' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m8 10 4 4 4-4'/%3E%3C/svg%3E");
-    background-repeat: no-repeat; background-position: right 10px center; background-size: 14px;
+    appearance: none; cursor: pointer; padding-right: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3a7c7' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m8 10 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 10px center; background-size: 16px;
   }
   select.input option { background: var(--color-ink-800); color: var(--color-fg); }
   /* The browser's own marks inside a field, as quiet as the app's icons. */

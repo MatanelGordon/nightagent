@@ -68,21 +68,18 @@ async function run(t) {
     'private error text reached the loaded rows',
   );
 
-  // Run and Step use normal controls: both match the search field's height and radius.
+  // Run, Step, Source and Events are one kind of button, with the search field's height, radius and border.
   const list = page.locator('[data-area=list]');
   const runSelect = list.getByLabel('Run', {exact: true});
   const stepSelect = list.getByLabel('Step', {exact: true});
-  const search = list.getByLabel('Search the rows', {exact: true});
-  const styles = await Promise.all(
-    [runSelect, stepSelect, search].map((control) =>
-      control.evaluate((element) => {
-        const style = getComputedStyle(element);
-        return {height: style.height, radius: style.borderRadius};
-      }),
-    ),
+  const styles = await list.locator('[data-pick], [data-log=search]').evaluateAll((controls) =>
+    controls.map((element) => {
+      const style = getComputedStyle(element);
+      return {height: style.height, radius: style.borderRadius, border: style.borderColor};
+    }),
   );
-  assert.deepEqual(styles[0], styles[2]);
-  assert.deepEqual(styles[1], styles[2]);
+  assert.equal(styles.length, 5);
+  for (const style of styles) assert.deepEqual(style, styles[4]);
   await runSelect.selectOption(started.id);
   assert.equal(await runSelect.inputValue(), started.id);
   await stepSelect.selectOption(`${started.id}/${STEP}`);
