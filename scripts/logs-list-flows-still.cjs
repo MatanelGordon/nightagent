@@ -231,7 +231,7 @@ async function still(t, width) {
       };
     };
   });
-  let before = await loads(page);
+  const before = await loads(page);
   await page.locator('[data-source=ui]').click();
   await settled(page, before);
   await count('All 300,456');
@@ -246,7 +246,6 @@ async function still(t, width) {
   await t.shot(page, 'logs-filters-large-' + width);
 
   // 5. A slow load: after about a second the line under the list says so and offers Stop; nothing moves, and Stop ends the load.
-  before = await loads(page);
   answers.shut();
   await page.locator('[data-source=ui]').click();
   await stop.waitFor();
