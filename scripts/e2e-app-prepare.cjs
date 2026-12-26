@@ -238,6 +238,7 @@ async function main() {
     await heading('Settings').waitFor();
     const sections = [
       'Working hours',
+      'Appearance',
       'Budget & retries',
       'Harness',
       'LLM models',

@@ -102,7 +102,7 @@
   <label class="sr-only" for="logs-range">Range</label>
   <span class="relative col-span-3 min-w-44 tab:col-span-1">
     <Icon name="calendar" size="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted" />
-    <select id="logs-range" data-log="preset" aria-label="Range" value={preset} on:change={(event) => choosePreset(event.currentTarget.value)} class="h-11 w-full appearance-none rounded-t-[5px] bg-ink-950 pl-9 pr-[4.25rem] font-medium text-fg hover:bg-ink-800 tab:h-[34px] tab:rounded-l-[5px] tab:rounded-r-none">
+    <select id="logs-range" data-log="preset" aria-label="Range" value={preset} on:change={(event) => choosePreset(event.currentTarget.value)} class="h-11 w-full appearance-none rounded-t-in bg-ink-950 pl-9 pr-[4.25rem] font-medium text-fg hover:bg-ink-800 tab:h-[34px] tab:rounded-l-in tab:rounded-r-none">
       <option value="quarter">Last 15 minutes</option><option value="hour">Last hour</option><option value="six-hours">Last 6 hours</option><option value="day">Last 24 hours</option><option value="week">Last 7 days</option>{#if lastRun}<option value="run">Last run</option>{/if}<option value="custom">Custom…</option>
     </select>
     <Icon name="chevron" size="pointer-events-none absolute right-10 top-1/2 z-10 -translate-y-1/2 text-muted" />
@@ -110,13 +110,13 @@
   </span>
   {#if preset === 'custom'}<div class="col-span-3 flex h-11 min-w-0 items-center gap-1.5 bg-ink-950 px-2 tab:col-span-2 tab:h-[34px] desk:order-last">
     <label class="sr-only" for="logs-start">Start</label>
-    <input id="logs-start" data-log="from" aria-label="Start" aria-describedby="logs-range-said" aria-invalid={validation ? 'true' : undefined} type="datetime-local" bind:value={start} on:input={typed} class="h-7 min-w-0 flex-1 rounded bg-transparent px-1 font-mono text-[12px] text-fg hover:bg-ink-800 focus:bg-ink-800 tab:w-[132px] tab:flex-none" />
+    <input id="logs-start" data-log="from" aria-label="Start" aria-describedby="logs-range-said" aria-invalid={validation ? 'true' : undefined} type="datetime-local" bind:value={start} on:input={typed} class="h-7 min-w-0 flex-1 rounded-tight bg-transparent px-1 font-mono text-[12px] text-fg hover:bg-ink-800 focus:bg-ink-800 tab:w-[132px] tab:flex-none" />
     <Icon name="arrow" size="size-3.5 text-faint" />
     <label class="sr-only" for="logs-end">End</label>
-    <input id="logs-end" data-log="to" aria-label="End" aria-describedby="logs-range-said" aria-invalid={validation ? 'true' : undefined} type="datetime-local" bind:value={end} on:input={typed} placeholder="now" class="h-7 min-w-0 flex-1 rounded bg-transparent px-1 font-mono text-[12px] text-fg hover:bg-ink-800 focus:bg-ink-800 tab:w-[132px] tab:flex-none" />
+    <input id="logs-end" data-log="to" aria-label="End" aria-describedby="logs-range-said" aria-invalid={validation ? 'true' : undefined} type="datetime-local" bind:value={end} on:input={typed} placeholder="now" class="h-7 min-w-0 flex-1 rounded-tight bg-transparent px-1 font-mono text-[12px] text-fg hover:bg-ink-800 focus:bg-ink-800 tab:w-[132px] tab:flex-none" />
   </div>{/if}
   <div role="group" aria-label="Sources" class="col-span-3 grid grid-cols-3 gap-px tab:col-span-1 tab:col-start-2 tab:row-start-1 desk:flex">
-    {#each sources as item (item.name)}<button type="button" data-source={item.name} aria-pressed={item.on} aria-disabled={item.on && last ? 'true' : undefined} aria-describedby={item.on && last ? 'logs-last-source' : undefined} on:click={() => source(item.name)} class="group flex h-11 min-w-0 items-center justify-center gap-1.5 bg-ink-950 px-3 text-faint hover:bg-ink-800 aria-pressed:bg-ink-700 aria-pressed:text-fg first:rounded-bl-[5px] last:rounded-br-[5px] tab:h-[34px] desk:first:rounded-bl-none desk:last:rounded-r-[5px]"><Icon name={item.icon} size="size-3.5 group-aria-pressed:text-accent" />{item.label}</button>{/each}
+    {#each sources as item (item.name)}<button type="button" data-source={item.name} aria-pressed={item.on} aria-disabled={item.on && last ? 'true' : undefined} aria-describedby={item.on && last ? 'logs-last-source' : undefined} on:click={() => source(item.name)} class="group flex h-11 min-w-0 items-center justify-center gap-1.5 bg-ink-950 px-3 text-faint hover:bg-ink-800 aria-pressed:bg-ink-700 aria-pressed:text-fg first:rounded-bl-in last:rounded-br-in tab:h-[34px] desk:first:rounded-bl-none desk:last:rounded-r-in"><Icon name={item.icon} size="size-3.5 group-aria-pressed:text-accent" />{item.label}</button>{/each}
   </div>
 </div>
 <span id="logs-last-source" class="sr-only">{LAST_SOURCE}</span>

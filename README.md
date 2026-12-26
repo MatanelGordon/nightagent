@@ -378,6 +378,7 @@ Every pull request to `main` runs `make test`, the log tests with the race detec
 | `web/` | The Svelte 5 and Tailwind CSS v4 UI. Vite builds `web/src/` into `web/dist/`, which Go embeds in the binary |
 | `web/vendor/sqljs-1.17.0/` | The still-vendored SQLite source and WebAssembly for the Logs worker. Monaco 0.58.0 is a locked npm dependency; their licences are in `LICENSES/` |
 | `templates/` | Night note, continue prompt, Claude settings, summary prompts, report template the instructions of the chat (`logs-chat.txt`) and of the Settings assistant (`settings_assistant.txt`) |
+| `themes/` | The [themes](docs/THEMES.md) of the pages, one CSS file each |
 | `scripts/` | Release, toolchain and browser-test scripts |
 | `testdata/` | Fake Claude, fake vLLM, recorded harness output, the offline smoke test, and the night that the tests of the Logs page read (`testdata/logs`, see `make-night.py` there) |
 | `remote/` | `nightagent-ssh`, which runs the harness on another machine, and its Docker end-to-end test |
@@ -391,6 +392,7 @@ Every pull request to `main` runs `make test`, the log tests with the race detec
 | Guide | What's inside |
 | --- | --- |
 | [Configuration](docs/CONFIG.md) | Every option, prompt front matter, commands and templates |
+| [Themes](docs/THEMES.md) | Switch the look of the pages, change a theme or make your own |
 | [Prompt sources](docs/SOURCES.md) | Prompts from shared folders, copies of answers, and keeping your sources when the VM is rebuilt |
 | [S3 sources](docs/SOURCES-S3.md) | Prompts from a bucket: settings, permissions, claims and lifecycle rules |
 | [Operations](docs/OPERATIONS.md) | Install, upgrade, Claude settings and troubleshooting on an offline RHEL VM |

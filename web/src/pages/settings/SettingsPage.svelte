@@ -28,6 +28,8 @@
   import HoursForm from './HoursForm.svelte';
   import { windowsOf } from './hours-windows';
   import SettingsAssistant from './SettingsAssistant.svelte';
+  import { showTheme } from '../../lib/theme';
+  import ThemePicker from './ThemePicker.svelte';
 
   type Preset = { name: string; command: string[]; resume_command: string[]; resume_args: string[]; unattended?: string };
   type SettingsResponse = { values: SettingsValues; environment: Record<string, string>; harness_presets: Preset[]; restart_required?: boolean; etag: string };
@@ -88,6 +90,9 @@
   let foldersPage: FoldersSettings | undefined;
   $: current = sections.find((item) => item.id === section) ?? sections[0];
   $: if (section === 'schedule') void loadStart();
+  // The page wears the theme of the form at once. Leaving Settings brings the saved one back.
+  const themeOf = (values: SettingsValues) => String(valueIn(values, 'ui.theme') ?? '');
+  $: if (data) showTheme(themeOf(draft));
 
   // The template calls valueIn with draft itself, so a legacy-mode {@const} recomputes when draft changes.
   function valueFor(key: string) { return valueIn(draft, key); }
@@ -350,7 +355,7 @@
       ask: (go) => { pendingLeave = go; leaveOpen = true; }
     });
     const timer = window.setInterval(loadStart, 5_000);
-    return () => { window.clearInterval(timer); unguard(); window.removeEventListener('beforeunload', beforeUnload); };
+    return () => { window.clearInterval(timer); unguard(); window.removeEventListener('beforeunload', beforeUnload); if (data) showTheme(themeOf(saved)); };
   });
 </script>
 
@@ -369,6 +374,7 @@
           <!-- Changed folders stay on the page behind the other sections, so that their check goes on for the save bar. -->
           {#if section === 'folders' || folderState.paths}<div hidden={section !== 'folders'}><FoldersSettings bind:this={foldersPage} values={draft} {saved} environment={data.environment} {fieldError} onvalue={setValue} onstate={(state) => { if (state.blocked !== folderState.blocked || state.paths !== folderState.paths) folderState = state; }} /></div>{/if}
           {#if section === 'sources'}<SourcesSettings onready={() => sectionReady('sources')} onschedule={() => show('schedule')} />
+          {:else if section === 'appearance'}<ThemePicker value={themeOf(draft)} saved={themeOf(saved)} lockedBy={data.environment['ui.theme'] ?? ''} onchange={(name) => setValue('ui.theme', name)} />
           {:else if section === 'mcp'}<ConnectSettings values={draft.mcp ?? {}} changed={new Set([...changed].filter((key) => key.startsWith('mcp.')))} environment={data.environment} refused={fieldError?.key.startsWith('mcp.') ? fieldError : null} onchange={setValue} />
           {:else}
             {#if section === 'models'}<ModelsSettings view={modelsView} onview={showModelsView} onready={() => sectionReady('models')} />{/if}

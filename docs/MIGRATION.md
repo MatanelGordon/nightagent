@@ -26,6 +26,7 @@ NightAgent is a systemd service that runs Markdown prompts overnight through a c
 | `/opt/nightagent/config/nightagent.yaml` | Settings | Keeps it |
 | `/opt/nightagent/config/nightagent.env` | Secrets and overrides for the service | Keeps it. May add a block of Claude variables (step 7) |
 | `/opt/nightagent/config/templates/` | Editable prompts and the report page | Keeps existing files, adds missing ones |
+| `/opt/nightagent/config/themes/` | The [themes](THEMES.md) of the pages, new in this release | Keeps existing files, adds missing ones |
 | `/opt/nightagent/config/CLAUDE.md.template` | An example for the user to adapt | Overwrites it. Step 7 puts the user's copy back |
 | `/opt/nightagent/config/share/` | Inbox, results, reports (unless `folders` says otherwise). An old `worktrees` folder stays and is no longer used | Keeps the contents, the group and the mode. If the folder belongs to root, the service account becomes its owner |
 | `share/results/<run>/.state/<step>.log` | The full output of each step | Nothing. The new release removes it 7 days after its run as soon as it starts, unless the user keeps it (step 5). Answers and reports stay |

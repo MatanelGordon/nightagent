@@ -536,6 +536,12 @@ When a request gives different hours for different days, the assistant proposes 
 
 Saving from Settings writes the section `assistant`, which releases before the assistant refuse. Remove it before you go back to such a release.
 
+## Appearance
+
+`ui.theme` names the [theme](THEMES.md) of the pages: a CSS file in the folder `themes` beside the configuration file, without its `.css`. Empty, the default, is the built-in look. Choose one on **Settings › Appearance**, or set `NIGHTAGENT_UI_THEME`. It needs no restart.
+
+NightAgent writes `ui.theme` to the file only while a theme is chosen, as it does with `schedule.windows`, so a file that never used a theme is still read by the release before. That release refuses a file with the setting (`unknown setting ui.theme`): choose **NightAgent** and save before you go back.
+
 ## Connect an AI
 
 The section `mcp` lets Claude Code and other MCP clients connect, and tells a command or an address of events. [Connect an AI session](MCP.md) explains it, with [all its settings](MCP.md#settings). Edit it under **Settings › Connect an AI**.

@@ -39,6 +39,7 @@ func defaults() config {
 		"history":   {"keep_days": 7},
 		"assistant": {"template": "templates/settings_assistant.txt", "prompt": ""},
 		"files":     {"max_mb": 64, "max_count": 1000},
+		"ui":        {"theme": ""},
 		"mcp":       {"enabled": false, "read_token_sha256": "", "write_token_sha256": "", "assistant": true, "hooks": []hookConfig{}, "hook_commands": false},
 	}
 }
@@ -417,6 +418,7 @@ func (s *settings) validate() error {
 		{outside(s.integer("logs", "chat_rounds"), 1, 12), "logs.chat_rounds must be from 1 to 12"},
 		{s.str("logs", "chat_template") == "", "logs.chat_template must name a file"},
 		{s.str("assistant", "template") == "", "assistant.template must name a file"},
+		{s.str("ui", "theme") != "" && !themeName.MatchString(s.str("ui", "theme")), "ui.theme must be the name of a file in the themes folder without .css: small letters, digits and hyphens, at most 40"},
 		{utf8.RuneCountInString(s.str("assistant", "prompt")) > assistPromptChars, fmt.Sprintf("assistant.prompt must have at most %d characters", assistPromptChars)},
 	} {
 		if limit.wrong {

@@ -66,7 +66,7 @@
   }
 </script>
 
-<div bind:this={form} role="group" aria-label="Working hours" data-key={problem && rows[problem.row] ? undefined : rowsKey} tabindex="-1" class="@container rounded-[4px]">
+<div bind:this={form} role="group" aria-label="Working hours" data-key={problem && rows[problem.row] ? undefined : rowsKey} tabindex="-1" class="@container rounded-tight">
   <WeekStrip {rows} />
   <div class="mt-5">
     {#each rows as row, index}

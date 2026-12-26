@@ -27,5 +27,5 @@
   {#if moved}<p class="mb-3 rounded-ctl border border-warn/40 bg-warn/10 px-3 py-2 text-[12px] text-warn">NightAgent does not move files. {moved.key === 'share' ? 'Runs, schedules and history stay in the old Data folder' : 'Runs, the chain and the list of past prompts stay in the old Results folder'} and no longer show here. To keep them, stop NightAgent, copy the folder, then start it again.</p>{/if}
   {#if view.problem}<p class="mb-3 rounded-ctl border border-bad/40 bg-bad/10 px-3 py-2 text-[12px] text-bad">{view.problem}</p>{/if}
   {#if bad.length}<p class="mb-3 rounded-ctl border border-bad/40 bg-bad/10 px-3 py-2 text-[12px] text-bad">Save is off until this is solved: {names}.</p>
-  {:else if own.some((change) => change.key !== 'context')}<p class="help pb-3">New paths are used after a restart{#if view.restart}: <code class="break-all rounded bg-ink-950 px-1.5 py-0.5 font-mono text-fg">{view.restart}</code>{:else}.{/if}</p>{/if}
+  {:else if own.some((change) => change.key !== 'context')}<p class="help pb-3">New paths are used after a restart{#if view.restart}: <code class="break-all rounded-tight bg-ink-950 px-1.5 py-0.5 font-mono text-fg">{view.restart}</code>{:else}.{/if}</p>{/if}
 </section>

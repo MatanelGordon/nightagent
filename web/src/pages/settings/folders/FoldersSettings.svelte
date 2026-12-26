@@ -158,7 +158,7 @@
   </HistorySettings>
 
   {#if planned}<SavePlan {view} checking={wanted !== checked} />{/if}
-  {#if waiting && !paths && view.restart}<p class="mt-6 text-[13px] text-warn">The new paths are used after a restart: <code class="break-all rounded bg-ink-950 px-1.5 py-0.5 font-mono text-fg">{view.restart}</code></p>{/if}
+  {#if waiting && !paths && view.restart}<p class="mt-6 text-[13px] text-warn">The new paths are used after a restart: <code class="break-all rounded-tight bg-ink-950 px-1.5 py-0.5 font-mono text-fg">{view.restart}</code></p>{/if}
   {#if picking}<FolderPicker name={nameOf(picking.key)} path={reports.get(picking.key)?.path || data} onuse={use} onclose={() => picking = null} />{/if}
 {:else if error}<div class="mt-5 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">The folders could not be read. {error}</p><div class="mt-3"><Button label="Try again" onclick={() => check(wanted)} /></div></div>
 {:else}<p class="py-8 text-muted" role="status">Loading folders…</p>{/if}

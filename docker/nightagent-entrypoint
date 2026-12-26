@@ -14,4 +14,10 @@ if [ ! -e "$config" ]; then
 	fi
 	echo "nightagent-entrypoint: wrote the default configuration to $config" >&2
 fi
+# The themes of the image go beside the configuration, as on any install. One that is
+# already there may be the owner's own version, so it stays.
+themes=$(dirname "$config")/themes
+if ! mkdir -p "$themes" || ! cp -n /opt/nightagent/themes/*.css "$themes/"; then
+	echo "nightagent-entrypoint: cannot write the themes to $themes, so Settings may offer none." >&2
+fi
 exec nightagent -config "$config" "$@"

@@ -29,6 +29,7 @@ There are two archives:
 The prebuilt NightAgent runs independently of Go, RPMs, Node, and Python packages. Only JavaScript schedules use Node. The installer adds the included one when the host has no working Node. NightAgent runs no Git: it works for the whole machine, in `harness.workdir` or the `workdir` of a prompt. Neither archive carries Claude or vLLM: the harness and the model server come from your network.
 
 - [Configuration](CONFIG.md)
+- [Themes](THEMES.md): switch the look of the pages, change a theme or make your own
 - [Prompt sources](SOURCES.md): shared folders and [S3 storage](SOURCES-S3.md) with waiting prompts
 - [Operations and troubleshooting](OPERATIONS.md)
 - [Logs](LOGS.md): the Logs page, SQL and the chat, where NightAgent's own log is and how to read it, and [every event](EVENTS.md) in it
@@ -56,7 +57,7 @@ sudo systemctl restart nightagent
 
 To go back to the released program, run `install.sh` again without `--program`, then restart the service.
 
-`--program` takes only the program from `src/`. The pages of the app are built into it, so changes in `src/web/` arrive with it. The templates are read from `/opt/nightagent/config/templates/`, and the installer adds only the ones that are missing there: copy a changed template there yourself, as the account of the service. Change the systemd unit with `sudo systemctl edit nightagent`.
+`--program` takes only the program from `src/`. The pages of the app are built into it, so changes in `src/web/` arrive with it. The templates are read from `/opt/nightagent/config/templates/` and the [themes](THEMES.md) from `/opt/nightagent/config/themes/`, and the installer adds only the ones that are missing there: copy a changed template or theme there yourself, as the account of the service. Change the systemd unit with `sudo systemctl edit nightagent`.
 
 Two tests compare files that are written from the code. After a change to the events of the log, `TestEventDocs` fails until `docs/EVENTS.md` is written again. After a change to what the Logs page reads, `TestLogRangeFixture` fails until `testdata/logs/range.jsonl` is written again. Write a file again only for a change you meant, with the test's name:
 

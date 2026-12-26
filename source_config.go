@@ -468,6 +468,10 @@ func writeSettingsDocument(path string, stored config, sources, models []map[str
 	if schedule, has := stored["schedule"]; has {
 		document["schedule"] = scheduleForFile(schedule)
 	}
+	// As schedule.windows: the release before refuses a file with ui.theme, so only a chosen theme is written.
+	if stored["ui"]["theme"] == "" {
+		delete(document, "ui")
+	}
 	if len(sources) > 0 {
 		document["sources"] = cloneSourceMaps(sources)
 	}
