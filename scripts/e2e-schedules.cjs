@@ -23,11 +23,19 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await page.getByText('No scheduled prompts yet').waitFor();
   await page.getByRole('link', {name:'New schedule'}).first().click();
   await page.getByLabel('Name', {exact:true}).waitFor();
-  await page.getByRole('button', {name:'Create schedule'}).click();
-  await page.getByRole('alert').getByText('Name is required.').waitFor();
+  assert.equal(await page.getByRole('button', {name:'Create schedule'}).isDisabled(), true);
+  const enabled = page.getByRole('switch', {name:'Enabled', exact:true});
+  assert.equal(await enabled.getAttribute('aria-checked'), 'true');
   await page.getByLabel('Name', {exact:true}).fill('Monday review');
   await waitForValue(page.getByLabel('Folder ID'), 'monday-review');
   await page.getByRole('textbox', {name:'Prompt', exact:true}).fill('---\nmodel: sonnet\n---\n## Review\n\nCheck the **open changes**.');
+  await repeats('Cron').click();
+  const cron = page.getByLabel('Cron expression');
+  await cron.fill('not a cron');
+  await cron.dispatchEvent('change');
+  await page.getByText(/Use five fields/).waitFor();
+  assert.equal(await cron.getAttribute('aria-invalid'), 'true');
+  assert.equal(await page.getByRole('button', {name:'Create schedule'}).isDisabled(), true);
   await repeats('Weekly').click();
   await page.getByRole('button', {name:'Thu'}).click();
   await page.locator('#schedule-at').fill('08:30');
@@ -42,6 +50,7 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await page.locator('#schedule-timezone').selectOption('Asia/Jerusalem');
   await page.waitForFunction(() => document.querySelectorAll('section[aria-labelledby="next-dates"] li').length === 5);
   await shot('schedule-edit-desktop');
+  await enabled.click();
   await page.getByRole('button', {name:'Create schedule'}).click();
   await heading('Monday review').waitFor();
   const stored = JSON.parse(await readFile(settingsFile('monday-review'), 'utf8'));
@@ -102,10 +111,11 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await preview().first().waitFor();
   await page.getByLabel('next.js').fill('const a =');
   await page.getByRole('button', {name:'Preview next five'}).click();
-  await page.getByRole('status').filter({hasText:/SyntaxError|Unexpected/}).waitFor();
+  await page.getByRole('alert').filter({hasText:/SyntaxError|Unexpected/}).waitFor();
   await page.getByRole('button', {name:'Insert example'}).click();
   await page.getByRole('button', {name:'Create schedule'}).click();
   await heading('Release watch').waitFor();
+  assert.equal(JSON.parse(await readFile(settingsFile('release-watch'), 'utf8')).enabled, true);
 
   // Invalid settings written outside the app remain repairable.
   await writeFile(settingsFile('release-watch'), '{"version":1,"name":"Release watch",}');

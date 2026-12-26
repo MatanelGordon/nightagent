@@ -202,6 +202,22 @@ async function main() {
     await leavePrompt.waitFor();
     await leavePrompt.getByRole('button', {name: 'Keep editing'}).click();
     await waitForValue(prompt, '# Budget\n\nA draft that survives refresh.');
+    const originalPrompt = await readFile(path.join(inbox, '1a-budget.md'), 'utf8');
+    const timeoutField = page.getByLabel('Timeout', {exact: true});
+    const retriesField = page.getByLabel('Max retries', {exact: true});
+    const oldTimeout = await timeoutField.inputValue();
+    const oldRetries = await retriesField.inputValue();
+    await timeoutField.fill('abc');
+    await retriesField.fill('-5');
+    await page.waitForFunction(
+      () => document.querySelectorAll('input[aria-invalid="true"]').length >= 2,
+    );
+    assert.equal(await timeoutField.getAttribute('aria-invalid'), 'true');
+    assert.equal(await retriesField.getAttribute('aria-invalid'), 'true');
+    assert.equal(await page.getByRole('button', {name: 'Save', exact: true}).isDisabled(), true);
+    assert.equal(await readFile(path.join(inbox, '1a-budget.md'), 'utf8'), originalPrompt);
+    await timeoutField.fill(oldTimeout);
+    await retriesField.fill(oldRetries);
     await page.getByRole('button', {name: 'Save', exact: true}).click();
     await page.getByText('Prompt saved.').waitFor();
     assert.match(

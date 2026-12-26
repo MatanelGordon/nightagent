@@ -142,7 +142,7 @@ func makeReport(ctx context.Context, s *settings, j job, p step, model *reportMo
 	if data.plain {
 		gaps.add("summary", "the model did not give the summary in its form, so the report shows the plain text")
 	}
-	report := reportData{Run: j.run, Step: p, Summary: data, Model: model.config.Model, Calls: model.calls, Usage: model.usage, Timeline: timeline(p), Font: reportFont(), PullRequests: pullRequests(final),
+	report := reportData{Run: j.run, Step: reportStepInZone(p, s.zone), Summary: data, Model: model.config.Model, Calls: model.calls, Usage: model.usage, Timeline: timeline(p), Font: reportFont(), PullRequests: pullRequests(final),
 
 		Raw:    "../../results/" + url.PathEscape(j.run) + "/" + url.PathEscape(outputName(j.step, ".md")),
 		Detail: base + "/#step/" + url.PathEscape(j.run) + "/" + url.PathEscape(j.step),
@@ -393,6 +393,20 @@ func reportSummary(status string, data summary, warnings []string) summary {
 	return data
 }
 
+// Use a render-only copy so custom templates keep their timestamp fields.
+func reportStepInZone(p step, zone *time.Location) step {
+	p.Started = p.Started.In(zone)
+	p.Finished = p.Finished.In(zone)
+	p.Next = p.Next.In(zone)
+	p.ReportAt = p.ReportAt.In(zone)
+	p.ReportNext = p.ReportNext.In(zone)
+	p.Events = append([]event(nil), p.Events...)
+	for i := range p.Events {
+		p.Events[i].At = p.Events[i].At.In(zone)
+	}
+	return p
+}
+
 var indexTemplate = template.Must(template.New("index").Funcs(template.FuncMap{
 	"reportName": func(name string) string { return outputName(name, ".html") },
 	"rawName":    func(name string) string { return outputName(name, ".md") },
@@ -403,7 +417,7 @@ var indexTemplate = template.Must(template.New("index").Funcs(template.FuncMap{
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Night overview · {{.ID}}</title>
+<title>Run summary · {{.ID}}</title>
 <style>
 :root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#0e1022;color:#ecedf6}
 *{box-sizing:border-box}body{margin:0;background:#0e1022}main{max-width:920px;margin:auto;padding:32px 20px 48px}
@@ -417,9 +431,9 @@ a{border:1px solid #2b3055;border-radius:6px;padding:7px 11px;color:#9b9fff;font
 </head>
 <body>
 <main>
-<header><p>NightAgent · Night overview</p><h1>{{.ID}}</h1></header>
-{{range .Steps}}<article><div><strong>{{.Slug}}</strong><small>Chain {{.Chain}} · {{.Attempts}} {{if eq .Attempts 1}}attempt{{else}}attempts{{end}} · {{.Waits}} {{if eq .Waits 1}}budget wait{{else}}budget waits{{end}}{{if and (not .Started.IsZero) (not .Finished.IsZero)}} · {{duration (.Finished.Sub .Started)}}{{end}}</small></div>
-<nav aria-label="{{.Slug}}"><span class="state {{.Status}}">{{label .Status}}</span>{{if eq .Report "ready"}}<a href="{{reportName .Name}}">Report</a>{{end}}{{if .Page}}<a href="../../pages/{{$.ID}}/{{reportName .Name}}">Page</a>{{end}}{{if eq .Status "done"}}<a href="../../results/{{$.ID}}/{{rawName .Name}}">Raw output</a>{{end}}</nav></article>
+<header><p>NightAgent · Run summary</p><h1>{{.ID}}</h1>{{if not .Started.IsZero}}<small>Started {{.Started.Format "02 Jan · 15:04 MST"}}{{if not .Finished.IsZero}} · Finished {{.Finished.Format "02 Jan · 15:04 MST"}}{{end}}</small>{{end}}</header>
+{{range .Steps}}<article><div><strong>{{.Slug}}</strong><small>Chain {{.Chain}} · {{.Attempts}} {{if eq .Attempts 1}}attempt{{else}}attempts{{end}} · {{.Waits}} {{if eq .Waits 1}}usage-limit wait{{else}}usage-limit waits{{end}}{{if and (not .Started.IsZero) (not .Finished.IsZero)}} · {{duration (.Finished.Sub .Started)}}{{end}}</small></div>
+<nav aria-label="{{.Slug}}"><span class="state {{.Status}}">{{label .Status}}</span>{{if eq .Report "ready"}}<a href="{{reportName .Name}}">Report</a>{{end}}{{if .Page}}<a href="../../pages/{{$.ID}}/{{reportName .Name}}">Page</a>{{end}}{{if eq .Status "done"}}<a href="../../results/{{$.ID}}/{{rawName .Name}}">Answer</a>{{end}}</nav></article>
 {{end}}</main>
 </body>
 </html>
@@ -430,7 +444,10 @@ func (e *engine) indexPath(r *run) string {
 }
 func (e *engine) updateIndex(r *run) {
 	var b bytes.Buffer
-	err := indexTemplate.Execute(&b, r)
+	view := *r
+	view.Started = r.Started.In(e.s.zone)
+	view.Finished = r.Finished.In(e.s.zone)
+	err := indexTemplate.Execute(&b, view)
 	if err == nil {
 		if current, readErr := os.ReadFile(e.indexPath(r)); readErr == nil && bytes.Equal(current, b.Bytes()) {
 			return

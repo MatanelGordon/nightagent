@@ -135,7 +135,7 @@ async function main() {
     await writeFile(
       config,
       JSON.stringify({
-        schedule: {days: [], stop_after: ''},
+        schedule: {days: [], stop_after: '', timezone: 'Asia/Tokyo'},
         recurring: {enabled: true, scripts_enabled: true, scan_interval: '1s'},
         budget: {retry_minutes: 0.005, max_retries: 0, exit_codes: null},
         harness: {
@@ -405,6 +405,25 @@ async function main() {
     await goto('report/' + runID + '/1a-budget.md');
     const frame = page.frameLocator('iframe.document');
     await frame.getByRole('heading', {name: 'Overnight session summary'}).waitFor();
+    const reportRun = await (await context.request.get(url + '/night/api/runs/' + runID)).json();
+    const reportStep = reportRun.steps.find((step) => step.name === '1a-budget.md');
+    const localClock = (time) =>
+      new Intl.DateTimeFormat('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+        timeZone: 'Asia/Tokyo',
+      }).format(new Date(time)) + ' JST';
+    const reportStarted = frame
+      .locator('.details dt')
+      .filter({hasText: /^Started$/})
+      .locator('xpath=following-sibling::dd[1]');
+    const reportFinished = frame
+      .locator('.details dt')
+      .filter({hasText: /^Finished$/})
+      .locator('xpath=following-sibling::dd[1]');
+    assert.ok((await reportStarted.textContent()).endsWith(localClock(reportStep.started)));
+    assert.ok((await reportFinished.textContent()).endsWith(localClock(reportStep.finished)));
     const viewerRoute = new URL(page.url()).hash.slice(1);
     await shot('viewer-desktop');
     await shot('report-desktop');
@@ -443,6 +462,10 @@ async function main() {
     await frame.getByText('The simulated task completed successfully.').waitFor();
 
     await page.getByRole('link', {name: 'Night overview'}).click();
+    await frame.getByText('NightAgent · Run summary', {exact: true}).waitFor();
+    const summaryTimes = await frame.locator('header small').textContent();
+    assert.ok(summaryTimes.includes(localClock(reportRun.started)));
+    assert.ok(summaryTimes.includes(localClock(reportRun.finished)));
     await frame
       .getByRole('navigation', {name: 'follow-up'})
       .getByRole('link', {name: 'Page', exact: true})

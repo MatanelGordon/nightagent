@@ -85,6 +85,49 @@ func TestPromptSaveDraft(t *testing.T) {
 	})
 }
 
+func TestPromptSaveInvalidOptions(t *testing.T) {
+	s := quietSettings(t, nil)
+	remote := namedMemorySource("remote", 5*time.Second)
+	e := withSources(t, s, remote)
+	const name = "1a-plan.md"
+	scheduleFile(t, s, name, "Original")
+	remote.prompts[name] = []byte("Original")
+	for _, target := range []string{"/api/prompts/", "/api/sources/remote/prompts/"} {
+		for _, option := range []struct{ line, field string }{
+			{"timeout: abc", "timeout"},
+			{"max_retries: -5", "max_retries"},
+		} {
+			for _, change := range []struct{ name, original string }{
+				{name, name}, {"2a-new.md", ""}, {"2a-new.md", name},
+			} {
+				body := fmt.Sprintf(`{"content":%q,"original":%q}`, "---\n"+option.line+"\n---\nWork", change.original)
+				response := send(e, http.MethodPut, target+change.name, body, nil)
+				if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), "invalid_prompt") || !strings.Contains(response.Body.String(), `"fields":{"`+option.field+`":`) {
+					t.Errorf("%s %s: %d %s", target, option.line, response.Code, response.Body)
+				}
+				if got := inboxTexts(t, s); len(got) != 1 || got[name] != "Original" {
+					t.Errorf("inbox changed: %q", got)
+				}
+				if len(remote.prompts) != 1 || string(remote.prompts[name]) != "Original" {
+					t.Errorf("remote changed: %q", remote.prompts)
+				}
+			}
+		}
+	}
+	const valid = "---\ntimeout: !!str 1h\nmax_retries: !!int 0\n---\nWork"
+	for _, target := range []string{"/api/prompts/", "/api/sources/remote/prompts/"} {
+		body := fmt.Sprintf(`{"content":%q,"original":%q}`, valid, name)
+		response := send(e, http.MethodPut, target+name, body, nil)
+		if response.Code != http.StatusOK {
+			t.Errorf("valid options refused at %s: %d %s", target, response.Code, response.Body)
+		}
+	}
+	if inboxTexts(t, s)[name] != valid || string(remote.prompts[name]) != valid {
+		t.Fatal("valid front matter was changed during saving")
+	}
+
+}
+
 // inboxTexts is every prompt file of the inbox with its text.
 func inboxTexts(t *testing.T, s *settings) map[string]string {
 	t.Helper()

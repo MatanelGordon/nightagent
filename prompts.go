@@ -79,6 +79,11 @@ func parsePrompt(pattern *regexp.Regexp, name string, raw []byte) prompt {
 	return p
 }
 
+const (
+	invalidPromptTimeout = "timeout must be a positive duration"
+	invalidPromptRetries = "max_retries must be nonnegative"
+)
+
 // parseMarkdown splits optional YAML front matter from the prompt body and
 // validates both. The issue is empty when the prompt can run.
 func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
@@ -102,16 +107,31 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 	}
 	if options.Timeout != "" {
 		if d, err := time.ParseDuration(options.Timeout); err != nil || d <= 0 {
-			issue = "timeout must be a positive duration"
+			issue = invalidPromptTimeout
 		}
 	}
 	if options.MaxRetries != nil && *options.MaxRetries < 0 {
-		issue = "max_retries must be nonnegative"
+		issue = invalidPromptRetries
 	}
 	if strings.TrimSpace(body) == "" {
 		issue = "Prompt is empty"
 	}
 	return body, options, issue
+}
+
+// promptSaveIssue checks the text before any store writes it.
+func promptSaveIssue(content string) *scheduleError {
+	_, _, issue := parseMarkdown([]byte(content))
+	switch issue {
+	case "":
+		return nil
+	case invalidPromptTimeout:
+		return fieldError("invalid_prompt", "timeout", "Timeout must be a positive duration, such as 25m or 1h15m.")
+	case invalidPromptRetries:
+		return fieldError("invalid_prompt", "max_retries", "Max retries must be zero or a positive whole number.")
+	default:
+		return fieldError("invalid_prompt", "content", quotedYAML.ReplaceAllString(issue, "this value"))
+	}
 }
 
 // A prompt can be replaced between the inbox listing and a read, or between

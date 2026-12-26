@@ -117,6 +117,10 @@ func (e *engine) putSourcePrompt(w http.ResponseWriter, req *http.Request, sourc
 		respondError(w, req, err)
 		return
 	}
+	if issue := promptSaveIssue(input.Content); issue != nil {
+		respondError(w, req, issue)
+		return
+	}
 	if input.Original != "" && !safeName(input.Original) {
 		respondError(w, req, invalidRequest("Invalid original prompt filename."))
 		return

@@ -88,12 +88,12 @@ p,li,dd,a{overflow-wrap:anywhere}
   <div class="band-inner">
     <nav class="nav" aria-label="Report">
       <div class="brand"><span class="mark" aria-hidden="true"><svg class="mark-icon" viewBox="0 0 24 24"><path d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/></svg></span><span>NightAgent</span><span class="report-label mono">/ Step report</span></div>
-      <div class="nav-actions"><a class="button" href="{{.Detail}}">Step details</a><a class="button" href="{{.Raw}}">Raw output</a></div>
+      <div class="nav-actions"><a class="button" href="{{.Detail}}">Step details</a><a class="button" href="{{.Raw}}">Answer</a></div>
     </nav>
     <div class="hero">
-      <div class="stamp mono">Report<strong>{{.Step.Finished.Format "02 Jan"}}</strong><strong>{{.Step.Finished.Format "15:04:05"}}</strong></div>
+      <div class="stamp mono">Report<strong>{{.Step.Finished.Format "02 Jan"}}</strong><strong>{{.Step.Finished.Format "15:04:05 MST"}}</strong></div>
       <div class="hero-copy">
-        <p class="state {{.Step.Status}} mono"><i class="dot" aria-hidden="true"></i><span class="state-word">{{label .Step.Status}}</span><span>· {{.Step.Attempts}} {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}} · {{.Step.Waits}} {{if eq .Step.Waits 1}}budget wait{{else}}budget waits{{end}}</span></p>
+        <p class="state {{.Step.Status}} mono"><i class="dot" aria-hidden="true"></i><span class="state-word">{{label .Step.Status}}</span><span>· {{.Step.Attempts}} {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}} · {{.Step.Waits}} {{if eq .Step.Waits 1}}usage-limit wait{{else}}usage-limit waits{{end}}</span></p>
         <h1>{{headline .Step.Status}}</h1>
         <p class="prompt mono">{{.Step.Name}}</p>
         <p class="meta mono"><span>RUN <strong>{{.Run}}</strong></span><span class="sep">·</span><span>STEP <strong>{{.Step.Slug}}</strong></span><span class="sep">·</span><span>ATTEMPT <strong>{{.Step.Attempts}}</strong></span>{{if and (not .Step.Started.IsZero) (not .Step.Finished.IsZero)}}<span class="sep">·</span><strong>{{duration (.Step.Finished.Sub .Step.Started)}}</strong>{{end}}<span class="sep">·</span><strong>{{.Model}}</strong></p>
@@ -116,7 +116,7 @@ p,li,dd,a{overflow-wrap:anywhere}
       <div class="timeline" aria-label="Execution timeline">{{range .Timeline}}<span class="{{.Class}}" style="width:{{printf "%.4f" .Width}}%" role="img" aria-label="{{.Label}}" title="{{.Label}}"></span>{{end}}</div>
       <div class="legend"><span class="working">Working</span><span class="budget">Budget wait</span><span>Queued</span></div>
       {{else}}<p class="notes">No execution intervals recorded.</p>{{end}}
-      <div class="metrics"><span><strong>{{.Step.Attempts}}</strong> {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}}</span><span><strong>{{.Step.Waits}}</strong> {{if eq .Step.Waits 1}}budget wait{{else}}budget waits{{end}}</span>{{if and (not .Step.Started.IsZero) (not .Step.Finished.IsZero)}}<span><strong>{{duration (.Step.Finished.Sub .Step.Started)}}</strong> elapsed</span>{{end}}</div>
+      <div class="metrics"><span><strong>{{.Step.Attempts}}</strong> {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}}</span><span><strong>{{.Step.Waits}}</strong> {{if eq .Step.Waits 1}}usage-limit wait{{else}}usage-limit waits{{end}}</span>{{if and (not .Step.Started.IsZero) (not .Step.Finished.IsZero)}}<span><strong>{{duration (.Step.Finished.Sub .Step.Started)}}</strong> elapsed</span>{{end}}</div>
     </div>
   </section>
 
@@ -147,7 +147,7 @@ p,li,dd,a{overflow-wrap:anywhere}
     <div class="section-content">
       <dl class="details"><dt>Prompt</dt><dd><strong class="mono">{{.Step.Name}}</strong></dd><dt>Status</dt><dd>{{label .Step.Status}}</dd><dt>Started</dt><dd class="mono">{{.Step.Started.Format "02 Jan · 15:04 MST"}}</dd><dt>Finished</dt><dd class="mono">{{.Step.Finished.Format "02 Jan · 15:04 MST"}}</dd>{{if .Step.Branch}}<dt>Legacy branch</dt><dd class="mono">{{.Step.Branch}}</dd>{{end}}{{if .Step.Harness}}<dt>Harness</dt><dd class="mono">{{.Step.Harness}}</dd>{{end}}{{if .Step.Session}}<dt>Session</dt><dd class="mono">{{.Step.Session}}</dd>{{end}}</dl>
       <p class="source-note">A local model wrote this report from the step output and log. Check anything you act on against the source.</p>
-      <div class="actions"><a class="button" href="{{.Detail}}">Step details</a><a class="button" href="{{.Raw}}">Raw output</a>{{if .Patch}}<a class="button" href="{{.Patch}}">Working diff</a>{{end}}<a class="button" href="{{.Rerun}}">Rerun this step</a></div>
+      <div class="actions"><a class="button" href="{{.Detail}}">Step details</a><a class="button" href="{{.Raw}}">Answer</a>{{if .Patch}}<a class="button" href="{{.Patch}}">Working diff</a>{{end}}<a class="button" href="{{.Rerun}}">Rerun this step</a></div>
     </div>
   </section>
 

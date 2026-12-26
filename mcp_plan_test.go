@@ -412,6 +412,8 @@ func TestPlanRefuses(t *testing.T) {
 		{map[string]any{"action": "add", "content": text, "name": "a", "file": "b.md"}, "one origin"},
 		{map[string]any{"action": "add", "content": text, "name": "../a.md"}, "file name"},
 		{map[string]any{"action": "add", "content": "", "name": "a.md"}, "invalid_prompt"},
+		{map[string]any{"action": "add", "content": "---\ntimeout: abc\n---\nWork", "name": "a.md"}, "invalid_prompt"},
+		{map[string]any{"action": "add", "content": "---\nmax_retries: -5\n---\nWork", "name": "a.md"}, "invalid_prompt"},
 		{map[string]any{"action": "add", "content": text, "name": "a.md", "after": []any{"9z"}}, "unknown_step"},
 		{map[string]any{"action": "add", "content": text, "name": "a.md", "files": []any{map[string]any{"path": "../b", "text": "x"}}}, "files[0].path"},
 		{map[string]any{"action": "add", "content": text, "name": "a.md", "files": []any{map[string]any{"path": "/etc/b", "text": "x"}}}, "files[0].path"},

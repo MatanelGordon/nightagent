@@ -59,6 +59,65 @@ describe('WaitingTab', () => {
     expect(await screen.findByText('Markdown · 1 line')).toBeVisible();
   });
 
+  it('refuses invalid timeout and retry options before saving', async () => {
+    const user = userEvent.setup();
+    render(WaitingTab, { props: { waiting: list([item('plan.md')]) } });
+    await user.click(screen.getByRole('button', { name: 'Edit plan.md' }));
+    const timeout = await screen.findByLabelText('Timeout');
+    const retries = screen.getByLabelText('Max retries');
+    const save = screen.getByRole('button', { name: 'Save' });
+    await user.type(timeout, 'abc');
+    await user.type(retries, '-5');
+    expect(timeout).toHaveAttribute('aria-invalid', 'true');
+    expect(retries).toHaveAttribute('aria-invalid', 'true');
+    expect(timeout).toHaveAccessibleDescription('Timeout must be a positive duration, such as 25m or 1h15m.');
+    expect(retries).toHaveAccessibleDescription('Max retries must be zero or a positive whole number.');
+    expect(save).toBeDisabled();
+    expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+    await user.clear(timeout);
+    await user.type(timeout, '1h30m');
+    expect(save).toBeDisabled();
+    await user.clear(retries);
+    await user.type(retries, '0');
+    expect(save).toBeEnabled();
+  });
+
+  it('preserves valid YAML options when editing only the body', async () => {
+    const user = userEvent.setup();
+    const content = '---\ntimeout: !!str 1h\nmax_retries: !!int 0\n---\n# Plan';
+    vi.mocked(fetch).mockImplementation(async (_input, init) => init?.method === 'PUT'
+      ? Response.json({ ok: true })
+      : Response.json({ name: 'plan.md', content }));
+    render(WaitingTab, { props: { waiting: list([item('plan.md')]) } });
+    await user.click(screen.getByRole('button', { name: 'Edit plan.md' }));
+    await user.type(await screen.findByLabelText('Prompt text'), ' more');
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toBeEnabled();
+    await user.click(save);
+    await screen.findByText('Prompt saved.');
+    const put = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'PUT');
+    expect(JSON.parse(String(put?.[1]?.body)).content).toBe(content + ' more');
+  });
+
+  it('shows a server refusal under the option field and keeps the edit', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch).mockImplementation(async (_input, init) => init?.method === 'PUT'
+      ? Response.json({ code: 'invalid_prompt', error: 'Timeout is invalid.', fields: { timeout: 'Timeout is invalid.' } }, { status: 422 })
+      : Response.json({ name: 'plan.md', content: '# Plan' }));
+    render(WaitingTab, { props: { waiting: list([item('plan.md')]) } });
+    await user.click(screen.getByRole('button', { name: 'Edit plan.md' }));
+    const timeout = await screen.findByLabelText('Timeout');
+    await user.type(timeout, '999999999999h');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Timeout is invalid.')).toHaveClass('text-bad');
+    expect(timeout).toHaveAttribute('aria-invalid', 'true');
+    expect(timeout).toHaveValue('999999999999h');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.clear(timeout);
+    await user.type(timeout, '1h');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
   it('runs one file by itself and goes to its run', async () => {
     const user = userEvent.setup();
     render(WaitingTab, { props: { waiting: { ...list([item('plan.md')]), source: 'lab' }, source: 'lab', next: noDays } });

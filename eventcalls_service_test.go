@@ -384,7 +384,7 @@ func failPromptSaves(t *testing.T, got *capturedEvents) {
 	send(e, "PUT", "/api/prompts/3a-folder.md", `{"content":"Work"}`, nil)
 	send(e, "DELETE", "/api/prompts/9a-missing.md", "", nil)
 	send(e, "POST", "/api/prompts/reorder", `{"first":"1a-first.md","second":"9a-missing.md"}`, nil)
-	wantStatus(t, send(e, "PUT", "/api/prompts/4a-broken.md", `{"content":"---\nmodel: [\nWork"}`, nil), 200)
+	wantStatus(t, send(e, "PUT", "/api/prompts/4a-broken.md", `{"content":"---\nmodel: [\nWork"}`, nil), 422)
 	if failed := got.named("prompt.save_failed"); len(failed) != 0 {
 		t.Fatalf("mistakes of the request gave %+v", failed)
 	}

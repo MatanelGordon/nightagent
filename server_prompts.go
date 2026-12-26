@@ -141,6 +141,10 @@ func promptExists(w http.ResponseWriter, r *http.Request, path string) (exists, 
 // putPrompt creates, changes or renames a prompt. original in the body is the
 // name before a rename. draft creates the prompt under its draft name.
 func (e *engine) putPrompt(w http.ResponseWriter, r *http.Request, dir, name string, exists bool, input promptInput) {
+	if issue := promptSaveIssue(input.Content); issue != nil {
+		respondError(w, r, issue)
+		return
+	}
 	if input.Draft {
 		if input.Original != "" {
 			respondError(w, r, invalidRequest("Only a new prompt can be saved as a draft. Leave original empty."))
