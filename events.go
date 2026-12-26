@@ -313,7 +313,7 @@ var (
 		Meaning: "The step ended with an error and is not tried again",
 		Hints: map[string]string{
 			"cause=attempt":          "Read the last lines, then look at the failed commands of this step.",
-			"cause=stop_time":        "Give the run more time on the Schedule tab, then rerun the step.",
+			"cause=stop_time":        "Set Stop after later under Settings › Working hours, then rerun the step.",
 			"cause=cutoff":           "The usage limit did not end before the cutoff. Rerun the step later.",
 			"cause=result_not_saved": "Free space on the share, then rerun the step.",
 		},
