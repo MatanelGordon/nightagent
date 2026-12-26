@@ -123,7 +123,11 @@ async function still(t, width) {
   await page.goto(t.url + '#logs');
   await page.locator('[data-filters]').waitFor();
   await page.waitForFunction(() => window.logsDB?.state.loading);
-  for (const deadline = Date.now() + limit(10000); !page.seen.ranges.length; await page.waitForTimeout(20))
+  for (
+    const deadline = Date.now() + limit(10000);
+    !page.seen.ranges.length;
+    await page.waitForTimeout(20)
+  )
     assert.ok(Date.now() < deadline, 'the range was not asked for');
   const loading = await boxes(page);
   assert.equal(
