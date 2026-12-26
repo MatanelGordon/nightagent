@@ -135,7 +135,7 @@
       if (!next.length && problems) next.push('What went wrong in this range?');
       if (steps) next.push('Which step took the longest?');
       if (reports) next.push('How many tokens did the reports use?');
-      if (schedules) next.push('Did the nightly run start on time?');
+      if (schedules) next.push('Did the runs start on time?');
       suggestions = next.slice(0, 4);
     } catch { suggestedFor = -1; }
   }

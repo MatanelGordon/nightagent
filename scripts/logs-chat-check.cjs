@@ -30,7 +30,7 @@ const QUESTIONS = [
   ['Why did 02a-refactor fail?', /legacy-cart/i],
   ['Which step took the longest?', /03b-docs/i],
   ['How much time was lost waiting for usage limits?', /\b10\s*min/i],
-  ['Did the nightly run start on time?', /\b3\s*s(ec(ond)?s?)?\b/i],
+  ['Did the runs start on time?', /\b3\s*s(ec(ond)?s?)?\b/i],
   ['Why did the schedule weekly-audit not run?', /time ?limit|timed? ?out/i],
   ['Were there problems with the model server?', /503[\s\S]*\b7\b|\b7\b[\s\S]*503|seven/i],
   ['What did the agent change in 01a-tests?', /cart\.test\.js/i],
