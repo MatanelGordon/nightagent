@@ -48,6 +48,7 @@ type startError struct {
 	Waiting  int      // waiting Markdown files, when by-name scheduling is off
 	Busy     bool     // for run_active: no run is active, and a moment later the start can work
 	Written  bool     // the run could not be saved well, but its run.json exists
+	Stays    bool     // for invalid_prompt: every source answered, and the chain holds only prompts that stay in it
 	Err      error
 }
 
@@ -134,7 +135,7 @@ func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot, 
 	if e.queueStaging != 0 && !regardless && e.byNameSources() { // Before any source is asked.
 		return nil, busyError(beingScheduled)
 	}
-	collected, err := e.collectStart(by, releaseLock)
+	collected, err := e.collectStart(by, releaseLock, e.takesKept(by, now))
 	if err != nil {
 		return nil, &startError{Reason: "error", Err: err}
 	}
@@ -208,7 +209,7 @@ func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, ski
 		for _, entry := range e.queue.Entries {
 			if issue := stays[entry.ID]; issue != "" {
 				e.keepInChain(stays)
-				return nil, &startError{Reason: "invalid_prompt", File: entry.Name, Err: fmt.Errorf("%s: %s", entry.Name, issue)}
+				return nil, &startError{Reason: "invalid_prompt", File: entry.Name, Stays: skipped == nil, Err: fmt.Errorf("%s: %s", entry.Name, issue)}
 			}
 		}
 		if skipped != nil {
@@ -490,7 +491,7 @@ var saveNewRun = func(e *engine, r *run) error { return e.persist(r) }
 // keeps each prompt's bytes exactly, and recurring runs and reruns pin them
 // with their digest. token is non-empty only for the run made by a collection.
 func (e *engine) writeRunWithToken(id string, now time.Time, items []prompt, source *origin, audit map[string][]byte, by, token string) (*run, error) {
-	stop, cutoff := e.runDeadlines(now, by)
+	stop, cutoff := e.runDeadlines(now, by, source != nil)
 	r := &run{ID: id, Origin: source, Trigger: by, Token: token, Started: now, Stop: stop, Cutoff: cutoff}
 	tmp, err := os.MkdirTemp(e.s.folder("archive"), ".snapshot-*")
 	if err != nil {
@@ -513,7 +514,7 @@ func (e *engine) writeRunWithToken(id string, now time.Time, items []prompt, sou
 				return nil, err
 			}
 		}
-		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, After: slices.Clone(p.After), AfterSteps: slices.Clone(p.AfterSteps), Number: p.Number, Entry: p.Entry, Files: p.Files, Detached: e.queueEntryDetached(p.Entry) || e.historyPromptDetached(p), Status: "queued", Events: []event{{At: now, Status: "queued"}}}
+		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, After: slices.Clone(p.After), AfterSteps: slices.Clone(p.AfterSteps), Number: p.Number, Line: p.Line, Entry: p.Entry, Files: p.Files, Detached: e.queueEntryDetached(p.Entry) || e.historyPromptDetached(p), Status: "queued", Events: []event{{At: now, Status: "queued"}}}
 		if source != nil || p.RerunOf != nil {
 			s.Digest = digest(p.Raw)
 		}

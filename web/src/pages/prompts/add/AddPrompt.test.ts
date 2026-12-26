@@ -9,6 +9,8 @@ import { api, empty, history, historyThree, inboxNamedSource, json, lab, nextNig
 
 const button = (name: string) => screen.getByRole('button', { name });
 const whenItStarts = () => screen.getByRole('status', { name: 'When it starts' });
+const whatItWaitsFor = () => screen.getByRole('status', { name: 'What it waits for' });
+const noSwitch = () => expect(screen.queryByRole('switch')).toBeNull();
 const atTheOpening = 'Starts Fri 25 Dec 22:30, when working hours begin.';
 // refuse answers every check and every add as a service does that has no working hours.
 function refuse() {
@@ -45,9 +47,11 @@ describe('AddPrompt', () => {
     const second = screen.getByRole('listitem', { name: history[1].step });
     expect(await within(second).findByText('Check the result')).toBeVisible();
     expect(second).toHaveTextContent('No files');
-    expect(screen.getByRole('switch', { name: 'New chain' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByRole('switch', { name: 'New chain' })).toBeDisabled();
+    // They keep the links between them, so nothing else can be picked.
+    noSwitch();
+    for (const row of screen.getAllByRole('button', { name: /^Run after / })) expect(row).toBeDisabled();
     await waitFor(() => expect(button('Add prompt')).toBeEnabled());
+    expect(whatItWaitsFor()).toHaveTextContent('They keep the links between them and wait for nothing else.');
     expect(whenItStarts()).toHaveTextContent(atTheOpening);
     expect(button('Keep as a draft')).toBeEnabled();
 
@@ -177,8 +181,8 @@ describe('AddPrompt', () => {
     expect(screen.queryByRole('button', { name: 'Run now instead' })).toBeNull();
     expect(button('Keep as a draft')).toBeDisabled();
     expect(button('Add prompt')).toBeDisabled();
-    expect(screen.getByRole('switch', { name: 'New chain' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByText('Nothing else waits in the chain, so this starts a new chain.')).toHaveClass('py-3');
+    noSwitch();
+    expect(screen.getByText('Nothing can be picked now, so it runs on its own.')).toHaveClass('py-3');
 
     await user.click(await screen.findByRole('option', { name: /next\.md/ }));
     await waitFor(() => expect(button('Add prompt')).toBeEnabled());
@@ -210,16 +214,22 @@ describe('AddPrompt', () => {
     expect(steps.indexOf('What it waits for')).toBeLessThan(steps.indexOf('When it runs'));
   });
 
-  it('asks what the prompt waits for before it says when it starts, and offers Run now only while the hours are closed', async () => {
+  it('needs no pick: a prompt waits for nothing unless a step is picked, and Run now is offered only while the hours are closed', async () => {
     const view = render(AddPrompt, { props: props({ params: { source: 'inbox', name: 'next.md' } }) });
 
-    expect(await screen.findByRole('switch', { name: 'New chain' })).toHaveAttribute('aria-checked', 'false');
-    expect(whenItStarts()).toHaveTextContent('Choose first what it waits for.');
-    expect(button('Add prompt')).toBeDisabled();
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
+    noSwitch();
+    expect(screen.queryByText(/at least one|Choose first/)).toBeNull();
+    expect(whenItStarts()).toHaveTextContent(atTheOpening);
+    expect(button('Add prompt')).toBeEnabled();
     expect(button('Run now instead')).toBeVisible();
+    expect(sent('POST', '/api/queue').at(-1)).toMatchObject({ source: '', file: 'next.md', new_chain: true, dry_run: true });
 
+    // The hours open: the service then says that it starts right away.
+    vi.stubGlobal('fetch', api({ code: 'next' }));
     await view.rerender(props({ params: { source: 'inbox', name: 'next.md' }, next: { ...nextNight, hours: { open: true } } }));
-    expect(screen.queryByRole('button', { name: 'Run now instead' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Run now instead' })).toBeNull());
+    expect(whenItStarts()).toHaveTextContent('Starts right away.');
   });
 
   it('adds device text directly without leaving a file in the Inbox', async () => {
@@ -329,25 +339,29 @@ describe('AddPrompt', () => {
     expect(screen.getByRole('heading', { name: 'What it waits for' })).toBeVisible();
   });
 
-  it('reacts when the chain becomes empty but keeps a choice the person made', async () => {
+  it('waits for a picked step, and for nothing again once the pick is taken back', async () => {
     const user = userEvent.setup();
-    const view = render(AddPrompt, { props: props({ params: { source: 'inbox', name: 'next.md' } }) });
-    const chain = await screen.findByRole('switch', { name: 'New chain' });
-    expect(chain).toHaveAttribute('aria-checked', 'false');
+    render(AddPrompt, { props: props({ params: { source: 'inbox', name: 'next.md' } }) });
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
+    const tail = screen.getAllByRole('button', { name: /^Run after / }).at(-1)!;
 
-    await view.rerender(props({ queue: empty, params: { source: 'inbox', name: 'next.md' } }));
-    await waitFor(() => expect(chain).toHaveAttribute('aria-checked', 'true'));
-    await user.click(chain);
-    expect(chain).toHaveAttribute('aria-checked', 'false');
-    await view.rerender(props({ queue: empty, params: { source: 'inbox', name: 'next.md' } }));
-    expect(chain).toHaveAttribute('aria-checked', 'false');
+    await user.click(tail);
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent(/^Runs after .+ finishes, as the next step of its chain\.$/));
+    expect(sent('POST', '/api/queue').at(-1)).not.toHaveProperty('new_chain');
+    expect(sent('POST', '/api/queue').at(-1)?.after).toHaveLength(1);
+
+    await user.click(tail);
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
+    expect(sent('POST', '/api/queue').at(-1)).toMatchObject({ new_chain: true, dry_run: true });
+    expect(sent('POST', '/api/queue').at(-1)).not.toHaveProperty('after');
+    expect(button('Add prompt')).toBeEnabled();
   });
 
-  it('starts a new chain when no chain is available to wait for', async () => {
+  it('says so when no chain has a last step to pick', async () => {
     render(AddPrompt, { props: props({ queue: noTail }) });
 
-    expect(await screen.findByRole('switch', { name: 'New chain' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByText('No chain is available to wait for, so this starts a new chain.')).toBeVisible();
+    expect(await screen.findByText('Nothing can be picked now, so it runs on its own.')).toBeVisible();
+    noSwitch();
   });
 
   it('keeps prompt corrections inline and puts other start failures in a keyed notice', async () => {

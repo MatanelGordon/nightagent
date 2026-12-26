@@ -264,9 +264,7 @@ describe('PromptsPage', () => {
     const option = await within(add).findByRole('option', { name: /merge\.md/ });
     await user.click(option);
     await waitFor(() => expect(within(add).getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true'));
-    await user.click(screen.getByRole('switch', { name: 'New chain' }));
-    expect(within(add).getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true');
-    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('starts a new chain'));
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
     expect(whenItStarts()).toHaveTextContent('Starts Wed 23 Dec 22:30, when working hours begin.');
     await user.click(addPrompt());
 
@@ -329,7 +327,6 @@ describe('PromptsPage', () => {
     const expected = runAgainHash({ id: item.run }, [{ name: item.step }]);
     await waitFor(() => expect(location.hash).toBe(expected));
     expect(await screen.findByRole('heading', { name: 'Run again' })).toBeVisible();
-    await user.click(screen.getByRole('switch', { name: 'New chain' }));
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
     const post = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'POST');
     expect(JSON.parse(String(post?.[1]?.body)).history).toMatchObject({ run: item.run, step: item.step });
@@ -454,7 +451,6 @@ describe('PromptsPage', () => {
 
     expect(timezone).not.toBe(localZone);
     const expected = nightly(next, { timeZone: timezone });
-    await userEvent.setup().click(await screen.findByRole('switch', { name: 'New chain' }));
     await waitFor(() => expect(whenItStarts()).toHaveTextContent(`Starts ${expected}, when working hours begin.`));
   });
 
@@ -480,7 +476,6 @@ describe('PromptsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Run again' })).toBeVisible();
     const editor = screen.getByLabelText('Prompt text');
     expect(editor).toHaveValue('# Archived');
-    await user.click(screen.getByRole('switch', { name: 'New chain' }));
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
     let post = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').at(-1);
     expect(JSON.parse(String(post?.[1]?.body)).history).toEqual({ run: historical.run, step: historical.step });
@@ -505,8 +500,7 @@ describe('PromptsPage', () => {
     await screen.findByRole('heading', { name: 'The chain' });
     await user.upload(screen.getByLabelText('Add a Markdown file to the chain'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
     expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
-    await user.click(screen.getByRole('switch', { name: 'New chain' }));
-    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('dropped.md starts a new chain'));
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
   });
 
   it('shows the uploaded prompt in the graph as soon as its file is read', async () => {
@@ -514,7 +508,7 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
     const graph = await screen.findByRole('list', { name: /as a vertical flow/ });
     await user.upload(screen.getByLabelText('Choose a Markdown file'), new File(['# Review'], 'notes.md', { type: 'text/markdown' }));
-    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Pick at least one'));
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
     expect(graph).toHaveTextContent('new notes.md');
   });
 
@@ -724,9 +718,8 @@ describe('PromptsPage', () => {
     });
     render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
     await screen.findByRole('heading', { name: 'Add a prompt' });
-    await user.click(screen.getByRole('switch', { name: 'New chain' }));
     await waitFor(() => expect(get(notices)[0]?.text).toContain('The chain changed while you were choosing'));
-    expect(screen.getByRole('switch', { name: 'New chain' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('redraws the selected parent label after the chain is read again', async () => {
@@ -774,7 +767,8 @@ describe('PromptsPage', () => {
       const url = String(input);
       const method = init?.method ?? 'GET';
       if (url.endsWith('/api/queue') && method === 'GET' && validations > 0) return json(refreshed);
-      if (url.endsWith('/api/queue') && method === 'POST' && ++validations === 1) {
+      // The chain changes between the check without a pick and the one with it.
+      if (url.endsWith('/api/queue') && method === 'POST' && JSON.parse(String(init?.body)).after && ++validations === 1) {
         return json({ error: 'The chain changed.', code: 'queue_changed', retryable: false }, 412);
       }
       return normal(input, init);
@@ -782,10 +776,11 @@ describe('PromptsPage', () => {
 
     render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
     await screen.findByRole('heading', { name: 'Add a prompt' });
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
     await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
     await waitFor(() => expect(get(notices)[0]?.text).toContain('The chain changed while you were choosing'));
-    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Pick at least one last step'));
-    expect(addPrompt()).toBeDisabled();
+    // The pick is gone and the notice says so. What is left is a prompt that waits for nothing.
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
 
     await user.click(screen.getAllByRole('button', { name: 'Run after 3a new-tail.md' }).at(-1)!);
     await waitFor(() => expect(addPrompt()).toBeEnabled());

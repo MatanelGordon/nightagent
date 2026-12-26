@@ -151,7 +151,7 @@ async function main() {
       .waitFor();
     await expectCount(starts, 0);
 
-    // A normal add waits for the working hours. With an empty chain, New chain starts on and Add prompt works.
+    // A normal add waits for the working hours. Without a pick the prompt waits for nothing and Add prompt works.
     const whenItStarts = page.getByRole('status', {name: 'When it starts', exact: true});
     const runNowInstead = page.getByRole('button', {name: 'Run now instead', exact: true});
     const keepAsDraft = page.getByRole('button', {name: 'Keep as a draft', exact: true});
@@ -171,13 +171,13 @@ async function main() {
     await expectCount(page.getByRole('radio'), 0);
     await page.getByRole('option', {name: /normal\.md, Normal prompt/}).click();
     await page
-      .getByText('Nothing else waits in the chain, so this starts a new chain.', {exact: true})
+      .getByText('Nothing can be picked now, so it runs on its own.', {exact: true})
       .waitFor();
-    const newChain = page.getByRole('switch', {name: 'New chain', exact: true});
-    await page.waitForFunction(
-      (control) => control.getAttribute('aria-checked') === 'true',
-      await newChain.elementHandle(),
-    );
+    await page
+      .getByRole('status', {name: 'What it waits for', exact: true})
+      .filter({hasText: 'Waits for nothing.'})
+      .waitFor();
+    await expectCount(page.getByRole('switch', {name: 'New chain', exact: true}), 0);
     await whenItStarts.filter({hasText: atTheOpening}).waitFor();
     await explained();
     await page.waitForFunction((button) => !button.disabled, await addPrompt.elementHandle());

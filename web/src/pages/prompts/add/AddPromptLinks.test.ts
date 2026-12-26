@@ -33,10 +33,13 @@ describe('Add a prompt after a step that already runs', () => {
     const ondone = vi.fn();
     render(AddPrompt, { props: props({ queue: running, next: open, ondone }) });
 
-    // A step that runs is something to wait for, so the form does not fall back to a new chain.
-    expect(await screen.findByRole('switch', { name: 'New chain' })).toHaveAttribute('aria-checked', 'false');
-    expect(within(whatItWaitsFor()).getAllByText(/Running since 00:14/).length).toBeGreaterThan(0);
+    // A step that runs can be picked, and nobody has to: without a pick the prompt runs on its own.
+    await waitFor(() => expect(within(whatItWaitsFor()).getAllByText(/Running since 00:14/).length).toBeGreaterThan(0));
+    expect(screen.queryByRole('switch')).toBeNull();
     await user.upload(screen.getByLabelText('Choose a Markdown file'), markdown);
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
+    expect(screen.getByRole('button', { name: 'Add prompt' })).toBeEnabled();
+    expect(sent('POST', '/api/queue').at(-1)).toEqual({ name: 'tests.md', content: '# Tests', new_chain: true, require_run: true, dry_run: true });
     await user.click(pick('Run after 2a-build.md'));
 
     await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Runs after 2a-build.md finishes, as the next step of its chain.'));
@@ -62,8 +65,7 @@ describe('Add a prompt after a step that already runs', () => {
     const ahead = { ...tail, when: { code: 'next' as const, behind: building.run } };
     render(AddPrompt, { props: props({ queue: { ...queued, entries: [ahead], steps: [building] }, next: open }) });
 
-    await screen.findByRole('switch', { name: 'New chain' });
-    const rows = screen.getAllByRole('button', { name: /^Run after / }).filter((row) => row.classList.contains('min-h-14'));
+    const rows = (await screen.findAllByRole('button', { name: /^Run after / })).filter((row) => row.classList.contains('min-h-14'));
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent('run 2026-12-26_0000 · Running since 00:14');
     expect(rows[1]).toHaveTextContent('1 step · last · Next');
@@ -78,6 +80,7 @@ describe('Add a prompt after a step that already runs', () => {
 
     await view.rerender(props({ queue: { ...empty, revision: 'bbbbbbbbbbbbbbbb', steps: [] }, next: open }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Run after 2a-build.md' })).toBeNull());
-    await waitFor(() => expect(screen.getByRole('switch', { name: 'New chain' })).toHaveAttribute('aria-checked', 'true'));
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
+    expect(sent('POST', '/api/queue').at(-1)).toMatchObject({ new_chain: true, dry_run: true });
   });
 });

@@ -5,7 +5,7 @@ import { deviceChoice, draftProblem, immediateInput, queueInput, type PromptOrig
 const choice = (origin: PromptOrigin) => ({
   origin, run: 'old-run', steps: ['one.md', 'two.md'], edited: false, content: '# Kept',
   name: origin === 'waiting' ? 'renamed.md' : 'one.md', file: 'one.md', source: 'team',
-  uploadContent: '# Device', newChain: true, after: ['tail']
+  uploadContent: '# Device', after: [] as string[]
 });
 const file = { name: 'next.md', bytes: 1, modified: '', title: '', issue: '' };
 
@@ -36,6 +36,13 @@ describe('add prompt form inputs', () => {
       expect(direct).not.toHaveProperty('after');
     }
   );
+
+  it('lets the picks decide between a chain of its own and a wait', () => {
+    const step = { run: 'old-run', step: 'last.md' };
+    expect(queueInput({ ...choice('upload'), after: ['tail'] })).toEqual({ name: 'one.md', content: '# Device', after: ['tail'] });
+    expect(queueInput({ ...choice('upload'), afterSteps: [step] })).toEqual({ name: 'one.md', content: '# Device', after: [], after_steps: [step] });
+    expect(queueInput({ ...choice('upload'), afterSteps: [] })).toEqual({ name: 'one.md', content: '# Device', new_chain: true });
+  });
 
   it('derives the device preview from accepted name and text', () => {
     expect(deviceChoice('plan.md', '---\nmodel: fast\n---\n\n## Review the plan\nDetails')).toEqual({

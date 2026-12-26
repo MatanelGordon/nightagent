@@ -19,7 +19,7 @@
   } from './form';
   import PromptFilePicker from './PromptFilePicker.svelte';
   import RerunFiles from './RerunFiles.svelte';
-  import { canWait, pickable } from './graph';
+  import { pickable } from './graph';
   import WhatItWaitsFor from './WhatItWaitsFor.svelte';
   import WhenItRuns from './WhenItRuns.svelte';
   export let queue: QueueState;
@@ -51,8 +51,7 @@
   let plan: When | undefined;
   let picker: PromptFilePicker;
   let selectedItem: WaitingItem | undefined;
-  let newChain = false;
-  let chainChoiceMade = false;
+  // What the prompt waits for. With nothing picked it waits for nothing and runs on its own.
   let picked = new Set<string>();
   let checking = false;
   let valid = false;
@@ -81,23 +80,19 @@
   $: draftReason = origin === 'waiting' ? draftProblem(selectedItem) : '';
   $: fault = runNowFault(next);
   $: rerun = origin === 'history' || origin === 'history_steps';
-  $: hasWaitTarget = canWait(queue);
+  // The prompts of a run that run again together keep the links between them, so nothing else can be picked.
+  $: fixed = origin === 'history_steps';
   // What the service answers depends on the chain and the working hours too: when they change, it is asked again.
   $: seen = JSON.stringify([initialized, queue.revision, (queue.steps ?? []).map(stepKey), next.at, next.hours?.open, next.nightly?.code, activeRun]);
   $: askAgain(seen);
-  $: if (!hasWaitTarget && !chainChoiceMade && origin !== 'history_steps' && !newChain) {
-    newChain = true;
-    valid = false;
-    if (origin) void validateChoice();
-  }
   $: {
-    origin; checking; error; newChain; valid; picked; displayName; entryByID;
+    origin; checking; error; valid; picked; displayName; entryByID;
     summary = choiceSummary();
   }
   // Run now changes something only while the prompt would not start by itself right away: as the service says of
   // it, or, before it could say, while the working hours are closed. A fault rules it out.
   $: outside = !fault && (plan ? plan.code !== 'next' && plan.code !== 'after' || !!plan.at : next.read && !next.hours?.open);
-  $: sentence = !origin ? 'Choose a file first.' : plan ? starts(plan, next) : checking ? 'Checking…' : error ? '' : 'Choose first what it waits for.';
+  $: sentence = !origin ? 'Choose a file first.' : plan ? starts(plan, next) : error ? '' : 'Checking…';
   function initializeRoute(route: Record<string, string>, signature: string) {
     initialized = signature;
     source = addressedSource(route.source, sources);
@@ -114,7 +109,6 @@
     picked = new Set();
     asked = '';
     plan = undefined;
-    chainChoiceMade = false;
     error = '';
     valid = false;
     showRename = false;
@@ -124,15 +118,12 @@
       origin = historySteps.length > 1 ? 'history_steps' : 'history';
       file = historySteps[0];
       name = historySteps[0];
-      newChain = historySteps.length > 1 || !canWait(queue);
     } else if (route.name) {
       origin = 'waiting';
       file = route.name;
       name = route.name;
-      newChain = !canWait(queue);
     } else {
       origin = '';
-      newChain = !canWait(queue);
     }
   }
 
@@ -172,10 +163,9 @@
     if (!origin) return 'Choose a file first.';
     if (checking) return 'Checking this choice…';
     if (error) return '';
-    if (newChain) return valid ? `${displayName} starts a new chain, side by side with the others, in a session of its own.` : 'Checking this choice…';
-    const labels = pickedLabels();
-    if (labels.length === 0) return 'Pick at least one last step, or turn on New chain.';
     if (!valid) return 'Checking this choice…';
+    const labels = pickedLabels();
+    if (labels.length === 0) return fixed ? 'They keep the links between them and wait for nothing else.' : 'Waits for nothing.';
     if (labels.length === 1) return `Runs after ${labels[0]} finishes, as the next step of its chain.`;
     const parents = labels.length === 2 ? `${labels[0]} and ${labels[1]}` : `${labels.slice(0, -1).join(', ')}, and ${labels.at(-1)}`;
     return `A join. It waits for ${parents}, then starts a new session given every one of their answers. If one of them fails, the join is skipped, as any step after a failed one is.`;
@@ -190,7 +180,7 @@
 
   function inputFor(): QueueAddInput | null {
     return queueInput({
-      ...choice(), newChain, after: [...picked].filter((id) => entryByID.has(id)),
+      ...choice(), after: [...picked].filter((id) => entryByID.has(id)),
       afterSteps: (queue.steps ?? []).filter((step) => picked.has(stepKey(step))).map(({ run, step }) => ({ run, step }))
     });
   }
@@ -204,7 +194,7 @@
     showRename = false;
     error = item.issue ? `This file cannot run: ${item.issue}` : '';
     valid = false;
-    if (!item.issue && (newChain || picked.size)) await validateChoice();
+    if (!item.issue) await validateChoice();
   }
 
   async function chooseUpload(chosen: File | undefined) {
@@ -230,22 +220,15 @@
     showRename = false;
     error = '';
     valid = false;
-    if (newChain || picked.size) await validateChoice();
+    await validateChoice();
   }
 
+  // Picking a step makes the prompt wait for it, and picking it again takes that back.
   function togglePick(id: string) {
-    if (newChain) return;
+    if (fixed) return;
     const next = new Set(picked);
     next.has(id) ? next.delete(id) : next.add(id);
     picked = next;
-    valid = false;
-    void validateChoice();
-  }
-
-  function toggleNewChain() {
-    if (origin === 'history_steps') return;
-    chainChoiceMade = true;
-    newChain = !newChain;
     valid = false;
     void validateChoice();
   }
@@ -312,7 +295,7 @@
   async function validateChoice(recheck = true): Promise<void> {
     const version = ++checkVersion;
     const input = inputFor();
-    if (!input || (!newChain && picked.size === 0)) { valid = false; checking = false; plan = undefined; return; }
+    if (!input) { valid = false; checking = false; plan = undefined; return; }
     checking = true;
     valid = false;
     error = '';
@@ -446,7 +429,7 @@
   {:else if showRename}<label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={name} on:input={() => { error = ''; valid = false; void validateChoice(); }}></label>{/if}
 
   {#if rerun}
-    <RerunFiles run={historyRun} steps={historySteps} editable={editingHistory} editContent={historyContent} {sources} {stepSources} onedit={(content) => { historyContent = content; valid = false; if (newChain || picked.size) void validateChoice(); }} />
+    <RerunFiles run={historyRun} steps={historySteps} editable={editingHistory} editContent={historyContent} {sources} {stepSources} onedit={(content) => { historyContent = content; valid = false; void validateChoice(); }} />
   {:else}
     <PromptFilePicker
       bind:this={picker} {sources} {device}
@@ -456,7 +439,7 @@
     />
   {/if}
 
-  <WhatItWaitsFor {queue} {next} {newChain} fixed={origin === 'history_steps'} {picked} displayName={origin ? displayName : ''} {summary} ontogglechain={toggleNewChain} onpick={togglePick} />
+  <WhatItWaitsFor {queue} {next} {fixed} {picked} displayName={origin ? displayName : ''} {summary} onpick={togglePick} />
 
   <WhenItRuns
     {sentence} ready={!!origin} {outside} noHours={plan?.code === 'none' && !fault}

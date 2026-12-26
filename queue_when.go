@@ -10,8 +10,8 @@ import "time"
 //	hours    when the working hours open, At
 //	retry    its start failed and is tried again at At
 //	blocked  it cannot run, because of Issue. When Issue is about a step of a
-//	         run it waits for, Step names it, and Retry says whether that step
-//	         can be retried
+//	         run it waits for, Step names it, and Retry says whether a retry
+//	         of that step would be accepted now
 //	none     nothing starts it: no weekday is chosen, or NightAgent has a fault
 type queueWhen struct {
 	Code   string     `json:"code"`
@@ -43,6 +43,12 @@ func (e *engine) chainFacts(q *queueState, now time.Time) chainFacts {
 	defer e.mu.Unlock()
 	_, open := e.s.hoursAt(now)
 	facts := chainFacts{open: open, opens: e.s.next(now), fault: e.fault != nil, steps: e.stepLinks(q)}
+	for ref, link := range facts.steps {
+		if link.issue != "" {
+			link.retry = e.canRetry(ref)
+			facts.steps[ref] = link
+		}
+	}
 	if owner := e.slotOwner(); owner != nil {
 		facts.behind = owner.ID
 	}

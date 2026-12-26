@@ -71,7 +71,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 			lanes[ref.Step] = earlier.getStep(ref.Step).Chain
 		}
 	}
-	in := attemptInput{session: session, chain: p.Chain, digest: p.Digest, source: p.Source, options: p.Options, files: p.Files, parents: parents, lanes: lanes, at: now, cancel: stop}
+	in := attemptInput{session: session, branch: stepBranch(e.s, r, p), digest: p.Digest, source: p.Source, options: p.Options, files: p.Files, parents: parents, lanes: lanes, at: now, cancel: stop}
 	s := e.s
 	e.tasks.Add(1)
 	go func() {
@@ -85,13 +85,13 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 
 // attemptInput is what an attempt takes from its step under the lock.
 type attemptInput struct {
-	session, chain, digest, source string
-	options                        overrides
-	files                          *filesManifest
-	parents                        []stepRef // the steps it waits for, in its run and in earlier ones
-	lanes                          map[string]string
-	at                             time.Time
-	cancel                         context.CancelCauseFunc
+	session, branch, digest, source string
+	options                         overrides
+	files                           *filesManifest
+	parents                         []stepRef // the steps it waits for, in its run and in earlier ones
+	lanes                           map[string]string
+	at                              time.Time
+	cancel                          context.CancelCauseFunc
 }
 
 var makeJoinNote = joinNote
@@ -225,7 +225,7 @@ func archivedPrompt(s *settings, j job, in attemptInput) (prompt, error) {
 	input := parsePrompt(snapshotPattern, "0"+j.step, raw)
 	input.Name = j.step
 	input.Options = in.options
-	input.Branch, input.InRun = branchName(s, j.run, in.chain), true
+	input.Branch, input.InRun = in.branch, true
 	return input, nil
 }
 

@@ -62,6 +62,9 @@ type step struct {
 	// Number is the number it had on its line there.
 	AfterSteps []stepRef `json:"after_steps,omitempty"`
 	Number     int       `json:"number,omitempty"`
+	// Line is the line of an earlier run that it carries on, which names its
+	// {branch} (lines.go). Without one its own line does.
+	Line *runLine `json:"line,omitempty"`
 	// Files is the manifest of the archived folder that travels with this step.
 	Files *filesManifest `json:"files,omitempty"`
 	// Publish is the state of copying this step's outputs back to its source.
@@ -200,6 +203,7 @@ func newEngine(s *settings) (*engine, error) {
 	}
 	_ = e.loadQueue()
 	e.queueImportOnce(e.opened)
+	e.dropHeldNight()
 	e.noteMissedHours(e.previous.At, e.opened)
 	return e, nil
 }

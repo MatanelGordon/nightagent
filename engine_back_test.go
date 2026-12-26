@@ -281,9 +281,13 @@ func TestChainClosingKeeps(t *testing.T) {
 		e.s = &none
 		e.mu.Unlock()
 		advanceRun(t, e, saturday(s, "07:30:00"))
-		// The page asks its known question: Run now, Open settings or Move to drafts.
+		// The first page asks its known question, Run now, Open settings or Move
+		// to drafts, because the status says that no working hours come.
 		if states, when := statesOfRun(e), whenOf(t, e); states != "[running moved moved]" || when["second.md"]["code"] != "none" || when["third.md"]["code"] != "none" {
 			t.Fatalf("%s, %v", states, when)
+		}
+		if nightly := statusNightly(t, e); nightly["ok"] != false || nightly["code"] != "no_days" {
+			t.Fatalf("the status says %v", nightly)
 		}
 	})
 	t.Run("a chain that cannot be saved leaves them to a person", func(t *testing.T) {

@@ -101,8 +101,7 @@ async function runCase(browser, basePath, port) {
 
     const whatItWaitsFor = page.getByRole('status', {name: 'What it waits for'});
     await openUpload('first.md', '# First\n\nA new chain.');
-    await page.getByRole('switch', {name: 'New chain'}).click();
-    await whatItWaitsFor.filter({hasText: /starts a new chain/}).waitFor();
+    await whatItWaitsFor.filter({hasText: 'Waits for nothing.'}).waitFor();
     await add('first.md');
 
     await openUpload('second.md', '# Second\n\nContinue first.');

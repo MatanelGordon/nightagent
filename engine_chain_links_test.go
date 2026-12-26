@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -97,13 +99,16 @@ func TestChainLinkFailed(t *testing.T) {
 	wantChainRuns(t, e, 2, "free.md")
 	when := whenOf(t, e)
 	step, _ := when["second.md"]["step"].(map[string]any)
-	if when["second.md"]["code"] != "blocked" || when["second.md"]["issue"] != "first failed" || step["run"] != run || step["step"] != "first.md" || when["second.md"]["retry"] != true || when["third.md"]["code"] != "after" {
-		t.Fatalf("when = %v", when)
+	if when["second.md"]["code"] != "blocked" || when["second.md"]["issue"] != "first failed" || step["run"] != run || step["step"] != "first.md" || when["second.md"]["retry"] == true || when["third.md"]["code"] != "after" {
+		t.Fatalf("while another run is unfinished, when = %v", when)
 	}
 	if held := got.named("queue.held"); len(held) != 1 || !is(held[0], "file", "second.md") || !is(held[0], "behind", 1) {
 		t.Fatalf("held: %+v", held)
 	}
 	endRun(t, e, saturday(s, "00:04:00"))
+	if when = whenOf(t, e); when["second.md"]["retry"] != true {
+		t.Fatalf("after that run, when = %v", when)
+	}
 	queueWant(t, queueCall(t, e, http.MethodPut, "/api/queue/"+second, `{"after_steps":[]}`), http.StatusOK, "")
 	if when = whenOf(t, e); when["second.md"]["code"] != "next" {
 		t.Fatalf("after Run anyway, when = %v", when)
@@ -200,5 +205,97 @@ func TestChainLinkStays(t *testing.T) {
 	left := e.queue.Entries[0]
 	if len(left.After) != 0 || len(left.AfterSteps) != 1 || left.AfterSteps[0] != (stepRef{e.runs[0].ID, "first.md"}) || queueLabels(e.queue)[left.ID] != "2a" {
 		t.Fatalf("the prompt that stayed: %+v", left)
+	}
+}
+
+// TestChainLinkInherited: a prompt that is removed hands on what it waited
+// for. The one behind it takes its number and waits for the same step.
+func TestChainLinkInherited(t *testing.T) {
+	e, s, run, second := linkedChain(t)
+	body, _ := json.Marshal(map[string]any{"name": "third.md", "content": "Third", "after": []string{second}})
+	queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", string(body)), http.StatusCreated, "")
+	stepEnds(t, e, run, "first.md", "failed", saturday(s, "00:03:00"))
+	queueWant(t, queueCall(t, e, http.MethodDelete, "/api/queue/"+second, "{}"), http.StatusOK, "")
+	if when, chain := whenOf(t, e)["third.md"], chainNames(e); when["code"] != "blocked" || when["issue"] != "first failed" || chain != "[2c1 third.md]" {
+		t.Fatalf("when = %v, chain %s", when, chain)
+	}
+	chainTick(e, saturday(s, "00:03:01"))
+	wantChainRuns(t, e, 1, "first.md")
+}
+
+// TestChainLinkAfterStop: NightAgent stopped after it saved a run and before
+// it took the prompts of that run out of the chain. The prompt that stayed
+// behind one of them waits for its step, as it would without the stop.
+func TestChainLinkAfterStop(t *testing.T) {
+	e, s := chainEngine(t, nil)
+	first := queuedPrompt(1, "first.md", "a", "upload", "", "First")
+	e.mu.Lock()
+	withQueue(t, e, first, queuedPrompt(2, "empty.md", "a", "upload", "", "", first.entry.ID))
+	e.mu.Unlock()
+	before, err := os.ReadFile(queuePath(s))
+	must(t, err)
+	chainTick(e, saturday(s, "00:01:00"))
+	wantChainRuns(t, e, 1, "first.md")
+	run := newestRun(e)
+	e.close()
+	must(t, os.WriteFile(queuePath(s), before, 0600))
+
+	again := idleEngine(t, s)
+	again.mu.Lock()
+	defer again.mu.Unlock()
+	if left := again.queue.Entries; len(left) != 1 || left[0].Name != "empty.md" || len(left[0].After) != 0 || len(left[0].AfterSteps) != 1 || left[0].AfterSteps[0] != (stepRef{run, "first.md"}) || left[0].Number != 2 {
+		t.Fatalf("the chain after the restart: %+v", left)
+	}
+}
+
+// TestChainLinkRetryOffered: Retry is offered for the step a prompt waits for
+// only while the step can be retried.
+func TestChainLinkRetryOffered(t *testing.T) {
+	for name, test := range map[string]struct {
+		change func(t *testing.T, e *engine, s *settings, r *run)
+		retry  bool
+	}{
+		"the step failed": {func(*testing.T, *engine, *settings, *run) {}, true},
+		"the prompts of its run were removed": {func(_ *testing.T, _ *engine, _ *settings, r *run) {
+			r.Archive = &outputState{KeepDays: 7}
+		}, false},
+		"its copy is missing from the archive": {func(t *testing.T, _ *engine, s *settings, r *run) {
+			must(t, os.Remove(filepath.Join(s.folder("archive"), r.ID, "second.md")))
+		}, false},
+		"the step before it is not done": {func(_ *testing.T, _ *engine, _ *settings, r *run) {
+			r.getStep("first.md").Status = "failed"
+		}, false},
+		"another run is active": {func(_ *testing.T, e *engine, _ *settings, r *run) {
+			other := *r
+			other.ID, other.Finished = "other", time.Time{}
+			e.runs = append([]*run{&other}, e.runs...)
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, s := chainEngine(t, nil)
+			first := queuedPrompt(1, "first.md", "a", "upload", "", "First")
+			e.mu.Lock()
+			withQueue(t, e, first, queuedPrompt(2, "second.md", "a", "upload", "", "Second", first.entry.ID))
+			e.mu.Unlock()
+			chainTick(e, saturday(s, "00:01:00"))
+			run := newestRun(e)
+			queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", afterStep("third.md", run, "second.md")), http.StatusCreated, "")
+			stepEnds(t, e, run, "first.md", "done", saturday(s, "00:02:00"))
+			stepEnds(t, e, run, "second.md", "failed", saturday(s, "00:03:00"))
+			e.mu.Lock()
+			test.change(t, e, s, e.getRun(run))
+			e.mu.Unlock()
+			when := whenOf(t, e)["third.md"]
+			if when["code"] != "blocked" || when["issue"] != "second failed" || (when["retry"] == true) != test.retry {
+				t.Fatalf("when = %v, want retry %v", when, test.retry)
+			}
+			e.mu.Lock()
+			r := e.getRun(run)
+			err := e.control(r, r.getStep("second.md"), "retry")
+			e.mu.Unlock()
+			if (err == nil) != test.retry {
+				t.Fatalf("Retry answers %v", err)
+			}
+		})
 	}
 }
