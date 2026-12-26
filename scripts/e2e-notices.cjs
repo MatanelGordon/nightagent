@@ -9,6 +9,7 @@ const {launch} = require('./e2e-browser.cjs');
 const {expectCount, until} = require('./e2e-locator.cjs');
 const {printPageState} = require('./e2e-page-diagnostics.cjs');
 const {capture} = require('./e2e-screenshot-support.cjs');
+const {moreAction} = require('./e2e-step-actions.cjs');
 const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -211,7 +212,7 @@ async function main() {
     await waitForRun(page, run.id);
     await goto(`step/${encodeURIComponent(run.id)}/review.md`);
     await heading('review.md').waitFor();
-    await page.getByRole('link', {name: 'Run again', exact: true}).click();
+    await (await moreAction(page, 'Run again')).click();
     await heading('Run again').waitFor();
     await shotPair('run-again');
 

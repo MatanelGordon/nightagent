@@ -14,8 +14,8 @@
   import { createSerialLoader } from '../../lib/serial-loader';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
-  import HintedAction from '../../lib/ui/HintedAction.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
+  import Menu from '../../lib/ui/Menu.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import Tabs from '../../lib/ui/Tabs.svelte';
   import { hasForeignSteps, loadRunSources, showsCopies, stepSourceLabel, type RunSources } from '../run/copy';
@@ -130,6 +130,11 @@
     finally { busy = ''; }
   }
 
+  function choose(action: string) {
+    if (action === 'rerun') confirmAction = 'rerun';
+    else void act(action as 'retry' | 'report');
+  }
+
   async function loadAnswer() {
     if (!step) return;
     const key = `${runID}/${step.name}/${step.attempts}/${step.status}/${step.finished}/${step.output?.state ?? ''}/${step.output?.at ?? ''}`;
@@ -185,6 +190,20 @@
   $: copies = !!sourceStep && showsCopies([sourceStep], runSources);
   $: sources = runSources?.items ?? null;
   $: rerunOf = (step as HistoryStep | null)?.rerun_of;
+  $: logsHref = run && step ? `#logs/step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}` : '';
+  $: blocked = !!busy || !!removedReason;
+  // The first one is the visible button, or the second at the address …/rerun; the others are in the menu.
+  $: inPlace = [
+    { value: 'retry', label: 'Retry', icon: 'retry', disabled: blocked, reason: removedReason },
+    { value: 'rerun', label: 'Rerun chain from here', icon: 'retry', disabled: blocked, reason: removedReason }
+  ];
+  $: shown = inPlace[rerunIntent ? 1 : 0];
+  $: more = run && step ? [
+    ...inPlace.filter((item) => item !== shown),
+    { value: 'report', label: step.report === 'ready' ? 'Regenerate report' : 'Generate report', icon: 'reports', disabled: !!busy || !step.attempts || ['queued', 'generating'].includes(step.report ?? '') },
+    { href: runAgainHash(run, [step]), label: 'Run again', icon: 'play', disabled: !!removedReason, reason: removedReason },
+    { href: logsHref, label: 'Open in Logs', icon: 'logs' }
+  ] : [];
 </script>
 
 <section data-route="step" aria-label={title} aria-busy={loading} class="min-w-0">
@@ -197,16 +216,14 @@
       <h1 class="min-w-0 break-all font-mono text-[18px] font-medium tracking-tight" title={step.name}>{step.name}</h1>
       <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><Status state={stepState(step.status)} /><span class="text-[12px] text-faint">Attempt <span class="font-mono text-muted">{step.attempts}</span>{#if maximumAttempts !== undefined}{' of '}<span class="font-mono text-muted">{maximumAttempts}</span>{/if}</span></p>
       <div bind:this={actionsElement} data-run-actions class="mt-1 flex w-full flex-wrap items-start gap-1 max-tab:[&_a]:min-h-11 max-tab:[&_button]:min-h-11 desk:col-start-3 desk:row-span-3 desk:row-start-1 desk:mt-0 desk:ml-5 desk:w-auto desk:self-start">
-        {#if step.status === 'moved'}
-          <!-- It runs from the chain by itself, so nothing here may start it a second time. -->
-          <a class="btn-quiet" href="#prompts"><Icon name="prompts" />See it on the chain</a>
-        {:else if finished}
-          <HintedAction hint={inPlaceTiming}><Button label="Retry" variant={rerunIntent ? 'quiet' : 'primary'} disabled={!!busy || !!removedReason} onclick={() => act('retry')}><Icon name="retry" /></Button></HintedAction>
-          <HintedAction hint={inPlaceTiming}><Button label="Rerun chain from here" variant={rerunIntent ? 'primary' : 'quiet'} disabled={!!busy || !!removedReason} onclick={() => confirmAction = 'rerun'}><Icon name="retry" /></Button></HintedAction>
-          <Button label={step.report === 'ready' ? 'Regenerate report' : 'Generate report'} variant="quiet" disabled={!!busy || !step.attempts || ['queued', 'generating'].includes(step.report ?? '')} onclick={() => act('report')}><Icon name="reports" /></Button>
-          {#if removedReason}<Button label="Run again" variant="quiet" disabled={true}><Icon name="play" /></Button>{:else}<a class="btn-quiet" href={runAgainHash(run, [step])}><Icon name="play" />Run again</a>{/if}
-        {:else}<Button label="Cancel" disabled={!!busy} onclick={() => confirmAction = 'cancel'}><Icon name="x" /></Button>{/if}
-        <a class="btn-quiet" href={`#logs/step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}><Icon name="logs" />Open in Logs</a>
+        {#if finished && step.status !== 'moved'}
+          <button type="button" class="btn-primary" title={inPlaceTiming} disabled={shown.disabled} on:click={() => choose(shown.value)}><Icon name={shown.icon} />{shown.label}</button>
+          <div class="ml-auto flex"><Menu label="More actions" dots items={more} onselect={choose} /></div>
+        {:else}
+          <!-- A moved step runs from the chain by itself, so nothing here may start it a second time. -->
+          {#if finished}<a class="btn-quiet" href="#prompts"><Icon name="prompts" />See it on the chain</a>{:else}<Button label="Cancel" disabled={!!busy} onclick={() => confirmAction = 'cancel'}><Icon name="x" /></Button>{/if}
+          <a class="btn-quiet" href={logsHref}><Icon name="logs" />Open in Logs</a>
+        {/if}
       </div>
       {#if finalReason}<p class="mt-1 max-w-[80ch] text-[13px] text-muted desk:col-span-2">{finalReason}</p>{/if}
       {#if rerunOf}<p class="text-[12px] text-faint desk:col-span-2">Rerun of <a class="font-mono text-muted hover:text-fg" href={`#step/${encodeURIComponent(rerunOf.run)}/${encodeURIComponent(rerunOf.step)}`}><span class="whitespace-nowrap">{rerunOf.run}</span>/{rerunOf.step}</a>{rerunOf.edited ? ' · edited' : ''}</p>{/if}

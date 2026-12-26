@@ -6,6 +6,7 @@ import { dismiss, notices } from '../lib/notices';
 import RunPage from './run/RunPage.svelte';
 import RunsPage from './runs/RunsPage.svelte';
 import StepPage from './step/StepPage.svelte';
+import { moreActions } from './step/test-actions';
 
 const zero = '0001-01-01T00:00:00Z';
 const failedStep = {
@@ -122,7 +123,7 @@ describe('run action feedback', () => {
     view.unmount();
   });
 
-  it('keeps timing help visible for every in-place retry and rerun path', async () => {
+  it('tells the timing of every in-place retry and rerun path', async () => {
     window.location.hash = `#run/${finishedRun.id}`;
     const run = render(RunPage, { fetcher: pageFetcher(), poll: false });
     await screen.findByRole('heading', { name: finishedRun.id });
@@ -134,15 +135,14 @@ describe('run action feedback', () => {
     window.location.hash = `#step/${finishedRun.id}/${failedStep.name}`;
     render(StepPage, { fetcher: pageFetcher(), poll: false, connect: silentLog });
     await screen.findByRole('heading', { name: failedStep.name });
-    expect(screen.getAllByText('Runs now, in this run')).toHaveLength(2);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Rerun chain from here' }));
+    expect(screen.getByRole('button', { name: 'Retry' })).toHaveAccessibleDescription('Runs now, in this run');
+    expect(screen.queryByText('Runs now, in this run')).toBeNull();
+    await userEvent.setup().click((await moreActions()).getByRole('menuitem', { name: 'Rerun chain from here' }));
     expect(screen.getByRole('alertdialog', { name: 'Rerun chain' })).toHaveTextContent('Runs now, in this run');
   });
 
   it.each([
-    ['Run', RunPage, `#run/${finishedRun.id}`, ['Retry failed']],
-    ['Step', StepPage, `#step/${finishedRun.id}/${failedStep.name}`, ['Retry', 'Rerun chain from here']],
-    ['Step to rerun', StepPage, `#step/${finishedRun.id}/${failedStep.name}/rerun`, ['Retry', 'Rerun chain from here']]
+    ['Run', RunPage, `#run/${finishedRun.id}`, ['Retry failed']]
   ] as const)('%s keeps its buttons on one line and starts each explanation at the edge of its button', async (_name, Component, hash, labels) => {
     window.location.hash = hash;
     const { container } = render(Component, { fetcher: pageFetcher(), poll: false } as never);
@@ -196,13 +196,13 @@ describe('run action feedback', () => {
     render(StepPage, { fetcher: api, poll: false, connect: silentLog });
     await screen.findByRole('heading', { name: failedStep.name });
 
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Rerun chain from here' }));
+    await userEvent.setup().click((await moreActions()).getByRole('menuitem', { name: 'Rerun chain from here' }));
     await userEvent.setup().click(within(screen.getByRole('alertdialog', { name: 'Rerun chain' })).getByRole('button', { name: 'Rerun chain' }));
     await waitFor(() => expect(get(notices).some(({ key }) => key?.startsWith('rerun-step:'))).toBe(true));
     expect(screen.queryByText('select a finished step')).not.toBeInTheDocument();
     expect(get(notices).find(({ key }) => key?.startsWith('rerun-step:'))).toMatchObject({ detail: 'select a finished step' });
 
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Generate report' }));
+    await userEvent.setup().click((await moreActions()).getByRole('menuitem', { name: 'Generate report' }));
     await waitFor(() => expect(get(notices).find(({ key }) => key?.startsWith('report-step:'))).toMatchObject({
       text: 'The report could not be generated. Try again or check the Logs page.',
       detail: 'select a finished step'

@@ -9,6 +9,7 @@ const {launch} = require('./e2e-browser.cjs');
 const {atRest, until} = require('./e2e-locator.cjs');
 const {timeoutFrom, timeoutMessage} = require('./e2e-shell-support.cjs');
 const {endsWithin, limit} = require('./e2e-time.cjs');
+const {moreAction} = require('./e2e-step-actions.cjs');
 
 const root = path.resolve(__dirname, '..');
 const timeout = timeoutFrom(process.env.NIGHTAGENT_E2E_TIMEOUT_MS);
@@ -322,7 +323,7 @@ async function checkBase(browser, temp, port, basePath) {
       await page.goto(address + `#step/${runID}/1a-shell.md`);
       await page.getByRole('heading', {name: '1a-shell.md', exact: true}).waitFor();
       assert.equal(
-        await page.getByRole('link', {name: 'Run again', exact: true}).getAttribute('href'),
+        await (await moreAction(page, 'Run again')).getAttribute('href'),
         expected,
         `${basePath || '/'} Step page has the wrong Run again target`,
       );
