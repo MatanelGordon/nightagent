@@ -25,6 +25,10 @@
   $: last = runs.find((item) => isTime(item.finished));
   $: finished = run?.steps.filter((step) => isTerminal(step.status)).length ?? 0;
   $: if (!run) stopping = false;
+  // Who paused a run decides when it goes on. Past its stop time, Resume sends the steps of a run of the chain
+  // that made no attempt on in the chain; a recurring run keeps its own rule.
+  $: hoursOver = !!run && isTime(run.stop) && Date.parse(run.stop) <= Date.now() && !run.origin;
+  $: paused = !run?.paused ? '' : `Paused. Nothing starts until you resume it.${hoursOver ? ' The working hours of this run are over, so its steps that have not started then go on in the chain.' : ''}`;
 
   const stateColor = (status: string) => ({ done: 'bg-ok', failed: 'bg-bad', running: 'bg-info', waiting_for_budget: 'bg-warn', retrying: 'bg-warn' })[status]
     ?? (isTerminal(status) ? 'bg-faint/60' : 'bg-line-strong');
@@ -44,6 +48,7 @@
       <Status state={runState(run)} detail={run.paused ? 'Paused' : ''} />
       <a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-[13px] text-fg underline decoration-line-strong underline-offset-4 hover:decoration-accent">{run.id}</a>
       <span class="text-[12px] text-muted">Since <span class="font-mono text-fg">{near(run.started, { timeZone: next.timezone })}</span> · <span class="font-mono text-fg">{finished}</span> of {plural(run.steps.length, 'step')} finished{#if unfinished.length > 1}{' · '}{plural(unfinished.length - 1, 'more run waits', 'more runs wait')} behind it{/if}</span>
+      {#if paused}<p class="w-full text-[12.5px] text-warn">{paused}</p>{/if}
       <span class="flex h-1.5 w-full max-w-[420px] gap-[3px]" aria-hidden="true">{#each run.steps as step (step.name)}<span class={`flex-1 rounded-full ${stateColor(step.status)}`}></span>{/each}</span>
     </div>
     <div class="flex flex-wrap items-center gap-2">

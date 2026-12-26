@@ -247,7 +247,7 @@ When the working hours close during a run that the chain or `POST /api/runs` wit
 
 Such an entry has `from: "run"` and `went_on` (`run`, `step`). It keeps its name, or gets the next free one (`plan-2.md`) when the chain has that name by now, its chain letter where no other line has it, its prompt files and its links: to another step that went back as `after`, to a step of the run that is still running as `after_steps`. An entry that waited for a step that went back waits for its entry.
 
-A `moved` step is no failure: `run.finished` counts it under `moved`, and retry and rerun of it answer HTTP 409. A recurring run keeps the earlier rule, and so does a run whose chain cannot be saved at that moment: their steps end as `not_started`. An `immediate` run and a `rerun` have no stop time. A step that a person canceled never goes back.
+A `moved` step is no failure: `run.finished` counts it under `moved`, and retry and rerun of it answer HTTP 409. A recurring run keeps the earlier rule, and so does a run whose chain cannot be saved at that moment: their steps end as `not_started`. An `immediate` run and a `rerun` have no stop time. A step that a person canceled never goes back. While such a run is paused (`paused: true`), closing time leaves its steps that made no attempt as they are, and the run stays unfinished with the chain behind it; `POST /api/runs/{run}/resume` after the stop time sends them back to the chain then.
 
 ### Drafts
 

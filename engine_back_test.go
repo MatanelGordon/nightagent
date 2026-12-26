@@ -180,6 +180,75 @@ func TestChainClosingNameTaken(t *testing.T) {
 	}
 }
 
+// switchRun pauses or resumes the oldest run, as the operator does.
+func switchRun(t *testing.T, e *engine, action string) {
+	t.Helper()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	must(t, e.control(e.runs[len(e.runs)-1], nil, action))
+}
+
+// TestChainClosingPaused: who pauses a run decides when its steps go on.
+// Closing time does nothing to a paused run of the chain, also over a restart,
+// and the chain stays behind it. Resume applies the rule of that moment.
+func TestChainClosingPaused(t *testing.T) {
+	t.Run("closing time leaves the steps, the run and the chain behind it", func(t *testing.T) {
+		e, s := closingChain(t)
+		switchRun(t, e, "pause")
+		advanceRun(t, e, saturday(s, "07:30:00"))
+		addToChain(t, e, 4, "later.md")
+		chainTick(e, saturday(s, "00:31:00").AddDate(0, 0, 1)) // Sunday, inside the next working hours
+		e.mu.Lock()
+		paused, unfinished, runs := e.runs[len(e.runs)-1].Paused, e.runs[len(e.runs)-1].Finished.IsZero(), len(e.runs)
+		e.mu.Unlock()
+		if states, chain := statesOfRun(e), chainNames(e); states != "[running queued queued]" || chain != "[1c4 later.md]" || !paused || !unfinished || runs != 1 {
+			t.Fatalf("%s, chain %s, paused %v, unfinished %v, %d runs", states, chain, paused, unfinished, runs)
+		}
+	})
+	t.Run("a restart while paused changes nothing, and Resume after the stop time sends them on", func(t *testing.T) {
+		e, s := closingChain(t)
+		switchRun(t, e, "pause")
+		stepEnds(t, e, newestRun(e), "first.md", "done", saturday(s, "07:20:00"))
+		advanceRun(t, e, saturday(s, "07:30:00"))
+		e.close()
+		again := idleEngine(t, s)
+		advanceRun(t, again, saturday(s, "09:00:00"))
+		if states, chain := statesOfRun(again), chainNames(again); states != "[done queued queued]" || chain != "[]" {
+			t.Fatalf("after the restart: %s, chain %s", states, chain)
+		}
+		switchRun(t, again, "resume")
+		advanceRun(t, again, saturday(s, "09:00:05"))
+		advanceRun(t, again, saturday(s, "09:00:06"))
+		again.mu.Lock()
+		finished := !again.runs[0].Finished.IsZero()
+		again.mu.Unlock()
+		if states, chain := statesOfRun(again), chainNames(again); states != "[done moved moved]" || chain != "[1b second.md 2b third.md]" || !finished {
+			t.Fatalf("after Resume: %s, chain %s, finished %v", states, chain, finished)
+		}
+	})
+	t.Run("Resume inside the hours of the run just goes on", func(t *testing.T) {
+		e, s := closingChain(t)
+		switchRun(t, e, "pause")
+		advanceRun(t, e, saturday(s, "07:10:00"))
+		switchRun(t, e, "resume")
+		advanceRun(t, e, saturday(s, "07:20:00"))
+		if states, chain := statesOfRun(e), chainNames(e); states != "[running queued queued]" || chain != "[]" {
+			t.Fatalf("%s, chain %s", states, chain)
+		}
+	})
+	t.Run("a paused recurring run keeps its own rule", func(t *testing.T) {
+		e, s := closingChain(t)
+		e.mu.Lock()
+		e.runs[0].Origin = &origin{ScheduleID: "weekly"}
+		e.mu.Unlock()
+		switchRun(t, e, "pause")
+		advanceRun(t, e, saturday(s, "07:30:00"))
+		if states := statesOfRun(e); states != "[running not_started not_started]" {
+			t.Fatal(states)
+		}
+	})
+}
+
 // TestChainClosingKeeps: what does not go back to the chain.
 func TestChainClosingKeeps(t *testing.T) {
 	t.Run("a step that a person stopped", func(t *testing.T) {
@@ -201,16 +270,6 @@ func TestChainClosingKeeps(t *testing.T) {
 		advanceRun(t, e, saturday(s, "07:30:00"))
 		if states, chain := statesOfRun(e), chainNames(e); states != "[running not_started not_started]" || chain != "[]" {
 			t.Fatalf("%s, chain %s", states, chain)
-		}
-	})
-	t.Run("a paused run lets them go on", func(t *testing.T) {
-		e, s := closingChain(t)
-		e.mu.Lock()
-		e.runs[0].Paused = true
-		e.mu.Unlock()
-		advanceRun(t, e, saturday(s, "07:30:00"))
-		if states := statesOfRun(e); states != "[running moved moved]" {
-			t.Fatal(states)
 		}
 	})
 	t.Run("without a weekday they still go on, and say that nothing starts them", func(t *testing.T) {
